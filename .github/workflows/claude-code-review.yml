@@ -1,5 +1,7 @@
-# Claude reviews every push to a same-repository PR. It is the only AI review since the Codex
-# subscription ended on 2026-12-07.
+# Claude reviews a same-repository PR when it opens, leaves draft or is reopened, not on every
+# push. To review a later push, turn the PR back to draft and mark it ready again. A PR labelled
+# skip-review gets no review. It is the only AI review since the Codex subscription ended on
+# 2026-12-07.
 #
 # A full copy of the job in daichi-hotta/ci-workflows (.github/workflows/claude-code-review.yml).
 # shape-polydisperse-granular-dev and babyloop-dev call that job; mojiroku is public and cannot
@@ -61,9 +63,14 @@
 #     findings or writing notes, every earlier finding marked fixed, nothing under "Findings outside
 #     the diff", zero blocked tool calls, and a writing check that did not fail. Each run removes
 #     the 👍 before Claude starts, so it does not stand for an older commit during a review. While a
-#     run waits for a runner, or for a draft PR (no review runs), the old 👍 stays: trust it only
-#     when the summary names the PR's head commit. An edit to the PR description starts no run, so
+#     run waits for a runner, for a draft PR or after a push (no review runs), the old 👍 stays:
+#     trust it only when the summary names the PR's head commit. An edit to the PR description
+#     starts no run, so
 #     the 👍 does not cover it. A finding left unfixed on purpose keeps the 👍 away.
+#   - Reviews run when a PR opens, leaves draft or is reopened, not on every push (2026-12-07).
+#     A run costs about $1 to $3 of subscription usage, and the callers' PRs took about 335
+#     commits in the two weeks before. To review a later push, turn the PR back to draft and mark
+#     it ready again. A PR labelled skip-review is skipped by the job-level if.
 #
 # Constraints kept from the earlier setup:
 #   - Fork PRs are skipped with a job-level `if:` (a skipped job reports success, so this
@@ -77,17 +84,21 @@ name: Claude Code Review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
+    types: [opened, ready_for_review, reopened]
 
-# A new push cancels the review of the previous one. A manual re-run gets its own group, so an
-# outdated re-run cannot cancel the current review; it then skips itself (see the context step).
+# Marking the PR ready again cancels its review still running. A manual re-run gets its own group,
+# so an outdated re-run cannot cancel the current review; it then skips itself (see the context
+# step).
 concurrency:
   group: claude-review-${{ github.event.pull_request.number }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   review:
-    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && !github.event.pull_request.draft
+      && !contains(github.event.pull_request.labels.*.name, 'skip-review')
     runs-on: ${{ github.event.repository.private && fromJSON(vars.REVIEW_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
