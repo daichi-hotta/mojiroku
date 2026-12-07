@@ -159,8 +159,8 @@ The same check covers `binaries/mojiroku-mcp-<triple>` since 2026-09-03; the scr
 
 ## Code Review Rules
 
-PR の自動レビュー（Codex と Claude のコードレビュー）が読む規則。**見出し名は Codex 側の仕様で
-固定**なので英語のまま置く（→ [Review GitHub pull requests with Codex](https://learn.chatgpt.com/docs/third-party/github)）。
+PR の自動レビュー（Claude のコードレビュー）が読む規則。見出し名は、2026-12-07 に解約した
+Codex の仕様に合わせて英語にしたもので、そのまま残している。
 
 ここに書くのは「**壊れ方が静かで、知らないと踏む**」制約だけにする。書式・lint のような
 機械的な検査は CI に任せる。内容は上の「重要な制約・落とし穴」と重なるが、

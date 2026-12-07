@@ -1,4 +1,5 @@
-# Claude reviews every push to a same-repository PR, alongside the Codex Cloud review.
+# Claude reviews every push to a same-repository PR. It is the only AI review since the Codex
+# subscription ended on 2026-12-07.
 #
 # A full copy of the job in daichi-hotta/ci-workflows (.github/workflows/claude-code-review.yml).
 # shape-polydisperse-granular-dev and babyloop-dev call that job; mojiroku is public and cannot
@@ -56,7 +57,7 @@
 #     dotagents only) turns it on. Without the secret the summary footer says the check is off; an
 #     expired or wrong token makes the summary warn that writing was not checked. The token goes
 #     over HTTPS because the self-hosted runner image has no ssh client. Writing findings are P2.
-#   - Like Codex, the job reacts 👍 on the PR when nothing is open (2026-11-20). That means: no new
+#   - The job reacts 👍 on the PR when nothing is open (2026-11-20). That means: no new
 #     findings or writing notes, every earlier finding marked fixed, nothing under "Findings outside
 #     the diff", zero blocked tool calls, and a writing check that did not fail. Each run removes
 #     the 👍 before Claude starts, so it does not stand for an older commit during a review. While a
