@@ -166,7 +166,7 @@ jobs:
       # SHA で固定すると ref 名から toolchain を推定できないため toolchain を明示する。
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: stable # Rust 1.88+
+          toolchain: stable # Rust 1.92+ (tauri 2.13)
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true # publish 失敗等で job が落ちてもビルドキャッシュを保存（再ビルド短縮）

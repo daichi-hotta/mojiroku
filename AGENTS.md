@@ -100,7 +100,7 @@ docs/                    フラット構成。roadmap/requirements/spec/architec
 
 ## ビルド・実行
 
-前提: Rust 1.88+, Node 20+, cmake, Xcode（Apple Silicon / Metal）。`just` 推奨（`brew install just`）。
+前提: Rust 1.92+, Node 20+, cmake, Xcode（Apple Silicon / Metal）。`just` 推奨（`brew install just`）。
 
 ```bash
 # 依存
