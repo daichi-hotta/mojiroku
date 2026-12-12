@@ -364,6 +364,17 @@ struct SidecarOutput {
     stderr: Vec<u8>,
 }
 
+/// 行単位のイベントを 1 行ぶん足す。tauri-plugin-shell の行には改行（`\n` か `\r`）が
+/// 付いたまま届くので、そのまま足す。改行で終わらない最後の行にだけ `\n` を補う。
+/// `\r\n` が読み込みの境目で `\r` と `\n` に分かれて届くこともあるので、`\r` で終わる行にも足さない。
+/// 以前は毎回 `\n` を足していたため、sidecar の出力の改行がすべて二重になっていた（Issue #167）。
+fn push_line(buf: &mut Vec<u8>, line: &[u8]) {
+    buf.extend_from_slice(line);
+    if !matches!(line.last(), Some(b'\n' | b'\r')) {
+        buf.push(b'\n');
+    }
+}
+
 /// `Command::output` と同じように出力を集めるが、`timeout` を過ぎたら sidecar を止める。
 /// 止めたあともプロセスの終了（`Terminated`）を待ってから返すので、呼び出し側が持つ重い処理の
 /// 許可が、まだ動いているプロセスを残したまま返ることはない。
@@ -390,15 +401,8 @@ async fn run_sidecar_bounded(
                 child.kill();
             }
             event = events.recv() => match event {
-                // 行単位のイベントに改行を戻す（`Command::output` と同じ）。
-                Some(CommandEvent::Stdout(line)) => {
-                    output.stdout.extend(line);
-                    output.stdout.push(b'\n');
-                }
-                Some(CommandEvent::Stderr(line)) => {
-                    output.stderr.extend(line);
-                    output.stderr.push(b'\n');
-                }
+                Some(CommandEvent::Stdout(line)) => push_line(&mut output.stdout, &line),
+                Some(CommandEvent::Stderr(line)) => push_line(&mut output.stderr, &line),
                 Some(CommandEvent::Terminated(status)) => {
                     child.0 = None;
                     output.code = status.code;
@@ -525,6 +529,16 @@ mod tests {
             .plugin(tauri_plugin_shell::init())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap()
+    }
+
+    /// push_line: 届いた改行はそのまま残し、改行の無い最後の行にだけ `\n` を補う（Issue #167）。
+    #[test]
+    fn push_line_keeps_line_endings_without_doubling() {
+        let mut buf = Vec::new();
+        for line in [&b"a\n"[..], b"b\r", b"\n", b"c"] {
+            push_line(&mut buf, line);
+        }
+        assert_eq!(buf, b"a\nb\r\nc\n");
     }
 
     /// run_sidecar_bounded: 出力と終了コードは `Command::output` と同じ形で返し、上限時間を過ぎたら止める。
