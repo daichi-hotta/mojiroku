@@ -1,0 +1,67 @@
+# Linux CI for every pull request: the frontend and the Rust crates that build without macOS
+# (Issue #169, part of the issue-to-merge pipeline in #166).
+#
+# src-tauri is left out: it links ScreenCaptureKit and only builds on macOS (#170 covers it).
+# mojiroku-core and mojiroku-llm enable Metal only for macOS targets in their Cargo.toml,
+# so the same crates build here with the CPU backends of whisper.cpp and llama.cpp.
+#
+# These jobs may become required checks (#174). Skip a job with a job-level `if:`, never with a
+# workflow-level `paths:` or `branches:` filter on pull_request: a check skipped that way is
+# never reported, and the PR waits for it forever (AGENTS.md, GitHub Actions section).
+#
+# Fork PRs run too. They get a read-only token and no secrets, and nothing here needs either.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20 # same as release.yml
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm --prefix frontend ci
+      - name: Type check and build (tsc && vite build)
+        run: npm --prefix frontend run build
+      - name: Unit tests (vitest)
+        run: npm --prefix frontend test
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # SHA で固定すると ref 名から toolchain を推定できないため toolchain を明示する（release.yml と同じ）。
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+      # rustfmt does not compile, so it can check src-tauri as well.
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm

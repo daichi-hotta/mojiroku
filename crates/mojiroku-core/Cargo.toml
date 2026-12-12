@@ -14,7 +14,7 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 
 # STT: whisper.cpp（Core ML/Metal）。ADR-0005。
-whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
+whisper-rs = { version = "0.16", default-features = false }
 # 注: llama-cpp-2 はここに置けない。whisper.cpp と llama.cpp は ggml シンボルが衝突し、
 # 同一バイナリだと実行時に whisper が壊れる（既知問題）。ローカル要約は別バイナリ/別手段で行う。
 
@@ -62,3 +62,6 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 # 必要なのはこの 1 つの数値だけなので sysinfo は足さない（libc は既に依存グラフに居る）。
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+# Metal only on macOS, so the crate also builds and tests on Linux CI (Issue #169).
+# Cargo merges these features into the `whisper-rs` entry above on macOS targets.
+whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
