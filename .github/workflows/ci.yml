@@ -1,7 +1,8 @@
 # Linux CI for every pull request: the frontend and the Rust crates that build without macOS
 # (Issue #169, part of the issue-to-merge pipeline in #166).
 #
-# src-tauri is left out: it links ScreenCaptureKit and only builds on macOS (#170 covers it).
+# The `rust` job leaves src-tauri out: it links ScreenCaptureKit and only builds on macOS.
+# The `macos` job builds and tests the whole workspace, including the app (Issue #170).
 # mojiroku-core and mojiroku-llm enable Metal only for macOS targets in their Cargo.toml,
 # so the same crates build here with the CPU backends of whisper.cpp and llama.cpp.
 #
@@ -52,36 +53,20 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The version is pinned, so a new clippy lint in a stable release cannot turn every PR red
-      # overnight (1.100 added chunks_exact_to_as_chunks on 2026-11-25). Raise it in its own PR.
+      # The version is pinned, so a new stable release cannot turn every PR red overnight. Raise it
+      # in its own PR. 1.99.1, not 1.100: Cargo 1.100 moved build-script OUT_DIR one level deeper
+      # (target/debug/build/<pkg>/<hash>/out), and tauri-build 2.6.3 (Cargo.lock) still climbs three
+      # levels from OUT_DIR, so the app's build script fails. tauri-build 2.7 handles both layouts.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: 1.100.1
+          toolchain: 1.99.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: true
-      # sherpa-onnx-sys downloads its prebuilt library into target/sherpa-onnx-prebuilt/, which
-      # rust-cache prunes. The restored build script output then points at a missing directory and
-      # linking fails ("could not find native static library sherpa-onnx-c-api"). The library is
-      # fetched here instead, checked against a fixed hash, and passed in SHERPA_ONNX_LIB_DIR.
+      # Outside target/, so rust-cache cannot prune it (see the script).
       - name: Fetch the sherpa-onnx static library
-        env:
-          SHERPA_VERSION: 1.13.3
-          SHERPA_SHA256: f4908b2abdaadb24fc8885c2e671598b922a1a97fd07db14afea648bab459aac
-        run: |
-          set -euo pipefail
-          locked=$(grep -A1 '^name = "sherpa-onnx-sys"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
-          if [ "$locked" != "$SHERPA_VERSION" ]; then
-            echo "::error::Cargo.lock has sherpa-onnx-sys $locked; update SHERPA_VERSION and SHERPA_SHA256 in ci.yml"
-            exit 1
-          fi
-          name="sherpa-onnx-v${SHERPA_VERSION}-linux-x64-static-lib"
-          curl -sSfL -o "$RUNNER_TEMP/$name.tar.bz2" \
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/$name.tar.bz2"
-          echo "$SHERPA_SHA256  $RUNNER_TEMP/$name.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/$name.tar.bz2" -C "$RUNNER_TEMP"
-          echo "SHERPA_ONNX_LIB_DIR=$RUNNER_TEMP/$name/lib" >> "$GITHUB_ENV"
+        run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
       # rustfmt does not compile, so it can check src-tauri as well.
       - name: Format
         run: cargo fmt --all --check
@@ -89,3 +74,55 @@ jobs:
         run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm
+
+  # The whole workspace on a GitHub-hosted Apple Silicon runner (free for public repositories).
+  # It is a virtual machine: no microphone, no screen recording permission, no Metal speed, and
+  # no signing secrets. Signing is checked elsewhere (#176).
+  macos:
+    runs-on: macos-26 # same image as release.yml (screencapturekit 8.0 needs the macOS 26 SDK)
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.99.1 # same pin as the rust job
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+      - name: Fetch the sherpa-onnx static library
+        run: bash scripts/ci/fetch-sherpa-onnx.sh osx-arm64
+      - name: Install
+        run: |
+          npm ci
+          npm --prefix frontend ci
+      # Metal is enabled through a macOS-only dependency entry (Issue #169). Fail if that ever
+      # stops applying, since the build would still pass and only transcription would get slow.
+      - name: Metal stays on for macOS
+        run: |
+          set -euo pipefail
+          cargo tree --locked -p mojiroku-core -e features -i whisper-rs | grep -q 'whisper-rs feature "metal"'
+          cargo tree --locked -p mojiroku-llm -e features -i llama-cpp-2 | grep -q 'llama-cpp-2 feature "metal"'
+      # The app needs both sidecar binaries in src-tauri/binaries/ before it builds (AGENTS.md).
+      - name: Build sidecars
+        run: bash scripts/build-sidecar.sh
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked --workspace
+      # Unsigned, and without .dmg or updater artifacts; it checks that the app compiles and links.
+      - name: Build the app (unsigned, no bundle)
+        run: npm run tauri build -- --no-bundle
