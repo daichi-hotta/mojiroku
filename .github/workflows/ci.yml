@@ -21,9 +21,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels the older run. Pushes to develop and main all run to the end, so each
+# merged commit keeps its own result.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   frontend:
@@ -50,10 +52,11 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # SHA で固定すると ref 名から toolchain を推定できないため toolchain を明示する（release.yml と同じ）。
+      # The version is pinned, so a new clippy lint in a stable release cannot turn every PR red
+      # overnight (1.100 added chunks_exact_to_as_chunks on 2026-11-25). Raise it in its own PR.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:

@@ -14,9 +14,9 @@ pub(super) fn f32_to_blob(v: &[f32]) -> Vec<u8> {
 
 /// little-endian BLOB を f32 ベクトルへ。
 pub(super) fn blob_to_f32(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4)
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
+    // as_chunks は 4 バイトに満たない端数を捨てる（chunks_exact(4) と同じ挙動）。
+    let (words, _rest) = b.as_chunks::<4>();
+    words.iter().map(|w| f32::from_le_bytes(*w)).collect()
 }
 
 /// 内積（双方 L2 正規化済みなら cosine）。
@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn blob_to_f32_ignores_trailing_partial_chunk() {
-        // chunks_exact(4) は端数バイトを捨てる（現挙動の固定）。
+        // 4 バイトに満たない端数は捨てる（現挙動の固定）。
         let mut bytes = f32_to_blob(&[2.0]);
         bytes.push(0xAB); // 余分な 1 バイト
         assert_eq!(blob_to_f32(&bytes), vec![2.0]);
