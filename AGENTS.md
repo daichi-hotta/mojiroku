@@ -234,9 +234,11 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
 - **同じ指摘を 2 回したら、文章の規則ではなく検査にする。** レビューやエージェントへの修正で
   同じことを 2 回以上直したら、`scripts/ci/check-pitfalls.sh` かテストに足し、CI で落ちるようにする。
   自動でマージする PR は文章の規則を読み落としても止まらないが、落ちる検査は読み落とせない
-  （Issue #168）。いまの検査: `mojiroku-core` に llama.cpp が無いこと、whisper / sherpa-onnx を
-  直接呼ぶファイルが許可リストの中だけであること、ワークフローに `pull_request_target`・
-  self-hosted runner・SHA で固定していない action が無いこと。
+  （Issue #168）。いまの検査: `mojiroku-llm` 以外のクレートが llama.cpp に依存しないこと
+  （dev-dependencies を含む）、whisper / sherpa-onnx を直接呼ぶファイルが許可リストの中だけで
+  あること、ワークフローに `pull_request_target` が無いこと、`runs-on` が GitHub ホストの
+  ラベルそのもの（式はレビュー用ワークフローの 1 つだけ許可）であること、action が
+  コミット SHA（docker イメージは digest）で固定されていること。
 
 ## 現在地と次
 
