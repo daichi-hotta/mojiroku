@@ -364,6 +364,16 @@ struct SidecarOutput {
     stderr: Vec<u8>,
 }
 
+/// 行単位のイベントを 1 行ぶん足す。tauri-plugin-shell の行には改行（`\n` か `\r`）が
+/// 付いたまま届くので、そのまま足す。改行で終わらない最後の行にだけ `\n` を補う。
+/// 以前は毎回 `\n` を足していたため、sidecar の出力の改行がすべて二重になっていた（Issue #167）。
+fn push_line(buf: &mut Vec<u8>, line: &[u8]) {
+    buf.extend_from_slice(line);
+    if !line.ends_with(b"\n") {
+        buf.push(b'\n');
+    }
+}
+
 /// `Command::output` と同じように出力を集めるが、`timeout` を過ぎたら sidecar を止める。
 /// 止めたあともプロセスの終了（`Terminated`）を待ってから返すので、呼び出し側が持つ重い処理の
 /// 許可が、まだ動いているプロセスを残したまま返ることはない。
@@ -390,15 +400,8 @@ async fn run_sidecar_bounded(
                 child.kill();
             }
             event = events.recv() => match event {
-                // 行単位のイベントに改行を戻す（`Command::output` と同じ）。
-                Some(CommandEvent::Stdout(line)) => {
-                    output.stdout.extend(line);
-                    output.stdout.push(b'\n');
-                }
-                Some(CommandEvent::Stderr(line)) => {
-                    output.stderr.extend(line);
-                    output.stderr.push(b'\n');
-                }
+                Some(CommandEvent::Stdout(line)) => push_line(&mut output.stdout, &line),
+                Some(CommandEvent::Stderr(line)) => push_line(&mut output.stderr, &line),
                 Some(CommandEvent::Terminated(status)) => {
                     child.0 = None;
                     output.code = status.code;
