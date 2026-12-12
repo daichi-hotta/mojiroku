@@ -1,0 +1,91 @@
+# Linux CI for every pull request: the frontend and the Rust crates that build without macOS
+# (Issue #169, part of the issue-to-merge pipeline in #166).
+#
+# src-tauri is left out: it links ScreenCaptureKit and only builds on macOS (#170 covers it).
+# mojiroku-core and mojiroku-llm enable Metal only for macOS targets in their Cargo.toml,
+# so the same crates build here with the CPU backends of whisper.cpp and llama.cpp.
+#
+# These jobs may become required checks (#174). Skip a job with a job-level `if:`, never with a
+# workflow-level `paths:` or `branches:` filter on pull_request: a check skipped that way is
+# never reported, and the PR waits for it forever (AGENTS.md, GitHub Actions section).
+#
+# Fork PRs run too. They get a read-only token and no secrets, and nothing here needs either.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels the older run. Pushes to develop and main all run to the end, so each
+# merged commit keeps its own result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20 # same as release.yml
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm --prefix frontend ci
+      - name: Type check and build (tsc && vite build)
+        run: npm --prefix frontend run build
+      - name: Unit tests (vitest)
+        run: npm --prefix frontend test
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The version is pinned, so a new clippy lint in a stable release cannot turn every PR red
+      # overnight (1.100 added chunks_exact_to_as_chunks on 2026-11-25). Raise it in its own PR.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+      # sherpa-onnx-sys downloads its prebuilt library into target/sherpa-onnx-prebuilt/, which
+      # rust-cache prunes. The restored build script output then points at a missing directory and
+      # linking fails ("could not find native static library sherpa-onnx-c-api"). The library is
+      # fetched here instead, checked against a fixed hash, and passed in SHERPA_ONNX_LIB_DIR.
+      - name: Fetch the sherpa-onnx static library
+        env:
+          SHERPA_VERSION: 1.13.3
+          SHERPA_SHA256: f4908b2abdaadb24fc8885c2e671598b922a1a97fd07db14afea648bab459aac
+        run: |
+          set -euo pipefail
+          locked=$(grep -A1 '^name = "sherpa-onnx-sys"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          if [ "$locked" != "$SHERPA_VERSION" ]; then
+            echo "::error::Cargo.lock has sherpa-onnx-sys $locked; update SHERPA_VERSION and SHERPA_SHA256 in ci.yml"
+            exit 1
+          fi
+          name="sherpa-onnx-v${SHERPA_VERSION}-linux-x64-static-lib"
+          curl -sSfL -o "$RUNNER_TEMP/$name.tar.bz2" \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VERSION}/$name.tar.bz2"
+          echo "$SHERPA_SHA256  $RUNNER_TEMP/$name.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/$name.tar.bz2" -C "$RUNNER_TEMP"
+          echo "SHERPA_ONNX_LIB_DIR=$RUNNER_TEMP/$name/lib" >> "$GITHUB_ENV"
+      # rustfmt does not compile, so it can check src-tauri as well.
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm

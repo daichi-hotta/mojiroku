@@ -11,9 +11,13 @@ path = "src/main.rs"
 
 [dependencies]
 # llama.cpp（Metal）。whisper を含む本体とは別バイナリなので ggml 衝突しない。
-llama-cpp-2 = { version = "0.1.150", features = ["metal"] }
+llama-cpp-2 = { version = "0.1.150" }
 # Japanese character-set check for blocking simplified Chinese (ADR-0043).
 encoding_rs = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Metal only on macOS, so the sidecar also builds on Linux CI (Issue #169).
+[target.'cfg(target_os = "macos")'.dependencies]
+llama-cpp-2 = { version = "0.1.150", features = ["metal"] }
