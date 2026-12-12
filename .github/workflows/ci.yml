@@ -53,11 +53,13 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The version is pinned, so a new clippy lint in a stable release cannot turn every PR red
-      # overnight (1.100 added chunks_exact_to_as_chunks on 2026-11-25). Raise it in its own PR.
+      # The version is pinned, so a new stable release cannot turn every PR red overnight. Raise it
+      # in its own PR. 1.99.1, not 1.100: Cargo 1.100 moved build-script OUT_DIR one level deeper
+      # (target/debug/build/<pkg>/<hash>/out), and tauri-build 2.6.3 (Cargo.lock) still climbs three
+      # levels from OUT_DIR, so the app's build script fails. tauri-build 2.7 handles both layouts.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: 1.100.1
+          toolchain: 1.99.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -96,7 +98,7 @@ jobs:
             frontend/package-lock.json
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: 1.100.1 # same pin as the rust job
+          toolchain: 1.99.1 # same pin as the rust job
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
