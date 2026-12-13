@@ -209,7 +209,7 @@ jobs:
             --models "$DATA/models" \
             --cli target/release/examples/transcribe_diarize_cli \
             --llm target/release/mojiroku-llm \
-            --max-cer-ja 0.6 --max-wer-en 0.4 \
+            --max-cer-ja 0.25 --max-wer-en 0.35 \
             --work "$RUNNER_TEMP/pipeline-run"
       - name: Upload the pipeline outputs
         if: ${{ !cancelled() }}
