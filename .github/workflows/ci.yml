@@ -75,6 +75,9 @@ jobs:
       # rustfmt does not compile, so it can check src-tauri as well.
       - name: Format
         run: cargo fmt --all --check
+      # Rules from AGENTS.md that otherwise only a reviewer would catch (Issue #168).
+      - name: Pitfall checks
+        run: bash scripts/ci/check-pitfalls.sh
       - name: Clippy
         run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
       - name: Test
