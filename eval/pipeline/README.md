@@ -14,9 +14,8 @@ benchmark: the models are small, and quality on real meetings stays a manual che
 | 30 s of digital silence | Any segment comes back |
 | English summary prompt from `summarize::build_prompt` | `mojiroku-llm` exits with an error or prints nothing |
 
-The error-rate limits are the `--max-cer-ja` and `--max-wer-en` arguments in the workflow. They
-were set from the first CI runs with Whisper base, with room above the measured value, so only
-a clear regression fails. Japanese uses CER and English uses WER, scored by `eval/stt/metrics.py`.
+The error-rate limits are the `--max-cer-ja` and `--max-wer-en` arguments in the workflow.
+They are PROVISIONAL until measured in CI; this line will name the run and the measured values. Japanese uses CER and English uses WER, scored by `eval/stt/metrics.py`.
 
 ## Run locally
 

@@ -23,6 +23,7 @@ RATE = 16_000
 GAP_SECONDS = 1.0
 SILENCE_SECONDS = 30.0
 MAX_TOTAL_SECONDS = 120.0
+MIN_SECONDS = 30.5
 
 
 def sha256(path: Path) -> str:
@@ -55,6 +56,8 @@ def join_clips(records: list[dict], cache: Path, dest: Path) -> float:
             raise SystemExit(f"{audio}: hash differs from the manifest")
         parts.append(read_pcm(audio))
     pcm = gap.join(parts)
+    # stt prints its VAD line only for inputs of 30 s or more; check_vad needs that line.
+    pcm += b"\0\0" * max(0, int(RATE * MIN_SECONDS) - len(pcm) // 2)
     write_wav(dest, pcm)
     return len(pcm) / 2 / RATE
 
@@ -81,6 +84,16 @@ def check_segments(name: str, segments: list[dict], seconds: float) -> list[str]
             problems.append(f"{name}: segment {seg['idx']} ends after the audio")
         previous_start = seg["start_ms"]
     return problems
+
+
+def check_vad(name: str, log: Path, expect_speech: bool) -> list[str]:
+    """The pipeline falls back to raw audio when VAD fails, so prove from the log that it ran."""
+    lines = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines()
+             if l.startswith("stt vad: ")]
+    wanted = " spans, kept " if expect_speech else "no speech found"
+    if not any(wanted in line for line in lines):
+        return [f"{name}: the log has no 'stt vad: ...{wanted}...' line, so VAD did not run"]
+    return []
 
 
 def main() -> None:
@@ -120,6 +133,7 @@ def main() -> None:
                       args.work / f"{language}.log", args.timeout)
         segments = json.loads(out.read_text(encoding="utf-8"))
         problems += check_segments(language, segments, seconds)
+        problems += check_vad(language, args.work / f"{language}.log", expect_speech=True)
         if not any(seg.get("speaker_id") for seg in segments):
             problems.append(f"{language}: no segment has a speaker")
         joiner = "" if language == "ja" else " "
@@ -143,6 +157,7 @@ def main() -> None:
                    "--whisper-file", args.whisper_file, "--allow-empty"],
                   args.work / "silence.log", args.timeout)
     segments = json.loads(out.read_text(encoding="utf-8"))
+    problems += check_vad("silence", args.work / "silence.log", expect_speech=False)
     if segments:
         problems.append(f"silence: {len(segments)} segments of text from digital silence (ADR-0031)")
     rows.append(("silence", f"{SILENCE_SECONDS:.0f} s", "-", f"{len(segments)} segments", f"{elapsed:.0f} s"))
