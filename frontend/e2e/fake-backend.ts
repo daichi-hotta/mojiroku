@@ -1,0 +1,294 @@
+// A fake Tauri backend for browser E2E tests (Issue #172).
+//
+// The UI reaches the Rust side only through Tauri IPC. `mockIPC` replaces that IPC inside the
+// page, so the Vite build runs in plain Chromium with canned data. Only an `e2e` mode build
+// installs it (see src/main.tsx); production builds never contain this file.
+//
+// Every command the UI can invoke needs a handler here. `feature-map.test.ts` fails when an
+// `invoke` in src/ or a known plugin call has none, and a call to an unknown command at run time
+// is recorded in `window.__e2e.unhandled`, which every Playwright test checks.
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
+import type {
+  CalendarEvent,
+  Job,
+  Recording,
+  RecordingDetail,
+  RecordingRow,
+  Settings,
+  Summary,
+} from "@/lib/types";
+import type { LibrarySpeaker, SummaryModelInfo, TranscriptionModelInfo } from "@/lib/tauri";
+import type { ModelDownload } from "@/lib/modelDownloads";
+import { E2E_NOW } from "./clock";
+
+type Args = Record<string, unknown>;
+type Handler = (args: Args) => unknown;
+
+const DAY = 24 * 60 * 60 * 1000;
+// Data is dated relative to the page clock that the Playwright runner fixes at E2E_NOW.
+const NOW = E2E_NOW;
+const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
+
+function recording(id: string, title: string, source: Recording["source_type"], ago: number, minutes: number): Recording {
+  return { id, source_type: source, title, duration_ms: minutes * 60_000, sample_rate: 16_000, created_at: iso(-ago) };
+}
+
+const SUMMARY: Summary = {
+  template_id: "summary",
+  content: "## Summary\n\n- The team agreed to ship the beta on Friday.\n- QA runs the release checklist on Thursday.",
+  action_items: [{ text: "Run the release checklist", assignee: "Sam", due: "2026-12-11" }],
+};
+
+function seed() {
+  const recordings: RecordingDetail[] = [
+    {
+      recording: recording("rec-1", "Weekly product sync", "live", 2 * 60 * 60 * 1000, 32),
+      transcript: {
+        language: "en",
+        segments: [
+          { idx: 0, start_ms: 0, end_ms: 4200, text: "Let's start with the beta release plan.", speaker_id: "s1" },
+          { idx: 1, start_ms: 4200, end_ms: 9800, text: "QA can run the checklist on Thursday.", speaker_id: "s2" },
+          { idx: 2, start_ms: 9800, end_ms: 14000, text: "Then we ship on Friday.", speaker_id: "s1" },
+        ],
+      },
+      summaries: [SUMMARY],
+      speakers: [
+        { id: "s1", label: "SPEAKER_00", display_name: "Alex" },
+        { id: "s2", label: "SPEAKER_01", display_name: null },
+      ],
+      active_job: null,
+    },
+    {
+      recording: recording("rec-2", "Interview notes", "mic", 1 * DAY, 12),
+      transcript: {
+        language: "en",
+        segments: [{ idx: 0, start_ms: 0, end_ms: 5000, text: "Thanks for joining today.", speaker_id: null }],
+      },
+      summaries: [],
+      speakers: [],
+      active_job: null,
+    },
+    {
+      recording: recording("rec-3", "Lecture audio", "file", 3 * DAY, 48),
+      transcript: { language: null, segments: [] },
+      summaries: [],
+      speakers: [],
+      active_job: null,
+    },
+  ];
+  const settings: Settings = {
+    engine: "local",
+    provider: "anthropic",
+    model: "",
+    save_recordings: true,
+    send_usage: false,
+    notion_parent_id: "",
+    language: "en",
+    transcribe_language: "auto",
+    auto_record_prompt: false,
+    local_summary_model: "",
+    transcription_model: "",
+  };
+  const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
+  const secrets = new Set<string>();
+  return { recordings, settings, library, secrets, jobs: [] as Job[], seq: 0 };
+}
+
+const MODELS_READY: ModelDownload[] = [
+  { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
+  { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
+];
+
+const SUMMARY_MODELS: SummaryModelInfo = {
+  auto: { file: "Qwen3.5-9B-Q4_K_M.gguf", label: "Qwen3.5 9B", size: "5.7 GB", downloaded: true, tier: "large", exceeds_tier: false },
+  choices: [
+    { file: "Qwen3.5-9B-Q4_K_M.gguf", label: "Qwen3.5 9B", size: "5.7 GB", downloaded: true, tier: "large", exceeds_tier: false },
+    { file: "Qwen3.5-4B-Q4_K_M.gguf", label: "Qwen3.5 4B", size: "2.7 GB", downloaded: false, tier: "medium", exceeds_tier: false },
+  ],
+};
+
+const TRANSCRIPTION_MODELS: TranscriptionModelInfo = {
+  default_file: "ggml-large-v3-turbo-q5_0.bin",
+  live_ready: true,
+  choices: [
+    { file: "ggml-large-v3-turbo-q5_0.bin", label: "Whisper large-v3 turbo", size: "547 MB", downloaded: true },
+    { file: "ggml-large-v3-q5_0.bin", label: "Whisper large-v3", size: "1.08 GB", downloaded: false },
+  ],
+};
+
+const CALENDAR: CalendarEvent[] = [
+  { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null },
+];
+
+export function createHandlers(): Record<string, Handler> {
+  const db = seed();
+  const find = (id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
+  const row = (d: RecordingDetail): RecordingRow => ({
+    recording: d.recording,
+    segment_count: d.transcript.segments.length,
+    speaker_count: d.speakers.length,
+    summary_count: d.summaries.length,
+    latest_job: null,
+  });
+  const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
+
+  return {
+    health: () => "ok",
+    // Models
+    summary_model_info: () => SUMMARY_MODELS,
+    transcription_model_info: () => TRANSCRIPTION_MODELS,
+    download_live_transcription_models: () => null,
+    list_model_downloads: () => MODELS_READY,
+    start_model_download: () => null,
+    // Recording and transcription
+    transcribe_file: () => newJob("rec-3"),
+    start_mic_recording: () => null,
+    cancel_mic_recording: () => null,
+    stop_mic_recording: () => newJob("rec-new"),
+    recording_levels: () => ({ mic: 0.2, system: null }),
+    check_system_audio_permission: () => true,
+    start_meeting_recording: () => null,
+    cancel_meeting_recording: () => null,
+    stop_meeting_recording: () => newJob("rec-new"),
+    resolve_meeting_title: () => null,
+    get_pending_meeting: () => null,
+    clear_pending_meeting: () => null,
+    // Live translation
+    begin_live_translation: () => 1,
+    end_live_translation: () => null,
+    cancel_live_translation_request: () => null,
+    translate_live_line: (a) => `[translated] ${String(a.text)}`,
+    list_live_translations: () => [],
+    list_live_captions: () => [],
+    // History
+    list_recordings: () => db.recordings.map((d) => d.recording),
+    list_recording_rows: () => db.recordings.map(row),
+    search_recordings: (a) => {
+      const q = String(a.query).toLowerCase();
+      return db.recordings
+        .filter((d) => d.transcript.segments.some((s) => s.text.toLowerCase().includes(q)))
+        .map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" }));
+    },
+    get_recording: (a) => find(a.id),
+    delete_recording: (a) => {
+      db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
+      return null;
+    },
+    rename_recording: (a) => {
+      const d = find(a.id);
+      if (d) d.recording.title = (a.title as string | null) ?? null;
+      return null;
+    },
+    recording_audio_src: () => null,
+    transcribe_recording: (a) => newJob(String(a.recordingId)),
+    diarize_recording: (a) => newJob(String(a.recordingId)),
+    list_jobs: () => db.jobs,
+    cancel_job: () => true,
+    generate_title: () => "Generated title",
+    summarize: (a) => {
+      const summary = { ...SUMMARY, template_id: String(a.templateId) };
+      const d = find(a.recordingId);
+      if (d) d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
+      return summary;
+    },
+    // Speakers
+    set_segment_speaker: () => true,
+    rename_speaker: (a) => {
+      const d = find(a.recordingId);
+      const s = d?.speakers.find((x) => x.id === a.speakerId);
+      if (s) s.display_name = (a.displayName as string | null) ?? null;
+      return null;
+    },
+    list_speaker_library: () => db.library,
+    add_speaker_to_library: (a) => {
+      const id = `lib-${db.library.length + 1}`;
+      db.library.push({ id, name: String(a.name), identified_count: 0 });
+      return id;
+    },
+    rename_speaker_library: (a) => {
+      const s = db.library.find((x) => x.id === a.id);
+      if (s) s.name = String(a.name);
+      return null;
+    },
+    delete_speaker_library: (a) => {
+      db.library = db.library.filter((x) => x.id !== a.id);
+      return null;
+    },
+    identify_speakers: () => [],
+    link_speaker: () => null,
+    unlink_speaker: () => null,
+    // Settings and secrets
+    get_settings: () => ({ ...db.settings }),
+    set_settings: (a) => {
+      db.settings = { ...(a.settings as Settings) };
+      return null;
+    },
+    set_secret: (a) => {
+      db.secrets.add(String(a.name));
+      return null;
+    },
+    delete_secret: (a) => {
+      db.secrets.delete(String(a.name));
+      return null;
+    },
+    has_secret: (a) => db.secrets.has(String(a.name)),
+    // Export and integrations
+    export_text_file: () => true,
+    export_to_notion: () => "https://www.notion.so/example",
+    notion_accessible_pages: () => [{ id: "page-1", title: "Meeting notes" }],
+    export_to_slack: () => null,
+    list_calendar_events: () => CALENDAR,
+    oauth_connect: () => null,
+    // Plugins called through IPC by @tauri-apps/plugin-* packages
+    "plugin:app|version": () => "0.7.1",
+    "plugin:dialog|open": () => "/Users/test/Lecture.m4a",
+    "plugin:opener|open_url": () => null,
+    "plugin:process|restart": () => null,
+    // `?update=1` in the page URL simulates a newer release.
+    "plugin:updater|download_and_install": () => null,
+    "plugin:updater|check": () =>
+      new URLSearchParams(location.search).has("update")
+        ? { rid: 1, currentVersion: "0.7.1", version: "0.8.0", date: iso(-DAY), body: "Bug fixes", rawJson: {} }
+        : null,
+  };
+}
+
+declare global {
+  interface Window {
+    __e2e?: { unhandled: string[]; calls: { cmd: string; args: Args }[]; emit: typeof emit };
+  }
+}
+
+export function installFakeBackend() {
+  const handlers = createHandlers();
+  const state = { unhandled: [] as string[], calls: [] as { cmd: string; args: Args }[], emit };
+  window.__e2e = state;
+  // @tauri-apps/plugin-os reads these synchronously instead of calling IPC.
+  window.__TAURI_OS_PLUGIN_INTERNALS__ = {
+    platform: "macos",
+    version: "26.1",
+    family: "unix",
+    os_type: "macos",
+    arch: "aarch64",
+    exe_extension: "",
+    eol: "\n",
+  };
+  mockWindows("main");
+  mockIPC(
+    (cmd, payload) => {
+      const args = (payload ?? {}) as Args;
+      state.calls.push({ cmd, args });
+      const handler = handlers[cmd];
+      if (!handler) {
+        state.unhandled.push(cmd);
+        throw new Error(`fake backend: no handler for ${cmd}`);
+      }
+      // Real IPC serializes every result. Cloning does the same here, so the UI never holds an
+      // object that a later handler mutates.
+      const result = handler(args);
+      return result === undefined ? result : structuredClone(result);
+    },
+    { shouldMockEvents: true },
+  );
+}

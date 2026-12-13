@@ -46,6 +46,72 @@ jobs:
       - name: Unit tests (vitest)
         run: npm --prefix frontend test
 
+  # Every screen and user action in frontend/e2e/feature-map.json, in Chromium against the Vite
+  # build with a fake Tauri backend (Issue #172). Screenshots of each screen in light and dark
+  # appearance are uploaded as an artifact.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      screenshots-url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm --prefix frontend ci
+      - name: Install Chromium for Playwright
+        run: npx --prefix frontend playwright install --with-deps chromium
+      - name: Browser E2E (Playwright)
+        run: npm --prefix frontend run e2e
+      - name: Upload screenshots
+        id: upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-screenshots
+          path: frontend/e2e/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Links the screenshots from the PR. A separate job, so the token that can write PR comments
+  # never runs the PR's own code. Fork PRs get a read-only token, so they are skipped.
+  e2e-comment:
+    needs: e2e
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post or update the screenshot comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          URL: ${{ needs.e2e.outputs.screenshots-url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          marker='<!-- e2e-screenshots -->'
+          # Always rewrite the comment, so a failed run never leaves an older success in place.
+          if [ -n "$URL" ]; then
+            shots="[Screenshots of every screen, light and dark]($URL) (zip, kept 14 days)."
+          else
+            shots="No screenshots: the run stopped before taking any. See the e2e job log."
+          fi
+          body="$marker
+          **Browser E2E:** $RESULT on \`${SHA:0:7}\`. $shots"
+          id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
+
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 45
