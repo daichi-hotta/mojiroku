@@ -210,7 +210,7 @@ jobs:
       - name: Debug backtrace (temporary)
         if: failure()
         run: |
-          sudo apt-get install -y -q gdb > /dev/null
+          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q gdb > /dev/null
           gdb -batch -ex run -ex bt --args target/release/examples/transcribe_diarize_cli \
             "$RUNNER_TEMP/pipeline-run/ja.wav" "$DATA/models" ja /tmp/o.json --whisper-file ggml-base.bin 2>&1 \
             | grep -v '^\[download\]' | tail -80
