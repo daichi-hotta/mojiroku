@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import time
@@ -31,11 +32,32 @@ def sha256(path: Path) -> str:
 
 
 def read_pcm(path: Path) -> bytes:
-    with wave.open(str(path), "rb") as clip:
-        params = (clip.getnchannels(), clip.getsampwidth(), clip.getframerate())
-        if params != (1, 2, RATE):
-            raise SystemExit(f"{path}: expected 16 kHz mono 16-bit, got {params}")
-        return clip.readframes(clip.getnframes())
+    """Return 16-bit PCM. FLEURS stores 32-bit float WAV, which the wave module cannot read."""
+    data = path.read_bytes()
+    if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        raise SystemExit(f"{path}: not a WAV file")
+    fmt = samples = None
+    pos = 12
+    while pos + 8 <= len(data):
+        chunk, size = data[pos:pos + 4], struct.unpack_from("<I", data, pos + 4)[0]
+        body = data[pos + 8:pos + 8 + size]
+        if chunk == b"fmt ":
+            fmt = struct.unpack_from("<HHIIHH", body)
+        elif chunk == b"data":
+            samples = body
+        pos += 8 + size + (size & 1)
+    if fmt is None or samples is None:
+        raise SystemExit(f"{path}: no fmt or data chunk")
+    tag, channels, rate, _, _, bits = fmt
+    if channels != 1 or rate != RATE:
+        raise SystemExit(f"{path}: expected 16 kHz mono, got {channels} ch at {rate} Hz")
+    if (tag, bits) == (1, 16):
+        return samples
+    if (tag, bits) == (3, 32):
+        floats = struct.unpack(f"<{len(samples) // 4}f", samples[:len(samples) // 4 * 4])
+        ints = [max(-32768, min(32767, round(v * 32767))) for v in floats]
+        return struct.pack(f"<{len(ints)}h", *ints)
+    raise SystemExit(f"{path}: unsupported WAV format {tag} with {bits} bits")
 
 
 def write_wav(path: Path, pcm: bytes) -> None:
