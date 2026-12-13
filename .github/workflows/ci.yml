@@ -136,7 +136,7 @@ jobs:
           key: image-${{ env.RUNNER_IMAGE_VERSION }}
           cache-on-failure: true
       # Outside target/, so rust-cache cannot prune it (see the script).
-      - name: Fetch the sherpa-onnx static library
+      - name: Fetch the sherpa-onnx library
         run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
       # rustfmt does not compile, so it can check src-tauri as well.
       - name: Format
@@ -160,6 +160,10 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       DATA: ${{ github.workspace }}/../pipeline-data
+      # whisper.cpp otherwise compiles for the CPU of the runner that built it (-march=native), and
+      # rust-cache hands that build to runners with other CPUs: Whisper then died with SIGILL.
+      # whisper-rs-sys passes GGML_* to CMake but does not rebuild when it changes, hence the key.
+      GGML_NATIVE: "OFF"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -169,9 +173,9 @@ jobs:
         run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable
           cache-on-failure: true
-      - name: Fetch the sherpa-onnx static library
+      - name: Fetch the sherpa-onnx library
         run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
       - name: Build the pipeline CLI and the summary sidecar
         run: |
