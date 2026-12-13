@@ -29,7 +29,9 @@ python3 eval/pipeline/check.py --manifest /tmp/fleurs/fleurs-test-3.json \
   --llm target/release/mojiroku-llm --max-cer-ja 0.6 --max-wer-en 0.4 --work /tmp/pipeline-run
 ```
 
-The first run also downloads the app's VAD and speaker-separation models into the models folder.
+On Linux, set `SHERPA_ONNX_LIB_DIR` to the `lib/` folder of the sherpa-onnx shared-library
+archive and add the same folder to `LD_LIBRARY_PATH` (`scripts/ci/fetch-sherpa-onnx.sh` shows
+which archive). The first run also downloads the app's VAD and speaker-separation models into the models folder.
 
 ## Data and model licenses
 

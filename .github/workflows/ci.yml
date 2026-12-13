@@ -207,20 +207,6 @@ jobs:
             --llm target/release/mojiroku-llm \
             --max-cer-ja 0.6 --max-wer-en 0.4 \
             --work "$RUNNER_TEMP/pipeline-run"
-      - name: Debug backtrace (temporary)
-        if: failure()
-        run: |
-          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q gdb > /dev/null
-          cargo build --release --locked -p mojiroku-core --example diarize_cli 2>&1 | tail -1
-          echo "=== diarization only"
-          target/release/examples/diarize_cli "$RUNNER_TEMP/pipeline-run/ja.wav" "$DATA/models" 2>&1 | grep -v '^\[download\]' | tail -5 || true
-          CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
-            cargo build --release --locked -p mojiroku-core --example transcribe_diarize_cli 2>&1 | tail -1
-          echo "=== whisper + diarization under gdb"
-          gdb -batch -ex "handle SIGILL nostop noprint pass" -ex run -ex bt \
-            --args target/release/examples/transcribe_diarize_cli \
-            "$RUNNER_TEMP/pipeline-run/ja.wav" "$DATA/models" ja /tmp/o.json --whisper-file ggml-base.bin 2>&1 \
-            | grep -v '^\[download\]' | tail -60
       - name: Upload the pipeline outputs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
