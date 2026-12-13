@@ -89,7 +89,9 @@ def run(command: list[str], log: Path, timeout: int) -> float:
     with log.open("wb") as handle:
         result = subprocess.run(command, stdout=handle, stderr=subprocess.STDOUT, timeout=timeout)
     if result.returncode != 0:
-        sys.stdout.write(log.read_text(encoding="utf-8", errors="replace")[-4000:])
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        # Download progress is one line per 8 KiB; leave it out so the error is visible.
+        print("\n".join([l for l in lines if not l.startswith("[download]")][-60:]))
         raise SystemExit(f"{command[0]} exited with {result.returncode}; log: {log}")
     return time.monotonic() - started
 
