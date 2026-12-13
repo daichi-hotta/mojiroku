@@ -1,6 +1,7 @@
 // Browser E2E driven by e2e/feature-map.json (Issue #172). One test per feature, plus one
 // screenshot per screen in light and dark appearance. Run with `npm run e2e` in frontend/.
 import { expect, test, type Page } from "@playwright/test";
+import { E2E_NOW } from "./clock";
 import { featureMap, type Screen, type Step } from "./featureMap";
 
 const screens = new Map(featureMap.screens.map((s) => [s.id, s]));
@@ -23,6 +24,8 @@ async function run(page: Page, step: Step) {
 }
 
 async function open(page: Page, screen: Screen) {
+  // Date.now() and new Date() return E2E_NOW; timers still run.
+  await page.clock.setFixedTime(E2E_NOW);
   await page.goto(screen.url ?? "/");
   await expect(page.getByRole("main")).toBeVisible();
   for (const step of screen.open ?? []) await run(page, step);

@@ -4,9 +4,9 @@
 // page, so the Vite build runs in plain Chromium with canned data. Only an `e2e` mode build
 // installs it (see src/main.tsx); production builds never contain this file.
 //
-// Every command the UI can invoke needs a handler here. `commands.test.ts` fails when a command
-// in src/ has none, and a call to an unknown command at run time is recorded in
-// `window.__e2e.unhandled`, which every Playwright test checks.
+// Every command the UI can invoke needs a handler here. `feature-map.test.ts` fails when an
+// `invoke` in src/ or a known plugin call has none, and a call to an unknown command at run time
+// is recorded in `window.__e2e.unhandled`, which every Playwright test checks.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type {
@@ -20,13 +20,14 @@ import type {
 } from "@/lib/types";
 import type { LibrarySpeaker, SummaryModelInfo, TranscriptionModelInfo } from "@/lib/tauri";
 import type { ModelDownload } from "@/lib/modelDownloads";
+import { E2E_NOW } from "./clock";
 
 type Args = Record<string, unknown>;
 type Handler = (args: Args) => unknown;
 
 const DAY = 24 * 60 * 60 * 1000;
-// A fixed clock keeps dates in screenshots stable.
-const NOW = Date.parse("2026-12-10T10:00:00+09:00");
+// Data is dated relative to the page clock that the Playwright runner fixes at E2E_NOW.
+const NOW = E2E_NOW;
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString();
 
 function recording(id: string, title: string, source: Recording["source_type"], ago: number, minutes: number): Recording {
@@ -245,6 +246,7 @@ export function createHandlers(): Record<string, Handler> {
     "plugin:opener|open_url": () => null,
     "plugin:process|restart": () => null,
     // `?update=1` in the page URL simulates a newer release.
+    "plugin:updater|download_and_install": () => null,
     "plugin:updater|check": () =>
       new URLSearchParams(location.search).has("update")
         ? { rid: 1, currentVersion: "0.7.1", version: "0.8.0", date: iso(-DAY), body: "Bug fixes", rawJson: {} }
@@ -282,7 +284,10 @@ export function installFakeBackend() {
         state.unhandled.push(cmd);
         throw new Error(`fake backend: no handler for ${cmd}`);
       }
-      return handler(args);
+      // Real IPC serializes every result. Cloning does the same here, so the UI never holds an
+      // object that a later handler mutates.
+      const result = handler(args);
+      return result === undefined ? result : structuredClone(result);
     },
     { shouldMockEvents: true },
   );

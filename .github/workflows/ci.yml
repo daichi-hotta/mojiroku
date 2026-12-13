@@ -81,7 +81,7 @@ jobs:
   # never runs the PR's own code. Fork PRs get a read-only token, so they are skipped.
   e2e-comment:
     needs: e2e
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.e2e.outputs.screenshots-url != '' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -97,8 +97,14 @@ jobs:
           RESULT: ${{ needs.e2e.result }}
         run: |
           marker='<!-- e2e-screenshots -->'
+          # Always rewrite the comment, so a failed run never leaves an older success in place.
+          if [ -n "$URL" ]; then
+            shots="[Screenshots of every screen, light and dark]($URL) (zip, kept 14 days)."
+          else
+            shots="No screenshots: the run stopped before taking any. See the e2e job log."
+          fi
           body="$marker
-          **Browser E2E:** $RESULT on \`${SHA:0:7}\`. [Screenshots of every screen, light and dark]($URL) (zip, kept 14 days)."
+          **Browser E2E:** $RESULT on \`${SHA:0:7}\`. $shots"
           id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" > /dev/null
