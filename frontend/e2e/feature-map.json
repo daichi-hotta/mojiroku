@@ -1,0 +1,473 @@
+{
+  "$comment": "Every screen and user action the browser E2E covers (Issue #172). features.e2e.ts turns each feature into one Playwright test: it opens the screen, runs the steps, and checks that each listed command reached the fake backend and that each expect selector is visible. Selectors use Playwright's selector syntax. Add a feature here when you add a user action; feature-map.test.ts checks that every screen and command named here exists.",
+  "screens": [
+    { "id": "home", "view": "home", "open": [] },
+    { "id": "meeting", "view": "meeting", "open": [{ "click": "role=navigation >> role=button[name=\"Meeting mode\"]" }] },
+    { "id": "recording", "view": "recording", "open": [{ "click": "role=button[name=/^Record with mic/]" }] },
+    { "id": "history", "view": "history", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
+    { "id": "detail", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-untranscribed", "view": "detail", "open": [{ "click": "role=button[name=\"Lecture audio 48 min\"]" }] },
+    { "id": "speakers", "view": "speakers", "open": [{ "click": "role=navigation >> role=button[name=\"Speaker library\"]" }] },
+    { "id": "integrations", "view": "integrations", "open": [{ "click": "role=navigation >> role=button[name=\"Integrations\"]" }] },
+    { "id": "settings", "view": "settings", "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }] },
+    { "id": "home-update", "view": "home", "url": "/?update=1", "open": [] },
+    {
+      "id": "digest",
+      "view": "digest",
+      "unreachable": "Development preview only: the link is shown when MOCK_PREVIEW (import.meta.env.DEV) is true, so release builds cannot open it."
+    }
+  ],
+  "features": [
+    {
+      "id": "home.start-meeting",
+      "screen": "home",
+      "action": "Start a meeting recording from the home card",
+      "steps": [{ "click": "main >> role=button[name=/Start meeting recording$/]" }],
+      "commands": ["check_system_audio_permission", "start_meeting_recording"],
+      "expect": ["role=heading[name=\"Recording meeting\"]"]
+    },
+    {
+      "id": "home.record-mic",
+      "screen": "home",
+      "action": "Start a microphone recording",
+      "steps": [{ "click": "role=button[name=/^Record with mic/]" }],
+      "commands": ["start_mic_recording"],
+      "expect": ["role=button[name=\"Stop & transcribe\"]"]
+    },
+    {
+      "id": "home.choose-file",
+      "screen": "home",
+      "action": "Pick an audio file and start transcribing it",
+      "steps": [{ "click": "role=button[name=/^Choose file/]" }],
+      "commands": ["plugin:dialog|open", "transcribe_file"]
+    },
+    {
+      "id": "home.toggle-diarize",
+      "screen": "home",
+      "action": "Turn speaker separation off",
+      "steps": [{ "click": "role=switch[name=\"Speaker separation\"]" }],
+      "commands": [],
+      "expect": ["role=switch[name=\"Speaker separation\"][checked=false]"]
+    },
+    {
+      "id": "home.toggle-record-only",
+      "screen": "home",
+      "action": "Turn on saving audio only",
+      "steps": [{ "click": "role=switch[name=\"Save audio only\"]" }],
+      "commands": [],
+      "expect": ["role=switch[name=\"Save audio only\"][checked=true]"]
+    },
+    {
+      "id": "home.open-recent",
+      "screen": "home",
+      "action": "Open a recording from the recent list",
+      "steps": [{ "click": "main >> role=button[name=/Weekly product sync/]" }],
+      "commands": ["get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync\"]"]
+    },
+    {
+      "id": "home.see-all",
+      "screen": "home",
+      "action": "Go from the recent list to the full history",
+      "steps": [{ "click": "role=button[name=\"See all\"]" }],
+      "commands": ["list_recording_rows"],
+      "expect": ["role=heading[name=\"History\"]"]
+    },
+    {
+      "id": "home.update-banner",
+      "screen": "home-update",
+      "action": "See that a newer version is available",
+      "steps": [],
+      "commands": ["plugin:updater|check"],
+      "expect": ["text=0.8.0"]
+    },
+    {
+      "id": "sidebar.new-recording",
+      "screen": "history",
+      "action": "Return to the home screen with New recording",
+      "steps": [{ "click": "role=button[name=\"New recording\"]" }],
+      "commands": [],
+      "expect": ["role=heading[name=\"New recording\"]"]
+    },
+    {
+      "id": "sidebar.collapse",
+      "screen": "home",
+      "action": "Collapse the sidebar",
+      "steps": [{ "click": "role=button[name=\"Collapse sidebar\"]" }],
+      "commands": [],
+      "expect": ["role=button[name=\"Expand sidebar\"]"]
+    },
+    {
+      "id": "sidebar.feedback",
+      "screen": "home",
+      "action": "Open the feedback form",
+      "steps": [{ "click": "role=button[name=\"Send feedback\"]" }],
+      "commands": ["plugin:opener|open_url"]
+    },
+    {
+      "id": "app.job-finished-toast",
+      "screen": "home",
+      "action": "See a toast when a background transcription finishes",
+      "steps": [
+        {
+          "emit": "job://update",
+          "payload": { "job_id": "job-9", "recording_id": "rec-2", "kind": "transcribe", "status": "done", "stage": null, "done": 1, "total": 1, "error": null }
+        }
+      ],
+      "commands": [],
+      "expect": ["text=Transcription complete"]
+    },
+    {
+      "id": "meeting.start",
+      "screen": "meeting",
+      "action": "Start a meeting recording",
+      "steps": [{ "click": "main >> role=button[name=\"Start meeting recording\"]" }],
+      "commands": ["check_system_audio_permission", "start_meeting_recording"],
+      "expect": ["role=button[name=\"Stop & save\"]"]
+    },
+    {
+      "id": "meeting.live-caption",
+      "screen": "meeting",
+      "action": "See live captions while recording",
+      "steps": [
+        { "click": "main >> role=button[name=\"Start meeting recording\"]" },
+        { "emit": "meeting://live", "payload": { "session_id": "s1", "lines": [{ "id": 1, "text": "Hello from the meeting", "committed": true }] } }
+      ],
+      "commands": ["start_meeting_recording"],
+      "expect": ["text=Hello from the meeting"]
+    },
+    {
+      "id": "meeting.stop",
+      "screen": "meeting",
+      "action": "Stop and save a meeting",
+      "steps": [
+        { "click": "main >> role=button[name=\"Start meeting recording\"]" },
+        { "click": "role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["stop_meeting_recording"]
+    },
+    {
+      "id": "meeting.discard",
+      "screen": "meeting",
+      "action": "Discard a meeting recording",
+      "steps": [
+        { "click": "main >> role=button[name=\"Start meeting recording\"]" },
+        { "click": "main >> role=button[name=\"Discard\"]" },
+        { "click": "role=dialog >> role=button[name=\"Discard\"]" }
+      ],
+      "commands": ["cancel_meeting_recording"]
+    },
+    {
+      "id": "recording.stop",
+      "screen": "recording",
+      "action": "Stop a mic recording and transcribe it",
+      "steps": [{ "click": "role=button[name=\"Stop & transcribe\"]" }],
+      "commands": ["stop_mic_recording"]
+    },
+    {
+      "id": "recording.discard",
+      "screen": "recording",
+      "action": "Discard a mic recording",
+      "steps": [
+        { "click": "main >> role=button[name=\"Discard\"]" },
+        { "click": "role=dialog >> role=button[name=\"Discard\"]" }
+      ],
+      "commands": ["cancel_mic_recording"],
+      "expect": ["role=heading[name=\"New recording\"]"]
+    },
+    {
+      "id": "history.search",
+      "screen": "history",
+      "action": "Search all transcripts",
+      "steps": [{ "fill": "role=textbox[name=\"Search all transcripts…\"]", "value": "checklist" }],
+      "commands": ["search_recordings"],
+      "expect": ["text=1 match"]
+    },
+    {
+      "id": "history.filter-summary",
+      "screen": "history",
+      "action": "Show only recordings with a summary",
+      "steps": [{ "click": "main >> role=button[name=\"Has summary\"]" }],
+      "commands": [],
+      "expect": ["text=1 item"]
+    },
+    {
+      "id": "history.rename",
+      "screen": "history",
+      "action": "Rename a recording from the list",
+      "steps": [
+        { "click": "main >> role=button[name=\"Rename\"] >> nth=0" },
+        { "fill": "main >> role=textbox >> nth=1", "value": "Renamed sync" },
+        { "click": "main >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["rename_recording"],
+      "expect": ["main >> text=Renamed sync"]
+    },
+    {
+      "id": "history.delete",
+      "screen": "history",
+      "action": "Delete a recording from the list",
+      "steps": [
+        { "click": "main >> role=button[name=\"Delete\"] >> nth=0" },
+        { "click": "role=dialog >> role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_recording"],
+      "expect": ["text=2 items"]
+    },
+    {
+      "id": "history.open",
+      "screen": "history",
+      "action": "Open a recording from the list",
+      "steps": [{ "click": "main >> role=button[name=\"Interview notes\"]" }],
+      "commands": ["get_recording"],
+      "expect": ["role=heading[name=\"Interview notes\"]"]
+    },
+    {
+      "id": "detail.rename",
+      "screen": "detail",
+      "action": "Rename the recording",
+      "steps": [
+        { "click": "main >> role=button[name=\"Rename\"]" },
+        { "fill": "main >> role=textbox >> nth=0", "value": "Renamed sync" },
+        { "click": "main >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["rename_recording"],
+      "expect": ["role=heading[name=\"Renamed sync\"]"]
+    },
+    {
+      "id": "detail.generate-title",
+      "screen": "detail",
+      "action": "Generate a title from the transcript",
+      "steps": [{ "click": "role=button[name=\"Generate a title from the transcript\"]" }],
+      "commands": ["generate_title"],
+      "expect": ["role=heading[name=\"Generated title\"]"]
+    },
+    {
+      "id": "detail.delete",
+      "screen": "detail",
+      "action": "Delete the recording",
+      "steps": [
+        { "click": "main >> role=button[name=\"Delete\"] >> nth=0" },
+        { "click": "role=dialog >> role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_recording"]
+    },
+    {
+      "id": "detail.export-markdown",
+      "screen": "detail",
+      "action": "Export the transcript as a .md file",
+      "steps": [
+        { "click": "role=button[name=\"Share\"]" },
+        { "click": "role=button[name=\".md\"]" }
+      ],
+      "commands": ["export_text_file"]
+    },
+    {
+      "id": "detail.open-in-ai",
+      "screen": "detail",
+      "action": "Open the transcript in Claude",
+      "steps": [
+        { "click": "role=button[name=\"Share\"]" },
+        { "click": "role=button[name=\"Open in Claude\"]" }
+      ],
+      "commands": ["plugin:opener|open_url"]
+    },
+    {
+      "id": "detail.regenerate-summary",
+      "screen": "detail",
+      "action": "Regenerate the summary",
+      "steps": [
+        { "click": "main >> role=button[name=\"Regenerate\"]" },
+        { "click": "role=dialog >> role=button[name=\"Regenerate\"]" }
+      ],
+      "commands": ["summarize"]
+    },
+    {
+      "id": "detail.create-minutes",
+      "screen": "detail",
+      "action": "Create minutes with AI",
+      "steps": [{ "click": "role=button[name=\"Create minutes\"]" }],
+      "commands": ["summarize"]
+    },
+    {
+      "id": "detail.live-transcript",
+      "screen": "detail",
+      "action": "Show the saved live transcript",
+      "steps": [{ "click": "role=button[name=\"Live transcript\"]" }],
+      "commands": ["list_live_captions"]
+    },
+    {
+      "id": "detail.live-translations",
+      "screen": "detail",
+      "action": "Show the saved live translations",
+      "steps": [{ "click": "role=button[name=\"Live translations\"]" }],
+      "commands": ["list_live_translations"]
+    },
+    {
+      "id": "detail.find",
+      "screen": "detail",
+      "action": "Find a word in the transcript",
+      "steps": [
+        { "click": "role=button[name=\"Find in transcript\"]" },
+        { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "Friday" }
+      ],
+      "commands": [],
+      "expect": ["role=button[name=\"Next match\"]"]
+    },
+    {
+      "id": "detail.rename-speaker",
+      "screen": "detail",
+      "action": "Rename a speaker in this recording",
+      "steps": [
+        { "click": "main >> role=complementary >> role=button[name=\"SPEAKER_01\"]" },
+        { "fill": "main >> role=complementary >> role=textbox", "value": "Sam", "press": "Enter" }
+      ],
+      "commands": ["rename_speaker"]
+    },
+    {
+      "id": "detail.link-speaker",
+      "screen": "detail",
+      "action": "Link a speaker to a person in the speaker library",
+      "steps": [
+        { "click": "main >> role=complementary >> role=button[name=\"Link\"] >> nth=1" },
+        { "click": "main >> role=complementary >> role=listitem >> nth=1 >> role=button[name=\"Alex\"]" }
+      ],
+      "commands": ["link_speaker"]
+    },
+    {
+      "id": "detail.register-speaker",
+      "screen": "detail",
+      "action": "Register a new person and link the speaker",
+      "steps": [
+        { "click": "main >> role=complementary >> role=button[name=\"Link\"] >> nth=1" },
+        { "fill": "role=textbox[name=\"Register a new name\"]", "value": "Sam" },
+        { "click": "role=button[name=\"Register and link\"]" }
+      ],
+      "commands": ["add_speaker_to_library", "link_speaker"]
+    },
+    {
+      "id": "detail.segment-speaker",
+      "screen": "detail",
+      "action": "Change the speaker of one transcript line",
+      "steps": [
+        { "click": "main >> li:has-text(\"QA can run\") >> role=button" },
+        { "click": "role=dialog >> role=button[name=\"Alex\"]" }
+      ],
+      "commands": ["set_segment_speaker"]
+    },
+    {
+      "id": "detail.redetect-speakers",
+      "screen": "detail",
+      "action": "Run speaker separation again",
+      "steps": [{ "click": "role=button[name=\"Redetect speakers\"]" }],
+      "commands": ["diarize_recording"]
+    },
+    {
+      "id": "detail.transcribe",
+      "screen": "detail-untranscribed",
+      "action": "Transcribe a recording saved as audio only",
+      "steps": [{ "click": "main >> role=button[name=/^Transcribe/] >> nth=0" }],
+      "commands": ["transcribe_recording"]
+    },
+    {
+      "id": "speakers.add",
+      "screen": "speakers",
+      "action": "Add a person to the speaker library",
+      "steps": [
+        { "fill": "role=textbox[name=/Type a name to add/]", "value": "Sam" },
+        { "click": "role=button[name=\"Add\"]" }
+      ],
+      "commands": ["add_speaker_to_library"],
+      "expect": ["main >> role=button[name=\"Sam\"]"]
+    },
+    {
+      "id": "speakers.rename",
+      "screen": "speakers",
+      "action": "Rename a person in the speaker library",
+      "steps": [
+        { "click": "main >> role=button[name=\"Alex\"]" },
+        { "fill": "main >> role=textbox >> nth=1", "value": "Alexandra", "press": "Enter" }
+      ],
+      "commands": ["rename_speaker_library"],
+      "expect": ["main >> role=button[name=\"Alexandra\"]"]
+    },
+    {
+      "id": "speakers.delete",
+      "screen": "speakers",
+      "action": "Delete a person from the speaker library",
+      "steps": [
+        { "click": "main >> role=button[name=\"Delete\"]" },
+        { "click": "main >> role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_speaker_library"]
+    },
+    {
+      "id": "integrations.connect-google",
+      "screen": "integrations",
+      "action": "Connect Google Calendar",
+      "steps": [{ "click": "role=button[name=\"Connect Google\"]" }],
+      "commands": ["oauth_connect"]
+    },
+    {
+      "id": "integrations.connect-notion",
+      "screen": "integrations",
+      "action": "Connect Notion",
+      "steps": [{ "click": "role=button[name=\"Connect Notion\"]" }],
+      "commands": ["oauth_connect"]
+    },
+    {
+      "id": "integrations.connect-slack",
+      "screen": "integrations",
+      "action": "Connect Slack",
+      "steps": [{ "click": "role=button[name=\"Connect Slack\"]" }],
+      "commands": ["oauth_connect"]
+    },
+    {
+      "id": "settings.transcription-model",
+      "screen": "settings",
+      "action": "Choose the model for recordings and files",
+      "steps": [{ "select": "role=combobox[name=\"Model for recordings and files\"]", "value": "ggml-large-v3-q5_0.bin" }],
+      "commands": ["set_settings"]
+    },
+    {
+      "id": "settings.summary-model",
+      "screen": "settings",
+      "action": "Choose the model for summaries",
+      "steps": [{ "select": "role=combobox[name=\"Model for summaries\"]", "value": "Qwen3.5-4B-Q4_K_M.gguf" }],
+      "commands": ["set_settings"]
+    },
+    {
+      "id": "settings.cloud-engine",
+      "screen": "settings",
+      "action": "Switch summaries to the cloud with your own API key",
+      "steps": [
+        { "click": "role=button[name=/^Cloud \\(BYOK\\)/]" },
+        { "fill": "role=textbox[name=\"sk-ant-••••\"]", "value": "sk-ant-test" },
+        { "click": "main >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["set_settings", "set_secret"]
+    },
+    {
+      "id": "settings.app-language",
+      "screen": "settings",
+      "action": "Switch the app language to Japanese",
+      "steps": [{ "select": "role=combobox[name=\"App language\"]", "value": "ja" }],
+      "commands": ["set_settings"],
+      "expect": ["role=navigation >> role=button[name=\"履歴\"]"]
+    },
+    {
+      "id": "settings.transcription-language",
+      "screen": "settings",
+      "action": "Choose the transcription language",
+      "steps": [{ "select": "role=combobox[name=\"Transcription language\"]", "value": "mixed" }],
+      "commands": ["set_settings"]
+    },
+    {
+      "id": "settings.auto-record-prompt",
+      "screen": "settings",
+      "action": "Turn on the prompt to record when a meeting starts",
+      "steps": [{ "click": "role=switch[name=\"Prompt to record when a meeting starts\"]" }],
+      "commands": ["set_settings"]
+    }
+  ]
+}

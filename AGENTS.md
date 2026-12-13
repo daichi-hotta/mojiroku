@@ -119,6 +119,7 @@ npm --prefix frontend run build   # tsc + vite → frontend/dist
 bash scripts/build-sidecar.sh     # ★ cargo build の前に必要（下記）
 cargo build --workspace
 cargo test --workspace
+npm --prefix frontend run e2e     # ブラウザ E2E（偽バックエンドで全画面を Chromium で操作。初回は npx --prefix frontend playwright install chromium）
 cargo run --release -p mojiroku-core --example transcribe_cli -- <audio> <models_dir>
 ```
 
@@ -239,6 +240,10 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
   あること、ワークフローに `pull_request_target` が無いこと、`runs-on` が GitHub ホストの
   ラベルそのもの（式はレビュー用ワークフローの 1 つだけ許可）であること、action が
   コミット SHA（docker イメージは digest）で固定されていること。
+- **画面や操作を足したら `frontend/e2e/feature-map.json` にも足す。** 地図の機能ごとに Playwright の
+  テストが 1 本でき、偽のバックエンド（`frontend/e2e/fake-backend.ts`）を相手に Tauri なしで動く
+  （Issue #172）。`invoke` するコマンドを増やしたら偽のバックエンドにも応答を足す。足さないと
+  `npm test` が落ちる。メニューバー・通知・マイクのようなブラウザから届かない部分は対象外。
 
 ## 現在地と次
 
