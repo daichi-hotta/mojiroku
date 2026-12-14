@@ -1,0 +1,30 @@
+{
+  "trusted_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+  "writer_permissions": ["admin", "maintain", "write"],
+  "labels": {
+    "auto": "agent:auto",
+    "blocked": "agent:blocked",
+    "needs_device": "needs-device"
+  },
+  "branch_prefix": "agent/issue-",
+  "max_fix_attempts": 3,
+  "max_changed_lines": 300,
+  "protected_paths": [
+    ".github/",
+    ".claude/",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "scripts/agent/",
+    "scripts/ci/",
+    "scripts/build-sidecar.sh",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/entitlements.plist",
+    "src-tauri/capabilities/",
+    "crates/mojiroku-core/src/models/",
+    "landing/",
+    "workers/",
+    "LICENSE",
+    "NOTICE",
+    "CLA.md"
+  ]
+}

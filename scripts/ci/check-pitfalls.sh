@@ -59,7 +59,10 @@ strip_comments() { sed -E 's/(^|[[:space:]])#.*$//' "$1"; }
 runs_on_allowlist=(
   "\${{ github.event.repository.private && fromJSON(vars.REVIEW_RUNS_ON || '\"ubuntu-latest\"') || 'ubuntu-latest' }}"
 )
-workflows=(.github/workflows/*.yml .github/workflows/*.yaml)
+# Local composite actions (.github/actions/) run inside those workflows, so the same rules apply.
+shopt -s globstar nullglob
+workflows=(.github/workflows/*.yml .github/workflows/*.yaml .github/actions/**/action.yml .github/actions/**/action.yaml)
+shopt -u globstar nullglob
 for wf in "${workflows[@]}"; do
   [ -f "$wf" ] || continue
   code=$(strip_comments "$wf")
