@@ -240,6 +240,14 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
   あること、ワークフローに `pull_request_target` が無いこと、`runs-on` が GitHub ホストの
   ラベルそのもの（式はレビュー用ワークフローの 1 つだけ許可）であること、action が
   コミット SHA（docker イメージは digest）で固定されていること。
+- **Issue エージェント（`.github/workflows/agent.yml`、Issue #173）。** 協力者（OWNER / MEMBER /
+  COLLABORATOR）が書いた Issue に `agent:auto` が付くと、Claude が実装して `agent/issue-<番号>` から
+  `develop` への PR を作る。付けられるのは書き込み権限のある人か、新しい Issue を読む triage ジョブで、
+  実機が要るものには `needs-device` を付けて動かさない。CI が落ちると 3 回まで直し、それでも落ちれば
+  `agent:blocked` を付けて人に戻す。誰の文章を読ませるかは `scripts/agent/gate.py` と `context.py` が
+  決め、テストがある。触らせない場所（`protected_paths`）と差分の上限は `scripts/agent/policy.json` にあり、
+  実行のたびに `scripts/agent/check_diff.py` が確かめて、破れば止める。
+  Issue のイベントは `main` のワークフローを動かすので、変更は `main` に入ってから効く。
 - **画面や操作を足したら `frontend/e2e/feature-map.json` にも足す。** 地図の機能ごとに Playwright の
   テストが 1 本でき、偽のバックエンド（`frontend/e2e/fake-backend.ts`）を相手に Tauri なしで動く
   （Issue #172）。`invoke` するコマンドを増やしたら偽のバックエンドにも応答を足す。足さないと
