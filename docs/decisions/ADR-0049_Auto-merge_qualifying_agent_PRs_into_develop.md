@@ -52,8 +52,10 @@ successful run of either on an agent branch starts the `merge` job. The job chec
 that later runs edit. Rows that are still running show as waiting; the second of CI and the
 review to finish does the merge. A review that fails or times out also runs the job, so its
 row turns into a fail instead of waiting forever. Only one merge job runs at a time in the
-repository, and it fetches `develop` again just before merging, so two agent PRs cannot both
-merge onto a `develop` that neither was tested with.
+repository, and it fetches `develop` again just before each merge, so two agent PRs cannot both
+merge onto a `develop` that neither was tested with. GitHub keeps one waiting run per
+concurrency group and cancels the older one, so each run checks every open agent PR, not only
+the one that started it.
 
 The merge is a merge commit (`--no-ff` in `docs/CONTRIBUTING.md`) through
 `PUT /pulls/{n}/merge` with the checked commit's SHA, so a push after the check makes the
@@ -73,8 +75,9 @@ opens and pushes agent PRs, so the review allows `claude[bot]` on agent branches
 
 ### A ruleset on develop
 
-A `develop` ruleset requires the six checks, so the gate cannot merge a PR whose checks are
-red, even if its own rules had a bug. It does not require up-to-date branches; the gate checks
+A `develop` ruleset is to require the six checks, so the gate cannot merge a PR whose checks are
+red, even if its own rules had a bug. It is a repository setting, not a file, so it is applied
+separately after this ADR merges and checked under Settings, Rules; #174 stays open until it is. It does not require up-to-date branches; the gate checks
 that itself. Repository admins can bypass it, so Daichi's own direct pushes to `develop`
 (CONTRIBUTING allows small README fixes) keep working.
 
@@ -97,8 +100,8 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
 ## Consequences
 
 - Until `agent.yml` reaches `main`, nothing merges by itself: `workflow_run` runs `main`'s copy.
-- Each agent push costs one more Claude review (about $1 to $3 of subscription usage), at most
-  4 per issue (the PR plus 3 fix attempts).
+- Every push to an agent branch costs one more Claude review (about $1 to $3 of subscription
+  usage): the PR, each fix attempt (at most 3), and each Update branch or other manual push.
 - The change to `claude-code-review.yml` should also go to `daichi-hotta/ci-workflows`, where
   it has no effect because that repository's callers have no agent branches.
 - A review finding on an agent PR is not fixed automatically; the gate fails and a person takes

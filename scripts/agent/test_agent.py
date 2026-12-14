@@ -270,9 +270,12 @@ class MergeGateTest(unittest.TestCase):
     def test_an_old_thumbs_up_or_listed_findings_do_not_pass(self):
         self.assertEqual(failed(evaluate(thumbs=[thumb(at="2026-12-14T06:00:00Z")])), ["Claude review"])
         for text in ("2 new finding(s) (P0 0 · P1 1 · P2 1).", "no new findings.\n\nEarlier findings still open on this PR: 1.",
-                     "no new findings.\n\n**Findings outside the diff**"):
+                     "no new findings.\n\nProse.\n\n**Findings outside the diff**\n\n<!-- claude-review:unplaced [] -->",
+                     f"1 new finding(s).\n\nCommit `{SHA[:7]}`: no new findings."):
             self.assertEqual(failed(evaluate(comments=[summary(text=text)])), ["Claude review"], text)
-        prose = "no new findings.\n\nThe earlier gap is no longer still open, and no new finding(s) remain."
+        # Claude's prose comes after the generated lines and may quote them.
+        prose = ("no new findings.\n\nThe earlier gap is no longer still open, and no new finding(s) remain.\n"
+                 "Earlier findings still open on this PR: none, and **Findings outside the diff** is empty.")
         self.assertEqual(failed(evaluate(comments=[summary(text=prose)])), [])
 
     def test_a_failed_review_fails_the_review_rows(self):

@@ -27,11 +27,11 @@
 # run per group, so if a third run queues, the older waiting one is cancelled. Remove and add
 # agent:auto again to retry an issue whose run was cancelled.
 #
-# Merging (Issue #174, ADR-0049). When CI or the Claude review passes on an agent PR, the merge
-# job runs scripts/agent/merge_gate.py, which checks every rule of the ADR and posts them as one
-# table on the PR. The PR merges into develop, never main, only when every rule holds; the merge
-# names the checked commit, so a later push cannot slip in. The issue stays open for a person to
-# check the acceptance criteria. Setting the repository variable AGENT_AUTO_MERGE to off stops
+# Merging (Issue #174, ADR-0049). When CI or the Claude review finishes on an agent PR, the merge
+# job runs scripts/agent/merge_gate.py, which checks every rule of the ADR for each open agent PR
+# and posts them as one table on that PR. A PR merges into develop, never main, only when every
+# rule holds; the merge names the checked commit, so a later push cannot slip in. The issue stays
+# open for a person to check the acceptance criteria. Setting the repository variable AGENT_AUTO_MERGE to off stops
 # all merges at once; the table is still posted.
 #
 # Manual runs (workflow_dispatch, which GitHub offers only for workflows on main) default to a dry
@@ -381,10 +381,10 @@ jobs:
     needs: gate
     if: needs.gate.outputs.action == 'merge'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # One gate at a time for the whole repository, so a second run reads develop after the first
-    # one's merge (and finds no open PR when CI and the review of the same PR finish together).
-    # GitHub keeps one waiting run per group; a cancelled one is redone by the next CI or review.
+    timeout-minutes: 15
+    # One gate at a time for the whole repository, so a run reads develop after the previous
+    # run's merge. GitHub keeps only one waiting run per group and cancels the older one, so each
+    # run checks every open agent PR, not only the one that started it.
     concurrency:
       group: agent-merge
       cancel-in-progress: false
@@ -395,9 +395,6 @@ jobs:
       checks: read
       actions: write # start CI on develop: a merge made with GITHUB_TOKEN triggers no push run
     env:
-      ISSUE: ${{ needs.gate.outputs.issue }}
-      BRANCH: agent/issue-${{ needs.gate.outputs.issue }}
-      SHA: ${{ github.event.workflow_run.head_sha }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       SWITCH: ${{ vars.AGENT_AUTO_MERGE }}
@@ -407,47 +404,48 @@ jobs:
         with:
           ref: develop
           fetch-depth: 0
-      - name: Check the policy, merge, and report on the PR
+      - name: Check every open agent PR, merge, and report on each
         shell: bash
         run: |
           set -euo pipefail
-          git fetch -q origin "$SHA"
-          out=$(python3 scripts/agent/merge_gate.py "$ISSUE" "$SHA" "$RUNNER_TEMP/report.md")
+          dir="$RUNNER_TEMP/gate"
+          mkdir -p "$dir"
+          out=$(python3 scripts/agent/merge_gate.py "$dir")
           echo "$out"
-          decision=$(sed -n 's/^decision=//p' <<<"$out")
-          pr=$(sed -n 's/^pr=//p' <<<"$out")
-          [ -n "$pr" ] || exit 0
-          report="$RUNNER_TEMP/report.md"
           # Everything after a successful merge only warns on error, so the report and the CI run
           # on develop are not lost to one failed call.
           warn() { echo "::warning::$1"; }
           merge_failed=
-          if [ "$decision" = merge ] && [ "$SWITCH" = off ]; then
-            printf '\n**Not merged:** the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
-          elif [ "$decision" = merge ] && ! { git fetch -q origin develop && git merge-base --is-ancestor origin/develop "$SHA"; }; then
-            # A person can push to develop while the gate runs; the merge would then be untested.
-            printf '\n**Not merged:** develop moved during the check. Press Update branch to check again.\n' >> "$report"
-          elif [ "$decision" = merge ]; then
-            if err=$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=merge -f sha="$SHA" 2>&1); then
-              printf '\n**Merged into develop.**\n' >> "$report"
-              gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null \
-                || warn "Could not start CI on develop"
-              gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-                -f body="**Agent:** #$pr passed every rule of ADR-0049 and was merged into develop. The issue stays open until a person checks the acceptance criteria." > /dev/null \
-                || warn "Could not comment on #$ISSUE"
-              gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" > /dev/null || warn "Could not delete $BRANCH"
-            else
-              printf '\n**The merge failed:** %s\n' "$err" >> "$report"
-              merge_failed=1
+          while read -r pr issue sha decision; do
+            [ -n "$pr" ] || continue
+            report="$dir/$pr.md"
+            if [ "$decision" = merge ] && [ "$SWITCH" = off ]; then
+              printf '\n**Not merged:** the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
+            elif [ "$decision" = merge ] && ! { git fetch -q origin develop && git merge-base --is-ancestor origin/develop "$sha"; }; then
+              # develop moved since the check (a person's push, or this run's earlier merge).
+              printf '\n**Not merged:** develop moved during the check. Press Update branch to check again.\n' >> "$report"
+            elif [ "$decision" = merge ]; then
+              if err=$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=merge -f sha="$sha" 2>&1); then
+                printf '\n**Merged into develop.**\n' >> "$report"
+                gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null \
+                  || warn "Could not start CI on develop"
+                gh api -X POST "repos/$REPO/issues/$issue/comments" \
+                  -f body="**Agent:** #$pr passed every rule of ADR-0049 and was merged into develop. The issue stays open until a person checks the acceptance criteria." > /dev/null \
+                  || warn "Could not comment on #$issue"
+                gh api -X DELETE "repos/$REPO/git/refs/heads/agent/issue-$issue" > /dev/null || warn "Could not delete agent/issue-$issue"
+              else
+                printf '\n**The merge failed:** %s\n' "$err" >> "$report"
+                merge_failed=1
+              fi
             fi
-          fi
-          # One comment per PR, edited on every run, so CI and the review do not each add one.
-          id=$(gh api "repos/$REPO/issues/$pr/comments?per_page=100" --paginate \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- agent:merge-gate -->"))) | .id' | head -n1) || id=
-          cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$(cat "$report")" > /dev/null || warn "Could not update the report"
-          else
-            gh api -X POST "repos/$REPO/issues/$pr/comments" -f body="$(cat "$report")" > /dev/null || warn "Could not post the report"
-          fi
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+            # One comment per PR, edited only when it changes, so the runs do not add more.
+            id=$(gh api "repos/$REPO/issues/$pr/comments?per_page=100" --paginate \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- agent:merge-gate -->"))) | .id' | head -n1) || id=
+            if [ -z "$id" ]; then
+              gh api -X POST "repos/$REPO/issues/$pr/comments" -f body="$(cat "$report")" > /dev/null || warn "Could not post the report on #$pr"
+            elif [ "$(gh api "repos/$REPO/issues/comments/$id" --jq .body || true)" != "$(cat "$report")" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$(cat "$report")" > /dev/null || warn "Could not update the report on #$pr"
+            fi
+          done <<<"$out"
           [ -z "$merge_failed" ]

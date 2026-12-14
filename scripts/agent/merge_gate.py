@@ -5,10 +5,10 @@ Each row of the policy (ADR-0049) gives ok, wait or fail. The PR merges only whe
 ok; a wait means a check or the review of the head commit has not finished yet, and a fail needs
 a person. Python 3.10+, standard library only. Unit tests: test_agent.py.
 
-Usage: merge_gate.py <issue> <head-sha> <report.md>   (run inside the repository, with the agent
-branch fetched as origin/agent/issue-N and develop as origin/develop)
+Usage: merge_gate.py <report-dir>   (run inside the repository, with develop as origin/develop)
 
-Prints `key=value` lines for $GITHUB_OUTPUT: decision (merge, wait or fail) and pr.
+Checks every open agent PR. For each it writes <report-dir>/<pr>.md and prints one line:
+`<pr> <issue> <head-sha> <decision>`, where decision is merge, wait or fail.
 """
 
 import json
@@ -77,6 +77,23 @@ def check_rows(runs: list[dict]) -> list[tuple[str, str, str]]:
     return rows
 
 
+def review_is_clean(body: str, sha: str) -> bool:
+    """Read only what the review job generates, never Claude's own prose in the same comment.
+
+    The first line starting "Commit `" is the job's count line, written before the prose, and the
+    next non-empty line is the job's "Earlier findings still open" line when there is one. The
+    job escapes "<!--" in Claude's text, so the unplaced-findings marker can only be its own.
+    """
+    lines = body.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.startswith("Commit `")), None)
+    if first is None or lines[first] != f"Commit `{sha[:7]}`: no new findings.":
+        return False
+    following = next((line for line in lines[first + 1:] if line.strip()), "")
+    if following.startswith("Earlier findings still open on this PR:"):
+        return False
+    return "<!-- claude-review:unplaced " not in body
+
+
 def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[dict]) -> tuple[str, str, str]:
     """No open finding from the Claude review of the head commit.
 
@@ -94,10 +111,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
                     and SUMMARY_MARK in (c.get("body") or "")), None)
     if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
         return ("Claude review", WAIT, f"no review of {sha[:7]} yet")
-    # Only the lines the review job generates, not Claude's own prose in the same comment.
-    body = summary["body"]
-    clean = f"Commit `{sha[:7]}`: no new findings." in body
-    if not clean or "Earlier findings still open on this PR:" in body or "**Findings outside the diff**" in body:
+    if not review_is_clean(summary["body"], sha):
         return ("Claude review", FAIL, "findings are open")
     if not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"] for t in thumbs):
         return ("Claude review", FAIL, "no 👍 from the review of this commit (notes or blocked tools)")
@@ -153,26 +167,34 @@ def report(rows: list[tuple[str, str, str]], sha: str, verdict: str) -> str:
     return "\n".join(lines)
 
 
+def git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], capture_output=True, text=True)
+
+
 def main() -> None:
-    number, sha, out = int(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+    """Check every open agent PR, not only the one whose run started this job.
+
+    GitHub keeps one waiting run per concurrency group and cancels the older one, so a run for
+    another PR may never happen. Checking them all means the run that replaced it covers it.
+    """
+    out_dir = Path(sys.argv[1])
     repo = os.environ["GITHUB_REPOSITORY"]
     look = Lookups(repo)
-    branch = f"{POLICY['branch_prefix']}{number}"
-    prs = look.open_prs(branch)
-    if len(prs) != 1:
-        print("decision=none\npr=")
-        print(f"merge gate: {len(prs)} open PRs from {branch}", file=sys.stderr)
-        return
-    pr = prs[0]
-    numstat = subprocess.run(["git", "diff", "--numstat", "-z", "-M", f"origin/develop...{sha}"],
-                             check=True, capture_output=True, text=True).stdout
-    up_to_date = subprocess.run(["git", "merge-base", "--is-ancestor", "origin/develop", sha]).returncode == 0
-    rows = evaluate(pr, look.issue(number), sha, look.check_runs(sha), look.comments(pr["number"]),
-                    look.thumbs_up(pr["number"]), numstat, repo, up_to_date)
-    verdict = decision(rows)
-    out.write_text(report(rows, sha, verdict), encoding="utf-8")
-    print(f"decision={verdict}\npr={pr['number']}")
-    print(f"merge gate: {verdict} for #{pr['number']}", file=sys.stderr)
+    for pr in look._pages(f"repos/{repo}/pulls?state=open"):
+        match = gate.BRANCH.match(pr["head"]["ref"])
+        if not match or (pr["head"].get("repo") or {}).get("full_name") != repo:
+            continue
+        number, sha = int(match.group(1)), pr["head"]["sha"]
+        git("fetch", "-q", "origin", sha).check_returncode()
+        numstat = git("diff", "--numstat", "-z", "-M", f"origin/develop...{sha}")
+        numstat.check_returncode()
+        up_to_date = git("merge-base", "--is-ancestor", "origin/develop", sha).returncode == 0
+        rows = evaluate(pr, look.issue(number), sha, look.check_runs(sha), look.comments(pr["number"]),
+                        look.thumbs_up(pr["number"]), numstat.stdout, repo, up_to_date)
+        verdict = decision(rows)
+        (out_dir / f"{pr['number']}.md").write_text(report(rows, sha, verdict), encoding="utf-8")
+        print(pr["number"], number, sha, verdict)
+        print(f"merge gate: {verdict} for #{pr['number']} ({sha[:7]})", file=sys.stderr)
 
 
 if __name__ == "__main__":
