@@ -4,7 +4,7 @@ Only text written by trusted people may reach the agent, because mojiroku is pub
 body is a prompt. The rules live here, not in workflow expressions, so they are unit tested
 (`python3 -m unittest discover -s scripts/agent`). Python 3.10+, standard library only.
 
-Prints `key=value` lines for $GITHUB_OUTPUT: action (none, triage, implement, fix, block,
+Prints `key=value` lines for $GITHUB_OUTPUT: action (none, triage, implement, fix, block, merge,
 dry-run), issue, attempt and reason.
 """
 
@@ -119,9 +119,17 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
             return result("none", "not an agent branch")
         if (run.get("head_repository") or {}).get("full_name") != event["repository"]["full_name"]:
             return result("none", "the branch is in a fork")
-        if run.get("event") != "pull_request" or run.get("conclusion") != "failure":
-            return result("none", f"CI {run.get('event')} run ended {run.get('conclusion')}")
+        name, conclusion = run.get("name"), run.get("conclusion")
+        if run.get("event") != "pull_request":
+            return result("none", f"{name} {run.get('event')} run")
         number = int(match.group(1))
+        if conclusion == "success":
+            # Either CI or the Claude review finished; merge_gate.py checks both (Issue #174).
+            if problem := issue_problem(look.issue(number)):
+                return result("none", problem, number)
+            return result("merge", f"{name} passed on the agent's PR", number)
+        if conclusion != "failure" or name != "CI":
+            return result("none", f"{name} ended {conclusion}", number)
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
         done = fix_attempts(look.comments(number))

@@ -1,6 +1,6 @@
 # Claude reviews a same-repository PR when it opens, leaves draft or is reopened, not on every
-# push. To review a later push, turn the PR back to draft and mark it ready again. A PR labelled
-# skip-review gets no review. It is the only AI review since the Codex subscription ended on
+# push (agent PRs excepted, see Design). To review a later push, turn the PR back to draft and
+# mark it ready again. A PR labelled skip-review gets no review. It is the only AI review since the Codex subscription ended on
 # 2026-12-07.
 #
 # A full copy of the job in daichi-hotta/ci-workflows (.github/workflows/claude-code-review.yml).
@@ -71,6 +71,11 @@
 #     A run costs about $1 to $3 of subscription usage, and the callers' PRs took about 335
 #     commits in the two weeks before. To review a later push, turn the PR back to draft and mark
 #     it ready again. A PR labelled skip-review is skipped by the job-level if.
+#   - Agent PRs (head branch agent/issue-N, mojiroku#174) are also reviewed on every push, because
+#     the merge gate needs a review of the exact commit it merges and the agent's fix runs push
+#     without a person to toggle draft. Other PRs' pushes start a run whose job is skipped; it gets
+#     its own concurrency group, so it cannot cancel a review in progress. The change has no
+#     effect in a repository without agent branches, so ci-workflows can take it unchanged.
 #
 # Constraints kept from the earlier setup:
 #   - Fork PRs are skipped with a job-level `if:` (a skipped job reports success, so this
@@ -84,13 +89,13 @@ name: Claude Code Review
 
 on:
   pull_request:
-    types: [opened, ready_for_review, reopened]
+    types: [opened, ready_for_review, reopened, synchronize]
 
 # Marking the PR ready again cancels its review still running. A manual re-run gets its own group,
 # so an outdated re-run cannot cancel the current review; it then skips itself (see the context
 # step).
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
+  group: claude-review-${{ github.event.pull_request.number }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}${{ github.event.action == 'synchronize' && !startsWith(github.event.pull_request.head.ref, 'agent/issue-') && format('-skip-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -99,6 +104,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
       && !github.event.pull_request.draft
       && !contains(github.event.pull_request.labels.*.name, 'skip-review')
+      && (github.event.action != 'synchronize' || startsWith(github.event.pull_request.head.ref, 'agent/issue-'))
     runs-on: ${{ github.event.repository.private && fromJSON(vars.REVIEW_RUNS_ON || '"ubuntu-latest"') || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:

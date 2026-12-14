@@ -71,3 +71,4 @@
 - [ADR-0046: Cancel running jobs cooperatively](ADR-0046_Cancel_running_jobs_cooperatively.md)
 - [ADR-0047: Auto-title recordings locally after transcription](ADR-0047_Auto-title_recordings_locally_after_transcription.md)
 - [ADR-0048: Save the live transcript next to the final transcript](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md)
+- [ADR-0049: Auto-merge qualifying agent PRs into develop](ADR-0049_Auto-merge_qualifying_agent_PRs_into_develop.md)

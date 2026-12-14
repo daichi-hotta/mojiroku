@@ -1,0 +1,161 @@
+"""Decide whether an agent PR may merge into develop without a person (Issue #174).
+
+The agent workflow runs this after CI or the Claude review finishes on an agent/issue-N branch.
+Each row of the policy (ADR-0049) gives ok, wait or fail. The PR merges only when every row is
+ok; a wait means a check or the review of the head commit has not finished yet, and a fail needs
+a person. Python 3.10+, standard library only. Unit tests: test_agent.py.
+
+Usage: merge_gate.py <issue> <head-sha> <report.md>   (run inside the repository, with the agent
+branch fetched as origin/agent/issue-N and develop as origin/develop)
+
+Prints `key=value` lines for $GITHUB_OUTPUT: decision (merge, wait or fail) and pr.
+"""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import check_diff
+import gate
+
+POLICY = gate.POLICY
+MERGE = POLICY["merge"]
+REVIEW_BOT = "github-actions[bot]"
+SUMMARY_MARK = "<!-- claude-review:summary -->"
+REPORT_MARK = "<!-- agent:merge-gate -->"
+
+OK, WAIT, FAIL = "ok", "wait", "fail"
+
+
+class Lookups(gate.Lookups):
+    def _pages(self, path: str) -> list:
+        found, page = [], 1
+        sep = "&" if "?" in path else "?"
+        while True:
+            batch = self._api(f"{path}{sep}per_page=100&page={page}")
+            items = batch.get("check_runs", []) if isinstance(batch, dict) else batch
+            found += items
+            if len(items) < 100:
+                return found
+            page += 1
+
+    def open_prs(self, branch: str) -> list[dict]:
+        owner = self.repo.split("/")[0]
+        return self._pages(f"repos/{self.repo}/pulls?head={owner}:{branch}&state=open")
+
+    def check_runs(self, sha: str) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/commits/{sha}/check-runs")
+
+    def thumbs_up(self, number: int) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
+
+
+def latest_runs(runs: list[dict]) -> dict[str, dict]:
+    """The newest check run of each name; a re-run replaces the earlier result."""
+    newest: dict[str, dict] = {}
+    for run in runs:
+        name = run["name"]
+        if name not in newest or run["id"] > newest[name]["id"]:
+            newest[name] = run
+    return newest
+
+
+def check_rows(runs: list[dict]) -> list[tuple[str, str, str]]:
+    newest = latest_runs(runs)
+    rows = []
+    for name in MERGE["required_checks"]:
+        run = newest.get(name)
+        if run is None or run.get("status") != "completed":
+            rows.append((f"Check {name}", WAIT, "not finished"))
+        elif run.get("conclusion") != "success":
+            # A skipped review (skip-review label) is not a review, so only success counts.
+            rows.append((f"Check {name}", FAIL, f"ended {run.get('conclusion')}"))
+        else:
+            rows.append((f"Check {name}", OK, "passed"))
+    return rows
+
+
+def review_row(sha: str, comments: list[dict], thumbs: list[dict]) -> tuple[str, str, str]:
+    """No open finding from the Claude review of the head commit.
+
+    The review job puts a 👍 on the PR only when this commit was reviewed in full and nothing is
+    open (no P0, P1 or P2 finding, no writing note, no blocked tool call). The 👍 can outlive a
+    later push, so the summary must also name the head commit.
+    """
+    summary = next((c for c in comments if c["user"]["login"] == REVIEW_BOT
+                    and SUMMARY_MARK in (c.get("body") or "")), None)
+    if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
+        return ("Claude review", WAIT, f"no review of {sha[:7]} yet")
+    if not any(t["user"]["login"] == REVIEW_BOT for t in thumbs):
+        return ("Claude review", FAIL, "findings are open (no 👍 from the review)")
+    return ("Claude review", OK, "nothing open")
+
+
+def evaluate(pr: dict, issue: dict, sha: str, runs: list[dict], comments: list[dict],
+             thumbs: list[dict], numstat: str, repo: str) -> list[tuple[str, str, str]]:
+    rows = []
+    base = pr["base"]["ref"]
+    rows.append(("Base branch", OK if base == MERGE["base"] else FAIL, base))
+    same_repo = (pr["head"].get("repo") or {}).get("full_name") == repo
+    author = pr["user"]["login"]
+    rows.append(("Opened by the agent", OK if same_repo and author in MERGE["agent_logins"] else FAIL,
+                 f"{author}{'' if same_repo else ' from a fork'}"))
+    rows.append(("Head commit", OK if pr["head"]["sha"] == sha else WAIT,
+                 "checked" if pr["head"]["sha"] == sha else f"moved to {pr['head']['sha'][:7]}"))
+    rows.append(("Ready for review", FAIL if pr.get("draft") else OK, "draft" if pr.get("draft") else "yes"))
+    problem = gate.issue_problem(issue)
+    rows.append((f"Issue #{issue['number']}", FAIL if problem else OK, problem or "open, from a collaborator"))
+    stop = {gate.LABELS["needs_device"], gate.LABELS["blocked"]} & {l["name"] for l in pr.get("labels", [])}
+    rows.append(("PR labels", FAIL if stop else OK, ", ".join(sorted(stop)) or "none that stop a merge"))
+    policy = {**POLICY, "protected_paths": POLICY["protected_paths"] + MERGE["extra_protected_paths"]}
+    found = check_diff.problems(numstat, policy)
+    shown = "; ".join(found[:3]) + (f"; and {len(found) - 3} more" if len(found) > 3 else "")
+    rows.append(("Size and files", FAIL if found else OK, shown or "within policy.json"))
+    rows += check_rows(runs)
+    rows.append(review_row(sha, comments, thumbs))
+    return rows
+
+
+def decision(rows: list[tuple[str, str, str]]) -> str:
+    states = {state for _, state, _ in rows}
+    return FAIL if FAIL in states else WAIT if WAIT in states else "merge"
+
+
+def report(rows: list[tuple[str, str, str]], sha: str, verdict: str) -> str:
+    head = {
+        "merge": f"every row holds for `{sha[:7]}`, so it merges into develop.",
+        WAIT: f"waiting for `{sha[:7]}`; this comment updates when the next check or review finishes.",
+        FAIL: f"`{sha[:7]}` does not qualify. A person needs to review and merge it.",
+    }[verdict]
+    icon = {OK: "✅", WAIT: "⏳", FAIL: "❌"}
+    lines = [REPORT_MARK, f"**Agent merge gate:** {head}", "", "| Rule | | Detail |", "|---|---|---|"]
+    lines += [f"| {name} | {icon[state]} | {detail} |" for name, state, detail in rows]
+    lines += ["", "Policy: docs/decisions/ADR-0049_Auto-merge_qualifying_agent_PRs_into_develop.md"]
+    return "\n".join(lines)
+
+
+def main() -> None:
+    number, sha, out = int(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+    repo = os.environ["GITHUB_REPOSITORY"]
+    look = Lookups(repo)
+    branch = f"{POLICY['branch_prefix']}{number}"
+    prs = look.open_prs(branch)
+    if len(prs) != 1:
+        print("decision=none\npr=")
+        print(f"merge gate: {len(prs)} open PRs from {branch}", file=sys.stderr)
+        return
+    pr = prs[0]
+    numstat = subprocess.run(["git", "diff", "--numstat", "-z", "-M", f"origin/develop...{sha}"],
+                             check=True, capture_output=True, text=True).stdout
+    rows = evaluate(pr, look.issue(number), sha, look.check_runs(sha), look.comments(pr["number"]),
+                    look.thumbs_up(pr["number"]), numstat, repo)
+    verdict = decision(rows)
+    out.write_text(report(rows, sha, verdict), encoding="utf-8")
+    print(f"decision={verdict}\npr={pr['number']}")
+    print(f"merge gate: {verdict} for #{pr['number']}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

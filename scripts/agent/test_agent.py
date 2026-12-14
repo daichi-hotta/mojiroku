@@ -5,6 +5,7 @@ import unittest
 import check_diff
 import context
 import gate
+import merge_gate
 
 REPO = {"full_name": "daichi-hotta/mojiroku"}
 
@@ -44,9 +45,9 @@ def labeled(label="agent:auto", sender="daichi-hotta", **issue_args):
             "sender": {"login": sender}, "repository": REPO}
 
 
-def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO):
-    return {"workflow_run": {"head_branch": branch, "conclusion": conclusion, "event": event,
-                             "head_repository": repo}, "repository": REPO}
+def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO, name="CI"):
+    return {"workflow_run": {"name": name, "head_branch": branch, "conclusion": conclusion,
+                             "event": event, "head_repository": repo}, "repository": REPO}
 
 
 class GateTest(unittest.TestCase):
@@ -97,12 +98,24 @@ class GateTest(unittest.TestCase):
     def test_ci_runs_that_are_not_ours_do_nothing(self):
         look = FakeLookups(issues={7: issue()})
         cases = [ci_run(branch="claude/x"), ci_run(branch="agent/issue-7x"),
-                 ci_run(conclusion="success"), ci_run(event="push"),
+                 ci_run(event="push"), ci_run(conclusion="cancelled"),
                  ci_run(repo={"full_name": "someone/fork"}), ci_run(repo=None)]
         for case in cases:
             self.assertEqual(gate.decide("workflow_run", case, look)["action"], "none", case)
         outsider = FakeLookups(issues={7: issue(association="NONE")})
         self.assertEqual(gate.decide("workflow_run", ci_run(), outsider)["action"], "none")
+        self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="success"), outsider)["action"], "none")
+
+    def test_passing_ci_or_review_goes_to_the_merge_gate(self):
+        look = FakeLookups(issues={7: issue()})
+        for name in ("CI", "Claude Code Review"):
+            got = gate.decide("workflow_run", ci_run(conclusion="success", name=name), look)
+            self.assertEqual((got["action"], got["issue"]), ("merge", "7"), name)
+
+    def test_a_failed_review_is_not_sent_to_the_fix_job(self):
+        look = FakeLookups(issues={7: issue()})
+        got = gate.decide("workflow_run", ci_run(name="Claude Code Review"), look)
+        self.assertEqual(got["action"], "none")
 
     def test_manual_run_defaults_to_dry_run(self):
         look = FakeLookups(issues={7: issue()})
@@ -161,6 +174,90 @@ class DiffPolicyTest(unittest.TestCase):
     def test_too_many_lines(self):
         got = check_diff.problems("200\t101\tsrc/a.rs\0")
         self.assertEqual(got, ["changes 301 lines; the limit is 300"])
+
+
+SHA = "abcdef0123456789"
+
+
+def agent_pr(**extra):
+    pr = {"number": 9, "draft": False, "labels": [], "user": {"login": "claude[bot]"},
+          "base": {"ref": "develop"}, "head": {"sha": SHA, "ref": "agent/issue-7", "repo": REPO}}
+    pr.update(extra)
+    return pr
+
+
+def runs(conclusion="success", status="completed", only=None):
+    names = only or merge_gate.MERGE["required_checks"]
+    return [{"id": i, "name": n, "status": status, "conclusion": conclusion} for i, n in enumerate(names)]
+
+
+def summary(sha=SHA):
+    return bot(f"{merge_gate.SUMMARY_MARK}\nCommit `{sha[:7]}`: no new findings.")
+
+
+def evaluate(pr=None, iss=None, checks=None, comments=None, thumbs=None, numstat="3\t1\tsrc/a.rs\0"):
+    return merge_gate.evaluate(
+        pr or agent_pr(), iss or issue(), SHA, runs() if checks is None else checks,
+        [summary()] if comments is None else comments,
+        [bot("")] if thumbs is None else thumbs, numstat, REPO["full_name"])
+
+
+def failed(rows):
+    return [name for name, state, _ in rows if state == merge_gate.FAIL]
+
+
+class MergeGateTest(unittest.TestCase):
+    def test_a_clean_agent_pr_merges(self):
+        rows = evaluate()
+        self.assertEqual(merge_gate.decision(rows), "merge", rows)
+
+    def test_never_into_main_and_only_the_agent_s_own_pr(self):
+        self.assertEqual(failed(evaluate(agent_pr(base={"ref": "main"}))), ["Base branch"])
+        self.assertEqual(failed(evaluate(agent_pr(user={"login": "daichi-hotta"}))), ["Opened by the agent"])
+        fork = agent_pr(head={"sha": SHA, "ref": "agent/issue-7", "repo": {"full_name": "x/fork"}})
+        self.assertEqual(failed(evaluate(fork)), ["Opened by the agent"])
+
+    def test_labels_draft_and_issue_stop_a_merge(self):
+        self.assertEqual(failed(evaluate(agent_pr(labels=[{"name": "needs-device"}]))), ["PR labels"])
+        self.assertEqual(failed(evaluate(agent_pr(draft=True))), ["Ready for review"])
+        self.assertEqual(failed(evaluate(iss=issue(labels=["needs-device"]))), ["Issue #7"])
+
+    def test_size_and_files_include_the_merge_only_paths(self):
+        self.assertEqual(failed(evaluate(numstat="5\t0\tdocs/decisions/ADR-0050_x.md\0")), ["Size and files"])
+        self.assertEqual(failed(evaluate(numstat="5\t0\tvendor/whisper-rs-sys/build.rs\0")), ["Size and files"])
+        self.assertEqual(failed(evaluate(numstat="301\t0\tsrc/a.rs\0")), ["Size and files"])
+
+    def test_unfinished_checks_wait_and_failed_ones_fail(self):
+        self.assertEqual(merge_gate.decision(evaluate(checks=runs(status="in_progress"))), "wait")
+        self.assertEqual(merge_gate.decision(evaluate(checks=runs(only=["rust"]))), "wait")
+        skipped = runs(only=["rust", "frontend", "e2e", "pipeline", "macos"])
+        skipped.append({"id": 50, "name": "review", "status": "completed", "conclusion": "skipped"})
+        self.assertEqual(failed(evaluate(checks=skipped)), ["Check review"])
+
+    def test_a_re_run_replaces_the_earlier_result(self):
+        checks = runs() + [{"id": 99, "name": "macos", "status": "completed", "conclusion": "failure"}]
+        self.assertEqual(failed(evaluate(checks=checks)), ["Check macos"])
+        checks = [{"id": 99, "name": "macos", "status": "completed", "conclusion": "failure"}] + [
+            {**r, "id": r["id"] + 100} for r in runs()]
+        self.assertEqual(failed(evaluate(checks=checks)), [])
+
+    def test_review_must_name_the_head_commit_and_leave_nothing_open(self):
+        self.assertEqual(merge_gate.decision(evaluate(comments=[summary("0000000ffff")])), "wait")
+        self.assertEqual(merge_gate.decision(evaluate(comments=[])), "wait")
+        self.assertEqual(failed(evaluate(thumbs=[])), ["Claude review"])
+        self.assertEqual(failed(evaluate(thumbs=[bot("", login="daichi-hotta")])), ["Claude review"])
+        fake = [bot(f"{merge_gate.SUMMARY_MARK}\nCommit `{SHA[:7]}`", login="someone")]
+        self.assertEqual(merge_gate.decision(evaluate(comments=fake)), "wait")
+
+    def test_a_moved_head_waits_for_its_own_run(self):
+        rows = evaluate(agent_pr(head={"sha": "fffffff", "ref": "agent/issue-7", "repo": REPO}))
+        self.assertEqual(merge_gate.decision(rows), "wait")
+
+    def test_report_names_every_row(self):
+        rows = evaluate(agent_pr(base={"ref": "main"}))
+        text = merge_gate.report(rows, SHA, merge_gate.decision(rows))
+        self.assertTrue(text.startswith(merge_gate.REPORT_MARK))
+        self.assertIn("| Base branch | ❌ | main |", text)
 
 
 if __name__ == "__main__":

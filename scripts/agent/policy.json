@@ -26,5 +26,11 @@
     "LICENSE",
     "NOTICE",
     "CLA.md"
-  ]
+  ],
+  "merge": {
+    "base": "develop",
+    "agent_logins": ["claude[bot]"],
+    "required_checks": ["rust", "frontend", "e2e", "pipeline", "macos", "review"],
+    "extra_protected_paths": ["docs/decisions/", "vendor/"]
+  }
 }
