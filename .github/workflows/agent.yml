@@ -379,7 +379,9 @@ jobs:
 
   merge:
     needs: gate
-    if: needs.gate.outputs.action == 'merge'
+    # Also after a CI failure (fix, block), so the PR's table shows the failed check instead of
+    # still waiting. A failing PR never merges.
+    if: contains(fromJSON('["merge", "fix", "block"]'), needs.gate.outputs.action)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # One gate at a time for the whole repository, so a run reads develop after the previous
@@ -416,6 +418,9 @@ jobs:
           # on develop are not lost to one failed call.
           warn() { echo "::warning::$1"; }
           merge_failed=
+          # Any spelling of off stops merging: Off, OFF, false, 0, no, with or without spaces.
+          kill_switch=$(printf '%s' "$SWITCH" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          case "$kill_switch" in off|false|0|no) kill_switch=off ;; esac
           while read -r pr issue sha decision comment; do
             [ -n "$pr" ] || continue
             if [ "$comment" = "?" ]; then
@@ -424,7 +429,7 @@ jobs:
               continue
             fi
             report="$dir/$pr.md"
-            if [ "$decision" = merge ] && [ "$SWITCH" = off ]; then
+            if [ "$decision" = merge ] && [ "$kill_switch" = off ]; then
               printf '\n**Not merged:** the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
             elif [ "$decision" = merge ] && ! { git fetch -q origin develop && git merge-base --is-ancestor origin/develop "$sha"; }; then
               # develop moved since the check (a person's push, or this run's earlier merge).

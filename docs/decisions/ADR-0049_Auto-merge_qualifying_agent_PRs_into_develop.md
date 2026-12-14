@@ -51,7 +51,7 @@ successful run of either on an agent branch starts the `merge` job. The job chec
 `develop`, so the agent branch cannot change the rules, and posts the table as one PR comment
 that later runs edit. Rows that are still running show as waiting; the second of CI and the
 review to finish does the merge. A review that fails or times out also runs the job, so its
-row turns into a fail instead of waiting forever. Only one merge job runs at a time in the
+row turns into a fail instead of waiting forever; a CI failure updates the table the same way. Only one merge job runs at a time in the
 repository, and just before each merge it fetches `develop` again and re-reads the PR and the
 issue (base, draft, labels), so two agent PRs cannot both merge onto a `develop` that neither
 was tested with, and a label added during the run still stops the merge. GitHub keeps one waiting run per
@@ -86,7 +86,7 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
 
 | To stop | Do |
 |---|---|
-| All automatic merges at once | Set the repository variable `AGENT_AUTO_MERGE` to `off` (Settings, Secrets and variables, Actions, Variables). The table is still posted, with a note |
+| All automatic merges at once | Set the repository variable `AGENT_AUTO_MERGE` to `off` (also `false`, `0` or `no`, in any case) (Settings, Secrets and variables, Actions, Variables). The table is still posted, with a note |
 | One PR | Add `needs-device` or `agent:blocked` to the PR or the issue, or turn the PR into a draft |
 | The whole agent | Remove the `merge` job, or the `workflow_run` trigger, from `agent.yml` on `main` |
 
