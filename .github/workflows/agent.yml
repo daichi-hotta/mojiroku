@@ -382,10 +382,11 @@ jobs:
     if: needs.gate.outputs.action == 'merge'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # CI and the review can finish together; one gate per issue at a time, and the second sees
-    # the first's merge (the PR is then closed and the gate finds no open PR).
+    # One gate at a time for the whole repository, so a second run reads develop after the first
+    # one's merge (and finds no open PR when CI and the review of the same PR finish together).
+    # GitHub keeps one waiting run per group; a cancelled one is redone by the next CI or review.
     concurrency:
-      group: agent-merge-${{ needs.gate.outputs.issue }}
+      group: agent-merge
       cancel-in-progress: false
     permissions:
       contents: write # merge the PR and delete its branch
@@ -423,6 +424,9 @@ jobs:
           merge_failed=
           if [ "$decision" = merge ] && [ "$SWITCH" = off ]; then
             printf '\n**Not merged:** the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
+          elif [ "$decision" = merge ] && ! { git fetch -q origin develop && git merge-base --is-ancestor origin/develop "$SHA"; }; then
+            # A person can push to develop while the gate runs; the merge would then be untested.
+            printf '\n**Not merged:** develop moved during the check. Press Update branch to check again.\n' >> "$report"
           elif [ "$decision" = merge ]; then
             if err=$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=merge -f sha="$SHA" 2>&1); then
               printf '\n**Merged into develop.**\n' >> "$report"

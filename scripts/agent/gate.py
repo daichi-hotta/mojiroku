@@ -128,7 +128,13 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
             if problem := issue_problem(look.issue(number)):
                 return result("none", problem, number)
             return result("merge", f"{name} passed on the agent's PR", number)
-        if conclusion != "failure" or name != "CI":
+        if name != "CI":
+            # A review that failed or timed out still updates the PR's table, so it does not
+            # keep saying "waiting"; the gate turns the review row into a fail.
+            if conclusion in ("failure", "timed_out") and not issue_problem(look.issue(number)):
+                return result("merge", f"{name} ended {conclusion}; report it", number)
+            return result("none", f"{name} ended {conclusion}", number)
+        if conclusion != "failure":
             return result("none", f"{name} ended {conclusion}", number)
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)

@@ -112,9 +112,12 @@ class GateTest(unittest.TestCase):
             got = gate.decide("workflow_run", ci_run(conclusion="success", name=name), look)
             self.assertEqual((got["action"], got["issue"]), ("merge", "7"), name)
 
-    def test_a_failed_review_is_not_sent_to_the_fix_job(self):
+    def test_a_failed_review_updates_the_table_instead_of_the_fix_job(self):
         look = FakeLookups(issues={7: issue()})
-        got = gate.decide("workflow_run", ci_run(name="Claude Code Review"), look)
+        for conclusion in ("failure", "timed_out"):
+            got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion=conclusion), look)
+            self.assertEqual(got["action"], "merge", conclusion)
+        got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion="cancelled"), look)
         self.assertEqual(got["action"], "none")
 
     def test_manual_run_defaults_to_dry_run(self):
@@ -248,7 +251,7 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(merge_gate.decision(evaluate(checks=runs(only=["rust"]))), "wait")
         skipped = runs(only=["rust", "frontend", "e2e", "pipeline", "macos"])
         skipped.append({"id": 50, "name": "review", "status": "completed", "conclusion": "skipped"})
-        self.assertEqual(failed(evaluate(checks=skipped)), ["Check review"])
+        self.assertEqual(failed(evaluate(checks=skipped)), ["Check review", "Claude review"])
 
     def test_a_re_run_replaces_the_earlier_result(self):
         checks = runs() + [{"id": 99, "name": "macos", "status": "completed", "conclusion": "failure"}]
@@ -266,8 +269,15 @@ class MergeGateTest(unittest.TestCase):
 
     def test_an_old_thumbs_up_or_listed_findings_do_not_pass(self):
         self.assertEqual(failed(evaluate(thumbs=[thumb(at="2026-12-14T06:00:00Z")])), ["Claude review"])
-        for text in ("2 new finding(s) (P0 0 · P1 1 · P2 1).", "no new findings.\n\nEarlier findings still open on this PR: 1."):
+        for text in ("2 new finding(s) (P0 0 · P1 1 · P2 1).", "no new findings.\n\nEarlier findings still open on this PR: 1.",
+                     "no new findings.\n\n**Findings outside the diff**"):
             self.assertEqual(failed(evaluate(comments=[summary(text=text)])), ["Claude review"], text)
+        prose = "no new findings.\n\nThe earlier gap is no longer still open, and no new finding(s) remain."
+        self.assertEqual(failed(evaluate(comments=[summary(text=prose)])), [])
+
+    def test_a_failed_review_fails_the_review_rows(self):
+        checks = runs(only=["rust", "frontend", "e2e", "pipeline", "macos"]) + runs(conclusion="failure", only=["review"])
+        self.assertEqual(failed(evaluate(checks=checks, comments=[])), ["Check review", "Claude review"])
 
     def test_a_running_review_waits_even_after_its_summary(self):
         checks = runs(only=["rust", "frontend", "e2e", "pipeline", "macos"]) + runs(status="in_progress", only=["review"])

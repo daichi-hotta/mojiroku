@@ -50,7 +50,10 @@ The agent workflow already listens to CI runs. It now also listens to the Claude
 successful run of either on an agent branch starts the `merge` job. The job checks out
 `develop`, so the agent branch cannot change the rules, and posts the table as one PR comment
 that later runs edit. Rows that are still running show as waiting; the second of CI and the
-review to finish does the merge.
+review to finish does the merge. A review that fails or times out also runs the job, so its
+row turns into a fail instead of waiting forever. Only one merge job runs at a time in the
+repository, and it fetches `develop` again just before merging, so two agent PRs cannot both
+merge onto a `develop` that neither was tested with.
 
 The merge is a merge commit (`--no-ff` in `docs/CONTRIBUTING.md`) through
 `PUT /pulls/{n}/merge` with the checked commit's SHA, so a push after the check makes the

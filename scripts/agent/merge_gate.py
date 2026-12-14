@@ -88,12 +88,16 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
     review = latest_runs(runs).get("review")
     if review is None or review.get("status") != "completed":
         return ("Claude review", WAIT, "the review is running")
+    if review.get("conclusion") != "success":
+        return ("Claude review", FAIL, f"the review ended {review.get('conclusion')}")
     summary = next((c for c in comments if c["user"]["login"] == REVIEW_BOT
                     and SUMMARY_MARK in (c.get("body") or "")), None)
     if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
         return ("Claude review", WAIT, f"no review of {sha[:7]} yet")
+    # Only the lines the review job generates, not Claude's own prose in the same comment.
     body = summary["body"]
-    if "new finding(s)" in body or "still open" in body:
+    clean = f"Commit `{sha[:7]}`: no new findings." in body
+    if not clean or "Earlier findings still open on this PR:" in body or "**Findings outside the diff**" in body:
         return ("Claude review", FAIL, "findings are open")
     if not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"] for t in thumbs):
         return ("Claude review", FAIL, "no 👍 from the review of this commit (notes or blocked tools)")
