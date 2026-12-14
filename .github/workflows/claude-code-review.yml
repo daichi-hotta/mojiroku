@@ -300,6 +300,9 @@ jobs:
           # refuses to run unless this file matches the default branch, so a PR into develop
           # fails whenever develop and main differ, and no change to this file can be tested.
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          # The action refuses a run started by a bot. Agent PRs (mojiroku#174) are opened and
+          # pushed by the Claude App, so claude[bot] is allowed on agent/issue-N branches only.
+          allowed_bots: ${{ startsWith(github.event.pull_request.head.ref, 'agent/issue-') && 'claude[bot]' || '' }}
           prompt: |
             You are reviewing pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             The working tree is checked out at the PR head, except AGENTS.md, CLAUDE.md, CLAUDE.local.md, .mcp.json and .claude/ at any depth, which hold their BASE copies. Read the PR's copies of those with `git show HEAD:<path>`. Your findings are suggestions; you do not approve or block.

@@ -417,28 +417,33 @@ jobs:
           pr=$(sed -n 's/^pr=//p' <<<"$out")
           [ -n "$pr" ] || exit 0
           report="$RUNNER_TEMP/report.md"
+          # Everything after a successful merge only warns on error, so the report and the CI run
+          # on develop are not lost to one failed call.
+          warn() { echo "::warning::$1"; }
+          merge_failed=
           if [ "$decision" = merge ] && [ "$SWITCH" = off ]; then
-            printf '\n\nNot merged: the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
-            decision=off
-          fi
-          if [ "$decision" = merge ]; then
+            printf '\n**Not merged:** the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
+          elif [ "$decision" = merge ]; then
             if err=$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=merge -f sha="$SHA" 2>&1); then
+              printf '\n**Merged into develop.**\n' >> "$report"
+              gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null \
+                || warn "Could not start CI on develop"
               gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-                -f body="**Agent:** #$pr passed every rule of ADR-0049 and was merged into develop. The issue stays open until a person checks the acceptance criteria." > /dev/null
-              gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" > /dev/null || true
-              gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null
+                -f body="**Agent:** #$pr passed every rule of ADR-0049 and was merged into develop. The issue stays open until a person checks the acceptance criteria." > /dev/null \
+                || warn "Could not comment on #$ISSUE"
+              gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" > /dev/null || warn "Could not delete $BRANCH"
             else
-              printf '\n\nThe merge failed: %s\n' "$err" >> "$report"
-              decision=fail
+              printf '\n**The merge failed:** %s\n' "$err" >> "$report"
+              merge_failed=1
             fi
           fi
           # One comment per PR, edited on every run, so CI and the review do not each add one.
           id=$(gh api "repos/$REPO/issues/$pr/comments?per_page=100" --paginate \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- agent:merge-gate -->"))) | .id' | head -n1)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$(cat "$report")" > /dev/null
-          else
-            gh api -X POST "repos/$REPO/issues/$pr/comments" -f body="$(cat "$report")" > /dev/null
-          fi
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- agent:merge-gate -->"))) | .id' | head -n1) || id=
           cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          [ "$decision" != fail ] || [ -z "${err:-}" ]
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$(cat "$report")" > /dev/null || warn "Could not update the report"
+          else
+            gh api -X POST "repos/$REPO/issues/$pr/comments" -f body="$(cat "$report")" > /dev/null || warn "Could not post the report"
+          fi
+          [ -z "$merge_failed" ]

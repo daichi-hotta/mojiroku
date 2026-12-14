@@ -27,16 +27,22 @@ A PR merges only when every row holds. `scripts/agent/merge_gate.py` checks them
 | Base branch | `develop`. A PR into `main` is never merged |
 | Opened by the agent | The author is `claude[bot]` and the branch is in this repository |
 | Head commit | The PR head is the commit that CI and the review just checked |
+| Up to date with develop | The branch contains the current `develop`, so the merge result is what CI tested |
 | Ready for review | The PR is not a draft |
 | Issue | The issue is open, written by an OWNER, MEMBER or COLLABORATOR, and has neither `agent:blocked` nor `needs-device` |
 | PR labels | Neither `agent:blocked` nor `needs-device` |
-| Size and files | 300 changed lines or fewer, and no file under the agent's `protected_paths` or under `docs/decisions/` or `vendor/` |
+| Size and files | 300 changed lines or fewer, no binary file, and no file under the agent's `protected_paths` or under `docs/decisions/` or `vendor/`. Rules files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`) count at any depth, because every later agent run loads them from `develop` |
 | Checks | `rust`, `frontend`, `e2e`, `pipeline`, `macos` and `review` all ended `success` on the head commit. A skipped review does not count |
-| Claude review | The review summary names the head commit, and the review put its 👍 on the PR |
+| Claude review | The review summary names the head commit and lists no open finding, and the review put its 👍 on the PR after it last wrote that summary |
 
 The 👍 is the review job's own signal that nothing is open: no P0, P1 or P2 finding, no
 writing note and no blocked tool call. It is stricter than "no open P1 or P2" in #174, because
-a P2 left on an unattended PR would never be read.
+a P2 left on an unattended PR would never be read. Only a 👍 newer than the summary counts:
+the review removes the old one before it starts, but a failed removal only warns.
+
+A branch behind `develop` fails the up-to-date rule instead of waiting, since nothing updates it
+by itself. Pressing Update branch on the PR is a person's push, so CI, the review and the gate
+run again on the result and can still merge it without more help.
 
 ### How it runs
 
@@ -59,12 +65,14 @@ Development link also still needs a person.
 
 The Claude review now also runs on every push to an agent branch. Without it a fix run's push
 would leave the summary on an older commit and the PR would never qualify. Pushes to other PRs
-still start no review.
+still start no review. claude-code-action refuses runs started by a bot, and the Claude App
+opens and pushes agent PRs, so the review allows `claude[bot]` on agent branches only.
 
 ### A ruleset on develop
 
-A `develop` ruleset requires the six checks, so neither the gate nor anyone else can merge a
-red PR. Repository admins can bypass it, so Daichi's own direct pushes to `develop`
+A `develop` ruleset requires the six checks, so the gate cannot merge a PR whose checks are
+red, even if its own rules had a bug. It does not require up-to-date branches; the gate checks
+that itself. Repository admins can bypass it, so Daichi's own direct pushes to `develop`
 (CONTRIBUTING allows small README fixes) keep working.
 
 ### Turning it off

@@ -77,24 +77,31 @@ def check_rows(runs: list[dict]) -> list[tuple[str, str, str]]:
     return rows
 
 
-def review_row(sha: str, comments: list[dict], thumbs: list[dict]) -> tuple[str, str, str]:
+def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[dict]) -> tuple[str, str, str]:
     """No open finding from the Claude review of the head commit.
 
-    The review job puts a 👍 on the PR only when this commit was reviewed in full and nothing is
-    open (no P0, P1 or P2 finding, no writing note, no blocked tool call). The 👍 can outlive a
-    later push, so the summary must also name the head commit.
+    The review job writes its summary and then, only when this commit was reviewed in full and
+    nothing is open (no P0, P1 or P2 finding, no writing note, no blocked tool call), puts a 👍 on
+    the PR. A 👍 from an earlier commit stays if removing it failed, so only a 👍 added after the
+    summary was last written counts, and a summary that lists findings fails whatever the 👍.
     """
+    review = latest_runs(runs).get("review")
+    if review is None or review.get("status") != "completed":
+        return ("Claude review", WAIT, "the review is running")
     summary = next((c for c in comments if c["user"]["login"] == REVIEW_BOT
                     and SUMMARY_MARK in (c.get("body") or "")), None)
     if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
         return ("Claude review", WAIT, f"no review of {sha[:7]} yet")
-    if not any(t["user"]["login"] == REVIEW_BOT for t in thumbs):
-        return ("Claude review", FAIL, "findings are open (no 👍 from the review)")
+    body = summary["body"]
+    if "new finding(s)" in body or "still open" in body:
+        return ("Claude review", FAIL, "findings are open")
+    if not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"] for t in thumbs):
+        return ("Claude review", FAIL, "no 👍 from the review of this commit (notes or blocked tools)")
     return ("Claude review", OK, "nothing open")
 
 
 def evaluate(pr: dict, issue: dict, sha: str, runs: list[dict], comments: list[dict],
-             thumbs: list[dict], numstat: str, repo: str) -> list[tuple[str, str, str]]:
+             thumbs: list[dict], numstat: str, repo: str, up_to_date: bool) -> list[tuple[str, str, str]]:
     rows = []
     base = pr["base"]["ref"]
     rows.append(("Base branch", OK if base == MERGE["base"] else FAIL, base))
@@ -104,6 +111,11 @@ def evaluate(pr: dict, issue: dict, sha: str, runs: list[dict], comments: list[d
                  f"{author}{'' if same_repo else ' from a fork'}"))
     rows.append(("Head commit", OK if pr["head"]["sha"] == sha else WAIT,
                  "checked" if pr["head"]["sha"] == sha else f"moved to {pr['head']['sha'][:7]}"))
+    # CI tests the PR merged with develop as it was then. A branch that contains the current develop
+    # merges to exactly what CI tested; otherwise the merge would combine untested commits.
+    rows.append(("Up to date with develop", OK if up_to_date else FAIL,
+                 "contains develop" if up_to_date else
+                 "develop moved; press Update branch, which re-runs CI, the review and this gate"))
     rows.append(("Ready for review", FAIL if pr.get("draft") else OK, "draft" if pr.get("draft") else "yes"))
     problem = gate.issue_problem(issue)
     rows.append((f"Issue #{issue['number']}", FAIL if problem else OK, problem or "open, from a collaborator"))
@@ -114,7 +126,7 @@ def evaluate(pr: dict, issue: dict, sha: str, runs: list[dict], comments: list[d
     shown = "; ".join(found[:3]) + (f"; and {len(found) - 3} more" if len(found) > 3 else "")
     rows.append(("Size and files", FAIL if found else OK, shown or "within policy.json"))
     rows += check_rows(runs)
-    rows.append(review_row(sha, comments, thumbs))
+    rows.append(review_row(sha, comments, thumbs, runs))
     return rows
 
 
@@ -125,9 +137,10 @@ def decision(rows: list[tuple[str, str, str]]) -> str:
 
 def report(rows: list[tuple[str, str, str]], sha: str, verdict: str) -> str:
     head = {
-        "merge": f"every row holds for `{sha[:7]}`, so it merges into develop.",
+        "merge": f"every rule holds for `{sha[:7]}`.",
         WAIT: f"waiting for `{sha[:7]}`; this comment updates when the next check or review finishes.",
-        FAIL: f"`{sha[:7]}` does not qualify. A person needs to review and merge it.",
+        FAIL: (f"`{sha[:7]}` does not qualify for an automatic merge (❌ below). A new push runs the "
+               "gate again; otherwise a person reviews and merges it."),
     }[verdict]
     icon = {OK: "✅", WAIT: "⏳", FAIL: "❌"}
     lines = [REPORT_MARK, f"**Agent merge gate:** {head}", "", "| Rule | | Detail |", "|---|---|---|"]
@@ -149,8 +162,9 @@ def main() -> None:
     pr = prs[0]
     numstat = subprocess.run(["git", "diff", "--numstat", "-z", "-M", f"origin/develop...{sha}"],
                              check=True, capture_output=True, text=True).stdout
+    up_to_date = subprocess.run(["git", "merge-base", "--is-ancestor", "origin/develop", sha]).returncode == 0
     rows = evaluate(pr, look.issue(number), sha, look.check_runs(sha), look.comments(pr["number"]),
-                    look.thumbs_up(pr["number"]), numstat, repo)
+                    look.thumbs_up(pr["number"]), numstat, repo, up_to_date)
     verdict = decision(rows)
     out.write_text(report(rows, sha, verdict), encoding="utf-8")
     print(f"decision={verdict}\npr={pr['number']}")

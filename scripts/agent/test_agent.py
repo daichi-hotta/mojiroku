@@ -163,8 +163,18 @@ class DiffPolicyTest(unittest.TestCase):
         self.assertEqual(check_diff.problems(ok), [])
         bad = "1\t0\t.github/workflows/ci.yml\0" "0\t1\tAGENTS.md\0" "-\t-\tlanding/x.png\0"
         got = check_diff.problems(bad)
-        self.assertEqual(len(got), 3, got)
+        self.assertEqual(len(got), 4, got)  # landing/x.png is protected and binary
         self.assertEqual(check_diff.problems("1\t0\tAGENTS.md.bak\0"), [])
+
+    def test_rules_files_are_protected_at_any_depth(self):
+        for path in ("crates/mojiroku-core/CLAUDE.md", "frontend/.claude/settings.json", ".mcp.json",
+                     "src-tauri/AGENTS.md", "CLAUDE.local.md", "x/.claude"):
+            self.assertEqual(check_diff.problems(f"1\t0\t{path}\0"), [f"changes the protected path {path}"], path)
+        self.assertEqual(check_diff.problems("1\t0\tdocs/NOT-CLAUDE.md\0"), [])
+
+    def test_binary_files_fail(self):
+        self.assertEqual(check_diff.problems("-\t-\tfrontend/public/model.bin\0"),
+                         ["changes the binary file frontend/public/model.bin"])
 
     def test_a_rename_out_of_a_protected_path_counts(self):
         renamed = "0\t0\t\0scripts/ci/check-pitfalls.sh\0tools/old.sh\0"
@@ -191,15 +201,21 @@ def runs(conclusion="success", status="completed", only=None):
     return [{"id": i, "name": n, "status": status, "conclusion": conclusion} for i, n in enumerate(names)]
 
 
-def summary(sha=SHA):
-    return bot(f"{merge_gate.SUMMARY_MARK}\nCommit `{sha[:7]}`: no new findings.")
+def summary(sha=SHA, text="no new findings.", login="github-actions[bot]"):
+    return {**bot(f"{merge_gate.SUMMARY_MARK}\nCommit `{sha[:7]}`: {text}", login),
+            "updated_at": "2026-12-14T07:00:00Z"}
 
 
-def evaluate(pr=None, iss=None, checks=None, comments=None, thumbs=None, numstat="3\t1\tsrc/a.rs\0"):
+def thumb(at="2026-12-14T07:00:01Z", login="github-actions[bot]"):
+    return {"user": {"login": login}, "created_at": at}
+
+
+def evaluate(pr=None, iss=None, checks=None, comments=None, thumbs=None, numstat="3\t1\tsrc/a.rs\0",
+             up_to_date=True):
     return merge_gate.evaluate(
         pr or agent_pr(), iss or issue(), SHA, runs() if checks is None else checks,
         [summary()] if comments is None else comments,
-        [bot("")] if thumbs is None else thumbs, numstat, REPO["full_name"])
+        [thumb()] if thumbs is None else thumbs, numstat, REPO["full_name"], up_to_date)
 
 
 def failed(rows):
@@ -245,9 +261,21 @@ class MergeGateTest(unittest.TestCase):
         self.assertEqual(merge_gate.decision(evaluate(comments=[summary("0000000ffff")])), "wait")
         self.assertEqual(merge_gate.decision(evaluate(comments=[])), "wait")
         self.assertEqual(failed(evaluate(thumbs=[])), ["Claude review"])
-        self.assertEqual(failed(evaluate(thumbs=[bot("", login="daichi-hotta")])), ["Claude review"])
-        fake = [bot(f"{merge_gate.SUMMARY_MARK}\nCommit `{SHA[:7]}`", login="someone")]
-        self.assertEqual(merge_gate.decision(evaluate(comments=fake)), "wait")
+        self.assertEqual(failed(evaluate(thumbs=[thumb(login="daichi-hotta")])), ["Claude review"])
+        self.assertEqual(merge_gate.decision(evaluate(comments=[summary(login="someone")])), "wait")
+
+    def test_an_old_thumbs_up_or_listed_findings_do_not_pass(self):
+        self.assertEqual(failed(evaluate(thumbs=[thumb(at="2026-12-14T06:00:00Z")])), ["Claude review"])
+        for text in ("2 new finding(s) (P0 0 · P1 1 · P2 1).", "no new findings.\n\nEarlier findings still open on this PR: 1."):
+            self.assertEqual(failed(evaluate(comments=[summary(text=text)])), ["Claude review"], text)
+
+    def test_a_running_review_waits_even_after_its_summary(self):
+        checks = runs(only=["rust", "frontend", "e2e", "pipeline", "macos"]) + runs(status="in_progress", only=["review"])
+        rows = evaluate(checks=checks, thumbs=[])
+        self.assertEqual((merge_gate.decision(rows), failed(rows)), ("wait", []))
+
+    def test_a_branch_behind_develop_does_not_merge(self):
+        self.assertEqual(failed(evaluate(up_to_date=False)), ["Up to date with develop"])
 
     def test_a_moved_head_waits_for_its_own_run(self):
         rows = evaluate(agent_pr(head={"sha": "fffffff", "ref": "agent/issue-7", "repo": REPO}))
