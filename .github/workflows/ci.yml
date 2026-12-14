@@ -136,7 +136,7 @@ jobs:
           key: image-${{ env.RUNNER_IMAGE_VERSION }}
           cache-on-failure: true
       # Outside target/, so rust-cache cannot prune it (see the script).
-      - name: Fetch the sherpa-onnx static library
+      - name: Fetch the sherpa-onnx library
         run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
       # rustfmt does not compile, so it can check src-tauri as well.
       - name: Format
@@ -148,6 +148,80 @@ jobs:
         run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm
+
+  # The real file pipeline on short public clips with small models (Issue #171): decode, VAD,
+  # Whisper, speaker separation, the summary prompt and the mojiroku-llm sidecar. It fails on an
+  # empty transcript, segment times out of order, text from digital silence (ADR-0031), an error
+  # rate over the limits below, or a summary sidecar that does not finish. Sources, licenses and
+  # how the limits were chosen: eval/pipeline/README.md.
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      DATA: ${{ github.workspace }}/../pipeline-data
+      # whisper.cpp otherwise compiles for the CPU of the runner that built it (-march=native), and
+      # rust-cache hands that build to runners with other CPUs: Whisper then died with SIGILL.
+      # whisper-rs-sys passes GGML_* to CMake but does not rebuild when it changes, hence the key.
+      GGML_NATIVE: "OFF"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1 # same pin as the rust job
+      - name: Record the runner image version # see the rust job
+        run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable
+          cache-on-failure: true
+      - name: Fetch the sherpa-onnx library
+        run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
+      - name: Build the pipeline CLI and the summary sidecar
+        run: |
+          cargo build --release --locked -p mojiroku-core --example transcribe_diarize_cli
+          cargo build --release --locked -p mojiroku-llm
+      # Only the selected clips are kept; the 739 MB archives are deleted before the cache is saved.
+      - name: Restore the FLEURS clips
+        id: fleurs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.DATA }}/fleurs
+          key: pipeline-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
+      - name: Download the FLEURS clips
+        if: steps.fleurs.outputs.cache-hit != 'true'
+        run: |
+          python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
+          rm -f "$DATA"/fleurs/*/test.tar.gz
+      # Holds the two models below plus the VAD and speaker-separation models the app downloads
+      # itself on the first run, each checked against its pinned hash when it is downloaded.
+      - name: Restore the models
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.DATA }}/models
+          key: pipeline-models-${{ hashFiles('eval/pipeline/fetch_models.py', 'crates/mojiroku-core/src/models/mod.rs') }}
+      - name: Download the small Whisper and GGUF models
+        run: python3 eval/pipeline/fetch_models.py "$DATA/models"
+      - name: Pipeline E2E
+        run: |
+          python3 eval/pipeline/check.py \
+            --manifest "$DATA/fleurs/fleurs-test-3.json" \
+            --models "$DATA/models" \
+            --cli target/release/examples/transcribe_diarize_cli \
+            --llm target/release/mojiroku-llm \
+            --max-cer-ja 0.25 --max-wer-en 0.35 \
+            --work "$RUNNER_TEMP/pipeline-run"
+      - name: Upload the pipeline outputs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pipeline-outputs
+          path: |
+            ${{ runner.temp }}/pipeline-run/*.json
+            ${{ runner.temp }}/pipeline-run/*.log
+            ${{ runner.temp }}/pipeline-run/*.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The whole workspace on a GitHub-hosted Apple Silicon runner (free for public repositories).
   # It is a virtual machine: no microphone, no screen recording permission, no Metal speed, and
