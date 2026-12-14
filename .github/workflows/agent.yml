@@ -416,14 +416,22 @@ jobs:
           # on develop are not lost to one failed call.
           warn() { echo "::warning::$1"; }
           merge_failed=
-          while read -r pr issue sha decision; do
+          while read -r pr issue sha decision comment; do
             [ -n "$pr" ] || continue
+            if [ "$comment" = "?" ]; then
+              # Posting without knowing the existing report comment would risk a second one.
+              warn "Could not read the comments of #$pr; it was not checked"
+              continue
+            fi
             report="$dir/$pr.md"
             if [ "$decision" = merge ] && [ "$SWITCH" = off ]; then
               printf '\n**Not merged:** the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
             elif [ "$decision" = merge ] && ! { git fetch -q origin develop && git merge-base --is-ancestor origin/develop "$sha"; }; then
               # develop moved since the check (a person's push, or this run's earlier merge).
               printf '\n**Not merged:** develop moved during the check. Press Update branch to check again.\n' >> "$report"
+            elif [ "$decision" = merge ] && ! why=$(python3 scripts/agent/merge_gate.py --recheck "$pr" "$sha"); then
+              # A person can add a label, make it a draft or retarget it while the run goes on.
+              printf '\n**Not merged:** the PR changed during the check: %s\n' "${why:-could not read it}" >> "$report"
             elif [ "$decision" = merge ]; then
               if err=$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=merge -f sha="$sha" 2>&1); then
                 printf '\n**Merged into develop.**\n' >> "$report"
@@ -439,13 +447,11 @@ jobs:
               fi
             fi
             cat "$report" >> "$GITHUB_STEP_SUMMARY"
-            # One comment per PR, edited only when it changes, so the runs do not add more.
-            id=$(gh api "repos/$REPO/issues/$pr/comments?per_page=100" --paginate \
-              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- agent:merge-gate -->"))) | .id' | head -n1) || id=
-            if [ -z "$id" ]; then
+            # One comment per PR (merge_gate.py found it), edited only when it changes.
+            if [ "$comment" = "-" ]; then
               gh api -X POST "repos/$REPO/issues/$pr/comments" -f body="$(cat "$report")" > /dev/null || warn "Could not post the report on #$pr"
-            elif [ "$(gh api "repos/$REPO/issues/comments/$id" --jq .body || true)" != "$(cat "$report")" ]; then
-              gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$(cat "$report")" > /dev/null || warn "Could not update the report on #$pr"
+            elif [ "$(cat "$dir/$pr.old")" != "$(cat "$report")" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$comment" -f body="$(cat "$report")" > /dev/null || warn "Could not update the report on #$pr"
             fi
           done <<<"$out"
           [ -z "$merge_failed" ]

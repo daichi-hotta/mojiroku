@@ -174,6 +174,8 @@ class DiffPolicyTest(unittest.TestCase):
                      "src-tauri/AGENTS.md", "CLAUDE.local.md", "x/.claude"):
             self.assertEqual(check_diff.problems(f"1\t0\t{path}\0"), [f"changes the protected path {path}"], path)
         self.assertEqual(check_diff.problems("1\t0\tdocs/NOT-CLAUDE.md\0"), [])
+        for path in ("sub/claude.md", "sub/Agents.md", "sub/.Claude/settings.json", ".MCP.json"):
+            self.assertEqual(len(check_diff.problems(f"1\t0\t{path}\0")), 1, path)
 
     def test_binary_files_fail(self):
         self.assertEqual(check_diff.problems("-\t-\tfrontend/public/model.bin\0"),
@@ -290,9 +292,25 @@ class MergeGateTest(unittest.TestCase):
     def test_a_branch_behind_develop_does_not_merge(self):
         self.assertEqual(failed(evaluate(up_to_date=False)), ["Up to date with develop"])
 
-    def test_a_moved_head_waits_for_its_own_run(self):
-        rows = evaluate(agent_pr(head={"sha": "fffffff", "ref": "agent/issue-7", "repo": REPO}))
-        self.assertEqual(merge_gate.decision(rows), "wait")
+    def test_recheck_reads_base_draft_labels_and_issue_again(self):
+        class Look:
+            def __init__(self, pr, iss):
+                self.pr, self.iss = pr, iss
+
+            def _api(self, path):
+                return self.pr
+
+            def issue(self, number):
+                return self.iss
+
+        ok = {**agent_pr(), "state": "open"}
+        repo = REPO["full_name"]
+        self.assertIsNone(merge_gate.recheck(Look(ok, issue()), 9, SHA, repo))
+        for pr, iss in [({**ok, "base": {"ref": "main"}}, issue()), ({**ok, "draft": True}, issue()),
+                        ({**ok, "labels": [{"name": "needs-device"}]}, issue()),
+                        (ok, issue(labels=["agent:blocked"])), ({**ok, "state": "closed"}, issue()),
+                        ({**ok, "head": {**ok["head"], "sha": "fffffff"}}, issue())]:
+            self.assertIsNotNone(merge_gate.recheck(Look(pr, iss), 9, SHA, repo), (pr, iss))
 
     def test_report_names_every_row(self):
         rows = evaluate(agent_pr(base={"ref": "main"}))

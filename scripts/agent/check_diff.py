@@ -27,7 +27,8 @@ def matches(path: str, pattern: str) -> bool:
 
 
 def is_protected(path: str, protected: list[str]) -> bool:
-    return any(matches(path, p) for p in protected)
+    # Case-insensitive: on macOS's default file system claude.md is CLAUDE.md.
+    return any(matches(path.lower(), p.lower()) for p in protected)
 
 
 def problems(numstat: str, policy: dict = POLICY) -> list[str]:

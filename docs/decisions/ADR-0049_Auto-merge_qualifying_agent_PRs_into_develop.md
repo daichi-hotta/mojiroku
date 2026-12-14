@@ -26,12 +26,12 @@ A PR merges only when every row holds. `scripts/agent/merge_gate.py` checks them
 |---|---|
 | Base branch | `develop`. A PR into `main` is never merged |
 | Opened by the agent | The author is `claude[bot]` and the branch is in this repository |
-| Head commit | The PR head is the commit that CI and the review just checked |
+| Head commit | Checks and the review are read for the PR's current head, and the merge names that commit |
 | Up to date with develop | The branch contains the current `develop`, so the merge result is what CI tested |
 | Ready for review | The PR is not a draft |
 | Issue | The issue is open, written by an OWNER, MEMBER or COLLABORATOR, and has neither `agent:blocked` nor `needs-device` |
 | PR labels | Neither `agent:blocked` nor `needs-device` |
-| Size and files | 300 changed lines or fewer, no binary file, and no file under the agent's `protected_paths` or under `docs/decisions/` or `vendor/`. Rules files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`) count at any depth, because every later agent run loads them from `develop` |
+| Size and files | 300 changed lines or fewer, no binary file, and no file under the agent's `protected_paths` or under `docs/decisions/` or `vendor/`. Rules files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`) count at any depth and in any letter case, because every later agent run loads them from `develop` |
 | Checks | `rust`, `frontend`, `e2e`, `pipeline`, `macos` and `review` all ended `success` on the head commit. A skipped review does not count |
 | Claude review | The review summary names the head commit and lists no open finding, and the review put its 👍 on the PR after it last wrote that summary |
 
@@ -52,8 +52,9 @@ successful run of either on an agent branch starts the `merge` job. The job chec
 that later runs edit. Rows that are still running show as waiting; the second of CI and the
 review to finish does the merge. A review that fails or times out also runs the job, so its
 row turns into a fail instead of waiting forever. Only one merge job runs at a time in the
-repository, and it fetches `develop` again just before each merge, so two agent PRs cannot both
-merge onto a `develop` that neither was tested with. GitHub keeps one waiting run per
+repository, and just before each merge it fetches `develop` again and re-reads the PR and the
+issue (base, draft, labels), so two agent PRs cannot both merge onto a `develop` that neither
+was tested with, and a label added during the run still stops the merge. GitHub keeps one waiting run per
 concurrency group and cancels the older one, so each run checks every open agent PR, not only
 the one that started it.
 
