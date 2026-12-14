@@ -21,7 +21,12 @@ TRUSTED = set(POLICY["trusted_associations"])
 WRITERS = set(POLICY["writer_permissions"])
 LABELS = POLICY["labels"]
 BRANCH = re.compile("^" + re.escape(POLICY["branch_prefix"]) + r"([1-9][0-9]*)$")
-FIX_MARK = re.compile(r"^\[agent-fix \d+/\d+\]", re.MULTILINE)
+# The workflow posts these markers on the issue with GITHUB_TOKEN before Claude starts, so the
+# attempt count does not depend on anything Claude writes. Only workflows of this repository can
+# post as github-actions[bot].
+WORKFLOW_BOT = "github-actions[bot]"
+IMPLEMENT_MARK = "<!-- agent:implement -->"
+FIX_MARK = "<!-- agent:fix -->"
 
 
 class Lookups:
@@ -43,9 +48,28 @@ class Lookups:
     def issue(self, number: int) -> dict:
         return self._api(f"repos/{self.repo}/issues/{number}")
 
-    def fix_attempts(self, branch: str, base: str) -> int:
-        data = self._api(f"repos/{self.repo}/compare/{base}...{branch}")
-        return sum(1 for c in data.get("commits", []) if FIX_MARK.search(c["commit"]["message"]))
+    def comments(self, number: int) -> list[dict]:
+        found, page = [], 1
+        while True:
+            batch = self._api(f"repos/{self.repo}/issues/{number}/comments?per_page=100&page={page}")
+            found += batch
+            if len(batch) < 100:
+                return found
+            page += 1
+
+
+def fix_attempts(comments: list[dict]) -> int:
+    """Fix runs started since the last implement run, counted from the workflow's own markers."""
+    count = 0
+    for comment in comments:
+        if comment["user"]["login"] != WORKFLOW_BOT:
+            continue
+        body = comment.get("body") or ""
+        if body.startswith(IMPLEMENT_MARK):
+            count = 0
+        elif body.startswith(FIX_MARK):
+            count += 1
+    return count
 
 
 def result(action: str, reason: str, issue: int | None = None, attempt: int = 0) -> dict:
@@ -93,21 +117,21 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
         match = BRANCH.match(run.get("head_branch") or "")
         if not match:
             return result("none", "not an agent branch")
-        if run.get("head_repository", {}).get("full_name") != event["repository"]["full_name"]:
+        if (run.get("head_repository") or {}).get("full_name") != event["repository"]["full_name"]:
             return result("none", "the branch is in a fork")
         if run.get("event") != "pull_request" or run.get("conclusion") != "failure":
             return result("none", f"CI {run.get('event')} run ended {run.get('conclusion')}")
         number = int(match.group(1))
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
-        done = look.fix_attempts(run["head_branch"], "develop")
+        done = fix_attempts(look.comments(number))
         if done >= POLICY["max_fix_attempts"]:
             return result("block", f"CI still fails after {done} fix attempts", number, done)
         return result("fix", "CI failed on the agent's PR", number, done + 1)
 
     if event_name == "workflow_dispatch":
         inputs = event.get("inputs", {})
-        number = int(inputs["issue"])
+        number = int(str(inputs["issue"]).strip().lstrip("#"))
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
         if str(inputs.get("dry_run", "true")).lower() == "true":

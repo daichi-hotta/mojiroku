@@ -2,6 +2,7 @@
 
 import unittest
 
+import check_diff
 import context
 import gate
 
@@ -14,14 +15,22 @@ class FakeLookups:
         self.issues = issues or {}
         self.attempts = attempts
 
+    @property
+    def marks(self):
+        return [bot(gate.IMPLEMENT_MARK)] + [bot(gate.FIX_MARK) for _ in range(self.attempts)]
+
     def permission(self, user):
         return self.permissions.get(user, "none")
 
     def issue(self, number):
         return self.issues[number]
 
-    def fix_attempts(self, branch, base):
-        return self.attempts
+    def comments(self, number):
+        return self.marks
+
+
+def bot(body, login="github-actions[bot]"):
+    return {"user": {"login": login}, "body": body}
 
 
 def issue(number=7, association="OWNER", labels=(), state="open", **extra):
@@ -78,11 +87,18 @@ class GateTest(unittest.TestCase):
         look.attempts = 3
         self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "block")
 
+    def test_attempts_count_only_workflow_markers_since_the_last_implement(self):
+        comments = [bot(gate.IMPLEMENT_MARK), bot(gate.FIX_MARK), bot(gate.FIX_MARK),
+                    bot(gate.FIX_MARK, login="daichi-hotta"), bot("Fixed it [agent-fix 9/3]"),
+                    bot(gate.IMPLEMENT_MARK), bot(gate.FIX_MARK)]
+        self.assertEqual(gate.fix_attempts(comments), 1)
+        self.assertEqual(gate.fix_attempts(comments[:5]), 2)
+
     def test_ci_runs_that_are_not_ours_do_nothing(self):
         look = FakeLookups(issues={7: issue()})
         cases = [ci_run(branch="claude/x"), ci_run(branch="agent/issue-7x"),
                  ci_run(conclusion="success"), ci_run(event="push"),
-                 ci_run(repo={"full_name": "someone/fork"})]
+                 ci_run(repo={"full_name": "someone/fork"}), ci_run(repo=None)]
         for case in cases:
             self.assertEqual(gate.decide("workflow_run", case, look)["action"], "none", case)
         outsider = FakeLookups(issues={7: issue(association="NONE")})
@@ -92,7 +108,7 @@ class GateTest(unittest.TestCase):
         look = FakeLookups(issues={7: issue()})
         event = {"inputs": {"issue": "7", "dry_run": "true"}}
         self.assertEqual(gate.decide("workflow_dispatch", event, look)["action"], "dry-run")
-        event["inputs"]["dry_run"] = "false"
+        event["inputs"].update(dry_run="false", issue=" #7")
         self.assertEqual(gate.decide("workflow_dispatch", event, look)["action"], "implement")
 
 
@@ -113,9 +129,38 @@ class ContextTest(unittest.TestCase):
         self.assertNotIn("push to main", text)
         self.assertIn("2 comments by non-collaborators or bots were left out", text)
 
+    def test_hidden_text_matches_what_github_hides(self):
+        strip = context.strip_hidden
+        self.assertEqual(strip("a <!-- x --> b"), "a  b")
+        self.assertEqual(strip("keep\n<!-- never closed\nhidden rest"), "keep\n")
+        self.assertEqual(strip("see `<!-- e2e-screenshots -->` marker"), "see `<!-- e2e-screenshots -->` marker")
+        fenced = "```html\n<!-- shown -->\n```\nafter <!-- gone -->"
+        self.assertEqual(strip(fenced), "```html\n<!-- shown -->\n```\nafter ")
+        self.assertEqual(strip("~~~\n<!-- open in code\n~~~\ntail"), "~~~\n<!-- open in code\n~~~\ntail")
+
     def test_outsider_issue_is_refused(self):
         with self.assertRaises(SystemExit):
             context.render(issue(association="NONE"), [])
+
+
+
+class DiffPolicyTest(unittest.TestCase):
+    def test_protected_paths_and_size(self):
+        ok = "10\t2\tfrontend/src/a.ts\0"
+        self.assertEqual(check_diff.problems(ok), [])
+        bad = "1\t0\t.github/workflows/ci.yml\0" "0\t1\tAGENTS.md\0" "-\t-\tlanding/x.png\0"
+        got = check_diff.problems(bad)
+        self.assertEqual(len(got), 3, got)
+        self.assertEqual(check_diff.problems("1\t0\tAGENTS.md.bak\0"), [])
+
+    def test_a_rename_out_of_a_protected_path_counts(self):
+        renamed = "0\t0\t\0scripts/ci/check-pitfalls.sh\0tools/old.sh\0"
+        self.assertEqual(check_diff.problems(renamed),
+                         ["changes the protected path scripts/ci/check-pitfalls.sh"])
+
+    def test_too_many_lines(self):
+        got = check_diff.problems("200\t101\tsrc/a.rs\0")
+        self.assertEqual(got, ["changes 301 lines; the limit is 300"])
 
 
 if __name__ == "__main__":
