@@ -24,6 +24,8 @@ DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 RECORD_MIC = "マイクで録音"
 STOP_AND_TRANSCRIBE = "停止して文字起こし"
 CREATE_MINUTES = "議事録を作成"
+# Words of the summary modal's progress and error lines, printed while waiting.
+PROGRESS_WORDS = ("ダウンロード", "生成", "待", "エラー", "失敗", "できません")
 
 
 class Run:
@@ -51,12 +53,23 @@ class Run:
         print(result.stdout.strip() or result.stderr.strip(), flush=True)
         return result.returncode == 0
 
+    def screen_text(self) -> list[str]:
+        """The labels on screen now, from the accessibility tree (also saved for the artifact)."""
+        if self.app is None or self.app.poll() is not None:
+            return []
+        dump = subprocess.run([str(self.args.axdrive), "dump", str(self.app.pid)],
+                              capture_output=True, text=True)
+        (self.work / "ax-tree.txt").write_text(dump.stdout, encoding="utf-8")
+        return [line.strip() for line in dump.stdout.splitlines() if " " in line.strip()]
+
     def fail(self, message: str) -> None:
         self.screenshot("failure")
-        if self.app is not None and self.app.poll() is None:
-            dump = subprocess.run([str(self.args.axdrive), "dump", str(self.app.pid)],
-                                  capture_output=True, text=True)
-            (self.work / "ax-tree.txt").write_text(dump.stdout, encoding="utf-8")
+        # The artifact has the full files; the job log gets enough to see what went wrong.
+        print("--- labels on screen", *self.screen_text()[:150], sep="\n")
+        log = self.work / "app.log"
+        if log.exists():
+            print("--- end of the app's log",
+                  *log.read_text(encoding="utf-8", errors="replace").splitlines()[-80:], sep="\n")
         self.report()
         print(f"::error::{message}")
         raise SystemExit(1)
@@ -98,6 +111,7 @@ class Run:
 
     def wait_for_summary(self, recording_id: str) -> str:
         deadline = time.monotonic() + self.args.summary_timeout
+        next_look = time.monotonic() + 60
         while time.monotonic() < deadline:
             if self.app.poll() is not None:
                 self.fail(f"the app exited with {self.app.returncode} while summarizing")
@@ -106,6 +120,11 @@ class Run:
                                  (recording_id,)).fetchone()
             if row:
                 return row[0]
+            # The modal shows download progress or an error; summarize() writes nothing until done.
+            if time.monotonic() >= next_look:
+                next_look = time.monotonic() + 120
+                shown = [l for l in self.screen_text() if any(w in l for w in PROGRESS_WORDS)]
+                print(f"[{time.monotonic() - self.started:.0f} s] on screen: {shown[:6]}", flush=True)
             time.sleep(3)
         self.fail(f"no summary within {self.args.summary_timeout} s")
         raise AssertionError
