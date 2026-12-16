@@ -1,0 +1,44 @@
+# Temporary probe for Issue #175. It is deleted before the real job lands.
+name: macOS probe
+on:
+  push:
+    branches: [claude/project-thread-oq4tzx]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: System
+        run: |
+          sw_vers; uname -m; whoami
+          csrutil status || true
+          sudo -n true && echo "passwordless sudo: yes"
+          ls -l /usr/local/opt/runner/provisioner 2>/dev/null || true
+      - name: TCC databases
+        run: |
+          q="select service, client, client_type, auth_value from access order by service"
+          echo "--- system"; sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "$q" || true
+          echo "--- user"; sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$q" || true
+          echo "--- schema"; sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" ".schema access" || true
+      - name: Audio devices before
+        run: system_profiler SPAudioDataType
+      - name: Install BlackHole and SwitchAudioSource
+        run: |
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod || true
+          sleep 5
+          SwitchAudioSource -a
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+          echo "input: $(SwitchAudioSource -c -t input) / output: $(SwitchAudioSource -c -t output)"
+      - name: Swift probe
+        run: |
+          swiftc -O .github/probe/probe.swift -o /tmp/probe
+          /tmp/probe
+      - name: UI scripting
+        run: |
+          osascript -e 'tell application "System Events" to get name of every process whose background only is false' || true
