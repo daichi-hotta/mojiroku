@@ -59,12 +59,21 @@ class Run:
 
     def screenshot(self, name: str) -> None:
         self.shots += 1
-        subprocess.run(["screencapture", "-x", str(self.work / f"{self.shots:02d}-{name}.png")], check=False)
+        try:
+            subprocess.run(["screencapture", "-x", str(self.work / f"{self.shots:02d}-{name}.png")],
+                           check=False, timeout=30)
+        except subprocess.TimeoutExpired:
+            print(f"screencapture timed out ({name})", flush=True)
 
     def ax(self, action: str, text: str, seconds: float) -> bool:
         assert self.app is not None
-        result = subprocess.run([str(self.args.axdrive), action, str(self.app.pid), text, str(seconds)],
-                                capture_output=True, text=True)
+        try:
+            # axdrive stops itself after `seconds`; the extra minute covers a hung accessibility call.
+            result = subprocess.run([str(self.args.axdrive), action, str(self.app.pid), text, str(seconds)],
+                                    capture_output=True, text=True, timeout=seconds + 60)
+        except subprocess.TimeoutExpired:
+            print(f"axdrive {action} \"{text}\" hung", flush=True)
+            return False
         print(result.stdout.strip() or result.stderr.strip(), flush=True)
         return result.returncode == 0
 
@@ -72,8 +81,12 @@ class Run:
         """The accessibility tree now, one indented line per element (also saved for the artifact)."""
         if self.app is None or self.app.poll() is not None:
             return []
-        dump = subprocess.run([str(self.args.axdrive), "dump", str(self.app.pid)],
-                              capture_output=True, text=True)
+        try:
+            dump = subprocess.run([str(self.args.axdrive), "dump", str(self.app.pid)],
+                                  capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            print("axdrive dump hung", flush=True)
+            return []
         (self.work / "ax-tree.txt").write_text(dump.stdout, encoding="utf-8")
         return dump.stdout.splitlines()
 
@@ -191,7 +204,10 @@ class Run:
         # A local run may reuse a data folder with recordings and minutes from an earlier run.
         earlier = self.recording_ids()
         time.sleep(1)
-        subprocess.run(["afplay", str(audio)], check=True)
+        try:
+            subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            self.fail(f"playing the clips failed: {error}")
         time.sleep(1.5)
         if not self.ax("press", STOP_AND_TRANSCRIBE, 10):
             self.fail(f"could not press \"{STOP_AND_TRANSCRIBE}\"")

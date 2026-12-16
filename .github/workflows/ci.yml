@@ -324,7 +324,10 @@ jobs:
           key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
       # Metal on this virtual machine generates 2.6 tokens/s with the 4B summary model and the CPU
       # 6.7 (llama-bench, 2026-12-16); with Metal the minutes took over 20 minutes.
+      # Inside the job's 90 minutes, so a hung run fails here and the steps below still save the
+      # models and upload the screenshots (a job timeout would cancel them).
       - name: App E2E
+        timeout-minutes: 45
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
         run: |
