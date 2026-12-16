@@ -230,13 +230,15 @@ jobs:
           retention-days: 14
 
   # The whole workspace on a GitHub-hosted Apple Silicon runner (free for public repositories).
-  # It is a virtual machine: no microphone, no screen recording permission, no Metal speed, and
-  # no signing secrets. Signing is checked elsewhere (#176).
+  # It is a virtual machine with no real microphone, no Metal speed and no signing secrets; signing
+  # is checked elsewhere (#176). The image does grant the runner's processes microphone, screen
+  # recording and accessibility access, which the app E2E steps at the end use (eval/app/README.md).
   macos:
     runs-on: macos-26 # same image as release.yml (screencapturekit 8.0 needs the macOS 26 SDK)
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always
+      DATA: ${{ github.workspace }}/../app-data
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Select Xcode
@@ -283,3 +285,53 @@ jobs:
       # Unsigned, and without .dmg or updater artifacts; it checks that the app compiles and links.
       - name: Build the app (unsigned, no bundle)
         run: npm run tauri build -- --no-bundle
+
+      # App E2E (Issue #175): start the built app and use it like a person. Public speech is played
+      # into a virtual microphone, and the transcript and minutes are read back from the app's
+      # database. Microphone mode only: meeting mode is left out, see eval/app/README.md.
+      - name: Route audio through a virtual device
+        run: |
+          set -euo pipefail
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          # The cask asks for a reboot; restarting Core Audio is enough to load the driver.
+          sudo killall coreaudiod || true
+          sleep 5
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+      - name: Build the accessibility driver
+        run: swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
+      - name: Restore the FLEURS clips
+        id: fleurs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.DATA }}/fleurs
+          key: app-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
+      - name: Download the FLEURS clips
+        if: steps.fleurs.outputs.cache-hit != 'true'
+        run: |
+          python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
+          rm -f "$DATA"/fleurs/*/test.tar.gz
+      # The app downloads its own models on the first run (Whisper turbo, VAD, speaker separation
+      # and the summary model for a Mac of this size), each checked against its pinned hash.
+      - name: Restore the app's models
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Application Support/com.daichi0812.mojiroku/models
+          key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
+      - name: App E2E
+        run: |
+          python3 eval/app/run.py \
+            --app target/release/mojiroku \
+            --axdrive "$RUNNER_TEMP/axdrive" \
+            --manifest "$DATA/fleurs/fleurs-test-3.json" \
+            --max-cer-ja 0.25 \
+            --work "$RUNNER_TEMP/app-run"
+      - name: Upload the app E2E screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-e2e
+          path: ${{ runner.temp }}/app-run
+          if-no-files-found: ignore
+          retention-days: 14
