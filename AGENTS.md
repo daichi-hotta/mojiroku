@@ -248,6 +248,10 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
   決め、テストがある。触らせない場所（`protected_paths`）と差分の上限は `scripts/agent/policy.json` にあり、
   実行のたびに `scripts/agent/check_diff.py` が確かめて、破れば止める。
   Issue のイベントは `main` のワークフローを動かすので、変更は `main` に入ってから効く。
+  CI と Claude のレビューが通ると、`scripts/agent/merge_gate.py` が ADR-0049 の条件（`develop` 宛て、
+  300 行以下、触らせない場所なし、`needs-device` なし、全チェック成功、レビューの 👍）を表にして PR に載せ、
+  すべて満たすときだけ `develop` にマージする（`main` には決してしない）。Issue は閉じない。
+  リポジトリ変数 `AGENT_AUTO_MERGE` を `off` にすると全部止まる。
 - **画面や操作を足したら `frontend/e2e/feature-map.json` にも足す。** 地図の機能ごとに Playwright の
   テストが 1 本でき、偽のバックエンド（`frontend/e2e/fake-backend.ts`）を相手に Tauri なしで動く
   （Issue #172）。`invoke` するコマンドを増やしたら偽のバックエンドにも応答を足す。足さないと

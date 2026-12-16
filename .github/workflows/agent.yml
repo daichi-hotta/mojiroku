@@ -27,6 +27,13 @@
 # run per group, so if a third run queues, the older waiting one is cancelled. Remove and add
 # agent:auto again to retry an issue whose run was cancelled.
 #
+# Merging (Issue #174, ADR-0049). When CI or the Claude review finishes on an agent PR, the merge
+# job runs scripts/agent/merge_gate.py, which checks every rule of the ADR for each open agent PR
+# and posts them as one table on that PR. A PR merges into develop, never main, only when every
+# rule holds; the merge names the checked commit, so a later push cannot slip in. The issue stays
+# open for a person to check the acceptance criteria. Setting the repository variable AGENT_AUTO_MERGE to off stops
+# all merges at once; the table is still posted.
+#
 # Manual runs (workflow_dispatch, which GitHub offers only for workflows on main) default to a dry
 # run that only shows the context file in the run summary.
 
@@ -36,7 +43,7 @@ on:
   issues:
     types: [opened, labeled]
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Claude Code Review]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -53,7 +60,7 @@ permissions:
 
 jobs:
   gate:
-    # Every CI run ends here; skip the ones that are not on an agent branch without a runner.
+    # Every CI and review run ends here; skip the ones that are not on an agent branch without a runner.
     if: github.event_name != 'workflow_run' || startsWith(github.event.workflow_run.head_branch, 'agent/issue-')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -369,3 +376,87 @@ jobs:
           gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
             -f body="**Agent: blocked.** CI still fails after 3 fix attempts ([last run]($RUN_URL)). A person needs to look." > /dev/null
+
+  merge:
+    needs: gate
+    # Also after a CI failure (fix, block), so the PR's table shows the failed check instead of
+    # still waiting. A failing PR never merges.
+    if: contains(fromJSON('["merge", "fix", "block"]'), needs.gate.outputs.action)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One gate at a time for the whole repository, so a run reads develop after the previous
+    # run's merge. GitHub keeps only one waiting run per group and cancels the older one, so each
+    # run checks every open agent PR, not only the one that started it.
+    concurrency:
+      group: agent-merge
+      cancel-in-progress: false
+    permissions:
+      contents: write # merge the PR and delete its branch
+      pull-requests: write
+      issues: write
+      checks: read
+      actions: write # start CI on develop: a merge made with GITHUB_TOKEN triggers no push run
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SWITCH: ${{ vars.AGENT_AUTO_MERGE }}
+    steps:
+      # The gate's code comes from develop, so the agent branch cannot change the rules.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      - name: Check every open agent PR, merge, and report on each
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/gate"
+          mkdir -p "$dir"
+          out=$(python3 scripts/agent/merge_gate.py "$dir")
+          echo "$out"
+          # Everything after a successful merge only warns on error, so the report and the CI run
+          # on develop are not lost to one failed call.
+          warn() { echo "::warning::$1"; }
+          merge_failed=
+          # Any spelling of off stops merging: Off, OFF, false, 0, no, with or without spaces.
+          kill_switch=$(printf '%s' "$SWITCH" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          case "$kill_switch" in off|false|0|no) kill_switch=off ;; esac
+          while read -r pr issue sha decision comment; do
+            [ -n "$pr" ] || continue
+            if [ "$comment" = "?" ]; then
+              # Posting without knowing the existing report comment would risk a second one.
+              warn "Could not read the comments of #$pr; it was not checked"
+              continue
+            fi
+            report="$dir/$pr.md"
+            if [ "$decision" = merge ] && [ "$kill_switch" = off ]; then
+              printf '\n**Not merged:** the repository variable AGENT_AUTO_MERGE is off.\n' >> "$report"
+            elif [ "$decision" = merge ] && ! { git fetch -q origin develop && git merge-base --is-ancestor origin/develop "$sha"; }; then
+              # develop moved since the check (a person's push, or this run's earlier merge).
+              printf '\n**Not merged:** develop moved during the check. Press Update branch to check again.\n' >> "$report"
+            elif [ "$decision" = merge ] && ! why=$(python3 scripts/agent/merge_gate.py --recheck "$pr" "$sha"); then
+              # A person can add a label, make it a draft or retarget it while the run goes on.
+              printf '\n**Not merged:** the PR changed during the check: %s\n' "${why:-could not read it}" >> "$report"
+            elif [ "$decision" = merge ]; then
+              if err=$(gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=merge -f sha="$sha" 2>&1); then
+                printf '\n**Merged into develop.**\n' >> "$report"
+                gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null \
+                  || warn "Could not start CI on develop"
+                gh api -X POST "repos/$REPO/issues/$issue/comments" \
+                  -f body="**Agent:** #$pr passed every rule of ADR-0049 and was merged into develop. The issue stays open until a person checks the acceptance criteria." > /dev/null \
+                  || warn "Could not comment on #$issue"
+                gh api -X DELETE "repos/$REPO/git/refs/heads/agent/issue-$issue" > /dev/null || warn "Could not delete agent/issue-$issue"
+              else
+                printf '\n**The merge failed:** %s\n' "$err" >> "$report"
+                merge_failed=1
+              fi
+            fi
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+            # One comment per PR (merge_gate.py found it), edited only when it changes.
+            if [ "$comment" = "-" ]; then
+              gh api -X POST "repos/$REPO/issues/$pr/comments" -f body="$(cat "$report")" > /dev/null || warn "Could not post the report on #$pr"
+            elif [ "$(cat "$dir/$pr.old")" != "$(cat "$report")" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$comment" -f body="$(cat "$report")" > /dev/null || warn "Could not update the report on #$pr"
+            fi
+          done <<<"$out"
+          [ -z "$merge_failed" ]
