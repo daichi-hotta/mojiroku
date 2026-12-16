@@ -321,17 +321,11 @@ jobs:
         with:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
           key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
-      # TEMPORARY (#175): measure llama.cpp on this VM with Metal and with the CPU only.
-      - name: Measure the summary model's speed
-        timeout-minutes: 20
-        continue-on-error: true
-        run: |
-          system_profiler SPDisplaysDataType SPHardwareDataType | grep -E "Chipset|Metal|Cores|Memory|Model" || true
-          brew install llama.cpp
-          M=~/Library/Application\ Support/com.daichi0812.mojiroku/models/Qwen3.5-4B-Q4_K_M.gguf
-          llama-bench -m "$M" -ngl 99 -p 512 -n 64 -r 1 || true
-          llama-bench -m "$M" -ngl 0 -p 512 -n 64 -r 1 -t 3 || true
+      # Metal on this virtual machine generates 2.6 tokens/s with the 4B summary model and the CPU
+      # 6.7 (llama-bench, 2026-12-16); with Metal the minutes took over 20 minutes.
       - name: App E2E
+        env:
+          MOJIROKU_LLM_GPU_LAYERS: "0"
         run: |
           python3 eval/app/run.py \
             --app target/release/mojiroku \

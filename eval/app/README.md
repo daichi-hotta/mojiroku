@@ -29,6 +29,14 @@ Checked on `macos-26` (macOS 26.7, image of 2026-12) by a probe run on 2026-12-1
   shared). Meeting mode is still left out of this check for now: it records system audio of other
   apps, which needs a second audio source next to the microphone. That is a follow-up.
 
+## Speed on the runner
+
+The runner is a virtual machine with 3 cores and 7 GB of memory, so the app picks the 4B summary
+model. Its Metal is slow: llama-bench measured 2.6 generated tokens/s with Metal and 6.7 with
+the CPU only, and with Metal the minutes did not finish in 20 minutes. The job therefore sets
+`MOJIROKU_LLM_GPU_LAYERS=0`, which the summary sidecar reads to keep every layer on the CPU.
+Whisper still runs on Metal; a 46 s recording takes about 6 minutes to transcribe.
+
 ## Data
 
 Only public data is used: the FLEURS clips listed in `eval/pipeline/README.md` (CC BY 4.0). The
