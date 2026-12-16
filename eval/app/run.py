@@ -24,8 +24,23 @@ DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 RECORD_MIC = "マイクで録音"
 STOP_AND_TRANSCRIBE = "停止して文字起こし"
 CREATE_MINUTES = "議事録を作成"
-# Words of the summary modal's progress and error lines, printed while waiting.
-PROGRESS_WORDS = ("ダウンロード", "生成", "待", "エラー", "失敗", "できません")
+# Words of the summary modal's progress lines, printed while waiting.
+PROGRESS_WORDS = ("ダウンロード", "生成中", "待")
+
+
+def alerts(lines: list[str]) -> list[str]:
+    """Text inside role="alert" elements; the app uses that role only for errors."""
+    found, depth = [], None
+    for line in lines:
+        indent = len(line) - len(line.lstrip())
+        if depth is not None and indent <= depth:
+            depth = None
+        if depth is None and "[AXApplicationAlert]" in line:
+            depth = indent
+            continue
+        if depth is not None and " " in line.strip():
+            found.append(line.strip().split(" ", 1)[1])
+    return found
 
 
 class Run:
@@ -53,14 +68,19 @@ class Run:
         print(result.stdout.strip() or result.stderr.strip(), flush=True)
         return result.returncode == 0
 
-    def screen_text(self) -> list[str]:
-        """The labels on screen now, from the accessibility tree (also saved for the artifact)."""
+    def screen_lines(self) -> list[str]:
+        """The accessibility tree now, one indented line per element (also saved for the artifact)."""
         if self.app is None or self.app.poll() is not None:
             return []
         dump = subprocess.run([str(self.args.axdrive), "dump", str(self.app.pid)],
                               capture_output=True, text=True)
         (self.work / "ax-tree.txt").write_text(dump.stdout, encoding="utf-8")
-        return [line.strip() for line in dump.stdout.splitlines() if " " in line.strip()]
+        return dump.stdout.splitlines()
+
+    def screen_text(self) -> list[str]:
+        """The labels on screen now."""
+        return [line.strip() for line in self.screen_lines() if " " in line.strip()]
+
 
     def fail(self, message: str) -> None:
         self.screenshot("failure")
@@ -121,7 +141,8 @@ class Run:
 
     def wait_for_summary(self, recording_id: str) -> str:
         deadline = time.monotonic() + self.args.summary_timeout
-        next_look = time.monotonic() + 60
+        next_look = time.monotonic() + 30
+        next_progress = time.monotonic() + 120
         while time.monotonic() < deadline:
             if self.app.poll() is not None:
                 self.fail(f"the app exited with {self.app.returncode} while summarizing")
@@ -130,11 +151,16 @@ class Run:
                                  (recording_id,)).fetchone()
             if row:
                 return row[0]
-            # The modal shows download progress or an error; summarize() writes nothing until done.
+            # summarize() writes nothing until it is done, and a failure shows only in the modal.
             if time.monotonic() >= next_look:
-                next_look = time.monotonic() + 120
-                shown = [l for l in self.screen_text() if any(w in l for w in PROGRESS_WORDS)]
-                print(f"[{time.monotonic() - self.started:.0f} s] on screen: {shown[:6]}", flush=True)
+                next_look = time.monotonic() + 30
+                lines = self.screen_lines()
+                if errors := alerts(lines):
+                    self.fail(f"the app showed an error while summarizing: {' / '.join(errors)}")
+                if time.monotonic() >= next_progress:
+                    next_progress = time.monotonic() + 120
+                    shown = [l.strip() for l in lines if any(w in l for w in PROGRESS_WORDS)]
+                    print(f"[{time.monotonic() - self.started:.0f} s] on screen: {shown[:6]}", flush=True)
             time.sleep(3)
         self.fail(f"no summary within {self.args.summary_timeout} s")
         raise AssertionError

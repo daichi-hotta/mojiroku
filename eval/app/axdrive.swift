@@ -74,7 +74,9 @@ AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBoolea
 switch args[1] {
 case "dump":
     _ = walk(app) { el, depth in
-        let role = text(el, kAXRoleAttribute)
+        // The subrole tells an error line (role="alert" → AXApplicationAlert) from other groups.
+        let subrole = text(el, kAXSubroleAttribute)
+        let role = text(el, kAXRoleAttribute) + (subrole.isEmpty ? "" : "[\(subrole)]")
         let own = [text(el, kAXTitleAttribute), text(el, kAXDescriptionAttribute), text(el, kAXValueAttribute)]
             .filter { !$0.isEmpty }.map { String($0.prefix(80)) }
         print(String(repeating: "  ", count: min(depth, 30)) + role + (own.isEmpty ? "" : " " + own.joined(separator: " | ")))
