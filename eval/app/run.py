@@ -24,7 +24,7 @@ DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 RECORD_MIC = "マイクで録音"
 STOP_AND_TRANSCRIBE = "停止して文字起こし"
 CREATE_MINUTES = "議事録を作成"
-# Words of the summary modal's progress lines (`summary.progress*` in ja.ts), printed while waiting.
+# Words of the summary modal's progress lines (`templateModal.progress*` in ja.ts), printed while waiting.
 PROGRESS_WORDS = ("DL中", "生成中", "待っています")
 
 
