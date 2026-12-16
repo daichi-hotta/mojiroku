@@ -336,9 +336,10 @@ jobs:
       # A cache entry is never replaced, so save only once the summary model is in it too.
       - name: Check the app's models are complete
         id: models-complete
-        if: ${{ !cancelled() && steps.app-models.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.app-models.outcome == 'success' && steps.app-models.outputs.cache-hit != 'true' }}
         run: |
-          cd ~/Library/Application\ Support/com.daichi0812.mojiroku/models
+          # The app creates the folder; an earlier failure may have stopped the job before that.
+          cd ~/Library/Application\ Support/com.daichi0812.mojiroku/models 2>/dev/null || exit 0
           if ls ./*.gguf >/dev/null 2>&1 && ! ls ./*.part >/dev/null 2>&1; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           fi

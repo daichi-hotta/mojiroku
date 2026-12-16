@@ -86,14 +86,24 @@ class Run:
     def db(self) -> sqlite3.Connection:
         return sqlite3.connect(f"file:{DATA_DIR / 'mojiroku.db'}?mode=ro", uri=True, timeout=5)
 
-    def wait_for_transcript(self) -> tuple[str, list[tuple]]:
+    def recording_ids(self) -> set[str]:
+        try:
+            with self.db() as db:
+                return {row[0] for row in db.execute("SELECT id FROM recordings")}
+        except sqlite3.OperationalError:
+            return set()  # no database or no table yet
+
+    def wait_for_transcript(self, earlier: set[str]) -> tuple[str, list[tuple]]:
+        """Wait for the recording this run made; `earlier` holds the ids that existed before it."""
         deadline = time.monotonic() + self.args.transcribe_timeout
         while time.monotonic() < deadline:
             if self.app.poll() is not None:
                 self.fail(f"the app exited with {self.app.returncode} while transcribing")
             try:
                 with self.db() as db:
-                    row = db.execute("SELECT id FROM recordings ORDER BY created_at DESC LIMIT 1").fetchone()
+                    new = [r for r in db.execute("SELECT id FROM recordings ORDER BY created_at DESC")
+                           if r[0] not in earlier]
+                    row = new[0] if new else None
                     if row:
                         job = db.execute("SELECT status, error FROM jobs WHERE recording_id = ? AND kind != 'title'"
                                          " ORDER BY created_at DESC LIMIT 1", row).fetchone()
@@ -152,6 +162,8 @@ class Run:
         self.step("Start microphone recording", "ok")
         self.screenshot("recording")
 
+        # A local run may reuse a data folder with recordings and minutes from an earlier run.
+        earlier = self.recording_ids()
         time.sleep(1)
         subprocess.run(["afplay", str(audio)], check=True)
         time.sleep(1.5)
@@ -159,7 +171,7 @@ class Run:
             self.fail(f"could not press \"{STOP_AND_TRANSCRIBE}\"")
         self.step("Play the clips and stop", "ok")
 
-        recording_id, segments = self.wait_for_transcript()
+        recording_id, segments = self.wait_for_transcript(earlier)
         hypothesis = "".join(seg[3].strip() for seg in segments)
         if not hypothesis:
             self.fail("the transcript is empty")
