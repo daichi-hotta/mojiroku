@@ -314,7 +314,8 @@ jobs:
           rm -f "$DATA"/fleurs/*/test.tar.gz
       # The app downloads its own models on the first run (Whisper turbo, VAD, speaker separation
       # and the summary model for a Mac of this size), each checked against its pinned hash.
-      # Saved below even when the E2E fails, so a failing run does not download 3 GB again.
+      # Saved below even when the E2E fails, but only once the summary model (the last download,
+      # started by 「議事録を作成」) is complete: a cache entry cannot be updated afterwards.
       - name: Restore the app's models
         id: app-models
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -333,7 +334,6 @@ jobs:
             --manifest "$DATA/fleurs/fleurs-test-3.json" \
             --max-cer-ja 0.25 \
             --work "$RUNNER_TEMP/app-run"
-      # A cache entry is never replaced, so save only once the summary model is in it too.
       - name: Check the app's models are complete
         id: models-complete
         if: ${{ !cancelled() && steps.app-models.outcome == 'success' && steps.app-models.outputs.cache-hit != 'true' }}
