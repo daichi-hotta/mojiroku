@@ -13,6 +13,7 @@
 //!   stderr: 進捗・診断ログ
 //!
 //!   環境変数 `MOJIROKU_LLM_GPU_LAYERS`(任意): Metal に載せる層の数（既定は全部）。`0` で CPU だけ。
+//!          要約と `--translate` の両方に効く。
 //!          CI の macOS ランナー（仮想マシン）では Metal の生成が CPU より 2.6 倍遅いため、
 //!          アプリの E2E が `0` にする（eval/app/README.md）。利用者の環境では設定しない。
 //!
