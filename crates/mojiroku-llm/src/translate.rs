@@ -175,7 +175,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     let model = LlamaModel::load_from_file(
         &backend,
         positional[0],
-        &LlamaModelParams::default().with_n_gpu_layers(1000),
+        &LlamaModelParams::default().with_n_gpu_layers(super::gpu_layers()),
     )
     .map_err(|e| e.to_string())?;
     let loaded = started.elapsed();
