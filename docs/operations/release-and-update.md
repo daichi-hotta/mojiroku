@@ -83,6 +83,10 @@
   `mojiroku.com/updater/latest.json` は Worker プロキシで動的配信するため、静的 `landing/public/updater/latest.json` は**置かない**
   （置くと route がバイパスされ旧版が固定で返り続ける＝初回切替で実際に踏んだ）。詳細は [ADR-0020](../decisions/ADR-0020_自動リリースパイプライン.md)。
 
+Apple 署名の資格情報は environment `signing`（`develop` と `main` だけが使える）の `MOJIROKU_APPLE_*` にある
+（Issue #176）。`release.yml` の `dry_run` は main で回す。develop には人のレビューを経ないエージェントのマージ
+（ADR-0049）が入り、`release.yml` はまだビルドと署名を同じジョブで行うため。
+
 #### 初回切替（実施済み・2026-06-30）
 
 `latest.json` は当初 Release アセットに無く静的ファイル配信だったため、以下の順で投入して成立（履歴・再現用）:
@@ -95,6 +99,45 @@
 > 未付与 PAT で publish 段（`gh release create`）が 403 で落ちても、成果物は `if: success()` で artifact 化されるため、
 > ダウンロードしてオーナーの `gh`（releases repo admin）で `gh release create -R daichi-hotta/mojiroku-releases ...` すれば
 > 再ビルド無しで手動公開できる（v0.3.0 はこの手動リカバリで公開）。`RELEASES_REPO_TOKEN` に write 付与後は自動で完結。
+
+### 3. リリース前の Mac 実機チェック（手動・10 分ほど）
+
+GitHub の Mac ランナーは、マイク録音から議事録まで（`ci.yml` の `macos`、Issue #175）と、署名・公証・
+インストール・起動まで（`signed.yml`、Issue #176）を毎回確かめている。version を上げる PR を main に出す前に、
+ランナーでは確かめていない次の点だけを手で確かめる（Issue #177。専用ランナーは作らないと 2026-12-18 に決めた）。
+
+| ランナーで確かめていないこと | 理由 |
+|---|---|
+| 会議モード全体（2 トラック録音、ライブ字幕、話者分離） | CI はマイクモードだけを動かす（`eval/app/README.md`） |
+| Metal での議事録と、16 GB 以上の Mac が選ぶ 9B モデル | ランナーは 7 GB なので 4B を選び、`MOJIROKU_LLM_GPU_LAYERS=0` で CPU だけを使う |
+| 本物のマイクと、実際の Mac での速さ | ランナーは仮想マイク（BlackHole）と 3 コアの VM |
+| マイクと画面収録の許可ダイアログ | ランナーのイメージは最初から許可済みで、ダイアログが出ない |
+
+確かめるのは、リリース PR（develop → main）の head になるコミットの .dmg。**Signed build** の artifact
+`mojiroku-signed-<sha>` の `<sha>` がそのコミットと一致することを確かめる。develop にはエージェントのマージ
+（ADR-0049）が入り続けるので、確認のあとリリース PR のマージ前に develop が進んだら、新しい .dmg でやり直す。
+release.yml が作るものと同じ手順で署名・公証されている。artifact は 7 日で消え、新しい push で前の実行が
+取り消されることもあるので、見つからないときは Actions の **Signed build** を develop で手動実行（Run workflow）
+して、その artifact を使う。
+
+- [ ] 前回の許可を消す: `tccutil reset Microphone com.daichi0812.mojiroku` と
+      `tccutil reset ScreenCapture com.daichi0812.mojiroku`
+- [ ] .dmg を開いて /Applications にコピーし、ダブルクリックで**警告なしに**起動する。メニューバーにアイコンが出る
+- [ ] 「マイクで録音」→ マイクの許可ダイアログが出て、許可すると録音が始まる。1 分ほど話し、
+      「停止して文字起こし」→ 話した内容が文字になる
+- [ ] 会議モード → 画面収録の許可ダイアログが出る（許可後にアプリの再起動を求められたら従う）。
+      **ヘッドホンで**動画などの音を流しながら自分も 2 分ほど話す → ライブ字幕が出る。停止後、
+      相手側（システム音声）と自分の両方が文字起こしされ、話者が分かれる
+- [ ] 設定 →「要約に使うモデル」が Qwen3.5-9B（16 GB 以上の Mac の既定）になっていることを確かめてから、
+      「議事録を作成」→ 議事録ができる
+- [ ] 会議モードの文字起こしにかかった時間を下の表に書き、前回より目立って遅くなっていない
+- [ ] 試した録音を削除する
+
+| 日付 | 版（commit） | Mac | 要約モデル | 会議の長さ | 文字起こし時間 |
+|---|---|---|---|---|---|
+| | | | | | |
+
+アプリ内アップデート（前の版からの更新）は公開後に確かめる（下の「検証（実機・リリース後）」）。
 
 ## 重要な前提（落とし穴）
 
