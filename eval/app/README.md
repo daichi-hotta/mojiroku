@@ -14,7 +14,7 @@ the screens against a fake backend.
 | Make minutes | `axdrive` presses 「議事録を作成」 on the recording | No `minutes` summary within 20 min, or it is empty |
 | Record a meeting | `axdrive` opens 「会議モード」 and presses 「会議の録音を開始」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 25 min |
-| Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
+| Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, more than 15 s saved beyond the time between Start and Stop, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
 
 Screenshots of each step, the app's log, the transcript and the minutes are uploaded as the
 `app-e2e` artifact of the run.
@@ -38,9 +38,11 @@ a second loopback device, BlackHole 16ch, that nothing reads. ScreenCaptureKit r
 other side. It then checks the saved meeting: the transcript is within the CER limit, at least one
 segment has a speaker, none is attributed to the user (「あなた」), and a live transcript was saved.
 
-The meeting takes about 13 minutes from Stop to the finished transcript on the runner, with one
-clip or three (2026-12-18), so the time does not come from the length of the audio. The live
-transcript is checked only for being there. On this machine it
+The meeting length check came from this test. Stop used to wait for a live Whisper call that was
+already running before it stopped the two tracks. On the runner that call takes minutes, so a
+54-second meeting was saved as 4 minutes, and its transcript then took over 25 minutes
+(2026-12-18). `stop_meeting_recording` now stops the tracks first. The live transcript is checked
+only for being there. On this machine it
 falls far behind the audio (one line for 46 s of speech), so its CER is printed but not limited.
 
 The microphone stays silent on purpose. A probe on 2026-12-18 showed that ScreenCaptureKit records

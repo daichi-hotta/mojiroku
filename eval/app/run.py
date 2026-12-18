@@ -216,6 +216,7 @@ class Run:
             self.fail(f"could not open \"{MEETING_MODE}\"")
         if not self.ax("press", START_MEETING, 60):
             self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
+        pressed_start = time.monotonic()
         self.screenshot("meeting-after-start")  # a failed start shows its reason only in a short toast
         if not self.ax("wait", STOP_AND_SAVE, 60):
             self.fail("the meeting recording did not start; see the screenshot taken after Start")
@@ -234,6 +235,7 @@ class Run:
         self.screenshot("meeting-live")
         if not self.ax("press", STOP_AND_SAVE, 10):
             self.fail(f"could not press \"{STOP_AND_SAVE}\"")
+        pressed_stop = time.monotonic()
         self.screenshot("meeting-after-stop")  # catches the toast of a failed stop
         self.step("Play the clips as the other side and stop", "ok")
 
@@ -259,12 +261,21 @@ class Run:
             # Set only when both tracks were kept (stop_meeting_recording in
             # src-tauri/src/commands/recording.rs); without it a missing mic track would also
             # leave no segment attributed to the user.
-            offset = db.execute("SELECT mic_offset_ms FROM recordings WHERE id = ?", (recording_id,)).fetchone()
+            offset = db.execute("SELECT mic_offset_ms, duration_ms FROM recordings WHERE id = ?",
+                                (recording_id,)).fetchone()
             live = [row[0] for row in db.execute(
                 "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
         if offset is None or offset[0] is None:
             self.fail("the meeting was saved without its microphone track")
         self.step("Microphone track", f"kept (mic_offset_ms {offset[0]})")
+        # Stop must end the recording at once. It used to wait for a running live Whisper call
+        # first, which on this runner added minutes of audio after Stop (2026-12-18).
+        between = pressed_stop - pressed_start
+        saved = offset[1] / 1000
+        self.step("Meeting length", f"{saved:.0f} s saved, {between:.0f} s between Start and Stop")
+        if saved > between + 15:
+            self.fail(f"the meeting kept recording after Stop: {saved:.0f} s saved,"
+                      f" {between:.0f} s between Start and Stop")
         live_text = "".join(text.strip() for text in live)
         if not live_text:
             self.fail("no live transcript was saved with the meeting")
