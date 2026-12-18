@@ -138,14 +138,14 @@ class Run:
         deadline = time.monotonic() + self.args.transcribe_timeout
         # Stop writes the recording row before transcribing. A failed stop (for example a silent
         # meeting) writes none and shows its reason only in a toast that lasts about 2 s, which the
-        # screenshot taken right after Stop catches; so a missing row soon after Stop is a failure.
-        row_deadline = time.monotonic() + 120
+        # screenshot taken right after Stop catches; so a missing row long after Stop is a failure.
+        # A meeting stop first waits for a live Whisper call already running, which is slow on the
+        # runner, hence the generous limit.
+        row_deadline = time.monotonic() + self.args.row_timeout
         seen_row = False
         while time.monotonic() < deadline:
             if self.app.poll() is not None:
                 self.fail(f"the app exited with {self.app.returncode} while transcribing")
-            if not seen_row and time.monotonic() > row_deadline:
-                self.fail("no recording was saved within 120 s of Stop; see the screenshot taken after Stop")
             try:
                 with self.db() as db:
                     new = [r for r in db.execute("SELECT id FROM recordings ORDER BY created_at DESC")
@@ -163,6 +163,10 @@ class Run:
                             return row[0], segments
             except sqlite3.OperationalError:
                 pass  # the app has not created the database or its tables yet
+            # Checked after the query, so a row written just before the limit still counts.
+            if not seen_row and time.monotonic() > row_deadline:
+                self.fail(f"no recording was saved within {self.args.row_timeout} s of Stop;"
+                          " see the screenshot taken after Stop")
             time.sleep(3)
         self.fail(f"no finished transcript within {self.args.transcribe_timeout} s")
         raise AssertionError
@@ -352,6 +356,8 @@ def parse() -> argparse.Namespace:
     parser.add_argument("--work", type=Path, required=True, help="new directory for screenshots and logs")
     parser.add_argument("--transcribe-timeout", type=int, default=900)
     parser.add_argument("--summary-timeout", type=int, default=1200)
+    parser.add_argument("--row-timeout", type=int, default=300,
+                        help="seconds after Stop within which the recording must be saved")
     parser.add_argument("--mic-output", default="BlackHole 2ch",
                         help="output device that loops back into the default microphone")
     parser.add_argument("--meeting-output",
