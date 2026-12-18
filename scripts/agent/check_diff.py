@@ -8,6 +8,7 @@ library only.
 Usage: check_diff.py <base-ref> <head-ref>   (run inside the repository)
 """
 
+import fnmatch
 import json
 from pathlib import Path
 import subprocess
@@ -18,11 +19,15 @@ POLICY = json.loads((Path(__file__).resolve().parent / "policy.json").read_text(
 
 def matches(path: str, pattern: str) -> bool:
     """`dir/` matches everything under dir, other entries match one file. A leading `**/` matches
-    at any depth, as the review workflow does for rules files (CLAUDE.md, .claude/, .mcp.json)."""
+    at any depth, as the review workflow does for rules files (CLAUDE.md, .claude/, .mcp.json).
+    `*` and `?` are shell wildcards (`tauri.*.conf.json*`); `*` may also cross a `/`, which only
+    protects more."""
     if pattern.startswith("**/"):
         rest = pattern[3:]
         return matches(path, rest) or any(matches(path[i + 1:], rest)
                                           for i, c in enumerate(path) if c == "/")
+    if "*" in pattern or "?" in pattern:
+        return fnmatch.fnmatchcase(path, pattern)
     return path == pattern or (pattern.endswith("/") and path.startswith(pattern))
 
 

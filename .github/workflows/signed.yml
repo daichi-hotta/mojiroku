@@ -14,8 +14,9 @@
 #          checkout with `npm ci --ignore-scripts`, unpacks the binaries `build` made, and signs,
 #          notarizes and checks them. Nothing from `build` runs here: it only passes files, so it
 #          cannot leave env, PATH or hooks behind. The config the CLI, npm and cargo read here
-#          (package.json, package-lock.json, tauri*.conf.json, Tauri*.toml, .npmrc, .cargo/,
-#          rust-toolchain) is in the agent's protected_paths (scripts/agent/policy.json).
+#          (package.json, package-lock.json, tauri*.conf.json*, Tauri*.toml, .taurignore, .npmrc,
+#          .cargo/, rust-toolchain) is in the agent's protected_paths (scripts/agent/policy.json),
+#          and TAURI_APP_PATH pins the config to src-tauri/.
 #   try    installs the notarized .dmg into /Applications and starts it, on a runner that never
 #          held the credentials.
 # The .dmg is kept as a workflow artifact for 7 days and is never published.
@@ -132,7 +133,8 @@ jobs:
           (cd "$RUNNER_TEMP/cli" && npm ci --ignore-scripts --no-audit --no-fund)
           echo "TAURI_CLI=$RUNNER_TEMP/cli/node_modules/.bin/tauri" >> "$GITHUB_ENV"
 
-      # Take only the expected paths, and refuse links, so the tarball cannot place anything else.
+      # Take only the expected paths, and refuse links and other special files, so the tarball
+      # cannot place anything else.
       - name: Unpack the binaries
         env:
           GH_TOKEN: ${{ github.token }}
@@ -140,8 +142,11 @@ jobs:
           set -euo pipefail
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n signed-build-input -D "$RUNNER_TEMP/built"
           tar -xzf "$RUNNER_TEMP/built/built.tgz" target/release/mojiroku src-tauri/binaries frontend/dist
-          if find target/release/mojiroku src-tauri/binaries frontend/dist -type l | grep -q .; then
-            echo "::error::the build output contains a symbolic link"; exit 1
+          # Command substitution, not a pipe into grep -q, which SIGPIPE could turn into a pass.
+          odd="$(find target/release/mojiroku src-tauri/binaries frontend/dist ! -type f ! -type d -print)"
+          if [ -n "$odd" ]; then
+            printf '%s\n' "$odd"
+            echo "::error::the build output contains something other than files and folders"; exit 1
           fi
 
       - name: Prepare App Store Connect API key
@@ -168,6 +173,8 @@ jobs:
           # rustc or wrapper set in a .cargo/config.toml or rust-toolchain file of the checkout.
           RUSTUP_TOOLCHAIN: stable
           RUSTC: rustc
+          # Use src-tauri's config only; without this the CLI searches the checkout for one.
+          TAURI_APP_PATH: ${{ github.workspace }}/src-tauri
           RUSTC_WRAPPER: ""
           RUSTC_WORKSPACE_WRAPPER: ""
         run: '"$TAURI_CLI" bundle --bundles app,dmg --config ''{"bundle":{"createUpdaterArtifacts":false}}'' '
