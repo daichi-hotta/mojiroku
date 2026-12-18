@@ -67,3 +67,4 @@
 - [ADR-0047](ADR-0047_Auto-title_recordings_locally_after_transcription.md) Auto-title recordings locally after transcription
 - [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) Save the live transcript next to the final transcript
 - [ADR-0049](ADR-0049_Auto-merge_qualifying_agent_PRs_into_develop.md) Auto-merge qualifying agent PRs into develop
+- [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) Drop meeting mic segments that are leaked remote audio
