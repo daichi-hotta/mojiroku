@@ -136,9 +136,15 @@ class Run:
     def wait_for_transcript(self, earlier: set[str]) -> tuple[str, list[tuple]]:
         """Wait for the recording this run made; `earlier` holds the ids that existed before it."""
         deadline = time.monotonic() + self.args.transcribe_timeout
+        next_look = time.monotonic() + 10
         while time.monotonic() < deadline:
             if self.app.poll() is not None:
                 self.fail(f"the app exited with {self.app.returncode} while transcribing")
+            # A failed stop (for example a silent meeting) writes no row and shows only an error.
+            if time.monotonic() >= next_look:
+                next_look = time.monotonic() + 30
+                if errors := alerts(self.screen_lines()):
+                    self.fail(f"the app showed an error after stopping: {' / '.join(errors)}")
             try:
                 with self.db() as db:
                     new = [r for r in db.execute("SELECT id FROM recordings ORDER BY created_at DESC")
@@ -244,8 +250,15 @@ class Run:
             self.fail("the other side's speech was attributed to the user, but the microphone was silent")
 
         with self.db() as db:
+            # Set only when both tracks were kept (stop_meeting_recording in
+            # src-tauri/src/commands/recording.rs); without it a missing mic track would also
+            # leave no segment attributed to the user.
+            offset = db.execute("SELECT mic_offset_ms FROM recordings WHERE id = ?", (recording_id,)).fetchone()
             live = [row[0] for row in db.execute(
                 "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
+        if offset is None or offset[0] is None:
+            self.fail("the meeting was saved without its microphone track")
+        self.step("Microphone track", f"kept (mic_offset_ms {offset[0]})")
         live_text = "".join(text.strip() for text in live)
         if not live_text:
             self.fail("no live transcript was saved with the meeting")

@@ -14,7 +14,7 @@ the screens against a fake backend.
 | Make minutes | `axdrive` presses 「議事録を作成」 on the recording | No `minutes` summary within 20 min, or it is empty |
 | Record a meeting | `axdrive` opens 「会議モード」 and presses 「会議の録音を開始」; `afplay` plays the first clip into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
 | Stop and save | `axdrive` presses 「停止して保存」 | The job fails, or no transcript within 15 min |
-| Check the meeting | Read `segments` and `live_captions` for the meeting | CER over 0.25, no speaker, a segment attributed to the user, or no live transcript |
+| Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, CER over 0.25, no speaker, a segment attributed to the user, or no live transcript |
 
 Screenshots of each step, the app's log, the transcript and the minutes are uploaded as the
 `app-e2e` artifact of the run.
@@ -75,4 +75,6 @@ python3 eval/app/run.py --app target/release/bundle/macos/mojiroku.app/Contents/
   --manifest /tmp/fleurs/fleurs-test-3.json --max-cer-ja 0.25 --meeting-output "BlackHole 16ch" --work /tmp/app-run
 ```
 
-The terminal that runs it needs Accessibility and Microphone access in System Settings.
+The meeting part (`--meeting-output`) also needs `brew install switchaudio-osx` and BlackHole 16ch.
+The terminal that runs it needs Accessibility and Microphone access in System Settings, and Screen
+Recording access for the meeting part.
