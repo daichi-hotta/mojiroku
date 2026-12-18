@@ -395,7 +395,7 @@ jobs:
       pull-requests: write
       issues: write
       checks: read
-      actions: write # start CI on develop: a merge made with GITHUB_TOKEN triggers no push run
+      actions: write # start CI and the signed build on develop: a merge made with GITHUB_TOKEN triggers no push run
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -442,6 +442,8 @@ jobs:
                 printf '\n**Merged into develop.**\n' >> "$report"
                 gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null \
                   || warn "Could not start CI on develop"
+                gh api -X POST "repos/$REPO/actions/workflows/signed.yml/dispatches" -f ref=develop > /dev/null \
+                  || warn "Could not start the signed build on develop"
                 gh api -X POST "repos/$REPO/issues/$issue/comments" \
                   -f body="**Agent:** #$pr passed every rule of ADR-0049 and was merged into develop. The issue stays open until a person checks the acceptance criteria." > /dev/null \
                   || warn "Could not comment on #$issue"

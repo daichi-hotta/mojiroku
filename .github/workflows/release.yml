@@ -16,10 +16,16 @@
 # 前提（docs/operations/release-and-update.md 参照）:
 #   - Secrets: TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD / RELEASES_REPO_TOKEN
 #     （RELEASES_REPO_TOKEN は daichi-hotta/mojiroku-releases のみに contents:write の fine-grained PAT）
-#   - Apple 署名 Secrets: APPLE_CERTIFICATE（Developer ID Application .p12 の base64）/
-#     APPLE_CERTIFICATE_PASSWORD / APPLE_SIGNING_IDENTITY（"Developer ID Application: ... (TEAMID)" 全文）/
-#     APPLE_API_ISSUER / APPLE_API_KEY / APPLE_API_KEY_CONTENT（App Store Connect API キー。notarytool 用）
-#     Tauri が APPLE_CERTIFICATE から一時 keychain を自動作成・削除する（手動 security ステップ不要）
+#   - Apple 署名 Secrets は environment `signing`（develop と main だけが使える）にある（Issue #176）:
+#     MOJIROKU_APPLE_CERTIFICATE（Developer ID Application .p12 の base64）/
+#     MOJIROKU_APPLE_CERTIFICATE_PASSWORD / MOJIROKU_APPLE_SIGNING_IDENTITY（"Developer ID Application: ... (TEAMID)" 全文）/
+#     MOJIROKU_APPLE_API_ISSUER / MOJIROKU_APPLE_API_KEY / MOJIROKU_APPLE_API_KEY_CONTENT（App Store Connect API キー。notarytool 用）
+#     step env では Tauri が読む APPLE_* の名前で渡す。Tauri が APPLE_CERTIFICATE から一時 keychain を
+#     自動作成・削除する（手動 security ステップ不要）。environment のため、手動実行（dry_run 含む）も
+#     develop か main からしか動かない。dry_run は main で回すこと。このジョブはビルドと署名を分けて
+#     いないため、人のレビューを経ないエージェントのマージ（ADR-0049）が入る develop で回すと、
+#     build.rs や Vite プラグインが署名鍵の隣で動く。同じビルドと検証は signed.yml が、鍵を持たない
+#     ビルドジョブと分けて develop への push ごとに回している
 #   - public repo なので macOS ランナーは無料枠（ADR-0027 で OSS 化。private 時代は分課金10倍で
 #     spending limit/有料プランが必要だった）
 #   - ビルド再現性: whisper-rs-sys vendor patch / .cargo/config.toml / src-tauri/build.rs は commit 済
@@ -121,6 +127,8 @@ jobs:
     runs-on: macos-26 # Apple Silicon / Metal。macos-14 は SDK が古く、依存 apple-metal(screencapturekit 8.0)
     # の #available(macOS 26.0,*) コードがコンパイルできない。macos-26 は Xcode 26 同梱で dev 機（Xcode 26.6）と一致。
     timeout-minutes: 150 # notarytool は通常数分だが Apple 側の遅延日があるため余裕を持たせる
+    # Apple の資格情報はこの environment にだけある。PR やほかのブランチからは読めない（Issue #176）。
+    environment: signing
     env:
       VERSION: ${{ needs.gate.outputs.version }}
       # gate が組んだリリースノート本文（手動入力 or コミット件名由来＝いずれも半信頼）。
@@ -137,12 +145,12 @@ jobs:
       # 完走してしまう（署名スキップ）ため、長い macOS ビルドの前に決定的に落とす。
       - name: Assert signing secrets present
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+          APPLE_CERTIFICATE: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.MOJIROKU_APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.MOJIROKU_APPLE_API_KEY_CONTENT }}
         run: |
           set -euo pipefail
           missing=""
@@ -150,7 +158,7 @@ jobs:
                    APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_CONTENT; do
             [ -n "${!v:-}" ] || missing="$missing $v"
           done
-          [ -z "$missing" ] || { echo "missing Apple signing secrets:$missing"; exit 1; }
+          [ -z "$missing" ] || { echo "missing Apple signing secrets (MOJIROKU_ prefix, environment signing):$missing"; exit 1; }
 
       # Xcode を明示選択。macos-26 は Xcode 26 系（デフォルト 26.4.1）を同梱。latest-stable で
       # ランナー上の最新安定版（=Xcode 26.x）を選ぶ。apple-metal が要求する macOS 26 SDK を満たす。
@@ -185,8 +193,8 @@ jobs:
       # secret はシェル本文に直接展開せず step env 経由で受ける。
       - name: Prepare App Store Connect API key
         env:
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.MOJIROKU_APPLE_API_KEY_CONTENT }}
         run: |
           set -euo pipefail
           KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
@@ -203,11 +211,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Apple 署名 + notarization（Tauri bundler が読む。ADR-0022）
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_CERTIFICATE: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.MOJIROKU_APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
         run: npm run tauri build
 
       - name: Stage assets (安定名へリネーム + マニフェスト生成)
@@ -230,8 +238,8 @@ jobs:
       # （minisign の対象は .app.tar.gz のみなので干渉しない）。
       - name: Notarize and staple dmg
         env:
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
         run: |
           set -euo pipefail
           xcrun notarytool submit dist-rel/mojiroku-macos-aarch64.dmg \
@@ -273,27 +281,8 @@ jobs:
       # をすべてここで検証してから公開に進む。
       - name: Verify Apple signature and notarization
         run: |
-          set -euo pipefail
-          APP=target/release/bundle/macos/mojiroku.app
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign -dvv "$APP" 2>&1 | grep -q "Authority=Developer ID Application"
-          xcrun stapler validate "$APP"
-          spctl -a -vv -t exec "$APP" 2>&1 | grep -q "Notarized Developer ID"
-          # sidecar が hardened runtime 付きで署名されているか
-          codesign -d --verbose "$APP/Contents/MacOS/mojiroku-llm" 2>&1 | grep -Eq "flags=.*\(.*runtime.*\)"
-          # mojiroku-mcp も同梱バイナリ（externalBin）。Claude Desktop / Claude Code が直接
-          # spawn するので、hardened runtime で署名されていないと Gatekeeper に止められる。
-          codesign -d --verbose "$APP/Contents/MacOS/mojiroku-mcp" 2>&1 | grep -Eq "flags=.*\(.*runtime.*\)"
-          # updater 配布物（自動更新でユーザーに届く実体）を展開して検証
-          rm -rf "$RUNNER_TEMP/upd" && mkdir -p "$RUNNER_TEMP/upd"
-          tar -xzf dist-rel/mojiroku-macos-aarch64.app.tar.gz -C "$RUNNER_TEMP/upd"
-          codesign --verify --deep --strict "$RUNNER_TEMP/upd/mojiroku.app"
-          xcrun stapler validate "$RUNNER_TEMP/upd/mojiroku.app"
-          # dmg（本ワークフローで手動 notarize + staple 済み）
-          xcrun stapler validate dist-rel/mojiroku-macos-aarch64.dmg
-          spctl -a -vv -t open --context context:primary-signature \
-            dist-rel/mojiroku-macos-aarch64.dmg 2>&1 | grep -q accepted
-          echo "apple signature & notarization verified (.app / .app.tar.gz / .dmg)"
+          bash scripts/ci/verify-notarized.sh target/release/bundle/macos/mojiroku.app \
+            dist-rel/mojiroku-macos-aarch64.dmg dist-rel/mojiroku-macos-aarch64.app.tar.gz
 
       # ビルド+署名+検証まで成功した成果物（.dmg/.app.tar.gz/.sig/latest.json）を必ず artifact 化。
       # dry_run の clean-machine 検証用であり、かつ本番でも publish 後段が失敗したとき再ビルド無しで

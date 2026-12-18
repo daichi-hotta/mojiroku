@@ -82,7 +82,7 @@ repo は「全部の家」ではない。
 - LLM プロンプトは **n_batch(2048) ごとに分割して decode** する（長尺会議で `GGML_ASSERT(n_tokens_all <= n_batch)` を踏まないため）。
 - whisper の**逐トークンログ flood** がタイムスタンプ的に長尺会議を停滞させる → `WhisperStt::load()` 先頭で `whisper_rs::install_logging_hooks()` を呼んで抑制（ADR-0009）。話者分離のスケーリングは線形（~0.5xRT）。
 - **C++ 例外は Rust を素通りしてプロセス abort する**（tokio の catch_unwind に届いた時点で "Rust cannot catch foreign exceptions"。v0.3.0 実機クラッシュ 3 件の根本原因＝高負荷時の bad_alloc 等）。whisper / sherpa-onnx を呼ぶ新経路は**必ず `mojiroku_core::ffi_guard::guard` を通す**こと（C++ 側 try/catch で Err 化。ADR-0021）。あわせて重い ML ジョブ（STT/話者分離/ローカル要約 sidecar）は `commands::acquire_heavy_job` で**アプリ全体 1 本に直列化**（16GB 機のメモリ枯渇→クラッシュ/スワップフリーズ対策）。ライブ文字起こしは重いジョブ中 tick をスキップして譲る。
-- **配布は Developer ID 署名+notarization**（v0.4.0〜, ADR-0022）。署名は**リリース CI の env 駆動のみ**（`APPLE_*` secrets → Tauri が一時 keychain 自動作成。conf に signingIdentity は書かない＝ローカル `just build` は無署名で通る）。entitlements は `src-tauri/entitlements.plist`（audio-input のみ。hardened runtime 下でこれが無いとマイク TCC 要求自体が拒否される）。**.dmg は Tauri が notarize しない**ため CI が手動 notarytool+staple。Tauri は env 不足だと**警告のみで未署名ビルドを完走する**ため CI 冒頭に secrets 存在チェックあり。旧 v0.3.x（未署名）は「damaged」→ `xattr -dr com.apple.quarantine` が必要だった（ADR-0011、install-macos.md の旧バージョン節）。
+- **配布は Developer ID 署名+notarization**（v0.4.0〜, ADR-0022）。署名は**CI の env 駆動のみ**（`APPLE_*` 環境変数 → Tauri が一時 keychain 自動作成。conf に signingIdentity は書かない＝ローカル `just build` は無署名で通る）。entitlements は `src-tauri/entitlements.plist`（audio-input のみ。hardened runtime 下でこれが無いとマイク TCC 要求自体が拒否される）。**.dmg は Tauri が notarize しない**ため CI が手動 notarytool+staple。Apple の資格情報は environment `signing`（develop と main だけが使える）の `MOJIROKU_APPLE_*` にあり、PR からは読めない。PR では ci.yml が ad-hoc 署名の .app を `scripts/ci/check-bundle.sh` で、develop への push では `signed.yml` が本番と同じ署名+公証の .dmg を `scripts/ci/verify-notarized.sh` で確かめ、/Applications に入れて起動する（Issue #176）。Tauri は env 不足だと**警告のみで未署名ビルドを完走する**ため CI 冒頭に secrets 存在チェックあり。旧 v0.3.x（未署名）は「damaged」→ `xattr -dr com.apple.quarantine` が必要だった（ADR-0011、install-macos.md の旧バージョン節）。
 
 ## ディレクトリ
 
@@ -222,7 +222,7 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
   飛ばした job は success 扱いになる。
   なお push トリガーのデプロイ用ワークフロー（`deploy-landing.yml` など）はこの制約の
   対象外で、ワークフローレベルのフィルタを使ってよい。
-- `release.yml` / `deploy-landing.yml` の secrets（updater 署名鍵・Apple の資格情報・公開用 PAT・
+- `release.yml` / `signed.yml` / `deploy-landing.yml` の secrets（updater 署名鍵・Apple の資格情報・公開用 PAT・
   Cloudflare トークン）は **job の `env:` に置かず、使う step の `env:` にだけ渡す**。
   あわせて action は**コミット SHA で固定**する（タグやブランチは書き換えられる）。job env だと
   第三者 action や npm / cargo のビルドスクリプトからも読め、どれか 1 つが侵害されると

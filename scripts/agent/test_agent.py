@@ -169,6 +169,18 @@ class DiffPolicyTest(unittest.TestCase):
         self.assertEqual(len(got), 4, got)  # landing/x.png is protected and binary
         self.assertEqual(check_diff.problems("1\t0\tAGENTS.md.bak\0"), [])
 
+    def test_the_signing_job_config_is_protected(self):
+        # signed.yml's sign job runs the Tauri CLI, npm and cargo with these next to the Apple
+        # credentials (#176).
+        for path in ("package.json", "package-lock.json", ".npmrc", ".cargo/config.toml",
+                     "src-tauri/.cargo/config.toml", "src-tauri/.cargo", "rust-toolchain.toml", "src-tauri/rust-toolchain",
+                     "src-tauri/tauri.macos.conf.json", "src-tauri/Tauri.toml", "Tauri.toml",
+                     "tauri.conf.json", "other/tauri.conf.json5", "x/tauri.linux.conf.json",
+                     "Tauri.macos.toml", ".taurignore", "src-tauri/.taurignore"):
+            self.assertEqual(check_diff.problems(f"1\t0\t{path}\0"), [f"changes the protected path {path}"])
+        for path in ("frontend/package.json", "src-tauri/src/tauri_commands.rs", "docs/tauri.md"):
+            self.assertEqual(check_diff.problems(f"1\t0\t{path}\0"), [], path)
+
     def test_rules_files_are_protected_at_any_depth(self):
         for path in ("crates/mojiroku-core/CLAUDE.md", "frontend/.claude/settings.json", ".mcp.json",
                      "src-tauri/AGENTS.md", "CLAUDE.local.md", "x/.claude"):
