@@ -249,8 +249,10 @@ class Run:
         live_text = "".join(text.strip() for text in live)
         if not live_text:
             self.fail("no live transcript was saved with the meeting")
+        # Not held to a limit: on this virtual machine the live transcript falls far behind the audio
+        # (one line of 46 s on 2026-12-18), so only its presence is checked.
         live_result = score(reference, live_text, "ja")
-        self.step("Live transcript", f"{len(live)} lines, CER {live_result['rate']:.3f}")
+        self.step("Live transcript", f"{len(live)} lines, CER {live_result['rate']:.3f} (not checked)")
         (self.work / "meeting-live.txt").write_text(live_text + "\n", encoding="utf-8")
 
     def main(self) -> None:
@@ -309,7 +311,11 @@ class Run:
         self.screenshot("minutes")
 
         if args.meeting_output:
-            self.meeting(records, audio, seconds)
+            # One clip only: the runner transcribes a meeting slowly (about 13 min for all three
+            # clips on 2026-12-18), and one is enough to see both tracks, the merge and live captions.
+            meeting_audio = self.work / "meeting.wav"
+            meeting_seconds = join_clips(records[:1], args.manifest.parent, meeting_audio)
+            self.meeting(records[:1], meeting_audio, meeting_seconds)
         self.report()
 
     def close(self) -> None:
