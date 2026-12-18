@@ -2,7 +2,7 @@
 # Checks an app bundle the way Gatekeeper and TCC will see it, without Apple secrets (Issue #176).
 # The PR build signs ad hoc (APPLE_SIGNING_IDENTITY=-), so this catches a broken bundle signature,
 # a lost hardened runtime, wrong entitlements on any executable, or a missing permission string
-# before release.yml signs with Developer ID. Notarization is checked by the develop job.
+# before release.yml signs with Developer ID. CI does not check notarization yet (#176).
 #
 #   bash scripts/ci/check-bundle.sh <path/to/mojiroku.app>
 set -euo pipefail
@@ -26,7 +26,7 @@ for exe in "$app"/Contents/MacOS/*; do
   [ -f "$exe" ] || continue
   count=$((count + 1))
   name="$(basename "$exe")"
-  flags="$(codesign -dv "$exe" 2>&1 | sed -n 's/.*flags=0x[0-9a-f]*(\(.*\)).*/\1/p')"
+  flags="$(codesign -dv "$exe" 2>&1 | sed -n 's/.*flags=0x[0-9a-f]*(\(.*\)).*/\1/p' || true)"
   case ",$flags," in
     *,runtime,*) ;;
     *) problems+=("$name: no hardened runtime (flags: ${flags:-none}); the microphone entitlement only matters with it") ;;
