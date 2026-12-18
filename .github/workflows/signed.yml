@@ -7,12 +7,18 @@
 # only develop and main may use, so a PR (even one opened by the agent, #173) cannot read them.
 # Every PR gets the ad-hoc signed bundle check in ci.yml's `macos` job instead.
 #
-# Two jobs, so that code a merge brings in never runs next to the credentials. `build` compiles
-# the app with no secrets: Vite, its plugins and every cargo build script run there. `sign` starts
-# on a fresh runner, installs only the Tauri CLI (`npm ci --ignore-scripts`, root package.json,
-# which the agent may not change), and signs, notarizes and checks the binaries `build` made.
-# Nothing from `build` runs in `sign`: it only passes files, so it cannot leave env, PATH or
-# hooks behind there. The .dmg is kept as a workflow artifact for 7 days and is never published.
+# Three jobs, so that code a merge brings in never runs next to the credentials. develop takes
+# agent merges without a person's review (ADR-0049), so this matters.
+#   build  compiles the app with no secrets: Vite, its plugins and every cargo build script run here.
+#   sign   starts on a fresh runner in `signing`. It installs only the Tauri CLI, outside the
+#          checkout with `npm ci --ignore-scripts`, unpacks the binaries `build` made, and signs,
+#          notarizes and checks them. Nothing from `build` runs here: it only passes files, so it
+#          cannot leave env, PATH or hooks behind. The config the CLI, npm and cargo read here
+#          (package.json, package-lock.json, tauri*.conf.json, Tauri*.toml, .npmrc, .cargo/,
+#          rust-toolchain) is in the agent's protected_paths (scripts/agent/policy.json).
+#   try    installs the notarized .dmg into /Applications and starts it, on a runner that never
+#          held the credentials.
+# The .dmg is kept as a workflow artifact for 7 days and is never published.
 
 name: Signed build
 
@@ -116,9 +122,15 @@ jobs:
         with:
           toolchain: stable
 
-      # Only the Tauri CLI, with no install scripts.
+      # Only the Tauri CLI, installed outside the checkout with no install scripts, so npm reads
+      # no .npmrc from the repository. package.json and package-lock.json are protected paths.
       - name: Install the Tauri CLI
-        run: npm ci --ignore-scripts
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cli"
+          cp package.json package-lock.json "$RUNNER_TEMP/cli/"
+          (cd "$RUNNER_TEMP/cli" && npm ci --ignore-scripts --no-audit --no-fund)
+          echo "TAURI_CLI=$RUNNER_TEMP/cli/node_modules/.bin/tauri" >> "$GITHUB_ENV"
 
       # Take only the expected paths, and refuse links, so the tarball cannot place anything else.
       - name: Unpack the binaries
@@ -152,7 +164,13 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.MOJIROKU_APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
-        run: npm run tauri bundle -- --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          # The CLI calls cargo metadata, which asks rustc for target info. These override any
+          # rustc or wrapper set in a .cargo/config.toml or rust-toolchain file of the checkout.
+          RUSTUP_TOOLCHAIN: stable
+          RUSTC: rustc
+          RUSTC_WRAPPER: ""
+          RUSTC_WORKSPACE_WRAPPER: ""
+        run: '"$TAURI_CLI" bundle --bundles app,dmg --config ''{"bundle":{"createUpdaterArtifacts":false}}'' '
 
       - name: Stage the dmg
         run: |
@@ -188,6 +206,29 @@ jobs:
           bash scripts/ci/verify-notarized.sh target/release/bundle/macos/mojiroku.app \
             dist-signed/mojiroku-macos-aarch64.dmg
 
+      - name: Upload the dmg
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mojiroku-signed-${{ github.sha }}
+          path: dist-signed/
+          retention-days: 7
+          if-no-files-found: error
+
+  # The app that `build` compiled runs only here, on a runner that never held the credentials.
+  try:
+    needs: sign
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download the dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "mojiroku-signed-$GITHUB_SHA" -D dist-signed
+
       # Install from the dmg the way a user does, then check the installed copy: the same
       # entitlements and hardened runtime as the PR check, and Gatekeeper's verdict.
       - name: Install from the dmg
@@ -215,12 +256,3 @@ jobs:
           echo "mojiroku is running"
           # pkill, not an AppleScript quit: an Automation prompt would wait for a click forever.
           pkill -x mojiroku || true
-
-      - name: Upload the dmg
-        if: success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: mojiroku-signed-${{ github.sha }}
-          path: dist-signed/
-          retention-days: 7
-          if-no-files-found: error

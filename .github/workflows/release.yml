@@ -22,7 +22,10 @@
 #     MOJIROKU_APPLE_API_ISSUER / MOJIROKU_APPLE_API_KEY / MOJIROKU_APPLE_API_KEY_CONTENT（App Store Connect API キー。notarytool 用）
 #     step env では Tauri が読む APPLE_* の名前で渡す。Tauri が APPLE_CERTIFICATE から一時 keychain を
 #     自動作成・削除する（手動 security ステップ不要）。environment のため、手動実行（dry_run 含む）も
-#     develop か main からしか動かない。同じビルドと検証は signed.yml が develop への push ごとに回している
+#     develop か main からしか動かない。dry_run は main で回すこと。このジョブはビルドと署名を分けて
+#     いないため、人のレビューを経ないエージェントのマージ（ADR-0049）が入る develop で回すと、
+#     build.rs や Vite プラグインが署名鍵の隣で動く。同じビルドと検証は signed.yml が、鍵を持たない
+#     ビルドジョブと分けて develop への push ごとに回している
 #   - public repo なので macOS ランナーは無料枠（ADR-0027 で OSS 化。private 時代は分課金10倍で
 #     spending limit/有料プランが必要だった）
 #   - ビルド再現性: whisper-rs-sys vendor patch / .cargo/config.toml / src-tauri/build.rs は commit 済

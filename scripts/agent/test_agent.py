@@ -169,9 +169,12 @@ class DiffPolicyTest(unittest.TestCase):
         self.assertEqual(len(got), 4, got)  # landing/x.png is protected and binary
         self.assertEqual(check_diff.problems("1\t0\tAGENTS.md.bak\0"), [])
 
-    def test_the_root_npm_files_are_protected(self):
-        # signed.yml runs the Tauri CLI they pin next to the Apple credentials (#176).
-        for path in ("package.json", "package-lock.json"):
+    def test_the_signing_job_config_is_protected(self):
+        # signed.yml's sign job runs the Tauri CLI, npm and cargo with these next to the Apple
+        # credentials (#176).
+        for path in ("package.json", "package-lock.json", ".npmrc", ".cargo/config.toml",
+                     "src-tauri/.cargo/config.toml", "rust-toolchain.toml", "src-tauri/rust-toolchain",
+                     "src-tauri/tauri.macos.conf.json", "src-tauri/Tauri.toml"):
             self.assertEqual(check_diff.problems(f"1\t0\t{path}\0"), [f"changes the protected path {path}"])
         self.assertEqual(check_diff.problems("1\t0\tfrontend/package.json\0"), [])
 
