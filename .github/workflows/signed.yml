@@ -133,21 +133,29 @@ jobs:
           (cd "$RUNNER_TEMP/cli" && npm ci --ignore-scripts --no-audit --no-fund)
           echo "TAURI_CLI=$RUNNER_TEMP/cli/node_modules/.bin/tauri" >> "$GITHUB_ENV"
 
-      # Take only the expected paths, and refuse links and other special files, so the tarball
-      # cannot place anything else.
+      # The tarball is untrusted: code in `build` could have written it. Unpack it into an empty
+      # folder outside the checkout, accept only plain files with a single link (no symbolic or
+      # hard links, which could point into the checkout), then copy the expected paths in.
       - name: Unpack the binaries
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n signed-build-input -D "$RUNNER_TEMP/built"
-          tar -xzf "$RUNNER_TEMP/built/built.tgz" target/release/mojiroku src-tauri/binaries frontend/dist
+          u="$RUNNER_TEMP/unpacked"
+          rm -rf "$u" && mkdir "$u"
+          tar -xzf "$RUNNER_TEMP/built/built.tgz" -C "$u" target/release/mojiroku src-tauri/binaries frontend/dist
           # Command substitution, not a pipe into grep -q, which SIGPIPE could turn into a pass.
-          odd="$(find target/release/mojiroku src-tauri/binaries frontend/dist ! -type f ! -type d -print)"
+          odd="$(find "$u" \( \( ! -type f ! -type d \) -o \( -type f -links +1 \) \) -print)"
           if [ -n "$odd" ]; then
             printf '%s\n' "$odd"
-            echo "::error::the build output contains something other than files and folders"; exit 1
+            echo "::error::the build output holds links or special files"; exit 1
           fi
+          mkdir -p target/release
+          rm -rf target/release/mojiroku src-tauri/binaries frontend/dist
+          cp "$u/target/release/mojiroku" target/release/mojiroku
+          cp -R "$u/src-tauri/binaries" src-tauri/binaries
+          cp -R "$u/frontend/dist" frontend/dist
 
       - name: Prepare App Store Connect API key
         env:

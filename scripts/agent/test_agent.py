@@ -173,7 +173,7 @@ class DiffPolicyTest(unittest.TestCase):
         # signed.yml's sign job runs the Tauri CLI, npm and cargo with these next to the Apple
         # credentials (#176).
         for path in ("package.json", "package-lock.json", ".npmrc", ".cargo/config.toml",
-                     "src-tauri/.cargo/config.toml", "rust-toolchain.toml", "src-tauri/rust-toolchain",
+                     "src-tauri/.cargo/config.toml", "src-tauri/.cargo", "rust-toolchain.toml", "src-tauri/rust-toolchain",
                      "src-tauri/tauri.macos.conf.json", "src-tauri/Tauri.toml", "Tauri.toml",
                      "tauri.conf.json", "other/tauri.conf.json5", "x/tauri.linux.conf.json",
                      "Tauri.macos.toml", ".taurignore", "src-tauri/.taurignore"):

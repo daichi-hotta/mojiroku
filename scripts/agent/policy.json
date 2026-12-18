@@ -23,6 +23,7 @@
     "package.json",
     "package-lock.json",
     ".npmrc",
+    "**/.cargo",
     "**/.cargo/",
     "**/rust-toolchain",
     "**/rust-toolchain.toml",
