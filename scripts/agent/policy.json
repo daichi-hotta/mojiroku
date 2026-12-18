@@ -20,6 +20,8 @@
     "scripts/agent/",
     "scripts/ci/",
     "scripts/build-sidecar.sh",
+    "package.json",
+    "package-lock.json",
     "src-tauri/tauri.conf.json",
     "src-tauri/entitlements.plist",
     "src-tauri/capabilities/",

@@ -169,6 +169,12 @@ class DiffPolicyTest(unittest.TestCase):
         self.assertEqual(len(got), 4, got)  # landing/x.png is protected and binary
         self.assertEqual(check_diff.problems("1\t0\tAGENTS.md.bak\0"), [])
 
+    def test_the_root_npm_files_are_protected(self):
+        # signed.yml runs the Tauri CLI they pin next to the Apple credentials (#176).
+        for path in ("package.json", "package-lock.json"):
+            self.assertEqual(check_diff.problems(f"1\t0\t{path}\0"), [f"changes the protected path {path}"])
+        self.assertEqual(check_diff.problems("1\t0\tfrontend/package.json\0"), [])
+
     def test_rules_files_are_protected_at_any_depth(self):
         for path in ("crates/mojiroku-core/CLAUDE.md", "frontend/.claude/settings.json", ".mcp.json",
                      "src-tauri/AGENTS.md", "CLAUDE.local.md", "x/.claude"):

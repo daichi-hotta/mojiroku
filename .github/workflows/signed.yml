@@ -7,7 +7,12 @@
 # only develop and main may use, so a PR (even one opened by the agent, #173) cannot read them.
 # Every PR gets the ad-hoc signed bundle check in ci.yml's `macos` job instead.
 #
-# The .dmg is kept as a workflow artifact for 7 days and is never published.
+# Two jobs, so that code a merge brings in never runs next to the credentials. `build` compiles
+# the app with no secrets: Vite, its plugins and every cargo build script run there. `sign` starts
+# on a fresh runner, installs only the Tauri CLI (`npm ci --ignore-scripts`, root package.json,
+# which the agent may not change), and signs, notarizes and checks the binaries `build` made.
+# Nothing from `build` runs in `sign`: it only passes files, so it cannot leave env, PATH or
+# hooks behind there. The .dmg is kept as a workflow artifact for 7 days and is never published.
 
 name: Signed build
 
@@ -20,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # `sign` downloads the artifact `build` uploaded
 
 # Only the newest develop commit matters; an older run still notarizing is cancelled.
 concurrency:
@@ -27,12 +33,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  signed:
+  build:
     runs-on: macos-26 # same image as release.yml
-    timeout-minutes: 120 # notarization usually takes minutes, but Apple has slow days
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+
+      - name: Install deps
+        run: |
+          npm ci
+          npm --prefix frontend ci
+
+      - name: Build sidecar
+        run: bash scripts/build-sidecar.sh
+
+      # Compile only. Bundling and signing happen in `sign`, away from this job's build scripts.
+      - name: Tauri build (no bundle, no secrets)
+        run: npm run tauri build -- --no-bundle
+
+      # upload-artifact drops the executable bit, so pass a tarball.
+      - name: Pack the binaries
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/built.tgz" target/release/mojiroku src-tauri/binaries frontend/dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-build-input
+          path: ${{ runner.temp }}/built.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 90 # notarization usually takes minutes, but Apple has slow days
     environment: signing
     # The Apple credentials are passed only to the steps that use them (AGENTS.md), never in the
-    # job env, so npm and cargo build scripts cannot read them.
+    # job env. No code from the repository's build runs in this job (see the top of the file).
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -61,20 +111,26 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
+      # The CLI reads Cargo metadata; it compiles nothing here.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          cache-on-failure: true
 
-      - name: Install deps
+      # Only the Tauri CLI, with no install scripts.
+      - name: Install the Tauri CLI
+        run: npm ci --ignore-scripts
+
+      # Take only the expected paths, and refuse links, so the tarball cannot place anything else.
+      - name: Unpack the binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm ci
-          npm --prefix frontend ci
-
-      - name: Build sidecar
-        run: bash scripts/build-sidecar.sh
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n signed-build-input -D "$RUNNER_TEMP/built"
+          tar -xzf "$RUNNER_TEMP/built/built.tgz" target/release/mojiroku src-tauri/binaries frontend/dist
+          if find target/release/mojiroku src-tauri/binaries frontend/dist -type l | grep -q .; then
+            echo "::error::the build output contains a symbolic link"; exit 1
+          fi
 
       - name: Prepare App Store Connect API key
         env:
@@ -86,17 +142,17 @@ jobs:
           printf '%s\n' "$APPLE_API_KEY_CONTENT" > "$KEY_PATH"
           echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
-      # The same build as release.yml without the updater archive, which needs the minisign key
+      # The same bundle as release.yml without the updater archive, which needs the minisign key
       # and is checked by release.yml itself. Tauri signs every executable, then notarizes and
       # staples the .app.
-      - name: Tauri build (Developer ID, notarized)
+      - name: Tauri bundle (Developer ID, notarized)
         env:
           APPLE_CERTIFICATE: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.MOJIROKU_APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
-        run: npm run tauri build -- --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: npm run tauri bundle -- --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Stage the dmg
         run: |
@@ -149,15 +205,16 @@ jobs:
       - name: Start the installed app
         run: |
           set -euo pipefail
-          exe=/Applications/mojiroku.app/Contents/MacOS/mojiroku
+          # -x matches the process name exactly, so the mojiroku-llm and mojiroku-mcp sidecars
+          # (which would outlive a crashed app) do not count.
           open -a /Applications/mojiroku.app
-          for _ in $(seq 60); do pgrep -f "^$exe" > /dev/null && break; sleep 1; done
-          pgrep -f "^$exe" > /dev/null || { echo "::error::mojiroku did not start within 60 s"; exit 1; }
+          for _ in $(seq 60); do pgrep -x mojiroku > /dev/null && break; sleep 1; done
+          pgrep -x mojiroku > /dev/null || { echo "::error::mojiroku did not start within 60 s"; exit 1; }
           sleep 15
-          pgrep -f "^$exe" > /dev/null || { echo "::error::mojiroku quit within 15 s of starting"; exit 1; }
+          pgrep -x mojiroku > /dev/null || { echo "::error::mojiroku quit within 15 s of starting"; exit 1; }
           echo "mojiroku is running"
           # pkill, not an AppleScript quit: an Automation prompt would wait for a click forever.
-          pkill -f "^$exe" || true
+          pkill -x mojiroku || true
 
       - name: Upload the dmg
         if: success()
