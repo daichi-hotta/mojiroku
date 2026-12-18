@@ -331,11 +331,7 @@ class Run:
         self.screenshot("minutes")
 
         if args.meeting_output:
-            # One clip only: the runner transcribes a meeting slowly (about 13 min for all three
-            # clips on 2026-12-18), and one is enough to see both tracks, the merge and live captions.
-            meeting_audio = self.work / "meeting.wav"
-            meeting_seconds = join_clips(records[:1], args.manifest.parent, meeting_audio)
-            self.meeting(records[:1], meeting_audio, meeting_seconds)
+            self.meeting(records, audio, seconds)
         self.report()
 
     def close(self) -> None:

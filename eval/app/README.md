@@ -12,7 +12,7 @@ the screens against a fake backend.
 | Stop and transcribe | `axdrive` presses 「停止して文字起こし」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
 | Check the transcript | Read `segments` from `mojiroku.db` and score it with `eval/stt/metrics.py` | Empty, or CER over 0.25 (the limit from `eval/pipeline/`) |
 | Make minutes | `axdrive` presses 「議事録を作成」 on the recording | No `minutes` summary within 20 min, or it is empty |
-| Record a meeting | `axdrive` opens 「会議モード」 and presses 「会議の録音を開始」; `afplay` plays the first clip into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
+| Record a meeting | `axdrive` opens 「会議モード」 and presses 「会議の録音を開始」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
 | Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
 
@@ -33,13 +33,14 @@ Checked on `macos-26` (macOS 26.7, image of 2026-12) by a probe run on 2026-12-1
 
 ## Meeting mode
 
-After the minutes, the script opens 会議モード, starts a meeting and plays the first clip through
-a second loopback device, BlackHole 16ch, that nothing reads. ScreenCaptureKit records it as the
+After the minutes, the script opens 会議モード, starts a meeting and plays the same clips through
+a second loopback device, BlackHole 16ch, that nothing reads. ScreenCaptureKit records them as the
 other side. It then checks the saved meeting: the transcript is within the CER limit, at least one
 segment has a speaker, none is attributed to the user (「あなた」), and a live transcript was saved.
 
-Only one clip is used because the runner transcribes a meeting slowly: all three took about
-13 minutes on 2026-12-18. The live transcript is checked only for being there. On this machine it
+The meeting takes about 13 minutes from Stop to the finished transcript on the runner, with one
+clip or three (2026-12-18), so the time does not come from the length of the audio. The live
+transcript is checked only for being there. On this machine it
 falls far behind the audio (one line for 46 s of speech), so its CER is printed but not limited.
 
 The microphone stays silent on purpose. A probe on 2026-12-18 showed that ScreenCaptureKit records
