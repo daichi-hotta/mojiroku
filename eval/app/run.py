@@ -133,9 +133,9 @@ class Run:
         except sqlite3.OperationalError:
             return set()  # no database or no table yet
 
-    def wait_for_transcript(self, earlier: set[str]) -> tuple[str, list[tuple]]:
+    def wait_for_transcript(self, earlier: set[str], timeout: int) -> tuple[str, list[tuple]]:
         """Wait for the recording this run made; `earlier` holds the ids that existed before it."""
-        deadline = time.monotonic() + self.args.transcribe_timeout
+        deadline = time.monotonic() + timeout
         # Stop writes the recording row before transcribing. A failed stop (for example a silent
         # meeting) writes none and shows its reason only in a toast that lasts about 2 s, which the
         # screenshot taken right after Stop catches; so a missing row long after Stop is a failure.
@@ -168,7 +168,7 @@ class Run:
                 self.fail(f"no recording was saved within {self.args.row_timeout} s of Stop;"
                           " see the screenshot taken after Stop")
             time.sleep(3)
-        self.fail(f"no finished transcript within {self.args.transcribe_timeout} s")
+        self.fail(f"no finished transcript within {timeout} s")
         raise AssertionError
 
     def wait_for_summary(self, recording_id: str) -> str:
@@ -237,7 +237,7 @@ class Run:
         self.screenshot("meeting-after-stop")  # catches the toast of a failed stop
         self.step("Play the clips as the other side and stop", "ok")
 
-        recording_id, segments = self.wait_for_transcript(earlier)
+        recording_id, segments = self.wait_for_transcript(earlier, args.meeting_transcribe_timeout)
         self.screenshot("meeting-transcript")
         hypothesis = "".join(seg[3].strip() for seg in segments)
         if not hypothesis:
@@ -310,7 +310,7 @@ class Run:
         self.screenshot("after-stop")
         self.step("Play the clips and stop", "ok")
 
-        recording_id, segments = self.wait_for_transcript(earlier)
+        recording_id, segments = self.wait_for_transcript(earlier, args.transcribe_timeout)
         hypothesis = "".join(seg[3].strip() for seg in segments)
         if not hypothesis:
             self.fail("the transcript is empty")
@@ -352,6 +352,8 @@ def parse() -> argparse.Namespace:
     parser.add_argument("--work", type=Path, required=True, help="new directory for screenshots and logs")
     parser.add_argument("--transcribe-timeout", type=int, default=900)
     parser.add_argument("--summary-timeout", type=int, default=1200)
+    # A meeting took 12 to 13.5 min from Stop to the transcript on the runner (2026-12-18).
+    parser.add_argument("--meeting-transcribe-timeout", type=int, default=1500)
     parser.add_argument("--row-timeout", type=int, default=300,
                         help="seconds after Stop within which the recording must be saved")
     parser.add_argument("--mic-output", default="BlackHole 2ch",

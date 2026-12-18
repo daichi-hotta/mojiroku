@@ -13,7 +13,7 @@ the screens against a fake backend.
 | Check the transcript | Read `segments` from `mojiroku.db` and score it with `eval/stt/metrics.py` | Empty, or CER over 0.25 (the limit from `eval/pipeline/`) |
 | Make minutes | `axdrive` presses 「議事録を作成」 on the recording | No `minutes` summary within 20 min, or it is empty |
 | Record a meeting | `axdrive` opens 「会議モード」 and presses 「会議の録音を開始」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
-| Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
+| Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 25 min |
 | Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
 
 Screenshots of each step, the app's log, the transcript and the minutes are uploaded as the
