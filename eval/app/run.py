@@ -1,8 +1,10 @@
 """Drive the built app like a person: record public speech from a virtual microphone, wait for the
-transcript and a summary, and check them in the app's SQLite database (Issue #175).
+transcript and a summary, then record the same speech as the other side of a meeting, and check
+the results in the app's SQLite database (Issue #175).
 
 The runner must already route audio through a loopback device (BlackHole) so that what `afplay`
-plays comes back as the default microphone input. See eval/app/README.md.
+plays comes back as the default microphone input. The meeting part needs a second output device
+that does not loop back (`--meeting-output`). See eval/app/README.md.
 """
 
 import argparse
@@ -24,6 +26,11 @@ DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 RECORD_MIC = "マイクで録音"
 STOP_AND_TRANSCRIBE = "停止して文字起こし"
 CREATE_MINUTES = "議事録を作成"
+MEETING_MODE = "会議モード"
+START_MEETING = "会議の録音を開始"
+STOP_AND_SAVE = "停止して保存"
+# The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
+SELF_SPEAKER = "self"
 # Words of the summary modal's progress lines (`templateModal.progress*` in ja.ts), printed while waiting.
 PROGRESS_WORDS = ("DL中", "生成中", "待っています")
 
@@ -110,7 +117,7 @@ class Run:
     def report(self) -> None:
         table = ["| Step | Result | Time |", "|---|---|---|"]
         table += ["| " + " | ".join(row) + " |" for row in self.rows]
-        text = "\n".join(["### App E2E (real app, virtual microphone)", "", *table, ""])
+        text = "\n".join(["### App E2E (real app, virtual audio devices)", "", *table, ""])
         print(text)
         if os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
@@ -143,7 +150,7 @@ class Run:
                         if job and job[0] == "failed":
                             self.fail(f"the transcription job failed: {job[1]}")
                         if job and job[0] == "done":
-                            segments = db.execute("SELECT idx, start_ms, end_ms, text FROM segments"
+                            segments = db.execute("SELECT idx, start_ms, end_ms, text, speaker_id FROM segments"
                                                   " WHERE recording_id = ? ORDER BY idx", row).fetchall()
                             return row[0], segments
             except sqlite3.OperationalError:
@@ -177,6 +184,74 @@ class Run:
             time.sleep(3)
         self.fail(f"no summary within {self.args.summary_timeout} s")
         raise AssertionError
+
+    def output_device(self, name: str) -> None:
+        try:
+            subprocess.run(["SwitchAudioSource", "-t", "output", "-s", name], check=True, timeout=30,
+                           capture_output=True)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            self.fail(f"could not switch the audio output to {name}: {error}")
+
+    def meeting(self, records: list[dict], audio: Path, seconds: float) -> None:
+        """Play the clips as the other side of a meeting; the microphone stays silent.
+
+        ScreenCaptureKit records what every process plays, whatever the output device, so audio
+        sent into the microphone's loopback would also reach the system track. The microphone is
+        therefore left silent, and no segment may be attributed to the user.
+        """
+        args = self.args
+        if not self.ax("press", MEETING_MODE, 30):
+            self.fail(f"could not open \"{MEETING_MODE}\"")
+        if not self.ax("press", START_MEETING, 60):
+            self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
+        if not self.ax("wait", STOP_AND_SAVE, 60):
+            if errors := alerts(self.screen_lines()):
+                self.fail(f"the meeting did not start: {' / '.join(errors)}")
+            self.fail("the meeting recording did not start")
+        self.step("Start meeting recording", "ok")
+
+        earlier = self.recording_ids()
+        self.output_device(args.meeting_output)
+        time.sleep(1)
+        try:
+            subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            self.fail(f"playing the clips failed: {error}")
+        finally:
+            self.output_device(args.mic_output)
+        time.sleep(3)  # let the live transcript catch up with the end of the audio
+        self.screenshot("meeting-live")
+        if not self.ax("press", STOP_AND_SAVE, 10):
+            self.fail(f"could not press \"{STOP_AND_SAVE}\"")
+        self.step("Play the clips as the other side and stop", "ok")
+
+        recording_id, segments = self.wait_for_transcript(earlier)
+        self.screenshot("meeting-transcript")
+        hypothesis = "".join(seg[3].strip() for seg in segments)
+        if not hypothesis:
+            self.fail("the meeting transcript is empty")
+        reference = "".join(r["reference"] for r in records)
+        result = score(reference, hypothesis, "ja")
+        speakers = {seg[4] for seg in segments}
+        self.step("Meeting transcript", f"{len(segments)} segments, CER {result['rate']:.3f}"
+                  f" (limit {args.max_cer_ja}), speakers {sorted(map(str, speakers))}")
+        (self.work / "meeting-transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
+        if result["rate"] > args.max_cer_ja:
+            self.fail(f"meeting CER {result['rate']:.3f} is over {args.max_cer_ja}")
+        if not speakers - {None}:
+            self.fail("no meeting segment has a speaker")
+        if SELF_SPEAKER in speakers:
+            self.fail("the other side's speech was attributed to the user, but the microphone was silent")
+
+        with self.db() as db:
+            live = [row[0] for row in db.execute(
+                "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
+        live_text = "".join(text.strip() for text in live)
+        if not live_text:
+            self.fail("no live transcript was saved with the meeting")
+        live_result = score(reference, live_text, "ja")
+        self.step("Live transcript", f"{len(live)} lines, CER {live_result['rate']:.3f}")
+        (self.work / "meeting-live.txt").write_text(live_text + "\n", encoding="utf-8")
 
     def main(self) -> None:
         args = self.args
@@ -232,6 +307,9 @@ class Run:
             self.fail("the summary is empty")
         self.step("Minutes", f"{len(summary)} characters")
         self.screenshot("minutes")
+
+        if args.meeting_output:
+            self.meeting(records, audio, seconds)
         self.report()
 
     def close(self) -> None:
@@ -252,6 +330,10 @@ def parse() -> argparse.Namespace:
     parser.add_argument("--work", type=Path, required=True, help="new directory for screenshots and logs")
     parser.add_argument("--transcribe-timeout", type=int, default=900)
     parser.add_argument("--summary-timeout", type=int, default=1200)
+    parser.add_argument("--mic-output", default="BlackHole 2ch",
+                        help="output device that loops back into the default microphone")
+    parser.add_argument("--meeting-output",
+                        help="output device that does not reach the microphone; runs the meeting part")
     return parser.parse_args()
 
 
