@@ -1,6 +1,6 @@
 //! OAuth 連携（Notion MCP / Slack / Google Calendar）の共通基盤。
 //!
-//! 方針（docs/05_decisions 連携OAuth・計画書）:
+//! 方針（docs/decisions/ADR-0019_連携のOAuthワンクリック化.md）:
 //! - **loopback リダイレクト一本化**: `http://127.0.0.1:{port}` に std の TcpListener で
 //!   ワンショット（1 リクエストだけ受けて即クローズ）。`gcloud`/`gh` と同方式で、spec.md が
 //!   禁じる「常駐 HTTP サーバー」とは別物（数十秒・loopback bind・1 回限り）。

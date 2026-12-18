@@ -7,7 +7,7 @@
 
 Phase 6（連携/書き出し）の土台。Notion・Slack・BYOK クラウド要約はいずれも「**設定の永続化**」と
 「**シークレット（トークン/API キー）の安全な保管**」を共通の前提とする。これまで設定は UI の local state
-のみで、再起動で初期化されていた（`SettingsView` 冒頭コメント参照）。`docs/spec.md` §8 は当初から
+のみで、再起動で初期化されていた（`SettingsView` 冒頭コメント参照）。`docs/engineering/spec.md` §8 は当初から
 **`keyring`（OS キーチェーン）に BYOK キーを置く**方針を記していたが未実装だった。
 
 論点は3つ:
@@ -63,4 +63,4 @@ Phase 6（連携/書き出し）の土台。Notion・Slack・BYOK クラウド�
   - Notion・Slack 連携は本基盤（設定 + キーチェーン）の上に別 ADR で実装。
   - 設定の自由入力（model）は毎キーストローク保存。デバウンスは未対応（実害は小）。
 
-関連: [[ADR-0007_要約llamaを別バイナリsidecarに分離]]（要約 sidecar 分離）, `docs/spec.md` §8（BYOK/keyring）。
+関連: [[ADR-0007_要約llamaを別バイナリsidecarに分離]]（要約 sidecar 分離）, `docs/engineering/spec.md` §8（BYOK/keyring）。

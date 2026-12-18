@@ -94,4 +94,4 @@ Phase 6 の3連携（[[ADR-0013_Notion書き出し]] / [[ADR-0014_Slack送信]] 
 
 関連: [[ADR-0013_Notion書き出し]], [[ADR-0014_Slack送信]], [[ADR-0016_カレンダー取り込み]],
 [[ADR-0012_設定永続化とBYOKキーチェーンと要約分岐]], [[ADR-0011_配布は未署名dmgでCloudflareとReleases]]（Worker の母体）,
-`src-tauri/src/oauth.rs`, `landing/worker/index.ts`, `docs/roadmap.md` Phase 6。
+`src-tauri/src/oauth.rs`, `landing/worker/index.ts`, `docs/product/roadmap.md` Phase 6。

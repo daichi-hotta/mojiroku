@@ -13,7 +13,7 @@
 #   4. updater マニフェスト latest.json は Release アセット。配信は mojiroku.com Worker の
 #      /updater/latest.json プロキシが latest 解決で常時追従する（landing 再デプロイ不要）
 #
-# 前提（docs/updater-plan.md 参照）:
+# 前提（docs/operations/release-and-update.md 参照）:
 #   - Secrets: TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD / RELEASES_REPO_TOKEN
 #     （RELEASES_REPO_TOKEN は daichi-hotta/mojiroku-releases のみに contents:write の fine-grained PAT）
 #   - Apple 署名 Secrets: APPLE_CERTIFICATE（Developer ID Application .p12 の base64）/

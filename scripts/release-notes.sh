@@ -35,11 +35,13 @@ if isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Z
 ' 2>/dev/null || true)
 fi
 if [ -n "$VERSION" ]; then
-  NOTES_PATH="docs/release-notes-v$VERSION.md"
-  if git cat-file -e "$TARGET:$NOTES_PATH" 2>/dev/null; then
-    git show "$TARGET:$NOTES_PATH"
-    exit 0
-  fi
+  # docs/release-notes-v<version>.md is the path used up to v0.7.1.
+  for NOTES_PATH in "docs/release-notes/v$VERSION.md" "docs/release-notes-v$VERSION.md"; do
+    if git cat-file -e "$TARGET:$NOTES_PATH" 2>/dev/null; then
+      git show "$TARGET:$NOTES_PATH"
+      exit 0
+    fi
+  done
 fi
 
 if [ -z "$subjects" ]; then

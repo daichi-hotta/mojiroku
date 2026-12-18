@@ -17,7 +17,7 @@
 
 - **配布ページ**: [`mojiroku.com`](https://mojiroku.com)（→ `mojiroku.com/download` から最新 `.dmg`）
 - Apple Silicon Mac（M1 以降）/ macOS 11 以降。**Apple Developer ID 署名 + 公証（notarization）済み**のため、
-  ダウンロードしてそのまま開けます（v0.4.0 以降）。手順は [docs/install-macos.md](./docs/install-macos.md) を参照
+  ダウンロードしてそのまま開けます（v0.4.0 以降）。手順は [docs/guides/install-macos.md](./docs/guides/install-macos.md) を参照
   （[ADR-0022](./docs/decisions/ADR-0022_AppleDeveloperID署名とnotarization.md)）。
 - ランディングのソースは [`landing/`](./landing/)（Astro / Cloudflare Workers 静的アセット）。
 
@@ -42,26 +42,28 @@ Turn translation off without stopping recording. Details and measured limits are
 frontend/            Vite + React UI（Tauri invoke/event でコアと通信）
 src-tauri/           Tauri v2 シェル（ウィンドウ/権限/音声取り込み/配布）
 crates/mojiroku-core/ ML パイプライン（STT/話者分離/要約、UI 非依存）
-docs/                フラット構成（roadmap/requirements/spec/architecture/運用・decisions/=ADR）
+docs/                product/ engineering/ guides/ operations/ release-notes/ decisions/(ADR)。索引は docs/README.md
 ```
 
 ## ドキュメント
 
-- [ロードマップ（北極星・ベータ・ゲート）](./docs/roadmap.md)
-- [要件定義書](./docs/requirements.md)
-- [仕様書](./docs/spec.md)
-- [アーキテクチャ](./docs/architecture.md)
+- [ロードマップ（北極星・ベータ・ゲート）](./docs/product/roadmap.md)
+- [要件定義書](./docs/product/requirements.md)
+- [仕様書](./docs/engineering/spec.md)
+- [アーキテクチャ](./docs/engineering/architecture.md)
 - [ADR](./docs/decisions/)
+- [macOS へのインストール](./docs/guides/install-macos.md)
+- [MCP サーバー（Claude から議事録を検索）](./docs/guides/mcp.md)
+- [リリースノート](./docs/release-notes/)
 - [コントリビューションガイド](./docs/CONTRIBUTING.md)
-- [CLAUDE.md（開発ガイド）](./CLAUDE.md)
-- [AGENTS.md（AI エージェント向け共通入口・文書/データの置き場ルール）](./AGENTS.md)
+- [AGENTS.md（開発ガイド・AI エージェント向け共通入口）](./AGENTS.md)
 - [docs/（どこに何を置くか・3層モデル）](./docs/README.md)
 
 ## ステータス
 
 文字起こし（whisper.cpp/Metal）→ 要約・議事録（ローカル llama.cpp sidecar + BYOK）→ VAD → マイク録音 +
 履歴/検索（beta-1）→ 話者分離（beta-2）→ MCP サーバー → **配布（Phase 4）まで完了**。`mojiroku.com` から
-署名・公証済み `.dmg` を公開中。次はベータを配って実会議で品質評価 → 反復。現在地と今後は [docs/roadmap.md](./docs/roadmap.md) を参照。
+署名・公証済み `.dmg` を公開中。次はベータを配って実会議で品質評価 → 反復。現在地と今後は [docs/product/roadmap.md](./docs/product/roadmap.md) を参照。
 
 ### セットアップ & 実行
 
@@ -86,7 +88,7 @@ cargo test --workspace
 
 ## 開発フェーズ
 
-フェーズ定義・状態の正は [docs/roadmap.md](./docs/roadmap.md)（フェーズ番号もそちらに準拠）。
+フェーズ定義・状態の正は [docs/product/roadmap.md](./docs/product/roadmap.md)（フェーズ番号もそちらに準拠）。
 2026-06 時点: scaffold → 文字起こし → 要約 / VAD → 録音 + 履歴/検索（beta-1）→ 話者分離 → MCP（beta-2）→
 配布（Phase 4, `mojiroku.com` 公開）まで完了。2026-07 に Apple Developer ID 署名 + 公証を導入（ADR-0022）。
 次はベータ運用 → 反復。

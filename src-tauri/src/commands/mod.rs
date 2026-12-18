@@ -67,7 +67,7 @@ pub(crate) fn emit_job_update(app: &AppHandle, update: &JobUpdate) {
 ///
 /// 16GB 級のマシンで whisper(Metal) + onnxruntime + llama sidecar(4.4GB) が同時に走ると
 /// メモリ枯渇で C++ 例外（std::bad_alloc）→ v0.3.0 ではプロセス abort（クラッシュ）、
-/// 良くてもスワップでシステムごと停滞（フリーズ）していた（docs/error.md の実クラッシュが動機。
+/// 良くてもスワップでシステムごと停滞（フリーズ）していた（ADR-0021 の実クラッシュが動機。
 /// 例外自体は core の ffi_guard が Err 化するが、そもそも枯渇させないのが本命）。
 static HEAVY_ML_JOB: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 

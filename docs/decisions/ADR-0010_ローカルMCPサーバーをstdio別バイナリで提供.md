@@ -5,7 +5,7 @@
 
 ## Context
 
-北極星の差別化の核は「**MCP で Claude 等から自分のローカル議事録を検索・参照**できる」こと（[roadmap](../roadmap.md)）。
+北極星の差別化の核は「**MCP で Claude 等から自分のローカル議事録を検索・参照**できる」こと（[roadmap](../product/roadmap.md)）。
 beta-1（録音→文字起こし→要約→履歴/検索）と Phase 2b（話者分離）で、履歴は `SqliteStore`
 （`mojiroku.db`, WAL, FTS5 trigram）に永続化され、読み取り API
 （`list_recordings` / `get_recording_detail` / `search_recordings`）が揃った。これを MCP で外部に出す。
@@ -50,7 +50,7 @@ beta-1（録音→文字起こし→要約→履歴/検索）と Phase 2b（話�
 
 ## Consequences
 
-- 利用者は MCP クライアント設定にバイナリ絶対パスと DB パスを書く（[docs/mcp.md](../mcp.md)）。
+- 利用者は MCP クライアント設定にバイナリ絶対パスと DB パスを書く（[docs/guides/mcp.md](../guides/mcp.md)）。
   beta は**文書化のみ**（設定ジェネレータや UI トグルは将来）。
 - `.app` への同梱（bundle resources）と署名付き配布は将来。当面は dev/release バイナリを直接指定する。
   - **2026-09-03 追記: 同梱した（Issue #63）。**ただし bundle resources ではなく **externalBin**。理由は署名——

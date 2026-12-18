@@ -29,4 +29,4 @@ faster-whisper から whisper.cpp に正す。
 - ✅ torch / CTranslate2 を排除し、パッケージングが軽くなる。
 - ⚠️ **受容したトレードオフ**: word-timestamp / VAD / pyannote との話者整合は faster-whisper より手間。
   とくに Phase 2 で whisper.cpp のセグメント/word タイムスタンプと sherpa の話者ターンを突き合わせる
-  **話者マージ**の実装コストが乗る（[spec](../spec.md) §6）。Phase 2 実装者はこの前提で着手すること。
+  **話者マージ**の実装コストが乗る（[spec](../engineering/spec.md) §6）。Phase 2 実装者はこの前提で着手すること。

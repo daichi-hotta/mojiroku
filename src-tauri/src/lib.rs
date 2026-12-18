@@ -32,7 +32,7 @@ pub fn run() {
         // OS 情報（macOS バージョン / arch）取得。フィードバックフォームのプリフィルに使う。
         .plugin(tauri_plugin_os::init())
         // アプリ内アップデート（Tauri v2 updater）: 更新の検出/DL/インストール。
-        // 更新適用後の relaunch に process プラグインを併用。詳細は docs/04_operations/updater-plan.md。
+        // 更新適用後の relaunch に process プラグインを併用。詳細は docs/operations/release-and-update.md。
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         // 会議開始の自動録音プロンプト（増分1 / ADR-0026）: 予定開始時の OS 通知。

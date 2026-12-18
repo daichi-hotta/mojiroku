@@ -8,7 +8,7 @@
 
 **ローカル完結・基本無料の「Notion AI ミーティングノート」代替デスクトップアプリ。**
 録音/音声ファイル → 文字起こし → 要約・議事録。すべてローカル推論（サーバー維持費 $0）。
-北極星と全体計画は [docs/roadmap.md](./docs/roadmap.md)。
+北極星と全体計画は [docs/product/roadmap.md](./docs/product/roadmap.md)。
 
 ## 最優先ルール：文書とデータの置き場
 
@@ -37,7 +37,7 @@ repo は「全部の家」ではない。
   - VAD: whisper.cpp 内蔵 Silero を `WhisperVadContext` で独立適用
   - 音声デコード: symphonia + rubato（→ 16kHz mono f32）
   - 永続化/検索: `SqliteStore`（rusqlite, WAL, FTS5 trigram。録音/文字起こし/要約/話者/**ジョブ**（v5・ADR-0024））; v6 adds `recordings.mic_offset_ms`, the meeting mic-vs-system start offset (Issue #65)
-- **MCP サーバー**: 別バイナリ `crates/mojiroku-mcp`（rmcp stdio）。履歴 DB を read-only で公開し Claude 等から議事録を検索・参照（ADR-0010）。**Since 2026-09-03 it is registered as a Tauri `externalBin` and shipped inside the .app as `Contents/MacOS/mojiroku-mcp`** (Issue #63, PR #64), purely so it gets the same hardened-runtime signing and notarization as the LLM sidecar. The app itself never spawns it: the launcher is the MCP client (Claude Desktop / Claude Code), and the webview holds no shell permission at all (`src-tauri/capabilities/default.json`): only Rust code spawns `mojiroku-llm`, through `ShellExt::sidecar`, which the capability ACL does not gate. Do not remove the `binaries/mojiroku-mcp` entry from `tauri.conf.json`; `docs/mcp.md` points users at the bundled path.
+- **MCP サーバー**: 別バイナリ `crates/mojiroku-mcp`（rmcp stdio）。履歴 DB を read-only で公開し Claude 等から議事録を検索・参照（ADR-0010）。**Since 2026-09-03 it is registered as a Tauri `externalBin` and shipped inside the .app as `Contents/MacOS/mojiroku-mcp`** (Issue #63, PR #64), purely so it gets the same hardened-runtime signing and notarization as the LLM sidecar. The app itself never spawns it: the launcher is the MCP client (Claude Desktop / Claude Code), and the webview holds no shell permission at all (`src-tauri/capabilities/default.json`): only Rust code spawns `mojiroku-llm`, through `ShellExt::sidecar`, which the capability ACL does not gate. Do not remove the `binaries/mojiroku-mcp` entry from `tauri.conf.json`; `docs/guides/mcp.md` points users at the bundled path.
 - **配布**: `mojiroku.com`（Astro → Cloudflare Workers 静的アセット, `landing/`）から **Developer ID 署名+notarization 済み .dmg**（公開 `mojiroku-releases` repo の Releases。ADR-0011/0022）。署名は CI のみ（env 駆動）でローカルビルドは無署名のまま。サーバー費 $0。
 
 ## ⚠️ 重要な制約・落とし穴（先に読む）
@@ -95,7 +95,7 @@ eval/diarization/        話者分離の品質ゲート用ハーネス（GT + �
 eval/stt/                Public FLEURS CER/WER harness and greedy/beam-5 comparison (ADR-0033; audio and raw results are ignored)
 landing/                 配布ランディング（Astro→Cloudflare Workers 静的アセット）。public/_redirects で /download→Releases 302
 scripts/build-sidecar.sh mojiroku-llm（triple 名で配置）+ mojiroku-mcp をビルド (both placed as src-tauri/binaries/<name>-<triple>)
-docs/                    フラット構成。roadmap/requirements/spec/architecture/CONTRIBUTING/install-macos/mcp/updater-plan + decisions/(ADR-0001〜0024)。索引は docs/README.md
+docs/                    product/ engineering/ guides/ operations/ release-notes/ decisions/(ADR)。索引は docs/README.md
 ```
 
 ## ビルド・実行
@@ -261,9 +261,9 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
 
 - 完了: scaffold → 1a 文字起こし → 1b 要約（sidecar+BYOK）→ VAD → **1c マイク録音+履歴/FTS5検索（beta-1）** → **Phase 2 話者分離（ADR-0009）** → **Phase 3 MCP サーバー（ADR-0010）** → **Phase 4 配布: `mojiroku.com` 公開（ADR-0011）** → **Phase 5 UI 刷新 ＋ アプリ内アップデート（Tauri v2 updater）＋ 自動リリースCI（ADR-0020）** → **Apple Developer ID 署名+notarization 導入（2026-07, ADR-0022）** → **日英2言語対応（2026-07-04, landing `/en/` + アプリ UI 辞書 `frontend/src/i18n`（ja が形の正）+ コンテンツ言語 settings.language/transcribe_language + エラーキー化。⚠️ EN landing の公開は英語対応アプリのリリースと同時）**。
 - 配布ゲート実機（macOS 26）: 署名版は quarantine 付き DL を**警告なしダブルクリック起動できることを v0.4.0 で実機確認済み**（spctl「Notarized Developer ID」accepted）。旧未署名版は「damaged」→ `xattr` で起動だった。
-- **自動リリース稼働中（[ADR-0020](./docs/decisions/ADR-0020_自動リリースパイプライン.md)）**: `src-tauri/tauri.conf.json` の `version` を上げて main にマージ（PR 経由）すると `.github/workflows/release.yml`（gate=ubuntu → build-publish=**macos-26**）が .app/.dmg をビルド→Apple 署名+notarization→minisign/Apple 両署名の fail-closed 検証→公開 `mojiroku-releases` に Release→`mojiroku.com/updater/latest.json`（landing Worker プロキシ）が latest を動的配信。**v0.4.0（2026-07-03）で publish まで含む完全自動リリースを実証済み**（PAT write 付与済み。0.2.0→0.3.0 のアプリ内更新 E2E は 2026-06-30 実証）。手順は [docs/updater-plan.md](./docs/updater-plan.md)。
+- **自動リリース稼働中（[ADR-0020](./docs/decisions/ADR-0020_自動リリースパイプライン.md)）**: `src-tauri/tauri.conf.json` の `version` を上げて main にマージ（PR 経由）すると `.github/workflows/release.yml`（gate=ubuntu → build-publish=**macos-26**）が .app/.dmg をビルド→Apple 署名+notarization→minisign/Apple 両署名の fail-closed 検証→公開 `mojiroku-releases` に Release→`mojiroku.com/updater/latest.json`（landing Worker プロキシ）が latest を動的配信。**v0.4.0（2026-07-03）で publish まで含む完全自動リリースを実証済み**（PAT write 付与済み。0.2.0→0.3.0 のアプリ内更新 E2E は 2026-06-30 実証）。手順は [docs/operations/release-and-update.md](./docs/operations/release-and-update.md)。
 - 次: ベータを友人・研究室に**配って実会議で品質ゲート評価**（話者分離/要約の質）→ フィードバック反復。署名+公証は導入済み（ADR-0022）なので非技術ユーザーにもそのまま配れる。
-- 進捗の正は [docs/roadmap.md](./docs/roadmap.md)。
+- 進捗の正は [docs/product/roadmap.md](./docs/product/roadmap.md)。
 
 ## ライセンス
 

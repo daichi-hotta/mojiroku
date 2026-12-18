@@ -72,4 +72,4 @@ Phase 6（連携/書き出し）のファイル書き出しスライス。会議
   印刷パネルの「サイレント保存」「ダイアログ終了の確実な検知」は Tauri 公式 API 未提供（tauri#4917 OPEN）。
 
 関連: [[ADR-0014_Slack送信]]（同じ esc/見出し剥がし方針）, [[ADR-0013_Notion書き出し]],
-`docs/spec.md` §8, `frontend/src/lib/print.ts`。
+`docs/engineering/spec.md` §8, `frontend/src/lib/print.ts`。
