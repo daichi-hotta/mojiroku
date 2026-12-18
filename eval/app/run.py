@@ -136,20 +136,22 @@ class Run:
     def wait_for_transcript(self, earlier: set[str]) -> tuple[str, list[tuple]]:
         """Wait for the recording this run made; `earlier` holds the ids that existed before it."""
         deadline = time.monotonic() + self.args.transcribe_timeout
-        next_look = time.monotonic() + 10
+        # Stop writes the recording row before transcribing. A failed stop (for example a silent
+        # meeting) writes none and shows its reason only in a toast that lasts about 2 s, which the
+        # screenshot taken right after Stop catches; so a missing row soon after Stop is a failure.
+        row_deadline = time.monotonic() + 120
+        seen_row = False
         while time.monotonic() < deadline:
             if self.app.poll() is not None:
                 self.fail(f"the app exited with {self.app.returncode} while transcribing")
-            # A failed stop (for example a silent meeting) writes no row and shows only an error.
-            if time.monotonic() >= next_look:
-                next_look = time.monotonic() + 30
-                if errors := alerts(self.screen_lines()):
-                    self.fail(f"the app showed an error after stopping: {' / '.join(errors)}")
+            if not seen_row and time.monotonic() > row_deadline:
+                self.fail("no recording was saved within 120 s of Stop; see the screenshot taken after Stop")
             try:
                 with self.db() as db:
                     new = [r for r in db.execute("SELECT id FROM recordings ORDER BY created_at DESC")
                            if r[0] not in earlier]
                     row = new[0] if new else None
+                    seen_row = seen_row or row is not None
                     if row:
                         job = db.execute("SELECT status, error FROM jobs WHERE recording_id = ? AND kind != 'title'"
                                          " ORDER BY created_at DESC LIMIT 1", row).fetchone()
@@ -210,10 +212,9 @@ class Run:
             self.fail(f"could not open \"{MEETING_MODE}\"")
         if not self.ax("press", START_MEETING, 60):
             self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
+        self.screenshot("meeting-after-start")  # a failed start shows its reason only in a short toast
         if not self.ax("wait", STOP_AND_SAVE, 60):
-            if errors := alerts(self.screen_lines()):
-                self.fail(f"the meeting did not start: {' / '.join(errors)}")
-            self.fail("the meeting recording did not start")
+            self.fail("the meeting recording did not start; see the screenshot taken after Start")
         self.step("Start meeting recording", "ok")
 
         earlier = self.recording_ids()
@@ -229,6 +230,7 @@ class Run:
         self.screenshot("meeting-live")
         if not self.ax("press", STOP_AND_SAVE, 10):
             self.fail(f"could not press \"{STOP_AND_SAVE}\"")
+        self.screenshot("meeting-after-stop")  # catches the toast of a failed stop
         self.step("Play the clips as the other side and stop", "ok")
 
         recording_id, segments = self.wait_for_transcript(earlier)
@@ -301,6 +303,7 @@ class Run:
         time.sleep(1.5)
         if not self.ax("press", STOP_AND_TRANSCRIBE, 10):
             self.fail(f"could not press \"{STOP_AND_TRANSCRIBE}\"")
+        self.screenshot("after-stop")
         self.step("Play the clips and stop", "ok")
 
         recording_id, segments = self.wait_for_transcript(earlier)
