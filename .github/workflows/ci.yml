@@ -230,9 +230,10 @@ jobs:
           retention-days: 14
 
   # The whole workspace on a GitHub-hosted Apple Silicon runner (free for public repositories).
-  # It is a virtual machine with no real microphone, no Metal speed and no signing secrets; signing
-  # is checked elsewhere (#176). The image does grant the runner's processes microphone, screen
-  # recording and accessibility access, which the app E2E steps at the end use (eval/app/README.md).
+  # It is a virtual machine with no real microphone, no Metal speed and no signing secrets, so it
+  # signs the bundle ad hoc and checks that signature and its entitlements (#176). The image does
+  # grant the runner's processes microphone, screen recording and accessibility access, which the
+  # app E2E steps at the end use (eval/app/README.md).
   macos:
     runs-on: macos-26 # same image as release.yml (screencapturekit 8.0 needs the macOS 26 SDK)
     timeout-minutes: 90
@@ -282,13 +283,37 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --workspace
-      # Unsigned, and without .dmg or updater artifacts; it checks that the app compiles and links.
-      - name: Build the app (unsigned, no bundle)
-        run: npm run tauri build -- --no-bundle
+      # The .app only (no .dmg, no updater archive, which needs the updater key), signed ad hoc with
+      # the same hardened runtime and entitlements as a release but no Apple secret (Issue #176).
+      - name: Build the app bundle (ad-hoc signed)
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Check the bundle's signature and entitlements
+        run: bash scripts/ci/check-bundle.sh target/release/bundle/macos/mojiroku.app
+      # Proves the check above can fail: a copy re-signed without entitlements must be rejected.
+      - name: The bundle check rejects a lost entitlement
+        run: |
+          set -euo pipefail
+          copy="$RUNNER_TEMP/broken/mojiroku.app"
+          mkdir -p "$(dirname "$copy")"
+          ditto target/release/bundle/macos/mojiroku.app "$copy"
+          codesign --force --sign - --options runtime "$copy/Contents/MacOS/mojiroku"
+          codesign --force --sign - --options runtime "$copy"
+          if bash scripts/ci/check-bundle.sh "$copy" > "$RUNNER_TEMP/broken.log" 2>&1; then
+            cat "$RUNNER_TEMP/broken.log"
+            echo "::error::check-bundle.sh accepted an app with no entitlements"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/broken.log"
+          grep -q "mojiroku: has no entitlements" "$RUNNER_TEMP/broken.log"
+          rm -rf "$RUNNER_TEMP/broken"
 
       # App E2E (Issue #175): start the built app and use it like a person. Public speech is played
       # into a virtual microphone, and the transcript and minutes are read back from the app's
       # database. Microphone mode only: meeting mode is left out, see eval/app/README.md.
+      # It runs the bundled, hardened-runtime binary, so a lost audio-input entitlement shows up
+      # here as a recording with no sound.
       - name: Route audio through a virtual device
         run: |
           set -euo pipefail
@@ -332,7 +357,7 @@ jobs:
           MOJIROKU_LLM_GPU_LAYERS: "0"
         run: |
           python3 eval/app/run.py \
-            --app target/release/mojiroku \
+            --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
             --axdrive "$RUNNER_TEMP/axdrive" \
             --manifest "$DATA/fleurs/fleurs-test-3.json" \
             --max-cer-ja 0.25 \
