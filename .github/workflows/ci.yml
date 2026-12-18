@@ -236,7 +236,7 @@ jobs:
   # app E2E steps at the end use (eval/app/README.md).
   macos:
     runs-on: macos-26 # same image as release.yml (screencapturekit 8.0 needs the macOS 26 SDK)
-    timeout-minutes: 100
+    timeout-minutes: 110
     env:
       CARGO_TERM_COLOR: always
       DATA: ${{ github.workspace }}/../app-data
@@ -353,10 +353,12 @@ jobs:
           key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
       # Metal on this virtual machine generates 2.6 tokens/s with the 4B summary model and the CPU
       # 6.7 (llama-bench, 2026-12-16); with Metal the minutes took over 20 minutes.
-      # Inside the job's 100 minutes, so a hung run fails here and the steps below still save the
+      # Inside the job's 110 minutes, so a hung run fails here and the steps below still save the
       # models and upload the screenshots (a job timeout would cancel them).
+      # run.py's own waits add up to about 60 minutes in the worst case (mic transcript 15,
+      # minutes 20, meeting transcript 15, plus starts, playback and screenshots).
       - name: App E2E
-        timeout-minutes: 60
+        timeout-minutes: 70
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
         run: |
