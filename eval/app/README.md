@@ -45,13 +45,14 @@ app downloads its own models on the first run from the pinned URLs in
 
 ## Run locally
 
-On a Mac with BlackHole as the default input and output, after `npm run tauri build -- --no-bundle`.
+On a Mac with BlackHole as the default input and output, after building the bundle as the `macos` job does
+(`APPLE_SIGNING_IDENTITY=- npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'`).
 The script writes `settings.json` in the app's data folder, so use a test account, not your own.
 
 ```bash
 swiftc -O eval/app/axdrive.swift -o /tmp/axdrive
 python3 eval/stt/download.py --limit 3 --cache /tmp/fleurs
-python3 eval/app/run.py --app target/release/mojiroku --axdrive /tmp/axdrive \
+python3 eval/app/run.py --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku --axdrive /tmp/axdrive \
   --manifest /tmp/fleurs/fleurs-test-3.json --max-cer-ja 0.25 --work /tmp/app-run
 ```
 
