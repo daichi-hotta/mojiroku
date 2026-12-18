@@ -236,7 +236,7 @@ jobs:
   # app E2E steps at the end use (eval/app/README.md).
   macos:
     runs-on: macos-26 # same image as release.yml (screencapturekit 8.0 needs the macOS 26 SDK)
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       CARGO_TERM_COLOR: always
       DATA: ${{ github.workspace }}/../app-data
@@ -311,13 +311,17 @@ jobs:
 
       # App E2E (Issue #175): start the built app and use it like a person. Public speech is played
       # into a virtual microphone, and the transcript and minutes are read back from the app's
-      # database. Microphone mode only: meeting mode is left out, see eval/app/README.md.
+      # database. Then a meeting is recorded with the same speech as the other side, see
+      # eval/app/README.md.
       # It runs the bundled, hardened-runtime binary, so a lost audio-input entitlement shows up
       # here as a recording with no sound.
-      - name: Route audio through a virtual device
+      # BlackHole 2ch loops what is played back into the microphone. BlackHole 16ch is a second
+      # output that reaches nothing, for the meeting part: there the clips play as the other side,
+      # which the app records with ScreenCaptureKit, and the microphone stays silent.
+      - name: Route audio through virtual devices
         run: |
           set -euo pipefail
-          brew install --cask blackhole-2ch
+          brew install --cask blackhole-2ch blackhole-16ch
           brew install switchaudio-osx
           # The cask asks for a reboot; restarting Core Audio is enough to load the driver.
           sudo killall coreaudiod || true
@@ -349,10 +353,12 @@ jobs:
           key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
       # Metal on this virtual machine generates 2.6 tokens/s with the 4B summary model and the CPU
       # 6.7 (llama-bench, 2026-12-16); with Metal the minutes took over 20 minutes.
-      # Inside the job's 90 minutes, so a hung run fails here and the steps below still save the
+      # Inside the job's 120 minutes, so a hung run fails here and the steps below still save the
       # models and upload the screenshots (a job timeout would cancel them).
+      # run.py's own waits add up to about 70 minutes in the worst case (mic transcript 15,
+      # minutes 20, meeting transcript 25, plus starts, playback and screenshots).
       - name: App E2E
-        timeout-minutes: 45
+        timeout-minutes: 80
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
         run: |
@@ -361,6 +367,7 @@ jobs:
             --axdrive "$RUNNER_TEMP/axdrive" \
             --manifest "$DATA/fleurs/fleurs-test-3.json" \
             --max-cer-ja 0.25 \
+            --meeting-output "BlackHole 16ch" \
             --work "$RUNNER_TEMP/app-run"
       - name: Check the app's models are complete
         id: models-complete
