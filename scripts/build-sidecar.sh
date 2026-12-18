@@ -26,7 +26,7 @@ echo "placed: src-tauri/binaries/mojiroku-llm-${TRIPLE}"
 # mojiroku-llm を起動するのは Rust 側のコードだけなので、externalBin に足しても起動経路は増えない。
 #
 # 利用者は /Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp を MCP 設定の
-# command に指定する（docs/mcp.md）。ビルド環境が無くても使える。
+# command に指定する（docs/guides/mcp.md）。ビルド環境が無くても使える。
 cargo build --release -p mojiroku-mcp
 cp "target/release/mojiroku-mcp" "src-tauri/binaries/mojiroku-mcp-${TRIPLE}"
 chmod +x "src-tauri/binaries/mojiroku-mcp-${TRIPLE}"

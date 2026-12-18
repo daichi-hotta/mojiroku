@@ -1,6 +1,6 @@
 //! 話者分離。sherpa-onnx（pyannote segmentation-3.0 の ONNX + TitaNet 埋め込み +
 //! しきい値クラスタリング、torch なし）。会議は話者数未知のためしきい値ベースが肝
-//! （`docs/05_decisions/ADR-0004_話者分離はsherpa-onnxで実現.md` / スパイク結果 `ADR-0009_話者分離スパイク結果.md`）。
+//! （`docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md` / スパイク結果 `ADR-0009_話者分離スパイク結果.md`）。
 //!
 //! sherpa の素の出力は 3 人に 8–13 クラスタと過分割する（尾の小クラスタ）。そこで
 //! **consolidation**（turn 単位 TitaNet 埋め込み → 尺で anchor を選び、全 turn を最近接
@@ -201,7 +201,7 @@ impl Diarizer for SherpaDiarizer {
     fn diarize(&self, pcm: &[f32], sample_rate: u32) -> Result<DiarizationResult> {
         // FFI 例外シールド: onnxruntime の C++ 例外（メモリ枯渇の bad_alloc 等）を Err に変換。
         // シールド無しだと例外が tokio の catch_unwind に達してプロセスごと abort する
-        // （docs/error.md の実クラッシュ）。
+        // （ADR-0021 の実クラッシュ）。
         crate::ffi_guard::guard("話者分離 (sherpa-onnx)", || {
             self.diarize_inner(pcm, sample_rate)
         })?

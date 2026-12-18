@@ -2,7 +2,7 @@
 
 `mojiroku-mcp` は、mojiroku が保存したローカル議事録（録音→文字起こし→要約／話者分離）を
 **MCP（Model Context Protocol）** 経由で Claude Desktop / Claude Code に公開する stdio サーバーです。
-履歴 DB を**読み取り専用**で開くだけで、ローカル完結・$0・ネットワーク不要。設計は [ADR-0010](./decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)。
+履歴 DB を**読み取り専用**で開くだけで、ローカル完結・$0・ネットワーク不要。設計は [ADR-0010](../decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)。
 
 ## 公開ツール
 
@@ -82,7 +82,7 @@ DB パスを明示するなら `"args": ["--db", "/Users/<you>/Library/Applicati
 同じ `mojiroku-mcp` を **HTTP モード**で常駐させ、OAuth ゲートウェイ（Cloudflare Worker）と
 Cloudflare Tunnel を挟むと、**claude.ai（Web / モバイルの Claude）のカスタムコネクタ**からも
 自分の議事録を検索・参照できます。ローカルは読み取り専用のまま、認可済みリクエストだけを
-内側へ通します。設計は [ADR-0025](./decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)。
+内側へ通します。設計は [ADR-0025](../decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)。
 
 ```
 claude.ai カスタムコネクタ

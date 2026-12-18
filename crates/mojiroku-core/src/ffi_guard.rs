@@ -4,7 +4,7 @@
 //!
 //! 背景: C++ 例外は Rust のフレームを unwind で素通りし、tokio（spawn_blocking 等）の
 //! catch_unwind に達した時点で "fatal runtime error: Rust cannot catch foreign exceptions"
-//! として **プロセスごと abort** する。v0.3.0 実機のクラッシュ 3 件（docs/error.md）は
+//! として **プロセスごと abort** する。v0.3.0 実機のクラッシュ 3 件（ADR-0021）は
 //! 全てこの経路だった。ここでは C++ 側（ffi_guard.cc）の try/catch で例外を境界内に
 //! 封じ、エラーコード＋メッセージとして Rust に返す。
 //!

@@ -3,7 +3,7 @@
 // 静的リンクした C++ 推論系（whisper.cpp / sherpa-onnx / onnxruntime）が投げる
 // C++ 例外（std::bad_alloc / Ort::Exception 等）は Rust を素通りして
 // tokio の catch_unwind に達し、"Rust cannot catch foreign exceptions" で
-// プロセスごと abort する（docs/error.md の実クラッシュ 3 件の根本原因）。
+// プロセスごと abort する（ADR-0021 の実クラッシュ 3 件の根本原因）。
 // この関数は Rust から渡されたコールバックを try/catch で実行し、
 // C++ 例外をエラーコード＋メッセージに変換して Rust に返す。
 //

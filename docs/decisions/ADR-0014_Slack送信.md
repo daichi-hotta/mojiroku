@@ -70,4 +70,4 @@ Phase 6（連携/書き出し）の 2 つ目の外部送信スライス。[[ADR-
   - mrkdwn 変換は素朴な行ベース。Markdown リンク `[x](y)`・テーブル等の厳密変換は未対応。
   - PDF 書き出し・カレンダー連携は本基盤の上に別途。
 
-関連: [[ADR-0013_Notion書き出し]]（同型の BYOK exporter 基盤）, [[ADR-0012_設定永続化とBYOKキーチェーンと要約分岐]], `docs/spec.md` §8。
+関連: [[ADR-0013_Notion書き出し]]（同型の BYOK exporter 基盤）, [[ADR-0012_設定永続化とBYOKキーチェーンと要約分岐]], `docs/engineering/spec.md` §8。

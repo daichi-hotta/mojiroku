@@ -19,7 +19,7 @@ src/
 
 ## 設計上の要点（spec の宿題）
 
-- **話者分離は話者数未知** → しきい値ベースのクラスタリングが必須。このしきい値が日本語会議での実用可否を決める。詳細 [`../../docs/spec.md`](../../docs/spec.md) §9・[`../../docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md`](../../docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)。
+- **話者分離は話者数未知** → しきい値ベースのクラスタリングが必須。このしきい値が日本語会議での実用可否を決める。詳細 [`../../docs/engineering/spec.md`](../../docs/engineering/spec.md) §9・[`../../docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md`](../../docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)。
 - **案C フォールバック**: sherpa-onnx の日本語品質が不足する場合のみ、torch pyannote を薄い Python サイドカーで Phase 2 に遅延起動。Phase 1 は Python ゼロを維持。
 - **既定 GGUF の日本語議事録品質**が体験の下限。早期に実機検証する。
 

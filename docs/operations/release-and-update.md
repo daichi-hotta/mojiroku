@@ -74,14 +74,14 @@
   必ず write を付与すること（未付与時のリカバリは下記「初回切替」末尾参照）。
 
 注意:
-- **macOS ランナーは public repo の無料枠で動く**（[ADR-0027](./decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) で OSS 化）。
+- **macOS ランナーは public repo の無料枠で動く**（[ADR-0027](../decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) で OSS 化）。
   private 時代は分課金10倍で spending limit/有料プランが必須だった（$5/Stop usage を設定済み。public 化後は消費されない）。
 - **ランナーは `macos-26`**。macos-14 は macOS 26 SDK 不足で依存 `apple-metal`（`screencapturekit 8.0` 経由）がコンパイル不可（実地で判明）。
 - `url` は latest 解決（**非 draft・非 prerelease** の公開リリースにしか解決しない）。
 - Intel 対応時のみ `darwin-x86_64` も足す（当面 aarch64 のみ）。
 - **Cloudflare Static Assets は dist の一致ファイルを Worker route より優先**する（`run_worker_first` 未設定）。
   `mojiroku.com/updater/latest.json` は Worker プロキシで動的配信するため、静的 `landing/public/updater/latest.json` は**置かない**
-  （置くと route がバイパスされ旧版が固定で返り続ける＝初回切替で実際に踏んだ）。詳細は [ADR-0020](./decisions/ADR-0020_自動リリースパイプライン.md)。
+  （置くと route がバイパスされ旧版が固定で返り続ける＝初回切替で実際に踏んだ）。詳細は [ADR-0020](../decisions/ADR-0020_自動リリースパイプライン.md)。
 
 #### 初回切替（実施済み・2026-06-30）
 
@@ -135,7 +135,7 @@ The main merge tree matched the locally validated and signed dry-run source tree
 | Installed executables | App and both sidecars match the published updater archive through both installation paths |
 | Existing data | Recordings, transcript segments and jobs unchanged against a pre-launch SQLite backup |
 
-![About window after the public v0.5.7 to v0.6.0 update](images/v0.6.0-update-confirmation.png)
+![About window after the public v0.5.7 to v0.6.0 update](../images/v0.6.0-update-confirmation.png)
 
 Application copies were used for validation; this was not a new macOS user profile.
 The original missing-text report in #87 remains open for confirmation through real

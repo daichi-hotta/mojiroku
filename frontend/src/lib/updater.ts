@@ -1,5 +1,5 @@
 // アプリ内アップデート（Tauri v2 updater plugin）のロジック。
-// 設計・配信方式の詳細は docs/04_operations/updater-plan.md を参照。
+// 設計・配信方式の詳細は docs/operations/release-and-update.md を参照。
 // - checkForUpdate(): 更新の有無を取得（最新 or 失敗時は null を返して UI を邪魔しない）
 // - downloadAndApply(): DL → インストール → 再起動
 

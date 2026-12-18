@@ -117,7 +117,7 @@ claude.ai 側の資格情報が漏れても、それはゲートウェイで失�
   （アプリのバージョンバンプと Worker のデプロイは無関係）。
 - ゲートウェイのソースは repo にコミット済み（`node_modules` / `.wrangler` は gitignore）。
   **Worker とローカル（Mac）の常駐設定＝ launchd plist・`cloudflared` 設定・各 secret は個人環境の
-  構成**で、repo には含めない（手順は [mcp.md](../mcp.md) のリモート節）。
+  構成**で、repo には含めない（手順は [mcp.md](../guides/mcp.md) のリモート節）。
 
 ## 検証
 

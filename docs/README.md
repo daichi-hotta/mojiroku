@@ -5,17 +5,40 @@
 
 ## ファイル構成
 
-`docs/` 直下にトピックごとの文書を置き、確定した技術判断（ADR）と更新運用は `decisions/` にまとめます。
+文書は読み手と用途でサブフォルダに分ける。`CONTRIBUTING.md` だけは GitHub が自動で
+案内できるよう `docs/` 直下に置く。
 
-- `roadmap.md`: 背景・目的・全体像・ロードマップ（北極星・ベータ・ゲート。進捗の正）
-- `requirements.md`: 課題整理・要件定義
-- `spec.md`: 仕様（機能・非機能・宿題の §）
-- `architecture.md`: 構成設計・データフロー・コンポーネント責務
-- `CONTRIBUTING.md`: 開発フロー・ブランチ運用・コミット/タグ規約
-- `install-macos.md`: .dmg の macOS インストール手順（v0.4.0 以降は署名+公証済み）
-- `updater-plan.md`: アプリ内アップデート（Tauri v2 updater）の運用・Secrets・E2E
-- `mcp.md`: ローカル MCP サーバーの参照（設定・公開スキーマ）
-- `decisions/`: ADR（採用/不採用判断。`ADR-NNNN_*.md`）
+```
+docs/
+├── README.md                  この索引と「どこに何を置くか」
+├── CONTRIBUTING.md            開発フロー・ブランチ運用・コミット/タグ/PR 規約
+├── product/                   何を・なぜ作るか
+│   ├── roadmap.md             背景・北極星・ベータ・フェーズ（進捗の正）
+│   └── requirements.md        課題整理・要件定義
+├── engineering/               どう作るか
+│   ├── spec.md                技術仕様（IPC・データモデル・パイプライン等の §）
+│   └── architecture.md        構成・データフロー・コンポーネント責務
+├── guides/                    使う人向けの手順
+│   ├── install-macos.md       .dmg の macOS インストール手順
+│   └── mcp.md                 MCP サーバーの設定・公開ツール・リモート MCP
+├── operations/                リリースと運用
+│   └── release-and-update.md  自動リリース・アプリ内アップデート（Tauri v2 updater）・Secrets・E2E
+├── release-notes/             バージョンごとのリリースノート（`v<version>.md`）
+├── decisions/                 ADR（採用/不採用の確定判断。`ADR-NNNN_*.md`）
+└── images/                    文書から参照する画像
+```
+
+### 新しい文書の置き場
+
+| 書きたいもの | 置く場所 |
+|---|---|
+| 目的・スコープ・要件の変更 | `product/` |
+| 仕様・設計（コードに同期する分） | `engineering/` |
+| 利用者・導入者向けの手順 | `guides/` |
+| リリース・配布・インフラの運用手順 | `operations/` |
+| リリースノート | `release-notes/v<version>.md`（`scripts/release-notes.sh` が Release 本文に使う） |
+| 確定した技術判断 | `decisions/ADR-NNNN_*.md` と `decisions/README.md` の一覧 |
+| 文書の画像 | `images/` |
 
 ## どこに何を置くか（3層モデル）
 
@@ -32,13 +55,13 @@ mojiroku の文書・データは **GitHub repo（ここ）/ GitHub Issues・Pro
 | 内容 | 正本（置き場所） | 補足 |
 |---|---|---|
 | コード・設定（`crates/` `frontend/` `src-tauri/` `landing/`・`tauri.conf.json` 等） | repo | |
-| 背景・目的・ロードマップ | repo `docs/roadmap.md` | 進捗の正 |
-| 要件定義 | repo `docs/requirements.md` | |
-| 仕様・アーキ設計 | repo `docs/spec.md` / `docs/architecture.md` | コードに同期する分 |
-| 運用手順・配布・更新・コントリビュート | repo `docs/CONTRIBUTING.md` / `docs/install-macos.md` / `docs/updater-plan.md` | |
+| 背景・目的・ロードマップ | repo `docs/product/roadmap.md` | 進捗の正 |
+| 要件定義 | repo `docs/product/requirements.md` | |
+| 仕様・アーキ設計 | repo `docs/engineering/spec.md` / `docs/engineering/architecture.md` | コードに同期する分 |
+| 運用手順・配布・更新・コントリビュート | repo `docs/CONTRIBUTING.md` / `docs/guides/install-macos.md` / `docs/operations/release-and-update.md` | リリースノートは `docs/release-notes/` |
 | 技術判断（ADR・commit に紐づく確定判断） | repo `docs/decisions/` | `ADR-NNNN_*.md` |
 | 品質ゲートの評価ハーネス（話者分離の A/B 等） | repo `eval/` | 例: `eval/diarization/`。**音声・モデル・生成物は含めない**（結果の正本は ADR） |
-| 用語・参照・補助情報（MCP 等） | repo `docs/mcp.md` | |
+| 利用者向けの手順・参照（MCP 等） | repo `docs/guides/` | 例: `docs/guides/mcp.md` |
 | ライセンス・帰属表示 | repo `LICENSE` / `NOTICE` / `CLA.md` | [ADR-0027](decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) |
 | タスク・バグ・機能要望 | **GitHub Issues** | 横断ビューは GitHub Projects |
 | 進行中の設計議論 | **GitHub Issues / PR** | 確定したら ADR か `docs/` に落とす |
@@ -50,6 +73,6 @@ mojiroku の文書・データは **GitHub repo（ここ）/ GitHub Issues・Pro
 
 ## 用語
 
-- **dev-hub**: 作者の個人リポジトリ群の呼称。`docs/requirements.md` と初期の ADR
+- **dev-hub**: 作者の個人リポジトリ群の呼称。`docs/product/requirements.md` と初期の ADR
   （0001 / 0002 / 0003 / 0006）で「他プロダクトの前例」を指す文脈に出てくる。
   mojiroku 自体の構成要素ではない。

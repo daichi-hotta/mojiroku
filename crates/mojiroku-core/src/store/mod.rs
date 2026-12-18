@@ -1,4 +1,4 @@
-//! 永続化（SQLite / rusqlite）。履歴・詳細（`docs/03_design/spec.md` §12）。
+//! 永続化（SQLite / rusqlite）。履歴・詳細（`docs/engineering/spec.md` §12）。
 //!
 //! `mojiroku-core` は Tauri 非依存（`lib.rs` 冒頭の約束）。本 `SqliteStore` は
 //! rusqlite のみに依存し、`Mutex<Connection>` を内部に持つ。`app.manage` / `State`

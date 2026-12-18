@@ -3,7 +3,7 @@
 //! 本クレートは UI / Tauri に依存しない。データモデル（`schemas`）と各エンジン
 //! （whisper.cpp STT / sherpa-onnx 話者分離 / llama.cpp 要約）を高レベル関数
 //! （`transcribe_file` / `transcribe_and_diarize_file` 等）に結線して提供する。
-//! 設計は `docs/03_design/spec.md` / `docs/05_decisions/` を参照。
+//! 設計は `docs/engineering/spec.md` / `docs/decisions/` を参照。
 
 pub mod error;
 pub mod schemas;

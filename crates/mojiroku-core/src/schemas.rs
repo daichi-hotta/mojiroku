@@ -1,4 +1,4 @@
-//! データモデル。話者分離対応（`Segment.speaker_id`）を最初から内包する（`docs/03_design/spec.md` §5）。
+//! データモデル。話者分離対応（`Segment.speaker_id`）を最初から内包する（`docs/engineering/spec.md` §5）。
 //!
 //! Phase 1 では `speaker_id` を未割当（`None`）で埋め、Phase 2 の話者分離導入時に実値を付与する。
 //! これによりスキーマの retrofit が不要になる。

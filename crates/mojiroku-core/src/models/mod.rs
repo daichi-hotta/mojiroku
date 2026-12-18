@@ -1,4 +1,4 @@
-//! モデル管理: 初回 DL / キャッシュ（`docs/03_design/spec.md` §10）。
+//! モデル管理: 初回 DL / キャッシュ（`docs/engineering/spec.md` §10）。
 //! HF `ggerganov/whisper.cpp` の ggml モデルを取得する。
 
 use std::fs;
