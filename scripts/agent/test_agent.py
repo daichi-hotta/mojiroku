@@ -22,6 +22,7 @@ class FakeLookups:
         # By default the other check on the commit already finished green.
         self.runs = [other_run("CI"), other_run("Claude Code Review")] if runs is None else runs
         self.live_runs = {42}
+        self.prs = []
 
     @property
     def marks(self):
@@ -41,6 +42,9 @@ class FakeLookups:
 
     def workflow_runs(self, sha):
         return self.runs
+
+    def open_prs(self, branch):
+        return self.prs
 
     def run_live(self, run_id):
         return run_id in self.live_runs
@@ -273,6 +277,15 @@ class GateTest(unittest.TestCase):
         look.issues = {7: issue()}
         look.runs = [other_run("Claude Code Review")]
         self.assertEqual(gate.recheck_commit(look, 7, sha)["action"], "none")
+
+    def test_a_run_without_pull_requests_finds_the_pr_by_branch(self):
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[])
+        review = ci_run(name="Claude Code Review", conclusion="success")
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+        look.prs = [{"number": 9, "base": {"ref": "develop"}, "head": {"sha": "abcdef0123456789"}}]
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
+        look.prs = [{"number": 9, "base": {"ref": "main"}, "head": {"sha": "abcdef0123456789"}}]
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
 
     def test_still_to_fix_stops_queued_runs(self):
         look = FakeLookups(issues={7: issue()})

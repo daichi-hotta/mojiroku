@@ -92,6 +92,10 @@ class Lookups:
             return fix[0].get("status") != "completed"
         return self._api(f"repos/{self.repo}/actions/runs/{run_id}").get("status") not in ("completed", None)
 
+    def open_prs(self, branch: str) -> list[dict]:
+        owner = self.repo.split("/")[0]
+        return self._api(f"repos/{self.repo}/pulls?head={owner}:{branch}&state=open&per_page=100")
+
     def workflow_runs(self, sha: str) -> list[dict]:
         return self._pages(f"repos/{self.repo}/actions/runs?head_sha={sha}&event=pull_request")
 
@@ -219,6 +223,11 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
     if not ci or not review or ci.get("status") != "completed" or review.get("status") != "completed":
         return result("merge", f"{name} finished; the other check on {sha[:7]} is still running", number)
     prs = [p["number"] for p in run.get("pull_requests") or [] if (p.get("head") or {}).get("sha") == sha]
+    if not prs:
+        # GitHub sometimes leaves pull_requests empty; without the PR, open findings and a
+        # missing 👍 would read as nothing to do. Find it by branch, as the fix job does.
+        prs = [p["number"] for p in look.open_prs(run.get("head_branch") or "")
+               if (p.get("base") or {}).get("ref") == "develop" and (p.get("head") or {}).get("sha") == sha]
     comments = look.comments(prs[0]) if prs else []
     causes = []
     if ci.get("conclusion") == "failure":

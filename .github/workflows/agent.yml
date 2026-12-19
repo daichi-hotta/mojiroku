@@ -396,12 +396,19 @@ jobs:
           : > "$out"
           ci=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
             --jq '[.workflow_runs[] | select(.name == "CI" and .head_branch == env.BRANCH)] | sort_by(.run_number) | last | select(.conclusion == "failure") | .id')
-          for job in $(if [ -n "$ci" ]; then gh api "repos/$REPO/actions/runs/$ci/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'; fi); do
-            name=$(gh api "repos/$REPO/actions/jobs/$job" --jq .name)
+          # Assigned first, so a failed lookup fails the step instead of reading as "no failed job".
+          jobs=""
+          if [ -n "$ci" ]; then
+            jobs=$(gh api "repos/$REPO/actions/runs/$ci/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | "\(.id)\t\(.name)"')
+          fi
+          while IFS=$'\t' read -r job name; do
+            [ -n "$job" ] || continue
             { echo "## Failed CI job: $name"; echo '```'
-              gh api "repos/$REPO/actions/jobs/$job/logs" | grep -v '\[download\]' | tail -n 300
+              # A log that cannot be read, or holds only download lines, still names the job.
+              { gh api "repos/$REPO/actions/jobs/$job/logs" || echo "(the log could not be read)"; } \
+                | { grep -v '\[download\]' || true; } | tail -n 300
               echo '```'; } >> "$out"
-          done
+          done <<< "$jobs"
           pr=$(gh api "repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&state=open&per_page=100" --jq '[.[] | select(.base.ref == "develop")][0].number // empty')
           if [ -n "$pr" ]; then
             python3 - "$pr" "$SHA" >> "$out" <<'PY'
@@ -524,12 +531,13 @@ jobs:
             block "Pushed a fix, but left this for a person: $(cat "$RUNNER_TEMP/blocked.md")"
           fi
 
-  fix-cancelled:
+  fix-ended-early:
     # The `agent` group keeps one waiting job: a newer agent job cancels a fix job that is still
-    # waiting, before any of its steps run. Its claim is then released, but nothing starts the
-    # gate on the commit again, so the issue is handed to a person.
+    # waiting, before any of its steps run. A step before the attempt marker can also fail (an
+    # API error, say). Either way the claim is released, but nothing starts the gate on the
+    # commit again, so the issue is handed to a person.
     needs: [gate, claim, fix]
-    if: always() && needs.claim.outputs.claimed == 'true' && needs.fix.result == 'cancelled'
+    if: always() && needs.claim.outputs.claimed == 'true' && (needs.fix.result == 'cancelled' || needs.fix.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Shares the claim and block jobs' group, so it sees what they posted.
@@ -542,12 +550,13 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Tell the issue that the fix run was cancelled
+      - name: Tell the issue that the fix run ended before it started work
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ISSUE: ${{ needs.gate.outputs.issue }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          RESULT: ${{ needs.fix.result }}
         run: |
           set -euo pipefail
           # A newer commit has its own CI, review and fix run; blocking would stop those.
@@ -566,7 +575,7 @@ jobs:
           fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-            -f body="**Agent: blocked.** The queued fix run for \`${SHA:0:7}\` was cancelled before it started work ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})), often because another agent job took its place in the queue. Remove agent:blocked and re-run CI or the review on the PR to retry." > /dev/null
+            -f body="**Agent: blocked.** The queued fix run for \`${SHA:0:7}\` ended ($RESULT) before it started work ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})). A cancel often means another agent job took its place in the queue; a failure is in the run's log. Remove agent:blocked and re-run CI or the review on the PR to retry." > /dev/null
 
   block:
     needs: gate
