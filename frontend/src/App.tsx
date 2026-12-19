@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppCtx, type MeetingState, type MeetingStartResult, type Route, type ToastAction, type ToastKind } from "@/lib/app";
+import { AppCtx, type MeetingState, type MeetingStartResult, type MicSession, type Route, type ToastAction, type ToastKind } from "@/lib/app";
 import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, useI18n, type Locale } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
@@ -53,8 +53,6 @@ interface ToastItem {
 
 function App() {
   const [route, setRoute] = useState<Route>({ view: "home" });
-  const routeRef = useRef(route);
-  routeRef.current = route;
   const [recents, setRecents] = useState<RecordingRow[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
@@ -65,6 +63,8 @@ function App() {
   const t = dicts[lang];
   // 会議録音はアプリ全体の状態（録音実体はバックエンドに常駐し、画面遷移で消えない）。
   const [meeting, setMeeting] = useState<MeetingState>({ status: "idle", startedAt: null, title: null });
+  // マイク録音（録音中もほかの画面へ移れるよう、画面の外で持つ）。
+  const [mic, setMic] = useState<MicSession | null>(null);
   const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
   const [translationTarget, setTranslationTarget] = useState<TranslationTarget>(lang);
   const [meetingLanguage, setMeetingLanguage] = useState<TranslationTarget | null>(null);
@@ -218,12 +218,10 @@ function App() {
         u.kind === "diarize"
           ? name ? t.job.diarizeCompletedNamed(name) : t.job.diarizeCompleted
           : name ? t.job.transcribeCompletedNamed(name) : t.job.transcribeCompleted;
-      // マイク録音の画面からは離れられない（停止はその画面だけ）。そこでは「開く」を付けず、押されても移らない。
-      const open = () => {
-        if (routeRef.current.view !== "recording") navigate({ view: "detail", id: u.recording_id });
-      };
-      if (routeRef.current.view === "recording") toast(message, "success");
-      else toast(message, "success", { label: t.job.open, onClick: open });
+      toast(message, "success", {
+        label: t.job.open,
+        onClick: () => navigate({ view: "detail", id: u.recording_id }),
+      });
     } else if (u.status === "failed") {
       // 詳細画面がこのジョブを表示しているなら、そちらの赤枠（再試行つき）だけにする（#107）。
       if (!isJobShown(u.job_id)) {
@@ -350,14 +348,15 @@ function App() {
     return () => clearInterval(timer);
   }, [meeting.status, meeting.startedAt, toast, stopMeeting, t]);
 
-  // プロンプトの「録音する」= 既存「記録を準備」と同じ（マイク録音開始＋予定タイトル＋話者分離 ON）。
+  // プロンプトの「この会議を記録」= マイク録音開始＋予定タイトル＋話者分離 ON。
   const recordPendingMeeting = useCallback(async () => {
     if (promptBusyRef.current || !pendingMeeting) return;
     promptBusyRef.current = true;
     const title = pendingMeeting.title;
     try {
       await startMicRecording();
-      navigate({ view: "recording", diarize: true, title });
+      setMic({ startedAt: Date.now(), diarize: true, title, recordOnly: false });
+      navigate({ view: "recording" });
       setPendingMeeting(null);
       void clearPendingMeeting();
     } catch (e) {
@@ -374,12 +373,12 @@ function App() {
 
   // 既に録音中（会議モード or マイク録音画面）のときはプロンプトを出さない（二重録音の誘発を避ける）。
   const showMeetingPrompt =
-    !!pendingMeeting && meeting.status === "idle" && route.view !== "recording";
+    !!pendingMeeting && meeting.status === "idle" && !mic;
 
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
@@ -487,13 +486,7 @@ function Router({ route }: { route: Route }) {
     case "home":
       return <HomeView />;
     case "recording":
-      return (
-        <RecordingView
-          diarize={route.diarize ?? false}
-          title={route.title}
-          recordOnly={route.recordOnly ?? false}
-        />
-      );
+      return <RecordingView />;
     case "history":
       return <HistoryView />;
     case "detail":

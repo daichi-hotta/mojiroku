@@ -153,7 +153,7 @@
         "start_mic_recording"
       ],
       "expect": [
-        "role=button[name=\"Stop & transcribe\"]"
+        "main >> role=button[name=\"Stop & save\"]"
       ]
     },
     {
@@ -367,11 +367,7 @@
       "id": "meeting.same-language-warning",
       "screen": "meeting",
       "action": "Warn when the meeting is transcribed in the translation target language",
-      "steps": [
-        {
-          "click": "main >> role=button[name=\"Start meeting recording\"]"
-        }
-      ],
+      "steps": [],
       "commands": [
         "get_settings",
         "start_meeting_recording"
@@ -415,7 +411,7 @@
       "action": "Stop a mic recording and transcribe it",
       "steps": [
         {
-          "click": "role=button[name=\"Stop & transcribe\"]"
+          "click": "main >> role=button[name=\"Stop & save\"]"
         }
       ],
       "commands": [
@@ -425,13 +421,13 @@
     {
       "id": "recording.discard",
       "screen": "recording",
-      "action": "Discard a mic recording",
+      "action": "Quit a mic recording without saving",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Discard\"]"
+          "click": "main >> role=button[name=\"Quit without saving\"]"
         },
         {
-          "click": "role=dialog >> role=button[name=\"Discard\"]"
+          "click": "role=dialog >> role=button[name=\"Quit without saving\"]"
         }
       ],
       "commands": [
@@ -439,6 +435,37 @@
       ],
       "expect": [
         "role=heading[name=\"New recording\"]"
+      ]
+    },
+    {
+      "id": "recording.leave-and-return",
+      "screen": "recording",
+      "action": "Leave the mic recording for another screen and come back from the sidebar",
+      "steps": [
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Recording/]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> role=button[name=\"Stop & save\"]"
+      ]
+    },
+    {
+      "id": "recording.switch-record-only",
+      "screen": "recording",
+      "action": "Switch to saving audio only while recording",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Save audio only\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> role=button[name=\"Stop & save audio only\"]"
       ]
     },
     {
