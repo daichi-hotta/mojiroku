@@ -63,6 +63,20 @@ describe("live translation availability", () => {
     expect(failed).toContain("bg-amber");
     const off = render({ ...failedView(false), enabled: false, failed: false });
     expect(off).not.toContain('role="status"');
+    const skipped = render({ ...failedView(false), failed: false, skipped: 2 });
+    expect(skipped).toContain("Some older captions were skipped");
+    expect(skipped).toContain("bg-amber");
+  });
+
+  it("shows the same-language warning in the closed strip", () => {
+    const html = renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={{ ...failedView(false), failed: false }} target="en" setTarget={vi.fn()}
+          capturing open={false} onToggle={vi.fn()} sourceLanguage="en" />
+      </I18nCtx.Provider>,
+    );
+    expect(html).toContain("This meeting is transcribed in English");
+    expect(html).toContain("bg-amber");
   });
 
   it("explains unsupported memory without offering a retry", () => {

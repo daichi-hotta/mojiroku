@@ -11,9 +11,10 @@ Settings offered four transcription languages: Auto (Japanese / English), Japane
 English mixed (ADR-0036), Japanese, and English. Auto was the default (Issue #66).
 
 On 2026-12-18 the owner reported that Auto and mixed give clearly worse transcripts than a
-fixed language. Auto lets Whisper detect the language of each window. ADR-0039 limited the
-choice to Japanese and English, but one wrong guess still turns a whole window into the
-other language. Mixed mode repeats the detection at every speech pause, so it has more
+fixed language. For offline jobs Auto detects the language once, from the first 30 s, and
+applies it to the whole recording or track; live preview detects on every call. ADR-0039
+limited the choice to Japanese and English, but one wrong guess still turns the whole
+transcript into the other language. Mixed mode repeats the detection at every speech pause, so it has more
 chances to guess wrong. A fixed language makes accuracy predictable.
 
 ## Decision
@@ -33,8 +34,10 @@ chances to guess wrong. A fixed language makes accuracy predictable.
   and Settings shows the same fallback rather than the OS locale.
 - **Core keeps the Auto and mixed-mode code.** Jobs queued by an older version with
   `stt_lang: None` or `"mixed"` run to the end exactly as they were queued, rather than
-  being reinterpreted. Nothing new can reach that code, so it can be removed later with
-  no migration once old queues are gone. Re-transcribing such a recording takes a fresh
+  being reinterpreted. The app sends nothing new to that code. The eval tools
+  (the `transcribe_cli` and `meeting_cli` examples of mojiroku-core, used by `eval/stt/mixed.py` and
+  `check_languages.py`) still pass `auto` and `mixed`, so removing it once old queues are
+  gone also means retiring or rewriting those scripts. Re-transcribing such a recording takes a fresh
   snapshot, so it uses the fixed language.
 
 ## Alternatives considered
