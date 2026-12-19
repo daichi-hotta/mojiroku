@@ -192,13 +192,12 @@ jobs:
       # Only the selected clips are kept; the 739 MB archives are deleted before the cache is saved.
       - name: Restore the FLEURS clips
         id: fleurs
-        if: steps.scope.outputs.scope != 'none'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.DATA }}/fleurs
           key: pipeline-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
       - name: Download the FLEURS clips
-        if: steps.scope.outputs.scope != 'none' && steps.fleurs.outputs.cache-hit != 'true'
+        if: steps.fleurs.outputs.cache-hit != 'true'
         run: |
           python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
           rm -f "$DATA"/fleurs/*/test.tar.gz
@@ -247,17 +246,17 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2 # a PR checks out its merge commit; HEAD^1 is the base
-      # A PR that cannot change what the app records skips the meeting part (about 13 minutes)
-      # or the whole app E2E (about 28). Steps are skipped, never the job, so the check is
-      # always reported (see the top of this file). Pushes and manual runs do everything.
-      - name: Decide which parts of the app E2E run
+      # A PR whose files cannot reach the app skips the app E2E (about 28 minutes); see
+      # scripts/ci/app_e2e_scope.py. Steps are skipped, never the job, so the check is always
+      # reported (see the top of this file). Pushes and manual runs do everything.
+      - name: Decide whether the app E2E runs
         id: scope
         env:
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ]; then
-            git diff --name-only HEAD^1 HEAD | python3 scripts/ci/app_e2e_scope.py | tee -a "$GITHUB_STEP_SUMMARY"
+            git -c core.quotePath=false diff --name-only HEAD^1 HEAD | python3 scripts/ci/app_e2e_scope.py | tee -a "$GITHUB_STEP_SUMMARY"
           else
             python3 scripts/ci/app_e2e_scope.py < /dev/null | tee -a "$GITHUB_STEP_SUMMARY"
           fi
@@ -352,13 +351,14 @@ jobs:
         if: steps.scope.outputs.scope != 'none'
         run: swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
       - name: Restore the FLEURS clips
+        if: steps.scope.outputs.scope != 'none'
         id: fleurs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.DATA }}/fleurs
           key: app-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
       - name: Download the FLEURS clips
-        if: steps.fleurs.outputs.cache-hit != 'true'
+        if: steps.scope.outputs.scope != 'none' && steps.fleurs.outputs.cache-hit != 'true'
         run: |
           python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
           rm -f "$DATA"/fleurs/*/test.tar.gz
@@ -384,16 +384,13 @@ jobs:
         timeout-minutes: 80
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
-          SCOPE: ${{ steps.scope.outputs.scope }}
         run: |
-          meeting=()
-          if [ "$SCOPE" = full ]; then meeting=(--meeting-output "BlackHole 16ch"); fi
           python3 eval/app/run.py \
             --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
             --axdrive "$RUNNER_TEMP/axdrive" \
             --manifest "$DATA/fleurs/fleurs-test-3.json" \
             --max-cer-ja 0.25 \
-            ${meeting[@]+"${meeting[@]}"} \
+            --meeting-output "BlackHole 16ch" \
             --work "$RUNNER_TEMP/app-run"
       - name: Check the app's models are complete
         id: models-complete

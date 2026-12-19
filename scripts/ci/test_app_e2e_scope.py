@@ -21,29 +21,37 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.scope(), "full")
         self.assertEqual(self.scope("", "  "), "full")
 
-    def test_native_code_and_build_are_full(self):
+    def test_app_code_build_and_e2e_are_full(self):
         for path in (
             "src-tauri/src/commands/recording.rs",
             "crates/mojiroku-core/src/crosstalk.rs",
+            "vendor/whisper-rs-sys/build.rs",
+            "frontend/src/i18n/ja.ts",
             "Cargo.lock",
             "package-lock.json",
             "eval/app/run.py",
+            "eval/stt/download.py",
+            "eval/stt/metrics.py",
             "scripts/ci/app_e2e_scope.py",
+            "scripts/build-sidecar.sh",
             ".github/workflows/ci.yml",
+            "justfile",
+            "a-new-top-level-file",
         ):
             with self.subTest(path=path):
                 self.assertEqual(self.scope("docs/a.md", path), "full")
 
-    def test_frontend_and_other_files_are_mic(self):
-        self.assertEqual(self.scope("frontend/src/App.tsx"), "mic")
-        self.assertEqual(self.scope("docs/a.md", ".github/workflows/agent.yml"), "mic")
-        self.assertEqual(self.scope("frontend/package-lock.json"), "mic")
-
-    def test_documentation_only_is_none(self):
+    def test_files_outside_the_app_are_none(self):
         self.assertEqual(self.scope("docs/operations/release-and-update.md", "AGENTS.md"), "none")
         self.assertEqual(self.scope("landing/src/pages/index.astro", "NOTICE"), "none")
+        self.assertEqual(self.scope(".github/workflows/agent.yml", "scripts/agent/gate.py"), "none")
+        self.assertEqual(self.scope("eval/pipeline/run.py", "eval/stt/reference.py"), "none")
 
-    def test_markdown_under_full_paths_is_documentation(self):
+    def test_japanese_paths_are_matched(self):
+        self.assertEqual(self.scope("docs/decisions/ADR-0031_VAD区間の間に無音を挟む.md"), "none")
+        self.assertEqual(self.scope("src-tauri/資料.txt"), "full")
+
+    def test_markdown_under_app_paths_is_documentation(self):
         self.assertEqual(self.scope("eval/app/README.md", "crates/mojiroku-mcp/README.md"), "none")
 
     def test_script_writes_github_output(self):
@@ -52,14 +60,35 @@ class DecideTest(unittest.TestCase):
             env = dict(os.environ, EVENT="pull_request", GITHUB_OUTPUT=out.name)
             result = subprocess.run(
                 [sys.executable, script],
-                input="frontend/src/App.tsx\n",
+                input="docs/a.md\n",
                 capture_output=True,
                 text=True,
                 env=env,
                 check=True,
             )
-            self.assertIn("App E2E scope: mic", result.stdout)
-            self.assertEqual(out.read(), "scope=mic\n")
+            self.assertIn("App E2E scope: none", result.stdout)
+            self.assertEqual(out.read(), "scope=none\n")
+
+
+class GitOutputTest(unittest.TestCase):
+    def test_workflow_diff_prints_japanese_paths_unquoted(self):
+        # ci.yml pipes `git -c core.quotePath=false diff --name-only` into the script.
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                    capture_output=True, text=True, check=True,
+                ).stdout
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            os.makedirs(os.path.join(repo, "docs"))
+            with open(os.path.join(repo, "docs", "決定.md"), "w", encoding="utf-8") as f:
+                f.write("x\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "doc")
+            names = git("-c", "core.quotePath=false", "diff", "--name-only", "HEAD^1", "HEAD")
+            self.assertEqual(names.splitlines(), ["docs/決定.md"])
+            self.assertEqual(decide("pull_request", names.splitlines())[0], "none")
 
 
 if __name__ == "__main__":

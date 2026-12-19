@@ -19,18 +19,20 @@ the screens against a fake backend.
 Screenshots of each step, the app's log, the transcript and the minutes are uploaded as the
 `app-e2e` artifact of the run.
 
-## Which PRs run which part
+## Which PRs run it
 
-The whole check takes about 28 minutes, so a PR runs only the part its changes can affect.
-`scripts/ci/app_e2e_scope.py` reads the files the PR changes and the job prints its choice in the
-run summary. Only steps are skipped, never the job, so the `macos` check is always reported.
+The check takes about 28 minutes, so a PR whose files cannot reach the app skips it.
+`scripts/ci/app_e2e_scope.py` holds that list and the job prints its choice in the run summary.
+Only steps are skipped, never the job, so the `macos` check is always reported.
 
 | Run | App E2E |
 |---|---|
 | Push to develop or main, manual run | Microphone and meeting |
-| PR touching `src-tauri/`, `crates/`, Cargo or root npm files, `eval/app/`, `scripts/ci/`, `scripts/build-sidecar.sh` or `ci.yml` | Microphone and meeting |
-| PR touching other files, such as `frontend/` | Microphone only (about 13 minutes less) |
-| PR changing only Markdown, `docs/`, `landing/`, `LICENSE` or `NOTICE` | None |
+| PR changing only Markdown, `docs/`, `landing/`, `workers/`, `design/`, `spikes/`, `LICENSE`, `NOTICE`, `.claude/`, issue templates, workflows other than `ci.yml`, `scripts/agent/`, `eval/pipeline/`, `eval/diarization/` or `eval/stt/` (except `download.py` and `metrics.py`) | None |
+| Any other PR, including `frontend/`, `vendor/` and files the list does not know | Microphone and meeting |
+
+Frontend PRs run the meeting part too, because it presses the meeting screen's buttons by
+their labels.
 
 ## Why the runner allows this
 
