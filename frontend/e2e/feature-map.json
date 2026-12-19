@@ -390,6 +390,23 @@
       ]
     },
     {
+      "id": "meeting.same-language-warning",
+      "screen": "meeting",
+      "action": "Warn when the meeting is transcribed in the translation target language",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start meeting recording\"]"
+        }
+      ],
+      "commands": [
+        "get_settings",
+        "start_meeting_recording"
+      ],
+      "expect": [
+        "role=status >> text=This meeting is transcribed in English"
+      ]
+    },
+    {
       "id": "meeting.stop",
       "screen": "meeting",
       "action": "Stop and save a meeting",

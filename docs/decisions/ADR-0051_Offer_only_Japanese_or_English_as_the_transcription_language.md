@@ -66,4 +66,4 @@ chances to guess wrong. A fixed language makes accuracy predictable.
   to match the transcription language to the meeting. It only warns: the user's choice is
   kept, and the transcription language is not derived from the translation target
   (decided by the owner on 2026-12-19).
-- The `autoJaEn`, `mixed`, `mixedDesc` and `auto` UI strings are removed.
+- The `autoJaEn`, `mixed` and `mixedDesc` UI strings are removed.
