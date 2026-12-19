@@ -85,13 +85,12 @@ const en: Dict = {
 
   history: {
     title: "History",
-    searchPlaceholder: "Search all transcripts…",
+    searchPlaceholder: "Search titles and what was said",
     clearSearch: "Clear search",
     filters: {
       all: "All",
-      withSummary: "Has summary",
-      withSpeakers: "Has speakers",
       week: "This week",
+      untranscribed: "Not transcribed",
     },
     count: (n: number) => (n === 1 ? "1 item" : `${n} items`),
     countMatch: (n: number) => (n === 1 ? "1 match" : `${n} matches`),
@@ -112,6 +111,9 @@ const en: Dict = {
     deleted: "Deleted",
     renamed: "Title updated",
     renameTitle: "Rename",
+    rename: "Rename",
+    transcribe: "Transcribe",
+    keep: "Keep",
     generateTitle: "Generate a title from the transcript",
     titleGenerated: "Title generated",
     generateTitleCloudTitle: "Generate the title in the cloud?",
@@ -263,6 +265,7 @@ const en: Dict = {
 
   ui: {
     confirmDelete: "Delete",
+    more: "More",
   },
 
   composite: {

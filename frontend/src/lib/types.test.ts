@@ -5,6 +5,7 @@ import {
   elapsedSeconds,
   formatDateTime,
   formatDuration,
+  canStartTranscription,
   recordingState,
   recordingTitle,
   segmentAt,
@@ -176,6 +177,14 @@ describe("recordingState (#109)", () => {
     expect(recordingState(row({ segment_count: 0, latest_job: job("canceled") }))).toBe("untranscribed");
     expect(recordingState(row({ latest_job: job("done"), summary_count: 1 }))).toBe("summarized");
     expect(recordingState(row({ latest_job: job("canceled") }))).toBe("transcribed");
+  });
+  it("offers transcription when there is no transcript, also after a failure", () => {
+    expect(canStartTranscription(row({ segment_count: 0 }))).toBe(true);
+    expect(canStartTranscription(row({ segment_count: 0, latest_job: job("failed") }))).toBe(true);
+    expect(canStartTranscription(row({ segment_count: 0, latest_job: job("canceled") }))).toBe(true);
+    expect(canStartTranscription(row({ segment_count: 0, latest_job: job("pending") }))).toBe(false);
+    expect(canStartTranscription(row({ segment_count: 0, latest_job: job("done") }))).toBe(false);
+    expect(canStartTranscription(row({ latest_job: job("failed") }))).toBe(false);
   });
 });
 

@@ -158,6 +158,16 @@ export type RecordingState =
   | "summarized"
   | "transcribed";
 
+/**
+ * 一覧で「文字起こしする」を出し、「未文字起こし」に入れるか。文字起こしが無く処理中でもない録音で、
+ * 失敗したものも含む。文字起こしが終わって発話が無かった録音（noSpeech）は、やり直しても同じなので除く。
+ */
+export function canStartTranscription(row: RecordingRow): boolean {
+  const job = row.latest_job;
+  const busy = !!job && (job.status === "pending" || job.status === "running");
+  return !busy && row.segment_count === 0 && recordingState(row) !== "noSpeech";
+}
+
 export function recordingState(row: RecordingRow): RecordingState {
   const job = row.latest_job;
   if (job && (job.status === "pending" || job.status === "running")) return "processing";
@@ -478,6 +488,17 @@ export function recordingTitle(rec: Recording, lang: Lang): string {
 }
 
 /** RFC3339(UTC) → 「6月27日」/ "June 27" のような短い日付。 */
+/** 一覧の日付（ja:「12月10日（木）」/ en: "Thu, Dec 10"）。 */
+export function formatDateWeekday(iso: string, lang: Lang): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  if (lang === "ja") {
+    const wd = d.toLocaleDateString("ja-JP", { weekday: "short" });
+    return `${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
+  }
+  return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
+}
+
 export function formatDateShort(iso: string, lang: Lang): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

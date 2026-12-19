@@ -129,8 +129,10 @@ export function createHandlers(): Record<string, Handler> {
     segment_count: d.transcript.segments.length,
     speaker_count: d.speakers.length,
     summary_count: d.summaries.length,
-    latest_job: null,
+    // A recording sent to transcription shows as queued, like the real job queue does.
+    latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
   });
+  const queued = new Set<string>();
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -181,7 +183,10 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     recording_audio_src: () => null,
-    transcribe_recording: (a) => newJob(String(a.recordingId)),
+    transcribe_recording: (a) => {
+      queued.add(String(a.recordingId));
+      return newJob(String(a.recordingId));
+    },
     diarize_recording: (a) => newJob(String(a.recordingId)),
     list_jobs: () => db.jobs,
     cancel_job: () => true,

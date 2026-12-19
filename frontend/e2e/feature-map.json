@@ -474,7 +474,7 @@
       "action": "Search all transcripts",
       "steps": [
         {
-          "fill": "role=textbox[name=\"Search all transcripts…\"]",
+          "fill": "role=textbox[name=\"Search titles and what was said\"]",
           "value": "checklist"
         }
       ],
@@ -486,12 +486,12 @@
       ]
     },
     {
-      "id": "history.filter-summary",
+      "id": "history.filter-untranscribed",
       "screen": "history",
-      "action": "Show only recordings with a summary",
+      "action": "Show only recordings that are not transcribed yet",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Has summary\"]"
+          "click": "main >> role=button[name=\"Not transcribed\"]"
         }
       ],
       "commands": [],
@@ -505,10 +505,13 @@
       "action": "Rename a recording from the list",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Rename\"] >> nth=0"
+          "click": "main >> role=button[name=\"More\"] >> nth=0"
         },
         {
-          "fill": "main >> role=textbox >> nth=1",
+          "click": "role=menuitem[name=\"Rename\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Rename\"]",
           "value": "Renamed sync"
         },
         {
@@ -528,7 +531,10 @@
       "action": "Delete a recording from the list",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Delete\"] >> nth=0"
+          "click": "main >> role=button[name=\"More\"] >> nth=0"
+        },
+        {
+          "click": "role=menuitem[name=\"Delete\"]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Delete\"]"
@@ -539,6 +545,22 @@
       ],
       "expect": [
         "text=2 items"
+      ]
+    },
+    {
+      "id": "history.transcribe",
+      "screen": "history",
+      "action": "Transcribe a recording saved as audio only, from the list",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcribe\"s]"
+        }
+      ],
+      "commands": [
+        "transcribe_recording"
+      ],
+      "expect": [
+        "main >> text=Processing"
       ]
     },
     {
