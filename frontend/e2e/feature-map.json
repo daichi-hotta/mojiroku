@@ -553,11 +553,14 @@
       "action": "Transcribe a recording saved as audio only, from the list",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Transcribe\"]"
+          "click": "main >> role=button[name=\"Transcribe\"s]"
         }
       ],
       "commands": [
         "transcribe_recording"
+      ],
+      "expect": [
+        "main >> text=Processing"
       ]
     },
     {

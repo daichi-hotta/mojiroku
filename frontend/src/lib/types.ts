@@ -158,6 +158,16 @@ export type RecordingState =
   | "summarized"
   | "transcribed";
 
+/**
+ * 一覧で「文字起こしする」を出し、「未文字起こし」に入れるか。文字起こしが無く処理中でもない録音で、
+ * 失敗したものも含む。文字起こしが終わって発話が無かった録音（noSpeech）は、やり直しても同じなので除く。
+ */
+export function canStartTranscription(row: RecordingRow): boolean {
+  const job = row.latest_job;
+  const busy = !!job && (job.status === "pending" || job.status === "running");
+  return !busy && row.segment_count === 0 && recordingState(row) !== "noSpeech";
+}
+
 export function recordingState(row: RecordingRow): RecordingState {
   const job = row.latest_job;
   if (job && (job.status === "pending" || job.status === "running")) return "processing";

@@ -16,7 +16,7 @@ import {
 } from "@/lib/tauri";
 import { getDiarizePref } from "@/lib/prefs";
 import type { RecordingRow, SearchHit } from "@/lib/types";
-import { formatDateWeekday, formatDurationHuman, recordingState, recordingTitle } from "@/lib/types";
+import { canStartTranscription, formatDateWeekday, formatDurationHuman, recordingState, recordingTitle } from "@/lib/types";
 import { Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { EmptyState, RecordingStateBadge, SourceIcon } from "@/components/composite";
 import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TrashIcon, XIcon } from "@/components/icons";
@@ -174,7 +174,7 @@ export function HistoryView() {
     }
     return list.filter((h) => {
       const row = rowsById.get(h.recording.id);
-      return !!row && recordingState(row) === "untranscribed";
+      return !!row && canStartTranscription(row);
     });
   }, [items, filter, rowsById]);
 
@@ -299,7 +299,7 @@ export function HistoryView() {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {!isEditing && state === "untranscribed" && (
+                    {!isEditing && row && canStartTranscription(row) && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
