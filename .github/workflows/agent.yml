@@ -527,7 +527,9 @@ jobs:
           REPO: ${{ github.repository }}
           ISSUE: ${{ needs.gate.outputs.issue }}
           REASON: ${{ needs.gate.outputs.reason }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          # The gate decides when the second check finishes, which may not be the one that failed,
+          # so the comment links to all checks of the commit.
+          CHECKS_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.event.workflow_run.head_sha }}/checks
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
@@ -541,14 +543,14 @@ jobs:
           # A re-run on the same commit may already have started the last fix run, or blocked the
           # issue; then that run reports.
           # Assigned first, so a crash of gate.py fails the step instead of passing the check.
-          problem=$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$SHA")
+          problem=$(python3 scripts/agent/gate.py --still-to-block "$ISSUE" "$SHA")
           if [ -n "$problem" ]; then
             echo "Nothing to do: $problem." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-            -f body="**Agent: blocked.** $REASON ([the run that found it]($RUN_URL)). A person needs to look." > /dev/null
+            -f body="**Agent: blocked.** $REASON ([checks of the commit]($CHECKS_URL)). A person needs to look." > /dev/null
 
   merge:
     needs: gate

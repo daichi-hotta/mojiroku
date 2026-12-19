@@ -132,8 +132,12 @@ class GateTest(unittest.TestCase):
                  ci_run(repo={"full_name": "someone/fork"}), ci_run(repo=None)]
         for case in cases:
             self.assertEqual(gate.decide("workflow_run", case, look)["action"], "none", case)
-        # A cancelled run on our branch only refreshes the gate's table.
+        # A cancelled run that a newer run replaced only refreshes the gate's table. One that nothing
+        # replaced blocks; the block job skips it when a push moved the branch.
+        look.runs = [other_run("CI", run_number=6), other_run("Claude Code Review")]
         self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="cancelled"), look)["action"], "merge")
+        look.runs = [other_run("Claude Code Review")]
+        self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="cancelled"), look)["action"], "block")
         outsider = FakeLookups(issues={7: issue(association="NONE")})
         self.assertEqual(gate.decide("workflow_run", ci_run(), outsider)["action"], "none")
         self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="success"), outsider)["action"], "none")
@@ -264,6 +268,11 @@ class GateTest(unittest.TestCase):
         # A claim is not a fix attempt.
         self.assertEqual(gate.fix_attempts(look.marks), 0)
 
+    def test_a_block_after_an_earlier_fix_run_on_the_commit_still_goes_through(self):
+        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.fix_mark("abcdef0123456789"))])
+        self.assertIn("already started", gate.still_to_fix(look, 7, "abcdef0123456789"))
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789", fixes=False), "")
+
     def test_a_claim_whose_run_ended_without_a_fix_lets_a_re_run_retry(self):
         look = FakeLookups(issues={7: issue()}, extra=[bot(gate.claim_mark("abcdef0123456789", 41))])
         self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789"), "")
@@ -281,9 +290,9 @@ class GateTest(unittest.TestCase):
             got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion=conclusion), look)
             self.assertEqual(got["action"], "block", conclusion)
             self.assertIn(f"ended {conclusion}", got["reason"])
-        # A cancelled review (a newer push or a manual re-run replaced it) only refreshes the table.
+        # A cancelled review that no newer run replaced (it hit its time limit) blocks too.
         got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion="cancelled"), look)
-        self.assertEqual(got["action"], "merge")
+        self.assertEqual(got["action"], "block")
 
     def test_an_odd_ending_that_finishes_second_still_acts(self):
         findings = review_summary_comment(text="1 new finding(s).")

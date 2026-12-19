@@ -7,7 +7,8 @@ body is a prompt. The rules live here, not in workflow expressions, so they are 
 Prints `key=value` lines for $GITHUB_OUTPUT: action (none, triage, implement, fix, block, merge,
 dry-run), issue, attempt and reason. `gate.py --still-to-fix <issue> <sha>` prints why a queued
 claim, fix or block run for that commit has nothing left to do, or an empty line when it has
-work; `--still-to-fix-claimed` does the same for the fix job, which ignores its own claim.
+work; `--still-to-fix-claimed` does the same for the fix job, which ignores its own claim, and
+`--still-to-block` for the block job, which looks only at the label and live claims.
 """
 
 import json
@@ -106,7 +107,7 @@ def claim_mark(sha: str, run_id: int | str) -> str:
     return f"<!-- agent:fix-claim {sha} run {run_id} -->"
 
 
-def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None) -> bool:
+def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None, fixes: bool = True) -> bool:
     """A fix run already started (or, with claims, was handed) this commit since the last implement run.
 
     CI and the review both report on each commit, and either can be re-run, so one commit can
@@ -124,7 +125,7 @@ def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None) 
         claim = CLAIM_RE.match(body)
         if body.startswith(IMPLEMENT_MARK):
             started = False
-        elif body.startswith(fix_mark(sha)):
+        elif fixes and body.startswith(fix_mark(sha)):
             started = True
         elif claims and claim and claim.group(1) == sha and (live is None or live(int(claim.group(2)))):
             started = True
@@ -232,11 +233,13 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         if done >= POLICY["max_fix_attempts"]:
             return result("block", f"{why} after {done} fix attempts", number, done)
         return result("fix", why, number, done + 1)
-    if ci.get("conclusion") not in ("success", "failure", "cancelled", "skipped"):
+    # A newer run of either check has already been ruled out, so a cancelled run here was not
+    # replaced: it hit its time limit (GitHub can report that as cancelled) or a person stopped it.
+    if ci.get("conclusion") not in ("success", "failure", "skipped"):
         # Timed out, failed to start, or similar: no failed job log for a fix run to read, and
         # nothing else will start the gate again on this commit.
         return result("block", f"CI ended {ci.get('conclusion')} on {sha[:7]}", number)
-    if review.get("conclusion") not in ("success", "cancelled", "skipped"):
+    if review.get("conclusion") not in ("success", "skipped"):
         # The review failed or timed out on a green commit: the merge gate would wait for it, and
         # nothing else starts the gate again. A person re-runs the review.
         return result("block", f"The Claude review ended {review.get('conclusion')} on {sha[:7]}; "
@@ -302,19 +305,24 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
     return result("none", f"event {event_name}")
 
 
-def still_to_fix(look: Lookups, number: int, sha: str, claims: bool = True) -> str:
-    """Why a queued claim, fix or block for this commit has nothing left to do, or "" when it has."""
+def still_to_fix(look: Lookups, number: int, sha: str, claims: bool = True, fixes: bool = True) -> str:
+    """Why a queued claim, fix or block for this commit has nothing left to do, or "" when it has.
+
+    A block checks only live claims (fixes=False): a fix run that already ended on this commit
+    does not make a later reason to block (a failed re-run of the review, say) go away.
+    """
     if problem := issue_problem(look.issue(number)):
         return problem
-    if fix_started(look.comments(number), sha, claims, live=look.run_live):
+    if fix_started(look.comments(number), sha, claims, live=look.run_live, fixes=fixes):
         return f"a fix run for {sha[:7]} already started"
     return ""
 
 
 def main() -> None:
-    if sys.argv[1:2] in (["--still-to-fix"], ["--still-to-fix-claimed"]):
-        claims = sys.argv[1] == "--still-to-fix"
-        print(still_to_fix(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3], claims))
+    if sys.argv[1:2] in (["--still-to-fix"], ["--still-to-fix-claimed"], ["--still-to-block"]):
+        mode = sys.argv[1]
+        print(still_to_fix(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3],
+                           claims=mode != "--still-to-fix-claimed", fixes=mode != "--still-to-block"))
         return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     decision = decide(os.environ["GITHUB_EVENT_NAME"], event, Lookups(os.environ["GITHUB_REPOSITORY"]))

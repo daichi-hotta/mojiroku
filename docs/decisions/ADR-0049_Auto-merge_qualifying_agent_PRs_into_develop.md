@@ -116,7 +116,8 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   CI or the review retries it. Claims and blocks for one issue run one at a time, so two gate runs that
   finish together post one fix or one block. When there is nothing to fix (no CI failure and no review finding), a
   CI run that timed out or failed to start blocks the issue, because there is no failed job log
-  to fix from; so does a review that failed or timed out on a commit where CI did not fail. No
+  to fix from; so does a review that failed, timed out or was cancelled with no newer run, on a commit where
+  CI did not fail. No
   block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, or a CI failure was not caused
   by the change, it still pushes the real fixes, writes why, and the issue gets `agent:blocked`,
   so a person decides. The review model can read anyone's PR comments, so the fix prompt treats a
