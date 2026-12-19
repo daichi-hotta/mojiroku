@@ -9,6 +9,8 @@ dry-run), issue, attempt and reason. `gate.py --still-to-fix <issue> <sha>` prin
 claim, fix or block run for that commit has nothing left to do, or an empty line when it has
 work; `--still-to-fix-claimed` does the same for the fix job, which ignores its own claim, and
 `--still-to-block` for the block job, which looks only at the label and live claims.
+`--recheck-commit <issue> <sha>` prints why a commit whose CI and review both passed must be
+blocked, for a fix run that found nothing to fix.
 """
 
 import json
@@ -318,7 +320,27 @@ def still_to_fix(look: Lookups, number: int, sha: str, claims: bool = True, fixe
     return ""
 
 
+def recheck_commit(look: Lookups, number: int, sha: str) -> str:
+    """Why a commit whose latest CI and review both passed must be blocked, or "" when it need not.
+
+    A fix run that was queued for this commit and then found nothing to fix calls this. A re-run
+    that passed meanwhile had its gate's block dropped while the fix run's claim was live, so the
+    fix run makes that decision again instead of ending quietly.
+    """
+    if issue_problem(look.issue(number)):
+        return ""
+    runs = [r for r in look.workflow_runs(sha) if r.get("name") == "CI" and r.get("event") == "pull_request"
+            and r.get("head_branch") == f"agent/issue-{number}"]
+    if not runs:
+        return ""
+    decision = after_ci_and_review(look, number, max(runs, key=lambda r: r.get("run_number", 0)))
+    return decision["reason"] if decision["action"] == "block" else ""
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["--recheck-commit"]:
+        print(recheck_commit(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3]))
+        return
     if sys.argv[1:2] in (["--still-to-fix"], ["--still-to-fix-claimed"], ["--still-to-block"]):
         mode = sys.argv[1]
         print(still_to_fix(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3],

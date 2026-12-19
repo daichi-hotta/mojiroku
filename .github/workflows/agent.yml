@@ -304,7 +304,9 @@ jobs:
         run: |
           set -euo pipefail
           branch="agent/issue-$ISSUE"
-          if [ "$(gh api "repos/$REPO/branches/$branch" --jq .commit.sha)" != "$SHA" ]; then
+          # Assigned first, so a failed lookup fails the step instead of reading as "moved past".
+          head=$(gh api "repos/$REPO/branches/$branch" --jq .commit.sha)
+          if [ "$head" != "$SHA" ]; then
             echo "Nothing to do: $branch moved past $SHA." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -427,8 +429,22 @@ jobs:
             # that run's own gate decides the commit.
             latest=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
               --jq '[.workflow_runs[] | select(.head_branch == env.BRANCH and (.name == "CI" or .name == "Claude Code Review"))] | group_by(.name) | map(max_by(.run_number) | if .status == "completed" then .conclusion else "running" end) | join(",")')
-            if [ "$latest" = "success,success" ] || [[ "$latest" == *running* ]]; then
-              echo "CI and the review on $SHA are $latest; their own gate decides." >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$latest" == *running* ]]; then
+              echo "CI or the review on $SHA is still running ($latest); its own gate decides." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$latest" = "success,success" ]; then
+              # The re-run's gate may have wanted to block (no 👍, say) while this run's claim was
+              # live, and dropped it; decide that again here. Assigned first, so a crash fails the step.
+              problem=$(python3 scripts/agent/gate.py --recheck-commit "$ISSUE" "$SHA")
+              if [ -z "$problem" ]; then
+                echo "CI and the review on $SHA both passed; nothing to fix." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
+              gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
+                -f body="**Agent: blocked.** $problem ([checks of the commit](${{ github.server_url }}/$REPO/commit/$SHA/checks)). A person needs to look." > /dev/null
+              echo "Blocked: $problem." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             # Otherwise the gate saw a failure or a finding, but none is left to read (the findings
@@ -536,7 +552,9 @@ jobs:
           # A newer commit (a person's push) gets its own CI and review; blocking on the old one
           # would stop the gate for the new one too.
           branch="agent/issue-$ISSUE"
-          if [ "$(gh api "repos/$REPO/branches/$branch" --jq .commit.sha)" != "$SHA" ]; then
+          # Assigned first, so a failed lookup fails the step instead of reading as "moved past".
+          head=$(gh api "repos/$REPO/branches/$branch" --jq .commit.sha)
+          if [ "$head" != "$SHA" ]; then
             echo "Nothing to do: $branch moved past $SHA." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

@@ -252,6 +252,21 @@ class GateTest(unittest.TestCase):
         look.thumbs = old
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
 
+    def test_a_fix_run_finding_both_checks_green_rechecks_the_thumbs_up(self):
+        runs = [{**other_run("CI", run_number=6), "head_sha": "abcdef0123456789",
+                 "pull_requests": [{"number": 9, "head": {"sha": "abcdef0123456789"}}]},
+                other_run("Claude Code Review")]
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[], runs=runs)
+        self.assertIn("gave no 👍", gate.recheck_commit(look, 7, "abcdef0123456789"))
+        look.thumbs = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T07:00:01Z"}]
+        self.assertEqual(gate.recheck_commit(look, 7, "abcdef0123456789"), "")
+        look.thumbs = []
+        look.issues = {7: issue(labels=("agent:blocked",))}
+        self.assertEqual(gate.recheck_commit(look, 7, "abcdef0123456789"), "")
+        look.issues = {7: issue()}
+        look.runs = [other_run("Claude Code Review")]
+        self.assertEqual(gate.recheck_commit(look, 7, "abcdef0123456789"), "")
+
     def test_still_to_fix_stops_queued_runs(self):
         look = FakeLookups(issues={7: issue()})
         self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789"), "")
