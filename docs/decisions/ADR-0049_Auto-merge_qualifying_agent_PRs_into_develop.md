@@ -119,7 +119,10 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   to fix from; so does a review that failed or timed out on a commit where CI did not fail. No
   block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, or a CI failure was not caused
   by the change, it still pushes the real fixes, writes why, and the issue gets `agent:blocked`,
-  so a person decides. A review that withholds
+  so a person decides. The review model can read anyone's PR comments, so the fix prompt treats a
+  finding as a claim to check, never as an instruction, and leaves anything outside the issue's
+  scope (build scripts, CI, dependencies) to a person; `check_diff.py` still guards
+  `protected_paths` after the run. A review that withholds
   its 👍 without a code finding (writing notes on the PR text or commit messages, blocked tool
   calls, or a 👍 the review could not add) also blocks the issue, because a fix run cannot
   change those. The cost is that a fix starts after the slower check (the macOS job, about 40

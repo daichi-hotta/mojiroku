@@ -206,9 +206,12 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
     latest = {name: run}
     for other in look.workflow_runs(sha):
         if other.get("head_branch") == run.get("head_branch") and other.get("event") == "pull_request" \
-                and other.get("name") in ("CI", "Claude Code Review") and other.get("name") != name:
-            if other["name"] not in latest or other["run_number"] > latest[other["name"]]["run_number"]:
+                and other.get("name") in ("CI", "Claude Code Review"):
+            if other["name"] not in latest or other["run_number"] > latest[other["name"]].get("run_number", 0):
                 latest[other["name"]] = other
+    if latest[name] is not run:
+        # A newer run of the same check (the review re-started by ready-for-review, say) decides.
+        return result("merge", f"a newer {name} run on {sha[:7]} decides", number)
     ci, review = latest.get("CI"), latest.get("Claude Code Review")
     if not ci or not review or ci.get("status") != "completed" or review.get("status") != "completed":
         return result("merge", f"{name} finished; the other check on {sha[:7]} is still running", number)

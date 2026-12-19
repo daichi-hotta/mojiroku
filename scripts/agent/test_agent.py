@@ -69,6 +69,7 @@ def labeled(label="agent:auto", sender="daichi-hotta", **issue_args):
 def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO, name="CI",
            sha="abcdef0123456789", prs=()):
     return {"workflow_run": {"name": name, "head_branch": branch, "conclusion": conclusion, "status": "completed",
+                             "run_number": 5,
                              "event": event, "head_repository": repo, "head_sha": sha,
                              "pull_requests": [{"number": n, "head": {"sha": sha}} for n in prs]},
             "repository": REPO}
@@ -210,6 +211,14 @@ class GateTest(unittest.TestCase):
                 other_run("CI", run_number=3, branch="agent/issue-8")]
         look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]}, runs=runs)
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+
+    def test_a_newer_run_of_the_same_check_decides(self):
+        # Review A was cancelled by review B on the same commit; A's gate leaves it to B.
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="failure"),
+                                                      other_run("Claude Code Review", status="in_progress",
+                                                                conclusion=None, run_number=6)])
+        got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion="cancelled", prs=(9,)), look)
+        self.assertEqual((got["action"], got["reason"]), ("merge", "a newer Claude Code Review run on abcdef0 decides"))
 
     def test_one_fix_run_gets_both_a_ci_failure_and_review_findings(self):
         findings = review_summary_comment(text="1 new finding(s).")
