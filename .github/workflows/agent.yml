@@ -433,26 +433,29 @@ jobs:
               echo "CI or the review on $SHA is still running ($latest); its own gate decides." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            if [ "$latest" = "success,success" ]; then
-              # The re-run's gate may have wanted to block (no 👍, say) while this run's claim was
-              # live, and dropped it; decide that again here. Assigned first, so a crash fails the step.
-              problem=$(python3 scripts/agent/gate.py --recheck-commit "$ISSUE" "$SHA")
-              if [ -z "$problem" ]; then
-                echo "CI and the review on $SHA both passed; nothing to fix." >> "$GITHUB_STEP_SUMMARY"
+            # A re-run that finished after this job was queued may have changed the decision, and
+            # its gate's block was dropped while this run's claim was live: decide again.
+            # Assigned first, so a crash of gate.py fails the step.
+            decision=$(python3 scripts/agent/gate.py --recheck-commit "$ISSUE" "$SHA")
+            action=${decision%%$'\n'*}
+            problem=${decision#*$'\n'}
+            case "$action" in
+              block)
+                ;;
+              fix)
+                # The gate still sees a failure or a finding, but none is left to read (the
+                # findings were resolved by hand, say). Ending green would leave the PR stuck.
+                problem="$REASON on \`$BRANCH\`, but the fix run found no failed CI job log or open review finding for ${SHA:0:7} to work from"
+                ;;
+              *)
+                echo "Nothing to fix on $SHA: $problem." >> "$GITHUB_STEP_SUMMARY"
                 exit 0
-              fi
-              gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
-              gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-                -f body="**Agent: blocked.** $problem ([checks of the commit](${{ github.server_url }}/$REPO/commit/$SHA/checks)). A person needs to look." > /dev/null
-              echo "Blocked: $problem." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            # Otherwise the gate saw a failure or a finding, but none is left to read (the findings
-            # were resolved by hand, say). Ending green would leave the PR stuck with nobody told.
+                ;;
+            esac
             gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
             gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-              -f body="**Agent: blocked.** $REASON on \`$BRANCH\`, but the fix run found no failed CI job log or open review finding for ${SHA:0:7} to work from ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})). A person needs to look." > /dev/null
-            echo "Blocked: nothing to fix was found for $SHA." >> "$GITHUB_STEP_SUMMARY"
+              -f body="**Agent: blocked.** $problem ([checks of the commit](${{ github.server_url }}/$REPO/commit/$SHA/checks)). A person needs to look." > /dev/null
+            echo "Blocked: $problem." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Switch to the agent branch and count the attempt
         id: switch
@@ -520,6 +523,29 @@ jobs:
           if [ -s "$RUNNER_TEMP/blocked.md" ]; then
             block "Pushed a fix, but left this for a person: $(cat "$RUNNER_TEMP/blocked.md")"
           fi
+
+  fix-cancelled:
+    # The `agent` group keeps one waiting job: a newer agent job cancels a fix job that is still
+    # waiting, before any of its steps run. Its claim is then released, but nothing starts the
+    # gate on the commit again, so the issue is handed to a person.
+    needs: [gate, claim, fix]
+    if: always() && needs.claim.outputs.claimed == 'true' && needs.fix.result == 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Tell the issue that the fix run was cancelled
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
+          gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
+            -f body="**Agent: blocked.** The queued fix run for \`${SHA:0:7}\` was cancelled before it finished ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})), often because another agent job took its place in the queue. Remove agent:blocked and re-run CI or the review on the PR to retry." > /dev/null
 
   block:
     needs: gate

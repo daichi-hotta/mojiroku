@@ -9,8 +9,8 @@ dry-run), issue, attempt and reason. `gate.py --still-to-fix <issue> <sha>` prin
 claim, fix or block run for that commit has nothing left to do, or an empty line when it has
 work; `--still-to-fix-claimed` does the same for the fix job, which ignores its own claim, and
 `--still-to-block` for the block job, which looks only at the label and live claims.
-`--recheck-commit <issue> <sha>` prints why a commit whose CI and review both passed must be
-blocked, for a fix run that found nothing to fix.
+`--recheck-commit <issue> <sha>` prints the gate's action and reason for the commit again, on two
+lines, for a fix run that found nothing to fix.
 """
 
 import json
@@ -320,26 +320,26 @@ def still_to_fix(look: Lookups, number: int, sha: str, claims: bool = True, fixe
     return ""
 
 
-def recheck_commit(look: Lookups, number: int, sha: str) -> str:
-    """Why a commit whose latest CI and review both passed must be blocked, or "" when it need not.
+def recheck_commit(look: Lookups, number: int, sha: str) -> dict:
+    """The gate's decision for a commit, made again by a fix run that found nothing to fix.
 
-    A fix run that was queued for this commit and then found nothing to fix calls this. A re-run
-    that passed meanwhile had its gate's block dropped while the fix run's claim was live, so the
-    fix run makes that decision again instead of ending quietly.
+    A re-run that finished while this run's claim was live had its block dropped, so the fix run
+    decides again: merge (nothing to do), block (with the gate's reason) or fix (the gate still
+    sees a cause the fix run could not read).
     """
-    if issue_problem(look.issue(number)):
-        return ""
+    if problem := issue_problem(look.issue(number)):
+        return result("none", problem, number)
     runs = [r for r in look.workflow_runs(sha) if r.get("name") == "CI" and r.get("event") == "pull_request"
             and r.get("head_branch") == f"agent/issue-{number}"]
     if not runs:
-        return ""
-    decision = after_ci_and_review(look, number, max(runs, key=lambda r: r.get("run_number", 0)))
-    return decision["reason"] if decision["action"] == "block" else ""
+        return result("none", f"no CI run on {sha[:7]}", number)
+    return after_ci_and_review(look, number, max(runs, key=lambda r: r.get("run_number", 0)))
 
 
 def main() -> None:
     if sys.argv[1:2] == ["--recheck-commit"]:
-        print(recheck_commit(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3]))
+        decision = recheck_commit(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3])
+        print(f"{decision['action']}\n{decision['reason']}")
         return
     if sys.argv[1:2] in (["--still-to-fix"], ["--still-to-fix-claimed"], ["--still-to-block"]):
         mode = sys.argv[1]
