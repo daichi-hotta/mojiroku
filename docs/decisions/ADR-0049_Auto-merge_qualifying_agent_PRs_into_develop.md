@@ -111,7 +111,9 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   fix run gets the failed CI logs and the open findings of that commit, and both share the same
   3 attempts. `gate.py` decides only when both CI and the review have finished on the commit;
   the first to finish only refreshes the merge gate's table. So one fix run gets both reports,
-  and a re-run that reports the same commit again starts nothing. When Claude thinks a finding is wrong, it still pushes the real fixes,
+  and once a fix run has started for a commit, a re-run that reports the same commit again
+  starts nothing. A CI run that times out or fails to start blocks the issue, because there is
+  no failed job log to fix from. When Claude thinks a finding is wrong, it still pushes the real fixes,
   writes why, and the issue gets `agent:blocked`, so a person decides. A review that withholds
   its 👍 without a code finding (writing notes on the PR text or commit messages, blocked tool
   calls, or a 👍 the review could not add) also blocks the issue, because a fix run cannot

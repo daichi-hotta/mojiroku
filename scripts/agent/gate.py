@@ -199,6 +199,10 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         if done >= POLICY["max_fix_attempts"]:
             return result("block", f"{why} after {done} fix attempts", number, done)
         return result("fix", why, number, done + 1)
+    if ci.get("conclusion") not in ("success", "failure", "cancelled", "skipped"):
+        # Timed out, failed to start, or similar: no failed job log for a fix run to read, and
+        # nothing else will start the gate again on this commit.
+        return result("block", f"CI ended {ci.get('conclusion')} on {sha[:7]}", number)
     summary = review_summary(comments)
     if (ci.get("conclusion") == "success" and review.get("conclusion") == "success" and prs
             and summary is not None and f"Commit `{sha[:7]}`" in summary["body"]
@@ -239,18 +243,13 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
             return result("none", "not an agent branch")
         if (run.get("head_repository") or {}).get("full_name") != event["repository"]["full_name"]:
             return result("none", "the branch is in a fork")
-        name, conclusion = run.get("name"), run.get("conclusion")
         if run.get("event") != "pull_request":
-            return result("none", f"{name} {run.get('event')} run")
+            return result("none", f"{run.get('name')} {run.get('event')} run")
         number = int(match.group(1))
-        if name == "CI" and conclusion not in ("success", "failure"):
-            return result("none", f"{name} ended {conclusion}", number)
-        if name != "CI" and conclusion not in ("success", "failure", "timed_out"):
-            return result("none", f"{name} ended {conclusion}", number)
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
-        # A review that failed or timed out still goes on: it may be the second check to finish,
-        # and the CI failure it waited for still needs a fix. The gate shows the review as failed.
+        # Every ending goes on, also a cancelled or failed run: it may be the second check to
+        # finish, and what the first one found still needs a fix or a person.
         return after_ci_and_review(look, number, run)
 
     if event_name == "workflow_dispatch":

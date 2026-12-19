@@ -123,10 +123,12 @@ class GateTest(unittest.TestCase):
     def test_ci_runs_that_are_not_ours_do_nothing(self):
         look = FakeLookups(issues={7: issue()})
         cases = [ci_run(branch="claude/x"), ci_run(branch="agent/issue-7x"),
-                 ci_run(event="push"), ci_run(conclusion="cancelled"),
+                 ci_run(event="push"),
                  ci_run(repo={"full_name": "someone/fork"}), ci_run(repo=None)]
         for case in cases:
             self.assertEqual(gate.decide("workflow_run", case, look)["action"], "none", case)
+        # A cancelled run on our branch only refreshes the gate's table.
+        self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="cancelled"), look)["action"], "merge")
         outsider = FakeLookups(issues={7: issue(association="NONE")})
         self.assertEqual(gate.decide("workflow_run", ci_run(), outsider)["action"], "none")
         self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="success"), outsider)["action"], "none")
@@ -252,7 +254,25 @@ class GateTest(unittest.TestCase):
             got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion=conclusion), look)
             self.assertEqual(got["action"], "merge", conclusion)
         got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion="cancelled"), look)
-        self.assertEqual(got["action"], "none")
+        self.assertEqual(got["action"], "merge")
+
+    def test_an_odd_ending_that_finishes_second_still_acts(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        # The review found something, then CI was cancelled or timed out: the findings still get a fix.
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]},
+                           runs=[other_run("Claude Code Review")])
+        for conclusion in ("cancelled", "timed_out"):
+            got = gate.decide("workflow_run", ci_run(conclusion=conclusion, prs=(9,)), look)
+            self.assertEqual((got["action"], got["reason"]), ("fix", "The Claude review left findings"))
+        # CI failed, then the review was cancelled: the CI fix still starts.
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="failure")])
+        review = ci_run(name="Claude Code Review", conclusion="cancelled", prs=(9,))
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "fix")
+        # CI timed out with nothing else to fix: a person is told.
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]},
+                           runs=[other_run("Claude Code Review")])
+        got = gate.decide("workflow_run", ci_run(conclusion="timed_out", prs=(9,)), look)
+        self.assertEqual((got["action"], got["reason"]), ("block", "CI ended timed_out on abcdef0"))
 
     def test_manual_run_defaults_to_dry_run(self):
         look = FakeLookups(issues={7: issue()})
