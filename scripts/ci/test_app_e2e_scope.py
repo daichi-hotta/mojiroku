@@ -37,6 +37,8 @@ class DecideTest(unittest.TestCase):
             "scripts/build-sidecar.sh",
             ".github/workflows/ci.yml",
             "justfile",
+            "LICENSE",
+            "NOTICE",
             "a-new-top-level-file",
         ):
             with self.subTest(path=path):
@@ -44,7 +46,7 @@ class DecideTest(unittest.TestCase):
 
     def test_files_outside_the_app_are_none(self):
         self.assertEqual(self.scope("docs/operations/release-and-update.md", "AGENTS.md"), "none")
-        self.assertEqual(self.scope("landing/src/pages/index.astro", "NOTICE"), "none")
+        self.assertEqual(self.scope("landing/src/pages/index.astro", ".editorconfig"), "none")
         self.assertEqual(self.scope(".github/workflows/agent.yml", "scripts/agent/gate.py"), "none")
         self.assertEqual(self.scope("eval/diarization/README.md", "eval/diarization/gt.json"), "none")
 

@@ -29,7 +29,7 @@ Only steps are skipped, never the job, so the `macos` check is always reported.
 | Run | App E2E |
 |---|---|
 | Push to develop or main, manual run | Microphone and meeting |
-| PR changing only Markdown, `docs/`, `landing/`, `workers/`, `design/`, `spikes/`, `LICENSE`, `NOTICE`, `.claude/`, issue templates, workflows other than `ci.yml`, `scripts/agent/` or `eval/diarization/` | None |
+| PR whose every file is on `OUTSIDE_APP` in the script (the only source; today Markdown, `docs/`, `landing/`, `workers/`, `design/`, `spikes/`, `.editorconfig`, `.claude/`, issue templates, the agent's setup action, workflows other than `ci.yml`, `scripts/agent/` and `eval/diarization/`) | None |
 | Any other PR, including `frontend/`, `vendor/`, `eval/pipeline/` and `eval/stt/` (the E2E imports from both), and files the list does not know | Microphone and meeting |
 
 Frontend PRs run the meeting part too, because it presses the meeting screen's buttons by

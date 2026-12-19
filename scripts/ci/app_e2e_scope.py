@@ -25,6 +25,7 @@ import os
 import sys
 
 # Never part of the app bundle, its build or the app E2E. fnmatch's * also matches /.
+# LICENSE and NOTICE are left off because Tauri bundles them.
 OUTSIDE_APP = [
     "*.md",
     "docs/*",
@@ -32,8 +33,6 @@ OUTSIDE_APP = [
     "workers/*",
     "design/*",
     "spikes/*",
-    "LICENSE",
-    "NOTICE",
     ".editorconfig",
     ".claude/*",
     ".github/ISSUE_TEMPLATE/*",
