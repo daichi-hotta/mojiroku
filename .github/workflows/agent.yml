@@ -423,12 +423,12 @@ jobs:
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
-            # A re-run of CI and the review passed while this job waited: the re-run's own gate
-            # already took the commit to the merge gate.
+            # A re-run of CI or the review passed, or is still running, after this job was queued:
+            # that run's own gate decides the commit.
             latest=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
-              --jq '[.workflow_runs[] | select(.head_branch == env.BRANCH and (.name == "CI" or .name == "Claude Code Review"))] | group_by(.name) | map(max_by(.run_number) | .conclusion) | join(",")')
-            if [ "$latest" = "success,success" ]; then
-              echo "CI and the review on $SHA now pass; nothing to fix." >> "$GITHUB_STEP_SUMMARY"
+              --jq '[.workflow_runs[] | select(.head_branch == env.BRANCH and (.name == "CI" or .name == "Claude Code Review"))] | group_by(.name) | map(max_by(.run_number) | if .status == "completed" then .conclusion else "running" end) | join(",")')
+            if [ "$latest" = "success,success" ] || [[ "$latest" == *running* ]]; then
+              echo "CI and the review on $SHA are $latest; their own gate decides." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             # Otherwise the gate saw a failure or a finding, but none is left to read (the findings
