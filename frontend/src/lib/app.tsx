@@ -13,8 +13,10 @@ export type ViewKind =
   | "settings"
   | "meeting"
   | "speakers"
-  | "integrations"
   | "digest";
+
+/** 設定の中の区分（左のたて並び）。連携は 2026-12 から設定の中にある。 */
+export type SettingsSection = "general" | "models" | "integrations" | "privacy";
 
 export interface Route {
   view: ViewKind;
@@ -26,6 +28,8 @@ export interface Route {
   title?: string;
   /** recording のとき、停止時に文字起こしせず音声だけ保存するか（後から処理・ADR-0024 増分5）。 */
   recordOnly?: boolean;
+  /** settings のとき最初に開く区分（既定は一般）。 */
+  section?: SettingsSection;
 }
 
 export type ToastKind = "info" | "success" | "error";
