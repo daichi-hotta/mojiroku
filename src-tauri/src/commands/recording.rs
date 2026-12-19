@@ -226,6 +226,9 @@ pub(crate) async fn stop_meeting_recording(
     // 「記録を準備」（カレンダー連携）由来の予定タイトル。未指定/空なら既定の「会議」。
     title: Option<String>,
     translations: Option<Vec<mojiroku_core::store::SavedLiveTranslation>>,
+    // true（「音声だけ保存」・Issue #224）なら両トラックと録音行だけ保存してジョブは積まない。
+    // 後で詳細画面の文字起こしが per-track WAV と保存済み mic_offset_ms で処理する。
+    record_only: Option<bool>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     mojiroku_core::store::validate_live_translations(&translations)
@@ -385,14 +388,13 @@ pub(crate) async fn stop_meeting_recording(
         sample_rate,
         created_at: chrono::Utc::now().to_rfc3339(),
     };
-    // 会議は「音声だけ保存」トグルの対象外（常に文字起こしまで積む）ので record_only=false。
     insert_recording_and_maybe_enqueue_with_live_history(
         &app,
         &store,
         &queue,
         &recording,
         false,
-        false,
+        record_only.unwrap_or(false),
         mic_offset_ms,
         &translations,
         &captions,

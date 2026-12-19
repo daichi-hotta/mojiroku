@@ -207,6 +207,10 @@ const ja = {
       systemLevel: "システム音声（相手）の入力",
       silentWarning: "しばらく音を拾えていません。マイクのミュートや、会議アプリの音声出力先を確認してください。録音は続いています。",
       discard: "破棄",
+      more: "その他",
+      recordOnly: "音声だけ保存",
+      recordOnlyHint: "停止時は文字起こしせず両トラックを保存します。あとで詳細画面から文字起こしできます。",
+      stopAndSaveOnly: "停止して音声だけ保存",
       privacy: "ボットは参加していません · 音声はこのMacの中だけで処理 · クラウド送信なし",
       transcriptLabel: "ライブ文字起こし",
       draftFooter:

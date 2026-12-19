@@ -150,7 +150,8 @@ export function createHandlers(): Record<string, Handler> {
     check_system_audio_permission: () => true,
     start_meeting_recording: () => null,
     cancel_meeting_recording: () => null,
-    stop_meeting_recording: () => newJob("rec-new"),
+    stop_meeting_recording: (a) =>
+      a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new"),
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,

@@ -50,6 +50,8 @@ export interface MeetingState {
    * 開始から停止まで持ち回る（マイク録音が Route で title を運ぶのと同じ役割）。
    */
   title: string | null;
+  /** 停止時に文字起こしせず音声だけ保存するか（会議画面の … メニュー・#224）。既定 false。 */
+  recordOnly?: boolean;
 }
 
 /** startMeeting の結果。denied は許可待ち（呼び出し側で誘導 UI を出す）。 */
@@ -73,6 +75,8 @@ export interface AppApi {
   startMeeting: (title?: string | null) => Promise<MeetingStartResult>;
   /** 停止 → 文字起こし保存 → 詳細へ遷移。 */
   stopMeeting: () => Promise<void>;
+  /** 録音中の会議を「音声だけ保存」にするか切り替える。 */
+  setMeetingRecordOnly: (recordOnly: boolean) => void;
   /** 破棄（保存しない）。誤開始のやり直し用。 */
   discardMeeting: () => Promise<void>;
 }

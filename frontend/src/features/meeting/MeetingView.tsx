@@ -10,11 +10,11 @@ import {
 import { cx } from "@/lib/cx";
 import { useI18n } from "@/i18n";
 import { elapsedSeconds, formatTimestamp } from "@/lib/types";
-import { Button, ConfirmDialog } from "@/components/ui";
+import { Button, ConfirmDialog, Popover } from "@/components/ui";
 import { LevelMeter, PrivacyBar } from "@/components/composite";
 import { useRecordingLevels } from "@/lib/levels";
 import { getTranslationPanelOpen, setTranslationPanelOpen } from "@/lib/prefs";
-import { ShieldIcon, StopIcon, VideoIcon } from "@/components/icons";
+import { CheckIcon, ShieldIcon, StopIcon, VideoIcon } from "@/components/icons";
 
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
 import { ModelSetupCard, useLiveModels } from "@/features/setup/ModelSetup";
@@ -26,10 +26,11 @@ const MEETING_SILENCE_WARN_SEC = 20;
 const unavailableMeetings = new Set<number>();
 
 export function MeetingView() {
-  const { meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget } = useApp();
+  const { meeting, startMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget } = useApp();
   const { t } = useI18n();
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
+  const recordOnly = meeting.recordOnly ?? false;
 
   // 開始画面（idle）の許可プリフライト。録音は開始しない（押した瞬間に録らないのが要件）。
   const [denied, setDenied] = useState(false);
@@ -185,6 +186,42 @@ export function MeetingView() {
             </span>
           </div>
 
+          {/* … メニュー: 「音声だけ保存」（#224）。オンなら停止時に文字起こしを積まない。 */}
+          <Popover
+            width={280}
+            trigger={({ open, toggle }) => (
+              <button
+                onClick={toggle}
+                disabled={stopping}
+                aria-label={t.meeting.live.more}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-ctl border border-border-2 bg-surface-2 text-[14px] text-body transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                …
+              </button>
+            )}
+          >
+            <div role="menu">
+              <button
+                role="menuitemcheckbox"
+                aria-checked={recordOnly}
+                onClick={() => setMeetingRecordOnly(!recordOnly)}
+                className="flex w-full items-start gap-2.5 rounded-ctl px-2.5 py-2 text-left transition-colors hover:bg-popover-2"
+              >
+                <span className="mt-0.5 w-3.5 shrink-0 text-brand-light">
+                  {recordOnly && <CheckIcon size={14} />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] text-body">{t.meeting.live.recordOnly}</span>
+                  <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                    {t.meeting.live.recordOnlyHint}
+                  </span>
+                </span>
+              </button>
+            </div>
+          </Popover>
+
           {/* 破棄（保存しない） */}
           <Button
             variant="secondary"
@@ -202,7 +239,11 @@ export function MeetingView() {
             onClick={() => void stopMeeting()}
             disabled={stopping}
           >
-            {stopping ? t.app.meetingBar.saving : t.app.meetingBar.stopAndSave}
+            {stopping
+              ? t.app.meetingBar.saving
+              : recordOnly
+                ? t.meeting.live.stopAndSaveOnly
+                : t.app.meetingBar.stopAndSave}
           </Button>
         </div>
       </header>

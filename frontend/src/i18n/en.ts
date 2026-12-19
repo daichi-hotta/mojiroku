@@ -204,6 +204,10 @@ const en: Dict = {
       systemLevel: "System audio (others) input",
       silentWarning: "No sound for a while. Check that the microphone is not muted and where the meeting app sends its audio. Recording continues.",
       discard: "Discard",
+      more: "More",
+      recordOnly: "Save audio only",
+      recordOnlyHint: "Stopping saves both tracks without transcribing. You can transcribe later from the detail view.",
+      stopAndSaveOnly: "Stop & save audio only",
       privacy: "No bots joined · audio is processed only on this Mac · nothing goes to the cloud",
       transcriptLabel: "Live transcript",
       draftFooter:

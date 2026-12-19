@@ -269,7 +269,11 @@ function App() {
     meetingRef.current = { ...meetingRef.current, status: "stopping" };
     setMeeting(meetingRef.current);
     try {
-      const res = await stopMeetingRecording(meetingRef.current.title, translations);
+      const res = await stopMeetingRecording(
+        meetingRef.current.title,
+        translations,
+        meetingRef.current.recordOnly ?? false,
+      );
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
       navigate({ view: "detail", id: res.recording_id });
@@ -286,6 +290,12 @@ function App() {
       navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
+
+  const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, recordOnly };
+    setMeeting(meetingRef.current);
+  }, []);
 
   // 会議録音: 破棄（保存しない）。誤開始のやり直し用。
   const discardMeeting = useCallback(async () => {
@@ -353,7 +363,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget }}
+      value={{ route, navigate, toast, refreshRecents, meeting, startMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

@@ -406,6 +406,28 @@
       ]
     },
     {
+      "id": "meeting.stopAudioOnly",
+      "screen": "meeting",
+      "action": "Stop a meeting and save only its audio",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start meeting recording\"]"
+        },
+        {
+          "click": "role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitemcheckbox[name=/^Save audio only/]"
+        },
+        {
+          "click": "role=button[name=\"Stop & save audio only\"]"
+        }
+      ],
+      "commands": [
+        "stop_meeting_recording"
+      ]
+    },
+    {
       "id": "meeting.discard",
       "screen": "meeting",
       "action": "Discard a meeting recording",
