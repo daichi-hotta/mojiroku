@@ -111,8 +111,9 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   fix run gets the failed CI logs and the open findings of that commit, and both share the same
   3 attempts. `gate.py` decides only when both CI and the review have finished on the commit;
   the first to finish only refreshes the merge gate's table. So one fix run gets both reports,
-  and once a fix run has been claimed for a commit, a re-run that reports the same commit again
-  starts nothing. Claims and blocks for one issue run one at a time, so two gate runs that
+  and once a fix run has started on a commit, a re-run that reports the same commit again
+  starts nothing; a claim whose fix job ended before the fix started is released, so re-running
+  CI or the review retries it. Claims and blocks for one issue run one at a time, so two gate runs that
   finish together post one fix or one block. A CI run that times out or fails to start blocks the issue, because there is
   no failed job log to fix from; so does a review that fails or times out on a green commit. No
   block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, or a CI failure was not caused

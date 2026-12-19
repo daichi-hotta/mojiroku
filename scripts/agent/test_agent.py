@@ -234,6 +234,7 @@ class GateTest(unittest.TestCase):
         got = gate.decide("workflow_run", review, look)
         self.assertEqual(got["action"], "block")
         self.assertIn("gave no 👍", got["reason"])
+        self.assertIn("remove agent:blocked", got["reason"])
         old = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T06:00:00Z"}]
         look.thumbs = old
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")

@@ -75,6 +75,18 @@ class Lookups:
         return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
 
     def run_live(self, run_id: int) -> bool:
+        """Whether the fix job that a claim in run `run_id` handed the commit to may still start.
+
+        The current run's own claim is from an earlier attempt of this run (a re-run keeps the
+        run id), so it is not live. Otherwise the run's fix job decides; while that job is not
+        listed yet, the run's own status stands in.
+        """
+        if str(run_id) == os.environ.get("GITHUB_RUN_ID"):
+            return False
+        jobs = self._api(f"repos/{self.repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
+        fix = [j for j in jobs.get("jobs", []) if j.get("name") == "fix"]
+        if fix:
+            return fix[0].get("status") != "completed"
         return self._api(f"repos/{self.repo}/actions/runs/{run_id}").get("status") not in ("completed", None)
 
     def workflow_runs(self, sha: str) -> list[dict]:
@@ -235,7 +247,7 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         # gate would wait for a 👍 that never comes, so a person is told.
         return result("block", "The Claude review found nothing in the code but gave no 👍: it left "
                       "writing notes, had blocked tool calls or a failed writing check (see its summary), "
-                      "or could not add the 👍, in which case re-run the review", number)
+                      "or could not add the 👍, in which case remove agent:blocked and re-run the review", number)
     return result("merge", f"{name} ended {run.get('conclusion')} on the agent's PR", number)
 
 

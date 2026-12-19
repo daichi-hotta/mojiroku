@@ -422,10 +422,17 @@ jobs:
           if [ -s "$out" ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
-            # The gate saw a failure or a finding on this commit, but none is left to read (a re-run
-            # passed, or the findings were resolved by hand). Ending green would leave the PR stuck
-            # with nobody told, so a person looks.
             echo "found=false" >> "$GITHUB_OUTPUT"
+            # A re-run of CI and the review passed while this job waited: the re-run's own gate
+            # already took the commit to the merge gate.
+            latest=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+              --jq '[.workflow_runs[] | select(.head_branch == env.BRANCH and (.name == "CI" or .name == "Claude Code Review"))] | group_by(.name) | map(max_by(.run_number) | .conclusion) | join(",")')
+            if [ "$latest" = "success,success" ]; then
+              echo "CI and the review on $SHA now pass; nothing to fix." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            # Otherwise the gate saw a failure or a finding, but none is left to read (the findings
+            # were resolved by hand, say). Ending green would leave the PR stuck with nobody told.
             gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
             gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
               -f body="**Agent: blocked.** $REASON on \`$BRANCH\`, but the fix run found no failed CI job log or open review finding for ${SHA:0:7} to work from ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})). A person needs to look." > /dev/null
