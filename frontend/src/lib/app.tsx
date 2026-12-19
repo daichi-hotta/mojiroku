@@ -65,6 +65,11 @@ export interface MicSession {
   title?: string;
   /** 停止時に文字起こしせず音声だけ保存するか（後から処理・ADR-0024 増分5）。録音中に切り替えられる。 */
   recordOnly: boolean;
+  /**
+   * 停止（または保存せずに終了）を押した時刻。確定を待つ間もここに残すので、画面を離れて戻っても
+   * ボタンは押せないままで、経過時間も止まる。
+   */
+  stoppedAt?: number;
 }
 
 /** startMeeting の結果。denied は許可待ち（呼び出し側で誘導 UI を出す）。 */

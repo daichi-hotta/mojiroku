@@ -17,9 +17,18 @@ const WAVE_BARS = 22;
 export function RecordingView() {
   const { navigate, toast, refreshRecents, mic, setMic } = useApp();
   const { t } = useI18n();
-  // 停止を押した時刻。以降は表示を止める（バックエンドの確定待ちの間もカウントし続けないため）。
-  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
-  const [stopping, setStopping] = useState(false);
+  // 停止の確定待ちは App の mic.stoppedAt が持つ（画面を離れて戻っても、もう一度押せないように）。
+  // 手元の stopping は、確定して mic が空になったあと、ホームへ戻す処理が先に走らないためだけに使う。
+  const [settling, setSettling] = useState(false);
+  const stopping = settling || mic?.stoppedAt != null;
+  // 確定したときに、まだこの画面にいるかどうか（離れていたら、移動せずトーストで知らせる）。
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // 実際のマイク入力（#113）。無音が続いたら、停止してから気づく前に知らせる。
   const levels = useRecordingLevels(!!mic && !stopping);
@@ -37,26 +46,31 @@ export function RecordingView() {
   }, [mic, stopping, navigate]);
   if (!mic) return null;
 
-  const elapsed = elapsedSeconds(mic.startedAt, stoppedAt ?? Date.now());
+  const elapsed = elapsedSeconds(mic.startedAt, mic.stoppedAt ?? Date.now());
 
   const stop = async () => {
-    setStoppedAt(Date.now());
-    setStopping(true);
+    if (mic.stoppedAt != null) return;
+    setSettling(true);
+    setMic({ ...mic, stoppedAt: Date.now() });
     try {
       const res = await stopMicRecording(mic.diarize, mic.title, mic.recordOnly);
       setMic(null);
       refreshRecents();
-      navigate({ view: "detail", id: res.recording_id });
+      const open = () => navigate({ view: "detail", id: res.recording_id });
+      if (mounted.current) open();
+      else toast(t.recording.saved, "success", { label: t.job.open, onClick: open });
     } catch (e) {
       setMic(null);
       toast(translateError(e, t), "error");
-      navigate({ view: "home" });
+      if (mounted.current) navigate({ view: "home" });
     }
   };
 
   const discard = async () => {
     setConfirmDiscard(false);
-    setStopping(true);
+    if (mic.stoppedAt != null) return;
+    setSettling(true);
+    setMic({ ...mic, stoppedAt: Date.now() });
     try {
       await cancelMicRecording();
       toast(t.recording.discarded, "info");
@@ -64,7 +78,7 @@ export function RecordingView() {
       toast(translateError(e, t), "error");
     }
     setMic(null);
-    navigate({ view: "home" });
+    if (mounted.current) navigate({ view: "home" });
   };
 
   return (

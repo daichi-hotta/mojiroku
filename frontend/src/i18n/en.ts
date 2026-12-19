@@ -296,6 +296,7 @@ const en: Dict = {
     silentWarning: "The microphone isn’t picking up any sound. Check that it isn’t muted and that the right input device is selected.",
     discard: "Quit without saving",
     discarded: "Recording discarded",
+    saved: "Recording saved",
     discardConfirmTitle: "Quit without saving?",
     discardConfirmBody: "The recording so far will be deleted. This can’t be undone.",
     keepRecording: "Keep recording",

@@ -293,6 +293,7 @@ const ja = {
     silentWarning: "マイクの音を拾えていません。マイクがミュートされていないか、入力装置が正しいか確認してください。",
     discard: "保存せずに終了",
     discarded: "録音を破棄しました",
+    saved: "録音を保存しました",
     discardConfirmTitle: "保存せずに終了しますか？",
     discardConfirmBody: "ここまでの録音は消えます。元に戻せません。",
     keepRecording: "録音を続ける",

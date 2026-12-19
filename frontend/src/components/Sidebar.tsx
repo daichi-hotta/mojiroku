@@ -128,6 +128,7 @@ export function Sidebar({
             icon={<MicIcon size={17} />}
             label={t.sidebar.micRecording}
             startedAt={mic.startedAt}
+            stoppedAt={mic.stoppedAt ?? null}
             active={active === "recording"}
             onClick={() => navigate({ view: "recording" })}
           />
@@ -234,6 +235,7 @@ function RecordingNavItem({
   icon,
   label,
   startedAt,
+  stoppedAt = null,
   active,
   onClick,
 }: {
@@ -241,11 +243,12 @@ function RecordingNavItem({
   icon: React.ReactNode;
   label: string;
   startedAt: number | null;
+  stoppedAt?: number | null;
   active: boolean;
   onClick: () => void;
 }) {
   const { t } = useI18n();
-  const elapsed = formatTimestamp(useElapsed(startedAt) * 1000);
+  const elapsed = formatTimestamp(useElapsed(startedAt, stoppedAt) * 1000);
   return (
     <button
       onClick={onClick}
