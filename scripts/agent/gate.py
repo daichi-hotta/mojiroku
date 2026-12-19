@@ -131,7 +131,7 @@ def fix_or_block(look: Lookups, number: int, why: str) -> dict:
     done = fix_attempts(look.comments(number))
     if done >= POLICY["max_fix_attempts"]:
         return result("block", f"{why} after {done} fix attempts", number, done)
-    return result("fix", f"{why} on the agent's PR", number, done + 1)
+    return result("fix", why, number, done + 1)
 
 
 def decide(event_name: str, event: dict, look: Lookups) -> dict:
@@ -173,7 +173,7 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
             sha = run.get("head_sha") or ""
             prs = [p for p in run.get("pull_requests") or [] if (p.get("head") or {}).get("sha") == sha]
             if sha and prs and review_findings_open(look.comments(prs[0]["number"]), sha):
-                return fix_or_block(look, number, "the Claude review left findings")
+                return fix_or_block(look, number, "The Claude review left findings")
             return result("merge", f"{name} passed on the agent's PR", number)
         if conclusion == "success":
             # CI passed; merge_gate.py checks CI and the review together (Issue #174).

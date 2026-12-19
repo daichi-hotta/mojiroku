@@ -306,7 +306,35 @@ jobs:
         # not loosen it. Code the branch runs here (build.rs, tests) could still fool this early
         # check; the merge gate, in its own job, is what keeps such a PR out of develop.
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/agent-setup
+      - name: Write the issue context
+        run: python3 scripts/agent/context.py "$ISSUE" "$RUNNER_TEMP/issue.md"
+      - name: Stop if the branch moved or the issue was blocked since the gate decided
+        id: current
+        # The job may have waited behind another agent job. A newer commit (a person's push, or an
+        # earlier fix run) gets its own CI result and review, and an earlier fix run for the same
+        # commit may have blocked the issue; either way this run has nothing left to do.
+        env:
+          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin "$BRANCH"
+          if [ "$(git rev-parse "origin/$BRANCH")" != "$FAILED_SHA" ]; then
+            echo "The branch moved past $FAILED_SHA; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api "repos/$REPO/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
+          problem=$(python3 -c 'import json, sys; sys.path.insert(0, "scripts/agent"); import gate; print(gate.issue_problem(json.load(open(sys.argv[1]))) or "")' "$RUNNER_TEMP/issue.json")
+          if [ -n "$problem" ]; then
+            echo "Nothing to do: $problem." >> "$GITHUB_STEP_SUMMARY"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "current=true" >> "$GITHUB_OUTPUT"
       - name: Collect what to fix
+        id: collect
+        if: steps.current.outputs.current == 'true'
         # A fix run starts when CI fails or when the Claude review leaves findings on the same
         # commit. Either way Claude gets both: the failed CI job logs and the open review findings
         # of that commit. Only text the workflows of this repository wrote (as github-actions[bot])
@@ -344,32 +372,27 @@ jobs:
               print("## The review summary\n\n" + gate.review_summary(comments)["body"] + "\n")
           PY
           fi
-          test -s "$out"
-      - uses: ./.github/actions/agent-setup
-      - name: Write the issue context
-        run: python3 scripts/agent/context.py "$ISSUE" "$RUNNER_TEMP/issue.md"
-      - name: Switch to the agent branch, unless it moved since the run that started this
-        id: current
-        env:
-          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
+          if [ -s "$out" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            # The failed CI run was re-run and passed, or the review was rewritten for a newer commit.
+            echo "No failed CI job or open review finding is left for $SHA; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Switch to the agent branch and count the attempt
+        id: switch
+        if: steps.collect.outputs.found == 'true'
         run: |
           set -euo pipefail
           git config --global user.name "Claude"
           git config --global user.email "noreply@anthropic.com"
           git checkout -q "$BRANCH"
-          # A newer commit (a person's push, or an earlier fix run) gets its own CI result; fixing
-          # this older one would work from stale logs.
-          if [ "$(git rev-parse HEAD)" != "$FAILED_SHA" ]; then
-            echo "The branch moved past $FAILED_SHA; nothing to do." >> "$GITHUB_STEP_SUMMARY"
-            echo "current=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "current=true" >> "$GITHUB_OUTPUT"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
             -f body="<!-- agent:fix -->
           **Agent:** $REASON on \`$BRANCH\`; fix attempt $ATTEMPT of 3 ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}))." > /dev/null
       - name: Fix
-        if: steps.current.outputs.current == 'true'
+        if: steps.switch.outputs.ready == 'true'
         uses: anthropics/claude-code-action@6b6870e649b5ff408753befeaee5fc7989d4e6a9 # v1.0.258
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -386,7 +409,7 @@ jobs:
             --add-dir ${{ runner.temp }}
             --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(cargo fmt:*),Bash(cargo clippy:*),Bash(cargo test:*),Bash(cargo build:*),Bash(cargo check:*),Bash(bash scripts/ci/check-pitfalls.sh),Bash(python3 -m unittest:*),Bash(npm --prefix frontend run build),Bash(npm --prefix frontend test:*),Bash(npm --prefix frontend run e2e:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin ${{ env.BRANCH }})"
       - name: Check the result
-        if: always() && steps.current.outputs.current == 'true'
+        if: always() && steps.switch.outputs.ready == 'true'
         env:
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
           POLICY_SHA: ${{ steps.policy.outputs.sha }}
@@ -425,11 +448,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ISSUE: ${{ needs.gate.outputs.issue }}
+          REASON: ${{ needs.gate.outputs.reason }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
         run: |
           gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-            -f body="**Agent: blocked.** CI still fails after 3 fix attempts ([last run]($RUN_URL)). A person needs to look." > /dev/null
+            -f body="**Agent: blocked.** $REASON ([the run that found it]($RUN_URL)). A person needs to look." > /dev/null
 
   merge:
     needs: gate
