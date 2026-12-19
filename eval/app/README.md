@@ -23,13 +23,14 @@ Screenshots of each step, the app's log, the transcript and the minutes are uplo
 
 The check takes about 28 minutes, so a PR whose files cannot reach the app skips it.
 `scripts/ci/app_e2e_scope.py` holds that list and the job prints its choice in the run summary.
+A renamed file counts under both its old and its new path.
 Only steps are skipped, never the job, so the `macos` check is always reported.
 
 | Run | App E2E |
 |---|---|
 | Push to develop or main, manual run | Microphone and meeting |
-| PR changing only Markdown, `docs/`, `landing/`, `workers/`, `design/`, `spikes/`, `LICENSE`, `NOTICE`, `.claude/`, issue templates, workflows other than `ci.yml`, `scripts/agent/`, `eval/pipeline/`, `eval/diarization/` or `eval/stt/` (except `download.py` and `metrics.py`) | None |
-| Any other PR, including `frontend/`, `vendor/` and files the list does not know | Microphone and meeting |
+| PR changing only Markdown, `docs/`, `landing/`, `workers/`, `design/`, `spikes/`, `LICENSE`, `NOTICE`, `.claude/`, issue templates, workflows other than `ci.yml`, `scripts/agent/` or `eval/diarization/` | None |
+| Any other PR, including `frontend/`, `vendor/`, `eval/pipeline/` and `eval/stt/` (the E2E imports from both), and files the list does not know | Microphone and meeting |
 
 Frontend PRs run the meeting part too, because it presses the meeting screen's buttons by
 their labels.

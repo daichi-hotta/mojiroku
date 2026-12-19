@@ -32,6 +32,7 @@ class DecideTest(unittest.TestCase):
             "eval/app/run.py",
             "eval/stt/download.py",
             "eval/stt/metrics.py",
+            "eval/pipeline/check.py",
             "scripts/ci/app_e2e_scope.py",
             "scripts/build-sidecar.sh",
             ".github/workflows/ci.yml",
@@ -45,7 +46,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.scope("docs/operations/release-and-update.md", "AGENTS.md"), "none")
         self.assertEqual(self.scope("landing/src/pages/index.astro", "NOTICE"), "none")
         self.assertEqual(self.scope(".github/workflows/agent.yml", "scripts/agent/gate.py"), "none")
-        self.assertEqual(self.scope("eval/pipeline/run.py", "eval/stt/reference.py"), "none")
+        self.assertEqual(self.scope("eval/diarization/README.md", "eval/diarization/gt.json"), "none")
 
     def test_japanese_paths_are_matched(self):
         self.assertEqual(self.scope("docs/decisions/ADR-0031_VAD区間の間に無音を挟む.md"), "none")
@@ -86,9 +87,29 @@ class GitOutputTest(unittest.TestCase):
                 f.write("x\n")
             git("add", "-A")
             git("commit", "-q", "-m", "doc")
-            names = git("-c", "core.quotePath=false", "diff", "--name-only", "HEAD^1", "HEAD")
+            names = git("-c", "core.quotePath=false", "diff", "--no-renames", "--name-only", "HEAD^1", "HEAD")
             self.assertEqual(names.splitlines(), ["docs/決定.md"])
             self.assertEqual(decide("pull_request", names.splitlines())[0], "none")
+
+    def test_workflow_diff_lists_the_old_side_of_a_rename(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                    capture_output=True, text=True, check=True,
+                ).stdout
+            git("init", "-q")
+            os.makedirs(os.path.join(repo, "eval", "app"))
+            with open(os.path.join(repo, "eval", "app", "run.py"), "w", encoding="utf-8") as f:
+                f.write("print('the app E2E')\n" * 20)
+            git("add", "-A")
+            git("commit", "-q", "-m", "base")
+            os.makedirs(os.path.join(repo, "docs"))
+            git("mv", "eval/app/run.py", "docs/run.py")
+            git("commit", "-q", "-m", "move")
+            names = git("-c", "core.quotePath=false", "diff", "--no-renames", "--name-only", "HEAD^1", "HEAD")
+            self.assertEqual(sorted(names.splitlines()), ["docs/run.py", "eval/app/run.py"])
+            self.assertEqual(decide("pull_request", names.splitlines())[0], "full")
 
 
 if __name__ == "__main__":

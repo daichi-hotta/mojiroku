@@ -13,8 +13,8 @@ runs the whole E2E: a file added later is checked until someone lists it here.
 The job itself always runs and reports success or failure, so required checks and the
 agent's merge gate (ADR-0049) never wait on a skipped check.
 
-Reads changed paths, one per line, unquoted (`git -c core.quotePath=false diff
---name-only`), on stdin. Writes `scope=<value>` to the file named by GITHUB_OUTPUT when
+Reads changed paths, one per line, unquoted and with both sides of a rename
+(`git -c core.quotePath=false diff --no-renames --name-only`), on stdin. Writes `scope=<value>` to the file named by GITHUB_OUTPUT when
 set, and prints the scope and the reason.
 """
 
@@ -40,16 +40,13 @@ OUTSIDE_APP = [
     ".github/actions/agent-setup/*",
     ".github/workflows/*",
     "scripts/agent/*",
-    "eval/pipeline/*",
     "eval/diarization/*",
-    "eval/stt/*",
 ]
 
-# Exceptions to the list above: these do reach the app E2E.
+# Exceptions to the list above. eval/pipeline and eval/stt are not listed at all: the app
+# E2E imports from both (join_clips, score) and plays the clips eval/stt/download.py fetches.
 INSIDE_APP = [
     ".github/workflows/ci.yml",
-    "eval/stt/download.py",  # downloads the clips the app E2E plays
-    "eval/stt/metrics.py",  # scores the app E2E's transcripts
 ]
 
 
@@ -64,7 +61,7 @@ def decide(event: str, paths: list[str]) -> tuple[str, str]:
         return "full", f"{event or 'unknown'} event"
     paths = [p.strip() for p in paths if p.strip()]
     if not paths:
-        # An empty list means the diff could not be read, not that nothing changed.
+        # A PR with no file changes. A diff that fails stops the job before this script.
         return "full", "no changed files found"
     inside = [p for p in paths if not outside_app(p)]
     if inside:
