@@ -212,10 +212,6 @@ export interface Settings {
 }
 
 /**
- * BYOK API キーのキーチェーン account 名（provider 別にスロットを分ける）。
- * Rust 側 secrets::byok_key_name と一致させる。別 provider の鍵を取り違えて送らないため。
- */
-/**
  * The language Whisper gets for a new job: the chosen transcription language, else the saved app
  * language, else "ja". Mirrors Rust's `effective_transcribe_language` (ADR-0051).
  */
@@ -224,6 +220,10 @@ export const effectiveTranscribeLanguage = (s: Pick<Settings, "language" | "tran
     ? s.transcribe_language
     : s.language === "en" ? "en" : "ja";
 
+/**
+ * BYOK API キーのキーチェーン account 名（provider 別にスロットを分ける）。
+ * Rust 側 secrets::byok_key_name と一致させる。別 provider の鍵を取り違えて送らないため。
+ */
 export const byokKeyName = (provider: Settings["provider"]) => `byok_api_key_${provider}`;
 
 /**

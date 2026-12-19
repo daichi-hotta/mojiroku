@@ -58,7 +58,8 @@ Optional arguments:
 - `download.py --limit 100`: 100 recordings per language. Archive downloads are cached.
 - `download.py --cache /path`: keep data elsewhere; pass its manifest to the runner.
 - `run.py --language-mode reference`: force `ja`/`en` from the dataset. The default
-  is **auto**, matching the app's automatic transcription setting. Do not compare
+  is **auto**, the detection the app used before ADR-0051; `reference` matches today's
+  fixed Japanese or English setting. Do not compare
   runs with different language modes as if only the decoder changed.
 - `run.py --binary /path/to/transcribe_cli`: use a separately built executable.
 - `run.py --output /path/to/new-directory`: choose an output directory; existing
