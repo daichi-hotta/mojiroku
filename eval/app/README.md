@@ -7,12 +7,12 @@ the screens against a fake backend.
 
 | Step | How | Fails when |
 |---|---|---|
-| Start a microphone recording | `axdrive` presses 「マイクで録音」 through the accessibility tree | The button never appears or recording does not start |
+| Start a microphone recording | `axdrive` presses the Home card 「対面・ひとりで」 through the accessibility tree | The button never appears or recording does not start |
 | Speak | `afplay` plays 3 joined FLEURS ja clips into BlackHole, the default input and output | |
 | Stop and transcribe | `axdrive` presses 「停止して文字起こし」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
 | Check the transcript | Read `segments` from `mojiroku.db` and score it with `eval/stt/metrics.py` | Empty, or CER over 0.25 (the limit from `eval/pipeline/`) |
 | Make minutes | `axdrive` presses 「議事録を作成」 on the recording | No `minutes` summary within 20 min, or it is empty |
-| Record a meeting | `axdrive` opens 「会議モード」 and presses 「会議の録音を開始」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
+| Record a meeting | `axdrive` presses 「新しい録音」 in the sidebar, then the Home card 「オンライン会議」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 25 min |
 | Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, more than 15 s saved beyond the time between Start and Stop, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
 
@@ -49,7 +49,7 @@ Checked on `macos-26` (macOS 26.7, image of 2026-12) by a probe run on 2026-12-1
 
 ## Meeting mode
 
-After the minutes, the script opens 会議モード, starts a meeting and plays the same clips through
+After the minutes, the script goes back to Home, starts an online meeting and plays the same clips through
 a second loopback device, BlackHole 16ch, that nothing reads. ScreenCaptureKit records them as the
 other side. It then checks the saved meeting: the transcript is within the CER limit, at least one
 segment has a speaker, none is attributed to the user (「あなた」), and a live transcript was saved.

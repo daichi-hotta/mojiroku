@@ -12,7 +12,7 @@ import {
   type Speaker,
 } from "@/lib/types";
 import { MOCK_PREVIEW } from "@/lib/mockData";
-import { CheckIcon, CpuIcon, FileAudioIcon, MicIcon, VideoIcon } from "./icons";
+import { CheckIcon, FileAudioIcon, MicIcon, VideoIcon } from "./icons";
 import { Spinner } from "./ui";
 
 // ── 入力音量メーター（#113） ─────────────────────────────────────────────
@@ -388,22 +388,6 @@ export function ValueProps({ className }: { className?: string }) {
           <div className="mt-1 text-[12px] leading-relaxed text-muted">{it.body}</div>
         </div>
       ))}
-    </div>
-  );
-}
-
-// ── 「ローカル推論 · Metal · 無料」フッターバッジ ──────────────────────────────
-export function LocalStatus({ className }: { className?: string }) {
-  const { t } = useI18n();
-  return (
-    <div
-      className={cx(
-        "flex items-center gap-2 rounded-btn border border-border bg-surface-2 px-3 py-2 text-[11px] text-muted",
-        className,
-      )}
-    >
-      <CpuIcon size={14} className="text-green" />
-      <span>{t.composite.localStatus}</span>
     </div>
   );
 }

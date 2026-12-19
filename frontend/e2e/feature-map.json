@@ -11,7 +11,7 @@
       "view": "meeting",
       "open": [
         {
-          "click": "role=navigation >> role=button[name=\"Meeting mode\"]"
+          "click": "main >> role=button[name=/^Online meeting/]"
         }
       ]
     },
@@ -20,7 +20,7 @@
       "view": "recording",
       "open": [
         {
-          "click": "role=button[name=/^Record with mic/]"
+          "click": "main >> role=button[name=/^In person or solo/]"
         }
       ]
     },
@@ -61,11 +61,26 @@
       ]
     },
     {
-      "id": "integrations",
-      "view": "integrations",
+      "id": "settings-models",
+      "view": "settings",
       "open": [
         {
-          "click": "role=navigation >> role=button[name=\"Integrations\"]"
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"AI models\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations",
+      "view": "settings",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
         }
       ]
     },
@@ -94,10 +109,10 @@
     {
       "id": "home.start-meeting",
       "screen": "home",
-      "action": "Start a meeting recording from the home card",
+      "action": "Start an online meeting from the home card",
       "steps": [
         {
-          "click": "main >> role=button[name=/Start meeting recording$/]"
+          "click": "main >> role=button[name=/^Online meeting/]"
         }
       ],
       "commands": [
@@ -109,12 +124,29 @@
       ]
     },
     {
-      "id": "home.record-mic",
-      "screen": "home",
-      "action": "Start a microphone recording",
+      "id": "sidebar.back-to-meeting",
+      "screen": "meeting",
+      "action": "Return to the meeting from the sidebar while it records",
       "steps": [
         {
-          "click": "role=button[name=/^Record with mic/]"
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Meeting in progress/]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=button[name=\"Stop & save\"]"
+      ]
+    },
+    {
+      "id": "home.record-mic",
+      "screen": "home",
+      "action": "Start an in-person (microphone) recording",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^In person or solo/]"
         }
       ],
       "commands": [
@@ -130,26 +162,12 @@
       "action": "Pick an audio file and start transcribing it",
       "steps": [
         {
-          "click": "role=button[name=/^Choose file/]"
+          "click": "main >> role=button[name=/^Audio file/]"
         }
       ],
       "commands": [
         "plugin:dialog|open",
         "transcribe_file"
-      ]
-    },
-    {
-      "id": "home.toggle-diarize",
-      "screen": "home",
-      "action": "Turn speaker separation off",
-      "steps": [
-        {
-          "click": "role=switch[name=\"Speaker separation\"]"
-        }
-      ],
-      "commands": [],
-      "expect": [
-        "role=switch[name=\"Speaker separation\"][checked=false]"
       ]
     },
     {
@@ -164,38 +182,6 @@
       "commands": [],
       "expect": [
         "role=switch[name=\"Save audio only\"][checked=true]"
-      ]
-    },
-    {
-      "id": "home.open-recent",
-      "screen": "home",
-      "action": "Open a recording from the recent list",
-      "steps": [
-        {
-          "click": "main >> role=button[name=/Weekly product sync/]"
-        }
-      ],
-      "commands": [
-        "get_recording"
-      ],
-      "expect": [
-        "role=heading[name=\"Weekly product sync\"]"
-      ]
-    },
-    {
-      "id": "home.see-all",
-      "screen": "home",
-      "action": "Go from the recent list to the full history",
-      "steps": [
-        {
-          "click": "role=button[name=\"See all\"]"
-        }
-      ],
-      "commands": [
-        "list_recording_rows"
-      ],
-      "expect": [
-        "role=heading[name=\"History\"]"
       ]
     },
     {
@@ -228,7 +214,7 @@
       "action": "Install the update and restart",
       "steps": [
         {
-          "click": "role=button[name=\"Update & restart now\"]"
+          "click": "role=button[name=\"Update & restart\"]"
         }
       ],
       "commands": [
@@ -298,24 +284,36 @@
       ],
       "commands": [],
       "expect": [
-        "text=Transcription complete"
+        "text=Transcription complete for \"Interview notes\""
       ]
     },
     {
-      "id": "meeting.start",
-      "screen": "meeting",
-      "action": "Start a meeting recording",
+      "id": "app.job-finished-open",
+      "screen": "home",
+      "action": "Open the finished recording from the toast",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Start meeting recording\"]"
+          "emit": "job://update",
+          "payload": {
+            "job_id": "job-9",
+            "recording_id": "rec-2",
+            "kind": "transcribe",
+            "status": "done",
+            "stage": null,
+            "done": 1,
+            "total": 1,
+            "error": null
+          }
+        },
+        {
+          "click": "role=button[name=\"Open\"]"
         }
       ],
       "commands": [
-        "check_system_audio_permission",
-        "start_meeting_recording"
+        "get_recording"
       ],
       "expect": [
-        "role=button[name=\"Stop & save\"]"
+        "role=heading[name=\"Interview notes\"]"
       ]
     },
     {
@@ -323,9 +321,6 @@
       "screen": "meeting",
       "action": "See live captions while recording",
       "steps": [
-        {
-          "click": "main >> role=button[name=\"Start meeting recording\"]"
-        },
         {
           "emit": "meeting://live",
           "payload": {
@@ -340,11 +335,49 @@
           }
         }
       ],
+      "commands": [],
+      "expect": [
+        "text=Hello from the meeting"
+      ]
+    },
+    {
+      "id": "meeting.toggle-translation",
+      "screen": "meeting",
+      "action": "Close and reopen the live translation panel while translating",
+      "steps": [
+        {
+          "click": "role=button[name=\"Translate\"s]"
+        },
+        {
+          "click": "role=button[name=\"Hide live translation\"]"
+        },
+        {
+          "click": "role=button[name=\"Show live translation\"][expanded=false]"
+        }
+      ],
       "commands": [
+        "begin_live_translation"
+      ],
+      "expect": [
+        "role=button[name=\"Hide live translation\"][expanded=true]",
+        "role=button[name=\"Turn off\"s]"
+      ]
+    },
+    {
+      "id": "meeting.same-language-warning",
+      "screen": "meeting",
+      "action": "Warn when the meeting is transcribed in the translation target language",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start meeting recording\"]"
+        }
+      ],
+      "commands": [
+        "get_settings",
         "start_meeting_recording"
       ],
       "expect": [
-        "text=Hello from the meeting"
+        "role=status >> text=This meeting is transcribed in English"
       ]
     },
     {
@@ -352,9 +385,6 @@
       "screen": "meeting",
       "action": "Stop and save a meeting",
       "steps": [
-        {
-          "click": "main >> role=button[name=\"Start meeting recording\"]"
-        },
         {
           "click": "role=button[name=\"Stop & save\"]"
         }
@@ -368,9 +398,6 @@
       "screen": "meeting",
       "action": "Discard a meeting recording",
       "steps": [
-        {
-          "click": "main >> role=button[name=\"Start meeting recording\"]"
-        },
         {
           "click": "main >> role=button[name=\"Discard\"]"
         },
@@ -858,12 +885,11 @@
     },
     {
       "id": "settings.transcription-model",
-      "screen": "settings",
-      "action": "Choose the model for recordings and files",
+      "screen": "settings-models",
+      "action": "Choose the high-accuracy transcription model",
       "steps": [
         {
-          "select": "role=combobox[name=\"Model for recordings and files\"]",
-          "value": "ggml-large-v3-q5_0.bin"
+          "click": "role=radio[name=/^High accuracy/]"
         }
       ],
       "commands": [
@@ -872,11 +898,11 @@
     },
     {
       "id": "settings.summary-model",
-      "screen": "settings",
+      "screen": "settings-models",
       "action": "Choose the model for summaries",
       "steps": [
         {
-          "select": "role=combobox[name=\"Model for summaries\"]",
+          "select": "role=combobox[name=\"Model\"]",
           "value": "Qwen3.5-4B-Q4_K_M.gguf"
         }
       ],
@@ -886,11 +912,11 @@
     },
     {
       "id": "settings.cloud-engine",
-      "screen": "settings",
+      "screen": "settings-models",
       "action": "Switch summaries to the cloud with your own API key",
       "steps": [
         {
-          "click": "role=button[name=/^Cloud \\(BYOK\\)/]"
+          "click": "role=radio[name=/^Make with your own API key/]"
         },
         {
           "fill": "role=textbox[name=\"sk-ant-••••\"]",
@@ -929,7 +955,7 @@
       "steps": [
         {
           "select": "role=combobox[name=\"Transcription language\"]",
-          "value": "mixed"
+          "value": "ja"
         }
       ],
       "commands": [

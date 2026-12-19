@@ -13,8 +13,10 @@ export type ViewKind =
   | "settings"
   | "meeting"
   | "speakers"
-  | "integrations"
   | "digest";
+
+/** 設定の中の区分（左のたて並び）。連携は 2026-12 から設定の中にある。 */
+export type SettingsSection = "general" | "models" | "integrations" | "privacy";
 
 export interface Route {
   view: ViewKind;
@@ -26,9 +28,17 @@ export interface Route {
   title?: string;
   /** recording のとき、停止時に文字起こしせず音声だけ保存するか（後から処理・ADR-0024 増分5）。 */
   recordOnly?: boolean;
+  /** settings のとき最初に開く区分（既定は一般）。 */
+  section?: SettingsSection;
 }
 
 export type ToastKind = "info" | "success" | "error";
+
+/** トーストに置くボタン（例: 完了した録音を「開く」）。 */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 
 /**
  * 会議モードの録音状態（アプリ全体で共有）。
@@ -54,8 +64,8 @@ export type MeetingStartResult = "started" | "denied" | "error";
 export interface AppApi {
   route: Route;
   navigate: (route: Route) => void;
-  /** 軽量トースト（2 秒で消える）。 */
-  toast: (message: string, kind?: ToastKind) => void;
+  /** 軽量トースト（2 秒で消える。ボタンつきは 6 秒）。 */
+  toast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
   /** サイドバーの「最近」を再取得（録音作成・削除後に呼ぶ）。 */
   refreshRecents: () => void;
   /** 会議モードの録音状態（idle/capturing/stopping）。 */
@@ -64,9 +74,17 @@ export interface AppApi {
   translation: ReturnType<typeof useLiveTranslation>;
   translationTarget: TranslationTarget;
   setTranslationTarget: (target: TranslationTarget) => void;
+  /**
+   * The transcription language of the current meeting, read when it started (the live worker
+   * keeps that language for the whole meeting). null before the first meeting, or when Settings
+   * could not be read.
+   */
+  meetingLanguage: TranslationTarget | null;
   /** 許可確認 → システム音声＋マイクのキャプチャ開始。画面遷移はしない。 */
   /** title を渡すとその名前で保存する（未指定なら既定の「会議」）。 */
   startMeeting: (title?: string | null) => Promise<MeetingStartResult>;
+  /** 会議の開始処理中（許可確認〜録音開始）。この間はほかの録音を始めさせない。 */
+  meetingStarting: boolean;
   /** 停止 → 文字起こし保存 → 詳細へ遷移。 */
   stopMeeting: () => Promise<void>;
   /** 破棄（保存しない）。誤開始のやり直し用。 */

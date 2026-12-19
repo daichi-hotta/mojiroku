@@ -30,11 +30,71 @@ describe("live translation availability", () => {
     expect(html).not.toContain("AI minutes");
   });
 
+  it("collapses to a strip with a toggle (#196)", () => {
+    const view = { ...failedView(false), failed: false, rows: [
+      { sourceId: 1, sourceText: "Original caption", target: "en" as const, translation: "Completed caption",
+        status: "ready" as const, committed: true, error: null },
+    ] };
+    const render = (open: boolean, translation: ReturnType<typeof useLiveTranslation> = view) => renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={translation} target="en" setTarget={vi.fn()} capturing open={open} onToggle={vi.fn()} />
+      </I18nCtx.Provider>,
+    );
+    const closed = render(false);
+    expect(closed).toContain('aria-expanded="false"');
+    expect(closed).toContain('aria-label="Show live translation"');
+    expect(closed).not.toContain("Completed caption");
+    expect(closed).toContain('title="Waiting for live captions…"');
+    expect(closed).toContain("bg-green");
+    const opened = render(true);
+    expect(opened).toContain('aria-expanded="true"');
+    expect(opened).toContain('aria-label="Hide live translation"');
+    expect(opened).toContain("Completed caption");
+  });
+
+  it("shows the translation state in the closed strip (#196)", () => {
+    const render = (translation: ReturnType<typeof useLiveTranslation>) => renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={translation} target="en" setTarget={vi.fn()} capturing open={false} onToggle={vi.fn()} />
+      </I18nCtx.Provider>,
+    );
+    const failed = render(failedView(false));
+    expect(failed).toContain("Translation paused.");
+    expect(failed).toContain("bg-amber");
+    const off = render({ ...failedView(false), enabled: false, failed: false });
+    expect(off).not.toContain('role="status"');
+    const skipped = render({ ...failedView(false), failed: false, skipped: 2 });
+    expect(skipped).toContain("Some older captions were skipped");
+    expect(skipped).toContain("bg-amber");
+  });
+
+  it("shows the same-language warning in the closed strip", () => {
+    const html = renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={{ ...failedView(false), failed: false }} target="en" setTarget={vi.fn()}
+          capturing open={false} onToggle={vi.fn()} sourceLanguage="en" />
+      </I18nCtx.Provider>,
+    );
+    expect(html).toContain("This meeting is transcribed in English");
+    expect(html).toContain("bg-amber");
+  });
+
   it("explains unsupported memory without offering a retry", () => {
     const html = renderFailure(true);
     expect(html).toContain("Live translation is unavailable on this Mac.");
     expect(html).toContain("at least 16 GB of RAM");
     expect(html).not.toContain("Retry translation");
+  });
+  it("warns when the meeting is transcribed in the target language", () => {
+    const render = (sourceLanguage: "ja" | "en" | null) => renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={{ ...failedView(false), enabled: false, failed: false }}
+          target="en" setTarget={vi.fn()} capturing sourceLanguage={sourceLanguage} />
+      </I18nCtx.Provider>,
+    );
+    expect(render("en")).toContain("This meeting is transcribed in English");
+    expect(render("ja")).not.toContain("This meeting is transcribed in");
+    expect(render(null)).not.toContain("This meeting is transcribed in");
   });
   it("offers retry for recoverable failures", () => {
     const html = renderFailure(false);

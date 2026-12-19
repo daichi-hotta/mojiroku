@@ -13,6 +13,7 @@ import { elapsedSeconds, formatTimestamp } from "@/lib/types";
 import { Button, ConfirmDialog } from "@/components/ui";
 import { LevelMeter, PrivacyBar } from "@/components/composite";
 import { useRecordingLevels } from "@/lib/levels";
+import { getTranslationPanelOpen, setTranslationPanelOpen } from "@/lib/prefs";
 import { ShieldIcon, StopIcon, VideoIcon } from "@/components/icons";
 
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
@@ -25,7 +26,7 @@ const MEETING_SILENCE_WARN_SEC = 20;
 const unavailableMeetings = new Set<number>();
 
 export function MeetingView() {
-  const { meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget } = useApp();
+  const { meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage } = useApp();
   const { t } = useI18n();
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
@@ -33,6 +34,14 @@ export function MeetingView() {
   // 開始画面（idle）の許可プリフライト。録音は開始しない（押した瞬間に録らないのが要件）。
   const [denied, setDenied] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // 翻訳パネルを閉じると文字起こしが全幅になる。翻訳の状態は App が持つので閉じても続く（#196）。
+  const [translationOpen, setTranslationOpen] = useState(getTranslationPanelOpen);
+  const toggleTranslation = () => {
+    setTranslationOpen((open) => {
+      setTranslationPanelOpen(!open);
+      return !open;
+    });
+  };
 
   // ライブ文字起こし（増分C）。確定行＋未確定 tail の現在ビュー全体が毎 tick 届く。使い捨て。
   // 画面に戻った直後は空だが、次の tick で現在ビュー一式が再配信されるので自然に復元する。
@@ -269,7 +278,8 @@ export function MeetingView() {
         </section>
 
         <LiveTranslationPanel translation={translation} target={translationTarget}
-          setTarget={setTranslationTarget} capturing={capturing} />
+          setTarget={setTranslationTarget} capturing={capturing} sourceLanguage={meetingLanguage}
+          open={translationOpen} onToggle={toggleTranslation} />
       </div>
 
       <ConfirmDialog
