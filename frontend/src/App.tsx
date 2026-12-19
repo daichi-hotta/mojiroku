@@ -39,7 +39,6 @@ import { DetailView } from "@/features/detail/DetailView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { MeetingView } from "@/features/meeting/MeetingView";
 import { SpeakersView } from "@/features/speakers/SpeakersView";
-import { IntegrationsView } from "@/features/integrations/IntegrationsView";
 import { DigestView } from "@/features/digest/DigestView";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
@@ -539,13 +538,11 @@ function Router({ route }: { route: Route }) {
       // 別の録音へ持ち越さないため（#110 レビュー）。
       return route.id ? <DetailView key={route.id} id={route.id} /> : <HomeView />;
     case "settings":
-      return <SettingsView />;
+      return <SettingsView section={route.section} />;
     case "meeting":
       return <MeetingView />;
     case "speakers":
       return <SpeakersView />;
-    case "integrations":
-      return <IntegrationsView />;
     case "digest":
       return <DigestView />;
     default:

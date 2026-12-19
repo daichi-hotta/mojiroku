@@ -1,4 +1,4 @@
-// 左サイドバー。ナビ + 最近リスト + ローカルステータス。236px、畳むと 64px（アイコンだけ・#115）。
+// 左サイドバー。ナビ + 最近リスト + フィードバック。236px、畳むと 64px（アイコンだけ・#115）。
 import { useState } from "react";
 import { useApp, type ViewKind } from "@/lib/app";
 import { getSidebarCollapsed, setSidebarCollapsed } from "@/lib/prefs";
@@ -6,13 +6,11 @@ import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { openFeedbackForm } from "@/lib/feedback";
 import { formatDurationHuman, recordingState, recordingTitle, type RecordingRow } from "@/lib/types";
-import { LocalStatus } from "./composite";
 import {
   BrandMark,
   CalendarIcon,
   ChevronDownIcon,
   MessageIcon,
-  PlugIcon,
   PlusIcon,
   SettingsIcon,
   UsersIcon,
@@ -22,7 +20,7 @@ import {
 // ナビの view はモジュールスコープで持ち、表示ラベルは描画時に t.sidebar.nav[view] で引く。
 type NavView = Extract<
   ViewKind,
-  "meeting" | "history" | "speakers" | "integrations" | "settings"
+  "meeting" | "history" | "speakers" | "settings"
 >;
 
 interface NavItem {
@@ -36,7 +34,6 @@ const NAV: NavItem[] = [
   { view: "meeting", icon: VideoIcon },
   { view: "history", icon: CalendarIcon },
   { view: "speakers", icon: UsersIcon },
-  { view: "integrations", icon: PlugIcon },
   { view: "settings", icon: SettingsIcon },
 ];
 
@@ -193,7 +190,7 @@ export function Sidebar({
       )}
 
       {/* フィードバック（ベータの収集導線。外部ブラウザで開くだけなので録音中も無効化しない） */}
-      <div className="px-3 pt-2">
+      <div className="px-3 pb-3 pt-2">
         <button
           onClick={() => void openFeedbackForm().catch(() => {})}
           aria-label={collapsed ? t.sidebar.sendFeedback : undefined}
@@ -208,12 +205,6 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* ステータス */}
-      {!collapsed && (
-        <div className="p-3">
-          <LocalStatus />
-        </div>
-      )}
     </aside>
   );
 }

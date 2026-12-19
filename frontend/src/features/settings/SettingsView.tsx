@@ -1,14 +1,13 @@
-// 設定（Studio 07）。モデル管理 / 要約エンジン / プライバシー / 一般。
+// 設定。左のたて並びで「一般／AIモデル／連携／プライバシー」を切り替える（2026-12 の UI 見直し）。
 // 設定は settings.json（app_data_dir）に永続化し、BYOK API キーは OS キーチェーンに保管する。
 // マウント時に load、変更で即 save（getSettings/setSettings + set_secret/has_secret/delete_secret）。
-// engine/provider/model は要約コマンドに実効。プライバシー項目は値の保存のみ（挙動反映は近日）。
-// ※ モデルの「管理/取得」ボタンの実処理（DL 管理）は未配線で toast で予告する。
-import { useEffect, useRef, useState, type ReactNode } from "react";
+// 連携（カレンダー / Notion / Slack）は以前は独立した画面だったが、設定の中の 1 区分になった。
+import { useEffect, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { useApp } from "@/lib/app";
+import { useApp, type SettingsSection } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
-import { openFeedbackForm } from "@/lib/feedback";
+import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
 import { byokKeyName, type Settings } from "@/lib/types";
 import {
   deleteSecret,
@@ -23,7 +22,8 @@ import {
 import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { Button, StatusBadge, Toggle } from "@/components/ui";
-import { BrandMark, ChevronDownIcon, LayersIcon, MessageIcon, MicIcon, ShieldIcon, UsersIcon } from "@/components/icons";
+import { ChevronDownIcon } from "@/components/icons";
+import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
 
 // プロバイダ別の既定モデル/キー形式（プレースホルダ表示用。実値は編集可能）。
 // Rust 側 settings.rs の *_DEFAULT_MODEL と揃える（claude-3-5-sonnet は提供終了済み）。
@@ -40,115 +40,216 @@ const KEY_PLACEHOLDER: Record<Settings["provider"], string> = {
   openai: "sk-••••",
 };
 
-type SectionKey = "models" | "engine" | "privacy" | "general";
-
 // ラベルは t.settings.nav[key] から引く（言語切替に追従させるため文字列は持たない）。
-const NAV_KEYS: SectionKey[] = ["models", "engine", "privacy", "general"];
+const NAV_KEYS: SettingsSection[] = ["general", "models", "integrations", "privacy"];
 
-const SECTION_TITLE = "text-[15px] font-bold text-ink";
-const SECTION_DESC = "mt-1 text-[12px] text-muted";
+/** 区分の中の小見出し（「言語」「録音」など）。 */
+function GroupLabel({ children, first }: { children: ReactNode; first?: boolean }) {
+  return (
+    <h3 className={cx("mb-2 ml-0.5 text-[11px] font-bold tracking-[0.08em] text-dim", first ? "mt-0" : "mt-6")}>
+      {children}
+    </h3>
+  );
+}
 
-export function SettingsView() {
+/** 行を束ねるカード。 */
+export function SettingsCard({ children }: { children: ReactNode }) {
+  return <div className="overflow-hidden rounded-card border border-border bg-surface">{children}</div>;
+}
+
+export function SettingsView({ section = "general" }: { section?: SettingsSection }) {
+  const { t } = useI18n();
+  const [active, setActive] = useState<SettingsSection>(section);
+  // 別の場所から「設定 › 連携」などへ直接来たとき（navigate({ view: "settings", section })）に追従する。
+  useEffect(() => setActive(section), [section]);
+
+  return (
+    <div className="flex min-h-full">
+      {/* h-full は sticky を無効化する（内容と同じ高さになり貼り付く余地が消える）。
+          h-screen + self-start でビューポート高に固定し、スクロール中も追従させる。 */}
+      <nav
+        aria-label={t.settings.title}
+        className="sticky top-0 h-screen w-[200px] shrink-0 self-start border-r border-line bg-surface px-3 py-4"
+      >
+        <h1 className="px-3 pb-3.5 pt-1.5 text-[15px] font-bold text-ink">{t.settings.title}</h1>
+        {NAV_KEYS.map((key) => (
+          <button
+            key={key}
+            onClick={() => setActive(key)}
+            aria-current={active === key ? "page" : undefined}
+            className={cx(
+              "mb-0.5 flex w-full items-center rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors",
+              active === key ? "bg-selected font-semibold text-ink" : "text-sub hover:bg-hover",
+            )}
+          >
+            {t.settings.nav[key]}
+          </button>
+        ))}
+      </nav>
+
+      <div className="min-w-0 flex-1 px-8 py-6">
+        <div className="mx-auto max-w-[640px] pb-6">
+          {active === "general" && <GeneralSection />}
+          {active === "models" && <ModelsSection />}
+          {active === "integrations" && <IntegrationsSection />}
+          {active === "privacy" && <PrivacySection />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 設定を読み、部分更新を返す（read-modify-write は useSettingsPatch に集約）。 */
+function useSettings() {
   const { toast } = useApp();
-  const { t, lang, setLang } = useI18n();
-
-  // アプリバージョン（一般セクションに表示）。取得失敗時は空のまま。
-  const [appVersion, setAppVersion] = useState("");
-  useEffect(() => {
-    getVersion().then(setAppVersion).catch(() => {});
-  }, []);
-
-  // 要約モデルは端末のメモリで変わる（ADR-0030）。**固定文字列で書かない。**
-  // 取得に失敗したら行は出すが型名は空にする（嘘の型名を出すより無いほうがよい）。
-  const [summaryModel, setSummaryModel] = useState<SummaryModelInfo | null>(null);
-  const [transcriptionModel, setTranscriptionModel] = useState<TranscriptionModelInfo | null>(null);
-  const { downloads, error: downloadError } = useModelDownloads();
-  useEffect(() => {
-    transcriptionModelInfo().then(setTranscriptionModel).catch(() => {});
-  }, []);
-  useEffect(() => {
-    summaryModelInfo().then(setSummaryModel).catch(() => {});
-  }, []);
-
-  // ── サブナビのアクティブ表示 ──
-  // クリックで該当セクションへスムーズスクロールし、アクティブ表示を更新する。
-  // （手動スクロールには追従しない。スクロールスパイは未実装。）
-  const [active, setActive] = useState<SectionKey>("models");
-  const refs = {
-    models: useRef<HTMLDivElement>(null),
-    engine: useRef<HTMLDivElement>(null),
-    privacy: useRef<HTMLDivElement>(null),
-    general: useRef<HTMLDivElement>(null),
-  };
-  const goto = (key: SectionKey) => {
-    setActive(key);
-    refs[key].current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
-  // ── 永続設定（settings.json）。マウント時に load、変更で即 save ──
+  const { t } = useI18n();
   const [cfg, setCfg] = useState<Settings | null>(null);
-
-  // The summarize row shows the model that will actually run. With an explicit choice the
-  // row is derived from `choices` on the client, so it updates the moment the user picks
-  // without re-fetching (the patch saves asynchronously, so a re-fetch could read the old
-  // settings). Without a choice, automatic (model on disk first, then tier) is shown; this
-  // also covers switching back to automatic after a persisted explicit choice.
-  // A stale file name that is no longer offered counts as automatic, matching core.
-  const summaryChoice = summaryModel?.choices.find((c) => c.file === cfg?.local_summary_model);
-  const shownSummaryModel = summaryChoice ?? summaryModel?.auto;
-  const shownTranscriptionModel = transcriptionModel?.choices.find(
-    (model) => model.file === cfg?.transcription_model.trim(),
-  ) ?? transcriptionModel?.choices.find((model) => model.file === transcriptionModel.default_file);
-
-  const isDownloaded = (file: string | undefined, fallback = false) =>
-    file && downloads[file] ? downloads[file].status === "ready" : fallback;
-  const downloadControl = (file: string | undefined) => file ? <DownloadControl model={downloads[file]} /> : null;
-
-  // 入力中の API キー（平文。保存後は state に残さない）と、キーチェーン保存済みフラグ。
-  const [apiKey, setApiKey] = useState("");
-  const [keySaved, setKeySaved] = useState(false);
-  const [keyBusy, setKeyBusy] = useState(false);
-
-  // マウント時のみ。設定を読み、BYOK キーの保存状態を確認する（toast は catch のみ）。
   useEffect(() => {
     let active = true;
-    (async () => {
-      try {
-        const s = await getSettings();
-        const has = await hasSecret(byokKeyName(s.provider));
-        if (!active) return;
-        setCfg(s);
-        setKeySaved(has);
-      } catch (e) {
+    getSettings()
+      .then((s) => {
+        if (active) setCfg(s);
+      })
+      .catch((e) => {
         if (active) toast(t.settings.loadFailed(translateError(e, t)), "error");
-      }
-    })();
+      });
     return () => {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // 設定の部分更新 + 永続化（同じ値の再保存は冪等。失敗は toast）。
-  // 設定の部分更新 + 永続化（read-modify-write）。IntegrationsView / 言語切替（App.tsx）と
-  // 同じ settings.json を触るため、古いスナップショットで他画面の変更を巻き戻さないよう
-  // useSettingsPatch に集約している（実装はそちら）。
   const patch = useSettingsPatch(cfg, setCfg);
+  return { cfg, setCfg, patch };
+}
 
-  // provider 切替: model をリセット（前 provider 用モデル名の誤送信を防ぐ）し、
-  // 入力中キーを破棄、新 provider スロットの保存状態を読み直す。
-  const changeProvider = async (next: Settings["provider"]) => {
+// ── 一般 ──
+function GeneralSection() {
+  const { t, lang, setLang } = useI18n();
+  const { cfg, patch } = useSettings();
+  const [diarize, setDiarize] = useState(getDiarizePref);
+  const [appVersion, setAppVersion] = useState("");
+  useEffect(() => {
+    getVersion().then(setAppVersion).catch(() => {});
+  }, []);
+
+  return (
+    <section aria-label={t.settings.nav.general}>
+      <GroupLabel first>{t.settings.general.languageGroup}</GroupLabel>
+      <SettingsCard>
+        <SelectRow
+          title={t.settings.language.uiLabel}
+          value={lang}
+          onChange={(v) => setLang(v as "ja" | "en")}
+          options={[
+            { value: "ja", label: t.settings.language.names.ja },
+            { value: "en", label: t.settings.language.names.en },
+          ]}
+        />
+        <SelectRow
+          title={t.settings.language.transcribeLabel}
+          desc={cfg?.transcribe_language === "mixed" ? t.settings.language.mixedDesc : undefined}
+          value={
+            cfg?.transcribe_language === "ja" ||
+            cfg?.transcribe_language === "en" ||
+            cfg?.transcribe_language === "mixed"
+              ? cfg.transcribe_language
+              : "auto"
+          }
+          onChange={(v) => patch({ transcribe_language: v as Settings["transcribe_language"] })}
+          options={[
+            { value: "auto", label: t.settings.language.autoJaEn },
+            { value: "mixed", label: t.settings.language.mixed },
+            { value: "ja", label: t.settings.language.names.ja },
+            { value: "en", label: t.settings.language.names.en },
+          ]}
+          last
+        />
+      </SettingsCard>
+
+      <GroupLabel>{t.settings.general.recordingGroup}</GroupLabel>
+      <SettingsCard>
+        <ToggleRow
+          title={t.settings.general.diarize.title}
+          desc={t.settings.general.diarize.desc}
+          checked={diarize}
+          onChange={(v) => {
+            setDiarize(v);
+            setDiarizePref(v);
+          }}
+        />
+        {/* 会議開始の自動録音プロンプト（ADR-0026）。カレンダー連携が前提。 */}
+        <ToggleRow
+          title={t.settings.general.autoRecordPrompt.title}
+          desc={t.settings.general.autoRecordPrompt.desc}
+          checked={cfg?.auto_record_prompt ?? false}
+          onChange={(v) => patch({ auto_record_prompt: v })}
+          last
+        />
+      </SettingsCard>
+
+      <GroupLabel>{t.settings.general.aboutGroup}</GroupLabel>
+      <SettingsCard>
+        <div className="flex items-center px-4 py-3.5">
+          <div className="text-[13px] font-semibold text-ink">
+            {t.settings.general.version} <span className="font-mono">{appVersion || "—"}</span>
+          </div>
+        </div>
+      </SettingsCard>
+    </section>
+  );
+}
+
+// ── AIモデル ──
+function ModelsSection() {
+  const { toast } = useApp();
+  const { t } = useI18n();
+  const { cfg, patch } = useSettings();
+
+  // 要約モデルは端末のメモリで変わる（ADR-0030）。**固定文字列で書かない。**
+  const [summaryModel, setSummaryModel] = useState<SummaryModelInfo | null>(null);
+  const [transcriptionModel, setTranscriptionModel] = useState<TranscriptionModelInfo | null>(null);
+  const { downloads, error: downloadError } = useModelDownloads();
+  useEffect(() => {
+    transcriptionModelInfo().then(setTranscriptionModel).catch(() => {});
+    summaryModelInfo().then(setSummaryModel).catch(() => {});
+  }, []);
+
+  // 入力中の API キー（平文。保存後は state に残さない）と、キーチェーン保存済みフラグ。
+  const [apiKey, setApiKey] = useState("");
+  const [keySaved, setKeySaved] = useState(false);
+  const [keyBusy, setKeyBusy] = useState(false);
+  const provider = cfg?.provider ?? "anthropic";
+  const engine = cfg?.engine ?? "local";
+  useEffect(() => {
+    if (!cfg) return;
+    hasSecret(byokKeyName(cfg.provider)).then(setKeySaved).catch(() => setKeySaved(false));
+    // 保存済みかは provider ごとに違う。provider が変わったときだけ読み直す。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg?.provider]);
+
+  const isDownloaded = (file: string | undefined, fallback = false) =>
+    file && downloads[file] ? downloads[file].status === "ready" : fallback;
+  const downloadControl = (file: string | undefined) => (file ? <DownloadControl model={downloads[file]} /> : null);
+
+  // The summary row shows the model that will actually run. With an explicit choice the row
+  // is derived from `choices` on the client, so it updates the moment the user picks. A stale
+  // file name that is no longer offered counts as automatic, matching core.
+  const summaryChoice = summaryModel?.choices.find((c) => c.file === cfg?.local_summary_model);
+  const shownSummaryModel = summaryChoice ?? summaryModel?.auto;
+  const selectedTranscription =
+    transcriptionModel?.choices.find((m) => m.file === cfg?.transcription_model.trim())?.file ??
+    transcriptionModel?.default_file;
+  const liveReady =
+    isDownloaded(LIVE_MODEL_FILE, transcriptionModel?.live_ready) &&
+    isDownloaded(VAD_MODEL_FILE, transcriptionModel?.live_ready);
+
+  // provider 切替: model をリセット（前 provider 用モデル名の誤送信を防ぐ）し、入力中キーを破棄する。
+  const changeProvider = (next: Settings["provider"]) => {
     if (next === provider) return;
     patch({ provider: next, model: "" });
     setApiKey("");
-    try {
-      setKeySaved(await hasSecret(byokKeyName(next)));
-    } catch {
-      setKeySaved(false);
-    }
   };
 
-  // BYOK キーを provider 別スロットへ保存（保存後は入力欄をクリアし、平文を state に残さない）。
   const saveKey = async () => {
     const v = apiKey.trim();
     if (!v || keyBusy) return;
@@ -180,427 +281,258 @@ export function SettingsView() {
     }
   };
 
-  const engine = cfg?.engine ?? "local";
-  const provider = cfg?.provider ?? "anthropic";
-
   return (
-    <div className="flex min-h-full">
-      {/* 設定サブナビ 200px */}
-      {/* h-full は sticky を無効化する（内容と同じ高さになり貼り付く余地が消える）。
-          h-screen + self-start でビューポート高に固定し、スクロール中も追従させる。 */}
-      <aside className="sticky top-0 h-screen w-[200px] shrink-0 self-start border-r border-line bg-surface px-3 py-4">
-        <div className="flex items-center gap-2.5 px-1.5 pb-3.5">
-          <BrandMark size={28} className="rounded-lg" />
-          <div className="text-[15px] font-bold text-ink">{t.settings.title}</div>
-        </div>
-        {NAV_KEYS.map((key) => (
-          <button
-            key={key}
-            onClick={() => goto(key)}
-            className={cx(
-              "mb-0.5 flex w-full items-center rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors",
-              active === key
-                ? "bg-selected font-semibold text-ink"
-                : "text-sub hover:bg-hover",
-            )}
-          >
-            {t.settings.nav[key]}
-          </button>
-        ))}
-      </aside>
+    <section aria-label={t.settings.nav.models}>
+      {downloadError && <p role="alert" className="mb-3 text-[12px] text-red">{translateError(downloadError, t)}</p>}
 
-      {/* セクション */}
-      <div className="min-w-0 flex-1 px-8 py-6">
-        <div className="mx-auto max-w-[640px]">
-          {/* ── モデル ── */}
-          <section ref={refs.models} className="scroll-mt-6">
-            <div className={SECTION_TITLE}>{t.settings.nav.models}</div>
-            <div className={SECTION_DESC}>{t.settings.models.desc}</div>
-            {downloadError && <p role="alert" className="mt-2 text-[12px] text-red">{translateError(downloadError, t)}</p>}
-            <div className="mt-3.5 overflow-hidden rounded-card border border-border bg-surface">
-              <ModelRow
-                icon={<MicIcon size={17} />}
-                tint="bg-brand/15 text-brand-light"
-                name={t.settings.models.stt}
-                model={shownTranscriptionModel?.label ?? ""}
-                size={shownTranscriptionModel?.size ?? ""}
-                status={isDownloaded(shownTranscriptionModel?.file, shownTranscriptionModel?.downloaded) ? "saved" : "ondemand"}
-                download={isDownloaded(shownTranscriptionModel?.file, shownTranscriptionModel?.downloaded) ? undefined : downloadControl(shownTranscriptionModel?.file)}
-              />
-              {transcriptionModel && shownTranscriptionModel && (
-                <>
-                  <SelectRow
-                    stacked
-                    title={t.settings.models.transcriptionPickerLabel}
-                    desc={t.settings.models.transcriptionPickerDesc}
-                    value={shownTranscriptionModel.file}
-                    onChange={(value) => patch({ transcription_model: value })}
-                    options={transcriptionModel.choices.map((model) => ({
-                      value: model.file,
-                      label: `${model.label} · ${model.size}${isDownloaded(model.file, model.downloaded) ? "" : ` · ${t.settings.models.needsDownload}`}`,
-                    }))}
-                  />
-                  {(!isDownloaded(LIVE_MODEL_FILE, transcriptionModel.live_ready) || !isDownloaded(VAD_MODEL_FILE, transcriptionModel.live_ready)) && (
-                    <div className="border-b border-line px-4 py-3">
-                      <p className="mb-2 text-[12px] text-muted">{t.settings.models.liveModelMissing}</p>
-                      {!isDownloaded(LIVE_MODEL_FILE) && <div className="mb-2 flex items-center justify-between gap-3 text-[12px] text-sub"><span>Whisper turbo · 574 MB</span>{downloadControl(LIVE_MODEL_FILE)}</div>}
-                      {!isDownloaded(VAD_MODEL_FILE) && <div className="flex items-center justify-between gap-3 text-[12px] text-sub"><span>Silero VAD · 0.89 MB</span>{downloadControl(VAD_MODEL_FILE)}</div>}
-                    </div>
-                  )}
-                </>
+      <GroupLabel first>{t.settings.models.transcriptionGroup}</GroupLabel>
+      <SettingsCard>
+        {transcriptionModel?.choices.map((model, i) => {
+          const standard = model.file === transcriptionModel.default_file;
+          const ready = isDownloaded(model.file, model.downloaded);
+          return (
+            <RadioRow
+              key={model.file}
+              name="transcription-model"
+              checked={selectedTranscription === model.file}
+              onSelect={() => patch({ transcription_model: model.file })}
+              title={standard ? t.settings.models.standard : t.settings.models.accurate}
+              desc={`${standard ? t.settings.models.standardDesc : t.settings.models.accurateDesc}${model.size}`}
+              right={ready ? undefined : downloadControl(model.file)}
+              last={i === transcriptionModel.choices.length - 1 && liveReady}
+            />
+          );
+        })}
+        {/* 会議中の文字起こしは常に turbo + 声の区間検出を使う。どちらかが無いときだけ出す。 */}
+        {transcriptionModel && !liveReady && (
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 text-[12px] text-muted">{t.settings.models.liveMissing}</div>
+            {!isDownloaded(LIVE_MODEL_FILE) && downloadControl(LIVE_MODEL_FILE)}
+            {!isDownloaded(VAD_MODEL_FILE) && downloadControl(VAD_MODEL_FILE)}
+          </div>
+        )}
+      </SettingsCard>
+
+      <GroupLabel>{t.settings.models.minutesGroup}</GroupLabel>
+      <SettingsCard>
+        <RadioRow
+          name="summary-engine"
+          checked={engine === "local"}
+          onSelect={() => patch({ engine: "local" })}
+          title={t.settings.engine.local.title}
+          right={
+            engine === "local" && !isDownloaded(shownSummaryModel?.file, shownSummaryModel?.downloaded)
+              ? downloadControl(shownSummaryModel?.file)
+              : undefined
+          }
+        >
+          {engine === "local" && summaryModel && (
+            <>
+              <div className="mt-2.5 flex items-center gap-3">
+                <span className="flex-1 text-[12px] text-sub">{t.settings.models.pickerLabel}</span>
+                <Select
+                  label={t.settings.models.pickerLabel}
+                  value={summaryChoice?.file ?? ""}
+                  onChange={(v) => patch({ local_summary_model: v })}
+                  options={[
+                    { value: "", label: t.settings.models.auto },
+                    ...summaryModel.choices.map((c) => ({
+                      value: c.file,
+                      label: isDownloaded(c.file, c.downloaded)
+                        ? `${c.label} · ${c.size}`
+                        : `${c.label} · ${c.size} · ${t.settings.models.needsDownload}`,
+                    })),
+                  ]}
+                />
+              </div>
+              {summaryChoice?.exceeds_tier && (
+                <p className="mt-2 text-[12px] text-amber">{t.settings.models.exceedsTier}</p>
               )}
-              <ModelRow
-                icon={<LayersIcon size={17} />}
-                tint="bg-cyan/15 text-teal"
-                name={t.settings.models.summarize}
-                model={shownSummaryModel?.label ?? ""}
-                size={shownSummaryModel?.size ?? ""}
-                status={isDownloaded(shownSummaryModel?.file, shownSummaryModel?.downloaded) ? "saved" : "ondemand"}
-                download={isDownloaded(shownSummaryModel?.file, shownSummaryModel?.downloaded) ? undefined : downloadControl(shownSummaryModel?.file)}
-              />
-              <ModelRow
-                icon={<MessageIcon size={17} />}
-                tint="bg-brand/15 text-brand-light"
-                name={t.meeting.translation.title}
-                model="Qwen3.5-9B"
-                size="5.68 GB"
-                status={isDownloaded(TRANSLATION_MODEL_FILE) ? "saved" : "ondemand"}
-                download={downloadControl(TRANSLATION_MODEL_FILE)}
-              />
-              <ModelRow
-                icon={<UsersIcon size={17} />}
-                tint="bg-amber/15 text-amber"
-                name={t.settings.models.diarize}
-                model="sherpa-onnx (pyannote)"
-                size="110MB"
-                status="ondemand"
-                last={!summaryModel}
-              />
-              {/* Explicit summary-model switch (ADR-0030). "" = automatic. Only adopted models
-                  are offered; a choice above this Mac's tier stays selectable but is warned
-                  about (Issue #30). Download is an explicit action independent of selection. */}
-              {summaryModel && (
-                <>
-                  <SelectRow
-                    title={t.settings.models.pickerLabel}
-                    desc={t.settings.models.pickerDesc}
-                    // 選択肢が長い（モデル名 · サイズ · 要ダウンロード）ので縦に積む。横並びだと
-                    // 最小幅 920px の英語表示で説明文が 1 語ずつ折り返していた（#104）。
-                    stacked
-                    value={summaryChoice?.file ?? ""}
-                    onChange={(v) => patch({ local_summary_model: v })}
-                    options={[
-                      { value: "", label: t.settings.models.auto(summaryModel.auto.label) },
-                      ...summaryModel.choices.map((c) => ({
-                        value: c.file,
-                        label: isDownloaded(c.file, c.downloaded)
-                          ? `${c.label} · ${c.size}`
-                          : `${c.label} · ${c.size} · ${t.settings.models.needsDownload}`,
-                      })),
-                    ]}
-                    last
-                  />
-                  {summaryChoice?.exceeds_tier && (
-                    <div className="border-t border-line px-4 py-2.5 text-[12px]">
-                      {summaryChoice.exceeds_tier && (
-                        <p className="text-amber">{t.settings.models.exceedsTier}</p>
+            </>
+          )}
+        </RadioRow>
+        <RadioRow
+          name="summary-engine"
+          checked={engine === "cloud"}
+          onSelect={() => patch({ engine: "cloud" })}
+          title={t.settings.engine.cloud.title}
+          desc={t.settings.engine.cloud.desc}
+          last
+        >
+          {engine === "cloud" && (
+            <div className="mt-3 flex flex-col gap-2.5">
+              <div className="flex items-center gap-3">
+                <span className="w-[72px] shrink-0 text-[12px] text-sub">{t.settings.engine.provider}</span>
+                <div role="radiogroup" aria-label={t.settings.engine.provider} className="flex rounded-ctl border border-border-2 bg-surface-2 p-0.5">
+                  {(["anthropic", "openai"] as const).map((p) => (
+                    <button
+                      key={p}
+                      role="radio"
+                      aria-checked={provider === p}
+                      onClick={() => changeProvider(p)}
+                      className={cx(
+                        "rounded-tag px-3 py-1 text-[12px] transition-colors",
+                        provider === p ? "bg-hover font-semibold text-ink" : "text-sub hover:text-body",
                       )}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </section>
-
-          {/* ── 要約エンジン ── */}
-          <section ref={refs.engine} className="mt-7 scroll-mt-6">
-            <div className={SECTION_TITLE}>{t.settings.nav.engine}</div>
-            <div className={SECTION_DESC}>{t.settings.engine.desc}</div>
-            <div className="mt-3.5 flex gap-3">
-              <EngineCard
-                active={engine === "local"}
-                onClick={() => patch({ engine: "local" })}
-                title={t.settings.engine.local.title}
-                badge={t.settings.engine.local.badge}
-                badgeTone="green"
-                desc={t.settings.engine.local.desc}
-              />
-              <EngineCard
-                active={engine === "cloud"}
-                onClick={() => patch({ engine: "cloud" })}
-                title={t.settings.engine.cloud.title}
-                badge={t.settings.engine.cloud.badge}
-                badgeTone="indigo"
-                desc={t.settings.engine.cloud.desc}
-              />
-            </div>
-
-            {/* クラウド選択時のみ */}
-            {engine === "cloud" && (
-              <div className="mt-3.5 animate-mjfade rounded-card border border-border bg-surface p-4">
-                <div className="flex gap-2.5">
-                  <div className="w-[150px] shrink-0">
-                    <div className="mb-1.5 text-[12px] text-sub">{t.settings.engine.provider}</div>
-                    <div className="relative">
-                      <select
-                        value={provider}
-                        onChange={(e) => changeProvider(e.target.value as Settings["provider"])}
-                        className="w-full appearance-none rounded-btn border border-border-2 bg-surface-2 px-3 py-2.5 pr-8 text-[13px] text-body focus:border-brand focus:outline-none"
-                      >
-                        <option value="anthropic">Anthropic</option>
-                        <option value="openai">OpenAI</option>
-                      </select>
-                      <ChevronDownIcon
-                        size={14}
-                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-faint"
-                      />
-                    </div>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1.5 text-[12px] text-sub">
-                      {t.settings.engine.model}{" "}
-                      <span className="text-faint">{t.settings.engine.modelEmptyHint}</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={cfg?.model ?? ""}
-                      onChange={(e) => patch({ model: e.target.value })}
-                      placeholder={MODEL_PLACEHOLDER[provider]}
-                      className="w-full rounded-btn border border-border-2 bg-surface-2 px-3 py-2.5 font-mono text-[13px] text-body placeholder:text-faint focus:border-brand focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* API キー（キーチェーン保管） */}
-                <div className="mt-3">
-                  <div className="mb-1.5 flex items-center gap-2 text-[12px] text-sub">
-                    {t.settings.engine.apiKey}
-                    {keySaved && (
-                      <StatusBadge tone="green">{t.settings.engine.keySavedBadge}</StatusBadge>
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="password"
-                      value={apiKey}
-                      onChange={(e) => setApiKey(e.target.value)}
-                      placeholder={
-                        keySaved ? t.settings.engine.keySavedPlaceholder : KEY_PLACEHOLDER[provider]
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") saveKey();
-                      }}
-                      className="min-w-0 flex-1 rounded-btn border border-border-2 bg-surface-2 px-3 py-2.5 font-mono text-[13px] tracking-wide text-body placeholder:text-faint focus:border-brand focus:outline-none"
-                    />
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={saveKey}
-                      disabled={keyBusy || !apiKey.trim()}
                     >
-                      {t.common.save}
-                    </Button>
-                    {keySaved && (
-                      <Button size="sm" variant="secondary" onClick={clearKey} disabled={keyBusy}>
-                        {t.common.delete}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-2.5 flex items-start gap-1.5">
-                  <ShieldIcon size={12} className="mt-px shrink-0 text-amber" />
-                  <span className="text-[11px] text-amber">
-                    {t.settings.engine.cloudNotePre}
-                    <strong className="font-semibold">
-                      {t.settings.engine.cloudNoteStrong(PROVIDER_LABEL[provider])}
-                    </strong>
-                    {t.settings.engine.cloudNotePost}
-                  </span>
+                      {PROVIDER_LABEL[p]}
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
-          </section>
-
-          {/* ── プライバシー ── */}
-          <section ref={refs.privacy} className="mt-7 scroll-mt-6">
-            <div className={SECTION_TITLE}>{t.settings.nav.privacy}</div>
-            {engine === "cloud" ? (
-              <div className="mt-3.5 flex items-start gap-2.5 rounded-card border border-amber/30 bg-amber/10 p-4">
-                <ShieldIcon size={18} className="mt-px shrink-0 text-amber" />
-                <div className="text-[13px] leading-relaxed text-body">
-                  {t.settings.privacy.cloudIntro}
-                  <strong className="font-semibold">{t.settings.privacy.cloudByokStrong}</strong>
-                  {t.settings.privacy.cloudByokRest(PROVIDER_LABEL[provider])}
-                  <strong className="font-semibold">{t.settings.privacy.cloudExportStrong}</strong>
-                  {t.settings.privacy.cloudExportRest}
-                  <strong className="font-semibold">{t.settings.privacy.cloudAiStrong}</strong>
-                  {t.settings.privacy.cloudAiRest}
-                </div>
+              <div className="flex items-center gap-3">
+                <span className="w-[72px] shrink-0 text-[12px] text-sub">{t.settings.engine.model}</span>
+                <input
+                  type="text"
+                  value={cfg?.model ?? ""}
+                  onChange={(e) => patch({ model: e.target.value })}
+                  placeholder={MODEL_PLACEHOLDER[provider]}
+                  aria-label={t.settings.engine.model}
+                  className="min-w-0 flex-1 rounded-btn border border-border-2 bg-surface-2 px-3 py-2 font-mono text-[12px] text-body placeholder:text-faint focus:border-brand focus:outline-none"
+                />
               </div>
-            ) : (
-              <div className="mt-3.5 flex items-start gap-2.5 rounded-card border border-green/25 bg-green/10 p-4">
-                <ShieldIcon size={18} className="mt-px shrink-0 text-green" />
-                <div className="text-[13px] leading-relaxed text-body">
-                  {t.settings.privacy.localIntro}
-                  <strong className="font-semibold">{t.settings.privacy.localExportStrong}</strong>
-                  {t.settings.privacy.localExportRest}
-                  <strong className="font-semibold">{t.settings.privacy.localAiStrong}</strong>
-                  {t.settings.privacy.localAiRest}
-                </div>
-              </div>
-            )}
-            {/* 以前ここにあった「録音を Mac に保存」「使用状況を送信」は、切り替えても何も起きなかったので外した（#108）。
-                settings.json の save_recordings / send_usage は互換のため読み書きだけ残す。 */}
-            <p className="mt-3 text-[12px] leading-relaxed text-muted">{t.settings.privacy.storage}</p>
-          </section>
-
-          {/* ── 一般 ── */}
-          <section ref={refs.general} className="mt-7 scroll-mt-6 pb-4">
-            <div className={SECTION_TITLE}>{t.settings.nav.general}</div>
-            <p className={SECTION_DESC}>{t.settings.general.desc}</p>
-
-            {/* 言語（UI 言語 = コンテンツ言語 / 文字起こし言語） */}
-            <div className="mt-3.5 overflow-hidden rounded-card border border-border bg-surface">
-              <SelectRow
-                title={t.settings.language.uiLabel}
-                desc={t.settings.language.uiDesc}
-                value={lang}
-                onChange={(v) => setLang(v as "ja" | "en")}
-                options={[
-                  { value: "ja", label: t.settings.language.names.ja },
-                  { value: "en", label: t.settings.language.names.en },
-                ]}
-              />
-              <SelectRow
-                title={t.settings.language.transcribeLabel}
-                desc={
-                  cfg?.transcribe_language === "mixed"
-                    ? t.settings.language.mixedDesc
-                    : t.settings.language.transcribeDesc
-                }
-                value={
-                  cfg?.transcribe_language === "ja" ||
-                  cfg?.transcribe_language === "en" ||
-                  cfg?.transcribe_language === "mixed"
-                    ? cfg.transcribe_language
-                    : "auto"
-                }
-                onChange={(v) => patch({ transcribe_language: v as Settings["transcribe_language"] })}
-                options={[
-                  { value: "auto", label: t.settings.language.autoJaEn },
-                  { value: "mixed", label: t.settings.language.mixed },
-                  { value: "ja", label: t.settings.language.names.ja },
-                  { value: "en", label: t.settings.language.names.en },
-                ]}
-                last
-              />
-            </div>
-
-            {/* 会議開始の自動録音プロンプト（ADR-0026）。カレンダー連携が前提。 */}
-            <div className="mt-3.5 rounded-card border border-border bg-surface">
-              <ToggleRow
-                title={t.settings.general.autoRecordPrompt.title}
-                desc={t.settings.general.autoRecordPrompt.desc}
-                checked={cfg?.auto_record_prompt ?? false}
-                onChange={(v) => patch({ auto_record_prompt: v })}
-                last
-              />
-            </div>
-
-            <div className="mt-3.5 rounded-card border border-border bg-surface">
-              {/* アプリ情報 */}
-              <div className="flex items-center border-b border-line px-4 py-3.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] text-ink">mojiroku</div>
-                  <div className="mt-0.5 text-[11px] text-muted">
-                    {t.settings.general.version} <span className="font-mono">{appVersion || "—"}</span>
-                  </div>
-                </div>
-              </div>
-              {/* フィードバック導線 */}
-              <div className="flex items-center px-4 py-3.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] text-ink">{t.settings.general.feedbackTitle}</div>
-                  <div className="mt-0.5 text-[11px] text-muted">
-                    {t.settings.general.feedbackDesc}
-                  </div>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<MessageIcon size={14} />}
-                  onClick={async () => {
-                    try {
-                      await openFeedbackForm();
-                      toast(t.settings.general.feedbackOpened, "success");
-                    } catch (e) {
-                      toast(t.settings.general.feedbackOpenFailed(translateError(e, t)), "error");
-                    }
+              <div className="flex items-center gap-3">
+                <span className="flex w-[72px] shrink-0 items-center gap-1.5 text-[12px] text-sub">
+                  {t.settings.engine.apiKey}
+                </span>
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={keySaved ? t.settings.engine.keySavedPlaceholder : KEY_PLACEHOLDER[provider]}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void saveKey();
                   }}
-                >
-                  {t.common.open}
+                  className="min-w-0 flex-1 rounded-btn border border-border-2 bg-surface-2 px-3 py-2 font-mono text-[12px] tracking-wide text-body placeholder:text-faint focus:border-brand focus:outline-none"
+                />
+                <Button size="sm" variant="primary" onClick={() => void saveKey()} disabled={keyBusy || !apiKey.trim()}>
+                  {t.common.save}
                 </Button>
+                {keySaved && (
+                  <Button size="sm" variant="secondary" onClick={() => void clearKey()} disabled={keyBusy}>
+                    {t.common.delete}
+                  </Button>
+                )}
               </div>
+              {keySaved && (
+                <div className="ml-[84px]">
+                  <StatusBadge tone="green">{t.settings.engine.keySavedBadge}</StatusBadge>
+                </div>
+              )}
+              <p className="text-[12px] text-amber">{t.settings.engine.cloudNote(PROVIDER_LABEL[provider])}</p>
             </div>
-          </section>
+          )}
+        </RadioRow>
+      </SettingsCard>
+
+      <GroupLabel>{t.settings.models.translationGroup}</GroupLabel>
+      <SettingsCard>
+        <div className="flex items-center gap-3 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold text-ink">{t.settings.models.translation}</div>
+            <div className="mt-0.5 text-[12px] text-muted">5.7 GB</div>
+          </div>
+          {isDownloaded(TRANSLATION_MODEL_FILE) ? (
+            <span className="text-[12px] text-sub">{t.settings.models.savedBadge}</span>
+          ) : (
+            downloadControl(TRANSLATION_MODEL_FILE)
+          )}
         </div>
+      </SettingsCard>
+    </section>
+  );
+}
+
+// ── プライバシー ──
+function PrivacySection() {
+  const { t } = useI18n();
+  return (
+    <section aria-label={t.settings.nav.privacy}>
+      <SettingsCard>
+        <div className="px-4 py-4">
+          <h2 className="text-[13px] font-semibold text-ink">{t.settings.privacy.storedHere}</h2>
+          <p className="mt-2 text-[12px] text-muted">{t.settings.privacy.sentWhen}</p>
+          <ul className="mt-1.5 list-disc pl-5 text-[12px] leading-[1.9] text-body marker:text-dim">
+            <li>{t.settings.privacy.sendExport}</li>
+            <li>{t.settings.privacy.sendAi}</li>
+            <li>{t.settings.privacy.sendByok}</li>
+          </ul>
+        </div>
+      </SettingsCard>
+    </section>
+  );
+}
+
+/** ラジオボタンの行。children は選んでいるときだけ出す追加の入力欄。 */
+function RadioRow({
+  name,
+  checked,
+  onSelect,
+  title,
+  desc,
+  right,
+  children,
+  last,
+}: {
+  name: string;
+  checked: boolean;
+  onSelect: () => void;
+  title: string;
+  desc?: string;
+  right?: ReactNode;
+  children?: ReactNode;
+  last?: boolean;
+}) {
+  return (
+    <div className={cx("px-4 py-3", !last && "border-b border-line")}>
+      <div className="flex items-center gap-3">
+        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+          <input
+            type="radio"
+            name={name}
+            checked={checked}
+            onChange={onSelect}
+            className="box-border h-4 w-4 shrink-0 cursor-pointer appearance-none rounded-full border-[1.5px] border-border-3 checked:border-[5px] checked:border-brand checked:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13px] font-semibold text-ink">{title}</span>
+            {desc && <span className="mt-0.5 block text-[12px] text-muted">{desc}</span>}
+          </span>
+        </label>
+        {right}
       </div>
+      {children && <div className="ml-7">{children}</div>}
     </div>
   );
 }
 
-// ── モデル行 ──
-function ModelRow({
-  icon,
-  tint,
-  name,
-  model,
-  size,
-  status,
-  action,
-  onAction,
-  download,
-  last,
+/** 小さなセレクト（右寄せ）。 */
+function Select({
+  label,
+  value,
+  onChange,
+  options,
 }: {
-  icon: ReactNode;
-  tint: string;
-  name: string;
-  model: string;
-  size: string;
-  status: "saved" | "ondemand";
-  action?: string;
-  onAction?: () => void;
-  download?: ReactNode;
-  last?: boolean;
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  options: { value: string; label: string }[];
 }) {
-  const { t } = useI18n();
   return (
-    <div className={cx("flex items-center gap-3 px-4 py-3.5", !last && "border-b border-line")}>
-      <span className={cx("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", tint)}>
-        {icon}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-semibold text-ink">{name}</div>
-        <div className="mt-0.5 truncate text-[12px] text-muted">
-          {model} · <span className="font-mono">{size}</span>
-        </div>
-      </div>
-      {status === "saved" ? (
-        <span className="rounded-md border border-green/25 bg-green/10 px-2.5 py-1 text-[11px] text-green">
-          {t.settings.models.savedBadge}
-        </span>
-      ) : !download ? (
-        <span className="rounded-md border border-border-2 bg-surface-2 px-2.5 py-1 text-[11px] text-sub">
-          {t.settings.models.onDemandBadge}
-        </span>
-      ) : null}
-      {download ?? (action && <button
-        onClick={onAction}
-        className="text-[12px] text-sub transition-colors hover:text-ink"
+    <div className="relative shrink-0">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={label}
+        className="max-w-[280px] appearance-none rounded-btn border border-border-2 bg-surface-2 px-3 py-1.5 pr-8 text-[13px] text-body focus:border-brand focus:outline-none"
       >
-        {action}
-      </button>)}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDownIcon size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-faint" />
     </div>
   );
 }
@@ -628,109 +560,35 @@ export function DownloadControl({ model }: { model: ModelDownload | undefined })
   </div>;
 }
 
-// ── 要約エンジンのラジオカード ──
-function EngineCard({
-  active,
-  onClick,
-  title,
-  badge,
-  badgeTone,
-  desc,
-}: {
-  active: boolean;
-  onClick: () => void;
-  title: string;
-  badge: string;
-  badgeTone: "green" | "indigo";
-  desc: string;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={cx(
-        "flex-1 rounded-card border p-4 text-left transition-colors",
-        active ? "border-brand bg-selected" : "border-border-2 bg-surface-2 hover:bg-hover",
-      )}
-    >
-      <div className="flex items-center gap-2">
-        <span
-          className={cx(
-            "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
-            active ? "border-brand" : "border-border-3",
-          )}
-        >
-          {active && <span className="h-1.5 w-1.5 rounded-full bg-brand" />}
-        </span>
-        <span
-          className={cx(
-            "min-w-0 truncate text-[14px] font-bold",
-            active ? "text-ink" : "text-body",
-          )}
-        >
-          {title}
-        </span>
-        <span
-          className={cx(
-            "ml-auto shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px]",
-            badgeTone === "green" ? "bg-green/12 text-green" : "bg-brand/15 text-brand-light",
-          )}
-        >
-          {badge}
-        </span>
-      </div>
-      <div className="mt-2 text-[12px] leading-relaxed text-sub">{desc}</div>
-    </button>
-  );
-}
-
 // ── セレクト行（言語設定など） ──
-function SelectRow({
+export function SelectRow({
   title,
   desc,
   value,
   onChange,
   options,
   last,
-  stacked = false,
 }: {
   title: string;
-  desc: string;
+  desc?: string;
   value: string;
   onChange: (next: string) => void;
   options: { value: string; label: string }[];
   last?: boolean;
-  stacked?: boolean;
 }) {
   return (
-    <div className={cx("flex gap-3 px-4 py-3.5", stacked ? "flex-col items-stretch" : "items-center", !last && "border-b border-line")}>
+    <div className={cx("flex items-center gap-3 px-4 py-3", !last && "border-b border-line")}>
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] text-ink">{title}</div>
-        <div className="mt-0.5 text-[11px] text-muted">{desc}</div>
+        <div className="text-[13px] font-semibold text-ink">{title}</div>
+        {desc && <div className="mt-0.5 text-[12px] text-muted">{desc}</div>}
       </div>
-      <div className="relative shrink-0">
-        <select
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          aria-label={title}
-          className={cx("max-w-full appearance-none rounded-btn border border-border-2 bg-surface-2 px-3 py-2 pr-8 text-[13px] text-body focus:border-brand focus:outline-none", stacked && "w-full")}
-        >
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <ChevronDownIcon
-          size={14}
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-faint"
-        />
-      </div>
+      <Select label={title} value={value} onChange={onChange} options={options} />
     </div>
   );
 }
 
 // ── トグル行 ──
-function ToggleRow({
+export function ToggleRow({
   title,
   desc,
   checked,
@@ -738,16 +596,16 @@ function ToggleRow({
   last,
 }: {
   title: string;
-  desc: string;
+  desc?: string;
   checked: boolean;
   onChange: (next: boolean) => void;
   last?: boolean;
 }) {
   return (
-    <div className={cx("flex items-center px-4 py-3.5", !last && "border-b border-line")}>
+    <div className={cx("flex items-center gap-4 px-4 py-3", !last && "border-b border-line")}>
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] text-ink">{title}</div>
-        <div className="mt-0.5 text-[11px] text-muted">{desc}</div>
+        <div className="text-[13px] font-semibold text-ink">{title}</div>
+        {desc && <div className="mt-0.5 text-[12px] text-muted">{desc}</div>}
       </div>
       <Toggle checked={checked} onChange={onChange} label={title} />
     </div>

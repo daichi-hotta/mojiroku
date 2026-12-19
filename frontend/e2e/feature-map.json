@@ -61,11 +61,26 @@
       ]
     },
     {
-      "id": "integrations",
-      "view": "integrations",
+      "id": "settings-models",
+      "view": "settings",
       "open": [
         {
-          "click": "role=navigation >> role=button[name=\"Integrations\"]"
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"AI models\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations",
+      "view": "settings",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
         }
       ]
     },
@@ -858,12 +873,11 @@
     },
     {
       "id": "settings.transcription-model",
-      "screen": "settings",
-      "action": "Choose the model for recordings and files",
+      "screen": "settings-models",
+      "action": "Choose the high-accuracy transcription model",
       "steps": [
         {
-          "select": "role=combobox[name=\"Model for recordings and files\"]",
-          "value": "ggml-large-v3-q5_0.bin"
+          "click": "role=radio[name=/^High accuracy/]"
         }
       ],
       "commands": [
@@ -872,11 +886,11 @@
     },
     {
       "id": "settings.summary-model",
-      "screen": "settings",
+      "screen": "settings-models",
       "action": "Choose the model for summaries",
       "steps": [
         {
-          "select": "role=combobox[name=\"Model for summaries\"]",
+          "select": "role=combobox[name=\"Model\"]",
           "value": "Qwen3.5-4B-Q4_K_M.gguf"
         }
       ],
@@ -886,11 +900,11 @@
     },
     {
       "id": "settings.cloud-engine",
-      "screen": "settings",
+      "screen": "settings-models",
       "action": "Switch summaries to the cloud with your own API key",
       "steps": [
         {
-          "click": "role=button[name=/^Cloud \\(BYOK\\)/]"
+          "click": "role=radio[name=/^Make with your own API key/]"
         },
         {
           "fill": "role=textbox[name=\"sk-ant-••••\"]",
