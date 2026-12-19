@@ -286,6 +286,8 @@ jobs:
       group: agent-decide-${{ needs.gate.outputs.issue }}
       cancel-in-progress: false
     permissions:
+      # actions: read tells whether an earlier claim's run is still going.
+      actions: read
       contents: read
       issues: write
     outputs:
@@ -312,7 +314,7 @@ jobs:
             exit 0
           fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-            -f body="<!-- agent:fix-claim $SHA -->
+            -f body="<!-- agent:fix-claim $SHA run ${{ github.run_id }} -->
           **Agent:** queued a fix run for \`${SHA:0:7}\` ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}))." > /dev/null
           echo "claimed=true" >> "$GITHUB_OUTPUT"
 
@@ -506,6 +508,8 @@ jobs:
       group: agent-decide-${{ needs.gate.outputs.issue }}
       cancel-in-progress: false
     permissions:
+      # actions: read tells whether an earlier claim's run is still going.
+      actions: read
       contents: read
       issues: write
     steps:
@@ -529,8 +533,10 @@ jobs:
           fi
           # A re-run on the same commit may already have started the last fix run, or blocked the
           # issue; then that run reports.
-          if [ -n "$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$SHA")" ]; then
-            echo "Nothing to do: the issue is blocked or a fix run for $SHA already started." >> "$GITHUB_STEP_SUMMARY"
+          # Assigned first, so a crash of gate.py fails the step instead of passing the check.
+          problem=$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$SHA")
+          if [ -n "$problem" ]; then
+            echo "Nothing to do: $problem." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null

@@ -21,6 +21,7 @@ class FakeLookups:
         self.extra = list(extra)
         # By default the other check on the commit already finished green.
         self.runs = [other_run("CI"), other_run("Claude Code Review")] if runs is None else runs
+        self.live_runs = {42}
 
     @property
     def marks(self):
@@ -40,6 +41,9 @@ class FakeLookups:
 
     def workflow_runs(self, sha):
         return self.runs
+
+    def run_live(self, run_id):
+        return run_id in self.live_runs
 
 
 def other_run(name, status="completed", conclusion="success", run_number=1, branch="agent/issue-7"):
@@ -243,11 +247,17 @@ class GateTest(unittest.TestCase):
         self.assertIn("agent:blocked", gate.still_to_fix(blocked, 7, "abcdef0123456789"))
 
     def test_a_claim_stops_a_second_claim_or_block_but_not_its_own_fix(self):
-        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.claim_mark("abcdef0123456789"))])
+        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.claim_mark("abcdef0123456789", 42))])
         self.assertIn("already started", gate.still_to_fix(look, 7, "abcdef0123456789"))
         self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789", claims=False), "")
+        self.assertEqual(gate.still_to_fix(look, 7, "1234567aaaa"), "")
         # A claim is not a fix attempt.
         self.assertEqual(gate.fix_attempts(look.marks), 0)
+
+    def test_a_claim_whose_run_ended_without_a_fix_lets_a_re_run_retry(self):
+        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.claim_mark("abcdef0123456789", 41))])
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789"), "")
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "fix")
 
     def test_review_findings_on_a_blocked_issue_do_nothing(self):
         findings = review_summary_comment(text="1 new finding(s).")

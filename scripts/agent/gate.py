@@ -74,6 +74,9 @@ class Lookups:
     def thumbs_up(self, number: int) -> list[dict]:
         return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
 
+    def run_live(self, run_id: int) -> bool:
+        return self._api(f"repos/{self.repo}/actions/runs/{run_id}").get("status") not in ("completed", None)
+
     def workflow_runs(self, sha: str) -> list[dict]:
         return self._pages(f"repos/{self.repo}/actions/runs?head_sha={sha}&event=pull_request")
 
@@ -83,27 +86,35 @@ def fix_mark(sha: str) -> str:
     return f"{FIX_MARK}\n<!-- agent:fix-sha {sha} -->"
 
 
-def claim_mark(sha: str) -> str:
-    """The marker the claim job posts when it hands this commit to the fix job."""
-    return f"<!-- agent:fix-claim {sha} -->"
+CLAIM_RE = re.compile(r"<!-- agent:fix-claim ([0-9a-f]+) run (\d+) -->")
 
 
-def fix_started(comments: list[dict], sha: str, claims: bool = True) -> bool:
+def claim_mark(sha: str, run_id: int | str) -> str:
+    """The marker the claim job posts when it hands this commit to the fix job of its run."""
+    return f"<!-- agent:fix-claim {sha} run {run_id} -->"
+
+
+def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None) -> bool:
     """A fix run already started (or, with claims, was handed) this commit since the last implement run.
 
     CI and the review both report on each commit, and either can be re-run, so one commit can
     reach the gate more than once. The first claim wins; a second fix or a block for the same
     commit waits for that run's push instead. The fix job itself checks without claims, since
-    its own claim is already there.
+    its own claim is already there. With `live` (run id → still running), a claim whose run
+    ended without posting the fix marker (cancelled while waiting, or a setup step failed) no
+    longer holds the commit, so a re-run of CI or the review can retry.
     """
     started = False
     for comment in comments:
         if comment["user"]["login"] != WORKFLOW_BOT:
             continue
         body = comment.get("body") or ""
+        claim = CLAIM_RE.match(body)
         if body.startswith(IMPLEMENT_MARK):
             started = False
-        elif body.startswith(fix_mark(sha)) or (claims and body.startswith(claim_mark(sha))):
+        elif body.startswith(fix_mark(sha)):
+            started = True
+        elif claims and claim and claim.group(1) == sha and (live is None or live(int(claim.group(2)))):
             started = True
     return started
 
@@ -200,7 +211,7 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         why = " and ".join(causes)
         why = why[0].upper() + why[1:]
         marks = look.comments(number)
-        if fix_started(marks, sha):
+        if fix_started(marks, sha, live=look.run_live):
             return result("merge", f"a fix run for {sha[:7]} already started", number)
         done = fix_attempts(marks)
         if done >= POLICY["max_fix_attempts"]:
@@ -280,7 +291,7 @@ def still_to_fix(look: Lookups, number: int, sha: str, claims: bool = True) -> s
     """Why a queued claim, fix or block for this commit has nothing left to do, or "" when it has."""
     if problem := issue_problem(look.issue(number)):
         return problem
-    if fix_started(look.comments(number), sha, claims):
+    if fix_started(look.comments(number), sha, claims, live=look.run_live):
         return f"a fix run for {sha[:7]} already started"
     return ""
 
