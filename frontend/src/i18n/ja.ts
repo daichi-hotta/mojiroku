@@ -42,6 +42,7 @@ const ja = {
     newRecording: "新しい録音",
     newShort: "新規",
     meetingRecording: "記録中の会議",
+    micRecording: "録音中",
     nav: {
       history: "履歴",
       speakers: "話者ライブラリ",
@@ -77,6 +78,7 @@ const ja = {
       title: "音声だけ保存（後から文字起こし）",
       desc: "停止/取り込み時は文字起こしせず音声だけ保存します。後で詳細画面の「文字起こしを実行」から処理できます。",
     },
+    micBusy: "録音中です。停止してからお試しください",
     meetingBusy: "会議を記録中です。停止してからお試しください",
     unsupportedFile: "対応していないファイル形式です",
     audioFilterName: "音声ファイル",
@@ -289,19 +291,16 @@ const ja = {
   recording: {
     micLevel: "マイクの入力",
     silentWarning: "マイクの音を拾えていません。マイクがミュートされていないか、入力装置が正しいか確認してください。",
-    discard: "破棄",
+    discard: "保存せずに終了",
     discarded: "録音を破棄しました",
-    discardConfirmTitle: "この録音を破棄しますか？",
-    discardConfirmBody: "録った音声は保存されず、元に戻せません。",
-    status: "録音中 · 自動で文字起こしします",
-    statusRecordOnly: "録音中 · 音声だけ保存します",
-    stopAndTranscribe: "停止して文字起こし",
+    discardConfirmTitle: "保存せずに終了しますか？",
+    discardConfirmBody: "ここまでの録音は消えます。元に戻せません。",
+    keepRecording: "録音を続ける",
+    status: "録音中",
+    stopAndSave: "停止して保存",
     stopAndSaveOnly: "停止して音声だけ保存",
-    diarizeOn: "話者分離あり",
-    diarizeOff: "話者分離なし",
-    footer: "すべて Mac の中で処理 · 送信なし",
-    recordOnlyHint: "音声だけ保存 · あとで詳細画面から文字起こし",
   },
+
 
   update: {
     newVersion: (version: string) => `新しいバージョン ${version}`,

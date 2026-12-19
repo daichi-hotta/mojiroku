@@ -24,7 +24,6 @@ from metrics import score  # noqa: E402
 DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
 RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
-STOP_AND_TRANSCRIBE = "停止して文字起こし"
 CREATE_MINUTES = "議事録を作成"
 NEW_RECORDING = "新しい録音"  # the sidebar button that opens Home
 START_MEETING = "オンライン会議"  # the Home card that starts a meeting recording
@@ -303,7 +302,7 @@ class Run:
         self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT)
         if not self.ax("press", RECORD_MIC, 120):
             self.fail(f"the home screen never showed an enabled \"{RECORD_MIC}\" button")
-        if not self.ax("wait", STOP_AND_TRANSCRIBE, 30):
+        if not self.ax("wait", STOP_AND_SAVE, 30):
             self.fail("recording did not start")
         self.step("Start microphone recording", "ok")
         self.screenshot("recording")
@@ -316,8 +315,8 @@ class Run:
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             self.fail(f"playing the clips failed: {error}")
         time.sleep(1.5)
-        if not self.ax("press", STOP_AND_TRANSCRIBE, 10):
-            self.fail(f"could not press \"{STOP_AND_TRANSCRIBE}\"")
+        if not self.ax("press", STOP_AND_SAVE, 10):
+            self.fail(f"could not press \"{STOP_AND_SAVE}\"")
         self.screenshot("after-stop")
         self.step("Play the clips and stop", "ok")
 

@@ -40,6 +40,7 @@ const en: Dict = {
     newRecording: "New recording",
     newShort: "New",
     meetingRecording: "Meeting in progress",
+    micRecording: "Recording",
     nav: {
       history: "History",
       speakers: "Speaker library",
@@ -75,6 +76,7 @@ const en: Dict = {
       title: "Save audio only (transcribe later)",
       desc: "Saves just the audio without transcribing on stop/import. You can process it later from the detail view's “Transcribe” action.",
     },
+    micBusy: "A recording is in progress. Stop it first, then try again",
     meetingBusy: "A meeting is being recorded. Stop it first, then try again",
     unsupportedFile: "Unsupported file type",
     audioFilterName: "Audio files",
@@ -291,20 +293,17 @@ const en: Dict = {
 
   recording: {
     micLevel: "Microphone input",
-    silentWarning: "No sound from the microphone. Check that it is not muted and that the right input device is selected.",
-    discard: "Discard",
+    silentWarning: "The microphone isn’t picking up any sound. Check that it isn’t muted and that the right input device is selected.",
+    discard: "Quit without saving",
     discarded: "Recording discarded",
-    discardConfirmTitle: "Discard this recording?",
-    discardConfirmBody: "The audio is not saved and cannot be recovered.",
-    status: "Recording · transcribes automatically",
-    statusRecordOnly: "Recording · saves audio only",
-    stopAndTranscribe: "Stop & transcribe",
+    discardConfirmTitle: "Quit without saving?",
+    discardConfirmBody: "The recording so far will be deleted. This can’t be undone.",
+    keepRecording: "Keep recording",
+    status: "Recording",
+    stopAndSave: "Stop & save",
     stopAndSaveOnly: "Stop & save audio only",
-    diarizeOn: "Speaker separation on",
-    diarizeOff: "Speaker separation off",
-    footer: "Everything stays on your Mac · nothing is uploaded",
-    recordOnlyHint: "Saves audio only · transcribe later from the detail view",
   },
+
 
   update: {
     newVersion: (version: string) => `New version ${version}`,

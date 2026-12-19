@@ -22,12 +22,6 @@ export interface Route {
   view: ViewKind;
   /** detail のとき表示する録音 id。 */
   id?: string;
-  /** recording のとき、停止後の文字起こしに話者分離を行うか。 */
-  diarize?: boolean;
-  /** recording のとき、保存時に付ける予定タイトル（カレンダー「記録を準備」由来）。 */
-  title?: string;
-  /** recording のとき、停止時に文字起こしせず音声だけ保存するか（後から処理・ADR-0024 増分5）。 */
-  recordOnly?: boolean;
   /** settings のとき最初に開く区分（既定は一般）。 */
   section?: SettingsSection;
 }
@@ -58,6 +52,21 @@ export interface MeetingState {
   title: string | null;
 }
 
+/**
+ * マイク録音の状態（アプリ全体で共有）。録音中もほかの画面へ移れるよう、画面の外で持つ。
+ * 停止の導線は録音画面だけ（サイドバーの「録音中」から戻る）。
+ */
+export interface MicSession {
+  /** 録音を始めた時刻（Date.now()）。 */
+  startedAt: number;
+  /** 停止後の文字起こしに話者分離を行うか。 */
+  diarize: boolean;
+  /** 保存時に付ける予定タイトル（会議開始のお知らせから始めたとき）。 */
+  title?: string;
+  /** 停止時に文字起こしせず音声だけ保存するか（後から処理・ADR-0024 増分5）。録音中に切り替えられる。 */
+  recordOnly: boolean;
+}
+
 /** startMeeting の結果。denied は許可待ち（呼び出し側で誘導 UI を出す）。 */
 export type MeetingStartResult = "started" | "denied" | "error";
 
@@ -70,6 +79,9 @@ export interface AppApi {
   refreshRecents: () => void;
   /** 会議モードの録音状態（idle/capturing/stopping）。 */
   meeting: MeetingState;
+  /** マイク録音中ならその状態。録音していなければ null。 */
+  mic: MicSession | null;
+  setMic: (mic: MicSession | null) => void;
   liveSnapshot: LiveSnapshot | null;
   translation: ReturnType<typeof useLiveTranslation>;
   translationTarget: TranslationTarget;

@@ -33,7 +33,7 @@ const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, meetingStarting, startMeeting } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -52,11 +52,16 @@ export function HomeView() {
   recordOnlyRef.current = recordOnly;
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const meetingActiveRef = useRef(meeting.status !== "idle");
-  meetingActiveRef.current = meeting.status !== "idle";
+  // 録音中（会議 or マイク）は取り込みを始めない。
+  const meetingActiveRef = useRef<false | "meeting" | "mic">(false);
+  meetingActiveRef.current = meeting.status !== "idle" ? "meeting" : mic ? "mic" : false;
 
   // オンライン会議: idle なら開始 → 会議画面へ。記録中なら会議画面へ戻る。
   const beginMeeting = useCallback(async (title?: string) => {
+    if (mic) {
+      toast(t.home.micBusy, "info");
+      return;
+    }
     if (meeting.status !== "idle") {
       navigate({ view: "meeting" });
       return;
@@ -64,12 +69,12 @@ export function HomeView() {
     const r = await startMeeting(title);
     // started → 録音中ビュー、denied → 会議画面で許可を誘導（startMeeting がトースト済み）。
     if (r !== "error") navigate({ view: "meeting" });
-  }, [meeting.status, startMeeting, navigate]);
+  }, [meeting.status, mic, startMeeting, navigate, toast, t]);
 
   const runFile = useCallback(
     async (path: string) => {
       if (meetingActiveRef.current) {
-        toast(t.home.meetingBusy, "info");
+        toast(meetingActiveRef.current === "mic" ? t.home.micBusy : t.home.meetingBusy, "info");
         return;
       }
       // ref を同期更新して二重起動を防ぐ（state 経由の再レンダー同期だけだと、
@@ -125,17 +130,22 @@ export function HomeView() {
   }, [runFile, toast, t]);
 
   const startMic = useCallback(async () => {
+    if (mic) {
+      navigate({ view: "recording" });
+      return;
+    }
     if (meeting.status !== "idle") {
       toast(t.home.meetingBusy, "info");
       return;
     }
     try {
       await startMicRecording();
-      navigate({ view: "recording", diarize: getDiarizePref(), recordOnly });
+      setMic({ startedAt: Date.now(), diarize: getDiarizePref(), recordOnly });
+      navigate({ view: "recording" });
     } catch (e) {
       toast(translateError(e, t), "error");
     }
-  }, [navigate, toast, recordOnly, meeting.status, t]);
+  }, [navigate, toast, recordOnly, meeting.status, mic, setMic, t]);
 
   const recording = meeting.status !== "idle";
   // 会議を始めている途中も、ほかのカードは押せない（2 本目の録音を始めないため）。

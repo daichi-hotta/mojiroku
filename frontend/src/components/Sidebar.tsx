@@ -14,6 +14,7 @@ import {
   CalendarIcon,
   ChevronDownIcon,
   MessageIcon,
+  MicIcon,
   PlusIcon,
   SettingsIcon,
   UsersIcon,
@@ -45,14 +46,13 @@ export function Sidebar({
   /** 進行中ジョブ（pending|running）を持つ録音 id。最近リストに処理中ドットを出す（ADR-0024）。 */
   activeJobIds?: Set<string>;
 }) {
-  const { route, navigate, meeting, meetingStarting } = useApp();
+  const { route, navigate, meeting, meetingStarting, mic } = useApp();
   const { t, lang } = useI18n();
   const active = route.view;
-  // 会議の記録中は「記録中の会議」をナビ先頭に出し、新しい録音は押せなくする（二重録音を避ける）。
+  // 録音中（会議 / マイク）は「記録中の会議」「録音中」をナビ先頭に出し、新しい録音は押せなくする
+  // （二重録音を避ける）。録音の状態は画面の外（App）にあるので、ほかの画面へ移っても止まらない。
   const meetingRecording = meeting.status !== "idle";
-  // 録音中は唯一の停止導線（RecordingView の停止ボタン）に収束させる。
-  // ここで離脱できると録音がバックエンドに残り停止/保存できなくなる。
-  const locked = route.view === "recording";
+  const busy = meetingRecording || !!mic;
   // 最小幅（920px）でも詳細画面に幅を回せるよう畳める。選択は覚える。
   const [collapsed, setCollapsedState] = useState(getSidebarCollapsed);
   const toggleCollapsed = () => {
@@ -91,7 +91,7 @@ export function Sidebar({
       <div className="px-3 pb-2">
         <button
           onClick={() => navigate({ view: "home" })}
-          disabled={locked || meetingRecording || meetingStarting}
+          disabled={busy || meetingStarting}
           aria-label={t.sidebar.newRecording}
           title={collapsed ? t.sidebar.newRecording : undefined}
           className={cx(
@@ -113,12 +113,23 @@ export function Sidebar({
       {/* ナビ */}
       <nav className="flex flex-col gap-0.5 px-3 py-2">
         {meetingRecording && (
-          <MeetingNavItem
+          <RecordingNavItem
             collapsed={collapsed}
+            icon={<VideoIcon size={17} />}
+            label={t.sidebar.meetingRecording}
             startedAt={meeting.startedAt}
             active={active === "meeting"}
-            disabled={locked}
             onClick={() => navigate({ view: "meeting" })}
+          />
+        )}
+        {mic && (
+          <RecordingNavItem
+            collapsed={collapsed}
+            icon={<MicIcon size={17} />}
+            label={t.sidebar.micRecording}
+            startedAt={mic.startedAt}
+            active={active === "recording"}
+            onClick={() => navigate({ view: "recording" })}
           />
         )}
         {NAV.map((item) => {
@@ -128,7 +139,6 @@ export function Sidebar({
             <button
               key={item.view}
               onClick={() => navigate({ view: item.view })}
-              disabled={locked}
               aria-label={collapsed ? t.sidebar.nav[item.view] : undefined}
               title={collapsed ? t.sidebar.nav[item.view] : undefined}
               aria-current={isActive ? "page" : undefined}
@@ -138,7 +148,6 @@ export function Sidebar({
                 isActive
                   ? "bg-hover text-ink"
                   : "text-sub hover:bg-hover/60 hover:text-body",
-                locked && "opacity-40 pointer-events-none",
               )}
             >
               <Icon size={17} className={isActive ? "text-brand-light" : undefined} />
@@ -162,12 +171,10 @@ export function Sidebar({
               <button
                 key={r.id}
                 onClick={() => navigate({ view: "detail", id: r.id })}
-                disabled={locked}
-                className={cx(
+                  className={cx(
                   "flex w-full flex-col rounded-ctl px-2.5 py-1.5 text-left transition-colors hover:bg-hover/60",
                   route.view === "detail" && route.id === r.id && "bg-hover",
-                  locked && "opacity-40 pointer-events-none",
-                )}
+                  )}
               >
                 <span className="flex items-center gap-1.5">
                   <span className="truncate text-[13px] text-body">
@@ -221,18 +228,20 @@ export function Sidebar({
   );
 }
 
-/** 会議の記録中だけナビ先頭に出す項目。赤い枠で、押すと会議画面へ戻る。経過時間つき。 */
-function MeetingNavItem({
+/** 録音中だけナビ先頭に出す項目（会議 / マイク）。赤い枠で、押すと録音の画面へ戻る。経過時間つき。 */
+function RecordingNavItem({
   collapsed,
+  icon,
+  label,
   startedAt,
   active,
-  disabled,
   onClick,
 }: {
   collapsed: boolean;
+  icon: React.ReactNode;
+  label: string;
   startedAt: number | null;
   active: boolean;
-  disabled: boolean;
   onClick: () => void;
 }) {
   const { t } = useI18n();
@@ -240,17 +249,15 @@ function MeetingNavItem({
   return (
     <button
       onClick={onClick}
-      disabled={disabled}
       aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? `${t.sidebar.meetingRecording} ${elapsed}` : undefined}
-      title={collapsed ? t.sidebar.meetingRecording : undefined}
+      aria-label={collapsed ? `${label} ${elapsed}` : undefined}
+      title={collapsed ? label : undefined}
       className={cx(
         "relative mb-1 flex items-center rounded-ctl border border-red/35 bg-red/9 text-ink transition-colors hover:bg-red/14",
         collapsed ? "flex-col gap-0.5 px-1 py-1.5" : "gap-2.5 px-2.5 py-2 text-[13px]",
-        disabled && "pointer-events-none opacity-40",
       )}
     >
-      <VideoIcon size={17} />
+      {icon}
       {collapsed ? (
         <>
           <span className="font-mono text-[11px] leading-none text-muted tnum">{elapsed}</span>
@@ -258,7 +265,7 @@ function MeetingNavItem({
         </>
       ) : (
         <>
-          <span className="flex-1 text-left">{t.sidebar.meetingRecording}</span>
+          <span className="flex-1 text-left">{label}</span>
           <span className="font-mono text-[12px] text-muted tnum">{elapsed}</span>
           <span
             className="h-2 w-2 animate-mjpulse rounded-full bg-red ring-[3px] ring-red/20"
