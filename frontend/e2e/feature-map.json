@@ -62,6 +62,16 @@
       ]
     },
     {
+      "id": "detail-audio",
+      "view": "detail",
+      "url": "/?audio=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "speakers",
       "view": "speakers",
       "open": [
@@ -891,6 +901,51 @@
       "expect": [
         "main >> text=This is a draft transcript",
         "main >> text=Let's start with the beta release plan."
+      ]
+    },
+    {
+      "id": "detail.player-skip",
+      "screen": "detail-audio",
+      "action": "Skip forward and back 15 seconds in the bottom player",
+      "steps": [
+        {
+          "click": "role=button[name=\"Forward 15 seconds\"]"
+        },
+        {
+          "click": "role=button[name=\"Back 15 seconds\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=slider[name=\"Playback position\"]"
+      ]
+    },
+    {
+      "id": "detail.player-speed",
+      "screen": "detail-audio",
+      "action": "Change the playback speed",
+      "steps": [
+        {
+          "click": "role=button[name=/^Playback speed 1×/]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=button[name=/^Playback speed 1\\.25×/]"
+      ]
+    },
+    {
+      "id": "detail.player-play",
+      "screen": "detail-audio",
+      "action": "Play the recording from the bottom player",
+      "steps": [
+        {
+          "click": "role=button[name=\"Play\"s]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=button[name=\"Pause\"s]"
       ]
     },
     {

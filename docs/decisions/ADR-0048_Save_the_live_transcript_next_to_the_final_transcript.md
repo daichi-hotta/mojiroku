@@ -84,14 +84,22 @@ Core tests cover the archive (all lines kept beyond the display window, last tai
 limits, character-boundary cuts), validation, transcript replacement, delete cascade,
 rollback of the whole save, and migration from v7 with reopen. `live_stt` tests check that
 every line the UI saw is saved under its ID and that stopping without a session saves
-nothing. The browser E2E feature `detail.draft-transcript` covers the draft view described below.
+nothing. The browser E2E feature `detail.draft-transcript` covers the draft view described below,
+for a meeting with no job.
 
 ## Update: no live transcript tab (2026-12-19, #234)
 
 The revised detail screen has only the 議事録 and 文字起こし tabs (and 翻訳 when live
 translation was saved). The live transcript is still saved as described above, but it is
-shown only inside 文字起こし when a meeting has no final transcript, for example when the
-after-Stop job failed. It then appears as a draft with a note and a 「文字起こしする」 button.
+shown only inside 文字起こし when a meeting has no final transcript. The draft rows then sit
+under one of these:
+
+| Job state | Shown above the draft |
+|---|---|
+| No job | A note that this is a draft, and 「文字起こしする」 |
+| Queued or running | The job's progress with 「やめる」, then the note |
+| Failed | 「文字起こしできませんでした」 with 「もう一度試す」, then the note |
+
 Once the final transcript exists, the live transcript is not shown in the app. It stays in
 the database, so nothing is lost and a later screen can bring it back.
 

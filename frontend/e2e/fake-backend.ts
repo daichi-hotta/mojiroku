@@ -123,6 +123,28 @@ const CALENDAR: CalendarEvent[] = [
 ];
 
 /** A query flag of the page (false outside a browser, such as in unit tests). */
+/** One second of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E). */
+function silentWav(): string {
+  const n = 8000;
+  const bytes = new Uint8Array(44 + n);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, v: string) => [...v].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + n, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, n, true);
+  view.setUint32(28, n, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  text(36, "data");
+  view.setUint32(40, n, true);
+  bytes.fill(128, 44);
+  return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
+}
+
 const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
@@ -195,7 +217,8 @@ export function createHandlers(): Record<string, Handler> {
       if (d) d.recording.title = (a.title as string | null) ?? null;
       return null;
     },
-    recording_audio_src: () => null,
+    // With ?audio=1, the weekly sync has a short silent WAV so the bottom player renders.
+    recording_audio_src: (a) => (a.id === "rec-1" && urlFlag("audio") ? silentWav() : null),
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
@@ -316,4 +339,8 @@ export function installFakeBackend() {
     },
     { shouldMockEvents: true },
   );
+  // convertFileSrc turns a disk path into an asset URL; the fake already returns a usable URL.
+  (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string) => string } }).__TAURI_INTERNALS__.convertFileSrc = (
+    path,
+  ) => path;
 }
