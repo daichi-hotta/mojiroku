@@ -273,9 +273,52 @@ jobs:
           fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" -f body="**Agent:** opened $pr. CI and the Claude review run on it. The native Development link and the Project status still need a person (AGENTS.md, Issue and Project synchronization)." > /dev/null
 
-  fix:
+  claim:
+    # CI and the review can finish close together, so two gate runs can both decide to fix or
+    # block one commit. Claims and blocks for an issue run one at a time; the first claim posts a
+    # marker, and the second claim or block sees it and stops. This keeps a duplicate fix job out
+    # of the `agent` group, whose single waiting slot would cancel another issue's queued run.
     needs: gate
     if: needs.gate.outputs.action == 'fix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: agent-decide-${{ needs.gate.outputs.issue }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      claimed: ${{ steps.claim.outputs.claimed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Claim the commit for one fix run
+        id: claim
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          branch="agent/issue-$ISSUE"
+          if [ "$(gh api "repos/$REPO/branches/$branch" --jq .commit.sha)" != "$SHA" ]; then
+            echo "Nothing to do: $branch moved past $SHA." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          problem=$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$SHA")
+          if [ -n "$problem" ]; then
+            echo "Nothing to do: $problem." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
+            -f body="<!-- agent:fix-claim $SHA -->
+          **Agent:** queued a fix run for \`${SHA:0:7}\` ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}))." > /dev/null
+          echo "claimed=true" >> "$GITHUB_OUTPUT"
+
+  fix:
+    needs: [gate, claim]
+    if: needs.claim.outputs.claimed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     concurrency:
@@ -326,7 +369,8 @@ jobs:
             echo "current=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          problem=$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$FAILED_SHA")
+          # Its own claim is already posted, so only a real fix marker or a block stops it here.
+          problem=$(python3 scripts/agent/gate.py --still-to-fix-claimed "$ISSUE" "$FAILED_SHA")
           if [ -n "$problem" ]; then
             echo "Nothing to do: $problem." >> "$GITHUB_STEP_SUMMARY"
             echo "current=false" >> "$GITHUB_OUTPUT"
@@ -457,6 +501,10 @@ jobs:
     if: needs.gate.outputs.action == 'block'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Shares the claim job's group, so two gate runs on one commit post one block (see claim).
+    concurrency:
+      group: agent-decide-${{ needs.gate.outputs.issue }}
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write

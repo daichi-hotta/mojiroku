@@ -242,6 +242,13 @@ class GateTest(unittest.TestCase):
         blocked = FakeLookups(issues={7: issue(labels=("agent:blocked",))})
         self.assertIn("agent:blocked", gate.still_to_fix(blocked, 7, "abcdef0123456789"))
 
+    def test_a_claim_stops_a_second_claim_or_block_but_not_its_own_fix(self):
+        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.claim_mark("abcdef0123456789"))])
+        self.assertIn("already started", gate.still_to_fix(look, 7, "abcdef0123456789"))
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789", claims=False), "")
+        # A claim is not a fix attempt.
+        self.assertEqual(gate.fix_attempts(look.marks), 0)
+
     def test_review_findings_on_a_blocked_issue_do_nothing(self):
         findings = review_summary_comment(text="1 new finding(s).")
         look = FakeLookups(issues={7: issue(labels=("agent:blocked",))}, pr_comments={9: [findings]})

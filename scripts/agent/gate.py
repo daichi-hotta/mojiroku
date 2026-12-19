@@ -6,7 +6,8 @@ body is a prompt. The rules live here, not in workflow expressions, so they are 
 
 Prints `key=value` lines for $GITHUB_OUTPUT: action (none, triage, implement, fix, block, merge,
 dry-run), issue, attempt and reason. `gate.py --still-to-fix <issue> <sha>` prints why a queued
-fix or block run for that commit has nothing left to do, or an empty line when it has work.
+claim, fix or block run for that commit has nothing left to do, or an empty line when it has
+work; `--still-to-fix-claimed` does the same for the fix job, which ignores its own claim.
 """
 
 import json
@@ -82,12 +83,18 @@ def fix_mark(sha: str) -> str:
     return f"{FIX_MARK}\n<!-- agent:fix-sha {sha} -->"
 
 
-def fix_started(comments: list[dict], sha: str) -> bool:
-    """A fix run already started for this commit since the last implement run.
+def claim_mark(sha: str) -> str:
+    """The marker the claim job posts when it hands this commit to the fix job."""
+    return f"<!-- agent:fix-claim {sha} -->"
 
-    CI and the review both report on each commit, so one commit can reach the gate twice. The
-    first fix run handles both reports; a second one, or a block for the same commit, waits for
-    the first run's push instead.
+
+def fix_started(comments: list[dict], sha: str, claims: bool = True) -> bool:
+    """A fix run already started (or, with claims, was handed) this commit since the last implement run.
+
+    CI and the review both report on each commit, and either can be re-run, so one commit can
+    reach the gate more than once. The first claim wins; a second fix or a block for the same
+    commit waits for that run's push instead. The fix job itself checks without claims, since
+    its own claim is already there.
     """
     started = False
     for comment in comments:
@@ -96,7 +103,7 @@ def fix_started(comments: list[dict], sha: str) -> bool:
         body = comment.get("body") or ""
         if body.startswith(IMPLEMENT_MARK):
             started = False
-        elif body.startswith(fix_mark(sha)):
+        elif body.startswith(fix_mark(sha)) or (claims and body.startswith(claim_mark(sha))):
             started = True
     return started
 
@@ -269,18 +276,19 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
     return result("none", f"event {event_name}")
 
 
-def still_to_fix(look: Lookups, number: int, sha: str) -> str:
-    """Why a queued fix or block for this commit has nothing left to do, or "" when it has."""
+def still_to_fix(look: Lookups, number: int, sha: str, claims: bool = True) -> str:
+    """Why a queued claim, fix or block for this commit has nothing left to do, or "" when it has."""
     if problem := issue_problem(look.issue(number)):
         return problem
-    if fix_started(look.comments(number), sha):
+    if fix_started(look.comments(number), sha, claims):
         return f"a fix run for {sha[:7]} already started"
     return ""
 
 
 def main() -> None:
-    if sys.argv[1:2] == ["--still-to-fix"]:
-        print(still_to_fix(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3]))
+    if sys.argv[1:2] in (["--still-to-fix"], ["--still-to-fix-claimed"]):
+        claims = sys.argv[1] == "--still-to-fix"
+        print(still_to_fix(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3], claims))
         return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     decision = decide(os.environ["GITHUB_EVENT_NAME"], event, Lookups(os.environ["GITHUB_REPOSITORY"]))
