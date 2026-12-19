@@ -182,6 +182,8 @@ const en: Dict = {
       rowFailed: "Translation unavailable.",
       rowSkipped: "Skipped to catch up.",
       rowQueued: "Waiting to translate…",
+      show: "Show live translation",
+      hide: "Hide live translation",
     },
     idle: {
       title: "Record a meeting",
