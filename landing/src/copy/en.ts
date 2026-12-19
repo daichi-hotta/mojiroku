@@ -292,10 +292,6 @@ const en: Copy = {
         q: "Is a Windows version planned?",
         a: "mojiroku is currently macOS-only (Apple Silicon). Transcription and summarization are built on Apple's Metal, and there's no Windows timeline we can share yet. For now, we're focused on making the Mac experience excellent.",
       },
-      {
-        q: "How do you say “mojiroku”, and what does it mean?",
-        a: "It's “mo-ji-ro-ku” (もじろく). In Japanese it's written 文字録: moji (文字) means written words and roku (録) means a record. Your spoken words, turned into text you can keep.",
-      },
     ],
   },
 
