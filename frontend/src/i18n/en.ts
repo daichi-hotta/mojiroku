@@ -172,6 +172,8 @@ const en: Dict = {
       rowFailed: "Translation unavailable.",
       rowSkipped: "Skipped to catch up.",
       rowQueued: "Waiting to translate…",
+      sameLanguage: (language: string) =>
+        `This meeting is transcribed in ${language}, so translating into ${language} changes nothing. To translate a meeting in the other language, set the transcription language to it in Settings before the meeting starts.`,
       show: "Show live translation",
       hide: "Hide live translation",
     },
@@ -561,9 +563,7 @@ const en: Dict = {
     language: {
       uiLabel: "App language",
       transcribeLabel: "Transcription language",
-      autoJaEn: "Auto (Japanese / English)",
-      mixed: "Japanese + English (slower)",
-      mixedDesc: "Re-detects the spoken language after pauses. Switches without a clear pause may still be missed.",
+      transcribeDesc: "Speech-recognition language. Speech in the other language may come out garbled. Match it to the meeting (live translation translates from this language)",
       names: { ja: "日本語", en: "English" },
     },
   },

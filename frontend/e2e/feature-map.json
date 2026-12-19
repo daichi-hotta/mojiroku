@@ -938,7 +938,7 @@
       "steps": [
         {
           "select": "role=combobox[name=\"Transcription language\"]",
-          "value": "mixed"
+          "value": "ja"
         }
       ],
       "commands": [

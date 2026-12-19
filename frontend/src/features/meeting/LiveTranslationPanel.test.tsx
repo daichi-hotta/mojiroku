@@ -63,6 +63,20 @@ describe("live translation availability", () => {
     expect(failed).toContain("bg-amber");
     const off = render({ ...failedView(false), enabled: false, failed: false });
     expect(off).not.toContain('role="status"');
+    const skipped = render({ ...failedView(false), failed: false, skipped: 2 });
+    expect(skipped).toContain("Some older captions were skipped");
+    expect(skipped).toContain("bg-amber");
+  });
+
+  it("shows the same-language warning in the closed strip", () => {
+    const html = renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={{ ...failedView(false), failed: false }} target="en" setTarget={vi.fn()}
+          capturing open={false} onToggle={vi.fn()} sourceLanguage="en" />
+      </I18nCtx.Provider>,
+    );
+    expect(html).toContain("This meeting is transcribed in English");
+    expect(html).toContain("bg-amber");
   });
 
   it("explains unsupported memory without offering a retry", () => {
@@ -70,6 +84,17 @@ describe("live translation availability", () => {
     expect(html).toContain("Live translation is unavailable on this Mac.");
     expect(html).toContain("at least 16 GB of RAM");
     expect(html).not.toContain("Retry translation");
+  });
+  it("warns when the meeting is transcribed in the target language", () => {
+    const render = (sourceLanguage: "ja" | "en" | null) => renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={{ ...failedView(false), enabled: false, failed: false }}
+          target="en" setTarget={vi.fn()} capturing sourceLanguage={sourceLanguage} />
+      </I18nCtx.Provider>,
+    );
+    expect(render("en")).toContain("This meeting is transcribed in English");
+    expect(render("ja")).not.toContain("This meeting is transcribed in");
+    expect(render(null)).not.toContain("This meeting is transcribed in");
   });
   it("offers retry for recoverable failures", () => {
     const html = renderFailure(false);

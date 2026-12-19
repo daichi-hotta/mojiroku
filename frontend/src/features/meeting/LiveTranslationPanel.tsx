@@ -6,7 +6,7 @@ import { cx } from "@/lib/cx";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 import type { useLiveTranslation } from "@/lib/useLiveTranslation";
 
-export function LiveTranslationPanel({ translation, target, setTarget, capturing, open = true, onToggle }: {
+export function LiveTranslationPanel({ translation, target, setTarget, capturing, open = true, onToggle, sourceLanguage = null }: {
   translation: ReturnType<typeof useLiveTranslation>;
   target: TranslationTarget;
   setTarget: (target: TranslationTarget) => void;
@@ -14,6 +14,8 @@ export function LiveTranslationPanel({ translation, target, setTarget, capturing
   /** 閉じると細い帯だけになる。翻訳そのものは止めない（#196）。 */
   open?: boolean;
   onToggle?: () => void;
+  /** The meeting's transcription language, fixed at start; null when unknown. */
+  sourceLanguage?: TranslationTarget | null;
 }) {
   const { t } = useI18n();
   const copy = t.meeting.translation;
@@ -32,12 +34,16 @@ export function LiveTranslationPanel({ translation, target, setTarget, capturing
     : progress?.stage === "queued" ? copy.waiting
     : translation.rows.some((row) => row.status === "translating") ? copy.translating
     : copy.listening;
+  const sameLanguage = sourceLanguage !== null && sourceLanguage === target
+    ? copy.sameLanguage(target === "en" ? copy.english : copy.japanese) : null;
   if (!open) {
-    // 閉じた帯でも翻訳の状態を点で見せる。止まった・使えないときは警告色。
-    const warning = translation.historyFull || (translation.enabled && (translation.failed || translation.unavailable));
+    // 閉じた帯でも翻訳の状態を点で見せる。止まった・使えない・行を飛ばした・訳しても変わらないときは警告色。
+    const warning = translation.historyFull || (translation.enabled
+      && (translation.failed || translation.unavailable || translation.skipped > 0 || sameLanguage !== null));
     const note = translation.historyFull ? copy.historyFull
       : !translation.enabled ? null
-      : translation.unavailable ? copy.unavailable : translation.failed ? copy.failed : status;
+      : translation.unavailable ? copy.unavailable : translation.failed ? copy.failed
+      : sameLanguage ?? (translation.skipped > 0 ? copy.skipped : status);
     // ボタンは開いたときと同じ aside > div の先頭に置く。木の形が変わると押すたびに作り直され、フォーカスが外れる。
     return (
       <aside aria-label={copy.title} className="flex w-10 shrink-0 flex-col bg-surface">
@@ -79,6 +85,13 @@ export function LiveTranslationPanel({ translation, target, setTarget, capturing
       </div>
       {!translation.enabled && translation.rows.length === 0 && (
         <p className="px-[18px] py-3 text-[12px] text-muted">{copy.description}</p>
+      )}
+      {sameLanguage && (
+        // The live captions are already in the target language, so translating changes nothing.
+        // Warn only; the user's transcription choice is kept (#195, ADR-0051).
+        <p role="status" className="mx-[18px] mb-2 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">
+          {sameLanguage}
+        </p>
       )}
       {translation.historyFull && <p role="status" className="px-[18px] pb-2 text-[11px] text-amber">{copy.historyFull}</p>}
       {translation.enabled && <>
