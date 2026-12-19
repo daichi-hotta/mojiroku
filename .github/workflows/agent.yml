@@ -22,7 +22,8 @@
 # Limits that hold whatever Claude does: after each run, scripts/agent/check_diff.py compares the
 # branch with develop against the protected paths and the size limit in scripts/agent/policy.json,
 # and a PR from the branch into anything but develop is closed. Either blocks the issue. Both files
-# come from the develop commit the job started on, not the working tree Claude changed.
+# come from the develop commit the job started on, so editing them on the branch changes nothing.
+# This is an early warning: the merge job checks again with develop's copy before any merge.
 #
 # One agent at a time: implement and fix share a concurrency group. GitHub keeps only one waiting
 # run per group, so if a third run queues, the older waiting one is cancelled. Remove and add
@@ -182,7 +183,9 @@ jobs:
       - name: Remember which develop commit the policy checker comes from
         id: policy
         # Claude edits and checks out the agent branch in this checkout. The check after the run
-        # takes check_diff.py and policy.json from this commit, which nothing in the run can change.
+        # takes check_diff.py and policy.json from this commit, so editing them on the branch does
+        # not loosen it. Code the branch runs here (build.rs, tests) could still fool this early
+        # check; the merge gate, in its own job, is what keeps such a PR out of develop.
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Stop if the branch already exists
         id: fresh
@@ -235,6 +238,7 @@ jobs:
         if: always() && steps.fresh.outcome == 'success'
         env:
           POLICY_SHA: ${{ steps.policy.outputs.sha }}
+          GIT_NO_REPLACE_OBJECTS: "1"
         run: |
           set -euo pipefail
           run_url="${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}"
@@ -295,7 +299,9 @@ jobs:
       - name: Remember which develop commit the policy checker comes from
         id: policy
         # Claude edits and checks out the agent branch in this checkout. The check after the run
-        # takes check_diff.py and policy.json from this commit, which nothing in the run can change.
+        # takes check_diff.py and policy.json from this commit, so editing them on the branch does
+        # not loosen it. Code the branch runs here (build.rs, tests) could still fool this early
+        # check; the merge gate, in its own job, is what keeps such a PR out of develop.
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Collect the failed job logs
         env:
@@ -355,6 +361,7 @@ jobs:
         env:
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
           POLICY_SHA: ${{ steps.policy.outputs.sha }}
+          GIT_NO_REPLACE_OBJECTS: "1"
         run: |
           set -euo pipefail
           block() {
