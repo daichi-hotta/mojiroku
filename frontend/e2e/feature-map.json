@@ -52,6 +52,16 @@
       ]
     },
     {
+      "id": "detail-draft",
+      "view": "detail",
+      "url": "/?draft=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Lecture audio 48 min\"]"
+        }
+      ]
+    },
+    {
       "id": "speakers",
       "view": "speakers",
       "open": [
@@ -870,6 +880,17 @@
       ],
       "commands": [
         "transcribe_recording"
+      ]
+    },
+    {
+      "id": "detail.draft-transcript",
+      "screen": "detail-draft",
+      "action": "Show the captions saved during the meeting when there is no final transcript",
+      "steps": [],
+      "commands": [],
+      "expect": [
+        "main >> text=This is a draft transcript",
+        "main >> text=Let's start with the beta release plan."
       ]
     },
     {

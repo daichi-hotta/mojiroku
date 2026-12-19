@@ -45,11 +45,13 @@ function Chip({
   speakers,
   onClick,
   pressed,
+  disabled,
 }: {
   sp: Speaker;
   speakers: Speaker[];
   onClick: () => void;
   pressed: boolean;
+  disabled: boolean;
 }) {
   const { lang } = useI18n();
   const name = speakerName(sp.id, speakers, lang);
@@ -59,11 +61,12 @@ function Chip({
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       aria-expanded={pressed}
       title={name}
       style={unnamed ? { color: style.color, borderColor: style.color } : style}
       className={cx(
-        "inline-flex h-6 max-w-[140px] shrink-0 items-center rounded-md px-2 text-[12px] font-medium transition-opacity hover:opacity-80",
+        "inline-flex h-6 max-w-[140px] shrink-0 items-center rounded-md px-2 text-[12px] font-medium transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:hover:opacity-100",
         unnamed ? "border border-dashed bg-transparent" : "border border-transparent",
       )}
     >
@@ -77,9 +80,12 @@ export function SpeakerChips({
   recordingId,
   onRenamed,
   onListen,
+  locked = false,
 }: {
   speakers: Speaker[];
   recordingId: string;
+  /** 議事録を作っている間は名前を変えさせない（作り終えた議事録が古い名前のまま「最新」になるため）。 */
+  locked?: boolean;
   /** 表示名を変えたら親の detail.speakers を直す。 */
   onRenamed: (speakerId: string, displayName: string | null) => void;
   /** その話者の最初の発言から再生する（音声があるときだけ渡す）。 */
@@ -107,6 +113,7 @@ export function SpeakerChips({
           sp={sp}
           speakers={speakers}
           pressed={naming === sp.id}
+          disabled={locked}
           onClick={() => {
             setListOpen(false);
             setNaming((cur) => (cur === sp.id ? null : sp.id));
@@ -147,6 +154,7 @@ export function SpeakerChips({
                     setListOpen(false);
                     setNaming(sp.id);
                   }}
+                  disabled={locked}
                   className="flex w-full items-center gap-2 rounded-ctl px-1.5 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover"
                 >
                   <span
@@ -161,7 +169,7 @@ export function SpeakerChips({
         </div>
       )}
 
-      {target && (
+      {target && !locked && (
         <NamePopover
           key={target.id}
           speaker={target}
@@ -190,6 +198,9 @@ function SpeakerLabel({ sp, speakers }: { sp: Speaker; speakers: Speaker[] }) {
   );
 }
 
+/** 名前の比べ方（大文字小文字と全角半角を区別しない）。 */
+const norm = (s: string) => s.normalize("NFKC").toLowerCase();
+
 /** 1 人の話者に名前をつける小さな画面。打った名前で保存するか、話者ライブラリの人を選ぶ。 */
 function NamePopover({
   speaker,
@@ -213,6 +224,9 @@ function NamePopover({
   const [suggestion, setSuggestion] = useState<SpeakerMatchSuggestion | null>(null);
   const [toLibrary, setToLibrary] = useState(true);
   const [busy, setBusy] = useState(false);
+  // ライブラリとのつながりを読み終えるまでは保存させない（読む前に保存すると、すでにある
+  // つながりを上書きしたり、同じ人を二重に登録したりするため）。読めなかったら名前だけ保存する。
+  const [lookup, setLookup] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
     let active = true;
@@ -221,9 +235,10 @@ function NamePopover({
         if (!active) return;
         setSuggestion(sug.find((s) => s.speaker_id === speaker.id) ?? null);
         setLibrary(lib);
+        setLookup("ready");
       })
       .catch(() => {
-        /* ライブラリが読めなくても名前はつけられる */
+        if (active) setLookup("failed");
       });
     return () => {
       active = false;
@@ -232,11 +247,18 @@ function NamePopover({
 
   const linkedId = suggestion?.linked_library_id ?? null;
   const linkedName = linkedId ? library.find((l) => l.id === linkedId)?.name : undefined;
+  const name = draft.trim() || null;
+  // 声紋の無い話者は identify_speakers に出てこず、つながりも分からない。ライブラリには登録しない
+  // （声紋が無いと照合にも使えないうえ、名前を変えるたびに人が増えてしまう）。
+  const hasVoiceprint = suggestion !== null;
+  // つながっている人と違う名前にしたら、別の人とみなしてつながりを外す。
+  const relinking = !!linkedId && !!name && norm(name) !== norm(linkedName ?? "");
+  const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
-  const q = draft.trim().toLowerCase();
+  const q = norm(draft.trim());
   // 候補: 打った文字を含む人（何も打っていなければ全員）。声紋で近い人を先頭に。
   const candidates = library
-    .filter((l) => l.id !== linkedId && (!q || l.name.toLowerCase().includes(q)))
+    .filter((l) => l.id !== linkedId && (!q || norm(l.name).includes(q)))
     .sort((a, b) => (a.id === suggestedId ? -1 : b.id === suggestedId ? 1 : 0))
     .slice(0, 5);
 
@@ -247,7 +269,7 @@ function NamePopover({
 
   // ライブラリの人を選ぶ: 対応づけて、その人の名前を表示名にする。
   const pick = async (person: LibrarySpeaker) => {
-    if (busy) return;
+    if (busy || lookup === "loading") return;
     setBusy(true);
     try {
       const confidence = person.id === suggestedId ? (suggestion?.confidence ?? 1) : 1;
@@ -260,20 +282,23 @@ function NamePopover({
     }
   };
 
-  // 打った名前で保存。ライブラリに同じ名前の人がいればその人とつなぐ。
+  // 打った名前で保存。ライブラリに同じ名前の人がいればその人とつなぐ（大文字小文字・全角半角は区別しない）。
   const save = async () => {
-    if (busy) return;
-    const name = draft.trim() || null;
-    const same = name ? library.find((l) => l.name === name) : undefined;
-    if (same) return pick(same);
+    if (busy || lookup === "loading") return;
+    const same = name && lookup === "ready" ? library.find((l) => norm(l.name) === norm(name)) : undefined;
+    if (same && same.id !== linkedId) {
+      if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);
+      return pick(same);
+    }
     setBusy(true);
     try {
-      await rename(name);
-      if (name && toLibrary && !linkedId) {
+      if (relinking) await unlinkSpeaker(recordingId, speaker.id);
+      await rename(same ? same.name : name);
+      if (name && !same && toLibrary && canRegister) {
         const id = await addSpeakerToLibrary(name);
         await linkSpeaker(recordingId, speaker.id, id, 1);
       }
-      onDone(name);
+      onDone(same ? same.name : name);
     } catch (e) {
       toast(translateError(e, t), "error");
       setBusy(false);
@@ -328,7 +353,7 @@ function NamePopover({
         <button
           type="button"
           onClick={() => void save()}
-          disabled={busy}
+          disabled={busy || lookup === "loading"}
           aria-label={copy.save}
           title={copy.save}
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
@@ -376,7 +401,13 @@ function NamePopover({
         </>
       )}
 
-      {!linkedId && (
+      {lookup === "failed" && (
+        <p role="alert" className="mt-2 px-0.5 text-[11px] text-amber">
+          {copy.libraryFailed}
+        </p>
+      )}
+
+      {canRegister && (
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-border-3 px-0.5 pt-2 text-[12px] text-sub">
           <span>{copy.saveToLibrary}</span>
           <Toggle checked={toLibrary} onChange={setToLibrary} label={copy.saveToLibrary} />

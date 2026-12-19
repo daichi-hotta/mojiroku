@@ -70,7 +70,8 @@ function seed() {
       active_job: null,
     },
     {
-      recording: recording("rec-3", "Lecture audio", "file", 3 * DAY, 48),
+      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead).
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : "file", 3 * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
@@ -121,6 +122,10 @@ const CALENDAR: CalendarEvent[] = [
   { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null },
 ];
 
+/** A query flag of the page (false outside a browser, such as in unit tests). */
+const urlFlag = (name: string) =>
+  typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
+
 export function createHandlers(): Record<string, Handler> {
   const db = seed();
   const find = (id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
@@ -165,8 +170,12 @@ export function createHandlers(): Record<string, Handler> {
       a.id === "rec-1"
         ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
         : [],
+    // ?draft: the untranscribed recording also has captions saved during a meeting, so its
+    // detail screen shows them as a draft transcript.
     list_live_captions: (a) =>
-      a.id === "rec-1" ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true }] : [],
+      a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
+        ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true }]
+        : [],
     // History
     list_recordings: () => db.recordings.map((d) => d.recording),
     list_recording_rows: () => db.recordings.map(row),
@@ -224,7 +233,14 @@ export function createHandlers(): Record<string, Handler> {
       db.library = db.library.filter((x) => x.id !== a.id);
       return null;
     },
-    identify_speakers: () => [],
+    // Both speakers of the meeting have a voiceprint; nobody is linked or suggested yet.
+    identify_speakers: (a) =>
+      a.recordingId === "rec-1"
+        ? ["s1", "s2"].map((speaker_id) => ({
+            speaker_id, linked_library_id: null, top_library_id: null, top_name: null,
+            confidence: null, margin: null, below_enroll_gate: false,
+          }))
+        : [],
     link_speaker: () => null,
     unlink_speaker: () => null,
     // Settings and secrets

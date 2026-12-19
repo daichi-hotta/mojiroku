@@ -357,6 +357,7 @@ const en: Dict = {
       save: "Save",
       fromLibrary: "Choose from the speaker library",
       saveToLibrary: "Also add to the speaker library",
+      libraryFailed: "Could not read the speaker library. Only the name will be saved.",
       linkedTo: (name: string) => `Linked to “${name}” in the speaker library`,
       unlink: "Unlink",
       all: (n: number) => `Speakers (${n})`,

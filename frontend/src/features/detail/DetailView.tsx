@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
+import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
@@ -219,8 +220,17 @@ export function DetailView({ id }: { id: string }) {
   // その場での作成・作り直し（ローカルのときだけ。確認ダイアログは出さない）。
   const [generating, setGenerating] = useState<string | null>(null);
   const [genProgress, setGenProgress] = useState<Progress | null>(null);
-  const currentId = useRef(id);
-  currentId.current = id;
+  // App は録音ごとに key={id} でこの画面を作り直すので、id は 1 つの画面の中で変わらない。
+  // 作っている途中で離れて戻っても続きを見られるように、生成は inflightSummaries に持つ。
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    const close = markDetailOpen(id);
+    return () => {
+      alive.current = false;
+      close();
+    };
+  }, [id]);
   useSummarizeProgress((p) => setGenProgress(p));
   const [presetTemplate, setPresetTemplate] = useState("minutes");
   const [askOpen, setAskOpen] = useState(false);
@@ -288,24 +298,36 @@ export function DetailView({ id }: { id: string }) {
       openModal(templateId);
       return;
     }
-    const forId = id;
     const label = t.detail.templateNames[templateId] ?? templateId;
     const replacing = !!findSummary(detail.summaries, templateId);
-    setGenerating(templateId);
+    const run = summarize(detail.transcript, id, templateId);
+    follow(startSummary(id, templateId, run));
+    const forId = id;
+    run.then(
+      () => {
+        const message = replacing ? t.detail.page.redone(label) : t.detail.page.created(label);
+        // 別の画面にいるときは「開く」で戻れるようにする。
+        if (isDetailOpen(forId)) toast(message, "success");
+        else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
+      },
+      (e) => toast(translateError(e, t), "error"),
+    );
+  };
+
+  // 作っている途中の生成を、この画面に映す（作り始めたときと、途中で戻ってきたとき）。
+  const follow = (entry: InflightSummary) => {
+    setGenerating(entry.templateId);
     setGenProgress(null);
-    try {
-      const summary = await summarize(detail.transcript, forId, templateId);
-      if (currentId.current !== forId) return; // 別の録音へ移っていたら、この画面には貼らない
-      onCreated(summary);
-      toast(replacing ? t.detail.page.redone(label) : t.detail.page.created(label), "success");
-    } catch (e) {
-      if (currentId.current === forId) toast(translateError(e, t), "error");
-    } finally {
-      if (currentId.current === forId) {
+    entry.run
+      .then((summary) => {
+        if (alive.current) onCreated(summary);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!alive.current) return;
         setGenerating(null);
         setGenProgress(null);
-      }
-    }
+      });
   };
 
   // 発言単位の話者訂正（Issue #19）。チップを押すと、その発言だけ話者を選び直せる。
@@ -480,7 +502,7 @@ export function DetailView({ id }: { id: string }) {
 
   // 後付け話者分離ジョブ投入（話者未割当の File/Mic、またはやり直し。Issue #102）。
   const startDiarize = async () => {
-    if (starting || processing) return;
+    if (starting || processing || generating) return;
     setStarting(true);
     try {
       const res = await diarizeRecording(id);
@@ -605,6 +627,14 @@ export function DetailView({ id }: { id: string }) {
   }, [id, isLive]);
 
   // 同じテンプレの要約は置換（upsert）。重複カードを増やさない。
+  // 前に作り始めた生成がまだ続いていれば、戻ってきたこの画面にも出す。
+  // （上の id effect が generating を空にしたあとに走るよう、ここに置く。）
+  useEffect(() => {
+    const entry = inflightSummary(id);
+    if (entry) follow(entry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときに 1 回だけ見る
+  }, [id]);
+
   const onCreated = (summary: Summary) =>
     setDetail((prev) => {
       if (!prev) return prev;
@@ -836,7 +866,10 @@ export function DetailView({ id }: { id: string }) {
     ...(hasTranscript && !processing
       ? [{ label: t.history.generateTitle, onSelect: () => void requestGenerateTitle(), disabled: generatingTitle }]
       : []),
-    ...(canRediarize ? [{ label: page.rediarize, onSelect: () => void startDiarize(), disabled: starting }] : []),
+    // 作っている議事録は今の話者で書かれるので、その間は話者を変える操作を止める。
+    ...(canRediarize
+      ? [{ label: page.rediarize, onSelect: () => void startDiarize(), disabled: starting || generating !== null }]
+      : []),
     { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
   ];
 
@@ -959,6 +992,7 @@ export function DetailView({ id }: { id: string }) {
                         recordingId={id}
                         onRenamed={onRenamed}
                         onListen={audioSrc ? listenTo : undefined}
+                        locked={generating !== null}
                       />
                     </div>
                   </>
@@ -1241,7 +1275,7 @@ export function DetailView({ id }: { id: string }) {
                 translate={translateOn && MOCK_PREVIEW ? () => MOCK_TRANSLATION : undefined}
                 // 話者が 1 人も居ない録音（話者分離していない）では訂正の選択肢が無いので出さない。
                 // 処理中（話者の再検出など）は、ジョブ完了で上書きされる訂正を受け付けない（Issue #102）。
-                onSpeakerClick={speakers.length > 0 && !processing ? openFix : undefined}
+                onSpeakerClick={speakers.length > 0 && !processing && !generating ? openFix : undefined}
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}

@@ -53,7 +53,8 @@ transcript does not change after Stop.
 
 ### Display
 
-The detail view of a meeting has a read-only "Live transcript" tab between the transcript
+Updated 2026-12-19 (#234): see "Update: no live transcript tab" below. Before that, the
+detail view of a meeting had a read-only "Live transcript" tab between the transcript
 and the saved translations. It says that the text is what was shown during the meeting,
 has no speakers, can have gaps, and may differ from the final transcript. The unfinished
 line from Stop is marked. Recordings without a live transcript show an empty state.
@@ -83,4 +84,16 @@ Core tests cover the archive (all lines kept beyond the display window, last tai
 limits, character-boundary cuts), validation, transcript replacement, delete cascade,
 rollback of the whole save, and migration from v7 with reopen. `live_stt` tests check that
 every line the UI saw is saved under its ID and that stopping without a session saves
-nothing. A frontend test covers the tab content.
+nothing. The browser E2E feature `detail.draft-transcript` covers the draft view described below.
+
+## Update: no live transcript tab (2026-12-19, #234)
+
+The revised detail screen has only the 議事録 and 文字起こし tabs (and 翻訳 when live
+translation was saved). The live transcript is still saved as described above, but it is
+shown only inside 文字起こし when a meeting has no final transcript, for example when the
+after-Stop job failed. It then appears as a draft with a note and a 「文字起こしする」 button.
+Once the final transcript exists, the live transcript is not shown in the app. It stays in
+the database, so nothing is lost and a later screen can bring it back.
+
+This was decided in the UI review of 2026-12-19: the tab mostly served debugging, and the
+final transcript is the one summaries, search and export use.

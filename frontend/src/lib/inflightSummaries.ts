@@ -1,0 +1,36 @@
+// その場で作っている議事録・要約（ローカルのとき）。詳細画面を離れて戻っても、作っている途中だと
+// 分かるように、画面の外で持つ（DetailView は録音ごとに key で作り直されるため）。
+import type { Summary } from "@/lib/types";
+
+export interface InflightSummary {
+  templateId: string;
+  run: Promise<Summary>;
+}
+
+const runs = new Map<string, InflightSummary>();
+const openDetails = new Map<string, number>();
+
+/** 作り始めた生成を登録する。終わると（成功でも失敗でも）自動で外れる。 */
+export function startSummary(recordingId: string, templateId: string, run: Promise<Summary>): InflightSummary {
+  const entry = { templateId, run };
+  runs.set(recordingId, entry);
+  const clear = () => {
+    if (runs.get(recordingId) === entry) runs.delete(recordingId);
+  };
+  run.then(clear, clear);
+  return entry;
+}
+
+export const inflightSummary = (recordingId: string): InflightSummary | null => runs.get(recordingId) ?? null;
+
+/** 詳細画面が開いている間だけ数える。戻り値で閉じる。 */
+export function markDetailOpen(recordingId: string): () => void {
+  openDetails.set(recordingId, (openDetails.get(recordingId) ?? 0) + 1);
+  return () => {
+    const n = (openDetails.get(recordingId) ?? 1) - 1;
+    if (n > 0) openDetails.set(recordingId, n);
+    else openDetails.delete(recordingId);
+  };
+}
+
+export const isDetailOpen = (recordingId: string): boolean => (openDetails.get(recordingId) ?? 0) > 0;

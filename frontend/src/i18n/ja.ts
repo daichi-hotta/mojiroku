@@ -354,6 +354,7 @@ const ja = {
       save: "保存",
       fromLibrary: "話者ライブラリから選ぶ",
       saveToLibrary: "話者ライブラリにも登録する",
+      libraryFailed: "話者ライブラリを読めませんでした。名前だけ保存します。",
       linkedTo: (name: string) => `話者ライブラリの「${name}」とつながっています`,
       unlink: "外す",
       all: (n: number) => `話者（${n}人）`,
