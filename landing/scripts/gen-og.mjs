@@ -19,7 +19,7 @@ const LOCALES = {
   ja: {
     out: "og.png",
     font: JP_FONT,
-    headline: { lines: ["会議を、手元のパソコンで議事録に。"], size: 74, startY: 312, lineHeight: 88 },
+    headline: { lines: ["会議を、手元のパソコンで議事録に。"], size: 60, startY: 312, lineHeight: 88 },
     sub: { text: "録音 → 文字起こし → 要約。すべて端末内で完結する、基本無料の議事録アプリ。", size: 30, y: 382 },
     pills: [
       { text: "ローカル完結・基本無料", width: 310 },
@@ -29,7 +29,7 @@ const LOCALES = {
   en: {
     out: "og.en.png",
     font: EN_FONT,
-    headline: { lines: ["Turn meetings into notes,", "entirely on your computer."], size: 68, startY: 258, lineHeight: 84 },
+    headline: { lines: ["Turn meetings into notes,", "entirely on your own computer."], size: 68, startY: 258, lineHeight: 84 },
     sub: { text: "Record → transcribe → summarize. All on-device. Free to use.", size: 30, y: 402 },
     pills: [
       { text: "On-device · Free to use", width: 300 },
