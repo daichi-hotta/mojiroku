@@ -18,18 +18,15 @@ const ja = {
 
   app: {
     meetingBar: {
-      recording: "会議を記録中",
       backToMeeting: "会議へ戻る",
       saving: "保存中…",
       stopAndSave: "停止して保存",
-      dismiss: "バーを閉じる",
-      dismissHint: "閉じる（録音は続きます）",
     },
     // 会議開始の自動録音プロンプト（ADR-0026）。
     meetingStartPrompt: {
       heading: "会議が始まりました",
-      body: (title: string) => `「${title}」を録音しますか？`,
-      record: "録音する",
+      body: (title: string) => `「${title}」を記録しますか？`,
+      record: "この会議を記録",
       dismiss: "閉じる",
     },
     systemAudioDenied:
@@ -43,9 +40,9 @@ const ja = {
     collapse: "サイドバーを畳む",
     expand: "サイドバーを広げる",
     newRecording: "新しい録音",
+    newShort: "新規",
+    meetingRecording: "記録中の会議",
     nav: {
-      meeting: "会議モード",
-      home: "ホーム",
       history: "履歴",
       speakers: "話者ライブラリ",
       settings: "設定",
@@ -57,38 +54,34 @@ const ja = {
   },
 
   home: {
-    recordMicDesc: "話しながらその場で文字起こし",
-    dropHint: "ここへドラッグ&ドロップでも取り込めます",
+    title: "新しい録音",
+    scenePrompt: "どんな場面を記録しますか？",
+    online: {
+      title: "オンライン会議",
+      desc: "相手の声と自分の声を録る",
+      recording: "記録中",
+    },
+    inPerson: {
+      title: "対面・ひとりで",
+      desc: "マイクの音だけ録る",
+    },
+    file: {
+      title: "音声ファイル",
+      desc: "録音済みのファイルを文字起こし",
+    },
+    busyDesc: "会議の記録中は使えません",
     upcoming: "これからの予定",
     recordThisMeeting: "この会議を記録",
-    recent: "最近の録音",
-    seeAll: "すべて見る",
-    title: "新しい録音",
-    subtitle: "会議もメモも、この Mac の中で文字起こしして議事録まで作ります。",
-    meetingCard: {
-      title: "会議を記録",
-      desc: "Zoom / Google Meet などを、相手（システム音声）と自分（マイク）の両方からローカルでキャプチャ。停止すると話者分離つきで文字起こしして保存します。",
-      start: "会議の録音を開始",
-    },
-    otherImports: "その他の取り込み",
-    dropTitle: "音声ファイルをドラッグ&ドロップ",
-    chooseFile: "ファイルを選択",
-    recordMic: "マイクで録音",
-    diarize: {
-      label: "話者分離",
-      title: "話者分離（誰が話したか）",
-      desc: "初回は追加モデル（約 110MB）を DL。文字起こしに加えて話者分離も走るため、完了まで少し時間がかかります。",
-    },
     recordOnly: {
       label: "音声だけ保存",
       title: "音声だけ保存（後から文字起こし）",
       desc: "停止/取り込み時は文字起こしせず音声だけ保存します。後で詳細画面の「文字起こしを実行」から処理できます。",
     },
-    privacy: "録音も推論も Mac の中だけ。クラウドへ送信しません。",
     meetingBusy: "会議を記録中です。停止してからお試しください",
     unsupportedFile: "対応していないファイル形式です",
     audioFilterName: "音声ファイル",
   },
+
 
   history: {
     title: "履歴",
@@ -133,11 +126,9 @@ const ja = {
   // 初回のモデル準備（#112）。
   setup: {
     readyNextMeeting: "モデルの準備ができました。この会議のライブ文字起こしは表示されませんが、停止して保存すると文字起こしされます。次の会議からはライブでも表示されます。",
-    whisperName: "文字起こしモデル（Whisper large-v3-turbo）",
-    vadName: "無音検出モデル（Silero VAD）",
     home: {
       title: "はじめに文字起こしモデルを用意します",
-      body: "文字起こしはこの Mac の中で行うため、モデルを一度だけダウンロードします。今のうちに取得しておくと、最初の録音をすぐ文字起こしでき、会議中のライブ文字起こしも使えます。",
+      body: "文字起こしに使うモデルをダウンロードします。録音はダウンロード前でもできます。",
     },
     meeting: {
       title: "ライブ文字起こしにはモデルが必要です",
@@ -250,6 +241,9 @@ const ja = {
     elapsed: "経過",
     remaining: (min: number) => (min <= 1 ? "残り約1分" : `残り約${min}分`),
     cancel: "中断",
+    transcribeCompletedNamed: (name: string) => `「${name}」の文字起こしが完了しました`,
+    diarizeCompletedNamed: (name: string) => `「${name}」の話者分離が完了しました`,
+    open: "開く",
     transcribeCompleted: "文字起こしが完了しました",
     diarizeCompleted: "話者分離が完了しました",
     failedToast: "処理に失敗しました",
@@ -308,10 +302,11 @@ const ja = {
   },
 
   update: {
-    newVersion: (version: string) => `新しいバージョン ${version} があります`,
+    newVersion: (version: string) => `新しいバージョン ${version}`,
+    whatsNew: "変更点を見る",
     failed: "更新に失敗しました",
     updating: "更新中…",
-    updateNow: "今すぐ更新して再起動",
+    updateNow: "更新して再起動",
     later: "後で",
   },
 

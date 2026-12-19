@@ -1,11 +1,14 @@
-// 左サイドバー。ナビ + 最近リスト + フィードバック。236px、畳むと 64px（アイコンだけ・#115）。
+// 左サイドバー。ナビ + 最近リスト + フィードバック + 更新のお知らせ。236px、畳むと 64px（アイコンだけ・#115）。
+// 会議の記録中は、ナビの先頭に「記録中の会議」が出る（会議画面へ戻る唯一の導線。2026-12 の UI 見直し）。
 import { useState } from "react";
 import { useApp, type ViewKind } from "@/lib/app";
 import { getSidebarCollapsed, setSidebarCollapsed } from "@/lib/prefs";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { openFeedbackForm } from "@/lib/feedback";
-import { formatDurationHuman, recordingState, recordingTitle, type RecordingRow } from "@/lib/types";
+import { formatDurationHuman, formatTimestamp, recordingState, recordingTitle, type RecordingRow } from "@/lib/types";
+import { useElapsed } from "@/lib/useElapsed";
+import { UpdateCard } from "@/features/update/UpdateBanner";
 import {
   BrandMark,
   CalendarIcon,
@@ -18,10 +21,7 @@ import {
 } from "./icons";
 
 // ナビの view はモジュールスコープで持ち、表示ラベルは描画時に t.sidebar.nav[view] で引く。
-type NavView = Extract<
-  ViewKind,
-  "meeting" | "history" | "speakers" | "settings"
->;
+type NavView = Extract<ViewKind, "history" | "speakers" | "settings">;
 
 interface NavItem {
   view: NavView;
@@ -31,7 +31,7 @@ interface NavItem {
 // 全項目が実機能（モック画面はナビ直下には無く、到達性は MOCK_PREVIEW が握る）。
 const NAV: NavItem[] = [
   // 「ホーム」は上の「新しい録音」と同じ行き先なので置かない（#115）。
-  { view: "meeting", icon: VideoIcon },
+  // 会議の入口はホームの「オンライン会議」だけ（記録中は下の MeetingNavItem が出る）。
   { view: "history", icon: CalendarIcon },
   { view: "speakers", icon: UsersIcon },
   { view: "settings", icon: SettingsIcon },
@@ -48,7 +48,7 @@ export function Sidebar({
   const { route, navigate, meeting } = useApp();
   const { t, lang } = useI18n();
   const active = route.view;
-  // 会議録音中はナビ上に録音インジケータを出す（遷移しても録音は継続している）。
+  // 会議の記録中は「記録中の会議」をナビ先頭に出し、新しい録音は押せなくする（二重録音を避ける）。
   const meetingRecording = meeting.status !== "idle";
   // 録音中は唯一の停止導線（RecordingView の停止ボタン）に収束させる。
   // ここで離脱できると録音がバックエンドに残り停止/保存できなくなる。
@@ -86,22 +86,41 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* 新しい録音 */}
+      {/* 新しい録音。畳んだときはロゴ（同じ紫の四角）と見分けがつくよう、枠線つき + 「新規」の字にする。 */}
+      {collapsed && <div className="mx-3 mb-2.5 border-t border-line" />}
       <div className="px-3 pb-2">
         <button
           onClick={() => navigate({ view: "home" })}
-          disabled={locked}
+          disabled={locked || meetingRecording}
           aria-label={t.sidebar.newRecording}
           title={collapsed ? t.sidebar.newRecording : undefined}
-          className="bg-brand-gradient flex w-full items-center justify-center gap-2 rounded-btn py-2.5 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:brightness-100"
+          className={cx(
+            "flex w-full items-center justify-center rounded-btn transition-[filter,background-color] disabled:cursor-not-allowed disabled:opacity-40",
+            collapsed
+              ? "flex-col gap-0.5 border border-brand/40 bg-brand/12 pb-[5px] pt-1.5 text-brand-light hover:bg-brand/20 disabled:hover:bg-brand/12"
+              : "bg-brand-gradient gap-2 py-2.5 text-[13px] font-medium text-white hover:brightness-110 disabled:hover:brightness-100",
+          )}
         >
           <PlusIcon size={16} />
-          {!collapsed && t.sidebar.newRecording}
+          {collapsed ? (
+            <span className="text-[11px] leading-none">{t.sidebar.newShort}</span>
+          ) : (
+            t.sidebar.newRecording
+          )}
         </button>
       </div>
 
       {/* ナビ */}
       <nav className="flex flex-col gap-0.5 px-3 py-2">
+        {meetingRecording && (
+          <MeetingNavItem
+            collapsed={collapsed}
+            startedAt={meeting.startedAt}
+            active={active === "meeting"}
+            disabled={locked}
+            onClick={() => navigate({ view: "meeting" })}
+          />
+        )}
         {NAV.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.view;
@@ -124,15 +143,6 @@ export function Sidebar({
             >
               <Icon size={17} className={isActive ? "text-brand-light" : undefined} />
               {!collapsed && <span className="flex-1 text-left">{t.sidebar.nav[item.view]}</span>}
-              {item.view === "meeting" && meetingRecording && (
-                <span
-                  className={cx(
-                    "h-2 w-2 animate-mjpulse rounded-full bg-red ring-[3px] ring-red/20",
-                    collapsed && "absolute right-1.5 top-1.5",
-                  )}
-                  title={t.sidebar.recordingDot}
-                />
-              )}
             </button>
           );
         })}
@@ -205,6 +215,57 @@ export function Sidebar({
         </button>
       </div>
 
+      {/* 新しいバージョンのお知らせ（あるときだけ）。以前は画面上部に浮かべていてタイトルを隠していた。 */}
+      <UpdateCard collapsed={collapsed} />
     </aside>
+  );
+}
+
+/** 会議の記録中だけナビ先頭に出す項目。赤い枠で、押すと会議画面へ戻る。経過時間つき。 */
+function MeetingNavItem({
+  collapsed,
+  startedAt,
+  active,
+  disabled,
+  onClick,
+}: {
+  collapsed: boolean;
+  startedAt: number | null;
+  active: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useI18n();
+  const elapsed = formatTimestamp(useElapsed(startedAt) * 1000);
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-current={active ? "page" : undefined}
+      aria-label={collapsed ? `${t.sidebar.meetingRecording} ${elapsed}` : undefined}
+      title={collapsed ? t.sidebar.meetingRecording : undefined}
+      className={cx(
+        "relative mb-1 flex items-center rounded-ctl border border-red/35 bg-red/9 text-ink transition-colors hover:bg-red/14",
+        collapsed ? "flex-col gap-0.5 px-1 py-1.5" : "gap-2.5 px-2.5 py-2 text-[13px]",
+        disabled && "pointer-events-none opacity-40",
+      )}
+    >
+      <VideoIcon size={17} />
+      {collapsed ? (
+        <>
+          <span className="font-mono text-[11px] leading-none text-muted tnum">{elapsed}</span>
+          <span className="absolute right-1 top-1 h-1.5 w-1.5 animate-mjpulse rounded-full bg-red" />
+        </>
+      ) : (
+        <>
+          <span className="flex-1 text-left">{t.sidebar.meetingRecording}</span>
+          <span className="font-mono text-[12px] text-muted tnum">{elapsed}</span>
+          <span
+            className="h-2 w-2 animate-mjpulse rounded-full bg-red ring-[3px] ring-red/20"
+            title={t.sidebar.recordingDot}
+          />
+        </>
+      )}
+    </button>
   );
 }
