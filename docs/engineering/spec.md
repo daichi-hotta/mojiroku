@@ -125,7 +125,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 |---|---|---|
 | 改名 | **クラスタ全体**（S1 の表示名を「田中」に） | `rename_speaker` |
 | **訂正** | **発言 1 件**（この発言だけ S2 → S1） | `set_segment_speaker` |
-| **別の人にする** | **発言 1 件**を新しい話者へ（S2 → 新規 S3。話者行の作成・移動・要約 stale を 1 トランザクション） | `set_segment_new_speaker` |
+| **別の人にする** | **発言 1 件**を新しい話者へ（S2 → 新規 S3。話者行の作成・移動・要約 stale を 1 トランザクション。会議では「相手N」。声紋・紐づけに残る id は使わない。その話者の発言が 1 行だけなら出さない） | `set_segment_new_speaker` |
 
 訂正は `segments.speaker_id` を 1 行だけ更新する。対象は `(recording_id, idx)` で指す。
 `idx` は `insert_segments` が `enumerate()` で採番した連番で、`Segment.idx` として API 境界に出る。

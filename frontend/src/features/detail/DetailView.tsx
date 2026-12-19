@@ -1377,9 +1377,16 @@ export function DetailView({ id }: { id: string }) {
                     {speakerName(sp.id, speakers, lang)}
                   </MenuItem>
                 ))}
-                <MenuItem onClick={() => void fixSegmentToNewSpeaker(fixingSeg.idx)}>
-                  {t.composite.fixSpeakerToNew}
-                </MenuItem>
+                {/* その話者の発言がこの 1 行だけなら出さない。移すと発言ゼロの話者が残り、
+                    消す操作も無いので、押すたびに空のチップが増えてしまう。 */}
+                {(fixingSeg.speaker_id === null ||
+                  (detail?.transcript.segments ?? []).some(
+                    (x) => x.idx !== fixingSeg.idx && x.speaker_id === fixingSeg.speaker_id,
+                  )) && (
+                  <MenuItem onClick={() => void fixSegmentToNewSpeaker(fixingSeg.idx)}>
+                    {t.composite.fixSpeakerToNew}
+                  </MenuItem>
+                )}
                 <MenuItem
                   onClick={() => void fixSegmentSpeaker(fixingSeg.idx, null)}
                   hint={fixingSeg.speaker_id === null ? "✓" : undefined}

@@ -1021,6 +1021,60 @@ mod tests {
     }
 
     #[test]
+    fn set_segment_new_speaker_skips_ids_left_in_voiceprints_and_links() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_speaker_embeddings("r1", &[emb("S3", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.add_library_speaker("P1", "Daichi").unwrap();
+        s.link_speaker("r1", "S4", "P1", 1.0).unwrap();
+        // 文字起こし直しでは声紋と紐づけが残る。その id を再利用しない。
+        s.replace_transcript("r1", &transcript_with_speakers(), &speakers())
+            .unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!(sp.id, "S5");
+    }
+
+    #[test]
+    fn set_segment_new_speaker_labels_meeting_guests_after_existing_ones() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let mut r = rec("m1");
+        r.source_type = SourceType::Live;
+        let sps = vec![
+            Speaker {
+                id: crate::merge::SELF_SPEAKER_ID.into(),
+                label: "You".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S1".into(),
+                label: "Guest 1".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S2".into(),
+                label: "Guest 2".into(),
+                display_name: None,
+            },
+        ];
+        s.save_recording(&r, &transcript_with_speakers(), &sps)
+            .unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("m1", 1, crate::lang::Lang::En)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "Guest 3"));
+        let sp = s
+            .set_segment_new_speaker("m1", 0, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "相手4"));
+    }
+
+    #[test]
     fn rename_speaker_persists_and_resets() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())

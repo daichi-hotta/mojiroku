@@ -254,8 +254,8 @@ impl SqliteStore {
 
     /// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
     ///
-    /// 新しい話者行（id は既存の `S<n>` の最大 + 1、ラベルは `lang` の既定ラベル、
-    /// 表示名なし）を作り、発言をその話者へ移し、既存要約を stale にする。
+    /// 新しい話者行（id は既存の `S<n>` の最大 + 1、ラベルは `lang` の既定ラベル。
+    /// 会議では既存の相手の次の「相手N」/「Guest N」。表示名なし）を作り、発言をその話者へ移し、既存要約を stale にする。
     /// すべて 1 トランザクションで行い、対象の発言が無ければ何も作らない。
     /// 作った話者を返す（UI は再取得せずに話者チップへ足す）。
     pub fn set_segment_new_speaker(
@@ -279,13 +279,19 @@ impl SqliteStore {
         }
 
         // 話者行の無い id が発言側に残っていることもあるので、両方の表から採番する。
+        // 声紋とライブラリ紐づけの表も見る。`replace_transcript` はこれらを消さないので、
+        // そこに残る id を再利用すると、新しい話者が以前の別人の声紋と紐づけを引き継いでしまう。
         let mut next = 1u32;
         {
             let mut stmt = tx.prepare(
                 "SELECT speaker_id FROM speakers WHERE recording_id = ?1
                  UNION
                  SELECT speaker_id FROM segments
-                  WHERE recording_id = ?1 AND speaker_id IS NOT NULL",
+                  WHERE recording_id = ?1 AND speaker_id IS NOT NULL
+                 UNION
+                 SELECT speaker_id FROM speaker_embeddings WHERE recording_id = ?1
+                 UNION
+                 SELECT speaker_id FROM speaker_matches WHERE recording_id = ?1",
             )?;
             let ids = stmt.query_map(params![recording_id], |r| r.get::<_, String>(0))?;
             for id in ids {
@@ -294,11 +300,26 @@ impl SqliteStore {
                 }
             }
         }
-        let speaker = Speaker {
+        let mut speaker = Speaker {
             id: format!("S{next}"),
             label: crate::lang::default_speaker_label(next, lang),
             display_name: None,
         };
+        // 会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も
+        // 既存の相手の次の番号にする（en の "Speaker N" は通常録音の既定ラベルと紛れる）。
+        let source: String = tx.query_row(
+            "SELECT source_type FROM recordings WHERE id = ?1",
+            params![recording_id],
+            |r| r.get(0),
+        )?;
+        if source_type_from_str(&source) == SourceType::Live {
+            let guests: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM speakers WHERE recording_id = ?1 AND speaker_id <> ?2",
+                params![recording_id, crate::merge::SELF_SPEAKER_ID],
+                |r| r.get(0),
+            )?;
+            speaker = crate::merge::guest_speaker(speaker, guests as usize, lang);
+        }
 
         tx.execute(
             "INSERT INTO speakers (recording_id, speaker_id, label, display_name)

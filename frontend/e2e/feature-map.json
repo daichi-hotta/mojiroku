@@ -782,7 +782,7 @@
       "action": "Give one transcript line its own new speaker",
       "steps": [
         {
-          "click": "main >> li:has-text(\"QA can run\") >> role=button"
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
         },
         {
           "click": "role=dialog >> role=button[name=\"Someone else\"]"
@@ -792,7 +792,7 @@
         "set_segment_new_speaker"
       ],
       "expect": [
-        "main >> li:has-text(\"QA can run\") >> text=\"Speaker 3\""
+        "main >> li:has-text(\"Then we ship\") >> text=\"Speaker 3\""
       ]
     },
     {
