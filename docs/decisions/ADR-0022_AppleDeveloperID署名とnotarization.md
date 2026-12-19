@@ -42,6 +42,9 @@ designated requirement (DR) により TCC 許可が更新を跨いで永続 — 
 **リリース CI（release.yml）で Developer ID Application 署名 + hardened runtime + notarization を行い、
 署名済み .dmg / .app.tar.gz を配布する。**
 
+（2026-12 追記）同じ署名と公証は develop への push ごとに `signed.yml` でも行い、配布前の .dmg を
+確かめる。鍵は GitHub の環境 `signing`（develop と main だけが使える）に置く。詳細は末尾の追記。
+
 1. **署名は CI の env 駆動のみ**。`tauri.conf.json` に `signingIdentity` は書かない
    （ローカル `just build` は従来どおり無署名で通る）。conf には `hardenedRuntime: true` と
    `entitlements: "entitlements.plist"` のみ宣言。
@@ -65,8 +68,9 @@ designated requirement (DR) により TCC 許可が更新を跨いで永続 — 
   移行時だけ、マイク・画面収録の再許可が一度求められる**（updater の動作自体は不変）。
 - コスト: $99/年。CI 所要時間 +5〜15分（notarytool。遅延日対策に timeout-minutes: 150）。
 - 管理物が増える: Developer ID 証明書（5年）/ .p12 とパスワード / App Store Connect API キー（.p8）/
-  GitHub secrets 6 個（APPLE_CERTIFICATE / APPLE_CERTIFICATE_PASSWORD / APPLE_SIGNING_IDENTITY /
-  APPLE_API_ISSUER / APPLE_API_KEY / APPLE_API_KEY_CONTENT）。開発用 Apple Development 証明書は
+  GitHub secrets 6 個（2026-12 から環境 `signing` の MOJIROKU_APPLE_CERTIFICATE /
+  MOJIROKU_APPLE_CERTIFICATE_PASSWORD / MOJIROKU_APPLE_SIGNING_IDENTITY / MOJIROKU_APPLE_API_ISSUER /
+  MOJIROKU_APPLE_API_KEY / MOJIROKU_APPLE_API_KEY_CONTENT。以前はリポジトリの APPLE_* だった）。開発用 Apple Development 証明書は
   1年失効（失効時は再作成 + TCC 一回再許可）。
 - 実機検証（2026-07-03, macOS 26.5, CI dry-run ビルドで実施済み）:
   - ✅ hardened runtime 下の ScreenCaptureKit（会議モード・デュアルトラック文字起こし。/usr/lib/swift rpath 解決も成立）
@@ -81,3 +85,14 @@ designated requirement (DR) により TCC 許可が更新を跨いで永続 — 
     /Applications に置いて起動すると、translocation（読み取り専用ランダムパス実行）が発動し
     **updater が自己置換できず失敗する**。実ユーザーは Finder ドラッグ（translocation 不発動）か
     updater 経由（quarantine なし）なので影響なし。検証では `xattr -dr com.apple.quarantine` で解除する。
+
+## 追記（2026-12-18、Issue #176）
+
+- 署名の鍵は GitHub の環境 `signing` に移した。この環境は `develop` と `main` のブランチだけが使えるので、
+  PR のワークフローからは読めない。secret の名前は `MOJIROKU_APPLE_*` で、ワークフローが Tauri に渡すときに
+  Tauri が読む `APPLE_*` の名前へ付け替える。リポジトリの `APPLE_*` は v0.8.0 のリリース後に削除してよい。
+- `.github/workflows/signed.yml` が develop への push ごとに、リリースと同じ署名・公証をした .dmg を作り、
+  インストールと起動まで確かめる。ビルドは鍵なしのジョブで行い、鍵を持つ署名ジョブはビルドのコードを
+  実行しない。`release.yml` はまだビルドと署名が 1 つのジョブにある（分けるのは今後の課題）。
+- 規約の更新に注意: Apple が Developer Program の規約を更新すると、同意するまで公証が HTTP 403
+  （required agreement missing or expired）で止まる。同意から反映まで 40 分ほどかかった。

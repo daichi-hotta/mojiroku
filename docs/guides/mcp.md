@@ -143,7 +143,7 @@ npx wrangler deploy                          # mcp.mojiroku.com に配信
 
 - 登録できるクライアントは claude.ai のコールバック（`https://claude.ai/api/mcp/auth_callback` と
   `https://claude.com/api/mcp/auth_callback`）を送り先に持つものだけ。
-- パスフレーズの試行は全体で 1 時間 10 回まで。超えると 1 時間は正しいパスフレーズでも 429 になる。
+- パスフレーズの試行は全体で 1 時間 10 回まで。超えると、最初の試行から 1 時間の窓が明けるまでは正しいパスフレーズでも 429 になる。
 
 疎通の目安（配管が生きているか）:
 

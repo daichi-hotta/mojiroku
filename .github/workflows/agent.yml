@@ -21,7 +21,8 @@
 #
 # Limits that hold whatever Claude does: after each run, scripts/agent/check_diff.py compares the
 # branch with develop against the protected paths and the size limit in scripts/agent/policy.json,
-# and a PR from the branch into anything but develop is closed. Either blocks the issue.
+# and a PR from the branch into anything but develop is closed. Either blocks the issue. Both files
+# come from the develop commit the job started on, not the working tree Claude changed.
 #
 # One agent at a time: implement and fix share a concurrency group. GitHub keeps only one waiting
 # run per group, so if a third run queues, the older waiting one is cancelled. Remove and add
@@ -178,6 +179,11 @@ jobs:
         with:
           ref: develop
           fetch-depth: 0
+      - name: Remember which develop commit the policy checker comes from
+        id: policy
+        # Claude edits and checks out the agent branch in this checkout. The check after the run
+        # takes check_diff.py and policy.json from this commit, which nothing in the run can change.
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Stop if the branch already exists
         id: fresh
         run: |
@@ -227,6 +233,8 @@ jobs:
             --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(cargo fmt:*),Bash(cargo clippy:*),Bash(cargo test:*),Bash(cargo build:*),Bash(cargo check:*),Bash(bash scripts/ci/check-pitfalls.sh),Bash(python3 -m unittest:*),Bash(npm --prefix frontend run build),Bash(npm --prefix frontend test:*),Bash(npm --prefix frontend run e2e:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git checkout -b ${{ env.BRANCH }}),Bash(git push -u origin ${{ env.BRANCH }}),Bash(gh pr create --base develop --head ${{ env.BRANCH }} --body-file ${{ runner.temp }}/pr.md --title:*)"
       - name: Check the result and report on the issue
         if: always() && steps.fresh.outcome == 'success'
+        env:
+          POLICY_SHA: ${{ steps.policy.outputs.sha }}
         run: |
           set -euo pipefail
           run_url="${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}"
@@ -249,7 +257,9 @@ jobs:
             block "$reason"
           fi
           git fetch -q origin develop "$BRANCH"
-          if ! found=$(python3 scripts/agent/check_diff.py origin/develop "origin/$BRANCH"); then
+          tools=$(mktemp -d)
+          git archive "$POLICY_SHA" scripts/agent | tar -x -C "$tools"
+          if ! found=$(python3 "$tools/scripts/agent/check_diff.py" origin/develop "origin/$BRANCH"); then
             block "$pr breaks scripts/agent/policy.json:
           $found"
           fi
@@ -282,6 +292,11 @@ jobs:
         with:
           ref: develop
           fetch-depth: 0
+      - name: Remember which develop commit the policy checker comes from
+        id: policy
+        # Claude edits and checks out the agent branch in this checkout. The check after the run
+        # takes check_diff.py and policy.json from this commit, which nothing in the run can change.
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Collect the failed job logs
         env:
           RUN_ID: ${{ github.event.workflow_run.id }}
@@ -339,6 +354,7 @@ jobs:
         if: always() && steps.current.outputs.current == 'true'
         env:
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
+          POLICY_SHA: ${{ steps.policy.outputs.sha }}
         run: |
           set -euo pipefail
           block() {
@@ -353,7 +369,9 @@ jobs:
             [ -s "$RUNNER_TEMP/blocked.md" ] && reason=$(cat "$RUNNER_TEMP/blocked.md")
             block "$reason"
           fi
-          if ! found=$(python3 scripts/agent/check_diff.py origin/develop "origin/$BRANCH"); then
+          tools=$(mktemp -d)
+          git archive "$POLICY_SHA" scripts/agent | tar -x -C "$tools"
+          if ! found=$(python3 "$tools/scripts/agent/check_diff.py" origin/develop "origin/$BRANCH"); then
             block "The fix breaks scripts/agent/policy.json:
           $found"
           fi
