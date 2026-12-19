@@ -194,6 +194,15 @@ export function createHandlers(): Record<string, Handler> {
     },
     // Speakers
     set_segment_speaker: () => true,
+    set_segment_new_speaker: (a) => {
+      const d = find(a.recordingId);
+      const n = (d?.speakers.length ?? 0) + 1;
+      const speaker = { id: `S${n}`, label: `Speaker ${n}`, display_name: null };
+      d?.speakers.push(speaker);
+      const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
+      if (seg) seg.speaker_id = speaker.id;
+      return speaker;
+    },
     rename_speaker: (a) => {
       const d = find(a.recordingId);
       const s = d?.speakers.find((x) => x.id === a.speakerId);

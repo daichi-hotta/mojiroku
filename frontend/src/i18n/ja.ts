@@ -278,6 +278,7 @@ const ja = {
     playFromHere: "ここから再生",
     fixSpeakerHeading: "この発言の話者",
     fixSpeakerToUnknown: "話者不明に戻す",
+    fixSpeakerToNew: "別の人にする",
     speakerFixed: "話者を訂正しました",
     speakerUnchanged: "すでにその話者です",
     valueProps: {

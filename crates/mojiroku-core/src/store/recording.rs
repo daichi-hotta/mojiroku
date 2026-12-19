@@ -252,6 +252,71 @@ impl SqliteStore {
         Ok(true)
     }
 
+    /// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+    ///
+    /// 新しい話者行（id は既存の `S<n>` の最大 + 1、ラベルは `lang` の既定ラベル、
+    /// 表示名なし）を作り、発言をその話者へ移し、既存要約を stale にする。
+    /// すべて 1 トランザクションで行い、対象の発言が無ければ何も作らない。
+    /// 作った話者を返す（UI は再取得せずに話者チップへ足す）。
+    pub fn set_segment_new_speaker(
+        &self,
+        recording_id: &str,
+        idx: u32,
+        lang: crate::lang::Lang,
+    ) -> Result<Speaker> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+
+        let found: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM segments WHERE recording_id = ?1 AND idx = ?2",
+            params![recording_id, idx],
+            |r| r.get(0),
+        )?;
+        if found == 0 {
+            return Err(crate::error::CoreError::Db(
+                "error.segment.not_found".to_string(),
+            ));
+        }
+
+        // 話者行の無い id が発言側に残っていることもあるので、両方の表から採番する。
+        let mut next = 1u32;
+        {
+            let mut stmt = tx.prepare(
+                "SELECT speaker_id FROM speakers WHERE recording_id = ?1
+                 UNION
+                 SELECT speaker_id FROM segments
+                  WHERE recording_id = ?1 AND speaker_id IS NOT NULL",
+            )?;
+            let ids = stmt.query_map(params![recording_id], |r| r.get::<_, String>(0))?;
+            for id in ids {
+                if let Some(n) = id?.strip_prefix('S').and_then(|n| n.parse::<u32>().ok()) {
+                    next = next.max(n + 1);
+                }
+            }
+        }
+        let speaker = Speaker {
+            id: format!("S{next}"),
+            label: crate::lang::default_speaker_label(next, lang),
+            display_name: None,
+        };
+
+        tx.execute(
+            "INSERT INTO speakers (recording_id, speaker_id, label, display_name)
+             VALUES (?1, ?2, ?3, NULL)",
+            params![recording_id, speaker.id, speaker.label],
+        )?;
+        tx.execute(
+            "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
+            params![recording_id, idx, speaker.id],
+        )?;
+        tx.execute(
+            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
+            params![recording_id],
+        )?;
+        tx.commit()?;
+        Ok(speaker)
+    }
+
     /// 後付け（再）話者分離の結果で話者割当を差し替える（ベスト努力引き継ぎ・ADR-0024）。
     /// `transcript` は既存本文に新 diarization を `merge::assign_speakers` した後のもの（text 不変・
     /// speaker_id のみ変化）。`remap` は新 speaker_id → 引き継ぐ display_name（声紋 cosine で新旧一致した改名）。

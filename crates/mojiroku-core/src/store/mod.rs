@@ -958,6 +958,69 @@ mod tests {
     }
 
     #[test]
+    fn set_segment_new_speaker_creates_speaker_and_moves_one_segment() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!(sp.id, "S3");
+        assert_eq!(sp.label, "話者3");
+        assert!(sp.display_name.is_none());
+
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        let got: Vec<_> = d
+            .transcript
+            .segments
+            .iter()
+            .map(|x| x.speaker_id.clone())
+            .collect();
+        assert_eq!(
+            got,
+            vec![Some("S1".into()), Some("S3".into()), Some("S1".into())]
+        );
+        assert!(d
+            .speakers
+            .iter()
+            .any(|x| x.id == "S3" && x.label == "話者3"));
+        assert!(d.summaries[0].stale);
+
+        // 名前を付けられる。続けて作ると次の番号になる。
+        s.rename_speaker("r1", "S3", Some("佐藤")).unwrap();
+        let sp2 = s
+            .set_segment_new_speaker("r1", 0, crate::lang::Lang::En)
+            .unwrap();
+        assert_eq!((sp2.id.as_str(), sp2.label.as_str()), ("S4", "Speaker 4"));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        let s3 = d.speakers.iter().find(|x| x.id == "S3").unwrap();
+        assert_eq!(s3.display_name.as_deref(), Some("佐藤"));
+    }
+
+    #[test]
+    fn set_segment_new_speaker_rejects_missing_segment_without_side_effects() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+
+        let e = s
+            .set_segment_new_speaker("r1", 999, crate::lang::Lang::Ja)
+            .unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.not_found"));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(d.speakers.is_empty());
+        assert!(!d.summaries[0].stale);
+
+        // 話者ゼロの録音でも S1 から作れる。
+        let sp = s
+            .set_segment_new_speaker("r1", 0, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!(sp.id, "S1");
+    }
+
+    #[test]
     fn rename_speaker_persists_and_resets() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())

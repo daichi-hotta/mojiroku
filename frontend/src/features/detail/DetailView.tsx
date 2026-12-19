@@ -19,6 +19,7 @@ import {
   transcribeRecording,
   useJobUpdate,
   setSegmentSpeaker,
+  setSegmentNewSpeaker,
 } from "@/lib/tauri";
 import { MOCK_PREVIEW } from "@/lib/mockData";
 import { translateError, useI18n } from "@/i18n";
@@ -31,6 +32,7 @@ import {
   type RecordingDetail,
   type Summary,
   type Segment,
+  type Speaker,
   formatTimestamp,
   speakerChipStyle,
   speakerName,
@@ -558,6 +560,36 @@ export function DetailView({ id }: { id: string }) {
               ),
             },
             // 要約はコア側で stale が立つので、こちらでも印を合わせる。
+            summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
+          }
+        : prev,
+    );
+    toast(t.composite.speakerFixed, "success");
+  };
+
+  // 「別の人にする」（Issue #226）。コアが新しい話者を作って発言を移し、要約を stale にする。
+  // 戻ってきた話者を無名のチップとして足す（改名は他の話者と同じ操作でできる）。
+  const fixSegmentToNewSpeaker = async (segIdx: number) => {
+    setFixingSeg(null);
+    if (!detail || detail.recording.id !== id) return;
+    let created: Speaker;
+    try {
+      created = await setSegmentNewSpeaker(id, segIdx);
+    } catch (e) {
+      toast(translateError(e, t), "error");
+      return;
+    }
+    setDetail((prev) =>
+      prev && prev.recording.id === id
+        ? {
+            ...prev,
+            speakers: [...(prev.speakers ?? []), created],
+            transcript: {
+              ...prev.transcript,
+              segments: prev.transcript.segments.map((x) =>
+                x.idx === segIdx ? { ...x, speaker_id: created.id } : x,
+              ),
+            },
             summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
           }
         : prev,
@@ -1345,6 +1377,9 @@ export function DetailView({ id }: { id: string }) {
                     {speakerName(sp.id, speakers, lang)}
                   </MenuItem>
                 ))}
+                <MenuItem onClick={() => void fixSegmentToNewSpeaker(fixingSeg.idx)}>
+                  {t.composite.fixSpeakerToNew}
+                </MenuItem>
                 <MenuItem
                   onClick={() => void fixSegmentSpeaker(fixingSeg.idx, null)}
                   hint={fixingSeg.speaker_id === null ? "✓" : undefined}

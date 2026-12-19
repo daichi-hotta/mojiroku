@@ -275,6 +275,7 @@ const en: Dict = {
     playFromHere: "Play from here",
     fixSpeakerHeading: "Speaker for this line",
     fixSpeakerToUnknown: "Set to unknown",
+    fixSpeakerToNew: "Someone else",
     speakerFixed: "Speaker corrected",
     speakerUnchanged: "Already set to that speaker",
     valueProps: {
