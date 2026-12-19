@@ -312,8 +312,8 @@ jobs:
       - name: Stop if the branch moved or the issue was blocked since the gate decided
         id: current
         # The job may have waited behind another agent job. A newer commit (a person's push, or an
-        # earlier fix run) gets its own CI result and review. CI and the review can both start a
-        # fix run for one commit; the first one handles both and may have blocked the issue.
+        # earlier fix run) gets its own CI result and review. A re-run of CI or of the review can
+        # send the same commit to the fix job again; only the first fix run for a commit works.
         env:
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -374,9 +374,14 @@ jobs:
           if [ -s "$out" ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"
           else
-            # The failed CI run was re-run and passed, or the review was rewritten for a newer commit.
-            echo "No failed CI job or open review finding is left for $SHA; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            # The gate saw a failure or a finding on this commit, but none is left to read (a re-run
+            # passed, or the findings were resolved by hand). Ending green would leave the PR stuck
+            # with nobody told, so a person looks.
             echo "found=false" >> "$GITHUB_OUTPUT"
+            gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
+            gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
+              -f body="**Agent: blocked.** $REASON on \`$BRANCH\`, but the fix run found no failed CI job log or open review finding for ${SHA:0:7} to work from ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})). A person needs to look." > /dev/null
+            echo "Blocked: nothing to fix was found for $SHA." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Switch to the agent branch and count the attempt
         id: switch
@@ -446,6 +451,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

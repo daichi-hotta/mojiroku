@@ -58,7 +58,7 @@ class Lookups:
         sep = "&" if "?" in path else "?"
         while True:
             batch = self._api(f"{path}{sep}per_page=100&page={page}")
-            items = batch.get("check_runs", []) if isinstance(batch, dict) else batch
+            items = (batch.get("check_runs") or batch.get("workflow_runs") or []) if isinstance(batch, dict) else batch
             found += items
             if len(items) < 100:
                 return found
@@ -72,6 +72,9 @@ class Lookups:
 
     def thumbs_up(self, number: int) -> list[dict]:
         return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
+
+    def workflow_runs(self, sha: str) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/actions/runs?head_sha={sha}&event=pull_request")
 
 
 def fix_mark(sha: str) -> str:
@@ -162,15 +165,51 @@ def issue_problem(issue: dict) -> str | None:
     return None
 
 
-def fix_or_block(look: Lookups, number: int, why: str, sha: str) -> dict:
-    """CI failures and review findings share one budget of fix attempts per implement run."""
-    comments = look.comments(number)
-    if sha and fix_started(comments, sha):
-        return result("none", f"a fix run for {sha[:7]} already started", number)
-    done = fix_attempts(comments)
-    if done >= POLICY["max_fix_attempts"]:
-        return result("block", f"{why} after {done} fix attempts", number, done)
-    return result("fix", why, number, done + 1)
+def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
+    """Decide once both CI and the Claude review have finished on the commit of this run.
+
+    Whichever finishes first only refreshes the merge gate's table. The second one sees both
+    results, so one fix run gets the failed CI logs and the open findings together. CI failures
+    and review findings share one budget of fix attempts per implement run.
+    """
+    name, sha = run.get("name"), run.get("head_sha") or ""
+    latest = {name: run}
+    for other in look.workflow_runs(sha):
+        if other.get("head_branch") == run.get("head_branch") and other.get("event") == "pull_request" \
+                and other.get("name") in ("CI", "Claude Code Review") and other.get("name") != name:
+            if other["name"] not in latest or other["run_number"] > latest[other["name"]]["run_number"]:
+                latest[other["name"]] = other
+    ci, review = latest.get("CI"), latest.get("Claude Code Review")
+    if not ci or not review or ci.get("status") != "completed" or review.get("status") != "completed":
+        return result("merge", f"{name} finished; the other check on {sha[:7]} is still running", number)
+    prs = [p["number"] for p in run.get("pull_requests") or [] if (p.get("head") or {}).get("sha") == sha]
+    comments = look.comments(prs[0]) if prs else []
+    causes = []
+    if ci.get("conclusion") == "failure":
+        causes.append("CI failed")
+    if review.get("conclusion") == "success" and review_findings_open(comments, sha):
+        causes.append("the Claude review left findings")
+    if causes:
+        why = " and ".join(causes)
+        why = why[0].upper() + why[1:]
+        marks = look.comments(number)
+        if fix_started(marks, sha):
+            return result("merge", f"a fix run for {sha[:7]} already started", number)
+        done = fix_attempts(marks)
+        if done >= POLICY["max_fix_attempts"]:
+            return result("block", f"{why} after {done} fix attempts", number, done)
+        return result("fix", why, number, done + 1)
+    summary = review_summary(comments)
+    if (ci.get("conclusion") == "success" and review.get("conclusion") == "success" and prs
+            and summary is not None and f"Commit `{sha[:7]}`" in summary["body"]
+            and not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"]
+                        for t in look.thumbs_up(prs[0]))):
+        # No finding, but no 👍 either. A fix run cannot change what withholds it, and the merge
+        # gate would wait for a 👍 that never comes, so a person is told.
+        return result("block", "The Claude review found nothing in the code but gave no 👍: it left "
+                      "writing notes, had blocked tool calls or a failed writing check (see its summary), "
+                      "or could not add the 👍, in which case re-run the review", number)
+    return result("merge", f"{name} ended {run.get('conclusion')} on the agent's PR", number)
 
 
 def decide(event_name: str, event: dict, look: Lookups) -> dict:
@@ -204,44 +243,15 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
         if run.get("event") != "pull_request":
             return result("none", f"{name} {run.get('event')} run")
         number = int(match.group(1))
-        if conclusion == "success" and name != "CI":
-            # The review job succeeds even when it lists findings. Open findings on the PR's head
-            # commit go to the fix job, like a CI failure; anything else goes to the merge gate.
-            if problem := issue_problem(look.issue(number)):
-                return result("none", problem, number)
-            sha = run.get("head_sha") or ""
-            prs = [p for p in run.get("pull_requests") or [] if (p.get("head") or {}).get("sha") == sha]
-            if sha and prs:
-                pr = prs[0]["number"]
-                comments = look.comments(pr)
-                if review_findings_open(comments, sha):
-                    return fix_or_block(look, number, "The Claude review left findings", sha)
-                summary = review_summary(comments)
-                if (summary is not None and f"Commit `{sha[:7]}`" in summary["body"]
-                        and not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"]
-                                    for t in look.thumbs_up(pr))):
-                    # No finding, but no 👍 either: writing notes on the PR text or commit messages,
-                    # blocked tool calls, or a failed writing check. A fix run cannot change those,
-                    # and the merge gate would wait for a 👍 that never comes, so a person is told.
-                    return result("block", "The Claude review withheld its 👍 without a code finding "
-                                  "(writing notes, blocked tool calls or a failed writing check)", number)
-            return result("merge", f"{name} passed on the agent's PR", number)
-        if conclusion == "success":
-            # CI passed; merge_gate.py checks CI and the review together (Issue #174).
-            if problem := issue_problem(look.issue(number)):
-                return result("none", problem, number)
-            return result("merge", f"{name} passed on the agent's PR", number)
-        if name != "CI":
-            # A review that failed or timed out still updates the PR's table, so it does not
-            # keep saying "waiting"; the gate turns the review row into a fail.
-            if conclusion in ("failure", "timed_out") and not issue_problem(look.issue(number)):
-                return result("merge", f"{name} ended {conclusion}; report it", number)
+        if name == "CI" and conclusion not in ("success", "failure"):
             return result("none", f"{name} ended {conclusion}", number)
-        if conclusion != "failure":
+        if name != "CI" and conclusion not in ("success", "failure", "timed_out"):
             return result("none", f"{name} ended {conclusion}", number)
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
-        return fix_or_block(look, number, "CI failed", run.get("head_sha") or "")
+        # A review that failed or timed out still goes on: it may be the second check to finish,
+        # and the CI failure it waited for still needs a fix. The gate shows the review as failed.
+        return after_ci_and_review(look, number, run)
 
     if event_name == "workflow_dispatch":
         inputs = event.get("inputs", {})

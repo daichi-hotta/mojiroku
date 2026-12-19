@@ -11,13 +11,16 @@ REPO = {"full_name": "daichi-hotta/mojiroku"}
 
 
 class FakeLookups:
-    def __init__(self, permissions=None, issues=None, attempts=0, pr_comments=None, thumbs=None, extra=()):
+    def __init__(self, permissions=None, issues=None, attempts=0, pr_comments=None, thumbs=None, extra=(),
+                 runs=None):
         self.permissions = permissions or {}
         self.issues = issues or {}
         self.attempts = attempts
         self.pr_comments = pr_comments or {}
         self.thumbs = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T07:00:01Z"}] if thumbs is None else thumbs
         self.extra = list(extra)
+        # By default the other check on the commit already finished green.
+        self.runs = [other_run("CI"), other_run("Claude Code Review")] if runs is None else runs
 
     @property
     def marks(self):
@@ -34,6 +37,14 @@ class FakeLookups:
 
     def thumbs_up(self, number):
         return self.thumbs
+
+    def workflow_runs(self, sha):
+        return self.runs
+
+
+def other_run(name, status="completed", conclusion="success", run_number=1, branch="agent/issue-7"):
+    return {"name": name, "status": status, "conclusion": conclusion, "run_number": run_number,
+            "head_branch": branch, "event": "pull_request"}
 
 
 def bot(body, login="github-actions[bot]"):
@@ -53,7 +64,7 @@ def labeled(label="agent:auto", sender="daichi-hotta", **issue_args):
 
 def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO, name="CI",
            sha="abcdef0123456789", prs=()):
-    return {"workflow_run": {"name": name, "head_branch": branch, "conclusion": conclusion,
+    return {"workflow_run": {"name": name, "head_branch": branch, "conclusion": conclusion, "status": "completed",
                              "event": event, "head_repository": repo, "head_sha": sha,
                              "pull_requests": [{"number": n, "head": {"sha": sha}} for n in prs]},
             "repository": REPO}
@@ -165,11 +176,12 @@ class GateTest(unittest.TestCase):
         started = [bot(gate.fix_mark("abcdef0123456789"))]
         look = FakeLookups(issues={7: issue()}, attempts=2, pr_comments={9: [findings]}, extra=started)
         review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
-        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "none")
-        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "none")
+        # The merge job still runs, so the gate's table shows the new result.
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "merge")
         # The budget is spent, but the third run for this commit is still going: no block yet.
         look.attempts = 3
-        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "none")
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "merge")
         # A new implement run starts the count again.
         look.extra = started + [bot(gate.IMPLEMENT_MARK)]
         look.attempts = 0
@@ -178,12 +190,44 @@ class GateTest(unittest.TestCase):
         self.assertFalse(gate.fix_started(started, "1234567"))
         self.assertFalse(gate.fix_started([bot(gate.fix_mark("abcdef0123456789"), login="daichi-hotta")], "abcdef0123456789"))
 
+    def test_the_first_check_to_finish_waits_for_the_other(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        for runs in ([other_run("CI", status="in_progress", conclusion=None)], []):
+            look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]}, runs=runs)
+            got = gate.decide("workflow_run", review, look)
+            self.assertEqual(got["action"], "merge")
+            self.assertIn("still running", got["reason"])
+        # Only the newest run of the other check counts, and only on the same branch.
+        runs = [other_run("CI", conclusion="failure", run_number=1),
+                other_run("CI", status="in_progress", conclusion=None, run_number=2),
+                other_run("CI", run_number=3, branch="agent/issue-8")]
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]}, runs=runs)
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+
+    def test_one_fix_run_gets_both_a_ci_failure_and_review_findings(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]},
+                           runs=[other_run("Claude Code Review")])
+        got = gate.decide("workflow_run", ci_run(prs=(9,)), look)
+        self.assertEqual(got["action"], "fix")
+        self.assertEqual(got["reason"], "CI failed and the Claude review left findings")
+
+    def test_a_failed_review_that_finishes_last_still_starts_the_ci_fix(self):
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="failure")])
+        for conclusion in ("failure", "timed_out"):
+            review = ci_run(name="Claude Code Review", conclusion=conclusion, prs=(9,))
+            got = gate.decide("workflow_run", review, look)
+            self.assertEqual((got["action"], got["reason"]), ("fix", "CI failed"))
+        look.runs = [other_run("CI")]
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+
     def test_a_review_that_withholds_its_thumbs_up_without_findings_blocks(self):
         look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[])
         review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
         got = gate.decide("workflow_run", review, look)
         self.assertEqual(got["action"], "block")
-        self.assertIn("withheld", got["reason"])
+        self.assertIn("gave no 👍", got["reason"])
         old = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T06:00:00Z"}]
         look.thumbs = old
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
@@ -202,7 +246,7 @@ class GateTest(unittest.TestCase):
         review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "none")
 
-    def test_a_failed_review_updates_the_table_instead_of_the_fix_job(self):
+    def test_a_failed_review_after_green_ci_goes_to_the_merge_gate(self):
         look = FakeLookups(issues={7: issue()})
         for conclusion in ("failure", "timed_out"):
             got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion=conclusion), look)
