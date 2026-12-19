@@ -19,6 +19,19 @@ the screens against a fake backend.
 Screenshots of each step, the app's log, the transcript and the minutes are uploaded as the
 `app-e2e` artifact of the run.
 
+## Which PRs run which part
+
+The whole check takes about 28 minutes, so a PR runs only the part its changes can affect.
+`scripts/ci/app_e2e_scope.py` reads the files the PR changes and the job prints its choice in the
+run summary. Only steps are skipped, never the job, so the `macos` check is always reported.
+
+| Run | App E2E |
+|---|---|
+| Push to develop or main, manual run | Microphone and meeting |
+| PR touching `src-tauri/`, `crates/`, Cargo or root npm files, `eval/app/`, `scripts/ci/`, `scripts/build-sidecar.sh` or `ci.yml` | Microphone and meeting |
+| PR touching other files, such as `frontend/` | Microphone only (about 13 minutes less) |
+| PR changing only Markdown, `docs/`, `landing/`, `LICENSE` or `NOTICE` | None |
+
 ## Why the runner allows this
 
 Checked on `macos-26` (macOS 26.7, image of 2026-12) by a probe run on 2026-12-16:

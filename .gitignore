@@ -54,3 +54,4 @@ _notes/
 
 # plan-exec の作業台帳（セッションローカル）
 .plan-exec/
+__pycache__/
