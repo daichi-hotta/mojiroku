@@ -1,6 +1,7 @@
 ---
 import { getCopy } from "../copy";
 import LanguageSwitcher from "./LanguageSwitcher.astro";
+import Logo from "./Logo.astro";
 
 const { nav } = getCopy(Astro.currentLocale);
 
@@ -10,44 +11,20 @@ const home = Astro.currentLocale === "en" ? "/en/" : "/";
 const toHome = (href: string) => (href.startsWith("#") ? `${home}${href}` : href);
 ---
 
-<header
-  class="sticky top-0 z-50 border-b border-slate-800/60 bg-slate-950/70 backdrop-blur-md"
->
-  <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
-    <a href={home} class="flex items-center gap-2.5">
-      <img
-        src="/favicon.svg"
-        alt=""
-        width="28"
-        height="28"
-        class="rounded-lg"
-      />
-      <span class="font-mono text-sm font-medium tracking-tight text-slate-100"
-        >mojiroku</span
-      >
-    </a>
-
-    <nav class="hidden items-center gap-7 md:flex" aria-label={nav.ariaLabel}>
-      {
-        nav.links.map((l) => (
-          <a
-            href={toHome(l.href)}
-            class="text-sm text-slate-400 transition hover:text-slate-100"
-          >
-            {l.label}
-          </a>
-        ))
-      }
-    </nav>
-
-    <div class="flex items-center gap-5">
-      <LanguageSwitcher />
-      <a
-        href={nav.cta.href}
-        class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-950/40 transition hover:bg-indigo-500"
-      >
-        {nav.cta.label}
-      </a>
-    </div>
-  </div>
+<header class="wrap flex items-center justify-between gap-4 py-6">
+  <a href={home} class="flex items-center gap-2 text-ink">
+    <Logo />
+    <span class="font-logo text-lg leading-6 font-bold">mojiroku</span>
+  </a>
+  <nav class="flex items-center gap-6 text-[13px] leading-[18px] font-medium" aria-label={nav.ariaLabel}>
+    {
+      nav.links.map((l) => (
+        <a href={toHome(l.href)} class="hidden text-ink-muted transition hover:text-ink md:inline">
+          {l.label}
+        </a>
+      ))
+    }
+    <LanguageSwitcher class="hidden md:inline-flex" />
+    <a href={toHome(nav.cta.href)} class="btn btn-secondary">{nav.cta.label}</a>
+  </nav>
 </header>

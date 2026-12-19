@@ -1,0 +1,14 @@
+---
+// mojiroku のマーク（波形と文字の行）。色は glound（苔緑の地、粘土色の1本）。favicon.svg と同じ形。
+const { size = 28 } = Astro.props;
+---
+
+<svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" class="flex-none">
+  <rect width="120" height="120" rx="27" fill="#325A4C"></rect>
+  <rect x="29" y="48" width="8" height="24" rx="4" fill="#F7F3ED"></rect>
+  <rect x="42" y="40" width="8" height="40" rx="4" fill="#F7F3ED"></rect>
+  <rect x="55" y="46" width="8" height="28" rx="4" fill="#F7F3ED"></rect>
+  <rect x="70" y="44.5" width="21" height="7" rx="3.5" fill="#F7F3ED"></rect>
+  <rect x="70" y="56.5" width="21" height="7" rx="3.5" fill="#F7F3ED"></rect>
+  <rect x="70" y="68.5" width="13" height="7" rx="3.5" fill="#CF7D4C"></rect>
+</svg>

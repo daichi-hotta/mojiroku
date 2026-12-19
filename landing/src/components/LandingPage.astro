@@ -1,48 +1,31 @@
 ---
 // LP 全体（Layout 込み）。ja=/ と en=/en/ の両ページがこの1コンポーネントを共有し、
 // 文言は Astro.currentLocale → getCopy で解決する。
+// 並びは 2026-12 のホームページ案（Claude Design「案5」）: ヒーロー → アプリ画面 → 例 →
+// できること → データの扱い → 作った人より → よくある質問 → ダウンロード。
 import Layout from "../layouts/Layout.astro";
 import Header from "./Header.astro";
 import Hero from "./Hero.astro";
-import Problem from "./Problem.astro";
-import ValueProps from "./ValueProps.astro";
-import FeatureSection from "./FeatureSection.astro";
-import Mcp from "./Mcp.astro";
-import Comparison from "./Comparison.astro";
-import Privacy from "./Privacy.astro";
-import HowItWorks from "./HowItWorks.astro";
-import Pricing from "./Pricing.astro";
+import Example from "./Example.astro";
+import Features from "./Features.astro";
+import DataSection from "./DataSection.astro";
+import About from "./About.astro";
 import Faq from "./Faq.astro";
 import Download from "./Download.astro";
 import Footer from "./Footer.astro";
 import { getCopy } from "../copy";
 
-const { meta, features } = getCopy(Astro.currentLocale);
+const { meta } = getCopy(Astro.currentLocale);
 ---
 
 <Layout title={meta.title} description={meta.description}>
   <Header />
-  <main>
+  <main id="main">
     <Hero />
-    <Problem />
-    <ValueProps />
-
-    <div
-      class="mx-auto max-w-6xl space-y-24 px-6 py-12 sm:space-y-32 sm:py-16"
-    >
-      {
-        features.map((f, i) => (
-          <FeatureSection feature={f} reverse={i % 2 === 1} />
-        ))
-      }
-    </div>
-
-    <Comparison />
-    <Privacy />
-    <HowItWorks />
-    <Pricing />
-    {/* MCP（Claude 連携）は前面に出さない方針（2026-12-19）。機能の紹介としては残し、下の方に置く */}
-    <Mcp />
+    <Example />
+    <Features />
+    <DataSection />
+    <About />
     <Faq />
     <Download />
   </main>
