@@ -10,7 +10,7 @@ import {
   openInAi,
   summaryMarkdown,
   transcriptMarkdown,
-  transcriptPlain,
+  notesPlain,
   transcriptSrt,
   type AiProvider,
 } from "@/lib/share";
@@ -265,7 +265,7 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
                 <Row
                   label={t.detail.share.fmtText}
                   hint=".txt"
-                  onClick={() => doExport(close, transcriptPlain(detail, lang), "txt", t.detail.share.fmtText)}
+                  onClick={() => doExport(close, notesPlain(detail, lang), "txt", t.detail.share.fmtText)}
                 />
                 <Row
                   label={t.detail.share.fmtSrt}

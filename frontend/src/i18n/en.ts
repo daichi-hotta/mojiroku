@@ -275,7 +275,6 @@ const en: Dict = {
     clickToFixSpeaker: "Click to fix the speaker",
     playFromHere: "Play from here",
     fixSpeakerHeading: "Speaker for this line",
-    fixSpeakerToUnknown: "Set to unknown",
     speakerFixed: "Speaker corrected",
     speakerUnchanged: "Already set to that speaker",
     valueProps: {
@@ -326,6 +325,10 @@ const en: Dict = {
     page: {
       tabs: { minutes: "Minutes", transcript: "Transcript", translations: "Translation" },
       redo: "Redo",
+      redoing: "Redoing…",
+      creating: "Creating…",
+      redone: (name: string) => `${name} redone`,
+      created: (name: string) => `${name} created`,
       minutesMore: "You can also create decisions, to-dos, and the flow of the discussion.",
       minutesNone: "No minutes yet.",
       minutesNeedsTranscript: "You can create minutes once the recording is transcribed.",
@@ -335,7 +338,6 @@ const en: Dict = {
       alsoDiarize: "Separate speakers too",
       diarize: "Separate speakers",
       working: { transcribe: "Transcribing…", diarize: "Separating speakers…" } as Record<string, string>,
-      workingHint: "Processing continues if you leave this screen.",
       queuedTitle: "Waiting in line",
       queuedHint: "It starts when the previous job finishes.",
       stop: "Stop",

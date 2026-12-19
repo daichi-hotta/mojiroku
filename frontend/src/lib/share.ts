@@ -48,6 +48,17 @@ export function transcriptPlain(detail: RecordingDetail, lang: Lang): string {
     .join("\n");
 }
 
+/** テキストの書き出し: 題名、議事録（作ってある分すべて）、文字起こし。字幕だけは文字起こしのみ。 */
+export function notesPlain(detail: RecordingDetail, lang: Lang): string {
+  const r = detail.recording;
+  const parts: string[] = [r.title?.trim() || dicts[lang].output.fallbackTitle, ""];
+  for (const s of detail.summaries) {
+    parts.push(`■ ${templateLabel(s.template_id, lang)}`, s.content.trim(), "");
+  }
+  parts.push(`■ ${dicts[lang].output.transcriptHeading}`, transcriptPlain(detail, lang), "");
+  return parts.join("\n");
+}
+
 /** SRT 字幕。 */
 export function transcriptSrt(detail: RecordingDetail, lang: Lang): string {
   const ts = (ms: number) => {

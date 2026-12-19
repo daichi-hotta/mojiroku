@@ -278,7 +278,6 @@ const ja = {
     clickToFixSpeaker: "クリックで話者を訂正",
     playFromHere: "ここから再生",
     fixSpeakerHeading: "この発言の話者",
-    fixSpeakerToUnknown: "話者不明に戻す",
     speakerFixed: "話者を訂正しました",
     speakerUnchanged: "すでにその話者です",
     valueProps: {
@@ -323,6 +322,10 @@ const ja = {
     page: {
       tabs: { minutes: "議事録", transcript: "文字起こし", translations: "翻訳" },
       redo: "作り直す",
+      redoing: "作り直しています…",
+      creating: "作成しています…",
+      redone: (name: string) => `${name}を作り直しました`,
+      created: (name: string) => `${name}を作成しました`,
       minutesMore: "決まったこと・やること・話の流れも作れます。",
       minutesNone: "まだ議事録がありません。",
       minutesNeedsTranscript: "文字起こしが終わると、議事録を作れます。",
@@ -332,7 +335,6 @@ const ja = {
       alsoDiarize: "話者も分ける",
       diarize: "話者を分ける",
       working: { transcribe: "文字起こししています…", diarize: "話者を分けています…" } as Record<string, string>,
-      workingHint: "ほかの画面に移っても処理は続きます。",
       queuedTitle: "順番を待っています",
       queuedHint: "前の処理が終わると始まります。",
       stop: "やめる",

@@ -704,13 +704,13 @@
       "steps": [
         {
           "click": "main >> role=button[name=/^Redo/] >> nth=0"
-        },
-        {
-          "click": "role=dialog >> role=button[name=\"Regenerate\"]"
         }
       ],
       "commands": [
         "summarize"
+      ],
+      "expect": [
+        "text=Summary redone"
       ]
     },
     {

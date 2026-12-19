@@ -21,6 +21,8 @@ import {
   transcribeRecording,
   useJobUpdate,
   setSegmentSpeaker,
+  summarize,
+  useSummarizeProgress,
 } from "@/lib/tauri";
 import { MOCK_PREVIEW } from "@/lib/mockData";
 import { dicts, translateError, useI18n } from "@/i18n";
@@ -32,11 +34,12 @@ import {
   segmentAt,
   formatDuration,
   type Job,
+  type Progress,
+  type Settings,
   type RecordingDetail,
   type SavedLiveCaption,
   type Summary,
   type Segment,
-  formatTimestamp,
   speakerChipStyle,
   speakerName,
   TITLE_JOB_KIND,
@@ -44,9 +47,6 @@ import {
 import type { SavedLiveTranslation } from "@/lib/liveTranslation";
 import {
   ConfirmDialog,
-  MenuItem,
-  Modal,
-  ModalHeader,
   MoreMenu,
   Spinner,
   Toggle,
@@ -216,6 +216,12 @@ export function DetailView({ id }: { id: string }) {
   const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
   const [translateOn, setTranslateOn] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  // その場での作成・作り直し（ローカルのときだけ。確認ダイアログは出さない）。
+  const [generating, setGenerating] = useState<string | null>(null);
+  const [genProgress, setGenProgress] = useState<Progress | null>(null);
+  const currentId = useRef(id);
+  currentId.current = id;
+  useSummarizeProgress((p) => setGenProgress(p));
   const [presetTemplate, setPresetTemplate] = useState("minutes");
   const [askOpen, setAskOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -267,9 +273,72 @@ export function DetailView({ id }: { id: string }) {
     setModalOpen(true);
   };
 
+  // 議事録・要約を作る／作り直す。ローカルならその場で始めて見出しの横に進み具合を出す
+  // （作り直しても前の内容は残るので確認しない）。クラウドは文字起こしを外へ送るので、
+  // 送信先を見せて押してもらうダイアログ（TemplateModal）に回す。
+  const makeSummary = async (templateId: string) => {
+    if (processing || generating || !detail) return;
+    let engine: Settings["engine"] = "cloud";
+    try {
+      engine = (await getSettings()).engine;
+    } catch {
+      // 読めないときはクラウド扱い（黙って送らない）。
+    }
+    if (engine !== "local") {
+      openModal(templateId);
+      return;
+    }
+    const forId = id;
+    const label = t.detail.templateNames[templateId] ?? templateId;
+    const replacing = !!findSummary(detail.summaries, templateId);
+    setGenerating(templateId);
+    setGenProgress(null);
+    try {
+      const summary = await summarize(detail.transcript, forId, templateId);
+      if (currentId.current !== forId) return; // 別の録音へ移っていたら、この画面には貼らない
+      onCreated(summary);
+      toast(replacing ? t.detail.page.redone(label) : t.detail.page.created(label), "success");
+    } catch (e) {
+      if (currentId.current === forId) toast(translateError(e, t), "error");
+    } finally {
+      if (currentId.current === forId) {
+        setGenerating(null);
+        setGenProgress(null);
+      }
+    }
+  };
+
   // 発言単位の話者訂正（Issue #19）。チップを押すと、その発言だけ話者を選び直せる。
   // 改名（onRenamed）がクラスタ全体を変えるのに対し、こちらは 1 行だけを動かす。
   const [fixingSeg, setFixingSeg] = useState<Segment | null>(null);
+  // 小さなメニューを出す位置（本文の列の中の座標）。押した行の話者チップの真下。
+  const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const fixRef = useRef<HTMLDivElement>(null);
+  const openFix = useCallback((seg: Segment) => {
+    const box = contentRef.current;
+    const chip = box
+      ?.querySelector<HTMLElement>(`[data-seg-idx="${seg.idx}"]`)
+      ?.querySelector<HTMLElement>("button:not([data-seek])");
+    if (!box || !chip) return;
+    const b = box.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    setFixAt({ top: c.bottom - b.top + 4, left: c.left - b.left });
+    setFixingSeg(seg);
+  }, []);
+  useEffect(() => {
+    if (!fixingSeg) return;
+    const onDown = (e: MouseEvent) => {
+      if (fixRef.current && !fixRef.current.contains(e.target as Node)) setFixingSeg(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFixingSeg(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [fixingSeg]);
 
   // 本文/話者/音声を取り直す（ジョブ完了後の反映用。UI 状態＝タブ等はリセットしない）。
   const reloadDetail = useCallback(() => {
@@ -468,6 +537,8 @@ export function DetailView({ id }: { id: string }) {
     setTab("transcript");
     setTranslateOn(false);
     setModalOpen(false);
+    setGenerating(null);
+    setGenProgress(null);
     setAskOpen(false);
     setConfirmDel(false);
     setEditingTitle(false);
@@ -736,6 +807,14 @@ export function DetailView({ id }: { id: string }) {
     .filter(Boolean)
     .join(" · ");
   const page = t.detail.page;
+  // 作成中の一言（順番待ち・モデルのダウンロード中・生成中）。
+  const genLabel = (doing: string) => {
+    const tm = t.detail.templateModal;
+    if (genProgress?.stage === "queued") return tm.progressQueued;
+    if (genProgress?.stage === "download_llm" && genProgress.total)
+      return tm.progressDownload(Math.round((genProgress.done / genProgress.total) * 100));
+    return doing;
+  };
   const summaries = detail.summaries;
   // 議事録タブに並べる順（要約 → 議事録 → やること → それ以外）。
   const ORDER = ["summary", "minutes", "action_items"];
@@ -768,7 +847,7 @@ export function DetailView({ id }: { id: string }) {
       <div className="mt-1 text-[15px] font-semibold text-ink">
         {queued ? page.queuedTitle : page.working[jobKind]}
       </div>
-      <div className="text-[12px] text-muted">{queued ? page.queuedHint : page.workingHint}</div>
+      {queued && <div className="text-[12px] text-muted">{page.queuedHint}</div>}
       {jobDetail && <div className="font-mono text-[11px] text-dim tnum">{jobDetail}</div>}
       {pct != null && (
         <div className="mt-1 h-1 w-48 overflow-hidden rounded-full bg-border-2">
@@ -923,7 +1002,7 @@ export function DetailView({ id }: { id: string }) {
           if (playing && Date.now() > autoScrollUntil.current) setFollowing(false);
         }}
       >
-        <div className="mx-auto w-full max-w-[720px] px-6 pb-6">
+        <div ref={contentRef} className="relative mx-auto w-full max-w-[720px] px-6 pb-6">
           {/* タブ（議事録／文字起こし。会議中に翻訳したときだけ「翻訳」）。 */}
           <div className="sticky top-0 z-10 mb-4 flex items-center border-b border-line bg-bg pt-3">
             <TabButton active={tab === "minutes"} onClick={() => setTab("minutes")}>
@@ -1012,17 +1091,29 @@ export function DetailView({ id }: { id: string }) {
                         </span>
                       )}
                     </span>
-                    <button
-                      onClick={() => openModal(s.template_id)}
-                      disabled={!canSummarize}
-                      aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
-                      className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
-                    >
-                      <RefreshIcon size={13} />
-                      {page.redo}
-                    </button>
+                    {generating === s.template_id ? (
+                      <span role="status" className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-sub">
+                        <Spinner size={12} />
+                        {genLabel(page.redoing)}
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => void makeSummary(s.template_id)}
+                        disabled={!canSummarize || generating !== null}
+                        aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
+                        className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
+                      >
+                        <RefreshIcon size={13} />
+                        {page.redo}
+                      </button>
+                    )}
                   </div>
-                  <div className="text-[14px] leading-relaxed text-speech">
+                  <div
+                    className={cx(
+                      "text-[14px] leading-relaxed text-speech transition-opacity",
+                      generating === s.template_id && "opacity-50",
+                    )}
+                  >
                     <Markdown text={withoutLeadHeading(s.content, s.template_id)} />
                   </div>
                   {s.action_items.length > 0 && (
@@ -1051,13 +1142,21 @@ export function DetailView({ id }: { id: string }) {
                     <span className="text-[13px] text-sub">
                       {summaries.length > 0 ? page.minutesMore : page.minutesNone}
                     </span>
-                    <button
-                      onClick={() => openModal("minutes")}
-                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-white transition-[filter] hover:brightness-110"
-                    >
-                      <SparklesIcon size={14} />
-                      {t.detail.createMinutes}
-                    </button>
+                    {generating === "minutes" ? (
+                      <span role="status" className="inline-flex h-9 shrink-0 items-center gap-2 text-[13px] text-sub">
+                        <Spinner size={14} />
+                        {genLabel(page.creating)}
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => void makeSummary("minutes")}
+                        disabled={generating !== null}
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
+                      >
+                        <SparklesIcon size={14} />
+                        {t.detail.createMinutes}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   summaries.length === 0 && (
@@ -1142,7 +1241,7 @@ export function DetailView({ id }: { id: string }) {
                 translate={translateOn && MOCK_PREVIEW ? () => MOCK_TRANSLATION : undefined}
                 // 話者が 1 人も居ない録音（話者分離していない）では訂正の選択肢が無いので出さない。
                 // 処理中（話者の再検出など）は、ジョブ完了で上書きされる訂正を受け付けない（Issue #102）。
-                onSpeakerClick={speakers.length > 0 && !processing ? setFixingSeg : undefined}
+                onSpeakerClick={speakers.length > 0 && !processing ? openFix : undefined}
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
@@ -1184,6 +1283,36 @@ export function DetailView({ id }: { id: string }) {
             </div>
           ) : (
             <EmptyState title={t.detail.noTranscriptTitle} />
+          )}
+
+          {/* 発言 1 行だけの話者訂正（Issue #19）。押した話者チップの下に小さく出す。 */}
+          {fixingSeg && fixAt && tab === "transcript" && (
+            <div
+              ref={fixRef}
+              role="dialog"
+              aria-label={t.composite.fixSpeakerHeading}
+              style={{ top: fixAt.top, left: fixAt.left }}
+              className="absolute z-30 w-[200px] rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
+            >
+              <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted">
+                {t.composite.fixSpeakerHeading}
+              </div>
+              {speakers.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => void fixSegmentSpeaker(fixingSeg.idx, sp.id)}
+                  className="flex w-full items-center gap-2 rounded-ctl px-2 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover"
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: speakerChipStyle(sp.id).color }}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{speakerName(sp.id, speakers, lang)}</span>
+                  {sp.id === fixingSeg.speaker_id && <CheckIcon size={13} className="shrink-0 text-brand-light" />}
+                </button>
+              ))}
+            </div>
           )}
 
           {/* 追従をやめている間だけ、再生位置へ戻るボタンを下に浮かべる。 */}
@@ -1254,49 +1383,6 @@ export function DetailView({ id }: { id: string }) {
         onCancel={() => setConfirmDel(false)}
       />
 
-      {/* 発言単位の話者訂正（Issue #19）。押した発言だけを別の話者へ移す。 */}
-      <Modal open={!!fixingSeg} onClose={() => setFixingSeg(null)} width={380}>
-        {fixingSeg && (
-          <>
-            <ModalHeader
-              title={t.composite.fixSpeakerHeading}
-              onClose={() => setFixingSeg(null)}
-            />
-            <div className="px-5 py-4">
-              {/* どの発言を直そうとしているかを示す（押し間違いに気づけるように）。 */}
-              <p className="mb-3 rounded-btn bg-surface-2 px-3 py-2 text-[13px] leading-6 text-sub">
-                <span className="mr-2 font-mono text-[11px] text-dim tnum">
-                  {formatTimestamp(fixingSeg.start_ms)}
-                </span>
-                {fixingSeg.text}
-              </p>
-              <div className="flex flex-col gap-0.5">
-                {speakers.map((sp) => (
-                  <MenuItem
-                    key={sp.id}
-                    onClick={() => void fixSegmentSpeaker(fixingSeg.idx, sp.id)}
-                    icon={
-                      <span
-                        className="inline-block h-2.5 w-2.5 rounded-full"
-                        style={{ background: speakerChipStyle(sp.id).color }}
-                      />
-                    }
-                    hint={sp.id === fixingSeg.speaker_id ? "✓" : undefined}
-                  >
-                    {speakerName(sp.id, speakers, lang)}
-                  </MenuItem>
-                ))}
-                <MenuItem
-                  onClick={() => void fixSegmentSpeaker(fixingSeg.idx, null)}
-                  hint={fixingSeg.speaker_id === null ? "✓" : undefined}
-                >
-                  {t.composite.fixSpeakerToUnknown}
-                </MenuItem>
-              </div>
-            </div>
-          </>
-        )}
-      </Modal>
     </div>
   );
 }
