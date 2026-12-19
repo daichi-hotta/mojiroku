@@ -119,8 +119,9 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   cancelled with no newer run) blocks the issue, because there is no failed job log to fix from;
   so does a review that failed, timed out or was cancelled with no newer run, on a commit where
   CI did not fail. A queued fix run that finds nothing to fix (a re-run changed the result)
-  makes the gate's decision again, so a review that gave no 👍 still blocks. A queued fix run
-  that another agent job cancels in the waiting slot blocks the issue too. No
+  makes the gate's decision again, so a review that gave no 👍 still blocks. A claimed fix run
+  that is cancelled before it posts its attempt (another agent job took the waiting slot, say)
+  blocks the issue too, unless the branch has moved on or another run holds the commit. No
   block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, or a CI failure was not caused
   by the change, it still pushes the real fixes, writes why, and the issue gets `agent:blocked`,
   so a person decides. Anyone can comment on a PR of this public repository, so on agent PRs the

@@ -532,9 +532,16 @@ jobs:
     if: always() && needs.claim.outputs.claimed == 'true' && needs.fix.result == 'cancelled'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Shares the claim and block jobs' group, so it sees what they posted.
+    concurrency:
+      group: agent-decide-${{ needs.gate.outputs.issue }}
+      cancel-in-progress: false
     permissions:
+      actions: read
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Tell the issue that the fix run was cancelled
         env:
           GH_TOKEN: ${{ github.token }}
@@ -543,9 +550,23 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          # A newer commit has its own CI, review and fix run; blocking would stop those.
+          head=$(gh api "repos/$REPO/branches/agent/issue-$ISSUE" --jq .commit.sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "Nothing to do: the branch moved past $SHA." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The issue is already blocked, the fix run got as far as posting its attempt (then its
+          # own result step reports), or another run claimed the commit: nothing to add.
+          # This run's own claim does not count. Assigned first, so a crash fails the step.
+          problem=$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$SHA")
+          if [ -n "$problem" ]; then
+            echo "Nothing to do: $problem." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
-            -f body="**Agent: blocked.** The queued fix run for \`${SHA:0:7}\` was cancelled before it finished ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})), often because another agent job took its place in the queue. Remove agent:blocked and re-run CI or the review on the PR to retry." > /dev/null
+            -f body="**Agent: blocked.** The queued fix run for \`${SHA:0:7}\` was cancelled before it started work ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})), often because another agent job took its place in the queue. Remove agent:blocked and re-run CI or the review on the PR to retry." > /dev/null
 
   block:
     needs: gate
