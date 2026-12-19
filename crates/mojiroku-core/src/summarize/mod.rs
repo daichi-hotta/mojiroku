@@ -1,12 +1,13 @@
 //! 要約プロバイダ。既定=同梱 llama.cpp（llama-cpp-2, GGUF, Metal）。
-//! 任意で OpenAI / Anthropic（BYOK）。詳細は `docs/03_design/spec.md` §8。
+//! 任意で OpenAI / Anthropic（BYOK）。詳細は `docs/engineering/spec.md` §8。
 
 pub mod byok;
 pub mod title;
 
 pub use byok::{AnthropicSummarizer, OpenAiSummarizer};
 pub use title::{
-    build_title_prompt, is_default_title, sanitize_title, should_auto_title, title_template, DEFAULT_TITLES,
+    build_title_prompt, is_default_title, sanitize_title, should_auto_title, title_template,
+    DEFAULT_TITLES,
 };
 
 use crate::error::Result;
@@ -233,7 +234,10 @@ mod tests {
         assert_eq!(t_ja.name, "議事録");
         assert_eq!(t_ja.prompt, MINUTES_INSTRUCTION_JA);
         let p_ja = build_prompt(
-            &Transcript { language: None, segments: vec![seg("本文", None)] },
+            &Transcript {
+                language: None,
+                segments: vec![seg("本文", None)],
+            },
             &t_ja,
             Lang::Ja,
         );
@@ -245,7 +249,10 @@ mod tests {
         assert_eq!(t_en.prompt, MINUTES_INSTRUCTION_EN);
         assert_eq!(template_by_id("unknown", Lang::En).id, "minutes");
         let p_en = build_prompt(
-            &Transcript { language: None, segments: vec![seg("body", None)] },
+            &Transcript {
+                language: None,
+                segments: vec![seg("body", None)],
+            },
             &t_en,
             Lang::En,
         );

@@ -1,7 +1,7 @@
 # mojiroku 要件定義書
 
 > ステータス: ドラフト（初版） / 最終更新: 2026-06-24
-> 関連: [仕様書](./spec.md) ・ [アーキテクチャ](./architecture.md) ・ [ADR](./decisions/)
+> 関連: [仕様書](../engineering/spec.md) ・ [アーキテクチャ](../engineering/architecture.md) ・ [ADR](../decisions/)
 
 ---
 
@@ -68,11 +68,11 @@
 ## 7. 既知リスク・トレードオフ（明記必須）
 
 1. **日本語 STT 精度 vs 速度**: small/medium モデルは日本語が弱く、large-v3 は重い。→ whisper.cpp の Core ML/Metal で M 系は実用域に入る。
-   - 補足: faster-whisper（基盤 CTranslate2）は **Apple GPU/Metal 非対応**（`device="mps"` 不可、Apple Silicon では CPU 止まり）のため不採用。詳細 [ADR-0005](./decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)。
-2. **パッケージング（旧「最大の脅威」→ 案B でほぼ解消）**: Python / PyInstaller / torch を全廃し、単一 Rust バイナリ＋モデルファイル構成に。残るのは**モデルの DL/同梱と各 OS の署名/公証のみ**。詳細 [ADR-0003](./decisions/ADR-0003_MLをRust単一ランタイムに集約.md)。
+   - 補足: faster-whisper（基盤 CTranslate2）は **Apple GPU/Metal 非対応**（`device="mps"` 不可、Apple Silicon では CPU 止まり）のため不採用。詳細 [ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)。
+2. **パッケージング（旧「最大の脅威」→ 案B でほぼ解消）**: Python / PyInstaller / torch を全廃し、単一 Rust バイナリ＋モデルファイル構成に。残るのは**モデルの DL/同梱と各 OS の署名/公証のみ**。詳細 [ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md)。
 3. **チームの Rust 負荷**: 「Rust はシェルだけ」→ ML を含む全バックエンドが Rust に。dev-hub 初の Rust 採用であり、習熟ランプは実コスト。
 4. **ML の機動力低下**: モデル差し替え/実験は Python エコシステムより硬い。→ 既定は安定モデルに固定し、実験はオフラインで行う方針。
-5. **日本語の話者分離品質が未検証**: diarization は音響ベースで言語非依存寄りだが品質保証はない。→ 早期スパイク推奨。不足時は**案C（薄い Python サイドカーで torch pyannote を Phase 2 遅延起動）**へ降りる。詳細 [ADR-0004](./decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)。
+5. **日本語の話者分離品質が未検証**: diarization は音響ベースで言語非依存寄りだが品質保証はない。→ 早期スパイク推奨。不足時は**案C（薄い Python サイドカーで torch pyannote を Phase 2 遅延起動）**へ降りる。詳細 [ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)。
 6. **既定 GGUF の日本語議事録品質が体験の下限を決める**: 小型ローカルモデルは当たり外れが大きい。弱いと「無料の議事録ツール」体験そのものが崩れる。→ BYOK を品質パスに位置づけ、既定モデルは早期に実機で品質検証（spec の宿題）。
 7. **ライブ取り込みの OS 依存**（Phase 4）と**話者分離の精度限界**。
 

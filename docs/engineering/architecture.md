@@ -1,6 +1,6 @@
 # mojiroku アーキテクチャ
 
-> 関連: [要件定義書](./requirements.md) ・ [仕様書](./spec.md) ・ [ADR](./decisions/)
+> 関連: [要件定義書](../product/requirements.md) ・ [仕様書](./spec.md) ・ [ADR](../decisions/)
 
 案B（Rust 単一ランタイム）。ML をすべて Rust から in-process で駆動し、Python・サイドカー・
 localhost HTTP を持たない。最大リスクだった「PyInstaller で torch を凍結する」配布が消える。
@@ -51,15 +51,15 @@ localhost HTTP を持たない。最大リスクだった「PyInstaller で torc
 
 ## 主要な決定（ADR へのリンク）
 
-- [0002 Tauri v2](./decisions/ADR-0002_デスクトップ基盤にTauri-v2を採用.md) — デスクトップ基盤
-- [0003 Rust 単一ランタイム](./decisions/ADR-0003_MLをRust単一ランタイムに集約.md) — Python/サイドカー全廃・案C 梯子
-- [0004 sherpa-onnx 話者分離](./decisions/ADR-0004_話者分離はsherpa-onnxで実現.md) — pyannote seg-3.0 の ONNX 重みのみ
-- [0005 whisper.cpp](./decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md) — Metal 前提の修正・受容トレードオフ
-- [0006 Vite フロント](./decisions/ADR-0006_フロントはViteでNextは不採用.md) — Next.js 不採用
+- [0002 Tauri v2](../decisions/ADR-0002_デスクトップ基盤にTauri-v2を採用.md) — デスクトップ基盤
+- [0003 Rust 単一ランタイム](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md) — Python/サイドカー全廃・案C 梯子
+- [0004 sherpa-onnx 話者分離](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md) — pyannote seg-3.0 の ONNX 重みのみ
+- [0005 whisper.cpp](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md) — Metal 前提の修正・受容トレードオフ
+- [0006 Vite フロント](../decisions/ADR-0006_フロントはViteでNextは不採用.md) — Next.js 不採用
 
 ## 未確定（次フェーズの宿題）
 
 1. **既定 GGUF モデルの選定** — 日本語議事録品質の実機検証（spec §8）。
 2. **話者分離のクラスタリングしきい値** — 話者数未知の会議での実用可否を決める（spec §9）。
 3. **モデルの同梱 vs 初回 DL** — 総フットプリントと初回体験のバランス（spec §10/§14）。
-4. **案B/案C の最終確定** — 日本語 DER スパイクの結果次第（[ADR-0004](./decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)）。
+4. **案B/案C の最終確定** — 日本語 DER スパイクの結果次第（[ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)）。

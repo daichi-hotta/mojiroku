@@ -1,0 +1,273 @@
+# The signed half of Issue #176: on every develop push, build the .dmg the way release.yml does
+# (Developer ID signature, notarization, stapled tickets), check it as Gatekeeper will, install it
+# into /Applications and start it. A change that breaks signing then fails here, days before a
+# release, and not in release.yml after the version bump is merged into main.
+#
+# Pull requests never run this: the Apple credentials live in the `signing` environment, which
+# only develop and main may use, so a PR (even one opened by the agent, #173) cannot read them.
+# Every PR gets the ad-hoc signed bundle check in ci.yml's `macos` job instead.
+#
+# Three jobs, so that code a merge brings in never runs next to the credentials. develop takes
+# agent merges without a person's review (ADR-0049), so this matters.
+#   build  compiles the app with no secrets: Vite, its plugins and every cargo build script run here.
+#   sign   starts on a fresh runner in `signing`. It installs only the Tauri CLI, outside the
+#          checkout with `npm ci --ignore-scripts`, unpacks the binaries `build` made, and signs,
+#          notarizes and checks them. Nothing from `build` runs here: it only passes files, so it
+#          cannot leave env, PATH or hooks behind. The config the CLI, npm and cargo read here
+#          (package.json, package-lock.json, tauri*.conf.json*, Tauri*.toml, .taurignore, .npmrc,
+#          .cargo/, rust-toolchain) is in the agent's protected_paths (scripts/agent/policy.json),
+#          and TAURI_APP_PATH pins the config to src-tauri/.
+#   try    installs the notarized .dmg into /Applications and starts it, on a runner that never
+#          held the credentials.
+# The .dmg is kept as a workflow artifact for 7 days and is never published.
+
+name: Signed build
+
+on:
+  push:
+    branches: [develop]
+  # The agent's merge gate (#174) merges with GITHUB_TOKEN, which starts no push run, so it
+  # starts this workflow on develop itself. A person can also run it by hand on develop or main.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read # `sign` downloads the artifact `build` uploaded
+
+# Only the newest develop commit matters; an older run still notarizing is cancelled.
+concurrency:
+  group: signed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26 # same image as release.yml
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+
+      - name: Install deps
+        run: |
+          npm ci
+          npm --prefix frontend ci
+
+      - name: Build sidecar
+        run: bash scripts/build-sidecar.sh
+
+      # Compile only. Bundling and signing happen in `sign`, away from this job's build scripts.
+      - name: Tauri build (no bundle, no secrets)
+        run: npm run tauri build -- --no-bundle
+
+      # upload-artifact drops the executable bit, so pass a tarball.
+      - name: Pack the binaries
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/built.tgz" target/release/mojiroku src-tauri/binaries frontend/dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-build-input
+          path: ${{ runner.temp }}/built.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 90 # notarization usually takes minutes, but Apple has slow days
+    environment: signing
+    # The Apple credentials are passed only to the steps that use them (AGENTS.md), never in the
+    # job env. No code from the repository's build runs in this job (see the top of the file).
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Tauri only warns and builds an unsigned app when a variable is missing, so fail first.
+      - name: Assert signing secrets present
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.MOJIROKU_APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.MOJIROKU_APPLE_API_KEY_CONTENT }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                   APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_CONTENT; do
+            [ -n "${!v:-}" ] || missing="$missing MOJIROKU_$v"
+          done
+          [ -z "$missing" ] || { echo "::error::missing secrets in the signing environment:$missing"; exit 1; }
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+      # The CLI reads Cargo metadata; it compiles nothing here.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+
+      # Only the Tauri CLI, installed outside the checkout with no install scripts, so npm reads
+      # no .npmrc from the repository. package.json and package-lock.json are protected paths.
+      - name: Install the Tauri CLI
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cli"
+          cp package.json package-lock.json "$RUNNER_TEMP/cli/"
+          (cd "$RUNNER_TEMP/cli" && npm ci --ignore-scripts --no-audit --no-fund)
+          echo "TAURI_CLI=$RUNNER_TEMP/cli/node_modules/.bin/tauri" >> "$GITHUB_ENV"
+
+      # The tarball is untrusted: code in `build` could have written it. Unpack it into an empty
+      # folder outside the checkout, accept only plain files with a single link (no symbolic or
+      # hard links, which could point into the checkout), then copy the expected paths in.
+      - name: Unpack the binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n signed-build-input -D "$RUNNER_TEMP/built"
+          u="$RUNNER_TEMP/unpacked"
+          rm -rf "$u" && mkdir "$u"
+          tar -xzf "$RUNNER_TEMP/built/built.tgz" -C "$u" target/release/mojiroku src-tauri/binaries frontend/dist
+          # Command substitution, not a pipe into grep -q, which SIGPIPE could turn into a pass.
+          odd="$(find "$u" \( \( ! -type f ! -type d \) -o \( -type f -links +1 \) \) -print)"
+          if [ -n "$odd" ]; then
+            printf '%s\n' "$odd"
+            echo "::error::the build output holds links or special files"; exit 1
+          fi
+          mkdir -p target/release
+          rm -rf target/release/mojiroku src-tauri/binaries frontend/dist
+          cp "$u/target/release/mojiroku" target/release/mojiroku
+          cp -R "$u/src-tauri/binaries" src-tauri/binaries
+          cp -R "$u/frontend/dist" frontend/dist
+
+      - name: Prepare App Store Connect API key
+        env:
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.MOJIROKU_APPLE_API_KEY_CONTENT }}
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+          printf '%s\n' "$APPLE_API_KEY_CONTENT" > "$KEY_PATH"
+          echo "APPLE_API_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      # The same bundle as release.yml without the updater archive, which needs the minisign key
+      # and is checked by release.yml itself. Tauri signs every executable, then notarizes and
+      # staples the .app.
+      - name: Tauri bundle (Developer ID, notarized)
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MOJIROKU_APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.MOJIROKU_APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
+          # The CLI calls cargo metadata, which asks rustc for target info. These override any
+          # rustc or wrapper set in a .cargo/config.toml or rust-toolchain file of the checkout.
+          RUSTUP_TOOLCHAIN: stable
+          RUSTC: rustc
+          # Use src-tauri's config only; without this the CLI searches the checkout for one.
+          TAURI_APP_PATH: ${{ github.workspace }}/src-tauri
+          RUSTC_WRAPPER: ""
+          RUSTC_WORKSPACE_WRAPPER: ""
+        run: '"$TAURI_CLI" bundle --bundles app,dmg --config ''{"bundle":{"createUpdaterArtifacts":false}}'' '
+
+      - name: Stage the dmg
+        run: |
+          set -euo pipefail
+          mkdir -p dist-signed
+          cp target/release/bundle/dmg/*.dmg dist-signed/mojiroku-macos-aarch64.dmg
+
+      # Tauri does not notarize the .dmg, so do it here as release.yml does.
+      - name: Notarize and staple dmg
+        env:
+          APPLE_API_ISSUER: ${{ secrets.MOJIROKU_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
+        run: |
+          set -euo pipefail
+          xcrun notarytool submit dist-signed/mojiroku-macos-aarch64.dmg \
+            --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
+            --wait --output-format json | tee dmg-notarize.json
+          STATUS="$(jq -r .status dmg-notarize.json)"
+          if [ "$STATUS" != "Accepted" ]; then
+            ID="$(jq -r .id dmg-notarize.json)"
+            xcrun notarytool log "$ID" \
+              --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            echo "::error::dmg notarization failed: status=$STATUS"; exit 1
+          fi
+          xcrun stapler staple dist-signed/mojiroku-macos-aarch64.dmg
+
+      - name: Remove App Store Connect API key
+        if: always()
+        run: '[ -z "${APPLE_API_KEY_PATH:-}" ] || rm -f "$APPLE_API_KEY_PATH"'
+
+      - name: Check the signature and notarization
+        run: |
+          bash scripts/ci/verify-notarized.sh target/release/bundle/macos/mojiroku.app \
+            dist-signed/mojiroku-macos-aarch64.dmg
+
+      - name: Upload the dmg
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mojiroku-signed-${{ github.sha }}
+          path: dist-signed/
+          retention-days: 7
+          if-no-files-found: error
+
+  # The app that `build` compiled runs only here, on a runner that never held the credentials.
+  try:
+    needs: sign
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download the dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "mojiroku-signed-$GITHUB_SHA" -D dist-signed
+
+      # Install from the dmg the way a user does, then check the installed copy: the same
+      # entitlements and hardened runtime as the PR check, and Gatekeeper's verdict.
+      - name: Install from the dmg
+        run: |
+          set -euo pipefail
+          mnt="$RUNNER_TEMP/dmg"
+          hdiutil attach dist-signed/mojiroku-macos-aarch64.dmg -nobrowse -readonly -mountpoint "$mnt"
+          ditto "$mnt/mojiroku.app" /Applications/mojiroku.app
+          hdiutil detach "$mnt"
+          bash scripts/ci/check-bundle.sh /Applications/mojiroku.app
+          spctl -a -vv -t exec /Applications/mojiroku.app
+
+      # Start the installed app and require it to stay up. A broken signature, a missing library
+      # or a launch-time crash ends the process within seconds.
+      - name: Start the installed app
+        run: |
+          set -euo pipefail
+          # -x matches the process name exactly, so the mojiroku-llm and mojiroku-mcp sidecars
+          # (which would outlive a crashed app) do not count.
+          open -a /Applications/mojiroku.app
+          for _ in $(seq 60); do pgrep -x mojiroku > /dev/null && break; sleep 1; done
+          pgrep -x mojiroku > /dev/null || { echo "::error::mojiroku did not start within 60 s"; exit 1; }
+          sleep 15
+          pgrep -x mojiroku > /dev/null || { echo "::error::mojiroku quit within 15 s of starting"; exit 1; }
+          echo "mojiroku is running"
+          # pkill, not an AppleScript quit: an Automation prompt would wait for a click forever.
+          pkill -x mojiroku || true

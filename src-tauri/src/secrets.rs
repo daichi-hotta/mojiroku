@@ -1,6 +1,6 @@
 //! シークレット保管（BYOK API キー / OAuth トークン等）。
 //!
-//! 平文設定ファイルには置かない（docs/03_design/spec.md §8）。**リリース（署名済み .app）**では
+//! 平文設定ファイルには置かない（docs/engineering/spec.md §8）。**リリース（署名済み .app）**では
 //! keyring crate の apple-native バックエンド = login キーチェーンに保存する。サービス名は
 //! バンドル識別子に固定し、account 名（"byok_api_key_*" 等）でエントリを分ける。
 //!

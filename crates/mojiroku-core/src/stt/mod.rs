@@ -1,5 +1,5 @@
 //! STT（音声→文字起こし）。whisper.cpp / whisper-rs（Core ML/Metal）。
-//! 受容したトレードオフは `docs/05_decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md` を参照。
+//! 受容したトレードオフは `docs/decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md` を参照。
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -132,7 +132,7 @@ impl SttEngine for WhisperStt {
     fn transcribe(&self, pcm16k_mono: &[f32], language: Option<&str>) -> Result<Transcript> {
         // FFI 例外シールド: whisper.cpp（C++）の推論中の例外（メモリ枯渇の bad_alloc 等）を
         // Err に変換。シールド無しだと例外が tokio の catch_unwind に達してプロセスごと
-        // abort する（docs/error.md の実クラッシュ）。
+        // abort する（ADR-0021 の実クラッシュ）。
         crate::ffi_guard::guard("文字起こし (whisper)", || {
             self.transcribe_inner(pcm16k_mono, language, DecodingStrategy::Greedy, None)
         })?
@@ -184,7 +184,8 @@ unsafe extern "C" fn whisper_abort_trampoline(user_data: *mut std::os::raw::c_vo
     if user_data.is_null() {
         return false;
     }
-    (*(user_data as *const std::sync::atomic::AtomicBool)).load(std::sync::atomic::Ordering::Relaxed)
+    (*(user_data as *const std::sync::atomic::AtomicBool))
+        .load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl WhisperStt {
@@ -392,7 +393,7 @@ impl WhisperStt {
             unsafe {
                 params.set_abort_callback(Some(whisper_abort_trampoline));
                 params.set_abort_callback_user_data(
-                    std::sync::Arc::as_ptr(flag) as *mut std::os::raw::c_void,
+                    std::sync::Arc::as_ptr(flag) as *mut std::os::raw::c_void
                 );
             }
         }

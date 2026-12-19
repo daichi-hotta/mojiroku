@@ -74,14 +74,18 @@
   必ず write を付与すること（未付与時のリカバリは下記「初回切替」末尾参照）。
 
 注意:
-- **macOS ランナーは public repo の無料枠で動く**（[ADR-0027](./decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) で OSS 化）。
+- **macOS ランナーは public repo の無料枠で動く**（[ADR-0027](../decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) で OSS 化）。
   private 時代は分課金10倍で spending limit/有料プランが必須だった（$5/Stop usage を設定済み。public 化後は消費されない）。
 - **ランナーは `macos-26`**。macos-14 は macOS 26 SDK 不足で依存 `apple-metal`（`screencapturekit 8.0` 経由）がコンパイル不可（実地で判明）。
 - `url` は latest 解決（**非 draft・非 prerelease** の公開リリースにしか解決しない）。
 - Intel 対応時のみ `darwin-x86_64` も足す（当面 aarch64 のみ）。
 - **Cloudflare Static Assets は dist の一致ファイルを Worker route より優先**する（`run_worker_first` 未設定）。
   `mojiroku.com/updater/latest.json` は Worker プロキシで動的配信するため、静的 `landing/public/updater/latest.json` は**置かない**
-  （置くと route がバイパスされ旧版が固定で返り続ける＝初回切替で実際に踏んだ）。詳細は [ADR-0020](./decisions/ADR-0020_自動リリースパイプライン.md)。
+  （置くと route がバイパスされ旧版が固定で返り続ける＝初回切替で実際に踏んだ）。詳細は [ADR-0020](../decisions/ADR-0020_自動リリースパイプライン.md)。
+
+Apple 署名の資格情報は environment `signing`（`develop` と `main` だけが使える）の `MOJIROKU_APPLE_*` にある
+（Issue #176）。`release.yml` の `dry_run` は main で回す。develop には人のレビューを経ないエージェントのマージ
+（ADR-0049）が入り、`release.yml` はまだビルドと署名を同じジョブで行うため。
 
 #### 初回切替（実施済み・2026-06-30）
 
@@ -95,6 +99,55 @@
 > 未付与 PAT で publish 段（`gh release create`）が 403 で落ちても、成果物は `if: success()` で artifact 化されるため、
 > ダウンロードしてオーナーの `gh`（releases repo admin）で `gh release create -R daichi-hotta/mojiroku-releases ...` すれば
 > 再ビルド無しで手動公開できる（v0.3.0 はこの手動リカバリで公開）。`RELEASES_REPO_TOKEN` に write 付与後は自動で完結。
+
+### 3. リリース前の Mac 実機チェック（手動・10 分ほど）
+
+GitHub の Mac ランナーは、マイク録音から議事録までと、相手側の声だけの会議の録音と文字起こし（`ci.yml` の `macos`、Issue #175）と、署名・公証・
+インストール・起動まで（`signed.yml`、Issue #176）を毎回確かめている。version を上げる PR を main に出す前に、
+ランナーでは確かめていない次の点だけを手で確かめる（Issue #177。専用ランナーは作らないと 2026-12-18 に決めた）。
+
+| ランナーで確かめていないこと | 理由 |
+|---|---|
+| 会議モードで自分の声が「あなた」として残ること、相手側の話者が分かれること、画面に流れるライブ字幕 | CI の会議はシステム音声だけを流し、マイクは無音のまま（画面収録がどのプロセスの音も拾うため。`eval/app/README.md`）。話者は、どれかの発言に付いていることしか見ていない。ランナーの Whisper は遅く、ライブ字幕は 1 行ほどしか出ない |
+| Metal での議事録と、16 GB 以上の Mac が選ぶ 9B モデル | ランナーは 7 GB なので 4B を選び、`MOJIROKU_LLM_GPU_LAYERS=0` で CPU だけを使う |
+| 本物のマイクと、実際の Mac での速さ | ランナーは仮想マイク（BlackHole）と 3 コアの VM |
+| マイクと画面収録の許可ダイアログ | ランナーのイメージは最初から許可済みで、ダイアログが出ない |
+
+確かめるのは、リリース PR（develop → main）の head になるコミットの .dmg。**Signed build** の artifact
+`mojiroku-signed-<sha>` の `<sha>` がそのコミットと一致することを確かめる。develop にはエージェントのマージ
+（ADR-0049）が入り続けるので、確認のあとリリース PR のマージ前に develop が進んだら、新しい .dmg でやり直す。
+release.yml が作るものと同じ手順で署名・公証されている。artifact は 7 日で消え、新しい push で前の実行が
+取り消されることもあるので、見つからないときは Actions の **Signed build** を develop で手動実行（Run workflow）
+して、その artifact を使う。
+
+- [ ] 前回の許可を消す: `tccutil reset Microphone com.daichi0812.mojiroku` と
+      `tccutil reset ScreenCapture com.daichi0812.mojiroku`
+- [ ] .dmg を開いて /Applications にコピーし、ダブルクリックで**警告なしに**起動する。メニューバーにアイコンが出る
+- [ ] 「マイクで録音」→ マイクの許可ダイアログが出て、許可すると録音が始まる。1 分ほど話し、
+      「停止して文字起こし」→ 話した内容が文字になる
+- [ ] 会議モード → 画面収録の許可ダイアログが出る（許可後にアプリの再起動を求められたら従う）。
+      **ヘッドホンで**動画などの音を流しながら自分も 2 分ほど話す → ライブ字幕が出る。停止後、
+      相手側（システム音声）と自分の両方が文字起こしされ、話者が分かれる
+- [ ] スピーカーの音がマイクに漏れた部分を自分の発言から外す処理（v0.8.0 から。ADR-0050）を確かめる。
+      アプリを終了し、ターミナルで `open -a /Applications/mojiroku.app --stderr /tmp/mojiroku.log` を実行して
+      起動し直す（アプリ自身が許可を持つまま、処理の結果をファイルに残すため）。会議モードを始め、まず音を流さずに、
+      間を空けて **5 回ほど**はっきり話す（処理は、相手側より 20 dB 以上大きい自分の声の区間が 3 つ以上ないと何も外さない）。
+      次に**スピーカーから**相手の声を 1 分ほど流す。音量は、マイクに届くが自分の声よりはっきり小さい程度にする
+      （漏れが大きすぎても小さすぎても外す対象にならない）。停止後、相手側の発言が「あなた」としても重ねて出ず、
+      自分の発言は残っている。`grep "meeting crosstalk" /tmp/mojiroku.log` の行で、own voice が `unknown` ではなく、
+      `dropped` が 1 以上である（処理が動かなくても文字起こしだけでは区別できないため）
+- [ ] その会議の長さが、開始から停止までの時間とほぼ同じ（停止後に録音が続かない。Issue #175）。
+      詳細の「ライブ文字起こし」タブに、会議中に出た字幕が残っている
+- [ ] 設定 →「要約に使うモデル」が Qwen3.5-9B（16 GB 以上の Mac の既定）になっていることを確かめてから、
+      「議事録を作成」→ 議事録ができる
+- [ ] 会議モードの文字起こしにかかった時間を下の表に書き、前回より目立って遅くなっていない
+- [ ] 試した録音を削除する
+
+| 日付 | 版（commit） | Mac | 要約モデル | 会議の長さ | 文字起こし時間 |
+|---|---|---|---|---|---|
+| | | | | | |
+
+アプリ内アップデート（前の版からの更新）は公開後に確かめる（下の「検証（実機・リリース後）」）。
 
 ## 重要な前提（落とし穴）
 
@@ -135,7 +188,7 @@ The main merge tree matched the locally validated and signed dry-run source tree
 | Installed executables | App and both sidecars match the published updater archive through both installation paths |
 | Existing data | Recordings, transcript segments and jobs unchanged against a pre-launch SQLite backup |
 
-![About window after the public v0.5.7 to v0.6.0 update](images/v0.6.0-update-confirmation.png)
+![About window after the public v0.5.7 to v0.6.0 update](../images/v0.6.0-update-confirmation.png)
 
 Application copies were used for validation; this was not a new macOS user profile.
 The original missing-text report in #87 remains open for confirmation through real

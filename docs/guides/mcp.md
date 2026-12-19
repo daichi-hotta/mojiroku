@@ -2,7 +2,7 @@
 
 `mojiroku-mcp` は、mojiroku が保存したローカル議事録（録音→文字起こし→要約／話者分離）を
 **MCP（Model Context Protocol）** 経由で Claude Desktop / Claude Code に公開する stdio サーバーです。
-履歴 DB を**読み取り専用**で開くだけで、ローカル完結・$0・ネットワーク不要。設計は [ADR-0010](./decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)。
+履歴 DB を**読み取り専用**で開くだけで、ローカル完結・$0・ネットワーク不要。設計は [ADR-0010](../decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)。
 
 ## 公開ツール
 
@@ -82,7 +82,7 @@ DB パスを明示するなら `"args": ["--db", "/Users/<you>/Library/Applicati
 同じ `mojiroku-mcp` を **HTTP モード**で常駐させ、OAuth ゲートウェイ（Cloudflare Worker）と
 Cloudflare Tunnel を挟むと、**claude.ai（Web / モバイルの Claude）のカスタムコネクタ**からも
 自分の議事録を検索・参照できます。ローカルは読み取り専用のまま、認可済みリクエストだけを
-内側へ通します。設計は [ADR-0025](./decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)。
+内側へ通します。設計は [ADR-0025](../decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)。
 
 ```
 claude.ai カスタムコネクタ
@@ -121,6 +121,10 @@ openssl rand -hex 32   # これを MOJIROKU_MCP_TOKEN として使う（32 文�
 `mcp-origin.mojiroku.com` を `cloudflared` で `http://127.0.0.1:8970` に向ける（`cloudflared tunnel`）。
 これも launchd 常駐にしておく。ポート開放・固定 IP は不要で $0。
 
+推奨: Cloudflare Zero Trust で `mcp-origin.mojiroku.com` に Access アプリを作り、
+サービストークン（Service Auth）だけを許すポリシーにする。ゲートウェイ以外は Tunnel に届く前に落ちる。
+発行したトークンの Client ID / Secret は手順 4 でゲートウェイの secret に入れる。
+
 ### 4. OAuth ゲートウェイ（Cloudflare Worker）をデプロイ
 
 ソースは `workers/mcp-gateway/`。**リリース CI には載せない手動デプロイ**:
@@ -131,8 +135,15 @@ npm install
 # secrets（コード非同梱。値はローカルとゲートウェイで揃える）
 npx wrangler secret put GATEWAY_PASSPHRASE   # /authorize 同意画面のパスフレーズ
 npx wrangler secret put ORIGIN_TOKEN         # ← 手順1の MOJIROKU_MCP_TOKEN と同じ値
+# 任意（手順 3 で Access を張った場合）
+npx wrangler secret put CF_ACCESS_CLIENT_ID
+npx wrangler secret put CF_ACCESS_CLIENT_SECRET
 npx wrangler deploy                          # mcp.mojiroku.com に配信
 ```
+
+- 登録できるクライアントは claude.ai のコールバック（`https://claude.ai/api/mcp/auth_callback` と
+  `https://claude.com/api/mcp/auth_callback`）を送り先に持つものだけ。
+- パスフレーズの試行は全体で 1 時間 10 回まで。超えると、最初の試行から 1 時間の窓が明けるまでは正しいパスフレーズでも 429 になる。
 
 疎通の目安（配管が生きているか）:
 

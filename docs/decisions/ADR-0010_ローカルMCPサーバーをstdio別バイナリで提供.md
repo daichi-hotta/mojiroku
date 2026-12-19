@@ -5,7 +5,7 @@
 
 ## Context
 
-北極星の差別化の核は「**MCP で Claude 等から自分のローカル議事録を検索・参照**できる」こと（[roadmap](../roadmap.md)）。
+北極星の差別化の核は「**MCP で Claude 等から自分のローカル議事録を検索・参照**できる」こと（[roadmap](../product/roadmap.md)）。
 beta-1（録音→文字起こし→要約→履歴/検索）と Phase 2b（話者分離）で、履歴は `SqliteStore`
 （`mojiroku.db`, WAL, FTS5 trigram）に永続化され、読み取り API
 （`list_recordings` / `get_recording_detail` / `search_recordings`）が揃った。これを MCP で外部に出す。
@@ -50,15 +50,16 @@ beta-1（録音→文字起こし→要約→履歴/検索）と Phase 2b（話�
 
 ## Consequences
 
-- 利用者は MCP クライアント設定にバイナリ絶対パスと DB パスを書く（[docs/mcp.md](../mcp.md)）。
+- 利用者は MCP クライアント設定にバイナリ絶対パスと DB パスを書く（[docs/guides/mcp.md](../guides/mcp.md)）。
   beta は**文書化のみ**（設定ジェネレータや UI トグルは将来）。
 - `.app` への同梱（bundle resources）と署名付き配布は将来。当面は dev/release バイナリを直接指定する。
   - **2026-09-03 追記: 同梱した（Issue #63）。**ただし bundle resources ではなく **externalBin**。理由は署名——
     externalBin は llm sidecar と同じ経路で hardened runtime 署名＋公証され、release.yml が
     `Contents/MacOS/` の各バイナリの runtime フラグを検証する（v0.4.0 から実績あり）。
     bundle resources に置いた Mach-O が同様に署名される保証は取れなかった。
-    「アプリは spawn しない」は変わらない: `capabilities/default.json` の `shell:allow-execute` は
-    `mojiroku-llm` だけを許可しており、externalBin に足しても許可は増えない。
+    「アプリは spawn しない」は変わらない: webview には shell の許可を一切与えておらず
+    （`capabilities/default.json`）、`mojiroku-llm` を起動するのは Rust 側のコードだけなので、
+    externalBin に足しても起動経路は増えない。
     利用者は `/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp` を指定する。
 - 書き込み系ツール・認証・複数 DB は対象外。読み取り専用に限定することで安全側に倒す。
 

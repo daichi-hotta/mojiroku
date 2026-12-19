@@ -57,4 +57,11 @@ mod tests {
             "搭載メモリが桁違い（単位の取り違えを疑う）: {mem} バイト"
         );
     }
+
+    /// macOS 以外は「分からない」を返し、呼び出し側が段の既定へ落とす（Linux CI で走る）。
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn returns_none_off_macos() {
+        assert_eq!(total_memory_bytes(), None);
+    }
 }

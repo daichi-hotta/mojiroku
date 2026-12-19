@@ -12,6 +12,11 @@
 //!   stdout: 生成された要約/議事録（プレーンテキスト）
 //!   stderr: 進捗・診断ログ
 //!
+//!   環境変数 `MOJIROKU_LLM_GPU_LAYERS`(任意): Metal に載せる層の数（既定は全部）。`0` で CPU だけ。
+//!          要約と `--translate` の両方に効く。
+//!          CI の macOS ランナー（仮想マシン）では Metal の生成が CPU より 2.6 倍遅いため、
+//!          アプリの E2E が `0` にする（eval/app/README.md）。利用者の環境では設定しない。
+//!
 //! 本体（Tauri）は Tauri externalBin の sidecar として spawn する。
 //! 巨大な文字起こしを引数で渡さないようファイル経由にしている。
 
@@ -140,6 +145,15 @@ fn detokenize(model: &LlamaModel, tokens: &[llama_cpp_2::token::LlamaToken]) -> 
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
+/// Metal に載せる層の数。既定は全部（フルオフロード）。数値でない値は既定に倒す。
+fn gpu_layers() -> u32 {
+    parse_gpu_layers(std::env::var("MOJIROKU_LLM_GPU_LAYERS").ok().as_deref())
+}
+
+fn parse_gpu_layers(value: Option<&str>) -> u32 {
+    value.and_then(|v| v.trim().parse().ok()).unwrap_or(1000)
+}
+
 fn main() {
     // `--lang <ja|en>` を先に抜き取り、残りを位置引数として解釈する（既定 ja）。
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -171,7 +185,7 @@ fn main() {
     let user = std::fs::read_to_string(&prompt_file).expect("read prompt file");
 
     let backend = LlamaBackend::init().expect("llama backend init");
-    let model_params = LlamaModelParams::default().with_n_gpu_layers(1000); // Metal フルオフロード
+    let model_params = LlamaModelParams::default().with_n_gpu_layers(gpu_layers());
     let model =
         LlamaModel::load_from_file(&backend, &model_path, &model_params).expect("load model");
 
@@ -327,4 +341,17 @@ fn main() {
 
     let out = String::from_utf8_lossy(&out_bytes);
     print!("{}", out.trim());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_gpu_layers;
+
+    #[test]
+    fn gpu_layers_default_to_full_offload_and_accept_zero() {
+        assert_eq!(parse_gpu_layers(None), 1000);
+        assert_eq!(parse_gpu_layers(Some("0")), 0);
+        assert_eq!(parse_gpu_layers(Some(" 12 ")), 12);
+        assert_eq!(parse_gpu_layers(Some("cpu")), 1000);
+    }
 }

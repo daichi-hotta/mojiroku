@@ -99,7 +99,11 @@ fn split_property(line: &str) -> Option<(String, String, String)> {
         Some(p) => (&head[..p], &head[p + 1..]),
         None => (head, ""),
     };
-    Some((name.to_ascii_uppercase(), params.to_string(), value.to_string()))
+    Some((
+        name.to_ascii_uppercase(),
+        params.to_string(),
+        value.to_string(),
+    ))
 }
 
 /// TEXT 値のアンエスケープ（`\n`/`\N`→改行, `\,`→`,`, `\;`→`;`, `\\`→`\`）。
@@ -131,7 +135,9 @@ fn parse_dt_value(value: &str) -> Option<DtValue> {
     }
     // 全日（YYYYMMDD）。
     if v.len() == 8 && v.bytes().all(|b| b.is_ascii_digit()) {
-        return NaiveDate::parse_from_str(v, "%Y%m%d").ok().map(DtValue::Date);
+        return NaiveDate::parse_from_str(v, "%Y%m%d")
+            .ok()
+            .map(DtValue::Date);
     }
     if let Some(core) = v.strip_suffix('Z') {
         return NaiveDateTime::parse_from_str(core, "%Y%m%dT%H%M%S")
@@ -183,7 +189,14 @@ fn parse_rrule(value: &str) -> RRule {
                     _ => Freq::Other,
                 }
             }
-            "INTERVAL" => interval = v.trim().parse::<i64>().ok().filter(|n| *n >= 1).unwrap_or(1),
+            "INTERVAL" => {
+                interval = v
+                    .trim()
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .unwrap_or(1)
+            }
             "COUNT" => count = v.trim().parse::<u32>().ok(),
             "UNTIL" => until = parse_dt_value(v.trim()),
             "BYDAY" => byday = v.split(',').filter_map(parse_weekday).collect(),
@@ -225,11 +238,19 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
             None => continue, // VEVENT 外（VTIMEZONE 等）は無視
         };
         // VEVENT 内のサブコンポーネント（BEGIN:VALARM … END:VALARM 等）はプロパティを拾わない。
-        if trimmed.len() >= 6 && trimmed[..6].eq_ignore_ascii_case("BEGIN:") {
+        // バイト列で比べる（`&str` を固定長で切ると、境界が多バイト文字の途中に来たとき panic する）。
+        let bytes = trimmed.as_bytes();
+        if bytes
+            .get(..6)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"BEGIN:"))
+        {
             sub_depth += 1;
             continue;
         }
-        if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("END:") {
+        if bytes
+            .get(..4)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"END:"))
+        {
             sub_depth = sub_depth.saturating_sub(1);
             continue;
         }
@@ -354,7 +375,9 @@ fn expand_recurrence(
                     None => break,
                 };
                 for wd in &bydays {
-                    let date = match monday.checked_add_days(Days::new(wd.num_days_from_monday() as u64)) {
+                    let date = match monday
+                        .checked_add_days(Days::new(wd.num_days_from_monday() as u64))
+                    {
                         Some(d) => d,
                         None => continue,
                     };
@@ -512,7 +535,8 @@ mod tests {
     #[test]
     fn utc_time_converts_to_local() {
         // 06:00Z → JST 15:00。
-        let ics = wrap("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:朝会\r\nDTSTART:20260115T060000Z\r\nEND:VEVENT");
+        let ics =
+            wrap("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:朝会\r\nDTSTART:20260115T060000Z\r\nEND:VEVENT");
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "朝会");
@@ -521,7 +545,9 @@ mod tests {
 
     #[test]
     fn all_day_event_is_excluded() {
-        let ics = wrap("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:休暇\r\nDTSTART;VALUE=DATE:20260116\r\nEND:VEVENT");
+        let ics = wrap(
+            "BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:休暇\r\nDTSTART;VALUE=DATE:20260116\r\nEND:VEVENT",
+        );
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
         assert!(ev.is_empty());
     }
@@ -629,5 +655,17 @@ mod tests {
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "本物の会議");
         assert_eq!(ev[0].location.as_deref(), Some("本物の場所"));
+    }
+
+    #[test]
+    fn non_ascii_lines_do_not_panic() {
+        // `UID:日本語` は 4・6 バイト目が「日」の途中に来る。BEGIN:/END: の判定で panic しないこと。
+        let ics = wrap(
+            "BEGIN:VEVENT\r\nUID:日本語の予定\r\nSUMMARY:定例\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\nEND:VEVENT",
+        );
+        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+        assert_eq!(ev.len(), 1);
+        assert_eq!(ev[0].title, "定例");
+        assert!(ev[0].id.starts_with("日本語の予定#"));
     }
 }

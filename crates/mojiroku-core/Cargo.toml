@@ -14,25 +14,32 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 
 # STT: whisper.cpp（Core ML/Metal）。ADR-0005。
-whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
+whisper-rs = { version = "0.16", default-features = false }
 # 注: llama-cpp-2 はここに置けない。whisper.cpp と llama.cpp は ggml シンボルが衝突し、
 # 同一バイナリだと実行時に whisper が壊れる（既知問題）。ローカル要約は別バイナリ/別手段で行う。
 
 # 話者分離: sherpa-onnx（onnxruntime, ggml 非依存）。ADR-0004 / ADR-0009。
 # whisper(ggml) と同居安全（強シンボル衝突 0 を nm で実証済み）。static は build.rs が
 # prebuilt 静的ライブラリ（osx-arm64）を DL してリンク（ソースビルド不要）→ 初回ビルドは要ネット。
-sherpa-onnx = { version = "1.13.3", default-features = false, features = ["static"] }
+# The link mode is chosen per target below.
+sherpa-onnx = { version = "1.13.3", default-features = false }
 # diarization segmentation モデル（pyannote seg-3.0）は k2-fsa の tar.bz2 配布のため展開に使う。
 tar = "0.4"
 bzip2 = "0.4"
 
-# 音声デコード（mp3/aac/alac/mp4/wav/pcm）+ リサンプル。
+# 音声デコード（mp3/aac/alac/mp4/wav/aiff/flac/ogg vorbis/pcm）+ リサンプル。
+# 取り込みの拡張子（HomeView.tsx の AUDIO_EXT・commands/mod.rs の IMPORT_EXTENSIONS）は
+# ここで読める形式だけにする。ogg は Vorbis だけを読み、Opus は読まない。
 symphonia = { version = "0.5", default-features = false, features = [
     "mp3",
     "aac",
     "alac",
     "isomp4",
     "wav",
+    "aiff",
+    "flac",
+    "ogg",
+    "vorbis",
     "pcm",
 ] }
 rubato = "0.16"
@@ -56,3 +63,18 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 # 必要なのはこの 1 つの数値だけなので sysinfo は足さない（libc は既に依存グラフに居る）。
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+# Metal only on macOS, so the crate also builds and tests on Linux CI (Issue #169).
+# Cargo merges these features into the `whisper-rs` entry above on macOS targets.
+whisper-rs = { version = "0.16", default-features = false, features = ["metal"] }
+
+# The app links sherpa-onnx statically. Linux (CI only) links the shared libraries instead: the
+# prebuilt static onnxruntime for Linux is built with GCC 11 and the old libstdc++ string ABI, and
+# its inline std::regex code (for example `std::__detail::_Scanner<char>`, same name in both ABIs)
+# then merges with whisper.cpp's new-ABI copy. After whisper ran, creating the diarizer aborted
+# with "free(): invalid pointer" inside onnxruntime's regex (Issue #171). The shared
+# libonnxruntime.so keeps its own copy. scripts/ci/fetch-sherpa-onnx.sh fetches the matching archive.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sherpa-onnx = { version = "1.13.3", default-features = false, features = ["static"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+sherpa-onnx = { version = "1.13.3", default-features = false, features = ["shared"] }

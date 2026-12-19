@@ -24,7 +24,7 @@
 **未署名 .dmg** を当面の配布形式とし、**ランディングは Astro → Cloudflare**（独自ドメイン `mojiroku.com`）、
 **バイナリは公開 `mojiroku-releases` repo の GitHub Releases** に置く。
 
-- **未署名で配布（$0）**: tauri.conf に署名/notarize は入れない。`docs/install-macos.md`・ランディングに開き方を明記。
+- **未署名で配布（$0）**: tauri.conf に署名/notarize は入れない。`docs/guides/install-macos.md`・ランディングに開き方を明記。
   **配布ゲート**（クリーンな macOS 26 Mac で隔離属性付き .dmg を開けるか）を実機検証し、壁が高ければ Phase 5 で
   $99 署名へ再判断。
 - **ランディング = Astro/Cloudflare**: 静的・ゼロJS。GitHub Pages は private 不可＋商用 ToS の制約があるため採らない。

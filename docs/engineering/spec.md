@@ -1,7 +1,7 @@
 # mojiroku 仕様書（技術仕様）
 
 > ステータス: ドラフト（初版） / 最終更新: 2026-06-24
-> 関連: [要件定義書](./requirements.md) ・ [アーキテクチャ](./architecture.md) ・ [ADR](./decisions/)
+> 関連: [要件定義書](../product/requirements.md) ・ [アーキテクチャ](./architecture.md) ・ [ADR](../decisions/)
 > アーキテクチャは **案B（Rust 単一ランタイム）**。Python / サイドカー / localhost HTTP は一切持たない。
 
 ---
@@ -33,10 +33,10 @@
 
 | 層 | 採用 | 備考 |
 |---|---|---|
-| フロント | Vite, React, TypeScript, Tailwind CSS v4 | Next.js 不採用（[ADR-0006](./decisions/ADR-0006_フロントはViteでNextは不採用.md)）。shadcn/zustand は未導入（素の React state） |
+| フロント | Vite, React, TypeScript, Tailwind CSS v4 | Next.js 不採用（[ADR-0006](../decisions/ADR-0006_フロントはViteでNextは不採用.md)）。shadcn/zustand は未導入（素の React state） |
 | シェル | Tauri v2（Rust） | ウィンドウ/権限/配布/音声取り込み |
 | ML コア | Rust: `whisper-rs`, `sherpa-onnx`(-rs), `llama-cpp-2` | すべて in-process |
-| VAD | whisper.cpp 内蔵 Silero VAD（ggml, `WhisperVadContext`） | 無音区間除去。whisper-rs の `state.full()` は内蔵VADをバイパスするため独立適用（[ADR-0008](./decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)） |
+| VAD | whisper.cpp 内蔵 Silero VAD（ggml, `WhisperVadContext`） | 無音区間除去。whisper-rs の `state.full()` は内蔵VADをバイパスするため独立適用（[ADR-0008](../decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)） |
 | 永続化 | SQLite（`rusqlite` or `sqlx`） | 履歴・設定 |
 | BYOK 通信 | `reqwest` | OpenAI/Anthropic |
 | キー保管 | `keyring`（OS キーチェーン） | BYOK API キー |
@@ -96,7 +96,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 - ジョブキューで逐次/並行を制御し、各段で `job://progress` を発行。
 - **モデル load/unload ライフサイクル**: STT 実行 → モデル解放 → 要約モデルをロード、と順に常駐を切り替え、8GB Mac でも同時常駐メモリを抑える（§10）。
-- **話者マージ**（受容したトレードオフ）: whisper のセグメント/word タイムスタンプと sherpa の話者ターンを時間軸で突き合わせる。境界ズレの扱いを実装で詰める（[ADR-0005](./decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)）。
+- **話者マージ**（受容したトレードオフ）: whisper のセグメント/word タイムスタンプと sherpa の話者ターンを時間軸で突き合わせる。境界ズレの扱いを実装で詰める（[ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)）。
 
 ## 7. 音声取り込み設計
 
@@ -115,7 +115,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 - sherpa-onnx を使用し、**pyannote segmentation-3.0 の ONNX 重みのみ**を採用する（**full pyannote.audio パイプラインではない**）。これに話者埋め込みモデル＋クラスタリングを onnxruntime だけで組み合わせ、オフライン・torch なしで話者分離する。
 - 📌 **宿題（B/C 分岐の真の肝）: 会議は話者数が未知**。sherpa-onnx のオフライン diarization は「話者数既知」または「クラスタリングしきい値」を要求する → **しきい値ベースのクラスタリングが必須**で、**このしきい値が日本語会議での実用可否を決める**（生 DER の数字より重要）。実機チューニング項目として明記。
-- **案C フォールバックの切替点**: 日本語品質がしきい値調整でも不足する場合、torch pyannote(full pyannote.audio) を**薄い Python サイドカーで Phase 2 のみ遅延起動**する。whisper/llama は Rust ネイティブのまま、Phase 1 は Python ゼロを維持。切替は diarization トレイトの実装差し替えで吸収する（[ADR-0004](./decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)）。
+- **案C フォールバックの切替点**: 日本語品質がしきい値調整でも不足する場合、torch pyannote(full pyannote.audio) を**薄い Python サイドカーで Phase 2 のみ遅延起動**する。whisper/llama は Rust ネイティブのまま、Phase 1 は Python ゼロを維持。切替は diarization トレイトの実装差し替えで吸収する（[ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)）。
 
 ### 9.1 発言単位の話者訂正（Issue #19 増分1）
 
@@ -200,7 +200,7 @@ const canDiarize =
 ## 14. ビルド・配布
 
 - 単一 Tauri バンドル（各 OS）＋モデルファイル。署名/公証（macOS notarization 等）。
-- **PyInstaller / torch なしで「凍結地獄」が消える**（[ADR-0003](./decisions/ADR-0003_MLをRust単一ランタイムに集約.md)）。
+- **PyInstaller / torch なしで「凍結地獄」が消える**（[ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md)）。
 - 残課題: モデルを**同梱 vs 初回 DL** のどちらにするか、各 OS の ONNX/ggml バイナリ同梱。
 
 ## 15. エラーハンドリング・ロギング

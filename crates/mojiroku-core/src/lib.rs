@@ -3,7 +3,7 @@
 //! 本クレートは UI / Tauri に依存しない。データモデル（`schemas`）と各エンジン
 //! （whisper.cpp STT / sherpa-onnx 話者分離 / llama.cpp 要約）を高レベル関数
 //! （`transcribe_file` / `transcribe_and_diarize_file` 等）に結線して提供する。
-//! 設計は `docs/03_design/spec.md` / `docs/05_decisions/` を参照。
+//! 設計は `docs/engineering/spec.md` / `docs/decisions/` を参照。
 
 pub mod error;
 pub mod schemas;
@@ -11,6 +11,7 @@ pub mod schemas;
 pub mod audio;
 pub mod calendar;
 pub mod cancel;
+pub mod crosstalk;
 pub mod diarization;
 pub mod export;
 pub mod ffi_guard;
@@ -81,7 +82,10 @@ fn debug_dump_turns(turns: &[diarization::SpeakerTurn]) {
         .map(|t| serde_json::json!({"start_ms": t.start_ms, "end_ms": t.end_ms, "speaker_id": t.speaker_id}))
         .collect();
     if let Err(e) = std::fs::write(&path, serde_json::to_vec_pretty(&rows).unwrap_or_default()) {
-        eprintln!("MOJIROKU_DEBUG_TURNS: could not write {}: {e}", std::path::Path::new(&path).display());
+        eprintln!(
+            "MOJIROKU_DEBUG_TURNS: could not write {}: {e}",
+            std::path::Path::new(&path).display()
+        );
     }
 }
 
@@ -375,8 +379,14 @@ pub fn transcribe_meeting_dual_track_with_options(
     // 自分（マイク）: STT のみ。
     // mic 側は %を抑止（会議は system STT/diarization/mic STT/merge と多段。mic の 0→100 だけ
     //    出すと全体進捗と誤読される。会議は経過時間で示す・emit_pct=false）。
-    let mic = transcribe_file_impl(mic_path, models_dir, options, on_progress, false)?;
+    let mut mic = transcribe_file_impl(mic_path, models_dir, options, on_progress, false)?;
     cancel::check()?;
+    // Remote voices leaking into the mic (speakers instead of headphones) come back as faint
+    // duplicate or invented mic text; drop those segments before merging (ADR-0050).
+    if !system.segments.is_empty() {
+        crosstalk::filter_mic_track(&mut mic, mic_path, system_path, mic_offset_ms)?;
+        cancel::check()?;
+    }
     // ソース合成（マイク=self、システム=diarization 話者を保持、時系列マージ）。
     // system 話者 id は merge_tracks で不変＝声紋（system_embeddings）の id とも整合する。
     let (transcript, speakers) =

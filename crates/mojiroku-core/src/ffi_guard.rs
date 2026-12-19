@@ -4,7 +4,7 @@
 //!
 //! 背景: C++ 例外は Rust のフレームを unwind で素通りし、tokio（spawn_blocking 等）の
 //! catch_unwind に達した時点で "fatal runtime error: Rust cannot catch foreign exceptions"
-//! として **プロセスごと abort** する。v0.3.0 実機のクラッシュ 3 件（docs/error.md）は
+//! として **プロセスごと abort** する。v0.3.0 実機のクラッシュ 3 件（ADR-0021）は
 //! 全てこの経路だった。ここでは C++ 側（ffi_guard.cc）の try/catch で例外を境界内に
 //! 封じ、エラーコード＋メッセージとして Rust に返す。
 //!
@@ -56,7 +56,10 @@ extern "C-unwind" fn trampoline<F: FnOnce() -> T, T>(ctx: *mut c_void) {
 /// 必ずこれを経由すること。
 pub fn guard<T, F: FnOnce() -> T>(label: &str, f: F) -> Result<T, CoreError> {
     let mut err = [0u8; 512];
-    let mut ctx = CallCtx::<F, T> { f: Some(f), out: None };
+    let mut ctx = CallCtx::<F, T> {
+        f: Some(f),
+        out: None,
+    };
     let rc = unsafe {
         mojiroku_cpp_guard(
             trampoline::<F, T>,
@@ -72,7 +75,10 @@ pub fn guard<T, F: FnOnce() -> T>(label: &str, f: F) -> Result<T, CoreError> {
         _ => {
             let end = err.iter().position(|&b| b == 0).unwrap_or(err.len());
             let what = String::from_utf8_lossy(&err[..end]).into_owned();
-            Err(CoreError::Native { label: label.to_string(), what })
+            Err(CoreError::Native {
+                label: label.to_string(),
+                what,
+            })
         }
     }
 }

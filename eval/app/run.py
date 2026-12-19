@@ -1,0 +1,382 @@
+"""Drive the built app like a person: record public speech from a virtual microphone, wait for the
+transcript and a summary, then record the same speech as the other side of a meeting, and check
+the results in the app's SQLite database (Issue #175).
+
+The runner must already route audio through a loopback device (BlackHole) so that what `afplay`
+plays comes back as the default microphone input. The meeting part needs a second output device
+that does not loop back (`--meeting-output`). See eval/app/README.md.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "stt"))
+from check import join_clips  # noqa: E402
+from metrics import score  # noqa: E402
+
+DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
+# Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
+RECORD_MIC = "マイクで録音"
+STOP_AND_TRANSCRIBE = "停止して文字起こし"
+CREATE_MINUTES = "議事録を作成"
+MEETING_MODE = "会議モード"
+START_MEETING = "会議の録音を開始"
+STOP_AND_SAVE = "停止して保存"
+# The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
+SELF_SPEAKER = "self"
+# Words of the summary modal's progress lines (`templateModal.progress*` in ja.ts), printed while waiting.
+PROGRESS_WORDS = ("DL中", "生成中", "待っています")
+
+
+def alerts(lines: list[str]) -> list[str]:
+    """Text inside role="alert" elements; the app uses that role only for errors."""
+    found, depth = [], None
+    for line in lines:
+        indent = len(line) - len(line.lstrip())
+        if depth is not None and indent <= depth:
+            depth = None
+        if depth is None and "[AXApplicationAlert]" in line:
+            depth = indent
+            continue
+        if depth is not None and " " in line.strip():
+            found.append(line.strip().split(" ", 1)[1])
+    return found
+
+
+class Run:
+    def __init__(self, args: argparse.Namespace):
+        self.args = args
+        self.work: Path = args.work
+        self.shots = 0
+        self.app: subprocess.Popen | None = None
+        self.rows: list[tuple[str, str, str]] = []
+        self.started = time.monotonic()
+
+    def step(self, name: str, result: str) -> None:
+        elapsed = f"{time.monotonic() - self.started:.0f} s"
+        self.rows.append((name, result, elapsed))
+        print(f"[{elapsed}] {name}: {result}", flush=True)
+
+    def screenshot(self, name: str) -> None:
+        self.shots += 1
+        try:
+            subprocess.run(["screencapture", "-x", str(self.work / f"{self.shots:02d}-{name}.png")],
+                           check=False, timeout=30)
+        except subprocess.TimeoutExpired:
+            print(f"screencapture timed out ({name})", flush=True)
+
+    def ax(self, action: str, text: str, seconds: float) -> bool:
+        assert self.app is not None
+        try:
+            # axdrive stops itself after `seconds`; the extra minute covers a hung accessibility call.
+            result = subprocess.run([str(self.args.axdrive), action, str(self.app.pid), text, str(seconds)],
+                                    capture_output=True, text=True, timeout=seconds + 60)
+        except subprocess.TimeoutExpired:
+            print(f"axdrive {action} \"{text}\" hung", flush=True)
+            return False
+        print(result.stdout.strip() or result.stderr.strip(), flush=True)
+        return result.returncode == 0
+
+    def screen_lines(self) -> list[str]:
+        """The accessibility tree now, one indented line per element (also saved for the artifact)."""
+        if self.app is None or self.app.poll() is not None:
+            return []
+        try:
+            dump = subprocess.run([str(self.args.axdrive), "dump", str(self.app.pid)],
+                                  capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            print("axdrive dump hung", flush=True)
+            return []
+        (self.work / "ax-tree.txt").write_text(dump.stdout, encoding="utf-8")
+        return dump.stdout.splitlines()
+
+    def screen_text(self) -> list[str]:
+        """The labels on screen now."""
+        return [line.strip() for line in self.screen_lines() if " " in line.strip()]
+
+
+    def fail(self, message: str) -> None:
+        self.screenshot("failure")
+        # The artifact has the full files; the job log gets enough to see what went wrong.
+        print("--- labels on screen", *self.screen_text()[:150], sep="\n")
+        log = self.work / "app.log"
+        if log.exists():
+            print("--- end of the app's log",
+                  *log.read_text(encoding="utf-8", errors="replace").splitlines()[-80:], sep="\n")
+        self.report()
+        print(f"::error::{message}")
+        raise SystemExit(1)
+
+    def report(self) -> None:
+        table = ["| Step | Result | Time |", "|---|---|---|"]
+        table += ["| " + " | ".join(row) + " |" for row in self.rows]
+        text = "\n".join(["### App E2E (real app, virtual audio devices)", "", *table, ""])
+        print(text)
+        if os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+
+    def db(self) -> sqlite3.Connection:
+        return sqlite3.connect(f"file:{DATA_DIR / 'mojiroku.db'}?mode=ro", uri=True, timeout=5)
+
+    def recording_ids(self) -> set[str]:
+        try:
+            with self.db() as db:
+                return {row[0] for row in db.execute("SELECT id FROM recordings")}
+        except sqlite3.OperationalError:
+            return set()  # no database or no table yet
+
+    def wait_for_transcript(self, earlier: set[str], timeout: int) -> tuple[str, list[tuple]]:
+        """Wait for the recording this run made; `earlier` holds the ids that existed before it."""
+        deadline = time.monotonic() + timeout
+        # Stop writes the recording row before transcribing. A failed stop (for example a silent
+        # meeting) writes none and shows its reason only in a toast that lasts about 2 s, which the
+        # screenshot taken right after Stop catches; so a missing row long after Stop is a failure.
+        # A meeting stop first waits for a live Whisper call already running, which is slow on the
+        # runner, hence the generous limit.
+        row_deadline = time.monotonic() + self.args.row_timeout
+        seen_row = False
+        while time.monotonic() < deadline:
+            if self.app.poll() is not None:
+                self.fail(f"the app exited with {self.app.returncode} while transcribing")
+            try:
+                with self.db() as db:
+                    new = [r for r in db.execute("SELECT id FROM recordings ORDER BY created_at DESC")
+                           if r[0] not in earlier]
+                    row = new[0] if new else None
+                    seen_row = seen_row or row is not None
+                    if row:
+                        job = db.execute("SELECT status, error FROM jobs WHERE recording_id = ? AND kind != 'title'"
+                                         " ORDER BY created_at DESC LIMIT 1", row).fetchone()
+                        if job and job[0] == "failed":
+                            self.fail(f"the transcription job failed: {job[1]}")
+                        if job and job[0] == "done":
+                            segments = db.execute("SELECT idx, start_ms, end_ms, text, speaker_id FROM segments"
+                                                  " WHERE recording_id = ? ORDER BY idx", row).fetchall()
+                            return row[0], segments
+            except sqlite3.OperationalError:
+                pass  # the app has not created the database or its tables yet
+            # Checked after the query, so a row written just before the limit still counts.
+            if not seen_row and time.monotonic() > row_deadline:
+                self.fail(f"no recording was saved within {self.args.row_timeout} s of Stop;"
+                          " see the screenshot taken after Stop")
+            time.sleep(3)
+        self.fail(f"no finished transcript within {timeout} s")
+        raise AssertionError
+
+    def wait_for_summary(self, recording_id: str) -> str:
+        deadline = time.monotonic() + self.args.summary_timeout
+        next_look = time.monotonic() + 30
+        next_progress = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if self.app.poll() is not None:
+                self.fail(f"the app exited with {self.app.returncode} while summarizing")
+            with self.db() as db:
+                row = db.execute("SELECT content FROM summaries WHERE recording_id = ? AND template_id = 'minutes'",
+                                 (recording_id,)).fetchone()
+            if row:
+                return row[0]
+            # summarize() writes nothing until it is done, and a failure shows only in the modal.
+            if time.monotonic() >= next_look:
+                next_look = time.monotonic() + 30
+                lines = self.screen_lines()
+                if errors := alerts(lines):
+                    self.fail(f"the app showed an error while summarizing: {' / '.join(errors)}")
+                if time.monotonic() >= next_progress:
+                    next_progress = time.monotonic() + 120
+                    shown = [l.strip() for l in lines if any(w in l for w in PROGRESS_WORDS)]
+                    print(f"[{time.monotonic() - self.started:.0f} s] on screen: {shown[:6]}", flush=True)
+            time.sleep(3)
+        self.fail(f"no summary within {self.args.summary_timeout} s")
+        raise AssertionError
+
+    def output_device(self, name: str) -> None:
+        try:
+            subprocess.run(["SwitchAudioSource", "-t", "output", "-s", name], check=True, timeout=30,
+                           capture_output=True)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            self.fail(f"could not switch the audio output to {name}: {error}")
+
+    def meeting(self, records: list[dict], audio: Path, seconds: float) -> None:
+        """Play the clips as the other side of a meeting; the microphone stays silent.
+
+        ScreenCaptureKit records what every process plays, whatever the output device, so audio
+        sent into the microphone's loopback would also reach the system track. The microphone is
+        therefore left silent, and no segment may be attributed to the user.
+        """
+        args = self.args
+        if not self.ax("press", MEETING_MODE, 30):
+            self.fail(f"could not open \"{MEETING_MODE}\"")
+        if not self.ax("press", START_MEETING, 60):
+            self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
+        pressed_start = time.monotonic()
+        self.screenshot("meeting-after-start")  # a failed start shows its reason only in a short toast
+        if not self.ax("wait", STOP_AND_SAVE, 60):
+            self.fail("the meeting recording did not start; see the screenshot taken after Start")
+        self.step("Start meeting recording", "ok")
+
+        earlier = self.recording_ids()
+        self.output_device(args.meeting_output)
+        time.sleep(1)
+        try:
+            subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            self.fail(f"playing the clips failed: {error}")
+        finally:
+            self.output_device(args.mic_output)
+        time.sleep(3)  # let the live transcript catch up with the end of the audio
+        self.screenshot("meeting-live")
+        if not self.ax("press", STOP_AND_SAVE, 10):
+            self.fail(f"could not press \"{STOP_AND_SAVE}\"")
+        pressed_stop = time.monotonic()
+        self.screenshot("meeting-after-stop")  # catches the toast of a failed stop
+        self.step("Play the clips as the other side and stop", "ok")
+
+        recording_id, segments = self.wait_for_transcript(earlier, args.meeting_transcribe_timeout)
+        self.screenshot("meeting-transcript")
+        hypothesis = "".join(seg[3].strip() for seg in segments)
+        if not hypothesis:
+            self.fail("the meeting transcript is empty")
+        reference = "".join(r["reference"] for r in records)
+        result = score(reference, hypothesis, "ja")
+        speakers = {seg[4] for seg in segments}
+        self.step("Meeting transcript", f"{len(segments)} segments, CER {result['rate']:.3f}"
+                  f" (limit {args.max_cer_ja}), speakers {sorted(map(str, speakers))}")
+        (self.work / "meeting-transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
+        if result["rate"] > args.max_cer_ja:
+            self.fail(f"meeting CER {result['rate']:.3f} is over {args.max_cer_ja}")
+        if not speakers - {None}:
+            self.fail("no meeting segment has a speaker")
+        if SELF_SPEAKER in speakers:
+            self.fail("the other side's speech was attributed to the user, but the microphone was silent")
+
+        with self.db() as db:
+            # Set only when both tracks were kept (stop_meeting_recording in
+            # src-tauri/src/commands/recording.rs); without it a missing mic track would also
+            # leave no segment attributed to the user.
+            offset = db.execute("SELECT mic_offset_ms, duration_ms FROM recordings WHERE id = ?",
+                                (recording_id,)).fetchone()
+            live = [row[0] for row in db.execute(
+                "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
+        if offset is None or offset[0] is None:
+            self.fail("the meeting was saved without its microphone track")
+        self.step("Microphone track", f"kept (mic_offset_ms {offset[0]})")
+        # Stop must end the recording at once. It used to wait for a running live Whisper call
+        # first, which on this runner added minutes of audio after Stop (2026-12-18).
+        between = pressed_stop - pressed_start
+        saved = offset[1] / 1000
+        self.step("Meeting length", f"{saved:.0f} s saved, {between:.0f} s between Start and Stop")
+        if saved > between + 15:
+            self.fail(f"the meeting kept recording after Stop: {saved:.0f} s saved,"
+                      f" {between:.0f} s between Start and Stop")
+        live_text = "".join(text.strip() for text in live)
+        if not live_text:
+            self.fail("no live transcript was saved with the meeting")
+        # Not held to a limit: on this virtual machine the live transcript falls far behind the audio
+        # (one line of 46 s on 2026-12-18), so only its presence is checked.
+        live_result = score(reference, live_text, "ja")
+        self.step("Live transcript", f"{len(live)} lines, CER {live_result['rate']:.3f} (not checked)")
+        (self.work / "meeting-live.txt").write_text(live_text + "\n", encoding="utf-8")
+
+    def main(self) -> None:
+        args = self.args
+        self.work.mkdir(parents=True)
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+        records = [r for r in manifest["records"] if r["language"] == "ja"]
+        audio = self.work / "ja.wav"
+        seconds = join_clips(records, args.manifest.parent, audio)
+        self.step("Input", f"{len(records)} FLEURS ja clips, {seconds:.0f} s")
+
+        # Japanese UI and a Japanese transcription hint, like a Japanese user's Settings.
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        (DATA_DIR / "settings.json").write_text(
+            json.dumps({"language": "ja", "transcribe_language": "ja"}), encoding="utf-8")
+
+        log = (self.work / "app.log").open("wb")
+        self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT)
+        if not self.ax("press", RECORD_MIC, 120):
+            self.fail(f"the home screen never showed an enabled \"{RECORD_MIC}\" button")
+        if not self.ax("wait", STOP_AND_TRANSCRIBE, 30):
+            self.fail("recording did not start")
+        self.step("Start microphone recording", "ok")
+        self.screenshot("recording")
+
+        # A local run may reuse a data folder with recordings and minutes from an earlier run.
+        earlier = self.recording_ids()
+        time.sleep(1)
+        try:
+            subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            self.fail(f"playing the clips failed: {error}")
+        time.sleep(1.5)
+        if not self.ax("press", STOP_AND_TRANSCRIBE, 10):
+            self.fail(f"could not press \"{STOP_AND_TRANSCRIBE}\"")
+        self.screenshot("after-stop")
+        self.step("Play the clips and stop", "ok")
+
+        recording_id, segments = self.wait_for_transcript(earlier, args.transcribe_timeout)
+        hypothesis = "".join(seg[3].strip() for seg in segments)
+        if not hypothesis:
+            self.fail("the transcript is empty")
+        result = score("".join(r["reference"] for r in records), hypothesis, "ja")
+        self.step("Transcript", f"{len(segments)} segments, CER {result['rate']:.3f} (limit {args.max_cer_ja})")
+        (self.work / "transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
+        self.screenshot("transcript")
+        if result["rate"] > args.max_cer_ja:
+            self.fail(f"CER {result['rate']:.3f} is over {args.max_cer_ja}")
+
+        if not self.ax("press", CREATE_MINUTES, 60):
+            self.fail(f"could not press \"{CREATE_MINUTES}\" on the recording")
+        summary = self.wait_for_summary(recording_id).strip()
+        (self.work / "summary.md").write_text(summary + "\n", encoding="utf-8")
+        if not summary:
+            self.fail("the summary is empty")
+        self.step("Minutes", f"{len(summary)} characters")
+        self.screenshot("minutes")
+
+        if args.meeting_output:
+            self.meeting(records, audio, seconds)
+        self.report()
+
+    def close(self) -> None:
+        if self.app is not None and self.app.poll() is None:
+            self.app.terminate()
+            try:
+                self.app.wait(10)
+            except subprocess.TimeoutExpired:
+                self.app.kill()
+
+
+def parse() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--app", type=Path, required=True, help="built app binary")
+    parser.add_argument("--axdrive", type=Path, required=True, help="eval/app/axdrive.swift, compiled")
+    parser.add_argument("--manifest", type=Path, required=True, help="eval/stt/download.py output")
+    parser.add_argument("--max-cer-ja", type=float, required=True)
+    parser.add_argument("--work", type=Path, required=True, help="new directory for screenshots and logs")
+    parser.add_argument("--transcribe-timeout", type=int, default=900)
+    parser.add_argument("--summary-timeout", type=int, default=1200)
+    # A meeting took 12 to 13.5 min from Stop to the transcript on the runner (2026-12-18).
+    parser.add_argument("--meeting-transcribe-timeout", type=int, default=1500)
+    parser.add_argument("--row-timeout", type=int, default=300,
+                        help="seconds after Stop within which the recording must be saved")
+    parser.add_argument("--mic-output", default="BlackHole 2ch",
+                        help="output device that loops back into the default microphone")
+    parser.add_argument("--meeting-output",
+                        help="output device that does not reach the microphone; runs the meeting part")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    run = Run(parse())
+    try:
+        run.main()
+    finally:
+        run.close()

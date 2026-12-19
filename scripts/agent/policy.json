@@ -1,0 +1,50 @@
+{
+  "trusted_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+  "writer_permissions": ["admin", "maintain", "write"],
+  "labels": {
+    "auto": "agent:auto",
+    "blocked": "agent:blocked",
+    "needs_device": "needs-device"
+  },
+  "branch_prefix": "agent/issue-",
+  "max_fix_attempts": 3,
+  "max_changed_lines": 300,
+  "protected_paths": [
+    ".github/",
+    "**/.claude",
+    "**/.claude/",
+    "**/AGENTS.md",
+    "**/CLAUDE.md",
+    "**/CLAUDE.local.md",
+    "**/.mcp.json",
+    "scripts/agent/",
+    "scripts/ci/",
+    "scripts/build-sidecar.sh",
+    "package.json",
+    "package-lock.json",
+    ".npmrc",
+    "**/.cargo",
+    "**/.cargo/",
+    "**/rust-toolchain",
+    "**/rust-toolchain.toml",
+    "**/tauri.conf.json*",
+    "**/tauri.*.conf.json*",
+    "**/Tauri*.toml",
+    "**/.taurignore",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/entitlements.plist",
+    "src-tauri/capabilities/",
+    "crates/mojiroku-core/src/models/",
+    "landing/",
+    "workers/",
+    "LICENSE",
+    "NOTICE",
+    "CLA.md"
+  ],
+  "merge": {
+    "base": "develop",
+    "agent_logins": ["claude[bot]"],
+    "required_checks": ["rust", "frontend", "e2e", "pipeline", "macos", "review"],
+    "extra_protected_paths": ["docs/decisions/", "vendor/"]
+  }
+}
