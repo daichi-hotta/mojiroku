@@ -33,17 +33,6 @@ OK, WAIT, FAIL = "ok", "wait", "fail"
 
 
 class Lookups(gate.Lookups):
-    def _pages(self, path: str) -> list:
-        found, page = [], 1
-        sep = "&" if "?" in path else "?"
-        while True:
-            batch = self._api(f"{path}{sep}per_page=100&page={page}")
-            items = batch.get("check_runs", []) if isinstance(batch, dict) else batch
-            found += items
-            if len(items) < 100:
-                return found
-            page += 1
-
     def open_prs(self, branch: str) -> list[dict]:
         owner = self.repo.split("/")[0]
         return self._pages(f"repos/{self.repo}/pulls?head={owner}:{branch}&state=open")
@@ -51,8 +40,6 @@ class Lookups(gate.Lookups):
     def check_runs(self, sha: str) -> list[dict]:
         return self._pages(f"repos/{self.repo}/commits/{sha}/check-runs")
 
-    def thumbs_up(self, number: int) -> list[dict]:
-        return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
 
 
 def latest_runs(runs: list[dict]) -> dict[str, dict]:

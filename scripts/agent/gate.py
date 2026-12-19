@@ -5,7 +5,8 @@ body is a prompt. The rules live here, not in workflow expressions, so they are 
 (`python3 -m unittest discover -s scripts/agent`). Python 3.10+, standard library only.
 
 Prints `key=value` lines for $GITHUB_OUTPUT: action (none, triage, implement, fix, block, merge,
-dry-run), issue, attempt and reason.
+dry-run), issue, attempt and reason. `gate.py --still-to-fix <issue> <sha>` prints why a queued
+fix or block run for that commit has nothing left to do, or an empty line when it has work.
 """
 
 import json
@@ -52,14 +53,49 @@ class Lookups:
     def issue(self, number: int) -> dict:
         return self._api(f"repos/{self.repo}/issues/{number}")
 
-    def comments(self, number: int) -> list[dict]:
+    def _pages(self, path: str) -> list:
         found, page = [], 1
+        sep = "&" if "?" in path else "?"
         while True:
-            batch = self._api(f"repos/{self.repo}/issues/{number}/comments?per_page=100&page={page}")
-            found += batch
-            if len(batch) < 100:
+            batch = self._api(f"{path}{sep}per_page=100&page={page}")
+            items = batch.get("check_runs", []) if isinstance(batch, dict) else batch
+            found += items
+            if len(items) < 100:
                 return found
             page += 1
+
+    def comments(self, number: int) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/issues/{number}/comments")
+
+    def review_comments(self, number: int) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/pulls/{number}/comments")
+
+    def thumbs_up(self, number: int) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
+
+
+def fix_mark(sha: str) -> str:
+    """The marker a fix run posts first; the second line names the commit it fixes."""
+    return f"{FIX_MARK}\n<!-- agent:fix-sha {sha} -->"
+
+
+def fix_started(comments: list[dict], sha: str) -> bool:
+    """A fix run already started for this commit since the last implement run.
+
+    CI and the review both report on each commit, so one commit can reach the gate twice. The
+    first fix run handles both reports; a second one, or a block for the same commit, waits for
+    the first run's push instead.
+    """
+    started = False
+    for comment in comments:
+        if comment["user"]["login"] != WORKFLOW_BOT:
+            continue
+        body = comment.get("body") or ""
+        if body.startswith(IMPLEMENT_MARK):
+            started = False
+        elif body.startswith(fix_mark(sha)):
+            started = True
+    return started
 
 
 def fix_attempts(comments: list[dict]) -> int:
@@ -126,9 +162,12 @@ def issue_problem(issue: dict) -> str | None:
     return None
 
 
-def fix_or_block(look: Lookups, number: int, why: str) -> dict:
+def fix_or_block(look: Lookups, number: int, why: str, sha: str) -> dict:
     """CI failures and review findings share one budget of fix attempts per implement run."""
-    done = fix_attempts(look.comments(number))
+    comments = look.comments(number)
+    if sha and fix_started(comments, sha):
+        return result("none", f"a fix run for {sha[:7]} already started", number)
+    done = fix_attempts(comments)
     if done >= POLICY["max_fix_attempts"]:
         return result("block", f"{why} after {done} fix attempts", number, done)
     return result("fix", why, number, done + 1)
@@ -172,8 +211,20 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
                 return result("none", problem, number)
             sha = run.get("head_sha") or ""
             prs = [p for p in run.get("pull_requests") or [] if (p.get("head") or {}).get("sha") == sha]
-            if sha and prs and review_findings_open(look.comments(prs[0]["number"]), sha):
-                return fix_or_block(look, number, "The Claude review left findings")
+            if sha and prs:
+                pr = prs[0]["number"]
+                comments = look.comments(pr)
+                if review_findings_open(comments, sha):
+                    return fix_or_block(look, number, "The Claude review left findings", sha)
+                summary = review_summary(comments)
+                if (summary is not None and f"Commit `{sha[:7]}`" in summary["body"]
+                        and not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"]
+                                    for t in look.thumbs_up(pr))):
+                    # No finding, but no 👍 either: writing notes on the PR text or commit messages,
+                    # blocked tool calls, or a failed writing check. A fix run cannot change those,
+                    # and the merge gate would wait for a 👍 that never comes, so a person is told.
+                    return result("block", "The Claude review withheld its 👍 without a code finding "
+                                  "(writing notes, blocked tool calls or a failed writing check)", number)
             return result("merge", f"{name} passed on the agent's PR", number)
         if conclusion == "success":
             # CI passed; merge_gate.py checks CI and the review together (Issue #174).
@@ -190,7 +241,7 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
             return result("none", f"{name} ended {conclusion}", number)
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
-        return fix_or_block(look, number, "CI failed")
+        return fix_or_block(look, number, "CI failed", run.get("head_sha") or "")
 
     if event_name == "workflow_dispatch":
         inputs = event.get("inputs", {})
@@ -204,7 +255,19 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
     return result("none", f"event {event_name}")
 
 
+def still_to_fix(look: Lookups, number: int, sha: str) -> str:
+    """Why a queued fix or block for this commit has nothing left to do, or "" when it has."""
+    if problem := issue_problem(look.issue(number)):
+        return problem
+    if fix_started(look.comments(number), sha):
+        return f"a fix run for {sha[:7]} already started"
+    return ""
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["--still-to-fix"]:
+        print(still_to_fix(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3]))
+        return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     decision = decide(os.environ["GITHUB_EVENT_NAME"], event, Lookups(os.environ["GITHUB_REPOSITORY"]))
     for key, value in decision.items():

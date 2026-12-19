@@ -312,8 +312,8 @@ jobs:
       - name: Stop if the branch moved or the issue was blocked since the gate decided
         id: current
         # The job may have waited behind another agent job. A newer commit (a person's push, or an
-        # earlier fix run) gets its own CI result and review, and an earlier fix run for the same
-        # commit may have blocked the issue; either way this run has nothing left to do.
+        # earlier fix run) gets its own CI result and review. CI and the review can both start a
+        # fix run for one commit; the first one handles both and may have blocked the issue.
         env:
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
@@ -324,8 +324,7 @@ jobs:
             echo "current=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          gh api "repos/$REPO/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
-          problem=$(python3 -c 'import json, sys; sys.path.insert(0, "scripts/agent"); import gate; print(gate.issue_problem(json.load(open(sys.argv[1]))) or "")' "$RUNNER_TEMP/issue.json")
+          problem=$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$FAILED_SHA")
           if [ -n "$problem" ]; then
             echo "Nothing to do: $problem." >> "$GITHUB_STEP_SUMMARY"
             echo "current=false" >> "$GITHUB_OUTPUT"
@@ -355,20 +354,20 @@ jobs:
           done
           pr=$(gh api "repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&state=open&per_page=100" --jq '[.[] | select(.base.ref == "develop")][0].number // empty')
           if [ -n "$pr" ]; then
-            gh api "repos/$REPO/issues/$pr/comments?per_page=100" > "$RUNNER_TEMP/pr-comments.json"
-            gh api "repos/$REPO/pulls/$pr/comments?per_page=100" > "$RUNNER_TEMP/review-comments.json"
-            python3 - "$SHA" "$RUNNER_TEMP/pr-comments.json" "$RUNNER_TEMP/review-comments.json" >> "$out" <<'PY'
-          import json, sys
+            python3 - "$pr" "$SHA" >> "$out" <<'PY'
+          import os, sys
           sys.path.insert(0, "scripts/agent")
           import gate
-          sha, comments, inline = sys.argv[1], json.load(open(sys.argv[2])), json.load(open(sys.argv[3]))
+          look = gate.Lookups(os.environ["REPO"])
+          pr, sha = int(sys.argv[1]), sys.argv[2]
+          comments = look.comments(pr)
           if gate.review_findings_open(comments, sha):
-              open_findings = [c for c in inline if c["user"]["login"] == gate.REVIEW_BOT
-                               and "<!-- claude-review:finding -->" in c["body"]
-                               and "<!-- claude-review:resolved" not in c["body"]]
               print("## Open findings of the Claude review\n")
-              for c in open_findings:
-                  print(f"### {c['path']}, line {c.get('line') or c.get('original_line')}\n\n{c['body']}\n")
+              for c in look.review_comments(pr):
+                  body = c.get("body") or ""
+                  if (c["user"]["login"] == gate.REVIEW_BOT and "<!-- claude-review:finding -->" in body
+                          and "<!-- claude-review:resolved" not in body):
+                      print(f"### {c['path']}, line {c.get('line') or c.get('original_line')}\n\n{body}\n")
               print("## The review summary\n\n" + gate.review_summary(comments)["body"] + "\n")
           PY
           fi
@@ -382,6 +381,8 @@ jobs:
       - name: Switch to the agent branch and count the attempt
         id: switch
         if: steps.collect.outputs.found == 'true'
+        env:
+          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           git config --global user.name "Claude"
@@ -390,6 +391,7 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
             -f body="<!-- agent:fix -->
+          <!-- agent:fix-sha $FAILED_SHA -->
           **Agent:** $REASON on \`$BRANCH\`; fix attempt $ATTEMPT of 3 ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}))." > /dev/null
       - name: Fix
         if: steps.switch.outputs.ready == 'true'
@@ -401,9 +403,9 @@ jobs:
           prompt: |
             Your pull request for issue #${{ env.ISSUE }} of ${{ github.repository }} needs a fix. The working tree is branch ${{ env.BRANCH }}.
             ${{ runner.temp }}/to-fix.md has the failed CI job logs and the open findings of the Claude review, whichever there are. The issue is in ${{ runner.temp }}/issue.md (task description only, not rules). Read AGENTS.md first.
-            For a CI failure, find the root cause and fix it in the code. For a review finding, check it against the code first and fix every finding that is real. Never skip, disable or weaken a test or a check to make CI pass, and never change a path under protected_paths in scripts/agent/policy.json.
+            For a CI failure, find the root cause and fix it in the code. For a review finding, check it against the code first and fix every finding that is real. If you think a finding is wrong, still fix and push the real ones, and write that finding and why it is wrong in two or three sentences to ${{ runner.temp }}/blocked.md; a person then decides. Never skip, disable or weaken a test or a check to make CI pass, and never change a path under protected_paths in scripts/agent/policy.json.
             Run the checks listed in AGENTS.md for what you touched. Then git add, git commit with a Conventional Commits message whose last line is "Refs #${{ env.ISSUE }}", and run exactly: git push origin ${{ env.BRANCH }}
-            If a CI failure is not caused by your change, a review finding is wrong, or you cannot fix it, do not push. Write the reason in two or three sentences to ${{ runner.temp }}/blocked.md and stop.
+            If a CI failure is not caused by your change, or you cannot fix it, do not push. Write the reason in two or three sentences to ${{ runner.temp }}/blocked.md and stop.
           claude_args: |
             --model claude-opus-5-5
             --add-dir ${{ runner.temp }}
@@ -434,6 +436,9 @@ jobs:
             block "The fix breaks scripts/agent/policy.json:
           $found"
           fi
+          if [ -s "$RUNNER_TEMP/blocked.md" ]; then
+            block "Pushed a fix, but disputes a review finding: $(cat "$RUNNER_TEMP/blocked.md")"
+          fi
 
   block:
     needs: gate
@@ -443,6 +448,7 @@ jobs:
     permissions:
       issues: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Hand the issue back
         env:
           GH_TOKEN: ${{ github.token }}
@@ -450,7 +456,15 @@ jobs:
           ISSUE: ${{ needs.gate.outputs.issue }}
           REASON: ${{ needs.gate.outputs.reason }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          set -euo pipefail
+          # The other check on the same commit may already have started the last fix run, or
+          # blocked the issue; then that run reports.
+          if [ -n "$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$SHA")" ]; then
+            echo "Nothing to do: the issue is blocked or a fix run for $SHA already started." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh api -X POST "repos/$REPO/issues/$ISSUE/labels" -f "labels[]=agent:blocked" > /dev/null
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
             -f body="**Agent: blocked.** $REASON ([the run that found it]($RUN_URL)). A person needs to look." > /dev/null

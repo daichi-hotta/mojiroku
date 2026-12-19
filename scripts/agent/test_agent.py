@@ -11,15 +11,17 @@ REPO = {"full_name": "daichi-hotta/mojiroku"}
 
 
 class FakeLookups:
-    def __init__(self, permissions=None, issues=None, attempts=0, pr_comments=None):
+    def __init__(self, permissions=None, issues=None, attempts=0, pr_comments=None, thumbs=None, extra=()):
         self.permissions = permissions or {}
         self.issues = issues or {}
         self.attempts = attempts
         self.pr_comments = pr_comments or {}
+        self.thumbs = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T07:00:01Z"}] if thumbs is None else thumbs
+        self.extra = list(extra)
 
     @property
     def marks(self):
-        return [bot(gate.IMPLEMENT_MARK)] + [bot(gate.FIX_MARK) for _ in range(self.attempts)]
+        return [bot(gate.IMPLEMENT_MARK)] + [bot(gate.FIX_MARK) for _ in range(self.attempts)] + self.extra
 
     def permission(self, user):
         return self.permissions.get(user, "none")
@@ -29,6 +31,9 @@ class FakeLookups:
 
     def comments(self, number):
         return self.pr_comments.get(number, self.marks)
+
+    def thumbs_up(self, number):
+        return self.thumbs
 
 
 def bot(body, login="github-actions[bot]"):
@@ -55,7 +60,8 @@ def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", r
 
 
 def review_summary_comment(sha="abcdef0123456789", text="no new findings.", login="github-actions[bot]"):
-    return bot(f"{gate.SUMMARY_MARK}\n## Claude review\n\nCommit `{sha[:7]}`: {text}\n\nProse.", login)
+    return {**bot(f"{gate.SUMMARY_MARK}\n## Claude review\n\nCommit `{sha[:7]}`: {text}\n\nProse.", login),
+            "updated_at": "2026-12-19T07:00:00Z"}
 
 
 class GateTest(unittest.TestCase):
@@ -153,6 +159,42 @@ class GateTest(unittest.TestCase):
         moved["workflow_run"]["pull_requests"] = [{"number": 9, "head": {"sha": "fffffff0000"}}]
         look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment(text="1 new finding(s).")]})
         self.assertEqual(gate.decide("workflow_run", moved, look)["action"], "merge")
+
+    def test_one_fix_run_per_commit_even_when_ci_and_review_both_report(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        started = [bot(gate.fix_mark("abcdef0123456789"))]
+        look = FakeLookups(issues={7: issue()}, attempts=2, pr_comments={9: [findings]}, extra=started)
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "none")
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "none")
+        # The budget is spent, but the third run for this commit is still going: no block yet.
+        look.attempts = 3
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "none")
+        # A new implement run starts the count again.
+        look.extra = started + [bot(gate.IMPLEMENT_MARK)]
+        look.attempts = 0
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "fix")
+        self.assertTrue(gate.fix_started(started, "abcdef0123456789"))
+        self.assertFalse(gate.fix_started(started, "1234567"))
+        self.assertFalse(gate.fix_started([bot(gate.fix_mark("abcdef0123456789"), login="daichi-hotta")], "abcdef0123456789"))
+
+    def test_a_review_that_withholds_its_thumbs_up_without_findings_blocks(self):
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[])
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        got = gate.decide("workflow_run", review, look)
+        self.assertEqual(got["action"], "block")
+        self.assertIn("withheld", got["reason"])
+        old = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T06:00:00Z"}]
+        look.thumbs = old
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
+
+    def test_still_to_fix_stops_queued_runs(self):
+        look = FakeLookups(issues={7: issue()})
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789"), "")
+        look.extra = [bot(gate.fix_mark("abcdef0123456789"))]
+        self.assertIn("already started", gate.still_to_fix(look, 7, "abcdef0123456789"))
+        blocked = FakeLookups(issues={7: issue(labels=("agent:blocked",))})
+        self.assertIn("agent:blocked", gate.still_to_fix(blocked, 7, "abcdef0123456789"))
 
     def test_review_findings_on_a_blocked_issue_do_nothing(self):
         findings = review_summary_comment(text="1 new finding(s).")
