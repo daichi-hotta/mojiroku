@@ -222,7 +222,7 @@ class GateTest(unittest.TestCase):
             got = gate.decide("workflow_run", review, look)
             self.assertEqual((got["action"], got["reason"]), ("fix", "CI failed"))
         look.runs = [other_run("CI")]
-        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
 
     def test_a_review_that_withholds_its_thumbs_up_without_findings_blocks(self):
         look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[])
@@ -248,11 +248,13 @@ class GateTest(unittest.TestCase):
         review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "none")
 
-    def test_a_failed_review_after_green_ci_goes_to_the_merge_gate(self):
+    def test_a_failed_review_after_green_ci_blocks(self):
         look = FakeLookups(issues={7: issue()})
         for conclusion in ("failure", "timed_out"):
             got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion=conclusion), look)
-            self.assertEqual(got["action"], "merge", conclusion)
+            self.assertEqual(got["action"], "block", conclusion)
+            self.assertIn(f"ended {conclusion}", got["reason"])
+        # A cancelled review (a newer push or a manual re-run replaced it) only refreshes the table.
         got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion="cancelled"), look)
         self.assertEqual(got["action"], "merge")
 

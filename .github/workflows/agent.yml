@@ -440,8 +440,12 @@ jobs:
           tools=$(mktemp -d)
           git archive "$POLICY_SHA" scripts/agent | tar -x -C "$tools"
           if ! found=$(python3 "$tools/scripts/agent/check_diff.py" origin/develop "origin/$BRANCH"); then
+            dispute=""
+            [ -s "$RUNNER_TEMP/blocked.md" ] && dispute="
+
+          It also disputes a review finding: $(cat "$RUNNER_TEMP/blocked.md")"
             block "The fix breaks scripts/agent/policy.json:
-          $found"
+          $found$dispute"
           fi
           if [ -s "$RUNNER_TEMP/blocked.md" ]; then
             block "Pushed a fix, but disputes a review finding: $(cat "$RUNNER_TEMP/blocked.md")"
@@ -467,8 +471,15 @@ jobs:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          # The other check on the same commit may already have started the last fix run, or
-          # blocked the issue; then that run reports.
+          # A newer commit (a person's push) gets its own CI and review; blocking on the old one
+          # would stop the gate for the new one too.
+          branch="agent/issue-$ISSUE"
+          if [ "$(gh api "repos/$REPO/branches/$branch" --jq .commit.sha)" != "$SHA" ]; then
+            echo "Nothing to do: $branch moved past $SHA." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A re-run on the same commit may already have started the last fix run, or blocked the
+          # issue; then that run reports.
           if [ -n "$(python3 scripts/agent/gate.py --still-to-fix "$ISSUE" "$SHA")" ]; then
             echo "Nothing to do: the issue is blocked or a fix run for $SHA already started." >> "$GITHUB_STEP_SUMMARY"
             exit 0

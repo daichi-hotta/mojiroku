@@ -203,6 +203,11 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         # Timed out, failed to start, or similar: no failed job log for a fix run to read, and
         # nothing else will start the gate again on this commit.
         return result("block", f"CI ended {ci.get('conclusion')} on {sha[:7]}", number)
+    if review.get("conclusion") not in ("success", "cancelled", "skipped"):
+        # The review failed or timed out on a green commit: the merge gate would wait for it, and
+        # nothing else starts the gate again. A person re-runs the review.
+        return result("block", f"The Claude review ended {review.get('conclusion')} on {sha[:7]}; "
+                      "re-run it after removing agent:blocked", number)
     summary = review_summary(comments)
     if (ci.get("conclusion") == "success" and review.get("conclusion") == "success" and prs
             and summary is not None and f"Commit `{sha[:7]}`" in summary["body"]
