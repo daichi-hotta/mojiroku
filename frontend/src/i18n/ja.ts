@@ -123,7 +123,7 @@ const ja = {
     titleGenerated: "タイトルを生成しました",
     generateTitleCloudTitle: "クラウドでタイトルを生成しますか？",
     generateTitleCloudBody:
-      "要約エンジンがクラウドに設定されているため、文字起こしをクラウドの AI に送ってタイトルを作ります。",
+      "議事録を自分の API キーで作る設定になっているため、文字起こしをクラウドの AI に送ってタイトルを作ります。",
     generateTitleCloudConfirm: "送信して生成",
     deleteConfirmTitle: "録音を削除しますか？",
     deleteConfirmBody: (title: string) =>
@@ -402,7 +402,7 @@ const ja = {
         `要約のため、文字起こし内容が ${provider} へ送信されます。`,
       localBadge: "ローカル · 無料",
       localNote: "すべて Mac の中で処理 · 送信なし。",
-      engineHint: "エンジンは 設定 → 要約エンジン で切り替えられます。",
+      engineHint: "作り方は 設定 › AIモデル で切り替えられます。",
       sendAndGenerate: (provider: string) => `${provider} に送信して作成`,
       replaceNote: (what: string) => `今の${what}を新しく作り直します。`,
       progressQueued: "他の処理（文字起こしなど）の完了を待っています…",
@@ -451,7 +451,7 @@ const ja = {
       slackSent: "Slack に送りました",
       slackFailed: (e: string) => `Slack 送信に失敗: ${e}`,
       integrationsNote:
-        "外部サーバへ送信されます（Notion＝要約+文字起こし / Slack＝要約のみ）。設定はサイドバーの「連携」から。",
+        "外部サーバへ送信されます（Notion＝要約+文字起こし / Slack＝要約のみ）。設定は 設定 › 連携 から。",
       privacyFooter:
         "コピー・書き出しはローカル · 外部送信は AI / Notion / Slack を押したときだけ",
     },
@@ -463,6 +463,9 @@ const ja = {
     exportGroup: "送り先",
     connect: "連携する",
     connected: "連携済み",
+    reconnect: "連携し直す",
+    calendarCheckFailed: "予定を読めません",
+    notionNoPage: "ページ未選択",
     disconnect: "解除",
     waitingBrowser: "ブラウザで許可を待っています…",
     calendar: {
@@ -478,8 +481,8 @@ const ja = {
       connectCta: "Notion と連携",
       parentLabel: "送り先のページ",
       parentPlaceholder: "選択してください",
-      noPages: "共有されたページがありません。連携し直してページを選んでください。",
-      noPagesToast: "連携しましたが、共有されたページがありません。連携し直して送り先のページを選んでください。",
+      noPages: "共有されたページがありません。「連携し直す」でページを選んでください。",
+      noPagesToast: "連携しましたが、共有されたページがありません。「連携し直す」で送り先のページを選んでください。",
       connectedToast: "Notion と連携しました",
       connectFailed: (e: string) => `Notion 連携に失敗: ${e}`,
       disconnectedToast: "Notion の連携を解除しました",
@@ -516,7 +519,7 @@ const ja = {
       fetch: "取得",
       savedBadge: "保存済み",
       pickerLabel: "使うモデル",
-      auto: "おまかせ（この Mac に合うもの）",
+      auto: (label: string) => `おまかせ（${label}）`,
       needsDownload: "要取得",
       exceedsTier: "この Mac のメモリには大きすぎ、途中で止まることがあります。",
     },
@@ -621,7 +624,7 @@ const ja = {
     "error.system_audio.permission":
       "システム音声の権限を取得できませんでした（システム設定 > プライバシーとセキュリティ > 画面とシステムオーディオの収録 で mojiroku を許可してください）",
     "error.system_audio.no_display": "ディスプレイが見つかりません",
-    "error.summarize.api_key_missing": "クラウド要約には API キーが必要です（設定 → 要約エンジン）",
+    "error.summarize.api_key_missing": "クラウド要約には API キーが必要です（設定 › AIモデル）",
     "error.summarize.sidecar_failed": "ローカル要約の実行に失敗しました",
     "error.summarize.timeout": "時間がかかりすぎたため中断しました",
     "error.title.sidecar_failed": "ローカルでのタイトル生成に失敗しました",
@@ -637,22 +640,22 @@ const ja = {
       "モデルのダウンロードが途中で切断されました（ネットワーク接続を確認して再試行してください）",
     "error.model.checksum_mismatch":
       "ダウンロードしたモデルの検証に失敗しました（破損の可能性があります。再試行してください）",
-    "error.export.notion_parent_missing": "Notion の書き出し先ページが未設定です（連携 → Notion）",
-    "error.export.notion_not_connected": "Notion と連携していません（連携 → Notion）",
+    "error.export.notion_parent_missing": "Notion の書き出し先ページが未設定です（設定 › 連携 › Notion）",
+    "error.export.notion_not_connected": "Notion と連携していません（設定 › 連携 › Notion）",
     "error.export.notion_unauthorized":
-      "Notion のトークンが無効です（連携 → Notion で再連携してください）",
+      "Notion のトークンが無効です（設定 › 連携 › Notion で連携し直してください）",
     "error.export.notion_page_access":
       "Notion のページにアクセスできません（ページがインテグレーションに共有されているか、ID/URL を確認してください）",
     "error.export.notion_api": "Notion への送信に失敗しました",
-    "error.export.slack_not_connected": "Slack と連携していません（連携 → Slack）",
+    "error.export.slack_not_connected": "Slack と連携していません（設定 › 連携 › Slack）",
     "error.export.slack_webhook_invalid":
-      "Slack の Webhook が無効です（連携 → Slack で再連携してください）",
+      "Slack の Webhook が無効です（設定 › 連携 › Slack で連携し直してください）",
     "error.export.slack_api": "Slack への送信に失敗しました",
     "error.export.slack_no_summary":
       "Slack へ送る要約がありません（先に議事録・要約を作成してください）",
-    "error.calendar.not_connected": "カレンダーが未連携です（連携 → カレンダー）",
+    "error.calendar.not_connected": "カレンダーが未連携です（設定 › 連携 › Google カレンダー）",
     "error.calendar.google_refresh":
-      "Google トークンの更新に失敗しました（連携 → カレンダー で再連携してください）",
+      "Google トークンの更新に失敗しました（設定 › 連携 › Google カレンダー で連携し直してください）",
     "error.oauth.timeout": "連携がタイムアウトしました（ブラウザでの許可が完了しませんでした）",
     "error.oauth.denied": "連携が許可されませんでした（ブラウザで認可を完了してください）",
     "error.oauth.state_mismatch":

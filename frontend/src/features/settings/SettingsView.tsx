@@ -89,10 +89,11 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
 
       <div className="min-w-0 flex-1 px-8 py-6">
         <div className="mx-auto max-w-[640px] pb-6">
-          {active === "general" && <GeneralSection />}
-          {active === "models" && <ModelsSection />}
-          {active === "integrations" && <IntegrationsSection />}
-          {active === "privacy" && <PrivacySection />}
+          {/* 区分は切り替えても外さない（連携の OAuth 待ちなど、画面内の状態を保つため）。 */}
+          <div hidden={active !== "general"}><GeneralSection /></div>
+          <div hidden={active !== "models"}><ModelsSection /></div>
+          <div hidden={active !== "integrations"}><IntegrationsSection /></div>
+          <div hidden={active !== "privacy"}><PrivacySection /></div>
         </div>
       </div>
     </div>
@@ -335,7 +336,7 @@ function ModelsSection() {
                   value={summaryChoice?.file ?? ""}
                   onChange={(v) => patch({ local_summary_model: v })}
                   options={[
-                    { value: "", label: t.settings.models.auto },
+                    { value: "", label: t.settings.models.auto(summaryModel.auto.label) },
                     ...summaryModel.choices.map((c) => ({
                       value: c.file,
                       label: isDownloaded(c.file, c.downloaded)

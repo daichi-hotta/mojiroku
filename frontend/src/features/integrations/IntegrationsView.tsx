@@ -6,7 +6,15 @@ import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
-import { deleteSecret, getSettings, hasSecret, notionAccessiblePages, oauthConnect, setSettings } from "@/lib/tauri";
+import {
+  deleteSecret,
+  getSettings,
+  hasSecret,
+  listCalendarEvents,
+  notionAccessiblePages,
+  oauthConnect,
+  setSettings,
+} from "@/lib/tauri";
 import {
   CALENDAR_ICAL_KEY,
   GOOGLE_OAUTH_ACCESS_KEY,
@@ -20,7 +28,11 @@ import {
 import { Button } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 
-/** 1 つの連携先の行。未連携なら「連携する」、連携済みなら「連携済み」と「解除」。 */
+/**
+ * 1 つの連携先の行。未連携なら「連携する」、連携済みなら「連携済み」（または注意の一言）と
+ * 「連携し直す」「解除」。連携し直すのは、Notion のページやSlack のチャンネルを選び直すときと、
+ * トークンが切れたとき。
+ */
 function IntegrationRow({
   name,
   desc,
@@ -29,6 +41,7 @@ function IntegrationRow({
   connectLabel,
   onConnect,
   onDisconnect,
+  warning,
   children,
   last,
 }: {
@@ -41,6 +54,8 @@ function IntegrationRow({
   connectLabel: string;
   onConnect: () => void;
   onDisconnect: () => void;
+  /** 連携済みだが使えない状態の一言（「ページ未選択」など）。あれば緑の「連携済み」の代わりに出す。 */
+  warning?: string | null;
   children?: React.ReactNode;
   last?: boolean;
 }) {
@@ -54,10 +69,20 @@ function IntegrationRow({
         </div>
         {connected ? (
           <>
-            <span className="flex items-center gap-1.5 text-[12px] text-green">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-green" />
-              {t.integrations.connected}
-            </span>
+            {warning ? (
+              <span className="flex items-center gap-1.5 text-[12px] text-amber">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber" />
+                {warning}
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 text-[12px] text-green">
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-green" />
+                {t.integrations.connected}
+              </span>
+            )}
+            <Button size="sm" variant="ghost" onClick={onConnect} disabled={busy}>
+              {busy ? t.integrations.waitingBrowser : t.integrations.reconnect}
+            </Button>
             <Button size="sm" variant="secondary" onClick={onDisconnect} disabled={busy}>
               {t.integrations.disconnect}
             </Button>
@@ -80,6 +105,8 @@ export function IntegrationsSection() {
   // connected: null=確認中 / true=接続済み / false=未接続。URL やトークン自体は JS に読み戻さない。
   const [calendar, setCalendar] = useState<boolean | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
+  // 連携済みなのに予定を読めない（トークン切れ・iCal URL の故障など）。
+  const [calendarBroken, setCalendarBroken] = useState(false);
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [notion, setNotion] = useState<boolean | null>(null);
   const [notionPages, setNotionPages] = useState<NotionPage[]>([]);
@@ -91,47 +118,54 @@ export function IntegrationsSection() {
   // 古いスナップショットでの巻き戻しを防ぐよう useSettingsPatch に集約している。
   const patch = useSettingsPatch(cfg, setCfg);
 
-  // マウント時: 設定を読み、各連携の状態を確認する。Notion 連携済みなら書き出し先候補を取得し、
-  // 候補が 1 件だけなら自動で選ぶ。
+  // マウント時: 設定を読み、各連携の状態を確認する。1 つの確認が失敗しても、ほかの行は正しく出す
+  // （失敗した行は確認中のまま＝ボタンを出さない）。Notion 連携済みなら書き出し先候補を取得し、
+  // 候補が 1 件だけなら自動で選ぶ。カレンダー連携済みなら予定を 1 度読んで、使えるか確かめる。
   useEffect(() => {
     let active = true;
+    const has = (key: string) => hasSecret(key);
     (async () => {
-      try {
-        const [s, googleHas, icalHas, notionHas, slackHas] = await Promise.all([
-          getSettings(),
-          hasSecret(GOOGLE_OAUTH_REFRESH_KEY),
-          // OAuth（新方式）または iCal（旧方式・既存ユーザー）のどちらかで連携済みとみなす。
-          hasSecret(CALENDAR_ICAL_KEY),
-          hasSecret(NOTION_TOKEN_KEY),
-          hasSecret(SLACK_WEBHOOK_KEY),
-        ]);
-        if (!active) return;
-        setCfg(s);
-        setCalendar(googleHas || icalHas);
-        setNotion(notionHas);
-        setSlack(slackHas);
-        if (notionHas) {
-          try {
-            const pages = await notionAccessiblePages();
-            if (!active) return;
-            setNotionPages(pages);
-            if (!s.notion_parent_id.trim() && pages.length === 1) {
-              setCfg({ ...s, notion_parent_id: pages[0].id });
-              // 読み直してから差し替え（言語設定など他の区分の変更を巻き戻さない）。
-              void getSettings()
-                .then((cur) => setSettings({ ...cur, notion_parent_id: pages[0].id }))
-                .catch(() => {});
-            }
-          } catch {
-            /* ページ取得失敗は致命的でない（連携自体は保たれる） */
+      const [sR, googleR, icalR, notionR, slackR] = await Promise.allSettled([
+        getSettings(),
+        has(GOOGLE_OAUTH_REFRESH_KEY),
+        // OAuth（新方式）または iCal（旧方式・既存ユーザー）のどちらかで連携済みとみなす。
+        has(CALENDAR_ICAL_KEY),
+        has(NOTION_TOKEN_KEY),
+        has(SLACK_WEBHOOK_KEY),
+      ]);
+      if (!active) return;
+      const failed = [sR, googleR, icalR, notionR, slackR].find((r) => r.status === "rejected");
+      if (failed) toast(t.settings.loadFailed(translateError((failed as PromiseRejectedResult).reason, t)), "error");
+      const s = sR.status === "fulfilled" ? sR.value : null;
+      if (s) setCfg(s);
+      const ok = (r: PromiseSettledResult<boolean>) => (r.status === "fulfilled" ? r.value : null);
+      const google = ok(googleR);
+      const ical = ok(icalR);
+      const cal = google || ical ? true : google === null || ical === null ? null : false;
+      setCalendar(cal);
+      const notionHas = ok(notionR);
+      setNotion(notionHas);
+      setSlack(ok(slackR));
+      if (cal) {
+        listCalendarEvents()
+          .then(() => active && setCalendarBroken(false))
+          .catch(() => active && setCalendarBroken(true));
+      }
+      if (notionHas) {
+        try {
+          const pages = await notionAccessiblePages();
+          if (!active) return;
+          setNotionPages(pages);
+          if (s && !s.notion_parent_id.trim() && pages.length === 1) {
+            setCfg({ ...s, notion_parent_id: pages[0].id });
+            // 読み直してから差し替え（言語設定など他の区分の変更を巻き戻さない）。
+            void getSettings()
+              .then((cur) => setSettings({ ...cur, notion_parent_id: pages[0].id }))
+              .catch(() => {});
           }
+        } catch {
+          /* ページ取得失敗は致命的でない（連携自体は保たれる） */
         }
-      } catch (e) {
-        if (!active) return;
-        setCalendar(false);
-        setNotion(false);
-        setSlack(false);
-        toast(t.settings.loadFailed(translateError(e, t)), "error");
       }
     })();
     return () => {
@@ -147,6 +181,7 @@ export function IntegrationsSection() {
     try {
       await oauthConnect("google");
       setCalendar(true);
+      setCalendarBroken(false);
       toast(t.integrations.calendar.connectedToast, "success");
     } catch (e) {
       toast(t.integrations.calendar.connectFailed(translateError(e, t)), "error");
@@ -167,6 +202,7 @@ export function IntegrationsSection() {
         deleteSecret(CALENDAR_ICAL_KEY),
       ]);
       setCalendar(false);
+      setCalendarBroken(false);
       toast(t.integrations.calendar.disconnectedToast, "info");
     } catch (e) {
       toast(t.integrations.disconnectFailed(translateError(e, t)), "error");
@@ -255,6 +291,7 @@ export function IntegrationsSection() {
           connectLabel={t.integrations.calendar.connectCta}
           onConnect={() => void connectCalendar()}
           onDisconnect={() => void disconnectCalendar()}
+          warning={calendarBroken ? t.integrations.calendarCheckFailed : null}
           last
         />
       </div>
@@ -269,6 +306,7 @@ export function IntegrationsSection() {
           connectLabel={t.integrations.notion.connectCta}
           onConnect={() => void connectNotion()}
           onDisconnect={() => void disconnectNotion()}
+          warning={notion && cfg && !cfg.notion_parent_id.trim() ? t.integrations.notionNoPage : null}
         >
           {/* 書き出し先ページ（連携後に共有を許可したページから選ぶ） */}
           {notion && (

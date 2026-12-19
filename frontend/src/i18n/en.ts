@@ -405,7 +405,7 @@ const en: Dict = {
         `To summarize, your transcript is sent to ${provider}.`,
       localBadge: "Local · Free",
       localNote: "Everything is processed on your Mac · nothing is uploaded.",
-      engineHint: "You can switch engines in Settings → Summary engine.",
+      engineHint: "You can switch this in Settings › AI models.",
       sendAndGenerate: (provider: string) => `Send to ${provider} and create`,
       replaceNote: (what: string) => `This replaces the current ${what.toLowerCase()}.`,
       progressQueued: "Waiting for another task (transcription, …) to finish…",
@@ -453,7 +453,7 @@ const en: Dict = {
       slackSent: "Sent to Slack",
       slackFailed: (e: string) => `Failed to send to Slack: ${e}`,
       integrationsNote:
-        "Sends data to external servers (Notion = summary + transcript / Slack = summary only). Set up under “Integrations” in the sidebar.",
+        "Sends data to external servers (Notion = summary + transcript / Slack = summary only). Set up in Settings › Integrations.",
       privacyFooter:
         "Copy and export stay local · data leaves only when you press AI / Notion / Slack",
     },
@@ -465,6 +465,9 @@ const en: Dict = {
     exportGroup: "Send to",
     connect: "Connect",
     connected: "Connected",
+    reconnect: "Reconnect",
+    calendarCheckFailed: "Can’t read events",
+    notionNoPage: "No page selected",
     disconnect: "Disconnect",
     waitingBrowser: "Waiting for approval in your browser…",
     calendar: {
@@ -480,8 +483,8 @@ const en: Dict = {
       connectCta: "Connect Notion",
       parentLabel: "Destination page",
       parentPlaceholder: "Select a page",
-      noPages: "No shared pages. Connect again and choose a page.",
-      noPagesToast: "Connected, but no pages are shared. Connect again and choose a destination page.",
+      noPages: "No shared pages. Use Reconnect to choose a page.",
+      noPagesToast: "Connected, but no pages are shared. Use Reconnect to choose a destination page.",
       connectedToast: "Connected to Notion",
       connectFailed: (e: string) => `Failed to connect to Notion: ${e}`,
       disconnectedToast: "Notion disconnected",
@@ -518,7 +521,7 @@ const en: Dict = {
       fetch: "Download",
       savedBadge: "Downloaded",
       pickerLabel: "Model",
-      auto: "Automatic (fits this Mac)",
+      auto: (label: string) => `Automatic (${label})`,
       needsDownload: "download needed",
       exceedsTier: "Too large for this Mac's memory; it may stop partway.",
     },
@@ -616,7 +619,7 @@ const en: Dict = {
     "error.system_audio.permission":
       "Couldn't get system-audio permission (allow mojiroku in System Settings > Privacy & Security > Screen & System Audio Recording)",
     "error.system_audio.no_display": "No display found",
-    "error.summarize.api_key_missing": "Cloud summarization requires an API key (Settings → Summary engine)",
+    "error.summarize.api_key_missing": "Cloud summarization requires an API key (Settings › AI models)",
     "error.summarize.sidecar_failed": "Local summarization failed",
     "error.summarize.timeout": "stopped because it took too long",
     "error.title.sidecar_failed": "Local title generation failed",
@@ -632,22 +635,22 @@ const en: Dict = {
       "Model download was interrupted (check your network connection and try again)",
     "error.model.checksum_mismatch":
       "Downloaded model failed verification (it may be corrupted; please try again)",
-    "error.export.notion_parent_missing": "Notion export page is not set (Integrations → Notion)",
-    "error.export.notion_not_connected": "Notion is not connected (Integrations → Notion)",
+    "error.export.notion_parent_missing": "Notion export page is not set (Settings › Integrations › Notion)",
+    "error.export.notion_not_connected": "Notion is not connected (Settings › Integrations › Notion)",
     "error.export.notion_unauthorized":
-      "The Notion token is invalid (reconnect in Integrations → Notion)",
+      "The Notion token is invalid (reconnect in Settings › Integrations › Notion)",
     "error.export.notion_page_access":
       "Can't access the Notion page (check that it's shared with the integration and the ID/URL is correct)",
     "error.export.notion_api": "Failed to send to Notion",
-    "error.export.slack_not_connected": "Slack is not connected (Integrations → Slack)",
+    "error.export.slack_not_connected": "Slack is not connected (Settings › Integrations › Slack)",
     "error.export.slack_webhook_invalid":
-      "The Slack webhook is invalid (reconnect in Integrations → Slack)",
+      "The Slack webhook is invalid (reconnect in Settings › Integrations › Slack)",
     "error.export.slack_api": "Failed to send to Slack",
     "error.export.slack_no_summary":
       "No summary to send to Slack (create minutes or a summary first)",
-    "error.calendar.not_connected": "Calendar is not connected (Integrations → Calendar)",
+    "error.calendar.not_connected": "Calendar is not connected (Settings › Integrations › Google Calendar)",
     "error.calendar.google_refresh":
-      "Couldn't refresh the Google token (reconnect in Integrations → Calendar)",
+      "Couldn't refresh the Google token (reconnect in Settings › Integrations › Google Calendar)",
     "error.oauth.timeout": "The connection timed out (the browser authorization was not completed)",
     "error.oauth.denied": "Authorization was not granted (complete the authorization in the browser)",
     "error.oauth.state_mismatch":
