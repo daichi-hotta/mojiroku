@@ -224,15 +224,15 @@ const ja = {
 
   speakers: {
     title: "話者ライブラリ",
-    privacyNote: "声の特徴（ベクトル）だけを端末内に保存。音声そのものは保存しません。",
-    addPlaceholder: "人物名を入力して登録（例: 田中さん）",
-    add: "登録",
-    registered: "登録済みの話者",
-    empty:
-      "まだ登録された話者はいません。上で登録するか、録音の詳細画面で話者をライブラリに対応づけてください。",
-    identifiedCount: (n: number) => `${n} 件で識別`,
-    cancelDelete: "取消",
-    footer: "録音の詳細画面で、その録音の話者をここに登録した人物へ対応づけられます。",
+    emptyTitle: "まだだれもいません",
+    emptyBody: "録音の詳細で話者に名前をつけると、ここに並びます。",
+    recordingCount: (n: number) => `${n}件の録音`,
+    nameLabel: "名前",
+    rename: "名前を変える",
+    deleteTitle: "この人を削除しますか？",
+    deleteBody: "録音につけた名前はそのまま残ります。",
+    deleteConfirm: "削除する",
+    keep: "残す",
   },
 
   // バックグラウンドジョブ（ADR-0024）。詳細ビューの処理中表示・完了/失敗トースト。
