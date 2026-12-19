@@ -26,19 +26,30 @@ export function LiveTranslationPanel({ translation, target, setTarget, capturing
       <ChevronDownIcon size={15} className={open ? "-rotate-90" : "rotate-90"} />
     </button>
   );
-  if (!open) {
-    return (
-      <aside aria-label={copy.title} className="flex w-10 shrink-0 flex-col items-center bg-surface pt-3">
-        {toggle}
-      </aside>
-    );
-  }
   const progress = translation.progress;
   const status = translation.starting ? copy.preparing
     : progress?.stage === "download" ? `${copy.downloading} ${progress.total ? Math.min(100, Math.floor(100 * progress.done / progress.total)) : 0}%`
     : progress?.stage === "queued" ? copy.waiting
     : translation.rows.some((row) => row.status === "translating") ? copy.translating
     : copy.listening;
+  if (!open) {
+    // 閉じた帯でも翻訳の状態を点で見せる。止まった・使えないときは警告色。
+    const warning = translation.historyFull || (translation.enabled && (translation.failed || translation.unavailable));
+    const note = translation.historyFull ? copy.historyFull
+      : !translation.enabled ? null
+      : translation.unavailable ? copy.unavailable : translation.failed ? copy.failed : status;
+    // ボタンは開いたときと同じ aside > div の先頭に置く。木の形が変わると押すたびに作り直され、フォーカスが外れる。
+    return (
+      <aside aria-label={copy.title} className="flex w-10 shrink-0 flex-col bg-surface">
+        <div className="flex flex-col items-center gap-2 pt-3">
+          {toggle}
+          {note && <span role="status" title={note} className={cx("h-2 w-2 rounded-full", warning ? "bg-amber" : "bg-green")}>
+            <span className="sr-only">{note}</span>
+          </span>}
+        </div>
+      </aside>
+    );
+  }
   return (
     <aside aria-label={copy.title} className="flex min-w-0 flex-1 flex-col bg-surface">
       <div className="flex flex-wrap items-center gap-2 px-[18px] pb-2.5 pt-3.5">
