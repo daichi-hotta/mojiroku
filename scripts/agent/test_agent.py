@@ -11,10 +11,11 @@ REPO = {"full_name": "daichi-hotta/mojiroku"}
 
 
 class FakeLookups:
-    def __init__(self, permissions=None, issues=None, attempts=0):
+    def __init__(self, permissions=None, issues=None, attempts=0, pr_comments=None):
         self.permissions = permissions or {}
         self.issues = issues or {}
         self.attempts = attempts
+        self.pr_comments = pr_comments or {}
 
     @property
     def marks(self):
@@ -27,7 +28,7 @@ class FakeLookups:
         return self.issues[number]
 
     def comments(self, number):
-        return self.marks
+        return self.pr_comments.get(number, self.marks)
 
 
 def bot(body, login="github-actions[bot]"):
@@ -45,9 +46,16 @@ def labeled(label="agent:auto", sender="daichi-hotta", **issue_args):
             "sender": {"login": sender}, "repository": REPO}
 
 
-def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO, name="CI"):
+def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO, name="CI",
+           sha="abcdef0123456789", prs=()):
     return {"workflow_run": {"name": name, "head_branch": branch, "conclusion": conclusion,
-                             "event": event, "head_repository": repo}, "repository": REPO}
+                             "event": event, "head_repository": repo, "head_sha": sha,
+                             "pull_requests": [{"number": n, "head": {"sha": sha}} for n in prs]},
+            "repository": REPO}
+
+
+def review_summary_comment(sha="abcdef0123456789", text="no new findings.", login="github-actions[bot]"):
+    return bot(f"{gate.SUMMARY_MARK}\n## Claude review\n\nCommit `{sha[:7]}`: {text}\n\nProse.", login)
 
 
 class GateTest(unittest.TestCase):
@@ -111,6 +119,46 @@ class GateTest(unittest.TestCase):
         for name in ("CI", "Claude Code Review"):
             got = gate.decide("workflow_run", ci_run(conclusion="success", name=name), look)
             self.assertEqual((got["action"], got["issue"]), ("merge", "7"), name)
+
+    def test_review_findings_on_the_head_commit_get_a_fix_then_block(self):
+        findings = review_summary_comment(text="1 new finding(s) (P0 0 · P1 0 · P2 1).")
+        look = FakeLookups(issues={7: issue()}, attempts=1, pr_comments={9: [findings]})
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        got = gate.decide("workflow_run", review, look)
+        self.assertEqual((got["action"], got["issue"], got["attempt"]), ("fix", "7", "2"))
+        self.assertIn("review", got["reason"])
+        look.attempts = 3
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
+
+    def test_still_open_earlier_findings_also_get_a_fix(self):
+        body = review_summary_comment(text="no new findings.")
+        body["body"] = body["body"].replace("\n\nProse.", "\nEarlier findings still open on this PR: 1.\n\nProse.")
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [body]})
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "fix")
+
+    def test_a_clean_old_or_foreign_review_goes_to_the_merge_gate(self):
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        cases = {
+            "clean": [review_summary_comment()],
+            "older commit": [review_summary_comment(sha="1234567aaaa", text="2 new finding(s).")],
+            "not the review bot": [review_summary_comment(text="2 new finding(s).", login="someone")],
+            "no summary": [],
+        }
+        for case, comments in cases.items():
+            look = FakeLookups(issues={7: issue()}, pr_comments={9: comments})
+            self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge", case)
+        # A PR whose head moved past the reviewed commit is not this run's PR.
+        moved = ci_run(name="Claude Code Review", conclusion="success")
+        moved["workflow_run"]["pull_requests"] = [{"number": 9, "head": {"sha": "fffffff0000"}}]
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment(text="1 new finding(s).")]})
+        self.assertEqual(gate.decide("workflow_run", moved, look)["action"], "merge")
+
+    def test_review_findings_on_a_blocked_issue_do_nothing(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        look = FakeLookups(issues={7: issue(labels=("agent:blocked",))}, pr_comments={9: [findings]})
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "none")
 
     def test_a_failed_review_updates_the_table_instead_of_the_fix_job(self):
         look = FakeLookups(issues={7: issue()})

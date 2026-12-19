@@ -105,5 +105,9 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   usage): the PR, each fix attempt (at most 3), and each Update branch or other manual push.
 - The change to `claude-code-review.yml` should also go to `daichi-hotta/ci-workflows`, where
   it has no effect because that repository's callers have no agent branches.
-- A review finding on an agent PR is not fixed automatically; the gate fails and a person takes
-  over. Sending review findings to the fix job is possible follow-up work.
+- Review findings go to the fix job (2026-12-19, decided by @daichi-hotta after the first live
+  run, where PR #214 stopped on one P2 finding with nothing to fix it). When the review of the
+  PR's head commit lists findings, `gate.py` starts a fix run, as it does for a CI failure. The
+  fix run gets the failed CI logs and the open findings of that commit, and both share the same
+  3 attempts. Claude does not push when a finding is wrong; it writes why and the issue gets
+  `agent:blocked`, so a person decides.

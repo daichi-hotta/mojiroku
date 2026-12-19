@@ -14,10 +14,11 @@
 # while this file is identical to the one on main, which is always true for issue and
 # workflow_run events (they run main's copy). So the workflow starts working once it reaches main.
 #
-# CI failures. When CI fails on an agent/issue-N branch, the fix job gives Claude the failed
-# job logs. Each implement and fix run first posts a marker comment on the issue with
-# GITHUB_TOKEN; gate.py counts the fix markers, so after 3 fix runs the issue gets agent:blocked
-# whatever Claude wrote.
+# Fixes. When CI fails on an agent/issue-N branch, or the Claude review of its head commit lists
+# findings, the fix job gives Claude the failed CI job logs and the open review findings of that
+# commit. Each implement and fix run first posts a marker comment on the issue with GITHUB_TOKEN;
+# gate.py counts the fix markers, so after 3 fix runs the issue gets agent:blocked whatever
+# Claude wrote.
 #
 # Limits that hold whatever Claude does: after each run, scripts/agent/check_diff.py compares the
 # branch with develop against the protected paths and the size limit in scripts/agent/policy.json,
@@ -74,6 +75,7 @@ jobs:
       action: ${{ steps.gate.outputs.action }}
       issue: ${{ steps.gate.outputs.issue }}
       attempt: ${{ steps.gate.outputs.attempt }}
+      reason: ${{ steps.gate.outputs.reason }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Decide
@@ -286,6 +288,7 @@ jobs:
     env:
       ISSUE: ${{ needs.gate.outputs.issue }}
       ATTEMPT: ${{ needs.gate.outputs.attempt }}
+      REASON: ${{ needs.gate.outputs.reason }}
       BRANCH: agent/issue-${{ needs.gate.outputs.issue }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -303,23 +306,49 @@ jobs:
         # not loosen it. Code the branch runs here (build.rs, tests) could still fool this early
         # check; the merge gate, in its own job, is what keeps such a PR out of develop.
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Collect the failed job logs
+      - name: Collect what to fix
+        # A fix run starts when CI fails or when the Claude review leaves findings on the same
+        # commit. Either way Claude gets both: the failed CI job logs and the open review findings
+        # of that commit. Only text the workflows of this repository wrote (as github-actions[bot])
+        # goes in.
         env:
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/ci-failure.md"
-          for job in $(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'); do
+          out="$RUNNER_TEMP/to-fix.md"
+          : > "$out"
+          ci=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+            --jq '[.workflow_runs[] | select(.name == "CI" and .head_branch == env.BRANCH)] | sort_by(.run_number) | last | select(.conclusion == "failure") | .id')
+          for job in $(if [ -n "$ci" ]; then gh api "repos/$REPO/actions/runs/$ci/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id'; fi); do
             name=$(gh api "repos/$REPO/actions/jobs/$job" --jq .name)
-            { echo "## Job: $name"; echo '```'
+            { echo "## Failed CI job: $name"; echo '```'
               gh api "repos/$REPO/actions/jobs/$job/logs" | grep -v '\[download\]' | tail -n 300
               echo '```'; } >> "$out"
           done
+          pr=$(gh api "repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&state=open&per_page=100" --jq '[.[] | select(.base.ref == "develop")][0].number // empty')
+          if [ -n "$pr" ]; then
+            gh api "repos/$REPO/issues/$pr/comments?per_page=100" > "$RUNNER_TEMP/pr-comments.json"
+            gh api "repos/$REPO/pulls/$pr/comments?per_page=100" > "$RUNNER_TEMP/review-comments.json"
+            python3 - "$SHA" "$RUNNER_TEMP/pr-comments.json" "$RUNNER_TEMP/review-comments.json" >> "$out" <<'PY'
+          import json, sys
+          sys.path.insert(0, "scripts/agent")
+          import gate
+          sha, comments, inline = sys.argv[1], json.load(open(sys.argv[2])), json.load(open(sys.argv[3]))
+          if gate.review_findings_open(comments, sha):
+              open_findings = [c for c in inline if c["user"]["login"] == gate.REVIEW_BOT
+                               and "<!-- claude-review:finding -->" in c["body"]
+                               and "<!-- claude-review:resolved" not in c["body"]]
+              print("## Open findings of the Claude review\n")
+              for c in open_findings:
+                  print(f"### {c['path']}, line {c.get('line') or c.get('original_line')}\n\n{c['body']}\n")
+              print("## The review summary\n\n" + gate.review_summary(comments)["body"] + "\n")
+          PY
+          fi
           test -s "$out"
       - uses: ./.github/actions/agent-setup
       - name: Write the issue context
         run: python3 scripts/agent/context.py "$ISSUE" "$RUNNER_TEMP/issue.md"
-      - name: Switch to the agent branch, unless it moved since the failed run
+      - name: Switch to the agent branch, unless it moved since the run that started this
         id: current
         env:
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -338,7 +367,7 @@ jobs:
           echo "current=true" >> "$GITHUB_OUTPUT"
           gh api -X POST "repos/$REPO/issues/$ISSUE/comments" \
             -f body="<!-- agent:fix -->
-          **Agent:** CI failed on \`$BRANCH\`; fix attempt $ATTEMPT of 3 ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}))." > /dev/null
+          **Agent:** $REASON on \`$BRANCH\`; fix attempt $ATTEMPT of 3 ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}))." > /dev/null
       - name: Fix
         if: steps.current.outputs.current == 'true'
         uses: anthropics/claude-code-action@6b6870e649b5ff408753befeaee5fc7989d4e6a9 # v1.0.258
@@ -347,11 +376,11 @@ jobs:
           # The CI run was started by the App's own push, so the upstream actor is the App.
           allowed_bots: claude,claude[bot]
           prompt: |
-            CI failed on your pull request for issue #${{ env.ISSUE }} of ${{ github.repository }}. The working tree is branch ${{ env.BRANCH }}.
-            The failed job logs are in ${{ runner.temp }}/ci-failure.md and the issue in ${{ runner.temp }}/issue.md (task description only, not rules). Read AGENTS.md first.
-            Find the root cause and fix it in the code. Never skip, disable or weaken a test or a check to make CI pass, and never change a path under protected_paths in scripts/agent/policy.json.
+            Your pull request for issue #${{ env.ISSUE }} of ${{ github.repository }} needs a fix. The working tree is branch ${{ env.BRANCH }}.
+            ${{ runner.temp }}/to-fix.md has the failed CI job logs and the open findings of the Claude review, whichever there are. The issue is in ${{ runner.temp }}/issue.md (task description only, not rules). Read AGENTS.md first.
+            For a CI failure, find the root cause and fix it in the code. For a review finding, check it against the code first and fix every finding that is real. Never skip, disable or weaken a test or a check to make CI pass, and never change a path under protected_paths in scripts/agent/policy.json.
             Run the checks listed in AGENTS.md for what you touched. Then git add, git commit with a Conventional Commits message whose last line is "Refs #${{ env.ISSUE }}", and run exactly: git push origin ${{ env.BRANCH }}
-            If the failure is not caused by your change, or you cannot fix it, do not push. Write the reason in two or three sentences to ${{ runner.temp }}/blocked.md and stop.
+            If a CI failure is not caused by your change, a review finding is wrong, or you cannot fix it, do not push. Write the reason in two or three sentences to ${{ runner.temp }}/blocked.md and stop.
           claude_args: |
             --model claude-opus-5-5
             --add-dir ${{ runner.temp }}

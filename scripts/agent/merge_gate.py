@@ -25,8 +25,8 @@ import gate
 
 POLICY = gate.POLICY
 MERGE = POLICY["merge"]
-REVIEW_BOT = "github-actions[bot]"
-SUMMARY_MARK = "<!-- claude-review:summary -->"
+REVIEW_BOT = gate.REVIEW_BOT
+SUMMARY_MARK = gate.SUMMARY_MARK
 REPORT_MARK = "<!-- agent:merge-gate -->"
 
 OK, WAIT, FAIL = "ok", "wait", "fail"
@@ -80,21 +80,7 @@ def check_rows(runs: list[dict]) -> list[tuple[str, str, str]]:
     return rows
 
 
-def review_is_clean(body: str, sha: str) -> bool:
-    """Read only what the review job generates, never Claude's own prose in the same comment.
-
-    The first line starting "Commit `" is the job's count line, written before the prose, and the
-    next non-empty line is the job's "Earlier findings still open" line when there is one. The
-    job escapes "<!--" in Claude's text, so the unplaced-findings marker can only be its own.
-    """
-    lines = body.splitlines()
-    first = next((i for i, line in enumerate(lines) if line.startswith("Commit `")), None)
-    if first is None or lines[first] != f"Commit `{sha[:7]}`: no new findings.":
-        return False
-    following = next((line for line in lines[first + 1:] if line.strip()), "")
-    if following.startswith("Earlier findings still open on this PR:"):
-        return False
-    return "<!-- claude-review:unplaced " not in body
+review_is_clean = gate.review_is_clean
 
 
 def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[dict]) -> tuple[str, str, str]:
@@ -110,8 +96,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
         return ("Claude review", WAIT, "the review is running")
     if review.get("conclusion") != "success":
         return ("Claude review", FAIL, f"the review ended {review.get('conclusion')}")
-    summary = next((c for c in comments if c["user"]["login"] == REVIEW_BOT
-                    and SUMMARY_MARK in (c.get("body") or "")), None)
+    summary = gate.review_summary(comments)
     if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
         return ("Claude review", WAIT, f"no review of {sha[:7]} yet")
     if not review_is_clean(summary["body"], sha):

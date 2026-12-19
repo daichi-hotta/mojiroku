@@ -27,6 +27,10 @@ BRANCH = re.compile("^" + re.escape(POLICY["branch_prefix"]) + r"([1-9][0-9]*)$"
 WORKFLOW_BOT = "github-actions[bot]"
 IMPLEMENT_MARK = "<!-- agent:implement -->"
 FIX_MARK = "<!-- agent:fix -->"
+# The Claude review workflow posts one summary comment per PR as github-actions[bot] and edits it
+# for every commit it reviews.
+REVIEW_BOT = WORKFLOW_BOT
+SUMMARY_MARK = "<!-- claude-review:summary -->"
 
 
 class Lookups:
@@ -72,6 +76,36 @@ def fix_attempts(comments: list[dict]) -> int:
     return count
 
 
+def review_is_clean(body: str, sha: str) -> bool:
+    """Read only what the review job generates, never Claude's own prose in the same comment.
+
+    The first line starting "Commit `" is the job's count line, written before the prose, and the
+    next non-empty line is the job's "Earlier findings still open" line when there is one. The
+    job escapes "<!--" in Claude's text, so the unplaced-findings marker can only be its own.
+    """
+    lines = body.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.startswith("Commit `")), None)
+    if first is None or lines[first] != f"Commit `{sha[:7]}`: no new findings.":
+        return False
+    following = next((line for line in lines[first + 1:] if line.strip()), "")
+    if following.startswith("Earlier findings still open on this PR:"):
+        return False
+    return "<!-- claude-review:unplaced " not in body
+
+
+def review_summary(comments: list[dict]) -> dict | None:
+    return next((c for c in comments if c["user"]["login"] == REVIEW_BOT
+                 and SUMMARY_MARK in (c.get("body") or "")), None)
+
+
+def review_findings_open(comments: list[dict], sha: str) -> bool:
+    """True when the review summary covers this commit and lists findings (new or still open)."""
+    summary = review_summary(comments)
+    if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
+        return False
+    return not review_is_clean(summary["body"], sha)
+
+
 def result(action: str, reason: str, issue: int | None = None, attempt: int = 0) -> dict:
     return {"action": action, "issue": "" if issue is None else str(issue),
             "attempt": str(attempt), "reason": reason}
@@ -90,6 +124,14 @@ def issue_problem(issue: dict) -> str | None:
         if LABELS[key] in names:
             return f"the issue has the {LABELS[key]} label"
     return None
+
+
+def fix_or_block(look: Lookups, number: int, why: str) -> dict:
+    """CI failures and review findings share one budget of fix attempts per implement run."""
+    done = fix_attempts(look.comments(number))
+    if done >= POLICY["max_fix_attempts"]:
+        return result("block", f"{why} after {done} fix attempts", number, done)
+    return result("fix", f"{why} on the agent's PR", number, done + 1)
 
 
 def decide(event_name: str, event: dict, look: Lookups) -> dict:
@@ -123,8 +165,18 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
         if run.get("event") != "pull_request":
             return result("none", f"{name} {run.get('event')} run")
         number = int(match.group(1))
+        if conclusion == "success" and name != "CI":
+            # The review job succeeds even when it lists findings. Open findings on the PR's head
+            # commit go to the fix job, like a CI failure; anything else goes to the merge gate.
+            if problem := issue_problem(look.issue(number)):
+                return result("none", problem, number)
+            sha = run.get("head_sha") or ""
+            prs = [p for p in run.get("pull_requests") or [] if (p.get("head") or {}).get("sha") == sha]
+            if sha and prs and review_findings_open(look.comments(prs[0]["number"]), sha):
+                return fix_or_block(look, number, "the Claude review left findings")
+            return result("merge", f"{name} passed on the agent's PR", number)
         if conclusion == "success":
-            # Either CI or the Claude review finished; merge_gate.py checks both (Issue #174).
+            # CI passed; merge_gate.py checks CI and the review together (Issue #174).
             if problem := issue_problem(look.issue(number)):
                 return result("none", problem, number)
             return result("merge", f"{name} passed on the agent's PR", number)
@@ -138,10 +190,7 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
             return result("none", f"{name} ended {conclusion}", number)
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
-        done = fix_attempts(look.comments(number))
-        if done >= POLICY["max_fix_attempts"]:
-            return result("block", f"CI still fails after {done} fix attempts", number, done)
-        return result("fix", "CI failed on the agent's PR", number, done + 1)
+        return fix_or_block(look, number, "CI failed")
 
     if event_name == "workflow_dispatch":
         inputs = event.get("inputs", {})
