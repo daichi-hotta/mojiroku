@@ -395,7 +395,7 @@ jobs:
           out="$RUNNER_TEMP/to-fix.md"
           : > "$out"
           ci=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
-            --jq '[.workflow_runs[] | select(.name == "CI" and .head_branch == env.BRANCH)] | sort_by(.run_number) | last | select(.conclusion == "failure") | .id')
+            --jq '[.workflow_runs[] | select(.name == "CI" and .head_branch == env.BRANCH and .head_repository.full_name == env.REPO)] | sort_by(.run_number) | last | select(.conclusion == "failure") | .id')
           # Assigned first, so a failed lookup fails the step instead of reading as "no failed job".
           jobs=""
           if [ -n "$ci" ]; then
@@ -435,7 +435,7 @@ jobs:
             # A re-run of CI or the review passed, or is still running, after this job was queued:
             # that run's own gate decides the commit.
             latest=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
-              --jq '[.workflow_runs[] | select(.head_branch == env.BRANCH and (.name == "CI" or .name == "Claude Code Review"))] | group_by(.name) | map(max_by(.run_number) | if .status == "completed" then .conclusion else "running" end) | join(",")')
+              --jq '[.workflow_runs[] | select(.head_branch == env.BRANCH and .head_repository.full_name == env.REPO and (.name == "CI" or .name == "Claude Code Review"))] | group_by(.name) | map(max_by(.run_number) | if .status == "completed" then .conclusion else "running" end) | join(",")')
             if [[ "$latest" == *running* ]]; then
               echo "CI or the review on $SHA is still running ($latest); its own gate decides." >> "$GITHUB_STEP_SUMMARY"
               exit 0

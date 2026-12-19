@@ -212,7 +212,9 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
     name, sha = run.get("name"), run.get("head_sha") or ""
     latest = {name: run}
     for other in look.workflow_runs(sha):
+        # A fork can push the same commit to a branch of the same name; its runs do not count.
         if other.get("head_branch") == run.get("head_branch") and other.get("event") == "pull_request" \
+                and (other.get("head_repository") or {}).get("full_name") == look.repo \
                 and other.get("name") in ("CI", "Claude Code Review"):
             if other["name"] not in latest or other["run_number"] > latest[other["name"]].get("run_number", 0):
                 latest[other["name"]] = other
@@ -339,7 +341,8 @@ def recheck_commit(look: Lookups, number: int, sha: str) -> dict:
     if problem := issue_problem(look.issue(number)):
         return result("none", problem, number)
     runs = [r for r in look.workflow_runs(sha) if r.get("name") == "CI" and r.get("event") == "pull_request"
-            and r.get("head_branch") == f"agent/issue-{number}"]
+            and r.get("head_branch") == f"agent/issue-{number}"
+            and (r.get("head_repository") or {}).get("full_name") == look.repo]
     if not runs:
         return result("none", f"no CI run on {sha[:7]}", number)
     return after_ci_and_review(look, number, max(runs, key=lambda r: r.get("run_number", 0)))

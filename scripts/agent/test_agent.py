@@ -23,6 +23,7 @@ class FakeLookups:
         self.runs = [other_run("CI"), other_run("Claude Code Review")] if runs is None else runs
         self.live_runs = {42}
         self.prs = []
+        self.repo = REPO["full_name"]
 
     @property
     def marks(self):
@@ -50,9 +51,9 @@ class FakeLookups:
         return run_id in self.live_runs
 
 
-def other_run(name, status="completed", conclusion="success", run_number=1, branch="agent/issue-7"):
+def other_run(name, status="completed", conclusion="success", run_number=1, branch="agent/issue-7", repo=REPO):
     return {"name": name, "status": status, "conclusion": conclusion, "run_number": run_number,
-            "head_branch": branch, "event": "pull_request"}
+            "head_branch": branch, "event": "pull_request", "head_repository": repo}
 
 
 def bot(body, login="github-actions[bot]"):
@@ -286,6 +287,13 @@ class GateTest(unittest.TestCase):
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
         look.prs = [{"number": 9, "base": {"ref": "main"}, "head": {"sha": "abcdef0123456789"}}]
         self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+
+    def test_a_fork_run_on_the_same_commit_does_not_count(self):
+        fork = {"full_name": "someone/mojiroku"}
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="action_required", run_number=9, repo=fork),
+                                                      other_run("Claude Code Review")])
+        got = gate.decide("workflow_run", ci_run(), look)
+        self.assertEqual((got["action"], got["reason"]), ("fix", "CI failed"))
 
     def test_still_to_fix_stops_queued_runs(self):
         look = FakeLookups(issues={7: issue()})
