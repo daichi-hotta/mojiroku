@@ -9,7 +9,7 @@ import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { openFeedbackForm } from "@/lib/feedback";
-import { byokKeyName, type Settings } from "@/lib/types";
+import { byokKeyName, effectiveTranscribeLanguage, type Settings } from "@/lib/types";
 import {
   deleteSecret,
   getSettings,
@@ -475,15 +475,9 @@ export function SettingsView() {
               <SelectRow
                 title={t.settings.language.transcribeLabel}
                 desc={t.settings.language.transcribeDesc}
-                // Unset follows the saved app language, or "ja" while that is unset, as Rust's
-                // effective_language does (ADR-0051). Not the OS locale.
-                value={
-                  cfg?.transcribe_language === "ja" || cfg?.transcribe_language === "en"
-                    ? cfg.transcribe_language
-                    : cfg?.language === "en"
-                      ? "en"
-                      : "ja"
-                }
+                // Unset follows the saved app language, or "ja" while that is unset, as Rust does
+                // (ADR-0051). Not the OS locale.
+                value={cfg ? effectiveTranscribeLanguage(cfg) : "ja"}
                 onChange={(v) => patch({ transcribe_language: v as Settings["transcribe_language"] })}
                 options={[
                   { value: "ja", label: t.settings.language.names.ja },

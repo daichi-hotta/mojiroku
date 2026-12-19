@@ -55,5 +55,9 @@ chances to guess wrong. A fixed language makes accuracy predictable.
   default settings a meeting in the other language is transcribed in the app language and
   then "translated" into the same language. The user has to set the transcription language
   to the meeting's language before starting; it is captured at meeting start and also used
-  by the final transcription job. Whether to warn when source and target match is left open.
+  by the final transcription job. The meeting screen warns when the meeting's transcription
+  language (read at start) equals the translation target, and the Settings description says
+  to match the transcription language to the meeting. It only warns: the user's choice is
+  kept, and the transcription language is not derived from the translation target
+  (decided by the owner on 2026-12-19).
 - The `autoJaEn`, `mixed`, `mixedDesc` and `auto` UI strings are removed.

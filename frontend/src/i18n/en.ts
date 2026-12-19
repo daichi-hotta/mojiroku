@@ -182,6 +182,8 @@ const en: Dict = {
       rowFailed: "Translation unavailable.",
       rowSkipped: "Skipped to catch up.",
       rowQueued: "Waiting to translate…",
+      sameLanguage: (language: string) =>
+        `This meeting is transcribed in ${language}, so translating into ${language} changes nothing. To translate a meeting in the other language, set the transcription language to it in Settings before the meeting starts.`,
     },
     idle: {
       title: "Record a meeting",
@@ -647,7 +649,7 @@ const en: Dict = {
       uiLabel: "App language",
       uiDesc: "Used for the interface, and also for summaries, speaker labels, and export headings",
       transcribeLabel: "Transcription language",
-      transcribeDesc: "Speech-recognition language. Speech in the other language may come out garbled",
+      transcribeDesc: "Speech-recognition language. Speech in the other language may come out garbled. Match it to the meeting (live translation translates from this language)",
       names: { ja: "日本語", en: "English" },
     },
   },

@@ -185,6 +185,8 @@ const ja = {
       rowFailed: "翻訳できませんでした。",
       rowSkipped: "追いつくため飛ばしました。",
       rowQueued: "翻訳を待っています…",
+      sameLanguage: (language: string) =>
+        `この会議は${language}で文字起こししているため、${language}への翻訳では内容が変わりません。別の言語の会議を訳すには、会議を始める前に設定で文字起こしの言語をその言語にしてください。`,
     },
     idle: {
       title: "会議を記録",
@@ -648,7 +650,7 @@ const ja = {
       uiLabel: "アプリの言語",
       uiDesc: "画面表示のほか、要約・話者ラベル・書き出しの見出しにも使われます",
       transcribeLabel: "文字起こしの言語",
-      transcribeDesc: "音声認識に使う言語。もう一方の言語の発話は崩れることがあります",
+      transcribeDesc: "音声認識に使う言語。もう一方の言語の発話は崩れることがあります。会議の言語に合わせてください（ライブ翻訳はこの言語から訳します）",
       names: { ja: "日本語", en: "English" } as Record<"ja" | "en", string>,
     },
   },

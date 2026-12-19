@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SPEAKER_PALETTE,
+  effectiveTranscribeLanguage,
   elapsedSeconds,
   formatDateTime,
   formatDuration,
@@ -175,5 +176,15 @@ describe("recordingState (#109)", () => {
     expect(recordingState(row({ segment_count: 0, latest_job: job("canceled") }))).toBe("untranscribed");
     expect(recordingState(row({ latest_job: job("done"), summary_count: 1 }))).toBe("summarized");
     expect(recordingState(row({ latest_job: job("canceled") }))).toBe("transcribed");
+  });
+});
+
+describe("effectiveTranscribeLanguage", () => {
+  it("matches Rust's effective_transcribe_language (ADR-0051)", () => {
+    expect(effectiveTranscribeLanguage({ language: "ja", transcribe_language: "en" })).toBe("en");
+    expect(effectiveTranscribeLanguage({ language: "en", transcribe_language: "ja" })).toBe("ja");
+    expect(effectiveTranscribeLanguage({ language: "en", transcribe_language: "" })).toBe("en");
+    expect(effectiveTranscribeLanguage({ language: "ja", transcribe_language: "" })).toBe("ja");
+    expect(effectiveTranscribeLanguage({ language: "", transcribe_language: "" })).toBe("ja");
   });
 });
