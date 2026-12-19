@@ -220,6 +220,8 @@ export function DetailView({ id }: { id: string }) {
   // その場での作成・作り直し（ローカルのときだけ。確認ダイアログは出さない）。
   const [generating, setGenerating] = useState<string | null>(null);
   const [genProgress, setGenProgress] = useState<Progress | null>(null);
+  // その場での作成が失敗したとき、議事録タブの中に残す（トーストはすぐ消えるため）。
+  const [genError, setGenError] = useState<string | null>(null);
   // App は録音ごとに key={id} でこの画面を作り直すので、id は 1 つの画面の中で変わらない。
   // 作っている途中で離れて戻っても続きを見られるように、生成は inflightSummaries に持つ。
   const alive = useRef(true);
@@ -318,11 +320,14 @@ export function DetailView({ id }: { id: string }) {
   const follow = (entry: InflightSummary) => {
     setGenerating(entry.templateId);
     setGenProgress(null);
+    setGenError(null);
     entry.run
       .then((summary) => {
         if (alive.current) onCreated(summary);
       })
-      .catch(() => undefined)
+      .catch((e) => {
+        if (alive.current) setGenError(translateError(e, t));
+      })
       .finally(() => {
         if (!alive.current) return;
         setGenerating(null);
@@ -1108,6 +1113,11 @@ export function DetailView({ id }: { id: string }) {
 
           {tab === "minutes" ? (
             <div className="flex flex-col gap-6">
+              {genError && (
+                <p role="alert" className="rounded-card border border-red/40 bg-red/8 px-4 py-3 text-[13px] text-red-light">
+                  {genError}
+                </p>
+              )}
               {sections.map((s) => (
                 <section key={s.template_id}>
                   <div className="mb-2 flex items-center justify-between gap-2">
@@ -1282,15 +1292,17 @@ export function DetailView({ id }: { id: string }) {
                 currentMatchIdx={currentMatchIdx}
               />
             </>
-          ) : jobState ? (
-            jobState
           ) : draftRows ? (
             // 最終の文字起こしが無い会議は、会議中に出した文字を仮に見せる（ADR-0048）。
+            // 文字起こし中も見られるように、進み具合はその上に出す。
             <div>
-              <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
-                <span className="text-[13px] text-sub">{page.draftNote}</span>
-                {transcribeButton}
-              </div>
+              {jobState ?? (
+                <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
+                  <span className="text-[13px] text-sub">{page.draftNote}</span>
+                  {transcribeButton}
+                </div>
+              )}
+              {jobState && <p className="mb-3 text-[13px] text-sub">{page.draftNote}</p>}
               <ol className="divide-y divide-line">
                 {draftRows.map((row) => (
                   <li key={row.caption_id} className="whitespace-pre-wrap py-2.5 text-[15px] leading-relaxed text-speech">
@@ -1302,6 +1314,8 @@ export function DetailView({ id }: { id: string }) {
                 ))}
               </ol>
             </div>
+          ) : jobState ? (
+            jobState
           ) : canTranscribe ? (
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="text-[15px] font-semibold text-ink">{page.untranscribedTitle}</div>

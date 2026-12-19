@@ -704,7 +704,7 @@
         "has_secret"
       ],
       "expect": [
-        "main >> role=button[name=\"Connect Notion\"]"
+        "main >> role=button[name=\"Connect Notion\"s]"
       ]
     },
     {

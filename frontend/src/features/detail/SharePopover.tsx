@@ -41,6 +41,7 @@ function Sec({ children }: { children: ReactNode }) {
 function Row({
   icon,
   label,
+  sub,
   hint,
   disabled,
   title,
@@ -50,6 +51,8 @@ function Row({
 }: {
   icon?: ReactNode;
   label: string;
+  /** ラベルの下の小さな一行（送る中身の説明など）。 */
+  sub?: string;
   hint?: string;
   disabled?: boolean;
   title?: string;
@@ -70,7 +73,14 @@ function Row({
       )}
     >
       {icon && <span className="flex w-4 shrink-0 justify-center text-muted">{icon}</span>}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {sub ? (
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate">{label}</span>
+          <span className="text-[11px] leading-snug text-dim">{sub}</span>
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+      )}
       {hint && <span className="shrink-0 font-mono text-[11px] text-dim">{hint}</span>}
       {trailing}
     </button>
@@ -274,7 +284,7 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
                 />
                 <Row
                   label={t.detail.share.fmtPdf}
-                  hint=".pdf"
+                  sub={t.detail.share.pdfHint}
                   onClick={() => {
                     try {
                       printMeetingPdf(detail, lang);
@@ -292,10 +302,20 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
           <Sec>{t.detail.share.secSend}</Sec>
           {/* つないだ先だけ出す（読めなかったときは出しておく。押せば未設定の案内が返る）。 */}
           {links.notion !== false && (
-            <Row icon={<SendIcon size={13} />} label={t.detail.share.notionTitle} onClick={() => doNotion(close)} />
+            <Row
+              icon={<SendIcon size={13} />}
+              label={t.detail.share.notionTitle}
+              sub={t.detail.share.notionSub}
+              onClick={() => doNotion(close)}
+            />
           )}
           {links.slack !== false && (
-            <Row icon={<MessageIcon size={13} />} label={t.detail.share.slackTitle} onClick={() => doSlack(close)} />
+            <Row
+              icon={<MessageIcon size={13} />}
+              label={t.detail.share.slackTitle}
+              sub={t.detail.share.slackSub}
+              onClick={() => doSlack(close)}
+            />
           )}
           {links.notion === false && links.slack === false && (
             <Row
@@ -307,6 +327,8 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
               }}
             />
           )}
+          <Divider />
+          <p className="px-2 pb-0.5 pt-0.5 text-[11px] leading-snug text-dim">{t.detail.share.privacyFooter}</p>
         </div>
       )}
     </Popover>

@@ -183,7 +183,7 @@ class Run:
                                  (recording_id,)).fetchone()
             if row:
                 return row[0]
-            # summarize() writes nothing until it is done, and a failure shows only in the modal.
+            # summarize() writes nothing until it is done; a failure stays as a role="alert" in the 議事録 tab.
             if time.monotonic() >= next_look:
                 next_look = time.monotonic() + 30
                 lines = self.screen_lines()
