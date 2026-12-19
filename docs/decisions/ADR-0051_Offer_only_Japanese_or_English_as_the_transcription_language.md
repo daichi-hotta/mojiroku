@@ -24,9 +24,13 @@ chances to guess wrong. A fixed language makes accuracy predictable.
   Every route snapshots that value: live preview at meeting start, and `jobs.params.stt_lang`
   for mic, meeting tracks, file import and re-transcription. New jobs never carry `None` or
   `"mixed"`.
-- `settings::load` rewrites a saved `""`, `"auto"` or `"mixed"` to the app language, so
-  Settings shows the language that is used. While the app language is still unset (before
-  the first launch resolves it from the OS) the value is left empty and keeps following it.
+- `settings::load` rewrites any saved value other than `"ja"` / `"en"` (`""`, `"auto"`,
+  `"mixed"`, a hand-edited value) to the app language, so Settings shows the language that
+  is used. The next save keeps the rewritten value, so from then on the transcription
+  language is a fixed choice and no longer follows later app-language changes. While the
+  app language is still unset (before the first launch resolves it from the OS) the value
+  is left unchanged; it is still resolved through `effective_language` (`"ja"`) when used,
+  and Settings shows the same fallback rather than the OS locale.
 - **Core keeps the Auto and mixed-mode code.** Jobs queued by an older version with
   `stt_lang: None` or `"mixed"` run to the end exactly as they were queued, rather than
   being reinterpreted. Nothing new can reach that code, so it can be removed later with
@@ -46,4 +50,10 @@ chances to guess wrong. A fixed language makes accuracy predictable.
 - A meeting in two languages is transcribed in the chosen one; the other language's
   speech may come out translated or degraded. Switching languages during a meeting is a
   separate issue.
-- The `autoJaEn`, `mixed` and `mixedDesc` UI strings are removed.
+- Live translation (ADR-0037/0038) no longer gets the spoken language from detection. Its
+  target defaults to the app language, and so does the transcription language, so with
+  default settings a meeting in the other language is transcribed in the app language and
+  then "translated" into the same language. The user has to set the transcription language
+  to the meeting's language before starting; it is captured at meeting start and also used
+  by the final transcription job. Whether to warn when source and target match is left open.
+- The `autoJaEn`, `mixed`, `mixedDesc` and `auto` UI strings are removed.

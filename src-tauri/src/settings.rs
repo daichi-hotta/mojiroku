@@ -56,7 +56,9 @@ pub struct Settings {
     #[serde(default)]
     pub language: String,
     /// Transcription (Whisper) language, `"ja"` or `"en"` (ADR-0051). Empty = not chosen yet:
-    /// it follows the app language. The retired `"auto"` and `"mixed"` are migrated by [`load`].
+    /// it follows the app language until the first [`load`] after the app language is set,
+    /// which writes that language here (as it does for the retired `"auto"` and `"mixed"`).
+    /// The next save keeps it, so later app-language changes no longer move it.
     #[serde(default)]
     pub transcribe_language: String,
     /// 会議開始時に録音を促す通知を出すか（ADR-0026・増分1）。既定 OFF＝明示オプトイン。
@@ -129,7 +131,8 @@ impl Settings {
 
     /// Replaces a retired or unknown transcription language with the app language, so that
     /// Settings shows the language actually used. While the app language itself is unset
-    /// (before the first launch resolves it) the value is left alone and still follows it.
+    /// (before the first launch resolves it) the value is left unchanged; it is still
+    /// resolved through [`Settings::effective_transcribe_language`] when used.
     fn migrate_transcribe_language(&mut self) {
         if matches!(self.language.as_str(), "ja" | "en") {
             self.transcribe_language = self.effective_transcribe_language().to_string();

@@ -475,11 +475,14 @@ export function SettingsView() {
               <SelectRow
                 title={t.settings.language.transcribeLabel}
                 desc={t.settings.language.transcribeDesc}
-                // Unset follows the app language, as in Rust (ADR-0051).
+                // Unset follows the saved app language, or "ja" while that is unset, as Rust's
+                // effective_language does (ADR-0051). Not the OS locale.
                 value={
                   cfg?.transcribe_language === "ja" || cfg?.transcribe_language === "en"
                     ? cfg.transcribe_language
-                    : lang
+                    : cfg?.language === "en"
+                      ? "en"
+                      : "ja"
                 }
                 onChange={(v) => patch({ transcribe_language: v as Settings["transcribe_language"] })}
                 options={[

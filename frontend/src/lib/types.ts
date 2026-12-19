@@ -195,8 +195,9 @@ export interface Settings {
   /** アプリ言語（UI・要約出力・話者ラベル・エクスポート見出し）。"" = 未設定（初回起動で解決）。 */
   language: "" | "ja" | "en";
   /**
-   * 文字起こし言語。"" = アプリ言語に追従（既定）。Auto and mixed are no longer offered
-   * (ADR-0051); Rust loads a saved "auto" / "mixed" as the app language.
+   * 文字起こし言語。"" = 未選択（アプリ言語、未設定なら "ja"）。Auto and mixed are no longer
+   * offered (ADR-0051); once the app language is set, Rust loads "" / "auto" / "mixed" as it,
+   * and the next save keeps that value.
    */
   transcribe_language: "" | "ja" | "en";
   /** 会議開始時に録音を促す通知を出すか（既定 OFF＝オプトイン・ADR-0026）。カレンダー連携が前提。 */
