@@ -9,10 +9,8 @@ import { cancelMicRecording, stopMicRecording } from "@/lib/tauri";
 import { elapsedSeconds, formatDuration } from "@/lib/types";
 import { SILENCE_WARN_SEC, useRecordingLevels } from "@/lib/levels";
 import { ConfirmDialog, Toggle } from "@/components/ui";
+import { LevelWave } from "@/components/composite";
 import { MicIcon, StopIcon } from "@/components/icons";
-
-/** 波形の本数。新しい音量が右から入る。 */
-const WAVE_BARS = 22;
 
 export function RecordingView() {
   const { navigate, toast, refreshRecents, mic, setMic } = useApp();
@@ -93,7 +91,10 @@ export function RecordingView() {
       </div>
 
       <div className="flex flex-col items-center gap-2">
-        <MicWave value={levels.mic?.meter ?? 0} label={t.recording.micLevel} />
+        <div className="flex items-center gap-3 text-green">
+          <MicIcon size={18} />
+          <LevelWave value={levels.mic?.meter ?? 0} label={t.recording.micLevel} />
+        </div>
         {silent && (
           <p role="alert" className="max-w-[420px] text-center text-[13px] text-amber">
             {t.recording.silentWarning}
@@ -138,39 +139,6 @@ export function RecordingView() {
         onConfirm={() => void discard()}
         onCancel={() => setConfirmDiscard(false)}
       />
-    </div>
-  );
-}
-
-/** マイクの音量を、右から流れる緑の波形で見せる（以前は 32 マスのメーター）。 */
-function MicWave({ value, label }: { value: number; label: string }) {
-  const [bars, setBars] = useState<number[]>(() => Array(WAVE_BARS).fill(0));
-  const last = useRef(value);
-  last.current = value;
-  // 音量が同じでも流れ続けるよう、一定間隔で最新の値を右から足す。
-  useEffect(() => {
-    const id = window.setInterval(() => setBars((b) => [...b.slice(1), last.current]), 120);
-    return () => clearInterval(id);
-  }, []);
-  return (
-    <div
-      role="meter"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(last.current * 100)}
-      className="flex items-center gap-3 text-green"
-    >
-      <MicIcon size={18} />
-      <span aria-hidden="true" className="flex h-7 items-center gap-[3px]">
-        {bars.map((v, i) =>
-          v < 0.03 ? (
-            <span key={i} className="h-1 w-1 rounded-full bg-border-3" />
-          ) : (
-            <span key={i} className="w-1 rounded-sm bg-green" style={{ height: 4 + Math.round(v * 24) }} />
-          ),
-        )}
-      </span>
     </div>
   );
 }

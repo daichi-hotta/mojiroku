@@ -16,12 +16,12 @@ describe("diarize preference (#115)", () => {
     setDiarizePref(true);
     expect(getDiarizePref()).toBe(true);
   });
-  it("opens the live translation panel by default and remembers closing it (#196)", () => {
-    expect(getTranslationPanelOpen()).toBe(true);
-    setTranslationPanelOpen(false);
+  it("keeps the translation panel closed by default and remembers opening it (#196)", () => {
     expect(getTranslationPanelOpen()).toBe(false);
     setTranslationPanelOpen(true);
     expect(getTranslationPanelOpen()).toBe(true);
+    setTranslationPanelOpen(false);
+    expect(getTranslationPanelOpen()).toBe(false);
   });
   it("falls back to on when storage is unavailable", () => {
     (globalThis as { localStorage?: unknown }).localStorage = {

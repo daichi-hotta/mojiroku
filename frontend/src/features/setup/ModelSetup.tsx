@@ -63,6 +63,15 @@ export function ModelSetupCard({
     }
   };
   const busy = starting || downloading;
+  const button = (
+    <button
+      onClick={() => void start()}
+      disabled={busy}
+      className="bg-brand-gradient inline-flex h-9 shrink-0 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+    >
+      {busy ? `${t.job.stages.download} · ${percent}%` : failed ? t.common.retry : t.settings.models.fetch}
+    </button>
+  );
   return (
     <div
       className={cx(
@@ -85,14 +94,10 @@ export function ModelSetupCard({
             </p>
           )}
         </div>
-        <button
-          onClick={() => void start()}
-          disabled={busy}
-          className="bg-brand-gradient inline-flex h-9 shrink-0 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
-        >
-          {busy ? `${t.job.stages.download} · ${percent}%` : failed ? t.common.retry : t.settings.models.fetch}
-        </button>
+        {variant !== "live" && button}
       </div>
+      {/* 会議中のカードは、取得ボタンを右下に置く（文を読んでから押す）。 */}
+      {variant === "live" && <div className="mt-3 flex justify-end">{button}</div>}
     </div>
   );
 }

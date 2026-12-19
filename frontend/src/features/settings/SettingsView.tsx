@@ -19,7 +19,7 @@ import {
   type SummaryModelInfo,
   type TranscriptionModelInfo,
 } from "@/lib/tauri";
-import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
+import { useModelDownloads, startModelDownload, LIVE_MODEL_FILE, VAD_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { Button, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
@@ -420,20 +420,6 @@ function ModelsSection() {
         </RadioRow>
       </SettingsCard>
 
-      <GroupLabel>{t.settings.models.translationGroup}</GroupLabel>
-      <SettingsCard>
-        <div className="flex items-center gap-3 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-semibold text-ink">{t.settings.models.translation}</div>
-            <div className="mt-0.5 text-[12px] text-muted">5.7 GB</div>
-          </div>
-          {isDownloaded(TRANSLATION_MODEL_FILE) ? (
-            <span className="text-[12px] text-sub">{t.settings.models.savedBadge}</span>
-          ) : (
-            downloadControl(TRANSLATION_MODEL_FILE)
-          )}
-        </div>
-      </SettingsCard>
     </section>
   );
 }

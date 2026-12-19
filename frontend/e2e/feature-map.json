@@ -16,6 +16,16 @@
       ]
     },
     {
+      "id": "meeting-permission",
+      "view": "meeting",
+      "url": "/?denied=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
       "id": "recording",
       "view": "recording",
       "open": [
@@ -361,37 +371,60 @@
       ]
     },
     {
-      "id": "meeting.toggle-translation",
+      "id": "meeting.show-translation",
       "screen": "meeting",
-      "action": "Close and reopen the live translation panel while translating",
+      "action": "Open the translation panel from the … menu and hide it again",
       "steps": [
         {
-          "click": "role=button[name=\"Translate\"s]"
+          "click": "main >> header >> role=button[name=\"More\"]"
         },
         {
-          "click": "role=button[name=\"Hide live translation\"]"
+          "click": "role=menuitem[name=\"Show translation\"]"
         },
         {
-          "click": "role=button[name=\"Show live translation\"][expanded=false]"
+          "click": "role=button[name=\"Hide translation\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> header >> role=button[name=\"More\"]"
+      ]
+    },
+    {
+      "id": "meeting.translation-download",
+      "screen": "meeting",
+      "action": "Download the translation model from the translation panel",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "click": "role=complementary[name=\"Translation\"] >> role=button[name=\"Download\"]"
         }
       ],
       "commands": [
-        "begin_live_translation"
+        "start_model_download"
       ],
       "expect": [
-        "role=button[name=\"Hide live translation\"][expanded=true]",
-        "role=button[name=\"Turn off\"s]"
+        "text=Translation model needed"
       ]
     },
     {
       "id": "meeting.same-language-warning",
       "screen": "meeting",
       "action": "Warn when the meeting is transcribed in the translation target language",
-      "steps": [],
-      "commands": [
-        "get_settings",
-        "start_meeting_recording"
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        }
       ],
+      "commands": [],
       "expect": [
         "role=status >> text=This meeting is transcribed in English"
       ]
@@ -415,14 +448,49 @@
       "action": "Discard a meeting recording",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Discard\"]"
+          "click": "main >> header >> role=button[name=\"More\"]"
         },
         {
-          "click": "role=dialog >> role=button[name=\"Discard\"]"
+          "click": "role=menuitem[name=\"Quit without saving\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Quit without saving\"]"
         }
       ],
       "commands": [
         "cancel_meeting_recording"
+      ]
+    },
+    {
+      "id": "meeting.permission-gate",
+      "screen": "meeting-permission",
+      "action": "See the system audio permission steps and open System Settings",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Open System Settings\"]"
+        }
+      ],
+      "commands": [
+        "plugin:opener|open_url"
+      ],
+      "expect": [
+        "role=heading[name=\"System audio permission needed\"]"
+      ]
+    },
+    {
+      "id": "meeting.permission-start",
+      "screen": "meeting-permission",
+      "action": "Check the permission again with Start and see the restart hint",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        }
+      ],
+      "commands": [
+        "check_system_audio_permission"
+      ],
+      "expect": [
+        "role=button[name=\"Restart mojiroku\"]"
       ]
     },
     {

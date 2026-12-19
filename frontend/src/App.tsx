@@ -242,10 +242,8 @@ function App() {
       } catch {
         /* 取得失敗時は未許可として扱う */
       }
-      if (!granted) {
-        toast(t.app.systemAudioDenied, "error");
-        return "denied";
-      }
+      // 許可が無ければ会議画面が手順を出す（トーストは出さない）。
+      if (!granted) return "denied";
       // 呼び出し側が題名を指定しなければ、進行中のカレンダー予定から解決する。
       // 「まだ進行中か」の判定は Rust（resolve_meeting_title）が持つ。ここで
       // start / end を比べると scheduler.rs の窓と二重定義になるので、比べない。

@@ -26,6 +26,9 @@ export const setDiarizePref = (on: boolean) => write(DIARIZE_KEY, on ? "1" : "0"
 export const getSidebarCollapsed = () => read(SIDEBAR_KEY) === "1";
 export const setSidebarCollapsed = (on: boolean) => write(SIDEBAR_KEY, on ? "1" : "0");
 
-/** 会議画面のライブ翻訳パネルを開いているか。既定は開く（#196）。 */
-export const getTranslationPanelOpen = () => read(TRANSLATION_PANEL_KEY) !== "0";
+/**
+ * 会議画面の翻訳パネルを開いているか（#196）。既定は閉じる（2026-12 の UI 見直しで、
+ * 翻訳は「…」メニューの「翻訳を表示」で開くものにした）。
+ */
+export const getTranslationPanelOpen = () => read(TRANSLATION_PANEL_KEY) === "1";
 export const setTranslationPanelOpen = (open: boolean) => write(TRANSLATION_PANEL_KEY, open ? "1" : "0");

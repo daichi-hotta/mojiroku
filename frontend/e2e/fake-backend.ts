@@ -99,6 +99,8 @@ function seed() {
 const MODELS_READY: ModelDownload[] = [
   { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
+  // The translation model is optional and not downloaded, so the meeting panel offers Download.
+  { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
 ];
 
 const SUMMARY_MODELS: SummaryModelInfo = {
@@ -176,7 +178,8 @@ export function createHandlers(): Record<string, Handler> {
     cancel_mic_recording: () => null,
     stop_mic_recording: () => newJob("rec-new"),
     recording_levels: () => ({ mic: 0.2, system: null }),
-    check_system_audio_permission: () => true,
+    // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
+    check_system_audio_permission: () => !new URLSearchParams(location.search).has("denied"),
     start_meeting_recording: () => null,
     cancel_meeting_recording: () => null,
     stop_meeting_recording: () => newJob("rec-new"),
