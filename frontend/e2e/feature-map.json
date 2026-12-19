@@ -585,10 +585,13 @@
       "action": "Rename the recording",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Rename\"]"
+          "click": "main >> role=button[name=\"More\"]"
         },
         {
-          "fill": "main >> role=textbox >> nth=0",
+          "click": "role=menuitem[name=\"Rename\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Rename\"]",
           "value": "Renamed sync"
         },
         {
@@ -608,7 +611,10 @@
       "action": "Generate a title from the transcript",
       "steps": [
         {
-          "click": "role=button[name=\"Generate a title from the transcript\"]"
+          "click": "main >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Generate a title from the transcript\"]"
         }
       ],
       "commands": [
@@ -624,7 +630,10 @@
       "action": "Delete the recording",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Delete\"] >> nth=0"
+          "click": "main >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Delete\"]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Delete\"]"
@@ -672,7 +681,7 @@
       "action": "Regenerate the summary",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Regenerate\"]"
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Regenerate\"]"
@@ -696,29 +705,17 @@
       ]
     },
     {
-      "id": "detail.live-transcript",
-      "screen": "detail",
-      "action": "Show the saved live transcript",
-      "steps": [
-        {
-          "click": "role=button[name=\"Live transcript\"]"
-        }
-      ],
-      "commands": [
-        "list_live_captions"
-      ]
-    },
-    {
       "id": "detail.live-translations",
       "screen": "detail",
-      "action": "Show the saved live translations",
+      "action": "Show the translations saved during a meeting",
       "steps": [
         {
-          "click": "role=button[name=\"Live translations\"]"
+          "click": "main >> role=button[name=\"Translation\"]"
         }
       ],
-      "commands": [
-        "list_live_translations"
+      "commands": [],
+      "expect": [
+        "main >> text=では、ベータ版のリリース計画から始めましょう。"
       ]
     },
     {
@@ -726,6 +723,9 @@
       "screen": "detail",
       "action": "Find a word in the transcript",
       "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
         {
           "click": "role=button[name=\"Find in transcript\"]"
         },
@@ -745,16 +745,22 @@
       "action": "Rename a speaker in this recording",
       "steps": [
         {
-          "click": "main >> role=complementary >> role=button[name=\"SPEAKER_01\"]"
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
         },
         {
-          "fill": "main >> role=complementary >> role=textbox",
+          "click": "role=dialog >> role=switch"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"]",
           "value": "Sam",
           "press": "Enter"
         }
       ],
       "commands": [
         "rename_speaker"
+      ],
+      "expect": [
+        "main >> header >> role=button[name=\"Sam\"]"
       ]
     },
     {
@@ -763,33 +769,35 @@
       "action": "Link a speaker to a person in the speaker library",
       "steps": [
         {
-          "click": "main >> role=complementary >> role=button[name=\"Link\"] >> nth=1"
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
         },
         {
-          "click": "main >> role=complementary >> role=listitem >> nth=1 >> role=button[name=\"Alex\"]"
+          "click": "role=dialog >> role=button[name=\"Alex\"]"
         }
       ],
       "commands": [
-        "link_speaker"
+        "link_speaker",
+        "rename_speaker"
       ]
     },
     {
       "id": "detail.register-speaker",
       "screen": "detail",
-      "action": "Register a new person and link the speaker",
+      "action": "Name a speaker and add the name to the speaker library",
       "steps": [
         {
-          "click": "main >> role=complementary >> role=button[name=\"Link\"] >> nth=1"
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
         },
         {
-          "fill": "role=textbox[name=\"Register a new name\"]",
+          "fill": "role=dialog >> role=textbox[name=\"Name\"]",
           "value": "Sam"
         },
         {
-          "click": "role=button[name=\"Register and link\"]"
+          "click": "role=dialog >> role=button[name=\"Save\"]"
         }
       ],
       "commands": [
+        "rename_speaker",
         "add_speaker_to_library",
         "link_speaker"
       ]
@@ -799,6 +807,9 @@
       "screen": "detail",
       "action": "Change the speaker of one transcript line",
       "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
         {
           "click": "main >> li:has-text(\"QA can run\") >> role=button"
         },
@@ -816,7 +827,10 @@
       "action": "Run speaker separation again",
       "steps": [
         {
-          "click": "role=button[name=\"Redetect speakers\"]"
+          "click": "main >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Redetect speakers\"]"
         }
       ],
       "commands": [

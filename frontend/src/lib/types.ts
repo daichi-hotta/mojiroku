@@ -340,7 +340,7 @@ export function speakerInk(id: string): SpeakerInk {
  * `speakers` 行は残す設計（訂正を戻せるように）。
  * どちらにせよ `detail.speakers` をそのまま並べると 1 件も喋っていない人が載る。
  *
- * ⚠️ **一貫性を理由に他の話者リストへ広げないこと。** 訂正モーダルと SpeakerPanel は
+ * ⚠️ **一貫性を理由に他の話者リストへ広げないこと。** 訂正モーダルと SpeakerChips は
  * 未フィルタの全話者を出す必要がある（発言ゼロになった話者を選び直せないと訂正が戻せない）。
  */
 export function speakingSpeakerNames(detail: RecordingDetail): string[] {
@@ -497,6 +497,13 @@ export function formatDateWeekday(iso: string, lang: Lang): string {
     return `${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
   }
   return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** RFC3339(UTC) → 「8:00」/ "8:00 AM"（録音を始めた時刻・詳細画面の見出しに）。 */
+export function formatClockTime(iso: string, lang: Lang): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString(bcp47(lang), { hour: "numeric", minute: "2-digit" });
 }
 
 export function formatDateShort(iso: string, lang: Lang): string {

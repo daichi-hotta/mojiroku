@@ -161,8 +161,12 @@ export function createHandlers(): Record<string, Handler> {
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
     translate_live_line: (a) => `[translated] ${String(a.text)}`,
-    list_live_translations: () => [],
-    list_live_captions: () => [],
+    list_live_translations: (a) =>
+      a.id === "rec-1"
+        ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
+        : [],
+    list_live_captions: (a) =>
+      a.id === "rec-1" ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true }] : [],
     // History
     list_recordings: () => db.recordings.map((d) => d.recording),
     list_recording_rows: () => db.recordings.map(row),
