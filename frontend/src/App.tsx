@@ -23,6 +23,7 @@ import {
   type LiveSnapshot,
 } from "@/lib/tauri";
 import {
+  effectiveTranscribeLanguage,
   elapsedSeconds,
   formatTimestamp,
   TITLE_JOB_KIND,
@@ -64,6 +65,7 @@ function App() {
   const [meeting, setMeeting] = useState<MeetingState>({ status: "idle", startedAt: null, title: null });
   const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
   const [translationTarget, setTranslationTarget] = useState<TranslationTarget>(lang);
+  const [meetingLanguage, setMeetingLanguage] = useState<TranslationTarget | null>(null);
   const translation = useLiveTranslation(meeting.status === "capturing", liveSnapshot);
   useMeetingLiveSnapshot((snapshot) => {
     if (meetingRef.current.status === "capturing") setLiveSnapshot(snapshot);
@@ -241,7 +243,16 @@ function App() {
           /* 題名が無いだけなので録音は続ける */
         }
       }
+      // start_meeting_recording snapshots the same setting for the live worker, so read it just
+      // before. Only used to warn when it equals the translation target (#195).
+      let language: TranslationTarget | null = null;
+      try {
+        language = effectiveTranscribeLanguage(await getSettings());
+      } catch {
+        /* no warning is shown; recording still starts */
+      }
       await startMeetingRecording();
+      setMeetingLanguage(language);
       translation.reset();
       setLiveSnapshot(null);
       setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved });
@@ -353,7 +364,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget }}
+      value={{ route, navigate, toast, refreshRecents, meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

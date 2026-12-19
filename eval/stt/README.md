@@ -229,8 +229,9 @@ python3 eval/stt/reference.py rerun --db "$APP/mojiroku.db" --reference ~/Downlo
 
 ## Mixed-language recordings
 
-The optional **Japanese + English (slower)** setting re-detects language at speech
-pauses. `auto` keeps the original fast path; `mixed` selects the new mode in
+The **Japanese + English (slower)** setting re-detected language at speech pauses. The app
+no longer offers it or Auto ([ADR-0051](../../docs/decisions/ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md));
+the modes below remain for jobs queued by older versions and for evaluation. `auto` keeps the original fast path; `mixed` selects the new mode in
 `transcribe_cli`. See [ADR-0036](../../docs/decisions/ADR-0036_Opt_in_language_switching_at_speech_pauses.md).
 
 `mixed.py` builds four switching fixtures and two single-language controls from the

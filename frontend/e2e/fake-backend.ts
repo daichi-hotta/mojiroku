@@ -85,7 +85,7 @@ function seed() {
     send_usage: false,
     notion_parent_id: "",
     language: "en",
-    transcribe_language: "auto",
+    transcribe_language: "en",
     auto_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",

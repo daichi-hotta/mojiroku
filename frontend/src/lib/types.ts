@@ -195,11 +195,11 @@ export interface Settings {
   /** アプリ言語（UI・要約出力・話者ラベル・エクスポート見出し）。"" = 未設定（初回起動で解決）。 */
   language: "" | "ja" | "en";
   /**
-   * 文字起こし言語。"" = アプリ言語に追従（既定）、"auto" = whisper 自動判定。
-   * Issue #66 supersedes the rule above: "" is a legacy value that now behaves like "auto".
-   * "mixed" re-detects language at speech pauses and is explicitly opt-in.
+   * 文字起こし言語。"" = 未選択（アプリ言語、未設定なら "ja"）。Auto and mixed are no longer
+   * offered (ADR-0051); once the app language is set, Rust loads "" / "auto" / "mixed" as it,
+   * and the next save keeps that value.
    */
-  transcribe_language: "" | "auto" | "ja" | "en" | "mixed";
+  transcribe_language: "" | "ja" | "en";
   /** 会議開始時に録音を促す通知を出すか（既定 OFF＝オプトイン・ADR-0026）。カレンダー連携が前提。 */
   auto_record_prompt: boolean;
   /**
@@ -215,6 +215,15 @@ export interface Settings {
  * BYOK API キーのキーチェーン account 名（provider 別にスロットを分ける）。
  * Rust 側 secrets::byok_key_name と一致させる。別 provider の鍵を取り違えて送らないため。
  */
+/**
+ * The language Whisper gets for a new job: the chosen transcription language, else the saved app
+ * language, else "ja". Mirrors Rust's `effective_transcribe_language` (ADR-0051).
+ */
+export const effectiveTranscribeLanguage = (s: Pick<Settings, "language" | "transcribe_language">): "ja" | "en" =>
+  s.transcribe_language === "ja" || s.transcribe_language === "en"
+    ? s.transcribe_language
+    : s.language === "en" ? "en" : "ja";
+
 export const byokKeyName = (provider: Settings["provider"]) => `byok_api_key_${provider}`;
 
 /**

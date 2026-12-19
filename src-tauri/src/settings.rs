@@ -26,9 +26,6 @@ fn default_provider() -> String {
 fn default_true() -> bool {
     true
 }
-fn default_transcribe_language() -> String {
-    "auto".into()
-}
 
 /// 永続化するアプリ設定。フィールドが欠けた古い settings.json でも安全に既定へ倒れるよう
 /// per-field `serde(default)` を付ける。シークレットは含めない（キーチェーン管轄）。
@@ -58,11 +55,11 @@ pub struct Settings {
     /// 空 = 未設定（初回起動でフロントが OS 言語から解決して保存する）。
     #[serde(default)]
     pub language: String,
-    /// 文字起こし（whisper）の言語 "auto" | "ja" | "en"。
-    /// 空 = 既定（アプリ言語に追従）。"auto" は whisper の言語自動判定。
-    /// Issue #66 supersedes the legacy rule above: new defaults use `"auto"`, while an existing
-    /// empty value is interpreted as auto-detection for a migration without rewriting the file.
-    #[serde(default = "default_transcribe_language")]
+    /// Transcription (Whisper) language, `"ja"` or `"en"` (ADR-0051). Empty = not chosen yet:
+    /// it follows the app language until the first [`load`] after the app language is set,
+    /// which writes that language here (as it does for the retired `"auto"` and `"mixed"`).
+    /// The next save keeps it, so later app-language changes no longer move it.
+    #[serde(default)]
     pub transcribe_language: String,
     /// 会議開始時に録音を促す通知を出すか（ADR-0026・増分1）。既定 OFF＝明示オプトイン。
     /// カレンダー連携が前提（未接続時はスケジューラが何もしない）。
@@ -89,7 +86,7 @@ impl Default for Settings {
             send_usage: false,
             notion_parent_id: String::new(),
             language: String::new(),
-            transcribe_language: default_transcribe_language(),
+            transcribe_language: String::new(),
             auto_record_prompt: false,
             local_summary_model: String::new(),
             transcription_model: String::new(),
@@ -122,17 +119,23 @@ impl Settings {
         }
     }
 
-    /// 文字起こし（whisper）へ渡す言語。`None` = whisper の自動判定。
-    /// 空（既定）はアプリ言語に追従し、未設定の旧 settings.json では従来どおり "ja"。
-    /// Since Issue #66, both `""` (legacy persisted value) and `"auto"` enable detection;
-    /// UI/content language no longer constrains the language spoken in the recording.
-    pub fn effective_transcribe_language(&self) -> Option<&str> {
-        // "mixed" is an application mode handled by core before Whisper parameters are built.
+    /// The language passed to Whisper: always `"ja"` or `"en"` (ADR-0051). Anything else
+    /// (empty, the retired `"auto"` / `"mixed"`, a hand-edited value) follows the app language.
+    pub fn effective_transcribe_language(&self) -> &str {
         match self.transcribe_language.as_str() {
-            "ja" | "en" | mojiroku_core::stt::MIXED_LANGUAGE_MODE => {
-                Some(self.transcribe_language.as_str())
-            }
-            _ => None,
+            "ja" => "ja",
+            "en" => "en",
+            _ => self.effective_language(),
+        }
+    }
+
+    /// Replaces a retired or unknown transcription language with the app language, so that
+    /// Settings shows the language actually used. While the app language itself is unset
+    /// (before the first launch resolves it) the value is left unchanged; it is still
+    /// resolved through [`Settings::effective_transcribe_language`] when used.
+    fn migrate_transcribe_language(&mut self) {
+        if matches!(self.language.as_str(), "ja" | "en") {
+            self.transcribe_language = self.effective_transcribe_language().to_string();
         }
     }
 
@@ -146,10 +149,12 @@ impl Settings {
 
 /// settings.json を読む。無い/壊れているなら既定。
 pub fn load(data_dir: &Path) -> Settings {
-    match std::fs::read(data_dir.join(FILE)) {
+    let mut settings = match std::fs::read(data_dir.join(FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
         Err(_) => Settings::default(),
-    }
+    };
+    settings.migrate_transcribe_language();
+    settings
 }
 
 /// settings.json を原子的に書く（temp → rename。半端な JSON を残さない）。
@@ -173,43 +178,50 @@ mod tests {
         let s: Settings =
             serde_json::from_str(r#"{"engine":"local","provider":"anthropic"}"#).unwrap();
         assert_eq!(s.language, "");
-        assert_eq!(s.transcribe_language, "auto");
+        assert_eq!(s.transcribe_language, "");
         assert_eq!(s.effective_language(), "ja");
-        assert_eq!(s.effective_transcribe_language(), None);
+        assert_eq!(s.effective_transcribe_language(), "ja");
     }
 
-    /// transcribe_language が空のときはアプリ言語に追従する。
-    /// This regression case now verifies that the legacy empty value migrates to auto-detection.
+    /// Without a choice, transcription follows the app language; a choice overrides it.
     #[test]
-    fn default_transcription_language_is_auto_regardless_of_app_language() {
-        let s = Settings {
-            language: "en".into(),
-            ..Settings::default()
-        };
-        assert_eq!(s.effective_language(), "en");
-        assert_eq!(s.effective_transcribe_language(), None);
-
-        let legacy = Settings {
-            language: "en".into(),
-            transcribe_language: String::new(),
-            ..Settings::default()
-        };
-        assert_eq!(legacy.effective_transcribe_language(), None);
-    }
-
-    /// "auto" は whisper の自動判定（None）。明示指定はアプリ言語より優先される。
-    #[test]
-    fn transcribe_language_auto_and_explicit() {
+    fn transcription_language_is_always_ja_or_en() {
         let mut s = Settings {
             language: "en".into(),
-            transcribe_language: "auto".into(),
             ..Settings::default()
         };
-        assert_eq!(s.effective_transcribe_language(), None);
+        assert_eq!(s.effective_transcribe_language(), "en");
+        for retired in ["", "auto", "mixed", "fr"] {
+            s.transcribe_language = retired.into();
+            assert_eq!(s.effective_transcribe_language(), "en");
+        }
         s.transcribe_language = "ja".into();
-        assert_eq!(s.effective_transcribe_language(), Some("ja"));
-        s.transcribe_language = mojiroku_core::stt::MIXED_LANGUAGE_MODE.into();
-        assert_eq!(s.effective_transcribe_language(), Some("mixed"));
+        assert_eq!(s.effective_transcribe_language(), "ja");
+    }
+
+    /// `""`, `"auto"` and `"mixed"` saved by an older version load as the app language
+    /// (ADR-0051), so Settings shows it. An explicit choice is kept, and an unset app
+    /// language leaves the value to follow it once the first launch resolves it.
+    #[test]
+    fn load_migrates_retired_transcription_languages() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (app, stored, expected) in [
+            ("en", "auto", "en"),
+            ("ja", "mixed", "ja"),
+            ("en", "", "en"),
+            ("en", "ja", "ja"),
+            ("", "auto", "auto"),
+        ] {
+            let cfg = Settings {
+                language: app.into(),
+                transcribe_language: stored.into(),
+                ..Settings::default()
+            };
+            save(&dir, &cfg).unwrap();
+            assert_eq!(load(&dir).transcribe_language, expected, "{app}/{stored}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// An old settings.json without the field means automatic (None); whitespace-only too.

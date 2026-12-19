@@ -108,6 +108,10 @@ Claude Design で全画面のリデザイン（**ダークテーマ / indigo ブ
 > **Issue #66 correction (2026-09-04):** Transcription now defaults to Whisper language
 > auto-detection independently of the app/content language. Japanese or English can still be
 > forced explicitly. Legacy empty `transcribe_language` values are interpreted as auto-detection.
+>
+> **Superseded by ADR-0051 (2026-12-19, Issue #195):** Settings offers only Japanese or
+> English. An unset value follows the app language and is written as it on load; Auto and
+> mixed run only for jobs queued by an older version.
 
 ### Google OAuth の審査状態（2026-08-30 時点・Issue #42）
 

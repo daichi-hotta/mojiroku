@@ -26,7 +26,7 @@ const MEETING_SILENCE_WARN_SEC = 20;
 const unavailableMeetings = new Set<number>();
 
 export function MeetingView() {
-  const { meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget } = useApp();
+  const { meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage } = useApp();
   const { t } = useI18n();
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
@@ -278,7 +278,7 @@ export function MeetingView() {
         </section>
 
         <LiveTranslationPanel translation={translation} target={translationTarget}
-          setTarget={setTranslationTarget} capturing={capturing}
+          setTarget={setTranslationTarget} capturing={capturing} sourceLanguage={meetingLanguage}
           open={translationOpen} onToggle={toggleTranslation} />
       </div>
 
