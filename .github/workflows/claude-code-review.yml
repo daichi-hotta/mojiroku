@@ -325,7 +325,7 @@ jobs:
             5. Wait until every subagent has returned. Then verify each returned candidate by reading the code yourself. Keep it when you can name the input or sequence of events and the code path that produces the wrong result; you do not need to run it. Keep a writing candidate when it names the whittle rule and quotes the text that breaks it. Drop the rest, and merge candidates that share one root cause.
 
             Tools (give these rules to every subagent)
-            - Only Task, Read, Grep, Glob and these commands are allowed: git diff, git log, git show, git blame, gh pr view, gh pr diff. Any other call is blocked and counted against the review.
+            - Only Task, Read, Grep, Glob and these commands are allowed: git diff, git log, git show, git blame, ${{ startsWith(github.event.pull_request.head.ref, 'agent/issue-') && 'no gh commands on this agent PR (gh pr view and gh pr diff can read text anyone writes, and the findings go to an agent that pushes code; context.md has the title and description, and git diff BASE...HEAD has the diff)' || 'gh pr view, gh pr diff' }}. Any other call is blocked and counted against the review.
             - Run each command on its own, without pipes, redirects, `cd`, `&&` or `;`. Use Grep and Read instead of grep, sed, awk, head or cut.
             - There is no web access and no access outside the repository. When a claim depends on code you cannot read, such as a third-party action, say so instead of guessing.
 
@@ -377,7 +377,7 @@ jobs:
           settings: '{"effortLevel": "high"}'
           claude_args: |
             --model claude-opus-5-5
-            --allowedTools "Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
+            --allowedTools "Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*)${{ !startsWith(github.event.pull_request.head.ref, 'agent/issue-') && ',Bash(gh pr view:*),Bash(gh pr diff:*)' || '' }}"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings","resolved_prior"],"properties":{"summary":{"type":"string"},"resolved_prior":{"type":"array","items":{"type":"string"}},"writing":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["target","problem","fix"],"properties":{"target":{"type":"string"},"problem":{"type":"string"},"fix":{"type":"string"}}}},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","path","line","title","body"],"properties":{"severity":{"type":"string","enum":["P0","P1","P2"]},"path":{"type":"string"},"line":{"type":"integer","minimum":1},"start_line":{"type":"integer","minimum":1},"title":{"type":"string"},"body":{"type":"string"},"replaces":{"type":"string"}}}}}}'
 
       - name: Post the review
