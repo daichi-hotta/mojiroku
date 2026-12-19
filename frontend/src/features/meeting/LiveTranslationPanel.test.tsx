@@ -30,6 +30,27 @@ describe("live translation availability", () => {
     expect(html).not.toContain("AI minutes");
   });
 
+  it("collapses to a strip with a toggle and keeps translating while closed (#196)", () => {
+    const view = { ...failedView(false), failed: false, rows: [
+      { sourceId: 1, sourceText: "Original caption", target: "en" as const, translation: "Completed caption",
+        status: "ready" as const, committed: true, error: null },
+    ] };
+    const render = (open: boolean) => renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={view} target="en" setTarget={vi.fn()} capturing open={open} onToggle={vi.fn()} />
+      </I18nCtx.Provider>,
+    );
+    const closed = render(false);
+    expect(closed).toContain('aria-expanded="false"');
+    expect(closed).toContain('aria-label="Show live translation"');
+    expect(closed).not.toContain("Completed caption");
+    expect(view.stop).not.toHaveBeenCalled();
+    const opened = render(true);
+    expect(opened).toContain('aria-expanded="true"');
+    expect(opened).toContain('aria-label="Hide live translation"');
+    expect(opened).toContain("Completed caption");
+  });
+
   it("explains unsupported memory without offering a retry", () => {
     const html = renderFailure(true);
     expect(html).toContain("Live translation is unavailable on this Mac.");

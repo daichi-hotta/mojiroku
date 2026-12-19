@@ -348,6 +348,28 @@
       ]
     },
     {
+      "id": "meeting.toggle-translation",
+      "screen": "meeting",
+      "action": "Close and reopen the live translation panel",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start meeting recording\"]"
+        },
+        {
+          "click": "role=button[name=\"Hide live translation\"]"
+        },
+        {
+          "click": "role=button[name=\"Show live translation\"][expanded=false]"
+        }
+      ],
+      "commands": [
+        "start_meeting_recording"
+      ],
+      "expect": [
+        "role=button[name=\"Hide live translation\"][expanded=true]"
+      ]
+    },
+    {
       "id": "meeting.stop",
       "screen": "meeting",
       "action": "Stop and save a meeting",

@@ -1,20 +1,38 @@
 import { useEffect, useRef } from "react";
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui";
+import { ChevronDownIcon } from "@/components/icons";
 import { cx } from "@/lib/cx";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 import type { useLiveTranslation } from "@/lib/useLiveTranslation";
 
-export function LiveTranslationPanel({ translation, target, setTarget, capturing }: {
+export function LiveTranslationPanel({ translation, target, setTarget, capturing, open = true, onToggle }: {
   translation: ReturnType<typeof useLiveTranslation>;
   target: TranslationTarget;
   setTarget: (target: TranslationTarget) => void;
   capturing: boolean;
+  /** 閉じると細い帯だけになる。翻訳そのものは止めない（#196）。 */
+  open?: boolean;
+  onToggle?: () => void;
 }) {
   const { t } = useI18n();
   const copy = t.meeting.translation;
   const scroll = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [translation.rows]);
+  useEffect(() => { if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [translation.rows, open]);
+  const toggle = onToggle && (
+    <button type="button" onClick={onToggle} aria-expanded={open}
+      aria-label={open ? copy.hide : copy.show} title={open ? copy.hide : copy.show}
+      className="rounded-tag p-1 text-muted transition-colors hover:bg-hover hover:text-ink">
+      <ChevronDownIcon size={15} className={open ? "-rotate-90" : "rotate-90"} />
+    </button>
+  );
+  if (!open) {
+    return (
+      <aside aria-label={copy.title} className="flex w-10 shrink-0 flex-col items-center bg-surface pt-3">
+        {toggle}
+      </aside>
+    );
+  }
   const progress = translation.progress;
   const status = translation.starting ? copy.preparing
     : progress?.stage === "download" ? `${copy.downloading} ${progress.total ? Math.min(100, Math.floor(100 * progress.done / progress.total)) : 0}%`
@@ -24,6 +42,7 @@ export function LiveTranslationPanel({ translation, target, setTarget, capturing
   return (
     <aside aria-label={copy.title} className="flex min-w-0 flex-1 flex-col bg-surface">
       <div className="flex flex-wrap items-center gap-2 px-[18px] pb-2.5 pt-3.5">
+        {toggle}
         <h2 className="text-[12px] font-bold text-ink">{copy.title}</h2>
         <details className="text-[11px] text-muted">
           <summary className="cursor-pointer">{copy.about}</summary>

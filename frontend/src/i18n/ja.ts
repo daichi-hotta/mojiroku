@@ -185,6 +185,8 @@ const ja = {
       rowFailed: "翻訳できませんでした。",
       rowSkipped: "追いつくため飛ばしました。",
       rowQueued: "翻訳を待っています…",
+      show: "ライブ翻訳を開く",
+      hide: "ライブ翻訳を閉じる",
     },
     idle: {
       title: "会議を記録",
