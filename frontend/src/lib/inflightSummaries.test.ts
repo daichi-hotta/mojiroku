@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Summary } from "@/lib/types";
-import { inflightSummary, isDetailOpen, markDetailOpen, startSummary } from "./inflightSummaries";
+import { inflightSummary, isDetailOpen, isOldestInflight, markDetailOpen, startSummary } from "./inflightSummaries";
 
 describe("in-flight summaries", () => {
   it("stays visible until the run settles, also after a failure", async () => {
@@ -18,6 +18,21 @@ describe("in-flight summaries", () => {
     await failed.catch(() => undefined);
     await Promise.resolve();
     expect(inflightSummary("rec-b")).toBeNull();
+  });
+
+  it("treats only the run started first as going; later ones wait", async () => {
+    let finishA!: (s: Summary) => void;
+    const a = new Promise<Summary>((resolve) => (finishA = resolve));
+    const b = new Promise<Summary>(() => undefined);
+    startSummary("rec-d", "minutes", a);
+    startSummary("rec-e", "minutes", b);
+    expect(isOldestInflight("rec-d")).toBe(true);
+    expect(isOldestInflight("rec-e")).toBe(false);
+    finishA({ template_id: "minutes" } as Summary);
+    await a;
+    await Promise.resolve();
+    expect(isOldestInflight("rec-e")).toBe(true);
+    expect(isOldestInflight("rec-none")).toBe(false);
   });
 
   it("counts open detail screens per recording", () => {

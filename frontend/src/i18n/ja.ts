@@ -370,6 +370,7 @@ const ja = {
     // 会議と一緒に保存したライブ文字起こし（#154・ADR-0048）。
     liveTranscript: {
       unfinished: "停止時に未確定",
+      failed: "保存されたライブ文字起こしを読み込めませんでした。",
     },
     noTranscriptTitle: "まだ文字起こしされていません",
     needsTranscript: "文字起こしが終わると使えます",
@@ -425,7 +426,6 @@ const ja = {
       copySummary: "要約だけ",
       copyMinutes: "議事録",
       transcript: "文字起こし",
-      needSummary: "まだ要約がありません",
       needMinutes: "議事録を作成してください",
       copied: "コピーしました",
       copyFailed: (e: string) => `コピーに失敗しました: ${e}`,

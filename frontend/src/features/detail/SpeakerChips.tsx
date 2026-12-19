@@ -250,9 +250,10 @@ function NamePopover({
   const name = draft.trim() || null;
   // 声紋の無い話者は identify_speakers に出てこず、つながりも分からない。ライブラリには登録しない
   // （声紋が無いと照合にも使えないうえ、名前を変えるたびに人が増えてしまう）。
-  const hasVoiceprint = suggestion !== null;
-  // つながっている人と違う名前にしたら、別の人とみなしてつながりを外す。
-  const relinking = !!linkedId && !!name && norm(name) !== norm(linkedName ?? "");
+  // 声が短すぎる話者（below_enroll_gate）の声紋は当てにならないので、声紋なしと同じに扱う。
+  const hasVoiceprint = suggestion !== null && !suggestion.below_enroll_gate;
+  // つながっている人と違う名前にしたら（名前を消したときも）、別の人とみなしてつながりを外す。
+  const relinking = !!linkedId && (!name || norm(name) !== norm(linkedName ?? ""));
   const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
   const q = norm(draft.trim());

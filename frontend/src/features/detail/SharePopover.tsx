@@ -224,13 +224,14 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
       {(close) => (
         <div>
           <Sec>{t.detail.share.secCopy}</Sec>
-          <Row
-            icon={<CopyIcon size={13} />}
-            label={t.detail.share.copySummary}
-            disabled={!summaryRow}
-            title={summaryRow ? undefined : t.detail.share.needSummary}
-            onClick={() => summaryRow && doCopy(close, summaryMarkdown(summaryRow))}
-          />
+          {/* 詳細画面で作れるのは議事録だけ。前に作った要約がある録音にだけ出す。 */}
+          {summaryRow && (
+            <Row
+              icon={<CopyIcon size={13} />}
+              label={t.detail.share.copySummary}
+              onClick={() => doCopy(close, summaryMarkdown(summaryRow))}
+            />
+          )}
           <Row
             icon={<CopyIcon size={13} />}
             label={t.detail.share.copyMinutes}

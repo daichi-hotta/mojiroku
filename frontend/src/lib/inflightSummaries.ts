@@ -13,6 +13,8 @@ const openDetails = new Map<string, number>();
 /** 作り始めた生成を登録する。終わると（成功でも失敗でも）自動で外れる。 */
 export function startSummary(recordingId: string, templateId: string, run: Promise<Summary>): InflightSummary {
   const entry = { templateId, run };
+  // 入れ直すと末尾に並ぶ（Map は最初に入れた順を保つため、いったん外す）。
+  runs.delete(recordingId);
   runs.set(recordingId, entry);
   const clear = () => {
     if (runs.get(recordingId) === entry) runs.delete(recordingId);
@@ -22,6 +24,12 @@ export function startSummary(recordingId: string, templateId: string, run: Promi
 }
 
 export const inflightSummary = (recordingId: string): InflightSummary | null => runs.get(recordingId) ?? null;
+
+/** いちばん先に始めた生成がこの録音か（重い処理は 1 つずつ動くので、後の生成は待っている）。 */
+export function isOldestInflight(recordingId: string): boolean {
+  const first = runs.keys().next();
+  return first.done || first.value === recordingId;
+}
 
 /** 詳細画面が開いている間だけ数える。戻り値で閉じる。 */
 export function markDetailOpen(recordingId: string): () => void {

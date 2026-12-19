@@ -372,6 +372,7 @@ const en: Dict = {
     // The live transcript saved with a meeting (#154, ADR-0048).
     liveTranscript: {
       unfinished: "Unfinished at Stop",
+      failed: "Could not load the saved live transcript.",
     },
     noTranscriptTitle: "Not transcribed yet",
     needsTranscript: "Available once the recording is transcribed",
@@ -426,7 +427,6 @@ const en: Dict = {
       copySummary: "Summary only",
       copyMinutes: "Minutes",
       transcript: "Transcript",
-      needSummary: "No summary yet",
       needMinutes: "Create minutes first",
       copied: "Copied",
       copyFailed: (e: string) => `Copy failed: ${e}`,

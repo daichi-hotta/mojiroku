@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary } from "@/lib/inflightSummaries";
+import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
@@ -215,6 +215,9 @@ export function DetailView({ id }: { id: string }) {
   // 無いときの仮表示に使う。
   const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
   const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
+  // 保存したライブ文字起こし・翻訳が読めなかったとき（無いのと区別して文字起こしタブに出す）。
+  const [liveLoadFailed, setLiveLoadFailed] = useState(false);
+  const [translationLoadFailed, setTranslationLoadFailed] = useState(false);
   const [translateOn, setTranslateOn] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   // その場での作成・作り直し（ローカルのときだけ。確認ダイアログは出さない）。
@@ -288,15 +291,21 @@ export function DetailView({ id }: { id: string }) {
   // 議事録・要約を作る／作り直す。ローカルならその場で始めて見出しの横に進み具合を出す
   // （作り直しても前の内容は残るので確認しない）。クラウドは文字起こしを外へ送るので、
   // 送信先を見せて押してもらうダイアログ（TemplateModal）に回す。
+  // 設定を読む間に 2 回押されても 2 回作らないよう、押した時点で同期的に止める。
+  const startingSummary = useRef(false);
   const makeSummary = async (templateId: string) => {
-    if (processing || generating || !detail) return;
+    if (processing || generating || startingSummary.current || !detail) return;
+    startingSummary.current = true;
+    setGenerating(templateId);
     let engine: Settings["engine"] = "cloud";
     try {
       engine = (await getSettings()).engine;
     } catch {
       // 読めないときはクラウド扱い（黙って送らない）。
     }
+    startingSummary.current = false;
     if (engine !== "local") {
+      setGenerating(null);
       openModal(templateId);
       return;
     }
@@ -507,7 +516,7 @@ export function DetailView({ id }: { id: string }) {
 
   // 後付け話者分離ジョブ投入（話者未割当の File/Mic、またはやり直し。Issue #102）。
   const startDiarize = async () => {
-    if (starting || processing || generating) return;
+    if (starting || processing || generating || startingSummary.current) return;
     setStarting(true);
     try {
       const res = await diarizeRecording(id);
@@ -594,7 +603,8 @@ export function DetailView({ id }: { id: string }) {
         }
         setDetail(d);
         // 議事録・要約があれば議事録タブから、無ければ文字起こしタブから見せる。
-        setTab(d.summaries.length > 0 ? "minutes" : "transcript");
+        // 作っている途中で戻ってきたときも、進み具合が出る議事録タブから見せる。
+        setTab(d.summaries.length > 0 || inflightSummary(id) ? "minutes" : "transcript");
         setLoading(false);
         // 処理中で開く（active_job）。取りこぼし対策で一度だけ突き合わせる。
         if (d.active_job) {
@@ -618,14 +628,16 @@ export function DetailView({ id }: { id: string }) {
   useEffect(() => {
     setLiveRows(null);
     setTranslationRows(null);
+    setLiveLoadFailed(false);
+    setTranslationLoadFailed(false);
     if (!isLive) return;
     let active = true;
     listLiveCaptions(id)
       .then((rows) => active && setLiveRows(rows))
-      .catch(() => {});
+      .catch(() => active && setLiveLoadFailed(true));
     listLiveTranslations(id)
       .then((rows) => active && setTranslationRows(rows))
-      .catch(() => {});
+      .catch(() => active && setTranslationLoadFailed(true));
     return () => {
       active = false;
     };
@@ -845,6 +857,8 @@ export function DetailView({ id }: { id: string }) {
   // 作成中の一言（順番待ち・モデルのダウンロード中・生成中）。
   const genLabel = (doing: string) => {
     const tm = t.detail.templateModal;
+    // summarize://progress は録音を区別しないので、先に始めた別の録音の生成があるうちは順番待ちと出す。
+    if (!isOldestInflight(id)) return tm.progressQueued;
     if (genProgress?.stage === "queued") return tm.progressQueued;
     if (genProgress?.stage === "download_llm" && genProgress.total)
       return tm.progressDownload(Math.round((genProgress.done / genProgress.total) * 100));
@@ -1111,6 +1125,16 @@ export function DetailView({ id }: { id: string }) {
             </div>
           )}
 
+          {tab === "transcript" && (liveLoadFailed || translationLoadFailed) && (
+            <p role="alert" className="mb-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3 text-[13px] text-sub">
+              {[
+                liveLoadFailed && !hasTranscript ? t.detail.liveTranscript.failed : null,
+                translationLoadFailed ? t.meeting.translation.savedFailed : null,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </p>
+          )}
           {tab === "minutes" ? (
             <div className="flex flex-col gap-6">
               {genError && (
