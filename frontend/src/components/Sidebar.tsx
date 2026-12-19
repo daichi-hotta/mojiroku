@@ -45,7 +45,7 @@ export function Sidebar({
   /** 進行中ジョブ（pending|running）を持つ録音 id。最近リストに処理中ドットを出す（ADR-0024）。 */
   activeJobIds?: Set<string>;
 }) {
-  const { route, navigate, meeting } = useApp();
+  const { route, navigate, meeting, meetingStarting } = useApp();
   const { t, lang } = useI18n();
   const active = route.view;
   // 会議の記録中は「記録中の会議」をナビ先頭に出し、新しい録音は押せなくする（二重録音を避ける）。
@@ -91,7 +91,7 @@ export function Sidebar({
       <div className="px-3 pb-2">
         <button
           onClick={() => navigate({ view: "home" })}
-          disabled={locked || meetingRecording}
+          disabled={locked || meetingRecording || meetingStarting}
           aria-label={t.sidebar.newRecording}
           title={collapsed ? t.sidebar.newRecording : undefined}
           className={cx(

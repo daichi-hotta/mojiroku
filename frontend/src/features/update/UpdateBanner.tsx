@@ -16,6 +16,7 @@ export function UpdateCard({ collapsed }: { collapsed: boolean }) {
   const [update, setUpdate] = useState<Update | null>(null);
   const [progress, setProgress] = useState<UpdateProgress>({ status: "idle" });
   const [dismissed, setDismissed] = useState(false);
+  const [openFailed, setOpenFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,14 +76,17 @@ export function UpdateCard({ collapsed }: { collapsed: boolean }) {
           {t.update.newVersion(update.version)}
         </div>
         <button
-          onClick={() => void openUrl(releaseNotesUrl(update.version)).catch(() => {})}
+          onClick={() => {
+            setOpenFailed(false);
+            openUrl(releaseNotesUrl(update.version)).catch(() => setOpenFailed(true));
+          }}
           className="mt-0.5 text-[11px] text-brand-light hover:underline"
         >
           {t.update.whatsNew}
         </button>
-        {progress.status === "error" && (
+        {(progress.status === "error" || openFailed) && (
           <p role="alert" className="mt-1 text-[11px] text-red-light">
-            {t.update.failed}
+            {progress.status === "error" ? t.update.failed : t.update.openFailed}
           </p>
         )}
         <div className="mt-2 flex items-center gap-2">

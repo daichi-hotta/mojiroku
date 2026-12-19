@@ -52,6 +52,8 @@ interface ToastItem {
 
 function App() {
   const [route, setRoute] = useState<Route>({ view: "home" });
+  const routeRef = useRef(route);
+  routeRef.current = route;
   const [recents, setRecents] = useState<RecordingRow[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
@@ -73,6 +75,8 @@ function App() {
   // 開始処理は許可確認→開始の間に await を挟むので、status が capturing になる前に
   // 連打されると二重に start_meeting_recording を呼びうる。同期 ref で多重起動を防ぐ。
   const startingRef = useRef(false);
+  // 開始処理中か（画面に出す用）。この間にホームの別のカードで 2 本目の録音を始めないため。
+  const [meetingStarting, setMeetingStarting] = useState(false);
 
   // 進行中ジョブ（pending|running）を持つ録音 id の集合。サイドバー最近の処理中ドット用（ADR-0024）。
   const [activeJobIds, setActiveJobIds] = useState<Set<string>>(new Set());
@@ -212,10 +216,12 @@ function App() {
         u.kind === "diarize"
           ? name ? t.job.diarizeCompletedNamed(name) : t.job.diarizeCompleted
           : name ? t.job.transcribeCompletedNamed(name) : t.job.transcribeCompleted;
-      toast(message, "success", {
-        label: t.job.open,
-        onClick: () => navigate({ view: "detail", id: u.recording_id }),
-      });
+      // マイク録音の画面からは離れられない（停止はその画面だけ）。そこでは「開く」を付けず、押されても移らない。
+      const open = () => {
+        if (routeRef.current.view !== "recording") navigate({ view: "detail", id: u.recording_id });
+      };
+      if (routeRef.current.view === "recording") toast(message, "success");
+      else toast(message, "success", { label: t.job.open, onClick: open });
     } else if (u.status === "failed") {
       // 詳細画面がこのジョブを表示しているなら、そちらの赤枠（再試行つき）だけにする（#107）。
       if (!isJobShown(u.job_id)) {
@@ -228,6 +234,7 @@ function App() {
   const startMeeting = useCallback(async (title?: string | null): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
     startingRef.current = true;
+    setMeetingStarting(true);
     try {
       let granted = false;
       try {
@@ -267,6 +274,7 @@ function App() {
       return "error";
     } finally {
       startingRef.current = false;
+      setMeetingStarting(false);
     }
   }, [toast, t]);
 
@@ -360,7 +368,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

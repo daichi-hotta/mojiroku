@@ -305,6 +305,7 @@ const ja = {
     newVersion: (version: string) => `新しいバージョン ${version}`,
     whatsNew: "変更点を見る",
     failed: "更新に失敗しました",
+    openFailed: "変更点のページを開けませんでした",
     updating: "更新中…",
     updateNow: "更新して再起動",
     later: "後で",

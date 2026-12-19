@@ -33,7 +33,7 @@ const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, startMeeting } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting, startMeeting } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -138,6 +138,8 @@ export function HomeView() {
   }, [navigate, toast, recordOnly, meeting.status, t]);
 
   const recording = meeting.status !== "idle";
+  // 会議を始めている途中も、ほかのカードは押せない（2 本目の録音を始めないため）。
+  const locked = busy || recording || meetingStarting;
   const elapsed = formatTimestamp(useElapsed(recording ? meeting.startedAt : null) * 1000);
 
   const card =
@@ -157,6 +159,8 @@ export function HomeView() {
         <div className="grid grid-cols-3 gap-3">
           <button
             onClick={() => void beginMeeting()}
+            disabled={meetingStarting}
+            aria-busy={meetingStarting}
             className={cx(card, "border-brand/30 bg-linear-135 from-brand/18 to-brand-2/10 hover:brightness-[1.06]")}
           >
             <SceneIcon className="bg-brand/20 text-brand-light">
@@ -181,7 +185,7 @@ export function HomeView() {
           </button>
           <button
             onClick={() => void startMic()}
-            disabled={busy || recording}
+            disabled={locked}
             className={cx(card, "border-border-2 bg-surface-2 hover:bg-hover disabled:hover:bg-surface-2")}
           >
             <SceneIcon className="bg-red/12 text-red-light">
@@ -196,7 +200,7 @@ export function HomeView() {
           </button>
           <button
             onClick={() => void pickFile()}
-            disabled={busy || recording}
+            disabled={locked}
             className={cx(
               card,
               "border-border-2 bg-surface-2 hover:bg-hover disabled:hover:bg-surface-2",
@@ -224,7 +228,7 @@ export function HomeView() {
             <Toggle
               checked={recordOnly}
               onChange={setRecordOnly}
-              disabled={busy || recording}
+              disabled={locked}
               label={t.home.recordOnly.label}
             />
             {t.home.recordOnly.title}

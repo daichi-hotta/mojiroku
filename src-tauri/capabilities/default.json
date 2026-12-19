@@ -12,7 +12,8 @@
         { "url": "https://www.notion.so/*" },
         { "url": "https://docs.google.com/forms/*" },
         { "url": "https://chatgpt.com/*" },
-        { "url": "https://claude.ai/*" }
+        { "url": "https://claude.ai/*" },
+        { "url": "https://github.com/daichi-hotta/mojiroku/blob/main/docs/release-notes/*" }
       ]
     },
     "os:default",

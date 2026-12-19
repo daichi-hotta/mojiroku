@@ -308,6 +308,7 @@ const en: Dict = {
     newVersion: (version: string) => `New version ${version}`,
     whatsNew: "See what's new",
     failed: "Update failed",
+    openFailed: "Could not open the release notes",
     updating: "Updating…",
     updateNow: "Update & restart",
     later: "Later",
