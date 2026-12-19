@@ -195,11 +195,10 @@ export interface Settings {
   /** アプリ言語（UI・要約出力・話者ラベル・エクスポート見出し）。"" = 未設定（初回起動で解決）。 */
   language: "" | "ja" | "en";
   /**
-   * 文字起こし言語。"" = アプリ言語に追従（既定）、"auto" = whisper 自動判定。
-   * Issue #66 supersedes the rule above: "" is a legacy value that now behaves like "auto".
-   * "mixed" re-detects language at speech pauses and is explicitly opt-in.
+   * 文字起こし言語。"" = アプリ言語に追従（既定）。Auto and mixed are no longer offered
+   * (ADR-0051); Rust loads a saved "auto" / "mixed" as the app language.
    */
-  transcribe_language: "" | "auto" | "ja" | "en" | "mixed";
+  transcribe_language: "" | "ja" | "en";
   /** 会議開始時に録音を促す通知を出すか（既定 OFF＝オプトイン・ADR-0026）。カレンダー連携が前提。 */
   auto_record_prompt: boolean;
   /**

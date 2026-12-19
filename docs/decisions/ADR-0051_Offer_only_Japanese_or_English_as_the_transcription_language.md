@@ -1,0 +1,49 @@
+# ADR-0051: Offer only Japanese or English as the transcription language
+
+- Date: 2026-12-19
+- Status: Accepted
+- Related: [#195](https://github.com/daichi-hotta/mojiroku/issues/195), [#75](https://github.com/daichi-hotta/mojiroku/issues/75),
+  ADR-0036 (mixed mode), ADR-0039 (detection limited to Japanese and English)
+
+## Context
+
+Settings offered four transcription languages: Auto (Japanese / English), Japanese and
+English mixed (ADR-0036), Japanese, and English. Auto was the default (Issue #66).
+
+On 2026-12-18 the owner reported that Auto and mixed give clearly worse transcripts than a
+fixed language. Auto lets Whisper detect the language of each window. ADR-0039 limited the
+choice to Japanese and English, but one wrong guess still turns a whole window into the
+other language. Mixed mode repeats the detection at every speech pause, so it has more
+chances to guess wrong. A fixed language makes accuracy predictable.
+
+## Decision
+
+- Settings offers two transcription languages: Japanese and English.
+- `Settings::effective_transcribe_language` always returns `"ja"` or `"en"`. An unset,
+  `"auto"`, `"mixed"` or unknown value follows the app language (`effective_language`).
+  Every route snapshots that value: live preview at meeting start, and `jobs.params.stt_lang`
+  for mic, meeting tracks, file import and re-transcription. New jobs never carry `None` or
+  `"mixed"`.
+- `settings::load` rewrites a saved `""`, `"auto"` or `"mixed"` to the app language, so
+  Settings shows the language that is used. While the app language is still unset (before
+  the first launch resolves it from the OS) the value is left empty and keeps following it.
+- **Core keeps the Auto and mixed-mode code.** Jobs queued by an older version with
+  `stt_lang: None` or `"mixed"` run to the end exactly as they were queued, rather than
+  being reinterpreted. Nothing new can reach that code, so it can be removed later with
+  no migration once old queues are gone. Re-transcribing such a recording takes a fresh
+  snapshot, so it uses the fixed language.
+
+## Alternatives considered
+
+- **Map old queued jobs to the app language in core.** Simpler core, but it changes the
+  language of work the user already queued, and the job snapshot exists precisely so
+  that later settings changes do not affect queued jobs.
+- **Keep Auto as an advanced option.** It keeps the failure mode the report is about;
+  there is no measured case where it beats the correct fixed language.
+
+## Consequences
+
+- A meeting in two languages is transcribed in the chosen one; the other language's
+  speech may come out translated or degraded. Switching languages during a meeting is a
+  separate issue.
+- The `autoJaEn`, `mixed` and `mixedDesc` UI strings are removed.

@@ -474,22 +474,15 @@ export function SettingsView() {
               />
               <SelectRow
                 title={t.settings.language.transcribeLabel}
-                desc={
-                  cfg?.transcribe_language === "mixed"
-                    ? t.settings.language.mixedDesc
-                    : t.settings.language.transcribeDesc
-                }
+                desc={t.settings.language.transcribeDesc}
+                // Unset follows the app language, as in Rust (ADR-0051).
                 value={
-                  cfg?.transcribe_language === "ja" ||
-                  cfg?.transcribe_language === "en" ||
-                  cfg?.transcribe_language === "mixed"
+                  cfg?.transcribe_language === "ja" || cfg?.transcribe_language === "en"
                     ? cfg.transcribe_language
-                    : "auto"
+                    : lang
                 }
                 onChange={(v) => patch({ transcribe_language: v as Settings["transcribe_language"] })}
                 options={[
-                  { value: "auto", label: t.settings.language.autoJaEn },
-                  { value: "mixed", label: t.settings.language.mixed },
                   { value: "ja", label: t.settings.language.names.ja },
                   { value: "en", label: t.settings.language.names.en },
                 ]}
