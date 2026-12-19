@@ -25,25 +25,14 @@ import gate
 
 POLICY = gate.POLICY
 MERGE = POLICY["merge"]
-REVIEW_BOT = "github-actions[bot]"
-SUMMARY_MARK = "<!-- claude-review:summary -->"
+REVIEW_BOT = gate.REVIEW_BOT
+SUMMARY_MARK = gate.SUMMARY_MARK
 REPORT_MARK = "<!-- agent:merge-gate -->"
 
 OK, WAIT, FAIL = "ok", "wait", "fail"
 
 
 class Lookups(gate.Lookups):
-    def _pages(self, path: str) -> list:
-        found, page = [], 1
-        sep = "&" if "?" in path else "?"
-        while True:
-            batch = self._api(f"{path}{sep}per_page=100&page={page}")
-            items = batch.get("check_runs", []) if isinstance(batch, dict) else batch
-            found += items
-            if len(items) < 100:
-                return found
-            page += 1
-
     def open_prs(self, branch: str) -> list[dict]:
         owner = self.repo.split("/")[0]
         return self._pages(f"repos/{self.repo}/pulls?head={owner}:{branch}&state=open")
@@ -51,8 +40,6 @@ class Lookups(gate.Lookups):
     def check_runs(self, sha: str) -> list[dict]:
         return self._pages(f"repos/{self.repo}/commits/{sha}/check-runs")
 
-    def thumbs_up(self, number: int) -> list[dict]:
-        return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
 
 
 def latest_runs(runs: list[dict]) -> dict[str, dict]:
@@ -80,21 +67,7 @@ def check_rows(runs: list[dict]) -> list[tuple[str, str, str]]:
     return rows
 
 
-def review_is_clean(body: str, sha: str) -> bool:
-    """Read only what the review job generates, never Claude's own prose in the same comment.
-
-    The first line starting "Commit `" is the job's count line, written before the prose, and the
-    next non-empty line is the job's "Earlier findings still open" line when there is one. The
-    job escapes "<!--" in Claude's text, so the unplaced-findings marker can only be its own.
-    """
-    lines = body.splitlines()
-    first = next((i for i, line in enumerate(lines) if line.startswith("Commit `")), None)
-    if first is None or lines[first] != f"Commit `{sha[:7]}`: no new findings.":
-        return False
-    following = next((line for line in lines[first + 1:] if line.strip()), "")
-    if following.startswith("Earlier findings still open on this PR:"):
-        return False
-    return "<!-- claude-review:unplaced " not in body
+review_is_clean = gate.review_is_clean
 
 
 def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[dict]) -> tuple[str, str, str]:
@@ -110,8 +83,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
         return ("Claude review", WAIT, "the review is running")
     if review.get("conclusion") != "success":
         return ("Claude review", FAIL, f"the review ended {review.get('conclusion')}")
-    summary = next((c for c in comments if c["user"]["login"] == REVIEW_BOT
-                    and SUMMARY_MARK in (c.get("body") or "")), None)
+    summary = gate.review_summary(comments)
     if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
         return ("Claude review", WAIT, f"no review of {sha[:7]} yet")
     if not review_is_clean(summary["body"], sha):

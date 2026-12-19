@@ -1,6 +1,7 @@
 // この Mac だけの小さな表示設定（#115）。localStorage が使えないときは既定値で動く。
 const DIARIZE_KEY = "mojiroku.diarizeByDefault";
 const SIDEBAR_KEY = "mojiroku.sidebarCollapsed";
+const TRANSLATION_PANEL_KEY = "mojiroku.translationPanelOpen";
 
 function read(key: string): string | null {
   try {
@@ -24,3 +25,7 @@ export const setDiarizePref = (on: boolean) => write(DIARIZE_KEY, on ? "1" : "0"
 /** サイドバーを細く畳んでいるか。 */
 export const getSidebarCollapsed = () => read(SIDEBAR_KEY) === "1";
 export const setSidebarCollapsed = (on: boolean) => write(SIDEBAR_KEY, on ? "1" : "0");
+
+/** 会議画面のライブ翻訳パネルを開いているか。既定は開く（#196）。 */
+export const getTranslationPanelOpen = () => read(TRANSLATION_PANEL_KEY) !== "0";
+export const setTranslationPanelOpen = (open: boolean) => write(TRANSLATION_PANEL_KEY, open ? "1" : "0");

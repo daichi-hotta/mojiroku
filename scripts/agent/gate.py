@@ -5,7 +5,12 @@ body is a prompt. The rules live here, not in workflow expressions, so they are 
 (`python3 -m unittest discover -s scripts/agent`). Python 3.10+, standard library only.
 
 Prints `key=value` lines for $GITHUB_OUTPUT: action (none, triage, implement, fix, block, merge,
-dry-run), issue, attempt and reason.
+dry-run), issue, attempt and reason. `gate.py --still-to-fix <issue> <sha>` prints why a queued
+claim, fix or block run for that commit has nothing left to do, or an empty line when it has
+work; `--still-to-fix-claimed` does the same for the fix job, which ignores its own claim, and
+`--still-to-block` for the block job, which looks only at the label and live claims.
+`--recheck-commit <issue> <sha>` prints the gate's action and reason for the commit again, on two
+lines, for a fix run that found nothing to fix.
 """
 
 import json
@@ -27,6 +32,10 @@ BRANCH = re.compile("^" + re.escape(POLICY["branch_prefix"]) + r"([1-9][0-9]*)$"
 WORKFLOW_BOT = "github-actions[bot]"
 IMPLEMENT_MARK = "<!-- agent:implement -->"
 FIX_MARK = "<!-- agent:fix -->"
+# The Claude review workflow posts one summary comment per PR as github-actions[bot] and edits it
+# for every commit it reviews.
+REVIEW_BOT = WORKFLOW_BOT
+SUMMARY_MARK = "<!-- claude-review:summary -->"
 
 
 class Lookups:
@@ -48,14 +57,85 @@ class Lookups:
     def issue(self, number: int) -> dict:
         return self._api(f"repos/{self.repo}/issues/{number}")
 
-    def comments(self, number: int) -> list[dict]:
+    def _pages(self, path: str) -> list:
         found, page = [], 1
+        sep = "&" if "?" in path else "?"
         while True:
-            batch = self._api(f"repos/{self.repo}/issues/{number}/comments?per_page=100&page={page}")
-            found += batch
-            if len(batch) < 100:
+            batch = self._api(f"{path}{sep}per_page=100&page={page}")
+            items = (batch.get("check_runs") or batch.get("workflow_runs") or []) if isinstance(batch, dict) else batch
+            found += items
+            if len(items) < 100:
                 return found
             page += 1
+
+    def comments(self, number: int) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/issues/{number}/comments")
+
+    def review_comments(self, number: int) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/pulls/{number}/comments")
+
+    def thumbs_up(self, number: int) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/issues/{number}/reactions?content=%2B1")
+
+    def run_live(self, run_id: int) -> bool:
+        """Whether the fix job that a claim in run `run_id` handed the commit to may still start.
+
+        The current run's own claim is from an earlier attempt of this run (a re-run keeps the
+        run id), so it is not live. Otherwise the run's fix job decides; while that job is not
+        listed yet, the run's own status stands in.
+        """
+        if str(run_id) == os.environ.get("GITHUB_RUN_ID"):
+            return False
+        jobs = self._api(f"repos/{self.repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
+        fix = [j for j in jobs.get("jobs", []) if j.get("name") == "fix"]
+        if fix:
+            return fix[0].get("status") != "completed"
+        return self._api(f"repos/{self.repo}/actions/runs/{run_id}").get("status") not in ("completed", None)
+
+    def open_prs(self, branch: str) -> list[dict]:
+        owner = self.repo.split("/")[0]
+        return self._api(f"repos/{self.repo}/pulls?head={owner}:{branch}&state=open&per_page=100")
+
+    def workflow_runs(self, sha: str) -> list[dict]:
+        return self._pages(f"repos/{self.repo}/actions/runs?head_sha={sha}&event=pull_request")
+
+
+def fix_mark(sha: str) -> str:
+    """The marker a fix run posts first; the second line names the commit it fixes."""
+    return f"{FIX_MARK}\n<!-- agent:fix-sha {sha} -->"
+
+
+CLAIM_RE = re.compile(r"<!-- agent:fix-claim ([0-9a-f]+) run (\d+) -->")
+
+
+def claim_mark(sha: str, run_id: int | str) -> str:
+    """The marker the claim job posts when it hands this commit to the fix job of its run."""
+    return f"<!-- agent:fix-claim {sha} run {run_id} -->"
+
+
+def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None, fixes: bool = True) -> bool:
+    """A fix run already started (or, with claims, was handed) this commit since the last implement run.
+
+    CI and the review both report on each commit, and either can be re-run, so one commit can
+    reach the gate more than once. The first claim wins; a second fix or a block for the same
+    commit waits for that run's push instead. The fix job itself checks without claims, since
+    its own claim is already there. With `live` (run id → still running), a claim whose run
+    ended without posting the fix marker (cancelled while waiting, or a setup step failed) no
+    longer holds the commit, so a re-run of CI or the review can retry.
+    """
+    started = False
+    for comment in comments:
+        if comment["user"]["login"] != WORKFLOW_BOT:
+            continue
+        body = comment.get("body") or ""
+        claim = CLAIM_RE.match(body)
+        if body.startswith(IMPLEMENT_MARK):
+            started = False
+        elif fixes and body.startswith(fix_mark(sha)):
+            started = True
+        elif claims and claim and claim.group(1) == sha and (live is None or live(int(claim.group(2)))):
+            started = True
+    return started
 
 
 def fix_attempts(comments: list[dict]) -> int:
@@ -70,6 +150,36 @@ def fix_attempts(comments: list[dict]) -> int:
         elif body.startswith(FIX_MARK):
             count += 1
     return count
+
+
+def review_is_clean(body: str, sha: str) -> bool:
+    """Read only what the review job generates, never Claude's own prose in the same comment.
+
+    The first line starting "Commit `" is the job's count line, written before the prose, and the
+    next non-empty line is the job's "Earlier findings still open" line when there is one. The
+    job escapes "<!--" in Claude's text, so the unplaced-findings marker can only be its own.
+    """
+    lines = body.splitlines()
+    first = next((i for i, line in enumerate(lines) if line.startswith("Commit `")), None)
+    if first is None or lines[first] != f"Commit `{sha[:7]}`: no new findings.":
+        return False
+    following = next((line for line in lines[first + 1:] if line.strip()), "")
+    if following.startswith("Earlier findings still open on this PR:"):
+        return False
+    return "<!-- claude-review:unplaced " not in body
+
+
+def review_summary(comments: list[dict]) -> dict | None:
+    return next((c for c in comments if c["user"]["login"] == REVIEW_BOT
+                 and SUMMARY_MARK in (c.get("body") or "")), None)
+
+
+def review_findings_open(comments: list[dict], sha: str) -> bool:
+    """True when the review summary covers this commit and lists findings (new or still open)."""
+    summary = review_summary(comments)
+    if summary is None or f"Commit `{sha[:7]}`" not in summary["body"]:
+        return False
+    return not review_is_clean(summary["body"], sha)
 
 
 def result(action: str, reason: str, issue: int | None = None, attempt: int = 0) -> dict:
@@ -90,6 +200,74 @@ def issue_problem(issue: dict) -> str | None:
         if LABELS[key] in names:
             return f"the issue has the {LABELS[key]} label"
     return None
+
+
+def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
+    """Decide once both CI and the Claude review have finished on the commit of this run.
+
+    Whichever finishes first only refreshes the merge gate's table. The second one sees both
+    results, so one fix run gets the failed CI logs and the open findings together. CI failures
+    and review findings share one budget of fix attempts per implement run.
+    """
+    name, sha = run.get("name"), run.get("head_sha") or ""
+    latest = {name: run}
+    for other in look.workflow_runs(sha):
+        # A fork can push the same commit to a branch of the same name; its runs do not count.
+        if other.get("head_branch") == run.get("head_branch") and other.get("event") == "pull_request" \
+                and (other.get("head_repository") or {}).get("full_name") == look.repo \
+                and other.get("name") in ("CI", "Claude Code Review"):
+            if other["name"] not in latest or other["run_number"] > latest[other["name"]].get("run_number", 0):
+                latest[other["name"]] = other
+    if latest[name] is not run:
+        # A newer run of the same check (the review re-started by ready-for-review, say) decides.
+        return result("merge", f"a newer {name} run on {sha[:7]} decides", number)
+    ci, review = latest.get("CI"), latest.get("Claude Code Review")
+    if not ci or not review or ci.get("status") != "completed" or review.get("status") != "completed":
+        return result("merge", f"{name} finished; the other check on {sha[:7]} is still running", number)
+    prs = [p["number"] for p in run.get("pull_requests") or [] if (p.get("head") or {}).get("sha") == sha]
+    if not prs:
+        # GitHub sometimes leaves pull_requests empty; without the PR, open findings and a
+        # missing 👍 would read as nothing to do. Find it by branch, as the fix job does.
+        prs = [p["number"] for p in look.open_prs(run.get("head_branch") or "")
+               if (p.get("base") or {}).get("ref") == "develop" and (p.get("head") or {}).get("sha") == sha]
+    comments = look.comments(prs[0]) if prs else []
+    causes = []
+    if ci.get("conclusion") == "failure":
+        causes.append("CI failed")
+    if review.get("conclusion") == "success" and review_findings_open(comments, sha):
+        causes.append("the Claude review left findings")
+    if causes:
+        why = " and ".join(causes)
+        why = why[0].upper() + why[1:]
+        marks = look.comments(number)
+        if fix_started(marks, sha, live=look.run_live):
+            return result("merge", f"a fix run for {sha[:7]} already started", number)
+        done = fix_attempts(marks)
+        if done >= POLICY["max_fix_attempts"]:
+            return result("block", f"{why} after {done} fix attempts", number, done)
+        return result("fix", why, number, done + 1)
+    # A newer run of either check has already been ruled out, so a cancelled run here was not
+    # replaced: it hit its time limit (GitHub can report that as cancelled) or a person stopped it.
+    if ci.get("conclusion") not in ("success", "failure", "skipped"):
+        # Timed out, failed to start, or similar: no failed job log for a fix run to read, and
+        # nothing else will start the gate again on this commit.
+        return result("block", f"CI ended {ci.get('conclusion')} on {sha[:7]}", number)
+    if review.get("conclusion") not in ("success", "skipped"):
+        # The review failed or timed out on a green commit: the merge gate would wait for it, and
+        # nothing else starts the gate again. A person re-runs the review.
+        return result("block", f"The Claude review ended {review.get('conclusion')} on {sha[:7]}; "
+                      "re-run it after removing agent:blocked", number)
+    summary = review_summary(comments)
+    if (ci.get("conclusion") == "success" and review.get("conclusion") == "success" and prs
+            and summary is not None and f"Commit `{sha[:7]}`" in summary["body"]
+            and not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"]
+                        for t in look.thumbs_up(prs[0]))):
+        # No finding, but no 👍 either. A fix run cannot change what withholds it, and the merge
+        # gate would wait for a 👍 that never comes, so a person is told.
+        return result("block", "The Claude review found nothing in the code but gave no 👍: it left "
+                      "writing notes, had blocked tool calls or a failed writing check (see its summary), "
+                      "or could not add the 👍, in which case remove agent:blocked and re-run the review", number)
+    return result("merge", f"{name} ended {run.get('conclusion')} on the agent's PR", number)
 
 
 def decide(event_name: str, event: dict, look: Lookups) -> dict:
@@ -119,29 +297,14 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
             return result("none", "not an agent branch")
         if (run.get("head_repository") or {}).get("full_name") != event["repository"]["full_name"]:
             return result("none", "the branch is in a fork")
-        name, conclusion = run.get("name"), run.get("conclusion")
         if run.get("event") != "pull_request":
-            return result("none", f"{name} {run.get('event')} run")
+            return result("none", f"{run.get('name')} {run.get('event')} run")
         number = int(match.group(1))
-        if conclusion == "success":
-            # Either CI or the Claude review finished; merge_gate.py checks both (Issue #174).
-            if problem := issue_problem(look.issue(number)):
-                return result("none", problem, number)
-            return result("merge", f"{name} passed on the agent's PR", number)
-        if name != "CI":
-            # A review that failed or timed out still updates the PR's table, so it does not
-            # keep saying "waiting"; the gate turns the review row into a fail.
-            if conclusion in ("failure", "timed_out") and not issue_problem(look.issue(number)):
-                return result("merge", f"{name} ended {conclusion}; report it", number)
-            return result("none", f"{name} ended {conclusion}", number)
-        if conclusion != "failure":
-            return result("none", f"{name} ended {conclusion}", number)
         if problem := issue_problem(look.issue(number)):
             return result("none", problem, number)
-        done = fix_attempts(look.comments(number))
-        if done >= POLICY["max_fix_attempts"]:
-            return result("block", f"CI still fails after {done} fix attempts", number, done)
-        return result("fix", "CI failed on the agent's PR", number, done + 1)
+        # Every ending goes on, also a cancelled or failed run: it may be the second check to
+        # finish, and what the first one found still needs a fix or a person.
+        return after_ci_and_review(look, number, run)
 
     if event_name == "workflow_dispatch":
         inputs = event.get("inputs", {})
@@ -155,7 +318,46 @@ def decide(event_name: str, event: dict, look: Lookups) -> dict:
     return result("none", f"event {event_name}")
 
 
+def still_to_fix(look: Lookups, number: int, sha: str, claims: bool = True, fixes: bool = True) -> str:
+    """Why a queued claim, fix or block for this commit has nothing left to do, or "" when it has.
+
+    A block checks only live claims (fixes=False): a fix run that already ended on this commit
+    does not make a later reason to block (a failed re-run of the review, say) go away.
+    """
+    if problem := issue_problem(look.issue(number)):
+        return problem
+    if fix_started(look.comments(number), sha, claims, live=look.run_live, fixes=fixes):
+        return f"a fix run for {sha[:7]} already started"
+    return ""
+
+
+def recheck_commit(look: Lookups, number: int, sha: str) -> dict:
+    """The gate's decision for a commit, made again by a fix run that found nothing to fix.
+
+    A re-run that finished while this run's claim was live had its block dropped, so the fix run
+    decides again: merge (nothing to do), block (with the gate's reason) or fix (the gate still
+    sees a cause the fix run could not read).
+    """
+    if problem := issue_problem(look.issue(number)):
+        return result("none", problem, number)
+    runs = [r for r in look.workflow_runs(sha) if r.get("name") == "CI" and r.get("event") == "pull_request"
+            and r.get("head_branch") == f"agent/issue-{number}"
+            and (r.get("head_repository") or {}).get("full_name") == look.repo]
+    if not runs:
+        return result("none", f"no CI run on {sha[:7]}", number)
+    return after_ci_and_review(look, number, max(runs, key=lambda r: r.get("run_number", 0)))
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["--recheck-commit"]:
+        decision = recheck_commit(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3])
+        print(f"{decision['action']}\n{decision['reason']}")
+        return
+    if sys.argv[1:2] in (["--still-to-fix"], ["--still-to-fix-claimed"], ["--still-to-block"]):
+        mode = sys.argv[1]
+        print(still_to_fix(Lookups(os.environ["GITHUB_REPOSITORY"]), int(sys.argv[2]), sys.argv[3],
+                           claims=mode != "--still-to-fix-claimed", fixes=mode != "--still-to-block"))
+        return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     decision = decide(os.environ["GITHUB_EVENT_NAME"], event, Lookups(os.environ["GITHUB_REPOSITORY"]))
     for key, value in decision.items():

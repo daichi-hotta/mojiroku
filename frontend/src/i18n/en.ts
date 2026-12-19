@@ -184,6 +184,8 @@ const en: Dict = {
       rowQueued: "Waiting to translate…",
       sameLanguage: (language: string) =>
         `This meeting is transcribed in ${language}, so translating into ${language} changes nothing. To translate a meeting in the other language, set the transcription language to it in Settings before the meeting starts.`,
+      show: "Show live translation",
+      hide: "Hide live translation",
     },
     idle: {
       title: "Record a meeting",

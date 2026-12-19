@@ -11,14 +11,23 @@ REPO = {"full_name": "daichi-hotta/mojiroku"}
 
 
 class FakeLookups:
-    def __init__(self, permissions=None, issues=None, attempts=0):
+    def __init__(self, permissions=None, issues=None, attempts=0, pr_comments=None, thumbs=None, extra=(),
+                 runs=None):
         self.permissions = permissions or {}
         self.issues = issues or {}
         self.attempts = attempts
+        self.pr_comments = pr_comments or {}
+        self.thumbs = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T07:00:01Z"}] if thumbs is None else thumbs
+        self.extra = list(extra)
+        # By default the other check on the commit already finished green.
+        self.runs = [other_run("CI"), other_run("Claude Code Review")] if runs is None else runs
+        self.live_runs = {42}
+        self.prs = []
+        self.repo = REPO["full_name"]
 
     @property
     def marks(self):
-        return [bot(gate.IMPLEMENT_MARK)] + [bot(gate.FIX_MARK) for _ in range(self.attempts)]
+        return [bot(gate.IMPLEMENT_MARK)] + [bot(gate.FIX_MARK) for _ in range(self.attempts)] + self.extra
 
     def permission(self, user):
         return self.permissions.get(user, "none")
@@ -27,7 +36,24 @@ class FakeLookups:
         return self.issues[number]
 
     def comments(self, number):
-        return self.marks
+        return self.pr_comments.get(number, self.marks)
+
+    def thumbs_up(self, number):
+        return self.thumbs
+
+    def workflow_runs(self, sha):
+        return self.runs
+
+    def open_prs(self, branch):
+        return self.prs
+
+    def run_live(self, run_id):
+        return run_id in self.live_runs
+
+
+def other_run(name, status="completed", conclusion="success", run_number=1, branch="agent/issue-7", repo=REPO):
+    return {"name": name, "status": status, "conclusion": conclusion, "run_number": run_number,
+            "head_branch": branch, "event": "pull_request", "head_repository": repo}
 
 
 def bot(body, login="github-actions[bot]"):
@@ -45,9 +71,18 @@ def labeled(label="agent:auto", sender="daichi-hotta", **issue_args):
             "sender": {"login": sender}, "repository": REPO}
 
 
-def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO, name="CI"):
-    return {"workflow_run": {"name": name, "head_branch": branch, "conclusion": conclusion,
-                             "event": event, "head_repository": repo}, "repository": REPO}
+def ci_run(branch="agent/issue-7", conclusion="failure", event="pull_request", repo=REPO, name="CI",
+           sha="abcdef0123456789", prs=()):
+    return {"workflow_run": {"name": name, "head_branch": branch, "conclusion": conclusion, "status": "completed",
+                             "run_number": 5,
+                             "event": event, "head_repository": repo, "head_sha": sha,
+                             "pull_requests": [{"number": n, "head": {"sha": sha}} for n in prs]},
+            "repository": REPO}
+
+
+def review_summary_comment(sha="abcdef0123456789", text="no new findings.", login="github-actions[bot]"):
+    return {**bot(f"{gate.SUMMARY_MARK}\n## Claude review\n\nCommit `{sha[:7]}`: {text}\n\nProse.", login),
+            "updated_at": "2026-12-19T07:00:00Z"}
 
 
 class GateTest(unittest.TestCase):
@@ -98,10 +133,16 @@ class GateTest(unittest.TestCase):
     def test_ci_runs_that_are_not_ours_do_nothing(self):
         look = FakeLookups(issues={7: issue()})
         cases = [ci_run(branch="claude/x"), ci_run(branch="agent/issue-7x"),
-                 ci_run(event="push"), ci_run(conclusion="cancelled"),
+                 ci_run(event="push"),
                  ci_run(repo={"full_name": "someone/fork"}), ci_run(repo=None)]
         for case in cases:
             self.assertEqual(gate.decide("workflow_run", case, look)["action"], "none", case)
+        # A cancelled run that a newer run replaced only refreshes the gate's table. One that nothing
+        # replaced blocks; the block job skips it when a push moved the branch.
+        look.runs = [other_run("CI", run_number=6), other_run("Claude Code Review")]
+        self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="cancelled"), look)["action"], "merge")
+        look.runs = [other_run("Claude Code Review")]
+        self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="cancelled"), look)["action"], "block")
         outsider = FakeLookups(issues={7: issue(association="NONE")})
         self.assertEqual(gate.decide("workflow_run", ci_run(), outsider)["action"], "none")
         self.assertEqual(gate.decide("workflow_run", ci_run(conclusion="success"), outsider)["action"], "none")
@@ -112,13 +153,207 @@ class GateTest(unittest.TestCase):
             got = gate.decide("workflow_run", ci_run(conclusion="success", name=name), look)
             self.assertEqual((got["action"], got["issue"]), ("merge", "7"), name)
 
-    def test_a_failed_review_updates_the_table_instead_of_the_fix_job(self):
+    def test_review_findings_on_the_head_commit_get_a_fix_then_block(self):
+        findings = review_summary_comment(text="1 new finding(s) (P0 0 · P1 0 · P2 1).")
+        look = FakeLookups(issues={7: issue()}, attempts=1, pr_comments={9: [findings]})
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        got = gate.decide("workflow_run", review, look)
+        self.assertEqual((got["action"], got["issue"], got["attempt"]), ("fix", "7", "2"))
+        self.assertIn("review", got["reason"])
+        look.attempts = 3
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
+
+    def test_still_open_earlier_findings_also_get_a_fix(self):
+        body = review_summary_comment(text="no new findings.")
+        body["body"] = body["body"].replace("\n\nProse.", "\nEarlier findings still open on this PR: 1.\n\nProse.")
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [body]})
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "fix")
+
+    def test_a_clean_old_or_foreign_review_goes_to_the_merge_gate(self):
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        cases = {
+            "clean": [review_summary_comment()],
+            "older commit": [review_summary_comment(sha="1234567aaaa", text="2 new finding(s).")],
+            "not the review bot": [review_summary_comment(text="2 new finding(s).", login="someone")],
+            "no summary": [],
+        }
+        for case, comments in cases.items():
+            look = FakeLookups(issues={7: issue()}, pr_comments={9: comments})
+            self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge", case)
+        # A PR whose head moved past the reviewed commit is not this run's PR.
+        moved = ci_run(name="Claude Code Review", conclusion="success")
+        moved["workflow_run"]["pull_requests"] = [{"number": 9, "head": {"sha": "fffffff0000"}}]
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment(text="1 new finding(s).")]})
+        self.assertEqual(gate.decide("workflow_run", moved, look)["action"], "merge")
+
+    def test_one_fix_run_per_commit_even_when_ci_and_review_both_report(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        started = [bot(gate.fix_mark("abcdef0123456789"))]
+        look = FakeLookups(issues={7: issue()}, attempts=2, pr_comments={9: [findings]}, extra=started)
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        # The merge job still runs, so the gate's table shows the new result.
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "merge")
+        # The budget is spent, but the third run for this commit is still going: no block yet.
+        look.attempts = 3
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "merge")
+        # A new implement run starts the count again.
+        look.extra = started + [bot(gate.IMPLEMENT_MARK)]
+        look.attempts = 0
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "fix")
+        self.assertTrue(gate.fix_started(started, "abcdef0123456789"))
+        self.assertFalse(gate.fix_started(started, "1234567"))
+        self.assertFalse(gate.fix_started([bot(gate.fix_mark("abcdef0123456789"), login="daichi-hotta")], "abcdef0123456789"))
+
+    def test_the_first_check_to_finish_waits_for_the_other(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        for runs in ([other_run("CI", status="in_progress", conclusion=None)], []):
+            look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]}, runs=runs)
+            got = gate.decide("workflow_run", review, look)
+            self.assertEqual(got["action"], "merge")
+            self.assertIn("still running", got["reason"])
+        # Only the newest run of the other check counts, and only on the same branch.
+        runs = [other_run("CI", conclusion="failure", run_number=1),
+                other_run("CI", status="in_progress", conclusion=None, run_number=2),
+                other_run("CI", run_number=3, branch="agent/issue-8")]
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]}, runs=runs)
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+
+    def test_a_newer_run_of_the_same_check_decides(self):
+        # Review A was cancelled by review B on the same commit; A's gate leaves it to B.
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="failure"),
+                                                      other_run("Claude Code Review", status="in_progress",
+                                                                conclusion=None, run_number=6)])
+        got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion="cancelled", prs=(9,)), look)
+        self.assertEqual((got["action"], got["reason"]), ("merge", "a newer Claude Code Review run on abcdef0 decides"))
+
+    def test_one_fix_run_gets_both_a_ci_failure_and_review_findings(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]},
+                           runs=[other_run("Claude Code Review")])
+        got = gate.decide("workflow_run", ci_run(prs=(9,)), look)
+        self.assertEqual(got["action"], "fix")
+        self.assertEqual(got["reason"], "CI failed and the Claude review left findings")
+
+    def test_a_failed_review_that_finishes_last_still_starts_the_ci_fix(self):
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="failure")])
+        for conclusion in ("failure", "timed_out"):
+            review = ci_run(name="Claude Code Review", conclusion=conclusion, prs=(9,))
+            got = gate.decide("workflow_run", review, look)
+            self.assertEqual((got["action"], got["reason"]), ("fix", "CI failed"))
+        look.runs = [other_run("CI")]
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
+
+    def test_a_review_that_withholds_its_thumbs_up_without_findings_blocks(self):
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[])
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        got = gate.decide("workflow_run", review, look)
+        self.assertEqual(got["action"], "block")
+        self.assertIn("gave no 👍", got["reason"])
+        self.assertIn("remove agent:blocked", got["reason"])
+        old = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T06:00:00Z"}]
+        look.thumbs = old
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
+
+    def test_a_fix_run_that_finds_nothing_decides_the_commit_again(self):
+        sha = "abcdef0123456789"
+        ci = {**other_run("CI", run_number=6), "head_sha": sha, "pull_requests": [{"number": 9, "head": {"sha": sha}}]}
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[],
+                           runs=[ci, other_run("Claude Code Review")])
+        got = gate.recheck_commit(look, 7, sha)
+        self.assertEqual(got["action"], "block")
+        self.assertIn("gave no 👍", got["reason"])
+        look.thumbs = [{"user": {"login": "github-actions[bot]"}, "created_at": "2026-12-19T07:00:01Z"}]
+        self.assertEqual(gate.recheck_commit(look, 7, sha)["action"], "merge")
+        # CI green after a re-run, review skipped: mergeable, not blocked.
+        look.runs = [ci, other_run("Claude Code Review", conclusion="skipped")]
+        self.assertEqual(gate.recheck_commit(look, 7, sha)["action"], "merge")
+        # A review re-run that failed blocks with its own reason.
+        look.runs = [ci, other_run("Claude Code Review", conclusion="failure")]
+        self.assertIn("The Claude review ended failure", gate.recheck_commit(look, 7, sha)["reason"])
+        look.issues = {7: issue(labels=("agent:blocked",))}
+        self.assertEqual(gate.recheck_commit(look, 7, sha)["action"], "none")
+        look.issues = {7: issue()}
+        look.runs = [other_run("Claude Code Review")]
+        self.assertEqual(gate.recheck_commit(look, 7, sha)["action"], "none")
+
+    def test_a_run_without_pull_requests_finds_the_pr_by_branch(self):
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]}, thumbs=[])
+        review = ci_run(name="Claude Code Review", conclusion="success")
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+        look.prs = [{"number": 9, "base": {"ref": "develop"}, "head": {"sha": "abcdef0123456789"}}]
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "block")
+        look.prs = [{"number": 9, "base": {"ref": "main"}, "head": {"sha": "abcdef0123456789"}}]
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "merge")
+
+    def test_a_fork_run_on_the_same_commit_does_not_count(self):
+        fork = {"full_name": "someone/mojiroku"}
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="action_required", run_number=9, repo=fork),
+                                                      other_run("Claude Code Review")])
+        got = gate.decide("workflow_run", ci_run(), look)
+        self.assertEqual((got["action"], got["reason"]), ("fix", "CI failed"))
+
+    def test_still_to_fix_stops_queued_runs(self):
+        look = FakeLookups(issues={7: issue()})
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789"), "")
+        look.extra = [bot(gate.fix_mark("abcdef0123456789"))]
+        self.assertIn("already started", gate.still_to_fix(look, 7, "abcdef0123456789"))
+        blocked = FakeLookups(issues={7: issue(labels=("agent:blocked",))})
+        self.assertIn("agent:blocked", gate.still_to_fix(blocked, 7, "abcdef0123456789"))
+
+    def test_a_claim_stops_a_second_claim_or_block_but_not_its_own_fix(self):
+        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.claim_mark("abcdef0123456789", 42))])
+        self.assertIn("already started", gate.still_to_fix(look, 7, "abcdef0123456789"))
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789", claims=False), "")
+        self.assertEqual(gate.still_to_fix(look, 7, "1234567aaaa"), "")
+        # A claim is not a fix attempt.
+        self.assertEqual(gate.fix_attempts(look.marks), 0)
+
+    def test_a_block_after_an_earlier_fix_run_on_the_commit_still_goes_through(self):
+        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.fix_mark("abcdef0123456789"))])
+        self.assertIn("already started", gate.still_to_fix(look, 7, "abcdef0123456789"))
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789", fixes=False), "")
+
+    def test_a_claim_whose_run_ended_without_a_fix_lets_a_re_run_retry(self):
+        look = FakeLookups(issues={7: issue()}, extra=[bot(gate.claim_mark("abcdef0123456789", 41))])
+        self.assertEqual(gate.still_to_fix(look, 7, "abcdef0123456789"), "")
+        self.assertEqual(gate.decide("workflow_run", ci_run(), look)["action"], "fix")
+
+    def test_review_findings_on_a_blocked_issue_do_nothing(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        look = FakeLookups(issues={7: issue(labels=("agent:blocked",))}, pr_comments={9: [findings]})
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "none")
+
+    def test_a_failed_review_after_green_ci_blocks(self):
         look = FakeLookups(issues={7: issue()})
         for conclusion in ("failure", "timed_out"):
             got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion=conclusion), look)
-            self.assertEqual(got["action"], "merge", conclusion)
+            self.assertEqual(got["action"], "block", conclusion)
+            self.assertIn(f"ended {conclusion}", got["reason"])
+        # A cancelled review that no newer run replaced (it hit its time limit) blocks too.
         got = gate.decide("workflow_run", ci_run(name="Claude Code Review", conclusion="cancelled"), look)
-        self.assertEqual(got["action"], "none")
+        self.assertEqual(got["action"], "block")
+
+    def test_an_odd_ending_that_finishes_second_still_acts(self):
+        findings = review_summary_comment(text="1 new finding(s).")
+        # The review found something, then CI was cancelled or timed out: the findings still get a fix.
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [findings]},
+                           runs=[other_run("Claude Code Review")])
+        for conclusion in ("cancelled", "timed_out"):
+            got = gate.decide("workflow_run", ci_run(conclusion=conclusion, prs=(9,)), look)
+            self.assertEqual((got["action"], got["reason"]), ("fix", "The Claude review left findings"))
+        # CI failed, then the review was cancelled: the CI fix still starts.
+        look = FakeLookups(issues={7: issue()}, runs=[other_run("CI", conclusion="failure")])
+        review = ci_run(name="Claude Code Review", conclusion="cancelled", prs=(9,))
+        self.assertEqual(gate.decide("workflow_run", review, look)["action"], "fix")
+        # CI timed out with nothing else to fix: a person is told.
+        look = FakeLookups(issues={7: issue()}, pr_comments={9: [review_summary_comment()]},
+                           runs=[other_run("Claude Code Review")])
+        got = gate.decide("workflow_run", ci_run(conclusion="timed_out", prs=(9,)), look)
+        self.assertEqual((got["action"], got["reason"]), ("block", "CI ended timed_out on abcdef0"))
 
     def test_manual_run_defaults_to_dry_run(self):
         look = FakeLookups(issues={7: issue()})

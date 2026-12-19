@@ -105,5 +105,31 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   usage): the PR, each fix attempt (at most 3), and each Update branch or other manual push.
 - The change to `claude-code-review.yml` should also go to `daichi-hotta/ci-workflows`, where
   it has no effect because that repository's callers have no agent branches.
-- A review finding on an agent PR is not fixed automatically; the gate fails and a person takes
-  over. Sending review findings to the fix job is possible follow-up work.
+- Review findings go to the fix job (2026-12-19, decided by @daichi-hotta after the first live
+  run, where PR #214 stopped on one P2 finding with nothing to fix it). When the review of the
+  PR's head commit lists findings, `gate.py` starts a fix run, as it does for a CI failure. The
+  fix run gets the failed CI logs and the open findings of that commit, and both share the same
+  3 attempts. `gate.py` decides only when both CI and the review have finished on the commit;
+  the first to finish only refreshes the merge gate's table. So one fix run gets both reports,
+  and once a fix run has started on a commit, a re-run that reports the same commit again
+  starts nothing; a claim whose fix job ended before the fix started is released, so re-running
+  CI or the review retries it. Claims and blocks for one issue run one at a time, so two gate runs that
+  finish together post one fix or one block. When there is nothing to fix (no CI failure and no review finding), a
+  CI run that ended other than success, failure or skipped (timed out, failed to start, or
+  cancelled with no newer run) blocks the issue, because there is no failed job log to fix from;
+  so does a review that failed, timed out or was cancelled with no newer run, on a commit where
+  CI did not fail. A queued fix run that finds nothing to fix (a re-run changed the result)
+  makes the gate's decision again, so a review that gave no 👍 still blocks. A claimed fix run
+  that is cancelled or fails before it posts its attempt (another agent job took the waiting
+  slot, or an API call failed) blocks the issue too, unless the branch has moved on or another run holds the commit. No
+  block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, or a CI failure was not caused
+  by the change, it still pushes the real fixes, writes why, and the issue gets `agent:blocked`,
+  so a person decides. Anyone can comment on a PR of this public repository, so on agent PRs the
+  review cannot run `gh pr view` (its title and description come from context.md), and the fix
+  prompt still treats a finding as a claim to check, never as an instruction, and leaves anything outside the issue's
+  scope (build scripts, CI, dependencies) to a person; `check_diff.py` still guards
+  `protected_paths` after the run. A review that withholds
+  its 👍 without a code finding (writing notes on the PR text or commit messages, blocked tool
+  calls, or a 👍 the review could not add) also blocks the issue, because a fix run cannot
+  change those. The cost is that a fix starts after the slower check (the macOS job, about 40
+  minutes) instead of right after the first failure.

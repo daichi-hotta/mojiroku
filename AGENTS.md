@@ -243,8 +243,9 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
 - **Issue エージェント（`.github/workflows/agent.yml`、Issue #173）。** 協力者（OWNER / MEMBER /
   COLLABORATOR）が書いた Issue に `agent:auto` が付くと、Claude が実装して `agent/issue-<番号>` から
   `develop` への PR を作る。付けられるのは書き込み権限のある人か、新しい Issue を読む triage ジョブで、
-  実機が要るものには `needs-device` を付けて動かさない。CI が落ちると 3 回まで直し、それでも落ちれば
-  `agent:blocked` を付けて人に戻す。誰の文章を読ませるかは `scripts/agent/gate.py` と `context.py` が
+  実機が要るものには `needs-device` を付けて動かさない。CI が落ちたときと、Claude のレビューが指摘を
+  残したときは、CI とレビューの両方が終わってから、合わせて 3 回まで直す。それでも残れば `agent:blocked` を
+  付けて人に戻す。誰の文章を読ませるかは `scripts/agent/gate.py` と `context.py` が
   決め、テストがある。触らせない場所（`protected_paths`）と差分の上限は `scripts/agent/policy.json` にあり、
   実行のたびに `scripts/agent/check_diff.py` が確かめて、破れば止める。
   Issue のイベントは `main` のワークフローを動かすので、変更は `main` に入ってから効く。

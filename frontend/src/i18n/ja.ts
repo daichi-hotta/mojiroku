@@ -187,6 +187,8 @@ const ja = {
       rowQueued: "翻訳を待っています…",
       sameLanguage: (language: string) =>
         `この会議は${language}で文字起こししているため、${language}への翻訳では内容が変わりません。別の言語の会議を訳すには、会議を始める前に設定で文字起こしの言語をその言語にしてください。`,
+      show: "ライブ翻訳を開く",
+      hide: "ライブ翻訳を閉じる",
     },
     idle: {
       title: "会議を記録",
