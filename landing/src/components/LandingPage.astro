@@ -37,11 +37,12 @@ const { meta, features } = getCopy(Astro.currentLocale);
       }
     </div>
 
-    <Mcp />
     <Comparison />
     <Privacy />
     <HowItWorks />
     <Pricing />
+    {/* MCP（Claude 連携）は前面に出さない方針（2026-12-19）。機能の紹介としては残し、下の方に置く */}
+    <Mcp />
     <Faq />
     <Download />
   </main>

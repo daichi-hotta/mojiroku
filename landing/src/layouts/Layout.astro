@@ -40,10 +40,11 @@ const ogImageUrl = new URL(ogImage, Astro.site);
 const ogLocale = locale === "en" ? "en_US" : "ja_JP";
 const ogLocaleAlternate = locale === "en" ? "ja_JP" : "en_US";
 
-const jsonLd = {
-  "@context": "https://schema.org",
+// 読み「もじろく」と漢字表記「文字録」は alternateName に入れ、どちらで検索しても mojiroku に結びつくようにする。
+const softwareApp = {
   "@type": "SoftwareApplication",
   name: "mojiroku",
+  alternateName: ["もじろく", "文字録"],
   applicationCategory: "BusinessApplication",
   operatingSystem: "macOS 11+ (Apple Silicon)",
   description,
@@ -52,6 +53,22 @@ const jsonLd = {
   downloadUrl: "https://mojiroku.com/download",
   image: ogImageUrl.href,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+// FAQ は本文の faq.items と同じ文言を FAQPage として出す（検索エンジン・AI 検索が Q&A として拾えるように）。
+const faqPage = {
+  "@type": "FAQPage",
+  inLanguage: locale,
+  mainEntity: copy.faq.items.map((item) => ({
+    "@type": "Question",
+    name: item.q,
+    acceptedAnswer: { "@type": "Answer", text: item.a },
+  })),
+};
+// FAQPage は LP（FAQ を表示するページ）にだけ載せる。/privacy などには FAQ が無いため。
+const isLanding = altPaths.ja === "/";
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": isLanding ? [softwareApp, faqPage] : [softwareApp],
 };
 
 // Cloudflare Web Analytics（Cookieless・無料・$0 とプライバシー思想に一致）。

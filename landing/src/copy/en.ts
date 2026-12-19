@@ -10,14 +10,14 @@ import type { Copy } from "./index";
 const en: Copy = {
   layout: {
     ogImageAlt:
-      "mojiroku — turn meetings into notes, entirely on your Mac. A free, on-device meeting notes app.",
+      "mojiroku — turn meetings into notes, entirely on your own computer. A free, on-device AI meeting notes app.",
     skipLink: "Skip to content",
   },
 
   hero: {
     badge: "On-device · Free to use",
-    headline: "Turn meetings into notes, entirely on your Mac.",
-    sub: "mojiroku records, transcribes, summarizes, and labels who said what — all with local AI on Apple Silicon. Free to use. A built-in MCP server lets Claude search your meeting notes. It only touches the network when you choose cloud summaries or integrations.",
+    headline: "Turn meetings into notes, entirely on your own computer.",
+    sub: "mojiroku records, transcribes, summarizes, and labels who said what — all with local AI on your own computer. Free to use, no account, and it works offline once the models are downloaded. It only touches the network when you choose cloud summaries or integrations.",
     primaryCta: { label: "Download for macOS", href: "/download" },
     secondaryCta: { label: "See what it does", href: "#features" },
     sysreq: "Apple Silicon Mac (M1 or later) · macOS 11+",
@@ -29,16 +29,15 @@ const en: Copy = {
   },
 
   meta: {
-    title: "mojiroku — Free, on-device meeting notes for Mac",
+    title: "mojiroku — Free, on-device AI transcription and meeting notes",
     description:
-      "Transcribe and summarize recordings and audio files entirely on your Mac. Speaker diarization, full-text search, and Notion/Slack export all run on-device — nothing is uploaded unless you opt into cloud summaries. Includes an MCP server so Claude can search your meeting notes. Free, for Apple Silicon.",
+      "Transcribe and summarize recordings and audio files with local AI, entirely on your own computer. Speaker labels and full-text search run on-device, free and with no account — nothing is uploaded unless you opt into cloud summaries or Notion/Slack export. Available now for Mac (Apple Silicon).",
   },
 
   nav: {
     ariaLabel: "Main navigation",
     links: [
       { label: "Features", href: "#features" },
-      { label: "Claude (MCP)", href: "#mcp" },
       { label: "Compare", href: "#comparison" },
       { label: "Privacy", href: "#privacy" },
       { label: "FAQ", href: "#faq" },
@@ -68,7 +67,7 @@ const en: Copy = {
 
   valueProps: {
     eyebrow: "Why mojiroku",
-    heading: "Your meetings never have to leave your Mac.",
+    heading: "Your meetings never have to leave your computer.",
     items: [
       {
         title: "On-device, private by default",
@@ -80,7 +79,7 @@ const en: Copy = {
       },
       {
         title: "Recording to minutes, in one flow",
-        body: "Import audio files or record from the mic, let mojiroku label who said what, and get AI meeting notes, summaries, and action items. Full-text search brings any meeting back instantly, and Notion, Slack, and PDF are one click away. With MCP built in, you can even ask Claude about your own meetings.",
+        body: "Import audio files or record from the mic, let mojiroku label who said what, and get AI meeting notes, summaries, and action items. Full-text search brings any meeting back instantly, and Notion, Slack, and PDF are one click away.",
       },
     ],
   },
@@ -89,13 +88,13 @@ const en: Copy = {
     {
       id: "core",
       eyebrow: "Core features",
-      heading: "Recording to meeting notes, all inside this Mac.",
+      heading: "Recording to meeting notes, all on your own computer.",
       body: "Import an audio file or record on the spot — mojiroku takes it from there: transcript, summary, meeting notes, action items. By default, both transcription and summarization run on-device, and your voice never leaves the Mac. For summaries you can optionally bring your own key (Anthropic Claude / OpenAI), and only then is the transcript sent to the provider you chose. The app and local AI are free to use, and the whole thing runs on $0 of infrastructure.",
       bullets: [
         "One pipeline from import to minutes. mp3, wav, m4a and other audio files — or mic recordings — transcribed locally with whisper.cpp on Apple Metal, in English and Japanese. Voice-activity detection keeps silent stretches from turning into hallucinated text.",
         "Three templates to match the moment: AI meeting notes, summary, or action items — generated on-device by default with a local model (Qwen3.5-9B or another, picked to fit your Mac). Cloud summaries happen only if you opt in, with your own API key.",
         "Speaker diarization sorts out who said what, powered by sherpa-onnx (pyannote seg-3.0, no torch required).",
-        "Built-in MCP server: search and reference your meeting notes from Claude Desktop or Claude Code. FTS5 full-text search spans titles and transcripts across every meeting.",
+        "FTS5 full-text search spans titles and transcripts across every meeting.",
       ],
       image: "/screenshots/detail.png",
       screenshotCaption:
@@ -204,7 +203,7 @@ const en: Copy = {
       { k: "Usage limits", a: "No caps on recordings or history", b: "Free tiers typically cap minutes or files", highlight: false },
       { k: "Meeting capture", a: "System audio captured on-device (no bot joins)", b: "Usually a bot joins the call", highlight: false },
       { k: "Fully offline (airplane mode)", a: "Every local feature works", b: "Generally not possible", highlight: true },
-      { k: "Search notes from Claude (MCP)", a: "Built in", b: "Generally unsupported", highlight: true },
+      { k: "Search notes from Claude (MCP)", a: "Built in", b: "Generally unsupported", highlight: false },
     ],
     notes:
       "The “Cloud tools” column describes patterns commonly seen across this category of services; it does not refer to any specific product. For actual data handling, limits, and capture methods, please check each vendor's official documentation.",
@@ -212,7 +211,7 @@ const en: Copy = {
 
   privacy: {
     eyebrow: "Privacy",
-    heading: "Your voice never leaves your Mac.",
+    heading: "Your voice never leaves your computer.",
     body: "Recording, transcription, summarization — all of it happens inside this Mac. Transcripts and notes are generated by local AI models running on your own hardware. Your data lives only on your device, as SQLite and audio files under ~/Library/Application Support, and uninstalling removes it. Every local feature works in airplane mode. Your meeting content leaves the device only when you choose cloud summaries or an integration. Meeting notes shouldn't be something you deposit with a vendor — they should be something you own.",
     bullets: [
       "Stored on-device by default. Recordings, transcripts, summaries, and models live only on your Mac — nothing reaches an external server unless you choose cloud summaries or an export.",
@@ -292,6 +291,10 @@ const en: Copy = {
       {
         q: "Is a Windows version planned?",
         a: "mojiroku is currently macOS-only (Apple Silicon). Transcription and summarization are built on Apple's Metal, and there's no Windows timeline we can share yet. For now, we're focused on making the Mac experience excellent.",
+      },
+      {
+        q: "How do you say “mojiroku”, and what does it mean?",
+        a: "It's “mo-ji-ro-ku” (もじろく). In Japanese it's written 文字録: moji (文字) means written words and roku (録) means a record. Your spoken words, turned into text you can keep.",
       },
     ],
   },
