@@ -160,7 +160,7 @@ export function MeetingView() {
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-bold text-ink">{t.meeting.live.title}</h1>
             <div className="mt-0.5 truncate text-[11px] text-muted">
-              {t.meeting.live.subtitle}
+              {recordOnly ? t.meeting.live.subtitleRecordOnly : t.meeting.live.subtitle}
             </div>
           </div>
         </div>
@@ -291,7 +291,7 @@ export function MeetingView() {
                   ))}
                 </div>
                 <div className="shrink-0 border-t border-line px-1 pt-2 text-[11px] leading-relaxed text-faint">
-                  {t.meeting.live.draftFooter}
+                  {recordOnly ? t.meeting.live.draftFooterRecordOnly : t.meeting.live.draftFooter}
                 </div>
               </div>
             ) : (

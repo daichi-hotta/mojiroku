@@ -26,6 +26,8 @@ export interface Feature {
   steps: Step[];
   /** IPC commands that must reach the backend during the steps. */
   commands: string[];
+  /** Arguments the last call of a listed command must include, by command (a subset match). */
+  args?: Record<string, Record<string, unknown>>;
   /** Selectors that must be visible after the steps. */
   expect?: string[];
 }

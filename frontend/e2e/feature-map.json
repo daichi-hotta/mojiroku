@@ -403,7 +403,12 @@
       ],
       "commands": [
         "stop_meeting_recording"
-      ]
+      ],
+      "args": {
+        "stop_meeting_recording": {
+          "recordOnly": false
+        }
+      }
     },
     {
       "id": "meeting.stopAudioOnly",
@@ -425,7 +430,12 @@
       ],
       "commands": [
         "stop_meeting_recording"
-      ]
+      ],
+      "args": {
+        "stop_meeting_recording": {
+          "recordOnly": true
+        }
+      }
     },
     {
       "id": "meeting.discard",

@@ -199,6 +199,7 @@ const en: Dict = {
     live: {
       title: "Recording meeting",
       subtitle: "Recording locally · stopping transcribes with speaker separation and saves",
+      subtitleRecordOnly: "Recording locally · stopping saves the audio only",
       meterCapturing: "Recording system audio + mic",
       micLevel: "Microphone (you) input",
       systemLevel: "System audio (others) input",
@@ -212,6 +213,8 @@ const en: Dict = {
       transcriptLabel: "Live transcript",
       draftFooter:
         "The live view is a draft (it is rebuilt with speaker separation when you save). Headphones recommended — with speakers, the other side's voice can bleed into your mic and be attributed to “you”.",
+      draftFooterRecordOnly:
+        "The live view is a draft (only the audio is saved; transcribing from the detail view rebuilds it with speaker separation). Headphones recommended — with speakers, the other side's voice can bleed into your mic and be attributed to “you”.",
       warmupTitle: "Recording system audio + mic",
       warmupHint: "Live transcription will appear here once someone starts speaking",
       aiNotesLabel: "Live AI notes",
