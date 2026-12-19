@@ -87,13 +87,12 @@ const ja = {
 
   history: {
     title: "履歴",
-    searchPlaceholder: "履歴を全文検索…",
+    searchPlaceholder: "タイトルや話した内容で検索",
     clearSearch: "検索をクリア",
     filters: {
       all: "すべて",
-      withSummary: "要約あり",
-      withSpeakers: "話者あり",
       week: "今週",
+      untranscribed: "未文字起こし",
     },
     count: (n: number) => `${n}件`,
     countMatch: (n: number) => `${n}件 一致`,
@@ -114,6 +113,9 @@ const ja = {
     deleted: "削除しました",
     renamed: "タイトルを変更しました",
     renameTitle: "タイトルを変更",
+    rename: "名前を変える",
+    transcribe: "文字起こしする",
+    keep: "残す",
     generateTitle: "文字起こしからタイトルを生成",
     titleGenerated: "タイトルを生成しました",
     generateTitleCloudTitle: "クラウドでタイトルを生成しますか？",
@@ -266,6 +268,7 @@ const ja = {
   ui: {
     /** ConfirmDialog の既定の確認ボタン（削除など取り消し不可な操作）。 */
     confirmDelete: "削除する",
+    more: "その他",
   },
 
   composite: {

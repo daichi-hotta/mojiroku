@@ -478,6 +478,17 @@ export function recordingTitle(rec: Recording, lang: Lang): string {
 }
 
 /** RFC3339(UTC) → 「6月27日」/ "June 27" のような短い日付。 */
+/** 一覧の日付（ja:「12月10日（木）」/ en: "Thu, Dec 10"）。 */
+export function formatDateWeekday(iso: string, lang: Lang): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  if (lang === "ja") {
+    const wd = d.toLocaleDateString("ja-JP", { weekday: "short" });
+    return `${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
+  }
+  return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
+}
+
 export function formatDateShort(iso: string, lang: Lang): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
