@@ -6,7 +6,7 @@ import { cx } from "@/lib/cx";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 import type { useLiveTranslation } from "@/lib/useLiveTranslation";
 
-export function LiveTranslationPanel({ translation, target, setTarget, capturing, open = true, onToggle }: {
+export function LiveTranslationPanel({ translation, target, setTarget, capturing, open = true, onToggle, sourceLanguage = null }: {
   translation: ReturnType<typeof useLiveTranslation>;
   target: TranslationTarget;
   setTarget: (target: TranslationTarget) => void;
@@ -14,6 +14,8 @@ export function LiveTranslationPanel({ translation, target, setTarget, capturing
   /** 閉じると細い帯だけになる。翻訳そのものは止めない（#196）。 */
   open?: boolean;
   onToggle?: () => void;
+  /** The meeting's transcription language, fixed at start; null when unknown. */
+  sourceLanguage?: TranslationTarget | null;
 }) {
   const { t } = useI18n();
   const copy = t.meeting.translation;
@@ -79,6 +81,13 @@ export function LiveTranslationPanel({ translation, target, setTarget, capturing
       </div>
       {!translation.enabled && translation.rows.length === 0 && (
         <p className="px-[18px] py-3 text-[12px] text-muted">{copy.description}</p>
+      )}
+      {sourceLanguage !== null && sourceLanguage === target && (
+        // The live captions are already in the target language, so translating changes nothing.
+        // Warn only; the user's transcription choice is kept (#195, ADR-0051).
+        <p role="status" className="mx-[18px] mb-2 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">
+          {copy.sameLanguage(target === "en" ? copy.english : copy.japanese)}
+        </p>
       )}
       {translation.historyFull && <p role="status" className="px-[18px] pb-2 text-[11px] text-amber">{copy.historyFull}</p>}
       {translation.enabled && <>

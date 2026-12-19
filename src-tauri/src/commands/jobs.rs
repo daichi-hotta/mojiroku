@@ -20,7 +20,7 @@ pub(crate) fn snapshot_params(app: &AppHandle, diarize: bool) -> Result<JobParam
 fn params_from_settings(cfg: &crate::settings::Settings, diarize: bool) -> JobParams {
     JobParams {
         diarize,
-        stt_lang: cfg.effective_transcribe_language().map(str::to_string),
+        stt_lang: Some(cfg.effective_transcribe_language().to_string()),
         transcription_model: mojiroku_core::models::select_whisper_model(Some(
             &cfg.transcription_model,
         ))
@@ -35,17 +35,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn queued_language_mode_survives_settings_changes_and_serialization() {
+    fn queued_language_survives_settings_changes_and_serialization() {
         let mut cfg = crate::settings::Settings {
-            transcribe_language: mojiroku_core::stt::MIXED_LANGUAGE_MODE.into(),
+            transcribe_language: "en".into(),
             ..Default::default()
         };
         let queued = params_from_settings(&cfg, false);
-        cfg.transcribe_language = "auto".into();
+        cfg.transcribe_language = "ja".into();
         let restored: JobParams =
             serde_json::from_str(&serde_json::to_string(&queued).unwrap()).unwrap();
-        assert_eq!(restored.stt_lang.as_deref(), Some("mixed"));
-        assert_eq!(params_from_settings(&cfg, false).stt_lang, None);
+        assert_eq!(restored.stt_lang.as_deref(), Some("en"));
+        assert_eq!(
+            params_from_settings(&cfg, false).stt_lang.as_deref(),
+            Some("ja")
+        );
+    }
+
+    /// New jobs never carry Auto (`None`) or mixed mode (ADR-0051).
+    #[test]
+    fn new_jobs_always_carry_a_fixed_language() {
+        for retired in ["", "auto", "mixed"] {
+            let cfg = crate::settings::Settings {
+                language: "en".into(),
+                transcribe_language: retired.into(),
+                ..Default::default()
+            };
+            assert_eq!(
+                params_from_settings(&cfg, false).stt_lang.as_deref(),
+                Some("en")
+            );
+        }
     }
 
     #[test]

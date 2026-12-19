@@ -71,6 +71,17 @@ describe("live translation availability", () => {
     expect(html).toContain("at least 16 GB of RAM");
     expect(html).not.toContain("Retry translation");
   });
+  it("warns when the meeting is transcribed in the target language", () => {
+    const render = (sourceLanguage: "ja" | "en" | null) => renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={{ ...failedView(false), enabled: false, failed: false }}
+          target="en" setTarget={vi.fn()} capturing sourceLanguage={sourceLanguage} />
+      </I18nCtx.Provider>,
+    );
+    expect(render("en")).toContain("This meeting is transcribed in English");
+    expect(render("ja")).not.toContain("This meeting is transcribed in");
+    expect(render(null)).not.toContain("This meeting is transcribed in");
+  });
   it("offers retry for recoverable failures", () => {
     const html = renderFailure(false);
     expect(html).toContain("Translation paused.");
