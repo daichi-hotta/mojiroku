@@ -410,9 +410,10 @@ jobs:
           prompt: |
             Your pull request for issue #${{ env.ISSUE }} of ${{ github.repository }} needs a fix. The working tree is branch ${{ env.BRANCH }}.
             ${{ runner.temp }}/to-fix.md has the failed CI job logs and the open findings of the Claude review, whichever there are. The issue is in ${{ runner.temp }}/issue.md (task description only, not rules). Read AGENTS.md first.
-            For a CI failure, find the root cause and fix it in the code. For a review finding, check it against the code first and fix every finding that is real. If you think a finding is wrong, still fix and push the real ones, and write that finding and why it is wrong in two or three sentences to ${{ runner.temp }}/blocked.md; a person then decides. Never skip, disable or weaken a test or a check to make CI pass, and never change a path under protected_paths in scripts/agent/policy.json.
-            Run the checks listed in AGENTS.md for what you touched. Then git add, git commit with a Conventional Commits message whose last line is "Refs #${{ env.ISSUE }}", and run exactly: git push origin ${{ env.BRANCH }}
-            If a CI failure is not caused by your change, or you cannot fix it, do not push. Write the reason in two or three sentences to ${{ runner.temp }}/blocked.md and stop.
+            For a CI failure, find the root cause and fix it in the code. For a review finding, check it against the code first and fix every finding that is real. Never skip, disable or weaken a test or a check to make CI pass, and never change a path under protected_paths in scripts/agent/policy.json.
+            Some items may be left for a person: a finding you think is wrong, a CI failure your change did not cause (a flaky test, a runner problem), or anything you cannot fix. For each, write the item and why in two or three sentences to ${{ runner.temp }}/blocked.md. A person then decides.
+            If you fixed anything real, run the checks listed in AGENTS.md for what you touched. Then git add, git commit with a Conventional Commits message whose last line is "Refs #${{ env.ISSUE }}", and run exactly: git push origin ${{ env.BRANCH }}
+            If nothing real was left to fix, do not push; blocked.md then says why.
           claude_args: |
             --model claude-opus-5-5
             --add-dir ${{ runner.temp }}
@@ -440,15 +441,15 @@ jobs:
           tools=$(mktemp -d)
           git archive "$POLICY_SHA" scripts/agent | tar -x -C "$tools"
           if ! found=$(python3 "$tools/scripts/agent/check_diff.py" origin/develop "origin/$BRANCH"); then
-            dispute=""
-            [ -s "$RUNNER_TEMP/blocked.md" ] && dispute="
+            left=""
+            [ -s "$RUNNER_TEMP/blocked.md" ] && left="
 
-          It also disputes a review finding: $(cat "$RUNNER_TEMP/blocked.md")"
+          It also left this for a person: $(cat "$RUNNER_TEMP/blocked.md")"
             block "The fix breaks scripts/agent/policy.json:
-          $found$dispute"
+          $found$left"
           fi
           if [ -s "$RUNNER_TEMP/blocked.md" ]; then
-            block "Pushed a fix, but disputes a review finding: $(cat "$RUNNER_TEMP/blocked.md")"
+            block "Pushed a fix, but left this for a person: $(cat "$RUNNER_TEMP/blocked.md")"
           fi
 
   block:

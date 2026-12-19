@@ -114,8 +114,9 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
   and once a fix run has started for a commit, a re-run that reports the same commit again
   starts nothing. A CI run that times out or fails to start blocks the issue, because there is
   no failed job log to fix from; so does a review that fails or times out on a green commit. No
-  block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, it still pushes the real fixes,
-  writes why, and the issue gets `agent:blocked`, so a person decides. A review that withholds
+  block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, or a CI failure was not caused
+  by the change, it still pushes the real fixes, writes why, and the issue gets `agent:blocked`,
+  so a person decides. A review that withholds
   its 👍 without a code finding (writing notes on the PR text or commit messages, blocked tool
   calls, or a 👍 the review could not add) also blocks the issue, because a fix run cannot
   change those. The cost is that a fix starts after the slower check (the macOS job, about 40
