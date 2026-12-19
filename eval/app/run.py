@@ -23,11 +23,11 @@ from metrics import score  # noqa: E402
 
 DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
-RECORD_MIC = "マイクで録音"
+RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
 STOP_AND_TRANSCRIBE = "停止して文字起こし"
 CREATE_MINUTES = "議事録を作成"
-MEETING_MODE = "会議モード"
-START_MEETING = "会議の録音を開始"
+NEW_RECORDING = "新しい録音"  # the sidebar button that opens Home
+START_MEETING = "オンライン会議"  # the Home card that starts a meeting recording
 STOP_AND_SAVE = "停止して保存"
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
@@ -212,8 +212,8 @@ class Run:
         therefore left silent, and no segment may be attributed to the user.
         """
         args = self.args
-        if not self.ax("press", MEETING_MODE, 30):
-            self.fail(f"could not open \"{MEETING_MODE}\"")
+        if not self.ax("press", NEW_RECORDING, 30):
+            self.fail(f"could not open \"{NEW_RECORDING}\"")
         if not self.ax("press", START_MEETING, 60):
             self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
         pressed_start = time.monotonic()

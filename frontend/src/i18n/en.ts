@@ -15,18 +15,15 @@ const en: Dict = {
 
   app: {
     meetingBar: {
-      recording: "Recording meeting",
       backToMeeting: "Back to meeting",
       saving: "Saving…",
       stopAndSave: "Stop & save",
-      dismiss: "Hide bar",
-      dismissHint: "Hide (recording continues)",
     },
     // 会議開始の自動録音プロンプト（ADR-0026）。
     meetingStartPrompt: {
       heading: "Meeting started",
-      body: (title: string) => `Start recording “${title}”?`,
-      record: "Record",
+      body: (title: string) => `Record “${title}”?`,
+      record: "Record this meeting",
       dismiss: "Dismiss",
     },
     systemAudioDenied:
@@ -41,9 +38,9 @@ const en: Dict = {
     collapse: "Collapse sidebar",
     expand: "Expand sidebar",
     newRecording: "New recording",
+    newShort: "New",
+    meetingRecording: "Meeting in progress",
     nav: {
-      meeting: "Meeting mode",
-      home: "Home",
       history: "History",
       speakers: "Speaker library",
       settings: "Settings",
@@ -55,38 +52,34 @@ const en: Dict = {
   },
 
   home: {
-    recordMicDesc: "Transcribe as you speak",
-    dropHint: "Or drag and drop an audio file here",
+    title: "New recording",
+    scenePrompt: "What do you want to record?",
+    online: {
+      title: "Online meeting",
+      desc: "Records their voices and yours",
+      recording: "Recording",
+    },
+    inPerson: {
+      title: "In person or solo",
+      desc: "Records the microphone only",
+    },
+    file: {
+      title: "Audio file",
+      desc: "Transcribe a file you already have",
+    },
+    busyDesc: "Not available while a meeting is recording",
     upcoming: "Coming up",
     recordThisMeeting: "Record this meeting",
-    recent: "Recent recordings",
-    seeAll: "See all",
-    title: "New recording",
-    subtitle: "Meetings and memos are transcribed and summarised on this Mac.",
-    meetingCard: {
-      title: "Record a meeting",
-      desc: "Captures Zoom, Google Meet, and more from both sides — the other participants (system audio) and you (microphone) — locally. When you stop, it is transcribed with speaker separation and saved.",
-      start: "Start meeting recording",
-    },
-    otherImports: "Other ways to import",
-    dropTitle: "Drag & drop an audio file",
-    chooseFile: "Choose file",
-    recordMic: "Record with mic",
-    diarize: {
-      label: "Speaker separation",
-      title: "Speaker separation (who spoke)",
-      desc: "Downloads an extra model (~110 MB) on first use. Speaker separation runs in addition to transcription, so it takes a bit longer.",
-    },
     recordOnly: {
       label: "Save audio only",
       title: "Save audio only (transcribe later)",
       desc: "Saves just the audio without transcribing on stop/import. You can process it later from the detail view's “Transcribe” action.",
     },
-    privacy: "Recording and inference stay on your Mac. Nothing goes to the cloud.",
     meetingBusy: "A meeting is being recorded. Stop it first, then try again",
     unsupportedFile: "Unsupported file type",
     audioFilterName: "Audio files",
   },
+
 
   history: {
     title: "History",
@@ -130,11 +123,9 @@ const en: Dict = {
 
   setup: {
     readyNextMeeting: "The model is ready. This meeting has no live transcript, but it is transcribed when you stop and save. Live transcripts appear from your next meeting.",
-    whisperName: "Transcription model (Whisper large-v3-turbo)",
-    vadName: "Silence detection (Silero VAD)",
     home: {
       title: "Set up the transcription model first",
-      body: "Transcription runs on this Mac, so the model is downloaded once. Getting it now means your first recording is transcribed right away and live transcription works in meetings.",
+      body: "Downloads the model used for transcription. You can record before it finishes.",
     },
     meeting: {
       title: "Live transcription needs a model",
@@ -251,6 +242,9 @@ const en: Dict = {
     elapsed: "Elapsed",
     remaining: (min: number) => (min <= 1 ? "~1 min left" : `~${min} min left`),
     cancel: "Stop",
+    transcribeCompletedNamed: (name: string) => `Transcription complete for "${name}"`,
+    diarizeCompletedNamed: (name: string) => `Speaker separation complete for "${name}"`,
+    open: "Open",
     transcribeCompleted: "Transcription complete",
     diarizeCompleted: "Speaker separation complete",
     failedToast: "Processing failed",
@@ -313,10 +307,12 @@ const en: Dict = {
   },
 
   update: {
-    newVersion: (version: string) => `Version ${version} is available`,
+    newVersion: (version: string) => `New version ${version}`,
+    whatsNew: "See what's new",
     failed: "Update failed",
+    openFailed: "Could not open the release notes",
     updating: "Updating…",
-    updateNow: "Update & restart now",
+    updateNow: "Update & restart",
     later: "Later",
   },
 

@@ -34,6 +34,12 @@ export interface Route {
 
 export type ToastKind = "info" | "success" | "error";
 
+/** トーストに置くボタン（例: 完了した録音を「開く」）。 */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 /**
  * 会議モードの録音状態（アプリ全体で共有）。
  * 録音実体はバックエンド（Tauri managed state）に常駐するため、画面遷移しても継続する。
@@ -58,8 +64,8 @@ export type MeetingStartResult = "started" | "denied" | "error";
 export interface AppApi {
   route: Route;
   navigate: (route: Route) => void;
-  /** 軽量トースト（2 秒で消える）。 */
-  toast: (message: string, kind?: ToastKind) => void;
+  /** 軽量トースト（2 秒で消える。ボタンつきは 6 秒）。 */
+  toast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
   /** サイドバーの「最近」を再取得（録音作成・削除後に呼ぶ）。 */
   refreshRecents: () => void;
   /** 会議モードの録音状態（idle/capturing/stopping）。 */
@@ -77,6 +83,8 @@ export interface AppApi {
   /** 許可確認 → システム音声＋マイクのキャプチャ開始。画面遷移はしない。 */
   /** title を渡すとその名前で保存する（未指定なら既定の「会議」）。 */
   startMeeting: (title?: string | null) => Promise<MeetingStartResult>;
+  /** 会議の開始処理中（許可確認〜録音開始）。この間はほかの録音を始めさせない。 */
+  meetingStarting: boolean;
   /** 停止 → 文字起こし保存 → 詳細へ遷移。 */
   stopMeeting: () => Promise<void>;
   /** 破棄（保存しない）。誤開始のやり直し用。 */
