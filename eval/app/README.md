@@ -11,7 +11,7 @@ the screens against a fake backend.
 | Speak | `afplay` plays 3 joined FLEURS ja clips into BlackHole, the default input and output | |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
 | Check the transcript | Read `segments` from `mojiroku.db` and score it with `eval/stt/metrics.py` | Empty, or CER over 0.25 (the limit from `eval/pipeline/`) |
-| Make minutes | `axdrive` presses 「議事録を作成」 on the recording | No `minutes` summary within 20 min, or it is empty |
+| Make minutes | `axdrive` opens the 「議事録」 tab and presses 「議事録を作成」 | No `minutes` summary within 20 min, or it is empty |
 | Record a meeting | `axdrive` presses 「新しい録音」 in the sidebar, then the Home card 「オンライン会議」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 25 min |
 | Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, more than 15 s saved beyond the time between Start and Stop, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |

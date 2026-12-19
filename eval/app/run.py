@@ -24,14 +24,15 @@ from metrics import score  # noqa: E402
 DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
 RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
+MINUTES_TAB = "議事録"  # the detail screen opens on the transcript tab until minutes exist
 CREATE_MINUTES = "議事録を作成"
 NEW_RECORDING = "新しい録音"  # the sidebar button that opens Home
 START_MEETING = "オンライン会議"  # the Home card that starts a meeting recording
 STOP_AND_SAVE = "停止して保存"
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
-# Words of the summary modal's progress lines (`templateModal.progress*` in ja.ts), printed while waiting.
-PROGRESS_WORDS = ("DL中", "生成中", "待っています")
+# Words of the minutes progress lines (`templateModal.progress*` and `detail.*.creating` in ja.ts), printed while waiting.
+PROGRESS_WORDS = ("DL中", "生成中", "待っています", "作成しています")
 
 
 def alerts(lines: list[str]) -> list[str]:
@@ -331,6 +332,8 @@ class Run:
         if result["rate"] > args.max_cer_ja:
             self.fail(f"CER {result['rate']:.3f} is over {args.max_cer_ja}")
 
+        if not self.ax("press", MINUTES_TAB, 60):
+            self.fail(f"could not open the \"{MINUTES_TAB}\" tab on the recording")
         if not self.ax("press", CREATE_MINUTES, 60):
             self.fail(f"could not press \"{CREATE_MINUTES}\" on the recording")
         summary = self.wait_for_summary(recording_id).strip()
