@@ -1,10 +1,10 @@
 // 録音の詳細。最も大きいビュー。右の列は無く、見出し・本文・再生バーが同じ 720px の列に並ぶ。
 // 見出し（題・日時・尺・話者チップ・共有・…）→ タブ（議事録／文字起こし／翻訳）→ 下に固定した再生バー。
 // 左サイドバーは App が描く。実機能: 取得 / 話者改名 / 話者訂正（発言単位）/ 要約生成 / 共有。
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight } from "@/lib/inflightSummaries";
+import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
@@ -237,6 +237,8 @@ export function DetailView({ id }: { id: string }) {
     };
   }, [id]);
   useSummarizeProgress((p) => setGenProgress(p));
+  // 先に始めた生成が終わったら描き直す（順番待ちの表示を外すため）。
+  const oldestInflight = useSyncExternalStore(subscribeInflight, () => isOldestInflight(id));
   const [presetTemplate, setPresetTemplate] = useState("minutes");
   const [askOpen, setAskOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -858,7 +860,7 @@ export function DetailView({ id }: { id: string }) {
   const genLabel = (doing: string) => {
     const tm = t.detail.templateModal;
     // summarize://progress は録音を区別しないので、先に始めた別の録音の生成があるうちは順番待ちと出す。
-    if (!isOldestInflight(id)) return tm.progressQueued;
+    if (!oldestInflight) return tm.progressQueued;
     if (genProgress?.stage === "queued") return tm.progressQueued;
     if (genProgress?.stage === "download_llm" && genProgress.total)
       return tm.progressDownload(Math.round((genProgress.done / genProgress.total) * 100));
@@ -1125,7 +1127,7 @@ export function DetailView({ id }: { id: string }) {
             </div>
           )}
 
-          {tab === "transcript" && (liveLoadFailed || translationLoadFailed) && (
+          {tab === "transcript" && ((liveLoadFailed && !hasTranscript) || translationLoadFailed) && (
             <p role="alert" className="mb-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3 text-[13px] text-sub">
               {[
                 liveLoadFailed && !hasTranscript ? t.detail.liveTranscript.failed : null,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Summary } from "@/lib/types";
-import { inflightSummary, isDetailOpen, isOldestInflight, markDetailOpen, startSummary } from "./inflightSummaries";
+import { inflightSummary, isDetailOpen, isOldestInflight, markDetailOpen, startSummary, subscribeInflight } from "./inflightSummaries";
 
 describe("in-flight summaries", () => {
   it("stays visible until the run settles, also after a failure", async () => {
@@ -24,14 +24,19 @@ describe("in-flight summaries", () => {
     let finishA!: (s: Summary) => void;
     const a = new Promise<Summary>((resolve) => (finishA = resolve));
     const b = new Promise<Summary>(() => undefined);
+    let calls = 0;
+    const off = subscribeInflight(() => calls++);
     startSummary("rec-d", "minutes", a);
     startSummary("rec-e", "minutes", b);
+    expect(calls).toBe(2);
     expect(isOldestInflight("rec-d")).toBe(true);
     expect(isOldestInflight("rec-e")).toBe(false);
     finishA({ template_id: "minutes" } as Summary);
     await a;
     await Promise.resolve();
     expect(isOldestInflight("rec-e")).toBe(true);
+    expect(calls).toBe(3);
+    off();
     expect(isOldestInflight("rec-none")).toBe(false);
   });
 

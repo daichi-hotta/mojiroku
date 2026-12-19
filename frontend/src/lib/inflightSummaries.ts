@@ -8,6 +8,14 @@ export interface InflightSummary {
 }
 
 const runs = new Map<string, InflightSummary>();
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((fn) => fn());
+
+/** 生成が始まった・終わったときに呼ばれる（useSyncExternalStore 用）。戻り値で外す。 */
+export function subscribeInflight(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 const openDetails = new Map<string, number>();
 
 /** 作り始めた生成を登録する。終わると（成功でも失敗でも）自動で外れる。 */
@@ -16,8 +24,11 @@ export function startSummary(recordingId: string, templateId: string, run: Promi
   // 入れ直すと末尾に並ぶ（Map は最初に入れた順を保つため、いったん外す）。
   runs.delete(recordingId);
   runs.set(recordingId, entry);
+  notify();
   const clear = () => {
-    if (runs.get(recordingId) === entry) runs.delete(recordingId);
+    if (runs.get(recordingId) !== entry) return;
+    runs.delete(recordingId);
+    notify();
   };
   run.then(clear, clear);
   return entry;
