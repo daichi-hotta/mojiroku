@@ -54,8 +54,11 @@ chances to guess wrong. A fixed language makes accuracy predictable.
   target defaults to the app language, and so does the transcription language, so with
   default settings a meeting in the other language is transcribed in the app language and
   then "translated" into the same language. The user has to set the transcription language
-  to the meeting's language before starting; it is captured at meeting start and also used
-  by the final transcription job. The meeting screen warns when the meeting's transcription
+  to the meeting's language before starting. Live preview keeps the language read at
+  meeting start; the final transcription job reads Settings again when the meeting stops
+  (`jobs::snapshot_params`), so a change during the meeting reaches only the final
+  transcript. Issue #197 is to make both follow the moment of the change.
+  The meeting screen warns when the meeting's transcription
   language (read at start) equals the translation target, and the Settings description says
   to match the transcription language to the meeting. It only warns: the user's choice is
   kept, and the transcription language is not derived from the translation target
