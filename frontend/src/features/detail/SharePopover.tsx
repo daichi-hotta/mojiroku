@@ -1,6 +1,6 @@
-// 「AIに送る / コピー / 書き出し」ポップオーバー（Studio 10・フロント完結の実機能）。
+// 共有メニュー: コピー / AIに聞く / ファイルに書き出す（形式は横のメニュー）/ 送る（つないだ先だけ）。
 // すべてユーザー操作起点のコピー / ブラウザ起動。自動送信なし。
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   aiPrompt,
@@ -14,120 +14,92 @@ import {
   transcriptSrt,
   type AiProvider,
 } from "@/lib/share";
-import { exportTextFile, exportToNotion, exportToSlack } from "@/lib/tauri";
+import { exportTextFile, exportToNotion, exportToSlack, hasSecret } from "@/lib/tauri";
 import { printMeetingPdf } from "@/lib/print";
 import { findSummary } from "@/lib/templates";
 import { useApp, type ToastKind } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
-import type { RecordingDetail } from "@/lib/types";
+import { NOTION_TOKEN_KEY, SLACK_WEBHOOK_KEY, type RecordingDetail } from "@/lib/types";
+import { cx } from "@/lib/cx";
 import { Popover, DropdownCaret } from "@/components/ui";
 import {
-  ClockIcon,
   ArrowUpRightIcon,
+  ChevronDownIcon,
   CopyIcon,
+  FileAudioIcon,
   MessageIcon,
+  PlusIcon,
   SendIcon,
-  ShieldIcon,
+  SparklesIcon,
 } from "@/components/icons";
 
 function Sec({ children }: { children: ReactNode }) {
-  return (
-    <div className="px-2 pb-1 pt-2 text-[11px] font-bold uppercase tracking-[0.07em] text-dim">
-      {children}
-    </div>
-  );
+  return <div className="px-2 pb-1 pt-2 text-[11px] font-medium text-muted">{children}</div>;
 }
 
-// 書き出し（.md/.txt/.srt/PDF）の枠付きファイルボタン。同一クラスの反復を 1 箇所に集約。
-function ExportFileButton({
-  onClick,
-  children,
-}: {
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="rounded-tag border border-border-3 bg-popover-2 px-2.5 py-1 text-[11px] text-body transition-colors hover:bg-hover"
-    >
-      {children}
-    </button>
-  );
-}
-
-function CopyRow({
+/** メニューの 1 行。右に薄い補足（拡張子など）や矢印を出せる。 */
+function Row({
   icon,
+  label,
+  hint,
+  disabled,
   title,
-  sub,
-  accent,
   onClick,
+  trailing,
+  active,
 }: {
-  icon: ReactNode;
-  title: string;
-  sub?: string;
-  accent?: boolean;
+  icon?: ReactNode;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+  title?: string;
   onClick: () => void;
+  trailing?: ReactNode;
+  active?: boolean;
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-2.5 rounded-ctl px-2 py-2 text-left transition-colors hover:bg-popover-2"
+      disabled={disabled}
+      title={title}
+      aria-expanded={trailing ? !!active : undefined}
+      className={cx(
+        "flex w-full items-center gap-2.5 rounded-ctl px-2 py-[7px] text-left text-[13px] text-ink transition-colors hover:bg-hover disabled:opacity-45 disabled:hover:bg-transparent",
+        active && "bg-hover",
+      )}
     >
-      <span
-        className={
-          accent
-            ? "flex h-7 w-7 shrink-0 items-center justify-center rounded-tag bg-brand/15 text-brand-lighter"
-            : "flex h-7 w-7 shrink-0 items-center justify-center rounded-tag bg-surface-2 text-muted"
-        }
-      >
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-semibold text-ink">{title}</span>
-        {sub && <span className="block text-[11px] text-faint">{sub}</span>}
-      </span>
-      <CopyIcon size={13} className="shrink-0 text-faint" />
+      {icon && <span className="flex w-4 shrink-0 justify-center text-muted">{icon}</span>}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {hint && <span className="shrink-0 font-mono text-[11px] text-dim">{hint}</span>}
+      {trailing}
     </button>
   );
 }
 
-/** 「連携」セクションの外部送信ボタン（Notion / Slack で DOM 同一。CopyRow とは別スタイル）。 */
-function LinkRow({
-  icon,
-  title,
-  sub,
-  onClick,
-}: {
-  icon: ReactNode;
-  title: string;
-  sub: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="mx-2 mb-1 flex w-[calc(100%-16px)] items-center gap-2.5 rounded-ctl border border-border-3 bg-popover-2 px-2 py-2 text-left transition-colors hover:bg-hover"
-    >
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-tag bg-surface-2 text-muted">
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-semibold text-ink">{title}</span>
-        <span className="block text-[11px] text-faint">{sub}</span>
-      </span>
-    </button>
-  );
-}
+const Divider = () => <div className="mx-1 my-1.5 h-px bg-border-3" />;
 
 export function SharePopover({ detail, disabled = false }: { detail: RecordingDetail; disabled?: boolean }) {
-  const { toast } = useApp();
+  const { toast, navigate } = useApp();
   const { t, lang } = useI18n();
   // Notion 送信中フラグ。ポップオーバーは close で unmount されるが、SharePopover 自体は
   // マウントされ続けるため、送信の await 中に再オープン→再クリックで二重作成され得る。それを防ぐ。
   const notionSending = useRef(false);
   // Slack 送信中フラグ（同上。二重投稿を防ぐ）。
   const slackSending = useRef(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  // つないだ書き出し先（null = 読めなかった）。開くたびに読み直す。
+  const [links, setLinks] = useState<{ notion: boolean | null; slack: boolean | null }>({
+    notion: null,
+    slack: null,
+  });
+  const loadLinks = async () => {
+    const [n, sl] = await Promise.allSettled([hasSecret(NOTION_TOKEN_KEY), hasSecret(SLACK_WEBHOOK_KEY)]);
+    setLinks({
+      notion: n.status === "fulfilled" ? n.value : null,
+      slack: sl.status === "fulfilled" ? sl.value : null,
+    });
+  };
 
   const doCopy = async (
     close: () => void,
@@ -212,25 +184,26 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
     }
   };
 
-  // 「議事録（Markdown）」は minutes テンプレの結果のみ。
-  // summaries[0] は生成順依存で要約/アクション等になり得るためラベルと中身がずれる。
+  // 「議事録」は minutes テンプレ、「要約だけ」は summary テンプレの結果だけを使う。
+  // summaries[0] は生成順依存なので、ラベルと中身がずれないよう id で引く。
   const minutesRow = findSummary(detail.summaries, "minutes");
-
-  // 「要約（3行）」は要約テンプレの結果。無ければ作成を促す。
   const summaryRow = findSummary(detail.summaries, "summary");
-  const notesRow = minutesRow ?? summaryRow;
 
   return (
     <Popover
-      width={312}
+      width={248}
       trigger={({ open, toggle }) => (
         <button
-          onClick={toggle}
+          onClick={() => {
+            if (!open) void loadLinks();
+            setExportOpen(false);
+            toggle();
+          }}
           disabled={disabled}
           title={disabled ? t.detail.needsTranscript : undefined}
           aria-haspopup="menu"
           aria-expanded={open}
-          className="inline-flex h-8 items-center gap-1.5 rounded-ctl border border-border-2 bg-surface-2 px-3 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+          className="inline-flex h-8 items-center gap-1.5 rounded-ctl border border-border-3 bg-surface-2 px-3 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
         >
           <ArrowUpRightIcon size={13} />
           {t.detail.share.button}
@@ -241,119 +214,99 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
       {(close) => (
         <div>
           <Sec>{t.detail.share.secCopy}</Sec>
-          <CopyRow
-            accent
-            icon={<MessageIcon size={15} />}
-            title={summaryRow && !minutesRow ? t.detail.share.summaryRow : t.detail.share.minutesMd}
-            sub={minutesRow ? t.detail.share.minutesMdSub : undefined}
-            onClick={() => {
-              if (notesRow) doCopy(close, summaryMarkdown(notesRow));
-              else {
-                toast(t.detail.share.needMinutes, "info");
-                close();
-              }
-            }}
+          <Row
+            icon={<CopyIcon size={13} />}
+            label={t.detail.share.copySummary}
+            disabled={!summaryRow}
+            title={summaryRow ? undefined : t.detail.share.needSummary}
+            onClick={() => summaryRow && doCopy(close, summaryMarkdown(summaryRow))}
           />
-          <CopyRow
-            icon={<ClockIcon size={15} />}
-            title={t.detail.share.transcript}
+          <Row
+            icon={<CopyIcon size={13} />}
+            label={t.detail.share.copyMinutes}
+            disabled={!minutesRow}
+            title={minutesRow ? undefined : t.detail.share.needMinutes}
+            onClick={() => minutesRow && doCopy(close, summaryMarkdown(minutesRow))}
+          />
+          <Row
+            icon={<CopyIcon size={13} />}
+            label={t.detail.share.transcript}
             onClick={() =>
-              doCopy(
-                close,
-                transcriptMarkdown(detail, lang, { withSpeakers: true, withTimestamps: true }),
-              )
+              doCopy(close, transcriptMarkdown(detail, lang, { withSpeakers: true, withTimestamps: true }))
             }
           />
 
-          <div className="my-1.5 h-px bg-border-2" />
+          <Divider />
           <Sec>{t.detail.share.secAi}</Sec>
-          <div className="flex gap-2 px-2 pb-1.5">
-            <button
-              onClick={() => openAi(close, "chatgpt")}
-              className="h-9 flex-1 rounded-ctl border border-border-3 bg-popover-2 text-[12px] font-semibold text-ink transition-colors hover:bg-hover"
-            >
-              {t.detail.share.openChatGpt}
-            </button>
-            <button
-              onClick={() => openAi(close, "claude")}
-              className="h-9 flex-1 rounded-ctl border border-border-3 bg-popover-2 text-[12px] font-semibold text-ink transition-colors hover:bg-hover"
-            >
-              {t.detail.share.openClaude}
-            </button>
+          <Row icon={<SparklesIcon size={13} />} label={t.detail.share.chatgpt} onClick={() => openAi(close, "chatgpt")} />
+          <Row icon={<SparklesIcon size={13} />} label={t.detail.share.claude} onClick={() => openAi(close, "claude")} />
+
+          <Divider />
+          <div className="relative">
+            <Row
+              icon={<FileAudioIcon size={13} />}
+              label={t.detail.share.secExport}
+              active={exportOpen}
+              onClick={() => setExportOpen((o) => !o)}
+              trailing={<ChevronDownIcon size={13} className="-rotate-90 text-dim" />}
+            />
+            {exportOpen && (
+              // 書き出しの形式は横に出す小さなメニュー（共有メニューの左側）。
+              <div
+                role="menu"
+                aria-label={t.detail.share.secExport}
+                className="absolute right-full top-0 mr-2 w-[180px] rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
+              >
+                <Row
+                  label={t.detail.share.fmtMarkdown}
+                  hint=".md"
+                  onClick={() => doExport(close, obsidianMarkdown(detail, lang), "md", t.detail.share.fmtMarkdown)}
+                />
+                <Row
+                  label={t.detail.share.fmtText}
+                  hint=".txt"
+                  onClick={() => doExport(close, transcriptPlain(detail, lang), "txt", t.detail.share.fmtText)}
+                />
+                <Row
+                  label={t.detail.share.fmtSrt}
+                  hint=".srt"
+                  onClick={() => doExport(close, transcriptSrt(detail, lang), "srt", t.detail.share.fmtSrt)}
+                />
+                <Row
+                  label={t.detail.share.fmtPdf}
+                  hint=".pdf"
+                  onClick={() => {
+                    try {
+                      printMeetingPdf(detail, lang);
+                    } catch (e) {
+                      toast(t.detail.share.pdfFailed(translateError(e, t)), "error");
+                    }
+                    close();
+                  }}
+                />
+              </div>
+            )}
           </div>
 
-          <div className="my-1.5 h-px bg-border-2" />
-          <Sec>{t.detail.share.secExport}</Sec>
-          <div className="flex flex-wrap gap-1.5 px-2 pb-1.5">
-            <button
-              onClick={() =>
-                doExport(close, obsidianMarkdown(detail, lang), "md", t.detail.share.fmtObsidian)
-              }
-              className="rounded-tag border border-brand/30 bg-brand/12 px-2.5 py-1 text-[11px] font-semibold text-brand-lighter transition-colors hover:brightness-110"
-            >
-              {t.detail.share.obsidianNote}
-            </button>
-            <ExportFileButton
-              onClick={() =>
-                doExport(
-                  close,
-                  transcriptMarkdown(detail, lang, { withSpeakers: true }),
-                  "md",
-                  t.detail.share.fmtMarkdown,
-                )
-              }
-            >
-              .md
-            </ExportFileButton>
-            <ExportFileButton
-              onClick={() =>
-                doExport(close, transcriptPlain(detail, lang), "txt", t.detail.share.fmtText)
-              }
-            >
-              .txt
-            </ExportFileButton>
-            <ExportFileButton
-              onClick={() =>
-                doExport(close, transcriptSrt(detail, lang), "srt", t.detail.share.fmtSrt)
-              }
-            >
-              {t.detail.share.srtButton}
-            </ExportFileButton>
-            <ExportFileButton
+          <Divider />
+          <Sec>{t.detail.share.secSend}</Sec>
+          {/* つないだ先だけ出す（読めなかったときは出しておく。押せば未設定の案内が返る）。 */}
+          {links.notion !== false && (
+            <Row icon={<SendIcon size={13} />} label={t.detail.share.notionTitle} onClick={() => doNotion(close)} />
+          )}
+          {links.slack !== false && (
+            <Row icon={<MessageIcon size={13} />} label={t.detail.share.slackTitle} onClick={() => doSlack(close)} />
+          )}
+          {links.notion === false && links.slack === false && (
+            <Row
+              icon={<PlusIcon size={13} />}
+              label={t.detail.share.connect}
               onClick={() => {
-                try {
-                  printMeetingPdf(detail, lang);
-                } catch (e) {
-                  toast(t.detail.share.pdfFailed(translateError(e, t)), "error");
-                }
                 close();
+                navigate({ view: "settings", section: "integrations" });
               }}
-            >
-              {t.detail.share.pdfButton}
-            </ExportFileButton>
-          </div>
-          <p className="px-2 pb-2 text-[11px] text-faint">{t.detail.share.exportNote}</p>
-
-          <div className="my-1.5 h-px bg-border-2" />
-          <Sec>{t.detail.share.secIntegrations}</Sec>
-          <LinkRow
-            icon={<SendIcon size={15} />}
-            title={t.detail.share.notionTitle}
-            sub={t.detail.share.notionSub}
-            onClick={() => doNotion(close)}
-          />
-          <LinkRow
-            icon={<MessageIcon size={15} />}
-            title={t.detail.share.slackTitle}
-            sub={t.detail.share.slackSub}
-            onClick={() => doSlack(close)}
-          />
-          <p className="px-2 pb-2 text-[11px] text-faint">{t.detail.share.integrationsNote}</p>
-
-          <div className="mt-1 flex items-center gap-1.5 border-t border-border-2 px-2 pb-1 pt-2 text-[11px] text-dim">
-            <ShieldIcon size={11} />
-            {t.detail.share.privacyFooter}
-          </div>
+            />
+          )}
         </div>
       )}
     </Popover>

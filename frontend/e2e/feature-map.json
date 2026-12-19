@@ -646,13 +646,16 @@
     {
       "id": "detail.export-markdown",
       "screen": "detail",
-      "action": "Export the transcript as a .md file",
+      "action": "Export a Markdown note",
       "steps": [
         {
           "click": "role=button[name=\"Share\"]"
         },
         {
-          "click": "role=button[name=\".md\"]"
+          "click": "role=button[name=\"Export to a file\"]"
+        },
+        {
+          "click": "role=menu >> role=button[name=/^Markdown/]"
         }
       ],
       "commands": [
@@ -668,11 +671,30 @@
           "click": "role=button[name=\"Share\"]"
         },
         {
-          "click": "role=button[name=\"Open in Claude\"]"
+          "click": "role=button[name=\"Claude\"]"
         }
       ],
       "commands": [
         "plugin:opener|open_url"
+      ]
+    },
+    {
+      "id": "detail.share-connect",
+      "screen": "detail",
+      "action": "Go to Settings › Integrations from the Share menu when nothing is connected",
+      "steps": [
+        {
+          "click": "role=button[name=\"Share\"]"
+        },
+        {
+          "click": "role=button[name=\"Connect Notion or Slack\"]"
+        }
+      ],
+      "commands": [
+        "has_secret"
+      ],
+      "expect": [
+        "main >> role=button[name=\"Connect Notion\"]"
       ]
     },
     {
