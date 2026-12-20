@@ -145,7 +145,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 /// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
 /// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
@@ -386,6 +386,13 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v8: the saved live (realtime) transcript, separate from the final transcript (ADR-0048).
     if version < 8 {
         conn.execute_batch(live_caption::DDL)?;
+    }
+
+    // v9: speakers.manual (Issue #260): 1 for a speaker made by 「別の人にする」
+    // (`set_segment_new_speaker`). Only those are deleted once they have no lines left; diarized
+    // speakers without a voiceprint stay. ADD COLUMN is not idempotent, so check first (as v5).
+    if version < 9 && !column_exists(conn, "speakers", "manual")? {
+        conn.execute_batch("ALTER TABLE speakers ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")?;
     }
 
     // 全段階の後ろで一括 bump。途中失敗時は version<2 のまま再実行され、
@@ -820,10 +827,6 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
-        // 話者分離で見つけた話者には声紋がある（声紋も名前も無い空の話者は消える。下の
-        // set_segment_speaker_drops_empty_speaker_made_by_someone_else を参照）。
-        s.save_speaker_embeddings("r1", &[emb("S2", vec![1.0, 0.0], 60_000)], "titanet")
-            .unwrap();
 
         // 2 番目（idx=1）を S2 → S1 へ訂正する。
         assert!(
@@ -1142,9 +1145,6 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
-        s.save_speaker_embeddings("r1", &[emb("S2", vec![1.0, 0.0], 60_000)], "titanet")
-            .unwrap();
-
         // 「別の人にする」のあと元の話者へ戻すと、作った話者は発言ゼロになるので消える（Issue #260）。
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
@@ -1163,7 +1163,7 @@ mod tests {
         let ch = s.set_segment_speaker("r1", 1, Some("S2")).unwrap();
         assert!(ch.removed_speaker_id.is_none());
 
-        // 声紋のある S2 は、最後の発言を移しても残す（訂正を戻せるように）。
+        // 話者分離で見つけた S2 は、声紋が無くても最後の発言を移して残す（訂正を戻せるように）。
         let ch = s.set_segment_speaker("r1", 1, Some("S1")).unwrap();
         assert!(ch.removed_speaker_id.is_none());
         let d = s.get_recording_detail("r1").unwrap().unwrap();

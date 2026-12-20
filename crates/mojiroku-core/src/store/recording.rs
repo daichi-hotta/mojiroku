@@ -212,8 +212,8 @@ impl SqliteStore {
     ///
     /// **移動元の話者行はたいてい消さない。** 最後の 1 発言を移して発言ゼロになっても
     /// `speakers` 行・声紋・ライブラリ紐づけは残す（訂正を戻せるようにするため）。
-    /// ただし表示名も声紋もライブラリ紐づけも無い話者（「別の人にする」で作った話者）が発言ゼロに
-    /// なったときは、同じトランザクションで行を消す。残すと消す操作の無い空のチップが残る（Issue #260）。
+    /// ただし「別の人にする」で作った話者（`speakers.manual = 1`）が、表示名も声紋もライブラリ紐づけも
+    /// 無いまま発言ゼロになったときは、同じトランザクションで行を消す。残すと消す操作の無い空のチップが残る（Issue #260）。
     /// 会議の自分の行（`self`）は消さない。
     ///
     /// 既存要約は stale にする（要約本文に話者名が出るため）。
@@ -273,7 +273,8 @@ impl SqliteStore {
             params![recording_id, idx, speaker_id],
         )?;
 
-        // 移動元が「別の人にする」で作った話者（表示名・声紋・紐づけなし）で、発言が残っていなければ消す。
+        // 移動元が「別の人にする」で作った話者（`manual = 1`）で、表示名・声紋・紐づけも発言も無ければ消す。
+        // 声紋の無い分離済みの話者（短いターンだけのクラスタ・旧録音）は消さない。
         let mut removed_speaker_id = None;
         if let Some(old) = current
             .as_deref()
@@ -281,7 +282,8 @@ impl SqliteStore {
         {
             let n = tx.execute(
                 "DELETE FROM speakers
-                  WHERE recording_id = ?1 AND speaker_id = ?2 AND display_name IS NULL
+                  WHERE recording_id = ?1 AND speaker_id = ?2 AND manual = 1
+                    AND display_name IS NULL
                     AND NOT EXISTS (SELECT 1 FROM segments
                                      WHERE recording_id = ?1 AND speaker_id = ?2)
                     AND NOT EXISTS (SELECT 1 FROM speaker_embeddings
@@ -424,8 +426,8 @@ impl SqliteStore {
         };
 
         tx.execute(
-            "INSERT INTO speakers (recording_id, speaker_id, label, display_name)
-             VALUES (?1, ?2, ?3, NULL)",
+            "INSERT INTO speakers (recording_id, speaker_id, label, display_name, manual)
+             VALUES (?1, ?2, ?3, NULL, 1)",
             params![recording_id, speaker.id, speaker.label],
         )?;
         tx.execute(

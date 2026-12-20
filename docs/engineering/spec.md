@@ -141,8 +141,8 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
   `segments.speaker_id` の集合がズレ、改名 UI に出ない話者が発言側だけに生まれる。
 - **移動元の話者行は消さない。** 最後の 1 発言を移して発言ゼロになっても、
   `speakers` 行・声紋・ライブラリ紐づけを残す（訂正を戻せるようにするため）。
-  例外は表示名・声紋・ライブラリ紐づけのどれも無い話者（「別の人にする」で作った話者）で、発言ゼロに
-  なったら同じトランザクションで消し、`removed_speaker_id` で UI にチップを外させる（Issue #260）。
+  例外は「別の人にする」で作った話者（スキーマ v9 の `speakers.manual = 1`）で、表示名・声紋・
+  ライブラリ紐づけのどれも無いまま発言ゼロになったら同じトランザクションで消し、`removed_speaker_id` で UI にチップを外させる（Issue #260）。
   書き出しヘッダーの話者一覧は `speakingSpeakerNames`（`frontend/src/lib/types.ts`）で
   実際に発言している人だけに絞る。**訂正モーダルと SpeakerPanel は絞らない**
   （発言ゼロになった話者を選び直せないと訂正が戻せない）。
