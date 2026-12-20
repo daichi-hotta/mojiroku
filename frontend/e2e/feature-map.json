@@ -949,35 +949,18 @@
       ]
     },
     {
-      "id": "speakers.add",
-      "screen": "speakers",
-      "action": "Add a person to the speaker library",
-      "steps": [
-        {
-          "fill": "role=textbox[name=/Type a name to add/]",
-          "value": "Sam"
-        },
-        {
-          "click": "role=button[name=\"Add\"]"
-        }
-      ],
-      "commands": [
-        "add_speaker_to_library"
-      ],
-      "expect": [
-        "main >> role=button[name=\"Sam\"]"
-      ]
-    },
-    {
       "id": "speakers.rename",
       "screen": "speakers",
       "action": "Rename a person in the speaker library",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Alex\"]"
+          "click": "main >> role=listitem >> nth=0 >> role=button[name=\"More\"]"
         },
         {
-          "fill": "main >> role=textbox >> nth=1",
+          "click": "role=menuitem[name=\"Rename\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Name\"]",
           "value": "Alexandra",
           "press": "Enter"
         }
@@ -986,7 +969,7 @@
         "rename_speaker_library"
       ],
       "expect": [
-        "main >> role=button[name=\"Alexandra\"]"
+        "main >> text=Alexandra"
       ]
     },
     {
@@ -995,10 +978,13 @@
       "action": "Delete a person from the speaker library",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Delete\"]"
+          "click": "main >> role=listitem >> nth=0 >> role=button[name=\"More\"]"
         },
         {
-          "click": "main >> role=button[name=\"Delete\"]"
+          "click": "role=menuitem[name=\"Delete\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Delete\"]"
         }
       ],
       "commands": [

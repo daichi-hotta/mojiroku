@@ -177,7 +177,7 @@ export const renameSpeaker = (
 
 // ── 話者ライブラリ（クロス会議の声紋照合・ADR-0018） ──────────────────────
 
-/** 端末内の登録話者（人物）。identified_count は対応づけ済み録音話者数。 */
+/** 端末内の登録話者（人物）。identified_count はその人が出てくる録音の数。 */
 export interface LibrarySpeaker {
   id: string;
   name: string;

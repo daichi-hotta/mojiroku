@@ -221,17 +221,15 @@ const en: Dict = {
 
   speakers: {
     title: "Speaker library",
-    privacyNote:
-      "Only voice features (vectors) are stored on this device. The audio itself is never saved.",
-    addPlaceholder: "Type a name to add (e.g. Tanaka)",
-    add: "Add",
-    registered: "Registered speakers",
-    empty:
-      "No speakers registered yet. Add one above, or link speakers from a recording's detail view.",
-    identifiedCount: (n: number) =>
-      n === 1 ? "Identified in 1 recording" : `Identified in ${n} recordings`,
-    cancelDelete: "Cancel",
-    footer: "In a recording's detail view, you can link its speakers to the people registered here.",
+    emptyTitle: "No one here yet",
+    emptyBody: "Name a speaker in a recording's detail view and they will appear here.",
+    recordingCount: (n: number) => (n === 1 ? "1 recording" : `${n} recordings`),
+    nameLabel: "Name",
+    rename: "Rename",
+    deleteTitle: "Delete this person?",
+    deleteBody: "Names already given in recordings stay as they are.",
+    deleteConfirm: "Delete",
+    keep: "Keep",
   },
 
   // Background jobs (ADR-0024). Detail-view processing state + completion/failure toasts.
