@@ -5,8 +5,6 @@ import type { Summary } from "@/lib/types";
 export interface InflightSummary {
   templateId: string;
   run: Promise<Summary>;
-  /** 順番待ちを抜けたあとに届いた最後の段階（download_llm か summarize）。 */
-  stage?: string;
 }
 
 const runs = new Map<string, InflightSummary>();
@@ -42,28 +40,6 @@ export const inflightSummary = (recordingId: string): InflightSummary | null => 
 export function isOldestInflight(recordingId: string): boolean {
   const first = runs.keys().next();
   return first.done || first.value === recordingId;
-}
-
-/**
- * summarize://progress を受けたときに呼ぶ。この進捗は録音を区別しないが、重い処理は 1 つずつ動くので、
- * 順番待ち以外の段階はいちばん先に始めた生成のもの。その生成が始まったことを覚えておく。
- */
-export function noteSummaryProgress(stage: string): void {
-  const first = runs.values().next();
-  if (first.done || stage === "queued") return;
-  first.value.stage = stage;
-}
-
-/**
- * この録音の画面に映してよい進捗か。始まったあとに届く順番待ちは、後から始めた別の録音の生成のもの。
- * 生成に入ったあとのモデルのダウンロードも同じ。
- */
-export function isOwnSummaryProgress(recordingId: string, stage: string): boolean {
-  const own = runs.get(recordingId)?.stage;
-  if (!own) return true;
-  if (stage === "queued") return false;
-  if (stage === "download_llm") return own === "download_llm";
-  return true;
 }
 
 /** 詳細画面が開いている間だけ数える。戻り値で閉じる。 */

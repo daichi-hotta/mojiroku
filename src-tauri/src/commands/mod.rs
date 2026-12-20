@@ -23,6 +23,10 @@ struct Progress {
     stage: String,
     done: u64,
     total: Option<u64>,
+    /// どの録音の進捗か（`summarize://progress` だけが載せる）。生成中の詳細画面が、後から積んだ
+    /// 別の録音の順番待ちを自分のものと取り違えないようにする（Issue #243）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recording_id: Option<String>,
 }
 
 /// 録音停止・ファイル取り込み・ジョブ投入系コマンドの共通の戻り（ADR-0024 非同期フリップ）。
@@ -86,8 +90,17 @@ pub(crate) async fn acquire_heavy_job(
     app: &AppHandle,
     event: &str,
 ) -> tokio::sync::SemaphorePermit<'static> {
+    acquire_heavy_job_for(app, event, None).await
+}
+
+/// `acquire_heavy_job` の、順番待ちの通知に `recording_id` を載せる版（`summarize://progress` 用）。
+pub(crate) async fn acquire_heavy_job_for(
+    app: &AppHandle,
+    event: &str,
+    recording_id: Option<&str>,
+) -> tokio::sync::SemaphorePermit<'static> {
     if heavy_job_busy() {
-        emit_progress(app, event, "queued", 0, None);
+        emit_progress_for(app, event, recording_id, "queued", 0, None);
     }
     HEAVY_ML_JOB
         .acquire()
@@ -190,12 +203,25 @@ pub(crate) fn emit_progress(
     done: u64,
     total: Option<u64>,
 ) {
+    emit_progress_for(app, event, None, stage, done, total);
+}
+
+/// `emit_progress` に、どの録音の進捗かを添える版。
+pub(crate) fn emit_progress_for(
+    app: &AppHandle,
+    event: &str,
+    recording_id: Option<&str>,
+    stage: &str,
+    done: u64,
+    total: Option<u64>,
+) {
     let _ = app.emit(
         event,
         Progress {
             stage: stage.to_string(),
             done,
             total,
+            recording_id: recording_id.map(str::to_owned),
         },
     );
 }

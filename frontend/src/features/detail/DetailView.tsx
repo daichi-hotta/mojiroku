@@ -4,17 +4,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import {
-  inflightSummary,
-  isDetailOpen,
-  isOwnSummaryProgress,
-  markDetailOpen,
-  noteSummaryProgress,
-  startSummary,
-  type InflightSummary,
-  isOldestInflight,
-  subscribeInflight,
-} from "@/lib/inflightSummaries";
+import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
@@ -246,9 +236,9 @@ export function DetailView({ id }: { id: string }) {
       close();
     };
   }, [id]);
+  // 別の録音の生成の進捗（後から積んだ順番待ちなど）は映さない。
   useSummarizeProgress((p) => {
-    noteSummaryProgress(p.stage);
-    if (isOwnSummaryProgress(id, p.stage)) setGenProgress(p);
+    if (p.recording_id === id) setGenProgress(p);
   });
   // 先に始めた生成が終わったら描き直す（順番待ちの表示を外すため）。
   const oldestInflight = useSyncExternalStore(subscribeInflight, () => isOldestInflight(id));
@@ -873,7 +863,7 @@ export function DetailView({ id }: { id: string }) {
   // 作成中の一言（順番待ち・モデルのダウンロード中・生成中）。
   const genLabel = (doing: string) => {
     const tm = t.detail.templateModal;
-    // summarize://progress は録音を区別しないので、先に始めた別の録音の生成があるうちは順番待ちと出す。
+    // 先に始めた別の録音の生成があるうちは順番待ちと出す（順番待ちの通知より後に開いた画面にも出るように）。
     if (!oldestInflight) return tm.progressQueued;
     if (genProgress?.stage === "queued") return tm.progressQueued;
     if (genProgress?.stage === "download_llm" && genProgress.total)

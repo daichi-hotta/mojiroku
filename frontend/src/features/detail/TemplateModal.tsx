@@ -91,7 +91,9 @@ export function TemplateModal({
     };
   }, [open]);
 
-  useSummarizeProgress((p) => setProgress(p));
+  useSummarizeProgress((p) => {
+    if (p.recording_id === recordingId) setProgress(p);
+  });
 
   const handleClose = () => {
     if (busy) return; // 生成中は閉じない

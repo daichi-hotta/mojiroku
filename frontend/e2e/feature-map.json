@@ -1051,7 +1051,8 @@
           "payload": {
             "stage": "summarize",
             "done": 0,
-            "total": null
+            "total": null,
+            "recording_id": "rec-1"
           }
         },
         {
@@ -1059,7 +1060,8 @@
           "payload": {
             "stage": "queued",
             "done": 0,
-            "total": null
+            "total": null,
+            "recording_id": "rec-2"
           }
         }
       ],
@@ -1070,6 +1072,31 @@
         "main >> text=Creating…"
       ],
       "absent": [
+        "main >> text=Waiting for another task"
+      ]
+    },
+    {
+      "id": "detail.summary-shows-own-queued",
+      "screen": "detail-slow-summary",
+      "action": "Show that minutes are waiting when this recording's own summary is queued",
+      "steps": [
+        {
+          "click": "role=button[name=\"Create minutes\"]"
+        },
+        {
+          "emit": "summarize://progress",
+          "payload": {
+            "stage": "queued",
+            "done": 0,
+            "total": null,
+            "recording_id": "rec-1"
+          }
+        }
+      ],
+      "commands": [
+        "summarize"
+      ],
+      "expect": [
         "main >> text=Waiting for another task"
       ]
     },

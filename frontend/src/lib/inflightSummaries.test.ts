@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Summary } from "@/lib/types";
 import { inflightSummary, isDetailOpen, isOldestInflight, markDetailOpen, startSummary, subscribeInflight } from "./inflightSummaries";
 
@@ -38,25 +38,6 @@ describe("in-flight summaries", () => {
     expect(calls).toBe(3);
     off();
     expect(isOldestInflight("rec-none")).toBe(false);
-  });
-
-  it("ignores another recording's queued event once its own run has started", async () => {
-    vi.resetModules();
-    const m = await import("./inflightSummaries");
-    m.startSummary("rec-f", "minutes", new Promise<Summary>(() => undefined));
-    // Waiting for the heavy-job queue, then downloading the model: both its own.
-    m.noteSummaryProgress("queued");
-    expect(m.isOwnSummaryProgress("rec-f", "queued")).toBe(true);
-    m.noteSummaryProgress("download_llm");
-    expect(m.isOwnSummaryProgress("rec-f", "download_llm")).toBe(true);
-    m.noteSummaryProgress("summarize");
-    m.startSummary("rec-g", "minutes", new Promise<Summary>(() => undefined));
-    m.noteSummaryProgress("queued");
-    expect(m.isOwnSummaryProgress("rec-f", "queued")).toBe(false);
-    expect(m.isOwnSummaryProgress("rec-f", "download_llm")).toBe(false);
-    expect(m.isOwnSummaryProgress("rec-f", "summarize")).toBe(true);
-    // The later run has not started, so it really is waiting.
-    expect(m.isOwnSummaryProgress("rec-g", "queued")).toBe(true);
   });
 
   it("counts open detail screens per recording", () => {
