@@ -102,6 +102,8 @@ export interface Progress {
     | string;
   done: number;
   total: number | null;
+  /** どの録音の進捗か（summarize://progress だけが載せる）。 */
+  recording_id?: string;
 }
 
 export type SourceType = "file" | "mic" | "live";

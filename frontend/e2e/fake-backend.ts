@@ -246,7 +246,9 @@ export function createHandlers(): Record<string, Handler> {
     list_jobs: () => db.jobs,
     cancel_job: () => true,
     generate_title: () => "Generated title",
+    // With ?slowsummary=1, a summary never finishes, so a test can send progress events meanwhile.
     summarize: (a) => {
+      if (urlFlag("slowsummary")) return new Promise(() => {});
       const summary = { ...SUMMARY, template_id: String(a.templateId) };
       const d = find(a.recordingId);
       if (d) d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];

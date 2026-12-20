@@ -202,7 +202,8 @@ pub(crate) async fn summarize(
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
     if cfg.engine == "cloud" {
         let template = mojiroku_core::summarize::template_by_id(&template_id, lang);
-        let summary = summarize_cloud(&app, transcript, template, &cfg).await?;
+        let summary =
+            summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         store
             .save_summary(&recording_id, &summary)
             .map_err(|e| e.to_string())?;
@@ -214,13 +215,15 @@ pub(crate) async fn summarize(
     // 重い ML ジョブを直列化: ローカル要約 sidecar は 4.4GB モデルを積むため、
     // 文字起こし/話者分離と同時に走らせない（メモリ枯渇によるクラッシュ/フリーズ予防）。
     // permit は sidecar 完了まで保持する。
-    let _heavy_permit = acquire_heavy_job(&app, "summarize://progress").await;
+    let _heavy_permit =
+        acquire_heavy_job_for(&app, "summarize://progress", Some(&recording_id)).await;
 
     // 1) LLM モデル確保（必要なら DL, blocking）+ プロンプト構築
     // The explicit switch from Settings; empty = automatic. Owned because the closure moves.
     let requested = cfg.requested_local_summary_model().map(str::to_owned);
     let app_dl = app.clone();
     let template_id2 = template_id.clone();
+    let recording_id2 = recording_id.clone();
     let (model_path, prompt) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(std::path::PathBuf, String), String> {
             let template = mojiroku_core::summarize::template_by_id(&template_id2, lang);
@@ -233,7 +236,14 @@ pub(crate) async fn summarize(
                 return Ok((fixture, prompt));
             }
             let dl_cb = |done: u64, total: Option<u64>| {
-                emit_progress(&app_dl, "summarize://progress", "download_llm", done, total)
+                emit_progress_for(
+                    &app_dl,
+                    "summarize://progress",
+                    Some(&recording_id2),
+                    "download_llm",
+                    done,
+                    total,
+                )
             };
             // Pick the summary model for this Mac (ADR-0030).
             //
@@ -261,7 +271,14 @@ pub(crate) async fn summarize(
     .await
     .map_err(|e| e.to_string())??;
 
-    emit_progress(&app, "summarize://progress", "summarize", 0, None);
+    emit_progress_for(
+        &app,
+        "summarize://progress",
+        Some(&recording_id),
+        "summarize",
+        0,
+        None,
+    );
     let stdout = run_local_llm(&app, &model_path, &prompt, lang, None).await?;
     let content = mojiroku_core::summarize::tidy_local_output(&stdout);
     let summary = mojiroku_core::Summary {
@@ -319,7 +336,7 @@ pub(crate) async fn generate_title(
 
     let raw = if cfg.engine == "cloud" {
         let template = mojiroku_core::summarize::title_template(lang);
-        summarize_cloud(&app, transcript, template, &cfg)
+        summarize_cloud(&app, None, transcript, template, &cfg)
             .await?
             .content
     } else {
@@ -487,6 +504,7 @@ pub(crate) async fn run_local_llm(
 /// ⚠️ BYOK 利用時はデータが端末外（各プロバイダ）へ送信される（プライバシーのトレードオフ）。
 async fn summarize_cloud(
     app: &AppHandle,
+    recording_id: Option<&str>,
     transcript: mojiroku_core::Transcript,
     template: mojiroku_core::SummaryTemplate,
     cfg: &settings::Settings,
@@ -499,7 +517,14 @@ async fn summarize_cloud(
     // 要約の出力言語（テンプレ instruction・システムプロンプトに反映）。
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
 
-    emit_progress(app, "summarize://progress", "summarize", 0, None);
+    emit_progress_for(
+        app,
+        "summarize://progress",
+        recording_id,
+        "summarize",
+        0,
+        None,
+    );
 
     // キーチェーン取得（許可ダイアログでブロックし得る）と ureq はどちらも blocking。
     // tokio ワーカーをブロックしないよう spawn_blocking で一括して回す。
