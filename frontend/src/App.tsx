@@ -234,11 +234,7 @@ function App() {
   // 許可が無くて始められなかったときの題名。許可の画面から始めるときだけ使う（予定はもう終わっていることがある）。
   // 会議画面を離れたら捨てる。ほかの経路の開始には使わない。
   const deniedTitleRef = useRef<string | null>(null);
-  const takeDeniedMeetingTitle = useCallback(() => {
-    const title = deniedTitleRef.current;
-    deniedTitleRef.current = null;
-    return title;
-  }, []);
+  const peekDeniedMeetingTitle = useCallback(() => deniedTitleRef.current, []);
   useEffect(() => {
     if (route.view !== "meeting") deniedTitleRef.current = null;
   }, [route.view]);
@@ -392,7 +388,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, takeDeniedMeetingTitle, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeetingTitle, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

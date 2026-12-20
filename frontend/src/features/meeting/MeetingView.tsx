@@ -69,12 +69,13 @@ export function MeetingView() {
   // 前の会議で開いたまま終わったパネル（設定で覚えている）も、開いた時点で始める。
   const [wantTranslation, setWantTranslation] = useState(getTranslationPanelOpen);
   // この Mac のメモリで翻訳が使えるか。使えなければモデルの取得を勧めない。
-  const [translationSupported, setTranslationSupported] = useState(true);
+  // null = 確かめ中。確かめられなかったときは使えない扱い（Rust もメモリ量が分からなければ断る）。
+  const [translationSupported, setTranslationSupported] = useState<boolean | null>(null);
   useEffect(() => {
     let active = true;
     liveTranslationSupported()
       .then((ok) => active && setTranslationSupported(ok))
-      .catch(() => {});
+      .catch(() => active && setTranslationSupported(false));
     return () => {
       active = false;
     };
@@ -292,7 +293,7 @@ export function MeetingView() {
  * システム設定を開いたのに許可が確かめられないときは、再起動を勧める（macOS は再起動まで反映しないことが多い）。
  */
 function PermissionGate() {
-  const { startMeeting, takeDeniedMeetingTitle, mic, toast } = useApp();
+  const { startMeeting, peekDeniedMeetingTitle, mic, toast } = useApp();
   const { t } = useI18n();
   const copy = t.meeting.permission;
   // null = 確かめ中。許可があるのにここへ来たとき（ほかの経路から）は、開始ボタンだけを出す。
@@ -317,8 +318,9 @@ function PermissionGate() {
       return;
     }
     // ホームの予定カードから来たときは、その予定の題名で始める（許可が無いあいだに予定が終わっていることがある）。
-    await startMeeting(takeDeniedMeetingTitle());
-  }, [mic, toast, t, startMeeting, takeDeniedMeetingTitle]);
+    // 読むだけで消さない。始まったら startMeeting が消す（失敗したら次に押したときも同じ題名で始める）。
+    await startMeeting(peekDeniedMeetingTitle());
+  }, [mic, toast, t, startMeeting, peekDeniedMeetingTitle]);
   // 再起動するとマイク録音の途中のファイルは消える（次の起動で .spool を片づける）ので、録音中は再起動させない。
   const restart = useCallback(() => {
     if (mic) return;
@@ -366,7 +368,7 @@ function PermissionGate() {
 
   const openSettings = () => {
     setOpenedSettings(true);
-    void openUrl(SCREEN_CAPTURE_SETTINGS).catch(() => {});
+    void openUrl(SCREEN_CAPTURE_SETTINGS).catch(() => toast(copy.openSettingsFailed, "error"));
   };
 
   if (granted === null) return null;

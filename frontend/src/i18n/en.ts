@@ -195,6 +195,7 @@ const en: Dict = {
       notYetTitle: "Permission not confirmed yet",
       notYetBody: "If nothing happens after you turn it on, restarting usually fixes it.",
       restart: "Restart mojiroku",
+      openSettingsFailed: "Couldn't open System Settings. Open it from Privacy & Security in System Settings.",
       restartMicBusy: "Stop and save the mic recording before restarting.",
       restartFailed: "Couldn't restart. Quit mojiroku and open it again.",
     },

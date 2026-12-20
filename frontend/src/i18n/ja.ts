@@ -198,6 +198,7 @@ const ja = {
       notYetTitle: "まだ許可が確認できません",
       notYetBody: "オンにしても進まない場合は、再起動すると直ることがあります。",
       restart: "mojiroku を再起動",
+      openSettingsFailed: "システム設定を開けませんでした。システム設定の「プライバシーとセキュリティ」から開いてください。",
       restartMicBusy: "マイク録音を止めて保存してから再起動してください。",
       restartFailed: "再起動できませんでした。mojiroku を終了して開き直してください。",
     },
