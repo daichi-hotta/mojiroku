@@ -417,6 +417,12 @@ jobs:
         with:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
           key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
+      # In `all` mode the microphone recording downloaded Whisper before the meeting. Alone, the
+      # meeting part has no such step, and without Whisper on disk at Start the live transcript
+      # stays empty and run.py fails. So on a cache miss it downloads the live models first.
+      - name: Download the live transcription models
+        if: matrix.part == 'meeting' && steps.scope.outputs.e2e == 'true' && steps.app-models.outputs.cache-hit != 'true'
+        run: cargo run --release --locked -p mojiroku-core --example fetch_live_models -- "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
       # Metal on this virtual machine generates 2.6 tokens/s with the 4B summary model and the CPU
       # 6.7 (llama-bench, 2026-12-16); with Metal the minutes took over 20 minutes.
       # Inside the job's 100 minutes, so a hung run fails here and the steps below still save the
@@ -465,10 +471,11 @@ jobs:
 
   # The required check for the parts above (develop ruleset `develop-required-checks`, and
   # `required_checks` in scripts/agent/policy.json). A matrix job's result is success only when
-  # every part succeeded. It runs after a failure too, so the check is reported red, not missing.
+  # every part succeeded. It runs after a failure or a cancel too (`always()`): a job skipped by its
+  # `if:` counts as passing for a required check, so a cancelled run must end red here, not skipped.
   macos:
     needs: macos-parts
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

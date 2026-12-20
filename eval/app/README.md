@@ -59,6 +59,10 @@ a second loopback device, BlackHole 16ch, that nothing reads. ScreenCaptureKit r
 other side. It then checks the saved meeting: the transcript is within the CER limit, at least one
 segment has a speaker, none is attributed to the user (「あなた」), and a live transcript was saved.
 
+Run alone, the meeting part has no microphone recording before it that downloads Whisper, and
+the live transcript needs Whisper on disk when the meeting starts. On a model-cache miss the job
+therefore downloads the live models first (`crates/mojiroku-core/examples/fetch_live_models.rs`).
+
 The meeting length check came from this test. Stop used to wait for a live Whisper call that was
 already running before it stopped the two tracks. On the runner that call takes minutes, so a
 54-second meeting was saved as 4 minutes, and its transcript then took over 25 minutes
