@@ -55,7 +55,7 @@ export const MEETING = {
 };
 
 // 話者ライブラリ（09）は Phase 8 で実機能化（ADR-0018）。モックは撤去
-// （features/speakers/SpeakersView.tsx と features/detail/SpeakerPanel.tsx が実 API を使う）。
+// （features/speakers/SpeakersView.tsx と features/detail/SpeakerChips.tsx が実 API を使う）。
 
 // ── 連携（12） ──────────────────────────────────────────────────────────
 // カレンダーは実機能（lib/types.ts の CalendarEvent / lib/tauri.ts の listCalendarEvents）。

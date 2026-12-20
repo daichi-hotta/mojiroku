@@ -70,7 +70,8 @@ function seed() {
       active_job: null,
     },
     {
-      recording: recording("rec-3", "Lecture audio", "file", 3 * DAY, 48),
+      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead).
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : "file", 3 * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
@@ -121,6 +122,32 @@ const CALENDAR: CalendarEvent[] = [
   { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null },
 ];
 
+/** A query flag of the page (false outside a browser, such as in unit tests). */
+/** One second of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E). */
+function silentWav(): string {
+  const n = 8000;
+  const bytes = new Uint8Array(44 + n);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, v: string) => [...v].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  view.setUint32(4, 36 + n, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, n, true);
+  view.setUint32(28, n, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  text(36, "data");
+  view.setUint32(40, n, true);
+  bytes.fill(128, 44);
+  return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
+}
+
+const urlFlag = (name: string) =>
+  typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
+
 export function createHandlers(): Record<string, Handler> {
   const db = seed();
   const find = (id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
@@ -161,8 +188,16 @@ export function createHandlers(): Record<string, Handler> {
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
     translate_live_line: (a) => `[translated] ${String(a.text)}`,
-    list_live_translations: () => [],
-    list_live_captions: () => [],
+    list_live_translations: (a) =>
+      a.id === "rec-1"
+        ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
+        : [],
+    // ?draft: the untranscribed recording also has captions saved during a meeting, so its
+    // detail screen shows them as a draft transcript.
+    list_live_captions: (a) =>
+      a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
+        ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true }]
+        : [],
     // History
     list_recordings: () => db.recordings.map((d) => d.recording),
     list_recording_rows: () => db.recordings.map(row),
@@ -182,7 +217,8 @@ export function createHandlers(): Record<string, Handler> {
       if (d) d.recording.title = (a.title as string | null) ?? null;
       return null;
     },
-    recording_audio_src: () => null,
+    // With ?audio=1, the weekly sync has a short silent WAV so the bottom player renders.
+    recording_audio_src: (a) => (a.id === "rec-1" && urlFlag("audio") ? silentWav() : null),
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
@@ -220,7 +256,14 @@ export function createHandlers(): Record<string, Handler> {
       db.library = db.library.filter((x) => x.id !== a.id);
       return null;
     },
-    identify_speakers: () => [],
+    // Both speakers of the meeting have a voiceprint; nobody is linked or suggested yet.
+    identify_speakers: (a) =>
+      a.recordingId === "rec-1"
+        ? ["s1", "s2"].map((speaker_id) => ({
+            speaker_id, linked_library_id: null, top_library_id: null, top_name: null,
+            confidence: null, margin: null, below_enroll_gate: false,
+          }))
+        : [],
     link_speaker: () => null,
     unlink_speaker: () => null,
     // Settings and secrets
@@ -296,4 +339,8 @@ export function installFakeBackend() {
     },
     { shouldMockEvents: true },
   );
+  // convertFileSrc turns a disk path into an asset URL; the fake already returns a usable URL.
+  (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (p: string) => string } }).__TAURI_INTERNALS__.convertFileSrc = (
+    path,
+  ) => path;
 }

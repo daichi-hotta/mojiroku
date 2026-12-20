@@ -273,3 +273,31 @@ export const MoreIcon = ({ size = 16, ...p }: IconProps) => (
     <circle cx="19" cy="12" r="1.6" />
   </svg>
 );
+
+/** 円い矢印に「15」（再生バーの 15 秒戻る / 進む）。 */
+export const SkipBackIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+    <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none">
+      15
+    </text>
+  </Svg>
+);
+
+export const SkipForwardIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+    <path d="M21 3v5h-5" />
+    <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none">
+      15
+    </text>
+  </Svg>
+);
+
+export const AlertIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7.5v5.5M12 16.5h.01" />
+  </Svg>
+);

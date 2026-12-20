@@ -1,5 +1,5 @@
 // 話者ライブラリ（Studio 09 / ADR-0018）— 実機能。
-// 端末内に登録した人物（声紋）の管理。録音ごとの照合は詳細画面の SpeakerPanel で行う。
+// 端末内に登録した人物（声紋）の管理。録音ごとの照合は詳細画面の話者チップ（SpeakerChips） で行う。
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";

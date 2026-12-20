@@ -52,6 +52,26 @@
       ]
     },
     {
+      "id": "detail-draft",
+      "view": "detail",
+      "url": "/?draft=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Lecture audio 48 min\"]"
+        }
+      ]
+    },
+    {
+      "id": "detail-audio",
+      "view": "detail",
+      "url": "/?audio=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "speakers",
       "view": "speakers",
       "open": [
@@ -585,10 +605,13 @@
       "action": "Rename the recording",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Rename\"]"
+          "click": "main >> role=button[name=\"More\"]"
         },
         {
-          "fill": "main >> role=textbox >> nth=0",
+          "click": "role=menuitem[name=\"Rename\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Rename\"]",
           "value": "Renamed sync"
         },
         {
@@ -608,7 +631,10 @@
       "action": "Generate a title from the transcript",
       "steps": [
         {
-          "click": "role=button[name=\"Generate a title from the transcript\"]"
+          "click": "main >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Generate a title from the transcript\"]"
         }
       ],
       "commands": [
@@ -624,7 +650,10 @@
       "action": "Delete the recording",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Delete\"] >> nth=0"
+          "click": "main >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Delete\"]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Delete\"]"
@@ -637,13 +666,16 @@
     {
       "id": "detail.export-markdown",
       "screen": "detail",
-      "action": "Export the transcript as a .md file",
+      "action": "Export a Markdown note",
       "steps": [
         {
           "click": "role=button[name=\"Share\"]"
         },
         {
-          "click": "role=button[name=\".md\"]"
+          "click": "role=button[name=\"Export to a file\"]"
+        },
+        {
+          "click": "role=menu >> role=button[name=/^Markdown/]"
         }
       ],
       "commands": [
@@ -659,11 +691,30 @@
           "click": "role=button[name=\"Share\"]"
         },
         {
-          "click": "role=button[name=\"Open in Claude\"]"
+          "click": "role=button[name=\"Claude\"]"
         }
       ],
       "commands": [
         "plugin:opener|open_url"
+      ]
+    },
+    {
+      "id": "detail.share-connect",
+      "screen": "detail",
+      "action": "Go to Settings › Integrations from the Share menu when nothing is connected",
+      "steps": [
+        {
+          "click": "role=button[name=\"Share\"]"
+        },
+        {
+          "click": "role=button[name=\"Connect Notion or Slack\"]"
+        }
+      ],
+      "commands": [
+        "has_secret"
+      ],
+      "expect": [
+        "main >> role=button[name=\"Connect Notion\"s]"
       ]
     },
     {
@@ -672,14 +723,14 @@
       "action": "Regenerate the summary",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Regenerate\"]"
-        },
-        {
-          "click": "role=dialog >> role=button[name=\"Regenerate\"]"
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
         }
       ],
       "commands": [
         "summarize"
+      ],
+      "expect": [
+        "text=Summary redone"
       ]
     },
     {
@@ -696,29 +747,17 @@
       ]
     },
     {
-      "id": "detail.live-transcript",
-      "screen": "detail",
-      "action": "Show the saved live transcript",
-      "steps": [
-        {
-          "click": "role=button[name=\"Live transcript\"]"
-        }
-      ],
-      "commands": [
-        "list_live_captions"
-      ]
-    },
-    {
       "id": "detail.live-translations",
       "screen": "detail",
-      "action": "Show the saved live translations",
+      "action": "Show the translations saved during a meeting",
       "steps": [
         {
-          "click": "role=button[name=\"Live translations\"]"
+          "click": "main >> role=button[name=\"Translation\"]"
         }
       ],
-      "commands": [
-        "list_live_translations"
+      "commands": [],
+      "expect": [
+        "main >> text=では、ベータ版のリリース計画から始めましょう。"
       ]
     },
     {
@@ -726,6 +765,9 @@
       "screen": "detail",
       "action": "Find a word in the transcript",
       "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
         {
           "click": "role=button[name=\"Find in transcript\"]"
         },
@@ -745,16 +787,22 @@
       "action": "Rename a speaker in this recording",
       "steps": [
         {
-          "click": "main >> role=complementary >> role=button[name=\"SPEAKER_01\"]"
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
         },
         {
-          "fill": "main >> role=complementary >> role=textbox",
+          "click": "role=dialog >> role=switch"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"]",
           "value": "Sam",
           "press": "Enter"
         }
       ],
       "commands": [
         "rename_speaker"
+      ],
+      "expect": [
+        "main >> header >> role=button[name=\"Sam\"]"
       ]
     },
     {
@@ -763,33 +811,35 @@
       "action": "Link a speaker to a person in the speaker library",
       "steps": [
         {
-          "click": "main >> role=complementary >> role=button[name=\"Link\"] >> nth=1"
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
         },
         {
-          "click": "main >> role=complementary >> role=listitem >> nth=1 >> role=button[name=\"Alex\"]"
+          "click": "role=dialog >> role=button[name=\"Alex\"]"
         }
       ],
       "commands": [
-        "link_speaker"
+        "link_speaker",
+        "rename_speaker"
       ]
     },
     {
       "id": "detail.register-speaker",
       "screen": "detail",
-      "action": "Register a new person and link the speaker",
+      "action": "Name a speaker and add the name to the speaker library",
       "steps": [
         {
-          "click": "main >> role=complementary >> role=button[name=\"Link\"] >> nth=1"
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
         },
         {
-          "fill": "role=textbox[name=\"Register a new name\"]",
+          "fill": "role=dialog >> role=textbox[name=\"Name\"]",
           "value": "Sam"
         },
         {
-          "click": "role=button[name=\"Register and link\"]"
+          "click": "role=dialog >> role=button[name=\"Save\"]"
         }
       ],
       "commands": [
+        "rename_speaker",
         "add_speaker_to_library",
         "link_speaker"
       ]
@@ -799,6 +849,9 @@
       "screen": "detail",
       "action": "Change the speaker of one transcript line",
       "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
         {
           "click": "main >> li:has-text(\"QA can run\") >> role=button"
         },
@@ -816,7 +869,10 @@
       "action": "Run speaker separation again",
       "steps": [
         {
-          "click": "role=button[name=\"Redetect speakers\"]"
+          "click": "main >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Redetect speakers\"]"
         }
       ],
       "commands": [
@@ -834,6 +890,62 @@
       ],
       "commands": [
         "transcribe_recording"
+      ]
+    },
+    {
+      "id": "detail.draft-transcript",
+      "screen": "detail-draft",
+      "action": "Show the captions saved during the meeting when there is no final transcript",
+      "steps": [],
+      "commands": [],
+      "expect": [
+        "main >> text=This is a draft transcript",
+        "main >> text=Let's start with the beta release plan."
+      ]
+    },
+    {
+      "id": "detail.player-skip",
+      "screen": "detail-audio",
+      "action": "Skip forward and back 15 seconds in the bottom player",
+      "steps": [
+        {
+          "click": "role=button[name=\"Forward 15 seconds\"]"
+        },
+        {
+          "click": "role=button[name=\"Back 15 seconds\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=slider[name=\"Playback position\"]"
+      ]
+    },
+    {
+      "id": "detail.player-speed",
+      "screen": "detail-audio",
+      "action": "Change the playback speed",
+      "steps": [
+        {
+          "click": "role=button[name=/^Playback speed 1×/]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=button[name=/^Playback speed 1\\.25×/]"
+      ]
+    },
+    {
+      "id": "detail.player-play",
+      "screen": "detail-audio",
+      "action": "Play the recording from the bottom player",
+      "steps": [
+        {
+          "click": "role=button[name=\"Play\"s]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=button[name=\"Pause\"s]"
       ]
     },
     {

@@ -565,8 +565,11 @@ export function MoreMenu({
   label,
   width = 180,
   className,
+  bordered,
 }: {
   items: MoreMenuItem[];
+  /** 隣の「共有」などと並べるときの枠つきの形（32px）。 */
+  bordered?: boolean;
   /** ボタンの読み上げ名。既定は「その他」。 */
   label?: string;
   width?: number;
@@ -601,7 +604,8 @@ export function MoreMenu({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className={cx(
-          "flex h-7 w-7 items-center justify-center rounded-btn transition-colors",
+          "flex items-center justify-center transition-colors",
+          bordered ? "h-8 w-8 rounded-ctl border border-border-3 bg-surface-2" : "h-7 w-7 rounded-btn",
           open ? "bg-hover text-ink" : "text-dim hover:bg-surface-2 hover:text-body",
         )}
       >
