@@ -521,6 +521,8 @@ const ja = {
       accurateDesc: "時間はかかりますが、聞き取りが良くなることがあります。",
       liveMissing: "会議中の文字起こしに使うモデルがありません。",
       minutesGroup: "議事録",
+      translationGroup: "翻訳",
+      translation: "会議中の翻訳",
       fetch: "取得",
       savedBadge: "保存済み",
       pickerLabel: "使うモデル",

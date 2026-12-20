@@ -19,6 +19,7 @@ export function LiveTranslationPanel({
   onDownload,
   onClose,
   sourceLanguage = null,
+  supported = true,
 }: {
   translation: ReturnType<typeof useLiveTranslation>;
   target: TranslationTarget;
@@ -30,6 +31,8 @@ export function LiveTranslationPanel({
   onClose: () => void;
   /** The meeting's transcription language, fixed at start; null when unknown. */
   sourceLanguage?: TranslationTarget | null;
+  /** false: この Mac のメモリでは使えない（取得を勧めない）。 */
+  supported?: boolean;
 }) {
   const { t } = useI18n();
   const copy = t.meeting.translation;
@@ -52,7 +55,7 @@ export function LiveTranslationPanel({
     sourceLanguage !== null && sourceLanguage === target
       ? copy.sameLanguage(target === "en" ? copy.english : copy.japanese)
       : null;
-  const needsModel = !translation.enabled && model !== undefined && model.status !== "ready";
+  const needsModel = supported && !translation.enabled && model !== undefined && model.status !== "ready";
   const downloading = model?.status === "downloading";
   const modelError = downloadError ?? model?.error ?? null;
 
@@ -94,7 +97,11 @@ export function LiveTranslationPanel({
           {sameLanguage}
         </p>
       )}
-      {needsModel ? (
+      {!supported && !translation.enabled ? (
+        <p role="status" className="px-5 pt-3 text-[12px] text-muted">
+          {copy.unavailable}
+        </p>
+      ) : needsModel ? (
         <div className="p-5">
           <div className="rounded-card border border-brand/30 bg-brand/8 px-4 py-3.5">
             <div className="flex items-start gap-3">

@@ -43,6 +43,17 @@ describe("live translation panel", () => {
     expect(html).not.toContain("Retry translation");
   });
 
+  it("does not offer the model download on a Mac without enough memory", () => {
+    const html = renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>
+        <LiveTranslationPanel translation={{ ...failedView(false), enabled: false, failed: false }} target="en" setTarget={vi.fn()}
+          capturing model={model("missing")} onDownload={vi.fn(async () => {})} onClose={vi.fn()} supported={false} />
+      </I18nCtx.Provider>,
+    );
+    expect(html).toContain("at least 16 GB of RAM");
+    expect(html).not.toContain(">Download<");
+  });
+
   it("warns when the meeting is transcribed in the target language", () => {
     const html = (sourceLanguage: "ja" | "en" | null) => renderToStaticMarkup(
       <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: vi.fn() }}>

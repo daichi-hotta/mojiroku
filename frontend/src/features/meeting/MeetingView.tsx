@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useApp } from "@/lib/app";
-import { checkSystemAudioPermission } from "@/lib/tauri";
+import { checkSystemAudioPermission, liveTranslationSupported } from "@/lib/tauri";
 import { cx } from "@/lib/cx";
 import { useI18n } from "@/i18n";
 import { elapsedSeconds, formatTimestamp } from "@/lib/types";
@@ -48,6 +48,7 @@ export function MeetingView() {
     translationTarget,
     setTranslationTarget,
     meetingLanguage,
+    navigate,
   } = useApp();
   const { t } = useI18n();
   const capturing = meeting.status === "capturing";
@@ -65,7 +66,19 @@ export function MeetingView() {
   const translationModelReady = translationModel?.status === "ready";
   // パネルを開いている間に翻訳を始めるか。開いたときに立て、「翻訳を止める」で下ろす。
   // モデルを「取得」した直後にも始まるよう、パネルを開いたままの間は覚えておく。
-  const [wantTranslation, setWantTranslation] = useState(false);
+  // 前の会議で開いたまま終わったパネル（設定で覚えている）も、開いた時点で始める。
+  const [wantTranslation, setWantTranslation] = useState(getTranslationPanelOpen);
+  // この Mac のメモリで翻訳が使えるか。使えなければモデルの取得を勧めない。
+  const [translationSupported, setTranslationSupported] = useState(true);
+  useEffect(() => {
+    let active = true;
+    liveTranslationSupported()
+      .then((ok) => active && setTranslationSupported(ok))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     if (!wantTranslation || !translationOpen || !capturing || !translationModelReady) return;
     if (translation.enabled || translation.starting || translation.unavailable || translation.historyFull) return;
@@ -124,7 +137,9 @@ export function MeetingView() {
             label: t.meeting.live.stopTranslation,
             icon: <XIcon size={14} />,
             onSelect: () => {
+              // 止めたらパネルも閉じる。開いたままだと、もう一度始める手段が画面に無いため。
               setWantTranslation(false);
+              showTranslation(false);
               translation.stop();
             },
           },
@@ -249,6 +264,7 @@ export function MeetingView() {
             }}
             onClose={() => showTranslation(false)}
             sourceLanguage={meetingLanguage}
+            supported={translationSupported}
           />
         )}
       </div>
@@ -261,7 +277,8 @@ export function MeetingView() {
         cancelLabel={t.meeting.discardConfirm.keep}
         onConfirm={() => {
           setConfirmDiscard(false);
-          void discardMeeting();
+          // 会議画面に残ると許可の画面が出て、そこから次の記録を始めかねないのでホームへ戻る。
+          void discardMeeting().then(() => navigate({ view: "home" }));
         }}
         onCancel={() => setConfirmDiscard(false)}
       />
@@ -275,7 +292,7 @@ export function MeetingView() {
  * システム設定を開いたのに許可が確かめられないときは、再起動を勧める（macOS は再起動まで反映しないことが多い）。
  */
 function PermissionGate() {
-  const { startMeeting } = useApp();
+  const { startMeeting, mic, toast } = useApp();
   const { t } = useI18n();
   const copy = t.meeting.permission;
   // null = 確かめ中。許可があるのにここへ来たとき（ほかの経路から）は、開始ボタンだけを出す。
@@ -283,6 +300,16 @@ function PermissionGate() {
   const [openedSettings, setOpenedSettings] = useState(false);
   const [notYet, setNotYet] = useState(false);
   const busy = useRef(false);
+  // 許可が無い画面を出したあとだけ、戻ってきたときに自動で始める（許可済みの画面では押すまで始めない）。
+  const waitingForGrant = useRef(false);
+  const start = useCallback(async () => {
+    // マイク録音中は会議を始めない（ホームのカードと同じ）。
+    if (mic) {
+      toast(t.home.micBusy, "info");
+      return;
+    }
+    await startMeeting();
+  }, [mic, toast, t, startMeeting]);
 
   const check = useCallback(
     async (autoStart: boolean): Promise<boolean> => {
@@ -296,14 +323,19 @@ function PermissionGate() {
           /* 確かめられないときは未許可として扱う */
         }
         setGranted(ok);
-        if (ok && autoStart) await startMeeting();
-        else if (!ok && openedSettings) setNotYet(true);
+        if (ok && autoStart) {
+          waitingForGrant.current = false;
+          await start();
+        } else if (!ok) {
+          waitingForGrant.current = true;
+          if (openedSettings) setNotYet(true);
+        }
         return ok;
       } finally {
         busy.current = false;
       }
     },
-    [startMeeting, openedSettings],
+    [start, openedSettings],
   );
 
   useEffect(() => {
@@ -312,7 +344,7 @@ function PermissionGate() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    const onFocus = () => void check(true);
+    const onFocus = () => void check(waitingForGrant.current);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [check]);
@@ -333,7 +365,7 @@ function PermissionGate() {
           </span>
           <h1 className="mt-4 text-[18px] font-bold text-ink">{t.meeting.idle.title}</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-muted">{t.meeting.idle.desc}</p>
-          <Button variant="primary" className="mt-6" onClick={() => void startMeeting()}>
+          <Button variant="primary" className="mt-6" onClick={() => void start()}>
             {t.meeting.idle.start}
           </Button>
         </div>

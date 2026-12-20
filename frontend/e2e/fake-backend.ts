@@ -188,6 +188,7 @@ export function createHandlers(): Record<string, Handler> {
     clear_pending_meeting: () => null,
     // Live translation
     begin_live_translation: () => 1,
+    live_translation_supported: () => true,
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
     translate_live_line: (a) => `[translated] ${String(a.text)}`,

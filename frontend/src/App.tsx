@@ -231,8 +231,11 @@ function App() {
   });
 
   // 会議録音: 許可確認 → キャプチャ開始。画面遷移は呼び出し側に任せる（idle のときだけ開始）。
-  const startMeeting = useCallback(async (title?: string | null): Promise<MeetingStartResult> => {
+  // 許可が無くて始められなかったときの題名。許可の画面から始めたときに使う（予定はもう終わっていることがある）。
+  const deniedTitleRef = useRef<string | null>(null);
+  const startMeeting = useCallback(async (requested?: string | null): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
+    const title = requested ?? deniedTitleRef.current;
     startingRef.current = true;
     setMeetingStarting(true);
     try {
@@ -243,7 +246,10 @@ function App() {
         /* 取得失敗時は未許可として扱う */
       }
       // 許可が無ければ会議画面が手順を出す（トーストは出さない）。
-      if (!granted) return "denied";
+      if (!granted) {
+        deniedTitleRef.current = title ?? null;
+        return "denied";
+      }
       // 呼び出し側が題名を指定しなければ、進行中のカレンダー予定から解決する。
       // 「まだ進行中か」の判定は Rust（resolve_meeting_title）が持つ。ここで
       // start / end を比べると scheduler.rs の窓と二重定義になるので、比べない。
@@ -265,6 +271,7 @@ function App() {
         /* no warning is shown; recording still starts */
       }
       await startMeetingRecording();
+      deniedTitleRef.current = null;
       setMeetingLanguage(language);
       translation.reset();
       setLiveSnapshot(null);

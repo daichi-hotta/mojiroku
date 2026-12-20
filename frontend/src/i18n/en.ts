@@ -520,6 +520,8 @@ const en: Dict = {
       accurateDesc: "Slower, and may hear speech better. ",
       liveMissing: "The model for live transcription in meetings is missing.",
       minutesGroup: "Minutes",
+      translationGroup: "Translation",
+      translation: "Live translation in meetings",
       fetch: "Download",
       savedBadge: "Downloaded",
       pickerLabel: "Model",
