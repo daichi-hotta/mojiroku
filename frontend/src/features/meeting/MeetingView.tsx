@@ -292,7 +292,7 @@ export function MeetingView() {
  * システム設定を開いたのに許可が確かめられないときは、再起動を勧める（macOS は再起動まで反映しないことが多い）。
  */
 function PermissionGate() {
-  const { startMeeting, mic, toast } = useApp();
+  const { startMeeting, takeDeniedMeetingTitle, mic, toast } = useApp();
   const { t } = useI18n();
   const copy = t.meeting.permission;
   // null = 確かめ中。許可があるのにここへ来たとき（ほかの経路から）は、開始ボタンだけを出す。
@@ -308,8 +308,14 @@ function PermissionGate() {
       toast(t.home.micBusy, "info");
       return;
     }
-    await startMeeting();
-  }, [mic, toast, t, startMeeting]);
+    // ホームの予定カードから来たときは、その予定の題名で始める（許可が無いあいだに予定が終わっていることがある）。
+    await startMeeting(takeDeniedMeetingTitle());
+  }, [mic, toast, t, startMeeting, takeDeniedMeetingTitle]);
+  // 再起動するとマイク録音の途中のファイルは消える（次の起動で .spool を片づける）ので、録音中は再起動させない。
+  const restart = useCallback(() => {
+    if (mic) return;
+    relaunch().catch(() => toast(copy.restartFailed, "error"));
+  }, [mic, toast, copy]);
 
   const check = useCallback(
     async (autoStart: boolean): Promise<boolean> => {
@@ -397,9 +403,10 @@ function PermissionGate() {
             <div role="status" className="mt-5 rounded-card border border-amber/30 bg-amber/10 px-4 py-3">
               <div className="text-[13px] font-medium text-amber">{copy.notYetTitle}</div>
               <p className="mt-1 text-[12px] leading-relaxed text-muted">{copy.notYetBody}</p>
+              {mic && <p className="mt-1 text-[12px] leading-relaxed text-amber">{copy.restartMicBusy}</p>}
             </div>
             <div className="mt-4 flex gap-2">
-              <Button variant="primary" onClick={() => void relaunch()}>
+              <Button variant="primary" disabled={!!mic} onClick={restart}>
                 {copy.restart}
               </Button>
               <Button variant="secondary" onClick={openSettings}>

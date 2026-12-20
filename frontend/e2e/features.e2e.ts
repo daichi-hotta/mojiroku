@@ -51,6 +51,9 @@ test.describe("features", () => {
       for (const selector of feature.expect ?? []) {
         await expect(page.locator(selector).first()).toBeVisible();
       }
+      for (const selector of feature.absent ?? []) {
+        await expect(page.locator(selector)).toHaveCount(0);
+      }
       expect(await unhandled(page), "commands without a fake handler").toEqual([]);
     });
   }

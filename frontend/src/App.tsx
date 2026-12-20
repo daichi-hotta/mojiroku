@@ -231,11 +231,20 @@ function App() {
   });
 
   // 会議録音: 許可確認 → キャプチャ開始。画面遷移は呼び出し側に任せる（idle のときだけ開始）。
-  // 許可が無くて始められなかったときの題名。許可の画面から始めたときに使う（予定はもう終わっていることがある）。
+  // 許可が無くて始められなかったときの題名。許可の画面から始めるときだけ使う（予定はもう終わっていることがある）。
+  // 会議画面を離れたら捨てる。ほかの経路の開始には使わない。
   const deniedTitleRef = useRef<string | null>(null);
+  const takeDeniedMeetingTitle = useCallback(() => {
+    const title = deniedTitleRef.current;
+    deniedTitleRef.current = null;
+    return title;
+  }, []);
+  useEffect(() => {
+    if (route.view !== "meeting") deniedTitleRef.current = null;
+  }, [route.view]);
   const startMeeting = useCallback(async (requested?: string | null): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
-    const title = requested ?? deniedTitleRef.current;
+    const title = requested ?? null;
     startingRef.current = true;
     setMeetingStarting(true);
     try {
@@ -383,7 +392,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, takeDeniedMeetingTitle, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

@@ -16,6 +16,26 @@
       ]
     },
     {
+      "id": "meeting-translation-ready",
+      "view": "meeting",
+      "url": "/?translation=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
+      "id": "meeting-low-memory",
+      "view": "meeting",
+      "url": "/?lowmem=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
       "id": "meeting-permission",
       "view": "meeting",
       "url": "/?denied=1",
@@ -388,6 +408,9 @@
       "commands": [],
       "expect": [
         "main >> header >> role=button[name=\"More\"]"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"]"
       ]
     },
     {
@@ -410,6 +433,45 @@
       ],
       "expect": [
         "text=Translation model needed"
+      ]
+    },
+    {
+      "id": "meeting.start-translation",
+      "screen": "meeting-translation-ready",
+      "action": "Show translation when the model is ready starts translating",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        }
+      ],
+      "commands": [
+        "begin_live_translation"
+      ],
+      "expect": [
+        "role=complementary[name=\"Translation\"]"
+      ]
+    },
+    {
+      "id": "meeting.translation-unavailable",
+      "screen": "meeting-low-memory",
+      "action": "On a Mac with less than 16 GB the panel says translation is unavailable instead of offering the download",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=complementary[name=\"Translation\"] >> text=/requires at least 16 GB/"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"] >> role=button[name=\"Download\"]"
       ]
     },
     {

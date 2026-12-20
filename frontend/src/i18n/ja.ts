@@ -198,6 +198,8 @@ const ja = {
       notYetTitle: "まだ許可が確認できません",
       notYetBody: "オンにしても進まない場合は、再起動すると直ることがあります。",
       restart: "mojiroku を再起動",
+      restartMicBusy: "マイク録音を止めて保存してから再起動してください。",
+      restartFailed: "再起動できませんでした。mojiroku を終了して開き直してください。",
     },
     idle: {
       title: "会議を記録",

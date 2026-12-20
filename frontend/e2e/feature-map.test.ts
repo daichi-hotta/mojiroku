@@ -133,7 +133,7 @@ describe("feature map", () => {
   });
 
   it("gives every feature an action and something to check", () => {
-    const empty = featureMap.features.filter((f) => !f.action || (f.commands.length === 0 && !f.expect?.length));
+    const empty = featureMap.features.filter((f) => !f.action || (f.commands.length === 0 && !f.expect?.length && !f.absent?.length));
     expect(empty.map((f) => f.id)).toEqual([]);
   });
 });
