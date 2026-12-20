@@ -251,13 +251,22 @@ export function createHandlers(): Record<string, Handler> {
     set_segment_speaker: () => true,
     set_segment_new_speaker: (a) => {
       const d = find(a.recordingId);
-      // Like the core: the next number after the people already there, and 「Guest N」 in a meeting.
-      const n = (d?.speakers.filter((x) => x.id !== "self").length ?? 0) + 1;
-      const label = d?.recording.source_type === "live" ? `Guest ${n}` : `Speaker ${n}`;
-      const speaker = { id: `S${n}`, label, display_name: null };
-      d?.speakers.push(speaker);
       const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
-      if (seg) seg.speaker_id = speaker.id;
+      if (!d || !seg) throw new Error("error.segment.not_found");
+      // Like the core: a meeting's own (self) line stays with you.
+      if (seg.speaker_id === "self") throw new Error("error.segment.self_speaker");
+      // Like the core: the next number after the people already there; 「Guest N」 only when
+      // the recording has a self row or already has Guest N labels; skip ids already used.
+      const others = d.speakers.filter((x) => x.id !== "self");
+      const guests = d.speakers.some((x) => x.id === "self") || others.some((x) => x.label.startsWith("Guest "));
+      const used = new Set<string>([...d.speakers.map((x) => x.id), ...d.transcript.segments.flatMap((x) => (x.speaker_id ? [x.speaker_id] : []))]);
+      const n = others.length + 1;
+      const max = Math.max(0, ...[...used].map((id) => Number(/^S(\d+)$/.exec(id)?.[1] ?? 0)));
+      const id = used.has(`S${n}`) ? `S${max + 1}` : `S${n}`;
+      const speaker = { id, label: guests ? `Guest ${n}` : `Speaker ${n}`, display_name: null };
+      d.speakers.push(speaker);
+      seg.speaker_id = speaker.id;
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return speaker;
     },
     rename_speaker: (a) => {
