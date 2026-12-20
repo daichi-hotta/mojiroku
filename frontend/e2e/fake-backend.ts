@@ -185,7 +185,12 @@ export function createHandlers(): Record<string, Handler> {
     check_system_audio_permission: () => !new URLSearchParams(location.search).has("denied"),
     start_meeting_recording: () => null,
     cancel_meeting_recording: () => null,
-    stop_meeting_recording: () => newJob("rec-new"),
+    // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
+    // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
+    stop_meeting_recording: () => {
+      if (urlFlag("refuse")) throw "translation.history_invalid: fake";
+      return newJob("rec-new");
+    },
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,

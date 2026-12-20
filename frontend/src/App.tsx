@@ -69,6 +69,12 @@ function App() {
   const [translationTarget, setTranslationTarget] = useState<TranslationTarget>(lang);
   const [meetingLanguage, setMeetingLanguage] = useState<TranslationTarget | null>(null);
   const translation = useLiveTranslation(meeting.status === "capturing", liveSnapshot);
+  // stopMeeting の中で今の翻訳の状態を読むため（useCallback の中の translation は古いことがある）。
+  const translationNow = useRef(translation);
+  translationNow.current = translation;
+  // 止めて保存が断られて記録に戻ったとき、止める前に翻訳していたなら始め直す。
+  // 画面（パネルが開いているか、会議画面を出しているか）に関係なく App が覚えておく。
+  const [resumeTranslation, setResumeTranslation] = useState(false);
   useMeetingLiveSnapshot((snapshot) => {
     if (meetingRef.current.status === "capturing") setLiveSnapshot(snapshot);
   });
@@ -300,6 +306,7 @@ function App() {
   // 会議録音: 停止 → デュアルトラック文字起こし保存 → 詳細へ。
   const stopMeeting = useCallback(async () => {
     if (meetingRef.current.status !== "capturing") return;
+    const wasTranslating = translationNow.current.enabled || translationNow.current.starting;
     translation.stop();
     const translations = translation.completed();
     meetingRef.current = { ...meetingRef.current, status: "stopping" };
@@ -313,6 +320,7 @@ function App() {
       if (String(e).startsWith("translation.history_invalid:")) {
         meetingRef.current = { ...meetingRef.current, status: "capturing" };
         setMeeting(meetingRef.current);
+        if (wasTranslating) setResumeTranslation(true);
         toast(t.meeting.translation.saveInvalid, "error");
         navigate({ view: "meeting" });
         return;
@@ -322,6 +330,12 @@ function App() {
       navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
+
+  useEffect(() => {
+    if (!resumeTranslation || meeting.status !== "capturing") return;
+    setResumeTranslation(false);
+    translation.start(translationTarget);
+  }, [resumeTranslation, meeting.status, translation, translationTarget]);
 
   // 会議録音: 破棄（保存しない）。誤開始のやり直し用。
   const discardMeeting = useCallback(async () => {
