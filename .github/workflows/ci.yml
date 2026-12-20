@@ -33,7 +33,8 @@ permissions:
 # queue with direct pushes. Keep human dispatches and release runs independent.
 concurrency:
   group: >-
-    ci-${{ (github.event.action == 'edited' && github.event.changes.base.ref.from == '' &&
+    ci-${{ (github.run_attempt != '1' && format('retry-{0}', github.run_id)) ||
+    (github.event.action == 'edited' && github.event.changes.base.ref.from == '' &&
     !startsWith(github.head_ref, 'agent/issue-') && github.run_id) ||
     github.event.pull_request.number ||
     (github.ref == 'refs/heads/develop' &&
@@ -529,7 +530,9 @@ jobs:
           fi
           ls -l
       - name: Save the app's models
-        if: ${{ !cancelled() && steps.models-complete.outputs.complete == 'true' && github.ref == 'refs/heads/main' }}
+        if: >-
+          !cancelled() && matrix.part == 'mic' && steps.models-complete.outputs.complete == 'true' &&
+          (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
