@@ -33,17 +33,21 @@ permissions:
 # queue with direct pushes. Keep human dispatches and release runs independent.
 concurrency:
   group: >-
-    ci-${{ github.event.pull_request.number ||
+    ci-${{ (github.event.action == 'edited' && github.event.changes.base.ref.from == '' && github.run_id) ||
+    github.event.pull_request.number ||
     (github.ref == 'refs/heads/develop' &&
     (github.event_name == 'push' || github.actor == 'github-actions[bot]') && 'develop') ||
     github.run_id }}
   cancel-in-progress: >-
-    ${{ github.event_name == 'pull_request' ||
+    ${{ (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')) ||
     (github.ref == 'refs/heads/develop' &&
     (github.event_name == 'push' || github.actor == 'github-actions[bot]')) }}
 
 jobs:
   scope:
+    # Isolate metadata-only edits. Give their skipped jobs distinct names so
+    # they cannot replace required checks on a commit that is still running.
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -81,6 +85,7 @@ jobs:
           fi
 
   frontend:
+    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata frontend' || 'frontend' }}
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -107,6 +112,8 @@ jobs:
   # build with a fake Tauri backend (Issue #172). Screenshots of each screen in light and dark
   # appearance are uploaded as an artifact.
   e2e:
+    needs: scope
+    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata e2e' || 'e2e' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -138,7 +145,7 @@ jobs:
   # never runs the PR's own code. Fork PRs get a read-only token, so they are skipped.
   e2e-comment:
     needs: e2e
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ !cancelled() && needs.e2e.result != 'skipped' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -170,6 +177,7 @@ jobs:
           fi
 
   rust:
+    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata rust' || 'rust' }}
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -227,6 +235,7 @@ jobs:
   # rate over the limits below, or a summary sidecar that does not finish. Sources, licenses and
   # how the limits were chosen: eval/pipeline/README.md.
   pipeline:
+    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata pipeline' || 'pipeline' }}
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -402,7 +411,7 @@ jobs:
         with:
           name: macos-app
           path: ${{ runner.temp }}/app.tar
-          retention-days: 1
+          retention-days: 7
           overwrite: true
           if-no-files-found: error
 
@@ -533,8 +542,10 @@ jobs:
 
   # GitHub accepts skipped checks, but the issue agent requires an explicit success.
   macos:
+    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata macos' || 'macos' }}
     needs: [scope, macos-checks, macos-bundle, recordings]
-    if: always()
+    # A cancelled PR must still fail closed. Superseded develop builds can stop.
+    if: ${{ always() && needs.scope.result != 'skipped' && (github.event_name == 'pull_request' || !cancelled()) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -546,10 +557,13 @@ jobs:
           BUILD: ${{ needs.macos-bundle.result }}
           RECORDINGS: ${{ needs.recordings.result }}
         run: |
-          echo "scope=$PLAN mode=$MODE build=$BUILD recordings=$RECORDINGS"
-          [[ "$CHECKS" == "$BUILD" ]] || exit 1
-          case "$PLAN:$MODE:$BUILD:$RECORDINGS" in
-            success:full:success:success|success:build:success:skipped) ;;
-            success:none:skipped:skipped|success:browser:skipped:skipped) ;;
-            *) exit 1 ;;
+          details="scope=$PLAN mode=$MODE checks=$CHECKS bundle=$BUILD recordings=$RECORDINGS"
+          echo "$details"
+          case "$PLAN:$MODE:$CHECKS:$BUILD:$RECORDINGS" in
+            success:full:success:success:success|success:build:success:success:skipped) ;;
+            success:none:skipped:skipped:skipped|success:browser:skipped:skipped:skipped) ;;
+            *)
+              echo "::error::Unexpected macOS job results ($details)"
+              exit 1
+              ;;
           esac

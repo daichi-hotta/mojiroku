@@ -98,7 +98,7 @@ app downloads its own models on the first run from the pinned URLs in
 
 ## Run locally
 
-On a Mac with BlackHole 2ch as the default input and output (and BlackHole 16ch installed for the meeting part), after building the bundle as the `macos mic` job does
+On a Mac with BlackHole 2ch as the default input and output (and BlackHole 16ch installed for the meeting part), after building the bundle as the `macos bundle` job does
 (`APPLE_SIGNING_IDENTITY=- npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'`).
 The script writes `settings.json` in the app's data folder, so use a test account, not your own.
 
