@@ -11,7 +11,7 @@ The runner queue, Cargo cache state and model generation all vary across runs.
 
 Use the [scope table](../../eval/app/README.md) for PRs into develop. Read the merge
 diff with renames disabled so both paths count. Keep required check names and require
-a successful plan. Cancel superseded develop pushes. PRs to main, manual runs and
+a successful plan. Cancel superseded develop pushes and merge-bot dispatches. PRs to main, manual runs and
 pushes run the full suite. The separate signing workflow skips documentation and
 website-only pushes. It keeps its own release build and credentials.
 
@@ -24,7 +24,7 @@ the intermittent capture issue open.
 
 Use a hash-checked 0.5B model to exercise the minutes flow in develop PRs. Keep
 the product prompt so template changes reach the sidecar. Check the product models
-with the Japanese pipeline prompt on manual runs, weekly on the default branch
+with the Japanese pipeline prompt when the evaluator changes, on human dispatches, weekly on the default branch
 and before merging to main. These checks cover language, output and truncation.
 Reviewers still evaluate factual accuracy on real meetings.
 

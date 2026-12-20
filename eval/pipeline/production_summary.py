@@ -15,7 +15,7 @@ def check(work: Path, models: Path, sidecar: Path) -> None:
     for model in files:
         start = time.monotonic()
         result = subprocess.run(
-            [sidecar, model, prompt, "1024", "--lang", "ja", "--no-think"],
+            [sidecar, model, prompt, "--lang", "ja", "--no-think"],
             capture_output=True, check=False, timeout=900,
         )
         elapsed = time.monotonic() - start

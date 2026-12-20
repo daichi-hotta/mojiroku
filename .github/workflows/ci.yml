@@ -16,6 +16,8 @@ name: CI
 
 on:
   pull_request:
+    # Retargeting a PR to main must run the release checks on the new base.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [develop, main]
   # The agent's merge gate (#174) merges with GITHUB_TOKEN, which starts no push run, so it
@@ -27,10 +29,18 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded PR and develop builds. Keep release and manual runs independent.
+# The merge gate dispatches as github-actions[bot]. It shares the develop
+# queue with direct pushes. Keep human dispatches and release runs independent.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/develop' && 'develop') || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
+  group: >-
+    ci-${{ github.event.pull_request.number ||
+    (github.ref == 'refs/heads/develop' &&
+    (github.event_name == 'push' || github.actor == 'github-actions[bot]') && 'develop') ||
+    github.run_id }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' ||
+    (github.ref == 'refs/heads/develop' &&
+    (github.event_name == 'push' || github.actor == 'github-actions[bot]')) }}
 
 jobs:
   scope:
@@ -40,6 +50,7 @@ jobs:
       mode: ${{ steps.plan.outputs.scope }}
       native: ${{ steps.plan.outputs.native }}
       landing: ${{ steps.plan.outputs.landing }}
+      quality: ${{ steps.plan.outputs.quality }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -61,6 +72,9 @@ jobs:
             echo native=false >> "$GITHUB_OUTPUT"
           else
             echo native=true >> "$GITHUB_OUTPUT"
+          fi
+          if grep -Fxq -e eval/pipeline/production_summary.py -e crates/mojiroku-core/examples/fetch_summary_models.rs "$files"; then
+            echo quality=true >> "$GITHUB_OUTPUT"
           fi
           if grep -q '^landing/' "$files" || [[ "$BASE" == main ]]; then
             echo landing=true >> "$GITHUB_OUTPUT"
@@ -294,7 +308,9 @@ jobs:
             --max-cer-ja 0.25 --max-wer-en 0.35 \
             --work "$RUNNER_TEMP/pipeline-run"
       - name: Check production summaries before release and weekly
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
+        if: >-
+          needs.scope.outputs.quality == 'true' || github.event_name == 'schedule' || github.base_ref == 'main' ||
+          (github.event_name == 'workflow_dispatch' && github.actor != 'github-actions[bot]')
         run: |
           cargo build --release --locked -p mojiroku-core --example fetch_summary_models
           target/release/examples/fetch_summary_models "$RUNNER_TEMP/quality-models"
