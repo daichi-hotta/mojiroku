@@ -455,6 +455,32 @@
       ]
     },
     {
+      "id": "meeting.stop-translation",
+      "screen": "meeting-translation-ready",
+      "action": "Stop translating from the … menu, which also closes the panel",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Stop translating\"]"
+        }
+      ],
+      "commands": [
+        "begin_live_translation",
+        "end_live_translation"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"]"
+      ]
+    },
+    {
       "id": "meeting.translation-unavailable",
       "screen": "meeting-low-memory",
       "action": "On a Mac with less than 16 GB the panel says translation is unavailable instead of offering the download",
@@ -553,6 +579,22 @@
       ],
       "expect": [
         "role=button[name=\"Restart mojiroku\"]"
+      ]
+    },
+    {
+      "id": "meeting.permission-restart",
+      "screen": "meeting-permission",
+      "action": "Restart mojiroku when the permission is still not confirmed",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Restart mojiroku\"]"
+        }
+      ],
+      "commands": [
+        "plugin:process|restart"
       ]
     },
     {

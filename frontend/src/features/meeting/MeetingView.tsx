@@ -80,6 +80,13 @@ export function MeetingView() {
       active = false;
     };
   }, []);
+  // 止めて保存が断られて記録に戻ったとき（App.stopMeeting が翻訳を止めてから capturing に戻す）、
+  // パネルが開いたままなら翻訳を始め直す。開いたパネルで翻訳が止まったままだと、始める手段が画面に無い。
+  const prevStatus = useRef(meeting.status);
+  useEffect(() => {
+    if (prevStatus.current === "stopping" && meeting.status === "capturing" && translationOpen) setWantTranslation(true);
+    prevStatus.current = meeting.status;
+  }, [meeting.status, translationOpen]);
   useEffect(() => {
     if (!wantTranslation || !translationOpen || !capturing || !translationModelReady) return;
     if (translation.enabled || translation.starting || translation.unavailable || translation.historyFull) return;
