@@ -1192,6 +1192,37 @@
       ]
     },
     {
+      "id": "detail.rename-speaker-same-name",
+      "screen": "detail",
+      "action": "Type a library person's name with the library switch off without linking",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
+        },
+        {
+          "click": "role=dialog >> role=switch"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"]",
+          "value": "alex",
+          "press": "Enter"
+        }
+      ],
+      "commands": [
+        "rename_speaker"
+      ],
+      "expect": [
+        "main >> header >> role=button[name=\"Alex\"]"
+      ],
+      "absent": [
+        "main >> header >> role=button[name=\"SPEAKER_01\"]"
+      ],
+      "notCommands": [
+        "link_speaker",
+        "add_speaker_to_library"
+      ]
+    },
+    {
       "id": "detail.keep-speaker-link",
       "screen": "detail-linked",
       "action": "Save a linked speaker's name unchanged without unlinking it",
@@ -1212,6 +1243,30 @@
         "add_speaker_to_library",
         "link_speaker",
         "rename_speaker"
+      ]
+    },
+    {
+      "id": "detail.confirm-unchanged-name-no-link",
+      "screen": "detail",
+      "action": "Save a speaker's name unchanged without linking it to the library person of the same name",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"Alex\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> header >> role=button[name=\"Alex\"]"
+      ],
+      "absent": [
+        "role=dialog"
+      ],
+      "notCommands": [
+        "link_speaker",
+        "add_speaker_to_library"
       ]
     },
     {
