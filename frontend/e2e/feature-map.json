@@ -452,6 +452,9 @@
       ],
       "expect": [
         "role=complementary[name=\"Translation\"]"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"] >> text=/Translation paused/"
       ]
     },
     {

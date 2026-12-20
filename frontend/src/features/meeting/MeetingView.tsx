@@ -80,13 +80,26 @@ export function MeetingView() {
       active = false;
     };
   }, []);
-  // 止めて保存が断られて記録に戻ったとき（App.stopMeeting が翻訳を止めてから capturing に戻す）、
-  // パネルが開いたままなら翻訳を始め直す。開いたパネルで翻訳が止まったままだと、始める手段が画面に無い。
+  // 止めて保存が断られて記録に戻ったとき（App.stopMeeting が翻訳を止めてから capturing に戻す）、翻訳を始め直す。
+  // パネルが開いていれば開いた画面の流れで始める（止まったままだと始める手段が画面に無い）。
+  // パネルを隠して翻訳を続けていた（#196）なら、そのまま始め直す。
+  const translatingWhileCapturing = useRef(false);
+  useEffect(() => {
+    if (capturing) translatingWhileCapturing.current = translation.enabled || translation.starting;
+  }, [capturing, translation.enabled, translation.starting]);
   const prevStatus = useRef(meeting.status);
   useEffect(() => {
-    if (prevStatus.current === "stopping" && meeting.status === "capturing" && translationOpen) setWantTranslation(true);
+    const prev = prevStatus.current;
     prevStatus.current = meeting.status;
-  }, [meeting.status, translationOpen]);
+    if (prev !== "stopping" || meeting.status !== "capturing") return;
+    if (translationOpen) setWantTranslation(true);
+    else if (translatingWhileCapturing.current && translationModelReady) translation.start(translationTarget);
+  }, [meeting.status, translationOpen, translationModelReady, translation, translationTarget]);
+  // 確認を出している間に保存が始まったら（3 時間の自動停止など）確認は取り下げる。
+  // 保存が断られて記録に戻っても、確認がひとりでに出直さないようにする。
+  useEffect(() => {
+    if (!capturing) setConfirmDiscard(false);
+  }, [capturing]);
   useEffect(() => {
     if (!wantTranslation || !translationOpen || !capturing || !translationModelReady) return;
     if (translation.enabled || translation.starting || translation.unavailable || translation.historyFull) return;

@@ -190,12 +190,13 @@ export function createHandlers(): Record<string, Handler> {
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
     // Live translation
-    begin_live_translation: () => 1,
+    // Same shapes as the Rust commands, so the controller runs as it does in the app.
+    begin_live_translation: () => ({ epoch: 1, session_id: "s1", model_bytes: 5_680_000_000 }),
     // `?lowmem=1` simulates a Mac with less than 16 GB of memory.
     live_translation_supported: () => !urlFlag("lowmem"),
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
-    translate_live_line: (a) => `[translated] ${String(a.text)}`,
+    translate_live_line: (a) => ({ epoch: a.epoch, request_id: a.requestId, text: `[translated] ${String(a.text)}`, elapsed_ms: 5 }),
     list_live_translations: (a) =>
       a.id === "rec-1"
         ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
