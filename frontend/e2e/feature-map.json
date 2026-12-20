@@ -1149,6 +1149,9 @@
       "expect": [
         "main >> header >> role=button[name=\"Alex\"]"
       ],
+      "absent": [
+        "main >> header >> role=button[name=\"SPEAKER_01\"]"
+      ],
       "notCommands": [
         "link_speaker",
         "add_speaker_to_library"
