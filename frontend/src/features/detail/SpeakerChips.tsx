@@ -261,7 +261,9 @@ function NamePopover({
   // 打った名前と同じ名前の人がライブラリにいるか（大文字小文字・全角半角は区別しない）。
   const same = name && lookup === "ready" ? library.find((l) => norm(l.name) === norm(name)) : undefined;
   // 打った名前で保存するとその人とつながるときも、スイッチを見せて保存前に切れるようにする。
-  const showSwitch = canRegister || (lookup === "ready" && hasVoiceprint && edited && !!same && same.id !== linkedId);
+  // 付いている名前に手を入れていないときは出さない。そのまま保存してもつなぎも登録もしないので（下の save）。
+  // まだ名前の無い話者では、打ち始める前から出しておく。
+  const showSwitch = (edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId));
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
   const q = norm(draft.trim());
   // 候補: 打った文字を含む人（何も打っていなければ全員）。声紋で近い人を先頭に。
@@ -301,8 +303,9 @@ function NamePopover({
       onDone(speaker.display_name ?? null);
       return;
     }
-    // 名前に手を入れずに保存したときはつながない。前にスイッチを切って名前だけ合わせた話者でも、
-    // 開き直すとスイッチは入った状態に戻るので、確かめただけの保存でその人の平均に声紋が混ざってしまう。
+    // 名前に手を入れずに保存したときは、つなぎも登録もしない。前にスイッチを切って名前だけ保存した
+    // 話者でも、開き直すとスイッチは入った状態に戻るので、確かめただけの保存でライブラリに入ってしまう。
+    // ライブラリの人とつなぐには一覧から選ぶか、名前を打ち直す。
     if (same && same.id !== linkedId && toLibrary && edited) {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);
       return pick(same);
@@ -311,7 +314,7 @@ function NamePopover({
     try {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id);
       await rename(same ? same.name : name);
-      if (name && !same && toLibrary && canRegister) {
+      if (name && !same && toLibrary && canRegister && edited) {
         const id = await addSpeakerToLibrary(name);
         await linkSpeaker(recordingId, speaker.id, id, 1);
       }
