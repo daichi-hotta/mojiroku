@@ -5,13 +5,16 @@ the results in the app's SQLite database (Issue #175).
 The runner must already route audio through a loopback device (BlackHole) so that what `afplay`
 plays comes back as the default microphone input. The meeting part needs a second output device
 that does not loop back (`--meeting-output`). `--part` runs only one of the two, so CI can run
-them on two machines at once. See eval/app/README.md.
+them on two machines at once. `--crosstalk` adds the meeting crosstalk check (ADR-0050), which
+the signed build runs. See eval/app/README.md.
 """
 
 import argparse
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -22,7 +25,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "stt"))
 from check import join_clips  # noqa: E402
 from metrics import score  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from crosstalk import BLEED_DB, build_tracks  # noqa: E402
+
 DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
+# The microphone and meeting parts play the first 3 Japanese clips of the manifest. The
+# crosstalk check plays 4 as the user's voice, so the filter's minimum of 3 own-voice segments
+# (crosstalk.rs) holds even when Whisper joins two of them, and the next 2 as the other side.
+CLIPS = 3
+OWN_CLIPS, OTHER_CLIPS = 4, 2
+CROSSTALK_CLIPS = OWN_CLIPS + OTHER_CLIPS
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
 RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
 MINUTES_TAB = "議事録"  # the detail screen opens on the transcript tab until minutes exist
@@ -30,6 +42,13 @@ CREATE_MINUTES = "議事録を作成"
 NEW_RECORDING = "新しい録音"  # the sidebar button that opens Home
 START_MEETING = "オンライン会議"  # the Home card that starts a meeting recording
 STOP_AND_SAVE = "停止して保存"
+HISTORY = "履歴"  # the sidebar entry
+MIC_RECORDING = "録音中"  # the sidebar entry that leads back to a running microphone recording
+CANCEL_JOB = "やめる"  # stops a transcription on the detail screen
+CONFIRM_CANCEL = "中断する"  # asked only when the job is already running
+TRANSCRIBE = "文字起こしする"
+# The diagnostic line of crosstalk::filter_mic_track (crates/mojiroku-core/src/crosstalk.rs).
+CROSSTALK_LINE = re.compile(r"meeting crosstalk: own voice (unknown|-?[0-9.]+ dBFS), dropped (\d+) of (\d+) mic segments")
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
 # Words of the minutes progress lines (`templateModal.progress*` and `detail.*.creating` in ja.ts), printed while waiting.
@@ -223,6 +242,26 @@ class Run:
                   " see the screenshot taken after Stop")
         raise AssertionError
 
+    def start_meeting(self, first: bool) -> float:
+        """Start an online meeting from Home; return when Start was pressed."""
+        if not self.ax("press", NEW_RECORDING, 120 if first else 30):
+            self.fail(f"could not open \"{NEW_RECORDING}\"")
+        if not self.ax("press", START_MEETING, 120 if first else 60):
+            self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
+        pressed_start = time.monotonic()
+        self.screenshot("meeting-after-start")  # a failed start shows its reason only in a short toast
+        if not self.ax("wait", STOP_AND_SAVE, 60):
+            self.fail("the meeting recording did not start; see the screenshot taken after Start")
+        self.step("Start meeting recording", "ok")
+        return pressed_start
+
+    def play(self, audio: Path, seconds: float) -> None:
+        """Play a file with afplay on the current default output."""
+        try:
+            subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            self.fail(f"playing the clips failed: {error}")
+
     def meeting(self, records: list[dict], audio: Path, seconds: float, full: bool = True) -> None:
         """Play the clips as the other side of a meeting; the microphone stays silent.
 
@@ -237,23 +276,11 @@ class Run:
         args = self.args
         # Run on its own, the meeting is the first thing the app does after it starts, so the
         # buttons get the same 120 s as the Home card of the microphone part.
-        first = args.part == "meeting"
-        if not self.ax("press", NEW_RECORDING, 120 if first else 30):
-            self.fail(f"could not open \"{NEW_RECORDING}\"")
-        if not self.ax("press", START_MEETING, 120 if first else 60):
-            self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
-        pressed_start = time.monotonic()
-        self.screenshot("meeting-after-start")  # a failed start shows its reason only in a short toast
-        if not self.ax("wait", STOP_AND_SAVE, 60):
-            self.fail("the meeting recording did not start; see the screenshot taken after Start")
-        self.step("Start meeting recording", "ok")
+        pressed_start = self.start_meeting(first=args.part == "meeting")
 
         earlier = self.recording_ids()
         time.sleep(1)
-        try:
-            subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            self.fail(f"playing the clips failed: {error}")
+        self.play(audio, seconds)  # main() already routes the output to --meeting-output
         time.sleep(3)  # let the live transcript catch up with the end of the audio
         self.screenshot("meeting-live")
         if not self.ax("press", STOP_AND_SAVE, 10):
@@ -322,10 +349,14 @@ class Run:
         args = self.args
         self.work.mkdir(parents=True)
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-        records = [r for r in manifest["records"] if r["language"] == "ja"]
+        ja = [r for r in manifest["records"] if r["language"] == "ja"]
+        records = ja[:CLIPS]
         audio = self.work / "ja.wav"
         seconds = join_clips(records, args.manifest.parent, audio)
         self.step("Input", f"{len(records)} FLEURS ja clips, {seconds:.0f} s")
+        if args.crosstalk and len(ja) < CROSSTALK_CLIPS:
+            raise SystemExit(f"--crosstalk needs {CROSSTALK_CLIPS} ja clips in the manifest"
+                             f" (eval/stt/download.py --limit {CROSSTALK_CLIPS}), found {len(ja)}")
 
         # Japanese UI and a Japanese transcription hint, like a Japanese user's Settings.
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -334,14 +365,21 @@ class Run:
 
         log = (self.work / "app.log").open("wb")
         self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT)
-        if args.part != "meeting":
+        if args.part in ("all", "mic"):
             self.microphone(records, audio, seconds)
-        if args.meeting_output:
+        if args.meeting_output and args.part != "none":
             # The mic part records a short check meeting after the minutes; see meeting().
             # Keep Core Audio's route stable from before ScreenCaptureKit starts until Stop.
             self.output_device(args.meeting_output)
             try:
                 self.meeting(records, audio, seconds, full=args.part != "mic")
+            finally:
+                self.output_device(args.mic_output)
+        if args.crosstalk:
+            # The same route for its short meeting; the prepared tracks need no playback.
+            self.output_device(args.meeting_output)
+            try:
+                self.crosstalk(ja[:OWN_CLIPS], ja[OWN_CLIPS:CROSSTALK_CLIPS])
             finally:
                 self.output_device(args.mic_output)
         self.report()
@@ -355,6 +393,20 @@ class Run:
             self.fail("recording did not start")
         self.step("Start microphone recording", "ok")
         self.screenshot("recording")
+        # Leave the recording screen while it records, and come back through the sidebar.
+        if not self.ax("press", HISTORY, 30):
+            self.fail(f"could not open \"{HISTORY}\" while recording")
+        deadline = time.monotonic() + 30
+        while any(STOP_AND_SAVE in label for label in self.screen_text()):
+            if time.monotonic() > deadline:
+                self.fail(f"\"{HISTORY}\" did not leave the recording screen")
+            time.sleep(1)
+        self.screenshot("history-while-recording")
+        if not self.ax("press", MIC_RECORDING, 30):
+            self.fail(f"the sidebar showed no \"{MIC_RECORDING}\" entry while recording")
+        if not self.ax("wait", STOP_AND_SAVE, 30):
+            self.fail(f"\"{MIC_RECORDING}\" did not lead back to the recording")
+        self.step("History while recording, then back", "ok")
 
         # A local run may reuse a data folder with recordings and minutes from an earlier run.
         earlier = self.recording_ids()
@@ -391,6 +443,112 @@ class Run:
         self.step("Minutes", f"{len(summary)} characters")
         self.screenshot("minutes")
 
+    def job(self, recording_id: str) -> tuple[str, str, str | None] | None:
+        """The newest transcription job of a recording: (id, status, error)."""
+        with self.db() as db:
+            return db.execute("SELECT id, status, error FROM jobs WHERE recording_id = ? AND kind != 'title'"
+                              " ORDER BY created_at DESC LIMIT 1", (recording_id,)).fetchone()
+
+    def crosstalk(self, own: list[dict], other: list[dict]) -> None:
+        """Check that the app drops the speakers' bleed from the user's track (ADR-0050).
+
+        The runner cannot play the user's voice into the microphone alone (eval/app/crosstalk.py),
+        so a short meeting is saved, its transcription stopped, and its two tracks replaced
+        with prepared ones before 「文字起こしする」. The app then runs its own meeting
+        transcription on them, crosstalk filter included, as it does after any meeting.
+        """
+        args = self.args
+        cache = args.manifest.parent
+        mic_wav, system_wav = self.work / "crosstalk-mic.wav", self.work / "crosstalk-system.wav"
+        tracks = build_tracks([cache / r["audio"] for r in own], [cache / r["audio"] for r in other],
+                              mic_wav, system_wav)
+        self.step("Crosstalk input", f"own voice {len(own)} clips then the other side {len(other)} clips,"
+                  f" {tracks['seconds']:.0f} s, bleed {BLEED_DB:.0f} dB below on the mic")
+
+        # Any sound on the system track saves the meeting; the first clip is enough.
+        self.start_meeting(first=args.part == "none")
+        earlier = self.recording_ids()
+        time.sleep(1)
+        self.play(cache / other[0]["audio"], 60)
+        if not self.ax("press", STOP_AND_SAVE, 10):
+            self.fail(f"could not press \"{STOP_AND_SAVE}\"")
+        self.screenshot("crosstalk-after-stop")
+        recording_id = self.wait_for_row(earlier)
+
+        # Stop the transcription of what was recorded. A running job asks first.
+        if not self.ax("press", CANCEL_JOB, 120):
+            self.fail(f"no \"{CANCEL_JOB}\" on the saved meeting")
+        self.ax("press", CONFIRM_CANCEL, 10)
+        deadline = time.monotonic() + 600
+        while (job := self.job(recording_id)) is None or job[1] in ("pending", "running"):
+            if time.monotonic() > deadline:
+                self.fail(f"the transcription did not stop within 600 s of \"{CANCEL_JOB}\"")
+            time.sleep(3)
+        if job[1] != "canceled":
+            self.fail(f"the transcription ended as {job[1]} before it could be stopped")
+        recordings = DATA_DIR / "recordings"
+        for name, path in (("mic", mic_wav), ("system", system_wav)):
+            target = recordings / f"{recording_id}-{name}.wav"
+            if not target.exists():
+                self.fail(f"the meeting was saved without its {name} track ({target.name})")
+            shutil.copyfile(path, target)
+        with self.db() as db:
+            offset = db.execute("SELECT mic_offset_ms FROM recordings WHERE id = ?", (recording_id,)).fetchone()[0]
+        self.step("Replace the meeting's tracks", f"canceled job {job[0]}, mic_offset_ms {offset}")
+
+        log = self.work / "app.log"
+        log_start = log.stat().st_size
+        if not self.ax("press", TRANSCRIBE, 60):
+            self.fail(f"no \"{TRANSCRIBE}\" after the transcription was stopped")
+        deadline = time.monotonic() + args.crosstalk_transcribe_timeout
+        while (job := self.job(recording_id)) is None or job[1] != "done":
+            if self.app.poll() is not None:
+                self.fail(f"the app exited with {self.app.returncode} while transcribing")
+            if job and job[1] == "failed":
+                self.fail(f"the transcription job failed: {job[2]}")
+            if time.monotonic() > deadline:
+                self.fail(f"no finished transcript within {args.crosstalk_transcribe_timeout} s")
+            time.sleep(3)
+        self.screenshot("crosstalk-transcript")
+
+        with log.open("rb") as handle:
+            handle.seek(log_start)
+            found = CROSSTALK_LINE.findall(handle.read().decode("utf-8", errors="replace"))
+        if not found:
+            self.fail("the app printed no \"meeting crosstalk\" line: the filter did not run")
+        own_voice, dropped, total = found[-1]
+        self.step("Crosstalk filter", f"own voice {own_voice}, dropped {dropped} of {total} mic segments")
+        if own_voice == "unknown":
+            self.fail("the filter did not find the user's voice, so it dropped nothing")
+        if int(dropped) < 1:
+            self.fail("the filter dropped none of the bleed segments")
+
+        with self.db() as db:
+            segments = db.execute("SELECT start_ms, end_ms, text, speaker_id FROM segments WHERE recording_id = ?"
+                                  " ORDER BY idx", (recording_id,)).fetchall()
+        mine = [seg for seg in segments if seg[3] == SELF_SPEAKER]
+        theirs = [seg for seg in segments if seg[3] != SELF_SPEAKER]
+        (self.work / "crosstalk-transcript.txt").write_text(
+            "".join(f"{seg[0]}-{seg[1]} {seg[3]}: {seg[2].strip()}\n" for seg in segments), encoding="utf-8")
+        # merge_tracks shifts the later track by the offset; undo that to get the time in the mic
+        # file. The user's turn ends TURN_SECONDS before the other side's, so a segment of the
+        # user's that starts after it can only be bleed.
+        late = [seg for seg in mine if seg[0] - max(offset or 0, 0) >= tracks["other_start_ms"] - 1000]
+        if late:
+            self.fail(f"{len(late)} segments during the other side's turn are attributed to the user:"
+                      f" {late[0][2].strip()[:60]}")
+        for name, rows, refs in (("user", mine, own), ("other side", theirs, other)):
+            text = "".join(seg[2].strip() for seg in rows)
+            if not text:
+                self.fail(f"no transcript for the {name}")
+            result = score("".join(r["reference"] for r in refs), text, "ja")
+            self.step(f"Crosstalk transcript, {name}", f"{len(rows)} segments, CER {result['rate']:.3f}"
+                      f" (limit {args.max_cer_ja})")
+            if result["rate"] > args.max_cer_ja:
+                self.fail(f"the {name}'s CER {result['rate']:.3f} is over {args.max_cer_ja}")
+        if not {seg[3] for seg in theirs} - {None}:
+            self.fail("no segment of the other side has a speaker")
+
     def close(self) -> None:
         if self.app is not None and self.app.poll() is None:
             self.app.terminate()
@@ -417,13 +575,22 @@ def parse() -> argparse.Namespace:
                         help="output device that loops back into the default microphone")
     parser.add_argument("--meeting-output",
                         help="output device that does not reach the microphone; runs the meeting part")
-    parser.add_argument("--part", choices=("all", "mic", "meeting"), default="all",
+    parser.add_argument("--part", choices=("all", "mic", "meeting", "none"), default="all",
                         help="mic: microphone recording and minutes, then (with --meeting-output) a meeting"
                              " checked only for its live transcript; meeting: the full meeting only (needs"
-                             " --meeting-output); all: both in full, the meeting only with --meeting-output")
+                             " --meeting-output); all: both in full, the meeting only with --meeting-output;"
+                             " none: neither (with --crosstalk)")
+    parser.add_argument("--crosstalk", action="store_true",
+                        help="then check the meeting crosstalk filter on prepared tracks (needs"
+                             " --meeting-output and 6 ja clips in the manifest)")
+    parser.add_argument("--crosstalk-transcribe-timeout", type=int, default=2400)
     args = parser.parse_args()
     if args.part == "meeting" and not args.meeting_output:
         parser.error("--part meeting needs --meeting-output")
+    if args.crosstalk and not args.meeting_output:
+        parser.error("--crosstalk needs --meeting-output")
+    if args.part == "none" and not args.crosstalk:
+        parser.error("--part none runs nothing without --crosstalk")
     return args
 
 
