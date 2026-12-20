@@ -205,8 +205,26 @@ class Run:
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             self.fail(f"could not switch the audio output to {name}: {error}")
 
-    def meeting(self, records: list[dict], audio: Path, seconds: float) -> None:
+    def wait_for_row(self, earlier: set[str]) -> str:
+        """The id of the recording saved after Stop; `earlier` holds the ids that existed before."""
+        deadline = time.monotonic() + self.args.row_timeout
+        while time.monotonic() < deadline:
+            if self.app.poll() is not None:
+                self.fail(f"the app exited with {self.app.returncode} after Stop")
+            new = self.recording_ids() - earlier
+            if new:
+                return new.pop()
+            time.sleep(3)
+        self.fail(f"no recording was saved within {self.args.row_timeout} s of Stop;"
+                  " see the screenshot taken after Stop")
+        raise AssertionError
+
+    def meeting(self, records: list[dict], audio: Path, seconds: float, full: bool = True) -> None:
         """Play the clips as the other side of a meeting; the microphone stays silent.
+
+        With `full` false (the mic part in CI) it stops after the live transcript check: that
+        meeting only proves live transcription still works after an offline transcription and a
+        summary, which share the heavy-job permit with it. The meeting part checks the rest.
 
         ScreenCaptureKit records what every process plays, whatever the output device, so audio
         sent into the microphone's loopback would also reach the system track. The microphone is
@@ -242,6 +260,16 @@ class Run:
         pressed_stop = time.monotonic()
         self.screenshot("meeting-after-stop")  # catches the toast of a failed stop
         self.step("Play the clips as the other side and stop", "ok")
+
+        if not full:
+            recording_id = self.wait_for_row(earlier)
+            with self.db() as db:
+                live = [row[0] for row in db.execute(
+                    "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
+            if not "".join(text.strip() for text in live):
+                self.fail("no live transcript was saved with a meeting started after the minutes")
+            self.step("Live transcript after the minutes", f"{len(live)} lines")
+            return
 
         recording_id, segments = self.wait_for_transcript(earlier, args.meeting_transcribe_timeout)
         self.screenshot("meeting-transcript")
@@ -307,8 +335,9 @@ class Run:
         self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT)
         if args.part != "meeting":
             self.microphone(records, audio, seconds)
-        if args.part != "mic" and args.meeting_output:
-            self.meeting(records, audio, seconds)
+        if args.meeting_output:
+            # The mic part records a short check meeting after the minutes; see meeting().
+            self.meeting(records, audio, seconds, full=args.part != "mic")
         self.report()
 
     def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:
@@ -383,8 +412,9 @@ def parse() -> argparse.Namespace:
     parser.add_argument("--meeting-output",
                         help="output device that does not reach the microphone; runs the meeting part")
     parser.add_argument("--part", choices=("all", "mic", "meeting"), default="all",
-                        help="mic: microphone recording and minutes only; meeting: the meeting only"
-                             " (needs --meeting-output); all: both, the meeting only with --meeting-output")
+                        help="mic: microphone recording and minutes, then (with --meeting-output) a meeting"
+                             " checked only for its live transcript; meeting: the full meeting only (needs"
+                             " --meeting-output); all: both in full, the meeting only with --meeting-output")
     args = parser.parse_args()
     if args.part == "meeting" and not args.meeting_output:
         parser.error("--part meeting needs --meeting-output")

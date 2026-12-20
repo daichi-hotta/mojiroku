@@ -236,7 +236,8 @@ jobs:
   #
   #   checks   clippy and the tests of the whole workspace (debug build)
   #   mic      the app bundle and its signature check, then the app E2E's microphone recording
-  #            and minutes
+  #            and minutes, and a short meeting checked only for its live transcript (live
+  #            Whisper must still run after an offline transcription and a summary)
   #   meeting  the app bundle, then the app E2E's meeting recording
   #
   # Each app part builds the bundle itself: handing one bundle between jobs would put the build and
@@ -428,7 +429,8 @@ jobs:
       # Inside the job's 100 minutes, so a hung run fails here and the steps below still save the
       # models and upload the screenshots (a job timeout would cancel them).
       # run.py's own waits add up to about 40 minutes in the worst case for either part (mic:
-      # transcript 15 and minutes 20; meeting: transcript 25), plus starts, playback and screenshots.
+      # transcript 15, minutes 20 and the check meeting's save 5; meeting: transcript 25), plus
+      # starts, playback and screenshots.
       - name: App E2E (${{ matrix.part }})
         if: steps.scope.outputs.e2e == 'true'
         timeout-minutes: 55

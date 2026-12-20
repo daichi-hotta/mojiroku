@@ -15,6 +15,7 @@ the screens against a fake backend.
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
 | Check the transcript | Read `segments` from `mojiroku.db` and score it with `eval/stt/metrics.py` | Empty, or CER over 0.25 (the limit from `eval/pipeline/`) |
 | Make minutes | `axdrive` opens the 「議事録」 tab and presses 「議事録を作成」 | No `minutes` summary within 20 min, or it is empty |
+| Live transcript after the minutes (mic part) | The same meeting steps, started after the minutes; the script stops once the meeting is saved | No live transcript saved: live Whisper must still run after an offline transcription and a summary, which share the heavy-job permit with it |
 | Record a meeting (meeting part) | `axdrive` presses 「新しい録音」 in the sidebar, then the Home card 「オンライン会議」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 25 min |
 | Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, more than 15 s saved beyond the time between Start and Stop, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
@@ -103,8 +104,9 @@ python3 eval/app/run.py --app target/release/bundle/macos/mojiroku.app/Contents/
   --manifest /tmp/fleurs/fleurs-test-3.json --max-cer-ja 0.25 --meeting-output "BlackHole 16ch" --work /tmp/app-run
 ```
 
-Without `--part` the script runs the microphone part and then, with `--meeting-output`, the
-meeting in the same app. `--mic-output` names the output that loops back into the microphone (default BlackHole 2ch), and
+Without `--part` the script runs the microphone part and then, with `--meeting-output`, the full
+meeting in the same app. `--part mic` with `--meeting-output` ends with the short live-transcript
+meeting instead. `--mic-output` names the output that loops back into the microphone (default BlackHole 2ch), and
 `--row-timeout` how long Stop may take to save the recording (default 300 s).
 The meeting part (`--meeting-output`) also needs `brew install switchaudio-osx` and BlackHole 16ch.
 The terminal that runs it needs Accessibility and Microphone access in System Settings, and Screen
