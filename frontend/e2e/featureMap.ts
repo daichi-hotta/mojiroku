@@ -7,7 +7,9 @@ export type Step =
   | { select: string; value: string }
   | { emit: string; payload: unknown }
   /** Wait until the IPC command has been called, e.g. so an `emit` reaches a run in flight. */
-  | { called: string };
+  | { called: string }
+  /** Wait two animation frames, so React has rendered what the previous `emit` changed. */
+  | { settle: true };
 
 export interface Screen {
   id: string;

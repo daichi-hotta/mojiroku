@@ -1066,6 +1066,9 @@
             "total": null,
             "recording_id": "rec-2"
           }
+        },
+        {
+          "settle": true
         }
       ],
       "commands": [

@@ -18,6 +18,11 @@ async function run(page: Page, step: Step) {
     await page.locator(step.select).selectOption(step.value);
   } else if ("called" in step) {
     await expect.poll(() => calls(page), { message: `${step.called} was called` }).toContain(step.called);
+  } else if ("settle" in step) {
+    // An `emit` returns before React renders its update; `absent` would otherwise pass at once.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))),
+    );
   } else {
     await page.evaluate(({ event, payload }) => window.__e2e!.emit(event, payload), {
       event: step.emit,
