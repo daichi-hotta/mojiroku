@@ -2,7 +2,7 @@
 // ほかの画面へ移っても録音は続き、サイドバーの「録音中」からここへ戻る。停止できるのはこの画面だけ。
 // 停止 → stop_mic_recording（音声確定＋ジョブ投入で即返す） → 詳細へ（進捗は DetailView が job://update で表示）。
 // 「音声だけ保存」は録音中にも切り替えられる（停止時に渡すだけなので、裏側の録音には影響しない）。
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
 import { cancelMicRecording, stopMicRecording } from "@/lib/tauri";
@@ -12,6 +12,10 @@ import { ConfirmDialog, Toggle } from "@/components/ui";
 import { LevelWave } from "@/components/composite";
 import { MicIcon, StopIcon } from "@/components/icons";
 
+// 表示中の録音画面の数。停止の確定は押した画面のインスタンスが待つが、離れて戻ると別のインスタンスが
+// 表示されている。確定したときに移動するかは、押した画面ではなく、いずれかの録音画面が見えているかで決める（#244）。
+let visibleViews = 0;
+
 export function RecordingView() {
   const { navigate, toast, refreshRecents, mic, setMic } = useApp();
   const { t } = useI18n();
@@ -19,12 +23,12 @@ export function RecordingView() {
   // 手元の stopping は、確定して mic が空になったあと、ホームへ戻す処理が先に走らないためだけに使う。
   const [settling, setSettling] = useState(false);
   const stopping = settling || mic?.stoppedAt != null;
-  // 確定したときに、まだこの画面にいるかどうか（離れていたら、移動せずトーストで知らせる）。
-  const mounted = useRef(true);
+  // 確定したときに、録音画面にいるかどうか（離れていたら、移動せずトーストで知らせる）。
+  const onScreen = () => visibleViews > 0;
   useEffect(() => {
-    mounted.current = true;
+    visibleViews += 1;
     return () => {
-      mounted.current = false;
+      visibleViews -= 1;
     };
   }, []);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -55,12 +59,12 @@ export function RecordingView() {
       setMic(null);
       refreshRecents();
       const open = () => navigate({ view: "detail", id: res.recording_id });
-      if (mounted.current) open();
+      if (onScreen()) open();
       else toast(t.recording.saved, "success", { label: t.job.open, onClick: open });
     } catch (e) {
       setMic(null);
       toast(translateError(e, t), "error");
-      if (mounted.current) navigate({ view: "home" });
+      if (onScreen()) navigate({ view: "home" });
     }
   };
 
@@ -76,7 +80,7 @@ export function RecordingView() {
       toast(translateError(e, t), "error");
     }
     setMic(null);
-    if (mounted.current) navigate({ view: "home" });
+    if (onScreen()) navigate({ view: "home" });
   };
 
   return (

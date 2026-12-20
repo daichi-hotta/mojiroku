@@ -8,7 +8,7 @@
 // `invoke` in src/ or a known plugin call has none, and a call to an unknown command at run time
 // is recorded in `window.__e2e.unhandled`, which every Playwright test checks.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import type {
   CalendarEvent,
   Job,
@@ -179,7 +179,12 @@ export function createHandlers(): Record<string, Handler> {
     transcribe_file: () => newJob("rec-3"),
     start_mic_recording: () => null,
     cancel_mic_recording: () => null,
-    stop_mic_recording: () => newJob("rec-new"),
+    // `?slowstop=1` holds the save until the test emits `e2e://release-stop` (Issue #244), so the
+    // user can leave the recording screen and come back while Stop is still saving.
+    stop_mic_recording: () =>
+      urlFlag("slowstop")
+        ? new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))))
+        : newJob("rec-new"),
     recording_levels: () => ({ mic: 0.2, system: null }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
     check_system_audio_permission: () => !new URLSearchParams(location.search).has("denied"),
@@ -356,7 +361,7 @@ export function installFakeBackend() {
       // Real IPC serializes every result. Cloning does the same here, so the UI never holds an
       // object that a later handler mutates.
       const result = handler(args);
-      if (result instanceof Promise) return result;
+      if (result instanceof Promise) return result.then((r) => (r === undefined ? r : structuredClone(r)));
       return result === undefined ? result : structuredClone(result);
     },
     { shouldMockEvents: true },
