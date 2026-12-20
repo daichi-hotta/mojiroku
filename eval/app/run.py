@@ -76,12 +76,16 @@ class Run:
         self.work: Path = args.work
         self.shots = 0
         self.app: subprocess.Popen | None = None
-        self.rows: list[tuple[str, str, str]] = []
+        self.rows: list[tuple[str, str, str, str]] = []
         self.started = time.monotonic()
+        self.previous_step = self.started
 
     def step(self, name: str, result: str) -> None:
-        elapsed = f"{time.monotonic() - self.started:.0f} s"
-        self.rows.append((name, result, elapsed))
+        now = time.monotonic()
+        elapsed = f"{now - self.started:.0f} s"
+        duration = f"{now - self.previous_step:.0f} s"
+        self.previous_step = now
+        self.rows.append((name, result, duration, elapsed))
         print(f"[{elapsed}] {name}: {result}", flush=True)
 
     def screenshot(self, name: str) -> None:
@@ -135,7 +139,7 @@ class Run:
         raise SystemExit(1)
 
     def report(self) -> None:
-        table = ["| Step | Result | Time |", "|---|---|---|"]
+        table = ["| Step | Result | Step time | Elapsed |", "|---|---|---|---|"]
         table += ["| " + " | ".join(row) + " |" for row in self.rows]
         text = "\n".join(["### App E2E (real app, virtual audio devices)", "", *table, ""])
         print(text)
@@ -251,18 +255,12 @@ class Run:
         self.step("Start meeting recording", "ok")
         return pressed_start
 
-    def play(self, audio: Path, seconds: float, output: str | None = None) -> None:
-        """Play a file with afplay, on `output` when given (the default output stays the mic's)."""
-        if output:
-            self.output_device(output)
-            time.sleep(1)
+    def play(self, audio: Path, seconds: float) -> None:
+        """Play a file with afplay on the current default output."""
         try:
             subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             self.fail(f"playing the clips failed: {error}")
-        finally:
-            if output:
-                self.output_device(self.args.mic_output)
 
     def meeting(self, records: list[dict], audio: Path, seconds: float, full: bool = True) -> None:
         """Play the clips as the other side of a meeting; the microphone stays silent.
@@ -281,7 +279,8 @@ class Run:
         pressed_start = self.start_meeting(first=args.part == "meeting")
 
         earlier = self.recording_ids()
-        self.play(audio, seconds, args.meeting_output)
+        time.sleep(1)
+        self.play(audio, seconds)  # main() already routes the output to --meeting-output
         time.sleep(3)  # let the live transcript catch up with the end of the audio
         self.screenshot("meeting-live")
         if not self.ax("press", STOP_AND_SAVE, 10):
@@ -370,9 +369,19 @@ class Run:
             self.microphone(records, audio, seconds)
         if args.meeting_output and args.part != "none":
             # The mic part records a short check meeting after the minutes; see meeting().
-            self.meeting(records, audio, seconds, full=args.part != "mic")
+            # Keep Core Audio's route stable from before ScreenCaptureKit starts until Stop.
+            self.output_device(args.meeting_output)
+            try:
+                self.meeting(records, audio, seconds, full=args.part != "mic")
+            finally:
+                self.output_device(args.mic_output)
         if args.crosstalk:
-            self.crosstalk(ja[:OWN_CLIPS], ja[OWN_CLIPS:CROSSTALK_CLIPS])
+            # The same route for its short meeting; the prepared tracks need no playback.
+            self.output_device(args.meeting_output)
+            try:
+                self.crosstalk(ja[:OWN_CLIPS], ja[OWN_CLIPS:CROSSTALK_CLIPS])
+            finally:
+                self.output_device(args.mic_output)
         self.report()
 
     def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:
@@ -459,7 +468,8 @@ class Run:
         # Any sound on the system track saves the meeting; the first clip is enough.
         self.start_meeting(first=args.part == "none")
         earlier = self.recording_ids()
-        self.play(cache / other[0]["audio"], 60, args.meeting_output)
+        time.sleep(1)
+        self.play(cache / other[0]["audio"], 60)
         if not self.ax("press", STOP_AND_SAVE, 10):
             self.fail(f"could not press \"{STOP_AND_SAVE}\"")
         self.screenshot("crosstalk-after-stop")

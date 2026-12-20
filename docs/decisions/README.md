@@ -69,3 +69,4 @@
 - [ADR-0049](ADR-0049_Auto-merge_qualifying_agent_PRs_into_develop.md) Auto-merge qualifying agent PRs into develop
 - [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) Drop meeting mic segments that are leaked remote audio
 - [ADR-0051](ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md) Offer only Japanese or English as the transcription language
+- [ADR-0052](ADR-0052_CI_scope_and_recording_checks.md) Scope CI and share the macOS recording bundle

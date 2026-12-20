@@ -57,9 +57,11 @@ def fetch(name: str, url: str, expected: str, folder: Path) -> str | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("models", type=Path, help="models directory passed to the pipeline")
+    parser.add_argument("--summary-only", action="store_true")
     args = parser.parse_args()
     args.models.mkdir(parents=True, exist_ok=True)
     errors = [e for name, (url, expected) in MODELS.items()
+              if not args.summary_only or name.endswith(".gguf")
               if (e := fetch(name, url, expected, args.models))]
     if errors:
         raise SystemExit("\n".join(errors))

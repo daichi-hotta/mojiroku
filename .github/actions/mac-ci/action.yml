@@ -1,0 +1,50 @@
+name: Prepare macOS CI
+description: Install the app toolchains and restore the matching Cargo cache
+inputs:
+  kind:
+    description: Cargo cache for checks or bundle
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set the CI profile and preserve Tauri's target/release layout
+      shell: bash
+      run: |
+        echo CARGO_PROFILE_RELEASE_LTO=false >> "$GITHUB_ENV"
+        echo CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 >> "$GITHUB_ENV"
+    - name: Select Xcode
+      uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+      with:
+        xcode-version: latest-stable
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 20
+        cache: npm
+        cache-dependency-path: |
+          package-lock.json
+          frontend/package-lock.json
+    - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      with:
+        toolchain: 1.100.1 # same pin as the rust job
+        components: clippy
+    - name: Record the runner image version # see the rust job
+      shell: bash
+      run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+    # Keep separate caches for debug checks and the release bundle.
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      with:
+        key: image-${{ env.RUNNER_IMAGE_VERSION }}-no-lto-${{ inputs.kind }}
+        save-if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' }}
+        cache-on-failure: true
+    - name: Fetch the sherpa-onnx static library
+      shell: bash
+      run: bash scripts/ci/fetch-sherpa-onnx.sh osx-arm64
+    - name: Install
+      shell: bash
+      run: |
+        npm ci
+        npm --prefix frontend ci
+    # Tauri requires the sidecars for both compilation and bundling.
+    - name: Build sidecars
+      shell: bash
+      run: bash scripts/build-sidecar.sh

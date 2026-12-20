@@ -1,11 +1,11 @@
-# The signed half of Issue #176: on every develop push, build the .dmg the way release.yml does
+# The signed half of Issue #176: on develop pushes that can affect the app, build the .dmg the way release.yml does
 # (Developer ID signature, notarization, stapled tickets), check it as Gatekeeper will, install it
 # into /Applications and start it. A change that breaks signing then fails here, days before a
 # release, and not in release.yml after the version bump is merged into main.
 #
 # Pull requests never run this: the Apple credentials live in the `signing` environment, which
 # only develop and main may use, so a PR (even one opened by the agent, #173) cannot read them.
-# Every PR gets the ad-hoc signed bundle check in ci.yml's `macos mic` job instead.
+# Native PRs get the ad-hoc signature check in the CI bundle job.
 #
 # Three jobs build and check the .dmg, so that code a merge brings in never runs next to the
 # credentials. develop takes agent merges without a person's review (ADR-0049), so this matters.
@@ -31,6 +31,14 @@ name: Signed build
 on:
   push:
     branches: [develop]
+    paths-ignore:
+      - 'docs/**'
+      - 'landing/**'
+      - 'design/**'
+      - 'spikes/**'
+      - 'workers/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'AGENTS.md'
   # The agent's merge gate (#174) merges with GITHUB_TOKEN, which starts no push run, so it
   # starts this workflow on develop itself. A person can also run it by hand on develop or main.
   workflow_dispatch:
@@ -343,6 +351,7 @@ jobs:
         timeout-minutes: 130
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0" # see ci.yml
+          MOJIROKU_WHISPER_CPU_ONLY: "1" # likewise for Whisper, as in ci.yml
         run: |
           python3 eval/app/run.py \
             --part all --crosstalk \
