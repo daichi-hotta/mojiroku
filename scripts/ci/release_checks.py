@@ -133,7 +133,7 @@ def report(base: str, head: str) -> str:
     checks = needed(paths, packages, identity_changed)
     lines = ["### Manual pre-release checks", "",
              f"Compared {head} with {base} ({len(paths)} changed files)."
-             " The `e2e` job of the Signed build runs every other check of section 3 on the notarized app.", ""]
+             " The `app-e2e` job of the Signed build runs every other check of section 3 on the notarized app.", ""]
     if not checks:
         lines.append("None: this release can ship without a check on a real Mac.")
     for name, steps, reasons in checks:

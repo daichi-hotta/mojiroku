@@ -21,7 +21,7 @@
 #          held the credentials.
 # Two more replace most of the manual pre-release check (docs/operations/release-and-update.md,
 # section 3):
-#   e2e             the app E2E (eval/app/run.py) on that installed app, also never near the
+#   app-e2e         the app E2E (eval/app/run.py) on that installed app, also never near the
 #                   credentials.
 #   release-checks  lists what a release from this commit still needs a person on a real Mac for.
 # The .dmg is kept as a workflow artifact for 7 days and is never published.
@@ -283,7 +283,7 @@ jobs:
   # (docs/operations/release-and-update.md, section 3) except what `release-checks` lists.
   # One runner, the parts one after another: it waits for nobody, and ci.yml's three macOS parts
   # of the same push may still be running (5 concurrent macOS jobs on the free plan).
-  e2e:
+  app-e2e:
     needs: sign
     runs-on: macos-26
     timeout-minutes: 160
