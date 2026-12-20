@@ -283,6 +283,7 @@ const en: Dict = {
     clickToFixSpeaker: "Click to fix the speaker",
     playFromHere: "Play from here",
     fixSpeakerHeading: "Speaker for this line",
+    fixSpeakerToNew: "Someone else",
     speakerFixed: "Speaker corrected",
     speakerUnchanged: "Already set to that speaker",
     valueProps: {
@@ -666,6 +667,7 @@ const en: Dict = {
     "error.speaker.name_empty": "Name is empty",
     "error.speaker.unknown_for_recording": "That speaker does not exist in this recording",
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
+    "error.segment.self_speaker": "Your own lines in a meeting stay with you",
     "error.secret.unknown_key": "Unknown secret name",
     "error.job.no_audio": "The audio file for this recording was not found",
     "error.job.no_transcript": "Transcribe this recording first",

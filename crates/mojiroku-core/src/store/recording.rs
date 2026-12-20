@@ -45,6 +45,20 @@ fn replace_speakers_rows(
     Ok(())
 }
 
+/// 既存の既定ラベル（話者N/相手N と Speaker N/Guest N）から、その録音のラベルの言語を読む。
+/// 名前を付けた話者のラベルも既定のまま残るので、たいていは分かる。分からなければ None。
+fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
+    labels.iter().find_map(|l| {
+        if l.starts_with("話者") || l.starts_with("相手") {
+            Some(crate::lang::Lang::Ja)
+        } else if l.starts_with("Speaker ") || l.starts_with("Guest ") {
+            Some(crate::lang::Lang::En)
+        } else {
+            None
+        }
+    })
+}
+
 impl SqliteStore {
     /// transcribe 完了時に Recording + Transcript（+ 話者）を 1 トランザクションで保存。
     /// `speakers` は話者分離を行った場合のみ非空。各 `speaker.id` は segment.speaker_id と一致する。
@@ -250,6 +264,130 @@ impl SqliteStore {
         )?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+    ///
+    /// 新しい話者行（id はラベルと同じ番号の `S<n>`。番号は今いる人数の次から、その id が 4 つの表の
+    /// どこかで使われているか同じラベルがあれば先へ送る。ラベルは既定ラベルで、自分の行（`self`）か
+    /// 「相手N」/「Guest N」のラベルがある録音では「相手N」/「Guest N」、それ以外は「話者N」。
+    /// 言語は既存ラベルに合わせ、分からなければ `lang`。表示名なし）を作り、
+    /// 発言をその話者へ移し、既存要約を stale にする。会議の自分の発言（`self`）は動かさず、
+    /// `error.segment.self_speaker` を返す。
+    /// すべて 1 トランザクションで行い、対象の発言が無ければ何も作らない。
+    /// 作った話者を返す（UI は再取得せずに話者チップへ足す）。
+    pub fn set_segment_new_speaker(
+        &self,
+        recording_id: &str,
+        idx: u32,
+        lang: crate::lang::Lang,
+    ) -> Result<Speaker> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+
+        let current: Option<Option<String>> = tx
+            .query_row(
+                "SELECT speaker_id FROM segments WHERE recording_id = ?1 AND idx = ?2",
+                params![recording_id, idx],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(current) = current else {
+            return Err(crate::error::CoreError::Db(
+                "error.segment.not_found".to_string(),
+            ));
+        };
+        // 会議の自分（マイク）の発言は動かさない。話者の再実行は `self` の発言だけを相手の話者から外すので
+        // （`merge::reassign_meeting_speakers`）、S<n> に移したマイクの発言は相手の話者に組み込まれてしまう。
+        if current.as_deref() == Some(crate::merge::SELF_SPEAKER_ID) {
+            return Err(crate::error::CoreError::Db(
+                "error.segment.self_speaker".to_string(),
+            ));
+        }
+
+        // 話者行の無い id が発言側に残っていることもあるので、両方の表から採番する。
+        // 声紋とライブラリ紐づけの表も見る。`replace_transcript` はこれらを消さないので、
+        // そこに残る id を再利用すると、新しい話者が以前の別人の声紋と紐づけを引き継いでしまう。
+        let mut used = std::collections::HashSet::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT speaker_id FROM speakers WHERE recording_id = ?1
+                 UNION
+                 SELECT speaker_id FROM segments
+                  WHERE recording_id = ?1 AND speaker_id IS NOT NULL
+                 UNION
+                 SELECT speaker_id FROM speaker_embeddings WHERE recording_id = ?1
+                 UNION
+                 SELECT speaker_id FROM speaker_matches WHERE recording_id = ?1",
+            )?;
+            let ids = stmt.query_map(params![recording_id], |r| r.get::<_, String>(0))?;
+            for id in ids {
+                used.insert(id?);
+            }
+        }
+        // ラベルは録音の既存ラベルの言語に合わせる（ラベルはジョブの言語で固定されている。
+        // 今のアプリの言語で付けると「相手1・相手2」の隣に「Guest 3」が並ぶ）。既存ラベルから
+        // 言語が分からないときだけ `lang`（アプリの言語）を使う。
+        let labels: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT label FROM speakers WHERE recording_id = ?1 AND speaker_id <> ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![recording_id, crate::merge::SELF_SPEAKER_ID], |r| {
+                    r.get::<_, String>(0)
+                })?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let lang = labels_lang(&labels).unwrap_or(lang);
+        // 2 トラックの会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も同じ形にする
+        // （en の "Speaker N" は通常録音の既定ラベルと紛れる）。会議でも片方のトラックだけで文字起こしした
+        // ものは「話者N」なので、形は録音の種類ではなく、自分の行があるか・既存ラベルが相手N かで決める。
+        let has_self: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2)",
+            params![recording_id, crate::merge::SELF_SPEAKER_ID],
+            |r| r.get(0),
+        )?;
+        let meeting = has_self
+            || labels
+                .iter()
+                .any(|l| l.starts_with("相手") || l.starts_with("Guest "));
+        // 番号は今いる人数の次から始める。要約のプロンプトは話者を id から「話者N」と呼ぶ
+        // （`summarize::speaker_label`）ので、id とラベルは必ず同じ番号にする。その番号の id が 4 つの表の
+        // どこかで使われている（声紋・紐づけに残る id）か、同じラベルが既にあれば、次の番号へ送る。
+        let mut n = labels.len();
+        let speaker = loop {
+            let id = format!("S{}", n + 1);
+            let base = Speaker {
+                id,
+                label: crate::lang::default_speaker_label(n + 1, lang),
+                display_name: None,
+            };
+            let candidate = if meeting {
+                crate::merge::guest_speaker(base, n, lang)
+            } else {
+                base
+            };
+            if !used.contains(&candidate.id) && !labels.contains(&candidate.label) {
+                break candidate;
+            }
+            n += 1;
+        };
+
+        tx.execute(
+            "INSERT INTO speakers (recording_id, speaker_id, label, display_name)
+             VALUES (?1, ?2, ?3, NULL)",
+            params![recording_id, speaker.id, speaker.label],
+        )?;
+        tx.execute(
+            "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
+            params![recording_id, idx, speaker.id],
+        )?;
+        tx.execute(
+            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
+            params![recording_id],
+        )?;
+        tx.commit()?;
+        Ok(speaker)
     }
 
     /// 後付け（再）話者分離の結果で話者割当を差し替える（ベスト努力引き継ぎ・ADR-0024）。

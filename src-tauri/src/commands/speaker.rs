@@ -46,6 +46,24 @@ pub(crate) fn set_segment_speaker(
         .map_err(core_err)
 }
 
+/// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+///
+/// 話者の作成・発言の移動・要約の stale 化はコア側で 1 トランザクション。
+/// 既定ラベルは録音の既存ラベルの言語に合わせ、分からないときだけアプリの言語で付ける。
+/// 作った話者を返す（UI は無名のチップとして足す）。
+#[tauri::command]
+pub(crate) fn set_segment_new_speaker(
+    app: AppHandle,
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    segment_idx: u32,
+) -> Result<mojiroku_core::Speaker, String> {
+    let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
+    store
+        .set_segment_new_speaker(&recording_id, segment_idx, lang)
+        .map_err(core_err)
+}
+
 // ── 話者ライブラリ（クロス会議の声紋照合・ADR-0018） ──────────────────────────
 
 /// 端末内の登録話者一覧（名前昇順・対応づけ数つき）。

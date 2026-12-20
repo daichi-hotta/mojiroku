@@ -1289,6 +1289,28 @@
       ]
     },
     {
+      "id": "detail.segment-new-speaker",
+      "screen": "detail",
+      "action": "Give one transcript line its own new speaker",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Someone else\"]"
+        }
+      ],
+      "commands": [
+        "set_segment_new_speaker"
+      ],
+      "expect": [
+        "main >> header >> role=button[name=\"Speaker 3\"]"
+      ]
+    },
+    {
       "id": "detail.redetect-speakers",
       "screen": "detail",
       "action": "Run speaker separation again",

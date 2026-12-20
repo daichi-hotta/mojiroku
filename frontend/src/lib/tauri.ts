@@ -15,6 +15,7 @@ import type {
   SavedLiveCaption,
   SearchHit,
   Settings,
+  Speaker,
   StartJobResult,
   StartingMeeting,
   Summary,
@@ -170,6 +171,13 @@ export const setSegmentSpeaker = (
     segmentIdx,
     speakerId,
   });
+
+/**
+ * 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+ * 作られた話者（表示名なし）を返す。要約はコア側で stale になる。
+ */
+export const setSegmentNewSpeaker = (recordingId: string, segmentIdx: number) =>
+  invoke<Speaker>("set_segment_new_speaker", { recordingId, segmentIdx });
 
 /** 話者改名（null で既定ラベルに戻す）。クラスタ全体が対象。 */
 export const renameSpeaker = (

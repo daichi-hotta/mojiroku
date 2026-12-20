@@ -22,6 +22,7 @@ import {
   transcribeRecording,
   useJobUpdate,
   setSegmentSpeaker,
+  setSegmentNewSpeaker,
   summarize,
   useSummarizeProgress,
 } from "@/lib/tauri";
@@ -41,6 +42,7 @@ import {
   type SavedLiveCaption,
   type Summary,
   type Segment,
+  type Speaker,
   speakerChipStyle,
   speakerName,
   TITLE_JOB_KIND,
@@ -59,6 +61,7 @@ import {
   ArrowUpRightIcon,
   CheckIcon,
   ClockIcon,
+  PlusIcon,
   RefreshIcon,
   SearchIcon,
   SparklesIcon,
@@ -715,6 +718,36 @@ export function DetailView({ id }: { id: string }) {
               ),
             },
             // 要約はコア側で stale が立つので、こちらでも印を合わせる。
+            summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
+          }
+        : prev,
+    );
+    toast(t.composite.speakerFixed, "success");
+  };
+
+  // 「別の人にする」（Issue #226）。コアが新しい話者を作って発言を移し、要約を stale にする。
+  // 戻ってきた話者を無名のチップとして足す（名前は他の話者と同じくチップから付けられる）。
+  const fixSegmentToNewSpeaker = async (segIdx: number) => {
+    setFixingSeg(null);
+    if (!detail || detail.recording.id !== id) return;
+    let created: Speaker;
+    try {
+      created = await setSegmentNewSpeaker(id, segIdx);
+    } catch (e) {
+      toast(translateError(e, t), "error");
+      return;
+    }
+    setDetail((prev) =>
+      prev && prev.recording.id === id
+        ? {
+            ...prev,
+            speakers: [...(prev.speakers ?? []), created],
+            transcript: {
+              ...prev.transcript,
+              segments: prev.transcript.segments.map((x) =>
+                x.idx === segIdx ? { ...x, speaker_id: created.id } : x,
+              ),
+            },
             summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
           }
         : prev,
@@ -1387,6 +1420,26 @@ export function DetailView({ id }: { id: string }) {
                   {sp.id === fixingSeg.speaker_id && <CheckIcon size={13} className="shrink-0 text-brand-light" />}
                 </button>
               ))}
+              {/* その話者の発言がこの 1 行だけなら出さない。移すと発言ゼロの話者が残り、
+                  消す操作も無いので、押すたびに空のチップが増えてしまう。 */}
+              {/* 会議の自分（マイク）の発言は出さない。話者の再実行で相手の話者に組み込まれてしまう。 */}
+              {fixingSeg.speaker_id !== "self" &&
+                (fixingSeg.speaker_id === null ||
+                  (detail?.transcript.segments ?? []).some(
+                    (x) => x.idx !== fixingSeg.idx && x.speaker_id === fixingSeg.speaker_id,
+                  )) && (
+                <>
+                  <div className="mx-1 my-[5px] h-px bg-border-3" />
+                  <button
+                    type="button"
+                    onClick={() => void fixSegmentToNewSpeaker(fixingSeg.idx)}
+                    className="flex w-full items-center gap-2 rounded-ctl px-2 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover"
+                  >
+                    <PlusIcon size={13} className="shrink-0 text-muted" />
+                    <span className="min-w-0 flex-1 truncate">{t.composite.fixSpeakerToNew}</span>
+                  </button>
+                </>
+              )}
             </div>
           )}
 

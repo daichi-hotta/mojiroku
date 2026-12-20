@@ -972,6 +972,193 @@ mod tests {
     }
 
     #[test]
+    fn set_segment_new_speaker_creates_speaker_and_moves_one_segment() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!(sp.id, "S3");
+        assert_eq!(sp.label, "話者3");
+        assert!(sp.display_name.is_none());
+
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        let got: Vec<_> = d
+            .transcript
+            .segments
+            .iter()
+            .map(|x| x.speaker_id.clone())
+            .collect();
+        assert_eq!(
+            got,
+            vec![Some("S1".into()), Some("S3".into()), Some("S1".into())]
+        );
+        assert!(d
+            .speakers
+            .iter()
+            .any(|x| x.id == "S3" && x.label == "話者3"));
+        assert!(d.summaries[0].stale);
+
+        // 名前を付けられる。続けて作ると次の番号になる。ラベルはアプリの言語（ここでは en）
+        // ではなく、録音の既存ラベル（話者N）の言語に合わせる。
+        s.rename_speaker("r1", "S3", Some("佐藤")).unwrap();
+        let sp2 = s
+            .set_segment_new_speaker("r1", 0, crate::lang::Lang::En)
+            .unwrap();
+        assert_eq!((sp2.id.as_str(), sp2.label.as_str()), ("S4", "話者4"));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        let s3 = d.speakers.iter().find(|x| x.id == "S3").unwrap();
+        assert_eq!(s3.display_name.as_deref(), Some("佐藤"));
+    }
+
+    #[test]
+    fn set_segment_new_speaker_rejects_missing_segment_without_side_effects() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+
+        let e = s
+            .set_segment_new_speaker("r1", 999, crate::lang::Lang::Ja)
+            .unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.not_found"));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(d.speakers.is_empty());
+        assert!(!d.summaries[0].stale);
+
+        // 話者ゼロの録音でも S1 から作れる。既存ラベルが無いのでアプリの言語で付ける。
+        let sp = s
+            .set_segment_new_speaker("r1", 0, crate::lang::Lang::En)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S1", "Speaker 1"));
+    }
+
+    #[test]
+    fn set_segment_new_speaker_skips_ids_left_in_voiceprints_and_links() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_speaker_embeddings("r1", &[emb("S3", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.add_library_speaker("P1", "Daichi").unwrap();
+        s.link_speaker("r1", "S4", "P1", 1.0).unwrap();
+        // 文字起こし直しでは声紋と紐づけが残る。その id を再利用しない。
+        s.replace_transcript("r1", &transcript_with_speakers(), &speakers())
+            .unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        // S3 は声紋、S4 は紐づけに残っているので使わない。要約は id から「話者N」と呼ぶので、
+        // ラベルも id と同じ番号にする。
+        assert_eq!(sp.id, "S5");
+        assert_eq!(sp.label, "話者5");
+    }
+
+    #[test]
+    fn set_segment_new_speaker_labels_meeting_guests_after_existing_ones() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let mut r = rec("m1");
+        r.source_type = SourceType::Live;
+        let sps = vec![
+            Speaker {
+                id: crate::merge::SELF_SPEAKER_ID.into(),
+                label: "You".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S1".into(),
+                label: "Guest 1".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S2".into(),
+                label: "Guest 2".into(),
+                display_name: None,
+            },
+        ];
+        s.save_recording(&r, &transcript_with_speakers(), &sps)
+            .unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("m1", 1, crate::lang::Lang::En)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "Guest 3"));
+        // アプリを日本語に切り替えても、英語で文字起こしした会議のラベルは英語のまま並ぶ。
+        let sp = s
+            .set_segment_new_speaker("m1", 0, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "Guest 4"));
+    }
+
+    #[test]
+    fn set_segment_new_speaker_keeps_meeting_self_lines_and_follows_label_form() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let mut r = rec("m1");
+        r.source_type = SourceType::Live;
+        let mut t = transcript_with_speakers();
+        t.segments[0].speaker_id = Some(crate::merge::SELF_SPEAKER_ID.into());
+        let sps = vec![
+            Speaker {
+                id: crate::merge::SELF_SPEAKER_ID.into(),
+                label: "あなた".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S1".into(),
+                label: "相手1".into(),
+                display_name: None,
+            },
+        ];
+        s.save_recording(&r, &t, &sps).unwrap();
+        // 自分（マイク）の発言は移さない。話者の再実行で相手の話者に組み込まれてしまう。
+        let e = s
+            .set_segment_new_speaker("m1", 0, crate::lang::Lang::Ja)
+            .unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.self_speaker"));
+        let d = s.get_recording_detail("m1").unwrap().unwrap();
+        assert_eq!(d.speakers.len(), 2);
+
+        // システム音声だけで文字起こしした会議は「話者N」で並ぶので、新しい人も「話者N」にする。
+        let mut r2 = rec("m2");
+        r2.source_type = SourceType::Live;
+        s.save_recording(&r2, &transcript_with_speakers(), &speakers())
+            .unwrap();
+        let sp = s
+            .set_segment_new_speaker("m2", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "話者3"));
+    }
+
+    #[test]
+    fn set_segment_new_speaker_skips_a_label_already_in_use() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        // 話者分離をやり直したあとなどで、番号が飛んだラベルが残っている録音。
+        let sps = vec![
+            Speaker {
+                id: "S1".into(),
+                label: "話者1".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S2".into(),
+                label: "話者3".into(),
+                display_name: None,
+            },
+        ];
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &sps)
+            .unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        // id はラベルと同じ番号（要約は id から「話者N」と呼ぶので、チップと呼び名が揃う）。
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "話者4"));
+    }
+
+    #[test]
     fn rename_speaker_persists_and_resets() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())

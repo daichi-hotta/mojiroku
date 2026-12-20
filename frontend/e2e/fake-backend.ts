@@ -254,6 +254,28 @@ export function createHandlers(): Record<string, Handler> {
     },
     // Speakers
     set_segment_speaker: () => true,
+    set_segment_new_speaker: (a) => {
+      const d = find(a.recordingId);
+      const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
+      if (!d || !seg) throw "error.segment.not_found";
+      // Like the core: a meeting's own (self) line stays with you.
+      if (seg.speaker_id === "self") throw "error.segment.self_speaker";
+      // Like the core: the next number after the people already there; 「Guest N」 only when
+      // the recording has a self row or already has Guest N labels; id and label share the number,
+      // skipping numbers whose id or label is already used.
+      const others = d.speakers.filter((x) => x.id !== "self");
+      const guests = d.speakers.some((x) => x.id === "self") || others.some((x) => x.label.startsWith("Guest "));
+      const used = new Set<string>([...d.speakers.map((x) => x.id), ...d.transcript.segments.flatMap((x) => (x.speaker_id ? [x.speaker_id] : []))]);
+      const labels = new Set(others.map((x) => x.label));
+      const labelOf = (k: number) => (guests ? `Guest ${k}` : `Speaker ${k}`);
+      let n = others.length + 1;
+      while (used.has(`S${n}`) || labels.has(labelOf(n))) n += 1;
+      const speaker = { id: `S${n}`, label: labelOf(n), display_name: null };
+      d.speakers.push(speaker);
+      seg.speaker_id = speaker.id;
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      return speaker;
+    },
     rename_speaker: (a) => {
       const d = find(a.recordingId);
       const s = d?.speakers.find((x) => x.id === a.speakerId);
