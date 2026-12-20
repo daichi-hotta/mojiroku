@@ -45,6 +45,20 @@ fn replace_speakers_rows(
     Ok(())
 }
 
+/// 既存の既定ラベル（話者N/相手N と Speaker N/Guest N）から、その録音のラベルの言語を読む。
+/// 名前を付けた話者のラベルも既定のまま残るので、たいていは分かる。分からなければ None。
+fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
+    labels.iter().find_map(|l| {
+        if l.starts_with("話者") || l.starts_with("相手") {
+            Some(crate::lang::Lang::Ja)
+        } else if l.starts_with("Speaker ") || l.starts_with("Guest ") {
+            Some(crate::lang::Lang::En)
+        } else {
+            None
+        }
+    })
+}
+
 impl SqliteStore {
     /// transcribe 完了時に Recording + Transcript（+ 話者）を 1 トランザクションで保存。
     /// `speakers` は話者分離を行った場合のみ非空。各 `speaker.id` は segment.speaker_id と一致する。
@@ -254,8 +268,9 @@ impl SqliteStore {
 
     /// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
     ///
-    /// 新しい話者行（id は既存の `S<n>` の最大 + 1、ラベルは `lang` の既定ラベル。
-    /// 会議では既存の相手の次の「相手N」/「Guest N」。表示名なし）を作り、発言をその話者へ移し、既存要約を stale にする。
+    /// 新しい話者行（id は既存の `S<n>` の最大 + 1。ラベルは今いる人数の次の既定ラベルで、会議では
+    /// 「相手N」/「Guest N」。言語は既存ラベルに合わせ、分からなければ `lang`。表示名なし）を作り、
+    /// 発言をその話者へ移し、既存要約を stale にする。
     /// すべて 1 トランザクションで行い、対象の発言が無ければ何も作らない。
     /// 作った話者を返す（UI は再取得せずに話者チップへ足す）。
     pub fn set_segment_new_speaker(
@@ -300,26 +315,47 @@ impl SqliteStore {
                 }
             }
         }
-        let mut speaker = Speaker {
-            id: format!("S{next}"),
-            label: crate::lang::default_speaker_label(next, lang),
-            display_name: None,
+        // ラベルは録音の既存ラベルの言語に合わせる（ラベルはジョブの言語で固定されている。
+        // 今のアプリの言語で付けると「相手1・相手2」の隣に「Guest 3」が並ぶ）。既存ラベルから
+        // 言語が分からないときだけ `lang`（アプリの言語）を使う。
+        let labels: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT label FROM speakers WHERE recording_id = ?1 AND speaker_id <> ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![recording_id, crate::merge::SELF_SPEAKER_ID], |r| {
+                    r.get::<_, String>(0)
+                })?;
+            rows.collect::<std::result::Result<_, _>>()?
         };
-        // 会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も
-        // 既存の相手の次の番号にする（en の "Speaker N" は通常録音の既定ラベルと紛れる）。
+        let lang = labels_lang(&labels).unwrap_or(lang);
+        // 会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も同じ形にする
+        // （en の "Speaker N" は通常録音の既定ラベルと紛れる）。
         let source: String = tx.query_row(
             "SELECT source_type FROM recordings WHERE id = ?1",
             params![recording_id],
             |r| r.get(0),
         )?;
-        if source_type_from_str(&source) == SourceType::Live {
-            let guests: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM speakers WHERE recording_id = ?1 AND speaker_id <> ?2",
-                params![recording_id, crate::merge::SELF_SPEAKER_ID],
-                |r| r.get(0),
-            )?;
-            speaker = crate::merge::guest_speaker(speaker, guests as usize, lang);
-        }
+        let meeting = source_type_from_str(&source) == SourceType::Live;
+        // 表示の番号は id（声紋・紐づけに残る id を飛ばすので大きくなりうる）ではなく、今いる人数の次。
+        // 「話者1・話者2」の隣に「話者5」が出ると、話者3・4 が居るように見える。既存ラベルと重なれば先へ送る。
+        let mut n = labels.len();
+        let speaker = loop {
+            let base = Speaker {
+                id: format!("S{next}"),
+                label: crate::lang::default_speaker_label(n + 1, lang),
+                display_name: None,
+            };
+            let candidate = if meeting {
+                crate::merge::guest_speaker(base, n, lang)
+            } else {
+                base
+            };
+            if !labels.contains(&candidate.label) {
+                break candidate;
+            }
+            n += 1;
+        };
 
         tx.execute(
             "INSERT INTO speakers (recording_id, speaker_id, label, display_name)

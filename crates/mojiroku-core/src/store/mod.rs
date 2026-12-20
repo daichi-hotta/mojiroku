@@ -43,7 +43,7 @@ pub struct RecordingDetail {
 }
 
 /// 端末内に登録された話者（人物）。話者ライブラリ（ADR-0018）。
-/// `identified_count` は対応づけ済み（speaker_matches）の録音話者数。
+/// `identified_count` は対応づけ済み（speaker_matches）の録音の数。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LibrarySpeaker {
     pub id: String,
@@ -590,6 +590,20 @@ mod tests {
     }
 
     #[test]
+    fn speaker_library_counts_recordings_not_speakers() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("A"), &transcript(), &[]).unwrap();
+        s.save_recording(&rec("B"), &transcript(), &[]).unwrap();
+        s.add_library_speaker("P1", "X").unwrap();
+        // 話者分離で 1 人が 2 人に分かれ、両方に同じ名前をつけた録音（A）と、もう 1 件（B）。
+        s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        s.link_speaker("A", "S2", "P1", 1.0).unwrap();
+        s.link_speaker("B", "S1", "P1", 1.0).unwrap();
+        let lib = s.list_library_speakers().unwrap();
+        assert_eq!(lib[0].identified_count, 2);
+    }
+
+    #[test]
     fn speaker_library_cascade_on_recording_delete() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("A"), &transcript(), &[]).unwrap();
@@ -988,12 +1002,13 @@ mod tests {
             .any(|x| x.id == "S3" && x.label == "話者3"));
         assert!(d.summaries[0].stale);
 
-        // 名前を付けられる。続けて作ると次の番号になる。
+        // 名前を付けられる。続けて作ると次の番号になる。ラベルはアプリの言語（ここでは en）
+        // ではなく、録音の既存ラベル（話者N）の言語に合わせる。
         s.rename_speaker("r1", "S3", Some("佐藤")).unwrap();
         let sp2 = s
             .set_segment_new_speaker("r1", 0, crate::lang::Lang::En)
             .unwrap();
-        assert_eq!((sp2.id.as_str(), sp2.label.as_str()), ("S4", "Speaker 4"));
+        assert_eq!((sp2.id.as_str(), sp2.label.as_str()), ("S4", "話者4"));
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         let s3 = d.speakers.iter().find(|x| x.id == "S3").unwrap();
         assert_eq!(s3.display_name.as_deref(), Some("佐藤"));
@@ -1013,11 +1028,11 @@ mod tests {
         assert!(d.speakers.is_empty());
         assert!(!d.summaries[0].stale);
 
-        // 話者ゼロの録音でも S1 から作れる。
+        // 話者ゼロの録音でも S1 から作れる。既存ラベルが無いのでアプリの言語で付ける。
         let sp = s
-            .set_segment_new_speaker("r1", 0, crate::lang::Lang::Ja)
+            .set_segment_new_speaker("r1", 0, crate::lang::Lang::En)
             .unwrap();
-        assert_eq!(sp.id, "S1");
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S1", "Speaker 1"));
     }
 
     #[test]
@@ -1037,6 +1052,8 @@ mod tests {
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
         assert_eq!(sp.id, "S5");
+        // 表示の番号は id ではなく今いる人数の次（話者1・話者2 の隣に 話者5 を出さない）。
+        assert_eq!(sp.label, "話者3");
     }
 
     #[test]
@@ -1068,10 +1085,36 @@ mod tests {
             .set_segment_new_speaker("m1", 1, crate::lang::Lang::En)
             .unwrap();
         assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "Guest 3"));
+        // アプリを日本語に切り替えても、英語で文字起こしした会議のラベルは英語のまま並ぶ。
         let sp = s
             .set_segment_new_speaker("m1", 0, crate::lang::Lang::Ja)
             .unwrap();
-        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "相手4"));
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "Guest 4"));
+    }
+
+    #[test]
+    fn set_segment_new_speaker_skips_a_label_already_in_use() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        // 話者分離をやり直したあとなどで、番号が飛んだラベルが残っている録音。
+        let sps = vec![
+            Speaker {
+                id: "S1".into(),
+                label: "話者1".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S2".into(),
+                label: "話者3".into(),
+                display_name: None,
+            },
+        ];
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &sps)
+            .unwrap();
+
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "話者4"));
     }
 
     #[test]

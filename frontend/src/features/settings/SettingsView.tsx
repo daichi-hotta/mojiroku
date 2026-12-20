@@ -8,7 +8,7 @@ import { useApp, type SettingsSection } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
-import { byokKeyName, type Settings } from "@/lib/types";
+import { byokKeyName, effectiveTranscribeLanguage, type Settings } from "@/lib/types";
 import {
   deleteSecret,
   getSettings,
@@ -148,18 +148,12 @@ function GeneralSection() {
         />
         <SelectRow
           title={t.settings.language.transcribeLabel}
-          desc={cfg?.transcribe_language === "mixed" ? t.settings.language.mixedDesc : undefined}
-          value={
-            cfg?.transcribe_language === "ja" ||
-            cfg?.transcribe_language === "en" ||
-            cfg?.transcribe_language === "mixed"
-              ? cfg.transcribe_language
-              : "auto"
-          }
+          desc={t.settings.language.transcribeDesc}
+          // Unset follows the saved app language, or "ja" while that is unset, as Rust does
+          // (ADR-0051). Not the OS locale.
+          value={cfg ? effectiveTranscribeLanguage(cfg) : "ja"}
           onChange={(v) => patch({ transcribe_language: v as Settings["transcribe_language"] })}
           options={[
-            { value: "auto", label: t.settings.language.autoJaEn },
-            { value: "mixed", label: t.settings.language.mixed },
             { value: "ja", label: t.settings.language.names.ja },
             { value: "en", label: t.settings.language.names.en },
           ]}

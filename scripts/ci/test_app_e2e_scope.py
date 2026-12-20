@@ -17,6 +17,16 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.scope("docs/README.md", event="push"), "full")
         self.assertEqual(self.scope(event="workflow_dispatch"), "full")
 
+    def test_mixed_changes_take_the_strongest_check(self):
+        ui = "frontend/src/features/history/HistoryView.tsx"
+        export = "crates/mojiroku-core/src/export/mod.rs"
+        self.assertEqual(self.scope("docs/help.md", ui), "browser")
+        self.assertEqual(self.scope("frontend/src/index.css"), "browser")
+        self.assertEqual(self.scope(ui, export), "build")
+        self.assertEqual(self.scope(export, "frontend/src/App.tsx"), "full")
+        self.assertEqual(self.scope(ui, "frontend/src/features/meeting/MeetingView.tsx"), "full")
+        self.assertEqual(self.scope(ui, event="schedule"), "full")
+
     def test_unreadable_diff_is_full(self):
         self.assertEqual(self.scope(), "full")
         self.assertEqual(self.scope("", "  "), "full")
@@ -47,7 +57,7 @@ class DecideTest(unittest.TestCase):
     def test_files_outside_the_app_are_none(self):
         self.assertEqual(self.scope("docs/operations/release-and-update.md", "AGENTS.md"), "none")
         self.assertEqual(self.scope("landing/src/pages/index.astro", ".editorconfig"), "none")
-        self.assertEqual(self.scope(".github/workflows/agent.yml", "scripts/agent/gate.py"), "none")
+        self.assertEqual(self.scope(".github/workflows/agent.yml", "scripts/agent/gate.py"), "build")
         self.assertEqual(self.scope("eval/diarization/README.md", "eval/diarization/gt.json"), "none")
 
     def test_japanese_paths_are_matched(self):

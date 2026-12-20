@@ -90,6 +90,7 @@ pub fn run() {
             translation_history::list_live_translations,
             translation_history::list_live_captions,
             live_translation::begin_live_translation,
+            live_translation::live_translation_supported,
             live_translation::end_live_translation,
             live_translation::cancel_live_translation_request,
             live_translation::translate_live_line,

@@ -223,6 +223,15 @@ pub(crate) async fn summarize(
     let template_id2 = template_id.clone();
     let (model_path, prompt) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(std::path::PathBuf, String), String> {
+            let template = mojiroku_core::summarize::template_by_id(&template_id2, lang);
+            let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
+            // The PR harness prefetches and verifies this fixture. Keep the real
+            // template, sidecar, SQLite write and live-worker handoff under test.
+            #[cfg(feature = "ci-small-summary")]
+            if std::env::var("MOJIROKU_CI_SMALL_SUMMARY").as_deref() == Ok("1") {
+                let fixture = models_dir.join("qwen2.5-0.5b-instruct-q4_k_m.gguf");
+                return Ok((fixture, prompt));
+            }
             let dl_cb = |done: u64, total: Option<u64>| {
                 emit_progress(&app_dl, "summarize://progress", "download_llm", done, total)
             };
@@ -246,8 +255,6 @@ pub(crate) async fn summarize(
                 Some(&dl_cb),
             )
             .map_err(core_err)?;
-            let template = mojiroku_core::summarize::template_by_id(&template_id2, lang);
-            let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
             Ok((model_path, prompt))
         },
     )

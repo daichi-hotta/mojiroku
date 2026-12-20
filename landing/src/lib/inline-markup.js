@@ -37,5 +37,5 @@ function escapeHtml(s) {
 export function inlineMarkup(source) {
   return escapeHtml(source)
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/`([^`]+)`/g, '<code class="rounded bg-slate-800/70 px-1 py-0.5 text-[0.9em]">$1</code>');
+    .replace(/`([^`]+)`/g, '<code class="rounded bg-hover px-1 py-0.5 text-[0.9em]">$1</code>');
 }

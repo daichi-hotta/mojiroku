@@ -2,7 +2,7 @@
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/i18n";
 import { formatDuration } from "@/lib/types";
-import { PauseIcon, PlayIcon } from "@/components/icons";
+import { PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon } from "@/components/icons";
 
 /** 親（詳細画面）から再生を操作するためのハンドル（#110）。 */
 export interface AudioPlayerHandle {
@@ -134,7 +134,7 @@ function SourceAudioPlayer({
   const pct = durationMs > 0 ? Math.min(100, (currentMs / durationMs) * 100) : 0;
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-1.5">
       <audio
         ref={audioRef}
         src={src}
@@ -157,33 +157,34 @@ function SourceAudioPlayer({
         }}
       />
       <button
+        onClick={() => skip(-15000)}
+        aria-label={t.detail.page.back15}
+        title={`${t.detail.page.back15}（←）`}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sub transition-colors hover:bg-hover hover:text-ink"
+      >
+        <SkipBackIcon size={20} />
+      </button>
+      <button
         onClick={toggle}
         aria-label={playing ? t.detail.audio.pause : t.detail.audio.play}
         title={t.detail.audio.spaceHint}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-2 bg-surface-2 text-ink transition-colors hover:bg-hover"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-[filter] hover:brightness-110"
       >
         {playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
-      </button>
-      <button
-        onClick={() => skip(-5000)}
-        aria-label={t.detail.audio.back5}
-        title={`${t.detail.audio.back5}（←）`}
-        className="shrink-0 rounded-tag px-1.5 py-1 font-mono text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink"
-      >
-        −5
       </button>
       <button
         onClick={() => skip(15000)}
         aria-label={t.detail.audio.forward15}
         title={`${t.detail.audio.forward15}（→）`}
-        className="shrink-0 rounded-tag px-1.5 py-1 font-mono text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sub transition-colors hover:bg-hover hover:text-ink"
       >
-        +15
+        <SkipForwardIcon size={20} />
       </button>
+      <span className="ml-2 w-12 shrink-0 font-mono text-[12px] text-sub tnum">{formatDuration(currentMs)}</span>
       <div
         onClick={seekFromClick}
         onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") skip(-5000);
+          if (e.key === "ArrowLeft") skip(-15000);
           else if (e.key === "ArrowRight") skip(15000);
           else return;
           e.preventDefault();
@@ -195,27 +196,25 @@ function SourceAudioPlayer({
         aria-valuenow={Math.round(pct)}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="group relative h-2 flex-1 cursor-pointer rounded-full bg-border-2"
+        className="group relative h-1 flex-1 cursor-pointer rounded-full bg-border-3"
       >
         <div
           className="absolute inset-y-0 left-0 rounded-full bg-brand"
           style={{ width: `${pct}%` }}
         />
         <div
-          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-light opacity-0 transition-opacity group-hover:opacity-100"
+          className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-pop"
           style={{ left: `${pct}%` }}
         />
       </div>
-      <span className="shrink-0 font-mono text-[12px] text-muted tnum">
-        {formatDuration(currentMs)} / {formatDuration(durationMs)}
-      </span>
+      <span className="ml-2 shrink-0 font-mono text-[12px] text-muted tnum">{formatDuration(durationMs)}</span>
       <button
         onClick={cycleRate}
         aria-label={t.detail.audio.rate(rate)}
         title={t.detail.audio.rate(rate)}
-        className="w-12 shrink-0 rounded-tag border border-border-2 py-0.5 font-mono text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink"
+        className="ml-1 h-7 w-11 shrink-0 rounded-full border border-border-2 font-mono text-[12px] text-sub transition-colors hover:bg-hover hover:text-ink"
       >
-        {rate}×
+        {rate}x
       </button>
     </div>
   );

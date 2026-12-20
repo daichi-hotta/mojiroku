@@ -1,58 +1,226 @@
 @import "tailwindcss";
 
 /* ──────────────────────────────────────────────────────────────
-   mojiroku ランディング — ダーク Studio テーマ
-   アプリ本体（indigo / Noto Sans JP / DM Mono のダーク Studio）と統一。
-   フォントは全セルフホスト（@fontsource）。Google CDN へのホットリンクはしない
-   ＝「データは端末から出ない」という本サイトの主張と整合させるため。
-   配色は Tailwind 既定の slate / indigo / emerald を基調にする。
+   mojiroku ランディング — glound の配色（ライト）
+   2026-12 のホームページ案（Claude Design「案5」）を元にした見た目。
+   色は glound デザインシステムの役割トークン。影・グラデーション・半透明は使わない。
+   押せるものは苔緑（accent）。粘土色（highlight）は「いま起きていること」（録音中の点など）だけ。
+   フォントは全セルフホスト（@fontsource）。Google CDN へのホットリンクはしない。
    ─────────────────────────────────────────────────────────────── */
 
 @theme {
-  --font-sans: "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
   --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-logo: "Space Grotesk", "Noto Sans JP", sans-serif;
+
+  --color-paper: #f7f3ed;
+  --color-paper-subtle: #fbf6f2;
+  --color-surface: #ffffff;
+  --color-hover: #eee8e0;
+  --color-selected: #e4ddd4;
+  --color-line: #ded6cf;
+  --color-ink: #1f1d1b;
+  --color-ink-muted: #4f4c48;
+  --color-ink-faint: #a39e98;
+  --color-accent: #325a4c;
+  --color-accent-hover: #264637;
+  --color-on-accent: #f7f3ed;
+  --color-accent-subtle: #dfe9e3;
+  --color-highlight: #cf7d4c;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    /* sticky ヘッダー分のアンカーオフセット */
-    scroll-padding-top: 5rem;
+    scroll-padding-top: 2rem;
   }
   body {
-    /* 日本語の詰め組み・小書き調整 */
+    /* 日本語の詰め組み */
     font-feature-settings: "palt" 1;
     text-rendering: optimizeLegibility;
   }
-  /* 長い見出しの折り返しを綺麗に（対応ブラウザのみ） */
+  /* 見出しは文節で折り返し、行の長さをそろえる。本文は文節で折り返し、最後の行に1文字だけ残さない */
   h1, h2, h3 {
+    word-break: auto-phrase;
     text-wrap: balance;
   }
-  /* キーボード操作時の可視フォーカス（ダーク背景で視認性の高い indigo リング） */
+  p, dd, li {
+    word-break: auto-phrase;
+    text-wrap: pretty;
+  }
   a:focus-visible,
   button:focus-visible,
   summary:focus-visible {
-    outline: 2px solid #818cf8;
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
-    border-radius: 0.5rem;
+    border-radius: 0.375rem;
+  }
+}
+
+@layer components {
+  /* glound のボタン（gl-btn）。ピル型、影なし */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 2.25rem;
+    padding: 0 1rem;
+    border-radius: 9999px;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 700;
+    white-space: nowrap;
+    transition: background-color 0.15s;
+  }
+  .btn-lg {
+    height: 2.75rem;
+    padding: 0 1.5rem;
+    font-size: 0.875rem;
+  }
+  .btn-primary {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .btn-primary:hover {
+    background: var(--color-accent-hover);
+  }
+  .btn-secondary {
+    background: transparent;
+    color: var(--color-ink);
+    border: 1px solid var(--color-line);
+  }
+  .btn-secondary:hover {
+    background: var(--color-hover);
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--color-accent);
+  }
+  .btn-ghost:hover {
+    background: var(--color-hover);
+  }
+
+  .wrap {
+    max-width: 70rem;
+    margin: 0 auto;
+    padding: 0 2rem;
+  }
+  .block {
+    padding-bottom: 9rem;
+  }
+  @media (max-width: 760px) {
+    .wrap {
+      padding: 0 1.25rem;
+    }
+    .block {
+      padding-bottom: 6rem;
+    }
+  }
+
+  /* 見出しを左、中身を右に置く2段組。見出しはスクロールしても左に残る */
+  .sec {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    column-gap: 2rem;
+    row-gap: 1.5rem;
+    border-top: 1px solid var(--color-line);
+    padding-top: 2.5rem;
+  }
+  .sec > :first-child {
+    position: sticky;
+    top: 2.5rem;
+    align-self: start;
+  }
+  @media (max-width: 760px) {
+    .sec {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sec > :first-child {
+      position: static;
+    }
+  }
+
+  /* アプリ画面を切り取った絵の額。中の窓は右下にはみ出して切れる */
+  .shot {
+    background: var(--color-paper-subtle);
+    border: 1px solid var(--color-line);
+    border-radius: 1rem;
+    padding: 2.5rem 0 0 2.5rem;
+    overflow: hidden;
+    height: 25rem;
+  }
+  .shot-window {
+    width: 100%;
+    min-width: 35rem;
+    height: 100%;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-right: 0;
+    border-bottom: 0;
+    border-top-left-radius: 0.75rem;
+    overflow: hidden;
+    position: relative;
+  }
+  .shot.is-left {
+    padding: 2.5rem 2.5rem 0 0;
+    display: flex;
+    justify-content: flex-end;
+  }
+  .shot.is-left .shot-window {
+    border-left: 0;
+    border-right: 1px solid var(--color-line);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0.75rem;
+  }
+  @media (max-width: 760px) {
+    .shot {
+      height: 20rem;
+      padding: 1.5rem 0 0 1.5rem;
+    }
+    .shot.is-left {
+      padding: 1.5rem 0 0 1.5rem;
+      justify-content: flex-start;
+    }
+    .shot.is-left .shot-window {
+      border-left: 1px solid var(--color-line);
+      border-right: 0;
+      border-top-left-radius: 0.75rem;
+      border-top-right-radius: 0;
+    }
+  }
+
+  /* glound のタグ（gl-tag） */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    height: 1.5rem;
+    padding: 0 0.625rem;
+    border-radius: 9999px;
+    background: var(--color-selected);
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--color-ink);
+    white-space: nowrap;
+  }
+  .tag-outline {
+    background: transparent;
+    border: 1px solid var(--color-line);
+  }
+  /* 名前のない話者は点線 */
+  .tag-unnamed {
+    background: transparent;
+    border: 1px dashed var(--color-ink-muted);
+  }
+
+  .hit {
+    background: var(--color-accent-subtle);
+    color: var(--color-ink);
+    border-radius: 3px;
+    padding: 0 2px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-}
-
-/* スクロールで静かに現れる（IntersectionObserver。JS未対応/低速設定では即表示） */
-@media (prefers-reduced-motion: no-preference) {
-  .reveal {
-    opacity: 0;
-    transform: translateY(16px);
-    transition:
-      opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .reveal.is-visible {
-    opacity: 1;
-    transform: none;
-  }
 }

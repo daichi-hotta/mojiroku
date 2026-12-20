@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppCtx, type MeetingState, type MeetingStartResult, type Route, type ToastKind } from "@/lib/app";
+import { AppCtx, type MeetingState, type MeetingStartResult, type MicSession, type Route, type ToastAction, type ToastKind } from "@/lib/app";
 import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, useI18n, type Locale } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
@@ -23,14 +23,15 @@ import {
   type LiveSnapshot,
 } from "@/lib/tauri";
 import {
+  effectiveTranscribeLanguage,
   elapsedSeconds,
-  formatTimestamp,
+  recordingTitle,
   TITLE_JOB_KIND,
   type RecordingRow,
   type StartingMeeting,
 } from "@/lib/types";
 import { Sidebar } from "@/components/Sidebar";
-import { CheckIcon, StopIcon, VideoIcon, XIcon } from "@/components/icons";
+import { CheckIcon, VideoIcon, XIcon } from "@/components/icons";
 
 import { HomeView } from "@/features/home/HomeView";
 import { RecordingView } from "@/features/recording/RecordingView";
@@ -42,12 +43,12 @@ import { SpeakersView } from "@/features/speakers/SpeakersView";
 import { DigestView } from "@/features/digest/DigestView";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
-import { UpdateBanner } from "@/features/update/UpdateBanner";
 
 interface ToastItem {
   id: number;
   message: string;
   kind: ToastKind;
+  action?: ToastAction;
 }
 
 function App() {
@@ -62,9 +63,18 @@ function App() {
   const t = dicts[lang];
   // 会議録音はアプリ全体の状態（録音実体はバックエンドに常駐し、画面遷移で消えない）。
   const [meeting, setMeeting] = useState<MeetingState>({ status: "idle", startedAt: null, title: null });
+  // マイク録音（録音中もほかの画面へ移れるよう、画面の外で持つ）。
+  const [mic, setMic] = useState<MicSession | null>(null);
   const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
   const [translationTarget, setTranslationTarget] = useState<TranslationTarget>(lang);
+  const [meetingLanguage, setMeetingLanguage] = useState<TranslationTarget | null>(null);
   const translation = useLiveTranslation(meeting.status === "capturing", liveSnapshot);
+  // stopMeeting の中で今の翻訳の状態を読むため（useCallback の中の translation は古いことがある）。
+  const translationNow = useRef(translation);
+  translationNow.current = translation;
+  // 止めて保存が断られて記録に戻ったとき、止める前に翻訳していたなら始め直す。
+  // 画面（パネルが開いているか、会議画面を出しているか）に関係なく App が覚えておく。
+  const [resumeTranslation, setResumeTranslation] = useState(false);
   useMeetingLiveSnapshot((snapshot) => {
     if (meetingRef.current.status === "capturing") setLiveSnapshot(snapshot);
   });
@@ -73,9 +83,8 @@ function App() {
   // 開始処理は許可確認→開始の間に await を挟むので、status が capturing になる前に
   // 連打されると二重に start_meeting_recording を呼びうる。同期 ref で多重起動を防ぐ。
   const startingRef = useRef(false);
-  // 常設バーをユーザーが一時的に閉じている間 true（サイドバーの録音中ドットは残る）。
-  // 新しい会議を開始するたびに復帰させる。
-  const [barDismissed, setBarDismissed] = useState(false);
+  // 開始処理中か（画面に出す用）。この間にホームの別のカードで 2 本目の録音を始めないため。
+  const [meetingStarting, setMeetingStarting] = useState(false);
 
   // 進行中ジョブ（pending|running）を持つ録音 id の集合。サイドバー最近の処理中ドット用（ADR-0024）。
   const [activeJobIds, setActiveJobIds] = useState<Set<string>>(new Set());
@@ -165,13 +174,16 @@ function App() {
     document.getElementById("mj-main")?.scrollTo({ top: 0 });
   }, []);
 
-  const toast = useCallback((message: string, kind: ToastKind = "info") => {
+  const dropToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const toast = useCallback((message: string, kind: ToastKind = "info", action?: ToastAction) => {
     const id = ++toastSeq.current;
-    setToasts((t) => [...t, { id, message, kind }]);
-    window.setTimeout(() => {
-      setToasts((t) => t.filter((x) => x.id !== id));
-    }, 2200);
-  }, []);
+    setToasts((t) => [...t, { id, message, kind, action }]);
+    // 押せるボタンがあるときは長めに残す。
+    window.setTimeout(() => dropToast(id), action ? 6000 : 2200);
+  }, [dropToast]);
+  // 完了トーストに録音名を出すため、サイドバーの一覧を同期で引けるようにしておく。
+  const recentsRef = useRef<RecordingRow[]>([]);
+  recentsRef.current = recents;
 
   // アプリ全体の job://update 購読（ADR-0024）。完了/失敗トースト＋最近更新＋処理中ドットの増減を
   // 一手に扱う。DetailView は自分のビュー更新に専念し、トーストはここへ集約（二重通知を避ける）。
@@ -205,7 +217,17 @@ function App() {
     if (u.status === "canceled") {
       toast(t.job.canceledToast, "info");
     } else if (u.status === "done") {
-      toast(u.kind === "diarize" ? t.job.diarizeCompleted : t.job.transcribeCompleted, "success");
+      // 録音名と「開く」を出す（どの録音が終わったか分かるように）。名前が分からないときは従来の文言。
+      const row = recentsRef.current.find((r) => r.recording.id === u.recording_id);
+      const name = row ? recordingTitle(row.recording, lang) : null;
+      const message =
+        u.kind === "diarize"
+          ? name ? t.job.diarizeCompletedNamed(name) : t.job.diarizeCompleted
+          : name ? t.job.transcribeCompletedNamed(name) : t.job.transcribeCompleted;
+      toast(message, "success", {
+        label: t.job.open,
+        onClick: () => navigate({ view: "detail", id: u.recording_id }),
+      });
     } else if (u.status === "failed") {
       // 詳細画面がこのジョブを表示しているなら、そちらの赤枠（再試行つき）だけにする（#107）。
       if (!isJobShown(u.job_id)) {
@@ -215,9 +237,18 @@ function App() {
   });
 
   // 会議録音: 許可確認 → キャプチャ開始。画面遷移は呼び出し側に任せる（idle のときだけ開始）。
-  const startMeeting = useCallback(async (title?: string | null): Promise<MeetingStartResult> => {
+  // 許可が無くて始められなかったときの題名。許可の画面から始めるときだけ使う（予定はもう終わっていることがある）。
+  // 会議画面を離れたら捨てる。ほかの経路の開始には使わない。
+  const deniedTitleRef = useRef<string | null>(null);
+  const peekDeniedMeetingTitle = useCallback(() => deniedTitleRef.current, []);
+  useEffect(() => {
+    if (route.view !== "meeting") deniedTitleRef.current = null;
+  }, [route.view]);
+  const startMeeting = useCallback(async (requested?: string | null): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
+    const title = requested ?? null;
     startingRef.current = true;
+    setMeetingStarting(true);
     try {
       let granted = false;
       try {
@@ -225,8 +256,9 @@ function App() {
       } catch {
         /* 取得失敗時は未許可として扱う */
       }
+      // 許可が無ければ会議画面が手順を出す（トーストは出さない）。
       if (!granted) {
-        toast(t.app.systemAudioDenied, "error");
+        deniedTitleRef.current = title ?? null;
         return "denied";
       }
       // 呼び出し側が題名を指定しなければ、進行中のカレンダー予定から解決する。
@@ -241,7 +273,19 @@ function App() {
           /* 題名が無いだけなので録音は続ける */
         }
       }
+      // start_meeting_recording snapshots the same setting for the live worker, so read it just
+      // before. Only used to warn when it equals the translation target (#195).
+      let language: TranslationTarget | null = null;
+      try {
+        language = effectiveTranscribeLanguage(await getSettings());
+      } catch {
+        /* no warning is shown; recording still starts */
+      }
       await startMeetingRecording();
+      deniedTitleRef.current = null;
+      setMeetingLanguage(language);
+      // 翻訳先が文字起こしと同じ言語なら、もう一方にしておく（開いてすぐ同じ言語へ訳し始めないように）。
+      if (language) setTranslationTarget((cur) => (cur === language ? (language === "ja" ? "en" : "ja") : cur));
       translation.reset();
       setLiveSnapshot(null);
       setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved });
@@ -251,19 +295,20 @@ function App() {
         setPendingMeeting(null);
         void clearPendingMeeting();
       }
-      setBarDismissed(false); // 新しい会議では常設バーを復帰
       return "started";
     } catch (e) {
       toast(translateError(e, t), "error");
       return "error";
     } finally {
       startingRef.current = false;
+      setMeetingStarting(false);
     }
   }, [toast, t]);
 
   // 会議録音: 停止 → デュアルトラック文字起こし保存 → 詳細へ。
   const stopMeeting = useCallback(async () => {
     if (meetingRef.current.status !== "capturing") return;
+    const wasTranslating = translationNow.current.enabled || translationNow.current.starting;
     translation.stop();
     const translations = translation.completed();
     meetingRef.current = { ...meetingRef.current, status: "stopping" };
@@ -277,6 +322,7 @@ function App() {
       if (String(e).startsWith("translation.history_invalid:")) {
         meetingRef.current = { ...meetingRef.current, status: "capturing" };
         setMeeting(meetingRef.current);
+        if (wasTranslating) setResumeTranslation(true);
         toast(t.meeting.translation.saveInvalid, "error");
         navigate({ view: "meeting" });
         return;
@@ -287,9 +333,16 @@ function App() {
     }
   }, [toast, refreshRecents, navigate, t]);
 
+  useEffect(() => {
+    if (!resumeTranslation || meeting.status !== "capturing") return;
+    setResumeTranslation(false);
+    translation.start(translationTarget);
+  }, [resumeTranslation, meeting.status, translation, translationTarget]);
+
   // 会議録音: 破棄（保存しない）。誤開始のやり直し用。
   const discardMeeting = useCallback(async () => {
-    if (meetingRef.current.status === "idle") return;
+    // 保存が始まったあと（stopping）は捨てない。保存と取り消しが同時に走る。
+    if (meetingRef.current.status !== "capturing") return;
     translation.reset();
     setLiveSnapshot(null);
     setMeeting({ status: "idle", startedAt: null, title: null });
@@ -322,14 +375,15 @@ function App() {
     return () => clearInterval(timer);
   }, [meeting.status, meeting.startedAt, toast, stopMeeting, t]);
 
-  // プロンプトの「録音する」= 既存「記録を準備」と同じ（マイク録音開始＋予定タイトル＋話者分離 ON）。
+  // プロンプトの「この会議を記録」= マイク録音開始＋予定タイトル＋話者分離 ON。
   const recordPendingMeeting = useCallback(async () => {
     if (promptBusyRef.current || !pendingMeeting) return;
     promptBusyRef.current = true;
     const title = pendingMeeting.title;
     try {
       await startMicRecording();
-      navigate({ view: "recording", diarize: true, title });
+      setMic({ startedAt: Date.now(), diarize: true, title, recordOnly: false });
+      navigate({ view: "recording" });
       setPendingMeeting(null);
       void clearPendingMeeting();
     } catch (e) {
@@ -344,16 +398,14 @@ function App() {
     void clearPendingMeeting();
   }, []);
 
-  const recordingElsewhere =
-    meeting.status !== "idle" && route.view !== "meeting" && !barDismissed;
   // 既に録音中（会議モード or マイク録音画面）のときはプロンプトを出さない（二重録音の誘発を避ける）。
   const showMeetingPrompt =
-    !!pendingMeeting && meeting.status === "idle" && route.view !== "recording";
+    !!pendingMeeting && meeting.status === "idle" && !mic;
 
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, startMeeting, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeetingTitle, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
@@ -362,16 +414,6 @@ function App() {
         </main>
       </div>
 
-      {/* 会議録音中に別画面へ移ったときの常設インジケータ（戻る/停止の導線） */}
-      {recordingElsewhere && (
-        <MeetingBar
-          startedAt={meeting.startedAt}
-          stopping={meeting.status === "stopping"}
-          onReturn={() => navigate({ view: "meeting" })}
-          onStop={() => void stopMeeting()}
-          onDismiss={() => setBarDismissed(true)}
-        />
-      )}
 
       {/* 会議開始の自動録音プロンプト（ADR-0026）。通知の受け皿＝クリックで録音開始。 */}
       {showMeetingPrompt && pendingMeeting && (
@@ -381,9 +423,6 @@ function App() {
           onDismiss={dismissPendingMeeting}
         />
       )}
-
-      {/* アップデート通知（起動時チェック → あればフロート表示） */}
-      <UpdateBanner />
 
       {/* トースト */}
       <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
@@ -401,7 +440,18 @@ function App() {
           >
             {t.kind === "success" && <CheckIcon size={15} className="text-green" />}
             {t.kind === "error" && <XIcon size={15} className="text-red-light" />}
-            {t.message}
+            <span className={cx(t.kind === "success" && "text-body")}>{t.message}</span>
+            {t.action && (
+              <button
+                onClick={() => {
+                  t.action!.onClick();
+                  dropToast(t.id);
+                }}
+                className="pointer-events-auto ml-2 rounded-md border border-green/40 px-2 py-0.5 text-[12px] text-green-light transition-colors hover:bg-green/10"
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -410,70 +460,9 @@ function App() {
   );
 }
 
-/** 会議録音中に別画面へ移ったときの常設バー（上端中央フロート）。経過時間 + 戻る/停止。 */
-function MeetingBar({
-  startedAt,
-  stopping,
-  onReturn,
-  onStop,
-  onDismiss,
-}: {
-  startedAt: number | null;
-  stopping: boolean;
-  onReturn: () => void;
-  onStop: () => void;
-  onDismiss: () => void;
-}) {
-  const { t } = useI18n();
-  const [elapsed, setElapsed] = useState(() => elapsedSeconds(startedAt, Date.now()));
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setElapsed(elapsedSeconds(startedAt, Date.now()));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [startedAt]);
-
-  return (
-    <div className="pointer-events-none fixed left-1/2 top-4 z-[55] flex -translate-x-1/2">
-      <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-border-3 bg-surface/95 py-2 pl-3.5 pr-2 shadow-pop backdrop-blur">
-        <span className="flex items-center gap-2 text-[13px] text-body">
-          <span className="h-2 w-2 animate-mjpulse rounded-full bg-red ring-[3px] ring-red/20" />
-          {t.app.meetingBar.recording}
-          <span className="font-mono text-ink tnum">{formatTimestamp(elapsed * 1000)}</span>
-        </span>
-        <button
-          onClick={onReturn}
-          className="inline-flex items-center gap-1.5 rounded-full border border-border-2 bg-surface-2 px-3 py-1.5 text-[12px] text-body transition-colors hover:bg-hover"
-        >
-          <VideoIcon size={14} className="text-brand-light" />
-          {t.app.meetingBar.backToMeeting}
-        </button>
-        <button
-          onClick={onStop}
-          disabled={stopping}
-          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium bg-danger text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-60"
-        >
-          <StopIcon size={13} />
-          {stopping ? t.app.meetingBar.saving : t.app.meetingBar.stopAndSave}
-        </button>
-        {/* 一時的に閉じる（録音は継続。サイドバーの録音中ドットで気づける）。 */}
-        <button
-          onClick={onDismiss}
-          disabled={stopping}
-          aria-label={t.app.meetingBar.dismiss}
-          title={t.app.meetingBar.dismissHint}
-          className="flex h-6 w-6 items-center justify-center rounded-full text-dim transition-colors hover:bg-hover hover:text-body disabled:opacity-40"
-        >
-          <XIcon size={14} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * 会議開始の自動録音プロンプト（ADR-0026）。予定開始時にフロート表示し、
- * 「録音する」で既存の「記録を準備」フローに入る。通知（バナー）と同じ受け皿を UI 側にも置く。
+ * 「この会議を記録」で予定名をタイトルにして会議の記録を始める。通知（バナー）と同じ受け皿を UI 側にも置く。
  */
 function MeetingStartPrompt({
   title,
@@ -508,7 +497,7 @@ function MeetingStartPrompt({
           </button>
           <button
             onClick={onRecord}
-            className="inline-flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-[12px] font-medium bg-danger text-on-brand transition-[filter] hover:brightness-110"
+            className="bg-brand-gradient inline-flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-[12px] font-medium text-white transition-[filter] hover:brightness-110"
           >
             <VideoIcon size={13} />
             {t.app.meetingStartPrompt.record}
@@ -524,13 +513,7 @@ function Router({ route }: { route: Route }) {
     case "home":
       return <HomeView />;
     case "recording":
-      return (
-        <RecordingView
-          diarize={route.diarize ?? false}
-          title={route.title}
-          recordOnly={route.recordOnly ?? false}
-        />
-      );
+      return <RecordingView />;
     case "history":
       return <HistoryView />;
     case "detail":

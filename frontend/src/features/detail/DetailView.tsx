@@ -1,9 +1,10 @@
-// 録音の詳細（Studio 04 + 06 + 10 + 11）。最も大きいビュー。
-// 中央メイン（AI議事録 + 文字起こし/チャプター）+ 右ペイン 222px（話者 + MCP）。
+// 録音の詳細。最も大きいビュー。右の列は無く、見出し・本文・再生バーが同じ 720px の列に並ぶ。
+// 見出し（題・日時・尺・話者チップ・共有・…）→ タブ（議事録／文字起こし／翻訳）→ 下に固定した再生バー。
 // 左サイドバーは App が描く。実機能: 取得 / 話者改名 / 話者訂正（発言単位）/ 要約生成 / 共有。
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
+import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
@@ -14,50 +15,63 @@ import {
   getRecording,
   getSettings,
   listJobs,
+  listLiveCaptions,
+  listLiveTranslations,
   recordingAudioSrc,
   renameRecording,
   transcribeRecording,
   useJobUpdate,
   setSegmentSpeaker,
   setSegmentNewSpeaker,
+  summarize,
+  useSummarizeProgress,
 } from "@/lib/tauri";
 import { MOCK_PREVIEW } from "@/lib/mockData";
-import { translateError, useI18n } from "@/i18n";
+import { dicts, translateError, useI18n } from "@/i18n";
 import {
-  formatDateTime,
+  formatClockTime,
+  formatDateWeekday,
+  formatDurationHuman,
   recordingTitle,
   segmentAt,
   formatDuration,
   type Job,
+  type Progress,
+  type Settings,
   type RecordingDetail,
+  type SavedLiveCaption,
   type Summary,
   type Segment,
   type Speaker,
-  formatTimestamp,
   speakerChipStyle,
   speakerName,
   TITLE_JOB_KIND,
 } from "@/lib/types";
-import { ConfirmDialog, MenuItem, Modal, ModalHeader, Spinner, Toggle } from "@/components/ui";
-import { EmptyState, PreviewTag, TranscriptList, Waveform } from "@/components/composite";
+import type { SavedLiveTranslation } from "@/lib/liveTranslation";
 import {
+  ConfirmDialog,
+  MoreMenu,
+  Spinner,
+  Toggle,
+  type MoreMenuItem,
+} from "@/components/ui";
+import { EmptyState, PreviewTag, TranscriptList } from "@/components/composite";
+import {
+  AlertIcon,
   ArrowUpRightIcon,
-  BotIcon,
   CheckIcon,
-  PencilIcon,
-  PlayIcon,
+  ClockIcon,
+  PlusIcon,
   RefreshIcon,
   SearchIcon,
   SparklesIcon,
-  TrashIcon,
   XIcon,
 } from "@/components/icons";
-import { SpeakerPanel } from "./SpeakerPanel";
+import { SpeakerChips } from "./SpeakerChips";
 import { SharePopover } from "./SharePopover";
 import { TemplateModal } from "./TemplateModal";
 import { AskDrawer } from "./AskDrawer";
-import { SavedLiveTranscript } from "./SavedLiveTranscript";
-import { SavedTranslations } from "./SavedTranslations";
+import { SavedTranslationRows } from "./SavedTranslations";
 import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
 import { Markdown } from "@/lib/markdown";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
@@ -168,7 +182,7 @@ export function DetailView({ id }: { id: string }) {
   // スペースキーで再生 / 一時停止。入力欄・ダイアログ・ふつうのボタンの中では奪わない
   // （ボタンはスペースで押すのが標準の操作）。ただし時刻ボタン（data-seek）に選択が残っているときは
   // 再生の切り替えにする。押したあと選択がそこに残るので、奪わないと同じ位置へ飛び直してしまう。
-  // ←/→ は 5 秒戻る / 15 秒進む（再生バーのボタンと同じ）。⌘F は文字起こし内検索。
+  // ←/→ は 15 秒戻る / 15 秒進む（再生バーのボタンと同じ）。⌘F は文字起こし内検索。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -186,7 +200,7 @@ export function DetailView({ id }: { id: string }) {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         if (typing || el?.closest("[role=slider]")) return;
         e.preventDefault();
-        playerRef.current?.skip(e.key === "ArrowLeft" ? -5000 : 15000);
+        playerRef.current?.skip(e.key === "ArrowLeft" ? -15000 : 15000);
         return;
       }
       if (e.code !== "Space") return;
@@ -199,9 +213,35 @@ export function DetailView({ id }: { id: string }) {
   }, [audioSrc]);
 
 
-  const [tab, setTab] = useState<"transcript" | "live" | "chapters" | "translations">("transcript");
+  const [tab, setTab] = useState<"minutes" | "transcript" | "chapters" | "translations">("transcript");
+  // 会議の保存済みライブ文字起こし・ライブ翻訳（ADR-0048 / ADR-0037）。翻訳タブと、最終の文字起こしが
+  // 無いときの仮表示に使う。
+  const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
+  const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
+  // 保存したライブ文字起こし・翻訳が読めなかったとき（無いのと区別して文字起こしタブに出す）。
+  const [liveLoadFailed, setLiveLoadFailed] = useState(false);
+  const [translationLoadFailed, setTranslationLoadFailed] = useState(false);
   const [translateOn, setTranslateOn] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  // その場での作成・作り直し（ローカルのときだけ。確認ダイアログは出さない）。
+  const [generating, setGenerating] = useState<string | null>(null);
+  const [genProgress, setGenProgress] = useState<Progress | null>(null);
+  // その場での作成が失敗したとき、議事録タブの中に残す（トーストはすぐ消えるため）。
+  const [genError, setGenError] = useState<string | null>(null);
+  // App は録音ごとに key={id} でこの画面を作り直すので、id は 1 つの画面の中で変わらない。
+  // 作っている途中で離れて戻っても続きを見られるように、生成は inflightSummaries に持つ。
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    const close = markDetailOpen(id);
+    return () => {
+      alive.current = false;
+      close();
+    };
+  }, [id]);
+  useSummarizeProgress((p) => setGenProgress(p));
+  // 先に始めた生成が終わったら描き直す（順番待ちの表示を外すため）。
+  const oldestInflight = useSyncExternalStore(subscribeInflight, () => isOldestInflight(id));
   const [presetTemplate, setPresetTemplate] = useState("minutes");
   const [askOpen, setAskOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -253,9 +293,93 @@ export function DetailView({ id }: { id: string }) {
     setModalOpen(true);
   };
 
+  // 議事録・要約を作る／作り直す。ローカルならその場で始めて見出しの横に進み具合を出す
+  // （作り直しても前の内容は残るので確認しない）。クラウドは文字起こしを外へ送るので、
+  // 送信先を見せて押してもらうダイアログ（TemplateModal）に回す。
+  // 設定を読む間に 2 回押されても 2 回作らないよう、押した時点で同期的に止める。
+  const startingSummary = useRef(false);
+  const makeSummary = async (templateId: string) => {
+    if (processing || generating || startingSummary.current || !detail) return;
+    startingSummary.current = true;
+    setGenerating(templateId);
+    let engine: Settings["engine"] = "cloud";
+    try {
+      engine = (await getSettings()).engine;
+    } catch {
+      // 読めないときはクラウド扱い（黙って送らない）。
+    }
+    startingSummary.current = false;
+    if (engine !== "local") {
+      setGenerating(null);
+      openModal(templateId);
+      return;
+    }
+    const label = t.detail.templateNames[templateId] ?? templateId;
+    const replacing = !!findSummary(detail.summaries, templateId);
+    const run = summarize(detail.transcript, id, templateId);
+    follow(startSummary(id, templateId, run));
+    const forId = id;
+    run.then(
+      () => {
+        const message = replacing ? t.detail.page.redone(label) : t.detail.page.created(label);
+        // 別の画面にいるときは「開く」で戻れるようにする。
+        if (isDetailOpen(forId)) toast(message, "success");
+        else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
+      },
+      (e) => toast(translateError(e, t), "error"),
+    );
+  };
+
+  // 作っている途中の生成を、この画面に映す（作り始めたときと、途中で戻ってきたとき）。
+  const follow = (entry: InflightSummary) => {
+    setGenerating(entry.templateId);
+    setGenProgress(null);
+    setGenError(null);
+    entry.run
+      .then((summary) => {
+        if (alive.current) onCreated(summary);
+      })
+      .catch((e) => {
+        if (alive.current) setGenError(translateError(e, t));
+      })
+      .finally(() => {
+        if (!alive.current) return;
+        setGenerating(null);
+        setGenProgress(null);
+      });
+  };
+
   // 発言単位の話者訂正（Issue #19）。チップを押すと、その発言だけ話者を選び直せる。
   // 改名（onRenamed）がクラスタ全体を変えるのに対し、こちらは 1 行だけを動かす。
   const [fixingSeg, setFixingSeg] = useState<Segment | null>(null);
+  // 小さなメニューを出す位置（本文の列の中の座標）。押した行の話者チップの真下。
+  const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const fixRef = useRef<HTMLDivElement>(null);
+  const openFix = useCallback((seg: Segment) => {
+    const box = contentRef.current;
+    const chip = box
+      ?.querySelector<HTMLElement>(`[data-seg-idx="${seg.idx}"]`)
+      ?.querySelector<HTMLElement>("button:not([data-seek])");
+    if (!box || !chip) return;
+    const b = box.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    setFixAt({ top: c.bottom - b.top + 4, left: c.left - b.left });
+    setFixingSeg(seg);
+  }, []);
+  useEffect(() => {
+    if (!fixingSeg) return;
+    const onDown = (e: MouseEvent) => {
+      if (fixRef.current && !fixRef.current.contains(e.target as Node)) setFixingSeg(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFixingSeg(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [fixingSeg]);
 
   // 本文/話者/音声を取り直す（ジョブ完了後の反映用。UI 状態＝タブ等はリセットしない）。
   const reloadDetail = useCallback(() => {
@@ -397,7 +521,7 @@ export function DetailView({ id }: { id: string }) {
 
   // 後付け話者分離ジョブ投入（話者未割当の File/Mic、またはやり直し。Issue #102）。
   const startDiarize = async () => {
-    if (starting || processing) return;
+    if (starting || processing || generating || startingSummary.current) return;
     setStarting(true);
     try {
       const res = await diarizeRecording(id);
@@ -454,6 +578,8 @@ export function DetailView({ id }: { id: string }) {
     setTab("transcript");
     setTranslateOn(false);
     setModalOpen(false);
+    setGenerating(null);
+    setGenProgress(null);
     setAskOpen(false);
     setConfirmDel(false);
     setEditingTitle(false);
@@ -464,7 +590,8 @@ export function DetailView({ id }: { id: string }) {
     setAudioSrc(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
-    setTranscribeDiarize(false);
+    // 画面の中の選択だけ戻す。設定の既定（setDiarizePref）は書き換えない。
+    setTranscribeDiarizeState(getDiarizePref());
     // 再生用の音声 URL（無くても本体表示は止めない・best-effort）。
     recordingAudioSrc(id)
       .then((src) => {
@@ -481,6 +608,9 @@ export function DetailView({ id }: { id: string }) {
           return;
         }
         setDetail(d);
+        // 議事録・要約があれば議事録タブから、無ければ文字起こしタブから見せる。
+        // 作っている途中で戻ってきたときも、進み具合が出る議事録タブから見せる。
+        setTab(d.summaries.length > 0 || inflightSummary(id) ? "minutes" : "transcript");
         setLoading(false);
         // 処理中で開く（active_job）。取りこぼし対策で一度だけ突き合わせる。
         if (d.active_job) {
@@ -499,7 +629,35 @@ export function DetailView({ id }: { id: string }) {
     };
   }, [id, navigate, reconcileActiveJob]);
 
+  // 会議だけ、保存したライブ文字起こし・翻訳を読む（無くても本体表示は止めない・best-effort）。
+  const isLive = detail?.recording.id === id && detail.recording.source_type === "live";
+  useEffect(() => {
+    setLiveRows(null);
+    setTranslationRows(null);
+    setLiveLoadFailed(false);
+    setTranslationLoadFailed(false);
+    if (!isLive) return;
+    let active = true;
+    listLiveCaptions(id)
+      .then((rows) => active && setLiveRows(rows))
+      .catch(() => active && setLiveLoadFailed(true));
+    listLiveTranslations(id)
+      .then((rows) => active && setTranslationRows(rows))
+      .catch(() => active && setTranslationLoadFailed(true));
+    return () => {
+      active = false;
+    };
+  }, [id, isLive]);
+
   // 同じテンプレの要約は置換（upsert）。重複カードを増やさない。
+  // 前に作り始めた生成がまだ続いていれば、戻ってきたこの画面にも出す。
+  // （上の id effect が generating を空にしたあとに走るよう、ここに置く。）
+  useEffect(() => {
+    const entry = inflightSummary(id);
+    if (entry) follow(entry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときに 1 回だけ見る
+  }, [id]);
+
   const onCreated = (summary: Summary) =>
     setDetail((prev) => {
       if (!prev) return prev;
@@ -568,7 +726,7 @@ export function DetailView({ id }: { id: string }) {
   };
 
   // 「別の人にする」（Issue #226）。コアが新しい話者を作って発言を移し、要約を stale にする。
-  // 戻ってきた話者を無名のチップとして足す（改名は他の話者と同じ操作でできる）。
+  // 戻ってきた話者を無名のチップとして足す（名前は他の話者と同じくチップから付けられる）。
   const fixSegmentToNewSpeaker = async (segIdx: number) => {
     setFixingSeg(null);
     if (!detail || detail.recording.id !== id) return;
@@ -702,19 +860,13 @@ export function DetailView({ id }: { id: string }) {
 
   const rec = detail.recording;
   const title = recordingTitle(rec, lang);
-  const meta = [formatDateTime(rec.created_at, lang), formatDuration(rec.duration_ms)];
   const speakers = detail.speakers ?? [];
   const hasTranscript = detail.transcript.segments.length > 0;
   // 再生中の行（二分探索なので毎回求めてよい）。一度も再生していない間は強調しない。
   const activeIdx =
     audioSrc && (playing || playMs > 0) ? segmentAt(detail.transcript.segments, playMs) : null;
-  // 要約・議事録は文字起こしがあって処理中でないときだけ作れる（#107）。押せない理由は title で示す。
+  // 要約・議事録は文字起こしがあって処理中でないときだけ作れる（#107）。
   const canSummarize = hasTranscript && !processing;
-  const summarizeBlockedReason = canSummarize
-    ? undefined
-    : processing
-      ? t.detail.needsJobDone
-      : t.detail.needsTranscript;
   // 後付けアクションの可否（ADR-0024）。処理中は隠す。会議は録音時に話者付与済み＝diarize 不可。
   const canTranscribe = !processing && !hasTranscript;
   const canDiarize =
@@ -723,14 +875,115 @@ export function DetailView({ id }: { id: string }) {
   // A meeting with no speaker rows (its earlier run found no remote turns) can also retry.
   const canRediarize =
     !processing && hasTranscript && (speakers.length > 0 || rec.source_type === "live");
+  const queued = !!job && (job.status === "pending" || job.stage === "queued");
+  const jobKind = job?.kind === "diarize" ? "diarize" : "transcribe";
+  const pct = jobProgress.total
+    ? Math.min(100, Math.round((jobProgress.done / jobProgress.total) * 100))
+    : null;
+  // 進み具合の細かい行（段・%・経過・残り）。処理が止まっていないことを見せる唯一の手がかり。
+  const jobDetail = [
+    queued ? null : stageLabel(job?.stage ?? null),
+    pct != null ? `${pct}%` : null,
+    jobActive ? `${t.job.elapsed} ${formatDuration(elapsedSec * 1000)}` : null,
+    etaMin != null ? t.job.remaining(etaMin) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const page = t.detail.page;
+  // 作成中の一言（順番待ち・モデルのダウンロード中・生成中）。
+  const genLabel = (doing: string) => {
+    const tm = t.detail.templateModal;
+    // summarize://progress は録音を区別しないので、先に始めた別の録音の生成があるうちは順番待ちと出す。
+    if (!oldestInflight) return tm.progressQueued;
+    if (genProgress?.stage === "queued") return tm.progressQueued;
+    if (genProgress?.stage === "download_llm" && genProgress.total)
+      return tm.progressDownload(Math.round((genProgress.done / genProgress.total) * 100));
+    return doing;
+  };
+  const summaries = detail.summaries;
+  // 議事録タブに並べる順（要約 → 議事録 → やること → それ以外）。
+  const ORDER = ["summary", "minutes", "action_items"];
+  const sections = [...summaries].sort(
+    (x, y) =>
+      (ORDER.indexOf(x.template_id) + 1 || 99) - (ORDER.indexOf(y.template_id) + 1 || 99),
+  );
+  const hasMinutes = !!findSummary(summaries, "minutes");
+  const showTranslations = !!translationRows?.length;
+  const draftRows = !hasTranscript && liveRows?.length ? liveRows : null;
+  const stopJob = () => (job?.status === "pending" ? void onCancelJob() : setConfirmCancel(true));
+  const listenTo = (speakerId: string) => {
+    const seg = detail.transcript.segments.find((x) => x.speaker_id === speakerId);
+    if (seg) seekToSegment(seg);
+  };
+
+  const moreItems: MoreMenuItem[] = [
+    { label: t.history.rename, onSelect: beginEditTitle, disabled: generatingTitle },
+    ...(hasTranscript && !processing
+      ? [{ label: t.history.generateTitle, onSelect: () => void requestGenerateTitle(), disabled: generatingTitle }]
+      : []),
+    // 作っている議事録は今の話者で書かれるので、その間は話者を変える操作を止める。
+    ...(canRediarize
+      ? [{ label: page.rediarize, onSelect: () => void startDiarize(), disabled: starting || generating !== null }]
+      : []),
+    { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
+  ];
+
+  // 処理中・順番待ち・失敗を、本文の代わりに真ん中へ出す（文字起こしがまだ無いとき）。
+  const jobState = processing ? (
+    <div role="status" className="flex flex-col items-center gap-2 py-16 text-center">
+      {queued ? <ClockIcon size={22} className="text-muted" /> : <Spinner size={22} />}
+      <div className="mt-1 text-[15px] font-semibold text-ink">
+        {queued ? page.queuedTitle : page.working[jobKind]}
+      </div>
+      {queued && <div className="text-[12px] text-muted">{page.queuedHint}</div>}
+      {jobDetail && <div className="font-mono text-[11px] text-dim tnum">{jobDetail}</div>}
+      {pct != null && (
+        <div className="mt-1 h-1 w-48 overflow-hidden rounded-full bg-border-2">
+          <div className="h-full rounded-full bg-brand transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      <button
+        onClick={stopJob}
+        disabled={canceling}
+        className="mt-1 text-[12px] text-sub underline underline-offset-4 transition-colors hover:text-ink disabled:opacity-60"
+      >
+        {canceling ? t.job.canceling : page.stop}
+      </button>
+    </div>
+  ) : jobFailed && job ? (
+    <div role="alert" className="flex flex-col items-center gap-2 py-16 text-center">
+      <AlertIcon size={22} className="text-red-light" />
+      <div className="mt-1 text-[15px] font-semibold text-ink">{page.failed[jobKind]}</div>
+      <div className="max-w-md text-[12px] text-muted">
+        {job.error ? translateError(job.error, t) : t.job.failedToast}
+      </div>
+      <button
+        onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
+        disabled={starting}
+        className="mt-2 h-8 rounded-ctl border border-border-3 px-4 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:opacity-50"
+      >
+        {page.retry}
+      </button>
+    </div>
+  ) : null;
+
+  const transcribeButton = (
+    <button
+      onClick={() => void startTranscribe()}
+      disabled={starting}
+      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
+    >
+      {starting && <Spinner size={13} />}
+      {page.transcribe}
+    </button>
+  );
 
   return (
-    <div className="flex h-full min-h-0">
-      {/* 中央メイン */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="shrink-0 border-b border-line px-6 pb-3.5 pt-[18px]">
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="shrink-0 border-b border-line">
+        <div className="mx-auto w-full max-w-[720px] px-6 pb-3 pt-[18px]">
           <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               {editingTitle ? (
                 <div className="flex items-center gap-2">
                   <input
@@ -746,236 +999,192 @@ export function DetailView({ id }: { id: string }) {
                         setEditingTitle(false);
                       }
                     }}
+                    aria-label={t.history.renameTitle}
                     placeholder={recordingTitle({ ...rec, title: null }, lang)}
-                    className="min-w-0 flex-1 rounded-tag border border-border-3 bg-surface-2 px-2.5 py-1 text-[18px] font-bold text-ink outline-none focus:border-brand"
+                    className="min-w-0 flex-1 rounded-tag border border-brand bg-surface px-2 py-0.5 text-[18px] font-bold text-ink ring-2 ring-brand/25"
+                    style={{ outline: "none" }}
                   />
                   <button
                     onClick={() => void saveTitle()}
                     disabled={savingTitle}
                     aria-label={t.common.save}
                     title={t.common.save}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-tag text-green transition-colors hover:bg-surface-2 disabled:opacity-50"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
                   >
-                    {savingTitle ? <Spinner size={14} /> : <CheckIcon size={16} />}
+                    {savingTitle ? <Spinner size={13} /> : <CheckIcon size={14} />}
                   </button>
                   <button
                     onClick={() => setEditingTitle(false)}
                     disabled={savingTitle}
                     aria-label={t.common.cancel}
                     title={t.common.cancel}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-tag text-dim transition-colors hover:bg-surface-2 hover:text-body disabled:opacity-50"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-dim transition-colors hover:bg-surface-2 hover:text-body disabled:opacity-50"
                   >
-                    <XIcon size={15} />
+                    <XIcon size={14} />
                   </button>
                 </div>
               ) : (
-                <div className="group/title flex items-center gap-2">
-                  <h1 className="truncate text-[18px] font-bold text-ink">{title}</h1>
-                  <button
-                    onClick={beginEditTitle}
-                    disabled={generatingTitle}
-                    aria-label={t.history.renameTitle}
-                    title={t.history.renameTitle}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-tag text-dim opacity-0 transition-all hover:bg-surface-2 hover:text-body group-hover/title:opacity-100"
-                  >
-                    <PencilIcon size={14} />
-                  </button>
-                  {hasTranscript && !processing && (
-                    <button
-                      onClick={() => void requestGenerateTitle()}
-                      disabled={generatingTitle}
-                      aria-label={t.history.generateTitle}
-                      title={t.history.generateTitle}
-                      className={cx(
-                        "flex h-7 w-7 shrink-0 items-center justify-center rounded-tag text-dim transition-all hover:bg-surface-2 hover:text-body",
-                        generatingTitle ? "opacity-100" : "opacity-0 group-hover/title:opacity-100",
-                      )}
-                    >
-                      {generatingTitle ? <Spinner size={14} /> : <SparklesIcon size={14} />}
-                    </button>
-                  )}
-                </div>
+                <h1 className="flex items-center gap-2 truncate text-[18px] font-bold text-ink">
+                  <span className="truncate">{title}</span>
+                  {generatingTitle && <Spinner size={14} />}
+                </h1>
               )}
-              <div className="mt-0.5 font-mono text-[12px] text-faint">{meta.join(" · ")}</div>
+              <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 text-[12px] text-sub">
+                <span className="shrink-0">
+                  {formatDateWeekday(rec.created_at, lang)} {formatClockTime(rec.created_at, lang)}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border-2 bg-surface-2 px-2 py-0.5 text-[11px] text-sub tnum">
+                  <ClockIcon size={11} />
+                  {formatDurationHuman(rec.duration_ms, lang)}
+                </span>
+                {speakers.length > 0 && (
+                  <>
+                    <span className="h-3.5 w-px shrink-0 bg-border-3" aria-hidden="true" />
+                    {/* 話者の名前は、再検出が終わると置き換わるので処理中は触らせない（Issue #102）。 */}
+                    <div inert={processing} className={cx("min-w-0", processing && "opacity-60")}>
+                      <SpeakerChips
+                        speakers={speakers}
+                        recordingId={id}
+                        onRenamed={onRenamed}
+                        onListen={audioSrc ? listenTo : undefined}
+                        locked={generating !== null}
+                      />
+                    </div>
+                  </>
+                )}
+                {canDiarize && (
+                  <button
+                    onClick={() => void startDiarize()}
+                    disabled={starting}
+                    title={t.detail.runDiarizeDesc}
+                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-3 px-2 text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+                  >
+                    {starting && <Spinner size={11} />}
+                    {page.diarize}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               {/* 質問する = ローカル RAG（未実装）のモック。配布時(MOCK_PREVIEW=false)は隠す。 */}
               {MOCK_PREVIEW && (
                 <button
                   onClick={() => setAskOpen(true)}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-tag border border-border-3 bg-surface-2 px-2.5 text-[12px] text-body transition-colors hover:bg-hover"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-ctl border border-border-3 bg-surface-2 px-2.5 text-[12px] text-body transition-colors hover:bg-hover"
                 >
                   <SparklesIcon size={13} className="text-brand-lighter" />
                   質問する
                 </button>
               )}
-              <SharePopover detail={detail} disabled={!hasTranscript && detail.summaries.length === 0} />
-              <button
-                onClick={() => setConfirmDel(true)}
-                aria-label={t.common.delete}
-                title={t.common.delete}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-tag text-dim transition-colors hover:bg-red/12 hover:text-red-light"
-              >
-                <TrashIcon size={15} />
-              </button>
+              <SharePopover detail={detail} disabled={!hasTranscript && summaries.length === 0} />
+              <MoreMenu items={moreItems} width={200} bordered />
             </div>
           </div>
+        </div>
+      </header>
 
-          {/* 再生バー。原本があれば実再生（File/Mic/会議の結合 <id>.wav）、無ければ控えめな装飾。 */}
-          <div className="mt-3.5">
-            {audioSrc ? (
-              <AudioPlayer
-                ref={playerRef}
-                src={audioSrc}
-                fallbackDurationMs={rec.duration_ms}
-                onTime={setPlayMs}
-                onPlayingChange={setPlaying}
-              />
-            ) : (
-              <>
-                <div className="flex cursor-default items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border-2 bg-surface-2 text-muted">
-                    <PlayIcon size={15} />
-                  </div>
-                  <Waveform active={false} bars={30} height={42} className="flex-1" />
-                  <span className="shrink-0 font-mono text-[12px] text-muted tnum">
-                    0:00 / {formatDuration(rec.duration_ms)}
-                  </span>
-                </div>
-                <div className="mt-1 text-right text-[11px] text-dim">
-                  {t.detail.noAudio}
-                </div>
-              </>
+      <div
+        ref={scrollRef}
+        className="relative min-h-0 flex-1 overflow-y-auto"
+        // 利用者が自分でスクロールしたら追従をやめる。自動追従のスクロールは autoScrollUntil で除く。
+        onScroll={() => {
+          if (playing && Date.now() > autoScrollUntil.current) setFollowing(false);
+        }}
+      >
+        <div ref={contentRef} className="relative mx-auto w-full max-w-[720px] px-6 pb-6">
+          {/* タブ（議事録／文字起こし。会議中に翻訳したときだけ「翻訳」）。 */}
+          <div className="sticky top-0 z-10 mb-4 flex items-center border-b border-line bg-bg pt-3">
+            <TabButton active={tab === "minutes"} onClick={() => setTab("minutes")}>
+              {page.tabs.minutes}
+            </TabButton>
+            <TabButton active={tab === "transcript"} onClick={() => setTab("transcript")}>
+              {page.tabs.transcript}
+            </TabButton>
+            {showTranslations && (
+              <TabButton active={tab === "translations"} onClick={() => setTab("translations")}>
+                {page.tabs.translations}
+              </TabButton>
+            )}
+            {/* チャプターはモック（未実装）。配布時(MOCK_PREVIEW=false)は丸ごと隠す。 */}
+            {MOCK_PREVIEW && (
+              <TabButton active={tab === "chapters"} onClick={() => setTab("chapters")}>
+                チャプター
+              </TabButton>
+            )}
+            {hasTranscript && tab === "transcript" && (
+              <button
+                onClick={() => {
+                  setSearchOpen(true);
+                  requestAnimationFrame(() => searchInputRef.current?.focus());
+                }}
+                aria-label={t.detail.find.open}
+                title={`${t.detail.find.open}（⌘F）`}
+                className="ml-auto mb-1 rounded-tag p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
+              >
+                <SearchIcon size={14} />
+              </button>
             )}
           </div>
-        </header>
 
-        <div
-          ref={scrollRef}
-          className="relative flex-1 overflow-y-auto px-6 py-4"
-          // 利用者が自分でスクロールしたら追従をやめる。自動追従のスクロールは autoScrollUntil で除く。
-          onScroll={() => {
-            if (playing && Date.now() > autoScrollUntil.current) setFollowing(false);
-          }}
-        >
-          {/* 処理中（ADR-0024）: ステージ + 進捗。pending はキャンセル可（running は完走）。 */}
-          {processing && job && (
-            <div className="mb-4 rounded-card border border-border-2 bg-surface-2 px-4 py-3.5">
-              <div className="flex items-center gap-3">
-                <Spinner size={18} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-semibold text-ink">{t.job.processing}</div>
-                  <div className="mt-0.5 text-[12px] text-muted">
-                    {/* pending（まだワーカーが取っていない＝重い処理は同時 1 本なので前段の完了待ち）と
-                        running+stage=queued（permit 待ち）は「順番待ち」。stage=null の pending を
-                        stageLabel の transcribe フォールバックで「文字起こし」と誤表示しない（ADR-0024）。 */}
-                    {job.status === "pending" || job.stage === "queued"
-                      ? t.job.queued
-                      : stageLabel(job.stage)}
-                    {jobProgress.total
-                      ? ` · ${Math.min(100, Math.round((jobProgress.done / jobProgress.total) * 100))}%`
-                      : ""}
-                    {jobActive ? ` · ${t.job.elapsed} ${formatDuration(elapsedSec * 1000)}` : ""}
-                    {etaMin != null ? ` · ${t.job.remaining(etaMin)}` : ""}
-                  </div>
+          {/* 文字起こしはあるが、話者の再検出などが動いている・失敗したとき（本文はそのまま出す）。 */}
+          {hasTranscript && processing && job && (
+            <div role="status" className="mb-4 flex items-center gap-3 rounded-card border border-border-2 bg-surface-2 px-4 py-3">
+              {queued ? <ClockIcon size={16} className="text-muted" /> : <Spinner size={16} />}
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-semibold text-ink">
+                  {queued ? page.queuedTitle : page.working[jobKind]}
                 </div>
-                <button
-                  onClick={() => (job.status === "pending" ? void onCancelJob() : setConfirmCancel(true))}
-                  disabled={canceling}
-                  className="shrink-0 rounded-tag border border-border-3 px-2.5 py-1 text-[12px] text-muted transition-colors hover:bg-hover hover:text-body disabled:opacity-60"
-                >
-                  {canceling ? t.job.canceling : t.job.cancel}
-                </button>
+                {jobDetail && <div className="mt-0.5 text-[12px] text-muted">{jobDetail}</div>}
               </div>
-              {jobProgress.total ? (
-                <div className="mt-2.5 h-1 overflow-hidden rounded-full bg-border-2">
-                  <div
-                    className="h-full rounded-full bg-brand transition-[width]"
-                    style={{
-                      width: `${Math.min(100, Math.round((jobProgress.done / jobProgress.total) * 100))}%`,
-                    }}
-                  />
-                </div>
-              ) : null}
+              <button
+                onClick={stopJob}
+                disabled={canceling}
+                className="shrink-0 text-[12px] text-sub underline underline-offset-4 hover:text-ink disabled:opacity-60"
+              >
+                {canceling ? t.job.canceling : page.stop}
+              </button>
             </div>
           )}
-
-          {/* 失敗（ADR-0024）: キー化メッセージを翻訳表示。下の実行ボタンで再試行できる。 */}
-          {/* 失敗はここに 1 回だけ出す（この画面を開いている間は App のトーストを出さない・#107）。 */}
-          {jobFailed && job && (
-            <div
-              role="alert"
-              className="mb-4 flex items-center justify-between gap-3 rounded-card border border-red/40 bg-red/8 px-4 py-3"
-            >
+          {hasTranscript && jobFailed && job && (
+            <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-card border border-red/40 bg-red/8 px-4 py-3">
               <span className="text-[13px] text-red-light">
-                {job.error ? translateError(job.error, t) : t.job.failedToast}
+                {page.failed[jobKind]}
+                {job.error ? `: ${translateError(job.error, t)}` : ""}
               </span>
-              {/* 文字起こしの失敗は下の「文字起こしを実行」がそのまま再試行になるので、ここには出さない。 */}
-              {!canTranscribe && (
-                <button
-                  onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-                  disabled={starting}
-                  className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
-                >
-                  {t.common.retry}
-                </button>
+              <button
+                onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
+                disabled={starting}
+                className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
+              >
+                {page.retry}
+              </button>
+            </div>
+          )}
+
+          {tab === "transcript" && ((liveLoadFailed && !hasTranscript) || translationLoadFailed) && (
+            <p role="alert" className="mb-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3 text-[13px] text-sub">
+              {[
+                liveLoadFailed && !hasTranscript ? t.detail.liveTranscript.failed : null,
+                translationLoadFailed ? t.meeting.translation.savedFailed : null,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </p>
+          )}
+          {tab === "minutes" ? (
+            <div className="flex flex-col gap-6">
+              {genError && (
+                <p role="alert" className="rounded-card border border-red/40 bg-red/8 px-4 py-3 text-[13px] text-red-light">
+                  {genError}
+                </p>
               )}
-            </div>
-          )}
-
-          {/* 後付け文字起こし（空 transcript の録音）。 */}
-          {canTranscribe && (
-            <div className="mb-4 rounded-card border border-border-2 bg-surface-2 px-4 py-4">
-              <div className="text-[14px] font-semibold text-ink">{t.detail.runTranscribe}</div>
-              <div className="mt-0.5 text-[12px] text-muted">{t.detail.runTranscribeDesc}</div>
-              <div className="mt-3 flex items-center gap-2 text-[12px] text-body">
-                <Toggle
-                  checked={transcribeDiarize}
-                  onChange={setTranscribeDiarize}
-                  label={t.detail.runTranscribeDiarize}
-                />
-                <span>{t.detail.runTranscribeDiarize}</span>
-              </div>
-              <button
-                onClick={() => void startTranscribe()}
-                disabled={starting}
-                className="mt-3 h-9 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
-              >
-                {starting ? <Spinner size={14} /> : t.detail.runTranscribe}
-              </button>
-            </div>
-          )}
-
-          {/* 後付け話者分離（transcript 済み・話者未割当の File/Mic）。 */}
-          {canDiarize && (
-            <div className="mb-4 flex items-center justify-between gap-3 rounded-card border border-border-2 bg-surface-2 px-4 py-3.5">
-              <div className="min-w-0">
-                <div className="text-[13px] font-semibold text-ink">{t.detail.runDiarize}</div>
-                <div className="mt-0.5 text-[12px] text-muted">{t.detail.runDiarizeDesc}</div>
-              </div>
-              <button
-                onClick={() => void startDiarize()}
-                disabled={starting}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl border border-border-2 px-3.5 text-[13px] font-medium text-body transition-colors hover:bg-hover disabled:opacity-50"
-              >
-                {starting ? <Spinner size={14} /> : t.detail.runDiarize}
-              </button>
-            </div>
-          )}
-
-          {/* AI議事録。文字起こしが無い間は作れないので、作成の案内も出さない（#107）。 */}
-          {detail.summaries.length > 0 ? (
-            <div className="mb-4 flex flex-col gap-3">
-              {detail.summaries.map((s, i) => (
-                <div
-                  key={i}
-                  className="rounded-card border border-border-2 border-l-[3px] border-l-brand bg-surface-2 px-[17px] py-[15px]"
-                >
+              {sections.map((s) => (
+                <section key={s.template_id}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-2">
-                      <span className="truncate text-[12px] font-bold tracking-[0.03em] text-brand-light">
-                        {t.detail.summaryCardLabel(templateLabel(s.template_id))}
-                      </span>
+                      <h2 className="truncate text-[12px] font-bold text-brand-light">
+                        {templateLabel(s.template_id)}
+                      </h2>
                       {/* 後付け話者分離などで古くなった要約に注意（ADR-0024）。 */}
                       {s.stale && (
                         <span
@@ -986,241 +1195,250 @@ export function DetailView({ id }: { id: string }) {
                         </span>
                       )}
                     </span>
-                    <button
-                      onClick={() => openModal(s.template_id)}
-                      disabled={processing}
-                      className="inline-flex disabled:opacity-50 shrink-0 items-center gap-1 text-[11px] text-dim transition-colors hover:text-sub"
-                      title={t.detail.regenerate}
-                    >
-                      <RefreshIcon size={13} />
-                      {t.detail.regenerate}
-                    </button>
+                    {generating === s.template_id ? (
+                      <span role="status" className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-sub">
+                        <Spinner size={12} />
+                        {genLabel(page.redoing)}
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => void makeSummary(s.template_id)}
+                        disabled={!canSummarize || generating !== null}
+                        aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
+                        className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
+                      >
+                        <RefreshIcon size={13} />
+                        {page.redo}
+                      </button>
+                    )}
                   </div>
-                  <Markdown text={s.content} />
+                  <div
+                    className={cx(
+                      "text-[14px] leading-relaxed text-speech transition-opacity",
+                      generating === s.template_id && "opacity-50",
+                    )}
+                  >
+                    <Markdown text={withoutLeadHeading(s.content, s.template_id)} />
+                  </div>
                   {s.action_items.length > 0 && (
-                    <ul className="mt-3 flex flex-col gap-1.5">
+                    <ul className="mt-3 flex flex-col gap-2">
                       {s.action_items.map((a, j) => (
-                        <li key={j} className="flex gap-2 text-[13px] text-body">
-                          <CheckIcon size={14} className="mt-0.5 shrink-0 text-green" />
-                          <span>
-                            {a.text}
-                            {a.assignee ? ` — ${a.assignee}` : ""}
-                            {a.due ? `（${a.due}）` : ""}
-                          </span>
+                        <li key={j} className="flex items-start gap-2.5 text-[14px] text-speech">
+                          <span
+                            aria-hidden="true"
+                            className="mt-[5px] h-3.5 w-3.5 shrink-0 rounded-sm border border-border-3"
+                          />
+                          <span className="min-w-0 flex-1">{a.text}</span>
+                          {(a.assignee || a.due) && (
+                            <span className="shrink-0 pt-0.5 text-[12px] text-muted">
+                              {[a.assignee, a.due].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
                   )}
-                </div>
+                </section>
               ))}
-            </div>
-          ) : hasTranscript && !processing ? (
-            <button
-              onClick={() => openModal("minutes")}
-              className="mb-4 flex w-full items-center gap-3 rounded-card border border-dashed border-border-3 bg-surface-2 px-4 py-4 text-left transition-colors hover:bg-hover"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-lighter">
-                <SparklesIcon size={17} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[14px] font-semibold text-ink">
-                  {t.detail.createMinutesCta}
-                </span>
-                <span className="mt-0.5 block text-[12px] text-muted">
-                  {t.detail.createMinutesCtaDesc}
-                </span>
-              </span>
-            </button>
-          ) : null}
-
-          {/* シリーズ横断ダイジェスト（モック画面へ）。配布時は隠す。 */}
-          {MOCK_PREVIEW && (
-            <button
-              onClick={() => navigate({ view: "digest" })}
-              className="mb-4 inline-flex items-center gap-1 text-[12px] text-brand-light transition-colors hover:text-brand-lighter"
-            >
-              シリーズの横断ダイジェスト
-              <ArrowUpRightIcon size={13} />
-            </button>
-          )}
-
-          {/* タブ */}
-          <div className="mb-3 flex items-center border-b border-line">
-            <TabButton active={tab === "transcript"} onClick={() => setTab("transcript")}>
-              {t.detail.tabs.transcript}
-            </TabButton>
-            {/* ライブ文字起こし・ライブ翻訳は会議モードにしか無い（#107, #154）。他の録音では空のタブになるだけなので出さない。 */}
-            {rec.source_type === "live" && (
-              <TabButton active={tab === "live"} onClick={() => setTab("live")}>
-                {t.detail.tabs.live}
-              </TabButton>
-            )}
-            {rec.source_type === "live" && (
-              <TabButton active={tab === "translations"} onClick={() => setTab("translations")}>
-                {t.meeting.translation.savedTitle}
-              </TabButton>
-            )}
-            {hasTranscript && (
-              <button
-                onClick={() => {
-                  setSearchOpen(true);
-                  setTab("transcript");
-                  requestAnimationFrame(() => searchInputRef.current?.focus());
-                }}
-                aria-label={t.detail.find.open}
-                title={`${t.detail.find.open}（⌘F）`}
-                className="ml-auto mb-1 rounded-tag p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
-              >
-                <SearchIcon size={14} />
-              </button>
-            )}
-            {/* チャプター/翻訳はモック（未実装）。配布時(MOCK_PREVIEW=false)は丸ごと隠し、
-                実録音に固定ダミーが出ないようにする。 */}
-            {MOCK_PREVIEW && (
-              <TabButton active={tab === "chapters"} onClick={() => setTab("chapters")}>
-                チャプター
-              </TabButton>
-            )}
-            {tab === "transcript" && MOCK_PREVIEW && (
-              <div className="ml-auto flex items-center gap-2 pb-1.5">
-                <PreviewTag />
-                <span className="text-[12px] text-muted">日本語に翻訳</span>
-                <Toggle
-                  checked={translateOn}
-                  onChange={setTranslateOn}
-                  label="日本語に翻訳"
-                />
-              </div>
-            )}
-          </div>
-
-          {searchOpen && tab === "transcript" && (
-            <div className="sticky top-0 z-10 -mx-1 mb-2 flex items-center gap-2 rounded-ctl border border-border-2 bg-surface px-2.5 py-1.5 shadow-pop">
-              <SearchIcon size={14} className="shrink-0 text-muted" />
-              <input
-                ref={searchInputRef}
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setMatchPos(0);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    moveMatch(e.shiftKey ? -1 : 1);
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    closeSearch();
-                  }
-                }}
-                placeholder={t.detail.find.placeholder}
-                aria-label={t.detail.find.placeholder}
-                className="min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-dim"
-              />
-              <span className="shrink-0 font-mono text-[11px] text-muted tnum" aria-live="polite">
-                {q ? t.detail.find.count(matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0, matches.length) : ""}
-              </span>
-              <button
-                onClick={() => moveMatch(-1)}
-                disabled={!matches.length}
-                aria-label={t.detail.find.prev}
-                title={`${t.detail.find.prev}（Shift+Enter）`}
-                className="rounded-tag px-1.5 py-0.5 text-[12px] text-sub hover:bg-hover disabled:opacity-40"
-              >
-                ↑
-              </button>
-              <button
-                onClick={() => moveMatch(1)}
-                disabled={!matches.length}
-                aria-label={t.detail.find.next}
-                title={`${t.detail.find.next}（Enter）`}
-                className="rounded-tag px-1.5 py-0.5 text-[12px] text-sub hover:bg-hover disabled:opacity-40"
-              >
-                ↓
-              </button>
-              <button
-                onClick={closeSearch}
-                aria-label={t.common.close}
-                className="rounded-tag p-1 text-muted hover:bg-hover hover:text-ink"
-              >
-                <XIcon size={13} />
-              </button>
-            </div>
-          )}
-
-          {tab === "live" ? <SavedLiveTranscript key={id} id={id} /> : tab === "translations" ? <SavedTranslations key={id} id={id} /> : tab === "chapters" && MOCK_PREVIEW ? (
-            <div>
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] text-sub">{CHAPTERS.length} チャプター</span>
-                  <PreviewTag />
-                </div>
-                <span className="inline-flex items-center gap-1.5 rounded-tag bg-brand/14 px-2.5 py-1 text-[11px] text-brand-lighter">
-                  <SparklesIcon size={12} />
-                  AIが自動生成
-                </span>
-              </div>
-              {/* タイムラインバー */}
-              <div className="flex h-[9px] gap-[3px] overflow-hidden rounded-tag">
-                {CHAPTERS.map((c) => (
-                  <div
-                    key={c.time}
-                    className="rounded-tag"
-                    style={{ flexGrow: c.grow, background: c.color }}
-                  />
-                ))}
-              </div>
-              <div className="mb-5 mt-1.5 flex justify-between font-mono text-[11px] text-dim">
-                <span>00:00</span>
-                <span>{formatDuration(rec.duration_ms)}</span>
-              </div>
-              <div className="flex flex-col gap-2.5">
-                {CHAPTERS.map((c) => (
-                  <div
-                    key={c.time}
-                    className="flex gap-3.5 rounded-card border border-border bg-surface px-4 py-3.5"
-                  >
-                    <div className="shrink-0 text-center">
-                      <span className="font-mono text-[12px]" style={{ color: c.color }}>
-                        {c.time}
+              {!hasMinutes &&
+                (canSummarize ? (
+                  <div className="flex items-center justify-between gap-4 rounded-card border border-border-2 bg-surface-2 px-4 py-3.5">
+                    <span className="text-[13px] text-sub">
+                      {summaries.length > 0 ? page.minutesMore : page.minutesNone}
+                    </span>
+                    {generating === "minutes" ? (
+                      <span role="status" className="inline-flex h-9 shrink-0 items-center gap-2 text-[13px] text-sub">
+                        <Spinner size={14} />
+                        {genLabel(page.creating)}
                       </span>
-                      <div
-                        className="mx-auto mt-1.5 h-[9px] w-[9px] rounded-full"
-                        style={{ background: c.color }}
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[14px] font-bold text-ink">{c.title}</span>
-                        <span className="shrink-0 text-[11px] text-dim">{c.dur}</span>
-                      </div>
-                      <div className="mt-1.5 text-[12px] leading-relaxed text-muted">{c.body}</div>
-                    </div>
+                    ) : (
+                      <button
+                        onClick={() => void makeSummary("minutes")}
+                        disabled={generating !== null}
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
+                      >
+                        <SparklesIcon size={14} />
+                        {t.detail.createMinutes}
+                      </button>
+                    )}
                   </div>
+                ) : (
+                  summaries.length === 0 && (
+                    <p className="py-16 text-center text-[13px] text-muted">
+                      {processing ? t.detail.needsJobDone : page.minutesNeedsTranscript}
+                    </p>
+                  )
                 ))}
-              </div>
+              {/* シリーズ横断ダイジェスト（モック画面へ）。配布時は隠す。 */}
+              {MOCK_PREVIEW && (
+                <button
+                  onClick={() => navigate({ view: "digest" })}
+                  className="inline-flex items-center gap-1 self-start text-[12px] text-brand-light transition-colors hover:text-brand-lighter"
+                >
+                  シリーズの横断ダイジェスト
+                  <ArrowUpRightIcon size={13} />
+                </button>
+              )}
             </div>
-          ) : detail.transcript.segments.length > 0 ? (
-            <TranscriptList
-              segments={detail.transcript.segments}
-              speakers={detail.speakers}
-              translate={
-                translateOn && MOCK_PREVIEW ? () => MOCK_TRANSLATION : undefined
-              }
-              // 話者が 1 人も居ない録音（話者分離していない）では訂正の選択肢が無いので出さない。
-              // 処理中（話者の再検出など）は、ジョブ完了で上書きされる訂正を受け付けない（Issue #102）。
-              onSpeakerClick={
-                speakers.length > 0 && !processing ? setFixingSeg : undefined
-              }
-              activeIdx={activeIdx}
-              onSeek={audioSrc ? seekToSegment : undefined}
-              query={searchOpen ? query : ""}
-              currentMatchIdx={currentMatchIdx}
-            />
-          ) : processing ? (
-            <EmptyState title={t.detail.transcriptPendingTitle} hint={t.detail.transcriptPendingHint} />
+          ) : tab === "translations" && translationRows ? (
+            <SavedTranslationRows rows={translationRows} />
+          ) : tab === "chapters" && MOCK_PREVIEW ? (
+            <MockChapters durationMs={rec.duration_ms} />
+          ) : hasTranscript ? (
+            <>
+              {searchOpen && (
+                <div className="sticky top-12 z-10 -mx-1 mb-2 flex items-center gap-2 rounded-ctl border border-border-2 bg-surface px-2.5 py-1.5 shadow-pop">
+                  <SearchIcon size={14} className="shrink-0 text-muted" />
+                  <input
+                    ref={searchInputRef}
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setMatchPos(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        moveMatch(e.shiftKey ? -1 : 1);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        closeSearch();
+                      }
+                    }}
+                    placeholder={t.detail.find.placeholder}
+                    aria-label={t.detail.find.placeholder}
+                    className="min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-dim"
+                  />
+                  <span className="shrink-0 font-mono text-[11px] text-muted tnum" aria-live="polite">
+                    {q ? t.detail.find.count(matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0, matches.length) : ""}
+                  </span>
+                  <button
+                    onClick={() => moveMatch(-1)}
+                    disabled={!matches.length}
+                    aria-label={t.detail.find.prev}
+                    title={`${t.detail.find.prev}（Shift+Enter）`}
+                    className="rounded-tag px-1.5 py-0.5 text-[12px] text-sub hover:bg-hover disabled:opacity-40"
+                  >
+                    ↑
+                  </button>
+                  <button
+                    onClick={() => moveMatch(1)}
+                    disabled={!matches.length}
+                    aria-label={t.detail.find.next}
+                    title={`${t.detail.find.next}（Enter）`}
+                    className="rounded-tag px-1.5 py-0.5 text-[12px] text-sub hover:bg-hover disabled:opacity-40"
+                  >
+                    ↓
+                  </button>
+                  <button
+                    onClick={closeSearch}
+                    aria-label={t.common.close}
+                    className="rounded-tag p-1 text-muted hover:bg-hover hover:text-ink"
+                  >
+                    <XIcon size={13} />
+                  </button>
+                </div>
+              )}
+              <TranscriptList
+                segments={detail.transcript.segments}
+                speakers={detail.speakers}
+                translate={translateOn && MOCK_PREVIEW ? () => MOCK_TRANSLATION : undefined}
+                // 話者が 1 人も居ない録音（話者分離していない）では訂正の選択肢が無いので出さない。
+                // 処理中（話者の再検出など）は、ジョブ完了で上書きされる訂正を受け付けない（Issue #102）。
+                onSpeakerClick={speakers.length > 0 && !processing && !generating ? openFix : undefined}
+                activeIdx={activeIdx}
+                onSeek={audioSrc ? seekToSegment : undefined}
+                query={searchOpen ? query : ""}
+                currentMatchIdx={currentMatchIdx}
+              />
+            </>
+          ) : draftRows ? (
+            // 最終の文字起こしが無い会議は、会議中に出した文字を仮に見せる（ADR-0048）。
+            // 文字起こし中も見られるように、進み具合はその上に出す。
+            <div>
+              {jobState ?? (
+                <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
+                  <span className="text-[13px] text-sub">{page.draftNote}</span>
+                  {transcribeButton}
+                </div>
+              )}
+              {jobState && <p className="mb-3 text-[13px] text-sub">{page.draftNote}</p>}
+              <ol className="divide-y divide-line">
+                {draftRows.map((row) => (
+                  <li key={row.caption_id} className="whitespace-pre-wrap py-2.5 text-[15px] leading-relaxed text-speech">
+                    {row.text}
+                    {!row.committed && (
+                      <span className="ml-2 text-[11px] text-faint">{t.detail.liveTranscript.unfinished}</span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : jobState ? (
+            jobState
+          ) : canTranscribe ? (
+            <div className="flex flex-col items-center gap-3 py-16 text-center">
+              <div className="text-[15px] font-semibold text-ink">{page.untranscribedTitle}</div>
+              {transcribeButton}
+              <label className="flex items-center gap-2 text-[12px] text-sub">
+                <Toggle
+                  checked={transcribeDiarize}
+                  onChange={setTranscribeDiarize}
+                  label={page.alsoDiarize}
+                />
+                {page.alsoDiarize}
+              </label>
+            </div>
           ) : (
-            <EmptyState title={t.detail.noTranscriptTitle} hint={t.detail.noTranscriptHint} />
+            <EmptyState title={t.detail.noTranscriptTitle} />
+          )}
+
+          {/* 発言 1 行だけの話者訂正（Issue #19）。押した話者チップの下に小さく出す。 */}
+          {fixingSeg && fixAt && tab === "transcript" && (
+            <div
+              ref={fixRef}
+              role="dialog"
+              aria-label={t.composite.fixSpeakerHeading}
+              style={{ top: fixAt.top, left: fixAt.left }}
+              className="absolute z-30 w-[200px] rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
+            >
+              <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted">
+                {t.composite.fixSpeakerHeading}
+              </div>
+              {speakers.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => void fixSegmentSpeaker(fixingSeg.idx, sp.id)}
+                  className="flex w-full items-center gap-2 rounded-ctl px-2 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover"
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: speakerChipStyle(sp.id).color }}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{speakerName(sp.id, speakers, lang)}</span>
+                  {sp.id === fixingSeg.speaker_id && <CheckIcon size={13} className="shrink-0 text-brand-light" />}
+                </button>
+              ))}
+              {/* その話者の発言がこの 1 行だけなら出さない。移すと発言ゼロの話者が残り、
+                  消す操作も無いので、押すたびに空のチップが増えてしまう。 */}
+              {(fixingSeg.speaker_id === null ||
+                (detail?.transcript.segments ?? []).some(
+                  (x) => x.idx !== fixingSeg.idx && x.speaker_id === fixingSeg.speaker_id,
+                )) && (
+                <>
+                  <div className="mx-1 my-[5px] h-px bg-border-3" />
+                  <button
+                    type="button"
+                    onClick={() => void fixSegmentToNewSpeaker(fixingSeg.idx)}
+                    className="flex w-full items-center gap-2 rounded-ctl px-2 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover"
+                  >
+                    <PlusIcon size={13} className="shrink-0 text-muted" />
+                    <span className="min-w-0 flex-1 truncate">{t.composite.fixSpeakerToNew}</span>
+                  </button>
+                </>
+              )}
+            </div>
           )}
 
           {/* 追従をやめている間だけ、再生位置へ戻るボタンを下に浮かべる。 */}
@@ -1237,76 +1455,20 @@ export function DetailView({ id }: { id: string }) {
         </div>
       </div>
 
-      {/* 右ペイン */}
-      <aside className="flex w-[222px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-border bg-surface px-[15px] py-4">
-        {/* AIで作成（常設）。話者が多くても押し出されないよう、話者一覧より上に置く（#115）。 */}
-        <div>
-          <div className="mb-2.5 text-[11px] font-bold tracking-[0.08em] text-dim">
-            {t.detail.aiCreate}
-          </div>
-          {summarizeBlockedReason && (
-            <p className="mb-2 text-[12px] text-muted">{summarizeBlockedReason}</p>
-          )}
-          <div className="flex flex-col gap-1.5">
-            {/* 主ボタンは「まだ議事録が無い」ときだけ。作成済みなら他と同じ副ボタンに下げ、
-                画面の主役を本文に譲る（#106）。 */}
-            <button
-              onClick={() => openModal("minutes")}
-              disabled={!canSummarize}
-              title={summarizeBlockedReason}
-              className={cx(
-                "h-9 w-full rounded-ctl text-[13px] transition-colors disabled:opacity-50",
-                findSummary(detail.summaries, "minutes")
-                  ? "border border-border-2 text-body hover:bg-hover"
-                  : "bg-brand-2 font-semibold text-white hover:brightness-110",
-              )}
-            >
-              {t.detail.createMinutes}
-            </button>
-            <button
-              onClick={() => openModal("summary")}
-              disabled={!canSummarize}
-              title={summarizeBlockedReason}
-              className="h-9 w-full disabled:opacity-50 rounded-ctl border border-border-2 text-[12px] text-body transition-colors hover:bg-hover"
-            >
-              {t.detail.createSummary}
-            </button>
-            <button
-              onClick={() => openModal("action_items")}
-              disabled={!canSummarize}
-              title={summarizeBlockedReason}
-              className="h-9 w-full disabled:opacity-50 rounded-ctl border border-border-2 text-[12px] text-body transition-colors hover:bg-hover"
-            >
-              {t.detail.createActionItems}
-            </button>
+      {/* 再生バー（下に固定）。音声の無い録音では出さない。 */}
+      {audioSrc && (
+        <div className="shrink-0 border-t border-line bg-surface">
+          <div className="mx-auto w-full max-w-[720px] px-6 py-3">
+            <AudioPlayer
+              ref={playerRef}
+              src={audioSrc}
+              fallbackDurationMs={rec.duration_ms}
+              onTime={setPlayMs}
+              onPlayingChange={setPlaying}
+            />
           </div>
         </div>
-
-        {speakers.length > 0 && (
-          // Renames and library links made during a re-detection would be replaced when it
-          // finishes, so the panel is inert while a job runs (Issue #102).
-          <div inert={processing} className={processing ? "opacity-60" : undefined}>
-            <SpeakerPanel speakers={speakers} recordingId={id} onRenamed={onRenamed} />
-          </div>
-        )}
-        {canRediarize && (
-          <button
-            onClick={() => void startDiarize()}
-            disabled={starting}
-            title={t.detail.rerunDiarizeDesc}
-            className="-mt-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-ctl border border-border-2 px-3 text-[12px] font-medium text-body transition-colors hover:bg-hover disabled:opacity-50"
-          >
-            {starting ? <Spinner size={13} /> : t.detail.rerunDiarize}
-          </button>
-        )}
-
-        <div className="mt-auto rounded-card border border-border bg-surface-2 px-3 py-2.5">
-          <div className="flex items-start gap-2">
-            <BotIcon size={14} className="mt-px shrink-0 text-brand-light" />
-            <span className="text-[11px] leading-relaxed text-sub">{t.detail.mcpNote}</span>
-          </div>
-        </div>
-      </aside>
+      )}
 
       <TemplateModal
         key={`tpl-${id}`}
@@ -1316,7 +1478,7 @@ export function DetailView({ id }: { id: string }) {
         transcript={detail.transcript}
         onCreated={onCreated}
         presetTemplate={presetTemplate}
-        replaces={!!findSummary(detail.summaries, presetTemplate)}
+        replaces={!!findSummary(summaries, presetTemplate)}
       />
       <AskDrawer key={`ask-${id}`} open={askOpen} onClose={() => setAskOpen(false)} title={title} />
       <ConfirmDialog
@@ -1338,66 +1500,63 @@ export function DetailView({ id }: { id: string }) {
       />
       <ConfirmDialog
         open={confirmDel}
-        title={t.history.deleteConfirmTitle}
-        body={t.history.deleteConfirmBody(title)}
+        title={page.deleteTitle}
+        body={page.deleteBody}
+        confirmLabel={page.deleteConfirm}
+        cancelLabel={t.history.keep}
         busy={deleting}
         onConfirm={onDelete}
         onCancel={() => setConfirmDel(false)}
       />
 
-      {/* 発言単位の話者訂正（Issue #19）。押した発言だけを別の話者へ移す。 */}
-      <Modal open={!!fixingSeg} onClose={() => setFixingSeg(null)} width={380}>
-        {fixingSeg && (
-          <>
-            <ModalHeader
-              title={t.composite.fixSpeakerHeading}
-              onClose={() => setFixingSeg(null)}
-            />
-            <div className="px-5 py-4">
-              {/* どの発言を直そうとしているかを示す（押し間違いに気づけるように）。 */}
-              <p className="mb-3 rounded-btn bg-surface-2 px-3 py-2 text-[13px] leading-6 text-sub">
-                <span className="mr-2 font-mono text-[11px] text-dim tnum">
-                  {formatTimestamp(fixingSeg.start_ms)}
-                </span>
-                {fixingSeg.text}
-              </p>
-              <div className="flex flex-col gap-0.5">
-                {speakers.map((sp) => (
-                  <MenuItem
-                    key={sp.id}
-                    onClick={() => void fixSegmentSpeaker(fixingSeg.idx, sp.id)}
-                    icon={
-                      <span
-                        className="inline-block h-2.5 w-2.5 rounded-full"
-                        style={{ background: speakerChipStyle(sp.id).color }}
-                      />
-                    }
-                    hint={sp.id === fixingSeg.speaker_id ? "✓" : undefined}
-                  >
-                    {speakerName(sp.id, speakers, lang)}
-                  </MenuItem>
-                ))}
-                {/* その話者の発言がこの 1 行だけなら出さない。移すと発言ゼロの話者が残り、
-                    消す操作も無いので、押すたびに空のチップが増えてしまう。 */}
-                {(fixingSeg.speaker_id === null ||
-                  (detail?.transcript.segments ?? []).some(
-                    (x) => x.idx !== fixingSeg.idx && x.speaker_id === fixingSeg.speaker_id,
-                  )) && (
-                  <MenuItem onClick={() => void fixSegmentToNewSpeaker(fixingSeg.idx)}>
-                    {t.composite.fixSpeakerToNew}
-                  </MenuItem>
-                )}
-                <MenuItem
-                  onClick={() => void fixSegmentSpeaker(fixingSeg.idx, null)}
-                  hint={fixingSeg.speaker_id === null ? "✓" : undefined}
-                >
-                  {t.composite.fixSpeakerToUnknown}
-                </MenuItem>
+    </div>
+  );
+}
+
+/** 本文の先頭が見出し名と同じ見出し（「## 要約」など）なら外す。見出しは議事録タブ側が出すので二重になる。 */
+export function withoutLeadHeading(content: string, templateId: string): string {
+  const names = [dicts.ja, dicts.en].flatMap((d) => [
+    d.detail.templateNames[templateId],
+    (d.output.templateLabels as Record<string, string>)[templateId],
+  ]);
+  const m = /^\s*#{1,6}\s+(.+?)\s*\n/.exec(content);
+  if (!m || !names.some((n) => n && n.toLowerCase() === m[1].toLowerCase())) return content;
+  return content.slice(m[0].length);
+}
+
+/** チャプター（モック・トピック自動分割は未実装）。開発中のプレビューでだけ出す。 */
+function MockChapters({ durationMs }: { durationMs: number }) {
+  return (
+    <div>
+      <div className="mb-3 flex items-center gap-2">
+        <span className="text-[13px] text-sub">{CHAPTERS.length} チャプター</span>
+        <PreviewTag />
+      </div>
+      <div className="flex h-[9px] gap-[3px] overflow-hidden rounded-tag">
+        {CHAPTERS.map((c) => (
+          <div key={c.time} className="rounded-tag" style={{ flexGrow: c.grow, background: c.color }} />
+        ))}
+      </div>
+      <div className="mb-5 mt-1.5 flex justify-between font-mono text-[11px] text-dim">
+        <span>00:00</span>
+        <span>{formatDuration(durationMs)}</span>
+      </div>
+      <div className="flex flex-col gap-2.5">
+        {CHAPTERS.map((c) => (
+          <div key={c.time} className="flex gap-3.5 rounded-card border border-border bg-surface px-4 py-3.5">
+            <span className="shrink-0 font-mono text-[12px]" style={{ color: c.color }}>
+              {c.time}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[14px] font-bold text-ink">{c.title}</span>
+                <span className="shrink-0 text-[11px] text-dim">{c.dur}</span>
               </div>
+              <div className="mt-1.5 text-[12px] leading-relaxed text-muted">{c.body}</div>
             </div>
-          </>
-        )}
-      </Modal>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

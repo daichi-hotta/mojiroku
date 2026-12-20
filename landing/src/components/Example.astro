@@ -1,0 +1,38 @@
+---
+import { getCopy } from "../copy";
+
+const { example: e } = getCopy(Astro.currentLocale);
+---
+
+<section class="wrap block" aria-labelledby="example-heading">
+  <div class="sec">
+    <h2 id="example-heading" class="text-[32px] leading-[44px] font-bold text-ink">{e.heading}</h2>
+    <div class="flex flex-col">
+      <div class="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-6">
+        <div class="text-xs tracking-[0.04em] text-ink-muted">{e.transcriptLabel}</div>
+        {
+          e.lines.map((l) => (
+            <div class="grid grid-cols-[48px_minmax(0,1fr)] gap-x-3">
+              <span class="font-mono text-xs leading-6 text-ink-muted">{l.time}</span>
+              <div>
+                <div class="text-[13px] leading-5 font-bold text-ink">{l.speaker}</div>
+                <div class="text-sm leading-6 text-ink">{l.text}</div>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+      <div aria-hidden="true" class="flex items-center gap-2.5 py-3.5 pl-6 text-[13px] leading-[18px] font-medium text-accent">
+        <svg width="12" height="28" viewBox="0 0 12 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 0v26M2 22l4 4 4-4"></path></svg>
+        {e.connector}
+      </div>
+      <div class="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-6 text-sm leading-6 text-ink">
+        <div class="text-xs tracking-[0.04em] text-ink-muted">{e.minutesLabel}</div>
+        <h3 class="text-base leading-6 font-bold">{e.decidedLabel}</h3>
+        {e.decided.map((d) => <p>{d}</p>)}
+        <h3 class="mt-2 text-base leading-6 font-bold">{e.todoLabel}</h3>
+        {e.todos.map((t) => <p>{t}</p>)}
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,34 @@
+---
+// データの扱い: 何が手元に残り、何が「送ると決めたときだけ」外へ出るかを2列の表で見せる。
+// 「決して送らない」「サーバーを持たない」とは書かない（将来クラウドの版を出す予定があるため）。
+import { getCopy } from "../copy";
+
+const { privacy: p } = getCopy(Astro.currentLocale);
+const cols = [p.local, p.remote];
+---
+
+<section id="privacy" class="wrap block" aria-labelledby="privacy-heading">
+  <div class="sec">
+    <h2 id="privacy-heading" class="text-[32px] leading-[44px] font-bold text-ink">{p.heading}</h2>
+    <div class="flex flex-col gap-8">
+      <p class="max-w-[36em] text-base leading-7 text-ink">{p.body}</p>
+      <div class="grid items-center md:grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)]" role="img" aria-label={p.alt}>
+        {
+          cols.map((c, i) => (
+            <>
+              {i === 1 && (
+                <div class="flex items-center justify-center py-4 text-ink-muted md:py-0">
+                  <svg class="max-md:rotate-90" width="40" height="12" viewBox="0 0 40 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M0 6h37" stroke-dasharray="3 4"></path><path d="m33 2 4 4-4 4"></path></svg>
+                </div>
+              )}
+              <div class="flex flex-col">
+                <div class="border-b border-ink pb-3 text-[13px] leading-[18px] font-bold text-ink">{c.title}</div>
+                {c.items.map((x) => <div class="border-b border-line py-3 text-sm leading-6 text-ink">{x}</div>)}
+              </div>
+            </>
+          ))
+        }
+      </div>
+    </div>
+  </div>
+</section>

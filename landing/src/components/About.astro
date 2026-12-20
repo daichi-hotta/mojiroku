@@ -1,0 +1,18 @@
+---
+// 作った人より — @daichi-hotta 本人の文章。手を入れるときは本人に確認する。
+import { getCopy } from "../copy";
+
+const { about: a } = getCopy(Astro.currentLocale);
+---
+
+<section class="wrap block" aria-labelledby="about-heading">
+  <div class="sec">
+    <h2 id="about-heading" class="text-[32px] leading-[44px] font-bold text-ink">{a.heading}</h2>
+    <div class="flex max-w-[36em] flex-col gap-4">
+      {a.paragraphs.map((t) => <p class="text-base leading-7 text-ink">{t}</p>)}
+      <p class="mt-2 text-[13px] leading-[18px] text-ink-muted">
+        <a href={a.author.href} class="text-accent underline underline-offset-2">{a.author.name}</a> ・ {a.authorNote}
+      </p>
+    </div>
+  </div>
+</section>
