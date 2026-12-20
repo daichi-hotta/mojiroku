@@ -492,3 +492,35 @@ jobs:
             echo "::error::A macOS part did not pass ($RESULT). Open the failed \"macos <part>\" job above."
             exit 1
           fi
+
+  compiler-trial:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: 1.100.1
+      - uses: Mozilla-Actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
+        with:
+          version: v0.10.0
+      - name: Compare sidecar builds
+        env:
+          GGML_NATIVE: "OFF"
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/trial"
+          for trial in plain cold warm incremental; do
+            if [ "$trial" != incremental ]; then cargo clean; fi
+            if [ "$trial" != plain ]; then
+              export RUSTC_WRAPPER=sccache
+              export CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache
+            fi
+            start=$SECONDS
+            cargo build --locked --release -p mojiroku-llm
+            echo "$trial: $((SECONDS-start))s" | tee -a "$GITHUB_STEP_SUMMARY"
+            sccache --show-stats
+          done
