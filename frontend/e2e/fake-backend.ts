@@ -251,8 +251,10 @@ export function createHandlers(): Record<string, Handler> {
     set_segment_speaker: () => true,
     set_segment_new_speaker: (a) => {
       const d = find(a.recordingId);
-      const n = (d?.speakers.length ?? 0) + 1;
-      const speaker = { id: `S${n}`, label: `Speaker ${n}`, display_name: null };
+      // Like the core: the next number after the people already there, and 「Guest N」 in a meeting.
+      const n = (d?.speakers.filter((x) => x.id !== "self").length ?? 0) + 1;
+      const label = d?.recording.source_type === "live" ? `Guest ${n}` : `Speaker ${n}`;
+      const speaker = { id: `S${n}`, label, display_name: null };
       d?.speakers.push(speaker);
       const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
       if (seg) seg.speaker_id = speaker.id;

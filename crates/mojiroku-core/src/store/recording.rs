@@ -297,6 +297,7 @@ impl SqliteStore {
         // 声紋とライブラリ紐づけの表も見る。`replace_transcript` はこれらを消さないので、
         // そこに残る id を再利用すると、新しい話者が以前の別人の声紋と紐づけを引き継いでしまう。
         let mut next = 1u32;
+        let mut used = std::collections::HashSet::new();
         {
             let mut stmt = tx.prepare(
                 "SELECT speaker_id FROM speakers WHERE recording_id = ?1
@@ -310,9 +311,11 @@ impl SqliteStore {
             )?;
             let ids = stmt.query_map(params![recording_id], |r| r.get::<_, String>(0))?;
             for id in ids {
-                if let Some(n) = id?.strip_prefix('S').and_then(|n| n.parse::<u32>().ok()) {
+                let id = id?;
+                if let Some(n) = id.strip_prefix('S').and_then(|n| n.parse::<u32>().ok()) {
                     next = next.max(n + 1);
                 }
+                used.insert(id);
             }
         }
         // ラベルは録音の既存ラベルの言語に合わせる（ラベルはジョブの言語で固定されている。
@@ -341,8 +344,16 @@ impl SqliteStore {
         // 「話者1・話者2」の隣に「話者5」が出ると、話者3・4 が居るように見える。既存ラベルと重なれば先へ送る。
         let mut n = labels.len();
         let speaker = loop {
+            // 要約のプロンプトは話者を id から「話者N」と呼ぶ（`summarize::speaker_label`）。
+            // ラベルと同じ番号の id が 4 つの表のどこにも無ければその id にして、要約とチップの呼び名を揃える。
+            // 使われているとき（声紋・紐づけに残る id）だけ、空いている最大 + 1 の id にする。
+            let same = format!("S{}", n + 1);
             let base = Speaker {
-                id: format!("S{next}"),
+                id: if used.contains(&same) {
+                    format!("S{next}")
+                } else {
+                    same
+                },
                 label: crate::lang::default_speaker_label(n + 1, lang),
                 display_name: None,
             };

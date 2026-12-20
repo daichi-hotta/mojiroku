@@ -1187,7 +1187,7 @@
         "set_segment_new_speaker"
       ],
       "expect": [
-        "main >> header >> role=button[name=\"Speaker 3\"]"
+        "main >> header >> role=button[name=\"Guest 3\"]"
       ]
     },
     {
