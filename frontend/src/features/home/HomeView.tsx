@@ -67,7 +67,7 @@ export function HomeView() {
       return;
     }
     const r = await startMeeting(title);
-    // started → 録音中ビュー、denied → 会議画面で許可を誘導（startMeeting がトースト済み）。
+    // started → 録音中ビュー、denied → 会議画面で許可の手順を出す（トーストは出さない。error はトースト済み）。
     if (r !== "error") navigate({ view: "meeting" });
   }, [meeting.status, mic, startMeeting, navigate, toast, t]);
 

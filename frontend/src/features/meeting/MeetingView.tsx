@@ -326,7 +326,12 @@ function PermissionGate() {
     }
     // ホームの予定カードから来たときは、その予定の題名で始める（許可が無いあいだに予定が終わっていることがある）。
     // 読むだけで消さない。始まったら startMeeting が消す（失敗したら次に押したときも同じ題名で始める）。
-    await startMeeting(peekDeniedMeetingTitle());
+    const r = await startMeeting(peekDeniedMeetingTitle());
+    // 直前の確認では許可があったのに、始めるときの確認で断られた（取り消された等）。手順の画面に戻す。
+    if (r === "denied" && mounted.current) {
+      waitingForGrant.current = true;
+      setGranted(false);
+    }
   }, [mic, toast, t, startMeeting, peekDeniedMeetingTitle]);
   // 再起動するとマイク録音の途中のファイルは消える（次の起動で .spool を片づける）ので、録音中は再起動させない。
   const restart = useCallback(() => {
