@@ -2,7 +2,7 @@
 # (Issue #169, part of the issue-to-merge pipeline in #166).
 #
 # The `rust` job leaves src-tauri out: it links ScreenCaptureKit and only builds on macOS.
-# The `macos` job builds and tests the whole workspace, including the app (Issue #170).
+# The `macos` parts build and test the whole workspace, including the app (Issue #170).
 # mojiroku-core and mojiroku-llm enable Metal only for macOS targets in their Cargo.toml,
 # so the same crates build here with the CPU backends of whisper.cpp and llama.cpp.
 #
@@ -231,14 +231,34 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The whole workspace on a GitHub-hosted Apple Silicon runner (free for public repositories).
-  # It is a virtual machine with no real microphone, no Metal speed and no signing secrets, so it
-  # signs the bundle ad hoc and checks that signature and its entitlements (#176). The image does
+  # The whole workspace on GitHub-hosted Apple Silicon runners (free for public repositories), in
+  # three parts that run side by side, so a PR waits for the slowest part instead of their sum:
+  #
+  #   checks   clippy and the tests of the whole workspace (debug build)
+  #   mic      the app bundle and its signature check, then the app E2E's microphone recording
+  #            and minutes, and a short meeting checked only for its live transcript (live
+  #            Whisper must still run after an offline transcription and a summary)
+  #   meeting  the app bundle, then the app E2E's meeting recording
+  #
+  # Each app part builds the bundle itself: handing one bundle between jobs would put the build and
+  # the E2E back in a row. The `macos` job below is the one required check (develop ruleset, agent
+  # merge gate); it passes only when every part passed. "Re-run failed jobs" re-runs only the part
+  # that failed, such as a flaky test, not the app E2E.
+  #
+  # They are virtual machines with no real microphone, no Metal speed and no signing secrets, so the
+  # bundle is signed ad hoc and its signature and entitlements are checked (#176). The image does
   # grant the runner's processes microphone, screen recording and accessibility access, which the
-  # app E2E steps at the end use (eval/app/README.md).
-  macos:
+  # app E2E uses (eval/app/README.md).
+  macos-parts:
+    name: macos ${{ matrix.part }}
     runs-on: macos-26 # same image as release.yml (screencapturekit 8.0 needs the macOS 26 SDK)
-    timeout-minutes: 120
+    timeout-minutes: 100
+    strategy:
+      # One failure leaves the other parts running, so a fix run sees every failure at once and a
+      # re-run repeats only what failed.
+      fail-fast: false
+      matrix:
+        part: [checks, mic, meeting]
     env:
       CARGO_TERM_COLOR: always
       DATA: ${{ github.workspace }}/../app-data
@@ -246,13 +266,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 2 # a PR checks out its merge commit; HEAD^1 is the base
-      # A PR whose files cannot reach the app skips the app E2E (about 28 minutes); see
-      # scripts/ci/app_e2e_scope.py. Steps are skipped, never the job, so the check is always
-      # reported (see the top of this file). Pushes and manual runs do everything.
-      - name: Decide whether the app E2E runs
+      # A PR whose files cannot reach the app skips the app E2E (scripts/ci/app_e2e_scope.py).
+      # Steps are skipped, never a job, so every check is always reported (see the top of this file).
+      # Pushes and manual runs do everything. `build` is false only for the meeting part of such a
+      # PR, which then has nothing to do; the mic part still builds and checks the bundle.
+      - name: Decide what this part runs
         id: scope
         env:
           EVENT: ${{ github.event_name }}
+          PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = pull_request ]; then
@@ -260,57 +282,79 @@ jobs:
           else
             python3 scripts/ci/app_e2e_scope.py < /dev/null | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+          scope=$(sed -n 's/^scope=//p' "$GITHUB_OUTPUT" | tail -n1)
+          e2e=false build=true
+          if [ "$PART" != checks ] && [ "$scope" != none ]; then e2e=true; fi
+          if [ "$PART" = meeting ] && [ "$e2e" = false ]; then build=false; fi
+          { echo "e2e=$e2e"; echo "build=$build"; } >> "$GITHUB_OUTPUT"
+          echo "Part $PART: build $build, app E2E $e2e" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Select Xcode
+        if: steps.scope.outputs.build == 'true'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - if: steps.scope.outputs.build == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - if: steps.scope.outputs.build == 'true'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: 1.100.1 # same pin as the rust job
           components: clippy
       - name: Record the runner image version # see the rust job
+        if: steps.scope.outputs.build == 'true'
         run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # The checks part builds debug, the app parts release, so they keep separate caches. The two
+      # app parts share theirs; whichever finishes second finds it saved and skips the upload.
+      - if: steps.scope.outputs.build == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-${{ matrix.part == 'checks' && 'debug' || 'app' }}
           cache-on-failure: true
       - name: Fetch the sherpa-onnx static library
+        if: steps.scope.outputs.build == 'true'
         run: bash scripts/ci/fetch-sherpa-onnx.sh osx-arm64
       - name: Install
+        if: steps.scope.outputs.build == 'true'
         run: |
           npm ci
           npm --prefix frontend ci
       # Metal is enabled through a macOS-only dependency entry (Issue #169). Fail if that ever
       # stops applying, since the build would still pass and only transcription would get slow.
       - name: Metal stays on for macOS
+        if: matrix.part == 'checks'
         run: |
           set -euo pipefail
           cargo tree --locked -p mojiroku-core -e features -i whisper-rs | grep -q 'whisper-rs feature "metal"'
           cargo tree --locked -p mojiroku-llm -e features -i llama-cpp-2 | grep -q 'llama-cpp-2 feature "metal"'
       # The app needs both sidecar binaries in src-tauri/binaries/ before it builds (AGENTS.md).
       - name: Build sidecars
+        if: steps.scope.outputs.build == 'true'
         run: bash scripts/build-sidecar.sh
       - name: Clippy
+        if: matrix.part == 'checks'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
+        if: matrix.part == 'checks'
         run: cargo test --locked --workspace
       # The .app only (no .dmg, no updater archive, which needs the updater key), signed ad hoc with
       # the same hardened runtime and entitlements as a release but no Apple secret (Issue #176).
       - name: Build the app bundle (ad-hoc signed)
+        if: matrix.part != 'checks' && steps.scope.outputs.build == 'true'
         env:
           APPLE_SIGNING_IDENTITY: "-"
         run: npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Check the bundle's signature and entitlements
+        if: matrix.part == 'mic'
         run: bash scripts/ci/check-bundle.sh target/release/bundle/macos/mojiroku.app
       # Proves the check above can fail: a copy re-signed without entitlements must be rejected.
       - name: The bundle check rejects a lost entitlement
+        if: matrix.part == 'mic'
         run: |
           set -euo pipefail
           copy="$RUNNER_TEMP/broken/mojiroku.app"
@@ -327,17 +371,17 @@ jobs:
           grep -q "mojiroku: has no entitlements" "$RUNNER_TEMP/broken.log"
           rm -rf "$RUNNER_TEMP/broken"
 
-      # App E2E (Issue #175): start the built app and use it like a person. Public speech is played
-      # into a virtual microphone, and the transcript and minutes are read back from the app's
-      # database. Then a meeting is recorded with the same speech as the other side, see
-      # eval/app/README.md.
+      # App E2E (Issue #175): start the built app and use it like a person. The mic part plays
+      # public speech into a virtual microphone and reads the transcript and minutes back from the
+      # app's database. The meeting part records the same speech as the other side of a meeting,
+      # see eval/app/README.md.
       # It runs the bundled, hardened-runtime binary, so a lost audio-input entitlement shows up
       # here as a recording with no sound.
       # BlackHole 2ch loops what is played back into the microphone. BlackHole 16ch is a second
       # output that reaches nothing, for the meeting part: there the clips play as the other side,
       # which the app records with ScreenCaptureKit, and the microphone stays silent.
       - name: Route audio through virtual devices
-        if: steps.scope.outputs.scope != 'none'
+        if: steps.scope.outputs.e2e == 'true'
         run: |
           set -euo pipefail
           brew install --cask blackhole-2ch blackhole-16ch
@@ -348,44 +392,54 @@ jobs:
           SwitchAudioSource -t input -s "BlackHole 2ch"
           SwitchAudioSource -t output -s "BlackHole 2ch"
       - name: Build the accessibility driver
-        if: steps.scope.outputs.scope != 'none'
+        if: steps.scope.outputs.e2e == 'true'
         run: swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
       - name: Restore the FLEURS clips
-        if: steps.scope.outputs.scope != 'none'
+        if: steps.scope.outputs.e2e == 'true'
         id: fleurs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.DATA }}/fleurs
           key: app-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
       - name: Download the FLEURS clips
-        if: steps.scope.outputs.scope != 'none' && steps.fleurs.outputs.cache-hit != 'true'
+        if: steps.scope.outputs.e2e == 'true' && steps.fleurs.outputs.cache-hit != 'true'
         run: |
           python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
           rm -f "$DATA"/fleurs/*/test.tar.gz
       # The app downloads its own models on the first run (Whisper turbo, VAD, speaker separation
       # and the summary model for a Mac of this size), each checked against its pinned hash.
       # Saved below even when the E2E fails, but only once the summary model (the last download,
-      # started by 「議事録を作成」) is complete: a cache entry cannot be updated afterwards.
+      # started by 「議事録を作成」 in the mic part) is complete: a cache entry cannot be updated
+      # afterwards.
       - name: Restore the app's models
         id: app-models
-        if: steps.scope.outputs.scope != 'none'
+        if: steps.scope.outputs.e2e == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
           key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
+      # In `all` mode the microphone recording downloaded Whisper before the meeting. Alone, the
+      # meeting part has no such step, and without Whisper on disk at Start the live transcript
+      # stays empty and run.py fails. So on a cache miss it downloads the live models first.
+      - name: Download the live transcription models
+        if: matrix.part == 'meeting' && steps.scope.outputs.e2e == 'true' && steps.app-models.outputs.cache-hit != 'true'
+        run: cargo run --release --locked -p mojiroku-core --example fetch_live_models -- "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
       # Metal on this virtual machine generates 2.6 tokens/s with the 4B summary model and the CPU
       # 6.7 (llama-bench, 2026-12-16); with Metal the minutes took over 20 minutes.
-      # Inside the job's 120 minutes, so a hung run fails here and the steps below still save the
+      # Inside the job's 100 minutes, so a hung run fails here and the steps below still save the
       # models and upload the screenshots (a job timeout would cancel them).
-      # run.py's own waits add up to about 70 minutes in the worst case (mic transcript 15,
-      # minutes 20, meeting transcript 25, plus starts, playback and screenshots).
-      - name: App E2E
-        if: steps.scope.outputs.scope != 'none'
-        timeout-minutes: 80
+      # run.py's own waits add up to about 40 minutes in the worst case for either part (mic:
+      # transcript 15, minutes 20 and the check meeting's save 5; meeting: transcript 25), plus
+      # starts, playback and screenshots.
+      - name: App E2E (${{ matrix.part }})
+        if: steps.scope.outputs.e2e == 'true'
+        timeout-minutes: 55
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
+          PART: ${{ matrix.part }}
         run: |
           python3 eval/app/run.py \
+            --part "$PART" \
             --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
             --axdrive "$RUNNER_TEMP/axdrive" \
             --manifest "$DATA/fleurs/fleurs-test-3.json" \
@@ -409,10 +463,30 @@ jobs:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
           key: ${{ steps.app-models.outputs.cache-primary-key }}
       - name: Upload the app E2E screenshots and logs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.e2e == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: app-e2e
+          name: app-e2e-${{ matrix.part }}
           path: ${{ runner.temp }}/app-run
           if-no-files-found: ignore
           retention-days: 14
+
+  # The required check for the parts above (develop ruleset `develop-required-checks`, and
+  # `required_checks` in scripts/agent/policy.json). A matrix job's result is success only when
+  # every part succeeded. It runs after a failure or a cancel too (`always()`): a job skipped by its
+  # `if:` counts as passing for a required check, so a cancelled run must end red here, not skipped.
+  macos:
+    needs: macos-parts
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every macOS part passed
+        env:
+          RESULT: ${{ needs.macos-parts.result }}
+        run: |
+          echo "macos checks, mic and meeting: $RESULT"
+          if [ "$RESULT" != success ]; then
+            echo "::error::A macOS part did not pass ($RESULT). Open the failed \"macos <part>\" job above."
+            exit 1
+          fi
