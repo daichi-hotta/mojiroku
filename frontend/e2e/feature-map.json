@@ -93,6 +93,16 @@
       ]
     },
     {
+      "id": "detail-slow-summary",
+      "view": "detail",
+      "url": "/?slowsummary=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-untranscribed",
       "view": "detail",
       "open": [
@@ -1026,6 +1036,41 @@
       ],
       "commands": [
         "summarize"
+      ]
+    },
+    {
+      "id": "detail.summary-ignores-other-queued",
+      "screen": "detail-slow-summary",
+      "action": "Keep showing that minutes are being created when another recording's summary is queued",
+      "steps": [
+        {
+          "click": "role=button[name=\"Create minutes\"]"
+        },
+        {
+          "emit": "summarize://progress",
+          "payload": {
+            "stage": "summarize",
+            "done": 0,
+            "total": null
+          }
+        },
+        {
+          "emit": "summarize://progress",
+          "payload": {
+            "stage": "queued",
+            "done": 0,
+            "total": null
+          }
+        }
+      ],
+      "commands": [
+        "summarize"
+      ],
+      "expect": [
+        "main >> text=Creating…"
+      ],
+      "absent": [
+        "main >> text=Waiting for another task"
       ]
     },
     {

@@ -4,7 +4,17 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight } from "@/lib/inflightSummaries";
+import {
+  inflightSummary,
+  isDetailOpen,
+  isOwnSummaryProgress,
+  markDetailOpen,
+  noteSummaryProgress,
+  startSummary,
+  type InflightSummary,
+  isOldestInflight,
+  subscribeInflight,
+} from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
@@ -236,7 +246,10 @@ export function DetailView({ id }: { id: string }) {
       close();
     };
   }, [id]);
-  useSummarizeProgress((p) => setGenProgress(p));
+  useSummarizeProgress((p) => {
+    noteSummaryProgress(p.stage);
+    if (isOwnSummaryProgress(id, p.stage)) setGenProgress(p);
+  });
   // 先に始めた生成が終わったら描き直す（順番待ちの表示を外すため）。
   const oldestInflight = useSyncExternalStore(subscribeInflight, () => isOldestInflight(id));
   const [presetTemplate, setPresetTemplate] = useState("minutes");
