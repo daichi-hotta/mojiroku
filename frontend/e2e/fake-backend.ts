@@ -252,9 +252,9 @@ export function createHandlers(): Record<string, Handler> {
     set_segment_new_speaker: (a) => {
       const d = find(a.recordingId);
       const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
-      if (!d || !seg) throw new Error("error.segment.not_found");
+      if (!d || !seg) throw "error.segment.not_found";
       // Like the core: a meeting's own (self) line stays with you.
-      if (seg.speaker_id === "self") throw new Error("error.segment.self_speaker");
+      if (seg.speaker_id === "self") throw "error.segment.self_speaker";
       // Like the core: the next number after the people already there; 「Guest N」 only when
       // the recording has a self row or already has Guest N labels; id and label share the number,
       // skipping numbers whose id or label is already used.
