@@ -325,7 +325,8 @@ function App() {
 
   // 会議録音: 破棄（保存しない）。誤開始のやり直し用。
   const discardMeeting = useCallback(async () => {
-    if (meetingRef.current.status === "idle") return;
+    // 保存が始まったあと（stopping）は捨てない。保存と取り消しが同時に走る。
+    if (meetingRef.current.status !== "capturing") return;
     translation.reset();
     setLiveSnapshot(null);
     setMeeting({ status: "idle", startedAt: null, title: null });

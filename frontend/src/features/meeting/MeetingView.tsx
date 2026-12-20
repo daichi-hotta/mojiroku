@@ -278,13 +278,15 @@ export function MeetingView() {
       </div>
 
       <ConfirmDialog
-        open={confirmDiscard}
+        // 確認中に保存が始まったら（3 時間の自動停止など）閉じる。
+        open={confirmDiscard && capturing}
         title={t.meeting.discardConfirm.title}
         body={t.meeting.discardConfirm.body}
         confirmLabel={t.meeting.discardConfirm.confirm}
         cancelLabel={t.meeting.discardConfirm.keep}
         onConfirm={() => {
           setConfirmDiscard(false);
+          if (!capturing) return;
           // 会議画面に残ると許可の画面が出て、そこから次の記録を始めかねないのでホームへ戻る。
           void discardMeeting().then(() => navigate({ view: "home" }));
         }}
