@@ -1127,6 +1127,34 @@
       ]
     },
     {
+      "id": "detail.rename-speaker-same-name",
+      "screen": "detail",
+      "action": "Type a library person's name with the library switch off without linking",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
+        },
+        {
+          "click": "role=dialog >> role=switch"
+        },
+        {
+          "fill": "role=dialog >> role=textbox[name=\"Name\"]",
+          "value": "alex",
+          "press": "Enter"
+        }
+      ],
+      "commands": [
+        "rename_speaker"
+      ],
+      "expect": [
+        "main >> header >> role=button[name=\"Alex\"]"
+      ],
+      "notCommands": [
+        "link_speaker",
+        "add_speaker_to_library"
+      ]
+    },
+    {
       "id": "detail.keep-speaker-link",
       "screen": "detail-linked",
       "action": "Save a linked speaker's name unchanged without unlinking it",
