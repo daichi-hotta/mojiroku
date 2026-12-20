@@ -214,7 +214,7 @@ const en: Dict = {
       transcriptLabel: "Live transcript",
       empty: "Text appears here once people start talking",
       draftFooter: "The live view is a draft. Saving rebuilds it with speakers.",
-      draftFooterRecordOnly: "The live view is a draft. Only the audio is saved.",
+      draftFooterRecordOnly: "The live view is a draft. You can transcribe after saving.",
       showTranslation: "Show translation",
       hideTranslation: "Hide translation",
       stopTranslation: "Stop translating",
