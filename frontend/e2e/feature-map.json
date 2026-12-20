@@ -26,6 +26,16 @@
       ]
     },
     {
+      "id": "meeting-save-refused",
+      "view": "meeting",
+      "url": "/?translation=1&refuse=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
       "id": "meeting-low-memory",
       "view": "meeting",
       "url": "/?lowmem=1",
@@ -438,20 +448,37 @@
     {
       "id": "meeting.start-translation",
       "screen": "meeting-translation-ready",
-      "action": "Show translation when the model is ready starts translating",
+      "action": "Show translation when the model is ready translates the live captions",
       "steps": [
         {
           "click": "main >> header >> role=button[name=\"More\"]"
         },
         {
           "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 1,
+                "text": "Hello from the meeting",
+                "committed": true
+              }
+            ]
+          }
         }
       ],
       "commands": [
-        "begin_live_translation"
+        "begin_live_translation",
+        "translate_live_line"
       ],
       "expect": [
-        "role=complementary[name=\"Translation\"]"
+        "role=complementary[name=\"Translation\"] >> text=[translated] Hello from the meeting"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"] >> text=/Translation paused/"
       ]
     },
     {
@@ -478,6 +505,36 @@
       ],
       "absent": [
         "role=complementary[name=\"Translation\"]"
+      ]
+    },
+    {
+      "id": "meeting.resume-translation-after-refused-save",
+      "screen": "meeting-save-refused",
+      "action": "Translation behind a hidden panel starts again when the save is refused and recording continues",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "click": "role=button[name=\"Hide translation\"]"
+        },
+        {
+          "click": "role=button[name=\"Stop & save\"]"
+        },
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        }
+      ],
+      "commands": [
+        "stop_meeting_recording",
+        "end_live_translation"
+      ],
+      "expect": [
+        "role=menuitem[name=\"Stop translating\"]",
+        "role=button[name=\"Stop & save\"]"
       ]
     },
     {

@@ -80,13 +80,12 @@ export function MeetingView() {
       active = false;
     };
   }, []);
-  // 止めて保存が断られて記録に戻ったとき（App.stopMeeting が翻訳を止めてから capturing に戻す）、
-  // パネルが開いたままなら翻訳を始め直す。開いたパネルで翻訳が止まったままだと、始める手段が画面に無い。
-  const prevStatus = useRef(meeting.status);
+  // 止めて保存が断られて記録に戻ったときの翻訳の再開は App が受け持つ（この画面を出していなくても戻る）。
+  // 確認を出している間に保存が始まったら（3 時間の自動停止など）確認は取り下げる。
+  // 保存が断られて記録に戻っても、確認がひとりでに出直さないようにする。
   useEffect(() => {
-    if (prevStatus.current === "stopping" && meeting.status === "capturing" && translationOpen) setWantTranslation(true);
-    prevStatus.current = meeting.status;
-  }, [meeting.status, translationOpen]);
+    if (!capturing) setConfirmDiscard(false);
+  }, [capturing]);
   useEffect(() => {
     if (!wantTranslation || !translationOpen || !capturing || !translationModelReady) return;
     if (translation.enabled || translation.starting || translation.unavailable || translation.historyFull) return;
