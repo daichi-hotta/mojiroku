@@ -24,34 +24,22 @@ jobs:
           SwitchAudioSource -a
       - name: Build
         run: swiftc -O -parse-as-library .github/probe/levels.swift -o "$RUNNER_TEMP/levels"
-      - name: Tone
-        run: |
-          python3 - "$RUNNER_TEMP/tone.wav" <<'PY'
-          import math, struct, sys, wave
-          w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
-          w.writeframes(b"".join(struct.pack("<h", int(16000 * math.sin(2 * math.pi * 440 * n / 48000))) for n in range(48000 * 3)))
-          PY
-          sudo dscl . -create /Users/probe
-          sudo dscl . -create /Users/probe UserShell /bin/bash
-          sudo dscl . -create /Users/probe UniqueID 7777
-          sudo dscl . -create /Users/probe PrimaryGroupID 20
-          sudo dscl . -create /Users/probe NFSHomeDirectory /tmp/probehome
-          mkdir -p /tmp/probehome && sudo chown 7777 /tmp/probehome
-          chmod 755 "$RUNNER_TEMP" && chmod 644 "$RUNNER_TEMP/tone.wav"
-      - name: Probe
+      - name: Files
+        run: python3 .github/probe/wav16.py "$RUNNER_TEMP"
+      - name: Probe (input BlackHole 16ch)
         run: |
           set -x
-          T="$RUNNER_TEMP/tone.wav"
-          "$RUNNER_TEMP/levels" 44 > "$RUNNER_TEMP/levels.txt" 2>&1 &
-          sleep 4
-          echo "t~2  runner afplay -> BlackHole 2ch"; afplay "$T"; sleep 2
-          echo "t~7  root afplay"; sudo afplay "$T" || echo "root afplay failed $?"; sleep 2
-          echo "t~12 probe user afplay"; sudo -u probe afplay "$T" || echo "probe afplay failed $?"; sleep 2
-          echo "t~17 root launchctl asuser 0"; sudo launchctl asuser 0 afplay "$T" || echo "asuser failed $?"; sleep 2
-          echo "t~22 launchd daemon (root, system domain)"
-          sudo launchctl submit -l probe.afplay -- /usr/bin/afplay "$T" || echo "submit failed"; sleep 5
-          sudo launchctl remove probe.afplay || true
-          echo "t~29 runner afplay -> BlackHole 16ch"; SwitchAudioSource -t output -s "BlackHole 16ch"; afplay "$T"; SwitchAudioSource -t output -s "BlackHole 2ch"; sleep 2
-          echo "t~34 sox-free: runner afplay with -d device? (AudioDevice via say)"; say -a "BlackHole 2ch" "test one two three" || echo "say failed"
+          SwitchAudioSource -t input -s "BlackHole 16ch"
+          SwitchAudioSource -t output -s "BlackHole 16ch"
+          D="$RUNNER_TEMP"
+          "$D/levels" 40 > "$D/levels.txt" 2>&1 &
+          sleep 3
+          date +%s.%N; afplay "$D/tone.wav"; sleep 2         # A mono -> 16ch
+          date +%s.%N; afplay "$D/hi.wav"; sleep 2           # B ch3-16 -> 16ch
+          date +%s.%N; afplay "$D/lo.wav"; sleep 2           # C ch1-2 -> 16ch
+          date +%s.%N; afplay "$D/hi-discrete.wav"; sleep 2  # D ch3-16 extensible -> 16ch
+          date +%s.%N; afplay "$D/lo-discrete.wav"; sleep 2  # E ch1-2 extensible -> 16ch
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+          date +%s.%N; afplay "$D/tone.wav"; sleep 2         # F mono -> 2ch
           wait
-          cat "$RUNNER_TEMP/levels.txt"
+          cat "$D/levels.txt"
