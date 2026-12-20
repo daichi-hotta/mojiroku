@@ -648,7 +648,36 @@
       ],
       "commands": [
         "stop_meeting_recording"
-      ]
+      ],
+      "args": {
+        "stop_meeting_recording": {
+          "recordOnly": false
+        }
+      }
+    },
+    {
+      "id": "meeting.stopAudioOnly",
+      "screen": "meeting",
+      "action": "Stop a meeting and save only its audio",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitemcheckbox[name=\"Save audio only\"]"
+        },
+        {
+          "click": "role=button[name=\"Stop & save audio only\"]"
+        }
+      ],
+      "commands": [
+        "stop_meeting_recording"
+      ],
+      "args": {
+        "stop_meeting_recording": {
+          "recordOnly": true
+        }
+      }
     },
     {
       "id": "meeting.discard",

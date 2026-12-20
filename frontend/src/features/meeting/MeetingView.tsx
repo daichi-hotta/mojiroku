@@ -1,7 +1,7 @@
 // オンライン会議の記録（2026-12 の UI 見直し）。録音はホームの「オンライン会議」で始め、状態は
 // アプリ全体（App.tsx / useApp().meeting）が持つので、画面を移っても続く。
 // この画面が描くのは 2 つ。録音していないとき（idle）はシステム音声の許可の案内、録音中はライブ文字起こし。
-// 停止できるのはこの画面の「停止して保存」だけ。翻訳と「保存せずに終了」は「…」メニューに入れた。
+// 停止できるのはこの画面の「停止して保存」だけ。翻訳・「音声だけ保存」・「保存せずに終了」は「…」メニューに入れた。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -16,6 +16,7 @@ import { useRecordingLevels } from "@/lib/levels";
 import { TRANSLATION_MODEL_FILE, startModelDownload, useModelDownloads } from "@/lib/modelDownloads";
 import { getTranslationPanelOpen, setTranslationPanelOpen } from "@/lib/prefs";
 import {
+  FileAudioIcon,
   MicIcon,
   ShieldIcon,
   SpeakerIcon,
@@ -42,6 +43,7 @@ export function MeetingView() {
   const {
     meeting,
     stopMeeting,
+    setMeetingRecordOnly,
     discardMeeting,
     liveSnapshot,
     translation,
@@ -53,6 +55,8 @@ export function MeetingView() {
   const { t } = useI18n();
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
+  // 「音声だけ保存」（#224）。オンなら停止時に文字起こしを積まず、両トラックだけ保存する。
+  const recordOnly = meeting.recordOnly ?? false;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   // 翻訳パネルを隠すと文字起こしが全幅になる。翻訳の状態は App が持つので隠しても続く（#196）。
@@ -153,6 +157,13 @@ export function MeetingView() {
         ]
       : []),
     {
+      label: t.meeting.live.recordOnly,
+      icon: <FileAudioIcon size={14} />,
+      checked: recordOnly,
+      disabled: !capturing,
+      onSelect: () => setMeetingRecordOnly(!recordOnly),
+    },
+    {
       label: t.meeting.live.discard,
       icon: <TrashIcon size={14} />,
       danger: true,
@@ -196,9 +207,13 @@ export function MeetingView() {
           onClick={() => void stopMeeting()}
           disabled={stopping}
         >
-          {stopping ? t.app.meetingBar.saving : t.app.meetingBar.stopAndSave}
+          {stopping
+            ? t.app.meetingBar.saving
+            : recordOnly
+              ? t.recording.stopAndSaveOnly
+              : t.app.meetingBar.stopAndSave}
         </Button>
-        <MoreMenu bordered width={200} items={menuItems} />
+        <MoreMenu bordered width={220} items={menuItems} />
       </header>
 
       {meetingSilent && (
@@ -253,7 +268,7 @@ export function MeetingView() {
           </div>
           {liveLines.length > 0 && (
             <p className="shrink-0 border-t border-line px-5 py-2 text-center text-[11px] text-faint">
-              {t.meeting.live.draftFooter}
+              {recordOnly ? t.meeting.live.draftFooterRecordOnly : t.meeting.live.draftFooter}
             </p>
           )}
         </section>

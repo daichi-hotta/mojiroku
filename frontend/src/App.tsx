@@ -314,7 +314,11 @@ function App() {
     meetingRef.current = { ...meetingRef.current, status: "stopping" };
     setMeeting(meetingRef.current);
     try {
-      const res = await stopMeetingRecording(meetingRef.current.title, translations);
+      const res = await stopMeetingRecording(
+        meetingRef.current.title,
+        translations,
+        meetingRef.current.recordOnly ?? false,
+      );
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
       navigate({ view: "detail", id: res.recording_id });
@@ -332,6 +336,12 @@ function App() {
       navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
+
+  const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, recordOnly };
+    setMeeting(meetingRef.current);
+  }, []);
 
   useEffect(() => {
     if (!resumeTranslation || meeting.status !== "capturing") return;
@@ -405,7 +415,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeetingTitle, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeetingTitle, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

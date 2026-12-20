@@ -32,6 +32,8 @@ async function open(page: Page, screen: Screen) {
 }
 
 const calls = (page: Page) => page.evaluate(() => window.__e2e!.calls.map((c) => c.cmd));
+const argsOf = (page: Page, cmd: string) =>
+  page.evaluate((cmd) => window.__e2e!.calls.filter((c) => c.cmd === cmd).map((c) => c.args), cmd);
 const unhandled = (page: Page) => page.evaluate(() => window.__e2e!.unhandled);
 
 test.describe("features", () => {
@@ -47,6 +49,10 @@ test.describe("features", () => {
         await expect
           .poll(async () => (await calls(page)).slice(before), { message: `${command} was called` })
           .toContain(command);
+      }
+      for (const [command, args] of Object.entries(feature.args ?? {})) {
+        const sent = await argsOf(page, command);
+        expect(sent[sent.length - 1], `${command} arguments`).toMatchObject(args);
       }
       for (const selector of feature.expect ?? []) {
         await expect(page.locator(selector).first()).toBeVisible();
