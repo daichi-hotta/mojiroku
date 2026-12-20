@@ -57,12 +57,16 @@ class Run:
         self.work: Path = args.work
         self.shots = 0
         self.app: subprocess.Popen | None = None
-        self.rows: list[tuple[str, str, str]] = []
+        self.rows: list[tuple[str, str, str, str]] = []
         self.started = time.monotonic()
+        self.previous_step = self.started
 
     def step(self, name: str, result: str) -> None:
-        elapsed = f"{time.monotonic() - self.started:.0f} s"
-        self.rows.append((name, result, elapsed))
+        now = time.monotonic()
+        elapsed = f"{now - self.started:.0f} s"
+        duration = f"{now - self.previous_step:.0f} s"
+        self.previous_step = now
+        self.rows.append((name, result, duration, elapsed))
         print(f"[{elapsed}] {name}: {result}", flush=True)
 
     def screenshot(self, name: str) -> None:
@@ -116,7 +120,7 @@ class Run:
         raise SystemExit(1)
 
     def report(self) -> None:
-        table = ["| Step | Result | Time |", "|---|---|---|"]
+        table = ["| Step | Result | Step time | Elapsed |", "|---|---|---|---|"]
         table += ["| " + " | ".join(row) + " |" for row in self.rows]
         text = "\n".join(["### App E2E (real app, virtual audio devices)", "", *table, ""])
         print(text)
@@ -245,14 +249,11 @@ class Run:
         self.step("Start meeting recording", "ok")
 
         earlier = self.recording_ids()
-        self.output_device(args.meeting_output)
         time.sleep(1)
         try:
             subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             self.fail(f"playing the clips failed: {error}")
-        finally:
-            self.output_device(args.mic_output)
         time.sleep(3)  # let the live transcript catch up with the end of the audio
         self.screenshot("meeting-live")
         if not self.ax("press", STOP_AND_SAVE, 10):
@@ -337,7 +338,12 @@ class Run:
             self.microphone(records, audio, seconds)
         if args.meeting_output:
             # The mic part records a short check meeting after the minutes; see meeting().
-            self.meeting(records, audio, seconds, full=args.part != "mic")
+            # Keep Core Audio's route stable from before ScreenCaptureKit starts until Stop.
+            self.output_device(args.meeting_output)
+            try:
+                self.meeting(records, audio, seconds, full=args.part != "mic")
+            finally:
+                self.output_device(args.mic_output)
         self.report()
 
     def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:

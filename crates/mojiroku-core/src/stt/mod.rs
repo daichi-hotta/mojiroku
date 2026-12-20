@@ -93,7 +93,7 @@ pub struct WhisperStt {
 }
 
 impl WhisperStt {
-    /// モデルをロード（GPU/Metal 有効）。`vad_model_path=Some` で VAD を有効化。
+    /// モデルをロード（既定で GPU/Metal 有効）。`vad_model_path=Some` で VAD を有効化。
     pub fn load<P: AsRef<Path>>(model_path: P, vad_model_path: Option<PathBuf>) -> Result<Self> {
         // whisper.cpp の既定ログコールバックは逐トークンの大量ログを stderr に吐く
         // （54分会議で 45k 行超／全ログの 94%）。本クレートは whisper-rs を
@@ -105,7 +105,9 @@ impl WhisperStt {
         whisper_rs::install_logging_hooks();
 
         let mut cparams = WhisperContextParameters::default();
-        cparams.use_gpu(true);
+        // Hosted macOS CI has a virtual GPU. Keep Metal enabled on users' Macs by default.
+        let cpu_only = std::env::var("MOJIROKU_WHISPER_CPU_ONLY").as_deref() == Ok("1");
+        cparams.use_gpu(!cpu_only);
         let path = model_path.as_ref().to_string_lossy();
         // FFI 例外シールド: whisper.cpp（C++）のロード中の例外（bad_alloc 等）を Err に変換
         // し、プロセス abort を防ぐ（ffi_guard 参照）。

@@ -83,7 +83,11 @@ The runner is a virtual machine with 3 cores and 7 GB of memory, so the app pick
 model. Its Metal is slow: llama-bench measured 2.6 generated tokens/s with Metal and 6.7 with
 the CPU only, and with Metal the minutes did not finish in 20 minutes. The job therefore sets
 `MOJIROKU_LLM_GPU_LAYERS=0`, which the summary sidecar reads to keep every layer on the CPU.
-Whisper still runs on Metal; a 46 s recording takes about 6 minutes to transcribe.
+The CI app step sets `MOJIROKU_WHISPER_CPU_ONLY=1` for live and offline Whisper.
+With virtual Metal the 46 s microphone sample took about 6 minutes to transcribe.
+Compare the step times in the job summary using the same clips and CER threshold.
+Local runs default to Metal. The meeting test selects BlackHole 16ch before recording
+starts and restores the microphone loopback output after the test, including on failure.
 
 ## Data
 

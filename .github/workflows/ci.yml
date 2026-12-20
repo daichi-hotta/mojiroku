@@ -436,6 +436,8 @@ jobs:
         timeout-minutes: 55
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
+          # Avoid virtual Metal for both live and offline Whisper on the hosted Mac.
+          MOJIROKU_WHISPER_CPU_ONLY: "1"
           PART: ${{ matrix.part }}
         run: |
           python3 eval/app/run.py \
