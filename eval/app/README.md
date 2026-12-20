@@ -25,7 +25,7 @@ Screenshots of each step, the app's log, the transcript and the minutes are uplo
 
 ## Which PRs run it
 
-The mic part takes about 16 minutes and the meeting part about 15, after a build of 6 to 13
+The mic part takes about 18 minutes and the meeting part about 15, after a build of 6 to 13
 minutes, so a PR whose files cannot reach the app skips both.
 `scripts/ci/app_e2e_scope.py` holds that list and the job prints its choice in the run summary.
 A renamed file counts under both its old and its new path.

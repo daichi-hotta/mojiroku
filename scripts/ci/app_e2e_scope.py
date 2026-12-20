@@ -2,7 +2,7 @@
 """Decide whether a CI run needs the app E2E (eval/app/run.py).
 
 The `macos mic` and `macos meeting` jobs in ci.yml run the real app on hosted Macs, about
-16 and 15 minutes after the build.
+18 and 15 minutes after the build.
 A PR whose every changed file is on the list below cannot change the app bundle or the
 E2E, so it skips that part. Anything else, including a path this list does not know,
 runs the whole E2E: a file added later is checked until someone lists it here.
