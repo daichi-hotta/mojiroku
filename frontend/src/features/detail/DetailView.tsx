@@ -587,7 +587,8 @@ export function DetailView({ id }: { id: string }) {
     setAudioSrc(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
-    setTranscribeDiarize(false);
+    // 画面の中の選択だけ戻す。設定の既定（setDiarizePref）は書き換えない。
+    setTranscribeDiarizeState(getDiarizePref());
     // 再生用の音声 URL（無くても本体表示は止めない・best-effort）。
     recordingAudioSrc(id)
       .then((src) => {

@@ -322,6 +322,7 @@ const en: Dict = {
     updating: "Updating…",
     updateNow: "Update & restart",
     later: "Later",
+    busy: "Stop the recording to update",
   },
 
   detail: {

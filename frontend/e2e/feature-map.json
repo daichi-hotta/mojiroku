@@ -83,6 +83,16 @@
       ]
     },
     {
+      "id": "detail-linked",
+      "view": "detail",
+      "url": "/?linked=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-untranscribed",
       "view": "detail",
       "open": [
@@ -294,6 +304,25 @@
       "commands": [],
       "expect": [
         "role=heading[name=\"New recording\"]"
+      ]
+    },
+    {
+      "id": "home.update-collapsed",
+      "screen": "home-update",
+      "action": "In the collapsed sidebar, the update dot opens the release notes instead of installing",
+      "steps": [
+        {
+          "click": "role=button[name=\"Collapse sidebar\"]"
+        },
+        {
+          "click": "role=button[name=\"New version 0.8.0 · See what's new\"]"
+        }
+      ],
+      "commands": [
+        "plugin:opener|open_url"
+      ],
+      "notCommands": [
+        "plugin:updater|download_and_install"
       ]
     },
     {
@@ -1074,6 +1103,29 @@
       ]
     },
     {
+      "id": "detail.keep-speaker-link",
+      "screen": "detail-linked",
+      "action": "Save a linked speaker's name unchanged without unlinking it",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"SPEAKER_01\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save\"]"
+        }
+      ],
+      "commands": [],
+      "absent": [
+        "role=dialog"
+      ],
+      "notCommands": [
+        "unlink_speaker",
+        "add_speaker_to_library",
+        "link_speaker",
+        "rename_speaker"
+      ]
+    },
+    {
       "id": "detail.segment-speaker",
       "screen": "detail",
       "action": "Change the speaker of one transcript line",
@@ -1106,6 +1158,20 @@
       ],
       "commands": [
         "diarize_recording"
+      ]
+    },
+    {
+      "id": "detail.keep-diarize-default",
+      "screen": "detail",
+      "action": "Opening a recording leaves the Settings speaker-separation default on",
+      "steps": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> role=switch[name=\"Separate speakers\"][checked=true]"
       ]
     },
     {

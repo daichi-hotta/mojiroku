@@ -321,6 +321,7 @@ const ja = {
     updating: "更新中…",
     updateNow: "更新して再起動",
     later: "後で",
+    busy: "録音を止めてから更新できます",
   },
 
   detail: {

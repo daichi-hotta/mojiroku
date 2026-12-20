@@ -224,7 +224,7 @@ export function Sidebar({
       </div>
 
       {/* 新しいバージョンのお知らせ（あるときだけ）。以前は画面上部に浮かべていてタイトルを隠していた。 */}
-      <UpdateCard collapsed={collapsed} />
+      <UpdateCard collapsed={collapsed} recording={busy} />
     </aside>
   );
 }

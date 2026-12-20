@@ -11,7 +11,7 @@ import { checkForUpdate, downloadAndApply, type UpdateProgress } from "@/lib/upd
 export const releaseNotesUrl = (version: string) =>
   `https://github.com/daichi-hotta/mojiroku/blob/main/docs/release-notes/v${version}.md`;
 
-export function UpdateCard({ collapsed }: { collapsed: boolean }) {
+export function UpdateCard({ collapsed, recording }: { collapsed: boolean; recording: boolean }) {
   const { t } = useI18n();
   const [update, setUpdate] = useState<Update | null>(null);
   const [progress, setProgress] = useState<UpdateProgress>({ status: "idle" });
@@ -35,7 +35,14 @@ export function UpdateCard({ collapsed }: { collapsed: boolean }) {
   const pct =
     downloading && progress.total ? Math.round((progress.downloaded / progress.total) * 100) : null;
 
+  const openNotes = () => {
+    setOpenFailed(false);
+    openUrl(releaseNotesUrl(update.version)).catch(() => setOpenFailed(true));
+  };
+
+  // 更新すると再起動し、録音中の音声は次の起動で消える。録音中は更新させない。
   const onUpdate = async () => {
+    if (recording) return;
     try {
       setProgress({ status: "downloading", downloaded: 0, total: null });
       await downloadAndApply(update, setProgress);
@@ -51,15 +58,14 @@ export function UpdateCard({ collapsed }: { collapsed: boolean }) {
       : t.update.updating
     : t.update.updateNow;
 
-  // 畳んだサイドバーでは緑の点つきボタンだけ（押すと更新）。
+  // 畳んだサイドバーでは緑の点つきボタンだけ。押すと変更点を開く（更新は広げたカードから）。
   if (collapsed) {
     return (
       <div className="flex justify-center px-3 pb-3">
         <button
-          onClick={() => void onUpdate()}
-          disabled={downloading}
-          aria-label={`${t.update.newVersion(update.version)} · ${label}`}
-          title={`${t.update.newVersion(update.version)} · ${label}`}
+          onClick={openNotes}
+          aria-label={`${t.update.newVersion(update.version)} · ${t.update.whatsNew}`}
+          title={`${t.update.newVersion(update.version)} · ${t.update.whatsNew}`}
           className="relative flex h-9 w-9 items-center justify-center rounded-ctl border border-green/30 bg-green/10 disabled:opacity-60"
         >
           <span className="h-2 w-2 rounded-full bg-green" />
@@ -76,14 +82,12 @@ export function UpdateCard({ collapsed }: { collapsed: boolean }) {
           {t.update.newVersion(update.version)}
         </div>
         <button
-          onClick={() => {
-            setOpenFailed(false);
-            openUrl(releaseNotesUrl(update.version)).catch(() => setOpenFailed(true));
-          }}
+          onClick={openNotes}
           className="mt-0.5 text-[11px] text-brand-light hover:underline"
         >
           {t.update.whatsNew}
         </button>
+        {recording && !downloading && <p className="mt-1 text-[11px] text-body/60">{t.update.busy}</p>}
         {(progress.status === "error" || openFailed) && (
           <p role="alert" className="mt-1 text-[11px] text-red-light">
             {progress.status === "error" ? t.update.failed : t.update.openFailed}
@@ -92,7 +96,8 @@ export function UpdateCard({ collapsed }: { collapsed: boolean }) {
         <div className="mt-2 flex items-center gap-2">
           <button
             onClick={() => void onUpdate()}
-            disabled={downloading}
+            disabled={downloading || recording}
+            title={recording ? t.update.busy : undefined}
             className="flex-1 rounded-md border border-green/40 bg-surface px-2.5 py-1 text-[12px] text-green-light hover:border-green/70 disabled:opacity-50"
           >
             {label}
