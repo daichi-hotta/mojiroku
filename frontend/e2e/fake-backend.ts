@@ -96,9 +96,14 @@ function seed() {
   return { recordings, settings, library, secrets, jobs: [] as Job[], seq: 0 };
 }
 
-const MODELS_READY: ModelDownload[] = [
+// The translation model is optional. It is missing by default, so the meeting panel offers
+// Download; `?translation=1` in the page URL makes it ready, so the panel starts translating.
+const modelsReady = (): ModelDownload[] => [
   { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
+  urlFlag("translation")
+    ? { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 5_680_000_000, status: "ready", error: null }
+    : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
 ];
 
 const SUMMARY_MODELS: SummaryModelInfo = {
@@ -168,7 +173,7 @@ export function createHandlers(): Record<string, Handler> {
     summary_model_info: () => SUMMARY_MODELS,
     transcription_model_info: () => TRANSCRIPTION_MODELS,
     download_live_transcription_models: () => null,
-    list_model_downloads: () => MODELS_READY,
+    list_model_downloads: () => modelsReady(),
     start_model_download: () => null,
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),
@@ -176,7 +181,8 @@ export function createHandlers(): Record<string, Handler> {
     cancel_mic_recording: () => null,
     stop_mic_recording: () => newJob("rec-new"),
     recording_levels: () => ({ mic: 0.2, system: null }),
-    check_system_audio_permission: () => true,
+    // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
+    check_system_audio_permission: () => !new URLSearchParams(location.search).has("denied"),
     start_meeting_recording: () => null,
     cancel_meeting_recording: () => null,
     stop_meeting_recording: () => newJob("rec-new"),
@@ -185,6 +191,8 @@ export function createHandlers(): Record<string, Handler> {
     clear_pending_meeting: () => null,
     // Live translation
     begin_live_translation: () => 1,
+    // `?lowmem=1` simulates a Mac with less than 16 GB of memory.
+    live_translation_supported: () => !urlFlag("lowmem"),
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
     translate_live_line: (a) => `[translated] ${String(a.text)}`,

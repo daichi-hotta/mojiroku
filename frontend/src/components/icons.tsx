@@ -301,3 +301,19 @@ export const AlertIcon = (p: IconProps) => (
     <path d="M12 7.5v5.5M12 16.5h.01" />
   </Svg>
 );
+
+/** スピーカー（会議の相手の音）。 */
+export const SpeakerIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M11 5 6 9H3v6h3l5 4V5z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+  </Svg>
+);
+
+/** 翻訳（文と A）。 */
+export const TranslateIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 5h8M8 3v2M10 5c-.6 3.6-3 6.6-6 8M6 9c1 1.8 2.6 3.2 4.5 4" />
+    <path d="m12 21 4.5-10L21 21M13.6 17.5h5.8" />
+  </Svg>
+);

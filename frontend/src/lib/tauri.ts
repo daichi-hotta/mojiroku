@@ -144,6 +144,9 @@ export const renameRecording = (id: string, title: string | null) =>
  * バックエンドが recordings/<id>.<ext>（会議は結合ミックス <id>.wav）の絶対パスを返し、
  * convertFileSrc で webview が読めるアセット URL 化する（assetProtocol scope は setup で許可済み）。
  */
+/** この Mac のメモリでライブ翻訳が使えるか（16 GB 以上）。モデルの取得を勧める前に確かめる。 */
+export const liveTranslationSupported = () => invoke<boolean>("live_translation_supported");
+
 export const recordingAudioSrc = async (id: string): Promise<string | null> => {
   const path = await invoke<string | null>("recording_audio_src", { id });
   return path ? convertFileSrc(path) : null;

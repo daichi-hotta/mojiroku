@@ -13,7 +13,8 @@
         { "url": "https://docs.google.com/forms/*" },
         { "url": "https://chatgpt.com/*" },
         { "url": "https://claude.ai/*" },
-        { "url": "https://github.com/daichi-hotta/mojiroku/blob/main/docs/release-notes/*" }
+        { "url": "https://github.com/daichi-hotta/mojiroku/blob/main/docs/release-notes/*" },
+        { "url": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
       ]
     },
     "os:default",

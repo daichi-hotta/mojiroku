@@ -100,6 +100,8 @@ export interface AppApi {
   /** 許可確認 → システム音声＋マイクのキャプチャ開始。画面遷移はしない。 */
   /** title を渡すとその名前で保存する（未指定なら既定の「会議」）。 */
   startMeeting: (title?: string | null) => Promise<MeetingStartResult>;
+  /** 許可が無くて始められなかった会議の題名（許可の画面から始めるとき用）。始まるか会議画面を離れると消える。 */
+  peekDeniedMeetingTitle: () => string | null;
   /** 会議の開始処理中（許可確認〜録音開始）。この間はほかの録音を始めさせない。 */
   meetingStarting: boolean;
   /** 停止 → 文字起こし保存 → 詳細へ遷移。 */

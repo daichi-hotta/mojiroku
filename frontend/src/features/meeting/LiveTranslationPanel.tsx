@@ -1,120 +1,191 @@
-import { useEffect, useRef } from "react";
-import { useI18n } from "@/i18n";
-import { Button } from "@/components/ui";
-import { ChevronDownIcon } from "@/components/icons";
+// 会議画面の右に出す翻訳パネル（2026-12 の UI 見直し）。「…」メニューの「翻訳を表示」で開き、× で隠す。
+// 隠しても翻訳は止めない（#196）。翻訳の状態は App（useLiveTranslation）が持つ。
+// 翻訳モデルが無いときは、勝手にダウンロードを始めず「取得」を押してもらう。
+import { useEffect, useRef, useState } from "react";
+import { translateError, useI18n } from "@/i18n";
+import { Button, ProgressBar } from "@/components/ui";
+import { CpuIcon, XIcon } from "@/components/icons";
 import { cx } from "@/lib/cx";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 import type { useLiveTranslation } from "@/lib/useLiveTranslation";
+import type { ModelDownload } from "@/lib/modelDownloads";
 
-export function LiveTranslationPanel({ translation, target, setTarget, capturing, open = true, onToggle, sourceLanguage = null }: {
+export function LiveTranslationPanel({
+  translation,
+  target,
+  setTarget,
+  capturing,
+  model,
+  onDownload,
+  onClose,
+  sourceLanguage = null,
+  supported = true,
+}: {
   translation: ReturnType<typeof useLiveTranslation>;
   target: TranslationTarget;
   setTarget: (target: TranslationTarget) => void;
   capturing: boolean;
-  /** 閉じると細い帯だけになる。翻訳そのものは止めない（#196）。 */
-  open?: boolean;
-  onToggle?: () => void;
+  /** 翻訳モデルの状態。一覧がまだ届いていなければ undefined。 */
+  model: ModelDownload | undefined;
+  onDownload: () => Promise<void>;
+  onClose: () => void;
   /** The meeting's transcription language, fixed at start; null when unknown. */
   sourceLanguage?: TranslationTarget | null;
+  /** false: この Mac のメモリでは使えない（取得を勧めない）。null: まだ確かめ中（取得も「使えない」も出さない）。 */
+  supported?: boolean | null;
 }) {
   const { t } = useI18n();
   const copy = t.meeting.translation;
   const scroll = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight; }, [translation.rows, open]);
-  const toggle = onToggle && (
-    <button type="button" onClick={onToggle} aria-expanded={open}
-      aria-label={open ? copy.hide : copy.show} title={open ? copy.hide : copy.show}
-      className="rounded-tag p-1 text-muted transition-colors hover:bg-hover hover:text-ink">
-      <ChevronDownIcon size={15} className={open ? "-rotate-90" : "rotate-90"} />
-    </button>
-  );
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, [translation.rows]);
+
   const progress = translation.progress;
-  const status = translation.starting ? copy.preparing
-    : progress?.stage === "download" ? `${copy.downloading} ${progress.total ? Math.min(100, Math.floor(100 * progress.done / progress.total)) : 0}%`
-    : progress?.stage === "queued" ? copy.waiting
-    : translation.rows.some((row) => row.status === "translating") ? copy.translating
-    : copy.listening;
-  const sameLanguage = sourceLanguage !== null && sourceLanguage === target
-    ? copy.sameLanguage(target === "en" ? copy.english : copy.japanese) : null;
-  if (!open) {
-    // 閉じた帯でも翻訳の状態を点で見せる。止まった・使えない・行を飛ばした・訳しても変わらないときは警告色。
-    const warning = translation.historyFull || (translation.enabled
-      && (translation.failed || translation.unavailable || translation.skipped > 0 || sameLanguage !== null));
-    const note = translation.historyFull ? copy.historyFull
-      : !translation.enabled ? null
-      : translation.unavailable ? copy.unavailable : translation.failed ? copy.failed
-      : sameLanguage ?? (translation.skipped > 0 ? copy.skipped : status);
-    // ボタンは開いたときと同じ aside > div の先頭に置く。木の形が変わると押すたびに作り直され、フォーカスが外れる。
-    return (
-      <aside aria-label={copy.title} className="flex w-10 shrink-0 flex-col bg-surface">
-        <div className="flex flex-col items-center gap-2 pt-3">
-          {toggle}
-          {note && <span role="status" title={note} className={cx("h-2 w-2 rounded-full", warning ? "bg-amber" : "bg-green")}>
-            <span className="sr-only">{note}</span>
-          </span>}
-        </div>
-      </aside>
-    );
-  }
+  const status = translation.starting
+    ? copy.preparing
+    : progress?.stage === "download"
+      ? `${copy.downloading} ${progress.total ? Math.min(100, Math.floor((100 * progress.done) / progress.total)) : 0}%`
+      : progress?.stage === "queued"
+        ? copy.waiting
+        : null;
+  // 翻訳を始めていない、かつモデルが手元に無いときだけ取得カードを出す（始めてからは状態の行で見せる）。
+  const sameLanguage =
+    sourceLanguage !== null && sourceLanguage === target
+      ? copy.sameLanguage(target === "en" ? copy.english : copy.japanese)
+      : null;
+  const needsModel = supported === true && !translation.enabled && model !== undefined && model.status !== "ready";
+  const downloading = model?.status === "downloading";
+  const modelError = downloadError ?? model?.error ?? null;
+
   return (
-    <aside aria-label={copy.title} className="flex min-w-0 flex-1 flex-col bg-surface">
-      <div className="flex flex-wrap items-center gap-2 px-[18px] pb-2.5 pt-3.5">
-        {toggle}
-        <h2 className="text-[12px] font-bold text-ink">{copy.title}</h2>
-        <details className="text-[11px] text-muted">
-          <summary className="cursor-pointer">{copy.about}</summary>
-          <p className="max-w-64 py-2">{copy.downloadHint} {copy.retained}</p>
-        </details>
-        <label className="ml-auto text-[11px] text-muted">
-          <span className="sr-only">{copy.target}</span>
-          <select aria-label={copy.target} value={target} disabled={!capturing || translation.starting || translation.unavailable || translation.historyFull}
-            onChange={(e) => {
-              const next = e.target.value as TranslationTarget;
-              setTarget(next);
-              if (translation.enabled) translation.start(next);
-            }}
-            className="rounded-btn border border-border-2 bg-surface-2 px-2 py-1.5 text-ink">
-            <option value="ja">{copy.japanese}</option>
-            <option value="en">{copy.english}</option>
-          </select>
-        </label>
-        <Button size="sm" variant={translation.enabled ? "secondary" : "primary"}
-          disabled={!capturing || translation.historyFull} onClick={() => translation.enabled ? translation.stop() : translation.start(target)}>
-          {translation.enabled ? copy.disable : copy.enable}
-        </Button>
+    <aside aria-label={copy.panelTitle} className="flex w-[400px] shrink-0 flex-col border-l border-line bg-surface">
+      <div className="flex items-center gap-2 border-b border-line px-5 pb-2 pt-6">
+        <h2 className="text-[11px] font-medium text-muted" style={{ letterSpacing: ".08em" }}>
+          {copy.panelTitle}
+        </h2>
+        <select
+          aria-label={copy.target}
+          value={target}
+          disabled={!capturing || translation.starting || translation.unavailable || translation.historyFull}
+          onChange={(e) => {
+            const next = e.target.value as TranslationTarget;
+            setTarget(next);
+            if (translation.enabled) translation.start(next);
+          }}
+          className="ml-auto rounded-btn border border-border-2 bg-surface-2 px-2 py-1 text-[12px] text-ink"
+        >
+          <option value="ja">{copy.intoJapanese}</option>
+          <option value="en">{copy.intoEnglish}</option>
+        </select>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={copy.close}
+          title={copy.close}
+          className="flex h-7 w-7 items-center justify-center rounded-btn text-muted transition-colors hover:bg-hover hover:text-ink"
+        >
+          <XIcon size={15} />
+        </button>
       </div>
-      {!translation.enabled && translation.rows.length === 0 && (
-        <p className="px-[18px] py-3 text-[12px] text-muted">{copy.description}</p>
-      )}
+
       {sameLanguage && (
         // The live captions are already in the target language, so translating changes nothing.
         // Warn only; the user's transcription choice is kept (#195, ADR-0051).
-        <p role="status" className="mx-[18px] mb-2 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">
+        <p role="status" className="mx-5 mt-3 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">
           {sameLanguage}
         </p>
       )}
-      {translation.historyFull && <p role="status" className="px-[18px] pb-2 text-[11px] text-amber">{copy.historyFull}</p>}
-      {translation.enabled && <>
-          <div role="status" className="px-[18px] pb-2 text-[11px] text-muted">
-            {translation.unavailable ? copy.unavailable : translation.failed ? copy.failed : status}
-            {!translation.failed && translation.pending > 0 && ` · ${translation.pending} ${copy.pending}`}
+      {supported === false && !translation.enabled ? (
+        <p role="status" className="px-5 pt-3 text-[12px] text-muted">
+          {copy.unavailable}
+        </p>
+      ) : needsModel ? (
+        <div className="p-5">
+          <div className="rounded-card border border-brand/30 bg-brand/8 px-4 py-3.5">
+            <div className="flex items-start gap-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-light">
+                <CpuIcon size={16} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-semibold text-ink">{copy.needModelTitle}</div>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{copy.needModelBody}</p>
+                {downloading && (
+                  <ProgressBar className="mt-2" value={model.downloaded_bytes / Math.max(1, model.size_bytes)} />
+                )}
+                {modelError && (
+                  <p role="alert" className="mt-1 text-[11px] text-red">
+                    {translateError(modelError, t)}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-3 flex justify-end">
+              <button
+                onClick={() => {
+                  setDownloadError(null);
+                  onDownload().catch((e: unknown) => setDownloadError(String(e)));
+                }}
+                disabled={downloading}
+                className="bg-brand-gradient inline-flex h-9 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+              >
+                {downloading
+                  ? `${t.job.stages.download} · ${Math.min(100, Math.floor((model.downloaded_bytes * 100) / Math.max(1, model.size_bytes)))}%`
+                  : modelError
+                    ? t.common.retry
+                    : t.settings.models.fetch}
+              </button>
+            </div>
           </div>
-          {translation.failed && !translation.unavailable && <div className="px-[18px] pb-3">
-            <Button size="sm" variant="secondary" disabled={!capturing} onClick={() => translation.retry(target)}>{copy.retry}</Button>
-          </div>}
-          {translation.skipped > 0 && <p className="mx-[18px] mb-2 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">{copy.skipped}</p>}
-      </>}
-          <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-[18px] pb-4" aria-label={copy.results}>
-            {translation.rows.map((row) => <div key={`${row.sourceId}:${row.target}`} className="border-b border-line py-2.5">
-              <span className="text-[11px] text-faint">{row.target === "en" ? copy.english : copy.japanese}</span>
-              <p className="mb-1 text-[11px] leading-relaxed text-faint">{row.sourceText}</p>
-              <p className={cx("text-[14px] leading-[1.7]", row.committed ? "text-speech" : "text-muted")}>
-                {row.translation ?? (row.status === "error" ? row.error === "input_too_long" ? copy.tooLong : copy.rowFailed
-                  : row.status === "skipped" ? copy.rowSkipped
-                  : row.status === "translating" ? copy.translating : copy.rowQueued)}
+        </div>
+      ) : (
+        <>
+          {translation.historyFull && (
+            <p role="status" className="px-5 pt-3 text-[11px] text-amber">
+              {copy.historyFull}
+            </p>
+          )}
+          {translation.enabled && (translation.unavailable || translation.failed || status) && (
+            <div role="status" className="px-5 pt-3 text-[11px] text-muted">
+              {translation.unavailable ? copy.unavailable : translation.failed ? copy.failed : status}
+            </div>
+          )}
+          {translation.enabled && translation.failed && !translation.unavailable && (
+            <div className="px-5 pt-2">
+              <Button size="sm" variant="secondary" disabled={!capturing} onClick={() => translation.retry(target)}>
+                {copy.retry}
+              </Button>
+            </div>
+          )}
+          {translation.skipped > 0 && (
+            <p className="mx-5 mt-3 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">
+              {copy.skipped}
+            </p>
+          )}
+          <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4" aria-label={copy.results}>
+            {translation.rows.map((row) => (
+              <p
+                key={`${row.sourceId}:${row.target}`}
+                title={row.sourceText}
+                className={cx(
+                  "border-b border-line py-3 text-[14px] leading-[1.7]",
+                  row.translation && row.committed ? "text-speech" : "text-muted",
+                )}
+              >
+                {row.translation ??
+                  (row.status === "error"
+                    ? row.error === "input_too_long"
+                      ? copy.tooLong
+                      : copy.rowFailed
+                    : row.status === "skipped"
+                      ? copy.rowSkipped
+                      : copy.translating)}
               </p>
-            </div>)}
+            ))}
           </div>
+        </>
+      )}
     </aside>
   );
 }

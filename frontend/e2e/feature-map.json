@@ -16,6 +16,36 @@
       ]
     },
     {
+      "id": "meeting-translation-ready",
+      "view": "meeting",
+      "url": "/?translation=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
+      "id": "meeting-low-memory",
+      "view": "meeting",
+      "url": "/?lowmem=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
+      "id": "meeting-permission",
+      "view": "meeting",
+      "url": "/?denied=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
       "id": "recording",
       "view": "recording",
       "open": [
@@ -361,37 +391,128 @@
       ]
     },
     {
-      "id": "meeting.toggle-translation",
+      "id": "meeting.show-translation",
       "screen": "meeting",
-      "action": "Close and reopen the live translation panel while translating",
+      "action": "Open the translation panel from the … menu and hide it again",
       "steps": [
         {
-          "click": "role=button[name=\"Translate\"s]"
+          "click": "main >> header >> role=button[name=\"More\"]"
         },
         {
-          "click": "role=button[name=\"Hide live translation\"]"
+          "click": "role=menuitem[name=\"Show translation\"]"
         },
         {
-          "click": "role=button[name=\"Show live translation\"][expanded=false]"
+          "click": "role=button[name=\"Hide translation\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> header >> role=button[name=\"More\"]"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"]"
+      ]
+    },
+    {
+      "id": "meeting.translation-download",
+      "screen": "meeting",
+      "action": "Download the translation model from the translation panel",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "click": "role=complementary[name=\"Translation\"] >> role=button[name=\"Download\"]"
+        }
+      ],
+      "commands": [
+        "start_model_download"
+      ],
+      "expect": [
+        "text=Translation model needed"
+      ]
+    },
+    {
+      "id": "meeting.start-translation",
+      "screen": "meeting-translation-ready",
+      "action": "Show translation when the model is ready starts translating",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
         }
       ],
       "commands": [
         "begin_live_translation"
       ],
       "expect": [
-        "role=button[name=\"Hide live translation\"][expanded=true]",
-        "role=button[name=\"Turn off\"s]"
+        "role=complementary[name=\"Translation\"]"
+      ]
+    },
+    {
+      "id": "meeting.stop-translation",
+      "screen": "meeting-translation-ready",
+      "action": "Stop translating from the … menu, which also closes the panel",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Stop translating\"]"
+        }
+      ],
+      "commands": [
+        "begin_live_translation",
+        "end_live_translation"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"]"
+      ]
+    },
+    {
+      "id": "meeting.translation-unavailable",
+      "screen": "meeting-low-memory",
+      "action": "On a Mac with less than 16 GB the panel says translation is unavailable instead of offering the download",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=complementary[name=\"Translation\"] >> text=/requires at least 16 GB/"
+      ],
+      "absent": [
+        "role=complementary[name=\"Translation\"] >> role=button[name=\"Download\"]"
       ]
     },
     {
       "id": "meeting.same-language-warning",
       "screen": "meeting",
       "action": "Warn when the meeting is transcribed in the translation target language",
-      "steps": [],
-      "commands": [
-        "get_settings",
-        "start_meeting_recording"
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        }
       ],
+      "commands": [],
       "expect": [
         "role=status >> text=This meeting is transcribed in English"
       ]
@@ -415,14 +536,65 @@
       "action": "Discard a meeting recording",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Discard\"]"
+          "click": "main >> header >> role=button[name=\"More\"]"
         },
         {
-          "click": "role=dialog >> role=button[name=\"Discard\"]"
+          "click": "role=menuitem[name=\"Quit without saving\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Quit without saving\"]"
         }
       ],
       "commands": [
         "cancel_meeting_recording"
+      ]
+    },
+    {
+      "id": "meeting.permission-gate",
+      "screen": "meeting-permission",
+      "action": "See the system audio permission steps and open System Settings",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Open System Settings\"]"
+        }
+      ],
+      "commands": [
+        "plugin:opener|open_url"
+      ],
+      "expect": [
+        "role=heading[name=\"System audio permission needed\"]"
+      ]
+    },
+    {
+      "id": "meeting.permission-start",
+      "screen": "meeting-permission",
+      "action": "Check the permission again with Start and see the restart hint",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        }
+      ],
+      "commands": [
+        "check_system_audio_permission"
+      ],
+      "expect": [
+        "role=button[name=\"Restart mojiroku\"]"
+      ]
+    },
+    {
+      "id": "meeting.permission-restart",
+      "screen": "meeting-permission",
+      "action": "Restart mojiroku when the permission is still not confirmed",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Restart mojiroku\"]"
+        }
+      ],
+      "commands": [
+        "plugin:process|restart"
       ]
     },
     {

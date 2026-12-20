@@ -28,6 +28,8 @@ export interface Feature {
   commands: string[];
   /** Selectors that must be visible after the steps. */
   expect?: string[];
+  /** Selectors that must match nothing after the steps (something was closed or removed). */
+  absent?: string[];
 }
 
 export const featureMap = raw as unknown as { screens: Screen[]; features: Feature[] };
