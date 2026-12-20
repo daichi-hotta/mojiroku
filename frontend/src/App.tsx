@@ -284,6 +284,8 @@ function App() {
       await startMeetingRecording();
       deniedTitleRef.current = null;
       setMeetingLanguage(language);
+      // 翻訳先が文字起こしと同じ言語なら、もう一方にしておく（開いてすぐ同じ言語へ訳し始めないように）。
+      if (language) setTranslationTarget((cur) => (cur === language ? (language === "ja" ? "en" : "ja") : cur));
       translation.reset();
       setLiveSnapshot(null);
       setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved });

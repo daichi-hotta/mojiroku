@@ -271,10 +271,15 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // Both speakers of the meeting have a voiceprint; nobody is linked or suggested yet.
+    // `?linked=1`: SPEAKER_01 (no display name) is already linked to Alex, as the old speaker
+    // panel left it.
     identify_speakers: (a) =>
       a.recordingId === "rec-1"
         ? ["s1", "s2"].map((speaker_id) => ({
-            speaker_id, linked_library_id: null, top_library_id: null, top_name: null,
+            speaker_id,
+            linked_library_id:
+              speaker_id === "s2" && new URLSearchParams(location.search).has("linked") ? "lib-1" : null,
+            top_library_id: null, top_name: null,
             confidence: null, margin: null, below_enroll_gate: false,
           }))
         : [],

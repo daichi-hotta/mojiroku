@@ -252,8 +252,11 @@ function NamePopover({
   // （声紋が無いと照合にも使えないうえ、名前を変えるたびに人が増えてしまう）。
   // 声が短すぎる話者（below_enroll_gate）の声紋は当てにならないので、声紋なしと同じに扱う。
   const hasVoiceprint = suggestion !== null && !suggestion.below_enroll_gate;
+  // 名前に手を入れたか。開いたときの表示名のまま保存したら、つながりには触らない
+  // （表示名が無いままつながっている話者や、ライブラリ側で改名された人がいるため）。
+  const edited = draft.trim() !== (speaker.display_name ?? "").trim();
   // つながっている人と違う名前にしたら（名前を消したときも）、別の人とみなしてつながりを外す。
-  const relinking = !!linkedId && (!name || norm(name) !== norm(linkedName ?? ""));
+  const relinking = !!linkedId && edited && (!name || norm(name) !== norm(linkedName ?? ""));
   const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
   const q = norm(draft.trim());
@@ -276,6 +279,8 @@ function NamePopover({
       const confidence = person.id === suggestedId ? (suggestion?.confidence ?? 1) : 1;
       // 当てにならない声紋をその人の平均に混ぜないよう、声紋が無い話者は名前だけ合わせる。
       if (hasVoiceprint) await linkSpeaker(recordingId, speaker.id, person.id, confidence);
+      // 声紋を当てにしない話者でも、前の人とのつながりは外す（残すとその人の平均に混ざり続ける）。
+      else if (linkedId && linkedId !== person.id) await unlinkSpeaker(recordingId, speaker.id);
       await rename(person.name);
       onDone(person.name);
     } catch (e) {
@@ -287,6 +292,10 @@ function NamePopover({
   // 打った名前で保存。ライブラリに同じ名前の人がいればその人とつなぐ（大文字小文字・全角半角は区別しない）。
   const save = async () => {
     if (busy || lookup === "loading") return;
+    if (linkedId && !edited) {
+      onDone(speaker.display_name ?? null);
+      return;
+    }
     const same = name && lookup === "ready" ? library.find((l) => norm(l.name) === norm(name)) : undefined;
     if (same && same.id !== linkedId) {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);

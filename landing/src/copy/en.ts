@@ -52,8 +52,8 @@ const en: Copy = {
     summary: "We reworked the midterm talk to put the results chapter first. Extra data collection wraps up next week.",
     todoLabel: "To-dos",
     todos: [
-      { text: "Reorder the slides", who: "Mia · 12/15" },
-      { text: "Send out another survey", who: "Ken · 12/17" },
+      { text: "Reorder the slides", who: "Mia · 12/11" },
+      { text: "Send out another survey", who: "Ken · 12/16" },
     ],
     position: "12:04",
     length: "48:10",
@@ -73,7 +73,7 @@ const en: Copy = {
     decidedLabel: "Decisions",
     decided: ["Move the results chapter up and shorten the background."],
     todoLabel: "To-dos",
-    todos: ["Reorder the slides (Mia, by 12/15)", "Send out another survey (Ken, by 12/17)"],
+    todos: ["Reorder the slides (Mia, by 12/11)", "Send out another survey (Ken, by 12/16)"],
   },
 
   features: {
@@ -126,8 +126,8 @@ const en: Copy = {
       decided: "Keep the background short and show results first.",
       todoLabel: "To-dos",
       todos: [
-        { text: "Reorder the slides", who: "Mia · 12/15" },
-        { text: "Send out another survey", who: "Ken · 12/17" },
+        { text: "Reorder the slides", who: "Mia · 12/11" },
+        { text: "Send out another survey", who: "Ken · 12/16" },
       ],
       menuCopy: "Copy notes",
       menuExport: "Export to a file",

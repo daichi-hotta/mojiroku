@@ -54,6 +54,10 @@ test.describe("features", () => {
       for (const selector of feature.absent ?? []) {
         await expect(page.locator(selector)).toHaveCount(0);
       }
+      const made = (await calls(page)).slice(before);
+      for (const command of feature.notCommands ?? []) {
+        expect(made, `${command} was not called`).not.toContain(command);
+      }
       expect(await unhandled(page), "commands without a fake handler").toEqual([]);
     });
   }
