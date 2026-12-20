@@ -12,8 +12,11 @@ The runner queue, Cargo cache state and model generation all vary across runs.
 Use the [scope table](../../eval/app/README.md) for PRs into develop. Read the merge
 diff with renames disabled so both paths count. Keep required check names and require
 a successful plan. Cancel superseded develop pushes and merge-bot dispatches. PRs to main, manual runs and
-pushes run the full suite. The separate signing workflow skips documentation and
-website-only pushes. It keeps its own release build and credentials.
+pushes run the full suite. The signing workflow filters direct pushes by the paths in
+`signed.yml`, including `docs/` and `landing/`. The merge bot dispatches signing
+explicitly for every merge. Edits to agent PR descriptions run CI because the
+agent consumes the latest run by number. Other title and body edits skip the
+jobs under separate check names. It keeps its own release build and credentials.
 
 Build the ad-hoc app once with release LTO disabled and 16 codegen units. Check
 entitlements before upload and after extracting the tarball. The two recording jobs

@@ -33,13 +33,14 @@ permissions:
 # queue with direct pushes. Keep human dispatches and release runs independent.
 concurrency:
   group: >-
-    ci-${{ (github.event.action == 'edited' && github.event.changes.base.ref.from == '' && github.run_id) ||
+    ci-${{ (github.event.action == 'edited' && github.event.changes.base.ref.from == '' &&
+    !startsWith(github.head_ref, 'agent/issue-') && github.run_id) ||
     github.event.pull_request.number ||
     (github.ref == 'refs/heads/develop' &&
     (github.event_name == 'push' || github.actor == 'github-actions[bot]') && 'develop') ||
     github.run_id }}
   cancel-in-progress: >-
-    ${{ (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')) ||
+    ${{ github.event_name == 'pull_request' ||
     (github.ref == 'refs/heads/develop' &&
     (github.event_name == 'push' || github.actor == 'github-actions[bot]')) }}
 
@@ -47,7 +48,9 @@ jobs:
   scope:
     # Isolate metadata-only edits. Give their skipped jobs distinct names so
     # they cannot replace required checks on a commit that is still running.
-    if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
+    # The issue agent selects the newest CI run by number, so it must always
+    # receive a real result even if its PR description was edited.
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from != '' || startsWith(github.head_ref, 'agent/issue-')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -85,7 +88,7 @@ jobs:
           fi
 
   frontend:
-    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata frontend' || 'frontend' }}
+    name: ${{ needs.scope.result == 'skipped' && 'metadata frontend' || 'frontend' }}
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -113,7 +116,7 @@ jobs:
   # appearance are uploaded as an artifact.
   e2e:
     needs: scope
-    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata e2e' || 'e2e' }}
+    name: ${{ needs.scope.result == 'skipped' && 'metadata e2e' || 'e2e' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -177,7 +180,7 @@ jobs:
           fi
 
   rust:
-    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata rust' || 'rust' }}
+    name: ${{ needs.scope.result == 'skipped' && 'metadata rust' || 'rust' }}
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -235,7 +238,7 @@ jobs:
   # rate over the limits below, or a summary sidecar that does not finish. Sources, licenses and
   # how the limits were chosen: eval/pipeline/README.md.
   pipeline:
-    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata pipeline' || 'pipeline' }}
+    name: ${{ needs.scope.result == 'skipped' && 'metadata pipeline' || 'pipeline' }}
     needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -542,7 +545,7 @@ jobs:
 
   # GitHub accepts skipped checks, but the issue agent requires an explicit success.
   macos:
-    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata macos' || 'macos' }}
+    name: ${{ needs.scope.result == 'skipped' && 'metadata macos' || 'macos' }}
     needs: [scope, macos-checks, macos-bundle, recordings]
     # A cancelled PR must still fail closed. Superseded develop builds can stop.
     if: ${{ always() && needs.scope.result != 'skipped' && (github.event_name == 'pull_request' || !cancelled()) }}
