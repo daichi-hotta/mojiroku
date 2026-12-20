@@ -23,6 +23,10 @@ describe("diarize preference (#115)", () => {
     setTranslationPanelOpen(false);
     expect(getTranslationPanelOpen()).toBe(false);
   });
+  it("ignores the panel state saved by the old toggle, which did not start translation", () => {
+    localStorage.setItem("mojiroku.translationPanelOpen", "1");
+    expect(getTranslationPanelOpen()).toBe(false);
+  });
   it("falls back to on when storage is unavailable", () => {
     (globalThis as { localStorage?: unknown }).localStorage = {
       getItem: () => {

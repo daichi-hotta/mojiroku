@@ -300,6 +300,14 @@ function PermissionGate() {
   const [openedSettings, setOpenedSettings] = useState(false);
   const [notYet, setNotYet] = useState(false);
   const busy = useRef(false);
+  // 確かめている間に会議画面を離れたら、結果が出ても始めない（ほかの画面で録音が始まってしまう）。
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // 許可が無い画面を出したあとだけ、戻ってきたときに自動で始める（許可済みの画面では押すまで始めない）。
   const waitingForGrant = useRef(false);
   const start = useCallback(async () => {
@@ -328,6 +336,7 @@ function PermissionGate() {
         } catch {
           /* 確かめられないときは未許可として扱う */
         }
+        if (!mounted.current) return ok;
         setGranted(ok);
         if (ok && autoStart) {
           waitingForGrant.current = false;

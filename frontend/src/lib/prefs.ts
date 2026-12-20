@@ -1,7 +1,9 @@
 // この Mac だけの小さな表示設定（#115）。localStorage が使えないときは既定値で動く。
 const DIARIZE_KEY = "mojiroku.diarizeByDefault";
 const SIDEBAR_KEY = "mojiroku.sidebarCollapsed";
-const TRANSLATION_PANEL_KEY = "mojiroku.translationPanelOpen";
+// 開いている翻訳パネルは翻訳も始める。前の "mojiroku.translationPanelOpen" は「帯を開いただけ」
+// （翻訳は別のボタンで始めた）の意味だったので読まない。読むと、その値が残る人の会議で毎回翻訳が始まる。
+const TRANSLATION_PANEL_KEY = "mojiroku.liveTranslationPanel";
 
 function read(key: string): string | null {
   try {
