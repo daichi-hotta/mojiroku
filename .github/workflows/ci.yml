@@ -225,7 +225,9 @@ jobs:
       - name: Agent gate tests
         run: python3 -m unittest discover -s scripts/agent
       - name: CI script tests
-        run: python3 -m unittest discover -s scripts/ci
+        run: |
+          python3 -m unittest discover -s scripts/ci
+          python3 -m unittest discover -s eval/app
       - name: Clippy
         if: needs.scope.outputs.native == 'true'
         run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings

@@ -11,6 +11,7 @@ saved results. The browser suite uses a fake backend.
 | Step | How | Fails when |
 |---|---|---|
 | Start a microphone recording | `axdrive` presses the Home card 「対面・ひとりで」 through the accessibility tree | The button never appears or recording does not start |
+| Leave and come back | `axdrive` presses 「履歴」 in the sidebar, then the sidebar's 「録音中」 | The recording screen stays, or 「録音中」 does not lead back to it |
 | Speak | `afplay` plays 3 joined FLEURS ja clips into BlackHole, the default input and output | |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
 | Check the transcript | Read `segments` from `mojiroku.db` and score it with `eval/stt/metrics.py` | Empty, or CER over 0.25 (the limit from `eval/pipeline/`) |
@@ -20,8 +21,18 @@ saved results. The browser suite uses a fake backend.
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 25 min |
 | Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, more than 15 s saved beyond the time between Start and Stop, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
 
+With `--crosstalk` (the Signed build, see below) one more check follows:
+
+| Step | How | Fails when |
+|---|---|---|
+| Save a short meeting | Start a meeting, play one clip as the other side, 「停止して保存」 | No recording saved, or it lacks either track |
+| Stop its transcription | `axdrive` presses 「やめる」 and, for a running job, 「中断する」 | The job ends as anything but canceled |
+| Replace the tracks | Copy two prepared files over `<id>-mic.wav` and `<id>-system.wav` (`eval/app/crosstalk.py`) | |
+| Transcribe them | `axdrive` presses 「文字起こしする」; the app runs its own meeting transcription | No transcript within 40 min, or the job fails |
+| Check the crosstalk filter | The app's `meeting crosstalk` log line and the saved segments | own voice `unknown`, `dropped` 0, a segment of the user's during the other side's turn, or a CER over 0.25 for either side |
+
 Screenshots of each step, the app's log, the transcript and the minutes are uploaded as the
-`app-e2e-mic` and `app-e2e-meeting` artifacts of the run.
+`app-e2e-mic` and `app-e2e-meeting` artifacts of the run (`app-e2e-signed` in the Signed build).
 
 ## Which PRs run it
 
@@ -34,6 +45,9 @@ An empty diff, an unknown path, a PR to main, or a run outside a PR selects full
 | browser | CSS or History | Same Linux and browser checks |
 | build | MCP or calendar code | Also Rust, Linux speech pipeline, macOS tests and app signature |
 | full | recording controls, translations, shared code | Also both macOS recording flows |
+
+The Signed build (`signed.yml`, job `app-e2e`) runs the microphone part, the meeting part and the
+crosstalk check one after another on one runner, on the notarized app installed from the .dmg.
 
 For PRs to develop the ad-hoc bundle enables `ci-small-summary`. The mic test downloads
 the pipeline's hash-pinned 0.5B fixture and sets `MOJIROKU_CI_SMALL_SUMMARY=1`. The
@@ -75,8 +89,26 @@ falls far behind the audio (one line for 46 s of speech), so its CER is printed 
 The microphone stays silent on purpose. A probe on 2026-12-18 showed that ScreenCaptureKit records
 what any process plays, whatever the output device: audio written into BlackHole 2ch to reach the
 microphone also came back on the system track. So the runner cannot give the two tracks different
-voices, and the user's own voice in a meeting is left to the manual pre-release check
-(`docs/operations/release-and-update.md`, section 3).
+voices.
+
+Two more probes on 2026-12-20 found no way around it. Audio played as root, as another user,
+through `launchctl asuser` and as a launchd daemon all came back on the system track, as did
+audio played on channels 3 to 16 of BlackHole 16ch (ScreenCaptureKit mixes every channel of a
+process's output). Only the app's own process is left out (`excludesCurrentProcessAudio`).
+
+## Crosstalk check
+
+The filter of ADR-0050 needs the user's voice on the microphone alone and the other side's
+voice both on the system track and, far quieter, on the microphone. Since the runner cannot
+record that, `--crosstalk` lets the app save a real meeting and then gives it prepared tracks
+(`eval/app/crosstalk.py`): on the microphone the user's 4 clips at -24 dBFS, 2.5 s apart (the
+filter needs 3 own-voice segments, and Whisper may join two clips), then the other side's 2
+clips 20 dB lower; on the system track silence during the user's turn, then the other
+side's clips at -24 dBFS. Both are 16 kHz mono and aligned; the recording's real `mic_offset_ms`
+(tens of milliseconds) stays. Pressing 「文字起こしする」 runs the same job as after any meeting:
+Whisper on both tracks, the crosstalk filter, the merge and speaker separation. The capture
+itself is checked by the meeting part. It needs 6 clips, so the Signed build downloads
+`--limit 6`; the other parts use the first 3, the same clips as with `--limit 3`.
 
 ## Speed on the runner
 
@@ -110,7 +142,8 @@ python3 eval/app/run.py --app target/release/bundle/macos/mojiroku.app/Contents/
 ```
 
 Without `--part` the script runs the microphone part and then, with `--meeting-output`, the full
-meeting in the same app. `--part mic` with `--meeting-output` ends with the short live-transcript
+meeting in the same app. `--crosstalk` adds the crosstalk check after them; it needs a manifest
+from `download.py --limit 6`, and `--part none --crosstalk` runs it alone. `--part mic` with `--meeting-output` ends with the short live-transcript
 meeting instead. `--mic-output` names the output that loops back into the microphone (default BlackHole 2ch), and
 `--row-timeout` how long Stop may take to save the recording (default 300 s).
 The meeting part (`--meeting-output`) also needs `brew install switchaudio-osx` and BlackHole 16ch.
