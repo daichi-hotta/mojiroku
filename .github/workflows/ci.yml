@@ -223,6 +223,7 @@ jobs:
       # rust-cache hands that build to runners with other CPUs: Whisper then died with SIGILL.
       # whisper-rs-sys passes GGML_* to CMake but does not rebuild when it changes, hence the key.
       GGML_NATIVE: "OFF"
+      SCCACHE_CACHE_SIZE: 200M
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -232,15 +233,27 @@ jobs:
       - name: Record the runner image version # see the rust job
         if: needs.scope.outputs.native == 'true'
         run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+      - uses: Mozilla-Actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
+        if: needs.scope.outputs.native == 'true'
+        with:
+          version: v0.10.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: needs.scope.outputs.native == 'true'
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable-sccache
+          cache-directories: ${{ runner.temp }}/compiler-cache
           save-if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - name: Fetch the sherpa-onnx library
         if: needs.scope.outputs.native == 'true'
         run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
+      - name: Configure the compiler cache after Rust toolchain setup
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          echo "SCCACHE_DIR=$RUNNER_TEMP/compiler-cache" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
       - name: Build the pipeline CLI and the summary sidecar
         if: needs.scope.outputs.native == 'true'
         run: |
@@ -298,74 +311,43 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  macos-build:
+  macos-checks:
     needs: scope
     if: needs.scope.outputs.native == 'true'
-    name: macos ${{ matrix.part }}
+    name: macos checks
     runs-on: macos-26
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [checks, bundle]
-    env:
-      CARGO_TERM_COLOR: always
-      # CI-only Cargo release profile overrides. Tauri still finds target/release.
-      CARGO_PROFILE_RELEASE_LTO: "false"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Select Xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+      - uses: ./.github/actions/mac-ci
         with:
-          xcode-version: latest-stable
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: 1.100.1 # same pin as the rust job
-          components: clippy
-      - name: Record the runner image version # see the rust job
-        run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
-      # The checks part builds debug, the app parts release, so they keep separate caches. Only long-lived
-      # branches save these large entries to avoid evicting the shared baseline.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-no-lto-${{ matrix.part == 'checks' && 'debug' || 'app' }}
-          save-if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-      - name: Fetch the sherpa-onnx static library
-        run: bash scripts/ci/fetch-sherpa-onnx.sh osx-arm64
-      - name: Install
-        run: |
-          npm ci
-          npm --prefix frontend ci
+          kind: checks
       # Metal is enabled through a macOS-only dependency entry (Issue #169). Fail if that ever
       # stops applying, since the build would still pass and only transcription would get slow.
       - name: Metal stays on for macOS
-        if: matrix.part == 'checks'
         run: |
           set -euo pipefail
           cargo tree --locked -p mojiroku-core -e features -i whisper-rs | grep -q 'whisper-rs feature "metal"'
           cargo tree --locked -p mojiroku-llm -e features -i llama-cpp-2 | grep -q 'llama-cpp-2 feature "metal"'
-      # The app needs both sidecar binaries in src-tauri/binaries/ before it builds (AGENTS.md).
-      - name: Build sidecars
-        run: bash scripts/build-sidecar.sh
       - name: Clippy
-        if: matrix.part == 'checks'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
-        if: matrix.part == 'checks'
         run: cargo test --locked --workspace
+
+  macos-bundle:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
+    name: macos bundle
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: ./.github/actions/mac-ci
+        with:
+          kind: bundle
       # The .app only (no .dmg, no updater archive, which needs the updater key), signed ad hoc with
       # the same hardened runtime and entitlements as a release but no Apple secret (Issue #176).
       - name: Build the app bundle (ad-hoc signed)
-        if: matrix.part == 'bundle'
         env:
           APPLE_SIGNING_IDENTITY: "-"
           SMALL: ${{ github.event_name == 'pull_request' && github.base_ref == 'develop' }}
@@ -374,11 +356,9 @@ jobs:
           if [[ "$SMALL" == true ]]; then flags+=(--features ci-small-summary); fi
           npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}' "${flags[@]}"
       - name: Check the bundle's signature and entitlements
-        if: matrix.part == 'bundle'
         run: bash scripts/ci/check-bundle.sh target/release/bundle/macos/mojiroku.app
       # Proves the check above can fail: a copy re-signed without entitlements must be rejected.
       - name: The bundle check rejects a lost entitlement
-        if: matrix.part == 'bundle'
         run: |
           set -euo pipefail
           copy="$RUNNER_TEMP/broken/mojiroku.app"
@@ -397,12 +377,12 @@ jobs:
 
       # Preserve executable bits, symlinks and the signed bundle structure.
       - name: Prepare a single app for both recording tests
-        if: matrix.part == 'bundle' && needs.scope.outputs.mode == 'full'
+        if: needs.scope.outputs.mode == 'full'
         run: |
           cargo build --locked --release -p mojiroku-core --example fetch_live_models
           tar -C target/release -cf "$RUNNER_TEMP/app.tar" bundle/macos/mojiroku.app examples/fetch_live_models
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: matrix.part == 'bundle' && needs.scope.outputs.mode == 'full'
+        if: needs.scope.outputs.mode == 'full'
         with:
           name: macos-app
           path: ${{ runner.temp }}/app.tar
@@ -411,7 +391,7 @@ jobs:
           if-no-files-found: error
 
   recordings:
-    needs: [scope, macos-build]
+    needs: [scope, macos-bundle]
     if: needs.scope.outputs.mode == 'full'
     name: macos ${{ matrix.part }}
     runs-on: macos-26
@@ -537,7 +517,7 @@ jobs:
 
   # GitHub accepts skipped checks, but the issue agent requires an explicit success.
   macos:
-    needs: [scope, macos-build, recordings]
+    needs: [scope, macos-checks, macos-bundle, recordings]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -546,10 +526,12 @@ jobs:
         env:
           PLAN: ${{ needs.scope.result }}
           MODE: ${{ needs.scope.outputs.mode }}
-          BUILD: ${{ needs.macos-build.result }}
+          CHECKS: ${{ needs.macos-checks.result }}
+          BUILD: ${{ needs.macos-bundle.result }}
           RECORDINGS: ${{ needs.recordings.result }}
         run: |
           echo "scope=$PLAN mode=$MODE build=$BUILD recordings=$RECORDINGS"
+          [[ "$CHECKS" == "$BUILD" ]] || exit 1
           case "$PLAN:$MODE:$BUILD:$RECORDINGS" in
             success:full:success:success|success:build:success:skipped) ;;
             success:none:skipped:skipped|success:browser:skipped:skipped) ;;

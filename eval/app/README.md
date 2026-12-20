@@ -2,11 +2,11 @@
 
 The `macos mic` and `macos meeting` jobs in `.github/workflows/ci.yml` start the built app on a
 GitHub-hosted macOS runner and use it the way a person does. The two parts run side by side on two
-runners (`eval/app/run.py --part mic` and `--part meeting`), each with its own build of the bundle,
-so a PR waits for the slower one, not for both in a row. The `macos` check passes when
-`macos checks` (clippy and tests), `macos mic` and `macos meeting` all passed. This is the only check that runs the
-app itself: `eval/pipeline/` runs the same models from the command line, and `frontend/e2e/` runs
-the screens against a fake backend.
+runners (`eval/app/run.py --part mic` and `--part meeting`). Both unpack and verify the
+same ad-hoc signed app from the `macos bundle` job. The independent `macos checks` job
+runs Clippy and the workspace tests. The required `macos` check verifies the results
+against the plan, including intentional skips. The app test runs the real UI and reads
+saved results. The browser suite uses a fake backend.
 
 | Step | How | Fails when |
 |---|---|---|
@@ -25,21 +25,22 @@ Screenshots of each step, the app's log, the transcript and the minutes are uplo
 
 ## Which PRs run it
 
-The mic part takes about 18 minutes and the meeting part about 15, after a build of 6 to 13
-minutes, so a PR whose files cannot reach the app skips both.
-`scripts/ci/app_e2e_scope.py` holds that list and the job prints its choice in the run summary.
-A renamed file counts under both its old and its new path.
-Only steps are skipped, never a job, so every check is always reported. The mic part still
-builds the bundle and checks its signature; the meeting part then has nothing to do.
+The scope job checks both paths of every rename against `scripts/ci/app_e2e_scope.py`.
+An empty diff, an unknown path, a PR to main, or a run outside a PR selects full coverage.
 
-| Run | App E2E |
-|---|---|
-| Push to develop or main, manual run | Microphone and meeting |
-| PR whose every file is on `OUTSIDE_APP` in the script (the only source; today Markdown, `docs/`, `landing/`, `workers/`, `design/`, `spikes/`, `.editorconfig`, `.claude/`, issue templates, the agent's setup action, workflows other than `ci.yml`, `scripts/agent/` and `eval/diarization/`) | None |
-| Any other PR, including `frontend/`, `vendor/`, `eval/pipeline/` and `eval/stt/` (the E2E imports from both), and files the list does not know | Microphone and meeting |
+| Mode | Example | Checks |
+|---|---|---|
+| none | docs or landing page | Linux script tests, frontend build and browser tests, landing build for landing changes |
+| browser | CSS or History | Same Linux and browser checks |
+| build | MCP or calendar code | Also Rust, Linux speech pipeline, macOS tests and app signature |
+| full | recording controls, translations, shared code | Also both macOS recording flows |
 
-Frontend PRs run the meeting part too, because it presses the meeting screen's buttons by
-their labels.
+For PRs to develop the ad-hoc bundle enables `ci-small-summary`. The mic test downloads
+the pipeline's hash-pinned 0.5B fixture and sets `MOJIROKU_CI_SMALL_SUMMARY=1`. The
+minutes prompt, sidecar, database and subsequent live transcription run as usual.
+Pushes, manual runs and PRs to main exercise the product model selection and download.
+The full pipeline also checks both production tiers before release and weekly.
+See [ADR-0052](../../docs/decisions/ADR-0052_CI_scope_and_recording_checks.md).
 
 ## Why the runner allows this
 
