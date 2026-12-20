@@ -25,6 +25,7 @@ mod translation;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
 pub use job::TITLE_JOB_KIND;
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
+pub use recording::SegmentSpeakerChange;
 pub use translation::{validate_live_translations, SavedLiveTranslation};
 
 /// 履歴詳細。`Transcript`/`Summary` に `recording_id` を足さず集約だけ持つ DTO。
@@ -819,10 +820,14 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
+        // 話者分離で見つけた話者には声紋がある（声紋も名前も無い空の話者は消える。下の
+        // set_segment_speaker_drops_empty_speaker_made_by_someone_else を参照）。
+        s.save_speaker_embeddings("r1", &[emb("S2", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
 
         // 2 番目（idx=1）を S2 → S1 へ訂正する。
         assert!(
-            s.set_segment_speaker("r1", 1, Some("S1")).unwrap(),
+            s.set_segment_speaker("r1", 1, Some("S1")).unwrap().changed,
             "変更したので true"
         );
 
@@ -861,7 +866,7 @@ mod tests {
         s.save_summary("r1", &summary("minutes", vec![])).unwrap();
         assert!(!s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
 
-        assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap());
+        assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
 
         // 要約本文に話者名が出るため、話者を訂正したら作り直す価値がある。
         assert!(s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
@@ -907,7 +912,7 @@ mod tests {
         assert!(s.set_segment_speaker("r1", 0, Some("S1")).is_err());
         // 元から NULL なので「話者不明へ」は no-op。要約も stale にしない。
         assert!(
-            !s.set_segment_speaker("r1", 0, None).unwrap(),
+            !s.set_segment_speaker("r1", 0, None).unwrap().changed,
             "None → None は no-op"
         );
         assert!(!s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
@@ -923,7 +928,7 @@ mod tests {
         // idx=0 は元から S1。同じ話者を選び直しても要約を stale にしない
         // （7B モデルでの作り直しが分単位で走るため、内容が変わっていないのに促すのは害）。
         assert!(
-            !s.set_segment_speaker("r1", 0, Some("S1")).unwrap(),
+            !s.set_segment_speaker("r1", 0, Some("S1")).unwrap().changed,
             "同値なので false"
         );
 
@@ -963,7 +968,7 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
-        assert!(s.set_segment_speaker("r1", 0, None).unwrap());
+        assert!(s.set_segment_speaker("r1", 0, None).unwrap().changed);
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert!(
             d.transcript.segments[0].speaker_id.is_none(),
@@ -1130,6 +1135,62 @@ mod tests {
             .set_segment_new_speaker("m2", 1, crate::lang::Lang::Ja)
             .unwrap();
         assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "話者3"));
+    }
+
+    #[test]
+    fn set_segment_speaker_drops_empty_speaker_made_by_someone_else() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_speaker_embeddings("r1", &[emb("S2", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+
+        // 「別の人にする」のあと元の話者へ戻すと、作った話者は発言ゼロになるので消える（Issue #260）。
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        let ch = s.set_segment_speaker("r1", 1, Some("S2")).unwrap();
+        assert!(ch.changed);
+        assert_eq!(ch.removed_speaker_id.as_deref(), Some(sp.id.as_str()));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(!d.speakers.iter().any(|x| x.id == sp.id));
+
+        // 名前を付けた話者は発言ゼロでも残す。
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        s.rename_speaker("r1", &sp.id, Some("佐藤")).unwrap();
+        let ch = s.set_segment_speaker("r1", 1, Some("S2")).unwrap();
+        assert!(ch.removed_speaker_id.is_none());
+
+        // 声紋のある S2 は、最後の発言を移しても残す（訂正を戻せるように）。
+        let ch = s.set_segment_speaker("r1", 1, Some("S1")).unwrap();
+        assert!(ch.removed_speaker_id.is_none());
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(d.speakers.iter().any(|x| x.id == "S2"));
+    }
+
+    #[test]
+    fn set_segment_new_speaker_reads_language_from_self_label_only_meeting() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let mut r = rec("m1");
+        r.source_type = SourceType::Live;
+        let mut t = transcript_with_speakers();
+        t.segments[0].speaker_id = Some(crate::merge::SELF_SPEAKER_ID.into());
+        t.segments[1].speaker_id = None;
+        t.segments[2].speaker_id = None;
+        let sps = vec![Speaker {
+            id: crate::merge::SELF_SPEAKER_ID.into(),
+            label: "あなた".into(),
+            display_name: None,
+        }];
+        s.save_recording(&r, &t, &sps).unwrap();
+        // 相手が見つからず自分の行だけの会議。アプリが英語でも「あなた」に合わせて「相手1」にする。
+        // 自分の行は番号に数えない。
+        let sp = s
+            .set_segment_new_speaker("m1", 1, crate::lang::Lang::En)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S1", "相手1"));
     }
 
     #[test]

@@ -59,6 +59,14 @@ fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
     })
 }
 
+/// `set_segment_speaker` の結果。`changed` は実際に変えたか、`removed_speaker_id` は発言ゼロになって
+/// 消した話者（「別の人にする」で作った話者だけ。Issue #260）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SegmentSpeakerChange {
+    pub changed: bool,
+    pub removed_speaker_id: Option<String>,
+}
+
 impl SqliteStore {
     /// transcribe 完了時に Recording + Transcript（+ 話者）を 1 トランザクションで保存。
     /// `speakers` は話者分離を行った場合のみ非空。各 `speaker.id` は segment.speaker_id と一致する。
@@ -202,21 +210,25 @@ impl SqliteStore {
     /// （`speakers` の id 集合と `segments.speaker_id` の集合がズレる）。
     /// `None` は「話者不明に戻す」。
     ///
-    /// **移動元の話者行は消さない。** 最後の 1 発言を移して発言ゼロになっても
+    /// **移動元の話者行はたいてい消さない。** 最後の 1 発言を移して発言ゼロになっても
     /// `speakers` 行・声紋・ライブラリ紐づけは残す（訂正を戻せるようにするため）。
+    /// ただし表示名も声紋もライブラリ紐づけも無い話者（「別の人にする」で作った話者）が発言ゼロに
+    /// なったときは、同じトランザクションで行を消す。残すと消す操作の無い空のチップが残る（Issue #260）。
+    /// 会議の自分の行（`self`）は消さない。
     ///
     /// 既存要約は stale にする（要約本文に話者名が出るため）。
     /// 本文は変わらないので `rec_fts` は触らない。
     ///
-    /// **戻り値は「実際に変えたか」。** 同じ話者を選び直したときは `false` を返して何もしない。
+    /// **戻り値の `changed` は「実際に変えたか」。** 同じ話者を選び直したときは `false` を返して何もしない。
     /// 呼び出し側（UI）はこれを見て「要約が古い」の表示を出し分ける — 真偽を知っているのは
     /// ここだけなので、UI 側で現在値と比較させない（UI の値が DB と一致している前提に依存してしまう）。
+    /// `removed_speaker_id` は上の規則で消した話者（UI はそのチップを外す）。
     pub fn set_segment_speaker(
         &self,
         recording_id: &str,
         idx: u32,
         speaker_id: Option<&str>,
-    ) -> Result<bool> {
+    ) -> Result<SegmentSpeakerChange> {
         let mut conn = self.conn();
         // rusqlite の Transaction は DropBehavior 既定が Rollback。以降の早期 return では
         // tx が drop された時点で自動的にロールバックされる（明示の rollback は不要）。
@@ -250,7 +262,10 @@ impl SqliteStore {
         // 同じ話者を選び直しただけなら何もしない。要約を stale にすると 7B モデルでの
         // 作り直しが分単位で走るため、内容が変わっていないのに促すのは害。
         if current.as_deref() == speaker_id {
-            return Ok(false);
+            return Ok(SegmentSpeakerChange {
+                changed: false,
+                removed_speaker_id: None,
+            });
         }
 
         tx.execute(
@@ -258,12 +273,37 @@ impl SqliteStore {
             params![recording_id, idx, speaker_id],
         )?;
 
+        // 移動元が「別の人にする」で作った話者（表示名・声紋・紐づけなし）で、発言が残っていなければ消す。
+        let mut removed_speaker_id = None;
+        if let Some(old) = current
+            .as_deref()
+            .filter(|old| *old != crate::merge::SELF_SPEAKER_ID)
+        {
+            let n = tx.execute(
+                "DELETE FROM speakers
+                  WHERE recording_id = ?1 AND speaker_id = ?2 AND display_name IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM segments
+                                     WHERE recording_id = ?1 AND speaker_id = ?2)
+                    AND NOT EXISTS (SELECT 1 FROM speaker_embeddings
+                                     WHERE recording_id = ?1 AND speaker_id = ?2)
+                    AND NOT EXISTS (SELECT 1 FROM speaker_matches
+                                     WHERE recording_id = ?1 AND speaker_id = ?2)",
+                params![recording_id, old],
+            )?;
+            if n > 0 {
+                removed_speaker_id = Some(old.to_string());
+            }
+        }
+
         tx.execute(
             "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
             params![recording_id],
         )?;
         tx.commit()?;
-        Ok(true)
+        Ok(SegmentSpeakerChange {
+            changed: true,
+            removed_speaker_id,
+        })
     }
 
     /// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
@@ -338,16 +378,26 @@ impl SqliteStore {
                 })?;
             rows.collect::<std::result::Result<_, _>>()?
         };
-        let lang = labels_lang(&labels).unwrap_or(lang);
+        // 自分の行のラベル（「あなた」/「You」）も言語の手がかりにする。相手が見つからず自分の行だけの
+        // 会議でも、アプリの言語で「Guest 1」が「あなた」の隣に並ばないように（Issue #260）。
+        // 番号の数には入れない（`labels` には足さない）。
+        let self_label: Option<String> = tx
+            .query_row(
+                "SELECT label FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2",
+                params![recording_id, crate::merge::SELF_SPEAKER_ID],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let self_lang = match self_label.as_deref() {
+            Some("あなた") => Some(crate::lang::Lang::Ja),
+            Some("You") => Some(crate::lang::Lang::En),
+            _ => None,
+        };
+        let lang = labels_lang(&labels).or(self_lang).unwrap_or(lang);
         // 2 トラックの会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も同じ形にする
         // （en の "Speaker N" は通常録音の既定ラベルと紛れる）。会議でも片方のトラックだけで文字起こしした
         // ものは「話者N」なので、形は録音の種類ではなく、自分の行があるか・既存ラベルが相手N かで決める。
-        let has_self: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2)",
-            params![recording_id, crate::merge::SELF_SPEAKER_ID],
-            |r| r.get(0),
-        )?;
-        let meeting = has_self
+        let meeting = self_label.is_some()
             || labels
                 .iter()
                 .any(|l| l.starts_with("相手") || l.starts_with("Guest "));

@@ -125,7 +125,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 |---|---|---|
 | 改名 | **クラスタ全体**（S1 の表示名を「田中」に） | `rename_speaker` |
 | **訂正** | **発言 1 件**（この発言だけ S2 → S1） | `set_segment_speaker` |
-| **別の人にする** | **発言 1 件**を新しい話者へ（S2 → 新規 S3。話者行の作成・移動・要約 stale を 1 トランザクション。ラベルは今いる人数の次の番号（id と同じ番号。声紋・紐づけに残る id や既にあるラベルの番号は飛ばす）で、自分の行（self）か「相手N」のラベルがある録音では「相手N」、それ以外は「話者N」。言語は既存ラベルに合わせる。会議の自分の発言は動かさない（`error.segment.self_speaker`）。その話者の発言が 1 行だけなら出さない） | `set_segment_new_speaker` |
+| **別の人にする** | **発言 1 件**を新しい話者へ（S2 → 新規 S3。話者行の作成・移動・要約 stale を 1 トランザクション。ラベルは今いる人数の次の番号（id と同じ番号。声紋・紐づけに残る id や既にあるラベルの番号は飛ばす）で、自分の行（self）か「相手N」のラベルがある録音では「相手N」、それ以外は「話者N」。言語は既存ラベルに合わせ、無ければ自分の行のラベル（あなた/You。番号には数えない）に合わせる。会議の自分の発言は動かさない（`error.segment.self_speaker`）。その話者の発言が 1 行だけなら出さない） | `set_segment_new_speaker` |
 
 訂正は `segments.speaker_id` を 1 行だけ更新する。対象は `(recording_id, idx)` で指す。
 `idx` は `insert_segments` が `enumerate()` で採番した連番で、`Segment.idx` として API 境界に出る。
@@ -141,6 +141,8 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
   `segments.speaker_id` の集合がズレ、改名 UI に出ない話者が発言側だけに生まれる。
 - **移動元の話者行は消さない。** 最後の 1 発言を移して発言ゼロになっても、
   `speakers` 行・声紋・ライブラリ紐づけを残す（訂正を戻せるようにするため）。
+  例外は表示名・声紋・ライブラリ紐づけのどれも無い話者（「別の人にする」で作った話者）で、発言ゼロに
+  なったら同じトランザクションで消し、`removed_speaker_id` で UI にチップを外させる（Issue #260）。
   書き出しヘッダーの話者一覧は `speakingSpeakerNames`（`frontend/src/lib/types.ts`）で
   実際に発言している人だけに絞る。**訂正モーダルと SpeakerPanel は絞らない**
   （発言ゼロになった話者を選び直せないと訂正が戻せない）。

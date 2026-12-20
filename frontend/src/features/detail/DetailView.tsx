@@ -688,11 +688,12 @@ export function DetailView({ id }: { id: string }) {
       return;
     }
     let changed: boolean;
+    let removed: string | null;
     try {
-      // 戻り値は「実際に変えたか」。同じ話者を選び直したときは false。
+      // changed は「実際に変えたか」。同じ話者を選び直したときは false。
       // ここを見ずに stale を撒くと、DB は無変更なのに画面だけ「要約が古い」になり、
       // 7B モデルでの作り直し（分単位）を無駄に促してしまう。
-      changed = await setSegmentSpeaker(id, segIdx, speakerId);
+      ({ changed, removed_speaker_id: removed } = await setSegmentSpeaker(id, segIdx, speakerId));
     } catch (e) {
       toast(translateError(e, t), "error");
       return;
@@ -711,6 +712,8 @@ export function DetailView({ id }: { id: string }) {
       prev && prev.recording.id === id
         ? {
             ...prev,
+            // 発言ゼロになった「別の人にする」の話者はコアが消したので、チップも外す（Issue #260）。
+            speakers: removed ? (prev.speakers ?? []).filter((x) => x.id !== removed) : prev.speakers,
             transcript: {
               ...prev.transcript,
               segments: prev.transcript.segments.map((x) =>

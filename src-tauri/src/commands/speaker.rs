@@ -28,15 +28,16 @@ pub(crate) fn rename_speaker(
 ///
 /// 改名（`rename_speaker`）がクラスタ全体を変えるのに対し、こちらは 1 発言だけを動かす。
 ///
-/// **戻り値は「実際に変えたか」。** 同じ話者を選び直したときは `false`。
-/// UI はこれを見て「要約が古い」表示を出し分ける。
+/// **戻り値の `changed` は「実際に変えたか」。** 同じ話者を選び直したときは `false`。
+/// UI はこれを見て「要約が古い」表示を出し分ける。`removed_speaker_id` は発言ゼロになって
+/// 消した「別の人にする」の話者で、UI はそのチップを外す（Issue #260）。
 #[tauri::command]
 pub(crate) fn set_segment_speaker(
     store: State<'_, SqliteStore>,
     recording_id: String,
     segment_idx: u32,
     speaker_id: Option<String>,
-) -> Result<bool, String> {
+) -> Result<mojiroku_core::store::SegmentSpeakerChange, String> {
     let sid = speaker_id
         .as_deref()
         .map(str::trim)
