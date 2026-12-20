@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { getDiarizePref, setDiarizePref } from "./prefs";
+import { getDiarizePref, getTranslationPanelOpen, setDiarizePref, setTranslationPanelOpen } from "./prefs";
 
 describe("diarize preference (#115)", () => {
   beforeEach(() => {
@@ -15,6 +15,17 @@ describe("diarize preference (#115)", () => {
     expect(getDiarizePref()).toBe(false);
     setDiarizePref(true);
     expect(getDiarizePref()).toBe(true);
+  });
+  it("keeps the translation panel closed by default and remembers opening it (#196)", () => {
+    expect(getTranslationPanelOpen()).toBe(false);
+    setTranslationPanelOpen(true);
+    expect(getTranslationPanelOpen()).toBe(true);
+    setTranslationPanelOpen(false);
+    expect(getTranslationPanelOpen()).toBe(false);
+  });
+  it("ignores the panel state saved by the old toggle, which did not start translation", () => {
+    localStorage.setItem("mojiroku.translationPanelOpen", "1");
+    expect(getTranslationPanelOpen()).toBe(false);
   });
   it("falls back to on when storage is unavailable", () => {
     (globalThis as { localStorage?: unknown }).localStorage = {

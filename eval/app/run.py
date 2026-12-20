@@ -4,7 +4,8 @@ the results in the app's SQLite database (Issue #175).
 
 The runner must already route audio through a loopback device (BlackHole) so that what `afplay`
 plays comes back as the default microphone input. The meeting part needs a second output device
-that does not loop back (`--meeting-output`). See eval/app/README.md.
+that does not loop back (`--meeting-output`). `--part` runs only one of the two, so CI can run
+them on two machines at once. See eval/app/README.md.
 """
 
 import argparse
@@ -23,16 +24,16 @@ from metrics import score  # noqa: E402
 
 DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
-RECORD_MIC = "マイクで録音"
-STOP_AND_TRANSCRIBE = "停止して文字起こし"
+RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
+MINUTES_TAB = "議事録"  # the detail screen opens on the transcript tab until minutes exist
 CREATE_MINUTES = "議事録を作成"
-MEETING_MODE = "会議モード"
-START_MEETING = "会議の録音を開始"
+NEW_RECORDING = "新しい録音"  # the sidebar button that opens Home
+START_MEETING = "オンライン会議"  # the Home card that starts a meeting recording
 STOP_AND_SAVE = "停止して保存"
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
-# Words of the summary modal's progress lines (`templateModal.progress*` in ja.ts), printed while waiting.
-PROGRESS_WORDS = ("DL中", "生成中", "待っています")
+# Words of the minutes progress lines (`templateModal.progress*` and `detail.*.creating` in ja.ts), printed while waiting.
+PROGRESS_WORDS = ("DL中", "生成中", "待っています", "作成しています")
 
 
 def alerts(lines: list[str]) -> list[str]:
@@ -183,7 +184,7 @@ class Run:
                                  (recording_id,)).fetchone()
             if row:
                 return row[0]
-            # summarize() writes nothing until it is done, and a failure shows only in the modal.
+            # summarize() writes nothing until it is done; a failure stays as a role="alert" in the 議事録 tab.
             if time.monotonic() >= next_look:
                 next_look = time.monotonic() + 30
                 lines = self.screen_lines()
@@ -204,17 +205,38 @@ class Run:
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             self.fail(f"could not switch the audio output to {name}: {error}")
 
-    def meeting(self, records: list[dict], audio: Path, seconds: float) -> None:
+    def wait_for_row(self, earlier: set[str]) -> str:
+        """The id of the recording saved after Stop; `earlier` holds the ids that existed before."""
+        deadline = time.monotonic() + self.args.row_timeout
+        while time.monotonic() < deadline:
+            if self.app.poll() is not None:
+                self.fail(f"the app exited with {self.app.returncode} after Stop")
+            new = self.recording_ids() - earlier
+            if new:
+                return new.pop()
+            time.sleep(3)
+        self.fail(f"no recording was saved within {self.args.row_timeout} s of Stop;"
+                  " see the screenshot taken after Stop")
+        raise AssertionError
+
+    def meeting(self, records: list[dict], audio: Path, seconds: float, full: bool = True) -> None:
         """Play the clips as the other side of a meeting; the microphone stays silent.
+
+        With `full` false (the mic part in CI) it stops after the live transcript check: that
+        meeting only proves live transcription still works after an offline transcription and a
+        summary, which share the heavy-job permit with it. The meeting part checks the rest.
 
         ScreenCaptureKit records what every process plays, whatever the output device, so audio
         sent into the microphone's loopback would also reach the system track. The microphone is
         therefore left silent, and no segment may be attributed to the user.
         """
         args = self.args
-        if not self.ax("press", MEETING_MODE, 30):
-            self.fail(f"could not open \"{MEETING_MODE}\"")
-        if not self.ax("press", START_MEETING, 60):
+        # Run on its own, the meeting is the first thing the app does after it starts, so the
+        # buttons get the same 120 s as the Home card of the microphone part.
+        first = args.part == "meeting"
+        if not self.ax("press", NEW_RECORDING, 120 if first else 30):
+            self.fail(f"could not open \"{NEW_RECORDING}\"")
+        if not self.ax("press", START_MEETING, 120 if first else 60):
             self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
         pressed_start = time.monotonic()
         self.screenshot("meeting-after-start")  # a failed start shows its reason only in a short toast
@@ -238,6 +260,16 @@ class Run:
         pressed_stop = time.monotonic()
         self.screenshot("meeting-after-stop")  # catches the toast of a failed stop
         self.step("Play the clips as the other side and stop", "ok")
+
+        if not full:
+            recording_id = self.wait_for_row(earlier)
+            with self.db() as db:
+                live = [row[0] for row in db.execute(
+                    "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
+            if not "".join(text.strip() for text in live):
+                self.fail("no live transcript was saved with a meeting started after the minutes")
+            self.step("Live transcript after the minutes", f"{len(live)} lines")
+            return
 
         recording_id, segments = self.wait_for_transcript(earlier, args.meeting_transcribe_timeout)
         self.screenshot("meeting-transcript")
@@ -301,9 +333,19 @@ class Run:
 
         log = (self.work / "app.log").open("wb")
         self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT)
+        if args.part != "meeting":
+            self.microphone(records, audio, seconds)
+        if args.meeting_output:
+            # The mic part records a short check meeting after the minutes; see meeting().
+            self.meeting(records, audio, seconds, full=args.part != "mic")
+        self.report()
+
+    def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:
+        """Record the clips from the virtual microphone, then check the transcript and minutes."""
+        args = self.args
         if not self.ax("press", RECORD_MIC, 120):
             self.fail(f"the home screen never showed an enabled \"{RECORD_MIC}\" button")
-        if not self.ax("wait", STOP_AND_TRANSCRIBE, 30):
+        if not self.ax("wait", STOP_AND_SAVE, 30):
             self.fail("recording did not start")
         self.step("Start microphone recording", "ok")
         self.screenshot("recording")
@@ -316,8 +358,8 @@ class Run:
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             self.fail(f"playing the clips failed: {error}")
         time.sleep(1.5)
-        if not self.ax("press", STOP_AND_TRANSCRIBE, 10):
-            self.fail(f"could not press \"{STOP_AND_TRANSCRIBE}\"")
+        if not self.ax("press", STOP_AND_SAVE, 10):
+            self.fail(f"could not press \"{STOP_AND_SAVE}\"")
         self.screenshot("after-stop")
         self.step("Play the clips and stop", "ok")
 
@@ -332,6 +374,8 @@ class Run:
         if result["rate"] > args.max_cer_ja:
             self.fail(f"CER {result['rate']:.3f} is over {args.max_cer_ja}")
 
+        if not self.ax("press", MINUTES_TAB, 60):
+            self.fail(f"could not open the \"{MINUTES_TAB}\" tab on the recording")
         if not self.ax("press", CREATE_MINUTES, 60):
             self.fail(f"could not press \"{CREATE_MINUTES}\" on the recording")
         summary = self.wait_for_summary(recording_id).strip()
@@ -340,10 +384,6 @@ class Run:
             self.fail("the summary is empty")
         self.step("Minutes", f"{len(summary)} characters")
         self.screenshot("minutes")
-
-        if args.meeting_output:
-            self.meeting(records, audio, seconds)
-        self.report()
 
     def close(self) -> None:
         if self.app is not None and self.app.poll() is None:
@@ -371,7 +411,14 @@ def parse() -> argparse.Namespace:
                         help="output device that loops back into the default microphone")
     parser.add_argument("--meeting-output",
                         help="output device that does not reach the microphone; runs the meeting part")
-    return parser.parse_args()
+    parser.add_argument("--part", choices=("all", "mic", "meeting"), default="all",
+                        help="mic: microphone recording and minutes, then (with --meeting-output) a meeting"
+                             " checked only for its live transcript; meeting: the full meeting only (needs"
+                             " --meeting-output); all: both in full, the meeting only with --meeting-output")
+    args = parser.parse_args()
+    if args.part == "meeting" and not args.meeting_output:
+        parser.error("--part meeting needs --meeting-output")
+    return args
 
 
 if __name__ == "__main__":

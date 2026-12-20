@@ -1,5 +1,6 @@
 ---
-// セルフホストフォント（Noto Sans JP 本文 / DM Mono ラベル・数値）。Google CDN は使わない。
+// セルフホストフォント（Noto Sans JP 本文 / DM Mono 時刻 / Space Grotesk ロゴ）。Google CDN は使わない。
+// Mac では Hiragino が先に当たり、Noto Sans JP は Hiragino の無い環境の代わり（global.css の --font-sans）。
 // フルウェイト(.css)は 124 個の unicode-range サブセット定義を全部読み込み render-blocking CSS を肥大させるため、
 // 当ページで使う japanese + latin サブセットだけを import する（@font-face を大幅削減）。
 import "@fontsource/noto-sans-jp/japanese-400.css";
@@ -9,7 +10,7 @@ import "@fontsource/noto-sans-jp/latin-400.css";
 import "@fontsource/noto-sans-jp/latin-500.css";
 import "@fontsource/noto-sans-jp/latin-700.css";
 import "@fontsource/dm-mono/latin-400.css";
-import "@fontsource/dm-mono/latin-500.css";
+import "@fontsource/space-grotesk/latin-700.css";
 import "../styles/global.css";
 import { getCopy } from "../copy";
 import { localePaths } from "../lib/locale-path.js";
@@ -40,10 +41,11 @@ const ogImageUrl = new URL(ogImage, Astro.site);
 const ogLocale = locale === "en" ? "en_US" : "ja_JP";
 const ogLocaleAlternate = locale === "en" ? "ja_JP" : "en_US";
 
-const jsonLd = {
-  "@context": "https://schema.org",
+// 読み「もじろく」と漢字表記「文字録」は alternateName に入れ、どちらで検索しても mojiroku に結びつくようにする。
+const softwareApp = {
   "@type": "SoftwareApplication",
   name: "mojiroku",
+  alternateName: ["もじろく", "文字録"],
   applicationCategory: "BusinessApplication",
   operatingSystem: "macOS 11+ (Apple Silicon)",
   description,
@@ -52,6 +54,22 @@ const jsonLd = {
   downloadUrl: "https://mojiroku.com/download",
   image: ogImageUrl.href,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+// FAQ は本文の faq.items と同じ文言を FAQPage として出す（検索エンジン・AI 検索が Q&A として拾えるように）。
+const faqPage = {
+  "@type": "FAQPage",
+  inLanguage: locale,
+  mainEntity: copy.faq.items.map((item) => ({
+    "@type": "Question",
+    name: item.q,
+    acceptedAnswer: { "@type": "Answer", text: item.a },
+  })),
+};
+// FAQPage は LP（FAQ を表示するページ）にだけ載せる。/privacy などには FAQ が無いため。
+const isLanding = altPaths.ja === "/";
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": isLanding ? [softwareApp, faqPage] : [softwareApp],
 };
 
 // Cloudflare Web Analytics（Cookieless・無料・$0 とプライバシー思想に一致）。
@@ -90,7 +108,7 @@ const langRedirectJs = `(function () {
     <meta charset="utf-8" />
     {locale === "ja" && <script is:inline set:html={langRedirectJs} />}
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#020617" />
+    <meta name="theme-color" content="#F7F3ED" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="canonical" href={canonical} />
 
@@ -139,80 +157,15 @@ const langRedirectJs = `(function () {
       )
     }
 
-    {/* JS 無効時に reveal 演出で本文が消えないよう打ち消す */}
-    <noscript>
-      <style>
-        .reveal {
-          opacity: 1 !important;
-          transform: none !important;
-        }
-      </style>
-    </noscript>
   </head>
-  <body class="relative min-h-screen bg-slate-950 font-sans text-slate-300 antialiased">
+  <body class="min-h-screen bg-paper font-sans text-ink antialiased">
     <a
-      href="#top"
-      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      href="#main"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-on-accent"
     >
       {copy.layout.skipLink}
     </a>
-    {/* 背景のインディゴ・グロー（装飾。スクロールしても固定） */}
-    <div
-      aria-hidden="true"
-      class="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
-    >
-      <div
-        class="absolute -top-40 left-1/2 h-[42rem] w-[42rem] -translate-x-1/2 rounded-full bg-indigo-600/20 blur-[140px]"
-      >
-      </div>
-      <div
-        class="absolute top-1/3 -left-40 h-[32rem] w-[32rem] rounded-full bg-indigo-500/10 blur-[140px]"
-      >
-      </div>
-      <div
-        class="absolute bottom-0 right-0 h-[34rem] w-[34rem] translate-x-1/3 translate-y-1/4 rounded-full bg-violet-600/10 blur-[150px]"
-      >
-      </div>
-    </div>
-
     <slot />
 
-    {/* スクロールで静かに現れる演出。低速設定や JS 無効でも内容は常に表示される。
-        スクロール速度に依存しないよう（IntersectionObserver は速いフリックで取りこぼす）、
-        rAF スロットルのスクロール判定で「ビュー上端 90% より上に来た要素」を毎フレーム確定して出す。 */}
-    <script>
-      const els = Array.from(document.querySelectorAll(".reveal"));
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        els.forEach((el) => el.classList.add("is-visible"));
-      } else {
-        let pending = els;
-        const reveal = () => {
-          const line = window.innerHeight * 0.9;
-          pending = pending.filter((el) => {
-            if (el.getBoundingClientRect().top < line) {
-              el.classList.add("is-visible");
-              return false;
-            }
-            return true;
-          });
-          if (pending.length === 0) {
-            window.removeEventListener("scroll", onScroll);
-            window.removeEventListener("resize", onScroll);
-          }
-        };
-        let ticking = false;
-        const onScroll = () => {
-          if (ticking) return;
-          ticking = true;
-          requestAnimationFrame(() => {
-            reveal();
-            ticking = false;
-          });
-        };
-        window.addEventListener("scroll", onScroll, { passive: true });
-        window.addEventListener("resize", onScroll, { passive: true });
-        reveal();
-      }
-    </script>
   </body>
 </html>

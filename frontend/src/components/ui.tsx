@@ -1,5 +1,6 @@
 // 共有 UI プリミティブ（ダーク Studio）。全ビューはここを組み合わせて作る。
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
@@ -9,7 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
-import { ChevronDownIcon, XIcon } from "./icons";
+import { ChevronDownIcon, MoreIcon, XIcon } from "./icons";
 
 // ── Button ──────────────────────────────────────────────────────────────
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
@@ -543,4 +544,102 @@ export function MenuItem({
 
 export function DropdownCaret() {
   return <ChevronDownIcon size={15} className="text-sub" />;
+}
+
+// ── その他（…）メニュー ───────────────────────────────────────────────────
+export interface MoreMenuItem {
+  label: string;
+  icon?: ReactNode;
+  onSelect: () => void;
+  /** 赤字（削除など）。前に区切り線を入れる。 */
+  danger?: boolean;
+  disabled?: boolean;
+}
+
+/**
+ * 「…」ボタンと、押すと開くメニュー（2026-12 の UI 見直しで、行や画面の操作をここにまとめた）。
+ * 外を押す・Esc で閉じる。行全体がクリックできる場所に置いても、押したことが行へ伝わらない。
+ */
+export function MoreMenu({
+  items,
+  label,
+  width = 180,
+  className,
+  bordered,
+}: {
+  items: MoreMenuItem[];
+  /** 隣の「共有」などと並べるときの枠つきの形（32px）。 */
+  bordered?: boolean;
+  /** ボタンの読み上げ名。既定は「その他」。 */
+  label?: string;
+  width?: number;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const name = label ?? t.ui.more;
+  return (
+    <span ref={ref} className={cx("relative inline-flex", className)} onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        aria-label={name}
+        title={name}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={cx(
+          "flex items-center justify-center transition-colors",
+          bordered ? "h-8 w-8 rounded-ctl border border-border-3 bg-surface-2" : "h-7 w-7 rounded-btn",
+          open ? "bg-hover text-ink" : "text-dim hover:bg-surface-2 hover:text-body",
+        )}
+      >
+        <MoreIcon size={16} />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          style={{ width }}
+          className="absolute right-0 top-[34px] z-30 rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
+        >
+          {items.map((it, i) => (
+            <Fragment key={it.label}>
+              {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
+              <button
+                type="button"
+                role="menuitem"
+                disabled={it.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  it.onSelect();
+                }}
+                className={cx(
+                  "flex w-full items-center gap-[9px] rounded-ctl px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-hover disabled:opacity-45",
+                  it.danger ? "text-red-light" : "text-ink",
+                )}
+              >
+                {it.icon}
+                {it.label}
+              </button>
+            </Fragment>
+          ))}
+        </div>
+      )}
+    </span>
+  );
 }

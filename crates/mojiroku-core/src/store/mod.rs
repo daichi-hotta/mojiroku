@@ -43,7 +43,7 @@ pub struct RecordingDetail {
 }
 
 /// 端末内に登録された話者（人物）。話者ライブラリ（ADR-0018）。
-/// `identified_count` は対応づけ済み（speaker_matches）の録音話者数。
+/// `identified_count` は対応づけ済み（speaker_matches）の録音の数。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LibrarySpeaker {
     pub id: String,
@@ -587,6 +587,20 @@ mod tests {
                 .as_deref(),
             Some("P1")
         );
+    }
+
+    #[test]
+    fn speaker_library_counts_recordings_not_speakers() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("A"), &transcript(), &[]).unwrap();
+        s.save_recording(&rec("B"), &transcript(), &[]).unwrap();
+        s.add_library_speaker("P1", "X").unwrap();
+        // 話者分離で 1 人が 2 人に分かれ、両方に同じ名前をつけた録音（A）と、もう 1 件（B）。
+        s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        s.link_speaker("A", "S2", "P1", 1.0).unwrap();
+        s.link_speaker("B", "S1", "P1", 1.0).unwrap();
+        let lib = s.list_library_speakers().unwrap();
+        assert_eq!(lib[0].identified_count, 2);
     }
 
     #[test]

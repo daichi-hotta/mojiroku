@@ -6,6 +6,8 @@
 
 > Language selection is updated by [ADR-0039](ADR-0039_Restrict_automatic_recognition_to_Japanese_and_English.md): Auto and mixed windows now consider Japanese and English only.
 
+> Since [ADR-0051](ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md), mixed mode is no longer offered; only jobs queued before it still use it.
+
 ## Context
 
 The vendored `whisper_full_with_state` detects language at offset zero before its decoding loop (`vendor/whisper-rs-sys/whisper.cpp/src/whisper.cpp`). It then constructs one language/task prompt for the call. The application passes the whole VAD-filtered track to that call.

@@ -186,6 +186,13 @@ fn translation_memory_supported(bytes: Option<u64>) -> bool {
     bytes.is_some_and(|bytes| bytes >= 16 * 1024 * 1024 * 1024)
 }
 
+/// Whether this Mac has the memory live translation needs. The meeting panel asks before it
+/// offers the model download, so an 8 GB Mac is not offered a 5.7 GB model it cannot use.
+#[tauri::command]
+pub(crate) fn live_translation_supported() -> bool {
+    translation_memory_supported(mojiroku_core::hardware::total_memory_bytes())
+}
+
 #[tauri::command]
 pub(crate) fn begin_live_translation(
     app: AppHandle,

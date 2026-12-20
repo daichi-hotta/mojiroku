@@ -58,7 +58,8 @@ Optional arguments:
 - `download.py --limit 100`: 100 recordings per language. Archive downloads are cached.
 - `download.py --cache /path`: keep data elsewhere; pass its manifest to the runner.
 - `run.py --language-mode reference`: force `ja`/`en` from the dataset. The default
-  is **auto**, matching the app's automatic transcription setting. Do not compare
+  is **auto**, the detection the app used before ADR-0051; `reference` matches today's
+  fixed Japanese or English setting. Do not compare
   runs with different language modes as if only the decoder changed.
 - `run.py --binary /path/to/transcribe_cli`: use a separately built executable.
 - `run.py --output /path/to/new-directory`: choose an output directory; existing
@@ -229,8 +230,9 @@ python3 eval/stt/reference.py rerun --db "$APP/mojiroku.db" --reference ~/Downlo
 
 ## Mixed-language recordings
 
-The optional **Japanese + English (slower)** setting re-detects language at speech
-pauses. `auto` keeps the original fast path; `mixed` selects the new mode in
+The **Japanese + English (slower)** setting re-detected language at speech pauses. The app
+no longer offers it or Auto ([ADR-0051](../../docs/decisions/ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md));
+the modes below remain for jobs queued by older versions and for evaluation. `auto` keeps the original fast path; `mixed` selects the new mode in
 `transcribe_cli`. See [ADR-0036](../../docs/decisions/ADR-0036_Opt_in_language_switching_at_speech_pauses.md).
 
 `mixed.py` builds four switching fixtures and two single-language controls from the

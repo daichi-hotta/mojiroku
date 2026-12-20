@@ -1,58 +1,23 @@
 ---
 import { getCopy } from "../copy";
-import ScreenshotFrame from "./ScreenshotFrame.astro";
+import AppWindow from "./scenes/AppWindow.astro";
 
 const { hero } = getCopy(Astro.currentLocale);
 ---
 
-<section
-  id="top"
-  class="relative mx-auto max-w-6xl px-6 pt-16 pb-20 text-center sm:pt-24 sm:pb-28"
->
-  <p
-    class="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-4 py-1.5 text-sm font-medium text-indigo-300"
-  >
-    <span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span>
-    {hero.badge}
-  </p>
-
-  <h1
-    class="mx-auto mt-6 max-w-3xl text-4xl font-bold leading-[1.15] tracking-tight text-slate-50 sm:text-6xl"
-  >
-    {hero.headline}
-  </h1>
-
-  <p
-    class="mx-auto mt-6 max-w-2xl text-base leading-8 text-slate-400 sm:text-lg"
-  >
-    {hero.sub}
-  </p>
-
-  <div class="mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row">
-    <a
-      href={hero.primaryCta.href}
-      class="w-full rounded-xl bg-indigo-600 px-7 py-3.5 text-base font-semibold text-white shadow-xl shadow-indigo-950/50 transition hover:bg-indigo-500 sm:w-auto"
-    >
-      {hero.primaryCta.label}
-    </a>
-    <a
-      href={hero.secondaryCta.href}
-      class="text-base font-semibold text-slate-300 transition hover:text-indigo-300"
-    >
-      {hero.secondaryCta.label} <span aria-hidden="true">→</span>
-    </a>
-  </div>
-
-  <p class="mt-5 text-sm text-slate-400">{hero.sysreq}</p>
-  <p class="mt-1 font-mono text-xs text-slate-400">{hero.note}</p>
-
-  <div class="mx-auto mt-16 max-w-5xl">
-    <ScreenshotFrame
-      src="/screenshots/detail.png"
-      label={hero.screenshot.label}
-      alt={hero.screenshot.alt}
-      ratio="16/10"
-      priority={true}
-    />
+<section id="top" class="wrap pt-30 pb-16 max-md:pt-12">
+  <div class="flex max-w-[640px] flex-col gap-6">
+    <h1 class="text-[56px] leading-[68px] font-bold text-ink max-md:text-[40px] max-md:leading-[52px]">
+      {hero.headline.map((line, i) => (i === 0 ? <>{line}<br /></> : line))}
+    </h1>
+    <p class="max-w-[30em] text-base leading-7 text-ink-muted">{hero.sub}</p>
+    <div class="mt-2 flex flex-wrap items-center gap-2">
+      <a href={hero.primaryCta.href} class="btn btn-primary btn-lg">{hero.primaryCta.label}</a>
+      <a href={hero.secondaryCta.href} class="btn btn-ghost btn-lg">{hero.secondaryCta.label}</a>
+    </div>
   </div>
 </section>
+
+<div class="wrap block">
+  <AppWindow />
+</div>

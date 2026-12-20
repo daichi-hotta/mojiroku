@@ -4,6 +4,8 @@
 - Date: 2026-09-07
 - Scope: live and offline transcription with Auto, including each Japanese/English mixed-mode window
 
+> Since [ADR-0051](ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md), Auto and mixed are no longer offered; only jobs queued before it still use detection.
+
 ## Context
 
 Live transcription was reported to produce Korean or Chinese during Japanese/English meetings. Auto passed `None` to Whisper, allowing every language in the model. Mixed mode repeated that unrestricted detection at speech pauses. Neither mode expressed the product's Japanese/English language scope to the recognizer.

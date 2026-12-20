@@ -62,11 +62,12 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 登録話者の一覧（名前昇順）。`identified_count` は対応づけ済み録音話者数。
+    /// 登録話者の一覧（名前昇順）。`identified_count` はその人が出てくる録音の数
+    /// （1 つの録音で 2 人の話者に分かれていても 1 と数える）。
     pub fn list_library_speakers(&self) -> Result<Vec<LibrarySpeaker>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT l.id, l.name, COUNT(m.library_id)
+            "SELECT l.id, l.name, COUNT(DISTINCT m.recording_id)
                FROM speaker_library l
                LEFT JOIN speaker_matches m ON m.library_id = l.id
               GROUP BY l.id, l.name

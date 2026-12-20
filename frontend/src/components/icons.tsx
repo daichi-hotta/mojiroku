@@ -264,3 +264,56 @@ export function BrandMark({ size = 28, ...props }: IconProps) {
     </svg>
   );
 }
+
+/** 「その他」（…）。行や画面の操作をまとめるメニューの入口。 */
+export const MoreIcon = ({ size = 16, ...p }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...p}>
+    <circle cx="5" cy="12" r="1.6" />
+    <circle cx="12" cy="12" r="1.6" />
+    <circle cx="19" cy="12" r="1.6" />
+  </svg>
+);
+
+/** 円い矢印に「15」（再生バーの 15 秒戻る / 進む）。 */
+export const SkipBackIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+    <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none">
+      15
+    </text>
+  </Svg>
+);
+
+export const SkipForwardIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+    <path d="M21 3v5h-5" />
+    <text x="12" y="15.5" textAnchor="middle" fontSize="8" fontWeight="700" fill="currentColor" stroke="none">
+      15
+    </text>
+  </Svg>
+);
+
+export const AlertIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7.5v5.5M12 16.5h.01" />
+  </Svg>
+);
+
+/** スピーカー（会議の相手の音）。 */
+export const SpeakerIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M11 5 6 9H3v6h3l5 4V5z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+  </Svg>
+);
+
+/** 翻訳（文と A）。 */
+export const TranslateIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 5h8M8 3v2M10 5c-.6 3.6-3 6.6-6 8M6 9c1 1.8 2.6 3.2 4.5 4" />
+    <path d="m12 21 4.5-10L21 21M13.6 17.5h5.8" />
+  </Svg>
+);
