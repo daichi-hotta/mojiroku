@@ -268,8 +268,8 @@ impl SqliteStore {
 
     /// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
     ///
-    /// 新しい話者行（id はラベルと同じ番号の `S<n>`。その id が 4 つの表のどこかで使われていれば、
-    /// 空いている最大 + 1。ラベルは今いる人数の次の既定ラベルで、自分の行（`self`）か
+    /// 新しい話者行（id はラベルと同じ番号の `S<n>`。番号は今いる人数の次から、その id が 4 つの表の
+    /// どこかで使われているか同じラベルがあれば先へ送る。ラベルは既定ラベルで、自分の行（`self`）か
     /// 「相手N」/「Guest N」のラベルがある録音では「相手N」/「Guest N」、それ以外は「話者N」。
     /// 言語は既存ラベルに合わせ、分からなければ `lang`。表示名なし）を作り、
     /// 発言をその話者へ移し、既存要約を stale にする。会議の自分の発言（`self`）は動かさず、
@@ -308,7 +308,6 @@ impl SqliteStore {
         // 話者行の無い id が発言側に残っていることもあるので、両方の表から採番する。
         // 声紋とライブラリ紐づけの表も見る。`replace_transcript` はこれらを消さないので、
         // そこに残る id を再利用すると、新しい話者が以前の別人の声紋と紐づけを引き継いでしまう。
-        let mut next = 1u32;
         let mut used = std::collections::HashSet::new();
         {
             let mut stmt = tx.prepare(
@@ -323,11 +322,7 @@ impl SqliteStore {
             )?;
             let ids = stmt.query_map(params![recording_id], |r| r.get::<_, String>(0))?;
             for id in ids {
-                let id = id?;
-                if let Some(n) = id.strip_prefix('S').and_then(|n| n.parse::<u32>().ok()) {
-                    next = next.max(n + 1);
-                }
-                used.insert(id);
+                used.insert(id?);
             }
         }
         // ラベルは録音の既存ラベルの言語に合わせる（ラベルはジョブの言語で固定されている。
@@ -356,20 +351,14 @@ impl SqliteStore {
             || labels
                 .iter()
                 .any(|l| l.starts_with("相手") || l.starts_with("Guest "));
-        // 表示の番号は id（声紋・紐づけに残る id を飛ばすので大きくなりうる）ではなく、今いる人数の次。
-        // 「話者1・話者2」の隣に「話者5」が出ると、話者3・4 が居るように見える。既存ラベルと重なれば先へ送る。
+        // 番号は今いる人数の次から始める。要約のプロンプトは話者を id から「話者N」と呼ぶ
+        // （`summarize::speaker_label`）ので、id とラベルは必ず同じ番号にする。その番号の id が 4 つの表の
+        // どこかで使われている（声紋・紐づけに残る id）か、同じラベルが既にあれば、次の番号へ送る。
         let mut n = labels.len();
         let speaker = loop {
-            // 要約のプロンプトは話者を id から「話者N」と呼ぶ（`summarize::speaker_label`）。
-            // ラベルと同じ番号の id が 4 つの表のどこにも無ければその id にして、要約とチップの呼び名を揃える。
-            // 使われているとき（声紋・紐づけに残る id）だけ、空いている最大 + 1 の id にする。
-            let same = format!("S{}", n + 1);
+            let id = format!("S{}", n + 1);
             let base = Speaker {
-                id: if used.contains(&same) {
-                    format!("S{next}")
-                } else {
-                    same
-                },
+                id,
                 label: crate::lang::default_speaker_label(n + 1, lang),
                 display_name: None,
             };
@@ -378,7 +367,7 @@ impl SqliteStore {
             } else {
                 base
             };
-            if !labels.contains(&candidate.label) {
+            if !used.contains(&candidate.id) && !labels.contains(&candidate.label) {
                 break candidate;
             }
             n += 1;

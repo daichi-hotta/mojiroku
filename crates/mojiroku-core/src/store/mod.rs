@@ -1051,10 +1051,10 @@ mod tests {
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
+        // S3 は声紋、S4 は紐づけに残っているので使わない。要約は id から「話者N」と呼ぶので、
+        // ラベルも id と同じ番号にする。
         assert_eq!(sp.id, "S5");
-        // 表示の番号は今いる人数の次（話者1・話者2 の隣に 話者5 を出さない）。同じ番号の S3 は
-        // 声紋に残っているので使えず、この場合だけ id とラベルの番号がずれる。
-        assert_eq!(sp.label, "話者3");
+        assert_eq!(sp.label, "話者5");
     }
 
     #[test]

@@ -256,14 +256,16 @@ export function createHandlers(): Record<string, Handler> {
       // Like the core: a meeting's own (self) line stays with you.
       if (seg.speaker_id === "self") throw new Error("error.segment.self_speaker");
       // Like the core: the next number after the people already there; 「Guest N」 only when
-      // the recording has a self row or already has Guest N labels; skip ids already used.
+      // the recording has a self row or already has Guest N labels; id and label share the number,
+      // skipping numbers whose id or label is already used.
       const others = d.speakers.filter((x) => x.id !== "self");
       const guests = d.speakers.some((x) => x.id === "self") || others.some((x) => x.label.startsWith("Guest "));
       const used = new Set<string>([...d.speakers.map((x) => x.id), ...d.transcript.segments.flatMap((x) => (x.speaker_id ? [x.speaker_id] : []))]);
-      const n = others.length + 1;
-      const max = Math.max(0, ...[...used].map((id) => Number(/^S(\d+)$/.exec(id)?.[1] ?? 0)));
-      const id = used.has(`S${n}`) ? `S${max + 1}` : `S${n}`;
-      const speaker = { id, label: guests ? `Guest ${n}` : `Speaker ${n}`, display_name: null };
+      const labels = new Set(others.map((x) => x.label));
+      const labelOf = (k: number) => (guests ? `Guest ${k}` : `Speaker ${k}`);
+      let n = others.length + 1;
+      while (used.has(`S${n}`) || labels.has(labelOf(n))) n += 1;
+      const speaker = { id: `S${n}`, label: labelOf(n), display_name: null };
       d.speakers.push(speaker);
       seg.speaker_id = speaker.id;
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
