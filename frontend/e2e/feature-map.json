@@ -587,15 +587,39 @@
       ]
     },
     {
-      "id": "meeting.same-language-warning",
+      "id": "meeting.translation-target-default",
       "screen": "meeting",
-      "action": "Warn when the meeting is transcribed in the translation target language",
+      "action": "The translation target defaults to the language the meeting is not transcribed in",
       "steps": [
         {
           "click": "main >> header >> role=button[name=\"More\"]"
         },
         {
           "click": "role=menuitem[name=\"Show translation\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=complementary[name=\"Translation\"]"
+      ],
+      "absent": [
+        "role=status >> text=This meeting is transcribed in English"
+      ]
+    },
+    {
+      "id": "meeting.same-language-warning",
+      "screen": "meeting",
+      "action": "Warn when English is chosen as the target of an English meeting",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "select": "role=complementary[name=\"Translation\"] >> role=combobox[name=\"Translate into\"]",
+          "value": "en"
         }
       ],
       "commands": [],

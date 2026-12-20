@@ -279,6 +279,8 @@ function NamePopover({
       const confidence = person.id === suggestedId ? (suggestion?.confidence ?? 1) : 1;
       // 当てにならない声紋をその人の平均に混ぜないよう、声紋が無い話者は名前だけ合わせる。
       if (hasVoiceprint) await linkSpeaker(recordingId, speaker.id, person.id, confidence);
+      // 声紋を当てにしない話者でも、前の人とのつながりは外す（残すとその人の平均に混ざり続ける）。
+      else if (linkedId && linkedId !== person.id) await unlinkSpeaker(recordingId, speaker.id);
       await rename(person.name);
       onDone(person.name);
     } catch (e) {
