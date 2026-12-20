@@ -339,6 +339,9 @@ fn main() {
         ctx.decode(&mut batch).expect("decode gen");
     }
 
+    if n_cur > n_max {
+        eprintln!("[mojiroku-llm] generation limit reached");
+    }
     let out = String::from_utf8_lossy(&out_bytes);
     print!("{}", out.trim());
 }
