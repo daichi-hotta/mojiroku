@@ -1,7 +1,6 @@
 # Pipeline E2E check (CI)
 
-The `pipeline` job in `.github/workflows/ci.yml` runs the real file pipeline on every pull
-request: audio decode, Silero VAD, Whisper, speaker separation, the summary prompt, and the
+The `pipeline` job in `.github/workflows/ci.yml` runs the real file pipeline in `build` and `full` modes. It covers audio decode, Silero VAD, Whisper, speaker separation, the summary prompt, and the
 `mojiroku-llm` sidecar. It catches a pipeline that stops returning text, returns segment times
 out of order, hallucinates on silence (ADR-0031), or loses accuracy badly. It is not a quality
 benchmark: the models are small, and quality on real meetings stays a manual check.
@@ -20,6 +19,12 @@ CER 0.25 and WER 0.35. The first passing CI run measured CER 0.153 and WER 0.236
 so each limit sits about 10 points above it. Small changes in decoding stay under the limit, and a
 pipeline that drops or garbles a clip goes over it. Re-measure and move both numbers together
 when the model or the clips change. Japanese uses CER and English uses WER, scored by `eval/stt/metrics.py`.
+
+On develop PRs that change the evaluator, human-started manual runs, weekly runs and
+PRs to main, `fetch_summary_models` uses the app catalog
+to fetch both default model tiers. `production_summary.py` feeds each the same Japanese
+minutes prompt, checks for Japanese text, leaked control tokens and truncation, and
+records timings. Inspect the generated text in the pipeline artifact for factual quality.
 
 ## Run locally
 

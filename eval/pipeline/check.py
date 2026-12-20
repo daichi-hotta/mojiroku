@@ -1,6 +1,6 @@
 """Run the real transcription, speaker separation and summary path on short public clips.
 
-CI uses this on every pull request (Issue #171). It fails when the pipeline returns no text,
+CI uses this for native changes (Issue #171). It fails when the pipeline returns no text,
 when segment times go backwards, when digital silence produces text (ADR-0031), when the error
 rate goes over the limit given on the command line, or when the summary sidecar does not finish.
 Python 3.10+, standard library only.

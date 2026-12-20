@@ -28,8 +28,12 @@ export interface Feature {
   commands: string[];
   /** Arguments the last call of a listed command must include, by command (a subset match). */
   args?: Record<string, Record<string, unknown>>;
+  /** IPC commands that must not be called during the steps (checked after `expect` and `absent`). */
+  notCommands?: string[];
   /** Selectors that must be visible after the steps. */
   expect?: string[];
+  /** Selectors that must match nothing after the steps (something was closed or removed). */
+  absent?: string[];
 }
 
 export const featureMap = raw as unknown as { screens: Screen[]; features: Feature[] };

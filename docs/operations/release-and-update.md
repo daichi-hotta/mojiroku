@@ -100,48 +100,43 @@ Apple 署名の資格情報は environment `signing`（`develop` と `main` だ�
 > ダウンロードしてオーナーの `gh`（releases repo admin）で `gh release create -R daichi-hotta/mojiroku-releases ...` すれば
 > 再ビルド無しで手動公開できる（v0.3.0 はこの手動リカバリで公開）。`RELEASES_REPO_TOKEN` に write 付与後は自動で完結。
 
-### 3. リリース前の Mac 実機チェック（手動・10 分ほど）
+### 3. リリース前の Mac チェック（ふだんは自動）
 
-GitHub の Mac ランナーは、マイク録音から議事録までと、相手側の声だけの会議の録音と文字起こし（`ci.yml` の `macos`、Issue #175）と、署名・公証・
-インストール・起動まで（`signed.yml`、Issue #176）を毎回確かめている。version を上げる PR を main に出す前に、
-ランナーでは確かめていない次の点だけを手で確かめる（Issue #177。専用ランナーは作らないと 2026-12-18 に決めた）。
+**Signed build**（`signed.yml`）が develop への push ごとに、release.yml と同じ手順で署名・公証した .dmg を作り、
+GitHub の Mac ランナーで次を確かめる。走り切るまで 1 時間半ほどかかる。
 
-| ランナーで確かめていないこと | 理由 |
+| ジョブ | 確かめること |
 |---|---|
-| 会議モードで自分の声が「あなた」として残ること、相手側の話者が分かれること、画面に流れるライブ字幕 | CI の会議はシステム音声だけを流し、マイクは無音のまま（画面収録がどのプロセスの音も拾うため。`eval/app/README.md`）。話者は、どれかの発言に付いていることしか見ていない。ランナーの Whisper は遅く、ライブ字幕は 1 行ほどしか出ない |
-| Metal での議事録と、16 GB 以上の Mac が選ぶ 9B モデル | ランナーは 7 GB なので 4B を選び、`MOJIROKU_LLM_GPU_LAYERS=0` で CPU だけを使う |
-| 本物のマイクと、実際の Mac での速さ | ランナーは仮想マイク（BlackHole）と 3 コアの VM |
-| マイクと画面収録の許可ダイアログ | ランナーのイメージは最初から許可済みで、ダイアログが出ない |
+| `sign` | 署名・公証・staple と Gatekeeper の判定（`scripts/ci/verify-notarized.sh`） |
+| `try` | .dmg から /Applications に入れ、`spctl` が通り（ダブルクリックで警告なしに開く）、起動して 15 秒落ちない |
+| `app-e2e` | 入れたアプリを `eval/app/run.py` で人と同じように操作する。マイク録音（録音中に「履歴」へ移り、サイドバーの「録音中」から戻る）→ 文字起こし → 議事録、オンライン会議（相手側の文字起こしと話者、マイクのトラック、停止から長さがずれないこと、ライブ字幕）、音漏れの除外（下記） |
+| `release-checks` | main との差分から、人が Mac で確かめる項目を Run の Summary に「Manual pre-release checks」として出す |
 
-確かめるのは、リリース PR（develop → main）の head になるコミットの .dmg。**Signed build** の artifact
-`mojiroku-signed-<sha>` の `<sha>` がそのコミットと一致することを確かめる。develop にはエージェントのマージ
-（ADR-0049）が入り続けるので、確認のあとリリース PR のマージ前に develop が進んだら、新しい .dmg でやり直す。
-release.yml が作るものと同じ手順で署名・公証されている。artifact は 7 日で消え、新しい push で前の実行が
-取り消されることもあるので、見つからないときは Actions の **Signed build** を develop で手動実行（Run workflow）
-して、その artifact を使う。
+音漏れの除外（ADR-0050）は、ランナーでは自分の声だけをマイクに流せない（画面収録が、どのプロセスの音も、
+どのデバイスとチャンネルに流しても拾う。2026-12-20 に確認、`eval/app/README.md`）。そこで短い会議を保存して
+文字起こしを止め、その会議の 2 本のトラックを用意したものに差し替えてから「文字起こしする」を押す。
+マイクは自分の声 4 文のあとに相手の声を 20 dB 下げたもの（漏れ）、システム音声は自分の番が無音で、そのあと相手の声。
+アプリのログの `meeting crosstalk` の行で own voice が分かっていて `dropped` が 1 以上、相手の番に「あなた」の発言がなく、
+自分と相手の文字起こしがどちらも CER 0.25 以下であることを確かめる。マイクと画面収録からの取り込みは、
+`ci.yml` の会議の部分と `app-e2e` の会議が別に確かめている。
 
-- [ ] 前回の許可を消す: `tccutil reset Microphone com.daichi0812.mojiroku` と
-      `tccutil reset ScreenCapture com.daichi0812.mojiroku`
-- [ ] .dmg を開いて /Applications にコピーし、ダブルクリックで**警告なしに**起動する。メニューバーにアイコンが出る
-- [ ] 「マイクで録音」→ マイクの許可ダイアログが出て、許可すると録音が始まる。1 分ほど話し、
-      「停止して文字起こし」→ 話した内容が文字になる
-- [ ] 会議モード → 画面収録の許可ダイアログが出る（許可後にアプリの再起動を求められたら従う）。
-      **ヘッドホンで**動画などの音を流しながら自分も 2 分ほど話す → ライブ字幕が出る。停止後、
-      相手側（システム音声）と自分の両方が文字起こしされ、話者が分かれる
-- [ ] スピーカーの音がマイクに漏れた部分を自分の発言から外す処理（v0.8.0 から。ADR-0050）を確かめる。
-      アプリを終了し、ターミナルで `open -a /Applications/mojiroku.app --stderr /tmp/mojiroku.log` を実行して
-      起動し直す（アプリ自身が許可を持つまま、処理の結果をファイルに残すため）。会議モードを始め、まず音を流さずに、
-      間を空けて **5 回ほど**はっきり話す（処理は、相手側より 20 dB 以上大きい自分の声の区間が 3 つ以上ないと何も外さない）。
-      次に**スピーカーから**相手の声を 1 分ほど流す。音量は、マイクに届くが自分の声よりはっきり小さい程度にする
-      （漏れが大きすぎても小さすぎても外す対象にならない）。停止後、相手側の発言が「あなた」としても重ねて出ず、
-      自分の発言は残っている。`grep "meeting crosstalk" /tmp/mojiroku.log` の行で、own voice が `unknown` ではなく、
-      `dropped` が 1 以上である（処理が動かなくても文字起こしだけでは区別できないため）
-- [ ] その会議の長さが、開始から停止までの時間とほぼ同じ（停止後に録音が続かない。Issue #175）。
-      詳細の「ライブ文字起こし」タブに、会議中に出た字幕が残っている
-- [ ] 設定 →「要約に使うモデル」が Qwen3.5-9B（16 GB 以上の Mac の既定）になっていることを確かめてから、
-      「議事録を作成」→ 議事録ができる
-- [ ] 会議モードの文字起こしにかかった時間を下の表に書き、前回より目立って遅くなっていない
-- [ ] 試した録音を削除する
+リリース PR（develop → main）を出す前に、次の 2 つを見る。
+
+- [ ] リリース PR の head のコミットで、Signed build の全ジョブが通っている。develop にはエージェントのマージ（ADR-0049）が
+      入り続け、新しい push で前の実行は取り消されるので、走り切った実行が無ければ Actions の **Signed build** を develop で
+      手動実行（Run workflow）する
+- [ ] その実行の Summary の「Manual pre-release checks」。**None** ならこのまま出してよい。項目が出たら、下の表のその項目だけを
+      手で確かめる
+
+| 項目 | 出るとき（`scripts/ci/release_checks.py`） | 手で確かめること |
+|---|---|---|
+| permissions | `system_audio.rs`、`mic.rs`、`Info.plist`、`entitlements.plist`、`MeetingView.tsx`（許可の画面）、bundle identifier か macOS の bundle 設定、screencapturekit・cpal の版が変わった | `tccutil reset Microphone com.daichi0812.mojiroku` と `tccutil reset ScreenCapture com.daichi0812.mojiroku` のあと、ホームの「対面・ひとりで」でマイクの許可ダイアログが出て、許可すると録音が始まる。「オンライン会議」で「システム音声の許可が必要です」の画面が出て、「システム設定を開く」で mojiroku をオンにして戻ると記録が始まる（始まらなければ「mojiroku を再起動」し、もう一度「オンライン会議」を押す）。ランナーのイメージは最初から許可済みで、ダイアログが出ない |
+| real-microphone | `mic.rs`、cpal の版が変わった | Mac のマイクで 1 分ほど話し、話した内容が文字になる。ランナーのマイクは BlackHole |
+| metal-summary | `crates/mojiroku-llm/`、要約・モデル選び・`hardware.rs`、llama-cpp の版が変わった | 16 GB 以上の Mac で、設定の「要約に使うモデル」が Qwen3.5-9B になっていて、「議事録を作成」で議事録ができる。ランナーは 7 GB なので 4B を選び、CPU だけで動かす |
+| speed | 文字起こし・VAD・`crates/mojiroku-core/Cargo.toml`・`vendor/whisper-rs-sys/`、whisper-rs の版が変わった | 数分のオンライン会議を録り、文字起こしにかかった時間を下の表に書く。前回より目立って遅くなっていない。ランナーは 3 コアの VM なので、そこでの時間は実機の目安にならない |
+
+手で確かめるときは、Signed build の artifact `mojiroku-signed-<sha>`（7 日で消える）の `<sha>` がリリース PR の head と
+一致する .dmg を使い、試した録音は最後に削除する。
 
 | 日付 | 版（commit） | Mac | 要約モデル | 会議の長さ | 文字起こし時間 |
 |---|---|---|---|---|---|

@@ -1,5 +1,5 @@
 // 複数ビューで再利用する複合コンポーネント。
-import { memo, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import {
@@ -293,6 +293,58 @@ const TranscriptRow = memo(function TranscriptRow({
 });
 
 // ── ライブ波形（mjbar） ────────────────────────────────────────────────────
+/**
+ * 入力音量を、右から流れる細い波形で見せる（2026-12 の UI 見直しで、マスのメーターから置き換えた）。
+ * 音量が同じでも流れ続けるよう、一定間隔で最新の値を右から足す。色は文字色（currentColor）を使う。
+ */
+export function LevelWave({
+  value,
+  label,
+  bars = 22,
+  maxHeight = 24,
+  className,
+}: {
+  value: number;
+  label: string;
+  bars?: number;
+  /** 一番大きい棒の高さ（px）。 */
+  maxHeight?: number;
+  className?: string;
+}) {
+  const [heights, setHeights] = useState<number[]>(() => Array(bars).fill(0));
+  const last = useRef(value);
+  last.current = value;
+  useEffect(() => {
+    const id = window.setInterval(() => setHeights((b) => [...b.slice(1), last.current]), 120);
+    return () => clearInterval(id);
+  }, []);
+  const thin = maxHeight < 20;
+  return (
+    <span
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(value * 100)}
+      className={cx("flex items-center", thin ? "gap-[2px]" : "gap-[3px]", className)}
+      style={{ height: maxHeight + 4 }}
+    >
+      {heights.map((v, i) =>
+        v < 0.03 ? (
+          <span key={i} aria-hidden="true" className={cx("rounded-full bg-border-3", thin ? "h-[3px] w-[3px]" : "h-1 w-1")} />
+        ) : (
+          <span
+            key={i}
+            aria-hidden="true"
+            className={cx("rounded-sm bg-current", thin ? "w-[3px]" : "w-1")}
+            style={{ height: 3 + Math.round(v * maxHeight) }}
+          />
+        ),
+      )}
+    </span>
+  );
+}
+
 export function Waveform({
   active = true,
   bars = 48,

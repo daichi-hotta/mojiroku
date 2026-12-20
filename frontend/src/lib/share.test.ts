@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  notesPlain,
   obsidianMarkdown,
   summaryMarkdown,
   transcriptMarkdown,
@@ -116,5 +117,15 @@ describe("obsidianMarkdown", () => {
     const d = detail();
     d.recording.title = null;
     expect(obsidianMarkdown(d, "en")).toContain("# Meeting");
+  });
+});
+
+describe("notesPlain", () => {
+  it("puts the minutes before the transcript", () => {
+    const text = notesPlain(detail(), "ja");
+    expect(text.startsWith("週次\n")).toBe(true);
+    const t = text.indexOf("文字起こし");
+    expect(t).toBeGreaterThan(0);
+    for (const s of detail().summaries) expect(text.indexOf(s.content.trim())).toBeLessThan(t);
   });
 });

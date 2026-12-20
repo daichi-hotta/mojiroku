@@ -1,14 +1,20 @@
 // 初回のモデル準備（#112）。文字起こしモデル（turbo）と無音検出（Silero VAD）が手元に無いとき、
-// 何をダウンロードするのかを先に見せて、その場で取得できるようにする。
+// その場で取得できるようにする。モデル名とサイズは設定 › AIモデル にだけ出す。
 //
 // 以前は最初の文字起こしが黙ってダウンロードを始め、会議モードはモデルが無いとライブ文字起こしを
 // 出さないまま「話し始めると表示されます」と言い続けていた（live_stt.rs はモデルが無いと静かに終わる）。
-import { useI18n } from "@/i18n";
+import { useState } from "react";
+import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
-import { LIVE_MODEL_FILE, VAD_MODEL_FILE, useModelDownloads, type ModelDownload } from "@/lib/modelDownloads";
+import {
+  LIVE_MODEL_FILE,
+  VAD_MODEL_FILE,
+  startModelDownload,
+  useModelDownloads,
+  type ModelDownload,
+} from "@/lib/modelDownloads";
 import { ProgressBar } from "@/components/ui";
 import { CpuIcon } from "@/components/icons";
-import { DownloadControl } from "@/features/settings/SettingsView";
 
 const SETUP_FILES = [LIVE_MODEL_FILE, VAD_MODEL_FILE] as const;
 
@@ -34,9 +40,38 @@ export function ModelSetupCard({
 }) {
   const { t } = useI18n();
   const { ready, models } = useLiveModels();
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   if (ready !== false) return null;
   const copy = t.setup[variant];
+  // モデル名は出さない（2026-12 の UI 見直し）。足りないものをまとめて 1 つのボタンで取る。
   const missing = models.filter((m) => m.status !== "ready");
+  const downloading = missing.some((m) => m.status === "downloading");
+  const total = missing.reduce((n, m) => n + m.size_bytes, 0);
+  const done = missing.reduce((n, m) => n + m.downloaded_bytes, 0);
+  const percent = Math.min(100, Math.floor((done * 100) / Math.max(1, total)));
+  const failed = error ?? missing.find((m) => m.error)?.error ?? null;
+  const start = async () => {
+    setStarting(true);
+    setError(null);
+    try {
+      for (const m of missing) if (m.status !== "downloading") await startModelDownload(m.file);
+    } catch (reason) {
+      setError(String(reason));
+    } finally {
+      setStarting(false);
+    }
+  };
+  const busy = starting || downloading;
+  const button = (
+    <button
+      onClick={() => void start()}
+      disabled={busy}
+      className="bg-brand-gradient inline-flex h-9 shrink-0 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+    >
+      {busy ? `${t.job.stages.download} · ${percent}%` : failed ? t.common.retry : t.settings.models.fetch}
+    </button>
+  );
   return (
     <div
       className={cx(
@@ -45,37 +80,24 @@ export function ModelSetupCard({
         className,
       )}
     >
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-light">
+      <div className="flex items-center gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-light">
           <CpuIcon size={16} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-[14px] font-semibold text-ink">{copy.title}</div>
           <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{copy.body}</p>
-          <ul className="mt-3 flex flex-col gap-2">
-            {missing.map((m) => (
-              <li key={m.file} className="flex items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[12px] text-sub">
-                    {m.file === VAD_MODEL_FILE ? t.setup.vadName : t.setup.whisperName} ·{" "}
-                    {formatBytes(m.size_bytes)}
-                  </div>
-                  {m.status === "downloading" && (
-                    <ProgressBar className="mt-1.5" value={m.downloaded_bytes / Math.max(1, m.size_bytes)} />
-                  )}
-                </div>
-                <DownloadControl model={m} />
-              </li>
-            ))}
-          </ul>
+          {downloading && <ProgressBar className="mt-2" value={done / Math.max(1, total)} />}
+          {failed && (
+            <p role="alert" className="mt-1 text-[11px] text-red">
+              {translateError(failed, t)}
+            </p>
+          )}
         </div>
+        {variant !== "live" && button}
       </div>
+      {/* 会議中のカードは、取得ボタンを右下に置く（文を読んでから押す）。 */}
+      {variant === "live" && <div className="mt-3 flex justify-end">{button}</div>}
     </div>
   );
-}
-
-function formatBytes(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)} GB`;
-  if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
-  return `${(n / 1e6).toFixed(2)} MB`;
 }
