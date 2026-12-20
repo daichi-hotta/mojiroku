@@ -1181,6 +1181,30 @@
       ]
     },
     {
+      "id": "detail.confirm-unchanged-name-no-link",
+      "screen": "detail",
+      "action": "Save a speaker's name unchanged without linking it to the library person of the same name",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"Alex\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Save\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> header >> role=button[name=\"Alex\"]"
+      ],
+      "absent": [
+        "role=dialog"
+      ],
+      "notCommands": [
+        "link_speaker",
+        "add_speaker_to_library"
+      ]
+    },
+    {
       "id": "detail.segment-speaker",
       "screen": "detail",
       "action": "Change the speaker of one transcript line",
