@@ -65,6 +65,16 @@
       ]
     },
     {
+      "id": "recording-slow-stop",
+      "view": "recording",
+      "url": "/?slowstop=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^In person or solo/]"
+        }
+      ]
+    },
+    {
       "id": "history",
       "view": "history",
       "open": [
@@ -754,6 +764,32 @@
       "commands": [],
       "expect": [
         "main >> role=button[name=\"Stop & save\"]"
+      ]
+    },
+    {
+      "id": "recording.return-while-saving",
+      "screen": "recording-slow-stop",
+      "action": "Press Stop, leave and come back before the save finishes, then land on the saved recording",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Stop & save\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Recording/]"
+        },
+        {
+          "emit": "e2e://release-stop",
+          "payload": null
+        }
+      ],
+      "commands": [
+        "stop_mic_recording"
+      ],
+      "expect": [
+        "main >> role=heading[name=\"Interview notes\"]"
       ]
     },
     {
