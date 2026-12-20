@@ -317,7 +317,8 @@ jobs:
           SwitchAudioSource -t output -s "BlackHole 2ch"
       - name: Build the accessibility driver
         run: swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
-      # 6 clips: the crosstalk check plays the first 3 as the user and the next 3 as the other side.
+      # 6 clips: the crosstalk check plays the first 4 as the user and the next 2 as the other side;
+      # the other parts play the first 3.
       - name: Restore the FLEURS clips
         id: fleurs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -362,8 +363,12 @@ jobs:
 
   # What a release from this commit still needs a person for (scripts/ci/release_checks.py):
   # the files it changes since main that no hosted runner can check. Advice in the run summary,
-  # never a failure.
+  # never a failure. It waits for app-e2e and says so when that did not pass (or never ran
+  # because an earlier job failed or the run was cancelled), so the summary never reads "can
+  # ship" on its own.
   release-checks:
+    needs: app-e2e
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -371,6 +376,8 @@ jobs:
         with:
           fetch-depth: 0
       - name: List the manual checks a release needs
+        env:
+          APP_E2E_RESULT: ${{ needs.app-e2e.result }}
         run: |
           set -euo pipefail
           git fetch --no-tags origin main

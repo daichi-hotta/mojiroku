@@ -29,7 +29,8 @@ CLIP_DBFS = -24.0
 # meeting behind ADR-0050 measured about 25 dB; the filter drops a mic segment that is quieter
 # than the system track and at least 10 dB below the user's own level.
 BLEED_DB = 20.0
-GAP_SECONDS = 1.5
+# Long enough that Whisper usually ends a segment between two clips.
+GAP_SECONDS = 2.5
 # Between the user's last clip and the other side's first, so no segment spans both.
 TURN_SECONDS = 3.0
 

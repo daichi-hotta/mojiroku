@@ -98,8 +98,9 @@ process's output). Only the app's own process is left out (`excludesCurrentProce
 The filter of ADR-0050 needs the user's voice on the microphone alone and the other side's
 voice both on the system track and, far quieter, on the microphone. Since the runner cannot
 record that, `--crosstalk` lets the app save a real meeting and then gives it prepared tracks
-(`eval/app/crosstalk.py`): on the microphone the user's 3 clips at -24 dBFS, then the other
-side's 3 clips 20 dB lower; on the system track silence during the user's turn, then the other
+(`eval/app/crosstalk.py`): on the microphone the user's 4 clips at -24 dBFS, 2.5 s apart (the
+filter needs 3 own-voice segments, and Whisper may join two clips), then the other side's 2
+clips 20 dB lower; on the system track silence during the user's turn, then the other
 side's clips at -24 dBFS. Both are 16 kHz mono and aligned; the recording's real `mic_offset_ms`
 (tens of milliseconds) stays. Pressing 「文字起こしする」 runs the same job as after any meeting:
 Whisper on both tracks, the crosstalk filter, the merge and speaker separation. The capture

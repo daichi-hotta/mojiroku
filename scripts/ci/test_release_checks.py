@@ -4,6 +4,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+from unittest import mock  # noqa: E402
+
+import release_checks  # noqa: E402
 from release_checks import changed_packages, identity, needed  # noqa: E402
 
 
@@ -61,6 +64,18 @@ class IdentityTest(unittest.TestCase):
         old = '{"version": "0.8.0", "identifier": "a", "bundle": {"macOS": {"x": 1}}}'
         self.assertEqual(identity(old), identity(old.replace("0.8.0", "0.9.0")))
         self.assertNotEqual(identity(old), identity(old.replace('"a"', '"b"')))
+
+
+class ReportTest(unittest.TestCase):
+    def report(self, result):
+        with mock.patch.object(release_checks, "git", side_effect=lambda *a: "abc\n" if a[0] == "merge-base" else ""):
+            return release_checks.report("origin/main", "HEAD", result)
+
+    def test_can_ship_only_after_app_e2e_passed(self):
+        self.assertIn("can ship", self.report("success"))
+        for result in ("failure", "cancelled", "skipped", None):
+            self.assertNotIn("can ship", self.report(result))
+        self.assertIn("app-e2e did not pass (cancelled)", self.report("cancelled"))
 
 
 if __name__ == "__main__":

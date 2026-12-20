@@ -29,9 +29,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crosstalk import BLEED_DB, build_tracks  # noqa: E402
 
 DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
-# The microphone and meeting parts play the first 3 Japanese clips of the manifest; the
-# crosstalk check uses them as the user's voice and the next 3 as the other side.
+# The microphone and meeting parts play the first 3 Japanese clips of the manifest. The
+# crosstalk check plays 4 as the user's voice, so the filter's minimum of 3 own-voice segments
+# (crosstalk.rs) holds even when Whisper joins two of them, and the next 2 as the other side.
 CLIPS = 3
+OWN_CLIPS, OTHER_CLIPS = 4, 2
+CROSSTALK_CLIPS = OWN_CLIPS + OTHER_CLIPS
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
 RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
 MINUTES_TAB = "議事録"  # the detail screen opens on the transcript tab until minutes exist
@@ -352,9 +355,9 @@ class Run:
         audio = self.work / "ja.wav"
         seconds = join_clips(records, args.manifest.parent, audio)
         self.step("Input", f"{len(records)} FLEURS ja clips, {seconds:.0f} s")
-        if args.crosstalk and len(ja) < 2 * CLIPS:
-            raise SystemExit(f"--crosstalk needs {2 * CLIPS} ja clips in the manifest"
-                             f" (eval/stt/download.py --limit {2 * CLIPS}), found {len(ja)}")
+        if args.crosstalk and len(ja) < CROSSTALK_CLIPS:
+            raise SystemExit(f"--crosstalk needs {CROSSTALK_CLIPS} ja clips in the manifest"
+                             f" (eval/stt/download.py --limit {CROSSTALK_CLIPS}), found {len(ja)}")
 
         # Japanese UI and a Japanese transcription hint, like a Japanese user's Settings.
         DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -369,7 +372,7 @@ class Run:
             # The mic part records a short check meeting after the minutes; see meeting().
             self.meeting(records, audio, seconds, full=args.part != "mic")
         if args.crosstalk:
-            self.crosstalk(ja[:CLIPS], ja[CLIPS:2 * CLIPS])
+            self.crosstalk(ja[:OWN_CLIPS], ja[OWN_CLIPS:CROSSTALK_CLIPS])
         self.report()
 
     def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:

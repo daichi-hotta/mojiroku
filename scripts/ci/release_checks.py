@@ -121,7 +121,7 @@ def git(*args: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
-def report(base: str, head: str) -> str:
+def report(base: str, head: str, e2e_result: str | None = None) -> str:
     paths = [p for p in git("-c", "core.quotePath=false", "diff", "--no-renames", "--name-only",
                             f"{base}...{head}").splitlines() if p.strip()]
     merge_base = git("merge-base", base, head).strip()
@@ -131,11 +131,15 @@ def report(base: str, head: str) -> str:
     conf = "src-tauri/tauri.conf.json"
     identity_changed = identity(git("show", f"{merge_base}:{conf}")) != identity(git("show", f"{head}:{conf}"))
     checks = needed(paths, packages, identity_changed)
-    lines = ["### Manual pre-release checks", "",
-             f"Compared {head} with {base} ({len(paths)} changed files)."
-             " The `app-e2e` job of the Signed build runs every other check of section 3 on the notarized app.", ""]
+    lines = ["### Manual pre-release checks", "", f"Compared {head} with {base} ({len(paths)} changed files).", ""]
+    if e2e_result == "success":
+        lines += ["The `app-e2e` job of this run did every other check of section 3 on the notarized app.", ""]
+    elif e2e_result is not None:
+        lines += [f"**app-e2e did not pass ({e2e_result}): run the Signed build again, or do every check in"
+                  " section 3 by hand.** The list below is what remains once it passes.", ""]
     if not checks:
-        lines.append("None: this release can ship without a check on a real Mac.")
+        lines.append("None: this release can ship without a check on a real Mac."
+                     if e2e_result == "success" else "None beyond what app-e2e checks.")
     for name, steps, reasons in checks:
         lines += [f"- **{name}**: {steps}", f"  Because of: {', '.join(reasons[:8])}"
                   + (f" and {len(reasons) - 8} more" if len(reasons) > 8 else "")]
@@ -145,7 +149,8 @@ def report(base: str, head: str) -> str:
 def main(argv: list[str]) -> int:
     base = argv[1] if len(argv) > 1 else "origin/main"
     head = argv[2] if len(argv) > 2 else "HEAD"
-    text = report(base, head)
+    # The Signed build passes the app-e2e job's result; without it the caller checks that job.
+    text = report(base, head, os.environ.get("APP_E2E_RESULT") or None)
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
