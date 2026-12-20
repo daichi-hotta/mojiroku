@@ -283,14 +283,23 @@ impl SqliteStore {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
 
-        let found: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM segments WHERE recording_id = ?1 AND idx = ?2",
-            params![recording_id, idx],
-            |r| r.get(0),
-        )?;
-        if found == 0 {
+        let current: Option<Option<String>> = tx
+            .query_row(
+                "SELECT speaker_id FROM segments WHERE recording_id = ?1 AND idx = ?2",
+                params![recording_id, idx],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(current) = current else {
             return Err(crate::error::CoreError::Db(
                 "error.segment.not_found".to_string(),
+            ));
+        };
+        // 会議の自分（マイク）の発言は動かさない。話者の再実行は `self` の発言だけを相手の話者から外すので
+        // （`merge::reassign_meeting_speakers`）、S<n> に移したマイクの発言は相手の話者に組み込まれてしまう。
+        if current.as_deref() == Some(crate::merge::SELF_SPEAKER_ID) {
+            return Err(crate::error::CoreError::Db(
+                "error.segment.self_speaker".to_string(),
             ));
         }
 
@@ -333,14 +342,18 @@ impl SqliteStore {
             rows.collect::<std::result::Result<_, _>>()?
         };
         let lang = labels_lang(&labels).unwrap_or(lang);
-        // 会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も同じ形にする
-        // （en の "Speaker N" は通常録音の既定ラベルと紛れる）。
-        let source: String = tx.query_row(
-            "SELECT source_type FROM recordings WHERE id = ?1",
-            params![recording_id],
+        // 2 トラックの会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も同じ形にする
+        // （en の "Speaker N" は通常録音の既定ラベルと紛れる）。会議でも片方のトラックだけで文字起こしした
+        // ものは「話者N」なので、形は録音の種類ではなく、自分の行があるか・既存ラベルが相手N かで決める。
+        let has_self: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2)",
+            params![recording_id, crate::merge::SELF_SPEAKER_ID],
             |r| r.get(0),
         )?;
-        let meeting = source_type_from_str(&source) == SourceType::Live;
+        let meeting = has_self
+            || labels
+                .iter()
+                .any(|l| l.starts_with("相手") || l.starts_with("Guest "));
         // 表示の番号は id（声紋・紐づけに残る id を飛ばすので大きくなりうる）ではなく、今いる人数の次。
         // 「話者1・話者2」の隣に「話者5」が出ると、話者3・4 が居るように見える。既存ラベルと重なれば先へ送る。
         let mut n = labels.len();

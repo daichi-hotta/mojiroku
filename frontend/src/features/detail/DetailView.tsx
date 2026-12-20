@@ -1422,10 +1422,12 @@ export function DetailView({ id }: { id: string }) {
               ))}
               {/* その話者の発言がこの 1 行だけなら出さない。移すと発言ゼロの話者が残り、
                   消す操作も無いので、押すたびに空のチップが増えてしまう。 */}
-              {(fixingSeg.speaker_id === null ||
-                (detail?.transcript.segments ?? []).some(
-                  (x) => x.idx !== fixingSeg.idx && x.speaker_id === fixingSeg.speaker_id,
-                )) && (
+              {/* 会議の自分（マイク）の発言は出さない。話者の再実行で相手の話者に組み込まれてしまう。 */}
+              {fixingSeg.speaker_id !== "self" &&
+                (fixingSeg.speaker_id === null ||
+                  (detail?.transcript.segments ?? []).some(
+                    (x) => x.idx !== fixingSeg.idx && x.speaker_id === fixingSeg.speaker_id,
+                  )) && (
                 <>
                   <div className="mx-1 my-[5px] h-px bg-border-3" />
                   <button

@@ -673,6 +673,7 @@ const ja = {
     "error.speaker.name_empty": "名前が空です",
     "error.speaker.unknown_for_recording": "この録音に存在しない話者です",
     "error.segment.not_found": "対象の発言が見つかりません（画面を開き直してください）",
+    "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.secret.unknown_key": "不明なシークレット名です",
     "error.job.no_audio": "この録音の音声ファイルが見つかりません",
     "error.job.no_transcript": "先に文字起こしを実行してください",

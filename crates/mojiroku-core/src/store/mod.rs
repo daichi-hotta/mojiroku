@@ -1094,6 +1094,45 @@ mod tests {
     }
 
     #[test]
+    fn set_segment_new_speaker_keeps_meeting_self_lines_and_follows_label_form() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let mut r = rec("m1");
+        r.source_type = SourceType::Live;
+        let mut t = transcript_with_speakers();
+        t.segments[0].speaker_id = Some(crate::merge::SELF_SPEAKER_ID.into());
+        let sps = vec![
+            Speaker {
+                id: crate::merge::SELF_SPEAKER_ID.into(),
+                label: "あなた".into(),
+                display_name: None,
+            },
+            Speaker {
+                id: "S1".into(),
+                label: "相手1".into(),
+                display_name: None,
+            },
+        ];
+        s.save_recording(&r, &t, &sps).unwrap();
+        // 自分（マイク）の発言は移さない。話者の再実行で相手の話者に組み込まれてしまう。
+        let e = s
+            .set_segment_new_speaker("m1", 0, crate::lang::Lang::Ja)
+            .unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.self_speaker"));
+        let d = s.get_recording_detail("m1").unwrap().unwrap();
+        assert_eq!(d.speakers.len(), 2);
+
+        // システム音声だけで文字起こしした会議は「話者N」で並ぶので、新しい人も「話者N」にする。
+        let mut r2 = rec("m2");
+        r2.source_type = SourceType::Live;
+        s.save_recording(&r2, &transcript_with_speakers(), &speakers())
+            .unwrap();
+        let sp = s
+            .set_segment_new_speaker("m2", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "話者3"));
+    }
+
+    #[test]
     fn set_segment_new_speaker_skips_a_label_already_in_use() {
         let s = SqliteStore::open_in_memory().unwrap();
         // 話者分離をやり直したあとなどで、番号が飛んだラベルが残っている録音。
