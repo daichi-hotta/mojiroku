@@ -1,7 +1,10 @@
 # App E2E check (CI)
 
-The last steps of the `macos` job in `.github/workflows/ci.yml` start the built app on a
-GitHub-hosted macOS runner and use it the way a person does. This is the only check that runs the
+The `macos mic` and `macos meeting` jobs in `.github/workflows/ci.yml` start the built app on a
+GitHub-hosted macOS runner and use it the way a person does. The two parts run side by side on two
+runners (`eval/app/run.py --part mic` and `--part meeting`), each with its own build of the bundle,
+so a PR waits for the slower one, not for both in a row. The `macos` check passes when
+`macos checks` (clippy and tests), `macos mic` and `macos meeting` all passed. This is the only check that runs the
 app itself: `eval/pipeline/` runs the same models from the command line, and `frontend/e2e/` runs
 the screens against a fake backend.
 
@@ -12,19 +15,21 @@ the screens against a fake backend.
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 15 min |
 | Check the transcript | Read `segments` from `mojiroku.db` and score it with `eval/stt/metrics.py` | Empty, or CER over 0.25 (the limit from `eval/pipeline/`) |
 | Make minutes | `axdrive` opens the 「議事録」 tab and presses 「議事録を作成」 | No `minutes` summary within 20 min, or it is empty |
-| Record a meeting | `axdrive` presses 「新しい録音」 in the sidebar, then the Home card 「オンライン会議」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
+| Record a meeting (meeting part) | `axdrive` presses 「新しい録音」 in the sidebar, then the Home card 「オンライン会議」; `afplay` plays the clips into BlackHole 16ch | The meeting does not start (for example no screen-recording access) |
 | Stop and save | `axdrive` presses 「停止して保存」 | No recording saved within 300 s of Stop, the job fails, or no transcript within 25 min |
 | Check the meeting | Read `recordings`, `segments` and `live_captions` for the meeting | No microphone track kept, more than 15 s saved beyond the time between Start and Stop, CER over 0.25, no segment with a speaker, a segment attributed to the user, or no live transcript |
 
 Screenshots of each step, the app's log, the transcript and the minutes are uploaded as the
-`app-e2e` artifact of the run.
+`app-e2e-mic` and `app-e2e-meeting` artifacts of the run.
 
 ## Which PRs run it
 
-The check takes about 28 minutes, so a PR whose files cannot reach the app skips it.
+The mic part takes about 16 minutes and the meeting part about 15, after a build of 6 to 13
+minutes, so a PR whose files cannot reach the app skips both.
 `scripts/ci/app_e2e_scope.py` holds that list and the job prints its choice in the run summary.
 A renamed file counts under both its old and its new path.
-Only steps are skipped, never the job, so the `macos` check is always reported.
+Only steps are skipped, never a job, so every check is always reported. The mic part still
+builds the bundle and checks its signature; the meeting part then has nothing to do.
 
 | Run | App E2E |
 |---|---|
@@ -49,7 +54,7 @@ Checked on `macos-26` (macOS 26.7, image of 2026-12) by a probe run on 2026-12-1
 
 ## Meeting mode
 
-After the minutes, the script goes back to Home, starts an online meeting and plays the same clips through
+In its own job (`--part meeting`), the script starts an online meeting from Home and plays the same clips through
 a second loopback device, BlackHole 16ch, that nothing reads. ScreenCaptureKit records them as the
 other side. It then checks the saved meeting: the transcript is within the CER limit, at least one
 segment has a speaker, none is attributed to the user (「あなた」), and a live transcript was saved.
@@ -83,7 +88,7 @@ app downloads its own models on the first run from the pinned URLs in
 
 ## Run locally
 
-On a Mac with BlackHole 2ch as the default input and output (and BlackHole 16ch installed for the meeting part), after building the bundle as the `macos` job does
+On a Mac with BlackHole 2ch as the default input and output (and BlackHole 16ch installed for the meeting part), after building the bundle as the `macos mic` job does
 (`APPLE_SIGNING_IDENTITY=- npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'`).
 The script writes `settings.json` in the app's data folder, so use a test account, not your own.
 
@@ -94,7 +99,8 @@ python3 eval/app/run.py --app target/release/bundle/macos/mojiroku.app/Contents/
   --manifest /tmp/fleurs/fleurs-test-3.json --max-cer-ja 0.25 --meeting-output "BlackHole 16ch" --work /tmp/app-run
 ```
 
-`--mic-output` names the output that loops back into the microphone (default BlackHole 2ch), and
+Without `--part` the script runs the microphone part and then, with `--meeting-output`, the
+meeting in the same app. `--mic-output` names the output that loops back into the microphone (default BlackHole 2ch), and
 `--row-timeout` how long Stop may take to save the recording (default 300 s).
 The meeting part (`--meeting-output`) also needs `brew install switchaudio-osx` and BlackHole 16ch.
 The terminal that runs it needs Accessibility and Microphone access in System Settings, and Screen

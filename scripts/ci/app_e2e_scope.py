@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Decide whether a CI run needs the app E2E (eval/app/run.py).
 
-The `macos` job in ci.yml runs the real app on a hosted Mac, which takes about 28 minutes.
+The `macos mic` and `macos meeting` jobs in ci.yml run the real app on hosted Macs, about
+16 and 15 minutes after the build.
 A PR whose every changed file is on the list below cannot change the app bundle or the
 E2E, so it skips that part. Anything else, including a path this list does not know,
 runs the whole E2E: a file added later is checked until someone lists it here.
@@ -10,7 +11,7 @@ runs the whole E2E: a file added later is checked until someone lists it here.
           on the list
     none  no app E2E: PRs that change only the files on the list
 
-The job itself always runs and reports success or failure, so required checks and the
+The jobs themselves always run and report success or failure, so required checks and the
 agent's merge gate (ADR-0049) never wait on a skipped check.
 
 Reads changed paths, one per line, unquoted and with both sides of a rename

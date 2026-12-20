@@ -4,7 +4,8 @@ the results in the app's SQLite database (Issue #175).
 
 The runner must already route audio through a loopback device (BlackHole) so that what `afplay`
 plays comes back as the default microphone input. The meeting part needs a second output device
-that does not loop back (`--meeting-output`). See eval/app/README.md.
+that does not loop back (`--meeting-output`). `--part` runs only one of the two, so CI can run
+them on two machines at once. See eval/app/README.md.
 """
 
 import argparse
@@ -212,9 +213,12 @@ class Run:
         therefore left silent, and no segment may be attributed to the user.
         """
         args = self.args
-        if not self.ax("press", NEW_RECORDING, 30):
+        # Run on its own, the meeting is the first thing the app does after it starts, so the
+        # buttons get the same 120 s as the Home card of the microphone part.
+        first = args.part == "meeting"
+        if not self.ax("press", NEW_RECORDING, 120 if first else 30):
             self.fail(f"could not open \"{NEW_RECORDING}\"")
-        if not self.ax("press", START_MEETING, 60):
+        if not self.ax("press", START_MEETING, 120 if first else 60):
             self.fail(f"\"{START_MEETING}\" never appeared (is screen recording allowed?)")
         pressed_start = time.monotonic()
         self.screenshot("meeting-after-start")  # a failed start shows its reason only in a short toast
@@ -301,6 +305,15 @@ class Run:
 
         log = (self.work / "app.log").open("wb")
         self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT)
+        if args.part != "meeting":
+            self.microphone(records, audio, seconds)
+        if args.part != "mic" and args.meeting_output:
+            self.meeting(records, audio, seconds)
+        self.report()
+
+    def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:
+        """Record the clips from the virtual microphone, then check the transcript and minutes."""
+        args = self.args
         if not self.ax("press", RECORD_MIC, 120):
             self.fail(f"the home screen never showed an enabled \"{RECORD_MIC}\" button")
         if not self.ax("wait", STOP_AND_SAVE, 30):
@@ -343,10 +356,6 @@ class Run:
         self.step("Minutes", f"{len(summary)} characters")
         self.screenshot("minutes")
 
-        if args.meeting_output:
-            self.meeting(records, audio, seconds)
-        self.report()
-
     def close(self) -> None:
         if self.app is not None and self.app.poll() is None:
             self.app.terminate()
@@ -373,7 +382,13 @@ def parse() -> argparse.Namespace:
                         help="output device that loops back into the default microphone")
     parser.add_argument("--meeting-output",
                         help="output device that does not reach the microphone; runs the meeting part")
-    return parser.parse_args()
+    parser.add_argument("--part", choices=("all", "mic", "meeting"), default="all",
+                        help="mic: microphone recording and minutes only; meeting: the meeting only"
+                             " (needs --meeting-output); all: both, the meeting only with --meeting-output")
+    args = parser.parse_args()
+    if args.part == "meeting" and not args.meeting_output:
+        parser.error("--part meeting needs --meeting-output")
+    return args
 
 
 if __name__ == "__main__":

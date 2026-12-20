@@ -5,7 +5,7 @@
 #
 # Pull requests never run this: the Apple credentials live in the `signing` environment, which
 # only develop and main may use, so a PR (even one opened by the agent, #173) cannot read them.
-# Every PR gets the ad-hoc signed bundle check in ci.yml's `macos` job instead.
+# Every PR gets the ad-hoc signed bundle check in ci.yml's `macos mic` job instead.
 #
 # Three jobs, so that code a merge brings in never runs next to the credentials. develop takes
 # agent merges without a person's review (ADR-0049), so this matters.
