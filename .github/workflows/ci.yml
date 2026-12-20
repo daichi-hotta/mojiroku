@@ -17,7 +17,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [develop, main, claude/project-thread-fpmvix] # TEMP crosstalk trial
+    branches: [develop, main]
   # The agent's merge gate (#174) merges with GITHUB_TOKEN, which starts no push run, so it
   # starts this workflow on develop itself.
   workflow_dispatch:
