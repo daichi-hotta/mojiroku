@@ -7,8 +7,8 @@
 # only develop and main may use, so a PR (even one opened by the agent, #173) cannot read them.
 # Every PR gets the ad-hoc signed bundle check in ci.yml's `macos mic` job instead.
 #
-# Three jobs, so that code a merge brings in never runs next to the credentials. develop takes
-# agent merges without a person's review (ADR-0049), so this matters.
+# Three jobs build and check the .dmg, so that code a merge brings in never runs next to the
+# credentials. develop takes agent merges without a person's review (ADR-0049), so this matters.
 #   build  compiles the app with no secrets: Vite, its plugins and every cargo build script run here.
 #   sign   starts on a fresh runner in `signing`. It installs only the Tauri CLI, outside the
 #          checkout with `npm ci --ignore-scripts`, unpacks the binaries `build` made, and signs,
@@ -19,6 +19,11 @@
 #          and TAURI_APP_PATH pins the config to src-tauri/.
 #   try    installs the notarized .dmg into /Applications and starts it, on a runner that never
 #          held the credentials.
+# Two more replace most of the manual pre-release check (docs/operations/release-and-update.md,
+# section 3):
+#   e2e             the app E2E (eval/app/run.py) on that installed app, also never near the
+#                   credentials.
+#   release-checks  lists what a release from this commit still needs a person on a real Mac for.
 # The .dmg is kept as a workflow artifact for 7 days and is never published.
 
 name: Signed build
@@ -271,3 +276,102 @@ jobs:
           echo "mojiroku is running"
           # pkill, not an AppleScript quit: an Automation prompt would wait for a click forever.
           pkill -x mojiroku || true
+
+  # The app E2E of ci.yml (eval/app/README.md), on the notarized app installed from the .dmg:
+  # a microphone recording and minutes, an online meeting, and the meeting crosstalk filter
+  # (ADR-0050) on two prepared tracks. With `try` this replaces the manual pre-release check
+  # (docs/operations/release-and-update.md, section 3) except what `release-checks` lists.
+  # One runner, the parts one after another: it waits for nobody, and ci.yml's three macOS parts
+  # of the same push may still be running (5 concurrent macOS jobs on the free plan).
+  e2e:
+    needs: sign
+    runs-on: macos-26
+    timeout-minutes: 160
+    env:
+      DATA: ${{ github.workspace }}/../app-data
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Download the dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "mojiroku-signed-$GITHUB_SHA" -D dist-signed
+      - name: Install from the dmg
+        run: |
+          set -euo pipefail
+          mnt="$RUNNER_TEMP/dmg"
+          hdiutil attach dist-signed/mojiroku-macos-aarch64.dmg -nobrowse -readonly -mountpoint "$mnt"
+          ditto "$mnt/mojiroku.app" /Applications/mojiroku.app
+          hdiutil detach "$mnt"
+      # The same devices as ci.yml's app parts: BlackHole 2ch loops into the microphone,
+      # BlackHole 16ch reaches nothing.
+      - name: Route audio through virtual devices
+        run: |
+          set -euo pipefail
+          brew install --cask blackhole-2ch blackhole-16ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod || true
+          sleep 5
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+      - name: Build the accessibility driver
+        run: swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
+      # 6 clips: the crosstalk check plays the first 3 as the user and the next 3 as the other side.
+      - name: Restore the FLEURS clips
+        id: fleurs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.DATA }}/fleurs
+          key: app-fleurs-6-${{ hashFiles('eval/stt/download.py') }}
+      - name: Download the FLEURS clips
+        if: steps.fleurs.outputs.cache-hit != 'true'
+        run: |
+          python3 eval/stt/download.py --limit 6 --cache "$DATA/fleurs"
+          rm -f "$DATA"/fleurs/*/test.tar.gz
+      # ci.yml saves this cache on develop; on a miss the app downloads its models itself.
+      - name: Restore the app's models
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Application Support/com.daichi0812.mojiroku/models
+          key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
+      # A run takes about an hour. run.py's own waits add up to about 115 minutes in the worst
+      # case (mic 40, meeting 25, crosstalk 10 to stop the first transcription and 40 for the
+      # second), so a hung run fails here and the screenshots are still uploaded.
+      - name: App E2E on the notarized app
+        timeout-minutes: 130
+        env:
+          MOJIROKU_LLM_GPU_LAYERS: "0" # see ci.yml
+        run: |
+          python3 eval/app/run.py \
+            --part all --crosstalk \
+            --app /Applications/mojiroku.app/Contents/MacOS/mojiroku \
+            --axdrive "$RUNNER_TEMP/axdrive" \
+            --manifest "$DATA/fleurs/fleurs-test-6.json" \
+            --max-cer-ja 0.25 \
+            --meeting-output "BlackHole 16ch" \
+            --work "$RUNNER_TEMP/app-run"
+      - name: Upload the app E2E screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-e2e-signed
+          path: ${{ runner.temp }}/app-run
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # What a release from this commit still needs a person for (scripts/ci/release_checks.py):
+  # the files it changes since main that no hosted runner can check. Advice in the run summary,
+  # never a failure.
+  release-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: List the manual checks a release needs
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          python3 scripts/ci/release_checks.py origin/main HEAD

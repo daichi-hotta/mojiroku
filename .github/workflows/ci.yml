@@ -400,11 +400,11 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.DATA }}/fleurs
-          key: app-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
+          key: app-fleurs-6-${{ hashFiles('eval/stt/download.py') }} # TEMP crosstalk trial
       - name: Download the FLEURS clips
         if: steps.scope.outputs.e2e == 'true' && steps.fleurs.outputs.cache-hit != 'true'
         run: |
-          python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
+          python3 eval/stt/download.py --limit 6 --cache "$DATA/fleurs" # TEMP crosstalk trial
           rm -f "$DATA"/fleurs/*/test.tar.gz
       # The app downloads its own models on the first run (Whisper turbo, VAD, speaker separation
       # and the summary model for a Mac of this size), each checked against its pinned hash.
@@ -433,16 +433,16 @@ jobs:
       # starts, playback and screenshots.
       - name: App E2E (${{ matrix.part }})
         if: steps.scope.outputs.e2e == 'true'
-        timeout-minutes: 55
+        timeout-minutes: 95 # TEMP crosstalk trial
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
           PART: ${{ matrix.part }}
         run: |
           python3 eval/app/run.py \
-            --part "$PART" \
+            --part "$PART" $([ "$PART" = meeting ] && echo --crosstalk) \
             --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
             --axdrive "$RUNNER_TEMP/axdrive" \
-            --manifest "$DATA/fleurs/fleurs-test-3.json" \
+            --manifest "$DATA/fleurs/fleurs-test-6.json" \
             --max-cer-ja 0.25 \
             --meeting-output "BlackHole 16ch" \
             --work "$RUNNER_TEMP/app-run"
