@@ -554,6 +554,8 @@ export interface MoreMenuItem {
   /** 赤字（削除など）。前に区切り線を入れる。 */
   danger?: boolean;
   disabled?: boolean;
+  /** オン/オフの項目（「音声だけ保存」など）。指定すると右に小さなスイッチを出し、menuitemcheckbox になる。 */
+  checked?: boolean;
 }
 
 /**
@@ -622,7 +624,8 @@ export function MoreMenu({
               {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
               <button
                 type="button"
-                role="menuitem"
+                role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={it.checked}
                 disabled={it.disabled}
                 onClick={() => {
                   setOpen(false);
@@ -635,6 +638,22 @@ export function MoreMenu({
               >
                 {it.icon}
                 {it.label}
+                {it.checked !== undefined && (
+                  <span
+                    aria-hidden="true"
+                    className={cx(
+                      "relative ml-auto h-4 w-7 shrink-0 rounded-full transition-colors",
+                      it.checked ? "bg-brand" : "bg-border-3",
+                    )}
+                  >
+                    <span
+                      className={cx(
+                        "absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all",
+                        it.checked ? "left-[14px]" : "left-0.5",
+                      )}
+                    />
+                  </span>
+                )}
               </button>
             </Fragment>
           ))}

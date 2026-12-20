@@ -270,6 +270,42 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     translations: &[mojiroku_core::store::SavedLiveTranslation],
     captions: &[mojiroku_core::store::SavedLiveCaption],
 ) -> Result<StartJobResult, String> {
+    // params（言語・話者分離指定）は enqueue 時にスナップショット。録音のみ保存では処理を後回しに
+    // するため、話者分離指定は record 時に確定せず後の transcribe_recording 時に選び直す。
+    let params = if record_only {
+        None
+    } else {
+        Some(jobs::snapshot_params(app, diarize)?)
+    };
+    let job_id = save_recording_and_maybe_enqueue(
+        store,
+        recording,
+        params.as_ref(),
+        mic_offset_ms,
+        translations,
+        captions,
+    )?;
+    if job_id.is_some() {
+        queue.wake();
+    }
+    Ok(StartJobResult {
+        recording_id: recording.id.clone(),
+        job_id,
+    })
+}
+
+/// Store side of [`insert_recording_and_maybe_enqueue_with_live_history`]: saves the row,
+/// live history and start offset, then queues a transcription job only when `params` is
+/// given (`None` = 「音声だけ保存」). Returns the job id. Kept apart from the `AppHandle`
+/// so it can be tested against an in-memory store.
+pub(crate) fn save_recording_and_maybe_enqueue(
+    store: &SqliteStore,
+    recording: &mojiroku_core::Recording,
+    params: Option<&mojiroku_core::store::JobParams>,
+    mic_offset_ms: Option<i64>,
+    translations: &[mojiroku_core::store::SavedLiveTranslation],
+    captions: &[mojiroku_core::store::SavedLiveCaption],
+) -> Result<Option<String>, String> {
     store
         .insert_recording_with_live_history(recording, translations, captions)
         .map_err(|e| e.to_string())?;
@@ -278,23 +314,14 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
             .set_mic_offset_ms(&recording.id, offset)
             .map_err(|e| e.to_string())?;
     }
-    let job_id = if record_only {
-        None
-    } else {
-        // params（言語・話者分離指定）は enqueue 時にスナップショット。録音のみ保存では処理を後回しに
-        // するため、話者分離指定は record 時に確定せず後の transcribe_recording 時に選び直す。
-        let params = jobs::snapshot_params(app, diarize)?;
-        let jid = uuid::Uuid::new_v4().to_string();
-        store
-            .enqueue_job(&jid, &recording.id, "transcribe", &params)
-            .map_err(|e| e.to_string())?;
-        queue.wake();
-        Some(jid)
+    let Some(params) = params else {
+        return Ok(None);
     };
-    Ok(StartJobResult {
-        recording_id: recording.id.clone(),
-        job_id,
-    })
+    let jid = uuid::Uuid::new_v4().to_string();
+    store
+        .enqueue_job(&jid, &recording.id, "transcribe", params)
+        .map_err(|e| e.to_string())?;
+    Ok(Some(jid))
 }
 
 /// バックグラウンドジョブの進捗を `job://update` へ流すコールバックを作る。
@@ -409,6 +436,87 @@ pub(crate) fn write_wav(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mojiroku_core::store::{JobParams, SavedLiveCaption, SavedLiveTranslation};
+
+    fn meeting_row(id: &str) -> mojiroku_core::Recording {
+        mojiroku_core::Recording {
+            id: id.into(),
+            source_type: mojiroku_core::SourceType::Live,
+            title: Some("会議".into()),
+            duration_ms: 60_000,
+            sample_rate: 48_000,
+            created_at: "2026-12-19T00:00:00Z".into(),
+        }
+    }
+
+    fn live_history() -> (Vec<SavedLiveTranslation>, Vec<SavedLiveCaption>) {
+        (
+            vec![SavedLiveTranslation {
+                source_id: 0,
+                source_text: "こんにちは".into(),
+                target: "en".into(),
+                translation: "Hello".into(),
+            }],
+            vec![SavedLiveCaption {
+                caption_id: 0,
+                text: "こんにちは".into(),
+                committed: true,
+            }],
+        )
+    }
+
+    /// 「音声だけ保存」の会議（Issue #224）: 行・開始オフセット・ライブ履歴は残し、ジョブは積まない。
+    #[test]
+    fn record_only_meeting_saves_row_without_job() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let (translations, captions) = live_history();
+        let job = save_recording_and_maybe_enqueue(
+            &store,
+            &meeting_row("m1"),
+            None,
+            Some(-120),
+            &translations,
+            &captions,
+        )
+        .unwrap();
+
+        assert_eq!(job, None);
+        assert!(store.get_recording_detail("m1").unwrap().is_some());
+        assert_eq!(store.get_mic_offset_ms("m1").unwrap(), Some(-120));
+        assert_eq!(store.list_live_translations("m1").unwrap(), translations);
+        assert_eq!(store.list_live_captions("m1").unwrap(), captions);
+        assert!(store
+            .list_jobs(&["pending", "running", "failed", "done", "canceled"])
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn meeting_with_params_queues_transcription() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let params = JobParams {
+            diarize: false,
+            stt_lang: None,
+            transcription_model: String::new(),
+            lang: "ja".into(),
+        };
+        let job = save_recording_and_maybe_enqueue(
+            &store,
+            &meeting_row("m2"),
+            Some(&params),
+            None,
+            &[],
+            &[],
+        )
+        .unwrap()
+        .expect("job id");
+
+        let jobs = store.list_jobs(&["pending"]).unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, job);
+        assert_eq!(jobs[0].recording_id, "m2");
+        assert_eq!(jobs[0].kind, "transcribe");
+    }
 
     /// write_wav: [-1,1] クランプと i16 量子化を WAV へ書き出し、読み戻して検証する。
     /// 範囲外（±2.0）は ±i16::MAX に丸まり、0.5 は floor 量子化される。

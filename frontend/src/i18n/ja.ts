@@ -217,9 +217,11 @@ const ja = {
       transcriptLabel: "ライブ文字起こし",
       empty: "話し始めると、ここに文字が出ます",
       draftFooter: "ライブ表示は下書きです。保存すると話者つきで作り直します。",
+      draftFooterRecordOnly: "ライブ表示は下書きです。文字起こしは保存したあとで実行できます。",
       showTranslation: "翻訳を表示",
       hideTranslation: "翻訳を隠す",
       stopTranslation: "翻訳を止める",
+      recordOnly: "音声だけ保存",
       discard: "保存せずに終了",
     },
     discardConfirm: {

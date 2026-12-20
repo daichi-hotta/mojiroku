@@ -192,9 +192,9 @@ export function createHandlers(): Record<string, Handler> {
     cancel_meeting_recording: () => null,
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
-    stop_meeting_recording: () => {
+    stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
-      return newJob("rec-new");
+      return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,

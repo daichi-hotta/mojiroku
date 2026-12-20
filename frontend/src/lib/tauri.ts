@@ -336,9 +336,14 @@ export const cancelMeetingRecording = () => invoke<void>("cancel_meeting_recordi
  * 会議モード: 会議録音停止 → 両トラックを WAV 保存 → デュアルトラック文字起こし → Live 保存。
  * system（相手）は STT＋話者分離、mic（自分）は STT のみ、ソースで合成（mic=あなた）。
  * title はカレンダー由来の予定タイトル。両トラック無音ならコマンドが誘導エラーを返す。
+ * recordOnly=true（音声だけ保存・#224）なら両トラックと録音行だけ保存しジョブは積まない。
  */
-export const stopMeetingRecording = (title?: string | null, translations: SavedLiveTranslation[] = []) =>
-  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations });
+export const stopMeetingRecording = (
+  title?: string | null,
+  translations: SavedLiveTranslation[] = [],
+  recordOnly = false,
+) =>
+  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly });
 
 export const listLiveTranslations = (id: string) =>
   invoke<SavedLiveTranslation[]>("list_live_translations", { id });
