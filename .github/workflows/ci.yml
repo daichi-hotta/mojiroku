@@ -16,23 +16,81 @@ name: CI
 
 on:
   pull_request:
+    # Retargeting a PR to main must run the release checks on the new base.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [develop, main]
   # The agent's merge gate (#174) merges with GITHUB_TOKEN, which starts no push run, so it
   # starts this workflow on develop itself.
+  schedule:
+    - cron: '17 18 * * 6'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A new push to a PR cancels the older run. Pushes to develop and main all run to the end, so each
-# merged commit keeps its own result.
+# The merge gate dispatches as github-actions[bot]. It shares the develop
+# queue with direct pushes. Keep human dispatches and release runs independent.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ci-${{ (github.run_attempt != '1' && format('retry-{0}', github.run_id)) ||
+    (github.event.action == 'edited' && github.event.changes.base.ref.from == '' &&
+    !startsWith(github.head_ref, 'agent/issue-') && github.run_id) ||
+    github.event.pull_request.number ||
+    (github.ref == 'refs/heads/develop' &&
+    (github.event_name == 'push' || github.actor == 'github-actions[bot]') && 'develop') ||
+    github.run_id }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' ||
+    (github.ref == 'refs/heads/develop' &&
+    (github.event_name == 'push' || github.actor == 'github-actions[bot]')) }}
 
 jobs:
+  scope:
+    # Isolate metadata-only edits. Give their skipped jobs distinct names so
+    # they cannot replace required checks on a commit that is still running.
+    # The issue agent selects the newest CI run by number, so it must always
+    # receive a real result even if its PR description was edited.
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from != '' || startsWith(github.head_ref, 'agent/issue-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.plan.outputs.scope }}
+      native: ${{ steps.plan.outputs.native }}
+      landing: ${{ steps.plan.outputs.landing }}
+      quality: ${{ steps.plan.outputs.quality }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          files="$RUNNER_TEMP/changed"
+          if [[ "$EVENT" == pull_request && "$BASE" == develop ]]; then
+            git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD > "$files"
+          else
+            touch "$files"
+          fi
+          python3 scripts/ci/app_e2e_scope.py < "$files" | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '^scope=(none|browser)$' "$GITHUB_OUTPUT"; then
+            echo native=false >> "$GITHUB_OUTPUT"
+          else
+            echo native=true >> "$GITHUB_OUTPUT"
+          fi
+          if grep -Fxq -e eval/pipeline/production_summary.py -e crates/mojiroku-core/examples/fetch_summary_models.rs "$files"; then
+            echo quality=true >> "$GITHUB_OUTPUT"
+          fi
+          if grep -q '^landing/' "$files" || [[ "$BASE" == main ]]; then
+            echo landing=true >> "$GITHUB_OUTPUT"
+          fi
+
   frontend:
+    name: ${{ needs.scope.result == 'skipped' && 'metadata frontend' || 'frontend' }}
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,6 +104,11 @@ jobs:
         run: npm --prefix frontend ci
       - name: Type check and build (tsc && vite build)
         run: npm --prefix frontend run build
+      - name: Build changed landing pages and run their checks
+        if: needs.scope.outputs.landing == 'true'
+        run: |
+          npm --prefix landing ci
+          npm --prefix landing run build
       - name: Unit tests (vitest)
         run: npm --prefix frontend test
 
@@ -53,6 +116,8 @@ jobs:
   # build with a fake Tauri backend (Issue #172). Screenshots of each screen in light and dark
   # appearance are uploaded as an artifact.
   e2e:
+    needs: scope
+    name: ${{ needs.scope.result == 'skipped' && 'metadata e2e' || 'e2e' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -84,7 +149,7 @@ jobs:
   # never runs the PR's own code. Fork PRs get a read-only token, so they are skipped.
   e2e-comment:
     needs: e2e
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ !cancelled() && needs.e2e.result != 'skipped' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -116,6 +181,8 @@ jobs:
           fi
 
   rust:
+    name: ${{ needs.scope.result == 'skipped' && 'metadata rust' || 'rust' }}
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -126,6 +193,7 @@ jobs:
       # in its own PR. Cargo 1.100 moved build-script OUT_DIR one level deeper
       # (target/debug/build/<pkg>/<hash>/out); tauri-build 2.7 or later is needed for that layout.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: needs.scope.outputs.native == 'true'
         with:
           toolchain: 1.100.1
           components: rustfmt, clippy
@@ -133,19 +201,25 @@ jobs:
       # into the runner image, such as Homebrew's OpenSSL. A cache from an older image then fails
       # to compile, so the image version is part of the cache key.
       - name: Record the runner image version
+        if: needs.scope.outputs.native == 'true'
         run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: needs.scope.outputs.native == 'true'
         with:
           key: image-${{ env.RUNNER_IMAGE_VERSION }}
+          save-if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       # Outside target/, so rust-cache cannot prune it (see the script).
       - name: Fetch the sherpa-onnx library
+        if: needs.scope.outputs.native == 'true'
         run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
       # rustfmt does not compile, so it can check src-tauri as well.
       - name: Format
+        if: needs.scope.outputs.native == 'true'
         run: cargo fmt --all --check
       # Rules from AGENTS.md that otherwise only a reviewer would catch (Issue #168).
       - name: Pitfall checks
+        if: needs.scope.outputs.native == 'true'
         run: bash scripts/ci/check-pitfalls.sh
       # Who may start the issue agent and what it reads (Issue #173).
       - name: Agent gate tests
@@ -153,8 +227,10 @@ jobs:
       - name: CI script tests
         run: python3 -m unittest discover -s scripts/ci
       - name: Clippy
+        if: needs.scope.outputs.native == 'true'
         run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
       - name: Test
+        if: needs.scope.outputs.native == 'true'
         run: cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm
 
   # The real file pipeline on short public clips with small models (Issue #171): decode, VAD,
@@ -163,6 +239,8 @@ jobs:
   # rate over the limits below, or a summary sidecar that does not finish. Sources, licenses and
   # how the limits were chosen: eval/pipeline/README.md.
   pipeline:
+    name: ${{ needs.scope.result == 'skipped' && 'metadata pipeline' || 'pipeline' }}
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -172,45 +250,68 @@ jobs:
       # rust-cache hands that build to runners with other CPUs: Whisper then died with SIGILL.
       # whisper-rs-sys passes GGML_* to CMake but does not rebuild when it changes, hence the key.
       GGML_NATIVE: "OFF"
+      SCCACHE_CACHE_SIZE: 200M
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: needs.scope.outputs.native == 'true'
         with:
           toolchain: 1.100.1 # same pin as the rust job
       - name: Record the runner image version # see the rust job
+        if: needs.scope.outputs.native == 'true'
         run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Mozilla-Actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad
+        if: needs.scope.outputs.native == 'true'
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable
+          version: v0.10.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: needs.scope.outputs.native == 'true'
+        with:
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable-sccache
+          cache-directories: ${{ runner.temp }}/compiler-cache
+          save-if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - name: Fetch the sherpa-onnx library
+        if: needs.scope.outputs.native == 'true'
         run: bash scripts/ci/fetch-sherpa-onnx.sh linux-x64
+      - name: Configure the compiler cache after Rust toolchain setup
+        if: needs.scope.outputs.native == 'true'
+        run: |
+          echo "SCCACHE_DIR=$RUNNER_TEMP/compiler-cache" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
       - name: Build the pipeline CLI and the summary sidecar
+        if: needs.scope.outputs.native == 'true'
         run: |
           cargo build --release --locked -p mojiroku-core --example transcribe_diarize_cli
           cargo build --release --locked -p mojiroku-llm
       # Only the selected clips are kept; the 739 MB archives are deleted before the cache is saved.
       - name: Restore the FLEURS clips
+        if: needs.scope.outputs.native == 'true'
         id: fleurs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.DATA }}/fleurs
           key: pipeline-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
       - name: Download the FLEURS clips
-        if: steps.fleurs.outputs.cache-hit != 'true'
+        if: needs.scope.outputs.native == 'true' && steps.fleurs.outputs.cache-hit != 'true'
         run: |
           python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
           rm -f "$DATA"/fleurs/*/test.tar.gz
       # Holds the two models below plus the VAD and speaker-separation models the app downloads
       # itself on the first run, each checked against its pinned hash when it is downloaded.
       - name: Restore the models
+        if: needs.scope.outputs.native == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.DATA }}/models
           key: pipeline-models-${{ hashFiles('eval/pipeline/fetch_models.py', 'crates/mojiroku-core/src/models/mod.rs') }}
       - name: Download the small Whisper and GGUF models
+        if: needs.scope.outputs.native == 'true'
         run: python3 eval/pipeline/fetch_models.py "$DATA/models"
       - name: Pipeline E2E
+        if: needs.scope.outputs.native == 'true'
         run: |
           python3 eval/pipeline/check.py \
             --manifest "$DATA/fleurs/fleurs-test-3.json" \
@@ -219,8 +320,16 @@ jobs:
             --llm target/release/mojiroku-llm \
             --max-cer-ja 0.25 --max-wer-en 0.35 \
             --work "$RUNNER_TEMP/pipeline-run"
+      - name: Check production summaries before release and weekly
+        if: >-
+          needs.scope.outputs.quality == 'true' || github.event_name == 'schedule' || github.base_ref == 'main' ||
+          (github.event_name == 'workflow_dispatch' && github.actor != 'github-actions[bot]')
+        run: |
+          cargo build --release --locked -p mojiroku-core --example fetch_summary_models
+          target/release/examples/fetch_summary_models "$RUNNER_TEMP/quality-models"
+          python3 eval/pipeline/production_summary.py "$RUNNER_TEMP/pipeline-run" "$RUNNER_TEMP/quality-models" target/release/mojiroku-llm
       - name: Upload the pipeline outputs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.scope.outputs.native == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pipeline-outputs
@@ -231,130 +340,54 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The whole workspace on GitHub-hosted Apple Silicon runners (free for public repositories), in
-  # three parts that run side by side, so a PR waits for the slowest part instead of their sum:
-  #
-  #   checks   clippy and the tests of the whole workspace (debug build)
-  #   mic      the app bundle and its signature check, then the app E2E's microphone recording
-  #            and minutes, and a short meeting checked only for its live transcript (live
-  #            Whisper must still run after an offline transcription and a summary)
-  #   meeting  the app bundle, then the app E2E's meeting recording
-  #
-  # Each app part builds the bundle itself: handing one bundle between jobs would put the build and
-  # the E2E back in a row. The `macos` job below is the one required check (develop ruleset, agent
-  # merge gate); it passes only when every part passed. "Re-run failed jobs" re-runs only the part
-  # that failed, such as a flaky test, not the app E2E.
-  #
-  # They are virtual machines with no real microphone, no Metal speed and no signing secrets, so the
-  # bundle is signed ad hoc and its signature and entitlements are checked (#176). The image does
-  # grant the runner's processes microphone, screen recording and accessibility access, which the
-  # app E2E uses (eval/app/README.md).
-  macos-parts:
-    name: macos ${{ matrix.part }}
-    runs-on: macos-26 # same image as release.yml (screencapturekit 8.0 needs the macOS 26 SDK)
-    timeout-minutes: 100
-    strategy:
-      # One failure leaves the other parts running, so a fix run sees every failure at once and a
-      # re-run repeats only what failed.
-      fail-fast: false
-      matrix:
-        part: [checks, mic, meeting]
-    env:
-      CARGO_TERM_COLOR: always
-      DATA: ${{ github.workspace }}/../app-data
+  macos-checks:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
+    name: macos checks
+    runs-on: macos-26
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: ./.github/actions/mac-ci
         with:
-          fetch-depth: 2 # a PR checks out its merge commit; HEAD^1 is the base
-      # A PR whose files cannot reach the app skips the app E2E (scripts/ci/app_e2e_scope.py).
-      # Steps are skipped, never a job, so every check is always reported (see the top of this file).
-      # Pushes and manual runs do everything. `build` is false only for the meeting part of such a
-      # PR, which then has nothing to do; the mic part still builds and checks the bundle.
-      - name: Decide what this part runs
-        id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          PART: ${{ matrix.part }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = pull_request ]; then
-            git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD | python3 scripts/ci/app_e2e_scope.py | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            python3 scripts/ci/app_e2e_scope.py < /dev/null | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-          scope=$(sed -n 's/^scope=//p' "$GITHUB_OUTPUT" | tail -n1)
-          e2e=false build=true
-          if [ "$PART" != checks ] && [ "$scope" != none ]; then e2e=true; fi
-          if [ "$PART" = meeting ] && [ "$e2e" = false ]; then build=false; fi
-          { echo "e2e=$e2e"; echo "build=$build"; } >> "$GITHUB_OUTPUT"
-          echo "Part $PART: build $build, app E2E $e2e" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Select Xcode
-        if: steps.scope.outputs.build == 'true'
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
-        with:
-          xcode-version: latest-stable
-      - if: steps.scope.outputs.build == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-      - if: steps.scope.outputs.build == 'true'
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          toolchain: 1.100.1 # same pin as the rust job
-          components: clippy
-      - name: Record the runner image version # see the rust job
-        if: steps.scope.outputs.build == 'true'
-        run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
-      # The checks part builds debug, the app parts release, so they keep separate caches. The two
-      # app parts share theirs; whichever finishes second finds it saved and skips the upload.
-      - if: steps.scope.outputs.build == 'true'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-${{ matrix.part == 'checks' && 'debug' || 'app' }}
-          cache-on-failure: true
-      - name: Fetch the sherpa-onnx static library
-        if: steps.scope.outputs.build == 'true'
-        run: bash scripts/ci/fetch-sherpa-onnx.sh osx-arm64
-      - name: Install
-        if: steps.scope.outputs.build == 'true'
-        run: |
-          npm ci
-          npm --prefix frontend ci
+          kind: checks
       # Metal is enabled through a macOS-only dependency entry (Issue #169). Fail if that ever
       # stops applying, since the build would still pass and only transcription would get slow.
       - name: Metal stays on for macOS
-        if: matrix.part == 'checks'
         run: |
           set -euo pipefail
           cargo tree --locked -p mojiroku-core -e features -i whisper-rs | grep -q 'whisper-rs feature "metal"'
           cargo tree --locked -p mojiroku-llm -e features -i llama-cpp-2 | grep -q 'llama-cpp-2 feature "metal"'
-      # The app needs both sidecar binaries in src-tauri/binaries/ before it builds (AGENTS.md).
-      - name: Build sidecars
-        if: steps.scope.outputs.build == 'true'
-        run: bash scripts/build-sidecar.sh
       - name: Clippy
-        if: matrix.part == 'checks'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
-        if: matrix.part == 'checks'
         run: cargo test --locked --workspace
+
+  macos-bundle:
+    needs: scope
+    if: needs.scope.outputs.native == 'true'
+    name: macos bundle
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: ./.github/actions/mac-ci
+        with:
+          kind: bundle
       # The .app only (no .dmg, no updater archive, which needs the updater key), signed ad hoc with
       # the same hardened runtime and entitlements as a release but no Apple secret (Issue #176).
       - name: Build the app bundle (ad-hoc signed)
-        if: matrix.part != 'checks' && steps.scope.outputs.build == 'true'
         env:
           APPLE_SIGNING_IDENTITY: "-"
-        run: npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          SMALL: ${{ github.event_name == 'pull_request' && github.base_ref == 'develop' }}
+        run: |
+          flags=()
+          if [[ "$SMALL" == true ]]; then flags+=(--features ci-small-summary); fi
+          npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}' "${flags[@]}"
       - name: Check the bundle's signature and entitlements
-        if: matrix.part == 'mic'
         run: bash scripts/ci/check-bundle.sh target/release/bundle/macos/mojiroku.app
       # Proves the check above can fail: a copy re-signed without entitlements must be rejected.
       - name: The bundle check rejects a lost entitlement
-        if: matrix.part == 'mic'
         run: |
           set -euo pipefail
           copy="$RUNNER_TEMP/broken/mojiroku.app"
@@ -371,6 +404,44 @@ jobs:
           grep -q "mojiroku: has no entitlements" "$RUNNER_TEMP/broken.log"
           rm -rf "$RUNNER_TEMP/broken"
 
+      # Preserve executable bits, symlinks and the signed bundle structure.
+      - name: Prepare a single app for both recording tests
+        if: needs.scope.outputs.mode == 'full'
+        run: |
+          cargo build --locked --release -p mojiroku-core --example fetch_live_models
+          tar -C target/release -cf "$RUNNER_TEMP/app.tar" bundle/macos/mojiroku.app examples/fetch_live_models
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: needs.scope.outputs.mode == 'full'
+        with:
+          name: macos-app
+          path: ${{ runner.temp }}/app.tar
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+
+  recordings:
+    needs: [scope, macos-bundle]
+    if: needs.scope.outputs.mode == 'full'
+    name: macos ${{ matrix.part }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [mic, meeting]
+    env:
+      DATA: ${{ github.workspace }}/../app-data
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: macos-app
+          path: ${{ runner.temp }}
+      - name: Unpack and verify the shared app
+        run: |
+          mkdir -p target/release
+          tar -C target/release -xf "$RUNNER_TEMP/app.tar"
+          bash scripts/ci/check-bundle.sh target/release/bundle/macos/mojiroku.app
       # App E2E (Issue #175): start the built app and use it like a person. The mic part plays
       # public speech into a virtual microphone and reads the transcript and minutes back from the
       # app's database. The meeting part records the same speech as the other side of a meeting,
@@ -381,7 +452,6 @@ jobs:
       # output that reaches nothing, for the meeting part: there the clips play as the other side,
       # which the app records with ScreenCaptureKit, and the microphone stays silent.
       - name: Route audio through virtual devices
-        if: steps.scope.outputs.e2e == 'true'
         run: |
           set -euo pipefail
           brew install --cask blackhole-2ch blackhole-16ch
@@ -392,17 +462,15 @@ jobs:
           SwitchAudioSource -t input -s "BlackHole 2ch"
           SwitchAudioSource -t output -s "BlackHole 2ch"
       - name: Build the accessibility driver
-        if: steps.scope.outputs.e2e == 'true'
         run: swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
       - name: Restore the FLEURS clips
-        if: steps.scope.outputs.e2e == 'true'
         id: fleurs
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.DATA }}/fleurs
           key: app-fleurs-3-${{ hashFiles('eval/stt/download.py') }}
       - name: Download the FLEURS clips
-        if: steps.scope.outputs.e2e == 'true' && steps.fleurs.outputs.cache-hit != 'true'
+        if: steps.fleurs.outputs.cache-hit != 'true'
         run: |
           python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
           rm -f "$DATA"/fleurs/*/test.tar.gz
@@ -413,7 +481,6 @@ jobs:
       # afterwards.
       - name: Restore the app's models
         id: app-models
-        if: steps.scope.outputs.e2e == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
@@ -422,20 +489,26 @@ jobs:
       # meeting part has no such step, and without Whisper on disk at Start the live transcript
       # stays empty and run.py fails. So on a cache miss it downloads the live models first.
       - name: Download the live transcription models
-        if: matrix.part == 'meeting' && steps.scope.outputs.e2e == 'true' && steps.app-models.outputs.cache-hit != 'true'
-        run: cargo run --release --locked -p mojiroku-core --example fetch_live_models -- "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
+        if: matrix.part == 'meeting' && steps.app-models.outputs.cache-hit != 'true'
+        run: target/release/examples/fetch_live_models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
+      - name: Fetch the pinned PR summary fixture
+        if: matrix.part == 'mic' && github.event_name == 'pull_request' && github.base_ref == 'develop'
+        run: |
+          python3 eval/pipeline/fetch_models.py --summary-only "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
+          echo MOJIROKU_CI_SMALL_SUMMARY=1 >> "$GITHUB_ENV"
       # Metal on this virtual machine generates 2.6 tokens/s with the 4B summary model and the CPU
       # 6.7 (llama-bench, 2026-12-16); with Metal the minutes took over 20 minutes.
-      # Inside the job's 100 minutes, so a hung run fails here and the steps below still save the
+      # Inside the job's 75 minutes, so a hung run fails here and the steps below still save the
       # models and upload the screenshots (a job timeout would cancel them).
       # run.py's own waits add up to about 40 minutes in the worst case for either part (mic:
       # transcript 15, minutes 20 and the check meeting's save 5; meeting: transcript 25), plus
       # starts, playback and screenshots.
       - name: App E2E (${{ matrix.part }})
-        if: steps.scope.outputs.e2e == 'true'
         timeout-minutes: 55
         env:
           MOJIROKU_LLM_GPU_LAYERS: "0"
+          # Avoid virtual Metal for both live and offline Whisper on the hosted Mac.
+          MOJIROKU_WHISPER_CPU_ONLY: "1"
           PART: ${{ matrix.part }}
         run: |
           python3 eval/app/run.py \
@@ -457,13 +530,15 @@ jobs:
           fi
           ls -l
       - name: Save the app's models
-        if: ${{ !cancelled() && steps.models-complete.outputs.complete == 'true' }}
+        if: >-
+          !cancelled() && matrix.part == 'mic' && steps.models-complete.outputs.complete == 'true' &&
+          (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
           key: ${{ steps.app-models.outputs.cache-primary-key }}
       - name: Upload the app E2E screenshots and logs
-        if: ${{ !cancelled() && steps.scope.outputs.e2e == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: app-e2e-${{ matrix.part }}
@@ -471,22 +546,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The required check for the parts above (develop ruleset `develop-required-checks`, and
-  # `required_checks` in scripts/agent/policy.json). A matrix job's result is success only when
-  # every part succeeded. It runs after a failure or a cancel too (`always()`): a job skipped by its
-  # `if:` counts as passing for a required check, so a cancelled run must end red here, not skipped.
+  # GitHub accepts skipped checks, but the issue agent requires an explicit success.
   macos:
-    needs: macos-parts
-    if: ${{ always() }}
+    name: ${{ needs.scope.result == 'skipped' && 'metadata macos' || 'macos' }}
+    needs: [scope, macos-checks, macos-bundle, recordings]
+    # A cancelled PR must still fail closed. Superseded develop builds can stop.
+    if: ${{ always() && needs.scope.result != 'skipped' && (github.event_name == 'pull_request' || !cancelled()) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every macOS part passed
+      - name: Verify every expected part
         env:
-          RESULT: ${{ needs.macos-parts.result }}
+          PLAN: ${{ needs.scope.result }}
+          MODE: ${{ needs.scope.outputs.mode }}
+          CHECKS: ${{ needs.macos-checks.result }}
+          BUILD: ${{ needs.macos-bundle.result }}
+          RECORDINGS: ${{ needs.recordings.result }}
         run: |
-          echo "macos checks, mic and meeting: $RESULT"
-          if [ "$RESULT" != success ]; then
-            echo "::error::A macOS part did not pass ($RESULT). Open the failed \"macos <part>\" job above."
-            exit 1
-          fi
+          details="scope=$PLAN mode=$MODE checks=$CHECKS bundle=$BUILD recordings=$RECORDINGS"
+          echo "$details"
+          case "$PLAN:$MODE:$CHECKS:$BUILD:$RECORDINGS" in
+            success:full:success:success:success|success:build:success:success:skipped) ;;
+            success:none:skipped:skipped:skipped|success:browser:skipped:skipped:skipped) ;;
+            *)
+              echo "::error::Unexpected macOS job results ($details)"
+              exit 1
+              ;;
+          esac
