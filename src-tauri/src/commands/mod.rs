@@ -17,7 +17,7 @@ use crate::secrets;
 use mojiroku_core::store::SqliteStore;
 use tauri::{AppHandle, Emitter, Manager};
 
-/// 進捗イベントのペイロード（`transcribe://progress`）。
+/// 進捗イベントのペイロード（`transcribe://progress` と `summarize://progress`）。
 #[derive(Clone, serde::Serialize)]
 struct Progress {
     stage: String,

@@ -5,7 +5,9 @@ export type Step =
   | { click: string }
   | { fill: string; value: string; press?: string }
   | { select: string; value: string }
-  | { emit: string; payload: unknown };
+  | { emit: string; payload: unknown }
+  /** Wait until the IPC command has been called, e.g. so an `emit` reaches a run in flight. */
+  | { called: string };
 
 export interface Screen {
   id: string;

@@ -1047,6 +1047,9 @@
           "click": "role=button[name=\"Create minutes\"]"
         },
         {
+          "called": "summarize"
+        },
+        {
           "emit": "summarize://progress",
           "payload": {
             "stage": "summarize",
@@ -1082,6 +1085,9 @@
       "steps": [
         {
           "click": "role=button[name=\"Create minutes\"]"
+        },
+        {
+          "called": "summarize"
         },
         {
           "emit": "summarize://progress",
