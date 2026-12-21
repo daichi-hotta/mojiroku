@@ -33,6 +33,7 @@ a Mac, and Windows may follow (#194).
 | Work for mojiroku | A Services ID, a client-secret JWT signed with a key from the developer account, ID token checks | A Web-type OAuth client with `openid email` only, ID token checks | Mail domain setup, deliverability, rate limits against mail bombing | Less code, but a second dashboard and SDK, and moving away later is hard |
 | Problems | Email may be a private relay address | Needs brand verification for the name and logo on the consent screen (minutes to 2 to 3 business days) | A link opened on the phone signs in the phone, not the Mac, so a typed code would be needed | Contradicts keeping every server piece on Cloudflare Workers like the existing gateway |
 
+Both ship together in the first release (@daichi-hotta, 2026-12-21).
 Apple and Google are chosen because neither needs mail sending, passwords or recovery flows. The
 provider handles two-factor checks and lost-password recovery. Email sign-in is left out because
 sending to any address breaks the $0 free tier and the cross-device link problem needs extra work.
@@ -115,6 +116,10 @@ take up to about a minute to reach every location. KV's free tier allows 1,000 w
 token rotation would use up quickly. Accounts need unique keys and deletes that cover several
 tables, which D1 does in one batch.
 
+D1 is SQLite run by Cloudflare, with replication and Time Travel backups handled for us. Each
+database runs one query at a time, about 1,000 short queries a second. The account Worker needs far
+less (section 6), and grouping statements with `batch()` keeps it that way.
+
 The account stores the rows below and nothing else.
 
 | Table | Columns | Why |
@@ -170,7 +175,7 @@ day.
 |---|---|---|
 | D1 rows written | 100,000 | about 10,000 |
 | D1 rows read | 5,000,000 | under 50,000 |
-| D1 storage | 5 GB | about 2 MB (about 2 KB per account) |
+| D1 storage | 5 GB in total, at most 500 MB per database (10 GB on Workers Paid) | about 2 MB (about 2 KB per account), so one database holds about 250,000 accounts on Free |
 | Worker requests (account Worker) | 100,000, shared by all Workers on the account | about 5,000 |
 
 The account Worker shares the 100,000-request daily limit with the landing Worker (`/oauth/*`,
@@ -217,4 +222,3 @@ because claude.ai must read it.
 ## Open questions for review
 
 1. Is 2 years of inactivity the right point for automatic deletion, or should unused accounts stay?
-2. Should Google sign-in ship with Apple, or follow once Windows (#194) is decided?
