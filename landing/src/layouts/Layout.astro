@@ -1,5 +1,5 @@
 ---
-// セルフホストフォント（Noto Sans JP 本文 / DM Mono 時刻 / Space Grotesk ロゴ）。Google CDN は使わない。
+// セルフホストフォント（Noto Sans JP 本文 / DM Mono 時刻）。Google CDN は使わない。
 // Mac では Hiragino が先に当たり、Noto Sans JP は Hiragino の無い環境の代わり（global.css の --font-sans）。
 // フルウェイト(.css)は 124 個の unicode-range サブセット定義を全部読み込み render-blocking CSS を肥大させるため、
 // 当ページで使う japanese + latin サブセットだけを import する（@font-face を大幅削減）。
@@ -10,7 +10,6 @@ import "@fontsource/noto-sans-jp/latin-400.css";
 import "@fontsource/noto-sans-jp/latin-500.css";
 import "@fontsource/noto-sans-jp/latin-700.css";
 import "@fontsource/dm-mono/latin-400.css";
-import "@fontsource/space-grotesk/latin-700.css";
 import "../styles/global.css";
 import { getCopy } from "../copy";
 import { localePaths } from "../lib/locale-path.js";
