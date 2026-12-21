@@ -74,6 +74,10 @@ pub struct Settings {
     /// Explicit offline Whisper model. Empty/unknown values resolve to turbo.
     #[serde(default)]
     pub transcription_model: String,
+    /// After speaker separation, name speakers whose voice clearly matches a person in the
+    /// speaker library (Issue #227, ADR-0058). Default ON; old settings files turn it on too.
+    #[serde(default = "default_true")]
+    pub auto_name_speakers: bool,
 }
 
 impl Default for Settings {
@@ -90,6 +94,7 @@ impl Default for Settings {
             auto_record_prompt: false,
             local_summary_model: String::new(),
             transcription_model: String::new(),
+            auto_name_speakers: true,
         }
     }
 }

@@ -27,6 +27,7 @@ fn params_from_settings(cfg: &crate::settings::Settings, diarize: bool) -> JobPa
         .file
         .to_string(),
         lang: cfg.effective_language().to_string(),
+        auto_name: cfg.auto_name_speakers,
     }
 }
 

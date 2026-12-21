@@ -1,0 +1,63 @@
+# ADR-0058: Name speakers automatically when the voice clearly matches the speaker library
+
+- Date: 2026-12-21
+- Status: Accepted
+- Related: [#227](https://github.com/daichi-hotta/mojiroku/issues/227), [#228](https://github.com/daichi-hotta/mojiroku/issues/228),
+  ADR-0018 (speaker library voiceprint matching). Supersedes ADR-0018's "never auto-confirm" for clear matches.
+
+## Context
+
+ADR-0018 built the speaker library as suggestion-first: `identify_speakers` returns the closest
+person with a cosine score and a margin to the runner-up, and the user confirms every match.
+In practice the user names the same colleagues in every meeting by hand. The revised UI
+(#228) wants a new recording to show a known person's name without a click, while keeping
+a wrong name easy to undo.
+
+ADR-0018 measured TitaNet-large centroids of well-aggregated speech (about 50–220 s per person):
+
+| Pair | Cosine |
+|---|---|
+| Same person, across recordings | 0.926 |
+| Different people, across recordings (max) | 0.318 |
+| Different people, within one recording (max) | 0.611 |
+| Different people, cross-check in the other direction | ≤ 0.40 |
+
+The 0.611 case came from a short speaker (about 35 s) whose centroid drifted. ADR-0018 also
+found that short speech makes even the same person drop as low as 0.27 on split halves.
+That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not matched.
+
+## Decision
+
+- After a transcription job with speaker separation, and after a speaker-separation redo,
+  the job calls `SqliteStore::auto_name_speakers`. It links a speaker to a library person and
+  sets that person's name as the display name, in one transaction, only when all hold:
+  - cosine ≥ **τ = 0.75** (`AUTO_NAME_MIN_COSINE`) and margin to the runner-up ≥ **0.15**
+    (`AUTO_NAME_MIN_MARGIN`). With one person in the library there is no runner-up, and only τ applies.
+  - the speaker is above the enrol gate, has no display name, and is not linked yet.
+  - the speaker is not the meeting's own mic speaker (`self`).
+  - the person is not already linked to another speaker of the recording, and no other
+    speaker of the recording also clears the bar for that person. One person is one voice:
+    when two speakers match the same person, one match is wrong and the voiceprints cannot
+    say which, so neither is named.
+- Why τ = 0.75: it sits above the highest different-person value seen (0.611, a short and
+  drifted speaker) with room to spare, and below the same-person value (0.926). The margin
+  of 0.15 refuses cases where two people are both close. A wrong name is worse than no name
+  (it teaches the library a wrong voice once the user keeps it), so the bar favours misses.
+- The values are provisional, as ADR-0018 said: the cross-recording same-person data is n=1
+  on one Mac. They are constants in core so they can be tuned from real use.
+- Undo: in the speaker chip's name popover, a speaker whose name equals the linked person's
+  name shows 「この人ではない」 instead of 「外す」. It unlinks the speaker and clears the name.
+  This works for any linked name, automatic or picked, so no schema change is needed.
+- Setting: Settings › General › Recording 「話者に名前を自動でつける」, default ON
+  (`Settings.auto_name_speakers`). Like every job option it is captured into `jobs.params`
+  (`JobParams.auto_name`) at enqueue time. Jobs queued by older versions carry `false`.
+- Auto-naming is best effort. A failure is logged and the transcript stays saved.
+
+## Consequences
+
+- A known colleague's name appears on new recordings without a click.
+- Automatic links are added to the person's voiceprint average, like a hand-made link. A wrong
+  automatic link that the user does not undo makes later matches for that person worse. The
+  high bar and the one-person rule keep this rare; 「この人ではない」 removes it.
+- Speakers with less than 20 s of speech are never named automatically.
+- If real use shows misses or wrong names, change the two constants and record the data here.

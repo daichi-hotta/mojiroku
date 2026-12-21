@@ -83,6 +83,11 @@ pub struct JobParams {
     /// Offline model captured at enqueue time. Old jobs default to turbo.
     #[serde(default)]
     pub transcription_model: String,
+    /// After speaker separation, name speakers who clearly match a person in the speaker
+    /// library (Issue #227, ADR-0058). Captured from Settings at enqueue time; jobs queued by
+    /// older versions do not name anyone.
+    #[serde(default)]
+    pub auto_name: bool,
     /// 話者ラベル・既定タイトル等のコンテンツ言語（"ja"|"en"）。
     pub lang: String,
 }
@@ -150,6 +155,21 @@ const SCHEMA_VERSION: i64 = 9;
 /// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
 /// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
 pub const MIN_ENROLL_MS: u64 = 20_000;
+
+/// 自動で名前を付ける声紋一致度（cosine）の下限（ADR-0058, 暫定）。ADR-0018 のスパイクで
+/// 同じ人は別の会議でも 0.926、別の人は最大 0.611（同じ録音の中、声が短いとき）だった間に置く。
+pub const AUTO_NAME_MIN_COSINE: f64 = 0.75;
+/// 1 位と 2 位の人の一致度の差の下限（ADR-0058）。似た 2 人のどちらとも言えないときは付けない。
+pub const AUTO_NAME_MIN_MARGIN: f64 = 0.15;
+
+/// 自動で名前を付けた話者（`auto_name_speakers` の結果）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutoNamedSpeaker {
+    pub speaker_id: String,
+    pub library_id: String,
+    pub name: String,
+    pub confidence: f64,
+}
 
 const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS recordings (
@@ -608,6 +628,80 @@ mod tests {
                 .as_deref(),
             Some("P1")
         );
+    }
+
+    #[test]
+    fn auto_name_names_clear_matches_only() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("A"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_recording(&rec("B"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        // A: S1=[1,0] (P1), S2=[0,1] (P2). B: S1 is P1's voice; S2 sits between the two people.
+        s.save_speaker_embeddings(
+            "A",
+            &[
+                emb("S1", vec![1.0, 0.0], 60_000),
+                emb("S2", vec![0.0, 1.0], 60_000),
+            ],
+            "titanet",
+        )
+        .unwrap();
+        s.save_speaker_embeddings(
+            "B",
+            &[
+                emb("S1", vec![1.0, 0.05], 60_000),
+                emb("S2", vec![0.7, 0.7], 60_000),
+            ],
+            "titanet",
+        )
+        .unwrap();
+        s.add_library_speaker("P1", "Daichi").unwrap();
+        s.add_library_speaker("P2", "Other").unwrap();
+        s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        s.link_speaker("A", "S2", "P2", 1.0).unwrap();
+
+        let named = s.auto_name_speakers("B").unwrap();
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].speaker_id, "S1");
+        assert_eq!(named[0].library_id, "P1");
+        let d = s.get_recording_detail("B").unwrap().unwrap();
+        let name = |id: &str| {
+            d.speakers
+                .iter()
+                .find(|x| x.id == id)
+                .unwrap()
+                .display_name
+                .clone()
+        };
+        assert_eq!(name("S1").as_deref(), Some("Daichi"));
+        assert_eq!(name("S2"), None);
+        let sug = s.identify_speakers("B").unwrap();
+        let s1 = sug.iter().find(|x| x.speaker_id == "S1").unwrap();
+        assert_eq!(s1.linked_library_id.as_deref(), Some("P1"));
+
+        // Running again changes nothing: S1 is linked now.
+        assert!(s.auto_name_speakers("B").unwrap().is_empty());
+    }
+
+    #[test]
+    fn auto_name_keeps_names_the_user_gave() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("A"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_recording(&rec("B"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_speaker_embeddings("A", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.save_speaker_embeddings("B", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.add_library_speaker("P1", "Daichi").unwrap();
+        s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        s.rename_speaker("B", "S1", Some("Guest")).unwrap();
+
+        assert!(s.auto_name_speakers("B").unwrap().is_empty());
+        let d = s.get_recording_detail("B").unwrap().unwrap();
+        assert_eq!(d.speakers[0].display_name.as_deref(), Some("Guest"));
     }
 
     #[test]
@@ -2020,6 +2114,7 @@ mod tests {
             diarize: false,
             stt_lang: None,
             transcription_model: String::new(),
+            auto_name: false,
             lang: "ja".into(),
         };
         s.enqueue_job("j1", "retry", "transcribe", &p).unwrap();

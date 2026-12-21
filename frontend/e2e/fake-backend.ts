@@ -99,8 +99,14 @@ function seed() {
     auto_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",
+    auto_name_speakers: true,
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
+  // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
+  if (urlFlag("autonamed")) {
+    library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
+    recordings[0].speakers[1].display_name = "Sam";
+  }
   const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
@@ -401,7 +407,7 @@ export function createHandlers(): Record<string, Handler> {
         ? ["s1", "s2"].map((speaker_id) => ({
             speaker_id,
             linked_library_id:
-              speaker_id === "s2" && new URLSearchParams(location.search).has("linked") ? "lib-1" : null,
+              speaker_id !== "s2" ? null : urlFlag("linked") ? "lib-1" : urlFlag("autonamed") ? "lib-2" : null,
             top_library_id: null, top_name: null,
             confidence: null, margin: null, below_enroll_gate: false,
           }))

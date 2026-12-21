@@ -499,6 +499,7 @@ mod tests {
             diarize: false,
             stt_lang: None,
             transcription_model: String::new(),
+            auto_name: false,
             lang: "ja".into(),
         };
         let job = save_recording_and_maybe_enqueue(
