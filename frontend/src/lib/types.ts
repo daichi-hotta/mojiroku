@@ -49,6 +49,8 @@ export interface JobParams {
   stt_lang: string | null;
   transcription_model: string;
   lang: string;
+  /** Name speakers from the speaker library after separation (Issue #227). Old jobs: false. */
+  auto_name?: boolean;
 }
 
 /** 重い処理ジョブ（文字起こし / 後付け話者分離）。Rust 側 store::Job に対応。 */
@@ -221,6 +223,8 @@ export interface Settings {
   local_summary_model: string;
   /** Offline Whisper model. Empty/unknown = turbo; live always uses turbo. */
   transcription_model: string;
+  /** Name speakers whose voice clearly matches the speaker library (Issue #227, ADR-0058). */
+  auto_name_speakers: boolean;
 }
 
 /**

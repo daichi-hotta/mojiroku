@@ -103,6 +103,16 @@
       ]
     },
     {
+      "id": "detail-autonamed",
+      "view": "detail",
+      "url": "/?autonamed=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-slow-summary",
       "view": "detail",
       "url": "/?slowsummary=1",
@@ -1444,6 +1454,34 @@
       ]
     },
     {
+      "id": "detail.undo-auto-name",
+      "screen": "detail-autonamed",
+      "action": "Undo a speaker name that came from the speaker library",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"Sam\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Not this person\"]"
+        }
+      ],
+      "commands": [
+        "reject_speaker_match"
+      ],
+      "expect": [
+        "main >> header >> role=button[name=\"SPEAKER_01\"]"
+      ],
+      "absent": [
+        "role=dialog"
+      ],
+      "notCommands": [
+        "link_speaker",
+        "unlink_speaker",
+        "rename_speaker",
+        "add_speaker_to_library"
+      ]
+    },
+    {
       "id": "detail.confirm-unchanged-name-no-link",
       "screen": "detail",
       "action": "Save a speaker's name unchanged without linking it to the library person of the same name",
@@ -1893,6 +1931,19 @@
         {
           "select": "role=combobox[name=\"Transcription language\"]",
           "value": "ja"
+        }
+      ],
+      "commands": [
+        "set_settings"
+      ]
+    },
+    {
+      "id": "settings.auto-name-speakers",
+      "screen": "settings",
+      "action": "Turn off naming speakers automatically from the speaker library",
+      "steps": [
+        {
+          "click": "role=switch[name=\"Name speakers automatically\"]"
         }
       ],
       "commands": [

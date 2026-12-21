@@ -372,6 +372,7 @@ const en: Dict = {
       libraryFailed: "Could not read the speaker library. Only the name will be saved.",
       linkedTo: (name: string) => `Linked to “${name}” in the speaker library`,
       unlink: "Unlink",
+      notThisPerson: "Not this person",
       all: (n: number) => `Speakers (${n})`,
       more: (n: number) => `${n} more`,
     },
@@ -611,6 +612,10 @@ const en: Dict = {
       diarize: {
         title: "Separate speakers",
         desc: "After recording, finds who spoke when.",
+      },
+      autoName: {
+        title: "Name speakers automatically",
+        desc: "When a voice clearly matches someone in the speaker library, uses that name.",
       },
       autoRecordPrompt: {
         title: "Prompt to record when a meeting starts",

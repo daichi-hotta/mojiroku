@@ -247,6 +247,10 @@ export const linkSpeaker = (
   confidence: number,
 ) => invoke<void>("link_speaker", { recordingId, speakerId, libraryId, confidence });
 
+/** 「この人ではない」: unlink, clear the name, and keep auto-naming from bringing that person back here. */
+export const rejectSpeakerMatch = (recordingId: string, speakerId: string) =>
+  invoke<void>("reject_speaker_match", { recordingId, speakerId });
+
 /** 録音話者の対応づけを解除。 */
 export const unlinkSpeaker = (recordingId: string, speakerId: string) =>
   invoke<void>("unlink_speaker", { recordingId, speakerId });

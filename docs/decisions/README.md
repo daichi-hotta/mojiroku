@@ -75,3 +75,4 @@
 - [ADR-0055](ADR-0055_Serve_releases_from_R2_through_mojiroku.com_and_count_downloads_and_update_checks.md) Serve releases from R2 through mojiroku.com, and count downloads and update checks
 - [ADR-0056](ADR-0056_Keep_what_runs_on_the_users_computer_public_and_mojirokus_servers_and_operations_private.md) Keep what runs on the user's computer public, and mojiroku's servers and operations private
 - [ADR-0057](ADR-0057_Use_the_glound_Clear_B_palette_in_the_app_and_on_the_site.md) Use the glound "Clear B" palette in the app and on the site
+- [ADR-0058](ADR-0058_Name_speakers_automatically_when_the_voice_clearly_matches_the_speaker_library.md) Name speakers automatically when the voice clearly matches the speaker library — τ 0.75, margin 0.15, one person per voice, undo from the chip, setting default ON

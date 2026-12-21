@@ -173,6 +173,13 @@ function GeneralSection() {
             setDiarizePref(v);
           }}
         />
+        {/* Name speakers from the speaker library (Issue #227, ADR-0058). */}
+        <ToggleRow
+          title={t.settings.general.autoName.title}
+          desc={t.settings.general.autoName.desc}
+          checked={cfg?.auto_name_speakers ?? true}
+          onChange={(v) => patch({ auto_name_speakers: v })}
+        />
         {/* 会議開始の自動録音プロンプト（ADR-0026）。カレンダー連携が前提。 */}
         <ToggleRow
           title={t.settings.general.autoRecordPrompt.title}

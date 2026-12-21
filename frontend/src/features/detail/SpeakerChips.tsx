@@ -9,6 +9,7 @@ import {
   linkSpeaker,
   listSpeakerLibrary,
   renameSpeaker,
+  rejectSpeakerMatch,
   unlinkSpeaker,
   type LibrarySpeaker,
   type SpeakerMatchSuggestion,
@@ -325,13 +326,24 @@ function NamePopover({
     }
   };
 
+  // The name came from the linked person (picked by hand, or named automatically from the
+  // speaker library, Issue #227). Then 「この人ではない」 undoes both: unlink and clear the name.
+  const namedByLink = !!linkedName && !!speaker.display_name && norm(speaker.display_name) === norm(linkedName);
   const unlink = async () => {
+    if (busy) return;
+    setBusy(true);
     try {
+      if (namedByLink) {
+        await rejectSpeakerMatch(recordingId, speaker.id);
+        onDone(null);
+        return;
+      }
       await unlinkSpeaker(recordingId, speaker.id);
       setSuggestion((s) => (s ? { ...s, linked_library_id: null } : s));
     } catch (e) {
       toast(translateError(e, t), "error");
     }
+    setBusy(false);
   };
 
   const label = speakerName(speaker.id, speakers, lang);
@@ -389,9 +401,10 @@ function NamePopover({
           <button
             type="button"
             onClick={() => void unlink()}
-            className="shrink-0 text-dim transition-colors hover:text-sub"
+            disabled={busy}
+            className="shrink-0 text-dim transition-colors hover:text-sub disabled:opacity-50"
           >
-            {copy.unlink}
+            {namedByLink ? copy.notThisPerson : copy.unlink}
           </button>
         </div>
       )}

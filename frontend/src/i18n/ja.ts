@@ -371,6 +371,7 @@ const ja = {
       libraryFailed: "話者ライブラリを読めませんでした。名前だけ保存します。",
       linkedTo: (name: string) => `話者ライブラリの「${name}」とつながっています`,
       unlink: "外す",
+      notThisPerson: "この人ではない",
       all: (n: number) => `話者（${n}人）`,
       more: (n: number) => `ほか ${n} 人`,
     },
@@ -612,6 +613,10 @@ const ja = {
       diarize: {
         title: "話者を分ける",
         desc: "録音のあとに、誰が話したかを分けます。",
+      },
+      autoName: {
+        title: "話者に名前を自動でつける",
+        desc: "話者ライブラリの人と声がはっきり似ているとき、その名前をつけます。",
       },
       autoRecordPrompt: {
         title: "会議が始まるときに知らせる",

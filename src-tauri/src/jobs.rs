@@ -309,6 +309,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
         ) {
             eprintln!("[jobs] 声紋の保存に失敗（本文は保存済み・照合のみ無効）: {e}");
         }
+        auto_name_speakers(&store, job);
     }
     enqueue_auto_title(app, &store, job);
     Ok(())
@@ -543,7 +544,20 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
             &remap,
         )
         .map_err(|e| e.to_string())?;
+    auto_name_speakers(&store, job);
     Ok(())
+}
+
+/// Name speakers who clearly match the speaker library, when the job was queued with that
+/// setting on (Issue #227, ADR-0058). Best effort: the transcript is already saved, so a
+/// failure here only means nobody is named.
+fn auto_name_speakers(store: &SqliteStore, job: &Job) {
+    if !job.params.auto_name {
+        return;
+    }
+    if let Err(e) = store.auto_name_speakers(&job.recording_id) {
+        eprintln!("[jobs] auto-naming speakers failed (transcript saved): {e}");
+    }
 }
 
 /// 文字起こし対象トラックの構成。

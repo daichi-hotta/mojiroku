@@ -178,6 +178,17 @@ impl SqliteStore {
         )?;
         insert_segments(&tx, recording_id, transcript)?;
         replace_speakers_rows(&tx, recording_id, speakers)?;
+        // A new transcription numbers the voices afresh, so old library links and voiceprints
+        // would belong to other people (stale links block auto-naming; a stale voiceprint for
+        // a reused id, when the new run has none for it, would be matched as if current). The
+        // job saves the new voiceprints right after this. Keep the meeting's own mic speaker,
+        // as `replace_speaker_assignments` does.
+        for table in ["speaker_matches", "speaker_embeddings"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE recording_id = ?1 AND speaker_id <> ?2"),
+                params![recording_id, crate::merge::SELF_SPEAKER_ID],
+            )?;
+        }
         let duration_ms = transcript.segments.last().map(|s| s.end_ms).unwrap_or(0) as i64;
         tx.execute(
             "UPDATE recordings
