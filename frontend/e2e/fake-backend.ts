@@ -277,10 +277,18 @@ export function createHandlers(): Record<string, Handler> {
     generate_title: () => "Generated title",
     // With ?slowsummary=1, a summary never finishes, so a test can send progress events meanwhile.
     // `cancel_summarize` rejects it like Rust (Issue #223).
-    summarize: (a) => {
+    // With ?heldsummary=1, a summary finishes (with different text) when the test emits
+    // `e2e://release-summary`, so the test can leave and reopen the recording meanwhile.
+    summarize: async (a) => {
       if (urlFlag("slowsummary"))
         return new Promise((_, reject) => runningSummaries.set(String(a.recordingId), () => reject("summarize.cancelled")));
-      const summary = { ...SUMMARY, template_id: String(a.templateId) };
+      const held = urlFlag("heldsummary");
+      if (held) await new Promise((resolve) => void listen("e2e://release-summary", () => resolve(null)));
+      const summary = {
+        ...SUMMARY,
+        template_id: String(a.templateId),
+        ...(held ? { content: "## Summary\n\n- Redone while the test was away." } : {}),
+      };
       const d = find(a.recordingId);
       if (d) {
         const old = d.summaries.find((s) => s.template_id === summary.template_id);

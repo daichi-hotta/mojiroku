@@ -199,18 +199,51 @@ pub(crate) async fn summarize(
     template_id: String,
 ) -> Result<mojiroku_core::Summary, String> {
     let ticket = cancels.0.begin(&recording_id);
-    let work = summarize_until_saved(&app, &store, &ticket, transcript, recording_id, template_id);
+    let sidecar_running = std::sync::atomic::AtomicBool::new(false);
+    let stop = SidecarStop {
+        ticket: &ticket,
+        running: &sidecar_running,
+    };
+    let work = summarize_until_saved(&app, &store, &stop, transcript, recording_id, template_id);
     tokio::pin!(work);
     let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
+    let mut stopping = false;
     loop {
         tokio::select! {
-            result = &mut work => return result,
-            // Dropping `work` kills the sidecar (ChildGuard), removes the prompt file and
-            // releases the heavy-job permit. A download running in spawn_blocking finishes on
-            // its own and stays cached.
-            _ = poll.tick() => if ticket.is_cancelled() {
-                return Err(SUMMARIZE_CANCELLED.into());
+            result = &mut work => {
+                return match result {
+                    Err(_) if ticket.is_cancelled() => Err(SUMMARIZE_CANCELLED.into()),
+                    other => other,
+                };
+            }
+            _ = poll.tick(), if !stopping => if ticket.is_cancelled() {
+                // While the sidecar runs, `run_sidecar_bounded` kills it and returns only after
+                // it has exited, so the heavy-job permit (and the model's memory) is freed after
+                // the process is gone (AGENTS.md: one ML job at a time). Before that, dropping
+                // `work` is safe: it is waiting for the permit or a download. A download in
+                // spawn_blocking finishes on its own and stays cached.
+                if !sidecar_running.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(SUMMARIZE_CANCELLED.into());
+                }
+                stopping = true;
             },
+        }
+    }
+}
+
+/// Lets `summarize` stop the local sidecar and still wait for it to exit (Issue #223).
+pub(crate) struct SidecarStop<'a> {
+    pub(crate) ticket: &'a mojiroku_core::cancel::Ticket<'a>,
+    /// True from just before the sidecar is spawned until it has exited.
+    pub(crate) running: &'a std::sync::atomic::AtomicBool,
+}
+
+/// Clears [`SidecarStop::running`] on every return path.
+struct RunningFlag<'a>(Option<&'a std::sync::atomic::AtomicBool>);
+impl Drop for RunningFlag<'_> {
+    fn drop(&mut self) {
+        if let Some(flag) = self.0 {
+            flag.store(false, std::sync::atomic::Ordering::SeqCst);
         }
     }
 }
@@ -243,14 +276,18 @@ pub(crate) fn restore_previous_summary(
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,
-    ticket: &mojiroku_core::cancel::Ticket<'_>,
+    stop: &SidecarStop<'_>,
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
 ) -> Result<mojiroku_core::Summary, String> {
     let app = app.clone();
     // A cancel that lands between the last poll and the save must still keep the old minutes.
-    let not_cancelled = || ticket.check().map_err(|_| SUMMARIZE_CANCELLED.to_string());
+    let not_cancelled = || {
+        stop.ticket
+            .check()
+            .map_err(|_| SUMMARIZE_CANCELLED.to_string())
+    };
     // 要約エンジン設定を読む。cloud（BYOK）ならクラウド経路へ分岐する。
     // 以降のローカル sidecar 経路は従来どおり（純加算ブランチ＝ローカル経路は不変）。
     let cfg = load_settings(&app)?;
@@ -349,7 +386,7 @@ async fn summarize_until_saved(
         0,
         None,
     );
-    let stdout = run_local_llm(&app, &model_path, &prompt, lang, None).await?;
+    let stdout = run_local_llm(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
     let content = mojiroku_core::summarize::tidy_local_output(&stdout);
     let summary = mojiroku_core::Summary {
         template_id,
@@ -425,15 +462,22 @@ pub(crate) async fn generate_title(
             );
         let _heavy_permit = acquire_heavy_job(&app, "title://progress").await;
         let prompt = mojiroku_core::summarize::build_title_prompt(&transcript, lang);
-        run_local_llm(&app, &model_path, &prompt, lang, Some(TITLE_MAX_TOKENS))
-            .await
-            .map_err(|e| {
-                e.replacen(
-                    "error.summarize.sidecar_failed",
-                    "error.title.sidecar_failed",
-                    1,
-                )
-            })?
+        run_local_llm(
+            &app,
+            &model_path,
+            &prompt,
+            lang,
+            Some(TITLE_MAX_TOKENS),
+            None,
+        )
+        .await
+        .map_err(|e| {
+            e.replacen(
+                "error.summarize.sidecar_failed",
+                "error.title.sidecar_failed",
+                1,
+            )
+        })?
     };
 
     let title = mojiroku_core::summarize::sanitize_title(&raw, lang)
@@ -485,9 +529,14 @@ fn push_line(buf: &mut Vec<u8>, line: &[u8]) {
 async fn run_sidecar_bounded(
     command: tauri_plugin_shell::process::Command,
     timeout: std::time::Duration,
+    stop: Option<&SidecarStop<'_>>,
 ) -> Result<SidecarOutput, String> {
     use tauri_plugin_shell::process::CommandEvent;
 
+    let _running = RunningFlag(stop.map(|s| s.running));
+    if let Some(s) = stop {
+        s.running.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     let (mut events, child) = command.spawn().map_err(|e| e.to_string())?;
     let mut child = crate::live_translation::ChildGuard(Some(child));
     let mut output = SidecarOutput {
@@ -496,13 +545,22 @@ async fn run_sidecar_bounded(
         stderr: Vec::new(),
     };
     let mut timed_out = false;
+    let mut stopped = false;
     let deadline = tokio::time::sleep(timeout);
     tokio::pin!(deadline);
+    let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
     loop {
         tokio::select! {
             _ = &mut deadline, if !timed_out => {
                 timed_out = true;
                 child.kill();
+            }
+            // Stop: kill, then keep reading until the process has exited.
+            _ = poll.tick(), if stop.is_some() && !stopped => {
+                if stop.is_some_and(|s| s.ticket.is_cancelled()) {
+                    stopped = true;
+                    child.kill();
+                }
             }
             event = events.recv() => match event {
                 Some(CommandEvent::Stdout(line)) => push_line(&mut output.stdout, &line),
@@ -516,6 +574,9 @@ async fn run_sidecar_bounded(
                 None => break,
             },
         }
+    }
+    if stopped {
+        return Err(SUMMARIZE_CANCELLED.into());
     }
     if timed_out {
         return Err(format!(
@@ -534,6 +595,7 @@ pub(crate) async fn run_local_llm(
     prompt: &str,
     lang: mojiroku_core::lang::Lang,
     max_tokens: Option<u32>,
+    stop: Option<&SidecarStop<'_>>,
 ) -> Result<String, String> {
     use tauri_plugin_shell::ShellExt;
 
@@ -569,7 +631,7 @@ pub(crate) async fn run_local_llm(
         .sidecar("mojiroku-llm")
         .map_err(|e| e.to_string())?
         .args(args);
-    let output = run_sidecar_bounded(command, LOCAL_LLM_TIMEOUT).await?;
+    let output = run_sidecar_bounded(command, LOCAL_LLM_TIMEOUT, stop).await?;
     drop(prompt_file);
     if output.code != Some(0) {
         return Err(format!(
@@ -662,6 +724,7 @@ mod tests {
                 .command("/bin/sh")
                 .args(["-c", "printf 'a\\nb'; printf err >&2; exit 3"]),
             Duration::from_secs(3),
+            None,
         )
         .await
         .unwrap();
@@ -673,6 +736,7 @@ mod tests {
         let result = run_sidecar_bounded(
             app.shell().command("/bin/sh").args(["-c", "exec sleep 30"]),
             Duration::from_millis(20),
+            None,
         )
         .await;
         assert_eq!(
@@ -680,5 +744,30 @@ mod tests {
             Some("error.summarize.sidecar_failed: error.summarize.timeout")
         );
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Stop (Issue #223): the sidecar is killed, and the call returns only after it has exited,
+    /// with the running flag cleared.
+    #[tokio::test]
+    async fn stopped_sidecar_is_killed_and_waited_for() {
+        let app = test_app();
+        let registry = mojiroku_core::cancel::Registry::default();
+        let ticket = registry.begin("rec");
+        let running = std::sync::atomic::AtomicBool::new(false);
+        let stop = SidecarStop {
+            ticket: &ticket,
+            running: &running,
+        };
+        assert!(registry.cancel("rec"));
+        let started = Instant::now();
+        let result = run_sidecar_bounded(
+            app.shell().command("/bin/sh").args(["-c", "exec sleep 30"]),
+            Duration::from_secs(60),
+            Some(&stop),
+        )
+        .await;
+        assert_eq!(result.err().as_deref(), Some(SUMMARIZE_CANCELLED));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(!running.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

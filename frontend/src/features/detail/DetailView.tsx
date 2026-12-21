@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight } from "@/lib/inflightSummaries";
+import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
@@ -240,10 +240,14 @@ export function DetailView({ id }: { id: string }) {
   useEffect(() => {
     alive.current = true;
     const close = markDetailOpen(id);
+    // onCreated only calls setDetail, so the closure from this render stays correct.
+    const stopRestored = onSummaryRestored(id, (summary) => onCreated(summary));
     return () => {
       alive.current = false;
       close();
+      stopRestored();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   // 別の録音の生成の進捗（後から積んだ順番待ちなど）は映さない。
   useSummarizeProgress((p) => {
@@ -348,12 +352,13 @@ export function DetailView({ id }: { id: string }) {
     );
   };
 
-  // 作り直しを元に戻す。この画面を離れていたら、次に開いたときに DB から読み直される。
+  // 作り直しを元に戻す。いま開いている詳細画面（作り直しを始めた後に開き直した画面も）へ前の版を
+  // 映す。開いていなければ、次に開いたときに DB から読み直される。
   const undoRedo = async (forId: string, templateId: string, label: string) => {
     try {
       const previous = await restorePreviousSummary(forId, templateId);
       if (!previous) return;
-      if (alive.current) onCreated(previous);
+      summaryRestored(forId, previous);
       toast(t.detail.page.undone(label), "success");
     } catch (e) {
       toast(translateError(e, t), "error");
