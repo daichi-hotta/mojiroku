@@ -19,7 +19,7 @@ IP アドレスや識別子は持たない。データは 3 か月で消える�
    scripts/usage-stats.sh 30 --bots
    ```
 
-   出力は TSV（`day` `event` `version` `count`）。
+   出力は TSV（`day` `event` `version` `count`）。`day` は日本時間の日付。
 
 ## イベントの意味
 

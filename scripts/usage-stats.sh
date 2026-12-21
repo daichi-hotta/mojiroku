@@ -10,7 +10,7 @@
 # Bitwarden Secrets Manager に MOJIROKU_CF_ANALYTICS_TOKEN として置く。読み方は
 # docs/operations/usage-numbers.md。
 #
-# 出力は TSV: day, event, version, count。数は「回数」で人数ではない（ADR-0055）。
+# 出力は TSV: day（日本時間の日付）, event, version, count。数は「回数」で人数ではない（ADR-0055）。
 set -euo pipefail
 
 days="${1:-30}"
@@ -33,7 +33,7 @@ if [[ -z "$bots" ]]; then
   filter="AND blob5 = '0'"
 fi
 
-sql="SELECT toDate(timestamp) AS day, blob1 AS event, blob2 AS version, SUM(_sample_interval) AS count
+sql="SELECT formatDateTime(timestamp, '%Y-%m-%d', 'Asia/Tokyo') AS day, blob1 AS event, blob2 AS version, SUM(_sample_interval) AS count
 FROM mojiroku_usage
 WHERE timestamp > NOW() - INTERVAL '${days}' DAY ${filter}
 GROUP BY day, event, version
