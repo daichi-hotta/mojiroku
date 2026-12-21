@@ -97,6 +97,10 @@ fn audio_exports(rec_dir: &Path, id: &str) -> AudioExports {
 
 #[tauri::command]
 pub(crate) fn recording_audio_exports(app: AppHandle, id: String) -> Result<AudioExports, String> {
+    // The id becomes part of a path: refuse anything but a recording UUID (as delete_recording).
+    if !super::history::is_recording_id(&id) {
+        return Err("error.recording.not_found".into());
+    }
     let rec_dir = resolve_recordings_dir(&app)?;
     Ok(audio_exports(&rec_dir, &id))
 }
@@ -113,6 +117,9 @@ pub(crate) fn export_recording_audio(
     default_name: String,
 ) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
+    if !super::history::is_recording_id(&id) {
+        return Err("error.recording.not_found".into());
+    }
     let rec_dir = resolve_recordings_dir(&app)?;
     if !audio_exports(&rec_dir, &id)
         .kinds
