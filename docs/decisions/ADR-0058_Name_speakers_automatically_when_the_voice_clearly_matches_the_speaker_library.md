@@ -33,7 +33,10 @@ That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not match
   sets that person's name as the display name, in one transaction, only when all hold:
   - cosine ≥ **τ = 0.75** (`AUTO_NAME_MIN_COSINE`) and margin to the runner-up ≥ **0.15**
     (`AUTO_NAME_MIN_MARGIN`). With one person in the library there is no runner-up, and only τ applies.
-  - the speaker is above the enrol gate, has no display name, and is not linked yet.
+  - the speaker is above the enrol gate, is not linked yet, and has no display name or
+    already has that person's own name. A redo carries display names forward but drops
+    library links (ADR-0018), so an automatically named speaker comes back with the name and
+    no link; linking it again keeps the voice in the person's voiceprint and keeps the undo.
   - the speaker is not the meeting's own mic speaker (`self`).
   - the person is not already linked to another speaker of the recording, and no other
     speaker of the recording also clears the bar for that person. One person is one voice:

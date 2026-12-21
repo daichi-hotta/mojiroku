@@ -705,6 +705,30 @@ mod tests {
     }
 
     #[test]
+    fn auto_name_relinks_a_name_carried_over_by_a_redo() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("A"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_recording(&rec("B"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_speaker_embeddings("A", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.save_speaker_embeddings("B", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.add_library_speaker("P1", "Daichi").unwrap();
+        s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        // What a redo leaves behind: the carried name, but no library link.
+        s.rename_speaker("B", "S1", Some("Daichi")).unwrap();
+
+        let named = s.auto_name_speakers("B").unwrap();
+        assert_eq!(named.len(), 1);
+        let sug = s.identify_speakers("B").unwrap();
+        assert_eq!(sug[0].linked_library_id.as_deref(), Some("P1"));
+        let d = s.get_recording_detail("B").unwrap().unwrap();
+        assert_eq!(d.speakers[0].display_name.as_deref(), Some("Daichi"));
+    }
+
+    #[test]
     fn speaker_library_counts_recordings_not_speakers() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("A"), &transcript(), &[]).unwrap();

@@ -140,18 +140,17 @@ impl SqliteStore {
         let suggestions = self.identify_speakers(recording_id)?;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let named: HashMap<String, bool> = {
-            let mut stmt = tx.prepare(
-                "SELECT speaker_id, display_name IS NOT NULL FROM speakers WHERE recording_id = ?1",
-            )?;
+        let names: HashMap<String, Option<String>> = {
+            let mut stmt = tx
+                .prepare("SELECT speaker_id, display_name FROM speakers WHERE recording_id = ?1")?;
             let rows = stmt
                 .query_map(params![recording_id], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             rows.into_iter().collect()
         };
-        let picks = pick_auto_names(&suggestions, |sid| named.get(sid).copied());
+        let picks = pick_auto_names(&suggestions, |sid| names.get(sid).cloned());
         for pick in &picks {
             tx.execute(
                 "INSERT OR REPLACE INTO speaker_matches
@@ -292,15 +291,20 @@ impl SqliteStore {
     }
 }
 
-/// Which suggestions are safe to apply without asking (ADR-0058). `named(speaker_id)` says
-/// whether the speaker already has a display name (`None` = no such speaker row).
+/// Which suggestions are safe to apply without asking (ADR-0058). `display_name(speaker_id)`
+/// gives the speaker's current name (`None` = no such speaker row, `Some(None)` = unnamed).
+///
+/// A speaker that already carries the matched person's own name is linked again: a redo of
+/// speaker separation carries names forward but drops library links, and the link is what
+/// keeps the voice in that person's voiceprint and offers 「この人ではない」. Any other name
+/// is the user's and is left alone.
 ///
 /// A person already linked to another speaker of this recording is not used again, and when
 /// two speakers clear the bar for the same person, neither is named: one person is one voice,
 /// so one of the two matches is wrong and the voiceprints cannot say which.
 pub(crate) fn pick_auto_names(
     suggestions: &[SpeakerMatchSuggestion],
-    named: impl Fn(&str) -> Option<bool>,
+    display_name: impl Fn(&str) -> Option<Option<String>>,
 ) -> Vec<AutoNamedSpeaker> {
     let taken: std::collections::HashSet<&str> = suggestions
         .iter()
@@ -310,8 +314,11 @@ pub(crate) fn pick_auto_names(
         .iter()
         .filter(|s| s.speaker_id != crate::merge::SELF_SPEAKER_ID)
         .filter(|s| s.linked_library_id.is_none() && !s.below_enroll_gate)
-        .filter(|s| named(&s.speaker_id) == Some(false))
         .filter_map(|s| {
+            let current = display_name(&s.speaker_id)?;
+            if current.is_some() && current != s.top_name {
+                return None;
+            }
             let confidence = s.confidence?;
             let clear = confidence >= AUTO_NAME_MIN_COSINE
                 && s.margin.is_none_or(|m| m >= AUTO_NAME_MIN_MARGIN);
@@ -367,7 +374,7 @@ mod tests {
             // A library with one person has no runner-up, so there is no margin to check.
             sug("S4", "P4", 0.76, None),
         ];
-        assert_eq!(ids(&pick_auto_names(&list, |_| Some(false))), ["S1", "S4"]);
+        assert_eq!(ids(&pick_auto_names(&list, |_| Some(None))), ["S1", "S4"]);
     }
 
     #[test]
@@ -385,9 +392,23 @@ mod tests {
             sug("S7", "P7", 0.9, Some(0.5)),
         ];
         let named = |id: &str| match id {
-            "S6" => Some(true),
+            "S6" => Some(Some("Someone else".to_string())),
             "S7" => None,
-            _ => Some(false),
+            _ => Some(None),
+        };
+        assert_eq!(ids(&pick_auto_names(&list, named)), ["S1"]);
+    }
+
+    #[test]
+    fn pick_relinks_a_speaker_carrying_the_persons_own_name() {
+        // After a redo the name 「P1 name」 was carried forward but the link was dropped.
+        let list = vec![
+            sug("S1", "P1", 0.9, Some(0.5)),
+            sug("S2", "P2", 0.9, Some(0.5)),
+        ];
+        let named = |id: &str| match id {
+            "S1" => Some(Some("P1 name".to_string())),
+            _ => Some(Some("Renamed by the user".to_string())),
         };
         assert_eq!(ids(&pick_auto_names(&list, named)), ["S1"]);
     }
@@ -405,6 +426,6 @@ mod tests {
             sug("S4", "P3", 0.8, Some(0.5)),
             sug("S5", "P5", 0.9, Some(0.5)),
         ];
-        assert_eq!(ids(&pick_auto_names(&list, |_| Some(false))), ["S5"]);
+        assert_eq!(ids(&pick_auto_names(&list, |_| Some(None))), ["S5"]);
     }
 }
