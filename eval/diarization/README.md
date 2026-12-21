@@ -14,18 +14,18 @@
 （GT の話者は A / B / C のまま）。作者の手元では次の手順で同じ音声を再取得できる。
 
 1. mojiroku の履歴 DB（`~/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db`）の
-   `recordings` テーブルから、**録音 ID `f5a6cb30-8bec-4f91-ab3f-03a4a696a764`** を引く。
-   `duration_ms` は `3209640`（≒ 53分30秒）。ID のほうが確実な鍵なのでそちらで引く。
+   `recordings` テーブルから、作者の手元にある評価用の録音を **録音 ID** で引く
+   （ID は repo に書かず、作者の運用メモにある）。
 
    ```bash
    sqlite3 "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db" \
-     "SELECT id, duration_ms FROM recordings WHERE id LIKE 'f5a6cb30%';"
+     "SELECT id, duration_ms FROM recordings WHERE id = '<recording-id>';"
    ```
 2. その `.wav` の **3:00〜13:00 の 600 秒**を 16kHz mono に切り出す（GT の時刻はこの抜粋の相対秒）。
 
 ```bash
 mkdir -p /tmp/purity-ab && cd /tmp/purity-ab
-SRC="$HOME/Library/Application Support/com.daichi0812.mojiroku/recordings/f5a6cb30-8bec-4f91-ab3f-03a4a696a764.wav"
+SRC="$HOME/Library/Application Support/com.daichi0812.mojiroku/recordings/<recording-id>.wav"
 ffmpeg -y -ss 180 -t 600 -i "$SRC" -ac 1 -ar 16000 jp_3to13.wav -loglevel error
 ```
 

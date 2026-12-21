@@ -34,7 +34,7 @@ claude.ai カスタムコネクタ
 mcp.mojiroku.com（Cloudflare Worker = OAuth ゲートウェイ）   ← workers/mcp-gateway/
   │  トークン検証 → ORIGIN_TOKEN(Bearer) に差し替えてプロキシ
   ▼
-mcp-origin.mojiroku.com（Cloudflare Tunnel / cloudflared）
+<origin-host>（Cloudflare Tunnel / cloudflared）
   │  127.0.0.1:8970 へ転送（LAN にもインターネットにも直接は出さない）
   ▼
 mojiroku-mcp --http 8970（ローカル・Bearer 検証・読み取り専用 DB）  ← ADR-0010 のバイナリ
@@ -51,7 +51,7 @@ mojiroku-mcp --http 8970（ローカル・Bearer 検証・読み取り専用 DB�
   **32 文字未満は起動拒否の fail-closed**（認証なしで議事録が公開される事故を構成ミスの段階で止める）。
   比較は**定数時間**（トークンを先頭から 1 文字ずつ確定されない）。失敗理由は区別せず一律 401。
 - **DNS rebinding 対策**: rmcp は Host ヘッダを検証し既定で loopback のみ許可。Tunnel 経由は
-  `Host: mcp-origin.mojiroku.com` で来るので `--allowed-host mcp-origin.mojiroku.com` で明示追加する。
+  `Host: <origin-host>` で来るので `--allowed-host <origin-host>` で明示追加する。
 - **未知引数はエラー終了**（タイポで意図せず stdio モードに落ち、HTTP を待つ launchd がハングする
   事故を防ぐ）。
 
@@ -88,18 +88,18 @@ claude.ai が要求する OAuth 2.1 の口（`/authorize` `/token` `/register`(D
 
 ### 3. Cloudflare Tunnel（`cloudflared`）で origin を公開
 
-`mcp-origin.mojiroku.com` を `cloudflared` で `127.0.0.1:8970` に向ける。ポート開放も固定 IP も
+`<origin-host>` を `cloudflared` で `127.0.0.1:8970` に向ける。ポート開放も固定 IP も
 不要で **$0**。Tunnel より先（Mac 側）は `mojiroku-mcp` 自身の Bearer 検証が守る（多層防御）。
 
 origin のホスト名は公開 DNS にあり、そのままでは誰でも `ORIGIN_TOKEN` の推測を試せる。
-Cloudflare Access のアプリを `mcp-origin.mojiroku.com` に張り、サービストークンだけを通すポリシーに
+Cloudflare Access のアプリを `<origin-host>` に張り、サービストークンだけを通すポリシーに
 すると、ゲートウェイ以外は Tunnel に届く前に落ちる。ゲートウェイは `CF_ACCESS_CLIENT_ID` /
 `CF_ACCESS_CLIENT_SECRET` がそろっているときだけ `CF-Access-Client-Id` / `CF-Access-Client-Secret`
-を付けて転送する（Access の設定はダッシュボード側の個人環境の構成）。
+を付けて転送する（Access の設定は Cloudflare のダッシュボードで行い、repo には含めない）。
 
 ### 4. ローカル常駐は launchd
 
-`mojiroku-mcp --http 8970 --allowed-host mcp-origin.mojiroku.com` を launchd で常駐
+`mojiroku-mcp --http 8970 --allowed-host <origin-host>` を launchd で常駐
 （`RunAtLoad`）。`MOJIROKU_MCP_TOKEN` は plist の `EnvironmentVariables` で渡す。`cloudflared` も
 同様に launchd 常駐。**アプリ本体の起動有無に関係なく動く**（履歴 DB は永続・WAL で並行読み取り可）。
 
@@ -117,16 +117,16 @@ claude.ai 側の資格情報が漏れても、それはゲートウェイで失�
   （アプリのバージョンバンプと Worker のデプロイは無関係）。
 - ゲートウェイのソースは repo にコミット済み（`node_modules` / `.wrangler` は gitignore）。
   **Worker とローカル（Mac）の常駐設定＝ launchd plist・`cloudflared` 設定・各 secret は個人環境の
-  構成**で、repo には含めない（手順は [mcp.md](../guides/mcp.md) のリモート節）。
+  構成**で、repo には含めない（手順も repo には置かない）。
 
 ## 検証
 
 - **配管（OAuth チェーン）**: 実プローブで確認済み — DCR `/register`→201、正規 client での
   `/authorize`→パスフレーズ同意画面が表示、`/mcp` は無トークンで 401、`/.well-known/oauth-authorization-server`→200。
-  `cloudflared`（tunnel `mojiroku-mcp`）常駐・ローカル `--http 8970` は launchd 起動でログ正常。
+  `cloudflared` の常駐とローカル `--http 8970` は launchd 起動でログ正常。
 - ✅ **claude.ai カスタムコネクタからのエンドツーエンド実疎通（2026-07-18 確認済み）**: claude.ai に
   カスタムコネクタ `https://mcp.mojiroku.com/mcp` を追加 → DCR → 同意画面でパスフレーズ入力で OAuth 承認 →
-  `list_recent_meetings` が実行され、ローカル Mac の議事録 DB から実データ（実会議 3 件）が返ることを確認。
+  `list_recent_meetings` が実行され、ローカル Mac の議事録 DB から実データが返ることを確認。
   全チェーン（claude.ai → ゲートウェイ → Tunnel → ローカル `--http` → 読み取り専用 DB）が実データで成立。
 
 ## 影響・制約
