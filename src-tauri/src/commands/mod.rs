@@ -8,6 +8,7 @@
 pub mod export;
 pub mod history;
 pub mod jobs;
+pub mod mcp;
 pub mod recording;
 pub mod settings;
 pub mod speaker;

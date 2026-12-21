@@ -42,7 +42,19 @@ echo "$(pwd)/target/release/mojiroku-mcp"
 （cmake / Xcode）と sherpa-onnx の prebuilt ライブラリ取得（初回は要ネット）が要る。
 **議事録を読むためだけに他のマシンでこれを揃えるのは重い**ので、同梱版を使うこと。
 
-## Claude Code に登録
+## Claude Desktop・Claude Code につなぐ
+
+アプリの **設定 › 連携 › Claude** から、どちらも数クリックでつなげる（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_keep_claude.ai_single-user.md)）。
+
+- **Claude Desktop**: 「連携する」を押すと、Claude Desktop の設定ファイルに同梱版の `mojiroku-mcp` が
+  登録される。Claude Desktop を再起動すると、ツール一覧に mojiroku の 3 ツールが現れる。「解除」で外れる。
+  ほかの MCP サーバーの設定はそのまま残る。
+- **Claude Code**: 表示されたコマンドを「コピー」してターミナルで 1 回実行する。登録後、`/mcp` で
+  サーバーが connected になり、3 ツールが見えれば成功。
+
+### 手で登録する場合
+
+Claude Code:
 
 ```bash
 # 既定 DB パスを使う場合（推奨）
@@ -53,11 +65,7 @@ claude mcp add mojiroku -- /Applications/mojiroku.app/Contents/MacOS/mojiroku-mc
   --db "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db"
 ```
 
-登録後、`/mcp` でサーバーが connected になり、3 ツールが見えれば成功。
-
-## Claude Desktop に登録
-
-設定ファイル `~/Library/Application Support/Claude/claude_desktop_config.json` に追記:
+Claude Desktop は `~/Library/Application Support/Claude/claude_desktop_config.json` に追記する:
 
 ```json
 {
@@ -70,7 +78,7 @@ claude mcp add mojiroku -- /Applications/mojiroku.app/Contents/MacOS/mojiroku-mc
 ```
 
 DB パスを明示するなら `"args": ["--db", "/Users/<you>/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db"]`
-を足す。保存して Claude Desktop を再起動すると、ツール一覧に mojiroku の 3 ツールが現れる。
+を足す（アプリの「連携し直す」は `args` を残す）。保存して Claude Desktop を再起動する。
 
 ## 使い方の例
 
@@ -92,6 +100,7 @@ claude.ai カスタムコネクタ
 ```
 
 > ⚠️ 単一ユーザー（自分専用）の構成です。同意はパスフレーズ 1 本で、多人数の ID 基盤は持ちません。
+> ほかの利用者向けに claude.ai からの接続を用意しない理由は [ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_keep_claude.ai_single-user.md)。
 > インターネットに口が開くので、下記のトークン・パスフレーズは他人に渡さないこと。
 
 ### 1. HTTP モードのトークンを用意

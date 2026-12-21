@@ -150,26 +150,36 @@ impl StoreSlot {
 
     /// 開いた接続を返す。失敗の理由は MCP クライアント（claude.ai など）にそのまま見せる。
     /// DB のパスはユーザー名を含むので載せない（ログには main が出す）。
+    ///
+    /// 開いた後も呼び出しのたびにスキーマを確かめる。手元ビルドのように実行ファイルが置き換わらない
+    /// 常駐プロセスでも、アプリが DB を新しいスキーマへ進めた時点で理由を返せるように。
     fn get(&self) -> Result<Arc<SqliteStore>, ErrorData> {
         let mut slot = self.store.lock().expect("store slot poisoned");
         if let Some(store) = slot.as_ref() {
-            return Ok(store.clone());
+            match store.ensure_supported_schema() {
+                Ok(()) => return Ok(store.clone()),
+                Err(e) => {
+                    *slot = None;
+                    return Err(open_failed(e));
+                }
+            }
         }
-        let store = SqliteStore::open_readonly(&self.path).map_err(|e| {
-            ErrorData::internal_error(
-                format!(
-                    "mojiroku-mcp could not open the meeting database: {e}. If the mojiroku app \
-                     was updated, run the mojiroku-mcp bundled with it \
-                     (/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp), which always \
-                     matches the app's database."
-                ),
-                None,
-            )
-        })?;
-        let store = Arc::new(store);
+        let store = Arc::new(SqliteStore::open_readonly(&self.path).map_err(open_failed)?);
         *slot = Some(store.clone());
         Ok(store)
     }
+}
+
+fn open_failed(e: mojiroku_core::CoreError) -> ErrorData {
+    ErrorData::internal_error(
+        format!(
+            "mojiroku-mcp could not open the meeting database: {e}. If the mojiroku app was \
+             updated, run the mojiroku-mcp bundled with it \
+             (/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp), which always matches the \
+             app's database."
+        ),
+        None,
+    )
 }
 
 #[derive(Clone)]

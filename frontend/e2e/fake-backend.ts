@@ -93,7 +93,7 @@ function seed() {
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   const secrets = new Set<string>();
-  return { recordings, settings, library, secrets, jobs: [] as Job[], seq: 0 };
+  return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
 
 // The translation model is optional. It is missing by default, so the meeting panel offers
@@ -365,6 +365,19 @@ export function createHandlers(): Record<string, Handler> {
     export_to_slack: () => null,
     list_calendar_events: () => CALENDAR,
     oauth_connect: () => null,
+    // Claude (MCP, Issue #199)
+    claude_mcp_status: () => ({
+      desktop: db.claudeDesktop ? "connected" : "not_connected",
+      command: "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+    }),
+    connect_claude_desktop: () => {
+      db.claudeDesktop = true;
+      return null;
+    },
+    disconnect_claude_desktop: () => {
+      db.claudeDesktop = false;
+      return null;
+    },
     // Plugins called through IPC by @tauri-apps/plugin-* packages
     "plugin:app|version": () => "0.7.1",
     "plugin:dialog|open": () => "/Users/test/Lecture.m4a",

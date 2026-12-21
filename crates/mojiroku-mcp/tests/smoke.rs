@@ -252,8 +252,9 @@ fn spawn_http(
     allowed_host: &str,
     envs: &[(&str, &str)],
 ) -> (ChildGuard, String) {
-    let mut child = ChildGuard(
-        Command::new(bin)
+    let mut attempts = 0;
+    let mut child = loop {
+        let spawned = Command::new(bin)
             .arg("--db")
             .arg(db)
             .args(["--http", "0", "--allowed-host", allowed_host])
@@ -262,9 +263,18 @@ fn spawn_http(
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn mojiroku-mcp --http"),
-    );
+            .spawn();
+        match spawned {
+            Ok(child) => break ChildGuard(child),
+            // 直前にコピーした実行ファイルは、並行するテストが fork した子にまだ書き込み用の
+            // 記述子を握られていることがあり、exec が ETXTBSY（Linux の 26）で失敗する。少し待てば消える。
+            Err(e) if e.raw_os_error() == Some(26) && attempts < 50 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => panic!("spawn mojiroku-mcp --http: {e}"),
+        }
+    };
     let stderr = line_reader(child.0.stderr.take().unwrap());
     let url = loop {
         let line = stderr.recv_timeout(TIMEOUT).expect("server did not start");
@@ -373,10 +383,22 @@ fn user_version(db: &Path) -> i64 {
 /// DB 側が読める版に戻れば、再起動なしで次の呼び出しから使える（Issue #198）。
 #[test]
 fn http_explains_a_newer_database_and_recovers() {
+    check_newer_database(true);
+}
+
+/// 一度開けた後でアプリが DB を進めた場合も、同じ理由を返す（古いコードで新しいスキーマを読まない）。
+#[test]
+fn http_explains_a_database_that_moved_on_while_running() {
+    check_newer_database(false);
+}
+
+fn check_newer_database(newer_at_start: bool) {
     let dir = tempfile::tempdir().unwrap();
     let db = fixture_db(dir.path());
     let supported = user_version(&db);
-    set_user_version(&db, supported + 1);
+    if newer_at_start {
+        set_user_version(&db, supported + 1);
+    }
 
     let host = "mcp-origin.example.com";
     let (_child, url) = spawn_http(Path::new(BIN), &db, host, &[]);
@@ -391,6 +413,13 @@ fn http_explains_a_newer_database_and_recovers() {
         assert_eq!(status, 200, "{body}");
         rpc_body(&body, id)
     };
+
+    if !newer_at_start {
+        // 開けて使えた後で、アプリが DB を進める。
+        let recent = tool_json(&list(10));
+        assert_eq!(recent[0]["recording_id"], REC_ID, "{recent}");
+        set_user_version(&db, supported + 1);
+    }
 
     let failed = list(2);
     let message = failed["error"]["message"].as_str().unwrap_or_default();
