@@ -54,8 +54,15 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             _ => {}
         });
 
-    // トレイアイコンはアプリの既定ウィンドウアイコンを流用（macOS メニューバー向けの
-    // テンプレート化は後続で調整）。アイコンが無ければアイコンなしで作る。
+    // macOS のメニューバーは白黒のテンプレート画像にする。macOS が明るさに合わせて色を
+    // 付け替えるので、ほかのアイコンと同じ見え方になる。88px は 22pt（メニューバーの上限）に
+    // 縮んで描かれ、マークは約15pt になる。元の形は design/icon/mojiroku-tray-template.svg。
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_templated(tauri::include_image!("icons/tray-template.png"));
+    }
+    // ほかの OS はアプリの既定ウィンドウアイコンを流用する。無ければアイコンなしで作る。
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
