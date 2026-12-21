@@ -63,9 +63,9 @@ pub struct ModelUse<'a> {
     pub job_transcription_models: Vec<&'a str>,
     /// A meeting is recording, so live translation may start.
     pub meeting_active: bool,
-    /// `requested_local_summary_model()` captured by every summary that is waiting or running.
-    /// A summary keeps the choice it started with, so a later switch in Settings must not free it.
-    pub pending_summary_models: Vec<Option<&'a str>>,
+    /// Model files held by summaries and titles that are waiting or running. They keep the
+    /// model they started with, so a later switch in Settings must not free it.
+    pub reserved_models: Vec<&'a str>,
 }
 
 /// Every catalog file this module knows, with its kind.
@@ -125,8 +125,10 @@ pub fn models_in_use(use_: &ModelUse<'_>, models_dir: &Path) -> BTreeSet<&'stati
     if let Some(m) = cached_summary_model(use_.summary_model, use_.total_memory_bytes, models_dir) {
         in_use.insert(m.file);
     }
-    for choice in &use_.pending_summary_models {
-        in_use.insert(select_summary_model_with(*choice, use_.total_memory_bytes, models_dir).file);
+    for reserved in &use_.reserved_models {
+        if let Some((file, _)) = catalog().into_iter().find(|(f, _)| f == reserved) {
+            in_use.insert(file);
+        }
     }
     if use_.meeting_active {
         in_use.insert(TRANSLATION_MODEL_FILE);
@@ -287,12 +289,12 @@ mod tests {
         let waiting = ModelUse {
             summary_model: Some(DEFAULT_SUMMARY_MODEL),
             total_memory_bytes: Some(16 * GIB),
-            pending_summary_models: vec![Some(NINE_B)],
+            reserved_models: vec![NINE_B],
             ..Default::default()
         };
         assert!(models_in_use(&waiting, &dir.0).contains(NINE_B));
         let done = ModelUse {
-            pending_summary_models: vec![],
+            reserved_models: vec![],
             ..waiting
         };
         assert!(!models_in_use(&done, &dir.0).contains(NINE_B));

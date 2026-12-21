@@ -125,39 +125,40 @@ pub(crate) fn list_model_downloads(app: AppHandle) -> Result<Vec<DownloadSnapsho
         .collect())
 }
 
-/// Summary model choices of the local summaries that are waiting or running (Issue #225).
-/// `summarize` reads Settings before it waits for the heavy-job slot, so its model must stay
-/// on disk even if Settings switch to another model meanwhile.
+/// Model files that local summaries and titles are waiting for or running with (Issue #225).
+/// Both pick their model before they wait for the heavy-job slot, so that file must stay on
+/// disk even if Settings switch to another model meanwhile.
 #[derive(Default)]
-pub(crate) struct SummaryReservations(Arc<Mutex<Vec<Option<String>>>>);
+pub(crate) struct ModelReservations(Arc<Mutex<Vec<String>>>);
 
-/// Holds one summary's model choice until the summary ends (dropped on every return path).
-pub(crate) struct SummaryReservation {
-    list: Arc<Mutex<Vec<Option<String>>>>,
-    choice: Option<String>,
+/// Holds one model file until the summary or title ends (dropped on every return path).
+pub(crate) struct ModelReservation {
+    list: Arc<Mutex<Vec<String>>>,
+    file: String,
 }
 
-impl SummaryReservations {
-    pub(crate) fn reserve(&self, choice: Option<String>) -> SummaryReservation {
+impl ModelReservations {
+    pub(crate) fn reserve(&self, file: impl Into<String>) -> ModelReservation {
+        let file = file.into();
         self.0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push(choice.clone());
-        SummaryReservation {
+            .push(file.clone());
+        ModelReservation {
             list: Arc::clone(&self.0),
-            choice,
+            file,
         }
     }
 
-    fn choices(&self) -> Vec<Option<String>> {
+    fn files(&self) -> Vec<String> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
-impl Drop for SummaryReservation {
+impl Drop for ModelReservation {
     fn drop(&mut self) {
         let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(i) = list.iter().position(|c| *c == self.choice) {
+        if let Some(i) = list.iter().position(|f| *f == self.file) {
             list.swap_remove(i);
         }
     }
@@ -175,7 +176,7 @@ fn models_in_use(
         .map_err(|e| e.to_string())?;
     let meeting_active =
         crate::live_stt::session_id(&app.state::<crate::live_stt::LiveSttState>()).is_some();
-    let pending_summaries = app.state::<SummaryReservations>().choices();
+    let reserved = app.state::<ModelReservations>().files();
     let model_use = models::ModelUse {
         transcription_model: &cfg.transcription_model,
         summary_model: cfg.requested_local_summary_model(),
@@ -185,7 +186,7 @@ fn models_in_use(
             .map(|job| job.params.transcription_model.as_str())
             .collect(),
         meeting_active,
-        pending_summary_models: pending_summaries.iter().map(Option::as_deref).collect(),
+        reserved_models: reserved.iter().map(String::as_str).collect(),
     };
     Ok(models::models_in_use(&model_use, directory))
 }
