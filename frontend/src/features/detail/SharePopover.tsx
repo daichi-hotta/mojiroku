@@ -124,9 +124,12 @@ export function SharePopover({
     notion: null,
     slack: null,
   });
-  // 書き出せる音声（null = 読み込み中か読めなかった。そのときは行を出さない）。開くたびに読み直す。
-  const [audio, setAudio] = useState<AudioExports | null>(null);
+  // 書き出せる音声（null = 読み込み中、"error" = 読めなかった）。開くたびに読み直す。
+  const [audio, setAudio] = useState<AudioExports | null | "error">(null);
+  // 音声の書き出し中フラグ（長いミックスの最中の二度押しを無視する）。
+  const audioExporting = useRef(false);
   const loadLinks = async () => {
+    setAudio(null);
     const [n, sl, au] = await Promise.allSettled([
       hasSecret(NOTION_TOKEN_KEY),
       hasSecret(SLACK_WEBHOOK_KEY),
@@ -136,7 +139,7 @@ export function SharePopover({
       notion: n.status === "fulfilled" ? n.value : null,
       slack: sl.status === "fulfilled" ? sl.value : null,
     });
-    setAudio(au.status === "fulfilled" ? au.value : null);
+    setAudio(au.status === "fulfilled" ? au.value : "error");
   };
   const audioLabel: Record<AudioExportKind, string> = {
     recording: t.detail.share.audioRecording,
@@ -146,6 +149,8 @@ export function SharePopover({
   };
 
   const doExportAudio = async (close: () => void, kind: AudioExportKind) => {
+    if (audioExporting.current) return;
+    audioExporting.current = true;
     try {
       const suffix = kind === "mic" || kind === "system" ? `-${kind}` : "";
       const saved = await exportRecordingAudio(
@@ -157,6 +162,7 @@ export function SharePopover({
     } catch (e) {
       toast(t.detail.share.exportFailed(translateError(e, t)), "error");
     } finally {
+      audioExporting.current = false;
       close();
     }
   };
@@ -244,22 +250,22 @@ export function SharePopover({
     }
   };
 
-  const audioRows = (close: () => void) => (
-    <>
-      {audio?.kinds.map((kind) => (
-        <Row key={kind} label={audioLabel[kind]} hint=".wav" onClick={() => doExportAudio(close, kind)} />
-      ))}
-      {audio && audio.kinds.length === 0 && (
-        <Row
-          label={t.detail.share.audioRecording}
-          hint=".wav"
-          disabled
-          title={audio.notWav ? t.detail.share.audioNotWav : t.detail.share.audioMissing}
-          onClick={() => {}}
-        />
-      )}
-    </>
-  );
+  const audioRows = (close: () => void) => {
+    if (audio === null || audio === "error" || audio.kinds.length === 0) {
+      const reason =
+        audio === null
+          ? t.detail.share.audioLoading
+          : audio === "error"
+            ? t.detail.share.audioLookupFailed
+            : audio.notWav
+              ? t.detail.share.audioNotWav
+              : t.detail.share.audioMissing;
+      return <Row label={t.detail.share.audioRecording} hint=".wav" sub={reason} disabled onClick={() => {}} />;
+    }
+    return audio.kinds.map((kind) => (
+      <Row key={kind} label={audioLabel[kind]} hint=".wav" onClick={() => doExportAudio(close, kind)} />
+    ));
+  };
   // 文字起こしも要約もまだない録音は、音声の書き出しだけを出す。
   const textlessMenu = (close: () => void) => (
     <div role="menu" aria-label={t.detail.share.secExport}>

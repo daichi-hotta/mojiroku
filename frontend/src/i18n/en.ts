@@ -457,6 +457,8 @@ const en: Dict = {
       audioSystem: "Audio (other side)",
       audioMissing: "This recording's audio file was not kept",
       audioNotWav: "This recording's audio is not a WAV file, so it can't be exported here",
+      audioLoading: "Checking…",
+      audioLookupFailed: "Couldn't check the audio files",
       exported: "Exported",
       exportFailed: (e: string) => `Export failed: ${e}`,
       pdfFailed: (e: string) => `Couldn't open the PDF: ${e}`,

@@ -190,11 +190,12 @@ fn write_export(
             return Err("error.recording.export_into_recordings".into());
         }
     }
-    let name = dest
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| "error.recording.audio_write".to_string())?;
-    let tmp = dest.with_file_name(format!(".{name}.mojiroku-export"));
+    if dest.file_name().is_none() {
+        return Err("error.recording.audio_write".into());
+    }
+    // Short and unique: a long chosen name plus a suffix could pass the 255-byte limit, and
+    // two exports to the same place must not share a temp file.
+    let tmp = dest.with_file_name(format!(".mojiroku-export-{}.tmp", uuid::Uuid::new_v4()));
     let result = write(&tmp).and_then(|()| {
         std::fs::rename(&tmp, dest).map_err(|e| format!("error.recording.audio_write: {e}"))
     });
