@@ -322,6 +322,12 @@ export function DetailView({ id }: { id: string }) {
       // 読めないときはクラウド扱い（黙って送らない）。
     }
     startingSummary.current = false;
+    // やめる was pressed while the settings were read: nothing has started yet, so do not start.
+    if (stopBeforeStart.current) {
+      stopBeforeStart.current = false;
+      setGenerating(null);
+      return;
+    }
     if (engine !== "local") {
       setGenerating(null);
       openModal(templateId);
@@ -366,7 +372,11 @@ export function DetailView({ id }: { id: string }) {
   };
 
   // 作っている途中の議事録・要約をやめる（ローカルのとき。Issue #223）。
-  const stopSummary = () => void cancelSummarize(id).catch(() => {});
+  const stopBeforeStart = useRef(false);
+  const stopSummary = () => {
+    if (startingSummary.current) stopBeforeStart.current = true;
+    else void cancelSummarize(id).catch(() => {});
+  };
 
   // 作っている途中の生成を、この画面に映す（作り始めたときと、途中で戻ってきたとき）。
   const follow = (entry: InflightSummary) => {
