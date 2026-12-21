@@ -73,3 +73,15 @@ A failed write never changes the response.
 - The landing deploy token needs R2 permission for the binding, and `wrangler deploy` fails if the
   bucket is missing. The bucket was created on 2026-12-21.
 - GitHub Releases stay as release notes and the fallback.
+
+### Release upload (#213)
+
+`release.yml` uploads after notarization and before the GitHub draft: the two versioned files first
+(`If-None-Match: *`, size checked; a re-run passes only if the object's ETag equals the local MD5),
+then `latest.json`. The updater `url` becomes the versioned
+`https://mojiroku.com/releases/v{VERSION}/mojiroku-macos-aarch64.app.tar.gz`, so an update never
+fetches a file that does not match its signature. The credentials are an R2 API token for this bucket
+only (Object Read & Write), stored as `MOJIROKU_R2_ACCESS_KEY_ID` / `MOJIROKU_R2_SECRET_ACCESS_KEY` in
+the `signing` environment and in Bitwarden. Without them the release goes to GitHub only, unless
+`mojiroku.com` already serves from R2, in which case the release fails rather than leave R2's
+`latest.json` on an old version. Dry runs do not upload.

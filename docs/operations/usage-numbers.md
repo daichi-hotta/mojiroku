@@ -30,7 +30,7 @@ IP アドレスや識別子は持たない。データは 3 か月で消える�
 | `dmg_file` | R2 の `.dmg` が実際に取られた回数 | `download` の後に続く。差はリンク直打ちや途中で止まったもの |
 | `update_file` | R2 の `.app.tar.gz` が取られた回数 | アプリ内アップデートを実行した回数 |
 
-`version` が `deploy-check` の `update_check` は、`deploy-landing.yml` がデプロイ後に確かめたもの。
+`version` が `deploy-check` / `release-check` の `update_check` は、`deploy-landing.yml` と `release.yml` が確かめに来たもの。数えるときは除く。
 
 ## 注意
 
