@@ -39,6 +39,92 @@ pub(crate) fn recording_audio_src(app: AppHandle, id: String) -> Result<Option<S
     Ok(None)
 }
 
+/// Audio a recording can export as WAV (Issue #192), from the files that are still on disk.
+/// A meeting offers `mixed` (both tracks aligned by `mic_offset_ms`) plus each kept track;
+/// a mic recording (or an imported WAV) offers `recording` (`<id>.wav`). Empty = nothing kept.
+fn audio_export_kinds(rec_dir: &std::path::Path, id: &str) -> Vec<&'static str> {
+    let has = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav")).is_file();
+    let (mic, system) = (has("-mic"), has("-system"));
+    if mic || system {
+        let mut kinds = vec!["mixed"];
+        if mic {
+            kinds.push("mic");
+        }
+        if system {
+            kinds.push("system");
+        }
+        kinds
+    } else if has("") {
+        vec!["recording"]
+    } else {
+        Vec::new()
+    }
+}
+
+#[tauri::command]
+pub(crate) fn recording_audio_exports(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    let rec_dir = resolve_recordings_dir(&app)?;
+    Ok(audio_export_kinds(&rec_dir, &id)
+        .into_iter()
+        .map(String::from)
+        .collect())
+}
+
+/// Write a recording's audio to a WAV file the user picks (Issue #192). As with
+/// `export_text_file`, the save dialog opens on the Rust side, so the webview never names a
+/// path. `kind` is one of `recording_audio_exports`. Cancel = Ok(false).
+#[tauri::command(async)]
+pub(crate) fn export_recording_audio(
+    app: AppHandle,
+    store: State<'_, SqliteStore>,
+    id: String,
+    kind: String,
+    default_name: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let rec_dir = resolve_recordings_dir(&app)?;
+    if !audio_export_kinds(&rec_dir, &id).contains(&kind.as_str()) {
+        return Err("error.recording.audio_missing".into());
+    }
+    let offset = store
+        .get_mic_offset_ms(&id)
+        .map_err(|e| e.to_string())?
+        .unwrap_or(0);
+    let picked = app
+        .dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("WAV", &["wav"])
+        .blocking_save_file();
+    let Some(path) = picked else {
+        return Ok(false);
+    };
+    let dest = path.into_path().map_err(|e| e.to_string())?;
+    let track = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav"));
+    match kind.as_str() {
+        "mixed" => {
+            let (mic, system) = (track("-mic"), track("-system"));
+            crate::audio::mix::write_mixed_wav(
+                mic.is_file().then_some(mic.as_path()),
+                system.is_file().then_some(system.as_path()),
+                &dest,
+                48_000,
+                offset,
+            )?;
+        }
+        "mic" => copy_wav(&track("-mic"), &dest)?,
+        "system" => copy_wav(&track("-system"), &dest)?,
+        _ => copy_wav(&track(""), &dest)?,
+    }
+    Ok(true)
+}
+
+fn copy_wav(src: &std::path::Path, dest: &std::path::Path) -> Result<(), String> {
+    std::fs::copy(src, dest)
+        .map(|_| ())
+        .map_err(|e| format!("file write: {e}"))
+}
+
 /// マイク録音開始。PCM は spool WAV へ逐次書き出される（全量 RAM 蓄積をしない）。
 #[tauri::command]
 pub(crate) fn start_mic_recording(
@@ -401,4 +487,29 @@ pub(crate) async fn stop_meeting_recording(
         &translations,
         &captions,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::audio_export_kinds;
+
+    #[test]
+    fn audio_export_kinds_follow_the_files_on_disk() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let touch = |name: &str| std::fs::write(dir.join(name), b"").unwrap();
+        assert!(audio_export_kinds(&dir, "gone").is_empty());
+
+        touch("m.wav");
+        assert_eq!(audio_export_kinds(&dir, "m"), ["recording"]);
+
+        // A meeting: the combined playback <id>.wav is not offered; the mix is rebuilt.
+        touch("g.wav");
+        touch("g-mic.wav");
+        touch("g-system.wav");
+        assert_eq!(audio_export_kinds(&dir, "g"), ["mixed", "mic", "system"]);
+        touch("s-system.wav");
+        assert_eq!(audio_export_kinds(&dir, "s"), ["mixed", "system"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

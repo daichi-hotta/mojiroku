@@ -14,7 +14,15 @@ import {
   transcriptSrt,
   type AiProvider,
 } from "@/lib/share";
-import { exportTextFile, exportToNotion, exportToSlack, hasSecret } from "@/lib/tauri";
+import {
+  exportRecordingAudio,
+  exportTextFile,
+  exportToNotion,
+  exportToSlack,
+  hasSecret,
+  recordingAudioExports,
+  type AudioExportKind,
+} from "@/lib/tauri";
 import { printMeetingPdf } from "@/lib/print";
 import { findSummary } from "@/lib/templates";
 import { useApp, type ToastKind } from "@/lib/app";
@@ -103,12 +111,41 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
     notion: null,
     slack: null,
   });
+  // 書き出せる音声（開くたびに読み直す。読めなかったら音声なしとして扱う）。
+  const [audioKinds, setAudioKinds] = useState<AudioExportKind[]>([]);
   const loadLinks = async () => {
-    const [n, sl] = await Promise.allSettled([hasSecret(NOTION_TOKEN_KEY), hasSecret(SLACK_WEBHOOK_KEY)]);
+    const [n, sl, au] = await Promise.allSettled([
+      hasSecret(NOTION_TOKEN_KEY),
+      hasSecret(SLACK_WEBHOOK_KEY),
+      recordingAudioExports(detail.recording.id),
+    ]);
     setLinks({
       notion: n.status === "fulfilled" ? n.value : null,
       slack: sl.status === "fulfilled" ? sl.value : null,
     });
+    setAudioKinds(au.status === "fulfilled" ? au.value : []);
+  };
+  const audioLabel: Record<AudioExportKind, string> = {
+    recording: t.detail.share.audioRecording,
+    mixed: t.detail.share.audioMixed,
+    mic: t.detail.share.audioMic,
+    system: t.detail.share.audioSystem,
+  };
+
+  const doExportAudio = async (close: () => void, kind: AudioExportKind) => {
+    try {
+      const suffix = kind === "mic" || kind === "system" ? `-${kind}` : "";
+      const saved = await exportRecordingAudio(
+        detail.recording.id,
+        kind,
+        `${exportBaseName(detail)}${suffix}.wav`,
+      );
+      if (saved) toast(t.detail.share.exported, "success");
+    } catch (e) {
+      toast(t.detail.share.exportFailed(translateError(e, t)), "error");
+    } finally {
+      close();
+    }
   };
 
   const doCopy = async (
@@ -295,6 +332,23 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
                     close();
                   }}
                 />
+                {audioKinds.map((kind) => (
+                  <Row
+                    key={kind}
+                    label={audioLabel[kind]}
+                    hint=".wav"
+                    onClick={() => doExportAudio(close, kind)}
+                  />
+                ))}
+                {audioKinds.length === 0 && (
+                  <Row
+                    label={t.detail.share.audioRecording}
+                    hint=".wav"
+                    disabled
+                    title={t.detail.share.audioMissing}
+                    onClick={() => {}}
+                  />
+                )}
               </div>
             )}
           </div>

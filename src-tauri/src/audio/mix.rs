@@ -406,4 +406,43 @@ mod tests {
             let _ = std::fs::remove_file(&p);
         }
     }
+
+    /// The exported mix (Issue #192) stays within full scale where loud tracks overlap,
+    /// and its length covers the offset track to its end.
+    #[test]
+    fn write_mixed_wav_does_not_clip_overlapping_tracks() {
+        const RATE: u32 = 8_000;
+        let mic_wav = tmp("clip-mic.wav");
+        let sys_wav = tmp("clip-sys.wav");
+        let out_wav = tmp("clip-out.wav");
+        crate::commands::write_wav(&mic_wav, &vec![0.9; 800], RATE, 1).unwrap();
+        crate::commands::write_wav(&sys_wav, &vec![-0.9, 0.9].repeat(600), RATE, 1).unwrap();
+        write_mixed_wav(Some(&mic_wav), Some(&sys_wav), &out_wav, RATE, 100).unwrap();
+        let out: Vec<i16> = hound::WavReader::open(&out_wav)
+            .unwrap()
+            .samples::<i16>()
+            .map(|s| s.unwrap())
+            .collect();
+        assert_eq!(
+            out.len(),
+            1600,
+            "100 ms lead + 800 mic frames outlast 1200 system frames"
+        );
+        assert!(
+            out[10].abs() > 29_000,
+            "system only before the mic starts: {}",
+            out[10]
+        );
+        // 0.9 + 0.9 where the tracks overlap is clamped to full scale, not wrapped around.
+        assert!(out[801] > 32_000, "clamped: {}", out[801]);
+        assert!(out[800].abs() < 100, "-0.9 + 0.9 cancels: {}", out[800]);
+        assert!(
+            out[1500] > 29_000,
+            "mic only after the system ends: {}",
+            out[1500]
+        );
+        for p in [mic_wav, sys_wav, out_wav] {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
 }

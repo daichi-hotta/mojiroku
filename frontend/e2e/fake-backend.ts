@@ -360,6 +360,9 @@ export function createHandlers(): Record<string, Handler> {
     has_secret: (a) => db.secrets.has(String(a.name)),
     // Export and integrations
     export_text_file: () => true,
+    // The weekly sync is a meeting whose two tracks were kept; the others have no audio.
+    recording_audio_exports: (a) => (a.id === "rec-1" ? ["mixed", "mic", "system"] : []),
+    export_recording_audio: () => true,
     export_to_notion: () => "https://www.notion.so/example",
     notion_accessible_pages: () => [{ id: "page-1", title: "Meeting notes" }],
     export_to_slack: () => null,

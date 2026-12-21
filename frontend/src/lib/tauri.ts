@@ -271,6 +271,18 @@ export const exportTextFile = (
 ) => invoke<boolean>("export_text_file", { defaultName, ext, filterName, content });
 
 /**
+ * 録音の音声のうち WAV で書き出せるもの（Issue #192）。会議は mixed（両トラックを
+ * mic_offset_ms で揃えて重ねる）と残っているトラック、マイク録音は recording。空 = 音声なし。
+ */
+export type AudioExportKind = "recording" | "mixed" | "mic" | "system";
+export const recordingAudioExports = (id: string) =>
+  invoke<AudioExportKind[]>("recording_audio_exports", { id });
+
+/** 音声を WAV へ書き出す。保存ダイアログは Rust 側が開く。戻り値 false はキャンセル。 */
+export const exportRecordingAudio = (id: string, kind: AudioExportKind, defaultName: string) =>
+  invoke<boolean>("export_recording_audio", { id, kind, defaultName });
+
+/**
  * Notion へ議事録ページを送信（要約 + 文字起こし）。戻り値は作成された Notion ページ URL。
  * ⚠️ データが Notion のサーバへ送られる（ローカル要約でも送信）。ユーザー操作起点のみで呼ぶ。
  */
