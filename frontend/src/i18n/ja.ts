@@ -457,6 +457,7 @@ const ja = {
       audioMic: "音声（自分のマイク）",
       audioSystem: "音声（相手の音）",
       audioMissing: "この録音の音声ファイルは残っていません",
+      audioNotWav: "この録音の音声は WAV ではないため、ここからは書き出せません",
       exported: "書き出しました",
       exportFailed: (e: string) => `書き出しに失敗しました: ${e}`,
       pdfFailed: (e: string) => `PDF を開けませんでした: ${e}`,

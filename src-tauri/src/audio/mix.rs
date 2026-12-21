@@ -416,7 +416,7 @@ mod tests {
         let sys_wav = tmp("clip-sys.wav");
         let out_wav = tmp("clip-out.wav");
         crate::commands::write_wav(&mic_wav, &vec![0.9; 800], RATE, 1).unwrap();
-        crate::commands::write_wav(&sys_wav, &vec![-0.9, 0.9].repeat(600), RATE, 1).unwrap();
+        crate::commands::write_wav(&sys_wav, &[-0.9, 0.9].repeat(600), RATE, 1).unwrap();
         write_mixed_wav(Some(&mic_wav), Some(&sys_wav), &out_wav, RATE, 100).unwrap();
         let out: Vec<i16> = hound::WavReader::open(&out_wav)
             .unwrap()

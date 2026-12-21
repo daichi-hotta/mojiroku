@@ -22,6 +22,7 @@ import {
   hasSecret,
   recordingAudioExports,
   type AudioExportKind,
+  type AudioExports,
 } from "@/lib/tauri";
 import { printMeetingPdf } from "@/lib/print";
 import { findSummary } from "@/lib/templates";
@@ -111,8 +112,8 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
     notion: null,
     slack: null,
   });
-  // 書き出せる音声（開くたびに読み直す。読めなかったら音声なしとして扱う）。
-  const [audioKinds, setAudioKinds] = useState<AudioExportKind[]>([]);
+  // 書き出せる音声（null = 読み込み中か読めなかった。そのときは行を出さない）。開くたびに読み直す。
+  const [audio, setAudio] = useState<AudioExports | null>(null);
   const loadLinks = async () => {
     const [n, sl, au] = await Promise.allSettled([
       hasSecret(NOTION_TOKEN_KEY),
@@ -123,7 +124,7 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
       notion: n.status === "fulfilled" ? n.value : null,
       slack: sl.status === "fulfilled" ? sl.value : null,
     });
-    setAudioKinds(au.status === "fulfilled" ? au.value : []);
+    setAudio(au.status === "fulfilled" ? au.value : null);
   };
   const audioLabel: Record<AudioExportKind, string> = {
     recording: t.detail.share.audioRecording,
@@ -332,7 +333,7 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
                     close();
                   }}
                 />
-                {audioKinds.map((kind) => (
+                {audio?.kinds.map((kind) => (
                   <Row
                     key={kind}
                     label={audioLabel[kind]}
@@ -340,12 +341,12 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
                     onClick={() => doExportAudio(close, kind)}
                   />
                 ))}
-                {audioKinds.length === 0 && (
+                {audio && audio.kinds.length === 0 && (
                   <Row
                     label={t.detail.share.audioRecording}
                     hint=".wav"
                     disabled
-                    title={t.detail.share.audioMissing}
+                    title={audio.notWav ? t.detail.share.audioNotWav : t.detail.share.audioMissing}
                     onClick={() => {}}
                   />
                 )}
