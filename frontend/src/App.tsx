@@ -380,6 +380,9 @@ function App() {
     }
     const started = meeting.startedAt;
     const timer = window.setInterval(() => {
+      // Stop & save may have begun before this effect's cleanup ran; then this tick neither
+      // stops nor counts as the one auto-stop.
+      if (meetingRef.current.status !== "capturing") return;
       const action = longRecordingAction(elapsedSeconds(started, Date.now()), {
         warned: longWarnedRef.current,
         autoStopTried: autoStopTriedRef.current === started,
