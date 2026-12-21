@@ -1092,6 +1092,7 @@ export function DetailView({ id }: { id: string }) {
                 </button>
               )}
               <SharePopover
+                key={detail.recording.id}
                 detail={detail}
                 textless={!hasTranscript && summaries.length === 0}
                 disabled={!hasTranscript && summaries.length === 0 && !hasAudioFile}

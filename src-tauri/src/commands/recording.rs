@@ -157,7 +157,7 @@ pub(crate) fn export_recording_audio(
         "system" => vec![track("-system")],
         _ => single_audio_file(&rec_dir, &id).into_iter().collect(),
     };
-    write_export(&rec_dir, &dest, |tmp| match sources.as_slice() {
+    write_export(&resolve_app_data_dir(&app)?, &dest, |tmp| match sources.as_slice() {
         [mic, system] => crate::audio::mix::write_mixed_wav(
             Some(mic.as_path()),
             Some(system.as_path()),
@@ -175,19 +175,19 @@ pub(crate) fn export_recording_audio(
 }
 
 /// Write an export to a temp file beside `dest`, then rename it into place, so a failure
-/// partway leaves a file the user chose to replace intact. A `dest` inside the recordings
-/// folder is refused: it could replace any recording's own audio (every track, the playback
-/// mix, other recordings). Compared lowercased, since APFS is case-insensitive.
+/// partway leaves a file the user chose to replace intact. A `dest` inside the app data folder
+/// is refused: it could replace any recording's audio, the database or the settings.
+/// Compared lowercased, since APFS is case-insensitive.
 fn write_export(
-    rec_dir: &Path,
+    app_dir: &Path,
     dest: &Path,
     write: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
     let parent = dest.parent().and_then(|d| d.canonicalize().ok());
-    if let (Some(parent), Ok(rec)) = (parent, rec_dir.canonicalize()) {
-        if lower(&parent).starts_with(lower(&rec)) {
-            return Err("error.recording.export_into_recordings".into());
+    if let (Some(parent), Ok(app_dir)) = (parent, app_dir.canonicalize()) {
+        if lower(&parent).starts_with(lower(&app_dir)) {
+            return Err("error.recording.export_into_app_data".into());
         }
     }
     if dest.file_name().is_none() {
@@ -633,7 +633,7 @@ mod tests {
         std::fs::write(&other_track, b"source").unwrap();
         assert_eq!(
             write_export(&rec, &other_track, |_| Ok(())),
-            Err("error.recording.export_into_recordings".to_string())
+            Err("error.recording.export_into_app_data".to_string())
         );
         assert_eq!(std::fs::read(&other_track).unwrap(), b"source");
         let _ = std::fs::remove_dir_all(&dir);
