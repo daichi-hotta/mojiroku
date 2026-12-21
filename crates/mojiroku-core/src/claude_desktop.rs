@@ -76,15 +76,35 @@ fn read(path: &Path) -> Result<Map<String, Value>, ConfigError> {
 }
 
 /// 一時ファイルに書いてから rename する（途中で落ちても元の設定を壊さない）。
+///
+/// 設定にはほかの MCP サーバーの API キー（`env`）が入っていることがあるので、一時ファイルは
+/// 本人だけが読める権限で作り、元のファイルがあればその権限に合わせてから置き換える。
 fn write(path: &Path, config: &Map<String, Value>) -> Result<(), ConfigError> {
     let mut text = serde_json::to_string_pretty(config).map_err(|_| ConfigError::Invalid)?;
     text.push('\n');
     let tmp = path.with_extension("json.mojiroku-tmp");
-    std::fs::write(&tmp, text).map_err(ConfigError::Io)?;
-    std::fs::rename(&tmp, path).map_err(|e| {
+    let result = write_private(&tmp, text.as_bytes())
+        .and_then(|()| match std::fs::metadata(path) {
+            Ok(meta) => std::fs::set_permissions(&tmp, meta.permissions()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        })
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        ConfigError::Io(e)
-    })
+    }
+    result.map_err(ConfigError::Io)
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 fn servers(config: &Map<String, Value>) -> Option<&Map<String, Value>> {
@@ -258,6 +278,28 @@ mod tests {
             after["mcpServers"],
             json!({ "filesystem": before["mcpServers"]["filesystem"] })
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_file_keeps_its_permissions_and_a_new_one_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+
+        let (_dir, path) = home();
+        connect(&path, CMD).unwrap();
+        assert_eq!(
+            mode(&path),
+            0o600,
+            "a new file holds other servers' keys later"
+        );
+
+        for kept in [0o600, 0o644] {
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(kept)).unwrap();
+            disconnect(&path).unwrap();
+            connect(&path, CMD).unwrap();
+            assert_eq!(mode(&path), kept);
+        }
     }
 
     #[test]

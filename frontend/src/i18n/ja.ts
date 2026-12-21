@@ -510,7 +510,7 @@ const ja = {
     },
     claudeGroup: "Claude",
     claude: {
-      desktopDesc: "Claude のデスクトップアプリから、この Mac の議事録を検索・参照できます。読み取り専用で、Mac の外には出ません。",
+      desktopDesc: "Claude のデスクトップアプリから、この Mac の議事録を検索・参照できます（読み取り専用）。Claude が読んだ内容は、Claude との会話に送られます。",
       desktopCta: "Claude Desktop と連携",
       working: "設定を書き換えています…",
       notInstalled: "Claude Desktop が見つかりません。入れて一度起動してから、もう一度開いてください。",

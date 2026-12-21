@@ -509,7 +509,7 @@ const en: Dict = {
     },
     claudeGroup: "Claude",
     claude: {
-      desktopDesc: "Lets the Claude desktop app search and read the meeting notes on this Mac. Read-only; nothing leaves the Mac.",
+      desktopDesc: "Lets the Claude desktop app search and read the meeting notes on this Mac (read-only). What Claude reads is sent to your conversation with Claude.",
       desktopCta: "Connect Claude Desktop",
       working: "Updating the settings…",
       notInstalled: "Claude Desktop was not found. Install it, open it once, then come back here.",

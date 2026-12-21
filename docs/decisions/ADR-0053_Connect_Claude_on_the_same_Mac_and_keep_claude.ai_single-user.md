@@ -26,10 +26,12 @@ Mac unless you send it" promises are at stake.
   binary's absolute path into `~/Library/Application Support/Claude/claude_desktop_config.json`
   (`mojiroku_core::claude_desktop`). Other servers and settings keep their values; extra fields of
   an existing `mojiroku` entry, such as `args: ["--db", …]`, are kept. A file that is not a JSON
-  object is never rewritten. The file is written to a temporary file and renamed. Disconnect removes
+  object is never rewritten. The file is written to an owner-only temporary file, given the old
+  file's permissions, and renamed (it can hold other servers' API keys). Disconnect removes
   only that entry. The row shows Connected, Not connected, or "points to a different mojiroku-mcp"
   (an entry with another command, such as a developer build), and asks the user to install Claude
-  Desktop when its folder does not exist. Changes apply when Claude Desktop restarts.
+  Desktop when its folder does not exist. Changes apply when Claude Desktop restarts. The row says
+  that what Claude reads is sent to the user's Claude conversation: the server is local, the model is not.
 - **Claude Code**: the row shows `claude mcp add mojiroku <bundled path>` with a Copy button. The app
   does not edit Claude Code's own settings.
 
@@ -46,7 +48,7 @@ Options compared:
 |---|---|---|---|
 | What it is | The app runs `mojiroku-mcp --http` and a tunnel; each user needs a public URL with OAuth in front | mojiroku.com runs one OAuth gateway with accounts; each Mac keeps an outbound connection to it, and requests are relayed | Claude on the same Mac only (part 1); the ADR-0025 setup stays for the developer |
 | Running cost | $0 for mojiroku, but each user needs a Cloudflare account, a domain, a Worker and cloudflared | Grows with users (Workers requests, Durable Objects for the relay, KV); not $0 at scale | $0 |
-| Privacy | Meeting text goes through the user's own Cloudflare account | Meeting text goes through mojiroku's servers (TLS ends at the gateway), so "it leaves the Mac only when you send it" needs an explicit opt-in and a new privacy policy | Nothing leaves the Mac |
+| Privacy | Meeting text goes through the user's own Cloudflare account | Meeting text goes through mojiroku's servers (TLS ends at the gateway), so "it leaves the Mac only when you send it" needs an explicit opt-in and a new privacy policy | Nothing new is reachable from the internet; as with any connector, what Claude reads goes into the user's Claude conversation |
 | Security | Every user operates an internet-facing endpoint; one mistake exposes their meetings | One breach exposes every connected user's meetings; needs accounts, pairing, token revocation and abuse limits | No new surface |
 | Effort for users | Too high for the first target users (students, hobbyists) | One sign-in, comparable to other connectors | One click |
 | Effort for mojiroku | Setup wizard, bundling cloudflared, support | An account system and a relay to build and run | Done in this ADR |
