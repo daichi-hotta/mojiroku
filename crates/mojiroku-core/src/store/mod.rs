@@ -775,19 +775,23 @@ mod tests {
     }
 
     #[test]
-    fn replace_transcript_drops_links_of_renumbered_speakers() {
+    fn replace_transcript_drops_links_and_voiceprints_of_renumbered_speakers() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("A"), &transcript_with_speakers(), &speakers())
             .unwrap();
         s.add_library_speaker("P1", "Daichi").unwrap();
         s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        s.save_speaker_embeddings("A", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
         s.replace_transcript("A", &transcript_with_speakers(), &speakers())
             .unwrap();
-        let linked: i64 = s
-            .conn()
-            .query_row("SELECT count(*) FROM speaker_matches", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(linked, 0);
+        let count = |table: &str| -> i64 {
+            s.conn()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count("speaker_matches"), 0);
+        assert_eq!(count("speaker_embeddings"), 0);
     }
 
     #[test]
@@ -1306,13 +1310,13 @@ mod tests {
         assert_eq!(sp.id, "S5");
         assert_eq!(sp.label, "話者5");
 
-        // 文字起こし直しでは声紋は残るが、紐づけは消える（番号が振り直されるため）。
+        // 文字起こし直しでは声紋も紐づけも消える（番号が振り直されるため）。
         s.replace_transcript("r1", &transcript_with_speakers(), &speakers())
             .unwrap();
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
-        assert_eq!(sp.id, "S4");
+        assert_eq!(sp.id, "S3");
     }
 
     #[test]
