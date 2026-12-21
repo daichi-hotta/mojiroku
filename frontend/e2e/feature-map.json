@@ -1707,6 +1707,30 @@
       ]
     },
     {
+      "id": "settings.storage-follows-model-choice",
+      "screen": "settings-models",
+      "action": "After choosing another summary model, Clean up lets the old one be deleted",
+      "steps": [
+        {
+          "select": "role=combobox[name=\"Model\"]",
+          "value": "Qwen3.5-4B-Q4_K_M.gguf"
+        },
+        {
+          "click": "main >> role=button[name=\"Clean up\"]"
+        }
+      ],
+      "commands": [
+        "set_settings",
+        "list_stored_models"
+      ],
+      "expect": [
+        "role=button[name=\"Delete Minutes\"s]"
+      ],
+      "absent": [
+        "role=button[name=\"Delete Minutes (light model)\"s]"
+      ]
+    },
+    {
       "id": "settings.cloud-engine",
       "screen": "settings-models",
       "action": "Switch summaries to the cloud with your own API key",

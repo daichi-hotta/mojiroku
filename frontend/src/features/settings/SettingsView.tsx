@@ -492,7 +492,17 @@ function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> 
             <Popover
               width={300}
               trigger={({ open, toggle }) => (
-                <Button size="sm" variant="secondary" aria-expanded={open} aria-haspopup="dialog" onClick={toggle}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-expanded={open}
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    // What is in use follows the chosen models, which can change while Settings is open.
+                    if (!open) void reload();
+                    toggle();
+                  }}
+                >
                   {t.settings.models.storage.tidy}
                 </Button>
               )}

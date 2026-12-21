@@ -189,7 +189,12 @@ export function createHandlers(): Record<string, Handler> {
     download_live_transcription_models: () => null,
     list_model_downloads: () => modelsReady(),
     start_model_download: () => null,
-    list_stored_models: () => stored,
+    // The summary model in use follows Settings (automatic = 9B), as the core does.
+    list_stored_models: () => {
+      const chosen = db.settings.local_summary_model || "Qwen3.5-9B-Q4_K_M.gguf";
+      stored = stored.map((m) => (m.kind === "summary" ? { ...m, in_use: m.file === chosen } : m));
+      return stored;
+    },
     delete_stored_model: ({ file }) => {
       const model = stored.find((m) => m.file === file);
       if (!model) throw "error.model.unknown: fake";
