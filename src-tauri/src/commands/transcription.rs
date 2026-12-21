@@ -186,14 +186,108 @@ pub(crate) async fn transcribe_file(
 /// 文字起こし結果 → 要約/議事録（Phase 1b・ローカル既定）。
 /// ggml 衝突回避のため、ローカル要約は別バイナリ `mojiroku-llm`（sidecar）で実行する（ADR-0007）。
 /// 本体は LLM モデルを確保し、プロンプトを temp に書いて sidecar に渡し、stdout を受け取る。
+///
+/// 作り直しは「やめる」（`cancel_summarize`・Issue #223）で止められる。止めると sidecar を止め、
+/// 保存しないので前の議事録が残る。結果は `summarize.cancelled`（エラー表示はしない）。
 #[tauri::command]
 pub(crate) async fn summarize(
     app: AppHandle,
     store: State<'_, SqliteStore>,
+    cancels: State<'_, SummarizeCancels>,
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
 ) -> Result<mojiroku_core::Summary, String> {
+    let ticket = cancels.0.begin(&recording_id);
+    let sidecar_running = std::sync::atomic::AtomicBool::new(false);
+    let stop = SidecarStop {
+        ticket: &ticket,
+        running: &sidecar_running,
+    };
+    let work = summarize_until_saved(&app, &store, &stop, transcript, recording_id, template_id);
+    tokio::pin!(work);
+    let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
+    let mut stopping = false;
+    loop {
+        tokio::select! {
+            result = &mut work => {
+                return match result {
+                    Err(_) if ticket.is_cancelled() => Err(SUMMARIZE_CANCELLED.into()),
+                    other => other,
+                };
+            }
+            _ = poll.tick(), if !stopping => if ticket.is_cancelled() {
+                // While the sidecar runs, `run_sidecar_bounded` kills it and returns only after
+                // it has exited, so the heavy-job permit (and the model's memory) is freed after
+                // the process is gone (AGENTS.md: one ML job at a time). Before that, dropping
+                // `work` is safe: it is waiting for the permit or a download. A download in
+                // spawn_blocking finishes on its own and stays cached.
+                if !sidecar_running.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(SUMMARIZE_CANCELLED.into());
+                }
+                stopping = true;
+            },
+        }
+    }
+}
+
+/// Lets `summarize` stop the local sidecar and still wait for it to exit (Issue #223).
+pub(crate) struct SidecarStop<'a> {
+    pub(crate) ticket: &'a mojiroku_core::cancel::Ticket<'a>,
+    /// True from just before the sidecar is spawned until it has exited.
+    pub(crate) running: &'a std::sync::atomic::AtomicBool,
+}
+
+/// Clears [`SidecarStop::running`] on every return path.
+struct RunningFlag<'a>(Option<&'a std::sync::atomic::AtomicBool>);
+impl Drop for RunningFlag<'_> {
+    fn drop(&mut self) {
+        if let Some(flag) = self.0 {
+            flag.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+/// `summarize` の結果（止めたとき）。キーではないので画面は何も出さない。
+pub(crate) const SUMMARIZE_CANCELLED: &str = "summarize.cancelled";
+
+/// 録音ごとの「やめる」フラグ（Issue #223）。
+#[derive(Default)]
+pub(crate) struct SummarizeCancels(pub(crate) mojiroku_core::cancel::Registry);
+
+/// 実行中の議事録・要約の作成をやめる。動いていなければ何もしない（false）。
+#[tauri::command]
+pub(crate) fn cancel_summarize(cancels: State<'_, SummarizeCancels>, recording_id: String) -> bool {
+    cancels.0.cancel(&recording_id)
+}
+
+/// 作り直しを元に戻す（Issue #223）: 最新の版を消し、1 つ前の版を返す。前の版が無ければ None。
+#[tauri::command]
+pub(crate) fn restore_previous_summary(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    template_id: String,
+) -> Result<Option<mojiroku_core::Summary>, String> {
+    store
+        .restore_previous_summary(&recording_id, &template_id)
+        .map_err(|e| e.to_string())
+}
+
+async fn summarize_until_saved(
+    app: &AppHandle,
+    store: &SqliteStore,
+    stop: &SidecarStop<'_>,
+    transcript: mojiroku_core::Transcript,
+    recording_id: String,
+    template_id: String,
+) -> Result<mojiroku_core::Summary, String> {
+    let app = app.clone();
+    // A cancel that lands between the last poll and the save must still keep the old minutes.
+    let not_cancelled = || {
+        stop.ticket
+            .check()
+            .map_err(|_| SUMMARIZE_CANCELLED.to_string())
+    };
     // 要約エンジン設定を読む。cloud（BYOK）ならクラウド経路へ分岐する。
     // 以降のローカル sidecar 経路は従来どおり（純加算ブランチ＝ローカル経路は不変）。
     let cfg = load_settings(&app)?;
@@ -204,6 +298,7 @@ pub(crate) async fn summarize(
         let template = mojiroku_core::summarize::template_by_id(&template_id, lang);
         let summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
+        not_cancelled()?;
         store
             .save_summary(&recording_id, &summary)
             .map_err(|e| e.to_string())?;
@@ -213,16 +308,20 @@ pub(crate) async fn summarize(
     let models_dir = resolve_models_dir(&app)?;
     // Keep this summary's model from being deleted in Settings while it waits or runs (#225).
     // Same choice as the download below makes.
-    let _model_reservation = app
-        .state::<crate::model_downloads::ModelReservations>()
-        .reserve(
-            mojiroku_core::models::select_summary_model_with(
-                cfg.requested_local_summary_model(),
-                mojiroku_core::hardware::total_memory_bytes(),
-                &models_dir,
-            )
-            .file,
-        );
+    // Shared with the download below: a stop drops this copy, but a download that keeps
+    // running in spawn_blocking keeps the file reserved until it ends.
+    let model_reservation = std::sync::Arc::new(
+        app.state::<crate::model_downloads::ModelReservations>()
+            .reserve(
+                mojiroku_core::models::select_summary_model_with(
+                    cfg.requested_local_summary_model(),
+                    mojiroku_core::hardware::total_memory_bytes(),
+                    &models_dir,
+                )
+                .file,
+            ),
+    );
+    let download_reservation = std::sync::Arc::clone(&model_reservation);
 
     // 重い ML ジョブを直列化: ローカル要約 sidecar は 4.4GB モデルを積むため、
     // 文字起こし/話者分離と同時に走らせない（メモリ枯渇によるクラッシュ/フリーズ予防）。
@@ -238,6 +337,7 @@ pub(crate) async fn summarize(
     let recording_id2 = recording_id.clone();
     let (model_path, prompt) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(std::path::PathBuf, String), String> {
+            let _reserved = download_reservation;
             let template = mojiroku_core::summarize::template_by_id(&template_id2, lang);
             let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
             // The PR harness prefetches and verifies this fixture. Keep the real
@@ -291,7 +391,7 @@ pub(crate) async fn summarize(
         0,
         None,
     );
-    let stdout = run_local_llm(&app, &model_path, &prompt, lang, None).await?;
+    let stdout = run_local_llm(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
     let content = mojiroku_core::summarize::tidy_local_output(&stdout);
     let summary = mojiroku_core::Summary {
         template_id,
@@ -300,6 +400,7 @@ pub(crate) async fn summarize(
         stale: false,
     };
     // 同一 recording に要約を追加保存（save_summary は同期メソッドで .await を跨がない）。
+    not_cancelled()?;
     store
         .save_summary(&recording_id, &summary)
         .map_err(|e| e.to_string())?;
@@ -366,15 +467,22 @@ pub(crate) async fn generate_title(
             );
         let _heavy_permit = acquire_heavy_job(&app, "title://progress").await;
         let prompt = mojiroku_core::summarize::build_title_prompt(&transcript, lang);
-        run_local_llm(&app, &model_path, &prompt, lang, Some(TITLE_MAX_TOKENS))
-            .await
-            .map_err(|e| {
-                e.replacen(
-                    "error.summarize.sidecar_failed",
-                    "error.title.sidecar_failed",
-                    1,
-                )
-            })?
+        run_local_llm(
+            &app,
+            &model_path,
+            &prompt,
+            lang,
+            Some(TITLE_MAX_TOKENS),
+            None,
+        )
+        .await
+        .map_err(|e| {
+            e.replacen(
+                "error.summarize.sidecar_failed",
+                "error.title.sidecar_failed",
+                1,
+            )
+        })?
     };
 
     let title = mojiroku_core::summarize::sanitize_title(&raw, lang)
@@ -426,9 +534,14 @@ fn push_line(buf: &mut Vec<u8>, line: &[u8]) {
 async fn run_sidecar_bounded(
     command: tauri_plugin_shell::process::Command,
     timeout: std::time::Duration,
+    stop: Option<&SidecarStop<'_>>,
 ) -> Result<SidecarOutput, String> {
     use tauri_plugin_shell::process::CommandEvent;
 
+    let _running = RunningFlag(stop.map(|s| s.running));
+    if let Some(s) = stop {
+        s.running.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     let (mut events, child) = command.spawn().map_err(|e| e.to_string())?;
     let mut child = crate::live_translation::ChildGuard(Some(child));
     let mut output = SidecarOutput {
@@ -437,13 +550,22 @@ async fn run_sidecar_bounded(
         stderr: Vec::new(),
     };
     let mut timed_out = false;
+    let mut stopped = false;
     let deadline = tokio::time::sleep(timeout);
     tokio::pin!(deadline);
+    let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
     loop {
         tokio::select! {
             _ = &mut deadline, if !timed_out => {
                 timed_out = true;
                 child.kill();
+            }
+            // Stop: kill, then keep reading until the process has exited.
+            _ = poll.tick(), if stop.is_some() && !stopped => {
+                if stop.is_some_and(|s| s.ticket.is_cancelled()) {
+                    stopped = true;
+                    child.kill();
+                }
             }
             event = events.recv() => match event {
                 Some(CommandEvent::Stdout(line)) => push_line(&mut output.stdout, &line),
@@ -457,6 +579,9 @@ async fn run_sidecar_bounded(
                 None => break,
             },
         }
+    }
+    if stopped {
+        return Err(SUMMARIZE_CANCELLED.into());
     }
     if timed_out {
         return Err(format!(
@@ -475,6 +600,7 @@ pub(crate) async fn run_local_llm(
     prompt: &str,
     lang: mojiroku_core::lang::Lang,
     max_tokens: Option<u32>,
+    stop: Option<&SidecarStop<'_>>,
 ) -> Result<String, String> {
     use tauri_plugin_shell::ShellExt;
 
@@ -510,7 +636,7 @@ pub(crate) async fn run_local_llm(
         .sidecar("mojiroku-llm")
         .map_err(|e| e.to_string())?
         .args(args);
-    let output = run_sidecar_bounded(command, LOCAL_LLM_TIMEOUT).await?;
+    let output = run_sidecar_bounded(command, LOCAL_LLM_TIMEOUT, stop).await?;
     drop(prompt_file);
     if output.code != Some(0) {
         return Err(format!(
@@ -603,6 +729,7 @@ mod tests {
                 .command("/bin/sh")
                 .args(["-c", "printf 'a\\nb'; printf err >&2; exit 3"]),
             Duration::from_secs(3),
+            None,
         )
         .await
         .unwrap();
@@ -614,6 +741,7 @@ mod tests {
         let result = run_sidecar_bounded(
             app.shell().command("/bin/sh").args(["-c", "exec sleep 30"]),
             Duration::from_millis(20),
+            None,
         )
         .await;
         assert_eq!(
@@ -621,5 +749,30 @@ mod tests {
             Some("error.summarize.sidecar_failed: error.summarize.timeout")
         );
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// Stop (Issue #223): the sidecar is killed, and the call returns only after it has exited,
+    /// with the running flag cleared.
+    #[tokio::test]
+    async fn stopped_sidecar_is_killed_and_waited_for() {
+        let app = test_app();
+        let registry = mojiroku_core::cancel::Registry::default();
+        let ticket = registry.begin("rec");
+        let running = std::sync::atomic::AtomicBool::new(false);
+        let stop = SidecarStop {
+            ticket: &ticket,
+            running: &running,
+        };
+        assert!(registry.cancel("rec"));
+        let started = Instant::now();
+        let result = run_sidecar_bounded(
+            app.shell().command("/bin/sh").args(["-c", "exec sleep 30"]),
+            Duration::from_secs(60),
+            Some(&stop),
+        )
+        .await;
+        assert_eq!(result.err().as_deref(), Some(SUMMARIZE_CANCELLED));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(!running.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

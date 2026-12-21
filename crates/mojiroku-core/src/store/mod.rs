@@ -722,6 +722,59 @@ mod tests {
     }
 
     #[test]
+    fn restore_previous_summary_undoes_the_latest_redo() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        let first = summary(
+            "minutes",
+            vec![ActionItem {
+                text: "初版の宿題".into(),
+                assignee: Some("田中".into()),
+                due: None,
+            }],
+        );
+        s.save_summary("r1", &first).unwrap();
+        s.save_summary("r1", &summary("summary", vec![])).unwrap();
+        let redo = Summary {
+            template_id: "minutes".into(),
+            content: "作り直した議事録".into(),
+            action_items: vec![ActionItem {
+                text: "新しい宿題".into(),
+                assignee: None,
+                due: None,
+            }],
+            stale: false,
+        };
+        s.save_summary("r1", &redo).unwrap();
+
+        let restored = s.restore_previous_summary("r1", "minutes").unwrap();
+        assert_eq!(restored, Some(first.clone()));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.summaries.len(), 2);
+        assert_eq!(d.summaries[0], first);
+        // The redo's to-do went with it; the other template is untouched.
+        let conn = s.conn();
+        let items: i64 = conn
+            .query_row("SELECT COUNT(*) FROM action_items", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(items, 1);
+        drop(conn);
+        assert_eq!(d.summaries[1].template_id, "summary");
+    }
+
+    #[test]
+    fn restore_previous_summary_keeps_the_only_version() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        assert_eq!(s.restore_previous_summary("r1", "minutes").unwrap(), None);
+        assert_eq!(s.restore_previous_summary("r1", "summary").unwrap(), None);
+        assert_eq!(s.restore_previous_summary("nope", "minutes").unwrap(), None);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.summaries, vec![summary("minutes", vec![])]);
+    }
+
+    #[test]
     fn delete_cascades_children() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();

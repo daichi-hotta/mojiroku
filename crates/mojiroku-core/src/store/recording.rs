@@ -570,6 +570,63 @@ impl SqliteStore {
         Ok(())
     }
 
+    /// Undo the latest redo of one template (Issue #223): delete its newest saved version and
+    /// return the version before it, which the detail view shows again. `None` (and no change)
+    /// when there is no earlier version. Every redo inserts a row (`save_summary`), so the
+    /// earlier versions are still in the table; `get_recording_detail` shows the newest.
+    pub fn restore_previous_summary(
+        &self,
+        recording_id: &str,
+        template_id: &str,
+    ) -> Result<Option<Summary>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let rows: Vec<(i64, String, bool)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, content, stale FROM summaries
+                 WHERE recording_id = ?1 AND template_id = ?2
+                 ORDER BY created_at DESC, id DESC LIMIT 2",
+            )?;
+            let rows = stmt
+                .query_map(params![recording_id, template_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        let [newest, previous] = rows.as_slice() else {
+            return Ok(None);
+        };
+        tx.execute(
+            "DELETE FROM action_items WHERE summary_id = ?1",
+            params![newest.0],
+        )?;
+        tx.execute("DELETE FROM summaries WHERE id = ?1", params![newest.0])?;
+        let action_items = {
+            let mut stmt = tx.prepare(
+                "SELECT text, assignee, due FROM action_items
+                 WHERE summary_id = ?1 ORDER BY idx ASC",
+            )?;
+            let items = stmt
+                .query_map(params![previous.0], |r| {
+                    Ok(ActionItem {
+                        text: r.get(0)?,
+                        assignee: r.get(1)?,
+                        due: r.get(2)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            items
+        };
+        tx.commit()?;
+        Ok(Some(Summary {
+            template_id: template_id.to_owned(),
+            content: previous.1.clone(),
+            action_items,
+            stale: previous.2,
+        }))
+    }
+
     /// Store the mic-vs-system start offset of a meeting recording (Issue #65). Positive
     /// means the mic track started later. Kept on the row so re-processing produces the
     /// same merge. A missing row is a no-op.

@@ -68,7 +68,7 @@ pub struct Speaker {
 }
 
 /// 要約 / 議事録（生成された出力）
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Summary {
     pub template_id: String,
     pub content: String,
@@ -81,7 +81,7 @@ pub struct Summary {
 }
 
 /// アクションアイテム
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionItem {
     pub text: String,
     pub assignee: Option<String>,

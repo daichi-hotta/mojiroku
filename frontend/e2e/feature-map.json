@@ -113,6 +113,16 @@
       ]
     },
     {
+      "id": "detail-held-summary",
+      "view": "detail",
+      "url": "/?heldsummary=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-untranscribed",
       "view": "detail",
       "open": [
@@ -1108,6 +1118,84 @@
       ],
       "expect": [
         "text=Summary redone"
+      ]
+    },
+    {
+      "id": "detail.undo-redo",
+      "screen": "detail",
+      "action": "Undo a redo from the toast and get the earlier version back",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "role=button[name=\"Undo\"s]"
+        }
+      ],
+      "commands": [
+        "summarize",
+        "restore_previous_summary"
+      ],
+      "expect": [
+        "text=Summary restored"
+      ]
+    },
+    {
+      "id": "detail.undo-redo-after-returning",
+      "screen": "detail-held-summary",
+      "action": "Leave during a redo, come back, then undo it: the reopened screen shows the earlier version",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"] >> nth=0"
+        },
+        {
+          "emit": "e2e://release-summary",
+          "payload": null
+        },
+        {
+          "click": "role=button[name=\"Undo\"s]"
+        }
+      ],
+      "commands": [
+        "summarize",
+        "restore_previous_summary"
+      ],
+      "expect": [
+        "text=Summary restored",
+        "text=The team agreed to ship the beta on Friday."
+      ],
+      "absent": [
+        "text=Redone while the test was away."
+      ]
+    },
+    {
+      "id": "detail.stop-redo",
+      "screen": "detail-slow-summary",
+      "action": "Stop a redo that is still running; the old content stays and no error shows",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=/^Stop Summary/]"
+        }
+      ],
+      "commands": [
+        "summarize",
+        "cancel_summarize"
+      ],
+      "expect": [
+        "main >> role=button[name=/^Redo Summary/]"
+      ],
+      "absent": [
+        "main >> role=status",
+        "main >> role=alert"
       ]
     },
     {

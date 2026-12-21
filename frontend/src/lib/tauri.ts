@@ -94,6 +94,17 @@ export const summarize = (
   templateId: string,
 ) => invoke<Summary>("summarize", { transcript, recordingId, templateId });
 
+/** What `summarize` rejects with after `cancelSummarize` (Issue #223). Not an error to show. */
+export const SUMMARIZE_CANCELLED = "summarize.cancelled";
+export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANCELLED;
+
+/** 実行中の議事録・要約の作成をやめる。保存しないので前の内容が残る。動いていなければ false。 */
+export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_summarize", { recordingId });
+
+/** 作り直しを元に戻す: 最新の版を消して 1 つ前の版を返す。前の版が無ければ null。 */
+export const restorePreviousSummary = (recordingId: string, templateId: string) =>
+  invoke<Summary | null>("restore_previous_summary", { recordingId, templateId });
+
 /** 履歴一覧（created_at 降順）。 */
 export const listRecordings = () => invoke<Recording[]>("list_recordings");
 

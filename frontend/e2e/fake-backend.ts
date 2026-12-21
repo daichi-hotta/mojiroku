@@ -179,6 +179,8 @@ export function createHandlers(): Record<string, Handler> {
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
   let stored = storedModels();
+  const runningSummaries = new Map<string, () => void>();
+  const earlierSummaries = new Map<string, Summary>();
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -274,12 +276,42 @@ export function createHandlers(): Record<string, Handler> {
     cancel_job: () => true,
     generate_title: () => "Generated title",
     // With ?slowsummary=1, a summary never finishes, so a test can send progress events meanwhile.
-    summarize: (a) => {
-      if (urlFlag("slowsummary")) return new Promise(() => {});
-      const summary = { ...SUMMARY, template_id: String(a.templateId) };
+    // `cancel_summarize` rejects it like Rust (Issue #223).
+    // With ?heldsummary=1, a summary finishes (with different text) when the test emits
+    // `e2e://release-summary`, so the test can leave and reopen the recording meanwhile.
+    summarize: async (a) => {
+      if (urlFlag("slowsummary"))
+        return new Promise((_, reject) => runningSummaries.set(String(a.recordingId), () => reject("summarize.cancelled")));
+      const held = urlFlag("heldsummary");
+      if (held) await new Promise((resolve) => void listen("e2e://release-summary", () => resolve(null)));
+      const summary = {
+        ...SUMMARY,
+        template_id: String(a.templateId),
+        ...(held ? { content: "## Summary\n\n- Redone while the test was away." } : {}),
+      };
       const d = find(a.recordingId);
-      if (d) d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
+      if (d) {
+        const old = d.summaries.find((s) => s.template_id === summary.template_id);
+        if (old) earlierSummaries.set(`${d.recording.id}/${old.template_id}`, old);
+        d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
+      }
       return summary;
+    },
+    cancel_summarize: (a) => {
+      const reject = runningSummaries.get(String(a.recordingId));
+      runningSummaries.delete(String(a.recordingId));
+      reject?.();
+      return !!reject;
+    },
+    // Only the version before the last redo is kept, which is all the undo toast offers.
+    restore_previous_summary: (a) => {
+      const key = `${a.recordingId}/${a.templateId}`;
+      const earlier = earlierSummaries.get(key);
+      const d = find(a.recordingId);
+      if (!earlier || !d) return null;
+      earlierSummaries.delete(key);
+      d.summaries = d.summaries.map((s) => (s.template_id === earlier.template_id ? earlier : s));
+      return earlier;
     },
     // Speakers
     set_segment_speaker: (a) => {
