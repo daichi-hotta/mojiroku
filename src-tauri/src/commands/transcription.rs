@@ -393,12 +393,11 @@ async fn summarize_until_saved(
     );
     let stdout = run_local_llm(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
     let content = mojiroku_core::summarize::tidy_local_output(&stdout);
-    let summary = mojiroku_core::Summary {
-        template_id,
+    // The minutes' to-dos also become action items (Issue #222).
+    let summary = mojiroku_core::summarize::finish_summary(
+        &mojiroku_core::summarize::template_by_id(&template_id, lang),
         content,
-        action_items: Vec::new(),
-        stale: false,
-    };
+    );
     // 同一 recording に要約を追加保存（save_summary は同期メソッドで .await を跨がない）。
     not_cancelled()?;
     store

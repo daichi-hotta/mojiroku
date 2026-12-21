@@ -78,6 +78,7 @@ import { AskDrawer } from "./AskDrawer";
 import { SavedTranslationRows } from "./SavedTranslations";
 import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
 import { Markdown } from "@/lib/markdown";
+import { splitTodoSection } from "@/lib/minutes";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
 import { findSummary } from "@/lib/templates";
 
@@ -1289,25 +1290,30 @@ export function DetailView({ id }: { id: string }) {
                       generating === s.template_id && "opacity-50",
                     )}
                   >
-                    <Markdown text={withoutLeadHeading(s.content, s.template_id)} />
-                  </div>
-                  {s.action_items.length > 0 && (
-                    <ul className="mt-3 flex flex-col gap-2">
-                      {s.action_items.map((a, j) => (
-                        <li key={j} className="flex items-start gap-2.5 text-[14px] text-speech">
-                          <span
-                            aria-hidden="true"
-                            className="mt-[5px] h-3.5 w-3.5 shrink-0 rounded-sm border border-border-3"
-                          />
-                          <span className="min-w-0 flex-1">{a.text}</span>
-                          {(a.assignee || a.due) && (
-                            <span className="shrink-0 pt-0.5 text-[12px] text-muted">
-                              {[a.assignee, a.due].filter(Boolean).join(" · ")}
-                            </span>
+                    {(() => {
+                      const body = withoutLeadHeading(s.content, s.template_id);
+                      // 新しい議事録（Issue #222）は「やること」の箇条書きの代わりにチェックボックスの行を出す。
+                      // やることにチェックボックスの行で出せない文（続きの行、`+` の箇条書き）があれば、隠さないよう本文のまま出す。
+                      const split = s.action_items.length > 0 ? splitTodoSection(body) : null;
+                      if (!split || !split.plain) return <Markdown text={body} />;
+                      return (
+                        <>
+                          <Markdown text={split.before} />
+                          <ActionItemRows items={s.action_items} />
+                          {split.after.trim() && (
+                            <div className="mt-4">
+                              <Markdown text={split.after} />
+                            </div>
                           )}
-                        </li>
-                      ))}
-                    </ul>
+                        </>
+                      );
+                    })()}
+                  </div>
+                  {/* 以前の議事録・やること（見出しが無い）は、本文の後ろに並べる。 */}
+                  {s.action_items.length > 0 && !splitTodoSection(withoutLeadHeading(s.content, s.template_id)) && (
+                    <div className="mt-1">
+                      <ActionItemRows items={s.action_items} />
+                    </div>
                   )}
                 </section>
               ))}
@@ -1596,6 +1602,23 @@ export function DetailView({ id }: { id: string }) {
 }
 
 /** 本文の先頭が見出し名と同じ見出し（「## 要約」など）なら外す。見出しは議事録タブ側が出すので二重になる。 */
+/** やることのチェックボックスの行（担当・期限は右に小さく）。 */
+function ActionItemRows({ items }: { items: Summary["action_items"] }) {
+  return (
+    <ul className="mt-2 flex flex-col gap-2">
+      {items.map((a, j) => (
+        <li key={j} className="flex items-start gap-2.5 text-[14px] text-speech">
+          <span aria-hidden="true" className="mt-[5px] h-3.5 w-3.5 shrink-0 rounded-sm border border-border-3" />
+          <span className="min-w-0 flex-1">{a.text}</span>
+          {(a.assignee || a.due) && (
+            <span className="shrink-0 pt-0.5 text-[12px] text-muted">{[a.assignee, a.due].filter(Boolean).join(" · ")}</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function withoutLeadHeading(content: string, templateId: string): string {
   const names = [dicts.ja, dicts.en].flatMap((d) => [
     d.detail.templateNames[templateId],
