@@ -21,7 +21,8 @@ import {
 } from "@/lib/tauri";
 import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
-import { Button, StatusBadge, Toggle } from "@/components/ui";
+import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, type ModelRow, type StoredModel } from "@/lib/modelStorage";
+import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
 
@@ -434,7 +435,126 @@ function ModelsSection() {
           )}
         </div>
       </SettingsCard>
+
+      <ModelStorage downloads={downloads} />
     </section>
+  );
+}
+
+// ── 保存容量（Issue #225）──
+// この Mac にあるモデルの合計と、「整理する」で開く一覧。使用中のモデルは消せない（Rust が判定して断る）。
+function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> }) {
+  const { toast } = useApp();
+  const { t } = useI18n();
+  const [models, setModels] = useState<StoredModel[] | null>(null);
+  const [confirm, setConfirm] = useState<ModelRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  // 取得が終わるたびに読み直す（取得の途中や完了で合計が変わる）。
+  const doneKey = Object.values(downloads)
+    .map((d) => `${d.file}:${d.status}`)
+    .sort()
+    .join(",");
+  const reload = () => listStoredModels().then(setModels).catch(() => {});
+  useEffect(() => {
+    void reload();
+  }, [doneKey]);
+
+  if (!models) return null;
+  const rows = groupModelRows(models);
+  const total = rows.reduce((sum, r) => sum + r.bytes, 0);
+  const labels = t.settings.models.storage.labels;
+  const nameOf = (row: ModelRow) => (row.label === "other" ? row.key : labels[row.label]);
+
+  const remove = async () => {
+    if (!confirm?.file || busy) return;
+    setBusy(true);
+    try {
+      const freed = await deleteStoredModel(confirm.file);
+      toast(t.settings.models.storage.deleted(nameOf(confirm), formatModelBytes(freed)), "success");
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+      void reload();
+    }
+  };
+
+  return (
+    <>
+      <GroupLabel>{t.settings.models.storage.group}</GroupLabel>
+      <div className="relative rounded-card border border-border bg-surface">
+        <div className="flex items-center gap-4 px-4 py-3">
+          <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">
+            {t.settings.models.storage.total(formatModelBytes(total))}
+          </div>
+          {rows.length > 0 && (
+            <Popover
+              width={300}
+              trigger={({ open, toggle }) => (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-expanded={open}
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    // What is in use follows the chosen models, which can change while Settings is open.
+                    if (!open) void reload();
+                    toggle();
+                  }}
+                >
+                  {t.settings.models.storage.tidy}
+                </Button>
+              )}
+            >
+              {(close) => (
+                <ul aria-label={t.settings.models.storage.group} className="-m-1.5">
+                  {rows.map((row, i) => (
+                    <li
+                      key={row.key}
+                      className={cx("flex items-center gap-3 px-3 py-[9px]", i < rows.length - 1 && "border-b border-line")}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13px] text-ink">{nameOf(row)}</div>
+                        <div className="mt-px text-[11px] text-muted">
+                          {row.partial
+                            ? t.settings.models.storage.partial(formatModelBytes(row.bytes))
+                            : formatModelBytes(row.bytes)}
+                        </div>
+                      </div>
+                      {row.file ? (
+                        <button
+                          type="button"
+                          aria-label={`${t.settings.models.storage.delete} ${nameOf(row)}`}
+                          onClick={() => {
+                            close();
+                            setConfirm(row);
+                          }}
+                          className="shrink-0 text-[12px] text-red-light hover:underline"
+                        >
+                          {t.settings.models.storage.delete}
+                        </button>
+                      ) : (
+                        <span className="shrink-0 text-[12px] text-dim">{t.settings.models.storage.inUse}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Popover>
+          )}
+        </div>
+      </div>
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm ? t.settings.models.storage.confirmTitle(nameOf(confirm)) : ""}
+        body={confirm ? t.settings.models.storage.confirmBody(formatModelBytes(confirm.bytes)) : undefined}
+        confirmLabel={t.settings.models.storage.delete}
+        busy={busy}
+        onConfirm={() => void remove()}
+        onCancel={() => setConfirm(null)}
+      />
+    </>
   );
 }
 

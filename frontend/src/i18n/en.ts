@@ -559,6 +559,26 @@ const en: Dict = {
       auto: (label: string) => `Automatic (${label})`,
       needsDownload: "download needed",
       exceedsTier: "Too large for this Mac's memory; it may stop partway.",
+      storage: {
+        group: "Storage",
+        total: (size: string) => `Models ${size}`,
+        tidy: "Clean up",
+        inUse: "In use",
+        delete: "Delete",
+        partial: (size: string) => `Partly downloaded · ${size}`,
+        confirmTitle: (name: string) => `Delete ${name}?`,
+        confirmBody: (size: string) => `It is downloaded again when needed. This frees ${size}.`,
+        deleted: (name: string, size: string) => `Deleted ${name} (${size})`,
+        labels: {
+          transcriptionStandard: "Transcription (standard)",
+          transcriptionAccurate: "Transcription (high accuracy)",
+          diarization: "Speaker separation",
+          summary: "Minutes",
+          summaryLight: "Minutes (light model)",
+          summaryPrevious: "Minutes (previous model)",
+          translation: "Translation",
+        },
+      },
     },
     engine: {
       local: { title: "Make on this Mac" },
@@ -669,6 +689,9 @@ const en: Dict = {
       "Could not verify the certificate of the model download server. This happens when a corporate or school network, or security software, inspects traffic. Try a different network.",
     "error.model.download_incomplete":
       "Model download was interrupted (check your network connection and try again)",
+    "error.model.in_use": "A model in use cannot be deleted",
+    "error.model.downloading": "A model that is downloading cannot be deleted. Try again when it finishes",
+    "error.model.unknown": "This model cannot be deleted",
     "error.model.checksum_mismatch":
       "Downloaded model failed verification (it may be corrupted; please try again)",
     "error.export.notion_parent_missing": "Notion export page is not set (Settings › Integrations › Notion)",

@@ -211,6 +211,18 @@ pub(crate) async fn summarize(
     }
 
     let models_dir = resolve_models_dir(&app)?;
+    // Keep this summary's model from being deleted in Settings while it waits or runs (#225).
+    // Same choice as the download below makes.
+    let _model_reservation = app
+        .state::<crate::model_downloads::ModelReservations>()
+        .reserve(
+            mojiroku_core::models::select_summary_model_with(
+                cfg.requested_local_summary_model(),
+                mojiroku_core::hardware::total_memory_bytes(),
+                &models_dir,
+            )
+            .file,
+        );
 
     // 重い ML ジョブを直列化: ローカル要約 sidecar は 4.4GB モデルを積むため、
     // 文字起こし/話者分離と同時に走らせない（メモリ枯渇によるクラッシュ/フリーズ予防）。
@@ -343,6 +355,15 @@ pub(crate) async fn generate_title(
         let models_dir = resolve_models_dir(&app)?;
         let model_path = cached_summary_model_path(&app, &models_dir)?
             .ok_or_else(|| "error.title.model_missing".to_string())?;
+        // Keep the model from being deleted in Settings while the title waits or runs (#225).
+        let _model_reservation = app
+            .state::<crate::model_downloads::ModelReservations>()
+            .reserve(
+                model_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            );
         let _heavy_permit = acquire_heavy_job(&app, "title://progress").await;
         let prompt = mojiroku_core::summarize::build_title_prompt(&transcript, lang);
         run_local_llm(&app, &model_path, &prompt, lang, Some(TITLE_MAX_TOKENS))

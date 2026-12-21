@@ -20,6 +20,7 @@ import type {
 } from "@/lib/types";
 import type { LibrarySpeaker, SummaryModelInfo, TranscriptionModelInfo } from "@/lib/tauri";
 import type { ModelDownload } from "@/lib/modelDownloads";
+import type { StoredModel } from "@/lib/modelStorage";
 import { E2E_NOW } from "./clock";
 
 type Args = Record<string, unknown>;
@@ -106,6 +107,16 @@ const modelsReady = (): ModelDownload[] => [
     : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
 ];
 
+// Settings › 保存容量. 9B is the summary model in use; 4B is on disk but unused, so it can be deleted.
+const storedModels = (): StoredModel[] => [
+  { file: "ggml-large-v3-turbo-q5_0.bin", kind: "transcription", bytes: 574_041_195, complete: true, in_use: true },
+  { file: "ggml-silero-v5.1.2.bin", kind: "voice_detection", bytes: 885_098, complete: true, in_use: true },
+  { file: "sherpa-pyannote-segmentation-3-0.onnx", kind: "diarization", bytes: 5_900_000, complete: true, in_use: true },
+  { file: "nemo_titanet_large.onnx", kind: "diarization", bytes: 101_000_000, complete: true, in_use: true },
+  { file: "Qwen3.5-4B-Q4_K_M.gguf", kind: "summary", bytes: 2_740_937_888, complete: true, in_use: false },
+  { file: "Qwen3.5-9B-Q4_K_M.gguf", kind: "summary", bytes: 5_680_522_464, complete: true, in_use: true },
+];
+
 const SUMMARY_MODELS: SummaryModelInfo = {
   auto: { file: "Qwen3.5-9B-Q4_K_M.gguf", label: "Qwen3.5 9B", size: "5.7 GB", downloaded: true, tier: "large", exceeds_tier: false },
   choices: [
@@ -167,6 +178,7 @@ export function createHandlers(): Record<string, Handler> {
   const queued = new Set<string>();
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
+  let stored = storedModels();
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -177,6 +189,19 @@ export function createHandlers(): Record<string, Handler> {
     download_live_transcription_models: () => null,
     list_model_downloads: () => modelsReady(),
     start_model_download: () => null,
+    // The summary model in use follows Settings (automatic = 9B), as the core does.
+    list_stored_models: () => {
+      const chosen = db.settings.local_summary_model || "Qwen3.5-9B-Q4_K_M.gguf";
+      stored = stored.map((m) => (m.kind === "summary" ? { ...m, in_use: m.file === chosen } : m));
+      return stored;
+    },
+    delete_stored_model: ({ file }) => {
+      const model = stored.find((m) => m.file === file);
+      if (!model) throw "error.model.unknown: fake";
+      if (model.in_use) throw "error.model.in_use: fake";
+      stored = stored.filter((m) => m !== model);
+      return model.bytes;
+    },
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),
     start_mic_recording: () => null,
