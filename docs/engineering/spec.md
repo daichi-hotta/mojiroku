@@ -130,8 +130,8 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 訂正は `segments.speaker_id` を 1 行だけ更新する。対象は `(recording_id, idx)` で指す。
 `idx` は `insert_segments` が `enumerate()` で採番した連番で、`Segment.idx` として API 境界に出る。
 
-**戻り値は「実際に変えたか」**（`Result<bool>` → コマンド → `invoke<boolean>`）。
-同じ話者を選び直したときは `false` を返して何もしない。UI はこれを見て「要約が古い」の表示を
+**戻り値は `SegmentSpeakerChange { changed, removed_speaker_id }`**（`Result<SegmentSpeakerChange>` → コマンド → `invoke<{ changed; removed_speaker_id }>`）。
+`changed` は「実際に変えたか」で、同じ話者を選び直したときは `false` を返して何もしない。`removed_speaker_id` は下の例外で消した話者の id。UI はこれを見て「要約が古い」の表示を
 出し分ける — 真偽を知っているのはコアだけなので、**UI 側で現在値と比較させない**
 （UI の値が DB と一致している前提に依存してしまう）。
 
@@ -139,7 +139,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 - **当該録音の `speakers` に無い id は拒否する。** 許すと `speakers` の id 集合と
   `segments.speaker_id` の集合がズレ、改名 UI に出ない話者が発言側だけに生まれる。
-- **移動元の話者行は消さない。** 最後の 1 発言を移して発言ゼロになっても、
+- **移動元の話者行は、ふつうは消さない。** 最後の 1 発言を移して発言ゼロになっても、
   `speakers` 行・声紋・ライブラリ紐づけを残す（訂正を戻せるようにするため）。
   例外は「別の人にする」で作った話者（スキーマ v9 の `speakers.manual = 1`）で、表示名・声紋・
   ライブラリ紐づけのどれも無いまま発言ゼロになったら同じトランザクションで消し、`removed_speaker_id` で UI にチップを外させる（Issue #260）。

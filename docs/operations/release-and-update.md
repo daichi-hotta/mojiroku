@@ -123,7 +123,9 @@ GitHub の Mac ランナーで次を確かめる。走り切るまで 1 時間�
 リリース PR（develop → main）を出す前に、次の 2 つを見る。
 
 - [ ] リリース PR の head のコミットで、Signed build の全ジョブが通っている。実行は一度に 1 つで、走っている途中の push は
-      待たされ、終わると最新のコミットが次に走る（待っている古い実行は飛ばされる）。docs だけの push では走らない。
+      待たされ、終わると最新のコミットが次に走る（待っている古い実行は飛ばされる）。
+      人の push のうち `signed.yml` の `paths-ignore` に当たるもの（docs・landing など）だけを変えたときは走らない（エージェントのマージ後は常に走る）。
+      待っている実行が後の起動に置き換えられると cancelled と出るが、失敗ではない。
       head のコミットの実行が無ければ、Actions の **Signed build** を develop で手動実行（Run workflow）する
 - [ ] その実行の Summary の「Manual pre-release checks」。**None** ならこのまま出してよい。項目が出たら、下の表のその項目だけを
       手で確かめる
