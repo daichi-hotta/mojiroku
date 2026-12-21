@@ -1,14 +1,18 @@
 ---
-// mojiroku のマーク（波形と文字の行）。色は glound（苔緑の地、粘土色の1本）。favicon.svg と同じ形。
+// mojiroku のマーク（案E：声の波に見立てた m が行になり、先に粘土色の点）。色は glound。
+// ヘッダーとフッターは 32px 以下なので、小さいサイズ用の形（design/icon/mojiroku-icon-small.svg）を使う。favicon.svg と同じ形。
 const { size = 28 } = Astro.props;
 ---
 
 <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" class="flex-none">
   <rect width="120" height="120" rx="27" fill="#325A4C"></rect>
-  <rect x="29" y="48" width="8" height="24" rx="4" fill="#F7F3ED"></rect>
-  <rect x="42" y="40" width="8" height="40" rx="4" fill="#F7F3ED"></rect>
-  <rect x="55" y="46" width="8" height="28" rx="4" fill="#F7F3ED"></rect>
-  <rect x="70" y="44.5" width="21" height="7" rx="3.5" fill="#F7F3ED"></rect>
-  <rect x="70" y="56.5" width="21" height="7" rx="3.5" fill="#F7F3ED"></rect>
-  <rect x="70" y="68.5" width="13" height="7" rx="3.5" fill="#CF7D4C"></rect>
+  <path
+    d="M26 80 V52 A10 10 0 0 1 46 52 V80 M46 52 A10 10 0 0 1 66 52 V70 Q66 80 76 80 H76"
+    fill="none"
+    stroke="#F7F3ED"
+    stroke-width="11"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  ></path>
+  <circle cx="93" cy="80" r="8.5" fill="#CF7D4C"></circle>
 </svg>

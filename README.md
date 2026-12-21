@@ -1,9 +1,14 @@
-# mojiroku
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/icon/mojiroku-lockup-dark.svg">
+    <img src="design/icon/mojiroku-lockup.svg" alt="mojiroku" height="56">
+  </picture>
+</h1>
 
 **文字起こし → 要約・議事録作成を「基本無料」で行うデスクトップアプリ。**
 ローカルモデルで推論を完結させ、サーバー維持費 $0・プライバシー優先を実現する。
 
-> 表示名・ロゴは検討中（`文字録` 等の漢字表記も候補）。技術名・ディレクトリ名は `mojiroku`。
+名前は `mojiroku`（もじろく）。由来は「文字録」で、表示名も技術名もローマ字の `mojiroku` に統一している。ロゴとアイコンの元データは [`design/icon/`](./design/icon/)。
 
 ---
 

@@ -1,5 +1,4 @@
 // インライン SVG アイコン（stroke 系・currentColor）。lucide 風の見た目。
-import { useId } from "react";
 import type { SVGProps } from "react";
 
 export interface IconProps extends SVGProps<SVGSVGElement> {
@@ -221,46 +220,23 @@ export const RefreshIcon = (p: IconProps) => (
 );
 
 /**
- * ブランドマーク（アプリアイコン / favicon と同一意匠）。
- * indigo グラデの角丸 + 白い波形3本 + テキスト行。塗り系なので Svg ラッパは使わない。
- * グラデの id は描画ごとに一意化（同一ページに複数置いても衝突しない）。
+ * ブランドマーク（アプリアイコン / favicon と同じ意匠、design/icon/mojiroku-icon-small.svg）。
+ * 苔緑の角丸に、声の波に見立てた m が行になって流れ、先に粘土色の点（録音中の印）がある。
+ * サイドバーの 28px 用に、線の太い小さいサイズ用の形を使う。色は glound のブランド色で、テーマで変わらない。
  */
 export function BrandMark({ size = 28, ...props }: IconProps) {
-  const uid = useId();
-  const bg = `${uid}-bg`;
-  const hl = `${uid}-hl`;
-  const clip = `${uid}-clip`;
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 120 120"
-      aria-hidden="true"
-      {...props}
-    >
-      <defs>
-        <linearGradient id={bg} x1="0" y1="0" x2="0.22" y2="1">
-          <stop offset="0" stopColor="#6F6CF6" />
-          <stop offset="1" stopColor="#5750E6" />
-        </linearGradient>
-        <radialGradient id={hl} cx="0.5" cy="0.02" r="0.85">
-          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.18" />
-          <stop offset="0.6" stopColor="#FFFFFF" stopOpacity="0" />
-        </radialGradient>
-        <clipPath id={clip}>
-          <rect width="120" height="120" rx="27" />
-        </clipPath>
-      </defs>
-      <g clipPath={`url(#${clip})`}>
-        <rect width="120" height="120" fill={`url(#${bg})`} />
-        <rect width="120" height="120" fill={`url(#${hl})`} />
-        <rect x="29" y="48" width="8" height="24" rx="4" fill="#FFFFFF" />
-        <rect x="42" y="40" width="8" height="40" rx="4" fill="#FFFFFF" />
-        <rect x="55" y="46" width="8" height="28" rx="4" fill="#FFFFFF" />
-        <rect x="70" y="44.5" width="21" height="7" rx="3.5" fill="#FFFFFF" />
-        <rect x="70" y="56.5" width="21" height="7" rx="3.5" fill="#FFFFFF" />
-        <rect x="70" y="68.5" width="13" height="7" rx="3.5" fill="#CBC9FF" />
-      </g>
+    <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" {...props}>
+      <rect width="120" height="120" rx="27" fill="#325A4C" />
+      <path
+        d="M26 80 V52 A10 10 0 0 1 46 52 V80 M46 52 A10 10 0 0 1 66 52 V70 Q66 80 76 80 H76"
+        fill="none"
+        stroke="#F7F3ED"
+        strokeWidth="11"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="93" cy="80" r="8.5" fill="#CF7D4C" />
     </svg>
   );
 }

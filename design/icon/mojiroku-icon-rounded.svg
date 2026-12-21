@@ -1,16 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 120 120"><defs>
-  <linearGradient id="bgIndigo" x1="0" y1="0" x2="0.22" y2="1">
-    <stop offset="0" stop-color="#6F6CF6"></stop><stop offset="1" stop-color="#5750E6"></stop>
-  </linearGradient>
-  <radialGradient id="hl" cx="0.5" cy="0.02" r="0.85">
-    <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"></stop>
-    <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0"></stop>
-  </radialGradient><clipPath id="r"><rect width="120" height="120" rx="27"></rect></clipPath></defs><g clip-path="url(#r)">
-  <rect width="120" height="120" fill="url(#bgIndigo)"></rect>
-  <rect width="120" height="120" fill="url(#hl)"></rect>
-  <rect x="29" y="48" width="8" height="24" rx="4" fill="#FFFFFF"></rect>
-  <rect x="42" y="40" width="8" height="40" rx="4" fill="#FFFFFF"></rect>
-  <rect x="55" y="46" width="8" height="28" rx="4" fill="#FFFFFF"></rect>
-  <rect x="70" y="44.5" width="21" height="7" rx="3.5" fill="#FFFFFF"></rect>
-  <rect x="70" y="56.5" width="21" height="7" rx="3.5" fill="#FFFFFF"></rect>
-  <rect x="70" y="68.5" width="13" height="7" rx="3.5" fill="#CBC9FF"></rect></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <!-- mojiroku mark, 案E. Full-bleed tile for the site and OG. Use mojiroku-icon-small.svg at 32 px and below. -->
+  <rect width="120" height="120" rx="27" fill="#325A4C"/><path d="M30 76 V52 A9 9 0 0 1 48 52 V76 M48 52 A9 9 0 0 1 66 52 V67 Q66 76 75 76 H78" fill="none" stroke="#F7F3ED" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="93" cy="76" r="7.5" fill="#CF7D4C"/>
+</svg>

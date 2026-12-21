@@ -55,8 +55,8 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         });
 
     // macOS のメニューバーは白黒のテンプレート画像にする。macOS が明るさに合わせて色を
-    // 付け替えるので、ほかのアイコンと同じ見え方になる。88px は 22pt（メニューバーの上限）に
-    // 縮んで描かれ、マークは約15pt になる。元の形は design/icon/mojiroku-tray-template.svg。
+    // 付け替えるので、ほかのアイコンと同じ見え方になる。高さ 88px は 22pt（メニューバーの上限）に
+    // 縮んで描かれ、マークは約14pt になる。元の形は design/icon/mojiroku-tray-template.svg。
     #[cfg(target_os = "macos")]
     {
         builder = builder.icon_templated(tauri::include_image!("icons/tray-template.png"));
