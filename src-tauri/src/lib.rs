@@ -61,6 +61,7 @@ pub fn run() {
             app.manage(live_translation::LiveTranslationState::default());
             app.manage(model_downloads::ModelDownloadsState::default());
             app.manage(model_downloads::ModelReservations::default());
+            app.manage(commands::transcription::SummarizeCancels::default());
             // バックグラウンドジョブ基盤（ADR-0024）: enqueue 通知チャネルを管理し、ワーカーを起動する。
             // ワーカーは起動時に中断された running を pending へ戻し（再起動継続）、以後 pending を
             // 1 本ずつ直列処理する。キャプチャは permit を取らないので並行録音は常に開始できる。
@@ -100,6 +101,8 @@ pub fn run() {
             commands::transcription::health,
             commands::transcription::transcribe_file,
             commands::transcription::summarize,
+            commands::transcription::cancel_summarize,
+            commands::transcription::restore_previous_summary,
             commands::transcription::generate_title,
             commands::transcription::summary_model_info,
             commands::transcription::transcription_model_info,

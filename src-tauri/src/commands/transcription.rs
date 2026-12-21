@@ -186,14 +186,71 @@ pub(crate) async fn transcribe_file(
 /// 文字起こし結果 → 要約/議事録（Phase 1b・ローカル既定）。
 /// ggml 衝突回避のため、ローカル要約は別バイナリ `mojiroku-llm`（sidecar）で実行する（ADR-0007）。
 /// 本体は LLM モデルを確保し、プロンプトを temp に書いて sidecar に渡し、stdout を受け取る。
+///
+/// 作り直しは「やめる」（`cancel_summarize`・Issue #223）で止められる。止めると sidecar を止め、
+/// 保存しないので前の議事録が残る。結果は `summarize.cancelled`（エラー表示はしない）。
 #[tauri::command]
 pub(crate) async fn summarize(
     app: AppHandle,
     store: State<'_, SqliteStore>,
+    cancels: State<'_, SummarizeCancels>,
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
 ) -> Result<mojiroku_core::Summary, String> {
+    let ticket = cancels.0.begin(&recording_id);
+    let work = summarize_until_saved(&app, &store, &ticket, transcript, recording_id, template_id);
+    tokio::pin!(work);
+    let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
+    loop {
+        tokio::select! {
+            result = &mut work => return result,
+            // Dropping `work` kills the sidecar (ChildGuard), removes the prompt file and
+            // releases the heavy-job permit. A download running in spawn_blocking finishes on
+            // its own and stays cached.
+            _ = poll.tick() => if ticket.is_cancelled() {
+                return Err(SUMMARIZE_CANCELLED.into());
+            },
+        }
+    }
+}
+
+/// `summarize` の結果（止めたとき）。キーではないので画面は何も出さない。
+pub(crate) const SUMMARIZE_CANCELLED: &str = "summarize.cancelled";
+
+/// 録音ごとの「やめる」フラグ（Issue #223）。
+#[derive(Default)]
+pub(crate) struct SummarizeCancels(pub(crate) mojiroku_core::cancel::Registry);
+
+/// 実行中の議事録・要約の作成をやめる。動いていなければ何もしない（false）。
+#[tauri::command]
+pub(crate) fn cancel_summarize(cancels: State<'_, SummarizeCancels>, recording_id: String) -> bool {
+    cancels.0.cancel(&recording_id)
+}
+
+/// 作り直しを元に戻す（Issue #223）: 最新の版を消し、1 つ前の版を返す。前の版が無ければ None。
+#[tauri::command]
+pub(crate) fn restore_previous_summary(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    template_id: String,
+) -> Result<Option<mojiroku_core::Summary>, String> {
+    store
+        .restore_previous_summary(&recording_id, &template_id)
+        .map_err(|e| e.to_string())
+}
+
+async fn summarize_until_saved(
+    app: &AppHandle,
+    store: &SqliteStore,
+    ticket: &mojiroku_core::cancel::Ticket<'_>,
+    transcript: mojiroku_core::Transcript,
+    recording_id: String,
+    template_id: String,
+) -> Result<mojiroku_core::Summary, String> {
+    let app = app.clone();
+    // A cancel that lands between the last poll and the save must still keep the old minutes.
+    let not_cancelled = || ticket.check().map_err(|_| SUMMARIZE_CANCELLED.to_string());
     // 要約エンジン設定を読む。cloud（BYOK）ならクラウド経路へ分岐する。
     // 以降のローカル sidecar 経路は従来どおり（純加算ブランチ＝ローカル経路は不変）。
     let cfg = load_settings(&app)?;
@@ -204,6 +261,7 @@ pub(crate) async fn summarize(
         let template = mojiroku_core::summarize::template_by_id(&template_id, lang);
         let summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
+        not_cancelled()?;
         store
             .save_summary(&recording_id, &summary)
             .map_err(|e| e.to_string())?;
@@ -300,6 +358,7 @@ pub(crate) async fn summarize(
         stale: false,
     };
     // 同一 recording に要約を追加保存（save_summary は同期メソッドで .await を跨がない）。
+    not_cancelled()?;
     store
         .save_summary(&recording_id, &summary)
         .map_err(|e| e.to_string())?;

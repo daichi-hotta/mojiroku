@@ -8,6 +8,9 @@ import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type Infli
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import {
+  cancelSummarize,
+  isSummarizeCancelled,
+  restorePreviousSummary,
   cancelJob,
   deleteRecording,
   diarizeRecording,
@@ -328,13 +331,37 @@ export function DetailView({ id }: { id: string }) {
     run.then(
       () => {
         const message = replacing ? t.detail.page.redone(label) : t.detail.page.created(label);
+        // 作り直しはしばらく「元に戻す」で前の版に戻せる（Issue #223）。
         // 別の画面にいるときは「開く」で戻れるようにする。
-        if (isDetailOpen(forId)) toast(message, "success");
+        if (isDetailOpen(forId))
+          toast(
+            message,
+            "success",
+            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, label) } : undefined,
+          );
         else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
       },
-      (e) => toast(translateError(e, t), "error"),
+      // 「やめる」で止めたときは何も出さない（前の内容がそのまま残る）。
+      (e) => {
+        if (!isSummarizeCancelled(e)) toast(translateError(e, t), "error");
+      },
     );
   };
+
+  // 作り直しを元に戻す。この画面を離れていたら、次に開いたときに DB から読み直される。
+  const undoRedo = async (forId: string, templateId: string, label: string) => {
+    try {
+      const previous = await restorePreviousSummary(forId, templateId);
+      if (!previous) return;
+      if (alive.current) onCreated(previous);
+      toast(t.detail.page.undone(label), "success");
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    }
+  };
+
+  // 作っている途中の議事録・要約をやめる（ローカルのとき。Issue #223）。
+  const stopSummary = () => void cancelSummarize(id).catch(() => {});
 
   // 作っている途中の生成を、この画面に映す（作り始めたときと、途中で戻ってきたとき）。
   const follow = (entry: InflightSummary) => {
@@ -346,7 +373,7 @@ export function DetailView({ id }: { id: string }) {
         if (alive.current) onCreated(summary);
       })
       .catch((e) => {
-        if (alive.current) setGenError(translateError(e, t));
+        if (alive.current && !isSummarizeCancelled(e)) setGenError(translateError(e, t));
       })
       .finally(() => {
         if (!alive.current) return;
@@ -1216,9 +1243,18 @@ export function DetailView({ id }: { id: string }) {
                       )}
                     </span>
                     {generating === s.template_id ? (
-                      <span role="status" className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-sub">
-                        <Spinner size={12} />
-                        {genLabel(page.redoing)}
+                      <span className="inline-flex shrink-0 items-center gap-3">
+                        <span role="status" className="inline-flex items-center gap-1.5 text-[12px] text-sub">
+                          <Spinner size={12} />
+                          {genLabel(page.redoing)}
+                        </span>
+                        <button
+                          onClick={stopSummary}
+                          aria-label={`${page.stop} ${templateLabel(s.template_id)}`}
+                          className="text-[12px] text-dim transition-colors hover:text-sub"
+                        >
+                          {page.stop}
+                        </button>
                       </span>
                     ) : (
                       <button
@@ -1267,9 +1303,18 @@ export function DetailView({ id }: { id: string }) {
                       {summaries.length > 0 ? page.minutesMore : page.minutesNone}
                     </span>
                     {generating === "minutes" ? (
-                      <span role="status" className="inline-flex h-9 shrink-0 items-center gap-2 text-[13px] text-sub">
-                        <Spinner size={14} />
-                        {genLabel(page.creating)}
+                      <span className="inline-flex h-9 shrink-0 items-center gap-3">
+                        <span role="status" className="inline-flex items-center gap-2 text-[13px] text-sub">
+                          <Spinner size={14} />
+                          {genLabel(page.creating)}
+                        </span>
+                        <button
+                          onClick={stopSummary}
+                          aria-label={`${page.stop} ${templateLabel("minutes")}`}
+                          className="text-[13px] text-dim transition-colors hover:text-sub"
+                        >
+                          {page.stop}
+                        </button>
                       </span>
                     ) : (
                       <button

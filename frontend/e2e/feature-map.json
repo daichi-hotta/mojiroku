@@ -1111,6 +1111,50 @@
       ]
     },
     {
+      "id": "detail.undo-redo",
+      "screen": "detail",
+      "action": "Undo a redo from the toast and get the earlier version back",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "role=button[name=\"Undo\"s]"
+        }
+      ],
+      "commands": [
+        "summarize",
+        "restore_previous_summary"
+      ],
+      "expect": [
+        "text=Summary restored"
+      ]
+    },
+    {
+      "id": "detail.stop-redo",
+      "screen": "detail-slow-summary",
+      "action": "Stop a redo that is still running; the old content stays and no error shows",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=/^Stop Summary/]"
+        }
+      ],
+      "commands": [
+        "summarize",
+        "cancel_summarize"
+      ],
+      "expect": [
+        "main >> role=button[name=/^Redo Summary/]"
+      ],
+      "absent": [
+        "main >> role=status",
+        "main >> role=alert"
+      ]
+    },
+    {
       "id": "detail.create-minutes",
       "screen": "detail",
       "action": "Create minutes with AI",
