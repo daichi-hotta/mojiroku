@@ -30,7 +30,8 @@
 #     build.rs や Vite プラグインが署名鍵の隣で動く。同じビルドと検証は signed.yml が、鍵を持たない
 #     ビルドジョブと分けて develop への push ごとに回している
 #   - R2 へ上げるなら environment `signing` に MOJIROKU_R2_ACCESS_KEY_ID / MOJIROKU_R2_SECRET_ACCESS_KEY
-#     （R2 の API トークン。バケット mojiroku-releases だけの Object Read & Write）。無ければ従来どおり
+#     （R2 の API トークン。バケット mojiroku-releases だけの Object Read & Write）と repo secret
+#     CLOUDFLARE_ACCOUNT_ID（R2 の宛先に使う）。R2 の鍵が無ければ従来どおり
 #     GitHub だけに出す。ただし mojiroku.com がすでに R2 から配っているのに資格情報が無いときは落とす
 #     （R2 の latest.json が古い版に止まり、利用者に新しい版が届かなくなるため）
 #   - public repo なので macOS ランナーは無料枠（ADR-0027 で OSS 化。private 時代は分課金10倍で
@@ -348,10 +349,13 @@ jobs:
           # （Cloudflare の R2 + AWS CLI の案内どおり）。
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          # landing/wrangler.jsonc と同じ account ID（秘密ではない）。
-          R2_ENDPOINT: https://7bf10493dc9115e2aec069dfcdd43f22.r2.cloudflarestorage.com
+          # deploy-landing.yml と同じ repo secret。R2 の S3 API の宛先を組むのに使う。
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          [[ "${CF_ACCOUNT_ID:-}" =~ ^[0-9a-f]{32}$ ]] \
+            || { echo "::error::secret CLOUDFLARE_ACCOUNT_ID が無いか形が違う（R2 の宛先に要る）" >&2; exit 1; }
+          R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
           command -v aws >/dev/null || { echo "aws CLI が無い（macOS ランナーには入っているはず）"; exit 1; }
           bucket=mojiroku-releases
           r2() { aws s3api --endpoint-url "$R2_ENDPOINT" "$@"; }
