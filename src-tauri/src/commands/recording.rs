@@ -157,7 +157,8 @@ pub(crate) fn export_recording_audio(
         "system" => vec![track("-system")],
         _ => single_audio_file(&rec_dir, &id).into_iter().collect(),
     };
-    write_export(&resolve_app_data_dir(&app)?, &dest, |tmp| match sources.as_slice() {
+    let app_dir = resolve_app_data_dir(&app)?;
+    write_export(&app_dir, &dest, |tmp| match sources.as_slice() {
         [mic, system] => crate::audio::mix::write_mixed_wav(
             Some(mic.as_path()),
             Some(system.as_path()),
