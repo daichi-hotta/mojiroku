@@ -1082,7 +1082,11 @@ export function DetailView({ id }: { id: string }) {
                   質問する
                 </button>
               )}
-              <SharePopover detail={detail} disabled={!hasTranscript && summaries.length === 0} />
+              <SharePopover
+                detail={detail}
+                textless={!hasTranscript && summaries.length === 0}
+                disabled={!hasTranscript && summaries.length === 0 && !audioSrc}
+              />
               <MoreMenu items={moreItems} width={200} bordered />
             </div>
           </div>

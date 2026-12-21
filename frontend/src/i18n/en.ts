@@ -644,6 +644,8 @@ const en: Dict = {
       "The meeting audio was almost silent (check that the permission is still granted and that neither side is muted)",
     "error.recording.not_found": "Recording not found",
     "error.recording.audio_missing": "This recording's audio file was not kept",
+    "error.recording.audio_write": "Couldn't write the audio file",
+    "error.recording.export_into_recordings": "Audio can't be exported into the recordings folder. Choose another place",
     "error.recording.unsupported_file": "Unsupported file type",
     "error.recording.not_a_file": "Only regular files can be imported (folders and similar items are not supported)",
     "error.system_audio.busy": "Already capturing system audio",

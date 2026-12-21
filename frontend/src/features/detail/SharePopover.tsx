@@ -98,7 +98,19 @@ function Row({
 
 const Divider = () => <div className="mx-1 my-1.5 h-px bg-border-3" />;
 
-export function SharePopover({ detail, disabled = false }: { detail: RecordingDetail; disabled?: boolean }) {
+/**
+ * `textless`: no transcript and no summary yet. The menu then offers only the audio export
+ * (a failed or silent recording still has its WAV). `disabled`: nothing to share at all.
+ */
+export function SharePopover({
+  detail,
+  disabled = false,
+  textless = false,
+}: {
+  detail: RecordingDetail;
+  disabled?: boolean;
+  textless?: boolean;
+}) {
   const { toast, navigate } = useApp();
   const { t, lang } = useI18n();
   // Notion 送信中フラグ。ポップオーバーは close で unmount されるが、SharePopover 自体は
@@ -232,6 +244,30 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
     }
   };
 
+  const audioRows = (close: () => void) => (
+    <>
+      {audio?.kinds.map((kind) => (
+        <Row key={kind} label={audioLabel[kind]} hint=".wav" onClick={() => doExportAudio(close, kind)} />
+      ))}
+      {audio && audio.kinds.length === 0 && (
+        <Row
+          label={t.detail.share.audioRecording}
+          hint=".wav"
+          disabled
+          title={audio.notWav ? t.detail.share.audioNotWav : t.detail.share.audioMissing}
+          onClick={() => {}}
+        />
+      )}
+    </>
+  );
+  // 文字起こしも要約もまだない録音は、音声の書き出しだけを出す。
+  const textlessMenu = (close: () => void) => (
+    <div role="menu" aria-label={t.detail.share.secExport}>
+      <Sec>{t.detail.share.secExport}</Sec>
+      {audioRows(close)}
+    </div>
+  );
+
   // 「議事録」は minutes テンプレ、「要約だけ」は summary テンプレの結果だけを使う。
   // summaries[0] は生成順依存なので、ラベルと中身がずれないよう id で引く。
   const minutesRow = findSummary(detail.summaries, "minutes");
@@ -259,7 +295,7 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
         </button>
       )}
     >
-      {(close) => (
+      {(close) => textless ? textlessMenu(close) : (
         <div>
           <Sec>{t.detail.share.secCopy}</Sec>
           {/* 詳細画面で作れるのは議事録だけ。前に作った要約がある録音にだけ出す。 */}
@@ -333,23 +369,7 @@ export function SharePopover({ detail, disabled = false }: { detail: RecordingDe
                     close();
                   }}
                 />
-                {audio?.kinds.map((kind) => (
-                  <Row
-                    key={kind}
-                    label={audioLabel[kind]}
-                    hint=".wav"
-                    onClick={() => doExportAudio(close, kind)}
-                  />
-                ))}
-                {audio && audio.kinds.length === 0 && (
-                  <Row
-                    label={t.detail.share.audioRecording}
-                    hint=".wav"
-                    disabled
-                    title={audio.notWav ? t.detail.share.audioNotWav : t.detail.share.audioMissing}
-                    onClick={() => {}}
-                  />
-                )}
+                {audioRows(close)}
               </div>
             )}
           </div>

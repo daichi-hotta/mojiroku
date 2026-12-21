@@ -652,6 +652,8 @@ const ja = {
       "会議の音声がほぼ無音でした（許可の失効や相手/自分のミュートを確認してください）",
     "error.recording.not_found": "録音が見つかりません",
     "error.recording.audio_missing": "この録音の音声ファイルは残っていません",
+    "error.recording.audio_write": "音声ファイルを書き出せませんでした",
+    "error.recording.export_into_recordings": "録音の保存フォルダには書き出せません。別の場所を選んでください",
     "error.recording.unsupported_file": "対応していないファイル形式です",
     "error.recording.not_a_file": "通常のファイルではないため取り込めません（フォルダなどは選べません）",
     "error.system_audio.busy": "すでにシステム音声をキャプチャ中です",

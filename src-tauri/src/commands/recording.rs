@@ -135,6 +135,14 @@ pub(crate) fn export_recording_audio(
         return Ok(false);
     };
     let dest = path.into_path().map_err(|e| e.to_string())?;
+    // The dialog can stay open for a long time: the recording may have been deleted meanwhile.
+    if !audio_exports(&rec_dir, &id)
+        .kinds
+        .iter()
+        .any(|k| *k == kind)
+    {
+        return Err("error.recording.audio_missing".into());
+    }
     let track = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav"));
     let sources: Vec<PathBuf> = match kind.as_str() {
         "mixed" => vec![track("-mic"), track("-system")],
@@ -142,45 +150,47 @@ pub(crate) fn export_recording_audio(
         "system" => vec![track("-system")],
         _ => single_audio_file(&rec_dir, &id).into_iter().collect(),
     };
-    write_export(&sources, &dest, |tmp| match sources.as_slice() {
+    write_export(&rec_dir, &dest, |tmp| match sources.as_slice() {
         [mic, system] => crate::audio::mix::write_mixed_wav(
             Some(mic.as_path()),
             Some(system.as_path()),
             tmp,
             48_000,
             offset,
-        ),
+        )
+        .map_err(|e| format!("error.recording.audio_write: {e}")),
         [src] => std::fs::copy(src, tmp)
             .map(|_| ())
-            .map_err(|e| format!("file write: {e}")),
+            .map_err(|e| format!("error.recording.audio_write: {e}")),
         _ => Err("error.recording.audio_missing".into()),
     })?;
     Ok(true)
 }
 
 /// Write an export to a temp file beside `dest`, then rename it into place, so a failure
-/// partway leaves a file the user chose to replace intact. A `dest` that is one of the
-/// `sources` is refused: writing it would destroy the recording's own audio.
+/// partway leaves a file the user chose to replace intact. A `dest` inside the recordings
+/// folder is refused: it could replace any recording's own audio (every track, the playback
+/// mix, other recordings). Compared lowercased, since APFS is case-insensitive.
 fn write_export(
-    sources: &[PathBuf],
+    rec_dir: &Path,
     dest: &Path,
     write: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    if let Ok(d) = dest.canonicalize() {
-        if sources
-            .iter()
-            .any(|s| s.canonicalize().is_ok_and(|s| s == d))
-        {
-            return Err("file write: the destination is the recording's own audio".into());
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let parent = dest.parent().and_then(|d| d.canonicalize().ok());
+    if let (Some(parent), Ok(rec)) = (parent, rec_dir.canonicalize()) {
+        if lower(&parent).starts_with(lower(&rec)) {
+            return Err("error.recording.export_into_recordings".into());
         }
     }
     let name = dest
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| "file write: invalid destination".to_string())?;
+        .ok_or_else(|| "error.recording.audio_write".to_string())?;
     let tmp = dest.with_file_name(format!(".{name}.mojiroku-export"));
-    let result = write(&tmp)
-        .and_then(|()| std::fs::rename(&tmp, dest).map_err(|e| format!("file write: {e}")));
+    let result = write(&tmp).and_then(|()| {
+        std::fs::rename(&tmp, dest).map_err(|e| format!("error.recording.audio_write: {e}"))
+    });
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -585,16 +595,14 @@ mod tests {
     }
 
     #[test]
-    fn write_export_keeps_the_old_file_on_failure_and_refuses_a_source() {
+    fn write_export_keeps_the_old_file_on_failure_and_refuses_the_recordings_folder() {
         let dir = std::env::temp_dir().join(format!("mojiroku-export-w-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let src = dir.join("r-mic.wav");
+        let rec = dir.join("recordings");
+        std::fs::create_dir_all(&rec).unwrap();
         let dest = dir.join("out.wav");
-        std::fs::write(&src, b"source").unwrap();
         std::fs::write(&dest, b"old").unwrap();
-        let sources = [src.clone()];
 
-        let failed = write_export(&sources, &dest, |tmp| {
+        let failed = write_export(&rec, &dest, |tmp| {
             std::fs::write(tmp, b"partial").unwrap();
             Err("disk full".into())
         });
@@ -606,14 +614,20 @@ mod tests {
             "temp file removed"
         );
 
-        write_export(&sources, &dest, |tmp| {
+        write_export(&rec, &dest, |tmp| {
             std::fs::write(tmp, b"new").map_err(|e| e.to_string())
         })
         .unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"new");
 
-        assert!(write_export(&sources, &src, |_| Ok(())).is_err());
-        assert_eq!(std::fs::read(&src).unwrap(), b"source");
+        // Any file in the recordings folder is refused, not only the exported track.
+        let other_track = rec.join("r-system.wav");
+        std::fs::write(&other_track, b"source").unwrap();
+        assert_eq!(
+            write_export(&rec, &other_track, |_| Ok(())),
+            Err("error.recording.export_into_recordings".to_string())
+        );
+        assert_eq!(std::fs::read(&other_track).unwrap(), b"source");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
