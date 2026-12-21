@@ -49,5 +49,7 @@ describe("formatModelBytes", () => {
     expect(formatModelBytes(574_041_195)).toBe("574 MB");
     expect(formatModelBytes(5_680_522_464)).toBe("5.7 GB");
     expect(formatModelBytes(885_098)).toBe("1 MB");
+    // Nothing on disk, or a file that was already gone when deleted.
+    expect(formatModelBytes(0)).toBe("0 MB");
   });
 });
