@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type {
   CalendarEvent,
+  ClaudeMcpStatus,
   Job,
   JobUpdate,
   NotionPage,
@@ -322,6 +323,17 @@ export const resolveMeetingTitle = () =>
  */
 export const oauthConnect = (provider: "slack" | "google" | "notion") =>
   invoke<void>("oauth_connect", { provider });
+
+// ── Claude との接続（MCP / Issue #199） ─────────────────────────────────────
+
+/** 同梱の mojiroku-mcp のパスと、Claude Desktop への登録状態。 */
+export const claudeMcpStatus = () => invoke<ClaudeMcpStatus>("claude_mcp_status");
+
+/** Claude Desktop の設定に mojiroku を登録する（反映は Claude Desktop の再起動後）。 */
+export const connectClaudeDesktop = () => invoke<void>("connect_claude_desktop");
+
+/** Claude Desktop の設定から mojiroku を外す。 */
+export const disconnectClaudeDesktop = () => invoke<void>("disconnect_claude_desktop");
 
 // ── 会議モード（システム音声 / ADR-0017） ──────────────────────────────────
 

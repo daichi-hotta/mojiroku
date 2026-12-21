@@ -1602,6 +1602,36 @@
       ]
     },
     {
+      "id": "integrations.connect-claude-desktop",
+      "screen": "integrations",
+      "action": "Connect Claude Desktop",
+      "steps": [
+        {
+          "click": "role=button[name=\"Connect Claude Desktop\"]"
+        }
+      ],
+      "commands": [
+        "connect_claude_desktop"
+      ],
+      "expect": [
+        "text=Added to Claude Desktop"
+      ]
+    },
+    {
+      "id": "integrations.copy-claude-code-command",
+      "screen": "integrations",
+      "action": "Copy the Claude Code command",
+      "steps": [
+        {
+          "click": "role=button[name=\"Copy the Claude Code command\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "text=Copied"
+      ]
+    },
+    {
       "id": "settings.transcription-model",
       "screen": "settings-models",
       "action": "Choose the high-accuracy transcription model",

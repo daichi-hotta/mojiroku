@@ -141,6 +141,9 @@ pub fn run() {
             commands::export::list_calendar_events,
             commands::export::oauth_connect,
             commands::export::notion_accessible_pages,
+            commands::mcp::claude_mcp_status,
+            commands::mcp::connect_claude_desktop,
+            commands::mcp::disconnect_claude_desktop,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
             scheduler::resolve_meeting_title

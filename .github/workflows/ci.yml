@@ -112,6 +112,28 @@ jobs:
       - name: Unit tests (vitest)
         run: npm --prefix frontend test
 
+  # The claude.ai connector's OAuth gateway (workers/mcp-gateway, ADR-0025). Its deploy is manual,
+  # so this is the only place its type check and tests run (Issue #198). The tests use Node's own
+  # runner, which reads TypeScript directly from Node 22.18 on.
+  gateway:
+    name: ${{ needs.scope.result == 'skipped' && 'metadata gateway' || 'gateway' }}
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: workers/mcp-gateway/package-lock.json
+      - name: Install
+        run: npm --prefix workers/mcp-gateway ci
+      - name: Type check
+        run: npm --prefix workers/mcp-gateway run typecheck
+      - name: Tests
+        run: npm --prefix workers/mcp-gateway test
+
   # Every screen and user action in frontend/e2e/feature-map.json, in Chromium against the Vite
   # build with a fake Tauri backend (Issue #172). Screenshots of each screen in light and dark
   # appearance are uploaded as an artifact.

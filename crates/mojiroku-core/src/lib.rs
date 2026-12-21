@@ -11,6 +11,7 @@ pub mod schemas;
 pub mod audio;
 pub mod calendar;
 pub mod cancel;
+pub mod claude_desktop;
 pub mod crosstalk;
 pub mod diarization;
 pub mod export;

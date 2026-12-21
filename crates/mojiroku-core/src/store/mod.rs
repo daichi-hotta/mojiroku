@@ -300,16 +300,17 @@ impl SqliteStore {
         // query_only は SQL 文レベルの書き込み拒否なので、WAL の -shm/-wal 生成
         // （SQLITE_OPEN_READ_ONLY で不可能だった点）はそのまま許される。
         conn.pragma_update(None, "query_only", "ON")?;
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > SCHEMA_VERSION {
-            return Err(CoreError::Db(format!(
-                "DB schema version {version} is newer than supported {SCHEMA_VERSION}; \
-                 update mojiroku-mcp to match the app"
-            )));
-        }
+        ensure_supported_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
+    }
+
+    /// 開いたあとに、アプリが DB をこのバイナリより新しいスキーマへ進めていないか確かめる。
+    /// 常駐する読み手（`mojiroku-mcp --http`）が、古いコードのまま新しいスキーマを読まないため。
+    /// エラーは `open_readonly` と同じ文言。
+    pub fn ensure_supported_schema(&self) -> Result<()> {
+        ensure_supported_schema(&self.conn())
     }
 
     fn init(conn: Connection) -> Result<Self> {
@@ -328,6 +329,18 @@ impl SqliteStore {
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().expect("db mutex poisoned")
     }
+}
+
+/// `user_version` がこのバイナリの `SCHEMA_VERSION` 以下か（古い分には読める範囲で許容）。
+fn ensure_supported_schema(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version > SCHEMA_VERSION {
+        return Err(CoreError::Db(format!(
+            "DB schema version {version} is newer than supported {SCHEMA_VERSION}; \
+             update mojiroku-mcp to match the app"
+        )));
+    }
+    Ok(())
 }
 
 fn migrate(conn: &Connection) -> Result<()> {
