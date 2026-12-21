@@ -67,6 +67,53 @@ fn list_item(line: &str) -> Option<&str> {
     Some(rest.trim())
 }
 
+/// The `key: value` fields inside an item's trailing parenthesis, keyed by a lowercased
+/// owner/due key. A field starts only where a separator (or the start) is followed by a known
+/// key and a colon, so punctuation inside a value stays: `期限: 12/25` keeps `12/25` and
+/// `due: December 25, 2026` keeps the year.
+fn detail_fields(inner: &str) -> Vec<(String, &str)> {
+    const SEPARATORS: &[char] = &['、', ',', '，', ';', '；', '/'];
+    // (byte offset where the field's key starts, lowercased key, byte offset of its value)
+    let mut starts: Vec<(usize, String, usize)> = Vec::new();
+    let mut at_field_start = true;
+    for (i, c) in inner.char_indices() {
+        if at_field_start && !c.is_whitespace() {
+            let rest = &inner[i..];
+            if let Some(colon) = rest.find([':', '：']) {
+                let key = rest[..colon].trim().to_lowercase();
+                if OWNER_KEYS.contains(&key.as_str()) || DUE_KEYS.contains(&key.as_str()) {
+                    let colon_len = rest[colon..].chars().next().map_or(1, char::len_utf8);
+                    starts.push((i, key, i + colon + colon_len));
+                }
+            }
+            at_field_start = false;
+        }
+        if SEPARATORS.contains(&c) {
+            at_field_start = true;
+        }
+    }
+    let mut fields = Vec::with_capacity(starts.len());
+    for (n, (_, key, value_start)) in starts.iter().enumerate() {
+        let end = match starts.get(n + 1) {
+            // Stop at the separator before the next field.
+            Some((next, _, _)) => inner[..*next]
+                .trim_end()
+                .char_indices()
+                .last()
+                .filter(|(_, c)| SEPARATORS.contains(c))
+                .map_or(*next, |(j, _)| j),
+            None => inner.len(),
+        };
+        let value = if *value_start <= end {
+            &inner[*value_start..end]
+        } else {
+            ""
+        };
+        fields.push((key.clone(), value));
+    }
+    fields
+}
+
 /// Split a trailing `（担当: 田中、期限: 金曜）` / `(owner: Sam, due: Friday)` off an item.
 fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     let (open, close) = if item.ends_with('）') {
@@ -81,18 +128,14 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     };
     let inner = &item[start + open.len_utf8()..item.len() - close.len_utf8()];
     let (mut assignee, mut due) = (None, None);
-    for part in inner.split(['、', ',', '，', ';', '；', '/']) {
-        let Some((key, value)) = part.split_once([':', '：']) else {
-            continue;
-        };
-        let key = key.trim().to_lowercase();
+    for (key, value) in detail_fields(inner) {
         let value = value.trim();
         if value.is_empty() || NOTHING.contains(&value.to_lowercase().as_str()) {
             continue;
         }
         if OWNER_KEYS.contains(&key.as_str()) {
             assignee = Some(value.to_string());
-        } else if DUE_KEYS.contains(&key.as_str()) {
+        } else {
             due = Some(value.to_string());
         }
     }
@@ -183,6 +226,19 @@ mod tests {
                 item("Draft the notice", None, Some("Wednesday")),
                 // A parenthesis without owner/due stays part of the text.
                 item("Check the signing (see the ticket)", None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn punctuation_inside_a_value_is_kept() {
+        let minutes = "# やること\n- 資料を送る（担当: 田中、期限: 12/25）\n- Book the room (owner: Sam, due: December 25, 2026)\n- Fix the build (due: 1/5; owner: Kim, Lee)";
+        assert_eq!(
+            parse_action_items(minutes),
+            vec![
+                item("資料を送る", Some("田中"), Some("12/25")),
+                item("Book the room", Some("Sam"), Some("December 25, 2026")),
+                item("Fix the build", Some("Kim, Lee"), Some("1/5")),
             ]
         );
     }
