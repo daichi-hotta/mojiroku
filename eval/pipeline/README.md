@@ -22,9 +22,10 @@ when the model or the clips change. Japanese uses CER and English uses WER, scor
 
 On develop PRs that change the evaluator, human-started manual runs, weekly runs and
 PRs to main, `fetch_summary_models` uses the app catalog
-to fetch both default model tiers. `production_summary.py` feeds each the same Japanese
-minutes prompt, checks for Japanese text, leaked control tokens and truncation, and
-records timings. Inspect the generated text in the pipeline artifact for factual quality.
+to fetch both default model tiers. `production_summary.py` feeds each the same Japanese and
+English minutes prompts, checks for Japanese text (ja), leaked control tokens and truncation,
+checks that the minutes keep 決まったこと / やること / 話の流れ (Decisions / To-dos / Flow) in
+that order with every flow item starting with `mm:ss` (Issue #222), and records timings. Inspect the generated text in the pipeline artifact for factual quality.
 
 ## Run locally
 

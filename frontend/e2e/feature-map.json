@@ -1201,7 +1201,7 @@
     {
       "id": "detail.create-minutes",
       "screen": "detail",
-      "action": "Create minutes with AI",
+      "action": "Create minutes with AI: decisions, to-dos as checkbox rows, and the flow with times",
       "steps": [
         {
           "click": "role=button[name=\"Create minutes\"]"
@@ -1209,6 +1209,15 @@
       ],
       "commands": [
         "summarize"
+      ],
+      "expect": [
+        "main >> text=Ship the beta on Friday.",
+        "main >> li >> text=Run the release checklist",
+        "main >> text=Sam · 2026-12-11",
+        "main >> text=00:14 Who drafts the notice."
+      ],
+      "absent": [
+        "main >> text=(owner: Sam, due: 2026-12-11)"
       ]
     },
     {

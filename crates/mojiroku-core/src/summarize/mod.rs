@@ -2,9 +2,11 @@
 //! 任意で OpenAI / Anthropic（BYOK）。詳細は `docs/engineering/spec.md` §8。
 
 pub mod byok;
+pub mod minutes;
 pub mod title;
 
 pub use byok::{AnthropicSummarizer, OpenAiSummarizer};
+pub use minutes::{finish_summary, format_clock, parse_action_items};
 pub use title::{
     build_title_prompt, is_default_title, sanitize_title, should_auto_title, title_template,
     DEFAULT_TITLES,
@@ -19,7 +21,10 @@ pub trait SummarizeProvider {
     fn summarize(&self, transcript: &Transcript, template: &SummaryTemplate) -> Result<Summary>;
 }
 
-const MINUTES_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、日本語で議事録を作成してください。次の構成で簡潔にまとめてください: # 議題 / # 決定事項 / # 議論の要点 / # ToDo（担当と期限がわかれば併記）。文字起こしに無い情報は創作しないでください。前置きや結びの挨拶（「承知しました」「以上です」等）は書かず、見出しと内容のみを出力してください。";
+// 議事録は 決まったこと / やること / 話の流れ の 3 つ（Issue #222、2026-12 の UI 見直し）。
+// 話の流れの時刻は、議事録のときだけ文字起こしの各行の先頭に付ける時刻（`build_prompt`）から取る。
+// やることは `minutes::parse_action_items` が拾ってチェックボックスの行にする。
+const MINUTES_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、日本語で議事録を作成してください。次の3つの見出しをこの順で使い、簡潔にまとめてください。\n# 決まったこと\n決まったことの箇条書き。\n# やること\n「- 内容（担当: 名前、期限: 期限）」の形の箇条書き。担当と期限は分かるときだけ添えてください。\n# 話の流れ\n話題ごとに「- mm:ss 話題の要点」の形の箇条書き。mm:ss は、その話題が始まった文字起こしの行の先頭にある時刻です。\n書くことが無い見出しには「なし」とだけ書いてください。文字起こしに無い情報は創作しないでください。前置きや結びの挨拶（「承知しました」「以上です」等）は書かず、見出しと内容のみを出力してください。";
 const SUMMARY_INSTRUCTION_JA: &str = "以下の会議の文字起こしを、日本語で3〜6個の箇条書きに要約してください。重要な結論を優先し、相槌や言い淀みは省いてください。文字起こしに無い情報は創作しないでください。前置きは書かず、箇条書きのみを出力してください。";
 const ACTION_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、アクションアイテム（やるべきこと）だけを日本語の箇条書きで抽出してください。可能なら「担当者: 内容（期限）」の形式。該当が無ければ「なし」とだけ書いてください。文字起こしに無い情報は創作しないでください。前置きは書かず、箇条書き（または「なし」）のみを出力してください。";
 
@@ -27,7 +32,9 @@ const ACTION_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、�
 // 忠実性良好を確認済み。変更するなら要再検証）。
 // ⚠️ スパイクで判明した罠: instruction に日付の扱い（"write dates exactly as spoken" 等）を
 // 足すと Q4 量子化 Qwen は逆に月日をフル創作する。日付に言及しないこの文面が最良だった。
-const MINUTES_INSTRUCTION_EN: &str = "From the meeting transcript below, write meeting minutes in English. Use exactly this structure and keep it concise: # Agenda / # Decisions / # Key Points / # Action Items (include the owner and due date when they are mentioned). Do not invent information that is not in the transcript. Do not add any preamble or closing remarks - output only the headings and their content.";
+// 2026-12 (Issue #222): the minutes moved to Decisions / To-dos / Flow. The owner/due wording
+// is the one the spike above kept ("when they are mentioned"); no other date rule is added.
+const MINUTES_INSTRUCTION_EN: &str = "From the meeting transcript below, write meeting minutes in English. Use exactly these three headings in this order and keep it concise.\n# Decisions\nBullet points of what was decided.\n# To-dos\nBullet points in the form \"- task (owner: name, due: date)\"; include the owner and due date only when they are mentioned.\n# Flow\nOne bullet per topic in the form \"- mm:ss what was discussed\", where mm:ss is the time at the start of the transcript line where the topic begins.\nUnder a heading with nothing to report, write only \"None\". Do not invent information that is not in the transcript. Do not add any preamble or closing remarks - output only the headings and their content.";
 const SUMMARY_INSTRUCTION_EN: &str = "Summarize the meeting transcript below into 3-6 bullet points in English. Prioritize the important conclusions and leave out filler and back-channel remarks. Do not invent information that is not in the transcript. Output only the bullet points, with no preamble.";
 const ACTION_INSTRUCTION_EN: &str = "From the meeting transcript below, extract only the action items (things somebody has to do) as bullet points in English. Use the format \"Owner: task (due date)\" when possible. If there are none, write only \"None\". Do not invent information that is not in the transcript. Output only the bullet points (or \"None\"), with no preamble.";
 
@@ -88,8 +95,18 @@ fn speaker_label(spk: &str, lang: Lang) -> String {
 
 /// 文字起こし → プロンプト本文（話者ラベルがあれば付与。Phase 2 で活きる）。
 pub fn transcript_to_text(transcript: &Transcript, lang: Lang) -> String {
+    render_transcript(transcript, lang, false)
+}
+
+/// `with_times` puts each line's start time (`mm:ss`, [`format_clock`]) in front of it. Only the
+/// minutes use it: their 話の流れ items start with the time of the line where a topic begins.
+fn render_transcript(transcript: &Transcript, lang: Lang, with_times: bool) -> String {
     let mut s = String::new();
     for seg in &transcript.segments {
+        if with_times {
+            s.push_str(&format_clock(seg.start_ms));
+            s.push(' ');
+        }
         match &seg.speaker_id {
             Some(spk) => s.push_str(&format!("{}: {}\n", speaker_label(spk, lang), seg.text)),
             None => {
@@ -108,11 +125,12 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
         Lang::Ja => ("--- 文字起こし ---", "--- ここまで ---"),
         Lang::En => ("--- Transcript ---", "--- End ---"),
     };
+    let with_times = template.kind == TemplateKind::Minutes;
     format!(
         "{}\n\n{}\n{}{}",
         template.prompt,
         open,
-        transcript_to_text(transcript, lang),
+        render_transcript(transcript, lang, with_times),
         close
     )
 }
@@ -242,6 +260,17 @@ mod tests {
             Lang::Ja,
         );
         assert!(p_ja.contains("--- 文字起こし ---") && p_ja.ends_with("--- ここまで ---"));
+        // 議事録だけ各行に開始時刻が付く（話の流れの時刻の出どころ。Issue #222）。
+        assert!(p_ja.contains("00:00 本文\n"));
+        let p_summary = build_prompt(
+            &Transcript {
+                language: None,
+                segments: vec![seg("本文", None)],
+            },
+            &template_by_id("summary", Lang::Ja),
+            Lang::Ja,
+        );
+        assert!(p_summary.contains("\n本文\n"));
 
         // en: スパイク採用の instruction + 英語マーカー。未知 id は議事録へフォールバック。
         let t_en = template_by_id("minutes", Lang::En);

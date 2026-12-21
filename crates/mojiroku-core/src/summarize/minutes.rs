@@ -1,0 +1,214 @@
+//! The minutes as the detail view shows them (Issue #222): 決まったこと / やること / 話の流れ
+//! (en: Decisions / To-dos / Flow).
+//!
+//! The content is saved as the model wrote it, so exports, search and MCP read the same text.
+//! The to-dos are also saved as `action_items` (text, assignee, due), which the detail view
+//! shows as checkbox rows. Minutes saved before this change have other headings and no
+//! action items, and still render as Markdown.
+
+use crate::schemas::{ActionItem, Summary, SummaryTemplate, TemplateKind};
+
+/// `mm:ss` from milliseconds. Past an hour the minutes keep counting (`75:04`), so every
+/// time in the flow has the same shape and the player can seek to it.
+pub fn format_clock(ms: u64) -> String {
+    let total = ms / 1000;
+    format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+/// Wrap a model's output in a [`Summary`]: for the minutes, also pick out the to-dos.
+pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
+    let action_items = if template.kind == TemplateKind::Minutes {
+        parse_action_items(&content)
+    } else {
+        Vec::new()
+    };
+    Summary {
+        template_id: template.id.clone(),
+        content,
+        action_items,
+        stale: false,
+    }
+}
+
+const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "todo", "to do"];
+const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
+const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
+const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
+
+/// The heading text of a line (`# やること`, `## To-dos:`, `**やること**`), or `None`.
+fn heading(line: &str) -> Option<String> {
+    let t = line.trim();
+    let text = match t.strip_prefix('#') {
+        Some(rest) => rest.trim_start_matches('#').trim(),
+        None => t.strip_prefix("**")?.strip_suffix("**")?.trim(),
+    };
+    let text = text.trim_matches('*').trim();
+    Some(text.trim_end_matches([':', '：']).trim().to_lowercase())
+}
+
+/// The text of a list item, without its marker (`- `, `* `, `・`, `1. `, `- [ ] `).
+fn list_item(line: &str) -> Option<&str> {
+    let t = line.trim();
+    let rest = if let Some(r) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+        r
+    } else if let Some(r) = t.strip_prefix('・') {
+        r
+    } else {
+        let (n, r) = t.split_once(". ")?;
+        if n.is_empty() || !n.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        r
+    };
+    let rest = rest
+        .strip_prefix("[ ] ")
+        .or_else(|| rest.strip_prefix("[x] "))
+        .unwrap_or(rest);
+    Some(rest.trim())
+}
+
+/// Split a trailing `（担当: 田中、期限: 金曜）` / `(owner: Sam, due: Friday)` off an item.
+fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
+    let (open, close) = if item.ends_with('）') {
+        ('（', '）')
+    } else if item.ends_with(')') {
+        ('(', ')')
+    } else {
+        return (item.to_string(), None, None);
+    };
+    let Some(start) = item.rfind(open) else {
+        return (item.to_string(), None, None);
+    };
+    let inner = &item[start + open.len_utf8()..item.len() - close.len_utf8()];
+    let (mut assignee, mut due) = (None, None);
+    for part in inner.split(['、', ',', '，', ';', '；', '/']) {
+        let Some((key, value)) = part.split_once([':', '：']) else {
+            continue;
+        };
+        let key = key.trim().to_lowercase();
+        let value = value.trim();
+        if value.is_empty() || NOTHING.contains(&value.to_lowercase().as_str()) {
+            continue;
+        }
+        if OWNER_KEYS.contains(&key.as_str()) {
+            assignee = Some(value.to_string());
+        } else if DUE_KEYS.contains(&key.as_str()) {
+            due = Some(value.to_string());
+        }
+    }
+    if assignee.is_none() && due.is_none() {
+        return (item.to_string(), None, None);
+    }
+    (item[..start].trim().to_string(), assignee, due)
+}
+
+/// The items under the やること / To-dos heading. Empty when there is no such heading or it
+/// says なし / None.
+pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
+    let mut items = Vec::new();
+    let mut inside = false;
+    for line in content.lines() {
+        if let Some(h) = heading(line) {
+            inside = TODO_HEADINGS.contains(&h.as_str());
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let Some(item) = list_item(line) else {
+            continue;
+        };
+        if item.is_empty() || NOTHING.contains(&item.to_lowercase().as_str()) {
+            continue;
+        }
+        let (text, assignee, due) = split_details(item);
+        if text.is_empty() {
+            continue;
+        }
+        items.push(ActionItem {
+            text,
+            assignee,
+            due,
+        });
+    }
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lang::Lang;
+    use crate::summarize::template_by_id;
+
+    fn item(text: &str, assignee: Option<&str>, due: Option<&str>) -> ActionItem {
+        ActionItem {
+            text: text.into(),
+            assignee: assignee.map(Into::into),
+            due: due.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn clock_is_minutes_and_seconds() {
+        assert_eq!(format_clock(0), "00:00");
+        assert_eq!(format_clock(14_999), "00:14");
+        assert_eq!(format_clock(21 * 60_000 + 5_000), "21:05");
+        assert_eq!(format_clock(75 * 60_000 + 4_000), "75:04");
+    }
+
+    #[test]
+    fn japanese_todos_become_action_items() {
+        let minutes = "# 決まったこと\n- ベータ版は金曜に出す\n\n# やること\n- リリースチェックリストを実施する（担当: 話者1、期限: 12月11日）\n- 告知文を下書きする（担当：佐藤）\n- インストーラの署名を確認する\n\n# 話の流れ\n- 00:00 リリース計画の確認\n- 00:14 告知の担当を決めた";
+        assert_eq!(
+            parse_action_items(minutes),
+            vec![
+                item(
+                    "リリースチェックリストを実施する",
+                    Some("話者1"),
+                    Some("12月11日")
+                ),
+                item("告知文を下書きする", Some("佐藤"), None),
+                item("インストーラの署名を確認する", None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn english_todos_become_action_items() {
+        let minutes = "## Decisions\n- Ship on Friday\n\n## To-dos:\n1. Run the release checklist (owner: Sam, due: Thursday)\n2. Draft the notice (due: Wednesday)\n- Check the signing (see the ticket)\n\n## Flow\n- 00:00 Release plan";
+        assert_eq!(
+            parse_action_items(minutes),
+            vec![
+                item("Run the release checklist", Some("Sam"), Some("Thursday")),
+                item("Draft the notice", None, Some("Wednesday")),
+                // A parenthesis without owner/due stays part of the text.
+                item("Check the signing (see the ticket)", None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_to_do_and_old_minutes_give_no_items() {
+        assert!(parse_action_items(
+            "# 決まったこと\nなし\n\n# やること\nなし\n\n# 話の流れ\n- 00:00 雑談"
+        )
+        .is_empty());
+        assert!(parse_action_items("**To-dos**\n- None").is_empty());
+        // Minutes saved before Issue #222 (議題 / 決定事項 / 議論の要点 / ToDo) are left alone
+        // except for their ToDo list, which has the same meaning.
+        assert!(parse_action_items("# 議題\n- 進捗\n\n# 決定事項\n- 出す").is_empty());
+    }
+
+    #[test]
+    fn finish_summary_parses_only_the_minutes() {
+        let text = "# やること\n- 資料を送る（担当: 自分）".to_string();
+        let minutes = finish_summary(&template_by_id("minutes", Lang::Ja), text.clone());
+        assert_eq!(minutes.content, text);
+        assert_eq!(
+            minutes.action_items,
+            vec![item("資料を送る", Some("自分"), None)]
+        );
+        let summary = finish_summary(&template_by_id("summary", Lang::Ja), text);
+        assert!(summary.action_items.is_empty());
+    }
+}

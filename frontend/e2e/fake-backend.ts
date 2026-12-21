@@ -41,6 +41,14 @@ const SUMMARY: Summary = {
   action_items: [{ text: "Run the release checklist", assignee: "Sam", due: "2026-12-11" }],
 };
 
+// The minutes as Rust saves them since Issue #222: the to-dos are in the text and in action_items.
+const MINUTES: Summary = {
+  template_id: "minutes",
+  content:
+    "# Decisions\n- Ship the beta on Friday.\n\n# To-dos\n- Run the release checklist (owner: Sam, due: 2026-12-11)\n\n# Flow\n- 00:00 The release plan for the beta.\n- 00:14 Who drafts the notice.",
+  action_items: [{ text: "Run the release checklist", assignee: "Sam", due: "2026-12-11" }],
+};
+
 function seed() {
   const recordings: RecordingDetail[] = [
     {
@@ -284,9 +292,9 @@ export function createHandlers(): Record<string, Handler> {
         return new Promise((_, reject) => runningSummaries.set(String(a.recordingId), () => reject("summarize.cancelled")));
       const held = urlFlag("heldsummary");
       if (held) await new Promise((resolve) => void listen("e2e://release-summary", () => resolve(null)));
+      const base = a.templateId === "minutes" ? MINUTES : { ...SUMMARY, template_id: String(a.templateId) };
       const summary = {
-        ...SUMMARY,
-        template_id: String(a.templateId),
+        ...base,
         ...(held ? { content: "## Summary\n\n- Redone while the test was away." } : {}),
       };
       const d = find(a.recordingId);
