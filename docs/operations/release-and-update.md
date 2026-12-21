@@ -77,7 +77,7 @@
 
 注意:
 - **macOS ランナーは public repo の無料枠で動く**（[ADR-0027](../decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) で OSS 化）。
-  private 時代は分課金10倍で spending limit/有料プランが必須だった（$5/Stop usage を設定済み。public 化後は消費されない）。
+  private 時代は分課金10倍で spending limit/有料プランが必須だった（public 化後は消費されない）。
 - **ランナーは `macos-26`**。macos-14 は macOS 26 SDK 不足で依存 `apple-metal`（`screencapturekit 8.0` 経由）がコンパイル不可（実地で判明）。
 - `url` は latest 解決（**非 draft・非 prerelease** の公開リリースにしか解決しない）。
 - Intel 対応時のみ `darwin-x86_64` も足す（当面 aarch64 のみ）。

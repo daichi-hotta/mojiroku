@@ -1040,6 +1040,26 @@
       ]
     },
     {
+      "id": "detail.export-audio",
+      "screen": "detail",
+      "action": "Export the meeting audio as a mixed WAV",
+      "steps": [
+        {
+          "click": "role=button[name=\"Share\"]"
+        },
+        {
+          "click": "role=button[name=\"Export to a file\"]"
+        },
+        {
+          "click": "role=menu >> role=button[name=/^Audio \\(both mixed\\)/]"
+        }
+      ],
+      "commands": [
+        "recording_audio_exports",
+        "export_recording_audio"
+      ]
+    },
+    {
       "id": "detail.open-in-ai",
       "screen": "detail",
       "action": "Open the transcript in Claude",

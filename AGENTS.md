@@ -23,6 +23,11 @@ repo は「全部の家」ではない。
   （`~/Library/Application Support/com.daichi0812.mojiroku/models/`）、sidecar / `.app` /
   `.dmg` は**ビルド成果物**、配布は公開 `mojiroku-releases` の Releases。
   `*.gguf` `*.bin` `*.onnx` `src-tauri/binaries/` は gitignore。
+- **このリポジトリは public。運用の固有名は書かない**：秘密の値と会議の中身に加えて、パスワード管理の
+  項目名・保管庫・`op://` のパス、手元のパス（`/Users/<名前>/…`）、手元の録音 ID、自前の runner や
+  マシン、非公開リポジトリの名前、個人の予定や居場所は、コード・docs・ADR・Issue・PR に書かない。
+  手順は「どの環境変数・secret に何を入れるか」までにする。どこに保管するかは非公開の運用メモに置く。
+  `scripts/ci/check-pitfalls.sh` が `op://`、手元のパス、mojiroku 以外の `daichi-hotta/` リポジトリ名で落ちる。
 
 → 迷ったときの決定表：[`docs/README.md`](./docs/README.md)
 
@@ -211,9 +216,9 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
   App のトークンを使うと、action はワークフローファイルが default branch（`main`）上の版と
   **内容まで一致**していないときに警告だけ出して自ら終了する。`develop` と `main` で中身が
   違うあいだ、全 PR が「job は success なのにレビュー 0 件」という**静かな無効化**に入る
-  （2026-08-30 に実際に起きた）。このファイルは private リポジトリ daichi-hotta/ci-workflows に
-  あるジョブの丸ごとのコピー。public リポジトリは private リポジトリのワークフローを呼べないので、
-  ここだけコピーを持つ。直すときは ci-workflows を先に直し、同じ変更をここへ移す。
+  （2026-08-30 に実際に起きた）。このファイルは private リポジトリにある共有ジョブの丸ごとの
+  コピー。public リポジトリは private リポジトリのワークフローを呼べないので、ここだけコピーを
+  持つ。直すときは共有ジョブを先に直し、同じ変更をここへ移す。
 - **PR の required status check になりうるワークフロー**でジョブを条件付きに飛ばすときは、
   ワークフローレベルの `paths:` / `branches:` ではなく **job レベルの `if:`** で書く。
   前者でスキップされた check はそもそも報告されないため、PR が
@@ -263,7 +268,7 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
 - 完了: scaffold → 1a 文字起こし → 1b 要約（sidecar+BYOK）→ VAD → **1c マイク録音+履歴/FTS5検索（beta-1）** → **Phase 2 話者分離（ADR-0009）** → **Phase 3 MCP サーバー（ADR-0010）** → **Phase 4 配布: `mojiroku.com` 公開（ADR-0011）** → **Phase 5 UI 刷新 ＋ アプリ内アップデート（Tauri v2 updater）＋ 自動リリースCI（ADR-0020）** → **Apple Developer ID 署名+notarization 導入（2026-07, ADR-0022）** → **日英2言語対応（2026-07-04, landing `/en/` + アプリ UI 辞書 `frontend/src/i18n`（ja が形の正）+ コンテンツ言語 settings.language/transcribe_language + エラーキー化。⚠️ EN landing の公開は英語対応アプリのリリースと同時）**。
 - 配布ゲート実機（macOS 26）: 署名版は quarantine 付き DL を**警告なしダブルクリック起動できることを v0.4.0 で実機確認済み**（spctl「Notarized Developer ID」accepted）。旧未署名版は「damaged」→ `xattr` で起動だった。
 - **自動リリース稼働中（[ADR-0020](./docs/decisions/ADR-0020_自動リリースパイプライン.md)）**: `src-tauri/tauri.conf.json` の `version` を上げて main にマージ（PR 経由）すると `.github/workflows/release.yml`（gate=ubuntu → build-publish=**macos-26**）が .app/.dmg をビルド→Apple 署名+notarization→minisign/Apple 両署名の fail-closed 検証→公開 `mojiroku-releases` に Release→`mojiroku.com/updater/latest.json`（landing Worker プロキシ）が latest を動的配信。**v0.4.0（2026-07-03）で publish まで含む完全自動リリースを実証済み**（PAT write 付与済み。0.2.0→0.3.0 のアプリ内更新 E2E は 2026-06-30 実証）。手順は [docs/operations/release-and-update.md](./docs/operations/release-and-update.md)。
-- 次: ベータを友人・研究室に**配って実会議で品質ゲート評価**（話者分離/要約の質）→ フィードバック反復。署名+公証は導入済み（ADR-0022）なので非技術ユーザーにもそのまま配れる。
+- 次: ベータテスターに**配って実会議で品質ゲート評価**（話者分離/要約の質）→ フィードバック反復。署名+公証は導入済み（ADR-0022）なので非技術ユーザーにもそのまま配れる。
 - 進捗の正は [docs/product/roadmap.md](./docs/product/roadmap.md)。
 
 ## ライセンス

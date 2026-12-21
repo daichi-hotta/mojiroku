@@ -96,8 +96,8 @@ The shape of B, to be detailed and built in #265:
 ## Consequences
 
 - `docs/guides/mcp.md` leads with the Settings buttons; the hand-written config stays as the manual path.
-- The remote section of `docs/guides/mcp.md` stays documented as the developer's own setup (ADR-0025)
-  until the relay replaces it.
+- `docs/guides/mcp.md` says that claude.ai access waits for the relay. The developer's own setup
+  (ADR-0025) is kept outside the repository (2026-12-21) until the relay replaces it.
 - The privacy policy and the app's privacy section must name the relay before it ships, and the
   README / ADR-0027 claim of "local, nothing sent" is to be reworded to name the account line (#266).
 - The landing page is unchanged: since the 2026-12-19 homepage rewrite it does not feature MCP at

@@ -120,6 +120,8 @@ pub fn run() {
             commands::speaker::link_speaker,
             commands::speaker::unlink_speaker,
             commands::recording::recording_audio_src,
+            commands::recording::recording_audio_exports,
+            commands::recording::export_recording_audio,
             commands::recording::start_mic_recording,
             commands::recording::stop_mic_recording,
             commands::recording::check_system_audio_permission,

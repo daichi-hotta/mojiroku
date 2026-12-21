@@ -39,7 +39,7 @@ export const MEETING = {
     { speakerId: "S2", name: "佐藤", text: "オンボーディングの DL 進捗バーは入りました。" },
     { speakerId: "S3", name: "鈴木", text: "話者分離のモデルは必要時 DL に変えています。" },
     { speakerId: "S1", name: "田中", text: "検証ゲートは実会議で評価という方針で合っていますか。" },
-    { speakerId: "S2", name: "佐藤", text: "はい、友人と研究室に配って品質を見ます。" },
+    { speakerId: "S2", name: "佐藤", text: "はい、ベータテスターに配って品質を見ます。" },
     { speakerId: "S3", name: "鈴木", text: "未署名の起動手順は xattr が主、と README に書きました。" },
   ] as MockLiveLine[],
   // ライブ AI ノート
@@ -49,7 +49,7 @@ export const MEETING = {
     "話者分離モデルは必要時 DL に変更",
   ],
   noteActions: [
-    { text: "ベータを友人・研究室に配布", assignee: "田中" },
+    { text: "ベータをテスターに配布", assignee: "田中" },
     { text: "未署名起動手順を README へ反映", assignee: "鈴木", done: true },
   ],
 };
