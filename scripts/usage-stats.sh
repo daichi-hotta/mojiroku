@@ -7,9 +7,10 @@
 #   CLOUDFLARE_ANALYTICS_TOKEN=... scripts/usage-stats.sh 30 --bots  # ボットらしいものも含める
 #
 # トークンは Cloudflare の API トークン（権限 Account > Account Analytics > Read だけ）。
-# 1Password（保管庫 dev）の「mojiroku-usage-read」に置き、
-#   CLOUDFLARE_ANALYTICS_TOKEN="$(op read 'op://dev/mojiroku-usage-read/credential')"
-# で渡す。読み方は docs/operations/usage-numbers.md。
+# パスワードマネージャーに置き、実行時に環境変数で渡す（例: 1Password CLI の
+#   CLOUDFLARE_ANALYTICS_TOKEN="$(op read "$MOJIROKU_ANALYTICS_TOKEN_REF")"
+# で、参照先 op://… は手元の環境変数 MOJIROKU_ANALYTICS_TOKEN_REF に持つ）。読み方は
+# docs/operations/usage-numbers.md。
 #
 # 出力は TSV: day（日本時間の日付）, event, version, count。数は「回数」で人数ではない（ADR-0055）。
 set -euo pipefail

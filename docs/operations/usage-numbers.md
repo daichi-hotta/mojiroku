@@ -9,11 +9,13 @@ IP アドレスや識別子は持たない。データは 3 か月で消える�
 
 1. Cloudflare の [API トークン](https://dash.cloudflare.com/profile/api-tokens)を
    **Create Custom Token** で作る。権限は *Account / Account Analytics / Read* だけ。
-   1Password の保管庫 `dev` に「mojiroku-usage-read」という項目（API 認証情報）で、トークンを `credential` に入れて置く（2026-12-21 作成済み）。
-2. 実行する（1Password CLI `op` を使う）。
+   パスワードマネージャー（1Password）に保存する。
+2. 実行する。トークンは環境変数で渡す。1Password CLI なら、項目の参照（`op://…`）を
+   手元の環境変数 `MOJIROKU_ANALYTICS_TOKEN_REF` に入れておき、次のように読む
+   （保管庫や項目の名前はリポジトリに書かない）。
 
    ```bash
-   export CLOUDFLARE_ANALYTICS_TOKEN="$(op read 'op://dev/mojiroku-usage-read/credential')"
+   export CLOUDFLARE_ANALYTICS_TOKEN="$(op read "$MOJIROKU_ANALYTICS_TOKEN_REF")"
    scripts/usage-stats.sh        # 直近 30 日、ボットらしいものを除く
    scripts/usage-stats.sh 7      # 直近 7 日
    scripts/usage-stats.sh 30 --bots
