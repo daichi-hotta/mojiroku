@@ -125,6 +125,44 @@ pub(crate) fn list_model_downloads(app: AppHandle) -> Result<Vec<DownloadSnapsho
         .collect())
 }
 
+/// Summary model choices of the local summaries that are waiting or running (Issue #225).
+/// `summarize` reads Settings before it waits for the heavy-job slot, so its model must stay
+/// on disk even if Settings switch to another model meanwhile.
+#[derive(Default)]
+pub(crate) struct SummaryReservations(Arc<Mutex<Vec<Option<String>>>>);
+
+/// Holds one summary's model choice until the summary ends (dropped on every return path).
+pub(crate) struct SummaryReservation {
+    list: Arc<Mutex<Vec<Option<String>>>>,
+    choice: Option<String>,
+}
+
+impl SummaryReservations {
+    pub(crate) fn reserve(&self, choice: Option<String>) -> SummaryReservation {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(choice.clone());
+        SummaryReservation {
+            list: Arc::clone(&self.0),
+            choice,
+        }
+    }
+
+    fn choices(&self) -> Vec<Option<String>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+impl Drop for SummaryReservation {
+    fn drop(&mut self) {
+        let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = list.iter().position(|c| *c == self.choice) {
+            list.swap_remove(i);
+        }
+    }
+}
+
 /// Files the app needs right now (Issue #225). See `mojiroku_core::models::storage`.
 fn models_in_use(
     app: &AppHandle,
@@ -137,6 +175,7 @@ fn models_in_use(
         .map_err(|e| e.to_string())?;
     let meeting_active =
         crate::live_stt::session_id(&app.state::<crate::live_stt::LiveSttState>()).is_some();
+    let pending_summaries = app.state::<SummaryReservations>().choices();
     let model_use = models::ModelUse {
         transcription_model: &cfg.transcription_model,
         summary_model: cfg.requested_local_summary_model(),
@@ -146,6 +185,7 @@ fn models_in_use(
             .map(|job| job.params.transcription_model.as_str())
             .collect(),
         meeting_active,
+        pending_summary_models: pending_summaries.iter().map(Option::as_deref).collect(),
     };
     Ok(models::models_in_use(&model_use, directory))
 }

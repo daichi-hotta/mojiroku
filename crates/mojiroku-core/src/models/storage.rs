@@ -63,6 +63,9 @@ pub struct ModelUse<'a> {
     pub job_transcription_models: Vec<&'a str>,
     /// A meeting is recording, so live translation may start.
     pub meeting_active: bool,
+    /// `requested_local_summary_model()` captured by every summary that is waiting or running.
+    /// A summary keeps the choice it started with, so a later switch in Settings must not free it.
+    pub pending_summary_models: Vec<Option<&'a str>>,
 }
 
 /// Every catalog file this module knows, with its kind.
@@ -121,6 +124,9 @@ pub fn models_in_use(use_: &ModelUse<'_>, models_dir: &Path) -> BTreeSet<&'stati
     );
     if let Some(m) = cached_summary_model(use_.summary_model, use_.total_memory_bytes, models_dir) {
         in_use.insert(m.file);
+    }
+    for choice in &use_.pending_summary_models {
+        in_use.insert(select_summary_model_with(*choice, use_.total_memory_bytes, models_dir).file);
     }
     if use_.meeting_active {
         in_use.insert(TRANSLATION_MODEL_FILE);
@@ -270,6 +276,26 @@ mod tests {
         assert!(in_use.contains(NINE_B));
         assert!(in_use.contains(DEFAULT_SUMMARY_MODEL));
         assert!(!in_use.contains(QWEN25_7B_SUMMARY_MODEL));
+    }
+
+    #[test]
+    fn a_waiting_summary_keeps_its_model() {
+        let dir = Dir::new();
+        dir.put(DEFAULT_SUMMARY_MODEL, 2);
+        dir.put(NINE_B, 3);
+        // Settings now say 4B, but a summary queued with 9B has not run yet.
+        let waiting = ModelUse {
+            summary_model: Some(DEFAULT_SUMMARY_MODEL),
+            total_memory_bytes: Some(16 * GIB),
+            pending_summary_models: vec![Some(NINE_B)],
+            ..Default::default()
+        };
+        assert!(models_in_use(&waiting, &dir.0).contains(NINE_B));
+        let done = ModelUse {
+            pending_summary_models: vec![],
+            ..waiting
+        };
+        assert!(!models_in_use(&done, &dir.0).contains(NINE_B));
     }
 
     #[test]

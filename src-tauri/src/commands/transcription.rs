@@ -211,6 +211,10 @@ pub(crate) async fn summarize(
     }
 
     let models_dir = resolve_models_dir(&app)?;
+    // Keep this summary's model from being deleted in Settings while it waits or runs (#225).
+    let _model_reservation = app
+        .state::<crate::model_downloads::SummaryReservations>()
+        .reserve(cfg.requested_local_summary_model().map(str::to_owned));
 
     // 重い ML ジョブを直列化: ローカル要約 sidecar は 4.4GB モデルを積むため、
     // 文字起こし/話者分離と同時に走らせない（メモリ枯渇によるクラッシュ/フリーズ予防）。
