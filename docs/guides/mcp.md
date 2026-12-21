@@ -44,7 +44,7 @@ echo "$(pwd)/target/release/mojiroku-mcp"
 
 ## Claude Desktop・Claude Code につなぐ
 
-アプリの **設定 › 連携 › Claude** から、どちらも数クリックでつなげる（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_keep_claude.ai_single-user.md)）。
+アプリの **設定 › 連携 › Claude** から、どちらも数クリックでつなげる（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)）。
 
 - **Claude Desktop**: 「連携する」を押すと、Claude Desktop の設定ファイルに同梱版の `mojiroku-mcp` が
   登録される。Claude Desktop を再起動すると、ツール一覧に mojiroku の 3 ツールが現れる。「解除」で外れる。
@@ -100,7 +100,7 @@ claude.ai カスタムコネクタ
 ```
 
 > ⚠️ 単一ユーザー（自分専用）の構成です。同意はパスフレーズ 1 本で、多人数の ID 基盤は持ちません。
-> ほかの利用者向けに claude.ai からの接続を用意しない理由は [ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_keep_claude.ai_single-user.md)。
+> ほかの利用者が claude.ai から使えるようにする中継の計画は [ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)。
 > インターネットに口が開くので、下記のトークン・パスフレーズは他人に渡さないこと。
 
 ### 1. HTTP モードのトークンを用意

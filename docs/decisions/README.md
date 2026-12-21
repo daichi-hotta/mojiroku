@@ -70,4 +70,4 @@
 - [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) Drop meeting mic segments that are leaked remote audio
 - [ADR-0051](ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md) Offer only Japanese or English as the transcription language
 - [ADR-0052](ADR-0052_CI_scope_and_recording_checks.md) Scope CI and share the macOS recording bundle
-- [ADR-0053](ADR-0053_Connect_Claude_on_the_same_Mac_and_keep_claude.ai_single-user.md) Connect Claude on the same Mac in one click, and keep claude.ai access single-user for now
+- [ADR-0053](ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md) Connect Claude on the same Mac in one click, and reach claude.ai through a mojiroku relay
