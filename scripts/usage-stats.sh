@@ -7,8 +7,8 @@
 #   CLOUDFLARE_ANALYTICS_TOKEN=... scripts/usage-stats.sh 30 --bots  # ボットらしいものも含める
 #
 # トークンは Cloudflare の API トークン（権限 Account > Account Analytics > Read だけ）。
-# 1Password の「mojiroku Cloudflare Analytics」に置き、
-#   CLOUDFLARE_ANALYTICS_TOKEN="$(op read 'op://Private/mojiroku Cloudflare Analytics/credential')"
+# 1Password（保管庫 dev）の「mojiroku-usage-read」に置き、
+#   CLOUDFLARE_ANALYTICS_TOKEN="$(op read 'op://dev/mojiroku-usage-read/credential')"
 # で渡す。読み方は docs/operations/usage-numbers.md。
 #
 # 出力は TSV: day（日本時間の日付）, event, version, count。数は「回数」で人数ではない（ADR-0055）。
