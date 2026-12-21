@@ -79,6 +79,12 @@ The shape of B, to be detailed and built in #265:
   the Mac's WebSocket and streams the answer back. Bodies are never stored or logged. When the Mac is
   offline the gateway returns the named causes from #198 (`tunnel_down` becomes "the Mac is not
   connected").
+- **What mojiroku promises, in the privacy policy and the app** (@daichi-hotta, 2026-12-21): the
+  relay keeps no meeting content (it exists only in memory while one request is forwarded), nobody at
+  mojiroku reads it, and it is never used to train AI. Each promise must hold in the code and be
+  tested. The wording must not claim end-to-end encryption: claude.ai has to read plain text, so the
+  relay handles it in memory. What Claude does with it follows Anthropic's terms, which mojiroku
+  cannot promise for.
 - **On the Mac,** the same read-only server code answers (`mojiroku-mcp`, ADR-0010), so the three
   tools and their read-only guarantee do not change. Whether the app spawns it in a relay mode or a
   login agent runs it is decided in the build issue (the app does not spawn it today).
