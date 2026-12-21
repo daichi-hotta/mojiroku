@@ -9,11 +9,11 @@ IP アドレスや識別子は持たない。データは 3 か月で消える�
 
 1. Cloudflare の [API トークン](https://dash.cloudflare.com/profile/api-tokens)を
    **Create Custom Token** で作る。権限は *Account / Account Analytics / Read* だけ。
-   Bitwarden Secrets Manager（project `dev`）に `MOJIROKU_CF_ANALYTICS_TOKEN` として置く。
-2. 実行する。
+   1Password に「mojiroku Cloudflare Analytics」という項目（API 認証情報）で、トークンを `credential` に入れて置く。
+2. 実行する（1Password CLI `op` を使う。保管庫の名前は自分のものに読み替える）。
 
    ```bash
-   export CLOUDFLARE_ANALYTICS_TOKEN="$(bws secret list | jq -r '.[] | select(.key=="MOJIROKU_CF_ANALYTICS_TOKEN") | .value')"
+   export CLOUDFLARE_ANALYTICS_TOKEN="$(op read 'op://Private/mojiroku Cloudflare Analytics/credential')"
    scripts/usage-stats.sh        # 直近 30 日、ボットらしいものを除く
    scripts/usage-stats.sh 7      # 直近 7 日
    scripts/usage-stats.sh 30 --bots
