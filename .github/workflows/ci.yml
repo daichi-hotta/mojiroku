@@ -104,8 +104,11 @@ jobs:
         run: npm --prefix frontend ci
       - name: Type check and build (tsc && vite build)
         run: npm --prefix frontend run build
-      # The landing site needs a newer Node than the frontend: Astro 7 wants Node 22.12 or later
-      # (the same step as PR #271).
+      - name: Unit tests (vitest)
+        run: npm --prefix frontend test
+      # The landing site needs a newer Node than the frontend: Astro 7 wants Node 22.12 or later,
+      # and the Worker's tests (Issue #211) use Node's own runner, which reads TypeScript directly
+      # from Node 22.18 on.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: needs.scope.outputs.landing == 'true'
         with:
@@ -115,8 +118,9 @@ jobs:
         run: |
           npm --prefix landing ci
           npm --prefix landing run build
-      - name: Unit tests (vitest)
-        run: npm --prefix frontend test
+      - name: Landing Worker tests
+        if: needs.scope.outputs.landing == 'true'
+        run: npm --prefix landing run test:worker
 
   # The claude.ai connector's OAuth gateway (workers/mcp-gateway, ADR-0025). Its deploy is manual,
   # so this is the only place its type check and tests run (Issue #198). The tests use Node's own

@@ -61,8 +61,10 @@
    - 公開 `mojiroku-releases` に **draft** で 3 アセット（.dmg / .app.tar.gz / latest.json）を添付
      → 揃ったら `--draft=false` に flip（原子的切替。draft 中は `releases/latest` が前版に解決し続ける）。
 3. **配信**: `latest.json` は Release アセット。`mojiroku.com/updater/latest.json` は landing Worker の
-   プロキシ route（`landing/worker/index.ts`）が `releases/latest/download/latest.json` を 200 で返し、
-   latest 解決で常時追従する。**version 上げ→main マージだけで既存 0.2.0+ ユーザに通知が届く**
+   route（`landing/worker/releases.ts`）が返す。R2 バケット `mojiroku-releases` に `latest.json` があれば
+   それを、まだ無ければ `releases/latest/download/latest.json` をプロキシして 200 で返し、
+   latest 解決で常時追従する（ADR-0055。R2 への upload は #213）。更新確認とダウンロードの回数の
+   読み方は [usage-numbers.md](usage-numbers.md)。**version 上げ→main マージだけで既存 0.2.0+ ユーザに通知が届く**
    （landing の再デプロイは不要）。
 
 必要 Secrets（リポジトリ Settings → Secrets）:

@@ -12,6 +12,9 @@
 #      （.dmg / .app.tar.gz / latest.json）を添付 → 揃ったら publish に flip（原子的切替）
 #   4. updater マニフェスト latest.json は Release アセット。配信は mojiroku.com Worker の
 #      /updater/latest.json プロキシが latest 解決で常時追従する（landing 再デプロイ不要）
+#   5. R2 の資格情報があれば、GitHub の draft を作る前に .dmg / .app.tar.gz を R2 バケット
+#      mojiroku-releases の v$VERSION/ へ上げ、最後に latest.json を書き換える（ADR-0055, Issue #213）。
+#      updater の url は版つきの https://mojiroku.com/releases/v$VERSION/… になる
 #
 # 前提（docs/operations/release-and-update.md 参照）:
 #   - Secrets: TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD / RELEASES_REPO_TOKEN
@@ -26,6 +29,11 @@
 #     いないため、人のレビューを経ないエージェントのマージ（ADR-0049）が入る develop で回すと、
 #     build.rs や Vite プラグインが署名鍵の隣で動く。同じビルドと検証は signed.yml が、鍵を持たない
 #     ビルドジョブと分けて develop への push ごとに回している
+#   - R2 へ上げるなら environment `signing` に MOJIROKU_R2_ACCESS_KEY_ID / MOJIROKU_R2_SECRET_ACCESS_KEY
+#     （R2 の API トークン。バケット mojiroku-releases だけの Object Read & Write）と repo secret
+#     CLOUDFLARE_ACCOUNT_ID（R2 の宛先に使う）。R2 の鍵が無ければ従来どおり
+#     GitHub だけに出す。ただし mojiroku.com がすでに R2 から配っているのに資格情報が無いときは落とす
+#     （R2 の latest.json が古い版に止まり、利用者に新しい版が届かなくなるため）
 #   - public repo なので macOS ランナーは無料枠（ADR-0027 で OSS 化。private 時代は分課金10倍で
 #     spending limit/有料プランが必要だった）
 #   - ビルド再現性: whisper-rs-sys vendor patch / .cargo/config.toml / src-tauri/build.rs は commit 済
@@ -218,7 +226,38 @@ jobs:
           APPLE_API_KEY: ${{ secrets.MOJIROKU_APPLE_API_KEY }}
         run: npm run tauri build
 
+      # R2 へ上げるかを決める。資格情報の有無だけを見る（値はこの step の外へ出さない）。
+      - name: Decide R2 upload
+        id: r2
+        env:
+          R2_KEY: ${{ secrets.MOJIROKU_R2_ACCESS_KEY_ID }}
+          R2_SECRET: ${{ secrets.MOJIROKU_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${R2_KEY:-}" ] && [ -n "${R2_SECRET:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "updater_url=https://mojiroku.com/releases/v$VERSION/mojiroku-macos-aarch64.app.tar.gz" >> "$GITHUB_OUTPUT"
+            echo "R2 upload: on"
+            exit 0
+          fi
+          # 資格情報が無い。mojiroku.com がもう R2 の latest.json を返しているなら、ここで GitHub だけに
+          # 出すと R2 側が古い版のまま残り、updater も /download も新しい版を見ない。
+          current=$(curl -fsS 'https://mojiroku.com/updater/latest.json?v=release-check' \
+            | jq -r '.platforms["darwin-aarch64"].url' || true)
+          case "$current" in
+            https://mojiroku.com/releases/*)
+              echo "::error::mojiroku.com は R2 から配っている（$current）のに MOJIROKU_R2_* が environment signing に無い" >&2
+              exit 1
+              ;;
+          esac
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          echo "updater_url=" >> "$GITHUB_OUTPUT"
+          echo "::warning::MOJIROKU_R2_* が無いので R2 へは上げない（GitHub Releases だけに出す）"
+
       - name: Stage assets (安定名へリネーム + マニフェスト生成)
+        env:
+          # 空なら make-updater-manifest.sh は GitHub の latest を指す（R2 を使わないとき）。
+          UPDATER_URL: ${{ steps.r2.outputs.updater_url }}
         run: |
           set -euo pipefail
           mkdir -p dist-rel
@@ -295,6 +334,62 @@ jobs:
           path: dist-rel/
           if-no-files-found: error
 
+      # R2 へ上げる（ADR-0055, Issue #213）。順番が肝心で、版つきの 2 ファイルを先に置いて大きさを
+      # 確かめ、最後に latest.json を書き換える。latest.json を書くまでは、updater も /download も
+      # 前の版を指したまま（途中で落ちても利用者は壊れない）。
+      # 版つきのファイルは上書きしない（If-None-Match: *）。同じ版の再実行で、置いてあるものが
+      # 手元と同じ中身（ETag = MD5）なら通す。違えば落とす。
+      - name: Upload to R2
+        if: needs.gate.outputs.dry_run != 'true' && steps.r2.outputs.enabled == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.MOJIROKU_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MOJIROKU_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # R2 は AWS CLI 2.23 以降が既定で付けるチェックサムの一部に応じないため、必要なときだけにする
+          # （Cloudflare の R2 + AWS CLI の案内どおり）。
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          # deploy-landing.yml と同じ repo secret。R2 の S3 API の宛先を組むのに使う。
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          [[ "${CF_ACCOUNT_ID:-}" =~ ^[0-9a-f]{32}$ ]] \
+            || { echo "::error::secret CLOUDFLARE_ACCOUNT_ID が無いか形が違う（R2 の宛先に要る）" >&2; exit 1; }
+          R2_ENDPOINT="https://${CF_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          command -v aws >/dev/null || { echo "aws CLI が無い（macOS ランナーには入っているはず）"; exit 1; }
+          bucket=mojiroku-releases
+          r2() { aws s3api --endpoint-url "$R2_ENDPOINT" "$@"; }
+
+          put_versioned() {
+            local file="$1" type="$2"
+            local key="v$VERSION/$(basename "$file")"
+            local md5; md5=$(md5 -q "$file")
+            if existing=$(r2 head-object --bucket "$bucket" --key "$key" --query ETag --output text 2>/dev/null); then
+              if [ "${existing//\"/}" = "$md5" ]; then
+                echo "$key は同じ中身で置いてある（再実行）"
+                return 0
+              fi
+              echo "::error::$key は別の中身ですでにある。版つきのファイルは上書きしない" >&2
+              return 1
+            fi
+            r2 put-object --bucket "$bucket" --key "$key" --body "$file" \
+              --content-type "$type" --if-none-match '*' >/dev/null
+            # 置けたことと大きさを確かめる。
+            local size; size=$(r2 head-object --bucket "$bucket" --key "$key" --query ContentLength --output text)
+            local local_size; local_size=$(stat -f %z "$file")
+            [ "$size" = "$local_size" ] || { echo "::error::$key の大きさが違う（R2 $size / 手元 $local_size）" >&2; return 1; }
+            echo "uploaded $key ($size bytes)"
+          }
+
+          put_versioned dist-rel/mojiroku-macos-aarch64.dmg application/x-apple-diskimage
+          put_versioned dist-rel/mojiroku-macos-aarch64.app.tar.gz application/gzip
+
+          # 最後に latest.json（ここで利用者が新しい版へ切り替わる）。
+          jq -e --arg v "$VERSION" '.version == $v' dist-rel/latest.json >/dev/null
+          r2 put-object --bucket "$bucket" --key latest.json --body dist-rel/latest.json \
+            --content-type application/json >/dev/null
+          echo "R2 latest.json -> v$VERSION"
+
       # draft で全3アセットを同時添付。draft 中は releases/latest/download は前リリースに
       # 解決し続けるため、途中で失敗してもユーザは壊れない。
       - name: Create draft release
@@ -328,3 +423,19 @@ jobs:
           done
           gh release edit "v$VERSION" -R daichi-hotta/mojiroku-releases --draft=false
           echo "published v$VERSION"
+
+      # R2 から配った版が mojiroku.com で見えているかを確かめる（成功を沈黙で判断しない）。
+      - name: Check mojiroku.com serves the new version
+        if: needs.gate.outputs.dry_run != 'true' && steps.r2.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          got=$(curl -fsS 'https://mojiroku.com/updater/latest.json?v=release-check' | jq -r .version)
+          [ "$got" = "$VERSION" ] || { echo "::error::/updater/latest.json が $got（期待 $VERSION）" >&2; exit 1; }
+          loc=$(curl -s -o /dev/null -w '%{redirect_url}' https://mojiroku.com/download)
+          [ "$loc" = "https://mojiroku.com/releases/v$VERSION/mojiroku-macos-aarch64.dmg" ] \
+            || { echo "::error::/download の行き先が $loc" >&2; exit 1; }
+          for f in mojiroku-macos-aarch64.dmg mojiroku-macos-aarch64.app.tar.gz; do
+            code=$(curl -s -o /dev/null -I -w '%{http_code}' "https://mojiroku.com/releases/v$VERSION/$f")
+            [ "$code" = "200" ] || { echo "::error::$f が $code" >&2; exit 1; }
+          done
+          echo "mojiroku.com serves v$VERSION"
