@@ -19,6 +19,18 @@ export interface TodoSplit {
   before: string;
   /** Everything from the next heading on (empty when the to-dos are last). */
   after: string;
+  /**
+   * True when every line under the heading is a list item that Rust turns into an action item
+   * (`- `, `* `, `・`, `1. `). Otherwise the rows would hide text (a continuation line, a `+`
+   * bullet, a note), so the section stays Markdown.
+   */
+  plain: boolean;
+}
+
+/** Same markers as `list_item` in crates/mojiroku-core/src/summarize/minutes.rs. */
+function isListItem(line: string): boolean {
+  const t = line.trim();
+  return t.startsWith("- ") || t.startsWith("* ") || t.startsWith("・") || /^\d+\. /.test(t);
 }
 
 /** Split the minutes around the list under the やること heading, or null when there is none. */
@@ -34,5 +46,6 @@ export function splitTodoSection(content: string): TodoSplit | null {
   return {
     before: lines.slice(0, start + 1).join("\n"),
     after: lines.slice(end).join("\n"),
+    plain: lines.slice(start + 1, end).every((l) => l.trim() === "" || isListItem(l)),
   };
 }

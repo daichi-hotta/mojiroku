@@ -7,6 +7,7 @@ describe("splitTodoSection", () => {
     expect(splitTodoSection(minutes)).toEqual({
       before: "# 決まったこと\n- 金曜に出す\n\n# やること",
       after: "# 話の流れ\n- 00:00 計画",
+      plain: true,
     });
   });
 
@@ -14,7 +15,15 @@ describe("splitTodoSection", () => {
     expect(splitTodoSection("**Decisions**\n- Ship\n**To-dos:**\n- Draft (owner: Sam)")).toEqual({
       before: "**Decisions**\n- Ship\n**To-dos:**",
       after: "",
+      plain: true,
     });
+  });
+
+  it("keeps a to-do section with lines the rows cannot show as Markdown", () => {
+    const withNote = "# やること\n- Send the report\n  Include only the approved figures.\n# 話の流れ";
+    expect(splitTodoSection(withNote)?.plain).toBe(false);
+    expect(splitTodoSection("# やること\n- Send the report\n+ Book the room")?.plain).toBe(false);
+    expect(splitTodoSection("# やること\n1. Send\n\n・Book\n  - Ask Sam")?.plain).toBe(true);
   });
 
   it("leaves minutes without a to-do heading alone", () => {

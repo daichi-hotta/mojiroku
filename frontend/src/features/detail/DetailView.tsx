@@ -1293,8 +1293,9 @@ export function DetailView({ id }: { id: string }) {
                     {(() => {
                       const body = withoutLeadHeading(s.content, s.template_id);
                       // 新しい議事録（Issue #222）は「やること」の箇条書きの代わりにチェックボックスの行を出す。
+                      // やることにチェックボックスの行で出せない文（続きの行、`+` の箇条書き）があれば、隠さないよう本文のまま出す。
                       const split = s.action_items.length > 0 ? splitTodoSection(body) : null;
-                      if (!split) return <Markdown text={body} />;
+                      if (!split || !split.plain) return <Markdown text={body} />;
                       return (
                         <>
                           <Markdown text={split.before} />
