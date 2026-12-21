@@ -107,9 +107,10 @@ pub(crate) fn recording_audio_exports(app: AppHandle, id: String) -> Result<Audi
 
 /// Write a recording's audio to a WAV file the user picks (Issue #192). As with
 /// `export_text_file`, the save dialog opens on the Rust side, so the webview never names a
-/// path. `kind` is one of `recording_audio_exports`. Cancel = Ok(false).
-#[tauri::command(async)]
-pub(crate) fn export_recording_audio(
+/// path. `kind` is one of `recording_audio_exports`. Cancel = Ok(false). The write (a long
+/// meeting's mix can take a while) runs in `spawn_blocking`, as the playback mix does.
+#[tauri::command]
+pub(crate) async fn export_recording_audio(
     app: AppHandle,
     store: State<'_, SqliteStore>,
     id: String,
@@ -158,20 +159,24 @@ pub(crate) fn export_recording_audio(
         _ => single_audio_file(&rec_dir, &id).into_iter().collect(),
     };
     let app_dir = resolve_app_data_dir(&app)?;
-    write_export(&app_dir, &dest, |tmp| match sources.as_slice() {
-        [mic, system] => crate::audio::mix::write_mixed_wav(
-            Some(mic.as_path()),
-            Some(system.as_path()),
-            tmp,
-            48_000,
-            offset,
-        )
-        .map_err(|e| format!("error.recording.audio_write: {e}")),
-        [src] => std::fs::copy(src, tmp)
-            .map(|_| ())
+    tauri::async_runtime::spawn_blocking(move || {
+        write_export(&app_dir, &dest, |tmp| match sources.as_slice() {
+            [mic, system] => crate::audio::mix::write_mixed_wav(
+                Some(mic.as_path()),
+                Some(system.as_path()),
+                tmp,
+                48_000,
+                offset,
+            )
             .map_err(|e| format!("error.recording.audio_write: {e}")),
-        _ => Err("error.recording.audio_missing".into()),
-    })?;
+            [src] => std::fs::copy(src, tmp)
+                .map(|_| ())
+                .map_err(|e| format!("error.recording.audio_write: {e}")),
+            _ => Err("error.recording.audio_missing".into()),
+        })
+    })
+    .await
+    .map_err(|e| format!("error.recording.audio_write: {e}"))??;
     Ok(true)
 }
 
