@@ -248,6 +248,15 @@ export const NOTION_TOKEN_KEY = "notion_token";
  * Notion の書き出し先候補ページ（Rust 側 export::NotionPage に対応）。
  * OAuth 連携で共有を許可したページが返り、選択した id を settings の notion_parent_id に保存する。
  */
+/** Claude Desktop の設定に同梱の mojiroku-mcp が登録されているか（Rust の DesktopStatus）。 */
+export type ClaudeDesktopStatus = "not_installed" | "not_connected" | "connected" | "other_command";
+
+export interface ClaudeMcpStatus {
+  desktop: ClaudeDesktopStatus;
+  /** 同梱の mojiroku-mcp の絶対パス（Claude Code 用コマンドに使う）。 */
+  command: string;
+}
+
 export interface NotionPage {
   id: string;
   title: string;

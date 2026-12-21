@@ -1,13 +1,19 @@
 // 設定 › 連携。カレンダー（取り込み）と書き出し先 Notion / Slack を 1 行ずつ並べる。
 // 以前は独立した「連携」画面だったが、2026-12 の UI 見直しで設定の中の 1 区分になった。
 // 外に送られる内容の説明は「設定 › プライバシー」に 1 か所だけ置く。
+// 最後の「Claude」区分は、同梱の mojiroku-mcp を Claude Desktop / Claude Code につなぐ（Issue #199）。
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
+import { claudeCodeCommand } from "@/lib/claudeMcp";
+import { copyText } from "@/lib/share";
 import {
+  claudeMcpStatus,
+  connectClaudeDesktop,
   deleteSecret,
+  disconnectClaudeDesktop,
   getSettings,
   hasSecret,
   listCalendarEvents,
@@ -17,6 +23,7 @@ import {
 } from "@/lib/tauri";
 import {
   CALENDAR_ICAL_KEY,
+  type ClaudeMcpStatus,
   GOOGLE_OAUTH_ACCESS_KEY,
   GOOGLE_OAUTH_REFRESH_KEY,
   GOOGLE_TOKEN_EXPIRY_KEY,
@@ -42,6 +49,7 @@ function IntegrationRow({
   onConnect,
   onDisconnect,
   warning,
+  busyLabel,
   children,
   last,
 }: {
@@ -56,10 +64,13 @@ function IntegrationRow({
   onDisconnect: () => void;
   /** 連携済みだが使えない状態の一言（「ページ未選択」など）。あれば緑の「連携済み」の代わりに出す。 */
   warning?: string | null;
+  /** 作業中のボタン表示。既定は OAuth 用の「ブラウザで許可を待っています…」。 */
+  busyLabel?: string;
   children?: React.ReactNode;
   last?: boolean;
 }) {
   const { t } = useI18n();
+  const busyText = busyLabel ?? t.integrations.waitingBrowser;
   return (
     <div className={cx("px-4 py-3", !last && "border-b border-line")}>
       <div className="flex items-center gap-3">
@@ -81,7 +92,7 @@ function IntegrationRow({
               </span>
             )}
             <Button size="sm" variant="ghost" onClick={onConnect} disabled={busy}>
-              {busy ? t.integrations.waitingBrowser : t.integrations.reconnect}
+              {busy ? busyText : t.integrations.reconnect}
             </Button>
             <Button size="sm" variant="secondary" onClick={onDisconnect} disabled={busy}>
               {t.integrations.disconnect}
@@ -89,12 +100,108 @@ function IntegrationRow({
           </>
         ) : connected === false ? (
           <Button size="sm" variant="primary" onClick={onConnect} disabled={busy} aria-label={connectLabel}>
-            {busy ? t.integrations.waitingBrowser : t.integrations.connect}
+            {busy ? busyText : t.integrations.connect}
           </Button>
         ) : null}
       </div>
       {children}
     </div>
+  );
+}
+
+/**
+ * 「Claude」区分。Claude Desktop は設定ファイルに同梱の mojiroku-mcp を登録・解除し、
+ * Claude Code はコマンドを見せてコピーさせる（ターミナルの設定はアプリから触らない）。
+ * 状態が取れないとき（同梱版が無い開発ビルドなど）は、行を出さずに理由だけを出す。
+ */
+function ClaudeGroup() {
+  const { toast } = useApp();
+  const { t } = useI18n();
+  const [status, setStatus] = useState<ClaudeMcpStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    claudeMcpStatus()
+      .then((s) => active && setStatus(s))
+      .catch((e) => active && setError(translateError(e, t)));
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const run = async (action: () => Promise<void>, done: string, fail: (e: string) => string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+      setStatus(await claudeMcpStatus());
+      toast(done, "success");
+    } catch (e) {
+      toast(fail(translateError(e, t)), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const desktop = status?.desktop;
+  const command = status ? claudeCodeCommand(status.command) : "";
+  const c = t.integrations.claude;
+
+  return (
+    <>
+      <h3 className="mb-2 ml-0.5 mt-6 text-[11px] font-bold tracking-[0.08em] text-dim">{t.integrations.claudeGroup}</h3>
+      <div className="overflow-hidden rounded-card border border-border bg-surface">
+        {error ? (
+          <div className="px-4 py-3 text-[12px] text-muted">{error}</div>
+        ) : (
+          <>
+            <IntegrationRow
+              name="Claude Desktop"
+              desc={c.desktopDesc}
+              connected={
+                desktop === undefined || desktop === "not_installed" ? null : desktop !== "not_connected"
+              }
+              busy={busy}
+              busyLabel={c.working}
+              connectLabel={c.desktopCta}
+              onConnect={() => void run(connectClaudeDesktop, c.connectedToast, c.connectFailed)}
+              onDisconnect={() =>
+                void run(disconnectClaudeDesktop, c.disconnectedToast, t.integrations.disconnectFailed)
+              }
+              warning={desktop === "other_command" ? c.otherCommand : null}
+            >
+              {desktop === "not_installed" && <div className="mt-2 text-[12px] text-muted">{c.notInstalled}</div>}
+            </IntegrationRow>
+            <div className="px-4 py-3">
+              <div className="text-[13px] font-semibold text-ink">Claude Code</div>
+              <div className="mt-0.5 text-[12px] text-muted">{c.codeDesc}</div>
+              {status && (
+                <div className="mt-2.5 flex items-center gap-3">
+                  <code className="min-w-0 flex-1 truncate rounded-btn border border-border-2 bg-surface-2 px-3 py-1.5 font-mono text-[12px] text-body" title={command}>
+                    {command}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={c.copyCta}
+                    onClick={() =>
+                      void copyText(command)
+                        .then(() => toast(c.copied, "success"))
+                        .catch((e) => toast(translateError(e, t), "error"))
+                    }
+                  >
+                    {c.copy}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -346,6 +453,8 @@ export function IntegrationsSection() {
           last
         />
       </div>
+
+      <ClaudeGroup />
     </section>
   );
 }
