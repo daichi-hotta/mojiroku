@@ -10,7 +10,7 @@
 The issue agent (#173) turns a collaborator's issue into a PR from `agent/issue-N` into
 `develop`. Until now a person still had to merge it. The goal of #166 is that a small, simple
 issue reaches `develop` without that step, while anything risky still waits for a person.
-Daichi decided on 2026-12-12 to merge automatically from the start, under conditions, and never
+@daichi-hotta decided on 2026-12-12 to merge automatically from the start, under conditions, and never
 into `main`.
 
 `develop` had no branch protection, and the repository had auto-merge turned off.
@@ -79,7 +79,7 @@ opens and pushes agent PRs, so the review allows `claude[bot]` on agent branches
 A `develop` ruleset is to require the six checks, so the gate cannot merge a PR whose checks are
 red, even if its own rules had a bug. It is a repository setting, not a file, so it is applied
 separately after this ADR merges and checked under Settings, Rules; #174 stays open until it is. It does not require up-to-date branches; the gate checks
-that itself. Repository admins can bypass it, so Daichi's own direct pushes to `develop`
+that itself. Repository admins can bypass it, so @daichi-hotta's own direct pushes to `develop`
 (CONTRIBUTING allows small README fixes) keep working.
 
 ### Turning it off
@@ -101,10 +101,9 @@ that itself. Repository admins can bypass it, so Daichi's own direct pushes to `
 ## Consequences
 
 - Until `agent.yml` reaches `main`, nothing merges by itself: `workflow_run` runs `main`'s copy.
-- Every push to an agent branch costs one more Claude review (about $1 to $3 of subscription
-  usage): the PR, each fix attempt (at most 3), and each Update branch or other manual push.
-- The change to `claude-code-review.yml` should also go to `daichi-hotta/ci-workflows`, where
-  it has no effect because that repository's callers have no agent branches.
+- Every push to an agent branch costs one more Claude review of subscription usage: the PR, each fix attempt (at most 3), and each Update branch or other manual push.
+- The change to `claude-code-review.yml` should also go to the shared private copy of the job,
+  where it has no effect because its callers have no agent branches.
 - Review findings go to the fix job (2026-12-19, decided by @daichi-hotta after the first live
   run, where PR #214 stopped on one P2 finding with nothing to fix it). When the review of the
   PR's head commit lists findings, `gate.py` starts a fix run, as it does for a CI failure. The

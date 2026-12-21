@@ -79,7 +79,7 @@ fn belongs_to_recording(name: &str, id: &str) -> bool {
 
 /// 録音 id が `Uuid::new_v4().to_string()` の形（小文字・ハイフン区切りの 36 文字）か。
 /// `Uuid::parse_str` は波括弧つき・ハイフン無し・`urn:uuid:` も受け付けるので、正規形と一致まで確かめる。
-fn is_recording_id(id: &str) -> bool {
+pub(super) fn is_recording_id(id: &str) -> bool {
     uuid::Uuid::parse_str(id).is_ok_and(|u| u.hyphenated().to_string() == id)
 }
 

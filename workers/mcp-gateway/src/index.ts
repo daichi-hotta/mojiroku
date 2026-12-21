@@ -30,10 +30,12 @@ interface Env {
    */
   CF_ACCESS_CLIENT_ID?: string;
   CF_ACCESS_CLIENT_SECRET?: string;
+  /**
+   * Tunnel の origin の URL（wrangler secret、例: https://origin.example.com）。
+   * 運用の固有名なので repo には書かない。ここより先（Mac 側）は mojiroku-mcp 自身の Bearer 検証が守る。
+   */
+  ORIGIN_URL?: string;
 }
-
-/** Tunnel の origin。ここより先（Mac 側）は mojiroku-mcp 自身の Bearer 検証が守る。 */
-const ORIGIN = 'https://mcp-origin.mojiroku.com';
 
 /**
  * 認可コードの送り先として許すのは claude.ai カスタムコネクタのコールバックだけ。
@@ -187,7 +189,7 @@ const defaultHandler = {
         await guard.reset();
         const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
           request: oauthReqInfo,
-          userId: 'daichi',
+          userId: 'owner',
           metadata: { approvedAt: new Date().toISOString() },
           scope: oauthReqInfo.scope,
           props: {},
@@ -205,8 +207,11 @@ const apiHandler = {
   async fetch(request: Request, env: Env): Promise<Response> {
     // ここに届く時点でアクセストークン検証は済んでいる。origin へは ORIGIN_TOKEN に
     // 差し替えて転送する（クライアントのトークンを origin に見せない）。
+    if (!env.ORIGIN_URL) {
+      return new Response('Gateway is not configured: set the ORIGIN_URL secret', { status: 500 });
+    }
     const url = new URL(request.url);
-    const target = new URL(url.pathname + url.search, ORIGIN);
+    const target = new URL(url.pathname + url.search, env.ORIGIN_URL);
     const headers = new Headers(request.headers);
     headers.set('authorization', `Bearer ${env.ORIGIN_TOKEN}`);
     headers.delete('cookie');

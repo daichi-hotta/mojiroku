@@ -21,5 +21,5 @@ Tauri v2 は軽量シェルでバイナリが小さく、ネイティブ（Rust�
 ## Consequences
 
 - ホスティング費 $0、ネイティブ高速化（Core ML/Metal）を活かせる。
-- dev-hub 初の Rust 導入（習熟コストは受容。[requirements](../product/requirements.md) §7）。
+- 作者のプロダクトで初の Rust 導入（習熟コストは受容。[requirements](../product/requirements.md) §7）。
 - 要インストール・コード署名/公証が必要（[spec](../engineering/spec.md) §14）。

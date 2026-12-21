@@ -107,7 +107,8 @@ session's device rows in the same D1 batch, so the relay's next check fails.
 
 ### 4. Storage: one D1 database owned by a new `account` Worker
 
-A new Worker `workers/account` runs at `account.mojiroku.com` and owns one D1 database. The MCP
+A new Worker, `workers/account` in a private repository (ADR-0056), runs at
+`account.mojiroku.com` and owns one D1 database. The MCP
 gateway and the later relay call it through a service binding; they do not bind its database. A
 service binding call is not billed as an extra request.
 

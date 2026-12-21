@@ -4,6 +4,7 @@ import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, useI18n, t
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
+import { longRecordingAction } from "@/lib/longRecording";
 import {
   cancelMeetingRecording,
   checkSystemAudioPermission,
@@ -364,20 +365,33 @@ function App() {
   }, []);
 
   // 長尺ガード（メモリ保護・遷移しても効くようアプリ全体で監視）。
-  // 90 分で一度だけ警告、3 時間で自動的に「停止して保存」（データは失わない）。
+  // 90 分で一度だけ警告、3 時間で一度だけ自動的に「停止して保存」（データは失わない）。
+  // 保存が断られて録音が続いても、同じ録音では自動停止を繰り返さない（#228）。
   const longWarnedRef = useRef(false);
+  const autoStopTriedRef = useRef<number | null>(null);
   useEffect(() => {
     if (meeting.status !== "capturing" || meeting.startedAt == null) {
-      longWarnedRef.current = false;
+      // 保存中（stopping）は一時的なので、断られて capturing に戻った時のために記録を残す。
+      if (meeting.status === "idle") {
+        longWarnedRef.current = false;
+        autoStopTriedRef.current = null;
+      }
       return;
     }
     const started = meeting.startedAt;
     const timer = window.setInterval(() => {
-      const sec = elapsedSeconds(started, Date.now());
-      if (sec >= 3 * 60 * 60) {
+      // Stop & save may have begun before this effect's cleanup ran; then this tick neither
+      // stops nor counts as the one auto-stop.
+      if (meetingRef.current.status !== "capturing") return;
+      const action = longRecordingAction(elapsedSeconds(started, Date.now()), {
+        warned: longWarnedRef.current,
+        autoStopTried: autoStopTriedRef.current === started,
+      });
+      if (action === "auto-stop") {
+        autoStopTriedRef.current = started;
         toast(t.app.autoStopAtLimit, "info");
         void stopMeeting();
-      } else if (sec >= 90 * 60 && !longWarnedRef.current) {
+      } else if (action === "warn") {
         longWarnedRef.current = true;
         toast(t.app.longRecordingWarn, "info");
       }
