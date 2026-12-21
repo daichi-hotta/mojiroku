@@ -1,7 +1,7 @@
 # ADR-0054: Optional mojiroku accounts with Apple and Google sign-in, stored in Cloudflare D1
 
 - Date: 2026-12-21
-- Status: Proposed (draft for @daichi-hotta's review in its PR; it becomes Accepted, with the open questions answered, before it merges. Nothing is built yet, and the build waits until after the January launch work.)
+- Status: Accepted (@daichi-hotta chose Apple and Google together and the 2-year inactivity rule on 2026-12-21). Nothing is built yet; the build (#266) waits until after the January launch work.
 - Related: Issue #266 (accounts), Issue #265 (claude.ai relay, the first feature behind an account),
   [ADR-0053](ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md) (accounts as the local-only line),
   [ADR-0019](ADR-0019_連携のOAuthワンクリック化.md) (browser sign-in with a loopback redirect, Worker broker),
@@ -163,7 +163,10 @@ for 7 days on Workers Free and 30 days on Workers Paid; it is always on. Workers
 log lines, which hold account IDs only. The privacy policy therefore says that deleted account data
 leaves backups within 30 days.
 
-Accounts with no sign-in or token use for 2 years are deleted the same way, by a daily Cron Trigger.
+Accounts with no sign-in or token use for 2 years are deleted the same way, by a daily Cron Trigger
+(@daichi-hotta, 2026-12-21). Two years matches Google's rule for inactive accounts and keeps the
+account of someone who uses mojiroku once a year. Nothing on the Mac is lost, and signing in again
+creates a new account.
 
 ### 6. Cost: inside the free tier until thousands of daily users
 
@@ -218,7 +221,3 @@ because claude.ai must read it.
   Worker from the stored key, so it needs no manual renewal.
 - README and ADR-0027's "local, nothing sent" claim are reworded to name the account line, as #266
   already lists.
-
-## Open questions for review
-
-1. Is 2 years of inactivity the right point for automatic deletion, or should unused accounts stay?
