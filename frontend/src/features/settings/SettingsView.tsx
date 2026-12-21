@@ -384,7 +384,7 @@ function ModelsSection() {
                   onChange={(e) => patch({ model: e.target.value })}
                   placeholder={MODEL_PLACEHOLDER[provider]}
                   aria-label={t.settings.engine.model}
-                  className="min-w-0 flex-1 rounded-btn border border-border-2 bg-surface-2 px-3 py-2 font-mono text-[12px] text-body placeholder:text-faint focus:border-brand focus:outline-none"
+                  className="min-w-0 flex-1 rounded-ctl border border-border-2 bg-surface-2 px-3 py-2 font-mono text-[12px] text-body placeholder:text-faint focus:border-brand focus:outline-none"
                 />
               </div>
               <div className="flex items-center gap-3">
@@ -399,7 +399,7 @@ function ModelsSection() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void saveKey();
                   }}
-                  className="min-w-0 flex-1 rounded-btn border border-border-2 bg-surface-2 px-3 py-2 font-mono text-[12px] tracking-wide text-body placeholder:text-faint focus:border-brand focus:outline-none"
+                  className="min-w-0 flex-1 rounded-ctl border border-border-2 bg-surface-2 px-3 py-2 font-mono text-[12px] tracking-wide text-body placeholder:text-faint focus:border-brand focus:outline-none"
                 />
                 <Button size="sm" variant="primary" onClick={() => void saveKey()} disabled={keyBusy || !apiKey.trim()}>
                   {t.common.save}
@@ -639,7 +639,7 @@ function Select({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-label={label}
-        className="max-w-[280px] appearance-none rounded-btn border border-border-2 bg-surface-2 px-3 py-1.5 pr-8 text-[13px] text-body focus:border-brand focus:outline-none"
+        className="max-w-[280px] appearance-none rounded-ctl border border-border-2 bg-surface-2 px-3 py-1.5 pr-8 text-[13px] text-body focus:border-brand focus:outline-none"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>

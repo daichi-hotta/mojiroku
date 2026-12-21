@@ -1028,7 +1028,7 @@ export function DetailView({ id }: { id: string }) {
     <button
       onClick={() => void startTranscribe()}
       disabled={starting}
-      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
+      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
     >
       {starting && <Spinner size={13} />}
       {page.transcribe}
@@ -1066,7 +1066,7 @@ export function DetailView({ id }: { id: string }) {
                     disabled={savingTitle}
                     aria-label={t.common.save}
                     title={t.common.save}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
                   >
                     {savingTitle ? <Spinner size={13} /> : <CheckIcon size={14} />}
                   </button>
@@ -1335,7 +1335,7 @@ export function DetailView({ id }: { id: string }) {
                       <button
                         onClick={() => void makeSummary("minutes")}
                         disabled={generating !== null}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
                       >
                         <SparklesIcon size={14} />
                         {t.detail.createMinutes}

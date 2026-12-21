@@ -15,10 +15,11 @@ const JP_FONT = "Hiragino Sans, 'Hiragino Kaku Gothic ProN', sans-serif";
 const EN_FONT = "Helvetica Neue, Helvetica, Arial, sans-serif";
 
 // glound の色（landing/src/styles/global.css と同じ値）
-const PAPER = "#F7F3ED";
-const LINE = "#DED6CF";
-const INK = "#1F1D1B";
-const INK_MUTED = "#4F4C48";
+const PAPER = "#F7F3ED"; // ロゴの形（生成り）
+const BG = "#FFFFFF"; // 地（クリアB）
+const LINE = "#E3E3E1";
+const INK = "#1A1A1A";
+const INK_MUTED = "#4D4D4B";
 const ACCENT = "#325A4C";
 const HIGHLIGHT = "#CF7D4C";
 
@@ -47,7 +48,7 @@ function renderSvg(cfg) {
     .join("\n  ");
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <rect width="${W}" height="${H}" fill="${PAPER}"/>
+  <rect width="${W}" height="${H}" fill="${BG}"/>
   <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" fill="none" stroke="${LINE}" stroke-width="1"/>
 
   <!-- ブランドロックアップ（design/icon/mojiroku-lockup.svg と同じマークと文字。文字は輪郭なのでフォントに依らない） -->

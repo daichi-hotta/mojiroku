@@ -65,7 +65,7 @@ export function Sidebar({
   return (
     <aside
       className={cx(
-        "flex h-full shrink-0 flex-col border-r border-border bg-surface transition-[width]",
+        "flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-[width]",
         collapsed ? "w-16" : "w-[236px]",
       )}
     >
@@ -98,7 +98,7 @@ export function Sidebar({
             "flex w-full items-center justify-center rounded-btn transition-[filter,background-color] disabled:cursor-not-allowed disabled:opacity-40",
             collapsed
               ? "flex-col gap-0.5 border border-brand/40 bg-brand/12 pb-[5px] pt-1.5 text-brand-light hover:bg-brand/20 disabled:hover:bg-brand/12"
-              : "bg-brand-gradient gap-2 py-2.5 text-[13px] font-medium text-white hover:brightness-110 disabled:hover:brightness-100",
+              : "bg-brand-gradient gap-2 py-2.5 text-[13px] font-medium text-on-brand hover:brightness-110 disabled:hover:brightness-100",
           )}
         >
           <PlusIcon size={16} />
@@ -256,7 +256,7 @@ function RecordingNavItem({
       aria-label={collapsed ? `${label} ${elapsed}` : undefined}
       title={collapsed ? label : undefined}
       className={cx(
-        "relative mb-1 flex items-center rounded-ctl border border-red/35 bg-red/9 text-ink transition-colors hover:bg-red/14",
+        "relative mb-1 flex items-center rounded-ctl border border-border-3 bg-hover text-ink transition-colors hover:bg-selected",
         collapsed ? "flex-col gap-0.5 px-1 py-1.5" : "gap-2.5 px-2.5 py-2 text-[13px]",
       )}
     >
@@ -264,14 +264,14 @@ function RecordingNavItem({
       {collapsed ? (
         <>
           <span className="font-mono text-[11px] leading-none text-muted tnum">{elapsed}</span>
-          <span className="absolute right-1 top-1 h-1.5 w-1.5 animate-mjpulse rounded-full bg-red" />
+          <span className="absolute right-1 top-1 h-1.5 w-1.5 animate-mjpulse rounded-full bg-live" />
         </>
       ) : (
         <>
           <span className="flex-1 text-left">{label}</span>
           <span className="font-mono text-[12px] text-muted tnum">{elapsed}</span>
           <span
-            className="h-2 w-2 animate-mjpulse rounded-full bg-red ring-[3px] ring-red/20"
+            className="h-2 w-2 animate-mjpulse rounded-full bg-live ring-[3px] ring-live/20"
             title={t.sidebar.recordingDot}
           />
         </>

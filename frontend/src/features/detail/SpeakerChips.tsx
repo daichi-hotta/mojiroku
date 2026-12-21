@@ -376,7 +376,7 @@ function NamePopover({
           disabled={busy || lookup === "loading"}
           aria-label={copy.save}
           title={copy.save}
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
         >
           <CheckIcon size={13} />
         </button>

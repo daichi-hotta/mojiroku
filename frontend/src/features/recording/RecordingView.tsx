@@ -86,7 +86,7 @@ export function RecordingView() {
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-8 px-8 py-12">
       <div className="flex items-center gap-2.5 text-[14px] text-red-light">
-        <span className="h-2.5 w-2.5 animate-mjpulse rounded-full bg-red" />
+        <span className="h-2.5 w-2.5 animate-mjpulse rounded-full bg-live" />
         {t.recording.status}
       </div>
 
@@ -110,7 +110,7 @@ export function RecordingView() {
         <button
           onClick={() => void stop()}
           disabled={stopping}
-          className="inline-flex h-12 items-center gap-2.5 rounded-full bg-danger px-7 text-[14px] font-medium text-white ring-4 ring-red/20 transition-colors hover:bg-red-light disabled:opacity-60"
+          className="inline-flex h-12 items-center gap-2.5 rounded-full border border-danger px-7 text-[14px] font-medium text-danger transition-colors hover:bg-danger-subtle disabled:opacity-60"
         >
           <StopIcon size={18} />
           {mic.recordOnly ? t.recording.stopAndSaveOnly : t.recording.stopAndSave}

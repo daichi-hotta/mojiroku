@@ -185,7 +185,7 @@ export function HistoryView() {
       <h1 className="mb-4 text-[18px] font-bold text-ink">{t.history.title}</h1>
 
       {/* 検索バー */}
-      <div className="flex items-center gap-2.5 rounded-btn border border-border-3 bg-surface-2 px-4 py-3">
+      <div className="flex items-center gap-2.5 rounded-ctl border border-border-3 bg-surface-2 px-4 py-3">
         <SearchIcon size={16} className="shrink-0 text-faint" />
         <input
           value={query}
@@ -333,7 +333,7 @@ export function HistoryView() {
                           disabled={savingRename}
                           aria-label={t.common.save}
                           title={t.common.save}
-                          className="bg-brand-gradient flex h-7 w-7 items-center justify-center rounded-full text-white disabled:opacity-50"
+                          className="bg-brand-gradient flex h-7 w-7 items-center justify-center rounded-full text-on-brand disabled:opacity-50"
                         >
                           {savingRename ? <Spinner size={14} /> : <CheckIcon size={15} />}
                         </button>

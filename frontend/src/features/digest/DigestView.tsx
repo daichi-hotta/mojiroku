@@ -65,7 +65,7 @@ export function DigestView() {
                     className={cx(
                       "rounded-full",
                       active
-                        ? "h-3 w-3 bg-brand shadow-[0_0_0_4px_rgba(99,102,241,0.18)]"
+                        ? "h-3 w-3 bg-brand ring-4 ring-brand/20"
                         : "h-[11px] w-[11px] bg-border-2",
                     )}
                   />
@@ -91,10 +91,7 @@ export function DigestView() {
                     className="h-[1.5px] flex-1 self-start"
                     style={{
                       marginTop: 5,
-                      background:
-                        i === lastIdx - 1
-                          ? "linear-gradient(90deg,#2A3140,#6366F1)"
-                          : "#2A3140",
+                      background: i === lastIdx - 1 ? "var(--color-brand)" : "var(--color-border-3)",
                     }}
                   />
                 )}

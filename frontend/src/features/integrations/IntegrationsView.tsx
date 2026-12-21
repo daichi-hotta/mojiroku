@@ -180,7 +180,7 @@ function ClaudeGroup() {
               <div className="mt-0.5 text-[12px] text-muted">{c.codeDesc}</div>
               {status && (
                 <div className="mt-2.5 flex items-center gap-3">
-                  <code className="min-w-0 flex-1 truncate rounded-btn border border-border-2 bg-surface-2 px-3 py-1.5 font-mono text-[12px] text-body" title={command}>
+                  <code className="min-w-0 flex-1 truncate rounded-ctl border border-border-2 bg-surface-2 px-3 py-1.5 font-mono text-[12px] text-body" title={command}>
                     {command}
                   </code>
                   <Button
@@ -425,7 +425,7 @@ export function IntegrationsSection() {
                     value={cfg?.notion_parent_id ?? ""}
                     onChange={(e) => patch({ notion_parent_id: e.target.value })}
                     aria-label={t.integrations.notion.parentLabel}
-                    className="max-w-[280px] appearance-none rounded-btn border border-border-2 bg-surface-2 px-3 py-1.5 pr-8 text-[13px] text-body focus:border-brand focus:outline-none"
+                    className="max-w-[280px] appearance-none rounded-ctl border border-border-2 bg-surface-2 px-3 py-1.5 pr-8 text-[13px] text-body focus:border-brand focus:outline-none"
                   >
                     <option value="">{t.integrations.notion.parentPlaceholder}</option>
                     {notionPages.map((p) => (
