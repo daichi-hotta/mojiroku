@@ -1,7 +1,7 @@
 # ADR-0054: Optional mojiroku accounts with Apple and Google sign-in, stored in Cloudflare D1
 
 - Date: 2026-12-21
-- Status: Proposed (draft for @daichi-hotta's review; nothing is built yet. The build waits until after the January launch work.)
+- Status: Proposed (draft for @daichi-hotta's review in its PR; it becomes Accepted, with the open questions answered, before it merges. Nothing is built yet, and the build waits until after the January launch work.)
 - Related: Issue #266 (accounts), Issue #265 (claude.ai relay, the first feature behind an account),
   [ADR-0053](ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md) (accounts as the local-only line),
   [ADR-0019](ADR-0019_連携のOAuthワンクリック化.md) (browser sign-in with a loopback redirect, Worker broker),
@@ -58,7 +58,7 @@ sequenceDiagram
     participant Browser as Default browser
     participant Acc as account.mojiroku.com (Worker)
     participant IdP as Apple / Google
-    App->>Browser: open /signin?client=mac&port=8765&state&code_challenge (PKCE S256)
+    App->>Browser: open /signin?client=mac&state(port 8765)&code_challenge (PKCE S256)
     Browser->>Acc: choose "Continue with Apple" or "Google"
     Acc->>IdP: OpenID Connect authorize
     IdP->>Acc: callback with code
@@ -69,10 +69,13 @@ sequenceDiagram
     Acc->>App: refresh token + access token
 ```
 
-This reuses the loopback listener, PKCE code and fixed ports (`8765` to `8767`) of ADR-0019
-(`src-tauri/src/oauth.rs`). One thing changes from ADR-0019: the redirect carries a one-time code
-that expires in 60 seconds, not the credential itself. The token is fetched by the app with the PKCE
-verifier, so it never appears in browser history.
+This combines the two flows of ADR-0019 (`src-tauri/src/oauth.rs`), which is new work. The Worker
+broker flow (Slack, Notion) gives the fixed ports `8765` to `8767` and carries the port inside
+`state`; the Worker keeps its allowlist of those ports against open redirects. The broker flow holds
+no PKCE in the app, so the PKCE helpers come from the direct Google flow, which today binds any free
+port. The redirect also changes: it carries a one-time code that expires in 60 seconds, not the
+credential itself as the broker does today. The app fetches the tokens with the PKCE verifier, so they
+never appear in browser history.
 
 The same `/signin` page also serves the browser alone. After sign-in it sets an HttpOnly, Secure,
 SameSite=Lax session cookie on `account.mojiroku.com` for 1 hour. The claude.ai `/authorize` page of
@@ -90,9 +93,16 @@ opens or a server feature is turned on. It does not refresh on a timer, which ke
 (section 6). A refresh token that was already replaced and is used again signs out that session,
 because it means the token was copied.
 
+Two rules keep normal use from looking like a copied token. The app runs one refresh at a time and
+lets every caller wait for it. The server accepts the previous refresh token for 30 seconds after
+replacing it and returns the same new pair, so a lost response or a failed keychain write can be
+retried. Only a use after those 30 seconds signs the session out.
+
 Other Workers check the JWT with the account Worker's public key and need no database read. A feature
 that must stop within a minute of sign-out, such as the relay (#265), also checks its own device row
-on each request instead of trusting a 15-minute token.
+on each request instead of trusting a 15-minute token. For that check to work, each device row keeps
+the session that registered it. Ending a session (sign-out, token reuse, 180 days unused) deletes that
+session's device rows in the same D1 batch, so the relay's next check fails.
 
 ### 4. Storage: one D1 database owned by a new `account` Worker
 
@@ -113,7 +123,7 @@ The account stores the rows below and nothing else.
 | `identities` | `provider` (`apple` / `google`), `subject` (the provider's user ID), `account_id`, `email`, `created_at`; unique on (`provider`, `subject`) | Find the account at sign-in; show "signed in as" in Settings |
 | `sessions` | `id`, `account_id`, `client` (`mac` / `web`), `app_version`, `refresh_hash`, `created_at`, `last_used_at`, `revoked_at` | One row per signed-in Mac or browser; sign-out and token reuse checks |
 | `apple_tokens` | `account_id`, Apple refresh token encrypted with AES-GCM under a Worker secret | Only to revoke the Apple grant when the account is deleted (Apple TN3194) |
-| `devices` | Defined in #265 (device ID, secret hash, name) | The Macs registered for the relay |
+| `devices` | `session_id` plus the columns #265 defines (device ID, secret hash, name) | The Macs registered for the relay; deleted when their session ends |
 
 What it does not store: names, profile pictures, IP addresses, meeting content of any kind,
 recordings, transcripts, summaries or usage analytics. Worker log lines carry the account ID only,
@@ -126,11 +136,16 @@ signing in in a browser, for a user who no longer has the Mac.
 
 | Step | What happens |
 |---|---|
-| 1 | One D1 batch deletes the account's rows in `devices`, `sessions`, `identities`, `apple_tokens` and `accounts` |
-| 2 | For Apple accounts, the stored token is sent to Apple's `/auth/revoke`, so mojiroku disappears from the user's Apple Account settings |
-| 3 | For Google accounts, no Google token is held; the confirmation page links to Google's third-party connections page |
-| 4 | Server features revoke their own state: the relay closes the Mac's connection, deletes its Durable Object storage and revokes claude.ai grants (#265) |
+| 1 | The account is marked `deleting`. From then on no token, cookie or device of the account is accepted |
+| 2 | For Apple accounts, the stored token is sent to Apple's `/auth/revoke`, so mojiroku disappears from the user's Apple Account settings. For Google accounts, no Google token is held; the confirmation page links to Google's third-party connections page |
+| 3 | Server features clean up with the device IDs still on hand: the relay closes each Mac's connection, deletes its Durable Object storage and revokes claude.ai grants (#265) |
+| 4 | One D1 batch deletes the account's rows in `devices`, `sessions`, `identities`, `apple_tokens` and `accounts` |
 | 5 | The app deletes the refresh token and device secret from the keychain and turns off every server feature |
+
+The D1 rows go last because steps 2 and 3 need the Apple token and the device IDs. If step 2 or 3
+fails, the account stays in `deleting`, which already blocks all use, and the daily Cron Trigger
+retries. After 7 days of failures the rows are deleted anyway, and the confirmation page tells the
+user how to remove mojiroku from their Apple Account by hand.
 
 Meetings on the Mac are not touched, and the confirmation dialog says so.
 
@@ -166,8 +181,15 @@ that cost moves to the paid tier is decided in #254.
 
 ### 7. What the privacy policy and the app must say
 
-Before accounts ship, the privacy policy (`landing/src/components/PrivacyPolicy.astro`) and the
-app's privacy section say the following. Each statement must be true in the code.
+Before accounts ship, the privacy policy (`landing/src/copy/privacy-policy.ts`, Japanese and English)
+and the app's privacy section are updated. Each statement must be true in the code.
+
+Two current statements become false and are rewritten. The policy says mojiroku runs exactly one
+server, the Slack and Notion OAuth broker; the account Worker and the relay add more. It also says
+mojiroku.com sets no cookies. That stays true for the site, and the account cookie on
+`account.mojiroku.com` (section 2) is described separately.
+
+The new statements are these.
 
 - An account stores the provider, the provider's user ID, the email the provider gives, sign-in
   sessions and timestamps. Cloudflare stores it, in the United States or elsewhere.
