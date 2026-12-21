@@ -333,7 +333,7 @@ export function HistoryView() {
                           disabled={savingRename}
                           aria-label={t.common.save}
                           title={t.common.save}
-                          className="bg-brand-gradient flex h-7 w-7 items-center justify-center rounded-full text-white disabled:opacity-50"
+                          className="bg-brand-gradient flex h-7 w-7 items-center justify-center rounded-full text-on-brand disabled:opacity-50"
                         >
                           {savingRename ? <Spinner size={14} /> : <CheckIcon size={15} />}
                         </button>

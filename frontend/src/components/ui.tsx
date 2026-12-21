@@ -22,11 +22,11 @@ const BTN_SIZE: Record<ButtonSize, string> = {
 };
 
 const BTN_VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-brand-gradient text-white shadow-cta hover:brightness-110",
+  primary: "bg-brand-gradient text-on-brand hover:brightness-110",
   secondary: "bg-surface-2 border border-border-2 text-ink hover:bg-hover",
   ghost: "text-sub hover:bg-hover hover:text-ink",
   danger: "text-red-light hover:bg-red/12",
-  destructive: "bg-danger text-white shadow-[0_10px_26px] shadow-danger/30 hover:brightness-110",
+  destructive: "border border-danger text-danger hover:bg-danger-subtle",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -343,7 +343,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
       onClick={onClose}
     >
       <div
@@ -419,8 +419,8 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy}
             className={cx(
-              "inline-flex h-8 items-center justify-center gap-1.5 rounded-btn px-3.5 text-[13px] font-semibold text-white",
-              tone === "danger" ? "bg-danger" : "bg-brand",
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-btn px-3.5 text-[13px] font-semibold",
+              tone === "danger" ? "border border-danger text-danger hover:bg-danger-subtle" : "bg-brand text-on-brand",
               "transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60",
             )}
           >
@@ -454,7 +454,7 @@ export function Drawer({
 
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-scrim" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"

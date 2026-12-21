@@ -500,7 +500,7 @@ function MeetingStartPrompt({
   const { t } = useI18n();
   return (
     <div className="fixed bottom-5 right-5 z-[58] w-[320px] max-w-[calc(100vw-2.5rem)]">
-      <div className="rounded-win border border-border-3 bg-surface/95 p-4 shadow-pop backdrop-blur">
+      <div className="rounded-win border border-border-3 bg-surface p-4 shadow-pop">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand-light">
             <VideoIcon size={16} />
@@ -521,7 +521,7 @@ function MeetingStartPrompt({
           </button>
           <button
             onClick={onRecord}
-            className="bg-brand-gradient inline-flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-[12px] font-medium text-white transition-[filter] hover:brightness-110"
+            className="bg-brand-gradient inline-flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-[12px] font-medium text-on-brand transition-[filter] hover:brightness-110"
           >
             <VideoIcon size={13} />
             {t.app.meetingStartPrompt.record}

@@ -1,8 +1,10 @@
 @import "tailwindcss";
 
 /*
- * mojiroku デザイントークン（ダーク Studio）。
- * 値は Claude Design「Mojiroku 案B Studio」から抽出。Tailwind v4 @theme で
+ * mojiroku デザイントークン。既定はダーク、下の @media でライト。
+ * 値は glound デザインシステムの役割の色（ホームページと同じ）。地と灰色は黄みを抜いた「クリアB」（2026-12-21）。
+ * 押せるものは苔緑（brand = glound accent）、粘土色（live）は録音中の点だけ。影とグラデーションは使わない。
+ * Tailwind v4 @theme で
  * `bg-surface` `text-ink` `border-border` `text-brand` のようなユーティリティを生成する。
  * 既定パレット（white/black 等）も併存させる（オーバーレイの bg-black/50 等で使う）。
  */
@@ -12,68 +14,75 @@
   --font-mono: "DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* サーフェス（暗→明の階層） */
-  --color-bg: #0e1014;
-  --color-surface: #12151b;
-  --color-surface-2: #161a21;
-  --color-chrome: #1c212b;
-  --color-hover: #1b2029;
-  --color-selected: #1e2030;
-  --color-popover: #1a1e26;
-  --color-popover-2: #22262f;
+  --color-bg: #19191a;
+  --color-surface: #222223;
+  --color-surface-2: #222223;
+  --color-chrome: #2a2a2b;
+  --color-hover: #2a2a2b;
+  --color-selected: #333335;
+  --color-popover: #222223;
+  --color-popover-2: #2a2a2b;
 
   /* ボーダー（暗→明） */
-  --color-line: #1c2029;
-  --color-border: #20242e;
-  --color-border-2: #242a35;
-  --color-border-3: #2a3140;
+  --color-line: #2d2d2f;
+  --color-border: #39393b;
+  --color-border-2: #39393b;
+  --color-border-3: #47474a;
 
   /* テキスト（濃→淡）。disabled 以外は全サーフェス上で WCAG AA（4.5:1）以上（#104）。 */
-  --color-ink: #e7e9ee;
-  --color-speech: #d5d9e0;
-  --color-body: #c8cdd6;
-  --color-sub: #aeb4c0;
-  --color-muted: #9aa1ae;
-  --color-faint: #8f96a4;
-  --color-dim: #8a91a0;
-  --color-disabled: #4b515e;
+  --color-ink: #eeeeee;
+  --color-speech: #e6e6e6;
+  --color-body: #d9d9da;
+  --color-sub: #b2b2b4;
+  --color-muted: #b2b2b4;
+  --color-faint: #a2a2a4;
+  --color-dim: #a2a2a4;
+  --color-disabled: #6b6b6e;
 
   /* ブランド / アクセント */
-  --color-brand: #6366f1;
-  --color-brand-2: #4f46e5;
-  --color-brand-light: #818cf8;
-  --color-brand-lighter: #a5b4fc;
-  --color-brand-tint: #c7d2fe;
+  --color-brand: #8fb8a8;
+  --color-brand-2: #a0c6b7;
+  --color-brand-light: #8fb8a8;
+  --color-brand-lighter: #a0c6b7;
+  --color-brand-tint: #a0c6b7;
 
-  --color-green: #34d399;
-  --color-green-light: #7ee0b5;
-  --color-cyan: #22d3ee;
-  --color-teal: #5eead4;
-  --color-amber: #fcd34d;
-  --color-red: #ef4444;
+  --color-green: #8fb8a8;
+  --color-green-light: #a0c6b7;
+  --color-cyan: #8cc0c8;
+  --color-teal: #8cc0b4;
+  --color-amber: #e3c26b;
+  --color-red: #f07580;
   /* 白文字を載せる赤（停止・削除）。#ef4444 では白との比が 3.8:1 で足りない。 */
-  --color-danger: #dc2626;
-  --color-red-light: #f87171;
-  --color-pink: #f472b6;
-  --color-purple: #a78bfa;
+  --color-danger: #f07580;
+  --color-red-light: #f07580;
+  --color-pink: #e3a1b0;
+  --color-purple: #b8a6d9;
 
-  /* 前景に載せる白（ブランド塗りボタンの文字など）。外観で変えない。 */
-  --color-on-brand: #ffffff;
+  /* ブランド塗り（苔緑）の上の文字。ダークでは淡い緑の地に暗い文字（glound の on-accent）。 */
+  --color-on-brand: #19191a;
+
+  /* glound の役割で、アプリの名前に無かったもの。
+   * live = 粘土色。「いま起きていること」（録音中の点）だけに使う。外観で変えない。 */
+  --color-live: #cf7d4c;
+  --color-sidebar: #1d1d1e;
+  --color-danger-subtle: #3a1f24;
+  --color-scrim: rgba(0, 0, 0, 0.5);
 
   /* 影（ポップオーバー・モーダル） */
   /* Tailwind は影の値をビルド時に展開するので、外観で変える色は var() に逃がす（var は実行時に解決される）。 */
-  --shadow-pop: 0 24px 70px var(--mj-shadow-strong);
-  --shadow-modal: 0 28px 80px var(--mj-shadow-strong);
-  --shadow-cta: 0 10px 26px var(--mj-shadow-brand);
+  --shadow-pop: 0 0 #0000;
+  --shadow-modal: 0 0 #0000;
+  --shadow-cta: 0 0 #0000;
 
   /* 文字サイズ（#104）。この 7 段だけを使う: 11 / 12 / 13 / 14 / 15 / 18 / 22 px。
    * 長文（文字起こし・議事録）は 15px。text-[Npx] で書くときもこの値に限る。 */
 
   /* 角丸（#104）。tag=小バッジ・アイコン台, ctl=小ボタン・入力, btn, card, win。 */
   --radius-tag: 6px;
-  --radius-ctl: 8px;
-  --radius-win: 14px;
-  --radius-card: 12px;
-  --radius-btn: 10px;
+  --radius-ctl: 10px;
+  --radius-win: 16px;
+  --radius-card: 16px;
+  --radius-btn: 999px;
 
   /* アニメーション（keyframes は下で定義） */
   --animate-mjspin: mjspin 0.8s linear infinite;
@@ -105,72 +114,75 @@
 /* 話者の配色（8 色。文字 / 地 / ドット）。lib/types.ts の SPEAKER_PALETTE が参照する。
  * 文字は地の上で 4.5:1 以上（#104）。 */
 :root {
-  --spk-1-text: #a5b4fc; --spk-1-bg: rgba(99, 102, 241, 0.15); --spk-1-dot: #818cf8;
-  --spk-2-text: #5eead4; --spk-2-bg: rgba(34, 211, 238, 0.14); --spk-2-dot: #22d3ee;
-  --spk-3-text: #fcd34d; --spk-3-bg: rgba(245, 158, 11, 0.15); --spk-3-dot: #fbbf24;
-  --spk-4-text: #f9a8d4; --spk-4-bg: rgba(244, 114, 182, 0.15); --spk-4-dot: #f472b6;
-  --spk-5-text: #c4b5fd; --spk-5-bg: rgba(167, 139, 250, 0.15); --spk-5-dot: #a78bfa;
-  --spk-6-text: #6ee7b7; --spk-6-bg: rgba(52, 211, 153, 0.14); --spk-6-dot: #34d399;
-  --spk-7-text: #fdba74; --spk-7-bg: rgba(251, 146, 60, 0.15); --spk-7-dot: #fb923c;
-  --spk-8-text: #93c5fd; --spk-8-bg: rgba(96, 165, 250, 0.15); --spk-8-dot: #60a5fa;
-  --spk-none-bg: rgba(148, 163, 184, 0.14);
-  --mj-shadow-strong: rgba(0, 0, 0, 0.6);
-  --mj-shadow-brand: rgba(79, 70, 229, 0.35);
+  --spk-1-text: #a9bedf; --spk-1-bg: rgba(134, 163, 207, 0.16); --spk-1-dot: #86a3cf;
+  --spk-2-text: #9ccabe; --spk-2-bg: rgba(120, 179, 164, 0.16); --spk-2-dot: #78b3a4;
+  --spk-3-text: #e3c26b; --spk-3-bg: rgba(209, 172, 69, 0.16); --spk-3-dot: #d1ac45;
+  --spk-4-text: #e8aebb; --spk-4-bg: rgba(217, 138, 156, 0.16); --spk-4-dot: #d98a9c;
+  --spk-5-text: #c2b3e0; --spk-5-bg: rgba(165, 146, 207, 0.16); --spk-5-dot: #a592cf;
+  --spk-6-text: #b5d19a; --spk-6-bg: rgba(147, 184, 115, 0.16); --spk-6-dot: #93b873;
+  --spk-7-text: #e8b08c; --spk-7-bg: rgba(217, 144, 95, 0.16); --spk-7-dot: #d9905f;
+  --spk-8-text: #d3c4a8; --spk-8-bg: rgba(184, 165, 130, 0.16); --spk-8-dot: #b8a582;
+  --spk-none-bg: rgba(178, 178, 180, 0.12);
 }
 
 /* ライト外観（macOS の設定に追従。#104）。@theme の既定（ダーク）を上書きする。
  * 淡色のアクセント（green / amber …）は白地で読めないので、文字として読める濃さに差し替える。 */
 @media (prefers-color-scheme: light) {
   :root {
-    --color-bg: #f5f6f8;
+    --color-bg: #ffffff;
     --color-surface: #ffffff;
     --color-surface-2: #ffffff;
-    --color-chrome: #eef0f3;
-    --color-hover: #eef0f4;
-    --color-selected: #eceefb;
+    --color-chrome: #f2f2f1;
+    --color-hover: #f2f2f1;
+    --color-selected: #e9e9e7;
     --color-popover: #ffffff;
-    --color-popover-2: #f1f2f6;
+    --color-popover-2: #f2f2f1;
 
-    --color-line: #e6e8ec;
-    --color-border: #e2e5ea;
-    --color-border-2: #d9dde3;
-    --color-border-3: #cdd2da;
+    --color-line: #ededeb;
+    --color-border: #e3e3e1;
+    --color-border-2: #e3e3e1;
+    --color-border-3: #d1d1ce;
 
-    --color-ink: #14171c;
-    --color-speech: #1f242b;
-    --color-body: #2b313a;
-    --color-sub: #454d5a;
-    --color-muted: #566070;
-    --color-faint: #5a6371;
-    --color-dim: #5f6876;
-    --color-disabled: #a3a9b3;
+    --color-ink: #1a1a1a;
+    --color-speech: #1a1a1a;
+    --color-body: #262626;
+    --color-sub: #4d4d4b;
+    --color-muted: #4d4d4b;
+    --color-faint: #5b5b59;
+    --color-dim: #5b5b59;
+    --color-disabled: #a3a3a1;
 
-    --color-brand-light: #4f46e5;
-    --color-brand-lighter: #4338ca;
-    --color-brand-tint: #3730a3;
+    --color-brand: #325a4c;
+    --color-brand-2: #264637;
+    --color-brand-light: #325a4c;
+    --color-brand-lighter: #264637;
+    --color-brand-tint: #264637;
 
-    --color-green: #047857;
-    --color-green-light: #065f46;
-    --color-cyan: #0e7490;
-    --color-teal: #0f766e;
-    --color-amber: #8a5a00;
-    --color-red-light: #c81e1e;
-    --color-pink: #be185d;
-    --color-purple: #6d28d9;
+    --color-green: #325a4c;
+    --color-green-light: #264637;
+    --color-cyan: #2f6670;
+    --color-teal: #2f6b5e;
+    --color-amber: #7a5a00;
+    --color-red-light: #a8324a;
+    --color-pink: #9a3b55;
+    --color-purple: #5e4a91;
 
-    --mj-shadow-strong: rgba(15, 23, 42, 0.16);
-    --mj-shadow-brand: rgba(79, 70, 229, 0.22);
-    --color-red: #c81e1e;
+    --color-red: #a8324a;
+    --color-danger: #a8324a;
+    --color-on-brand: #f7f3ed;
+    --color-sidebar: #f7f7f6;
+    --color-danger-subtle: #f8e3e4;
+    --color-scrim: rgba(26, 26, 26, 0.28);
 
-    --spk-1-text: #4338ca; --spk-1-bg: rgba(99, 102, 241, 0.14); --spk-1-dot: #6366f1;
-    --spk-2-text: #0e7490; --spk-2-bg: rgba(6, 182, 212, 0.14); --spk-2-dot: #06b6d4;
-    --spk-3-text: #8a5a00; --spk-3-bg: rgba(234, 179, 8, 0.16); --spk-3-dot: #eab308;
-    --spk-4-text: #be185d; --spk-4-bg: rgba(236, 72, 153, 0.13); --spk-4-dot: #ec4899;
-    --spk-5-text: #6d28d9; --spk-5-bg: rgba(139, 92, 246, 0.13); --spk-5-dot: #8b5cf6;
-    --spk-6-text: #047857; --spk-6-bg: rgba(16, 185, 129, 0.14); --spk-6-dot: #10b981;
-    --spk-7-text: #b43c0a; --spk-7-bg: rgba(249, 115, 22, 0.14); --spk-7-dot: #f97316;
-    --spk-8-text: #1d4ed8; --spk-8-bg: rgba(59, 130, 246, 0.13); --spk-8-dot: #3b82f6;
-    --spk-none-bg: rgba(100, 116, 139, 0.12);
+    --spk-1-text: #3d5a8a; --spk-1-bg: rgba(91, 125, 181, 0.13); --spk-1-dot: #5b7db5;
+    --spk-2-text: #2f6b5e; --spk-2-bg: rgba(78, 148, 131, 0.13); --spk-2-dot: #4e9483;
+    --spk-3-text: #7a5a00; --spk-3-bg: rgba(184, 137, 15, 0.13); --spk-3-dot: #b8890f;
+    --spk-4-text: #9a3b55; --spk-4-bg: rgba(196, 101, 126, 0.13); --spk-4-dot: #c4657e;
+    --spk-5-text: #5e4a91; --spk-5-bg: rgba(132, 112, 184, 0.13); --spk-5-dot: #8470b8;
+    --spk-6-text: #4a6b2a; --spk-6-bg: rgba(110, 148, 70, 0.13); --spk-6-dot: #6e9446;
+    --spk-7-text: #9a4a22; --spk-7-bg: rgba(196, 110, 64, 0.13); --spk-7-dot: #c46e40;
+    --spk-8-text: #6b5a3a; --spk-8-bg: rgba(154, 132, 96, 0.13); --spk-8-dot: #9a8460;
+    --spk-none-bg: rgba(77, 77, 75, 0.1);
   }
 }
 
@@ -234,9 +246,10 @@ body {
   background: transparent;
 }
 
-/* ブランドの塗り（主ボタン・ロゴ）。白文字と 5:1 以上（#104）。外観で変えない。 */
+/* ブランドの塗り（主ボタン）。glound に合わせてグラデーションはやめ、苔緑の平らな面にする。
+ * 上の文字は text-on-brand（ライト 7.0:1、ダーク 7.9:1）。 */
 .bg-brand-gradient {
-  background: linear-gradient(180deg, #5558ee, #4f46e5);
+  background: var(--color-brand);
 }
 
 /* タイマー・タイムスタンプ用の等幅数字 */

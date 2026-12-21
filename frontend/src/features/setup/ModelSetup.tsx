@@ -67,7 +67,7 @@ export function ModelSetupCard({
     <button
       onClick={() => void start()}
       disabled={busy}
-      className="bg-brand-gradient inline-flex h-9 shrink-0 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+      className="bg-brand-gradient inline-flex h-9 shrink-0 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-60"
     >
       {busy ? `${t.job.stages.download} · ${percent}%` : failed ? t.common.retry : t.settings.models.fetch}
     </button>

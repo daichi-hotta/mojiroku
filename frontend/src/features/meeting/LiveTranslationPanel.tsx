@@ -128,7 +128,7 @@ export function LiveTranslationPanel({
                   onDownload().catch((e: unknown) => setDownloadError(String(e)));
                 }}
                 disabled={downloading}
-                className="bg-brand-gradient inline-flex h-9 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+                className="bg-brand-gradient inline-flex h-9 items-center gap-2 rounded-btn px-4 text-[13px] font-medium text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-60"
               >
                 {downloading
                   ? `${t.job.stages.download} · ${Math.min(100, Math.floor((model.downloaded_bytes * 100) / Math.max(1, model.size_bytes)))}%`

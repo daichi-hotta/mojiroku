@@ -17,7 +17,7 @@ import {
 function Avatar({ id, initial }: { id: string; initial: string }) {
   return (
     <span
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-on-brand"
       style={{ background: speakerInk(id).dot }}
     >
       {initial}
@@ -147,7 +147,7 @@ export function SpeakersView() {
                       disabled={saving}
                       aria-label={t.common.save}
                       title={t.common.save}
-                      className="bg-brand-gradient flex h-7 w-7 items-center justify-center rounded-full text-white disabled:opacity-50"
+                      className="bg-brand-gradient flex h-7 w-7 items-center justify-center rounded-full text-on-brand disabled:opacity-50"
                     >
                       {saving ? <Spinner size={14} /> : <CheckIcon size={15} />}
                     </button>

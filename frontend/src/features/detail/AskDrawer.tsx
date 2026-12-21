@@ -76,7 +76,7 @@ export function AskDrawer({
       {/* ヘッダ */}
       <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-white">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand">
             <SparklesIcon size={15} />
           </span>
           <div className="min-w-0">
@@ -87,7 +87,7 @@ export function AskDrawer({
         <div className="flex shrink-0 items-center gap-2">
           {/* ローカル / BYOK は表示のみ */}
           <div className="flex items-center gap-1 rounded-ctl border border-border-2 bg-surface-2 p-1">
-            <span className="rounded-md bg-brand px-2.5 py-1 text-[11px] font-semibold text-white">
+            <span className="rounded-md bg-brand px-2.5 py-1 text-[11px] font-semibold text-on-brand">
               ローカル
             </span>
             <span className="px-2.5 py-1 text-[11px] text-muted">BYOK</span>
@@ -125,7 +125,7 @@ export function AskDrawer({
           m.role === "user" ? (
             <div
               key={m.id}
-              className="max-w-[78%] self-end rounded-[14px_14px_4px_14px] bg-brand px-3.5 py-2.5 text-[14px] leading-relaxed text-white"
+              className="max-w-[78%] self-end rounded-[14px_14px_4px_14px] bg-brand px-3.5 py-2.5 text-[14px] leading-relaxed text-on-brand"
             >
               {m.text}
             </div>
@@ -187,7 +187,7 @@ export function AskDrawer({
           <button
             type="submit"
             aria-label="送信"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-white transition-[filter] hover:brightness-110"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand transition-[filter] hover:brightness-110"
           >
             <SendIcon size={14} />
           </button>
