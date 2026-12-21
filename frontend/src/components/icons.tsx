@@ -221,22 +221,19 @@ export const RefreshIcon = (p: IconProps) => (
 
 /**
  * ブランドマーク（アプリアイコン / favicon と同じ意匠、design/icon/mojiroku-icon-small.svg）。
- * 苔緑の角丸に、声の波に見立てた m が行になって流れ、先に粘土色の点（録音中の印）がある。
+ * 苔緑の角丸に、手で書いた m。書き終わりに粘土色のペン先があり、いま書き留めている途中を表す。
  * サイドバーの 28px 用に、線の太い小さいサイズ用の形を使う。色は glound のブランド色で、テーマで変わらない。
  */
 export function BrandMark({ size = 28, ...props }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" {...props}>
       <rect width="120" height="120" rx="27" fill="#325A4C" />
-      <path
-        d="M26 80 V52 A10 10 0 0 1 46 52 V80 M46 52 A10 10 0 0 1 66 52 V70 Q66 80 76 80 H76"
-        fill="none"
-        stroke="#F7F3ED"
-        strokeWidth="11"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="93" cy="80" r="8.5" fill="#CF7D4C" />
+      <g transform="translate(60 60) scale(0.86) translate(-59.3 -63.0)">
+        <path d="M22 50 C25 43 31 42 31 52 C31 64 30 76 30 84 C32 66 38 40 46 40 C54 40 51 66 51 84 C53 66 59 40 67 40 C75 40 72 70 74 80 C76 89 82 86 87 76" fill="none" stroke="#F7F3ED" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
+        <g transform="translate(88 74) rotate(32) scale(1.4)">
+          <path d="M0 0 L-6 -14 Q-6 -24 0 -26 Q6 -24 6 -14 Z" fill="#CF7D4C" />
+        </g>
+      </g>
     </svg>
   );
 }
