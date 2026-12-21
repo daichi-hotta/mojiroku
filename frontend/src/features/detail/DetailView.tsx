@@ -17,6 +17,7 @@ import {
   listJobs,
   listLiveCaptions,
   listLiveTranslations,
+  recordingAudioExports,
   recordingAudioSrc,
   renameRecording,
   transcribeRecording,
@@ -118,6 +119,8 @@ export function DetailView({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
+  // 書き出せる音声ファイルがあるか（文字起こしが無い録音でも共有メニューを開けるように）。
+  const [hasAudioFile, setHasAudioFile] = useState(false);
   // 再生と文字起こしの連動（#110）。位置は AudioPlayer から受け取り、行の強調と自動追従に使う。
   const playerRef = useRef<AudioPlayerHandle>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -591,6 +594,7 @@ export function DetailView({ id }: { id: string }) {
     // （話者候補は新録音のものなので、コア側の話者検証も素通りしてしまう）。
     setFixingSeg(null);
     setAudioSrc(null);
+    setHasAudioFile(false);
     setJob(null);
     setJobProgress({ done: 0, total: null });
     // 画面の中の選択だけ戻す。設定の既定（setDiarizePref）は書き換えない。
@@ -603,6 +607,11 @@ export function DetailView({ id }: { id: string }) {
       .catch(() => {
         /* 音声が無くても致命的でない */
       });
+    recordingAudioExports(id)
+      .then((a) => {
+        if (!cancelled) setHasAudioFile(a.kinds.length > 0 || a.notWav);
+      })
+      .catch(() => {});
     getRecording(id)
       .then((d) => {
         if (cancelled) return;
@@ -1082,7 +1091,12 @@ export function DetailView({ id }: { id: string }) {
                   質問する
                 </button>
               )}
-              <SharePopover detail={detail} disabled={!hasTranscript && summaries.length === 0} />
+              <SharePopover
+                key={detail.recording.id}
+                detail={detail}
+                textless={!hasTranscript && summaries.length === 0}
+                disabled={!hasTranscript && summaries.length === 0 && !hasAudioFile}
+              />
               <MoreMenu items={moreItems} width={200} bordered />
             </div>
           </div>
