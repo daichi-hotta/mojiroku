@@ -308,16 +308,20 @@ async fn summarize_until_saved(
     let models_dir = resolve_models_dir(&app)?;
     // Keep this summary's model from being deleted in Settings while it waits or runs (#225).
     // Same choice as the download below makes.
-    let _model_reservation = app
-        .state::<crate::model_downloads::ModelReservations>()
-        .reserve(
-            mojiroku_core::models::select_summary_model_with(
-                cfg.requested_local_summary_model(),
-                mojiroku_core::hardware::total_memory_bytes(),
-                &models_dir,
-            )
-            .file,
-        );
+    // Shared with the download below: a stop drops this copy, but a download that keeps
+    // running in spawn_blocking keeps the file reserved until it ends.
+    let model_reservation = std::sync::Arc::new(
+        app.state::<crate::model_downloads::ModelReservations>()
+            .reserve(
+                mojiroku_core::models::select_summary_model_with(
+                    cfg.requested_local_summary_model(),
+                    mojiroku_core::hardware::total_memory_bytes(),
+                    &models_dir,
+                )
+                .file,
+            ),
+    );
+    let download_reservation = std::sync::Arc::clone(&model_reservation);
 
     // 重い ML ジョブを直列化: ローカル要約 sidecar は 4.4GB モデルを積むため、
     // 文字起こし/話者分離と同時に走らせない（メモリ枯渇によるクラッシュ/フリーズ予防）。
@@ -333,6 +337,7 @@ async fn summarize_until_saved(
     let recording_id2 = recording_id.clone();
     let (model_path, prompt) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(std::path::PathBuf, String), String> {
+            let _reserved = download_reservation;
             let template = mojiroku_core::summarize::template_by_id(&template_id2, lang);
             let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
             // The PR harness prefetches and verifies this fixture. Keep the real
