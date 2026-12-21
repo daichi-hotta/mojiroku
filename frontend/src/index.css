@@ -52,7 +52,7 @@
   --color-teal: #8cc0b4;
   --color-amber: #e3c26b;
   --color-red: #f07580;
-  /* 白文字を載せる赤（停止・削除）。#ef4444 では白との比が 3.8:1 で足りない。 */
+  /* 削除・停止・エラー。glound に合わせて線と文字だけに使い、塗りつぶしの地にはしない。 */
   --color-danger: #f07580;
   --color-red-light: #f07580;
   --color-pink: #e3a1b0;

@@ -182,7 +182,7 @@ export function MeetingView() {
 
         {/* 相手（システム音声）と自分（マイク）の音量。 */}
         <div className="flex h-8 shrink-0 items-center gap-2.5 rounded-full border border-border-2 bg-surface-2 px-3 text-[11px] text-sub">
-          <span className="flex items-center gap-1.5 text-brand-light">
+          <span className="flex items-center gap-1.5 text-body">
             <SpeakerIcon size={13} />
             <span className="text-sub">{t.meeting.live.other}</span>
             <LevelWave value={levels.system?.meter ?? 0} label={t.meeting.live.systemLevel} bars={12} maxHeight={12} />

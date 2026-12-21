@@ -159,7 +159,7 @@ export function TemplateModal({
 
       <div className="px-5 py-4">
         {isCloud ? (
-          <div className="rounded-btn border border-amber/30 bg-amber/10 px-3 py-2.5">
+          <div className="rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2.5">
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 shrink-0 rounded-full bg-amber" />
               <span className="text-[13px] font-semibold text-ink">
@@ -182,7 +182,7 @@ export function TemplateModal({
           </div>
         )}
         {error && !busy && (
-          <p role="alert" className="mt-4 rounded-btn border border-red/40 bg-red/8 px-3 py-2 text-[13px] text-red-light">
+          <p role="alert" className="mt-4 rounded-ctl border border-red/40 bg-red/8 px-3 py-2 text-[13px] text-red-light">
             {error}
           </p>
         )}

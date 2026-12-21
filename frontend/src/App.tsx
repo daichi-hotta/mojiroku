@@ -454,7 +454,7 @@ function App() {
           <div
             key={t.id}
             className={cx(
-              "animate-mjfade flex items-center gap-2 rounded-btn border px-3.5 py-2 text-[13px] shadow-pop",
+              "animate-mjfade flex items-center gap-2 rounded-ctl border px-3.5 py-2 text-[13px] shadow-pop",
               t.kind === "error"
                 ? "border-red/40 bg-surface text-red-light"
                 : t.kind === "success"

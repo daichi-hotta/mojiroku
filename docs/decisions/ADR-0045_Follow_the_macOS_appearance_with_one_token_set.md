@@ -1,7 +1,7 @@
 # ADR-0045: Follow the macOS appearance with one token set
 
 - Date: 2026-09-23
-- Status: Accepted
+- Status: Accepted (points 3 and 5 and the window colour updated by [ADR-0057](ADR-0057_Use_the_glound_Clear_B_palette_in_the_app_and_on_the_site.md))
 - Related: Issue #104, parent Issue #116
 
 ## Context

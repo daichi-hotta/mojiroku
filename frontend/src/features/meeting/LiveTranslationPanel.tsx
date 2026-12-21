@@ -74,7 +74,7 @@ export function LiveTranslationPanel({
             setTarget(next);
             if (translation.enabled) translation.start(next);
           }}
-          className="ml-auto rounded-btn border border-border-2 bg-surface-2 px-2 py-1 text-[12px] text-ink"
+          className="ml-auto rounded-ctl border border-border-2 bg-surface-2 px-2 py-1 text-[12px] text-ink"
         >
           <option value="ja">{copy.intoJapanese}</option>
           <option value="en">{copy.intoEnglish}</option>
