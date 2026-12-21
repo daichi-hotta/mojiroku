@@ -59,7 +59,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://mojiroku.com/updater/latest.json"
+        "https://mojiroku.com/updater/latest.json?v={{current_version}}&target={{target}}&arch={{arch}}"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBNzQ1OEMwRUU4NTkwOTQKUldTVWtJWHV3RmgwR3QyK3RrVXQ1RmthKzlnK01EU1lnbnFqUkJ5OXVZREliS2RXVTI2bDQ0eHAK"
     }

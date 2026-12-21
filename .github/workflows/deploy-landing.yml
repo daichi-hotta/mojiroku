@@ -11,7 +11,8 @@
 #    実際に踏んだ（既存 Worker の上書き拒否に助けられた）。あわせてルートに wrangler.jsonc を作り
 #    .gitignore と package.json も書き換える。
 #
-# 前提: secret `CLOUDFLARE_API_TOKEN`（Workers のデプロイ権限）。
+# 前提: secret `CLOUDFLARE_API_TOKEN`（Workers のデプロイ権限）。R2 バケット `mojiroku-releases` を
+#       binding に持つので、トークンに Workers R2 Storage の権限も要る（ADR-0055）。
 #       account が一意に定まらない環境向けに `CLOUDFLARE_ACCOUNT_ID` も渡せる（任意）。
 name: deploy-landing
 
@@ -99,13 +100,27 @@ jobs:
             exit 1
           fi
 
-          # /download が現ユーザー名を指しているか（旧名のまま出た事故の再発防止）。
+          # /download の行き先。R2 に最新版があれば mojiroku.com/releases/、まだ無ければ
+          # GitHub Releases（ADR-0055）。どちらでもない行き先（旧ユーザー名など）は事故。
           loc=$(curl -s -o /dev/null -w '%{redirect_url}' https://mojiroku.com/download)
           case "$loc" in
+            https://mojiroku.com/releases/v*/mojiroku-macos-aarch64.dmg) ;;
             https://github.com/daichi-hotta/mojiroku-releases/*) ;;
             *)
               echo "::error::/download の行き先が想定外: $loc" >&2
               exit 1
               ;;
           esac
-          echo "トップ 200 / download の行き先 OK: $loc"
+          # 行き先の .dmg が実際に取れるか（R2 のファイル欠けや binding の不備をここで捕まえる）。
+          dmg=$(curl -sIL -o /dev/null -w '%{http_code}' "$loc" || true)
+          if [ "$dmg" != "200" ]; then
+            echo "::error::/download の行き先 $loc が $dmg を返した" >&2
+            exit 1
+          fi
+          # アプリ内アップデートのマニフェスト（R2 か GitHub のどちらかから 200 で返るはず）。
+          manifest=$(curl -s -o /dev/null -w '%{http_code}' 'https://mojiroku.com/updater/latest.json?v=deploy-check' || true)
+          if [ "$manifest" != "200" ]; then
+            echo "::error::/updater/latest.json が $manifest を返した" >&2
+            exit 1
+          fi
+          echo "トップ 200 / download の行き先 OK: $loc / マニフェスト 200"

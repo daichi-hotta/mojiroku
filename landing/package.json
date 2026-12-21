@@ -14,7 +14,8 @@
     "og": "node scripts/gen-og.mjs",
     "check:privacy": "node scripts/check-privacy-hosts.mjs",
     "check:markup": "node scripts/test-inline-markup.mjs",
-    "check:locale": "node scripts/test-locale-path.mjs"
+    "check:locale": "node scripts/test-locale-path.mjs",
+    "test:worker": "node --test worker/*.test.ts"
   },
   "dependencies": {
     "@fontsource/dm-mono": "^5.2.7",

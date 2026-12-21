@@ -93,7 +93,7 @@ crates/mojiroku-llm/     ローカル要約 sidecar（llama.cpp）。stdin=プ�
 crates/mojiroku-mcp/     ローカル MCP サーバ（rmcp stdio）。履歴 DB を read-only 公開。MCP クライアントが spawn; bundled as externalBin since 2026-09-03
 eval/diarization/        話者分離の品質ゲート用ハーネス（GT + 再現スクリプト。音声・モデルは含まない。ADR-0028）
 eval/stt/                Public FLEURS CER/WER harness and greedy/beam-5 comparison (ADR-0033; audio and raw results are ignored); reference.py scores a private meeting against its exported transcript, numbers only
-landing/                 配布ランディング（Astro→Cloudflare Workers 静的アセット）。public/_redirects で /download→Releases 302
+landing/                 配布ランディング（Astro→Cloudflare Workers 静的アセット）。/download・/releases/*・/updater/latest.json は worker/releases.ts（R2、未配置なら Releases へ。ADR-0055）
 scripts/build-sidecar.sh mojiroku-llm（triple 名で配置）+ mojiroku-mcp をビルド (both placed as src-tauri/binaries/<name>-<triple>)
 docs/                    product/ engineering/ guides/ operations/ release-notes/ decisions/(ADR)。索引は docs/README.md
 ```
