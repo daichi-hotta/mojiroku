@@ -1659,6 +1659,54 @@
       ]
     },
     {
+      "id": "settings.delete-unused-model",
+      "screen": "settings-models",
+      "action": "Delete a model that is not in use from Storage, after a confirm",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Clean up\"]"
+        },
+        {
+          "click": "role=button[name=\"Delete Minutes (light model)\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Delete\"]"
+        }
+      ],
+      "commands": [
+        "delete_stored_model",
+        "list_stored_models"
+      ],
+      "args": {
+        "delete_stored_model": {
+          "file": "Qwen3.5-4B-Q4_K_M.gguf"
+        }
+      },
+      "expect": [
+        "text=Deleted Minutes (light model)",
+        "text=Models 6.4 GB"
+      ]
+    },
+    {
+      "id": "settings.model-in-use-not-deletable",
+      "screen": "settings-models",
+      "action": "Models in use show In use and offer no delete",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Clean up\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "text=In use"
+      ],
+      "absent": [
+        "role=button[name=\"Delete Minutes\"s]",
+        "role=button[name=\"Delete Speaker separation\"s]",
+        "role=button[name=\"Delete Transcription (standard)\"s]"
+      ]
+    },
+    {
       "id": "settings.cloud-engine",
       "screen": "settings-models",
       "action": "Switch summaries to the cloud with your own API key",

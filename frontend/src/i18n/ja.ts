@@ -551,6 +551,26 @@ const ja = {
       auto: (label: string) => `おまかせ（${label}）`,
       needsDownload: "要取得",
       exceedsTier: "この Mac のメモリには大きすぎ、途中で止まることがあります。",
+      storage: {
+        group: "保存容量",
+        total: (size: string) => `モデル ${size}`,
+        tidy: "整理する",
+        inUse: "使用中",
+        delete: "削除",
+        partial: (size: string) => `取得途中 · ${size}`,
+        confirmTitle: (name: string) => `${name}を削除しますか？`,
+        confirmBody: (size: string) => `もう一度使うときは、取得し直します。${size} 空きます。`,
+        deleted: (name: string, size: string) => `${name}を削除しました（${size}）`,
+        labels: {
+          transcriptionStandard: "文字起こし（標準）",
+          transcriptionAccurate: "文字起こし（高精度）",
+          diarization: "話者を分ける",
+          summary: "議事録",
+          summaryLight: "議事録（軽いモデル）",
+          summaryPrevious: "議事録（以前のモデル）",
+          translation: "翻訳",
+        },
+      },
     },
     engine: {
       local: { title: "この Mac で作る" },
@@ -665,6 +685,9 @@ const ja = {
       "モデルのダウンロード先の証明書を検証できませんでした。社内・学内ネットワークやセキュリティソフトが通信を検査していると起こります。別のネットワークでお試しください。",
     "error.model.download_incomplete":
       "モデルのダウンロードが途中で切断されました（ネットワーク接続を確認して再試行してください）",
+    "error.model.in_use": "使用中のモデルは削除できません",
+    "error.model.downloading": "取得中のモデルは削除できません。取得が終わってからお試しください",
+    "error.model.unknown": "このモデルは削除できません",
     "error.model.checksum_mismatch":
       "ダウンロードしたモデルの検証に失敗しました（破損の可能性があります。再試行してください）",
     "error.export.notion_parent_missing": "Notion の書き出し先ページが未設定です（設定 › 連携 › Notion）",

@@ -125,6 +125,65 @@ pub(crate) fn list_model_downloads(app: AppHandle) -> Result<Vec<DownloadSnapsho
         .collect())
 }
 
+/// Files the app needs right now (Issue #225). See `mojiroku_core::models::storage`.
+fn models_in_use(
+    app: &AppHandle,
+    directory: &std::path::Path,
+) -> Result<std::collections::BTreeSet<&'static str>, String> {
+    let cfg = crate::commands::load_settings(app)?;
+    let jobs = app
+        .state::<mojiroku_core::store::SqliteStore>()
+        .list_jobs(&["pending", "running"])
+        .map_err(|e| e.to_string())?;
+    let meeting_active =
+        crate::live_stt::session_id(&app.state::<crate::live_stt::LiveSttState>()).is_some();
+    let model_use = models::ModelUse {
+        transcription_model: &cfg.transcription_model,
+        summary_model: cfg.requested_local_summary_model(),
+        total_memory_bytes: mojiroku_core::hardware::total_memory_bytes(),
+        job_transcription_models: jobs
+            .iter()
+            .map(|job| job.params.transcription_model.as_str())
+            .collect(),
+        meeting_active,
+    };
+    Ok(models::models_in_use(&model_use, directory))
+}
+
+/// Models on this Mac with their size and whether the app needs them (Settings › 保存容量).
+#[tauri::command]
+pub(crate) fn list_stored_models(app: AppHandle) -> Result<Vec<models::StoredModel>, String> {
+    let directory = crate::commands::resolve_models_dir(&app)?;
+    let in_use = models_in_use(&app, &directory)?;
+    Ok(models::list_stored_models(&directory, &in_use))
+}
+
+/// Delete one model the app does not need, with its partial download. Returns bytes freed.
+/// Refuses a model in use and one whose download is running (`error.model.downloading`).
+#[tauri::command(async)]
+pub(crate) fn delete_stored_model(app: AppHandle, file: String) -> Result<u64, String> {
+    let directory = crate::commands::resolve_models_dir(&app)?;
+    let state = app.state::<ModelDownloadsState>();
+    // The transfer is reserved before its task takes the core download lock; check both.
+    let downloading = state
+        .transfers
+        .lock()
+        .unwrap()
+        .get(&file)
+        .is_some_and(|transfer| transfer.result.borrow().is_none());
+    if downloading {
+        return Err(format!("error.model.downloading: {file}"));
+    }
+    let in_use = models_in_use(&app, &directory)?;
+    let freed = models::delete_stored_model(&directory, &file, &in_use)
+        .map_err(crate::commands::core_err)?;
+    // Views that show download buttons (Settings rows, the translation panel) read this.
+    if catalog_size(&file).is_some() {
+        let _ = app.emit("model://download", cached_snapshot(&file, &directory));
+    }
+    Ok(freed)
+}
+
 fn start(app: &AppHandle, file: &str) -> Result<watch::Receiver<DownloadResult>, String> {
     let size = catalog_size(file).ok_or("unknown model")?;
     let directory = crate::commands::resolve_models_dir(app)?;

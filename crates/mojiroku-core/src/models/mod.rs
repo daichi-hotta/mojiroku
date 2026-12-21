@@ -9,6 +9,11 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
 
+mod storage;
+pub use storage::{
+    delete_stored_model, list_stored_models, models_in_use, ModelKind, ModelUse, StoredModel,
+};
+
 /// 既定の文字起こしモデル（large-v3-turbo q5_0, 約 547MiB）。
 pub const DEFAULT_WHISPER_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 

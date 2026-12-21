@@ -87,6 +87,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             model_downloads::list_model_downloads,
             model_downloads::start_model_download,
+            model_downloads::list_stored_models,
+            model_downloads::delete_stored_model,
             translation_history::list_live_translations,
             translation_history::list_live_captions,
             live_translation::begin_live_translation,
