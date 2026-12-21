@@ -55,9 +55,10 @@ That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not match
   undo the undo. The key leaves out the speaker id because a redo renumbers speakers; the cost
   is that the rejected person is not named automatically anywhere in that recording, which fits
   the rule that a miss is better than a wrong name. The user can still pick the person by hand.
-- A re-transcribe (`replace_transcript`) drops the recording's library links except the
-  meeting's own mic speaker, as a speaker-separation redo already did: new speaker ids belong
-  to other voices, and a stale link would point at the wrong person and block auto-naming.
+- A re-transcribe (`replace_transcript`) drops the recording's library links and voiceprints
+  except the meeting's own mic speaker (a speaker-separation redo already dropped the links):
+  new speaker ids belong to other voices, so a stale link would point at the wrong person and
+  block auto-naming, and a stale voiceprint would be matched as if it were the new voice.
 - Auto-naming inserts a link only where the speaker still has none when its transaction runs,
   so a person the user picks while a job finishes is never replaced.
 - Setting: Settings › General › Recording 「話者に名前を自動でつける」, default ON
