@@ -1392,6 +1392,35 @@
       ]
     },
     {
+      "id": "detail.segment-new-speaker-undo",
+      "screen": "detail",
+      "action": "Move a line given to a new speaker back; the empty new speaker goes away",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Someone else\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Alex\"]"
+        }
+      ],
+      "commands": [
+        "set_segment_new_speaker",
+        "set_segment_speaker"
+      ],
+      "absent": [
+        "main >> header >> role=button[name=\"Speaker 3\"]"
+      ]
+    },
+    {
       "id": "detail.redetect-speakers",
       "screen": "detail",
       "action": "Run speaker separation again",

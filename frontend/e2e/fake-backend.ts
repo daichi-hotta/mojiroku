@@ -165,6 +165,8 @@ export function createHandlers(): Record<string, Handler> {
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
   });
   const queued = new Set<string>();
+  // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
+  const madeHere = new Set<object>();
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -255,7 +257,26 @@ export function createHandlers(): Record<string, Handler> {
       return summary;
     },
     // Speakers
-    set_segment_speaker: () => true,
+    set_segment_speaker: (a) => {
+      const d = find(a.recordingId);
+      const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
+      if (!d || !seg) throw "error.segment.not_found";
+      const to = (a.speakerId as string | null) ?? null;
+      if (to !== null && !d.speakers.some((x) => x.id === to)) throw "error.speaker.unknown_for_recording";
+      const from = seg.speaker_id;
+      if (from === to) return { changed: false, removed_speaker_id: null };
+      seg.speaker_id = to;
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      // Like the core: a speaker made by 「Someone else」 (no name; the fake has no voiceprints or
+      // links, so only those it made count) is deleted once it has no lines left (Issue #260).
+      let removed: string | null = null;
+      const sp = d.speakers.find((x) => x.id === from);
+      if (sp && madeHere.has(sp) && sp.display_name === null && !d.transcript.segments.some((x) => x.speaker_id === from)) {
+        d.speakers = d.speakers.filter((x) => x !== sp);
+        removed = sp.id;
+      }
+      return { changed: true, removed_speaker_id: removed };
+    },
     set_segment_new_speaker: (a) => {
       const d = find(a.recordingId);
       const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
@@ -269,11 +290,19 @@ export function createHandlers(): Record<string, Handler> {
       const guests = d.speakers.some((x) => x.id === "self") || others.some((x) => x.label.startsWith("Guest "));
       const used = new Set<string>([...d.speakers.map((x) => x.id), ...d.transcript.segments.flatMap((x) => (x.speaker_id ? [x.speaker_id] : []))]);
       const labels = new Set(others.map((x) => x.label));
-      const labelOf = (k: number) => (guests ? `Guest ${k}` : `Speaker ${k}`);
+      // Like the core: the language follows the existing labels, then the self label
+      // (「あなた」/"You", which is not counted for the number), then the app language.
+      const self = d.speakers.find((x) => x.id === "self")?.label;
+      const ja =
+        others.some((x) => /^(話者|相手)/.test(x.label)) ||
+        (!others.some((x) => /^(Speaker|Guest) /.test(x.label)) &&
+          (self === "あなた" || (self !== "You" && db.settings.language === "ja")));
+      const labelOf = (k: number) => (ja ? (guests ? `相手${k}` : `話者${k}`) : guests ? `Guest ${k}` : `Speaker ${k}`);
       let n = others.length + 1;
       while (used.has(`S${n}`) || labels.has(labelOf(n))) n += 1;
       const speaker = { id: `S${n}`, label: labelOf(n), display_name: null };
       d.speakers.push(speaker);
+      madeHere.add(speaker);
       seg.speaker_id = speaker.id;
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return speaker;
