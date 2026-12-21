@@ -149,7 +149,12 @@ export function SharePopover({
   };
 
   const doExportAudio = async (close: () => void, kind: AudioExportKind) => {
-    if (audioExporting.current) return;
+    // 先に閉じる（長いミックスの後で、開き直したメニューを閉じてしまわないように）。
+    close();
+    if (audioExporting.current) {
+      toast(t.detail.share.audioExporting, "info");
+      return;
+    }
     audioExporting.current = true;
     try {
       const suffix = kind === "mic" || kind === "system" ? `-${kind}` : "";
@@ -163,7 +168,6 @@ export function SharePopover({
       toast(t.detail.share.exportFailed(translateError(e, t)), "error");
     } finally {
       audioExporting.current = false;
-      close();
     }
   };
 

@@ -459,6 +459,7 @@ const ja = {
       audioMissing: "この録音の音声ファイルは残っていません",
       audioNotWav: "この録音の音声は WAV ではないため、ここからは書き出せません",
       audioLoading: "確認しています…",
+      audioExporting: "音声を書き出しています…",
       audioLookupFailed: "音声ファイルを確認できませんでした",
       exported: "書き出しました",
       exportFailed: (e: string) => `書き出しに失敗しました: ${e}`,
