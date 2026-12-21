@@ -122,9 +122,9 @@ GitHub の Mac ランナーで次を確かめる。走り切るまで 1 時間�
 
 リリース PR（develop → main）を出す前に、次の 2 つを見る。
 
-- [ ] リリース PR の head のコミットで、Signed build の全ジョブが通っている。develop にはエージェントのマージ（ADR-0049）が
-      入り続け、新しい push で前の実行は取り消されるので、走り切った実行が無ければ Actions の **Signed build** を develop で
-      手動実行（Run workflow）する
+- [ ] リリース PR の head のコミットで、Signed build の全ジョブが通っている。実行は一度に 1 つで、走っている途中の push は
+      待たされ、終わると最新のコミットが次に走る（待っている古い実行は飛ばされる）。docs だけの push では走らない。
+      head のコミットの実行が無ければ、Actions の **Signed build** を develop で手動実行（Run workflow）する
 - [ ] その実行の Summary の「Manual pre-release checks」。**None** ならこのまま出してよい。項目が出たら、下の表のその項目だけを
       手で確かめる
 

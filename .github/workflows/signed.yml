@@ -47,10 +47,13 @@ permissions:
   contents: read
   actions: read # `sign` downloads the artifact `build` uploaded
 
-# Only the newest develop commit matters; an older run still notarizing is cancelled.
+# One run at a time, and a run is never cancelled by a newer push: with app-e2e a run takes about
+# 1.5 hours, and on 2026-12-20 agent merges cancelled four runs in a row before any finished. A
+# newer push waits; GitHub keeps only the newest waiting run, so after each finished run the
+# latest develop commit is built next.
 concurrency:
   group: signed-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
