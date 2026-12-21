@@ -120,6 +120,37 @@ impl SqliteStore {
         Ok(())
     }
 
+    /// 「この人ではない」 (Issue #227, ADR-0058): unlink the speaker, clear its name, and
+    /// remember that the person is not in this recording, so auto-naming after a redo does not
+    /// name anyone in it after them again. One transaction. No link = only the name is cleared.
+    pub fn reject_speaker_match(&self, recording_id: &str, speaker_id: &str) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let library_id: Option<String> = tx
+            .query_row(
+                "SELECT library_id FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2",
+                params![recording_id, speaker_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(library_id) = &library_id {
+            tx.execute(
+                "INSERT OR IGNORE INTO speaker_rejections (recording_id, library_id) VALUES (?1, ?2)",
+                params![recording_id, library_id],
+            )?;
+        }
+        tx.execute(
+            "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2",
+            params![recording_id, speaker_id],
+        )?;
+        tx.execute(
+            "UPDATE speakers SET display_name = NULL WHERE recording_id = ?1 AND speaker_id = ?2",
+            params![recording_id, speaker_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 録音話者の対応づけを解除。
     pub fn unlink_speaker(&self, recording_id: &str, speaker_id: &str) -> Result<()> {
         let conn = self.conn();
@@ -150,12 +181,25 @@ impl SqliteStore {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             rows.into_iter().collect()
         };
-        let picks = pick_auto_names(&suggestions, |sid| names.get(sid).cloned());
-        for pick in &picks {
-            tx.execute(
-                "INSERT OR REPLACE INTO speaker_matches
-                   (recording_id, speaker_id, library_id, confidence)
-                 VALUES (?1, ?2, ?3, ?4)",
+        let rejected: std::collections::HashSet<String> = {
+            let mut stmt =
+                tx.prepare("SELECT library_id FROM speaker_rejections WHERE recording_id = ?1")?;
+            let rows = stmt
+                .query_map(params![recording_id], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.into_iter().collect()
+        };
+        let picks = pick_auto_names(&suggestions, |sid| names.get(sid).cloned(), &rejected);
+        let mut applied = Vec::with_capacity(picks.len());
+        for pick in picks {
+            // `identify_speakers` read the links before this transaction. If the user linked
+            // the speaker in the meantime, theirs wins: insert only when there is still no link.
+            let inserted = tx.execute(
+                "INSERT INTO speaker_matches (recording_id, speaker_id, library_id, confidence)
+                 SELECT ?1, ?2, ?3, ?4
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2
+                 )",
                 params![
                     recording_id,
                     pick.speaker_id,
@@ -163,14 +207,18 @@ impl SqliteStore {
                     pick.confidence
                 ],
             )?;
+            if inserted == 0 {
+                continue;
+            }
             tx.execute(
                 "UPDATE speakers SET display_name = ?3
                  WHERE recording_id = ?1 AND speaker_id = ?2 AND display_name IS NULL",
                 params![recording_id, pick.speaker_id, pick.name],
             )?;
+            applied.push(pick);
         }
         tx.commit()?;
-        Ok(picks)
+        Ok(applied)
     }
 
     /// 録音の各話者を話者ライブラリへ 1:N 照合（サジェスト先行・ADR-0018）。
@@ -299,12 +347,15 @@ impl SqliteStore {
 /// keeps the voice in that person's voiceprint and offers 「この人ではない」. Any other name
 /// is the user's and is left alone.
 ///
+/// People in `rejected` (「この人ではない」 in this recording) are never picked.
+///
 /// A person already linked to another speaker of this recording is not used again, and when
 /// two speakers clear the bar for the same person, neither is named: one person is one voice,
 /// so one of the two matches is wrong and the voiceprints cannot say which.
 pub(crate) fn pick_auto_names(
     suggestions: &[SpeakerMatchSuggestion],
     display_name: impl Fn(&str) -> Option<Option<String>>,
+    rejected: &std::collections::HashSet<String>,
 ) -> Vec<AutoNamedSpeaker> {
     let taken: std::collections::HashSet<&str> = suggestions
         .iter()
@@ -324,11 +375,13 @@ pub(crate) fn pick_auto_names(
                 && s.margin.is_none_or(|m| m >= AUTO_NAME_MIN_MARGIN);
             let library_id = s.top_library_id.as_deref()?;
             let name = s.top_name.clone()?;
-            (clear && !taken.contains(library_id)).then(|| AutoNamedSpeaker {
-                speaker_id: s.speaker_id.clone(),
-                library_id: library_id.to_string(),
-                name,
-                confidence,
+            (clear && !taken.contains(library_id) && !rejected.contains(library_id)).then(|| {
+                AutoNamedSpeaker {
+                    speaker_id: s.speaker_id.clone(),
+                    library_id: library_id.to_string(),
+                    name,
+                    confidence,
+                }
             })
         })
         .collect();
@@ -374,7 +427,10 @@ mod tests {
             // A library with one person has no runner-up, so there is no margin to check.
             sug("S4", "P4", 0.76, None),
         ];
-        assert_eq!(ids(&pick_auto_names(&list, |_| Some(None))), ["S1", "S4"]);
+        assert_eq!(
+            ids(&pick_auto_names(&list, |_| Some(None), &Default::default())),
+            ["S1", "S4"]
+        );
     }
 
     #[test]
@@ -396,7 +452,10 @@ mod tests {
             "S7" => None,
             _ => Some(None),
         };
-        assert_eq!(ids(&pick_auto_names(&list, named)), ["S1"]);
+        assert_eq!(
+            ids(&pick_auto_names(&list, named, &Default::default())),
+            ["S1"]
+        );
     }
 
     #[test]
@@ -410,7 +469,10 @@ mod tests {
             "S1" => Some(Some("P1 name".to_string())),
             _ => Some(Some("Renamed by the user".to_string())),
         };
-        assert_eq!(ids(&pick_auto_names(&list, named)), ["S1"]);
+        assert_eq!(
+            ids(&pick_auto_names(&list, named, &Default::default())),
+            ["S1"]
+        );
     }
 
     #[test]
@@ -426,6 +488,9 @@ mod tests {
             sug("S4", "P3", 0.8, Some(0.5)),
             sug("S5", "P5", 0.9, Some(0.5)),
         ];
-        assert_eq!(ids(&pick_auto_names(&list, |_| Some(None))), ["S5"]);
+        assert_eq!(
+            ids(&pick_auto_names(&list, |_| Some(None), &Default::default())),
+            ["S5"]
+        );
     }
 }

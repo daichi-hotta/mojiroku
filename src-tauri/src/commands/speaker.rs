@@ -142,6 +142,19 @@ pub(crate) fn link_speaker(
         .map_err(|e| e.to_string())
 }
 
+/// 「この人ではない」: unlink, clear the name, and keep auto-naming from putting that person
+/// back in this recording (Issue #227, ADR-0058).
+#[tauri::command]
+pub(crate) fn reject_speaker_match(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    speaker_id: String,
+) -> Result<(), String> {
+    store
+        .reject_speaker_match(&recording_id, &speaker_id)
+        .map_err(|e| e.to_string())
+}
+
 /// 録音話者の対応づけを解除。
 #[tauri::command]
 pub(crate) fn unlink_speaker(

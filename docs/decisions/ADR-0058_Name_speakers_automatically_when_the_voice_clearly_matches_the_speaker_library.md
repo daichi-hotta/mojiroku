@@ -49,8 +49,17 @@ That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not match
 - The values are provisional, as ADR-0018 said: the cross-recording same-person data is n=1
   on one Mac. They are constants in core so they can be tuned from real use.
 - Undo: in the speaker chip's name popover, a speaker whose name equals the linked person's
-  name shows 「この人ではない」 instead of 「外す」. It unlinks the speaker and clears the name.
-  This works for any linked name, automatic or picked, so no schema change is needed.
+  name shows 「この人ではない」 instead of 「外す」. It unlinks the speaker, clears the name, and
+  saves a row in `speaker_rejections` (schema v10) keyed by recording and person. Auto-naming
+  never picks a rejected person in that recording again, so a redo or re-transcribe does not
+  undo the undo. The key leaves out the speaker id because a redo renumbers speakers; the cost
+  is that the rejected person is not named automatically anywhere in that recording, which fits
+  the rule that a miss is better than a wrong name. The user can still pick the person by hand.
+- A re-transcribe (`replace_transcript`) drops the recording's library links except the
+  meeting's own mic speaker, as a speaker-separation redo already did: new speaker ids belong
+  to other voices, and a stale link would point at the wrong person and block auto-naming.
+- Auto-naming inserts a link only where the speaker still has none when its transaction runs,
+  so a person the user picks while a job finishes is never replaced.
 - Setting: Settings › General › Recording 「話者に名前を自動でつける」, default ON
   (`Settings.auto_name_speakers`). Like every job option it is captured into `jobs.params`
   (`JobParams.auto_name`) at enqueue time. Jobs queued by older versions carry `false`.

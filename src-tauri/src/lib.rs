@@ -125,6 +125,7 @@ pub fn run() {
             commands::speaker::identify_speakers,
             commands::speaker::link_speaker,
             commands::speaker::unlink_speaker,
+            commands::speaker::reject_speaker_match,
             commands::recording::recording_audio_src,
             commands::recording::recording_audio_exports,
             commands::recording::export_recording_audio,

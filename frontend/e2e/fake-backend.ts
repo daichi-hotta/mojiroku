@@ -414,6 +414,12 @@ export function createHandlers(): Record<string, Handler> {
         : [],
     link_speaker: () => null,
     unlink_speaker: () => null,
+    reject_speaker_match: (a) => {
+      const d = find(a.recordingId);
+      const s = d?.speakers.find((x) => x.id === a.speakerId);
+      if (s) s.display_name = null;
+      return null;
+    },
     // Settings and secrets
     get_settings: () => ({ ...db.settings }),
     set_settings: (a) => {

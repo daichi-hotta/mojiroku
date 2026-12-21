@@ -9,6 +9,7 @@ import {
   linkSpeaker,
   listSpeakerLibrary,
   renameSpeaker,
+  rejectSpeakerMatch,
   unlinkSpeaker,
   type LibrarySpeaker,
   type SpeakerMatchSuggestion,
@@ -332,12 +333,12 @@ function NamePopover({
     if (busy) return;
     setBusy(true);
     try {
-      await unlinkSpeaker(recordingId, speaker.id);
       if (namedByLink) {
-        await renameSpeaker(recordingId, speaker.id, null);
+        await rejectSpeakerMatch(recordingId, speaker.id);
         onDone(null);
         return;
       }
+      await unlinkSpeaker(recordingId, speaker.id);
       setSuggestion((s) => (s ? { ...s, linked_library_id: null } : s));
     } catch (e) {
       toast(translateError(e, t), "error");

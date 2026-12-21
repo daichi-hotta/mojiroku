@@ -1466,8 +1466,7 @@
         }
       ],
       "commands": [
-        "unlink_speaker",
-        "rename_speaker"
+        "reject_speaker_match"
       ],
       "expect": [
         "main >> header >> role=button[name=\"SPEAKER_01\"]"
@@ -1477,6 +1476,8 @@
       ],
       "notCommands": [
         "link_speaker",
+        "unlink_speaker",
+        "rename_speaker",
         "add_speaker_to_library"
       ]
     },

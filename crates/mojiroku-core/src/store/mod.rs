@@ -150,7 +150,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 
 /// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
 /// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
@@ -268,6 +268,18 @@ CREATE TABLE IF NOT EXISTS speaker_matches (
   PRIMARY KEY (recording_id, speaker_id)
 );
 CREATE INDEX IF NOT EXISTS idx_speaker_matches_library ON speaker_matches(library_id);
+"#;
+
+// v10: people the user said are not in a recording (「この人ではない」, Issue #227, ADR-0058).
+// Keyed by recording and person, not by speaker id: a redo renumbers speakers, and the
+// rejection must outlive it so auto-naming does not put the same name back.
+const DDL_SPEAKER_REJECTIONS: &str = r#"
+CREATE TABLE IF NOT EXISTS speaker_rejections (
+  recording_id TEXT NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  library_id   TEXT NOT NULL REFERENCES speaker_library(id) ON DELETE CASCADE,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (recording_id, library_id)
+);
 "#;
 
 // v5: 重い処理の永続ジョブキュー（ADR-0024）。録音停止/ファイル取込は録音行だけ先に作り、
@@ -426,6 +438,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     // speakers without a voiceprint stay. ADD COLUMN is not idempotent, so check first (as v5).
     if version < 9 && !column_exists(conn, "speakers", "manual")? {
         conn.execute_batch("ALTER TABLE speakers ADD COLUMN manual INTEGER NOT NULL DEFAULT 0")?;
+    }
+
+    // v10: speaker_rejections (additive, IF NOT EXISTS).
+    if version < 10 {
+        conn.execute_batch(DDL_SPEAKER_REJECTIONS)?;
     }
 
     // 全段階の後ろで一括 bump。途中失敗時は version<2 のまま再実行され、
@@ -726,6 +743,51 @@ mod tests {
         assert_eq!(sug[0].linked_library_id.as_deref(), Some("P1"));
         let d = s.get_recording_detail("B").unwrap().unwrap();
         assert_eq!(d.speakers[0].display_name.as_deref(), Some("Daichi"));
+    }
+
+    #[test]
+    fn auto_name_does_not_bring_back_a_rejected_person() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("A"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_recording(&rec("B"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_speaker_embeddings("A", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.save_speaker_embeddings("B", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        s.add_library_speaker("P1", "Daichi").unwrap();
+        s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        assert_eq!(s.auto_name_speakers("B").unwrap().len(), 1);
+
+        // 「この人ではない」: unlinked, name cleared, and the next job does not name it again.
+        s.reject_speaker_match("B", "S1").unwrap();
+        let d = s.get_recording_detail("B").unwrap().unwrap();
+        assert_eq!(d.speakers[0].display_name, None);
+        assert_eq!(s.identify_speakers("B").unwrap()[0].linked_library_id, None);
+        assert!(s.auto_name_speakers("B").unwrap().is_empty());
+        // Other recordings are not affected.
+        s.save_recording(&rec("C"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_speaker_embeddings("C", &[emb("S1", vec![1.0, 0.0], 60_000)], "titanet")
+            .unwrap();
+        assert_eq!(s.auto_name_speakers("C").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn replace_transcript_drops_links_of_renumbered_speakers() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("A"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.add_library_speaker("P1", "Daichi").unwrap();
+        s.link_speaker("A", "S1", "P1", 1.0).unwrap();
+        s.replace_transcript("A", &transcript_with_speakers(), &speakers())
+            .unwrap();
+        let linked: i64 = s
+            .conn()
+            .query_row("SELECT count(*) FROM speaker_matches", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(linked, 0);
     }
 
     #[test]
@@ -1235,18 +1297,22 @@ mod tests {
         s.save_speaker_embeddings("r1", &[emb("S3", vec![1.0, 0.0], 60_000)], "titanet")
             .unwrap();
         s.add_library_speaker("P1", "Daichi").unwrap();
+        // 声紋と紐づけに残る id は再利用しない（S3 の声紋、S4 の紐づけ）。
         s.link_speaker("r1", "S4", "P1", 1.0).unwrap();
-        // 文字起こし直しでは声紋と紐づけが残る。その id を再利用しない。
-        s.replace_transcript("r1", &transcript_with_speakers(), &speakers())
-            .unwrap();
-
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
-        // S3 は声紋、S4 は紐づけに残っているので使わない。要約は id から「話者N」と呼ぶので、
-        // ラベルも id と同じ番号にする。
+        // 要約は id から「話者N」と呼ぶので、ラベルも id と同じ番号にする。
         assert_eq!(sp.id, "S5");
         assert_eq!(sp.label, "話者5");
+
+        // 文字起こし直しでは声紋は残るが、紐づけは消える（番号が振り直されるため）。
+        s.replace_transcript("r1", &transcript_with_speakers(), &speakers())
+            .unwrap();
+        let sp = s
+            .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!(sp.id, "S4");
     }
 
     #[test]

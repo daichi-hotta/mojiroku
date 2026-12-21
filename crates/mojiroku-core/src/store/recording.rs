@@ -178,6 +178,13 @@ impl SqliteStore {
         )?;
         insert_segments(&tx, recording_id, transcript)?;
         replace_speakers_rows(&tx, recording_id, speakers)?;
+        // A new transcription numbers the voices afresh, so old library links would point at
+        // other people (and block auto-naming). Keep the meeting's own mic speaker, as
+        // `replace_speaker_assignments` does.
+        tx.execute(
+            "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id <> ?2",
+            params![recording_id, crate::merge::SELF_SPEAKER_ID],
+        )?;
         let duration_ms = transcript.segments.last().map(|s| s.end_ms).unwrap_or(0) as i64;
         tx.execute(
             "UPDATE recordings
