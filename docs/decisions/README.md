@@ -70,3 +70,4 @@
 - [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) Drop meeting mic segments that are leaked remote audio
 - [ADR-0051](ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md) Offer only Japanese or English as the transcription language
 - [ADR-0052](ADR-0052_CI_scope_and_recording_checks.md) Scope CI and share the macOS recording bundle
+- [ADR-0054](ADR-0054_Optional_mojiroku_accounts_with_Apple_and_Google_sign-in.md) Optional mojiroku accounts with Apple and Google sign-in, stored in Cloudflare D1 (Proposed)
