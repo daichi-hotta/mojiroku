@@ -11,8 +11,8 @@
 #    実際に踏んだ（既存 Worker の上書き拒否に助けられた）。あわせてルートに wrangler.jsonc を作り
 #    .gitignore と package.json も書き換える。
 #
-# 前提: secret `CLOUDFLARE_API_TOKEN`（Workers のデプロイ権限）。
-#       account が一意に定まらない環境向けに `CLOUDFLARE_ACCOUNT_ID` も渡せる（任意）。
+# 前提: secret `CLOUDFLARE_API_TOKEN`（Workers のデプロイ権限）と `CLOUDFLARE_ACCOUNT_ID`（必須。
+#       landing/wrangler.jsonc には account ID を書かない）。
 name: deploy-landing
 
 on:
@@ -77,7 +77,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy
+        run: |
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error::Set the repository secret CLOUDFLARE_ACCOUNT_ID (landing/wrangler.jsonc no longer holds it)."
+            exit 1
+          fi
+          npx wrangler deploy
 
       # デプロイの成功を wrangler の終了コードだけで判断しない。実際に本番を引いて確かめる
       # （Issue #25 の終了条件「成功を沈黙で判断しない」）。
