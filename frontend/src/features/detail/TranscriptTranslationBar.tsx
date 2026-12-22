@@ -4,8 +4,34 @@ import type { ReactNode } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { Button, MoreMenu, ProgressBar, type MoreMenuItem } from "@/components/ui";
 import { formatModelBytes } from "@/lib/modelStorage";
+import type { TranslationTarget } from "@/lib/liveTranslation";
+import { runningPercent } from "@/lib/transcriptTranslation";
 import type { useTranscriptTranslation } from "@/lib/useTranscriptTranslation";
 import type { Segment } from "@/lib/types";
+
+type Copy = ReturnType<typeof useI18n>["t"]["detail"]["transcriptTranslation"];
+
+/**
+ * 「翻訳」メニューの 3 つの選択肢。1 つだけを選ぶ（menuitemradio）。いまの選択を押してもメニューを閉じるだけ（Issue #390）。
+ * メモリの確認が「足りない」と答えたときだけ、言語を選べずその理由を出す。答えの前は選べないだけで、理由は出さない。
+ * 文字起こしの言語でない方を先に出す（ADR-0062）。会議は両方の言語を含みうるので、どちらも選べる（ADR-0061）。
+ */
+export function translateMenuItems(
+  copy: Copy,
+  { supported, target, choose }: { supported: boolean | null; target: TranslationTarget | null; choose: (target: TranslationTarget | null) => void },
+  language: string | null,
+): MoreMenuItem[] {
+  const item = (label: string, value: TranslationTarget | null, disabled = false): MoreMenuItem => ({
+    label, selected: target === value, disabled, onSelect: () => { if (target !== value) choose(value); },
+  });
+  const ja = item(copy.intoJapanese, "ja", supported !== true);
+  const en = item(copy.intoEnglish, "en", supported !== true);
+  return [
+    ...(language === "ja" ? [en, ja] : [ja, en]),
+    item(copy.original, null),
+    ...(supported === false ? [{ label: copy.unavailable, onSelect: () => {}, disabled: true }] : []),
+  ];
+}
 
 export function TranscriptTranslationBar({
   translation,
@@ -19,15 +45,7 @@ export function TranscriptTranslationBar({
   const { t } = useI18n();
   const copy = t.detail.transcriptTranslation;
   const { supported, target, view } = translation;
-  // メモリ 16GB 未満の Mac では 2 つの言語を選べず、その理由をメニューの中に出す。
-  // 文字起こしの言語でない方を先に出す（ADR-0062）。会議は両方の言語を含みうるので、どちらも選べる（ADR-0061）。
-  const ja: MoreMenuItem = { label: copy.intoJapanese, onSelect: () => translation.choose("ja"), checked: target === "ja", disabled: !supported };
-  const en: MoreMenuItem = { label: copy.intoEnglish, onSelect: () => translation.choose("en"), checked: target === "en", disabled: !supported };
-  const items: MoreMenuItem[] = [
-    ...(language === "ja" ? [en, ja] : [ja, en]),
-    { label: copy.original, onSelect: () => translation.choose(null), checked: target === null },
-    ...(supported ? [] : [{ label: copy.unavailable, onSelect: () => {}, disabled: true }]),
-  ];
+  const items = translateMenuItems(copy, translation, language);
   const stop = (
     <Button size="sm" onClick={translation.stop}>
       {copy.stop}
@@ -68,14 +86,15 @@ export function TranscriptTranslationBar({
   } else if (view.kind === "running") {
     bar = (
       <>
-        <span className="tnum">{copy.running(view.done, view.total)}</span>
+        <span className="tnum">{copy.running(runningPercent(view.done, view.total))}</span>
         {stop}
       </>
     );
   } else if (view.kind === "incomplete") {
     bar = (
       <>
-        <span>{copy.incomplete(view.missing)}</span>
+        {/* 出すかどうかは保存の数（untranslated）で決め、数は画面の行から数える（Issue #390）。 */}
+        <span>{copy.incomplete(translation.missing)}</span>
         <Button size="sm" onClick={translation.start}>
           {copy.translateRest}
         </Button>

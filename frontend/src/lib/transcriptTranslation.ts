@@ -192,6 +192,28 @@ export class TranscriptTranslationController {
   private clearPoll(): void { clearTimeout(this.pollTimer); this.pollTimer = undefined; }
 }
 
+const MAX_SOURCE_BYTES = 4096;
+
+/**
+ * How many lines on the screen have no translation. The store counts each text once, so a
+ * repeated line is counted here for every time it appears. Like the store, empty lines and
+ * lines over 4096 bytes are left out, because they are never translated (Issue #390).
+ */
+export function missingLines(translations: ReadonlyMap<string, string>, texts: readonly string[]): number {
+  const encoder = new TextEncoder();
+  return texts.filter((text) => text.trim() !== "" && encoder.encode(text).length <= MAX_SOURCE_BYTES && !translations.has(text)).length;
+}
+
+/** The answer of the memory check. A failed check counts as yes, because translate_recording checks the memory itself. */
+export function memoryAnswer(check: Promise<boolean>): Promise<boolean> {
+  return check.catch(() => true);
+}
+
+/** Percent of a running job, or null before it knows its total. */
+export function runningPercent(done: number, total: number | null): number | null {
+  return total ? Math.min(100, Math.floor((done * 100) / total)) : null;
+}
+
 /** The translation of a line, or null when there is none or when it repeats the line. */
 export function translationOf(translations: ReadonlyMap<string, string>, text: string): string | null {
   const translation = translations.get(text);
