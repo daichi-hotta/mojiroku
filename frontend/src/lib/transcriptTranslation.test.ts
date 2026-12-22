@@ -52,7 +52,7 @@ describe("transcript translation view", () => {
     t.controller.setModel(model("missing"));
     t.controller.choose("en");
     await t.answer();
-    expect(t.view()).toEqual({ kind: "modelMissing", sizeBytes: 100 });
+    expect(t.view()).toEqual({ kind: "modelMissing", sizeBytes: 100, error: null });
     t.controller.download();
     t.controller.setModel(model("downloading", 40));
     expect(t.view()).toEqual({ kind: "downloading", done: 40, total: 100 });
@@ -65,6 +65,59 @@ describe("transcript translation view", () => {
     auto.controller.choose("ja");
     await auto.answer();
     expect(auto.transport.translate).toHaveBeenCalledWith("r1", "ja");
+  });
+
+  it("keeps offering the download when it fails, with the reason", async () => {
+    const t = setup();
+    t.controller.setModel(model("missing"));
+    t.controller.choose("en");
+    await t.answer();
+    t.controller.download();
+    t.controller.setModel({ ...model("error", 40), error: "disk full" });
+    expect(t.view()).toEqual({ kind: "modelMissing", sizeBytes: 100, error: "disk full" });
+    t.controller.setModel(model("ready", 100));
+    expect(t.transport.translate).not.toHaveBeenCalled();
+    t.controller.setModel(model("missing"));
+    t.transport.download.mockRejectedValueOnce("offline");
+    t.controller.download();
+    await flush();
+    expect(t.view()).toEqual({ kind: "modelMissing", sizeBytes: 100, error: "offline" });
+  });
+
+  it("starts one job however often it is asked, and stops it as soon as it has an id", async () => {
+    const t = setup();
+    t.controller.choose("en");
+    await t.answer();
+    void t.controller.start();
+    void t.controller.start();
+    expect(t.view()).toEqual({ kind: "waiting" });
+    t.controller.stop();
+    expect(t.transport.cancel).not.toHaveBeenCalled();
+    await flush();
+    expect(t.transport.translate).toHaveBeenCalledTimes(1);
+    expect(t.transport.cancel).toHaveBeenCalledWith("j1");
+  });
+
+  it("shows why a job failed when a read or the start answers in between, and offers a missing model", async () => {
+    const t = setup();
+    t.controller.choose("en");
+    await t.answer(saved([], 2, job("j1")));
+    t.controller.refresh();
+    await t.answer();
+    expect(t.view()).toEqual({ kind: "incomplete", missing: 2 });
+    t.controller.update(update({ status: "failed", error: "first" }));
+    expect(t.view()).toEqual({ kind: "failed", error: "first" });
+    await t.answer();
+    t.transport.translate.mockResolvedValueOnce({ recording_id: "r1", job_id: "j2" });
+    const started = t.controller.start();
+    t.controller.update(update({ job_id: "j2", status: "failed", error: "second" }));
+    await started;
+    await t.answer();
+    expect(t.view()).toEqual({ kind: "failed", error: "second" });
+    t.controller.setModel(model("missing"));
+    await t.controller.start();
+    expect(t.view()).toEqual({ kind: "modelMissing", sizeBytes: 100, error: null });
+    expect(t.transport.translate).toHaveBeenCalledTimes(1);
   });
 
   it("finds a running job, polls at most once a second and reads once more at the end", async () => {
