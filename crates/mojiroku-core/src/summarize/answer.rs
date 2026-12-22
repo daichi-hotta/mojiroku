@@ -38,9 +38,18 @@ pub fn parse_answer(
 ) -> Answer {
     let (text, times) = strip_times(raw);
     let text = text.trim().to_string();
+    // Every cited time first gets one line; only free places go to its other lines.
+    let groups: Vec<Vec<usize>> = times.into_iter().map(|s| lines_at(transcript, s)).collect();
+    let mut chosen: Vec<usize> = Vec::new();
+    let firsts = groups.iter().filter_map(|g| g.first());
+    for &i in firsts.chain(groups.iter().flat_map(|g| g.iter().skip(1))) {
+        if !chosen.contains(&i) && chosen.len() < MAX_SOURCES {
+            chosen.push(i);
+        }
+    }
     let mut lines: Vec<usize> = Vec::new();
-    for i in times.into_iter().flat_map(|s| lines_at(transcript, s)) {
-        if !lines.contains(&i) && lines.len() < MAX_SOURCES {
+    for &i in groups.iter().flatten() {
+        if chosen.contains(&i) && !lines.contains(&i) {
             lines.push(i);
         }
     }
@@ -112,12 +121,15 @@ fn times_in(inner: &str) -> Option<Vec<u64>> {
     if inner.contains('\n') {
         return None;
     }
-    // Models sometimes write the digits or the colon full-width: ［０１：０５］.
+    // Models sometimes write the digits, colon or separators full-width: ［０１：０５～０１：２０］.
     let inner: String = inner
         .chars()
         .map(|c| match c {
             '０'..='９' => char::from(b'0' + (c as u32 - '０' as u32) as u8),
             '：' => ':',
+            '～' => '~',
+            '－' => '-',
+            '，' => ',',
             c => c,
         })
         .collect();
@@ -232,6 +244,8 @@ mod tests {
             starts(&parse("[01：05] [０１:２０]", Lang::Ja)),
             [65_400, 80_000]
         );
+        let a = parse("［０１：０５～０１：２０］[00:05，01:05－62:05]", Lang::Ja);
+        assert_eq!(starts(&a), [65_400, 80_000, 5_000, 3_725_000]);
         let a = parse("会議は１０：３０から［メモ］です", Lang::Ja);
         assert_eq!(a.text, "会議は１０：３０から［メモ］です");
         assert!(a.sources.is_empty());
@@ -299,6 +313,16 @@ mod tests {
         segs.extend((0..10).map(|i| seg(5_000 + i, 9_000, "x", None)));
         let a = parse_answer("[00:05]", &transcript(segs), &[], Lang::Ja);
         assert_eq!(a.sources.len(), 8);
+    }
+
+    #[test]
+    fn extra_lines_of_a_second_never_push_out_a_later_time() {
+        // Five cited seconds with two starting lines each: all five get a line first.
+        let segs = (0..5).flat_map(|i| [i * 10_000, i * 10_000 + 500]);
+        let t = transcript(segs.map(|s| seg(s, s + 1, "x", None)).collect());
+        let a = parse_answer("[00:40] [00:00] [00:10] [00:20] [00:30]", &t, &[], Lang::Ja);
+        let want = [40_000, 40_500, 0, 500, 10_000, 10_500, 20_000, 30_000];
+        assert_eq!(starts(&a), want);
     }
 
     #[test]
