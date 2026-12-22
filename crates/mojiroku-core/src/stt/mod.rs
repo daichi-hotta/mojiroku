@@ -72,12 +72,17 @@ fn select_meeting_language(probabilities: &[f32]) -> Result<&'static str> {
 /// Largest term prompt: `whisper_n_text_ctx / 2 - 1`, so the prompt is never cut (ADR-0059).
 const MAX_TERM_TOKENS: usize = 223;
 
-/// Remove control characters and surrounding spaces, and drop what is empty after that.
+/// Turn each run of spaces and control characters, such as a pasted tab or line break, into
+/// one space, and drop the terms that are empty after that.
 fn clean_terms(terms: &[String]) -> Vec<String> {
     terms
         .iter()
-        .map(|term| term.chars().filter(|c| !c.is_control()).collect::<String>())
-        .map(|term| term.trim().to_string())
+        .map(|term| {
+            term.split(|c: char| c.is_control() || c.is_whitespace())
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .filter(|term| !term.is_empty())
         .collect()
 }
@@ -999,10 +1004,11 @@ mod tests {
             pick(&terms(&["Mojiroku", "Tauri"]), "en"),
             joined(2, "Mojiroku, Tauri")
         );
-        // Blank entries are not terms, so the log line does not count them.
+        // A pasted tab or line break stays a word boundary. Blank entries are not terms, so
+        // the log line does not count them.
         assert_eq!(
-            clean_terms(&terms(&["a\0b\n", " ", "\tc", ""])),
-            ["ab", "c"]
+            clean_terms(&terms(&["Taro\tYamada\n", " \0", " New \r\n York", ""])),
+            ["Taro Yamada", "New York"]
         );
 
         // 100 + 2 + 100 = 202 tokens fit. The third term would make 234, so it is left out

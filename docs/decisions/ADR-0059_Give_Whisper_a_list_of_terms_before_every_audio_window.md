@@ -33,10 +33,10 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
   With the old default the terms would share their budget with decoded text and break
   ADR-0032, so a unit test pins the flag.
 - `mojiroku-core` joins the terms with 「、」 for Japanese and `, ` for English, in the
-  order given, after removing control characters. Terms are taken from the top, and one that
-  would take the text over 223 tokens (`whisper_n_text_ctx / 2 - 1`) is left out whole, so
-  whisper.cpp never has to shorten the prompt itself. For recordings of 30 seconds or more,
-  a log line says how many terms were used.
+  order given, after turning tabs and line breaks into spaces. Terms are taken from the top,
+  and one that would take the text over 223 tokens (`whisper_n_text_ctx / 2 - 1`) is left
+  out whole, so whisper.cpp never has to shorten the prompt itself. For recordings of 30
+  seconds or more, a log line says how many terms were used.
 - Each term is tokenized alone, and one of more than 223 characters is left out before that.
   The time of whisper.cpp's tokenizer grows faster than the length of a Japanese text. A copy
   of it with a made-up vocabulary took 8 ms for 100 terms this way, and 421 ms when the
