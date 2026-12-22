@@ -118,7 +118,8 @@ function seed() {
     const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: null, due: null }));
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
-  const secrets = new Set<string>();
+  // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
+  if (urlFlag("sttja")) settings.transcribe_language = "ja";  const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
 
@@ -190,7 +191,7 @@ const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -299,9 +300,19 @@ export function createHandlers(): Record<string, Handler> {
         throw "error.meeting.start_failed: fake";
       }
       db.withoutMic = a.withoutMic === true;
+      db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
     },
-    cancel_meeting_recording: () => null,
+    cancel_meeting_recording: () => {
+      db.meetingLanguage = null;
+      return null;
+    },
+    set_meeting_language: (a) => {
+      if (!db.meetingLanguage) throw "error.meeting.not_running";
+      db.meetingLanguage = a.language as string;
+      return null;
+    },
+    meeting_language: () => db.meetingLanguage,
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
     stop_meeting_recording: (a) => {

@@ -227,6 +227,10 @@ const en: Dict = {
       hideTranslation: "Hide translation",
       stopTranslation: "Stop translating",
       recordOnly: "Save audio only",
+      language: "Transcription language",
+      languageChanged: (language: "ja" | "en") =>
+        `The rest of the meeting is transcribed in ${language === "ja" ? "Japanese" : "English"}.`,
+      languageFailed: "Couldn't change the transcription language",
       discard: "Quit without saving",
     },
     discardConfirm: {
@@ -706,6 +710,7 @@ const en: Dict = {
   // ja/en key parity is verified by translateError.test.ts (tsc can't check inside Record).
   errors: {
     "error.mic.busy": "Already recording",
+    "error.meeting.not_running": "No meeting is being recorded",
     "error.mic.no_input_device": "No microphone (input device) found",
     "error.mic.input_config": "Couldn't read the microphone input configuration",
     "error.recording.empty": "The recording is empty",

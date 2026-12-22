@@ -230,6 +230,10 @@ const ja = {
       hideTranslation: "翻訳を隠す",
       stopTranslation: "翻訳を止める",
       recordOnly: "音声だけ保存",
+      language: "文字起こしの言語",
+      languageChanged: (language: "ja" | "en") =>
+        `ここからは${language === "ja" ? "日本語" : "英語"}で文字起こしします`,
+      languageFailed: "文字起こしの言語を切り替えられませんでした",
       discard: "保存せずに終了",
     },
     discardConfirm: {
@@ -717,6 +721,7 @@ const ja = {
   // ja/en のキー一致は translateError.test.ts が検証する（Record 型のため tsc では検出できない）。
   errors: {
     "error.mic.busy": "すでに録音中です",
+    "error.meeting.not_running": "会議を記録していません",
     "error.mic.no_input_device": "マイク（入力デバイス）が見つかりません",
     "error.mic.input_config": "マイクの入力設定を取得できませんでした",
     "error.recording.empty": "録音データが空です",

@@ -69,6 +69,12 @@ function App() {
   const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
   const [translationTarget, setTranslationTarget] = useState<TranslationTarget>(lang);
   const [meetingLanguage, setMeetingLanguage] = useState<TranslationTarget | null>(null);
+  // The meeting's language is set at the start and by the switch on the meeting screen (#357).
+  // 翻訳先が文字起こしと同じ言語なら、もう一方にしておく（開いてすぐ同じ言語へ訳し始めないように）。
+  const applyMeetingLanguage = useCallback((language: TranslationTarget) => {
+    setMeetingLanguage(language);
+    setTranslationTarget((cur) => (cur === language ? (language === "ja" ? "en" : "ja") : cur));
+  }, []);
   const translation = useLiveTranslation(meeting.status === "capturing", liveSnapshot);
   // stopMeeting の中で今の翻訳の状態を読むため（useCallback の中の translation は古いことがある）。
   const translationNow = useRef(translation);
@@ -285,9 +291,8 @@ function App() {
       }
       await startMeetingRecording(withoutMic);
       deniedRef.current = { title: null, withoutMic: false };
-      setMeetingLanguage(language);
-      // 翻訳先が文字起こしと同じ言語なら、もう一方にしておく（開いてすぐ同じ言語へ訳し始めないように）。
-      if (language) setTranslationTarget((cur) => (cur === language ? (language === "ja" ? "en" : "ja") : cur));
+      if (language) applyMeetingLanguage(language);
+      else setMeetingLanguage(null);
       translation.reset();
       setLiveSnapshot(null);
       setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved, withoutMic });
@@ -305,7 +310,7 @@ function App() {
       startingRef.current = false;
       setMeetingStarting(false);
     }
-  }, [toast, t]);
+  }, [toast, t, applyMeetingLanguage]);
 
   // 会議録音: 停止 → デュアルトラック文字起こし保存 → 詳細へ。
   const stopMeeting = useCallback(async () => {
@@ -430,7 +435,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

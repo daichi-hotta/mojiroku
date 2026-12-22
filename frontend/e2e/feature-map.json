@@ -16,6 +16,16 @@
       ]
     },
     {
+      "id": "meeting-japanese",
+      "view": "meeting",
+      "url": "/?sttja=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
       "id": "meeting-translation-ready",
       "view": "meeting",
       "url": "/?translation=1",
@@ -457,6 +467,50 @@
       "commands": [],
       "expect": [
         "main >> role=img[name=\"Mac audio\"]"
+      ]
+    },
+    {
+      "id": "meeting.language-english",
+      "screen": "meeting-japanese",
+      "action": "Switch the transcription language of a running meeting from Japanese to English",
+      "steps": [
+        {
+          "click": "main >> header >> role=radio[name=\"English\"]"
+        }
+      ],
+      "commands": [
+        "set_meeting_language"
+      ],
+      "args": {
+        "set_meeting_language": {
+          "language": "en"
+        }
+      },
+      "expect": [
+        "main >> header >> role=radiogroup[name=\"Transcription language\"] >> role=radio[name=\"English\"][checked=true]",
+        "text=The rest of the meeting is transcribed in English."
+      ]
+    },
+    {
+      "id": "meeting.language-after-return",
+      "screen": "meeting-japanese",
+      "action": "The language switch still shows English after leaving the meeting screen and coming back",
+      "steps": [
+        {
+          "click": "main >> header >> role=radio[name=\"English\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Meeting in progress/]"
+        }
+      ],
+      "commands": [
+        "meeting_language"
+      ],
+      "expect": [
+        "main >> header >> role=radio[name=\"English\"][checked=true]"
       ]
     },
     {

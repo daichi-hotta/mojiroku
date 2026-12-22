@@ -413,6 +413,12 @@ export const checkSystemAudioPermission = () =>
 export const startMeetingRecording = (withoutMic = false) =>
   invoke<void>("start_meeting_recording", { withoutMic });
 
+/** Changes the transcription language of the running meeting from now on; Settings stay as they are (#357). */
+export const setMeetingLanguage = (language: "ja" | "en") => invoke<void>("set_meeting_language", { language });
+
+/** The transcription language of the running meeting, or null when no meeting runs. */
+export const getMeetingLanguage = () => invoke<"ja" | "en" | null>("meeting_language");
+
 /** 会議モード: 会議録音を破棄停止（文字起こし/保存しない）。会議画面からの離脱時の解放用。 */
 export const cancelMeetingRecording = () => invoke<void>("cancel_meeting_recording");
 
