@@ -730,6 +730,8 @@ const en: Dict = {
     "error.mcp.claude_not_installed": "Claude Desktop was not found",
     "error.mcp.config_invalid": "Claude Desktop's settings file could not be read, so it was left unchanged",
     "error.mcp.config_io": "Claude Desktop's settings file could not be read or written",
+    "error.mcp.temporary_location":
+      "mojiroku is running from the disk image or a temporary folder. Move mojiroku to the Applications folder and open it from there",
     "error.job.no_audio": "The audio file for this recording was not found",
     "error.job.no_transcript": "Transcribe this recording first",
     "error.job.no_pertrack": "This recording has no per-track audio",

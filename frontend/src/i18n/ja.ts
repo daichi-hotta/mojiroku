@@ -738,6 +738,8 @@ const ja = {
     "error.mcp.claude_not_installed": "Claude Desktop が見つかりません",
     "error.mcp.config_invalid": "Claude Desktop の設定ファイルを読めないため、書き換えませんでした",
     "error.mcp.config_io": "Claude Desktop の設定ファイルを読み書きできません",
+    "error.mcp.temporary_location":
+      "mojiroku をディスクイメージか一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください",
     "error.job.no_audio": "この録音の音声ファイルが見つかりません",
     "error.job.no_transcript": "先に文字起こしを実行してください",
     "error.job.no_pertrack": "この録音にはトラック別音声がありません",

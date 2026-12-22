@@ -16,9 +16,13 @@ pub(crate) struct ClaudeMcpStatus {
 
 /// アプリ本体と同じフォルダ（.app なら Contents/MacOS）にある `mojiroku-mcp`。
 /// Tauri の externalBin は triple を外した名前でここに置かれる。
+/// .dmg や App Translocation から起動しているときは、あとで消えるパスなので返さない（Issue #284）。
 fn bundled_mcp() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("error.mcp.binary_missing: {e}"))?;
     let mcp = exe.with_file_name("mojiroku-mcp");
+    if claude_desktop::is_temporary_location(&mcp) {
+        return Err(format!("error.mcp.temporary_location: {}", mcp.display()));
+    }
     if !mcp.is_file() {
         return Err(format!("error.mcp.binary_missing: {}", mcp.display()));
     }

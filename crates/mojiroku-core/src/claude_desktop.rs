@@ -22,6 +22,18 @@ pub fn config_path(home: &Path) -> PathBuf {
     home.join("Library/Application Support/Claude/claude_desktop_config.json")
 }
 
+/// 実行ファイルが、あとで消える場所にあるか（Issue #284）。マウントした .dmg（`/Volumes/…`）や
+/// App Translocation のフォルダから起動したアプリのパスを登録すると、取り出したあと
+/// Claude Desktop がサーバーを起動できなくなる。
+pub fn is_temporary_location(exe: &Path) -> bool {
+    exe.starts_with("/Volumes")
+        || exe
+            .parent()
+            .into_iter()
+            .flat_map(Path::components)
+            .any(|c| c.as_os_str() == "AppTranslocation")
+}
+
 /// 登録の状態。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -171,6 +183,28 @@ mod tests {
     use serde_json::json;
 
     const CMD: &str = "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp";
+
+    #[test]
+    fn temporary_location_is_a_dmg_or_app_translocation() {
+        let temporary = [
+            "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/private/var/folders/ab/xyz/T/AppTranslocation/1234-ABCD/d/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+        ];
+        for p in temporary {
+            assert!(is_temporary_location(Path::new(p)), "{p}");
+        }
+        let lasting = [
+            CMD,
+            "/Users/me/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/Applications/Volumes/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/VolumesX/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/Users/me/MyAppTranslocation/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/Users/me/AppTranslocationOld/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+        ];
+        for p in lasting {
+            assert!(!is_temporary_location(Path::new(p)), "{p}");
+        }
+    }
 
     /// テストごとの一時 HOME。drop で消す（core は tempfile に依存していない）。
     struct TempHome(PathBuf);
