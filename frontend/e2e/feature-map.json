@@ -1885,6 +1885,70 @@
       ]
     },
     {
+      "id": "settings.template-add",
+      "screen": "settings-models",
+      "action": "Add a summary template",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add template\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Retro" },
+        { "fill": "role=dialog >> role=textbox[name=\"Instruction\"]", "value": "List what went well." },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["add_summary_template", "list_summary_templates"],
+      "args": { "add_summary_template": { "name": "Retro", "prompt": "List what went well." } },
+      "expect": ["role=button[name=\"Edit Retro\"]"]
+    },
+    {
+      "id": "settings.template-edit",
+      "screen": "settings-models",
+      "action": "Edit your own summary template",
+      "steps": [
+        { "click": "role=button[name=\"Edit 1:1 notes\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Weekly 1:1" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["update_summary_template"],
+      "args": { "update_summary_template": { "id": "tpl-1", "name": "Weekly 1:1" } },
+      "expect": ["role=button[name=\"Edit Weekly 1:1\"]"]
+    },
+    {
+      "id": "settings.template-duplicate",
+      "screen": "settings-models",
+      "action": "Duplicate a built-in summary template, which cannot be edited or deleted",
+      "steps": [
+        { "click": "role=button[name=\"Duplicate Minutes\"]" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["add_summary_template"],
+      "args": { "add_summary_template": { "name": "Copy of Minutes", "prompt": "Write the minutes." } },
+      "expect": ["role=button[name=\"Edit Copy of Minutes\"]"],
+      "absent": ["role=button[name=\"Edit Minutes\"]", "role=button[name=\"Delete Minutes\"]"]
+    },
+    {
+      "id": "settings.template-delete",
+      "screen": "settings-models",
+      "action": "Delete your own summary template, after a confirm",
+      "steps": [
+        { "click": "role=button[name=\"Delete 1:1 notes\"]" },
+        { "click": "role=dialog >> role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_summary_template"],
+      "args": { "delete_summary_template": { "id": "tpl-1" } },
+      "absent": ["role=button[name=\"Edit 1:1 notes\"]"]
+    },
+    {
+      "id": "settings.template-save-failed",
+      "screen": "settings-models",
+      "action": "A failed template save shows the error and keeps the form",
+      "steps": [
+        { "click": "role=button[name=\"Duplicate Summary\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Unsaveable" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["add_summary_template"],
+      "expect": ["role=dialog >> text=/could not be saved/", "role=dialog >> role=textbox[name=\"Name\"]"]
+    },
+    {
       "id": "settings.summary-model",
       "screen": "settings-models",
       "action": "Choose the model for summaries",

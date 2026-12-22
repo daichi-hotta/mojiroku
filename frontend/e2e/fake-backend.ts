@@ -11,6 +11,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit, listen } from "@tauri-apps/api/event";
 import type {
   CalendarEvent,
+  CustomTemplate,
   Job,
   Recording,
   RecordingDetail,
@@ -197,6 +198,8 @@ export function createHandlers(): Record<string, Handler> {
   // Saved versions per recording/template, oldest first, like the rows of `summaries` (Issue #287).
   const summaryVersions = new Map<string, { id: number; summary: Summary }[]>();
   let summarySeq = 0;
+  let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
+  let templateSeq = 1;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -219,6 +222,31 @@ export function createHandlers(): Record<string, Handler> {
       if (model.in_use) throw "error.model.in_use: fake";
       stored = stored.filter((m) => m !== model);
       return model.bytes;
+    },
+    // Summary templates (Issue #315). Saving the name "Unsaveable" fails.
+    list_summary_templates: () => ({
+      builtin: [
+        { id: "minutes", name: "Minutes", kind: "minutes", prompt: "Write the minutes." },
+        { id: "summary", name: "Summary", kind: "summary", prompt: "Summarise the meeting." },
+        { id: "action_items", name: "Action items", kind: "action_items", prompt: "List the to-dos." },
+      ],
+      custom: templates,
+    }),
+    add_summary_template: ({ name, prompt }) => {
+      if (name === "Unsaveable") throw "error.template.save_failed: fake";
+      const saved = { id: `tpl-${++templateSeq}`, name: String(name), prompt: String(prompt) };
+      templates = [...templates, saved];
+      return saved;
+    },
+    update_summary_template: ({ id, name, prompt }) => {
+      if (!templates.some((x) => x.id === id)) throw "error.template.not_found";
+      const saved = { id: String(id), name: String(name), prompt: String(prompt) };
+      templates = templates.map((x) => (x.id === id ? saved : x));
+      return saved;
+    },
+    delete_summary_template: ({ id }) => {
+      templates = templates.filter((x) => x.id !== id);
+      return null;
     },
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),

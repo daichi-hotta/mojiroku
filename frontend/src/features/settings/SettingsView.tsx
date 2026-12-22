@@ -25,6 +25,7 @@ import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, 
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
+import { SummaryTemplates } from "./components/SummaryTemplates";
 
 // プロバイダ別の既定モデル/キー形式（プレースホルダ表示用。実値は編集可能）。
 // Rust 側 settings.rs の *_DEFAULT_MODEL と揃える（claude-3-5-sonnet は提供終了済み）。
@@ -45,7 +46,7 @@ const KEY_PLACEHOLDER: Record<Settings["provider"], string> = {
 const NAV_KEYS: SettingsSection[] = ["general", "models", "integrations", "privacy"];
 
 /** 区分の中の小見出し（「言語」「録音」など）。 */
-function GroupLabel({ children, first }: { children: ReactNode; first?: boolean }) {
+export function GroupLabel({ children, first }: { children: ReactNode; first?: boolean }) {
   return (
     <h3 className={cx("mb-2 ml-0.5 text-[11px] font-bold tracking-[0.08em] text-dim", first ? "mt-0" : "mt-6")}>
       {children}
@@ -444,6 +445,7 @@ function ModelsSection() {
       </SettingsCard>
 
       <ModelStorage downloads={downloads} />
+      <SummaryTemplates />
     </section>
   );
 }
