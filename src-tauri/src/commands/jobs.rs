@@ -91,6 +91,58 @@ mod tests {
         );
     }
 
+    fn store_with_recording() -> SqliteStore {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let rec = mojiroku_core::schemas::Recording {
+            id: "r".into(),
+            source_type: mojiroku_core::schemas::SourceType::File,
+            title: None,
+            duration_ms: 0,
+            sample_rate: 16000,
+            created_at: "2026-12-22T00:00:00Z".into(),
+        };
+        store.insert_recording_only(&rec).unwrap();
+        store
+    }
+
+    fn start(
+        store: &SqliteStore,
+        target: &str,
+        memory: bool,
+        model: bool,
+    ) -> Result<String, String> {
+        let params = params_from_settings(&Default::default(), false);
+        start_translation(store, "r", target, memory, model, params).map(|(id, _)| id)
+    }
+
+    #[test]
+    fn translation_is_refused_without_memory_or_model() {
+        let store = store_with_recording();
+        assert_eq!(
+            start(&store, "en", false, true).unwrap_err(),
+            "error.translation.memory"
+        );
+        assert_eq!(
+            start(&store, "en", true, false).unwrap_err(),
+            "error.translation.model_missing"
+        );
+        assert!(start(&store, "fr", true, true).is_err());
+        assert!(store.list_jobs(&["pending"]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn translation_job_carries_its_target_and_is_not_queued_twice() {
+        let store = store_with_recording();
+        let first = start(&store, "en", true, true).unwrap();
+        let job = store.translation_job("r", "en").unwrap().unwrap();
+        assert_eq!(job.id, first);
+        assert_eq!(job.kind, mojiroku_core::store::TRANSLATE_JOB_KIND);
+        assert_eq!(job.params.lang, "en");
+        assert_eq!(start(&store, "en", true, true).unwrap(), first);
+        assert_ne!(start(&store, "ja", true, true).unwrap(), first);
+        assert_eq!(store.list_jobs(&["pending"]).unwrap().len(), 2);
+    }
+
     /// A queued job keeps the terms it was queued with (ADR-0024); older jobs have none.
     #[test]
     fn queued_terms_survive_settings_changes_and_old_jobs_have_none() {
@@ -159,9 +211,112 @@ pub(crate) fn diarize_recording(
     })
 }
 
+/// Decides `translate_recording` (ADR-0062). Returns the job id and whether it is new. A
+/// translation of this recording into `target` that already waits or runs is reused.
+fn start_translation(
+    store: &SqliteStore,
+    recording_id: &str,
+    target: &str,
+    memory_enough: bool,
+    model_ready: bool,
+    params: JobParams,
+) -> Result<(String, bool), String> {
+    if !matches!(target, "ja" | "en") {
+        return Err(format!("Invalid translation target {target}"));
+    }
+    if !memory_enough {
+        return Err("error.translation.memory".into());
+    }
+    if !model_ready {
+        return Err("error.translation.model_missing".into());
+    }
+    if let Some(job) = store
+        .translation_job(recording_id, target)
+        .map_err(core_err)?
+    {
+        return Ok((job.id, false));
+    }
+    let job_id = uuid::Uuid::new_v4().to_string();
+    let params = JobParams {
+        lang: target.to_string(),
+        ..params
+    };
+    store
+        .enqueue_job(
+            &job_id,
+            recording_id,
+            mojiroku_core::store::TRANSLATE_JOB_KIND,
+            &params,
+        )
+        .map_err(core_err)?;
+    Ok((job_id, true))
+}
+
+/// Queues the translation of a saved transcript into `target` ("ja" or "en"). Never downloads
+/// the model: it must already be on disk.
+#[tauri::command]
+pub(crate) fn translate_recording(
+    app: AppHandle,
+    store: State<'_, SqliteStore>,
+    queue: State<'_, JobQueue>,
+    recording_id: String,
+    target: String,
+) -> Result<StartJobResult, String> {
+    let models_dir = resolve_models_dir(&app)?;
+    let model_ready = crate::model_downloads::cached_snapshot(
+        mojiroku_core::models::TRANSLATION_MODEL_FILE,
+        &models_dir,
+    )
+    .status
+        == "ready";
+    let (job_id, new) = start_translation(
+        &store,
+        &recording_id,
+        &target,
+        crate::live_translation::live_translation_supported(),
+        model_ready,
+        snapshot_params(&app, false)?,
+    )?;
+    if new {
+        queue.wake();
+    }
+    Ok(StartJobResult {
+        recording_id,
+        job_id: Some(job_id),
+    })
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct SegmentTranslations {
+    translations: Vec<mojiroku_core::store::SegmentTranslation>,
+    untranslated: usize,
+    job: Option<mojiroku_core::store::Job>,
+}
+
+/// What is translated into `target` so far, how many lines remain, and the job doing it.
+#[tauri::command]
+pub(crate) fn get_segment_translations(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    target: String,
+) -> Result<SegmentTranslations, String> {
+    Ok(SegmentTranslations {
+        translations: store
+            .list_segment_translations(&recording_id, &target)
+            .map_err(core_err)?,
+        untranslated: store
+            .untranslated_texts(&recording_id, &target)
+            .map_err(core_err)?
+            .len(),
+        job: store
+            .translation_job(&recording_id, &target)
+            .map_err(core_err)?,
+    })
+}
+
 /// 進行中・要注意なジョブ一覧（pending/running/failed、更新の新しい順）。
 /// UI のキュー表示・履歴行の処理中/失敗バッジ用。完了（done/canceled）は含めない。
-/// タイトル生成（Issue #4）は裏方なので出さない。
+/// タイトル生成（Issue #4）と翻訳（ADR-0062）は裏方なので出さない。
 #[tauri::command]
 pub(crate) fn list_jobs(
     store: State<'_, SqliteStore>,
@@ -171,7 +326,7 @@ pub(crate) fn list_jobs(
         .map_err(|e| e.to_string())?;
     Ok(jobs
         .into_iter()
-        .filter(|j| j.kind != mojiroku_core::store::TITLE_JOB_KIND)
+        .filter(|j| !mojiroku_core::store::BACKGROUND_JOB_KINDS.contains(&j.kind.as_str()))
         .collect())
 }
 

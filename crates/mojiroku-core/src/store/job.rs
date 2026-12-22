@@ -46,8 +46,8 @@ pub const TITLE_JOB_KIND: &str = "title";
 /// 実行中でもほかのジョブが来たら `requeue_job` で pending へ戻って譲る。録音の状態には数えない。
 pub const TRANSLATE_JOB_KIND: &str = "translate";
 
-/// 録音の状態に数えない裏方のジョブ。`job.rs` と `recording.rs` のクエリはここを使う。
-pub(super) const BACKGROUND_JOB_KINDS: [&str; 2] = [TITLE_JOB_KIND, TRANSLATE_JOB_KIND];
+/// 録音の状態に数えない裏方のジョブ。`job.rs` と `recording.rs` のクエリ、アプリの `list_jobs` はここを使う。
+pub const BACKGROUND_JOB_KINDS: [&str; 2] = [TITLE_JOB_KIND, TRANSLATE_JOB_KIND];
 
 /// `kind NOT IN ('title', 'translate')` の SQL 断片。`column` は `kind` か `j.kind` など。
 pub(super) fn not_background_kind(column: &str) -> String {
