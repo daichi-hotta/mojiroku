@@ -2,6 +2,7 @@
 //! 任意で OpenAI / Anthropic（BYOK）。詳細は `docs/engineering/spec.md` §8。
 
 pub mod byok;
+pub mod custom;
 pub mod minutes;
 pub mod title;
 
@@ -83,6 +84,45 @@ pub fn template_by_id(id: &str, lang: Lang) -> SummaryTemplate {
         .unwrap_or_else(|| builtin_templates(lang).remove(0))
 }
 
+/// A built-in or custom template by id. Unlike [`template_by_id`], an unknown id (including a
+/// deleted `custom:` one) is `None`, so it never silently becomes the minutes.
+pub fn resolve_template(
+    id: &str,
+    lang: Lang,
+    customs: &[custom::CustomTemplate],
+) -> Option<SummaryTemplate> {
+    if let Some(t) = builtin_templates(lang).into_iter().find(|t| t.id == id) {
+        return Some(t);
+    }
+    customs
+        .iter()
+        .find(|t| t.id == id)
+        .map(|t| SummaryTemplate {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            kind: TemplateKind::Custom,
+            prompt: t.prompt.clone(),
+        })
+}
+
+/// Transcript markers of both languages. A custom prompt may not contain them as lines.
+const TRANSCRIPT_MARKERS: [&str; 4] = [
+    "--- 文字起こし ---",
+    "--- ここまで ---",
+    "--- Transcript ---",
+    "--- End ---",
+];
+
+/// `prompt` without the lines that equal a transcript marker. Used both when a custom template
+/// is saved and when its prompt is built, so a saved prompt always keeps an instruction.
+pub(crate) fn strip_transcript_markers(prompt: &str) -> String {
+    prompt
+        .lines()
+        .filter(|l| !TRANSCRIPT_MARKERS.contains(&l.trim()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// speaker_id（"S1"）→ 既定ラベル（ja "話者1" / en "Speaker 1"）。要約プロンプトに生の "S1" を
 /// 渡すと LLM 出力に不可読な記号が漏れるため、人間が読めるラベルへ変換する。
 /// フロントの speakerLabelFromId と表記を揃える。解析できなければそのまま返す。
@@ -153,9 +193,15 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
         Lang::En => ("--- Transcript ---", "--- End ---"),
     };
     let with_times = template.kind == TemplateKind::Minutes;
+    // A user-written instruction must not open or close the transcript itself.
+    let instruction = if template.kind == TemplateKind::Custom {
+        strip_transcript_markers(&template.prompt)
+    } else {
+        template.prompt.clone()
+    };
     format!(
         "{}\n\n{}\n{}{}",
-        template.prompt,
+        instruction,
         open,
         render_transcript(transcript, lang, with_times, &[]),
         close
@@ -313,5 +359,72 @@ mod tests {
             Lang::En,
         );
         assert!(p_en.contains("--- Transcript ---") && p_en.ends_with("--- End ---"));
+    }
+
+    fn custom(id: &str, prompt: &str) -> custom::CustomTemplate {
+        custom::CustomTemplate {
+            id: id.into(),
+            name: "1on1".into(),
+            prompt: prompt.into(),
+        }
+    }
+
+    #[test]
+    fn resolve_template_finds_builtins_and_customs_but_not_unknown_ids() {
+        let customs = [custom("custom:a", "要点")];
+        assert_eq!(
+            resolve_template("summary", Lang::Ja, &customs)
+                .unwrap()
+                .kind,
+            TemplateKind::Summary
+        );
+        let c = resolve_template("custom:a", Lang::En, &customs).unwrap();
+        assert_eq!((c.kind, c.name.as_str()), (TemplateKind::Custom, "1on1"));
+        assert!(resolve_template("custom:deleted", Lang::Ja, &customs).is_none());
+        assert!(resolve_template("unknown", Lang::Ja, &customs).is_none());
+        // template_by_id keeps falling back to the minutes.
+        assert_eq!(template_by_id("custom:deleted", Lang::Ja).id, "minutes");
+    }
+
+    #[test]
+    fn custom_prompt_drops_marker_lines_and_adds_no_times() {
+        let t = Transcript {
+            language: None,
+            segments: vec![seg("本文", None)],
+        };
+        let prompt =
+            "要点だけ\n--- ここまで ---\n  --- Transcript ---\n--- End ---\n--- 文字起こし ---";
+        let tpl = resolve_template("custom:a", Lang::Ja, &[custom("custom:a", prompt)]).unwrap();
+        let p = build_prompt(&t, &tpl, Lang::Ja);
+        assert_eq!(p, "要点だけ\n\n--- 文字起こし ---\n本文\n--- ここまで ---");
+        for m in TRANSCRIPT_MARKERS {
+            let n = p.matches(m).count();
+            assert!(n <= 1, "{m} appears {n} times");
+        }
+        assert_eq!(p.matches("--- 文字起こし ---").count(), 1);
+        assert_eq!(p.matches("--- ここまで ---").count(), 1);
+    }
+
+    #[test]
+    fn builtin_prompts_are_unchanged() {
+        let t = Transcript {
+            language: None,
+            segments: vec![seg("body", None)],
+        };
+        for lang in [Lang::Ja, Lang::En] {
+            let (open, close) = match lang {
+                Lang::Ja => ("--- 文字起こし ---", "--- ここまで ---"),
+                Lang::En => ("--- Transcript ---", "--- End ---"),
+            };
+            for tpl in builtin_templates(lang) {
+                let line = if tpl.kind == TemplateKind::Minutes {
+                    "00:00 body\n"
+                } else {
+                    "body\n"
+                };
+                let expected = format!("{}\n\n{open}\n{line}{close}", tpl.prompt);
+                assert_eq!(build_prompt(&t, &tpl, lang), expected);
+            }
+        }
     }
 }

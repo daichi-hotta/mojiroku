@@ -54,6 +54,8 @@ ureq = { version = "2", features = ["json", "native-certs"] }
 # モデルDLの完全性検証（截断・改竄の検出。models/mod.rs の期待ハッシュと突き合わせ）。
 sha2 = "0.10"
 serde_json = "1"
+# Ids of custom summary templates (`custom:<uuid>`). Same version as src-tauri.
+uuid = { version = "1.23.3", features = ["v4"] }
 rusqlite = { version = "0.40.1", features = ["bundled"] }
 # カレンダー: iCal の日時パース / RRULE 展開（Naive 中心、now は呼び出し側が注入するので
 # clock は不要 = テスト決定的）。"std" で alloc(parse/format) を有効化。

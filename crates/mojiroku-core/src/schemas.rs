@@ -21,6 +21,9 @@ pub enum TemplateKind {
     Minutes,
     Summary,
     ActionItems,
+    /// A user-written template (`summarize::custom`): no times on the transcript lines and
+    /// no to-do parsing.
+    Custom,
 }
 
 /// 録音 / セッション（ルートエンティティ）。履歴・エクスポートはここに紐づく。

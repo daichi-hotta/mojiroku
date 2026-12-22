@@ -701,6 +701,12 @@ const ja = {
     "error.title.not_generated": "タイトルを作れませんでした。もう一度試すか、手で入力してください",
     "error.title.model_missing":
       "要約モデルがまだありません。先に要約を一度作ると、タイトルも生成できるようになります",
+    "error.template.empty": "テンプレートの名前と指示を入力してください",
+    "error.template.too_long": "名前は 40 文字、指示は 4,000 文字までです",
+    "error.template.too_many": "テンプレートは 50 個までです",
+    "error.template.not_found": "このテンプレートは見つかりません。すでに削除された可能性があります",
+    "error.template.unreadable": "保存したテンプレートを読めません。ファイルが壊れている可能性があります（summary_templates.json）",
+    "error.template.save_failed": "テンプレートの変更を保存できませんでした（ディスクの空き容量を確認してください）",
     "error.model.download": "モデルのダウンロードに失敗しました（ネットワーク接続を確認してください）",
     // 証明書の検証失敗。回線ではなく、通信を検査する中間装置が原因のことが多い（Issue #31）。
     "error.model.download_tls":
