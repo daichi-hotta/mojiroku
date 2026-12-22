@@ -255,11 +255,13 @@ pub(crate) fn insert_recording_and_maybe_enqueue(
         mic_offset_ms,
         &[],
         &[],
+        &[],
     )
 }
 
 /// Meetings also save their live translations and live transcript in the same
-/// transaction as the recording row (ADR-0038, ADR-0048).
+/// transaction as the recording row (ADR-0038, ADR-0048), and their language switches
+/// before the job is queued (Issue #365).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     app: &AppHandle,
@@ -271,6 +273,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     mic_offset_ms: Option<i64>,
     translations: &[mojiroku_core::store::SavedLiveTranslation],
     captions: &[mojiroku_core::store::SavedLiveCaption],
+    switches: &[mojiroku_core::LanguageSwitch],
 ) -> Result<StartJobResult, String> {
     // params（言語・話者分離指定）は enqueue 時にスナップショット。録音のみ保存では処理を後回しに
     // するため、話者分離指定は record 時に確定せず後の transcribe_recording 時に選び直す。
@@ -286,6 +289,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
         mic_offset_ms,
         translations,
         captions,
+        switches,
     )?;
     if job_id.is_some() {
         queue.wake();
@@ -307,6 +311,7 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     mic_offset_ms: Option<i64>,
     translations: &[mojiroku_core::store::SavedLiveTranslation],
     captions: &[mojiroku_core::store::SavedLiveCaption],
+    switches: &[mojiroku_core::LanguageSwitch],
 ) -> Result<Option<String>, String> {
     store
         .insert_recording_with_live_history(recording, translations, captions)
@@ -315,6 +320,10 @@ pub(crate) fn save_recording_and_maybe_enqueue(
         store
             .set_mic_offset_ms(&recording.id, offset)
             .map_err(|e| e.to_string())?;
+    }
+    // Without them the job uses the snapshot language; the recording is kept either way.
+    if let Err(e) = store.set_language_switches(&recording.id, switches) {
+        eprintln!("language switches not saved (recording is saved): {e}");
     }
     let Some(params) = params else {
         return Ok(None);
@@ -472,6 +481,11 @@ mod tests {
     fn record_only_meeting_saves_row_without_job() {
         let store = SqliteStore::open_in_memory().unwrap();
         let (translations, captions) = live_history();
+        let switch = |at_ms, language: &str| mojiroku_core::LanguageSwitch {
+            at_ms,
+            language: language.into(),
+        };
+        let switches = [switch(0, "ja"), switch(42_000, "en")];
         let job = save_recording_and_maybe_enqueue(
             &store,
             &meeting_row("m1"),
@@ -479,10 +493,12 @@ mod tests {
             Some(-120),
             &translations,
             &captions,
+            &switches,
         )
         .unwrap();
 
         assert_eq!(job, None);
+        assert_eq!(store.get_language_switches("m1").unwrap(), switches);
         assert!(store.get_recording_detail("m1").unwrap().is_some());
         assert_eq!(store.get_mic_offset_ms("m1").unwrap(), Some(-120));
         assert_eq!(store.list_live_translations("m1").unwrap(), translations);
@@ -504,6 +520,11 @@ mod tests {
             terms: Vec::new(),
             lang: "ja".into(),
         };
+        // A list the store refuses (not starting at 0) loses neither the recording nor the job.
+        let refused = [mojiroku_core::LanguageSwitch {
+            at_ms: 5,
+            language: "en".into(),
+        }];
         let job = save_recording_and_maybe_enqueue(
             &store,
             &meeting_row("m2"),
@@ -511,9 +532,11 @@ mod tests {
             None,
             &[],
             &[],
+            &refused,
         )
         .unwrap()
         .expect("job id");
+        assert!(store.get_language_switches("m2").unwrap().is_empty());
 
         let jobs = store.list_jobs(&["pending"]).unwrap();
         assert_eq!(jobs.len(), 1);

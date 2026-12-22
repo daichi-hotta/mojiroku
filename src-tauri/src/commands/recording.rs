@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::jobs::JobQueue;
+use crate::meeting_language::MeetingLanguageState;
 use crate::{live_stt, mic, system_audio};
 use tauri::State;
 
@@ -334,6 +335,7 @@ pub(crate) fn start_meeting_recording(
     mic: State<'_, mic::MicState>,
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
+    language: State<'_, MeetingLanguageState>,
     without_mic: Option<bool>,
 ) -> Result<(), String> {
     let without_mic = without_mic.unwrap_or(false);
@@ -354,11 +356,11 @@ pub(crate) fn start_meeting_recording(
     }
     // 両トラック開始後、ライブ文字起こしワーカーを起動する（**best-effort・隔離**: 失敗しても
     // 録音は継続。ライブ表示が出ないだけ）。最後に起動するのでロールバック経路は通らない。
+    // The meeting starts in Settings' language (読めなければ既定＝ja) and can switch later
+    // (`set_meeting_language`, Issue #365). The list starts with what the live captions get.
+    let cfg = load_settings(&app).unwrap_or_default();
+    crate::meeting_language::begin(&language, cfg.effective_transcribe_language());
     if let Ok(models_dir) = resolve_models_dir(&app) {
-        // whisper への言語ヒントはセッション開始時の設定をスナップショット（best-effort に合わせ
-        // 読めなければ既定＝ja）。セッション中の設定変更は次セッションから反映される。
-        let cfg = load_settings(&app).unwrap_or_default();
-        let stt_lang = Some(cfg.effective_transcribe_language().to_string());
         live_stt::start(
             &live,
             app.clone(),
@@ -369,11 +371,27 @@ pub(crate) fn start_meeting_recording(
                 mic::live_handle(&mic)
             },
             system_audio::live_handle(&sys),
-            stt_lang,
+            std::sync::Arc::clone(&language.0),
             cfg.dictionary,
         );
     }
     Ok(())
+}
+
+/// Change the language of the running meeting from now on, for the live captions and the
+/// final transcript (Issue #365). Settings stay as they are.
+#[tauri::command]
+pub(crate) fn set_meeting_language(
+    state: State<'_, MeetingLanguageState>,
+    language: String,
+) -> Result<(), String> {
+    crate::meeting_language::set(&state, &language)
+}
+
+/// The language of the running meeting, or `None` when no meeting runs.
+#[tauri::command]
+pub(crate) fn meeting_language(state: State<'_, MeetingLanguageState>) -> Option<String> {
+    crate::meeting_language::current(&state.0)
 }
 
 /// 進行中の会議録音がマイクなしで始まったか（Issue #347）。停止時はマイクのファイルの有無ではなく
@@ -387,8 +405,10 @@ pub(crate) fn cancel_meeting_recording(
     mic: State<'_, mic::MicState>,
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
+    language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
     live_stt::stop(&live); // 共有バッファを掴むワーカーを先に止めて join
+    crate::meeting_language::take(&language);
     let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
     if let Ok(info) = system_audio::stop(&sys) {
         let _ = std::fs::remove_file(&info.spool_path);
@@ -416,6 +436,7 @@ pub(crate) async fn stop_meeting_recording(
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
     queue: State<'_, JobQueue>,
+    language: State<'_, MeetingLanguageState>,
     // 「記録を準備」（カレンダー連携）由来の予定タイトル。未指定/空なら既定の「会議」。
     title: Option<String>,
     translations: Option<Vec<mojiroku_core::store::SavedLiveTranslation>>,
@@ -444,6 +465,7 @@ pub(crate) async fn stop_meeting_recording(
     //    buffers through Arc, so it can finish its last tick after the tracks stopped.
     //    Its live transcript is saved with the recording below (ADR-0048).
     let mut captions = live_stt::stop_and_take(&live);
+    let switches = crate::meeting_language::take(&language);
     // The worker already keeps captions within the stored limits. If they still do not
     // validate, save the meeting without them rather than lose the recording.
     if let Err(e) = mojiroku_core::store::validate_live_captions(&captions) {
@@ -534,6 +556,13 @@ pub(crate) async fn stop_meeting_recording(
     if let Some(d) = mic_offset_ms {
         eprintln!("meeting tracks: mic started {d} ms after system (stored as mic_offset_ms)");
     }
+    // Language switches count from the first sample of the system audio, or of the mic when
+    // no system audio was kept (Issue #365), as the transcription job reads them.
+    let origin = match sys_has {
+        true => sys_info.as_ref().and_then(|i| i.first_sample_at),
+        false => mic_info.as_ref().and_then(|i| i.first_sample_at),
+    };
+    let switches = crate::meeting_language::to_millis(&switches, origin);
 
     // 2.5) 再生用の結合 <id>.wav（mono・48k）を別スレッドで生成する。per-track WAV を
     //    チャンク読み → mono 化 → resample → 加算ミックスのストリーミング処理で、全量を
@@ -602,6 +631,7 @@ pub(crate) async fn stop_meeting_recording(
         mic_offset_ms,
         &translations,
         &captions,
+        &switches,
     )
 }
 

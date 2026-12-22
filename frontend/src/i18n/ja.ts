@@ -717,6 +717,7 @@ const ja = {
   // ja/en のキー一致は translateError.test.ts が検証する（Record 型のため tsc では検出できない）。
   errors: {
     "error.mic.busy": "すでに録音中です",
+    "error.meeting.not_running": "会議を記録していません",
     "error.mic.no_input_device": "マイク（入力デバイス）が見つかりません",
     "error.mic.input_config": "マイクの入力設定を取得できませんでした",
     "error.recording.empty": "録音データが空です",

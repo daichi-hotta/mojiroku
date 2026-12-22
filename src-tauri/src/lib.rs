@@ -10,6 +10,7 @@ mod commands;
 mod jobs;
 mod live_stt;
 mod live_translation;
+mod meeting_language;
 mod mic;
 mod model_downloads;
 mod oauth;
@@ -68,6 +69,7 @@ pub fn run() {
             app.manage(mic::MicState::new());
             app.manage(system_audio::SystemAudioState::new());
             app.manage(live_stt::LiveSttState::new());
+            app.manage(meeting_language::MeetingLanguageState::default());
             app.manage(live_translation::LiveTranslationState::default());
             app.manage(model_downloads::ModelDownloadsState::default());
             app.manage(model_downloads::ModelReservations::default());
@@ -148,6 +150,8 @@ pub fn run() {
             commands::recording::start_meeting_recording,
             commands::recording::cancel_meeting_recording,
             commands::recording::stop_meeting_recording,
+            commands::recording::set_meeting_language,
+            commands::recording::meeting_language,
             commands::jobs::transcribe_recording,
             commands::jobs::diarize_recording,
             commands::jobs::list_jobs,

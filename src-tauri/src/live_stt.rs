@@ -36,6 +36,7 @@ use mojiroku_core::store::{LiveCaptionArchive, SavedLiveCaption};
 use mojiroku_core::stt::{SttEngine, WhisperStt};
 
 use crate::audio::spool::SharedPcm;
+use crate::meeting_language::MeetingLanguageHandle;
 use crate::system_audio::{mix_mono, rms, to_playback_mono};
 
 /// ライブ用のマイク共有ハンドル（バッファ, native rate, channels）。
@@ -110,8 +111,8 @@ impl Default for LiveSttState {
 
 /// ライブ文字起こしを開始する。**best-effort**: 失敗しても Err は返さず、ライブ表示が出ないだけ。
 /// mic/system はキャプチャ中の共有バッファ・レート（`*::live_handle`）。
-/// `language` は whisper への言語ヒント（None=自動判定）。呼び出し側がセッション開始時の
-/// 設定をスナップショットして渡す＝セッション中の設定変更は次セッションから反映される。
+/// `language` is the meeting's language list (Issue #365): the worker reads its last entry
+/// before every window, so a switch reaches the next window without a restart.
 /// `terms` (Settings' list, ADR-0059) is captured the same way.
 pub fn start(
     state: &LiveSttState,
@@ -119,7 +120,7 @@ pub fn start(
     models_dir: std::path::PathBuf,
     mic: Option<MicHandle>,
     system: Option<SystemHandle>,
-    language: Option<String>,
+    language: MeetingLanguageHandle,
     terms: Vec<String>,
 ) {
     // 既存ワーカーがあれば止める（多重起動防止）。
@@ -141,7 +142,7 @@ pub fn start(
                 &models_dir,
                 mic,
                 system,
-                language.as_deref(),
+                &language,
                 &terms,
                 &stop_for_worker,
                 &archive_for_worker,
@@ -311,7 +312,7 @@ fn run_worker<R: tauri::Runtime>(
     models_dir: &std::path::Path,
     mic: Option<MicHandle>,
     system: Option<SystemHandle>,
-    language: Option<&str>,
+    language: &MeetingLanguageHandle,
     terms: &[String],
     stop: &AtomicBool,
     archive: &Mutex<LiveCaptionArchive>,
@@ -439,8 +440,10 @@ fn run_worker<R: tauri::Runtime>(
             continue;
         }
 
-        // 4) tail を文字起こし（エラーは呑む＝ライブはスキップ・録音継続）。
-        let transcript = match engine.transcribe(&tail, language) {
+        // 4) tail を文字起こし（エラーは呑む＝ライブはスキップ・録音継続）。Committed lines
+        //    stay; the uncommitted tail is transcribed again in the language chosen now.
+        let window_language = crate::meeting_language::current(language);
+        let transcript = match engine.transcribe(&tail, window_language.as_deref()) {
             Ok(t) => t,
             Err(_) => {
                 drop(permit);
@@ -535,7 +538,7 @@ mod tests {
                 &models,
                 Some((worker_buffer, TARGET_RATE, 1)),
                 None,
-                None,
+                &MeetingLanguageHandle::default(),
                 &[],
                 &worker_stop,
                 &Mutex::new(LiveCaptionArchive::new()),
@@ -663,6 +666,17 @@ mod tests {
             assert_eq!(row.text, line.text);
             assert_eq!(row.committed, line.committed);
         }
+    }
+
+    #[test]
+    fn a_new_language_reaches_the_next_window() {
+        use crate::meeting_language::{begin, current, set, MeetingLanguageState};
+        let state = MeetingLanguageState::default();
+        begin(&state, "ja");
+        let worker_handle = Arc::clone(&state.0);
+        assert_eq!(current(&worker_handle).as_deref(), Some("ja"));
+        set(&state, "en").unwrap();
+        assert_eq!(current(&worker_handle).as_deref(), Some("en"));
     }
 
     #[test]
