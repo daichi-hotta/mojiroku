@@ -5,7 +5,7 @@
 //   ハッシュのみ保存される（ライブラリの設計）。
 // - アクセストークン検証済みの /mcp リクエストだけが apiHandler に届き、
 //   Cloudflare Tunnel の origin へ ORIGIN_TOKEN を付けてプロキシされる。
-// - RELAY_DEVICE_ID があるときは Tunnel の代わりに中継（device-relay.ts）を使う。Mac が 443 番で
+// - RELAY_DEVICE_ID と RELAY_DEVICE_SECRET_SHA256 があるときは Tunnel の代わりに中継（device-relay.ts）を使う。Mac が 443 番で
 //   /relay/connect へつないだ WebSocket に要求を流す（ADR-0053 part 2、Issue #265 の試作）。
 // - /authorize の「ユーザー認証」は自分専用パスフレーズ（GATEWAY_PASSPHRASE）。
 //   議事録 DB は単一ユーザーのローカルデータなので、ID 基盤は持たない。
@@ -273,8 +273,9 @@ async function forwardToRelay(request: Request, env: Env, deviceId: string): Pro
   }
   if (!result.ok) return originFailure(result.cause, body, 0);
   const { status, headers, body: answer } = result.response;
-  // Mac 側は大きすぎる答えを 413 で知らせる（relay.rs の MAX_BODY_BYTES）。
+  // Mac 側は大きすぎる答えを 413、読み出せなかった答えを 502 で知らせる（relay.rs）。
   if (status === 413) return originFailure('too_large', body, status);
+  if (status === 502) return originFailure('relay_error', body, status);
   const empty = status === 204 || status === 205 || status === 304;
   return new Response(empty ? null : answer, { status, headers: responseHeaders(headers) });
 }

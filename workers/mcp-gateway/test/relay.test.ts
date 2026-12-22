@@ -71,15 +71,18 @@ test('a Mac that disconnects mid-call fails that call at once', async () => {
   assert.equal(json.error.data.cause, 'mac_offline');
 });
 
-test('an answer that is too large is named', async () => {
-  const mac = await FakeMac.connect(gateway, () => ({ status: 413, headers: {}, body: '' }));
-  const json = (await (await gateway.callMcp(token, call)).json()) as any;
-  assert.equal(json.error.data.cause, 'too_large');
-  mac.close();
+test('an answer that the Mac cannot send is named', async () => {
+  for (const [status, cause] of [[413, 'too_large'], [502, 'relay_error']] as const) {
+    const mac = await FakeMac.connect(gateway, () => ({ status, headers: {}, body: '' }));
+    const json = (await (await gateway.callMcp(token, call)).json()) as any;
+    assert.equal(json.error.data.cause, cause);
+    mac.close();
+  }
 });
 
 test('the largest answer a Mac sends (4 MiB) comes through whole', async () => {
-  const text = 'あ'.repeat((4 * 1024 * 1024) / 3);
+  // Quotes and line breaks grow each time JSON wraps them.
+  const text = 'あ"\n'.repeat(400_000);
   const mac = await FakeMac.connect(gateway, () => reply({ text }));
   const json = (await (await gateway.callMcp(token, call)).json()) as any;
   assert.ok(json.text === text);
@@ -153,6 +156,17 @@ test('with no device set, the relay is closed and /mcp still uses the tunnel', a
     assert.match(await res.text(), /ORIGIN_URL/);
   } finally {
     await off.stop();
+  }
+});
+
+test('a device ID without a usable hash leaves the tunnel in use and says why', async () => {
+  const half = await Gateway.start({ relay: 'not a hash' });
+  try {
+    assert.equal((await half.connectMac()).status, 401);
+    assert.match(await (await half.callMcp(await half.signIn(), call)).text(), /ORIGIN_URL/);
+    assert.match(half.logs.join(''), /relay_misconfigured/);
+  } finally {
+    await half.stop();
   }
 });
 

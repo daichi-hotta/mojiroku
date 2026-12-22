@@ -22,7 +22,7 @@ export class Gateway {
   /** Everything the Worker printed. */
   readonly logs: string[] = [];
 
-  private constructor(script: string, dir: string, relay: boolean) {
+  private constructor(script: string, dir: string, secretSha256: string | undefined) {
     this.dir = dir;
     this.mf = new Miniflare({
       modules: true,
@@ -38,9 +38,9 @@ export class Gateway {
       bindings: {
         GATEWAY_PASSPHRASE: PASSPHRASE,
         ORIGIN_TOKEN: 'unused',
-        ...(relay && {
+        ...(secretSha256 !== undefined && {
           RELAY_DEVICE_ID: DEVICE_ID,
-          RELAY_DEVICE_SECRET_SHA256: sha256(DEVICE_SECRET).digest('hex'),
+          RELAY_DEVICE_SECRET_SHA256: secretSha256,
         }),
       },
       handleRuntimeStdio: (stdout, stderr) => {
@@ -49,7 +49,10 @@ export class Gateway {
     });
   }
 
-  static async start({ relay = true } = {}): Promise<Gateway> {
+  /** `relay` is the registered hash of the Mac's secret, or false for a gateway without a relay. */
+  static async start({
+    relay = sha256(DEVICE_SECRET).digest('hex'),
+  }: { relay?: string | false } = {}): Promise<Gateway> {
     const bundle = await build({
       entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
       bundle: true,
@@ -59,7 +62,7 @@ export class Gateway {
       write: false,
     });
     const dir = await mkdtemp(join(tmpdir(), 'mojiroku-gateway-'));
-    return new Gateway(bundle.outputFiles[0].text, dir, relay);
+    return new Gateway(bundle.outputFiles[0].text, dir, relay === false ? undefined : relay);
   }
 
   /** The address of the local gateway, for a client outside this process. */

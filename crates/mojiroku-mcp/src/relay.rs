@@ -43,8 +43,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Nothing is read or pinged during a send, so it must end before the gateway's 90 s are over.
 const SEND_TIMEOUT: Duration = Duration::from_secs(45);
 /// Has to get through within `SEND_TIMEOUT`, or claude.ai is told that the Mac is offline: 4 MiB need
-/// about 0.75 Mbit/s. An hour's transcript is well under 1 MiB.
-const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// about 0.75 Mbit/s. An hour's transcript is well under 1 MiB. This counts the message as sent, since
+/// wrapping a body in JSON makes it longer.
+const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -261,10 +262,7 @@ where
                     let Ok(request) = serde_json::from_str::<RelayRequest>(&text) else { continue };
                     let (router, answers) = (router.clone(), answers.clone());
                     running.spawn(async move {
-                        let response = answer(router, request).await;
-                        if let Ok(json) = serde_json::to_string(&response) {
-                            let _ = answers.send(json).await;
-                        }
+                        let _ = answers.send(answer(router, request).await).await;
                     });
                 }
             },
@@ -298,8 +296,19 @@ where
     }
 }
 
-/// Runs one request through the same router that `--http` serves.
-async fn answer(router: Router, request: RelayRequest) -> RelayResponse {
+/// The message that answers `request`. One that would be too long becomes an empty 413.
+async fn answer(router: Router, request: RelayRequest) -> String {
+    let id = request.id.clone();
+    let encode = |response: &RelayResponse| serde_json::to_string(response).unwrap_or_default();
+    let message = encode(&respond(router, request).await);
+    if message.len() > MAX_MESSAGE_BYTES {
+        return encode(&RelayResponse::empty(id, StatusCode::PAYLOAD_TOO_LARGE));
+    }
+    message
+}
+
+/// Runs one request through the `/mcp` router.
+async fn respond(router: Router, request: RelayRequest) -> RelayResponse {
     let id = request.id;
     let mut builder = Request::builder()
         .method(request.method.as_str())
@@ -321,7 +330,8 @@ async fn answer(router: Router, request: RelayRequest) -> RelayResponse {
             Some((name.to_string(), value.to_str().ok()?.to_owned()))
         })
         .collect();
-    let body = to_bytes(response.into_body(), MAX_BODY_BYTES)
+    // The router has built the whole body already, so there is no point in a limit here.
+    let body = to_bytes(response.into_body(), usize::MAX)
         .await
         .ok()
         .and_then(|bytes| String::from_utf8(bytes.to_vec()).ok());
@@ -332,7 +342,7 @@ async fn answer(router: Router, request: RelayRequest) -> RelayResponse {
             body,
             ..RelayResponse::empty(id, status)
         },
-        None => RelayResponse::empty(id, StatusCode::PAYLOAD_TOO_LARGE),
+        None => RelayResponse::empty(id, StatusCode::BAD_GATEWAY),
     }
 }
 
@@ -340,16 +350,21 @@ async fn answer(router: Router, request: RelayRequest) -> RelayResponse {
 struct Reconnect {
     retry: Backoff,
     conflict: Backoff,
+    last_conflict: Option<Instant>,
 }
 
 impl Reconnect {
     const RETRY_MAX: Duration = Duration::from_secs(60);
     const CONFLICT_MAX: Duration = Duration::from_secs(60 * 60);
+    /// Two processes at their longest waits meet again after 2 h, or 2.5 h with the spread. A longer
+    /// gap means that the other one went away.
+    const CONFLICT_OVER: Duration = Duration::from_secs(3 * 60 * 60);
 
     fn new() -> Self {
         Self {
             retry: Backoff::new(Duration::from_secs(1), Self::RETRY_MAX),
             conflict: Backoff::new(Duration::from_secs(60), Self::CONFLICT_MAX),
+            last_conflict: None,
         }
     }
 
@@ -361,16 +376,20 @@ impl Reconnect {
         if lasted >= Self::RETRY_MAX {
             self.retry.reset();
         }
+        if *end != End::Replaced {
+            return self.retry.next();
+        }
         // Two processes with one device ID replace each other, and each swap fails the calls in
-        // flight. Both back off, so the swaps become rare. Longer than the other one's longest
-        // wait means that it is gone.
-        if lasted >= 2 * Self::CONFLICT_MAX {
+        // flight. Both back off, so the swaps become rare.
+        let now = Instant::now();
+        if self
+            .last_conflict
+            .is_some_and(|last| now - last >= Self::CONFLICT_OVER)
+        {
             self.conflict.reset();
         }
-        match end {
-            End::Replaced => self.conflict.next(),
-            _ => self.retry.next(),
-        }
+        self.last_conflict = Some(now);
+        self.conflict.next()
     }
 }
 
@@ -503,18 +522,23 @@ mod tests {
         assert_eq!(end, End::Closed);
     }
 
+    async fn answer_with(body: Vec<u8>) -> serde_json::Value {
+        let router = Router::new().route("/mcp", axum::routing::post(|| async { body }));
+        let request = serde_json::from_str(request().to_text().unwrap()).unwrap();
+        serde_json::from_str(&answer(router, request).await).unwrap()
+    }
+
     #[tokio::test]
-    async fn an_answer_over_the_limit_is_named() {
-        let router = Router::new().route(
-            "/mcp",
-            axum::routing::post(|| async { "x".repeat(MAX_BODY_BYTES + 1) }),
-        );
-        let Message::Text(text) = request() else {
-            unreachable!()
-        };
-        let response = answer(router, serde_json::from_str(&text).unwrap()).await;
-        assert_eq!(response.status, 413);
-        assert!(response.body.is_empty());
+    async fn an_answer_that_cannot_be_sent_is_named() {
+        let fits = answer_with(vec![b'x'; MAX_MESSAGE_BYTES - 1024]).await;
+        assert_eq!(fits["status"], 200);
+        // Under the limit until JSON escapes every quote.
+        let quotes = answer_with(vec![b'"'; MAX_MESSAGE_BYTES - 1024]).await;
+        assert_eq!(quotes["status"], 413);
+        assert_eq!(quotes["body"], "");
+        assert_eq!(quotes["id"], "1");
+        let not_text = answer_with(vec![0xff]).await;
+        assert_eq!(not_text["status"], 502);
     }
 
     fn assert_wait(wait: Duration, base_secs: u64) {
@@ -532,18 +556,18 @@ mod tests {
         assert_wait(reconnect.after(&End::NoPong, Duration::from_secs(600)), 1);
     }
 
-    #[test]
-    fn processes_that_replace_each_other_swap_less_and_less() {
+    #[tokio::test(start_paused = true)]
+    async fn processes_that_replace_each_other_swap_less_and_less() {
         let mut reconnect = Reconnect::new();
-        let mut lasted = Duration::ZERO;
         for minutes in [1, 2, 4, 8, 16, 32, 60, 60, 60] {
-            let wait = reconnect.after(&End::Replaced, lasted);
+            let wait = reconnect.after(&End::Replaced, Duration::ZERO);
             assert_wait(wait, minutes * 60);
             // The other process waits as long before it takes the connection back.
-            lasted = wait;
+            tokio::time::advance(2 * wait).await;
         }
-        // The other process is gone.
-        let long = Duration::from_secs(24 * 60 * 60);
-        assert_wait(reconnect.after(&End::Replaced, long), 60);
+        // Sleep and network changes since the last swap do not matter, only the time.
+        tokio::time::advance(Duration::from_secs(4 * 60 * 60)).await;
+        reconnect.after(&End::NoPong, Duration::ZERO);
+        assert_wait(reconnect.after(&End::Replaced, Duration::ZERO), 60);
     }
 }

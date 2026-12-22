@@ -23,9 +23,9 @@ import {
 export interface RelayEnv {
   DEVICE_RELAY: DurableObjectNamespace<DeviceRelay>;
   /**
-   * The one Mac that may connect, and the SHA-256 (hex) of its secret (wrangler secrets). Setting
-   * RELAY_DEVICE_ID is also what switches /mcp from the tunnel to the relay. Accounts (#266) replace
-   * both with a device table: `authenticate` and `relayDeviceId` are the only readers.
+   * The one Mac that may connect, and the SHA-256 (hex) of its secret (wrangler secrets). With both
+   * set, /mcp goes to the relay instead of the tunnel. Accounts (#266) replace both with a device
+   * table: `relayDevice` is the only reader.
    */
   RELAY_DEVICE_ID?: string;
   RELAY_DEVICE_SECRET_SHA256?: string;
@@ -123,9 +123,28 @@ export class DeviceRelay extends DurableObject<RelayEnv> {
   }
 }
 
+interface Device {
+  id: string;
+  secretSha256: string;
+}
+
+function relayDevice(env: RelayEnv): Device | undefined {
+  const id = env.RELAY_DEVICE_ID;
+  if (!id) return undefined;
+  const secretSha256 = env.RELAY_DEVICE_SECRET_SHA256?.trim().toLowerCase() ?? '';
+  if (!/^[0-9a-f]{64}$/.test(secretSha256)) {
+    // No Mac could connect. Leave the tunnel in use and say what is wrong.
+    console.error(
+      JSON.stringify({ event: 'relay_misconfigured', error: 'RELAY_DEVICE_SECRET_SHA256 is not 64 hex digits' }),
+    );
+    return undefined;
+  }
+  return { id, secretSha256 };
+}
+
 /** The Mac that /mcp goes to, or undefined while the relay is off and the tunnel is used. */
 export function relayDeviceId(env: RelayEnv): string | undefined {
-  return env.RELAY_DEVICE_ID || undefined;
+  return relayDevice(env)?.id;
 }
 
 export function deviceRelay(env: RelayEnv, deviceId: string): DurableObjectStub<DeviceRelay> {
@@ -148,13 +167,12 @@ export async function connectDevice(request: Request, env: RelayEnv): Promise<Re
 
 /** The device ID when the secret is right. A wrong ID and a wrong secret look the same to the caller. */
 async function authenticate(request: Request, env: RelayEnv): Promise<string | null> {
-  const deviceId = relayDeviceId(env);
-  const expected = env.RELAY_DEVICE_SECRET_SHA256?.toLowerCase();
-  if (!deviceId || !expected || !/^[0-9a-f]{64}$/.test(expected)) return null;
+  const device = relayDevice(env);
+  if (!device) return null;
   const secret = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
-  if (!secret || request.headers.get('mojiroku-device') !== deviceId) return null;
+  if (!secret || request.headers.get('mojiroku-device') !== device.id) return null;
   // Comparing hashes of a random 256-bit secret gives nothing away through timing.
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   const actual = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return actual === expected ? deviceId : null;
+  return actual === device.secretSha256 ? device.id : null;
 }
