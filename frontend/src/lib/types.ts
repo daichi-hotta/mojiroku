@@ -134,11 +134,26 @@ export interface Progress {
     | "merge"
     | "download_llm"
     | "summarize"
+    | "ask"
     | string;
   done: number;
   total: number | null;
-  /** どの録音の進捗か（summarize://progress だけが載せる）。 */
+  /** どの録音の進捗か（summarize://progress と ask://progress だけが載せる）。 */
   recording_id?: string;
+}
+
+/** `ask_recording` の答え（#37）。`sources` は根拠の発言、`omitted` は長すぎて読まなかった区間。 */
+export interface AskAnswer {
+  text: string;
+  sources: AskSource[];
+  found: boolean;
+  omitted: { start_ms: number; end_ms: number } | null;
+}
+
+export interface AskSource {
+  start_ms: number;
+  speaker: string | null;
+  text: string;
 }
 
 // "system": an online meeting recorded without the microphone (Mac audio only, #349).

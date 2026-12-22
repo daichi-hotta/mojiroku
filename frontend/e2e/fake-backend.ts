@@ -224,6 +224,7 @@ export function createHandlers(): Record<string, Handler> {
   const madeHere = new Set<object>();
   let stored = storedModels();
   const runningSummaries = new Map<string, () => void>();
+  const runningAsks = new Map<string, () => void>();
   // Saved versions per recording/template, oldest first, like the rows of `summaries` (Issue #287).
   const summaryVersions = new Map<string, { id: number; summary: Summary }[]>();
   let summarySeq = 0;
@@ -443,6 +444,27 @@ export function createHandlers(): Record<string, Handler> {
     cancel_summarize: (a) => {
       const reject = runningSummaries.get(String(a.recordingId));
       runningSummaries.delete(String(a.recordingId));
+      reject?.();
+      return !!reject;
+    },
+    // With ?slowask=1, a question never finishes until `cancel_ask` rejects it like Rust (#37).
+    ask_recording: (a) => {
+      const id = String(a.recordingId);
+      if (urlFlag("slowask")) return new Promise((_, reject) => runningAsks.set(id, () => reject("ask.cancelled")));
+      if (id !== "rec-1") throw new Error(`fake backend: no answer for ${id}`);
+      return {
+        text: "The release moves to Friday, and Sato checks the installer first.",
+        sources: [
+          { start_ms: 12_000, speaker: "SPEAKER_00", text: "Let's move the release to Friday." },
+          { start_ms: 47_500, speaker: null, text: "I'll check the installer before that." },
+        ],
+        found: true,
+        omitted: null,
+      };
+    },
+    cancel_ask: (a) => {
+      const reject = runningAsks.get(String(a.recordingId));
+      runningAsks.delete(String(a.recordingId));
       reject?.();
       return !!reject;
     },

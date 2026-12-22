@@ -4,6 +4,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type {
+  AskAnswer,
   CalendarEvent,
   ClaudeMcpStatus,
   CustomTemplate,
@@ -106,6 +107,17 @@ export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANC
 
 /** 実行中の議事録・要約の作成をやめる。保存しないので前の内容が残る。動いていなければ false。 */
 export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_summarize", { recordingId });
+
+/** 録音に質問する（#37）。ローカルのモデルが文字起こし全体を読み直して答える。 */
+export const askRecording = (recordingId: string, question: string) =>
+  invoke<AskAnswer>("ask_recording", { recordingId, question });
+
+/** What `askRecording` rejects with after `cancelAsk`. Not an error to show. */
+export const ASK_CANCELLED = "ask.cancelled";
+export const isAskCancelled = (e: unknown) => String(e) === ASK_CANCELLED;
+
+/** 実行中の質問をやめる。動いていなければ false。 */
+export const cancelAsk = (recordingId: string) => invoke<boolean>("cancel_ask", { recordingId });
 
 /** 作り直しを元に戻す: 最新の版を消して 1 つ前の版を返す。前の版が無いとき、または最新の版が
  *  `summaryId` でない（後の作り直しで置き換わった）ときは何もせず null（Issue #287）。 */
@@ -466,6 +478,9 @@ export function useTauriEvent<T>(event: string, handler: (payload: T) => void) {
 /** 要約進捗（download_llm / summarize）。 */
 export const useSummarizeProgress = (handler: (p: Progress) => void) =>
   useTauriEvent<Progress>("summarize://progress", handler);
+
+/** 質問の進捗（queued / download_llm / ask）。 */
+export const useAskProgress = (handler: (p: Progress) => void) => useTauriEvent<Progress>("ask://progress", handler);
 
 /**
  * バックグラウンドジョブの更新（ADR-0024）。ライフサイクル遷移（status）も stage 進捗も
