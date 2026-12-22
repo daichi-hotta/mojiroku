@@ -723,6 +723,7 @@ const ja = {
     "error.mic.busy": "すでに録音中です",
     "error.meeting.not_running": "会議を記録していません",
     "error.translation.failed": "翻訳できませんでした。もう一度お試しください",
+    "error.translation.model_missing": "翻訳用のモデルがありません",
     "error.mic.no_input_device": "マイク（入力デバイス）が見つかりません",
     "error.mic.input_config": "マイクの入力設定を取得できませんでした",
     "error.recording.empty": "録音データが空です",

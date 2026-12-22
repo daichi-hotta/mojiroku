@@ -33,8 +33,6 @@ fn parse(line: &[u8], count: usize) -> Option<(usize, Result<String, String>)> {
 
 /// Runs the sidecar and calls `on_answer(index, answer)` for each answer in output order.
 /// The child is killed and reaped before this returns, however it ends.
-// Used by the background transcript translation job (#40), which follows in its own issue.
-#[allow(dead_code)]
 pub(crate) async fn run_lines(
     command: Command,
     count: usize,
