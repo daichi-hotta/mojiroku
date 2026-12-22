@@ -30,10 +30,10 @@ export class TranscriptTranslationController {
   /** The last job of this choice, also after it ended. Reads and updates arrive in any order. */
   private lastJobId: string | null = null;
   private failures = new Map<string, string>();
-  /** `translate` has not answered yet, so there is no job to stop. */
-  private starting = false;
-  private stopAfterStart = false;
+  /** Set until `translate` answers. There is no job to stop yet, so Stop leaves its wish here. */
+  private starting: { stop: boolean } | null = null;
   private error: string | null = null;
+  private readError: string | null = null;
   private model?: ModelDownload;
   private downloadError: string | null = null;
   private startAfterDownload = false;
@@ -46,7 +46,7 @@ export class TranscriptTranslationController {
     if (!this.loaded) return { kind: "loading" };
     if (job?.status === "running" && job.stage === "translate") return { kind: "running", done: job.done, total: job.total };
     if (job || this.starting) return { kind: "waiting" };
-    const error = this.error ?? this.failures.get(this.lastJobId ?? "");
+    const error = this.error ?? this.readError ?? this.failures.get(this.lastJobId ?? "");
     if (error) return { kind: "failed", error };
     if (this.untranslated === 0) return { kind: "complete" };
     if (model?.status === "downloading") return { kind: "downloading", done: model.downloaded_bytes, total: model.size_bytes };
@@ -55,7 +55,6 @@ export class TranscriptTranslationController {
   }
 
   private publish(): void { this.changed({ target: this.target, view: this.view(), translations: this.translations }); }
-  private fail(generation: number, error: unknown): void { if (generation === this.generation) { this.error = String(error); this.publish(); } }
 
   /** Leaving a recording forgets the choice; choosing again reads the running job back. */
   open(recordingId: string | null): void {
@@ -65,7 +64,7 @@ export class TranscriptTranslationController {
   choose(target: TranslationTarget | null): void {
     this.dispose();
     Object.assign(this, { target, loaded: false, translations: new Map(), untranslated: 0, job: null, lastJobId: null, failures: new Map() });
-    Object.assign(this, { starting: false, stopAfterStart: false, error: null, downloadError: null, startAfterDownload: false });
+    Object.assign(this, { starting: null, error: null, readError: null, downloadError: null, startAfterDownload: false });
     this.publish();
     void this.read();
   }
@@ -80,12 +79,14 @@ export class TranscriptTranslationController {
     const auto = !this.loaded;
     let saved: SavedSegmentTranslations;
     try { saved = await this.transport.read(recordingId, target); } catch (error) {
-      if (seq === this.readSeq) { this.loaded = true; this.fail(generation, error); }
+      if (generation !== this.generation || seq !== this.readSeq) return;
+      Object.assign(this, { loaded: true, readError: String(error) });
+      this.publish();
       return;
     }
     if (generation !== this.generation || seq !== this.readSeq) return;
     const previous = this.job?.id === saved.job?.id ? this.job : null;
-    this.loaded = true;
+    Object.assign(this, { loaded: true, readError: null });
     this.translations = new Map(saved.translations.map((row) => [row.source_text, row.translation]));
     this.untranslated = saved.untranslated;
     if (saved.job) this.lastJobId = saved.job.id;
@@ -97,20 +98,23 @@ export class TranscriptTranslationController {
   async start(): Promise<void> {
     const { recordingId, target, generation } = this;
     if (!recordingId || !target || this.job || this.starting) return;
+    // After a failed read nobody knows what is missing, so trying again reads first.
+    if (this.readError) return this.choose(target);
     // Without the model the view offers the download, also when the user tries a failed job again.
-    const starting = !this.model || this.model.status === "ready";
-    Object.assign(this, { error: null, lastJobId: null, starting, stopAfterStart: false });
+    const starting = !this.model || this.model.status === "ready" ? { stop: false } : null;
+    Object.assign(this, { error: null, lastJobId: null, starting });
     this.publish();
     if (!starting) return;
     let started: StartJobResult | null = null;
     let error: string | null = null;
     try { started = await this.transport.translate(recordingId, target); } catch (reason) { error = String(reason); }
+    // Stop counts also when the user has chosen another language or recording since.
+    if (starting.stop && started?.job_id) this.cancel(started.job_id);
     if (generation !== this.generation) return;
-    Object.assign(this, { starting: false, error });
+    Object.assign(this, { starting: null, error });
     if (started?.job_id) {
       this.lastJobId = started.job_id;
       this.job = { id: started.job_id, status: "pending", stage: null, done: 0, total: null };
-      if (this.stopAfterStart) this.stop();
     }
     this.publish();
     // Replaces a read sent before the job existed, and catches a job that ended before this answer.
@@ -118,9 +122,14 @@ export class TranscriptTranslationController {
   }
 
   stop(): void {
+    if (this.starting) this.starting.stop = true;
+    if (this.job) this.cancel(this.job.id);
+  }
+
+  /** A waiting job ends without an update, so the state is read again. A failed Stop leaves the job shown. */
+  private cancel(jobId: string): void {
     const generation = this.generation;
-    if (this.starting) this.stopAfterStart = true;
-    if (this.job) this.transport.cancel(this.job.id).catch((error: unknown) => this.fail(generation, error));
+    this.transport.cancel(jobId).catch(() => {}).then(() => { if (generation === this.generation) this.refresh(); });
   }
 
   download(): void {

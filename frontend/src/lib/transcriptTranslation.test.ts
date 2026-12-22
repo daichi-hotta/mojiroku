@@ -96,6 +96,46 @@ describe("transcript translation view", () => {
     await flush();
     expect(t.transport.translate).toHaveBeenCalledTimes(1);
     expect(t.transport.cancel).toHaveBeenCalledWith("j1");
+    // The user goes on to another language before the first job has an id.
+    t.controller.choose("ja");
+    await flush();
+    const start = t.controller.start();
+    t.controller.stop();
+    t.controller.choose(null);
+    await start;
+    expect(t.transport.cancel).toHaveBeenCalledTimes(2);
+    expect(t.view()).toEqual({ kind: "off" });
+  });
+
+  it("reads again after Stop, because a waiting job ends without an update", async () => {
+    const t = setup();
+    t.controller.choose("en");
+    await t.answer(saved([], 2, job("j1", "pending", null)));
+    t.controller.stop();
+    await flush();
+    await t.answer();
+    expect(t.view()).toEqual({ kind: "incomplete", missing: 2 });
+  });
+
+  it("shows a failed read until the next read, and tries the read again", async () => {
+    const t = setup();
+    t.controller.choose("en");
+    await t.answer(saved([["a", "A"]], 0, job("j1")));
+    t.transport.read.mockRejectedValueOnce("locked");
+    t.controller.refresh();
+    await flush();
+    t.controller.update(update({ status: "done" }));
+    expect(t.view()).toEqual({ kind: "failed", error: "locked" });
+    await t.answer(saved([["a", "A"]], 0));
+    expect(t.view()).toEqual({ kind: "complete" });
+    t.transport.read.mockRejectedValueOnce("locked");
+    t.controller.refresh();
+    await flush();
+    void t.controller.start();
+    expect(t.view()).toEqual({ kind: "loading" });
+    await t.answer(saved([["a", "A"]], 0));
+    expect(t.view()).toEqual({ kind: "complete" });
+    expect(t.transport.translate).not.toHaveBeenCalled();
   });
 
   it("shows why a job failed when a read or the start answers in between, and offers a missing model", async () => {
