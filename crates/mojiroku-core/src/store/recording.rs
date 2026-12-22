@@ -329,6 +329,9 @@ impl SqliteStore {
     /// 録音に pending/running のジョブ（title は除く）があれば `error.segment.busy` で拒否する。
     /// ジョブは開始時に本文を読むので、途中の訂正は話者の再分離で古い本文に戻るか、古い本文から
     /// 作った要約が stale でないまま保存される。判定は同じトランザクションの中で `active_job_row`。
+    /// `summarize` コマンドによる議事録・要約の作成はジョブではない（`jobs` 表に行を作らない）ので
+    /// ここでは判定できない。その 2 つ目の判定は Tauri コマンド `update_segment_text` 側で、
+    /// `SummarizeCancels` に開いた ticket があるかを見て同じ `error.segment.busy` を返す。
     ///
     /// 同じトランザクションで `rec_fts` の本文を作り直し、既存要約を stale にする。時刻・話者・
     /// 他の発言・`rec_fts` のタイトルは触らない。

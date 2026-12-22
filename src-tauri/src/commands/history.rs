@@ -100,13 +100,21 @@ pub(crate) fn rename_recording(
 ///
 /// `segment_idx` は `get_recording` が返す `Segment.idx`。整形・検索の同期・要約の stale 化は
 /// コア側で 1 トランザクション。戻り値は「実際に変えたか」（同じ本文なら `false`）。
+///
+/// この録音の議事録・要約を `summarize` で作成中なら `error.segment.busy` で拒否する。
+/// `summarize` はジョブではない（`jobs` 表に行を作らない）ので、コア側のジョブ判定には入らない。
+/// 通すと、直す前の本文から作った要約が stale でないまま保存される。
 #[tauri::command]
 pub(crate) fn update_segment_text(
     store: State<'_, SqliteStore>,
+    cancels: State<'_, super::transcription::SummarizeCancels>,
     recording_id: String,
     segment_idx: u32,
     text: String,
 ) -> Result<bool, String> {
+    if cancels.0.is_running(&recording_id) {
+        return Err("error.segment.busy".to_string());
+    }
     store
         .update_segment_text(&recording_id, segment_idx, &text)
         .map_err(core_err)
