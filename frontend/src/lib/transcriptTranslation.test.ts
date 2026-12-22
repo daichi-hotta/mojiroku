@@ -67,6 +67,25 @@ describe("transcript translation view", () => {
     expect(auto.transport.translate).toHaveBeenCalledWith("r1", "ja");
   });
 
+  it("starts later when the model was not known yet, or was still downloading from Settings", async () => {
+    const early = setup();
+    early.controller.choose("en");
+    await early.answer();
+    expect(early.transport.translate).not.toHaveBeenCalled();
+    early.controller.setModel(model("ready"));
+    expect(early.transport.translate).toHaveBeenCalledTimes(1);
+    const t = setup();
+    t.controller.setModel(model("downloading", 40));
+    t.controller.choose("en");
+    await t.answer();
+    expect(t.view()).toEqual({ kind: "downloading", done: 40, total: 100 });
+    t.controller.setModel(model("ready", 100));
+    t.controller.setModel(model("ready", 100));
+    await flush();
+    expect(t.transport.translate).toHaveBeenCalledTimes(1);
+    expect(t.view()).toEqual({ kind: "waiting" });
+  });
+
   it("keeps offering the download when it fails, with the reason", async () => {
     const t = setup();
     t.controller.setModel(model("missing"));
@@ -115,6 +134,15 @@ describe("transcript translation view", () => {
     await flush();
     await t.answer();
     expect(t.view()).toEqual({ kind: "incomplete", missing: 2 });
+    // Also when that read fails, the job is gone and trying again works.
+    t.controller.choose("en");
+    await t.answer(saved([], 2, job("j1", "pending", null)));
+    t.transport.read.mockRejectedValueOnce("locked");
+    t.controller.stop();
+    await flush();
+    expect(t.view()).toEqual({ kind: "failed", error: "locked" });
+    void t.controller.start();
+    expect(t.view()).toEqual({ kind: "loading" });
   });
 
   it("shows a failed read until the next read, and tries the read again", async () => {

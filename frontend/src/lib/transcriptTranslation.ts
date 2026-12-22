@@ -6,7 +6,7 @@ export interface SavedSegmentTranslations { translations: { source_text: string;
 export interface TranscriptTranslationTransport {
   translate(recordingId: string, target: TranslationTarget): Promise<StartJobResult>;
   read(recordingId: string, target: TranslationTarget): Promise<SavedSegmentTranslations>;
-  cancel(jobId: string): Promise<unknown>;
+  cancel(jobId: string): Promise<boolean>;
   download(): Promise<unknown>;
 }
 export type TranscriptTranslationView =
@@ -36,7 +36,8 @@ export class TranscriptTranslationController {
   private readError: string | null = null;
   private model?: ModelDownload;
   private downloadError: string | null = null;
-  private startAfterDownload = false;
+  /** A start that waits for the model: its state is not known yet, or the download still runs. */
+  private startWhenReady = false;
   private pollTimer?: ReturnType<typeof setTimeout>;
   constructor(private transport: TranscriptTranslationTransport, private changed: (state: TranscriptTranslationState) => void) {}
 
@@ -64,7 +65,7 @@ export class TranscriptTranslationController {
   choose(target: TranslationTarget | null): void {
     this.dispose();
     Object.assign(this, { target, loaded: false, translations: new Map(), untranslated: 0, job: null, lastJobId: null, failures: new Map() });
-    Object.assign(this, { starting: null, error: null, readError: null, downloadError: null, startAfterDownload: false });
+    Object.assign(this, { starting: null, error: null, readError: null, downloadError: null, startWhenReady: false });
     this.publish();
     void this.read();
   }
@@ -92,7 +93,9 @@ export class TranscriptTranslationController {
     if (saved.job) this.lastJobId = saved.job.id;
     this.job = saved.job && { id: saved.job.id, status: saved.job.status, stage: saved.job.stage, done: previous?.done ?? 0, total: previous?.total ?? null };
     this.publish();
-    if (auto && !saved.translations.length && !saved.job && saved.untranslated > 0 && this.model?.status === "ready") void this.start();
+    if (!auto || saved.translations.length || saved.job || saved.untranslated === 0) return;
+    if (this.model) void this.start();
+    else this.startWhenReady = true;
   }
 
   async start(): Promise<void> {
@@ -100,9 +103,9 @@ export class TranscriptTranslationController {
     if (!recordingId || !target || this.job || this.starting) return;
     // After a failed read nobody knows what is missing, so trying again reads first.
     if (this.readError) return this.choose(target);
-    // Without the model the view offers the download, also when the user tries a failed job again.
+    // Without the model the view shows or offers the download, and the start waits for its end.
     const starting = !this.model || this.model.status === "ready" ? { stop: false } : null;
-    Object.assign(this, { error: null, lastJobId: null, starting });
+    Object.assign(this, { error: null, lastJobId: null, starting, startWhenReady: !starting });
     this.publish();
     if (!starting) return;
     let started: StartJobResult | null = null;
@@ -126,27 +129,34 @@ export class TranscriptTranslationController {
     if (this.job) this.cancel(this.job.id);
   }
 
-  /** A waiting job ends without an update, so the state is read again. A failed Stop leaves the job shown. */
+  /**
+   * A waiting job ends without an update, so it is dropped here and the state is read again.
+   * If it had just begun to run, the read brings it back. A failed Stop leaves the job shown.
+   */
   private cancel(jobId: string): void {
     const generation = this.generation;
-    this.transport.cancel(jobId).catch(() => {}).then(() => { if (generation === this.generation) this.refresh(); });
+    this.transport.cancel(jobId).catch(() => false).then((stopped) => {
+      if (generation !== this.generation) return;
+      if (stopped && this.job?.id === jobId && this.job.status === "pending") this.job = null;
+      this.refresh();
+    });
   }
 
   download(): void {
     const generation = this.generation;
-    Object.assign(this, { startAfterDownload: true, error: null, downloadError: null });
+    Object.assign(this, { startWhenReady: true, error: null, downloadError: null });
     this.publish();
     this.transport.download().catch((error: unknown) => {
       if (generation !== this.generation) return;
-      Object.assign(this, { startAfterDownload: false, downloadError: String(error) });
+      Object.assign(this, { startWhenReady: false, downloadError: String(error) });
       this.publish();
     });
   }
 
   setModel(model: ModelDownload | undefined): void {
     this.model = model;
-    const start = model?.status === "ready" && this.startAfterDownload;
-    if (model?.status === "ready" || model?.status === "error") this.startAfterDownload = false;
+    const start = model?.status === "ready" && this.startWhenReady;
+    if (model?.status === "ready" || model?.status === "error") this.startWhenReady = false;
     if (start) void this.start();
     this.publish();
   }
