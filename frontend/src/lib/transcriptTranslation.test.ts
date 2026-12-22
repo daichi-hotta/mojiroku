@@ -209,6 +209,24 @@ describe("transcript translation view", () => {
     expect(t.view()).toEqual({ kind: "failed", error: "translation.failed" });
   });
 
+  it("reads once more when the job ended before the first answer arrived", async () => {
+    const t = setup();
+    t.controller.setModel(model("ready"));
+    t.controller.choose("en");
+    t.controller.update(update({ status: "done" }));
+    await t.answer(saved([], 2, job("j1")));
+    expect(t.transport.read).toHaveBeenCalledTimes(2);
+    await t.answer(saved([["a", "A"], ["b", "B"]], 0));
+    expect(t.view()).toEqual({ kind: "complete" });
+    t.controller.choose("en");
+    t.controller.update(update({ status: "failed", error: "why" }));
+    await t.answer(saved([], 2, job("j1")));
+    expect(t.view()).toEqual({ kind: "failed", error: "why" });
+    await t.answer();
+    expect(t.view()).toEqual({ kind: "failed", error: "why" });
+    expect(t.transport.translate).not.toHaveBeenCalled();
+  });
+
   it("ignores a late answer and an update of the job for the other language", async () => {
     const t = setup();
     t.controller.choose("en");

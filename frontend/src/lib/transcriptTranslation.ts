@@ -29,7 +29,8 @@ export class TranscriptTranslationController {
   private job: RunningJob | null = null;
   /** The last job of this choice, also after it ended. Reads and updates arrive in any order. */
   private lastJobId: string | null = null;
-  private failures = new Map<string, string>();
+  /** Jobs that ended while this choice was open, with the error of a failed one. */
+  private ended = new Map<string, string | null>();
   /** Set until `translate` answers. There is no job to stop yet, so Stop leaves its wish here. */
   private starting: { stop: boolean } | null = null;
   private error: string | null = null;
@@ -47,7 +48,7 @@ export class TranscriptTranslationController {
     if (!this.loaded) return { kind: "loading" };
     if (job?.status === "running" && job.stage === "translate") return { kind: "running", done: job.done, total: job.total };
     if (job || this.starting) return { kind: "waiting" };
-    const error = this.error ?? this.readError ?? this.failures.get(this.lastJobId ?? "");
+    const error = this.error ?? this.readError ?? this.ended.get(this.lastJobId ?? "");
     if (error) return { kind: "failed", error };
     if (this.untranslated === 0) return { kind: "complete" };
     if (model?.status === "downloading") return { kind: "downloading", done: model.downloaded_bytes, total: model.size_bytes };
@@ -64,7 +65,7 @@ export class TranscriptTranslationController {
 
   choose(target: TranslationTarget | null): void {
     this.dispose();
-    Object.assign(this, { target, loaded: false, translations: new Map(), untranslated: 0, job: null, lastJobId: null, failures: new Map() });
+    Object.assign(this, { target, loaded: false, translations: new Map(), untranslated: 0, job: null, lastJobId: null, ended: new Map() });
     Object.assign(this, { starting: null, error: null, readError: null, downloadError: null, startWhenReady: false });
     this.publish();
     void this.read();
@@ -90,8 +91,11 @@ export class TranscriptTranslationController {
     Object.assign(this, { loaded: true, readError: null });
     this.translations = new Map(saved.translations.map((row) => [row.source_text, row.translation]));
     this.untranslated = saved.untranslated;
+    // A job that ended before this answer arrived. If its update came before its id, read the result.
+    const late = saved.job !== null && this.ended.has(saved.job.id);
+    if (late && saved.job?.id !== this.lastJobId) this.refresh();
     if (saved.job) this.lastJobId = saved.job.id;
-    this.job = saved.job && { id: saved.job.id, status: saved.job.status, stage: saved.job.stage, done: previous?.done ?? 0, total: previous?.total ?? null };
+    this.job = late ? null : saved.job && { id: saved.job.id, status: saved.job.status, stage: saved.job.stage, done: previous?.done ?? 0, total: previous?.total ?? null };
     this.publish();
     if (!auto || saved.translations.length || saved.job || saved.untranslated === 0) return;
     if (this.model) void this.start();
@@ -117,7 +121,7 @@ export class TranscriptTranslationController {
     Object.assign(this, { starting: null, error });
     if (started?.job_id) {
       this.lastJobId = started.job_id;
-      this.job = { id: started.job_id, status: "pending", stage: null, done: 0, total: null };
+      this.job = this.ended.has(started.job_id) ? null : { id: started.job_id, status: "pending", stage: null, done: 0, total: null };
     }
     this.publish();
     // Replaces a read sent before the job existed, and catches a job that ended before this answer.
@@ -165,10 +169,11 @@ export class TranscriptTranslationController {
   update(u: JobUpdate): void {
     const { job } = this;
     if (u.kind !== TRANSLATE_JOB_KIND || u.recording_id !== this.recordingId) return;
-    // Kept for every job, because a job can fail before `translate` has told its id.
-    if (u.status === "failed") this.failures.set(u.job_id, u.error ?? "error.job.failed");
+    const active = u.status === "pending" || u.status === "running";
+    // Kept for every job, because a job can end before `translate` or a read has told its id.
+    if (!active) this.ended.set(u.job_id, u.status === "failed" ? u.error ?? "error.job.failed" : null);
     if (u.job_id !== this.lastJobId) return;
-    if (u.status === "pending" || u.status === "running") {
+    if (active) {
       if (!job) return;
       this.job = { ...job, status: u.status, stage: u.stage, done: u.done, total: u.total };
       this.pollTimer ??= setTimeout(() => { this.pollTimer = undefined; this.refresh(); }, 1000);
