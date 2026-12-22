@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitFlowSection, splitTodoSection } from "./minutes";
+import { splitFlowSection, splitTodoSection, topicAt, topicPieces } from "./minutes";
 
 describe("splitFlowSection", () => {
   it("cuts out the topics under the flow heading", () => {
@@ -38,6 +38,48 @@ describe("splitFlowSection", () => {
     expect(splitFlowSection("# 話の流れ\n- なし")).toBeNull();
     expect(splitFlowSection("# Flow\nNone\n- 00:00 Plan")).toBeNull();
     expect(splitFlowSection("# Flow\n# Notes")).toBeNull();
+  });
+
+  it("reads minutes with CRLF line ends", () => {
+    const split = splitFlowSection("# Flow\r\n- 00:00 Plan\r\n- 00:14 Notice\r\n# Notes\r\n- x");
+    expect(split?.topics.map((t) => [t.ms, t.text])).toEqual([
+      [0, "Plan"],
+      [14_000, "Notice"],
+    ]);
+    expect(split?.after).toBe("# Notes\n- x");
+  });
+});
+
+describe("topicPieces", () => {
+  const topics = (...secs: number[]) =>
+    splitFlowSection(`# Flow\n${secs.map((s) => `- 0:${String(s).padStart(2, "0")} x`).join("\n")}`)!.topics;
+
+  it("gives each topic the time until the next one and the last one the rest", () => {
+    expect(topicPieces(topics(0, 15), 60_000)).toEqual([
+      { topic: 0, share: 0.25 },
+      { topic: 1, share: 0.75 },
+    ]);
+  });
+
+  it("starts with an empty piece before the first topic", () => {
+    expect(topicPieces(topics(30, 45), 60_000)).toEqual([
+      { topic: null, share: 0.5 },
+      { topic: 0, share: 0.25 },
+      { topic: 1, share: 0.25 },
+    ]);
+  });
+
+  it("gives no bar for one topic, times that do not rise, a time past the end or no audio", () => {
+    expect(topicPieces(topics(0), 60_000)).toBeNull();
+    expect(topicPieces(topics(0, 20, 10), 60_000)).toBeNull();
+    expect(topicPieces(topics(0, 20, 20), 60_000)).toBeNull();
+    expect(topicPieces(topics(0, 50), 40_000)).toBeNull();
+    expect(topicPieces(topics(0, 20), null)).toBeNull();
+  });
+
+  it("finds the topic playing at a time", () => {
+    const ts = topics(10, 20);
+    expect([5_000, 10_000, 19_999, 50_000].map((ms) => topicAt(ts, ms))).toEqual([-1, 0, 0, 1]);
   });
 });
 

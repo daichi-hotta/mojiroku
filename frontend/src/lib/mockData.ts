@@ -3,7 +3,7 @@
 // 実機能の配線（lib/tauri.ts）とは無関係。
 //
 // MOCK_PREVIEW は**単一スイッチ**: false にすると全モック UI が到達不能になる。
-//   - DetailView: 「質問する」/ 横断ダイジェスト / 翻訳（AskDrawer・DigestView の入口ごと消える）
+//   - DetailView: 「質問する」/ 横断ダイジェスト（AskDrawer・DigestView の入口ごと消える）
 //   - IntegrationsView: 会議プラットフォーム欄（セクションごと消える）
 //   - PreviewTag（components/composite.tsx）: null を返す
 //
