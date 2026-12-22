@@ -1637,6 +1637,110 @@ mod tests {
         );
     }
 
+    fn fts_row(s: &SqliteStore, id: &str) -> (Option<String>, String) {
+        let conn = s.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT title, body FROM rec_fts WHERE recording_id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn update_segment_text_rewrites_one_line_and_search() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        for id in ["r1", "r2"] {
+            s.save_recording(&rec(id), &transcript_with_speakers(), &speakers())
+                .unwrap();
+            s.save_summary(id, &summary("minutes", vec![])).unwrap();
+        }
+        let before = s.get_recording_detail("r1").unwrap().unwrap();
+
+        // 改行は空白 1 つに、前後の空白は落とす。
+        assert!(s
+            .update_segment_text("r1", 1, "  承知しました\r\n 次の議題へ\n")
+            .unwrap());
+
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "承知しました 次の議題へ");
+        for (a, b) in before
+            .transcript
+            .segments
+            .iter()
+            .zip(&d.transcript.segments)
+        {
+            assert_eq!(
+                (a.start_ms, a.end_ms, &a.speaker_id),
+                (b.start_ms, b.end_ms, &b.speaker_id),
+                "時刻・話者は変えない"
+            );
+        }
+        assert_eq!(d.transcript.segments[0].text, "おはよう");
+        assert_eq!(d.transcript.segments[2].text, "了解");
+        assert!(d.summaries[0].stale);
+
+        let (title, body) = fts_row(&s, "r1");
+        assert_eq!(title.as_deref(), Some("テスト録音"));
+        assert_eq!(body, "おはよう\n承知しました 次の議題へ\n了解");
+        let hits = s.search_recordings("承知しました").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].recording.id, "r1");
+        let old: Vec<_> = s
+            .search_recordings("はい")
+            .unwrap()
+            .into_iter()
+            .map(|h| h.recording.id)
+            .collect();
+        assert_eq!(old, vec!["r2".to_string()], "旧本文は r1 では見つからない");
+
+        // 他の録音は無傷。
+        let d2 = s.get_recording_detail("r2").unwrap().unwrap();
+        assert_eq!(d2.transcript.segments[1].text, "はい");
+        assert!(!d2.summaries[0].stale);
+        assert_eq!(fts_row(&s, "r2").1, "おはよう\nはい\n了解");
+
+        // 読み戻した本文で再話者分離しても訂正は残る。
+        let t = d.transcript.clone();
+        s.replace_speaker_assignments("r1", &t, &speakers(), &[], "titanet", &[])
+            .unwrap();
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "承知しました 次の議題へ");
+        assert_eq!(s.search_recordings("承知しました").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn update_segment_text_same_text_is_noop() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        assert!(!s.update_segment_text("r1", 1, " はい \n").unwrap());
+        assert!(!s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
+    }
+
+    #[test]
+    fn update_segment_text_rejects_empty_text_and_missing_line() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+
+        let e = s.update_segment_text("r1", 1, " \r\n\t ").unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.empty_text"));
+        let e = s.update_segment_text("r1", 999, "新しい本文").unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.not_found"));
+        let e = s
+            .update_segment_text("missing", 0, "新しい本文")
+            .unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.not_found"));
+
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "はい");
+        assert!(!d.summaries[0].stale);
+        assert_eq!(fts_row(&s, "r1").1, "おはよう\nはい\n了解");
+    }
+
     #[test]
     fn replace_speaker_assignments_carries_names_and_marks_stale() {
         let s = SqliteStore::open_in_memory().unwrap();

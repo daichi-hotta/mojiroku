@@ -96,6 +96,22 @@ pub(crate) fn rename_recording(
         .map_err(|e| e.to_string())
 }
 
+/// 発言 1 件の本文を書き換える（文字起こしの手動訂正・Issue #294）。
+///
+/// `segment_idx` は `get_recording` が返す `Segment.idx`。整形・検索の同期・要約の stale 化は
+/// コア側で 1 トランザクション。戻り値は「実際に変えたか」（同じ本文なら `false`）。
+#[tauri::command]
+pub(crate) fn update_segment_text(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    segment_idx: u32,
+    text: String,
+) -> Result<bool, String> {
+    store
+        .update_segment_text(&recording_id, segment_idx, &text)
+        .map_err(core_err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{belongs_to_recording, is_recording_id};
