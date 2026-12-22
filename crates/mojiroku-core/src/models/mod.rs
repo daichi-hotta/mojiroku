@@ -431,16 +431,18 @@ pub fn ensure_translation_model(
     )? {
         return Ok(dest);
     }
-    let tmp = dest.with_extension("part");
     if let Some(twin) = same_weights(TRANSLATION_MODEL_FILE) {
-        copy_same_weights(
+        if install_same_weights(
             &models_dir.join(twin),
-            &tmp,
+            &dest,
             TRANSLATION_MODEL_BYTES,
             TRANSLATION_MODEL_SHA256,
             cancelled,
-        )?;
+        )? {
+            return Ok(dest);
+        }
     }
+    let tmp = dest.with_extension("part");
     download_resumable(
         TRANSLATION_MODEL_URL,
         &tmp,
@@ -454,7 +456,8 @@ pub fn ensure_translation_model(
 }
 
 /// The other catalog file with the same content. The translation model and the 9B summary model
-/// are one download under two names (ADR-0037), so whoever has one never fetches the other.
+/// are one download under two names (ADR-0037), so the app copies
+/// a complete one and does not fetch the other.
 fn same_weights(file: &str) -> Option<&'static str> {
     let twin = SUMMARY_MODELS
         .iter()
@@ -467,25 +470,32 @@ fn same_weights(file: &str) -> Option<&'static str> {
     }
 }
 
-/// Puts a copy of `twin` where the partial download goes. `download_resumable` then checks its
-/// digest and installs it without the network. A missing or damaged twin changes nothing, so an
-/// interrupted download still resumes. On APFS `fs::copy` makes a clone, which takes no more space.
-fn copy_same_weights(
+/// Installs a copy of `twin` as `dest` without the network and says whether it did. The copy has
+/// its own name until its digest is checked. A twin that is missing, damaged or unreadable, or a
+/// copy that fails, therefore leaves the partial download as it was, and the caller resumes it.
+/// On APFS `fs::copy` makes a clone, which takes no more space.
+fn install_same_weights(
     twin: &Path,
-    tmp: &Path,
+    dest: &Path,
     expected_bytes: u64,
     expected_hash: &str,
     cancelled: &dyn Fn() -> bool,
-) -> Result<()> {
-    if !translation_cache_valid(twin, expected_bytes, expected_hash, cancelled)? {
-        return Ok(());
+) -> Result<bool> {
+    let copy = dest.with_extension("copy");
+    // A clone needs a free name, and a stopped app can leave an old copy.
+    let _ = fs::remove_file(&copy);
+    let installed = fs::metadata(twin).is_ok_and(|m| m.is_file() && m.len() == expected_bytes)
+        && fs::copy(twin, &copy).is_ok()
+        && translation_cache_valid(&copy, expected_bytes, expected_hash, cancelled)
+            .unwrap_or(false)
+        && fs::rename(&copy, dest).is_ok();
+    if installed {
+        let _ = fs::remove_file(dest.with_extension("part"));
+    } else {
+        let _ = fs::remove_file(&copy);
+        translation_check_cancel(cancelled)?;
     }
-    // A clone needs a free name, and a failed copy must not stay as if it were a partial download.
-    let _ = fs::remove_file(tmp);
-    if fs::copy(twin, tmp).is_err() {
-        let _ = fs::remove_file(tmp);
-    }
-    Ok(())
+    Ok(installed)
 }
 
 // All download callers share ownership of each cache path, including background jobs.
@@ -839,7 +849,9 @@ pub fn ensure_model(
     let tmp = dest.with_extension("part");
     if let (Some(bytes), Some(hash)) = (catalog_bytes, expected_sha256(model_file)) {
         if let Some(twin) = same_weights(model_file) {
-            copy_same_weights(&models_dir.join(twin), &tmp, bytes, hash, &|| false)?;
+            if install_same_weights(&models_dir.join(twin), &dest, bytes, hash, &|| false)? {
+                return Ok(dest);
+            }
         }
         download_resumable(url, &tmp, &dest, bytes, hash, on_progress, &|| false)?;
         return Ok(dest);
@@ -1017,27 +1029,34 @@ mod tests {
         let dest = dir.0.join("translation.gguf");
         fs::write(&twin, b"abc").unwrap();
         fs::write(&tmp, b"a").unwrap();
-        copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| false).unwrap();
-        // Nothing listens on this port, so installing it proves that no download was needed.
-        let offline = "http://127.0.0.1:1/model";
-        download_resumable(offline, &tmp, &dest, 3, ABC_SHA256, None, &|| false).unwrap();
+        assert!(install_same_weights(&twin, &dest, 3, ABC_SHA256, &|| false).unwrap());
         assert_eq!(fs::read(&dest).unwrap(), b"abc");
         assert_eq!(fs::read(&twin).unwrap(), b"abc");
         assert!(!tmp.exists());
     }
 
     #[test]
-    fn a_missing_or_damaged_twin_leaves_the_partial_download() {
+    fn a_twin_that_cannot_be_used_leaves_the_partial_download() {
         let dir = TranslationTestDir::new();
         let twin = dir.0.join("summary.gguf");
         let tmp = dir.0.join("translation.part");
+        let copy = dir.0.join("translation.copy");
+        let dest = dir.0.join("translation.gguf");
         fs::write(&tmp, b"a").unwrap();
-        copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| false).unwrap();
-        assert_eq!(fs::read(&tmp).unwrap(), b"a");
+        let install = |cancelled: &dyn Fn() -> bool| {
+            install_same_weights(&twin, &dest, 3, ABC_SHA256, cancelled)
+        };
+        assert!(!install(&|| false).unwrap(), "missing");
         fs::write(&twin, b"bad").unwrap();
-        copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| false).unwrap();
+        assert!(!install(&|| false).unwrap(), "damaged");
+        assert!(!copy.exists());
+        fs::write(&twin, b"abc").unwrap();
+        assert!(install(&|| true).is_err(), "cancelled");
+        assert!(!copy.exists());
+        fs::create_dir(&copy).unwrap();
+        assert!(!install(&|| false).unwrap(), "the copy fails");
+        assert!(!dest.exists());
         assert_eq!(fs::read(&tmp).unwrap(), b"a");
-        assert!(copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| true).is_err());
     }
 
     #[test]
