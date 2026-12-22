@@ -395,7 +395,12 @@ export function createHandlers(): Record<string, Handler> {
       }
       return { changed: true, removed_speaker_id: removed };
     },
-    update_segment_text: (a) => {
+    update_segment_text: async (a) => {
+      // `?failsave=1` holds the save until the test emits `e2e://release-save`, then fails (Issue #320).
+      if (urlFlag("failsave")) {
+        await new Promise<void>((resolve) => void listen("e2e://release-save", () => resolve()));
+        throw "error.segment.not_found";
+      }
       // Like the core: trim, one space per line break, `false` for the same text, stale summaries.
       const text = normalizeSegmentText(a.text as string);
       if (!text) throw "error.segment.empty_text";

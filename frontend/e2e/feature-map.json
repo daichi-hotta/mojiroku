@@ -133,6 +133,16 @@
       ]
     },
     {
+      "id": "detail-failed-save",
+      "view": "detail",
+      "url": "/?failsave=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-untranscribed",
       "view": "detail",
       "open": [
@@ -1632,6 +1642,123 @@
       },
       "expect": [
         "main >> text=May be out of date"
+      ]
+    },
+    {
+      "id": "detail.edit-line-blocks-summary",
+      "screen": "detail",
+      "action": "While a line is open for editing, the summary cannot be redone and says why",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> role=button[name=/^Redo Summary/][disabled=true]",
+        "main >> button[title=\"Save or cancel the line you are editing first\"]"
+      ]
+    },
+    {
+      "id": "detail.edit-line-keeps-draft",
+      "screen": "detail",
+      "action": "Type in a line, go to Minutes and back; the text box still has the typed text",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "QA runs the checklist on Friday."
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> textarea:has-text(\"QA runs the checklist on Friday.\")",
+        "main >> li:has-text(\"Then we ship\") >> role=button[name=\"Edit this line\"][disabled=true]"
+      ]
+    },
+    {
+      "id": "detail.edit-line-cancel-unblocks-summary",
+      "screen": "detail",
+      "action": "Cancel the line being edited; the summary can be redone again",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Cancel\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=/^Redo Summary/]"
+        }
+      ],
+      "commands": [
+        "summarize"
+      ],
+      "notCommands": [
+        "update_segment_text"
+      ]
+    },
+    {
+      "id": "detail.edit-line-save-fails",
+      "screen": "detail-failed-save",
+      "action": "Esc does nothing while a line is saving; after the save fails the text box stays open and Cancel works",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "QA runs the checklist",
+          "press": "Enter"
+        },
+        {
+          "called": "update_segment_text"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "QA runs the checklist",
+          "press": "Escape"
+        },
+        {
+          "emit": "e2e://release-save",
+          "payload": null
+        },
+        {
+          "settle": true
+        }
+      ],
+      "commands": [
+        "update_segment_text"
+      ],
+      "expect": [
+        "main >> role=textbox[name=\"Edit this line\"]",
+        "main >> role=button[name=\"Cancel\"][disabled=false]"
       ]
     },
     {

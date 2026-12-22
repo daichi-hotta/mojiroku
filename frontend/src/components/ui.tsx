@@ -66,12 +66,12 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   label: string;
 }
 
-export function IconButton({ label, className, children, ...rest }: IconButtonProps) {
+export function IconButton({ label, title, className, children, ...rest }: IconButtonProps) {
   return (
     <button
       {...rest}
       aria-label={label}
-      title={label}
+      title={title ?? label}
       className={cx(
         "inline-flex h-8 w-8 items-center justify-center rounded-btn text-sub",
         "transition-colors hover:bg-hover hover:text-ink disabled:opacity-45",
@@ -554,6 +554,8 @@ export interface MoreMenuItem {
   /** 赤字（削除など）。前に区切り線を入れる。 */
   danger?: boolean;
   disabled?: boolean;
+  /** ツールチップ（押せない理由など）。 */
+  title?: string;
   /** オン/オフの項目（「音声だけ保存」など）。指定すると右に小さなスイッチを出し、menuitemcheckbox になる。 */
   checked?: boolean;
 }
@@ -627,6 +629,7 @@ export function MoreMenu({
                 role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
                 aria-checked={it.checked}
                 disabled={it.disabled}
+                title={it.title}
                 onClick={() => {
                   setOpen(false);
                   it.onSelect();

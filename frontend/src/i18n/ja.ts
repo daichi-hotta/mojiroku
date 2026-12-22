@@ -398,6 +398,8 @@ const ja = {
     runDiarizeDesc: "誰が話したかを後から解析して発話に割り当てます。",
     summaryStale: "内容が古い可能性",
     summaryStaleTitle: "文字起こしまたは話者が更新されました。作り直しをおすすめします。",
+    // 本文を直している間は要約・話者分離を始めない（Issue #320）。
+    finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
     find: {
       open: "文字起こし内を検索",
