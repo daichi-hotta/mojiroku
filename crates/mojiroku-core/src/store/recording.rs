@@ -891,6 +891,44 @@ impl SqliteStore {
         Ok(())
     }
 
+    /// The to-dos not ticked yet in every recording, from the newest version of each template
+    /// only (older versions kept for "Undo" are left out), in one query (Issue #342). Newest
+    /// recording first, then in the order of the minutes. A reader of a DB older than v12
+    /// (no `done_at`) sees every to-do as open.
+    pub fn list_open_action_items(&self) -> Result<Vec<OpenActionItem>> {
+        let conn = self.conn();
+        let open = if column_exists(&conn, "action_items", "done_at")? {
+            "a.done_at IS NULL"
+        } else {
+            "1"
+        };
+        let mut stmt = conn.prepare(&format!(
+            "SELECT r.id, r.title, r.created_at, s.template_id, a.idx, a.text, a.assignee, a.due
+             FROM action_items a
+             JOIN summaries s ON s.id = a.summary_id
+             JOIN recordings r ON r.id = s.recording_id
+             WHERE {open} AND s.id = (
+               SELECT id FROM summaries WHERE recording_id = s.recording_id
+                 AND template_id = s.template_id
+               ORDER BY created_at DESC, id DESC LIMIT 1
+             )
+             ORDER BY r.created_at DESC, r.id DESC, s.created_at ASC, s.id ASC, a.idx ASC"
+        ))?;
+        let rows = stmt.query_map([], |r| {
+            Ok(OpenActionItem {
+                recording_id: r.get(0)?,
+                recording_title: r.get(1)?,
+                recording_created_at: r.get(2)?,
+                template_id: r.get(3)?,
+                index: r.get::<_, i64>(4)? as usize,
+                text: r.get(5)?,
+                assignee: r.get(6)?,
+                due: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// Store the mic-vs-system start offset of a meeting recording (Issue #65). Positive
     /// means the mic track started later. Kept on the row so re-processing produces the
     /// same merge. A missing row is a no-op.

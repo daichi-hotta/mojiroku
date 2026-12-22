@@ -135,6 +135,20 @@ pub struct RecordingRow {
     pub latest_job: Option<JobBrief>,
 }
 
+/// A to-do that is not ticked yet, from the newest version of one template (Issue #342).
+/// `recording_id`, `template_id`, `index` and `text` are what `set_action_item_done` takes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OpenActionItem {
+    pub recording_id: String,
+    pub recording_title: Option<String>,
+    pub recording_created_at: String,
+    pub template_id: String,
+    pub index: usize,
+    pub text: String,
+    pub assignee: Option<String>,
+    pub due: Option<String>,
+}
+
 /// 一覧に出す分だけのジョブ情報。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JobBrief {
@@ -1090,6 +1104,60 @@ mod tests {
             assert_eq!(done_flags(&s), vec![true]);
         }
         let _ = std::fs::remove_file(path);
+    }
+
+    fn open_texts(s: &SqliteStore) -> Vec<(String, String)> {
+        let items = s.list_open_action_items().unwrap();
+        items
+            .into_iter()
+            .map(|a| (a.recording_id, a.text))
+            .collect()
+    }
+
+    fn pair(id: &str, text: &str) -> (String, String) {
+        (id.to_string(), text.to_string())
+    }
+
+    #[test]
+    fn open_action_items_come_from_the_newest_version_of_every_recording() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let newer = Recording {
+            created_at: "2026-06-25T10:00:00Z".into(),
+            ..rec("r2")
+        };
+        for r in [rec("r1"), newer, rec("r3"), rec("r4")] {
+            s.save_recording(&r, &transcript(), &[]).unwrap();
+        }
+        s.save_summary("r1", &summary("minutes", vec![todo("old")]))
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("A"), todo("B")]))
+            .unwrap();
+        s.save_summary("r2", &summary("minutes", vec![todo("C")]))
+            .unwrap();
+        s.save_summary("r3", &summary("minutes", vec![])).unwrap();
+        s.save_summary("r4", &summary("minutes", vec![todo("D")]))
+            .unwrap();
+        s.delete_recording("r4").unwrap();
+        assert_eq!(
+            open_texts(&s),
+            vec![pair("r2", "C"), pair("r1", "A"), pair("r1", "B")]
+        );
+
+        let b = s.list_open_action_items().unwrap().remove(2);
+        assert_eq!((b.template_id.as_str(), b.index), ("minutes", 1));
+        assert_eq!(b.recording_title.as_deref(), Some("テスト録音"));
+        s.set_action_item_done(&b.recording_id, &b.template_id, b.index, &b.text, true)
+            .unwrap();
+        assert_eq!(open_texts(&s), vec![pair("r2", "C"), pair("r1", "A")]);
+
+        s.conn()
+            .execute_batch("ALTER TABLE action_items DROP COLUMN done_at")
+            .unwrap();
+        assert_eq!(
+            open_texts(&s),
+            vec![pair("r2", "C"), pair("r1", "A"), pair("r1", "B")],
+            "a DB without done_at reads every to-do as open"
+        );
     }
 
     #[test]
