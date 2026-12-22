@@ -199,6 +199,21 @@ fn render_transcript(
     s
 }
 
+/// Whether a custom instruction asks for `mm:ss`, ignoring case and full-width forms, so
+/// 「mm：ss」 or 「ｍｍ：ｓｓ」 typed with a Japanese IME and `MM:SS` count too.
+fn asks_for_line_times(prompt: &str) -> bool {
+    let normalized: String = prompt
+        .chars()
+        .map(|c| match c {
+            // Full-width ASCII (U+FF01..U+FF5E) sits 0xFEE0 above its ASCII form.
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            _ => c,
+        })
+        .flat_map(char::to_lowercase)
+        .collect();
+    normalized.contains("mm:ss")
+}
+
 /// instruction + 文字起こし本文 → ユーザープロンプト。
 /// 区切りマーカーもコンテンツ言語に揃える（en はスパイクで検証済みの形式）。
 pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: Lang) -> String {
@@ -209,7 +224,7 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
     let with_times = match template.kind {
         TemplateKind::Minutes => true,
         // A copy of the minutes asks for these times; without them the model invents them.
-        TemplateKind::Custom => template.prompt.contains("mm:ss"),
+        TemplateKind::Custom => asks_for_line_times(&template.prompt),
         _ => false,
     };
     // A user-written instruction must not open or close the transcript itself.
@@ -438,6 +453,21 @@ mod tests {
         assert!(build_prompt(&t, &timed, Lang::Ja).contains("---\n00:00 本文\n"));
         let plain = resolve_template("custom:b", Lang::Ja, &customs).unwrap();
         assert!(build_prompt(&t, &plain, Lang::Ja).contains("---\n本文\n"));
+    }
+
+    #[test]
+    fn mm_ss_check_ignores_case_and_full_width() {
+        for p in [
+            "- mm：ss 要点",
+            "- ｍｍ：ｓｓ 要点",
+            "- MM:SS 要点",
+            "- Ｍｍ:ｓＳ",
+        ] {
+            assert!(asks_for_line_times(p), "{p}");
+        }
+        for p in ["要点", "mm ss", "hh:mm"] {
+            assert!(!asks_for_line_times(p), "{p}");
+        }
     }
 
     #[test]
