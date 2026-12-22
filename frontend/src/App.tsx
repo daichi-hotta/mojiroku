@@ -86,7 +86,7 @@ function App() {
     const target = language === "ja" ? "en" : "ja";
     now.translationTarget = target;
     setTranslationTarget(target);
-    if (translationNow.current.enabled) translationNow.current.start(target);
+    if (translationNow.current.enabled) translationNow.current.start(target, true);
   }, []);
   // 止めて保存が断られて記録に戻ったとき、止める前に翻訳していたなら始め直す。
   // 画面（パネルが開いているか、会議画面を出しているか）に関係なく App が覚えておく。

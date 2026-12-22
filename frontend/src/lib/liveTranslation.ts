@@ -28,7 +28,7 @@ export interface TranslationView {
   skipped: number;
   historyFull: boolean;
 }
-interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; cancelledRequests: Set<number>; unlisten?: () => void }
+interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; cancelledRequests: Set<number>; skip: Set<number>; unlisten?: () => void }
 const emptyView = (): TranslationView => ({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, pending: 0, skipped: 0, historyFull: false });
 
 /** Owned by the app for the whole meeting; callbacks remain activity-scoped. */
@@ -59,9 +59,11 @@ export class LiveTranslationController {
     this.changed({ ...this.view });
   }
 
-  async start(target: TranslationTarget): Promise<void> {
+  /** With `skipFinal` (a language switch, #357), lines already final are not translated again. */
+  async start(target: TranslationTarget, skipFinal = false): Promise<void> {
     if (this.historyFull) return;
     this.stop();
+    const skip = new Set(skipFinal ? (this.source?.lines ?? []).filter((l) => l.committed).map((l) => l.id) : []);
     const generation = this.generation;
     this.view = { ...emptyView(), enabled: true, starting: true };
     this.publish();
@@ -71,9 +73,9 @@ export class LiveTranslationController {
         void this.transport.end(session.epoch).catch(() => {});
         return;
       }
-      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, cancelledRequests: new Set() };
+      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, cancelledRequests: new Set(), skip };
       this.view.starting = false;
-      if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.source.lines);
+      if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.source.lines.filter((l) => !skip.has(l.id)));
       this.activity.queue.restore(this.completed().filter((row) => row.target === target));
       this.publish();
       void this.pump(this.activity);
@@ -90,7 +92,7 @@ export class LiveTranslationController {
     this.source = { sessionId, lines };
     const active = this.activity;
     if (!active || active.session.session_id !== sessionId) return;
-    active.queue.update(lines);
+    active.queue.update(lines.filter((l) => !active.skip.has(l.id)));
     const request = active.queue.inFlight();
     if (request && !active.queue.isCurrent(request) && !active.cancelledRequests.has(request.requestId)) {
       active.cancelledRequests.add(request.requestId);

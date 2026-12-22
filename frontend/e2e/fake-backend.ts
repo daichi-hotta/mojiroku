@@ -313,7 +313,9 @@ export function createHandlers(): Record<string, Handler> {
       db.meetingLanguage = a.language as string;
       return null;
     },
-    meeting_language: () => db.meetingLanguage,
+    // `?sttchanged=1`: English was saved in Settings while the meeting screen was closed, without
+    // the Settings screen telling App, so only the open-time read can show it (#357).
+    meeting_language: () => (db.meetingLanguage && urlFlag("sttchanged") ? "en" : db.meetingLanguage),
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
     stop_meeting_recording: (a) => {
@@ -554,10 +556,12 @@ export function createHandlers(): Record<string, Handler> {
       const terms = (a.settings as Settings).dictionary ?? [];
       if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
         throw "error.settings.dictionary_too_long";
+      const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
-      // As in Rust, a transcription language saved during a meeting also changes the meeting (#357).
+      // As in Rust, only a changed transcription language saved during a meeting also changes the
+      // meeting (ADR-0061); saving another setting keeps the language the switch chose (#357).
       const stt = db.settings.transcribe_language;
-      if (db.meetingLanguage && (stt === "ja" || stt === "en")) db.meetingLanguage = stt;
+      if (db.meetingLanguage && stt !== before && (stt === "ja" || stt === "en")) db.meetingLanguage = stt;
       return null;
     },
     set_secret: (a) => {

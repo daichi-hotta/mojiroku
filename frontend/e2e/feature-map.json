@@ -26,6 +26,12 @@
       ]
     },
     {
+      "id": "meeting-language-changed",
+      "view": "meeting",
+      "url": "/?sttja=1&sttchanged=1",
+      "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }]
+    },
+    {
       "id": "meeting-translation-ready",
       "view": "meeting",
       "url": "/?translation=1",
@@ -516,6 +522,17 @@
       "expect": [
         "main >> header >> role=radio[name=\"English\"][checked=true]"
       ]
+    },
+    {
+      "id": "meeting.language-on-open",
+      "screen": "meeting-language-changed",
+      "action": "The language switch shows the language Rust reports after leaving for History and coming back",
+      "steps": [
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "role=navigation >> role=button[name=/^Meeting in progress/]" }
+      ],
+      "commands": ["meeting_language"],
+      "expect": ["main >> header >> role=radio[name=\"English\"][checked=true]"]
     },
     {
       "id": "sidebar.back-to-meeting",

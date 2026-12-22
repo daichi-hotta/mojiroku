@@ -92,6 +92,23 @@ describe("live translation lifecycle", () => {
     expect(x.view().rows).toEqual([]);
   });
 
+  it("does not translate lines final at a language switch again into the new target", async () => {
+    const x = setup();
+    x.controller.update("meeting-a", [{ id: 1, text: "old line", committed: true }, { id: 2, text: "open line", committed: false }]);
+    await x.controller.start("ja"); await flush();
+    x.complete(0, "old translation"); await flush();
+    x.transport.begin = async () => session(2);
+    await x.controller.start("en", true); await flush();
+    const english = () => x.calls.filter((c) => c.epoch === 2).map((c) => c.text);
+    expect(english()).toEqual(["open line"]);
+    x.complete(x.calls.length - 1, "open translation"); await flush();
+    x.controller.update("meeting-a", [{ id: 1, text: "old line", committed: true }, { id: 2, text: "open line", committed: true }, { id: 3, text: "new line", committed: false }]);
+    await flush();
+    expect(english()).toEqual(["open line", "new line"]);
+    expect(x.view().rows.find((r) => r.sourceId === 1)).toMatchObject({ target: "ja", translation: "old translation" });
+    expect(x.view().rows.filter((r) => r.sourceId === 1)).toHaveLength(1);
+  });
+
   it("reuses saved captions when translation is turned back on", async () => {
     const x = setup();
     x.controller.update("meeting-a", [line()]);
