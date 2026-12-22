@@ -307,8 +307,12 @@ async fn summarize_until_saved(
     // 要約の出力言語（テンプレ instruction・プロンプトのマーカー・sidecar/BYOK の
     // システムプロンプトに反映）。未設定の旧 settings.json は ja。
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
+    // Resolved once, before any download or provider call, so a template edited meanwhile
+    // cannot mix two texts and an unknown id never becomes the minutes (Issue #318).
+    let template =
+        mojiroku_core::summarize::load_template(&resolve_app_data_dir(&app)?, &template_id, lang)
+            .map_err(core_err)?;
     if cfg.engine == "cloud" {
-        let template = mojiroku_core::summarize::template_by_id(&template_id, lang);
         let mut summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
@@ -350,13 +354,12 @@ async fn summarize_until_saved(
     // The explicit switch from Settings; empty = automatic. Owned because the closure moves.
     let requested = cfg.requested_local_summary_model().map(str::to_owned);
     let app_dl = app.clone();
-    let template_id2 = template_id.clone();
+    let template2 = template.clone();
     let recording_id2 = recording_id.clone();
     let (model_path, prompt) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(std::path::PathBuf, String), String> {
             let _reserved = download_reservation;
-            let template = mojiroku_core::summarize::template_by_id(&template_id2, lang);
-            let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
+            let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template2, lang);
             // The PR harness prefetches and verifies this fixture. Keep the real
             // template, sidecar, SQLite write and live-worker handoff under test.
             #[cfg(feature = "ci-small-summary")]
@@ -411,10 +414,7 @@ async fn summarize_until_saved(
     let stdout = run_local_llm(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
     let content = mojiroku_core::summarize::tidy_local_output(&stdout);
     // The minutes' to-dos also become action items (Issue #222).
-    let mut summary = mojiroku_core::summarize::finish_summary(
-        &mojiroku_core::summarize::template_by_id(&template_id, lang),
-        content,
-    );
+    let mut summary = mojiroku_core::summarize::finish_summary(&template, content);
     // 同一 recording に要約を追加保存（同期メソッドで .await を跨がない）。
     not_cancelled()?;
     let (summary_id, stale) = store

@@ -105,6 +105,19 @@ pub fn resolve_template(
         })
 }
 
+/// The template a summary of `id` uses (Issue #318). A built-in id never reads
+/// `summary_templates.json`, so a broken file does not stop the minutes. For any other id a
+/// broken file is `error.template.unreadable` and an id that is not stored is
+/// `error.template.not_found`.
+pub fn load_template(data_dir: &std::path::Path, id: &str, lang: Lang) -> Result<SummaryTemplate> {
+    if let Some(t) = resolve_template(id, lang, &[]) {
+        return Ok(t);
+    }
+    let customs = custom::load(data_dir)?;
+    resolve_template(id, lang, &customs)
+        .ok_or_else(|| crate::error::CoreError::Db("error.template.not_found".into()))
+}
+
 /// Transcript markers of both languages. A custom prompt may not contain them as lines.
 const TRANSCRIPT_MARKERS: [&str; 4] = [
     "--- 文字起こし ---",
@@ -149,8 +162,9 @@ pub fn transcript_with_speaker_names(
     render_transcript(transcript, lang, false, speakers)
 }
 
-/// `with_times` puts each line's start time (`mm:ss`, [`format_clock`]) in front of it. Only the
+/// `with_times` puts each line's start time (`mm:ss`, [`format_clock`]) in front of it. The
 /// minutes use it: their 話の流れ items start with the time of the line where a topic begins.
+/// So does a custom template whose instruction asks for `mm:ss`, such as a copy of the minutes.
 fn render_transcript(
     transcript: &Transcript,
     lang: Lang,
@@ -185,6 +199,21 @@ fn render_transcript(
     s
 }
 
+/// Whether a custom instruction asks for `mm:ss`, ignoring case and full-width forms, so
+/// 「mm：ss」 or 「ｍｍ：ｓｓ」 typed with a Japanese IME and `MM:SS` count too.
+fn asks_for_line_times(prompt: &str) -> bool {
+    let normalized: String = prompt
+        .chars()
+        .map(|c| match c {
+            // Full-width ASCII (U+FF01..U+FF5E) sits 0xFEE0 above its ASCII form.
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            _ => c,
+        })
+        .flat_map(char::to_lowercase)
+        .collect();
+    normalized.contains("mm:ss")
+}
+
 /// instruction + 文字起こし本文 → ユーザープロンプト。
 /// 区切りマーカーもコンテンツ言語に揃える（en はスパイクで検証済みの形式）。
 pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: Lang) -> String {
@@ -192,7 +221,12 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
         Lang::Ja => ("--- 文字起こし ---", "--- ここまで ---"),
         Lang::En => ("--- Transcript ---", "--- End ---"),
     };
-    let with_times = template.kind == TemplateKind::Minutes;
+    let with_times = match template.kind {
+        TemplateKind::Minutes => true,
+        // A copy of the minutes asks for these times; without them the model invents them.
+        TemplateKind::Custom => asks_for_line_times(&template.prompt),
+        _ => false,
+    };
     // A user-written instruction must not open or close the transcript itself.
     let instruction = if template.kind == TemplateKind::Custom {
         strip_transcript_markers(&template.prompt)
@@ -403,6 +437,81 @@ mod tests {
         }
         assert_eq!(p.matches("--- 文字起こし ---").count(), 1);
         assert_eq!(p.matches("--- ここまで ---").count(), 1);
+    }
+
+    #[test]
+    fn custom_prompt_asking_for_mm_ss_gets_line_times() {
+        let t = Transcript {
+            language: None,
+            segments: vec![seg("本文", None)],
+        };
+        let customs = [
+            custom("custom:a", "話題ごとに「- mm:ss 要点」"),
+            custom("custom:b", "要点"),
+        ];
+        let timed = resolve_template("custom:a", Lang::Ja, &customs).unwrap();
+        assert!(build_prompt(&t, &timed, Lang::Ja).contains("---\n00:00 本文\n"));
+        let plain = resolve_template("custom:b", Lang::Ja, &customs).unwrap();
+        assert!(build_prompt(&t, &plain, Lang::Ja).contains("---\n本文\n"));
+    }
+
+    #[test]
+    fn mm_ss_check_ignores_case_and_full_width() {
+        for p in [
+            "- mm：ss 要点",
+            "- ｍｍ：ｓｓ 要点",
+            "- MM:SS 要点",
+            "- Ｍｍ:ｓＳ",
+        ] {
+            assert!(asks_for_line_times(p), "{p}");
+        }
+        for p in ["要点", "mm ss", "hh:mm"] {
+            assert!(!asks_for_line_times(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn copy_of_minutes_gets_the_minutes_transcript_text() {
+        let t = Transcript {
+            language: None,
+            segments: vec![seg("body", Some("S1")), seg("next", None)],
+        };
+        for lang in [Lang::Ja, Lang::En] {
+            let minutes = template_by_id("minutes", lang);
+            let customs = [custom("custom:copy", &minutes.prompt)];
+            let copy = resolve_template("custom:copy", lang, &customs).unwrap();
+            assert_eq!(copy.kind, TemplateKind::Custom);
+            assert_eq!(
+                build_prompt(&t, &copy, lang),
+                build_prompt(&t, &minutes, lang)
+            );
+        }
+    }
+
+    #[test]
+    fn load_template_reads_customs_only_for_non_builtin_ids() {
+        let dir = std::env::temp_dir().join(format!("mj-load-template-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let err = |r: Result<SummaryTemplate>| r.unwrap_err().to_string();
+
+        let builtin = load_template(&dir, "minutes", Lang::Ja).unwrap();
+        assert_eq!(builtin.kind, TemplateKind::Minutes);
+        let saved = custom::add(&dir, "1on1", "要点だけ").unwrap();
+        let c = load_template(&dir, &saved.id, Lang::En).unwrap();
+        assert_eq!(
+            (c.kind, c.id.as_str()),
+            (TemplateKind::Custom, saved.id.as_str())
+        );
+        custom::delete(&dir, &saved.id).unwrap();
+        assert!(err(load_template(&dir, &saved.id, Lang::Ja)).contains("error.template.not_found"));
+        assert!(err(load_template(&dir, "unknown", Lang::Ja)).contains("error.template.not_found"));
+
+        std::fs::write(dir.join(custom::FILE), "{broken").unwrap();
+        let builtin = load_template(&dir, "summary", Lang::Ja).unwrap();
+        assert_eq!(builtin.kind, TemplateKind::Summary);
+        let broken = err(load_template(&dir, "custom:x", Lang::Ja));
+        assert!(broken.contains("error.template.unreadable"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
