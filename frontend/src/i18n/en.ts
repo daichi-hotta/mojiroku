@@ -526,6 +526,8 @@ const en: Dict = {
       working: "Updating the settings…",
       notInstalled: "Claude Desktop was not found. Install it, open it once, then come back here.",
       otherCommand: "Points to a different mojiroku-mcp",
+      temporary:
+        "mojiroku is running from the disk image or a temporary folder. Move mojiroku to the Applications folder and open it from there.",
       connectedToast: "Added to Claude Desktop. Restart Claude Desktop to use it",
       connectFailed: (e: string) => `Failed to add to Claude Desktop: ${e}`,
       disconnectedToast: "Removed from Claude Desktop. Restart Claude Desktop to apply",

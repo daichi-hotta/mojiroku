@@ -527,6 +527,8 @@ const ja = {
       working: "設定を書き換えています…",
       notInstalled: "Claude Desktop が見つかりません。入れて一度起動してから、もう一度開いてください。",
       otherCommand: "別の mojiroku-mcp を指しています",
+      temporary:
+        "mojiroku をディスクイメージか一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください。",
       connectedToast: "Claude Desktop に登録しました。Claude Desktop を再起動すると使えます",
       connectFailed: (e: string) => `Claude Desktop への登録に失敗: ${e}`,
       disconnectedToast: "Claude Desktop から外しました。Claude Desktop を再起動すると反映されます",

@@ -259,6 +259,8 @@ export interface ClaudeMcpStatus {
   desktop: ClaudeDesktopStatus;
   /** 同梱の mojiroku-mcp の絶対パス（Claude Code 用コマンドに使う）。 */
   command: string;
+  /** .dmg や一時フォルダから開いていて、command があとで消える（Issue #284）。登録はできない。 */
+  temporary: boolean;
 }
 
 export interface NotionPage {

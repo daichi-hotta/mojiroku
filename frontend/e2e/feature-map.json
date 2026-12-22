@@ -195,6 +195,19 @@
       ]
     },
     {
+      "id": "integrations-temporary",
+      "view": "settings",
+      "url": "/?temporary=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "view": "settings",
       "open": [
@@ -1770,6 +1783,22 @@
       ],
       "expect": [
         "text=Added to Claude Desktop"
+      ]
+    },
+    {
+      "id": "integrations.claude-temporary-location",
+      "screen": "integrations-temporary",
+      "action": "See that Claude cannot be connected while mojiroku runs from the disk image",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Move mojiroku to the Applications folder"
+      ],
+      "absent": [
+        "role=button[name=\"Connect Claude Desktop\"]",
+        "role=button[name=\"Copy the Claude Code command\"]"
       ]
     },
     {
