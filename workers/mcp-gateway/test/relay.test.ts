@@ -78,8 +78,8 @@ test('an answer that is too large is named', async () => {
   mac.close();
 });
 
-test('a long transcript (15 MB) comes through whole', async () => {
-  const text = 'あ'.repeat(5 * 1024 * 1024);
+test('the largest answer a Mac sends (4 MiB) comes through whole', async () => {
+  const text = 'あ'.repeat((4 * 1024 * 1024) / 3);
   const mac = await FakeMac.connect(gateway, () => reply({ text }));
   const json = (await (await gateway.callMcp(token, call)).json()) as any;
   assert.ok(json.text === text);

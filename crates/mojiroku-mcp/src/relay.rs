@@ -42,8 +42,9 @@ const ADDRESS_TIMEOUT: Duration = Duration::from_secs(4);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Nothing is read or pinged during a send, so it must end before the gateway's 90 s are over.
 const SEND_TIMEOUT: Duration = Duration::from_secs(45);
-/// Cloudflare takes messages of up to 32 MiB. JSON escaping can grow a body, so leave room.
-const MAX_BODY_BYTES: usize = 15 * 1024 * 1024;
+/// Has to get through within `SEND_TIMEOUT`, or claude.ai is told that the Mac is offline: 4 MiB need
+/// about 0.75 Mbit/s. An hour's transcript is well under 1 MiB.
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -121,32 +122,36 @@ impl RelayResponse {
 pub async fn run(router: Router, config: RelayConfig) -> std::convert::Infallible {
     // An error means another provider is already installed, which is just as good.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let mut backoff = Backoff::default();
+    let mut reconnect = Reconnect::new();
     let mut last_error = String::new();
     loop {
-        match connect(&config).await {
+        let wait = match connect(&config).await {
             Ok(socket) => {
                 last_error.clear();
                 tracing::info!("connected to the relay as {}", config.device_id);
                 let connected = Instant::now();
                 let end = serve(socket, &router).await;
-                tracing::info!("the relay connection ended: {end}");
-                if connected.elapsed() >= Backoff::MAX {
-                    backoff = Backoff::default();
+                let wait = reconnect.after(&end, connected.elapsed());
+                if end == End::Replaced {
+                    tracing::warn!(
+                        "the relay connection ended: {end}; stop one of them. Trying again in {} min",
+                        wait.as_secs() / 60
+                    );
+                } else {
+                    tracing::info!("the relay connection ended: {end}");
                 }
-                if matches!(end, End::Replaced) {
-                    // Do not fight the other connection for the same device ID.
-                    tokio::time::sleep(Backoff::MAX).await;
+                wait
+            }
+            Err(e) => {
+                // An offline Mac retries every minute, so log a reason only when it changes.
+                if e != last_error {
+                    tracing::warn!("cannot connect to the relay: {e}; retrying");
+                    last_error = e;
                 }
+                reconnect.after_failure()
             }
-            // An offline Mac retries every minute, so log a reason only when it changes.
-            Err(e) if e != last_error => {
-                tracing::warn!("cannot connect to the relay: {e}; retrying");
-                last_error = e;
-            }
-            Err(_) => {}
-        }
-        tokio::time::sleep(backoff.next()).await;
+        };
+        tokio::time::sleep(wait).await;
     }
 }
 
@@ -331,19 +336,68 @@ async fn answer(router: Router, request: RelayRequest) -> RelayResponse {
     }
 }
 
-/// 1 s, 2 s, 4 s … up to a minute, each spread by up to a quarter so that many Macs do not return at
-/// the same moment after the relay restarts.
-#[derive(Default)]
+/// How long to stay away after a connection ended or could not be made.
+struct Reconnect {
+    retry: Backoff,
+    conflict: Backoff,
+}
+
+impl Reconnect {
+    const RETRY_MAX: Duration = Duration::from_secs(60);
+    const CONFLICT_MAX: Duration = Duration::from_secs(60 * 60);
+
+    fn new() -> Self {
+        Self {
+            retry: Backoff::new(Duration::from_secs(1), Self::RETRY_MAX),
+            conflict: Backoff::new(Duration::from_secs(60), Self::CONFLICT_MAX),
+        }
+    }
+
+    fn after_failure(&mut self) -> Duration {
+        self.retry.next()
+    }
+
+    fn after(&mut self, end: &End, lasted: Duration) -> Duration {
+        if lasted >= Self::RETRY_MAX {
+            self.retry.reset();
+        }
+        // Two processes with one device ID replace each other, and each swap fails the calls in
+        // flight. Both back off, so the swaps become rare. Longer than the other one's longest
+        // wait means that it is gone.
+        if lasted >= 2 * Self::CONFLICT_MAX {
+            self.conflict.reset();
+        }
+        match end {
+            End::Replaced => self.conflict.next(),
+            _ => self.retry.next(),
+        }
+    }
+}
+
+/// Doubles from `first` up to `max`. Each wait is spread by up to a quarter, so that many Macs do not
+/// return at the same moment after the relay restarts.
 struct Backoff {
-    failures: u32,
+    first: Duration,
+    max: Duration,
+    used: u32,
 }
 
 impl Backoff {
-    const MAX: Duration = Duration::from_secs(60);
+    fn new(first: Duration, max: Duration) -> Self {
+        Self {
+            first,
+            max,
+            used: 0,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.used = 0;
+    }
 
     fn next(&mut self) -> Duration {
-        let base = Duration::from_secs(1 << self.failures.min(6)).min(Self::MAX);
-        self.failures += 1;
+        let base = (self.first * (1 << self.used.min(10))).min(self.max);
+        self.used += 1;
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
@@ -449,17 +503,47 @@ mod tests {
         assert_eq!(end, End::Closed);
     }
 
+    #[tokio::test]
+    async fn an_answer_over_the_limit_is_named() {
+        let router = Router::new().route(
+            "/mcp",
+            axum::routing::post(|| async { "x".repeat(MAX_BODY_BYTES + 1) }),
+        );
+        let Message::Text(text) = request() else {
+            unreachable!()
+        };
+        let response = answer(router, serde_json::from_str(&text).unwrap()).await;
+        assert_eq!(response.status, 413);
+        assert!(response.body.is_empty());
+    }
+
+    fn assert_wait(wait: Duration, base_secs: u64) {
+        let base = Duration::from_secs(base_secs);
+        assert!(wait >= base && wait <= base.mul_f64(1.25), "{wait:?}");
+    }
+
     #[test]
-    fn backoff_grows_to_a_minute_and_stays_there() {
-        let mut backoff = Backoff::default();
-        let waits: Vec<Duration> = (0..40).map(|_| backoff.next()).collect();
-        assert!(waits[0] < Duration::from_secs(2));
-        for (i, wait) in waits.iter().enumerate() {
-            let base = Duration::from_secs(1 << i.min(6)).min(Backoff::MAX);
-            assert!(
-                *wait >= base && *wait <= base.mul_f64(1.25),
-                "{i}: {wait:?}"
-            );
+    fn failures_back_off_to_a_minute_and_stay_there() {
+        let mut reconnect = Reconnect::new();
+        for base in [1, 2, 4, 8, 16, 32, 60, 60, 60, 60, 60, 60, 60, 60] {
+            assert_wait(reconnect.after_failure(), base);
         }
+        // A connection that lasted starts over.
+        assert_wait(reconnect.after(&End::NoPong, Duration::from_secs(600)), 1);
+    }
+
+    #[test]
+    fn processes_that_replace_each_other_swap_less_and_less() {
+        let mut reconnect = Reconnect::new();
+        let mut lasted = Duration::ZERO;
+        for minutes in [1, 2, 4, 8, 16, 32, 60, 60, 60] {
+            let wait = reconnect.after(&End::Replaced, lasted);
+            assert_wait(wait, minutes * 60);
+            // The other process waits as long before it takes the connection back.
+            lasted = wait;
+        }
+        // The other process is gone.
+        let long = Duration::from_secs(24 * 60 * 60);
+        assert_wait(reconnect.after(&End::Replaced, long), 60);
     }
 }
