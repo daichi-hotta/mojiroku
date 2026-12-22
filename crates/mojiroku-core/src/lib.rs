@@ -38,6 +38,9 @@ pub struct TranscriptionOptions<'a> {
     pub decoding: stt::DecodingStrategy,
     /// Names and jargon Whisper sees before every audio window (ADR-0059).
     pub terms: &'a [String],
+    /// Language switches in system-track time, or in mic-track time when there is no system track.
+    /// When present they replace `language` (#355).
+    pub language_switches: &'a [LanguageSwitch],
 }
 
 impl Default for TranscriptionOptions<'_> {
@@ -47,8 +50,20 @@ impl Default for TranscriptionOptions<'_> {
             model: models::select_whisper_model(None),
             decoding: stt::FILE_DECODING,
             terms: &[],
+            language_switches: &[],
         }
     }
+}
+
+/// The switches in mic-track time: `mic_offset_ms` earlier, never below 0.
+fn mic_language_switches(switches: &[LanguageSwitch], mic_offset_ms: i64) -> Vec<LanguageSwitch> {
+    let mut mic = switches.to_vec();
+    for switch in &mut mic {
+        switch.at_ms = switch
+            .at_ms
+            .saturating_add_signed(mic_offset_ms.saturating_neg());
+    }
+    mic
 }
 
 /// クロスクレート経路の実証用。
@@ -119,7 +134,9 @@ fn transcribe_pcm(
         None,
     )
     .ok();
-    let engine = stt::WhisperStt::load(model_path, vad_path)?.with_terms(options.terms);
+    let engine = stt::WhisperStt::load(model_path, vad_path)?
+        .with_terms(options.terms)
+        .with_language_switches(options.language_switches);
     engine.transcribe_with_decoding(pcm, options.language, options.decoding, on_pct)
 }
 
@@ -368,7 +385,12 @@ pub fn transcribe_meeting_dual_track_with_options(
     // 自分（マイク）: STT のみ。
     // mic 側は %を抑止（会議は system STT/diarization/mic STT/merge と多段。mic の 0→100 だけ
     //    出すと全体進捗と誤読される。会議は経過時間で示す・emit_pct=false）。
-    let mut mic = transcribe_file_impl(mic_path, models_dir, options, on_progress, false)?;
+    let mic_switches = mic_language_switches(options.language_switches, mic_offset_ms);
+    let mic_options = TranscriptionOptions {
+        language_switches: &mic_switches,
+        ..options
+    };
+    let mut mic = transcribe_file_impl(mic_path, models_dir, mic_options, on_progress, false)?;
     cancel::check()?;
     // Remote voices leaking into the mic (speakers instead of headphones) come back as faint
     // duplicate or invented mic text; drop those segments before merging (ADR-0050).
@@ -424,5 +446,18 @@ mod tests {
     #[test]
     fn health_reports_ok() {
         assert!(health().contains("ok"));
+    }
+
+    #[test]
+    fn mic_switches_move_earlier_by_the_offset_but_not_below_zero() {
+        let sw = |at_ms| LanguageSwitch {
+            at_ms,
+            language: "en".into(),
+        };
+        let at = |list: Vec<LanguageSwitch>| list.iter().map(|s| s.at_ms).collect::<Vec<_>>();
+        let list = [sw(0), sw(300), sw(61_200)];
+        assert_eq!(at(mic_language_switches(&list, 640)), [0, 0, 60_560]);
+        assert_eq!(at(mic_language_switches(&list, -25)), [25, 325, 61_225]);
+        assert_eq!(at(mic_language_switches(&list, 0)), [0, 300, 61_200]);
     }
 }

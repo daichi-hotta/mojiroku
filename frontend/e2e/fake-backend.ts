@@ -248,14 +248,23 @@ export function createHandlers(): Record<string, Handler> {
       return model.bytes;
     },
     // Summary templates (Issue #315). Saving the name "Unsaveable" fails.
-    list_summary_templates: () => ({
-      builtin: [
-        { id: "minutes", name: "Minutes", kind: "minutes", prompt: "Write the minutes." },
-        { id: "summary", name: "Summary", kind: "summary", prompt: "Summarise the meeting." },
-        { id: "action_items", name: "Action items", kind: "action_items", prompt: "List the to-dos." },
-      ],
-      custom: templates,
-    }),
+    // Like the core, the built-in names follow the app language (Issue #359).
+    list_summary_templates: () => {
+      const ja = db.settings.language === "ja";
+      return {
+        builtin: [
+          { id: "minutes", name: ja ? "議事録" : "Minutes", kind: "minutes", prompt: "Write the minutes." },
+          { id: "summary", name: ja ? "要約" : "Summary", kind: "summary", prompt: "Summarise the meeting." },
+          {
+            id: "action_items",
+            name: ja ? "アクションアイテム" : "Action items",
+            kind: "action_items",
+            prompt: "List the to-dos.",
+          },
+        ],
+        custom: templates,
+      };
+    },
     add_summary_template: ({ name, prompt }) => {
       if (name === "Unsaveable") throw "error.template.save_failed: fake";
       const saved = { id: `tpl-${++templateSeq}`, name: String(name), prompt: String(prompt) };

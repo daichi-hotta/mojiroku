@@ -2923,6 +2923,17 @@
       ]
     },
     {
+      "id": "settings.app-language-templates",
+      "screen": "settings",
+      "action": "After switching the app language, AI models shows the built-in templates in the new language",
+      "steps": [
+        { "select": "role=combobox[name=\"App language\"]", "value": "ja" },
+        { "click": "main >> role=button[name=\"AIモデル\"]" }
+      ],
+      "commands": ["set_settings", "list_summary_templates"],
+      "expect": ["role=button[name=\"複製 議事録\"]"]
+    },
+    {
       "id": "settings.transcription-language",
       "screen": "settings",
       "action": "Choose the transcription language",
