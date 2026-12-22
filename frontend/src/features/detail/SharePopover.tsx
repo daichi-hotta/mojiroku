@@ -28,7 +28,7 @@ import { printMeetingPdf } from "@/lib/print";
 import { findSummary } from "@/lib/templates";
 import { useApp, type ToastKind } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
-import { NOTION_TOKEN_KEY, SLACK_WEBHOOK_KEY, type RecordingDetail } from "@/lib/types";
+import { NOTION_TOKEN_KEY, SLACK_WEBHOOK_KEY, type CustomTemplate, type RecordingDetail } from "@/lib/types";
 import { cx } from "@/lib/cx";
 import { Popover, DropdownCaret } from "@/components/ui";
 import {
@@ -106,10 +106,13 @@ export function SharePopover({
   detail,
   disabled = false,
   textless = false,
+  customTemplates,
 }: {
   detail: RecordingDetail;
   disabled?: boolean;
   textless?: boolean;
+  /** 詳細画面が読んだ自分のテンプレート一覧（見出しに今の名前を使う。null = 読めなかった）。 */
+  customTemplates?: CustomTemplate[] | null;
 }) {
   const { toast, navigate } = useApp();
   const { t, lang } = useI18n();
@@ -355,12 +358,12 @@ export function SharePopover({
                 <Row
                   label={t.detail.share.fmtMarkdown}
                   hint=".md"
-                  onClick={() => doExport(close, obsidianMarkdown(detail, lang), "md", t.detail.share.fmtMarkdown)}
+                  onClick={() => doExport(close, obsidianMarkdown(detail, lang, customTemplates), "md", t.detail.share.fmtMarkdown)}
                 />
                 <Row
                   label={t.detail.share.fmtText}
                   hint=".txt"
-                  onClick={() => doExport(close, notesPlain(detail, lang), "txt", t.detail.share.fmtText)}
+                  onClick={() => doExport(close, notesPlain(detail, lang, customTemplates), "txt", t.detail.share.fmtText)}
                 />
                 <Row
                   label={t.detail.share.fmtSrt}
@@ -372,7 +375,7 @@ export function SharePopover({
                   sub={t.detail.share.pdfHint}
                   onClick={() => {
                     try {
-                      printMeetingPdf(detail, lang);
+                      printMeetingPdf(detail, lang, customTemplates);
                     } catch (e) {
                       toast(t.detail.share.pdfFailed(translateError(e, t)), "error");
                     }

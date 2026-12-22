@@ -15,7 +15,13 @@
 // ⚠️ 直接ファイル保存ではなく **OS の印刷パネル経由**（macOS は「PDF として保存」）。UI で開示する。
 import { dicts } from "@/i18n";
 import { exportBaseName } from "./share";
-import { speakerName, speakingSpeakerNames, type Lang, type RecordingDetail } from "./types";
+import {
+  speakerName,
+  speakingSpeakerNames,
+  type CustomTemplate,
+  type Lang,
+  type RecordingDetail,
+} from "./types";
 import { templateLabel } from "./templates";
 
 const PRINT_ROOT_ID = "mojiroku-print-root";
@@ -168,7 +174,11 @@ ${root} .transcript { margin-top: 6pt; }
  * 会議（タイトル + メタ + 全要約 + 文字起こし）の HTML 本文フラグメントを作る純関数。
  * 全テキストをエスケープし、要約 Markdown は HTML 化する。アプリ内印刷ノードにも standalone 文書にも使う。
  */
-export function meetingPrintBody(detail: RecordingDetail, lang: Lang): string {
+export function meetingPrintBody(
+  detail: RecordingDetail,
+  lang: Lang,
+  custom?: CustomTemplate[] | null,
+): string {
   const { format: f, output: o } = dicts[lang];
   const r = detail.recording;
   const title = esc(r.title?.trim() || o.fallbackTitle);
@@ -179,7 +189,7 @@ export function meetingPrintBody(detail: RecordingDetail, lang: Lang): string {
 
   const summaries = detail.summaries
     .map((s) => {
-      const label = templateLabel(s.template_id, lang);
+      const label = templateLabel(s.template_id, lang, custom);
       return `<section class="sum"><h2>${esc(label)}</h2>${mdToHtml(
         stripRedundantTitle(s.content, label),
       )}</section>`;
@@ -238,7 +248,7 @@ let printing = false;
  * OS の印刷パネルが開き、ユーザーが「PDF として保存」を選ぶ。afterprint かタイムアウトで撤去。
  * ユーザー操作起点で呼ぶ。
  */
-export function printMeetingPdf(detail: RecordingDetail, lang: Lang): void {
+export function printMeetingPdf(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): void {
   if (printing) return; // 印刷準備中の再入を無視
   printing = true;
   const prevTitle = document.title;
@@ -257,7 +267,7 @@ export function printMeetingPdf(detail: RecordingDetail, lang: Lang): void {
 
     const root = document.createElement("div");
     root.id = PRINT_ROOT_ID;
-    root.innerHTML = meetingPrintBody(detail, lang);
+    root.innerHTML = meetingPrintBody(detail, lang, custom);
 
     document.head.appendChild(style);
     document.body.appendChild(root);

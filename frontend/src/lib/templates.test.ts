@@ -23,6 +23,19 @@ describe("templateLabel", () => {
     expect(templateLabel("unknown", "en")).toBe("Notes");
   });
 
+  // ⚠️ Rust 側 template_label_uses_custom_names と同じ結果（Issue #329）。
+  it("自分のテンプレートは今の名前、消したものは「カスタム」/ \"Custom\"", () => {
+    const custom = [{ id: "custom:a", name: "1on1" }];
+    expect(templateLabel("custom:a", "ja", custom)).toBe("1on1");
+    expect(templateLabel("custom:a", "en", custom)).toBe("1on1");
+    expect(templateLabel("custom:gone", "ja", custom)).toBe("カスタム");
+    expect(templateLabel("custom:gone", "en", custom)).toBe("Custom");
+    expect(templateLabel("custom:a", "ja", null)).toBe("カスタム");
+    expect(templateLabel("other:a", "ja", custom)).toBe("メモ");
+    expect(templateLabel("other:a", "en", custom)).toBe("Notes");
+    expect(templateLabel("minutes", "ja", custom)).toBe("議事録");
+  });
+
   it("minutes は『議事録』（DetailView の UI ラベル『AI議事録』とは別物）", () => {
     expect(templateLabel("minutes", "ja")).toBe("議事録");
   });

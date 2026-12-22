@@ -13,6 +13,7 @@ use crate::error::{CoreError, Result};
 use crate::lang::Lang;
 use crate::store::RecordingDetail;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 /// Incoming Webhook URL の必須プレフィックス（誤 URL で任意ホストへ要約を流さないため検証する）。
 const WEBHOOK_PREFIX: &str = "https://hooks.slack.com/services/";
@@ -31,6 +32,8 @@ pub struct SlackExporter {
     pub webhook_url: String,
     /// ラベル・既定タイトルのコンテンツ言語（エクスポート実行時のアプリ設定に追従）。
     pub lang: Lang,
+    /// 自分のテンプレートの id → 今の名前（要約の見出し用）。読めなければ空でよい（「カスタム」になる）。
+    pub template_names: HashMap<String, String>,
 }
 
 impl SlackExporter {
@@ -43,7 +46,7 @@ impl SlackExporter {
             ));
         }
         let title = meeting_title(detail.recording.title.as_deref(), self.lang);
-        let blocks = build_blocks(detail, title, self.lang);
+        let blocks = build_blocks(detail, title, self.lang, &self.template_names);
         let fallback = fallback_text(title);
 
         let agent = ureq::AgentBuilder::new()
@@ -120,12 +123,19 @@ fn fallback_text(title: &str) -> String {
 }
 
 /// 要約だけを Slack ブロックへ組む（header + 各要約の *ラベル* + 本文 section）。
-fn build_blocks(detail: &RecordingDetail, title: &str, lang: Lang) -> Vec<Value> {
+/// 自分のテンプレートの名前は会議タイトルと同じくエスケープし、`*` は全角にして太字を閉じさせない。
+fn build_blocks(
+    detail: &RecordingDetail,
+    title: &str,
+    lang: Lang,
+    template_names: &HashMap<String, String>,
+) -> Vec<Value> {
     let mut blocks: Vec<Value> = vec![header_block(title)];
     for s in &detail.summaries {
+        let label = template_label(&s.template_id, lang, template_names);
         blocks.push(section_block(&format!(
             "*{}*",
-            template_label(&s.template_id, lang)
+            escape_mrkdwn(label).replace('*', "＊")
         )));
         let mrkdwn = md_to_mrkdwn(&s.content);
         for chunk in chunk_chars(&mrkdwn, SECTION_TEXT_LIMIT) {
@@ -308,7 +318,7 @@ mod tests {
             action_items: vec![],
             stale: false,
         }]);
-        let blocks = build_blocks(&detail, "会議X", Lang::Ja);
+        let blocks = build_blocks(&detail, "会議X", Lang::Ja, &HashMap::new());
         // header + *議事録* + 本文 = 3 ブロック
         assert_eq!(blocks.len(), 3);
         assert_eq!(blocks[0]["type"], "header");
@@ -327,8 +337,25 @@ mod tests {
             action_items: vec![],
             stale: false,
         }]);
-        let blocks = build_blocks(&detail, "Meeting X", Lang::En);
+        let blocks = build_blocks(&detail, "Meeting X", Lang::En, &HashMap::new());
         assert_eq!(blocks[1]["text"]["text"], "*Action Items*");
+    }
+
+    /// 自分のテンプレートの名前は今の名前で、`&`/`<`/`>`/`*` で崩れない（Issue #329）。
+    #[test]
+    fn build_blocks_custom_template_label_is_escaped() {
+        let detail = detail_with(vec![Summary {
+            template_id: "custom:a".into(),
+            content: "- do it".into(),
+            action_items: vec![],
+            stale: false,
+        }]);
+        let names = HashMap::from([("custom:a".to_string(), "1*1 <!channel> & co".to_string())]);
+        let blocks = build_blocks(&detail, "Meeting X", Lang::En, &names);
+        assert_eq!(
+            blocks[1]["text"]["text"],
+            "*1＊1 &lt;!channel&gt; &amp; co*"
+        );
     }
 
     #[test]
@@ -338,6 +365,7 @@ mod tests {
         let exp = SlackExporter {
             webhook_url: "https://hooks.slack.com/services/T/B/X".into(),
             lang: Lang::Ja,
+            template_names: HashMap::new(),
         };
         assert!(exp.export(&detail).is_err());
     }
