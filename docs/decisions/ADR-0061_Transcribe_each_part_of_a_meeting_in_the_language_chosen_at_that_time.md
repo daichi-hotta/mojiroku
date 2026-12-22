@@ -22,8 +22,9 @@ whatever the user did.
   any other setting does not touch the meeting.
 - The live captions read the language before every window. The part of the audio that is not final
   yet, at most 14 s, is transcribed again in the new language. Lines that are final stay.
-- The live translation keeps its target language. The warning that the target is also the language
-  of the meeting (ADR-0051) follows the switch.
+- The live translation follows the rule that holds at the start of a meeting. When the new language
+  is also the target, the target moves to the other language. The warning that both are the same
+  (ADR-0051) compares the target with the current language.
 - **The recording keeps the list of switches** in `recordings.language_switches` (schema v13), as
   JSON: `[{"at_ms":0,"language":"ja"},{"at_ms":61200,"language":"en"}]`. The column is NULL when
   nobody switched, and then everything works as before.
@@ -33,8 +34,9 @@ whatever the user did.
 - The final transcript splits each track at the switches and gives Whisper one language per part.
   The segment times are moved back to the time of the whole track. The parts of the microphone track
   are joined before `crosstalk::filter_mic_track` runs once over the whole track (ADR-0050).
-  Meetings still show the elapsed time and no percentage, and a job can be stopped between two
-  parts (ADR-0046).
+  A job can be stopped between two parts (ADR-0046).
+- The progress stays as it is on each route. A meeting with two tracks shows no percentage. A meeting
+  with only the microphone track shows one, and it counts once from 0 to 100 over all parts.
 - **A cut moves back to the last pause before the switch, by at most 10 s.** People press the switch
   after they hear the other language, so the sentence that is being spoken belongs to the new
   language. A pause is a silence of more than 0.4 s, so that the speech ranges of the VAD do not
@@ -42,11 +44,15 @@ whatever the user did.
   switch. Without a pause in those 10 s, or without the VAD model, the cut is at the switch too.
 - Each track finds its own pause, because the sentence in progress can be on one side only.
 - A cut never lies before the previous cut of the same track. When it would, it moves to that cut.
-  The part between two cuts at the same place is empty and is left out. A switch that the user takes
-  back at once therefore changes nothing.
+  The part between two cuts at the same place is empty and is left out.
+- A switch that the user takes back within 5 s is removed from the list, so a wrong press changes
+  nothing.
 - **Transcribing the recording again follows the same switches,** also after "Save audio only". The
-  audio did not change, so the languages in it did not change either. The language in Settings
-  applies only to recordings without switches. This replaces the fresh snapshot of ADR-0051 for them.
+  audio did not change, so the languages in it did not change either. This replaces the fresh
+  snapshot of ADR-0051 for recordings with switches.
+- A recording without switches still takes the language from Settings when it is transcribed again.
+  That is how a user repairs a meeting that was recorded with the wrong language. Keeping the first
+  language of every meeting would take this away.
 - `Transcript.language` of such a recording is the language that covers most of the audio.
 
 ## Alternatives
@@ -60,8 +66,8 @@ whatever the user did.
 
 ## Consequences
 
-- A user who switched too late cannot move the cut afterwards. They can correct the lines by hand
-  (Issue #191).
+- A user cannot change the languages or the cuts of a meeting with switches afterwards. They can
+  correct the lines by hand (Issue #191).
 - Each part is a separate Whisper call. No text is lost at a cut, because Whisper gets no decoded
   text from earlier windows anyway (ADR-0032).
 - An older `mojiroku-mcp` refuses a database with schema v13, as with every new schema version.
