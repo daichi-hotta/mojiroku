@@ -138,6 +138,7 @@ mod tests {
         assert_eq!(job.id, first);
         assert_eq!(job.kind, mojiroku_core::store::TRANSLATE_JOB_KIND);
         assert_eq!(job.params.lang, "en");
+        assert!(job.params.transcription_model.is_empty());
         assert_eq!(start(&store, "en", true, true).unwrap(), first);
         assert_ne!(start(&store, "ja", true, true).unwrap(), first);
         assert_eq!(store.list_jobs(&["pending"]).unwrap().len(), 2);
@@ -237,8 +238,10 @@ fn start_translation(
         return Ok((job.id, false));
     }
     let job_id = uuid::Uuid::new_v4().to_string();
+    // A translation never loads Whisper, so it holds no transcription model (ADR-0062).
     let params = JobParams {
         lang: target.to_string(),
+        transcription_model: String::new(),
         ..params
     };
     store
