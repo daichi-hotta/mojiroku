@@ -707,7 +707,8 @@ fn relay_dials_out_serves_tools_and_reconnects() {
 
     // 会議の中身も秘密もログに出さない。
     drop(child);
-    let log = log.join().unwrap();
+    // DB のパスは除く。一時フォルダの名前は乱数なので、たまたま「MVP」を含むことがある。
+    let log = log.join().unwrap().replace(db.to_str().unwrap(), "");
     assert!(log.contains("connected to the relay"), "{log}");
     for private in ["予算", "MVP", "田中", TOKEN] {
         assert!(!log.contains(private), "{private} is in the log: {log}");
