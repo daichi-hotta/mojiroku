@@ -560,6 +560,8 @@ export interface MoreMenuItem {
   title?: string;
   /** オン/オフの項目（「音声だけ保存」など）。指定すると右に小さなスイッチを出し、menuitemcheckbox になる。 */
   checked?: boolean;
+  /** 1 つだけ選ぶ項目（翻訳の言語など）。指定すると選んだものに印を出し、menuitemradio になる（Issue #390）。 */
+  selected?: boolean;
 }
 
 /**
@@ -639,8 +641,8 @@ export function MoreMenu({
               {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
               <button
                 type="button"
-                role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
-                aria-checked={it.checked}
+                role={it.selected !== undefined ? "menuitemradio" : it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={it.selected ?? it.checked}
                 disabled={it.disabled}
                 title={it.title}
                 onClick={() => {
@@ -654,6 +656,7 @@ export function MoreMenu({
               >
                 {it.icon}
                 {it.label}
+                {it.selected && <CheckIcon size={14} className="ml-auto shrink-0 text-brand" />}
                 {it.checked !== undefined && (
                   <span
                     aria-hidden="true"

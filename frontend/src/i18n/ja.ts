@@ -355,7 +355,7 @@ const ja = {
       download: "ダウンロード",
       downloading: "翻訳モデルをダウンロードしています…",
       waiting: "ほかの処理が終わるのを待っています…",
-      running: (done: number, total: number | null) => `翻訳しています… ${done}${total === null ? "" : ` / ${total}`} 行`,
+      running: (percent: number | null) => `翻訳しています…${percent === null ? "" : ` ${percent}%`}`,
       stop: "停止",
       incomplete: (missing: number) => `${missing} 行に翻訳がありません。`,
       translateRest: "残りを翻訳",

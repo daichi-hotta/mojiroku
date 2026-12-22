@@ -356,7 +356,7 @@ const en: Dict = {
       download: "Download",
       downloading: "Downloading the translation model…",
       waiting: "Waiting for other work to finish…",
-      running: (done: number, total: number | null) => `Translating… ${done}${total === null ? "" : ` of ${total}`} lines`,
+      running: (percent: number | null) => `Translating…${percent === null ? "" : ` ${percent}%`}`,
       stop: "Stop",
       incomplete: (missing: number) => `${missing} ${missing === 1 ? "line has" : "lines have"} no translation.`,
       translateRest: "Translate the rest",

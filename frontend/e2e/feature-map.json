@@ -173,6 +173,7 @@
     { "id": "detail-translation-ready", "view": "detail", "url": "/?translation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-slow-translation", "view": "detail", "url": "/?translation=1&slowtranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
@@ -2454,7 +2455,7 @@
       "steps": [
         { "click": "main >> role=button[name=\"Transcript\"]" },
         { "click": "main >> role=button[name=\"Translate\"s]" },
-        { "click": "role=menuitemcheckbox[name=\"Into Japanese\"]" }
+        { "click": "role=menuitemradio[name=\"Into Japanese\"]" }
       ],
       "commands": ["get_segment_translations", "translate_recording"],
       "args": { "translate_recording": { "target": "ja" } },
@@ -2467,7 +2468,7 @@
       "steps": [
         { "click": "main >> role=button[name=\"Transcript\"]" },
         { "click": "main >> role=button[name=\"Translate\"s]" },
-        { "click": "role=menuitemcheckbox[name=\"Into English\"]" },
+        { "click": "role=menuitemradio[name=\"Into English\"]" },
         { "click": "main >> role=status[name=\"Translate\"] >> role=button[name=\"Stop\"]" }
       ],
       "commands": ["translate_recording", "cancel_job"],
@@ -2480,7 +2481,7 @@
       "steps": [
         { "click": "main >> role=button[name=\"Transcript\"]" },
         { "click": "main >> role=button[name=\"Translate\"s]" },
-        { "click": "role=menuitemcheckbox[name=\"Into Japanese\"]" },
+        { "click": "role=menuitemradio[name=\"Into Japanese\"]" },
         { "click": "main >> role=status[name=\"Translate\"] >> role=button[name=\"Download\"]" }
       ],
       "commands": ["get_segment_translations", "start_model_download"],
@@ -2495,7 +2496,20 @@
         { "click": "main >> role=button[name=\"Translate\"s]" }
       ],
       "commands": [],
-      "expect": ["role=menuitemcheckbox[name=\"Into Japanese\"][disabled=true]", "role=menuitem[name=/at least 16 GB/]"]
+      "expect": ["role=menuitemradio[name=\"Into Japanese\"][disabled=true]", "role=menuitem[name=/at least 16 GB/]"]
+    },
+    {
+      "id": "detail.transcript-translation-same-choice",
+      "screen": "detail-translation-chosen",
+      "action": "Choosing the language that is already chosen only closes the translate menu",
+      "steps": [
+        { "click": "main >> role=button[name=\"Translate\"s]" },
+        { "click": "role=menuitemradio[name=\"Into Japanese\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" }
+      ],
+      "commands": [],
+      "notCommands": ["get_segment_translations", "translate_recording"],
+      "expect": ["role=menuitemradio[name=\"Into Japanese\"][checked=true]", "main >> text=Translation needs a model download (5.7 GB)."]
     },
     {
       "id": "detail.transcript-already-in-language",
@@ -2504,7 +2518,7 @@
       "steps": [
         { "click": "main >> role=button[name=\"Transcript\"]" },
         { "click": "main >> role=button[name=\"Translate\"s]" },
-        { "click": "role=menuitemcheckbox[name=\"Into English\"]" }
+        { "click": "role=menuitemradio[name=\"Into English\"]" }
       ],
       "commands": ["get_segment_translations", "translate_recording"],
       "expect": ["main >> text=This transcript is already in English."]
