@@ -112,6 +112,7 @@ impl Default for LiveSttState {
 /// mic/system はキャプチャ中の共有バッファ・レート（`*::live_handle`）。
 /// `language` は whisper への言語ヒント（None=自動判定）。呼び出し側がセッション開始時の
 /// 設定をスナップショットして渡す＝セッション中の設定変更は次セッションから反映される。
+/// `terms` (Settings' list, ADR-0059) is captured the same way.
 pub fn start(
     state: &LiveSttState,
     app: AppHandle,
@@ -119,6 +120,7 @@ pub fn start(
     mic: Option<MicHandle>,
     system: Option<SystemHandle>,
     language: Option<String>,
+    terms: Vec<String>,
 ) {
     // 既存ワーカーがあれば止める（多重起動防止）。
     stop(state);
@@ -140,6 +142,7 @@ pub fn start(
                 mic,
                 system,
                 language.as_deref(),
+                &terms,
                 &stop_for_worker,
                 &archive_for_worker,
             );
@@ -309,6 +312,7 @@ fn run_worker<R: tauri::Runtime>(
     mic: Option<MicHandle>,
     system: Option<SystemHandle>,
     language: Option<&str>,
+    terms: &[String],
     stop: &AtomicBool,
     archive: &Mutex<LiveCaptionArchive>,
 ) {
@@ -335,7 +339,7 @@ fn run_worker<R: tauri::Runtime>(
         }
         std::thread::sleep(SLEEP_STEP);
     };
-    let engine = match WhisperStt::load(&whisper_path, vad) {
+    let engine = match WhisperStt::load(&whisper_path, vad).map(|e| e.with_terms(terms)) {
         // The early gate may admit quiet tails only if a VAD failure cannot decode raw audio.
         Ok(e) if vad_available => e.with_required_vad(),
         Ok(e) => e,
@@ -532,6 +536,7 @@ mod tests {
                 Some((worker_buffer, TARGET_RATE, 1)),
                 None,
                 None,
+                &[],
                 &worker_stop,
                 &Mutex::new(LiveCaptionArchive::new()),
             )

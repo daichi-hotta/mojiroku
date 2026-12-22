@@ -348,12 +348,8 @@ pub(crate) fn start_meeting_recording(
     if let Ok(models_dir) = resolve_models_dir(&app) {
         // whisper への言語ヒントはセッション開始時の設定をスナップショット（best-effort に合わせ
         // 読めなければ既定＝ja）。セッション中の設定変更は次セッションから反映される。
-        let stt_lang = Some(
-            load_settings(&app)
-                .unwrap_or_default()
-                .effective_transcribe_language()
-                .to_string(),
-        );
+        let cfg = load_settings(&app).unwrap_or_default();
+        let stt_lang = Some(cfg.effective_transcribe_language().to_string());
         live_stt::start(
             &live,
             app.clone(),
@@ -361,6 +357,7 @@ pub(crate) fn start_meeting_recording(
             mic::live_handle(&mic),
             system_audio::live_handle(&sys),
             stt_lang,
+            cfg.dictionary,
         );
     }
     Ok(())

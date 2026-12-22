@@ -11,7 +11,8 @@ pub(crate) fn get_settings(app: AppHandle) -> Result<settings::Settings, String>
 
 /// アプリ設定を保存（settings.json を原子的に上書き）。
 #[tauri::command]
-pub(crate) fn set_settings(app: AppHandle, settings: settings::Settings) -> Result<(), String> {
+pub(crate) fn set_settings(app: AppHandle, mut settings: settings::Settings) -> Result<(), String> {
+    settings.dictionary = settings::clean_dictionary(&settings.dictionary)?;
     let data_dir = resolve_app_data_dir(&app)?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     settings::save(&data_dir, &settings)

@@ -88,6 +88,10 @@ pub struct JobParams {
     /// older versions do not name anyone.
     #[serde(default)]
     pub auto_name: bool,
+    /// Settings' list of terms for Whisper, captured at enqueue time (Issue #327, ADR-0059).
+    /// Jobs queued by older versions have none.
+    #[serde(default)]
+    pub terms: Vec<String>,
     /// 話者ラベル・既定タイトル等のコンテンツ言語（"ja"|"en"）。
     pub lang: String,
 }
@@ -1810,6 +1814,7 @@ mod tests {
             stt_lang: Some("ja".into()),
             transcription_model: String::new(),
             auto_name: false,
+            terms: Vec::new(),
             lang: "ja".into(),
         };
         let busy = |e: crate::error::CoreError| matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.busy");
@@ -2462,6 +2467,7 @@ mod tests {
             stt_lang: None,
             transcription_model: String::new(),
             auto_name: false,
+            terms: Vec::new(),
             lang: "ja".into(),
         };
         s.enqueue_job("j1", "retry", "transcribe", &p).unwrap();

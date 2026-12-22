@@ -501,6 +501,7 @@ mod tests {
             stt_lang: None,
             transcription_model: String::new(),
             auto_name: false,
+            terms: Vec::new(),
             lang: "ja".into(),
         };
         let job = save_recording_and_maybe_enqueue(
