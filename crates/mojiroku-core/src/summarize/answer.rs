@@ -1,14 +1,9 @@
-//! Check an answer about a meeting against its transcript (Issue #401, part of #37).
-//!
-//! The model puts the time of a line behind each statement (`金曜に出すことに決まりました [12:34]`).
-//! Only times that fit a line of the transcript become sources, and the screen shows that
-//! line, never the words of the model.
-
-use serde::Serialize;
+//! Keep only the sources of an answer (`決まりました [12:34]`) found in the transcript (#401).
 
 use super::{format_clock, speaker_label};
 use crate::lang::Lang;
 use crate::schemas::{Speaker, Transcript};
+use serde::Serialize;
 
 const MAX_SOURCES: usize = 8;
 const BRACKETS: [(char, char); 3] = [('[', ']'), ('［', '］'), ('【', '】')];
@@ -44,10 +39,7 @@ pub fn parse_answer(
     let (text, times) = strip_times(raw);
     let text = text.trim().to_string();
     let mut lines: Vec<usize> = Vec::new();
-    for i in times
-        .into_iter()
-        .filter_map(|secs| line_at(transcript, secs))
-    {
+    for i in times.into_iter().filter_map(|s| line_at(transcript, s)) {
         if !lines.contains(&i) && lines.len() < MAX_SOURCES {
             lines.push(i);
         }
@@ -162,35 +154,38 @@ mod tests {
     use super::*;
     use crate::schemas::Segment;
 
-    fn transcript() -> Transcript {
-        let seg = |start_ms, end_ms, text: &str, spk: Option<&str>| Segment {
-            idx: 0,
+    fn seg(start_ms: u64, end_ms: u64, text: &str, spk: Option<&str>) -> Segment {
+        let (idx, text, speaker_id) = (0, text.into(), spk.map(str::to_string));
+        Segment {
+            idx,
             start_ms,
             end_ms,
-            text: text.into(),
-            speaker_id: spk.map(str::to_string),
-        };
-        Transcript {
-            language: None,
-            segments: vec![
-                seg(5_000, 9_000, "では始めます", Some("S1")),
-                seg(65_400, 80_000, "資料は金曜に出します", Some("S2")),
-                seg(80_000, 90_000, "Let's ship on Friday", None),
-                seg(3_725_000, 3_730_000, "最後の確認です", Some("S1")),
-            ],
+            text,
+            speaker_id,
         }
     }
 
-    fn speakers() -> Vec<Speaker> {
-        vec![Speaker {
-            id: "S2".into(),
-            label: String::new(),
-            display_name: Some("佐藤".into()),
-        }]
+    fn parse(raw: &str, lang: Lang) -> Answer {
+        let segments = vec![
+            seg(5_000, 9_000, "では始めます", Some("S1")),
+            seg(65_400, 80_000, "資料は金曜に出します", Some("S2")),
+            seg(80_000, 90_000, "Let's ship on Friday", None),
+            seg(3_725_000, 3_730_000, "最後の確認です", Some("S1")),
+        ];
+        let (id, label, display_name) = ("S2".into(), String::new(), Some("佐藤".into()));
+        let speakers = [Speaker {
+            id,
+            label,
+            display_name,
+        }];
+        parse_answer(raw, &transcript(segments), &speakers, lang)
     }
 
-    fn parse(raw: &str, lang: Lang) -> Answer {
-        parse_answer(raw, &transcript(), &speakers(), lang)
+    fn transcript(segments: Vec<Segment>) -> Transcript {
+        Transcript {
+            segments,
+            ..Default::default()
+        }
     }
 
     fn starts(a: &Answer) -> Vec<u64> {
@@ -208,13 +203,11 @@ mod tests {
         assert_eq!(a.text, "Two lines and.");
         assert_eq!(starts(&a), [5_000, 65_400, 80_000]);
         assert_eq!(
-            starts(&parse("両方【00:05、01:05】", Lang::Ja)),
+            starts(&parse("【00:05、01:05】", Lang::Ja)),
             [5_000, 65_400]
         );
-        assert_eq!(
-            starts(&parse("x [00:05~01:05〜01:20–62:05]", Lang::En)).len(),
-            4
-        );
+        let a = parse("[00:05~01:05〜01:20–62:05]", Lang::En);
+        assert_eq!(starts(&a), [5_000, 65_400, 80_000, 3_725_000]);
     }
 
     #[test]
@@ -244,10 +237,10 @@ mod tests {
     #[test]
     fn removal_keeps_line_breaks_and_bullets() {
         let a = parse(
-            "- [00:05] 開始 [00:05]\n- 期限は金曜 [01:05] [01:06] 。\n",
+            "- [00:05] 開始 [00:05]\n- 期限 [01:05] [01:06] 。\n",
             Lang::Ja,
         );
-        assert_eq!(a.text, "- 開始\n- 期限は金曜。");
+        assert_eq!(a.text, "- 開始\n- 期限。");
         assert_eq!(starts(&a), [5_000, 65_400]);
         let a = parse("- We start [00:05]\n  - then ship [01:20], ok", Lang::En);
         assert_eq!(a.text, "- We start\n  - then ship, ok");
@@ -257,26 +250,13 @@ mod tests {
     fn sources_keep_answer_order_once_each_at_most_eight() {
         let a = parse("[01:20] [00:05] [01:05] [00:05] [01:20]", Lang::En);
         assert_eq!(starts(&a), [80_000, 5_000, 65_400]);
-        let segments = (0..12)
-            .map(|i| Segment {
-                idx: i,
-                start_ms: u64::from(i) * 10_000,
-                end_ms: u64::from(i) * 10_000 + 5_000,
-                text: format!("line {i}"),
-                speaker_id: None,
-            })
+        let segs = (0..12).map(|i| seg(i * 9_000, i * 9_000 + 1, "x", None));
+        let t = transcript(segs.collect());
+        let raw: String = (0..12)
+            .map(|i| format!("[{}]", format_clock(i * 9_000)))
             .collect();
-        let t = Transcript {
-            language: None,
-            segments,
-        };
-        let raw = (0..12)
-            .map(|i| format!("[{}]", format_clock(i * 10_000)))
-            .collect::<String>();
-        assert_eq!(
-            parse_answer(&raw, &t, &[], Lang::En).sources.len(),
-            MAX_SOURCES
-        );
+        let a = parse_answer(&raw, &t, &[], Lang::En);
+        assert_eq!(starts(&a), (0..8).map(|i| i * 9_000).collect::<Vec<_>>());
     }
 
     #[test]
