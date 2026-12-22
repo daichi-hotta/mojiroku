@@ -76,3 +76,4 @@
 - [ADR-0056](ADR-0056_Keep_what_runs_on_the_users_computer_public_and_mojirokus_servers_and_operations_private.md) Keep what runs on the user's computer public, and mojiroku's servers and operations private
 - [ADR-0057](ADR-0057_Use_the_glound_Clear_B_palette_in_the_app_and_on_the_site.md) Use the glound "Clear B" palette in the app and on the site
 - [ADR-0058](ADR-0058_Name_speakers_automatically_when_the_voice_clearly_matches_the_speaker_library.md) Name speakers automatically when the voice clearly matches the speaker library — τ 0.75, margin 0.15, one person per voice, undo from the chip, setting default ON
+- [ADR-0059](ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md) Give Whisper a list of terms before every audio window — amends ADR-0032; vendored `carry_initial_prompt` default, at most 223 tokens, no decoded text between windows
