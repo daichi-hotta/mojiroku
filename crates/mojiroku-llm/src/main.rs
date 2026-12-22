@@ -145,6 +145,10 @@ fn tokenize_prompt(model: &LlamaModel, prompt: &str) -> Vec<llama_cpp_2::token::
 
 /// トークン列を文字列へ戻す（切り詰めた本文をテンプレートへ入れ直すため）。
 fn detokenize(model: &LlamaModel, tokens: &[llama_cpp_2::token::LlamaToken]) -> String {
+    String::from_utf8_lossy(&token_bytes(model, tokens)).into_owned()
+}
+
+fn token_bytes(model: &LlamaModel, tokens: &[llama_cpp_2::token::LlamaToken]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for &t in tokens {
         #[allow(deprecated)]
@@ -152,7 +156,19 @@ fn detokenize(model: &LlamaModel, tokens: &[llama_cpp_2::token::LlamaToken]) -> 
             bytes.extend_from_slice(&b);
         }
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    bytes
+}
+
+/// How many tokens of a body of `n` tokens to keep from its start and from its end, or `None`
+/// when it fits in `budget`: the first 60% and the last 40% of what is left after the
+/// omission marker (`marker_len` tokens).
+fn head_tail(n: usize, budget: usize, marker_len: usize) -> Option<(usize, usize)> {
+    if n <= budget {
+        return None;
+    }
+    let keep = budget.saturating_sub(marker_len);
+    let head_len = keep * 6 / 10;
+    Some((head_len, keep - head_len))
 }
 
 /// Metal に載せる層の数。既定は全部（フルオフロード）。数値でない値は既定に倒す。
@@ -248,18 +264,28 @@ fn main() {
 
     let mut tokens;
     let mut attempt = 0;
+    // Byte offsets in `user.trim()` of what the last attempt leaves out (Issue #395).
+    let mut omitted;
     loop {
-        let body = if body_toks.len() > body_budget {
-            let keep = body_budget.saturating_sub(ellipsis_len);
-            let head_len = keep * 6 / 10;
-            let tail_len = keep - head_len;
+        let body = if let Some((head_len, tail_len)) =
+            head_tail(body_toks.len(), body_budget, ellipsis_len)
+        {
+            let head = &body_toks[..head_len];
+            let tail = &body_toks[body_toks.len() - tail_len..];
+            let tail_start = user
+                .trim()
+                .len()
+                .saturating_sub(token_bytes(&model, tail).len());
+            let head_end = token_bytes(&model, head).len().min(tail_start);
+            omitted = Some((head_end, tail_start));
             format!(
                 "{}{}{}",
-                detokenize(&model, &body_toks[..head_len]),
+                detokenize(&model, head),
                 ellipsis_text,
-                detokenize(&model, &body_toks[body_toks.len() - tail_len..])
+                detokenize(&model, tail)
             )
         } else {
+            omitted = None;
             user.trim().to_string()
         };
         let prompt = render_prompt(&model, tmpl.as_ref(), &lang, &body, no_think);
@@ -275,6 +301,10 @@ fn main() {
         );
         // 必ず切り詰めが効くよう、本文長より小さい値まで落としてから 1 割詰める。
         body_budget = body_budget.min(body_toks.len()) * 9 / 10;
+    }
+    if let Some((start, end)) = omitted {
+        // The core turns this into a note on the summary (`summarize::omitted_time_range`).
+        eprintln!("[mojiroku-llm] omitted bytes {start}..{end}");
     }
     let prompt_len = tokens.len();
     eprintln!("[mojiroku-llm] prompt tokens = {prompt_len} (overhead {overhead})");
@@ -365,7 +395,21 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_gpu_layers;
+    use super::{head_tail, parse_gpu_layers};
+
+    #[test]
+    fn a_body_that_fits_is_not_cut() {
+        assert_eq!(head_tail(100, 100, 8), None);
+        assert_eq!(head_tail(0, 0, 8), None);
+    }
+
+    #[test]
+    fn a_long_body_keeps_its_first_60_and_last_40_percent() {
+        // 1000 - 8 marker tokens = 992 kept: 595 from the start, 397 from the end.
+        assert_eq!(head_tail(5000, 1000, 8), Some((595, 397)));
+        assert_eq!(head_tail(101, 100, 0), Some((60, 40)));
+        assert_eq!(head_tail(10, 5, 8), Some((0, 0)));
+    }
 
     #[test]
     fn gpu_layers_default_to_full_offload_and_accept_zero() {

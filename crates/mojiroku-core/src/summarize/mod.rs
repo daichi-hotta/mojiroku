@@ -7,7 +7,7 @@ pub mod minutes;
 pub mod title;
 
 pub use byok::{AnthropicSummarizer, OpenAiSummarizer};
-pub use minutes::{finish_summary, format_clock, parse_action_items};
+pub use minutes::{finish_summary, format_clock, parse_action_items, with_omission_note};
 pub use title::{
     build_title_prompt, is_default_title, sanitize_title, should_auto_title, title_template,
     DEFAULT_TITLES,
@@ -171,6 +171,16 @@ fn render_transcript(
     with_times: bool,
     speakers: &[Speaker],
 ) -> String {
+    render_lines(transcript, lang, with_times, speakers).concat()
+}
+
+/// One string per segment, each ending in `\n` (the segment's text may hold more).
+fn render_lines(
+    transcript: &Transcript,
+    lang: Lang,
+    with_times: bool,
+    speakers: &[Speaker],
+) -> Vec<String> {
     let name_of = |spk: &str| {
         speakers
             .iter()
@@ -182,8 +192,9 @@ fn render_transcript(
             })
             .map_or_else(|| speaker_label(spk, lang), str::to_string)
     };
-    let mut s = String::new();
+    let mut lines = Vec::with_capacity(transcript.segments.len());
     for seg in &transcript.segments {
+        let mut s = String::new();
         if with_times {
             s.push_str(&format_clock(seg.start_ms));
             s.push(' ');
@@ -195,8 +206,51 @@ fn render_transcript(
                 s.push('\n');
             }
         }
+        lines.push(s);
     }
-    s
+    lines
+}
+
+/// The part of the recording `mojiroku-llm` left out of a summary, as (start, end) in ms.
+///
+/// `start..end` are the byte offsets of its `omitted bytes` line, counted in the trimmed
+/// [`build_prompt`] of the same transcript, template and language. The range runs from the
+/// start of the first line not complete in the prompt to the end of the last one. `None` when
+/// the cut touches no line.
+pub fn omitted_time_range(
+    transcript: &Transcript,
+    template: &SummaryTemplate,
+    lang: Lang,
+    start: usize,
+    end: usize,
+) -> Option<(u64, u64)> {
+    let prompt = build_prompt(transcript, template, lang);
+    let lead = prompt.len() - prompt.trim_start().len();
+    let lines = render_lines(transcript, lang, prompt_with_times(template), &[]);
+    let body_len: usize = lines.iter().map(String::len).sum();
+    // The transcript sits right before the closing marker, at the end of the prompt.
+    let close_len = prompt.len() - prompt.rfind('\n')? - 1;
+    let mut at = (prompt.len() - close_len - body_len).checked_sub(lead)?;
+    let mut range: Option<(u64, u64)> = None;
+    for (seg, line) in transcript.segments.iter().zip(&lines) {
+        // A line whose text is all there is complete, even if its line break is not.
+        let (line_start, text_end) = (at, at + line.len() - 1);
+        at += line.len();
+        if line_start < end && text_end > start {
+            let first = range.map_or(seg.start_ms, |(s, _)| s);
+            range = Some((first, seg.end_ms));
+        }
+    }
+    range
+}
+
+fn prompt_with_times(template: &SummaryTemplate) -> bool {
+    match template.kind {
+        TemplateKind::Minutes => true,
+        // A copy of the minutes asks for these times; without them the model invents them.
+        TemplateKind::Custom => asks_for_line_times(&template.prompt),
+        _ => false,
+    }
 }
 
 /// Whether a custom instruction asks for `mm:ss`, ignoring case and full-width forms, so
@@ -221,12 +275,7 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
         Lang::Ja => ("--- 文字起こし ---", "--- ここまで ---"),
         Lang::En => ("--- Transcript ---", "--- End ---"),
     };
-    let with_times = match template.kind {
-        TemplateKind::Minutes => true,
-        // A copy of the minutes asks for these times; without them the model invents them.
-        TemplateKind::Custom => asks_for_line_times(&template.prompt),
-        _ => false,
-    };
+    let with_times = prompt_with_times(template);
     // A user-written instruction must not open or close the transcript itself.
     let instruction = if template.kind == TemplateKind::Custom {
         strip_transcript_markers(&template.prompt)
@@ -349,6 +398,77 @@ mod tests {
             segments: vec![seg("一行目", None), seg("二行目", None)],
         };
         assert_eq!(transcript_to_text(&t, Lang::Ja), "一行目\n二行目\n");
+    }
+
+    fn timed(start_ms: u64, end_ms: u64, text: &str, speaker: Option<&str>) -> Segment {
+        Segment {
+            start_ms,
+            end_ms,
+            ..seg(text, speaker)
+        }
+    }
+
+    /// Byte offsets in the trimmed prompt of the start of `from` and the end of `to`.
+    fn cut(prompt: &str, from: &str, to: &str) -> (usize, usize) {
+        let p = prompt.trim();
+        (p.find(from).unwrap(), p.find(to).unwrap() + to.len())
+    }
+
+    #[test]
+    fn omitted_range_covers_every_line_the_cut_touches() {
+        let t = Transcript {
+            language: None,
+            segments: vec![
+                timed(0, 5_000, "始めます", Some("S1")),
+                timed(5_000, 9_000, "途中の\n話です", Some("S2")),
+                timed(9_000, 12_000, "続き", None),
+                timed(12_000, 15_000, "まとめ", Some("S1")),
+            ],
+        };
+        for id in ["minutes", "summary"] {
+            let template = template_by_id(id, Lang::Ja);
+            let p = build_prompt(&t, &template, Lang::Ja);
+            // From inside the first line to inside the second line's second row.
+            let (s, e) = cut(&p, "始めます", "途中の\n話");
+            assert_eq!(
+                omitted_time_range(&t, &template, Lang::Ja, s + "始".len(), e),
+                Some((0, 9_000)),
+                "{id}"
+            );
+            // Only the line break after 「始めます」 and whole lines in between.
+            let (s, e) = cut(&p, "始めます", "続き\n");
+            let s = s + "始めます".len();
+            assert_eq!(
+                omitted_time_range(&t, &template, Lang::Ja, s, e),
+                Some((5_000, 12_000)),
+                "{id}"
+            );
+            assert_eq!(omitted_time_range(&t, &template, Lang::Ja, s, s), None);
+        }
+    }
+
+    #[test]
+    fn omitted_range_in_an_english_prompt() {
+        let t = Transcript {
+            language: None,
+            segments: vec![
+                timed(0, 60_000, "Hello", Some("S1")),
+                timed(60_000, 120_000, "the middle", Some("S2")),
+                timed(120_000, 180_000, "Bye", Some("S1")),
+            ],
+        };
+        for id in ["minutes", "summary"] {
+            let template = template_by_id(id, Lang::En);
+            let p = build_prompt(&t, &template, Lang::En);
+            let (s, e) = cut(&p, "2: the middle", "the middle");
+            assert_eq!(
+                omitted_time_range(&t, &template, Lang::En, s, e),
+                Some((60_000, 120_000)),
+                "{id}"
+            );
+            // The instruction alone is no part of the recording.
+            assert_eq!(omitted_time_range(&t, &template, Lang::En, 0, 5), None);
+        }
     }
 
     /// テンプレート解決と build_prompt の区切りマーカーが lang に追従する。

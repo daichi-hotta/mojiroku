@@ -6,6 +6,7 @@
 //! shows as checkbox rows. Minutes saved before this change have other headings and no
 //! action items, and still render as Markdown.
 
+use crate::lang::Lang;
 use crate::schemas::{ActionItem, Summary, SummaryTemplate, TemplateKind};
 
 /// `mm:ss` from milliseconds. Past an hour the minutes keep counting (`75:04`), so every
@@ -13,6 +14,17 @@ use crate::schemas::{ActionItem, Summary, SummaryTemplate, TemplateKind};
 pub fn format_clock(ms: u64) -> String {
     let total = ms / 1000;
     format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+/// Put a note in front of a summary that leaves out `start_ms..end_ms` of a long recording
+/// ([`super::omitted_time_range`]), followed by an empty line. `lang` is the summary's.
+pub fn with_omission_note(summary: &str, (start_ms, end_ms): (u64, u64), lang: Lang) -> String {
+    let (start, end) = (format_clock(start_ms), format_clock(end_ms));
+    let note = match lang {
+        Lang::Ja => format!("※ 録音が長いため、{start}〜{end} の内容は含まれていません。"),
+        Lang::En => format!("Note: this recording is long, so {start}-{end} is not covered."),
+    };
+    format!("{note}\n\n{summary}")
 }
 
 /// Wrap a model's output in a [`Summary`]: for the minutes, also pick out the to-dos.
@@ -183,7 +195,6 @@ pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::Lang;
     use crate::summarize::template_by_id;
 
     fn item(text: &str, assignee: Option<&str>, due: Option<&str>) -> ActionItem {
@@ -270,5 +281,31 @@ mod tests {
         );
         let summary = finish_summary(&template_by_id("summary", Lang::Ja), text);
         assert!(summary.action_items.is_empty());
+    }
+
+    #[test]
+    fn omission_note_goes_in_front_in_the_summary_language() {
+        let range = (47 * 60_000 + 10_000, 72 * 60_000 + 30_000);
+        let ja = with_omission_note("# やること\n- 資料を送る（担当: 自分）", range, Lang::Ja);
+        assert_eq!(
+            ja,
+            "※ 録音が長いため、47:10〜72:30 の内容は含まれていません。\n\n# やること\n- 資料を送る（担当: 自分）"
+        );
+        let minutes = finish_summary(&template_by_id("minutes", Lang::Ja), ja);
+        assert_eq!(
+            minutes.action_items,
+            vec![item("資料を送る", Some("自分"), None)]
+        );
+
+        let en = with_omission_note("## To-dos\n- Send the deck (owner: Sam)", range, Lang::En);
+        assert_eq!(
+            en,
+            "Note: this recording is long, so 47:10-72:30 is not covered.\n\n## To-dos\n- Send the deck (owner: Sam)"
+        );
+        let minutes = finish_summary(&template_by_id("minutes", Lang::En), en);
+        assert_eq!(
+            minutes.action_items,
+            vec![item("Send the deck", Some("Sam"), None)]
+        );
     }
 }
