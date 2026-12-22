@@ -1,8 +1,6 @@
 """Find numbers and names in a summary that its transcript does not contain (Issue #299).
 
-Usage: python3 eval/summary/score.py <transcript.txt> <summary.md>
-
-Plain rules, no model: see README.md for what this can and cannot find.
+Usage: python3 eval/summary/score.py <transcript.txt> <summary.md>  (limits: README.md)
 """
 import json
 import re
@@ -16,8 +14,8 @@ LARGE = {"万": 10_000, "億": 100_000_000}
 NUMBER = re.compile(r"[0-9]+\.[0-9]+[万億]?|[0-9〇一二三四五六七八九十百千万億]+")
 KATAKANA = re.compile(r"[ァ-ヺー]{3,}")
 LATIN = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]+(?![A-Za-z])")
-LINE_TIME = re.compile(r"^\s*(\d{1,3}:\d{2})\s+")
-BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)])\s*")
+LINE_TIME = re.compile(r"^\s*[\[*]*(\d{1,3}:\d{2})[\]*]*:?\s+")
+BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)]\s)\s*")
 SPEAKER = re.compile(r"(?:話者|Speaker )\d+")
 HEADINGS = {"決まったこと", "やること", "話の流れ", "Decisions", "To-dos", "Flow"}
 IGNORED_WORDS = {"decisions", "to", "dos", "flow", "none", "speaker", "you"}

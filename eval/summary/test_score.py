@@ -51,6 +51,10 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(score.numbers(score.normalise("１，２００円")), [("1200", "1200")])
         self.assertEqual(score.score("12.50ドル、十.5倍、1万.5", "- 12.5ドル、十.5倍")["findings"], [])
 
+    def test_bullet_times_and_leading_decimals(self):
+        summary = "- **00:11** 予算\n- [00:11] 予算\n1. 00:11: 予算\n12.5万円で合意"
+        self.assertEqual(score.score("00:11 話者1: 12.5万円", summary)["findings"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
