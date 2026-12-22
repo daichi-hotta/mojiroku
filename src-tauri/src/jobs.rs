@@ -452,8 +452,9 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     // 対象音声を解決。会議（Live）は **system（相手）トラックだけ**を分離し直す（Issue #102）。
     // mic（自分）のセグメントは `self` のまま触らない。以前は全 transcript へ merge すると自分の
     // セグメントが時間重なりで相手話者へ化けるため拒否していたが、`self` を保てば安全に再分離できる。
+    // マイクなしの会議（System・Issue #347）も同じ system トラックを分離し直す。
     let audio = match source_type {
-        SourceType::Live => {
+        SourceType::Live | SourceType::System => {
             let system = rec_dir.join(format!("{id}-system.wav"));
             if !system.exists() {
                 return Err("error.job.no_pertrack".to_string());
@@ -492,7 +493,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     }
 
     // 本文へ新話者割当をマージ（純関数・text 不変）。
-    let speakers = if source_type == SourceType::Live {
+    let speakers = if matches!(source_type, SourceType::Live | SourceType::System) {
         // merge_tracks は開始が早かった側を後ろへずらして保存している。system 側がずれたのは
         // mic_offset_ms が負のとき（Issue #65）。
         let system_shift_ms = if mic_offset_ms < 0 {
@@ -589,6 +590,15 @@ fn resolve_transcribe_plan(
                 (false, false) => Err("error.job.no_pertrack".to_string()),
             }
         }
+        // マイクなしの会議（Issue #347）: 相手のみの会議と同じく system を STT + 話者分離。
+        SourceType::System => {
+            let system = rec_dir.join(format!("{id}-system.wav"));
+            if system.exists() {
+                Ok(TranscribePlan::Diarize(system))
+            } else {
+                Err("error.job.no_pertrack".to_string())
+            }
+        }
         SourceType::Mic | SourceType::File => {
             let path =
                 find_primary_audio(rec_dir, id).ok_or_else(|| "error.job.no_audio".to_string())?;
@@ -612,4 +622,26 @@ fn find_primary_audio(rec_dir: &Path, id: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resolve_transcribe_plan, TranscribePlan};
+    use mojiroku_core::SourceType;
+
+    #[test]
+    fn a_recording_without_the_mic_diarizes_its_system_track() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(resolve_transcribe_plan(&dir, "r", SourceType::System, false).is_err());
+        // The combined playback <id>.wav is not transcribed.
+        std::fs::write(dir.join("r.wav"), b"").unwrap();
+        std::fs::write(dir.join("r-system.wav"), b"").unwrap();
+        // Speakers are detected even when the job did not ask, as for a meeting.
+        match resolve_transcribe_plan(&dir, "r", SourceType::System, false) {
+            Ok(TranscribePlan::Diarize(p)) => assert_eq!(p, dir.join("r-system.wav")),
+            _ => panic!("expected speaker detection on the system track"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

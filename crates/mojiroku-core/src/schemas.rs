@@ -12,6 +12,9 @@ pub enum SourceType {
     File,
     Mic,
     Live,
+    /// A meeting recorded from the Mac's sound only, without the microphone (Issue #347).
+    /// Only the `-system.wav` track exists. An older reader treats `system` as a file.
+    System,
 }
 
 /// 要約テンプレートの種別

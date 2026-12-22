@@ -73,7 +73,7 @@ Tauri コマンド（`#[tauri::command]`）と `event` で接続する。代表�
 
 ```
 Recording (=Session, ルート)
-  ├─ id, source_type(file|mic|live), audio_meta(duration, sample_rate, ...), created_at
+  ├─ id, source_type(file|mic|live|system), audio_meta(duration, sample_rate, ...), created_at
   ├─ Transcript
   │    └─ Segment[]  { start, end, text, speaker_id }   ← 話者分離対応の中核
   ├─ Speaker[]       { id, label, display_name }
@@ -105,6 +105,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 - **ファイル**（Phase 1）: Tauri のファイルダイアログ→デコード（ffmpeg 同梱 or symphonia）。
 - **マイク**（Phase 3）: OS マイク権限、録音 UI、PCM 取得。
 - **ライブ取り込み**（Phase 4）: OS 別のシステム音声キャプチャ。macOS は ScreenCaptureKit / Core Audio（仮想オーディオデバイス不要の方向を優先）、Windows は WASAPI ループバック。**各 OS で単独の設計課題**として扱う。
+- **マイクなしの会議録音**（Issue #347）: `start_meeting_recording` に `withoutMic: true` を渡すと、Mac の音声とライブ字幕だけを始め、マイクは開かない（講義やウェビナーで自分の声が文字起こしに入らない）。停止時は始めたときのこの指定で `source_type` を `system`（`SourceType::System`）にする。マイクが無音だった普通の会議は `live` のまま。既定タイトルは `Mac の音声` / `Mac audio`。文字起こしと話者の再分離は相手だけの会議と同じく `-system.wav` で行う。`source_type` は自由文の列なのでスキーマは変えず、古いリーダーは `system` をファイルとして扱う。
 
 ## 8. 要約プロバイダ抽象化
 

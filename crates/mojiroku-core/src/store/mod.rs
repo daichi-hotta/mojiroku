@@ -549,6 +549,7 @@ fn source_type_str(s: SourceType) -> &'static str {
         SourceType::File => "file",
         SourceType::Mic => "mic",
         SourceType::Live => "live",
+        SourceType::System => "system",
     }
 }
 
@@ -556,6 +557,7 @@ fn source_type_from_str(s: &str) -> SourceType {
     match s {
         "mic" => SourceType::Mic,
         "live" => SourceType::Live,
+        "system" => SourceType::System,
         _ => SourceType::File,
     }
 }
@@ -865,6 +867,17 @@ mod tests {
         assert_eq!(list[0].id, "r1");
         assert_eq!(list[0].duration_ms, 1234);
         assert_eq!(list[0].title.as_deref(), Some("テスト録音"));
+    }
+
+    #[test]
+    fn system_source_type_is_saved_as_system_and_read_back() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let mut r = rec("r1");
+        r.source_type = SourceType::System;
+        s.save_recording(&r, &transcript(), &[]).unwrap();
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.recording.source_type, SourceType::System);
+        assert_eq!(source_type_str(SourceType::System), "system");
     }
 
     #[test]
