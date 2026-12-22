@@ -51,6 +51,14 @@ describe("AskThread", () => {
     expect(render(running, { progress: { stage: "ask", done: 0, total: null } })).toContain(t.detail.ask.working);
   });
 
+  it("hides the changing stage from screen readers and gives them the working text instead", () => {
+    const html = render([{ id: 1, question: "q", state: "running" }], {
+      progress: { stage: "download_llm", done: 1, total: 4 },
+    });
+    expect(html).toContain(`<span aria-hidden="true">${t.detail.templateModal.progressDownload(25)}</span>`);
+    expect(html).toContain(`<span class="sr-only">${t.detail.ask.working}</span>`);
+  });
+
   it("shows an answer with its line breaks and its sources", () => {
     const html = render([answered({ sources: [source] })]);
     expect(html).toContain("whitespace-pre-wrap");

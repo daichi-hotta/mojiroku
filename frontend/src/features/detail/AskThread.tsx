@@ -49,10 +49,13 @@ function Running({ progress }: { progress: Progress | null }) {
       : progress?.stage === "download_llm"
         ? tm.progressDownload(pct)
         : t.detail.ask.working;
+  // 段階や DL の % はリストの aria-live に入るので、変わるたびに読み上げられないよう隠し、
+  // 読み上げには段階によらず同じ文言を渡す。
   return (
     <div className="flex items-center gap-2 text-[13px] text-muted">
       <Spinner size={13} />
-      <span>{label}</span>
+      <span aria-hidden="true">{label}</span>
+      <span className="sr-only">{t.detail.ask.working}</span>
     </div>
   );
 }
