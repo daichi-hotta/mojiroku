@@ -80,6 +80,15 @@ export function Terms({ visible }: { visible: boolean }) {
   };
 
   if (!saved && !error) return null;
+  const alert = error !== null && <p role="alert" className="mt-2 ml-0.5 text-[12px] text-red">{translateError(error, t)}</p>;
+  // 読めなかった一覧に語を足すと、誰も見ていない一覧を置き換えてしまうので、欄は出さない。
+  if (!saved)
+    return (
+      <>
+        <GroupLabel>{tt.group}</GroupLabel>
+        {alert}
+      </>
+    );
   return (
     <>
       <GroupLabel>{tt.group}</GroupLabel>
@@ -90,6 +99,7 @@ export function Terms({ visible }: { visible: boolean }) {
             <li key={id} className="flex items-center gap-2 border-b border-border px-4 py-2">
               <input
                 defaultValue={term}
+                maxLength={50}
                 aria-label={tt.edit(term)}
                 className={FIELD}
                 onBlur={(e) => edit(i, e.currentTarget)}
@@ -113,6 +123,7 @@ export function Terms({ visible }: { visible: boolean }) {
         <div className="flex items-center gap-2 px-4 py-2.5">
           <input
             value={draft}
+            maxLength={50}
             aria-label={tt.newTerm}
             placeholder={tt.newTerm}
             className={FIELD}
@@ -126,8 +137,8 @@ export function Terms({ visible }: { visible: boolean }) {
           </Button>
         </div>
       </SettingsCard>
-      {error !== null && <p role="alert" className="mt-2 ml-0.5 text-[12px] text-red">{translateError(error, t)}</p>}
-      {saved && termsMayBeCut(terms, effectiveTranscribeLanguage(saved)) && (
+      {alert}
+      {termsMayBeCut(terms, effectiveTranscribeLanguage(saved)) && (
         <p className="mt-2 ml-0.5 text-[12px] text-muted">{tt.long}</p>
       )}
       <p className="mt-2 ml-0.5 text-[12px] text-muted">{tt.applies}</p>

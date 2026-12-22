@@ -193,6 +193,15 @@
       ]
     },
     {
+      "id": "settings-models-unread",
+      "view": "settings",
+      "url": "/?nosettings=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Settings\"]" },
+        { "click": "main >> role=button[name=\"AI models\"]" }
+      ]
+    },
+    {
       "id": "settings-models-gone-template",
       "view": "settings",
       "url": "/?gonetemplate=1",
@@ -2271,11 +2280,29 @@
       "screen": "settings-models",
       "action": "A failed term save shows the error and the saved list comes back",
       "steps": [
-        { "fill": "role=textbox[name=\"New term\"]", "value": "A term that is much too long to be saved as one term", "press": "Enter" }
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Unsaveable", "press": "Enter" }
       ],
       "commands": ["set_settings"],
       "expect": ["role=alert >> text=Use up to 100 terms, each up to 50 characters", "role=textbox[name=\"Edit Mojiroku\"]"],
-      "absent": ["role=textbox[name=\"Edit A term that is much too long to be saved as one term\"]"]
+      "absent": ["role=textbox[name=\"Edit Unsaveable\"]"]
+    },
+    {
+      "id": "settings.term-too-long",
+      "screen": "settings-models",
+      "action": "A term cannot be typed longer than the 50 characters that can be saved",
+      "steps": [{ "fill": "role=textbox[name=\"New term\"]", "value": "A term that is much too long to be saved as one term", "press": "Enter" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "A term that is much too long to be saved as one te"] } } },
+      "absent": ["role=alert"]
+    },
+    {
+      "id": "settings.terms-unread",
+      "screen": "settings-models-unread",
+      "action": "Settings that cannot be read show the error and no field for a new term",
+      "steps": [],
+      "commands": [],
+      "expect": ["main >> role=alert"],
+      "absent": ["role=textbox[name=\"New term\"]"]
     },
     {
       "id": "settings.template-add",

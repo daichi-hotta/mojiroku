@@ -490,11 +490,16 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // Settings and secrets
-    get_settings: () => ({ ...db.settings }),
+    // `?nosettings=1`: the settings cannot be read (Issue #331).
+    get_settings: () => {
+      if (urlFlag("nosettings")) throw "error.settings.read_failed: fake";
+      return { ...db.settings };
+    },
     set_settings: (a) => {
-      // Rust's limits on the terms (settings::clean_dictionary).
+      // Rust's limits on the terms (settings::clean_dictionary); "Unsaveable" stands in for a refused term.
       const terms = (a.settings as Settings).dictionary ?? [];
-      if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50)) throw "error.settings.dictionary_too_long";
+      if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
+        throw "error.settings.dictionary_too_long";
       db.settings = { ...(a.settings as Settings) };
       return null;
     },
