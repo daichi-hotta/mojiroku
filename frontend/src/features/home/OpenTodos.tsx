@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { listOpenActionItems, setActionItemDone } from "@/lib/tauri";
-import type { OpenActionItem } from "@/lib/types";
+import { recordingTitle, type OpenActionItem } from "@/lib/types";
 import { TodoCheck } from "@/components/ui";
 import { CheckIcon } from "@/components/icons";
 import { cx } from "@/lib/cx";
@@ -16,17 +16,19 @@ const keyOf = (a: OpenActionItem) => `${a.recording_id}\n${a.template_id}\n${a.i
 
 export function OpenTodos() {
   const { navigate, toast } = useApp();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [items, setItems] = useState<OpenActionItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
-  useEffect(() => {
+  const load = () =>
     listOpenActionItems()
       .then(setItems)
       .catch((e) => setError(translateError(e, t)));
-    // 読むのはホームを開いたときだけ。
+  useEffect(() => {
+    void load();
+    // 読むのはホームを開いたときと、議事録が作り直されて保存を断られたときだけ。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -46,6 +48,11 @@ export function OpenTodos() {
     } catch (e) {
       setDone((d) => edit(d, !value));
       toast(translateError(e, t), "error");
+      // 行の位置がほかのやることのものになっているかもしれないので、済みの印は捨てて読み直す。
+      if (String(e).startsWith("error.action_item.changed")) {
+        setDone(new Set());
+        void load();
+      }
     } finally {
       setPending((p) => edit(p, false));
     }
@@ -82,7 +89,10 @@ export function OpenTodos() {
                 onClick={() => navigate({ view: "detail", id: a.recording_id })}
                 className="max-w-[180px] shrink-0 truncate pt-0.5 text-[12px] text-sub hover:text-ink hover:underline"
               >
-                {a.recording_title}
+                {recordingTitle(
+                  { id: a.recording_id, title: a.recording_title, created_at: a.recording_created_at, source_type: a.recording_source_type ?? "file", duration_ms: 0, sample_rate: 0 },
+                  lang,
+                )}
               </button>
             </li>
           ))}

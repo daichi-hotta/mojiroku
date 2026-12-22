@@ -329,7 +329,7 @@ export function createHandlers(): Record<string, Handler> {
           s.action_items.flatMap((x, index) =>
             x.done
               ? []
-              : [{ recording_id: d.recording.id, recording_title: d.recording.title ?? "", recording_created_at: d.recording.created_at, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
+              : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
           ),
         ),
       ),
