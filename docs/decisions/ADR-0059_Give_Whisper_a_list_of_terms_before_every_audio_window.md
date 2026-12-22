@@ -70,6 +70,7 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
 - A whisper.cpp update must keep the changed default and the change in `build.rs`.
 - The app passes the terms of Settings › AI models › Terms to every new transcription
   and to live captions. The list holds at most 100 terms of 50 characters each; a longer
-  list written into `settings.json` by hand is cut to that on load. A job keeps the terms
+  list written into `settings.json` by hand loses on load its empty terms, its repeats and any term
+  over 50 characters, and then keeps its first 100 terms. A job keeps the terms
   from the moment it was queued, so a later change applies only to jobs queued after it.
   How much more often terms are recognised is measured last, with the full model.

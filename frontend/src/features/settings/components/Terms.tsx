@@ -1,6 +1,6 @@
 // 設定 › AI モデルの「用語」（Issue #331）。文字起こしで正しく書いてほしい語を追加・編集・削除する。
 // 保存先は settings.json の dictionary。Rust が保存時に整え、ジョブは積んだ時点の一覧を使う（ADR-0059）。
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { editorKey } from "@/components/composite";
 import { getSettings, setSettings } from "@/lib/tauri";
@@ -23,46 +23,59 @@ export const termsMayBeCut = (terms: string[], language: "ja" | "en") => {
 
 const key = (e: KeyboardEvent) => editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
 
-export function Terms() {
+type Row = { id: number; term: string };
+
+export function Terms({ visible }: { visible: boolean }) {
   const { t } = useI18n();
   const tt = t.settings.models.terms;
   const [saved, setSaved] = useState<Settings | null>(null);
-  const [terms, setTerms] = useState<string[]>([]);
+  // 行の key は語が変わっても変えない（編集中に Delete を押しても、行が作り直されてクリックが消えないように）。
+  const nextId = useRef(0);
+  const [rows, setRows] = useState<Row[]>([]);
+  const terms = rows.map((r) => r.term);
+  const fresh = (list: string[]) => setRows(list.map((term) => ({ id: nextId.current++, term })));
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    getSettings().then((s) => (setSaved(s), setTerms(s.dictionary)), setError);
+    getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError);
   }, []);
+  // 区分は隠れても外れないので、開くたびに読み直す（一般で変えた文字起こしの言語で注記の区切りを数える）。
+  useEffect(() => {
+    if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});
+  }, [visible]);
 
   // 保存直前に読み直して dictionary だけ差し替える（他の設定を古い値で巻き戻さない）。
   // 失敗したら、保存されている一覧に戻す。
-  const save = async (next: string[]) => {
-    setTerms(next);
+  const save = async (next: Row[]) => {
+    setRows(next);
     setError(null);
+    const dictionary = next.map((r) => r.term);
     let cur: Settings | null = null;
     try {
       cur = await getSettings();
-      await setSettings({ ...cur, dictionary: next });
-      setSaved({ ...cur, dictionary: next });
+      await setSettings({ ...cur, dictionary });
+      setSaved({ ...cur, dictionary });
+      return true;
     } catch (e) {
       setError(e);
-      setTerms(cur?.dictionary ?? saved?.dictionary ?? []);
+      fresh(cur?.dictionary ?? saved?.dictionary ?? []);
+      return false;
     }
   };
 
   // 空の語と、すでにある語は足さない。
   const usable = (term: string, except?: number) => !!term && !terms.some((x, i) => x === term && i !== except);
+  // 欄は保存できたときだけ空にする（断られた語を打ち直さなくて済むように）。
   const add = () => {
     const term = draft.trim();
     if (!usable(term)) return;
-    setDraft("");
-    void save([...terms, term]);
+    void save([...rows, { id: nextId.current++, term }]).then((ok) => ok && setDraft((d) => (d.trim() === term ? "" : d)));
   };
   // 空にした語・ほかと重なった語は、元の語に戻す。
   const edit = (i: number, box: HTMLInputElement) => {
     const term = box.value.trim();
-    if (term !== terms[i] && usable(term, i)) void save(terms.map((x, j) => (j === i ? term : x)));
+    if (term !== terms[i] && usable(term, i)) void save(rows.map((r, j) => (j === i ? { ...r, term } : r)));
     else box.value = terms[i];
   };
 
@@ -73,8 +86,8 @@ export function Terms() {
       <p className="mb-2 ml-0.5 text-[12px] text-muted">{tt.note}</p>
       <SettingsCard>
         <ul aria-label={tt.group}>
-          {terms.map((term, i) => (
-            <li key={`${i}:${term}`} className="flex items-center gap-2 border-b border-border px-4 py-2">
+          {rows.map(({ id, term }, i) => (
+            <li key={id} className="flex items-center gap-2 border-b border-border px-4 py-2">
               <input
                 defaultValue={term}
                 aria-label={tt.edit(term)}
@@ -87,7 +100,11 @@ export function Terms() {
                   else if (k === "cancel") e.currentTarget.value = term;
                 }}
               />
-              <Button size="sm" variant="danger" aria-label={`${t.common.delete} ${term}`} onClick={() => void save(terms.filter((_, j) => j !== i))}>
+              <Button size="sm" variant="danger" aria-label={`${t.common.delete} ${term}`}
+                // 編集中の欄を blur させない（編集を保存せずに、その行を消す）。
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void save(rows.filter((r) => r.id !== id))}
+              >
                 {t.common.delete}
               </Button>
             </li>

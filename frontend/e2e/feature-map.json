@@ -2220,7 +2220,7 @@
       ],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
-      "expect": ["role=textbox[name=\"Edit Tauri\"]", "text=A change applies to transcriptions started after it."]
+      "expect": ["role=textbox[name=\"Edit Tauri\"]", "text=A change applies to recordings and files added after it."]
     },
     {
       "id": "settings.term-edit",
@@ -2239,6 +2239,18 @@
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictionary": [] } } },
       "absent": ["role=textbox[name=\"Edit Mojiroku\"]"]
+    },
+    {
+      "id": "settings.term-remove-while-editing",
+      "screen": "settings-models",
+      "action": "Delete removes a term also while its text is being edited",
+      "steps": [
+        { "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku" },
+        { "click": "role=button[name=\"Delete Mojiroku\"]" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "absent": ["role=textbox[name=\"Edit Mojiroku\"]", "role=textbox[name=\"Edit MojiRoku\"]"]
     },
     {
       "id": "settings.term-long-note",

@@ -94,7 +94,7 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
         <div className="mx-auto max-w-[640px] pb-6">
           {/* 区分は切り替えても外さない（連携の OAuth 待ちなど、画面内の状態を保つため）。 */}
           <div hidden={active !== "general"}><GeneralSection /></div>
-          <div hidden={active !== "models"}><ModelsSection /></div>
+          <div hidden={active !== "models"}><ModelsSection visible={active === "models"} /></div>
           <div hidden={active !== "integrations"}><IntegrationsSection /></div>
           <div hidden={active !== "privacy"}><PrivacySection /></div>
         </div>
@@ -205,7 +205,7 @@ function GeneralSection() {
 }
 
 // ── AIモデル ──
-function ModelsSection() {
+function ModelsSection({ visible }: { visible: boolean }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const { cfg, patch } = useSettings();
@@ -317,7 +317,7 @@ function ModelsSection() {
           </div>
         )}
       </SettingsCard>
-      <Terms />
+      <Terms visible={visible} />
 
       <GroupLabel>{t.settings.models.minutesGroup}</GroupLabel>
       <SettingsCard>

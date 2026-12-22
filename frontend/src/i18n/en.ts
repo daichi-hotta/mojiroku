@@ -608,7 +608,7 @@ const en: Dict = {
       terms: {
         group: "Terms",
         note: "Names and words that transcription should write correctly. The list stays on this Mac.",
-        applies: "A change applies to transcriptions started after it.",
+        applies: "A change applies to recordings and files added after it.",
         long: "The list is long, so terms near the end may not be used",
         newTerm: "New term",
         add: "Add",
