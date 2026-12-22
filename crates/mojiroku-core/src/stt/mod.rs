@@ -72,13 +72,14 @@ fn select_meeting_language(probabilities: &[f32]) -> Result<&'static str> {
 /// Largest term prompt: `whisper_n_text_ctx / 2 - 1`, so the prompt is never cut (ADR-0059).
 const MAX_TERM_TOKENS: usize = 223;
 
-/// Turn each run of spaces and control characters, such as a pasted tab or line break, into
-/// one space, and drop the terms that are empty after that.
+/// Turn control characters, such as a pasted tab or line break, into one space, and drop the
+/// terms that are empty after that. Other spaces stay as typed, full-width ones included.
 fn clean_terms(terms: &[String]) -> Vec<String> {
     terms
         .iter()
         .map(|term| {
-            term.split(|c: char| c.is_control() || c.is_whitespace())
+            term.split(|c: char| c.is_control())
+                .map(str::trim)
                 .filter(|part| !part.is_empty())
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -101,6 +102,9 @@ fn select_term_tokens<T>(
     let mut tokens = Vec::new();
     let mut used = 0;
     for term in terms {
+        if tokens.len() == MAX_TERM_TOKENS {
+            break;
+        }
         // Not a term but a pasted text. Tokenizing it could take seconds.
         if term.chars().count() > MAX_TERM_TOKENS {
             continue;
@@ -1010,6 +1014,7 @@ mod tests {
             clean_terms(&terms(&["Taro\tYamada\n", " \0", " New \r\n York", ""])),
             ["Taro Yamada", "New York"]
         );
+        assert_eq!(clean_terms(&terms(&["　山田　太郎 "])), ["山田　太郎"]);
 
         // 100 + 2 + 100 = 202 tokens fit. The third term would make 234, so it is left out
         // whole, and "w" is still used.
@@ -1025,12 +1030,15 @@ mod tests {
         );
         assert_eq!(pick(&[], "ja"), joined(0, ""));
 
-        // A pasted text is left out before the slow tokenizer sees it.
-        let pasted = terms(&[&"x".repeat(224)]);
-        let result = select_term_tokens(&pasted, "en", |_| -> Result<Vec<char>> {
-            panic!("tokenized a pasted text")
+        // The slow tokenizer sees neither a pasted text nor a term after the budget is full.
+        let mut calls = 0;
+        let list = terms(&[&"x".repeat(224), &"y".repeat(223), "z"]);
+        let result = select_term_tokens(&list, "en", |text| {
+            calls += 1;
+            chars(text)
         });
-        assert_eq!(result.unwrap(), (0, vec![]));
+        assert_eq!(result.unwrap().0, 1);
+        assert_eq!(calls, 1);
     }
 
     #[test]

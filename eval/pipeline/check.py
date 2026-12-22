@@ -2,7 +2,8 @@
 
 CI uses this for native changes (Issue #171). It fails when the pipeline returns no text,
 when segment times go backwards, when digital silence produces text (ADR-0031), when the error
-rate goes over the limit given on the command line, or when the summary sidecar does not finish.
+rate goes over the limit given on the command line, when a list of terms does not reach Whisper
+(ADR-0059), or when the summary sidecar does not finish.
 Python 3.10+, standard library only.
 """
 
