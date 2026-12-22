@@ -334,6 +334,25 @@ jobs:
           path: dist-rel/
           if-no-files-found: error
 
+      # latest.json には mojiroku.com/releases/ の URL が入る。その route を持つ Worker がまだ出ていない
+      # （deploy-landing.yml が失敗した、または終わっていない）まま公開すると、全利用者の更新が 404 になる。
+      # Worker の 404 は本文が「not found」で、route が無いときの静的アセットの 404 と区別できる。
+      - name: Check the live Worker serves /releases/
+        if: needs.gate.outputs.dry_run != 'true' && steps.r2.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            body=$(curl -s --max-time 20 'https://mojiroku.com/releases/v0.0.0/mojiroku-macos-aarch64.dmg' || true)
+            if [ "$body" = "not found" ]; then
+              echo "The live Worker serves /releases/"
+              exit 0
+            fi
+            echo "attempt $i: the Worker does not serve /releases/ yet"
+            sleep 15
+          done
+          echo "::error::mojiroku.com の Worker に /releases/ の route が無い。deploy-landing.yml を通してから再実行する" >&2
+          exit 1
+
       # R2 へ上げる（ADR-0055, Issue #213）。順番が肝心で、版つきの 2 ファイルを先に置いて大きさを
       # 確かめ、最後に latest.json を書き換える。latest.json を書くまでは、updater も /download も
       # 前の版を指したまま（途中で落ちても利用者は壊れない）。
