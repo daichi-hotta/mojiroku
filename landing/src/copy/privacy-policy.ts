@@ -170,8 +170,8 @@ export const ja: PrivacyPolicyCopy = {
       },
       {
         host: "api.anthropic.com / api.openai.com",
-        when: "クラウド要約（BYOK）を選んで要約を実行したとき",
-        what: "要約の対象になる文字起こしの本文と、要約テンプレートの指示（自分で書いたものを含む）",
+        when: "クラウド要約（BYOK）を選んで、要約またはタイトルの生成を実行したとき",
+        what: "対象になる文字起こしの本文と、要約テンプレートの指示（自分で書いたものを含む）",
         trigger: "既定はオフ。自分の API キーを設定したときだけ",
       },
       {
@@ -444,8 +444,8 @@ export const en: PrivacyPolicyCopy = {
       },
       {
         host: "api.anthropic.com / api.openai.com",
-        when: "When you run a cloud summary (BYOK)",
-        what: "The transcript text being summarised, and the instruction of the summary template, including one you wrote yourself",
+        when: "When you make a summary or generate a title with a cloud model (BYOK)",
+        what: "The transcript text, and the instruction of the summary template, including one you wrote yourself",
         trigger: "Off by default; only after you set your own API key",
       },
       {
