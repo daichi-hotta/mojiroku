@@ -112,6 +112,11 @@ function seed() {
   }
   // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
   if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
+  // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343).
+  if (urlFlag("manytodos")) {
+    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: null, due: null }));
+    recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
+  }
   const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
@@ -317,6 +322,17 @@ export function createHandlers(): Record<string, Handler> {
         .filter((d) => d.transcript.segments.some((s) => s.text.toLowerCase().includes(q)))
         .map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" }));
     },
+    // Like the core (Issue #342): the open to-dos of every summary, newest recording first.
+    list_open_action_items: () =>
+      db.recordings.flatMap((d) =>
+        d.summaries.flatMap((s) =>
+          s.action_items.flatMap((x, index) =>
+            x.done
+              ? []
+              : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
+          ),
+        ),
+      ),
     get_recording: (a) => find(a.id),
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);

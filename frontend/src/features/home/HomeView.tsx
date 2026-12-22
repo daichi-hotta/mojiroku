@@ -15,6 +15,7 @@ import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
 import { Toggle } from "@/components/ui";
 import { CalendarIcon, FileAudioIcon, MicIcon, VideoIcon } from "@/components/icons";
+import { OpenTodos } from "./OpenTodos";
 
 /** 終了時刻の無い予定は、開始からこの時間は「進行中」とみなす。 */
 const OPEN_ENDED_MS = 60 * 60 * 1000;
@@ -275,6 +276,8 @@ export function HomeView() {
           </ul>
         </section>
       )}
+
+      <OpenTodos />
     </div>
   );
 }

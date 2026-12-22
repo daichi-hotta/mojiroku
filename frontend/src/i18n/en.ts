@@ -69,6 +69,8 @@ const en: Dict = {
     busyDesc: "Not available while a meeting is recording",
     upcoming: "Coming up",
     recordThisMeeting: "Record this meeting",
+    todos: "To-dos",
+    todosMore: (n: number) => `Show ${n} more`,
     recordOnly: {
       label: "Save audio only",
       title: "Save audio only (transcribe later)",

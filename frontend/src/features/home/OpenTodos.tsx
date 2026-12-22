@@ -1,0 +1,110 @@
+// ホームの「やること」（Issue #343）。全録音の未完了のやることを並べ、ここで済みにできる。
+// 済みにした行はホームを離れるまで打ち消し線で残す（押し間違いをその場で戻せるように）。
+import { useEffect, useState } from "react";
+import { useApp } from "@/lib/app";
+import { translateError, useI18n } from "@/i18n";
+import { listOpenActionItems, setActionItemDone } from "@/lib/tauri";
+import { recordingTitle, type OpenActionItem } from "@/lib/types";
+import { TodoCheck } from "@/components/ui";
+import { CheckIcon } from "@/components/icons";
+import { cx } from "@/lib/cx";
+
+/** 最初に出す行数。古いやることが多くても、ページを押し下げないように。 */
+const FIRST_ROWS = 5;
+
+const keyOf = (a: OpenActionItem) => `${a.recording_id}\n${a.template_id}\n${a.index}`;
+
+export function OpenTodos() {
+  const { navigate, toast } = useApp();
+  const { t, lang } = useI18n();
+  const [items, setItems] = useState<OpenActionItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const [showAll, setShowAll] = useState(false);
+  const load = () =>
+    listOpenActionItems()
+      .then(setItems)
+      .catch((e) => setError(translateError(e, t)));
+  useEffect(() => {
+    void load();
+    // 読むのはホームを開いたときと、議事録が作り直されて保存を断られたときだけ。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggle = async (a: OpenActionItem, value: boolean) => {
+    const key = keyOf(a);
+    if (pending.has(key)) return;
+    const edit = (set: Set<string>, on: boolean) => {
+      const next = new Set(set);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    };
+    setPending((p) => edit(p, true));
+    setDone((d) => edit(d, value));
+    try {
+      await setActionItemDone(a.recording_id, a.template_id, a.index, a.text, value);
+    } catch (e) {
+      setDone((d) => edit(d, !value));
+      toast(translateError(e, t), "error");
+      // 行の位置がほかのやることのものになっているかもしれないので、済みの印は捨てて読み直す。
+      if (String(e).startsWith("error.action_item.changed")) {
+        setDone(new Set());
+        void load();
+      }
+    } finally {
+      setPending((p) => edit(p, false));
+    }
+  };
+
+  if (!error && items.length === 0) return null;
+  const shown = showAll ? items : items.slice(0, FIRST_ROWS);
+  return (
+    <section>
+      <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-sub">
+        <CheckIcon size={14} />
+        {t.home.todos}{" "}
+        {!error && <span className="font-normal text-muted tnum">{items.length - done.size}</span>}
+      </h2>
+      {error ? (
+        <p className="px-1 text-[13px] text-muted">{error}</p>
+      ) : (
+        <ul className="overflow-hidden rounded-card border border-border bg-surface-2">
+          {shown.map((a, i) => (
+            <li
+              key={keyOf(a)}
+              className={cx("flex items-start gap-3 px-4 py-2.5 text-[14px] text-speech", i > 0 && "border-t border-line")}
+            >
+              <TodoCheck
+                text={a.text}
+                done={done.has(keyOf(a))}
+                disabled={pending.has(keyOf(a))}
+                onChange={(value) => void toggle(a, value)}
+              />
+              {(a.assignee || a.due) && (
+                <span className="shrink-0 pt-0.5 text-[12px] text-muted">{[a.assignee, a.due].filter(Boolean).join(" · ")}</span>
+              )}
+              <button
+                onClick={() => navigate({ view: "detail", id: a.recording_id })}
+                className="max-w-[180px] shrink-0 truncate pt-0.5 text-[12px] text-sub hover:text-ink hover:underline"
+              >
+                {recordingTitle(
+                  { id: a.recording_id, title: a.recording_title, created_at: a.recording_created_at, source_type: a.recording_source_type ?? "file", duration_ms: 0, sample_rate: 0 },
+                  lang,
+                )}
+              </button>
+            </li>
+          ))}
+          {items.length > shown.length && (
+            <li className="border-t border-line px-4 py-2">
+              <button onClick={() => setShowAll(true)} className="text-[12px] text-sub hover:text-ink">
+                {t.home.todosMore(items.length - shown.length)}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}

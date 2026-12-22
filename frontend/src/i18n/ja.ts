@@ -71,6 +71,8 @@ const ja = {
     busyDesc: "会議の記録中は使えません",
     upcoming: "これからの予定",
     recordThisMeeting: "この会議を記録",
+    todos: "やること",
+    todosMore: (n: number) => `ほか ${n} 件を表示`,
     recordOnly: {
       label: "音声だけ保存",
       title: "音声だけ保存（後から文字起こし）",

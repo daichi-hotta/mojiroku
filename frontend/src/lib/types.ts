@@ -34,6 +34,21 @@ export interface ActionItem {
   done?: boolean;
 }
 
+/** 全録音の未完了のやること 1 件（`list_open_action_items`・Issue #342 / #343）。 */
+export interface OpenActionItem {
+  recording_id: string;
+  recording_title: string | null;
+  recording_created_at: string;
+  /** `Recording.source_type`。#342 の後の小さな変更で core が送る。それまでは無い。 */
+  recording_source_type?: SourceType;
+  template_id: string;
+  /** `Summary.action_items` での位置。 */
+  index: number;
+  text: string;
+  assignee: string | null;
+  due: string | null;
+}
+
 export interface Summary {
   template_id: string;
   content: string;

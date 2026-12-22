@@ -306,6 +306,18 @@
       "open": []
     },
     {
+      "id": "home-many-todos",
+      "view": "home",
+      "url": "/?manytodos=1",
+      "open": []
+    },
+    {
+      "id": "home-changed-todo",
+      "view": "home",
+      "url": "/?changedtodo=1",
+      "open": []
+    },
+    {
       "id": "digest",
       "view": "digest",
       "unreachable": "Development preview only: the link is shown when MOCK_PREVIEW (import.meta.env.DEV) is true, so release builds cannot open it."
@@ -413,6 +425,86 @@
       "expect": [
         "text=Design review"
       ]
+    },
+    {
+      "id": "home.tick-todo",
+      "screen": "home",
+      "action": "Tick an open to-do on Home; it stays struck through there and is ticked in the minutes",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" },
+        { "click": "main >> role=button[name=\"Minutes\"] >> nth=0" }
+      ],
+      "commands": ["set_action_item_done"],
+      "args": {
+        "set_action_item_done": { "recordingId": "rec-1", "templateId": "summary", "index": 0, "text": "Run the release checklist", "done": true }
+      },
+      "expect": ["main >> role=checkbox[name=\"Run the release checklist\"][checked=true]"]
+    },
+    {
+      "id": "home.tick-todo-stays",
+      "screen": "home",
+      "action": "A to-do ticked on Home stays there struck through and the count follows",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done"],
+      "expect": [
+        "main >> span.line-through:text-is(\"Run the release checklist\")",
+        "main >> role=heading[name=\"To-dos 0\"]"
+      ]
+    },
+    {
+      "id": "home.todo-open-recording",
+      "screen": "home",
+      "action": "Open the recording of a to-do from its title on Home",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly product sync\"]" }],
+      "commands": ["get_recording"],
+      "args": { "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> role=button[name=\"Minutes\"]"]
+    },
+    {
+      "id": "home.todos-more",
+      "screen": "home-many-todos",
+      "action": "Home shows the first five to-dos and Show n more shows the rest",
+      "steps": [{ "click": "main >> role=button[name=\"Show 2 more\"]" }],
+      "commands": [],
+      "expect": ["main >> role=checkbox[name=\"Follow-up 6\"]", "main >> role=heading[name=\"To-dos 7\"]"],
+      "absent": ["main >> role=button[name=\"Show 2 more\"]"]
+    },
+    {
+      "id": "home.todo-changed",
+      "screen": "home-changed-todo",
+      "action": "A tick refused because the minutes were made again reads the to-dos again",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done", "list_open_action_items"],
+      "expect": [
+        "text=The minutes were made again, so this was not saved.",
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
+      ]
+    },
+    {
+      "id": "home.no-todos",
+      "screen": "home",
+      "action": "Home without open to-dos has no To-dos section",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true },
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "role=button[name=\"New recording\"]" }
+      ],
+      "commands": ["set_action_item_done"],
+      "expect": ["role=heading[name=\"New recording\"]"],
+      "absent": ["main >> role=heading[name=/^To-dos/]"]
     },
     {
       "id": "home.update-install",
