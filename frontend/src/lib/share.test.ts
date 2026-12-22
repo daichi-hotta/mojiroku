@@ -5,6 +5,7 @@ import {
   summaryMarkdown,
   transcriptMarkdown,
 } from "./share";
+import { meetingPrintBody } from "./print";
 import type { RecordingDetail } from "./types";
 
 function detail(): RecordingDetail {
@@ -117,6 +118,23 @@ describe("obsidianMarkdown", () => {
     const d = detail();
     d.recording.title = null;
     expect(obsidianMarkdown(d, "en")).toContain("# Meeting");
+  });
+});
+
+describe("自分のテンプレートの見出し（Issue #329）", () => {
+  const d = () => ({
+    ...detail(),
+    summaries: [
+      { template_id: "custom:a", content: "A", action_items: [] },
+      { template_id: "custom:gone", content: "B", action_items: [] },
+    ],
+  });
+  const custom = [{ id: "custom:a", name: "1on1", prompt: "p" }];
+
+  it("今の名前を見出しにし、消したものは「カスタム」/ Custom", () => {
+    expect(notesPlain(d(), "ja", custom)).toContain("■ 1on1\nA\n\n■ カスタム\nB");
+    expect(obsidianMarkdown(d(), "en", custom)).toContain("## 1on1\n\nA\n\n## Custom\n\nB");
+    expect(meetingPrintBody(d(), "ja", [{ ...custom[0], name: "<b>&" }])).toContain("<h2>&lt;b&gt;&amp;</h2>");
   });
 });
 

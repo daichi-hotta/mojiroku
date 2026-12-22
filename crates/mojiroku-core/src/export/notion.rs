@@ -19,6 +19,7 @@ use crate::error::{CoreError, Result};
 use crate::lang::Lang;
 use crate::store::RecordingDetail;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 /// 議事録 → Notion ブロック JSON への変換（純粋層・ネットワーク I/O 無し）。
 mod blocks;
@@ -44,6 +45,8 @@ pub struct NotionExporter {
     pub parent_id: String,
     /// 見出し・既定文言のコンテンツ言語（エクスポート実行時のアプリ設定に追従）。
     pub lang: Lang,
+    /// 自分のテンプレートの id → 今の名前（要約の見出し用）。読めなければ空でよい（「カスタム」になる）。
+    pub template_names: HashMap<String, String>,
 }
 
 impl NotionExporter {
@@ -51,7 +54,7 @@ impl NotionExporter {
     pub fn export(&self, detail: &RecordingDetail) -> Result<String> {
         let parent = normalize_page_id(&self.parent_id)?;
         let title = meeting_title(detail.recording.title.as_deref(), self.lang);
-        let blocks = build_blocks(detail, self.lang);
+        let blocks = build_blocks(detail, self.lang, &self.template_names);
 
         // 応答ストール（read 段の無期限ブロック）でスレッドが永久に返らないよう全体タイムアウトを設ける。
         // ureq 既定は connect 30s のみで read/write は無期限。

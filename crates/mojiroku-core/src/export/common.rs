@@ -6,12 +6,29 @@
 //! `is_thematic_break` / `chunk_chars` も slack 固有（notion は `---` を落とさず、
 //! rich_text は JSON 生成にチャンク幅を埋め込む）のため共有対象にしない。
 
-use crate::lang::Lang;
+use std::collections::HashMap;
 
-/// テンプレ id → 出力見出しラベル。
-/// ⚠️ frontend `templates.ts` の `TEMPLATE_LABELS`/`FALLBACK_LABEL` と**両言語とも完全一致必須**
+use crate::lang::Lang;
+use crate::summarize::custom::ID_PREFIX;
+
+/// テンプレ id → 出力見出しラベル。自分のテンプレート（`custom:`）は `names`（id → 今の名前）から引き、
+/// 消した・読めなかったものは「カスタム」/ "Custom"（Issue #329）。
+/// ⚠️ frontend `templates.ts` の `templateLabel` と**両言語とも完全一致必須**
 /// （ズレると Notion/Slack 追記と Obsidian/印刷の見出しの整合が壊れる。両側のテストで固定）。
-pub(crate) fn template_label(id: &str, lang: Lang) -> &'static str {
+pub(crate) fn template_label<'a>(
+    id: &str,
+    lang: Lang,
+    names: &'a HashMap<String, String>,
+) -> &'a str {
+    if id.starts_with(ID_PREFIX) {
+        return names.get(id).map_or(
+            match lang {
+                Lang::Ja => "カスタム",
+                Lang::En => "Custom",
+            },
+            String::as_str,
+        );
+    }
     match (lang, id) {
         (Lang::Ja, "minutes") => "議事録",
         (Lang::Ja, "summary") => "要約",
@@ -58,6 +75,8 @@ mod tests {
     /// （ja: 議事録/要約/アクションアイテム/メモ、en: Minutes/Summary/Action Items/Notes）。
     #[test]
     fn template_label_maps_known_and_falls_back() {
+        let none = HashMap::new();
+        let template_label = |id, lang| template_label(id, lang, &none);
         assert_eq!(template_label("minutes", Lang::Ja), "議事録");
         assert_eq!(template_label("summary", Lang::Ja), "要約");
         assert_eq!(
@@ -71,6 +90,19 @@ mod tests {
         assert_eq!(template_label("action_items", Lang::En), "Action Items");
         assert_eq!(template_label("unknown", Lang::En), "Notes");
         assert_eq!(template_label("", Lang::En), "Notes");
+    }
+
+    /// ⚠️ frontend templates.test.ts の自分のテンプレートのテストと同じ結果を固定する（Issue #329）。
+    #[test]
+    fn template_label_uses_custom_names() {
+        let names = HashMap::from([("custom:a".to_string(), "1on1".to_string())]);
+        assert_eq!(template_label("custom:a", Lang::Ja, &names), "1on1");
+        assert_eq!(template_label("custom:a", Lang::En, &names), "1on1");
+        assert_eq!(template_label("custom:gone", Lang::Ja, &names), "カスタム");
+        assert_eq!(template_label("custom:gone", Lang::En, &names), "Custom");
+        assert_eq!(template_label("other:a", Lang::Ja, &names), "メモ");
+        assert_eq!(template_label("other:a", Lang::En, &names), "Notes");
+        assert_eq!(template_label("minutes", Lang::Ja, &names), "議事録");
     }
 
     #[test]

@@ -6,12 +6,18 @@
 // DetailView は意図的に別定義のままにする（ここへ寄せない）。
 
 import { dicts } from "@/i18n";
-import type { Lang, Summary } from "./types";
+import type { CustomTemplate, Lang, Summary } from "./types";
 
 /** テンプレ id を出力見出しラベルへ。未知 id は「メモ」/ "Notes"。
- * 実体は辞書の output.templateLabels / output.templateFallback（Rust 側と一致必須）。 */
-export function templateLabel(id: string, lang: Lang): string {
+ * 自分のテンプレート（`custom:`）は custom 一覧の今の名前、消した・読めなかったものは「カスタム」/ "Custom"（Issue #329）。
+ * 実体は辞書の output.templateLabels / output.templateFallback / output.templateCustom（Rust 側と一致必須）。 */
+export function templateLabel(
+  id: string,
+  lang: Lang,
+  custom?: Pick<CustomTemplate, "id" | "name">[] | null,
+): string {
   const o = dicts[lang].output;
+  if (id.startsWith("custom:")) return custom?.find((c) => c.id === id)?.name ?? o.templateCustom;
   return (o.templateLabels as Record<string, string>)[id] ?? o.templateFallback;
 }
 
