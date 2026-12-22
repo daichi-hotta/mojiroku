@@ -7,7 +7,7 @@ use cmake::Config;
 use std::env;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
     let target = env::var("TARGET").unwrap();
@@ -101,6 +101,7 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed=wrapper.h");
+    println!("cargo:rerun-if-changed=whisper.cpp");
 
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let whisper_root = out.join("whisper.cpp");
@@ -114,6 +115,10 @@ fn main() {
                 e
             )
         });
+    } else {
+        // mojiroku: upstream copies the sources only once, so a kept `target/` goes on
+        // compiling the old whisper.cpp after a change in this folder (ADR-0059).
+        update_changed_files(Path::new("whisper.cpp"), &whisper_root);
     }
 
     if env::var("WHISPER_DONT_GENERATE_BINDINGS").is_ok() {
@@ -398,4 +403,22 @@ fn get_whisper_cpp_version(whisper_root: &std::path::Path) -> std::io::Result<Op
     }
 
     Ok(None)
+}
+
+/// Write the files of `from` whose content differs into `to`. Files that are the same keep
+/// their time stamp, so cmake compiles only what changed.
+fn update_changed_files(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let source = entry.unwrap().path();
+        let target = to.join(source.file_name().unwrap());
+        if source.is_dir() {
+            update_changed_files(&source, &target);
+            continue;
+        }
+        let content = std::fs::read(&source).unwrap();
+        if std::fs::read(&target).ok().as_ref() != Some(&content) {
+            std::fs::write(&target, content).unwrap();
+        }
+    }
 }

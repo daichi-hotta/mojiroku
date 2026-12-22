@@ -9,12 +9,13 @@
 Names, product names and jargon are often written wrongly. Whisper can be given a
 text prompt that makes such words more likely (Issue #188). ADR-0032 set
 `n_max_text_ctx` to 0 so that decoded text never reaches a later window; that also
-drops any prompt. The terms must reach every window without bringing decoded text back.
+drops any prompt. The terms must reach later windows too, without bringing decoded text back.
 
 In the bundled `vendor/whisper-rs-sys/whisper.cpp/src/whisper.cpp`, with
 `carry_initial_prompt`, `whisper_full_with_state` keeps the prompt in its own buffer
-(`prompt_past0`) and puts it before every window. Decoded text (`prompt_past1`) only gets
-the budget that is left: `max_prompt_ctx - n_take0 - 1`, where `max_prompt_ctx` is
+(`prompt_past0`) and puts it before each window (two exceptions are under Consequences).
+Decoded text (`prompt_past1`) only gets the budget that is left:
+`max_prompt_ctx - n_take0 - 1`, where `max_prompt_ctx` is
 `min(n_max_text_ctx, whisper_n_text_ctx / 2)`. Without `carry_initial_prompt`, the
 prompt goes into the decoded-text buffer and is pushed out by decoded text.
 
@@ -24,9 +25,12 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
 ## Decision
 
 - Change the default in the vendored `whisper_full_default_params` from `false` to
-  `true`. That is the only line changed in `vendor/`. Without prompt tokens and with
-  `n_max_text_ctx = 0` the flag changes nothing, so a transcription without terms
-  decodes exactly as before.
+  `true`. Without prompt tokens and with `n_max_text_ctx = 0` the flag changes nothing, so
+  a transcription without terms decodes exactly as before.
+- Make the vendored `build.rs` pick up changed sources. It copied `whisper.cpp` into the
+  build folder only once, so an existing `target/`, as in the CI cache, kept the old default.
+  With the old default the terms would share their budget with decoded text and break
+  ADR-0032, so a unit test pins the flag.
 - `mojiroku-core` joins the terms with 「、」 for Japanese and `, ` for English, in the
   order given, after removing control characters. Whole terms are taken from the top
   while the text has at most 223 tokens (`whisper_n_text_ctx / 2 - 1`); a term is never
@@ -53,9 +57,11 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
   unclear audio. Digital silence still gives no text, because VAD skips Whisper
   (ADR-0031); `eval/pipeline/check.py` runs the silence clip and the Japanese clip again
   with terms to check that, and that the error rate stays under the same limit.
-- The prompt is used only while the temperature is below the history cutoff (0.5);
-  fallback decoding at a higher temperature sees no terms.
-- A whisper.cpp update must keep this one changed default.
+- Two kinds of window see no terms. Fallback decoding at a temperature of 0.5 or higher
+  uses no prompt. When at most 5 seconds are left after the first window, whisper.cpp clears
+  the prompt, because it tends to make the decoder repeat itself on a short rest. Both are
+  kept as they are.
+- A whisper.cpp update must keep the changed default and the change in `build.rs`.
 - Nothing in the app passes terms yet. The setting, the job snapshot and live captions
   are the next parts of Issue #188; how much more often terms are recognised is
   measured last, with the full model.
