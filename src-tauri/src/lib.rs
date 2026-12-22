@@ -114,6 +114,7 @@ pub fn run() {
             commands::transcription::cancel_summarize,
             commands::transcription::restore_previous_summary,
             commands::transcription::set_action_item_done,
+            commands::transcription::list_open_action_items,
             commands::transcription::generate_title,
             commands::transcription::summary_model_info,
             commands::transcription::transcription_model_info,

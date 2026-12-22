@@ -299,6 +299,14 @@ pub(crate) fn set_action_item_done(
         .map_err(core_err)
 }
 
+/// 全録音のまだ済みでないやること（各テンプレートの最新版だけ。新しい録音が先。Issue #342）。
+#[tauri::command]
+pub(crate) fn list_open_action_items(
+    store: State<'_, SqliteStore>,
+) -> Result<Vec<mojiroku_core::store::OpenActionItem>, String> {
+    store.list_open_action_items().map_err(core_err)
+}
+
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,
