@@ -2675,6 +2675,7 @@ dependencies = [
  "encoding_rs",
  "libc",
  "llama-cpp-2",
+ "serde_json",
 ]
 
 [[package]]

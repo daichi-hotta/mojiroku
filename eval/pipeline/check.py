@@ -219,6 +219,27 @@ def main() -> None:
         problems.append("summary: mojiroku-llm printed nothing")
     rows.append(("summary", "en transcript", "-", f"{len(text)} characters", f"{elapsed:.0f} s"))
 
+    # Issue #363: one run answers every line in order. Quality and error count are not checked.
+    lines = ["Good morning.", 'We review the "budget"\nand the schedule.', "", "本日の議題を確認します。"]
+    lines_file = args.work / "lines.json"
+    lines_file.write_text(json.dumps(lines, ensure_ascii=False), encoding="utf-8")
+    started = time.monotonic()
+    with (args.work / "lines.log").open("wb") as log:
+        result = subprocess.run([str(args.llm), "--translate-lines", str(args.models / args.llm_model),
+                                 str(lines_file), "ja"], stdout=subprocess.PIPE, stderr=log,
+                                timeout=args.timeout)
+    elapsed = time.monotonic() - started
+    answers = [json.loads(line) for line in result.stdout.decode("utf-8").splitlines()]
+    if result.returncode != 0:
+        problems.append(f"translate-lines: mojiroku-llm exited with {result.returncode}")
+    if [a.get("index") for a in answers] != list(range(len(lines))):
+        problems.append(f"translate-lines: {len(answers)} answers are not one per line in order")
+    elif not all(("text" in a) != ("error" in a) for a in answers):
+        problems.append("translate-lines: an answer has neither or both of text and error")
+    errors = sum("error" in a for a in answers)
+    rows.append(("translate-lines", f"{len(lines)} lines", "-", f"{len(answers)} answers, {errors} errors",
+                 f"{elapsed:.0f} s"))
+
     table = ["| Input | Audio | Error rate | Output | Time |", "|---|---|---|---|---|"]
     table += ["| " + " | ".join(row) + " |" for row in rows]
     report = "\n".join(["### Pipeline E2E", "", *table, ""])
