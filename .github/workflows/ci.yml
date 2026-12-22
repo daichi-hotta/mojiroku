@@ -260,6 +260,10 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/ci
           python3 -m unittest discover -s eval/app
+          python3 -m unittest discover -s eval/diarization
+          python3 -m unittest discover -s eval/stt
+          python3 -m unittest discover -s eval/summary
+          python3 -m unittest discover -s eval/translation
       - name: Clippy
         if: needs.scope.outputs.native == 'true'
         run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
