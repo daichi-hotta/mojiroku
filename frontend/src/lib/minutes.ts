@@ -53,3 +53,63 @@ export function splitTodoSection(content: string): TodoSplit | null {
       !lines.slice(end).some(isTodoHeading),
   };
 }
+
+const FLOW_HEADINGS = new Set(["話の流れ", "flow"]);
+
+export interface FlowTopic {
+  /** The start time in milliseconds. */
+  ms: number;
+  /** The start time as written (`00:14`, `75:04`, `1:02:03`). */
+  time: string;
+  /** The rest of the topic line. */
+  text: string;
+  /** The lines after the topic line up to the next topic, as Markdown (empty when none). */
+  more: string;
+}
+
+export interface FlowSplit {
+  /** Everything up to and including the 話の流れ heading line. */
+  before: string;
+  topics: FlowTopic[];
+  /** Everything from the next heading on (empty when the flow is last). */
+  after: string;
+}
+
+// `- 00:14 text`, `- **75:04** text`, `- 1:02:03 text`, `- 00:11〜00:40 text` (the start counts).
+const TIME = String.raw`(?:\d+:)?\d+:[0-5]\d`;
+const TOPIC = new RegExp(
+  String.raw`^\s*(?:[-*]\s+|・\s*|\d+\.\s+)(\*\*)?(${TIME})(?:\s*[〜～~–-]\s*${TIME})?\1\s*[:：]?\s*(.*)$`,
+);
+
+function topicOf(line: string): Omit<FlowTopic, "more"> | null {
+  const m = TOPIC.exec(line);
+  if (!m) return null;
+  const ms = m[2].split(":").reduce((acc, p) => acc * 60 + Number(p), 0) * 1000;
+  return { ms, time: m[2], text: m[3] };
+}
+
+/**
+ * Split the minutes around the topic list under the 話の流れ (Flow) heading, or null when there is
+ * none or its first line is no topic with a time (「なし」). Other lines stay with the topic above.
+ */
+export function splitFlowSection(content: string): FlowSplit | null {
+  const lines = content.split("\n");
+  const start = lines.findIndex((l) => {
+    const h = headingOf(l);
+    return h !== null && FLOW_HEADINGS.has(h);
+  });
+  if (start < 0) return null;
+  let end = lines.findIndex((l, i) => i > start && headingOf(l) !== null);
+  if (end < 0) end = lines.length;
+  const body = lines.slice(start + 1, end);
+  const first = body.findIndex((l) => l.trim() !== "");
+  if (first < 0 || !topicOf(body[first])) return null;
+  const topics: FlowTopic[] = [];
+  for (const line of body.slice(first)) {
+    const topic = topicOf(line);
+    if (topic) topics.push({ ...topic, more: "" });
+    else topics[topics.length - 1].more += `${line}\n`;
+  }
+  for (const t of topics) t.more = t.more.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  return { before: lines.slice(0, start + 1).join("\n"), topics, after: lines.slice(end).join("\n") };
+}

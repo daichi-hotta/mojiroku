@@ -2434,6 +2434,19 @@
       ]
     },
     {
+      "id": "detail.minutes-topic-seek",
+      "screen": "detail-audio",
+      "action": "Play the recording from the time of a topic in the minutes",
+      "steps": [
+        { "click": "role=button[name=\"Create minutes\"]" },
+        { "click": "main >> role=button[name=\"Play from here 00:14\"]" }
+      ],
+      "commands": ["summarize"],
+      "expect": [
+        "role=slider[name=\"Playback position\"] >> xpath=preceding-sibling::span[text()=\"0:14\" or text()=\"0:15\" or text()=\"0:16\"]"
+      ]
+    },
+    {
       "id": "detail.player-play",
       "screen": "detail-audio",
       "action": "Play the recording from the bottom player",

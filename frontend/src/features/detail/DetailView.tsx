@@ -68,7 +68,7 @@ import {
   Toggle,
   type MoreMenuItem,
 } from "@/components/ui";
-import { EmptyState, PreviewTag, TranscriptList } from "@/components/composite";
+import { EmptyState, TranscriptList } from "@/components/composite";
 import {
   AlertIcon,
   ArrowUpRightIcon,
@@ -88,18 +88,10 @@ import { SavedTranslationRows } from "./SavedTranslations";
 import { TranscriptTranslationBar } from "./TranscriptTranslationBar";
 import { useTranscriptTranslation } from "@/lib/useTranscriptTranslation";
 import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
-import { Markdown } from "@/lib/markdown";
-import { splitTodoSection } from "@/lib/minutes";
+import { Markdown, renderInline } from "@/lib/markdown";
+import { splitFlowSection, splitTodoSection } from "@/lib/minutes";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
 import { findSummary } from "@/lib/templates";
-
-// チャプターはモック（トピック自動分割は未実装・Studio 15）。
-const CHAPTERS = [
-  { time: "00:00", color: "var(--spk-1-dot)", grow: 2.1, title: "ベータ配布の状況", dur: "2分", body: "未署名ビルドの初回起動でつまずく人が多く、許可手順に画像を追加。" },
-  { time: "02:10", color: "var(--spk-2-dot)", grow: 3.3, title: "オンボーディング刷新", dur: "3.5分", body: "「ローカル完結・基本無料」を初回画面の主役に据える方針で合意。" },
-  { time: "05:40", color: "var(--spk-6-dot)", grow: 3.6, title: "モデルDLの統合", dur: "3.6分", body: "ダウンロードを初回フローへ統合。進捗は控えめに、状態は分かるように。" },
-  { time: "09:20", color: "var(--spk-3-dot)", grow: 3.1, title: "ネクストと宿題の確認", dur: "3.1分", body: "佐藤=初回画面デザイン案、鈴木=DL進捗UI。次回までに共有。" },
-];
 
 function TabButton({
   active,
@@ -193,6 +185,11 @@ export function DetailView({ id }: { id: string }) {
     setFollowing(true);
     playerRef.current?.seek(seg.start_ms, true);
   }, []);
+  // 議事録の「話の流れ」の時刻から再生する（Issue #392）。音声が無いか、録音の終わりより後なら押せない。
+  const seekMinutes = (ms: number) =>
+    audioSrc && detail && ms <= detail.recording.duration_ms
+      ? () => playerRef.current?.seek(ms, true)
+      : undefined;
 
   // 現在行が画面外に出たら中央へ寄せる（再生中かつ追従中だけ）。
   const followIdx =
@@ -246,7 +243,7 @@ export function DetailView({ id }: { id: string }) {
   }, [audioSrc]);
 
 
-  const [tab, setTab] = useState<"minutes" | "transcript" | "chapters" | "translations">("transcript");
+  const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
   // 会議の保存済みライブ文字起こし・ライブ翻訳（ADR-0048 / ADR-0037）。翻訳タブと、最終の文字起こしが
   // 無いときの仮表示に使う。
   const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
@@ -1305,12 +1302,6 @@ export function DetailView({ id }: { id: string }) {
                 {page.tabs.translations}
               </TabButton>
             )}
-            {/* チャプターはモック（未実装）。配布時(MOCK_PREVIEW=false)は丸ごと隠す。 */}
-            {MOCK_PREVIEW && (
-              <TabButton active={tab === "chapters"} onClick={() => setTab("chapters")}>
-                チャプター
-              </TabButton>
-            )}
             {hasTranscript && tab === "transcript" && (
               <button
                 onClick={() => {
@@ -1440,10 +1431,10 @@ export function DetailView({ id }: { id: string }) {
                       // 新しい議事録（Issue #222）は「やること」の箇条書きの代わりにチェックボックスの行を出す。
                       // やることにチェックボックスの行で出せない文（続きの行、`+` の箇条書き）があれば、隠さないよう本文のまま出す。
                       const split = s.action_items.length > 0 ? splitTodoSection(body) : null;
-                      if (!split || !split.plain) return <Markdown text={body} />;
+                      if (!split || !split.plain) return <MinutesText text={body} onSeek={seekMinutes} />;
                       return (
                         <>
-                          <Markdown text={split.before} />
+                          <MinutesText text={split.before} onSeek={seekMinutes} />
                           <ActionItemRows
                             items={s.action_items}
                             pending={(i) => generating === s.template_id || pendingTodos.has(todoKey(s.template_id, i))}
@@ -1451,7 +1442,7 @@ export function DetailView({ id }: { id: string }) {
                           />
                           {split.after.trim() && (
                             <div className="mt-4">
-                              <Markdown text={split.after} />
+                              <MinutesText text={split.after} onSeek={seekMinutes} />
                             </div>
                           )}
                         </>
@@ -1557,8 +1548,6 @@ export function DetailView({ id }: { id: string }) {
             </div>
           ) : tab === "translations" && translationRows ? (
             <SavedTranslationRows rows={translationRows} />
-          ) : tab === "chapters" && MOCK_PREVIEW ? (
-            <MockChapters durationMs={rec.duration_ms} />
           ) : hasTranscript ? (
             <>
               {searchOpen && (
@@ -1846,39 +1835,41 @@ export function withoutLeadHeading(content: string, templateId: string): string 
   return content.slice(m[0].length);
 }
 
-/** チャプター（モック・トピック自動分割は未実装）。開発中のプレビューでだけ出す。 */
-function MockChapters({ durationMs }: { durationMs: number }) {
+/** 議事録の本文。「話の流れ」の各話題の時刻は、押すとそこから再生するボタンにする（Issue #392）。 */
+function MinutesText({ text, onSeek }: { text: string; onSeek: (ms: number) => (() => void) | undefined }) {
+  const { t } = useI18n();
+  const flow = splitFlowSection(text);
+  if (!flow) return <Markdown text={text} />;
   return (
-    <div>
-      <div className="mb-3 flex items-center gap-2">
-        <span className="text-[13px] text-sub">{CHAPTERS.length} チャプター</span>
-        <PreviewTag />
-      </div>
-      <div className="flex h-[9px] gap-[3px] overflow-hidden rounded-tag">
-        {CHAPTERS.map((c) => (
-          <div key={c.time} className="rounded-tag" style={{ flexGrow: c.grow, background: c.color }} />
-        ))}
-      </div>
-      <div className="mb-5 mt-1.5 flex justify-between font-mono text-[11px] text-dim">
-        <span>00:00</span>
-        <span>{formatDuration(durationMs)}</span>
-      </div>
-      <div className="flex flex-col gap-2.5">
-        {CHAPTERS.map((c) => (
-          <div key={c.time} className="flex gap-3.5 rounded-card border border-border bg-surface px-4 py-3.5">
-            <span className="shrink-0 font-mono text-[12px]" style={{ color: c.color }}>
-              {c.time}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[14px] font-bold text-ink">{c.title}</span>
-                <span className="shrink-0 text-[11px] text-dim">{c.dur}</span>
+    <div className="flex flex-col gap-2.5">
+      <Markdown text={flow.before} />
+      <ul className="flex flex-col gap-1 text-[15px] leading-[1.75] text-body">
+        {flow.topics.map((topic, i) => {
+          const play = onSeek(topic.ms);
+          return (
+            <li key={i} className="flex gap-2">
+              {play ? (
+                <button
+                  data-seek
+                  onClick={play}
+                  title={t.composite.playFromHere}
+                  aria-label={`${t.composite.playFromHere} ${topic.time}`}
+                  className="h-fit shrink-0 rounded-tag px-1 pt-1 font-mono text-[11px] tnum text-dim transition-colors hover:bg-hover hover:text-brand-light"
+                >
+                  {topic.time}
+                </button>
+              ) : (
+                <span className="shrink-0 px-1 pt-1 font-mono text-[11px] text-dim tnum">{topic.time}</span>
+              )}{" "}
+              <div className="min-w-0 flex-1">
+                {renderInline(topic.text)}
+                {topic.more && <Markdown text={topic.more} className="mt-1" />}
               </div>
-              <div className="mt-1.5 text-[12px] leading-relaxed text-muted">{c.body}</div>
-            </div>
-          </div>
-        ))}
-      </div>
+            </li>
+          );
+        })}
+      </ul>
+      {flow.after.trim() && <Markdown text={flow.after} />}
     </div>
   );
 }

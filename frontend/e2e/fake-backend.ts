@@ -166,9 +166,13 @@ const CALENDAR: CalendarEvent[] = [
 ];
 
 /** A query flag of the page (false outside a browser, such as in unit tests). */
-/** One second of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E). */
+/**
+ * 20 seconds of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E), long
+ * enough to play the minutes from their 00:14 topic.
+ */
 function silentWav(): string {
-  const n = 8000;
+  const rate = 8000;
+  const n = rate * 20;
   const bytes = new Uint8Array(44 + n);
   const view = new DataView(bytes.buffer);
   const text = (at: number, v: string) => [...v].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
@@ -178,14 +182,14 @@ function silentWav(): string {
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
-  view.setUint32(24, n, true);
-  view.setUint32(28, n, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
   view.setUint16(32, 1, true);
   view.setUint16(34, 8, true);
   text(36, "data");
   view.setUint32(40, n, true);
   bytes.fill(128, 44);
-  return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
+  return `data:audio/wav;base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`;
 }
 
 const urlFlag = (name: string) =>
