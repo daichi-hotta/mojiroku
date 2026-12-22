@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager};
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
 use crate::commands::{
     acquire_heavy_job_permit, core_err, emit_job_update, heavy_job_busy, job_progress_callback,
-    resolve_models_dir, resolve_recordings_dir, JobUpdate,
+    resolve_models_dir, resolve_recordings_dir, try_acquire_live_job, JobUpdate,
 };
 
 /// ワーカーを起こす通知チャネル。`app.manage` して各 enqueue コマンドが `wake()` する。
@@ -35,6 +35,8 @@ pub struct JobQueue {
 
 /// 中断で止まったジョブの結果（エラーではなく canceled として記録する印）。
 pub const JOB_CANCELED: &str = "error.job.canceled";
+/// A translation that gave way to other work (ADR-0062): it goes back to `pending`.
+pub const JOB_YIELDED: &str = "job.yielded";
 
 impl JobQueue {
     pub fn new() -> Self {
@@ -81,6 +83,15 @@ pub fn spawn_worker(app: AppHandle) {
                 store.next_pending_job()
             };
             match next {
+                // A translation starts only when nothing is in the way (ADR-0062). It stays
+                // `pending`, so Stop cancels it in the store at once.
+                Ok(Some(job)) if job.kind == TRANSLATE_JOB_KIND && translation_must_wait(&app) => {
+                    let queue = app.state::<JobQueue>();
+                    tokio::select! {
+                        _ = queue.notify.notified() => {}
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+                    }
+                }
                 Ok(Some(job)) => run_one_job(&app, job).await,
                 Ok(None) => {
                     // 空。wake() が来るまで眠る（蓄えられた permit があれば即起床）。
@@ -97,6 +108,13 @@ pub fn spawn_worker(app: AppHandle) {
     });
 }
 
+/// Whether a translation must not start now: something is in the way or the permit is taken.
+fn translation_must_wait(app: &AppHandle) -> bool {
+    let outside = crate::transcript_translation::Outside::now(app);
+    heavy_job_busy()
+        || crate::transcript_translation::must_give_way(&app.state::<SqliteStore>(), outside)
+}
+
 /// ジョブ 1 本を実行する。**このループは決して panic を伝播させない**（ワーカーを殺さない）。
 /// 成否は `set_job_done` / `set_job_failed` に必ず落とし、`job://update` で UI に通知する。
 async fn run_one_job(app: &AppHandle, job: Job) {
@@ -104,17 +122,26 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     let recording_id = job.recording_id.clone();
     let kind = job.kind.clone();
 
-    // running へ遷移して通知。
+    // running へ遷移して通知。中断フラグの登録と同じロックの中で行う: Stop は、まだ pending のうちに
+    // ストアで消す（ここでは動かさない）か、登録済みのフラグを必ず見つける。
+    // 順番待ちの間に押されても効くよう、permit を待つ前に登録する。
+    let cancel = Arc::new(AtomicBool::new(false));
     {
-        let store = app.state::<SqliteStore>();
-        if let Err(e) = store.set_job_running(&job_id) {
-            eprintln!("[jobs] set_job_running 失敗: {e}");
+        let queue = app.state::<JobQueue>();
+        let mut running = queue.running.lock().unwrap();
+        match app.state::<SqliteStore>().set_job_running(&job_id) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => eprintln!("[jobs] set_job_running 失敗: {e}"),
         }
+        *running = Some((job_id.clone(), Arc::clone(&cancel)));
     }
     emit_lifecycle(app, &job_id, &recording_id, &kind, "running", None, None);
 
+    let translation = kind == TRANSLATE_JOB_KIND;
     // 先行の重い処理があれば「順番待ち」を UI に出す（status は running のまま stage=queued）。
-    if heavy_job_busy() {
+    // A translation never waits for the permit: it gives way below instead.
+    if !translation && heavy_job_busy() {
         let store = app.state::<SqliteStore>();
         let _ = store.set_job_stage(&job_id, "queued");
         emit_lifecycle(
@@ -127,15 +154,18 @@ async fn run_one_job(app: &AppHandle, job: Job) {
             None,
         );
     }
-    // 中断フラグを登録（順番待ちの間に押されても効くよう、permit を待つ前に）。
-    let cancel = Arc::new(AtomicBool::new(false));
-    *app.state::<JobQueue>().running.lock().unwrap() = Some((job_id.clone(), Arc::clone(&cancel)));
 
     // 重い ML を全体 1 本に直列化（既存セマフォ流用・ADR-0021）。permit は処理完了で手放す。
-    let permit = acquire_heavy_job_permit().await;
+    let permit = if translation {
+        try_acquire_live_job()
+    } else {
+        Some(acquire_heavy_job_permit().await)
+    };
 
-    let result = if cancel.load(Ordering::Relaxed) {
+    let mut result = if cancel.load(Ordering::Relaxed) {
         Err(JOB_CANCELED.to_string())
+    } else if permit.is_none() {
+        Err(JOB_YIELDED.to_string())
     } else {
         match kind.as_str() {
             "transcribe" => run_transcribe(app, &job, Arc::clone(&cancel)).await,
@@ -149,10 +179,33 @@ async fn run_one_job(app: &AppHandle, job: Job) {
         }
     };
     drop(permit); // 重い区間はここまで（以降の判定/emit は軽い）
-    *app.state::<JobQueue>().running.lock().unwrap() = None;
+    let store = app.state::<SqliteStore>();
+    {
+        let queue = app.state::<JobQueue>();
+        let mut running = queue.running.lock().unwrap();
+        *running = None;
+        // A job that gave way waits in its place in the queue. Under the lock, so a Stop either
+        // set the flag already (and wins) or finds the job `pending` in the store.
+        if result.as_ref().is_err_and(|msg| msg == JOB_YIELDED) {
+            result = Err(if cancel.load(Ordering::Relaxed) {
+                JOB_CANCELED.to_string()
+            } else {
+                match store.requeue_job(&job_id) {
+                    Ok(true) => {
+                        // Still under the lock, so it never follows a Stop of the waiting job.
+                        emit_lifecycle(app, &job_id, &recording_id, &kind, "pending", None, None);
+                        return;
+                    }
+                    // The job is gone with its recording: there is nothing to report.
+                    Ok(false) => return,
+                    // Left `running`, nothing would pick it up before the next launch.
+                    Err(e) => e.to_string(),
+                }
+            });
+        }
+    }
 
     // 結果を終端状態へ書き戻す（running のまま残さない＝再起動時の無限リトライを防ぐ）。
-    let store = app.state::<SqliteStore>();
     match result {
         Ok(()) => {
             if let Err(e) = store.set_job_done(&job_id) {

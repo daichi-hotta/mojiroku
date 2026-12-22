@@ -186,9 +186,20 @@ fn models_in_use(
             .map(|job| job.params.transcription_model.as_str())
             .collect(),
         meeting_active,
-        reserved_models: reserved.iter().map(String::as_str).collect(),
+        reserved_models: reserved
+            .iter()
+            .map(String::as_str)
+            .chain(job_reserved_model(&jobs))
+            .collect(),
     };
     Ok(models::models_in_use(&model_use, directory))
+}
+
+/// A translation that waits or runs keeps the translation model on disk (ADR-0062).
+fn job_reserved_model(jobs: &[mojiroku_core::store::Job]) -> Option<&'static str> {
+    jobs.iter()
+        .any(|job| job.kind == mojiroku_core::store::TRANSLATE_JOB_KIND)
+        .then_some(models::TRANSLATION_MODEL_FILE)
 }
 
 /// Models on this Mac with their size and whether the app needs them (Settings › 保存容量).
@@ -371,6 +382,47 @@ mod tests {
             second_view.borrow().as_ref().unwrap().as_ref().unwrap(),
             &PathBuf::from("model")
         );
+    }
+    #[test]
+    fn waiting_or_running_translation_keeps_its_model() {
+        use mojiroku_core::store::{SqliteStore, TRANSLATE_JOB_KIND};
+        let store = SqliteStore::open_in_memory().unwrap();
+        let rec = mojiroku_core::schemas::Recording {
+            id: "r".into(),
+            source_type: mojiroku_core::schemas::SourceType::File,
+            title: None,
+            duration_ms: 0,
+            sample_rate: 16000,
+            created_at: "2026-12-22T00:00:00Z".into(),
+        };
+        store.insert_recording_only(&rec).unwrap();
+        let params = mojiroku_core::store::JobParams {
+            diarize: false,
+            stt_lang: None,
+            transcription_model: String::new(),
+            lang: "en".into(),
+            auto_name: false,
+            terms: Vec::new(),
+        };
+        store
+            .enqueue_job("t", "r", TRANSLATE_JOB_KIND, &params)
+            .unwrap();
+        let in_use = |store: &SqliteStore| {
+            let jobs = store.list_jobs(&["pending", "running"]).unwrap();
+            let model_use = models::ModelUse {
+                reserved_models: job_reserved_model(&jobs).into_iter().collect(),
+                ..Default::default()
+            };
+            models::models_in_use(&model_use, std::path::Path::new("/nonexistent"))
+        };
+        let refused = models::delete_stored_model(
+            std::path::Path::new("/nonexistent"),
+            models::TRANSLATION_MODEL_FILE,
+            &in_use(&store),
+        );
+        assert!(crate::commands::core_err(refused.unwrap_err()).starts_with("error.model.in_use"));
+        assert!(store.cancel_job("t").unwrap());
+        assert!(!in_use(&store).contains(models::TRANSLATION_MODEL_FILE));
     }
     #[test]
     fn failed_transfer_can_be_retried_without_reusing_its_failed_result() {

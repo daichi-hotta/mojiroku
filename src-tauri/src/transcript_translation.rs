@@ -10,7 +10,8 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::{process::Command, ShellExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::{jobs::JOB_CANCELED, line_translation::run_lines, live_translation::PromptFile};
+use crate::jobs::{JOB_CANCELED, JOB_YIELDED};
+use crate::{line_translation::run_lines, live_translation::PromptFile};
 
 const FAILED: &str = "error.translation.failed";
 const MODEL_MISSING: &str = "error.translation.model_missing";
@@ -22,40 +23,72 @@ fn failed<E>(_: E) -> String {
     FAILED.into()
 }
 
-/// Why a running translation must end now. Giving way to other work follows in its own issue.
+/// Why a running translation must end now.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum StopReason {
     /// The user pressed Stop.
     Canceled,
     /// The recording was deleted, and its jobs with it.
     Deleted,
+    /// Other work is in the way (`must_give_way`); the job goes back to `pending`.
+    GiveWay,
 }
 
 impl StopReason {
-    /// Both end the job as `canceled`; the finished lines stay.
+    /// Stop and Delete end the job as `canceled`. The finished lines stay in every case.
     fn error(self) -> String {
-        JOB_CANCELED.into()
+        match self {
+            Self::Canceled | Self::Deleted => JOB_CANCELED.into(),
+            Self::GiveWay => JOB_YIELDED.into(),
+        }
     }
 }
 
-/// The reason to end `job` now, if any. A database error is no reason: the run goes on.
+/// The work outside the store that a translation gives way to (ADR-0062).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Outside {
+    /// A meeting is being recorded.
+    pub meeting: bool,
+    /// A caller such as a summary waits for the heavy-job permit.
+    pub heavy_waits: bool,
+}
+
+impl Outside {
+    pub(crate) fn now(app: &AppHandle) -> Self {
+        let live = app.state::<crate::live_stt::LiveSttState>();
+        Self {
+            meeting: crate::live_stt::session_id(&live).is_some(),
+            heavy_waits: crate::commands::heavy_job_waits(),
+        }
+    }
+}
+
+/// Whether a translation must wait or give way now: for `outside` work or for a pending job of
+/// another kind. A database error is no reason.
+pub(crate) fn must_give_way(store: &SqliteStore, outside: Outside) -> bool {
+    outside.meeting || outside.heavy_waits || store.other_job_waits().unwrap_or(false)
+}
+
+/// The reason to end `job` now, if any. Stop and Delete win over giving way. A database error is
+/// no reason: the run goes on.
 pub(crate) fn stop_reason(
     store: &SqliteStore,
     job: &Job,
     cancel: &AtomicBool,
+    outside: Outside,
 ) -> Option<StopReason> {
     if cancel.load(Ordering::Relaxed) {
         return Some(StopReason::Canceled);
     }
-    let found = store
-        .translation_job(&job.recording_id, &job.params.lang)
-        .ok()?;
-    found
-        .is_none_or(|j| j.id != job.id)
-        .then_some(StopReason::Deleted)
+    let found = store.translation_job(&job.recording_id, &job.params.lang);
+    if found.is_ok_and(|found| found.is_none_or(|j| j.id != job.id)) {
+        return Some(StopReason::Deleted);
+    }
+    must_give_way(store, outside).then_some(StopReason::GiveWay)
 }
 
 /// The job for `TRANSLATE_JOB_KIND`, run by `run_one_job` while it holds the heavy-job permit.
+/// Ends with `JOB_YIELDED` when it gives way to other work.
 pub(crate) async fn run(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let models_dir = crate::commands::resolve_models_dir(app)?;
     let file = mojiroku_core::models::TRANSLATION_MODEL_FILE;
@@ -77,7 +110,7 @@ pub(crate) async fn run(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
         job,
         command,
         &models_dir.join(file),
-        || stop_reason(store, job, &cancel),
+        || stop_reason(store, job, &cancel, Outside::now(app)),
         // `move`: the reporter is not `Sync`, and the worker future must stay `Send`.
         move |done, total| report("translate", done, Some(total)),
     )
@@ -213,7 +246,7 @@ mod tests {
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
         let command = app.shell().command("/bin/sh").args(["-c", script]);
-        let check = || stop_reason(store, job, cancel);
+        let check = || stop_reason(store, job, cancel, Outside::default());
         let run = translate(store, job, command, Path::new("m.gguf"), check, on_progress);
         tokio::time::timeout(Duration::from_secs(5), run)
             .await
@@ -248,6 +281,14 @@ echo '{"index":2,"text":"That is all"}'"#;
     /// Calls `stop` after the first saved line; the sidecar would go on for 30 s. Line 1 arrives
     /// 0.1 s later, before the next 250 ms check.
     async fn stop_after_first_line(stop: impl Fn(&SqliteStore, &AtomicBool)) -> SqliteStore {
+        stop_after_first_line_with(JOB_CANCELED, stop).await.0
+    }
+
+    /// `stop_after_first_line`, ending with `error`. Also returns the job.
+    async fn stop_after_first_line_with(
+        error: &str,
+        stop: impl Fn(&SqliteStore, &AtomicBool),
+    ) -> (SqliteStore, Job) {
         let (store, job) = store_and_job();
         let (cancel, stopped) = (AtomicBool::new(false), OnceLock::new());
         let script = r#"echo '{"index":0,"text":"Yes"}'; sleep 0.1
@@ -259,9 +300,64 @@ echo '{"index":1,"text":"Agenda"}'; exec sleep 30"#;
             }
         })
         .await;
-        assert_eq!(result.unwrap_err(), JOB_CANCELED);
+        assert_eq!(result.unwrap_err(), error);
         assert!(stopped.get().unwrap().elapsed() < Duration::from_secs(1));
+        (store, job)
+    }
+
+    fn enqueue_other(store: &SqliteStore) {
+        let params: JobParams = from_json(r#"{"lang":"ja"}"#);
+        store.enqueue_job("t", "r", "transcribe", &params).unwrap();
+    }
+
+    #[test]
+    fn each_reason_to_give_way_and_stop_and_delete_win_over_it() {
+        let (store, job) = store_and_job();
+        let (no_stop, stop) = (AtomicBool::new(false), AtomicBool::new(true));
+        let none = Outside::default();
+        let meeting = Outside {
+            meeting: true,
+            ..none
+        };
+        let heavy = Outside {
+            heavy_waits: true,
+            ..none
+        };
+        assert_eq!(stop_reason(&store, &job, &no_stop, none), None);
+        for outside in [meeting, heavy] {
+            assert_eq!(
+                stop_reason(&store, &job, &no_stop, outside),
+                Some(StopReason::GiveWay)
+            );
+        }
+        // Another translation is no reason to give way.
+        let params: JobParams = from_json(r#"{"lang":"ja"}"#);
         store
+            .enqueue_job("j2", "r", TRANSLATE_JOB_KIND, &params)
+            .unwrap();
+        assert_eq!(stop_reason(&store, &job, &no_stop, none), None);
+        enqueue_other(&store);
+        let reason = stop_reason(&store, &job, &no_stop, none);
+        assert_eq!(reason, Some(StopReason::GiveWay));
+        let reason = stop_reason(&store, &job, &stop, meeting);
+        assert_eq!(reason, Some(StopReason::Canceled));
+        store.delete_recording("r").unwrap();
+        let reason = stop_reason(&store, &job, &no_stop, heavy);
+        assert_eq!(reason, Some(StopReason::Deleted));
+    }
+
+    #[tokio::test]
+    async fn a_run_gives_way_after_the_first_line_and_the_next_run_goes_on() {
+        let (store, job) = stop_after_first_line_with(JOB_YIELDED, |s, _| enqueue_other(s)).await;
+        assert_eq!(saved(&store), vec!["はい"]);
+        store.cancel_job("t").unwrap();
+        // Only the two missing lines are sent again.
+        let script = r#"grep -q '"はい"' "$2" && exit 3
+echo '{"index":0,"text":"Agenda"}'; echo '{"index":1,"text":"That is all"}'"#;
+        let mut reports = Vec::new();
+        let no_stop = AtomicBool::new(false);
+        let result = run_script(&store, &job, &no_stop, script, |d, t| reports.push((d, t))).await;
+        assert_eq!((result, reports), (Ok(()), vec![(1, 3), (2, 3), (3, 3)]));
     }
 
     #[tokio::test]

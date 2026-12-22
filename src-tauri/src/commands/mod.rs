@@ -113,8 +113,7 @@ static HEAVY_JOB_WAITERS: AtomicUsize = AtomicUsize::new(0);
 
 /// `acquire_heavy_job_for` の呼び出し元が permit を待っているか（ジョブキュー自身の
 /// `acquire_heavy_job_permit` は数えない）。
-// 文字起こしのバックグラウンド翻訳ジョブ（#40）がこの待ち手に譲る。ジョブは別 Issue で足す。
-#[allow(dead_code)]
+/// 文字起こしのバックグラウンド翻訳ジョブ（#40）がこの待ち手に譲る。
 pub(crate) fn heavy_job_waits() -> bool {
     HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
 }
