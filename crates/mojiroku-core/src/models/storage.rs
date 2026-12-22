@@ -87,10 +87,11 @@ fn catalog_file(file: &str) -> Option<&'static str> {
 }
 
 /// Partial download files of one model. `ensure_model` / `ensure_translation_model` write
-/// `<stem>.part`; the segmentation archive path writes `.tar.bz2.part` and `.onnx.part`.
+/// `<stem>.part`, and `<stem>.copy` when they copy a model; the segmentation archive path writes
+/// `.tar.bz2.part` and `.onnx.part`.
 fn partial_files(models_dir: &Path, file: &str) -> Vec<PathBuf> {
     let dest = models_dir.join(file);
-    let mut parts = vec![dest.with_extension("part")];
+    let mut parts = vec![dest.with_extension("part"), dest.with_extension("copy")];
     if file == DEFAULT_DIAR_SEG_MODEL {
         parts.push(dest.with_extension("tar.bz2.part"));
         parts.push(dest.with_extension("onnx.part"));
@@ -354,9 +355,11 @@ mod tests {
     fn deletes_a_partial_only_download() {
         let dir = Dir::new();
         dir.put("translation-Qwen3.5-9B-Q4_K_M.part", 5);
+        dir.put("translation-Qwen3.5-9B-Q4_K_M.copy", 5);
         let freed = delete_stored_model(&dir.0, TRANSLATION_MODEL_FILE, &BTreeSet::new()).unwrap();
-        assert_eq!(freed, 5);
+        assert_eq!(freed, 10);
         assert!(!dir.has("translation-Qwen3.5-9B-Q4_K_M.part"));
+        assert!(!dir.has("translation-Qwen3.5-9B-Q4_K_M.copy"));
     }
 
     #[test]
