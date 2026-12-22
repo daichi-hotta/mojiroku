@@ -113,6 +113,16 @@ const TRANSCRIPT_MARKERS: [&str; 4] = [
     "--- End ---",
 ];
 
+/// `prompt` without the lines that equal a transcript marker. Used both when a custom template
+/// is saved and when its prompt is built, so a saved prompt always keeps an instruction.
+pub(crate) fn strip_transcript_markers(prompt: &str) -> String {
+    prompt
+        .lines()
+        .filter(|l| !TRANSCRIPT_MARKERS.contains(&l.trim()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// speaker_id（"S1"）→ 既定ラベル（ja "話者1" / en "Speaker 1"）。要約プロンプトに生の "S1" を
 /// 渡すと LLM 出力に不可読な記号が漏れるため、人間が読めるラベルへ変換する。
 /// フロントの speakerLabelFromId と表記を揃える。解析できなければそのまま返す。
@@ -158,12 +168,7 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
     let with_times = template.kind == TemplateKind::Minutes;
     // A user-written instruction must not open or close the transcript itself.
     let instruction = if template.kind == TemplateKind::Custom {
-        template
-            .prompt
-            .lines()
-            .filter(|l| !TRANSCRIPT_MARKERS.contains(&l.trim()))
-            .collect::<Vec<_>>()
-            .join("\n")
+        strip_transcript_markers(&template.prompt)
     } else {
         template.prompt.clone()
     };

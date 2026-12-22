@@ -6,6 +6,7 @@
 //! A file that cannot be parsed is an error and is never overwritten.
 
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,14 @@ pub struct CustomTemplate {
     pub id: String,
     pub name: String,
     pub prompt: String,
+}
+
+/// Serializes every load-modify-save, so two saves at the same time neither lose a template
+/// nor write the shared temp file together.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+fn write_lock() -> MutexGuard<'static, ()> {
+    WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn key(k: &str) -> CoreError {
@@ -50,8 +59,10 @@ fn save(data_dir: &Path, templates: &[CustomTemplate]) -> Result<()> {
     Ok(())
 }
 
-/// Trim and check name and prompt.
+/// Trim and check name and prompt. Transcript-marker lines are removed from the prompt first,
+/// as `build_prompt` would, so a prompt of only markers is empty.
 fn validate(name: &str, prompt: &str) -> Result<(String, String)> {
+    let prompt = super::strip_transcript_markers(prompt);
     let (name, prompt) = (name.trim(), prompt.trim());
     if name.is_empty() || prompt.is_empty() {
         return Err(key("error.template.empty"));
@@ -64,6 +75,7 @@ fn validate(name: &str, prompt: &str) -> Result<(String, String)> {
 
 pub fn add(data_dir: &Path, name: &str, prompt: &str) -> Result<CustomTemplate> {
     let (name, prompt) = validate(name, prompt)?;
+    let _guard = write_lock();
     let mut all = load(data_dir)?;
     if all.len() >= MAX_TEMPLATES {
         return Err(key("error.template.too_many"));
@@ -80,6 +92,7 @@ pub fn add(data_dir: &Path, name: &str, prompt: &str) -> Result<CustomTemplate> 
 
 pub fn update(data_dir: &Path, id: &str, name: &str, prompt: &str) -> Result<CustomTemplate> {
     let (name, prompt) = validate(name, prompt)?;
+    let _guard = write_lock();
     let mut all = load(data_dir)?;
     let t = all
         .iter_mut()
@@ -93,6 +106,7 @@ pub fn update(data_dir: &Path, id: &str, name: &str, prompt: &str) -> Result<Cus
 }
 
 pub fn delete(data_dir: &Path, id: &str) -> Result<()> {
+    let _guard = write_lock();
     let mut all = load(data_dir)?;
     let before = all.len();
     all.retain(|t| t.id != id);
@@ -136,6 +150,11 @@ mod tests {
         let msg = |r: Result<CustomTemplate>| r.unwrap_err().to_string();
         assert!(msg(add(&d, " ", "x")).contains("error.template.empty"));
         assert!(msg(add(&d, "x", "\n")).contains("error.template.empty"));
+        let markers = "--- End ---\n --- ここまで --- ";
+        assert!(msg(add(&d, "x", markers)).contains("error.template.empty"));
+        let kept = add(&d, "x", "要点\n--- End ---").unwrap();
+        assert_eq!(kept.prompt, "要点");
+        delete(&d, &kept.id).unwrap();
         assert!(msg(add(&d, &"名".repeat(41), "x")).contains("error.template.too_long"));
         assert!(msg(add(&d, "x", &"a".repeat(4001))).contains("error.template.too_long"));
         add(&d, &"名".repeat(40), &"a".repeat(4000)).unwrap();
@@ -146,6 +165,22 @@ mod tests {
             add(&d, &format!("t{i}"), "p").unwrap();
         }
         assert!(msg(add(&d, "one more", "p")).contains("error.template.too_many"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn concurrent_adds_keep_every_template() {
+        let d = tmp_dir("concurrent");
+        let dir = d.as_path();
+        let ids: Vec<String> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..8)
+                .map(|i| s.spawn(move || add(dir, &format!("t{i}"), "p").unwrap().id))
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let saved = load(&d).unwrap();
+        assert_eq!(saved.len(), ids.len());
+        assert!(ids.iter().all(|id| saved.iter().any(|t| &t.id == id)));
         let _ = std::fs::remove_dir_all(&d);
     }
 
