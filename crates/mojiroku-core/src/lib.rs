@@ -36,6 +36,8 @@ pub struct TranscriptionOptions<'a> {
     pub language: Option<&'a str>,
     pub model: &'static models::WhisperModel,
     pub decoding: stt::DecodingStrategy,
+    /// Names and jargon Whisper sees before every audio window (ADR-0059).
+    pub terms: &'a [String],
 }
 
 impl Default for TranscriptionOptions<'_> {
@@ -44,6 +46,7 @@ impl Default for TranscriptionOptions<'_> {
             language: None,
             model: models::select_whisper_model(None),
             decoding: stt::FILE_DECODING,
+            terms: &[],
         }
     }
 }
@@ -105,8 +108,7 @@ fn transcribe_pcm(
     model_path: &Path,
     models_dir: &Path,
     pcm: &[f32],
-    language: Option<&str>,
-    decoding: stt::DecodingStrategy,
+    options: TranscriptionOptions<'_>,
     on_pct: Option<&dyn Fn(i32)>,
 ) -> Result<schemas::Transcript> {
     // VAD モデル（無音ハルシネーション対策）。取得失敗時は VAD 無しで続行（best-effort）。
@@ -117,8 +119,8 @@ fn transcribe_pcm(
         None,
     )
     .ok();
-    let engine = stt::WhisperStt::load(model_path, vad_path)?;
-    engine.transcribe_with_decoding(pcm, language, decoding, on_pct)
+    let engine = stt::WhisperStt::load(model_path, vad_path)?.with_terms(options.terms);
+    engine.transcribe_with_decoding(pcm, options.language, options.decoding, on_pct)
 }
 
 /// 話者分離モデル（segmentation + embedding）を同順で確保する共通処理。
@@ -222,14 +224,7 @@ fn transcribe_file_impl(
         }
         _ => None,
     };
-    transcribe_pcm(
-        &model_path,
-        models_dir,
-        &pcm,
-        options.language,
-        options.decoding,
-        on_pct,
-    )
+    transcribe_pcm(&model_path, models_dir, &pcm, options, on_pct)
 }
 
 /// 高レベル: 音声ファイル → 文字起こし＋話者分離（話者付き Transcript）。
@@ -291,14 +286,7 @@ pub fn transcribe_and_diarize_file_with_options(
     // 2) STT（VAD 経由）。話者分離込みの経路では %を出さない（後段 diarization/merge が続き、
     //    %が transcribe だけ 0→100 して見えるのは誤解を招く。経過時間で示す・on_pct=None）。
     report_stage(on_progress, "transcribe")?;
-    let mut transcript = transcribe_pcm(
-        &model_path,
-        models_dir,
-        &pcm,
-        options.language,
-        options.decoding,
-        None,
-    )?;
+    let mut transcript = transcribe_pcm(&model_path, models_dir, &pcm, options, None)?;
 
     // 3) diarization（同じ原音声 PCM。VAD を通さない）
     report_stage(on_progress, "diarization")?;

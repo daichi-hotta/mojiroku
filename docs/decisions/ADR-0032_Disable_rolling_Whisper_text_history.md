@@ -1,7 +1,7 @@
 # ADR-0032: Disable rolling Whisper text history
 
 - Date: 2026-09-05
-- Status: Accepted
+- Status: Accepted (the history budget of 0 amended by [ADR-0059](ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md): with a list of terms it holds exactly those terms, and decoded text still gets none)
 
 ## Context
 

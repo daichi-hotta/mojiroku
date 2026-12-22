@@ -10,13 +10,16 @@ benchmark: the models are small, and quality on real meetings stays a manual che
 | Input | Fails when |
 |---|---|
 | 3 Japanese and 3 English FLEURS clips, joined per language with 1 s pauses | No segments, a segment ends before it starts or starts before the previous one, no speaker label, or the error rate is over the limit |
-| 30 s of digital silence | Any segment comes back |
+| The Japanese clips again, with a list of terms (ADR-0059) | The same, or the log has no `stt terms: using 4 of 4 terms` line, so Whisper did not get the terms |
+| 30 s of digital silence, without and with the terms | Any segment comes back |
 | English summary prompt from `summarize::build_prompt` | `mojiroku-llm` exits with an error or prints nothing |
 
 The error-rate limits are the `--max-cer-ja` and `--max-wer-en` arguments in the workflow:
 CER 0.25 and WER 0.35. The first passing CI run measured CER 0.153 and WER 0.236
 ([run 49071557332](https://github.com/daichi-hotta/mojiroku/actions/runs/49071557332), 2026-12-13),
-so each limit sits about 10 points above it. Small changes in decoding stay under the limit, and a
+so each limit sits about 10 points above it. With terms, the Japanese clips measured CER 0.163
+([run 51030842443](https://github.com/daichi-hotta/mojiroku/actions/runs/51030842443), 2026-12-22);
+no term is spoken in them, so this shows only that the terms do little harm. Small changes in decoding stay under the limit, and a
 pipeline that drops or garbles a clip goes over it. Re-measure and move both numbers together
 when the model or the clips change. Japanese uses CER and English uses WER, scored by `eval/stt/metrics.py`.
 
