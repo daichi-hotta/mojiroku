@@ -13,7 +13,7 @@ LINES = [
     (1, 10000, 14000, 'S2', ('S1', 'S2')),   # wrong speaker: 4 s
     (2, 14000, 16000, 'S1', (None, 'S1')),   # had no speaker: 2 s unassigned
     (3, 16000, 20000, 'S2', ('S2', 'S2')),   # confirmed: right
-    (4, 20000, 25000, None, ('S1', None)),   # user removed the speaker: not in the total
+    (4, 20000, 25000, None, ('S1', None)),   # removed the speaker: 5 s, not in the total
     (5, 25000, 30000, None, None),           # no speaker at all: not in the total
 ]
 
@@ -60,8 +60,10 @@ class FromCorrectionsTest(unittest.TestCase):
         self.assertEqual(result['speech_s'], 20.0)
         self.assertEqual(result['wrong_s'], 4.0)
         self.assertEqual(result['unassigned_s'], 2.0)
+        self.assertEqual(result['removed_s'], 5.0)
         self.assertIn('wrong speaker: 4.0 s (20.0%)', out)
         self.assertIn('unassigned: 2.0 s (10.0%)', out)
+        self.assertIn('removed speaker: 5.0 s (25.0%)', out)
         self.assertNotIn('secret', out)
 
     def test_confirmed_line_counts_as_right(self):

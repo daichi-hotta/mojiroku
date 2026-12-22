@@ -46,18 +46,21 @@ def load_lines(db, recording):
 
 
 def score(lines):
-    total = wrong = unassigned = 0.0
+    total = wrong = unassigned = removed = 0.0
     for start, end, speaker, predicted, _ in lines:
-        if speaker is None:
-            continue
         length = end - start
+        if speaker is None:
+            if predicted is not None:
+                removed += length  # the user removed a speaker the model gave
+            continue
         total += length
         if predicted is None:
             unassigned += length
         elif predicted != speaker:
             wrong += length
     return {'lines': len(lines), 'corrected': sum(1 for line in lines if line[4]),
-            'speech_s': total, 'wrong_s': wrong, 'unassigned_s': unassigned}
+            'speech_s': total, 'wrong_s': wrong, 'unassigned_s': unassigned,
+            'removed_s': removed}
 
 
 def check_out_path(out):
@@ -86,6 +89,7 @@ def main(argv=None):
     print(f"lines with a speaker: {result['speech_s']:.1f} s")
     print(f"wrong speaker: {result['wrong_s']:.1f} s ({share(result['wrong_s']):.1f}%)")
     print(f"unassigned: {result['unassigned_s']:.1f} s ({share(result['unassigned_s']):.1f}%)")
+    print(f"removed speaker: {result['removed_s']:.1f} s ({share(result['removed_s']):.1f}%)")
     if out:
         out.write_text(json.dumps([
             {'start': start, 'end': end, 'speaker': speaker, 'predicted': predicted}
