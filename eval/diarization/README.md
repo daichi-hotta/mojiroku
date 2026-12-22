@@ -132,6 +132,27 @@ cd /tmp/purity-ab
 測定結果そのものは ADR-0028 の「検証」節が正本である。
 
 
+## 利用者の訂正から誤り率を測る（Issue #340）
+
+`from_corrections.py` は、アプリで話者を直した行（`speaker_corrections`、スキーマ v11 以降）から
+1 本の録音の誤り時間を出す。履歴 DB は**読み取り専用**で開き、標準ライブラリだけで動く。
+出力は数値だけで、会議の本文・タイトル・話者名は出さない。
+
+```bash
+python3 eval/diarization/from_corrections.py \
+  --db "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db" \
+  --recording <recording-id> --out /tmp/corrections.json
+```
+
+- **誤帰属**: 予測と訂正の両方に話者があり、違う行の時間。
+- **未割当**: 予測が「話者なし」で、訂正で話者が付いた行の時間。
+- 割合の母数は、訂正後に話者がある行の合計時間。予測と訂正が同じ行（確認済み）は正解に数える。
+- `--out` は `{start, end, speaker, predicted}`（秒。`speaker` は訂正後）の JSON を書く。
+  リポジトリの中は git が無視するパスでない限り拒否する。
+
+**この率は下限である。** 訂正は利用者が誤りに気づいた行にしか無いので、直されていない行は
+正しいものとして数えられる。
+
 ## Public brief-speaker regression
 
 `check_brief_speakers.py` checks four checksum-pinned WAVs from the provider's
