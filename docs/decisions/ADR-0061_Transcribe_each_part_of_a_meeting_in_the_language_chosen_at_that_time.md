@@ -23,8 +23,9 @@ whatever the user did.
 - The live captions read the language before every window. The part of the audio that is not final
   yet, about the last 14 s, is transcribed again in the new language. Lines that are final stay.
 - The live translation follows the rule that holds at the start of a meeting. When the new language
-  is also the target, the target moves to the other language. The warning that both are the same
-  (ADR-0051) compares the target with the current language.
+  is also the target, the target moves to the other language. Lines that are final at the switch are
+  not translated again, and their translations stay on the screen. The warning that both are the
+  same (ADR-0051) compares the target with the current language.
 - **The recording keeps the list of switches** in `recordings.language_switches` (schema v13), as
   JSON: `[{"at_ms":0,"language":"ja"},{"at_ms":61200,"language":"en"}]`. The column is NULL when
   nobody switched, and then everything works as before.
@@ -46,9 +47,11 @@ whatever the user did.
 - A switch inside a pause cuts at the switch. Without a pause in the search, or without the VAD
   model, the cut is at the switch too. A part without audio is left out.
 - Each track finds its own pause, because the sentence in progress can be on one side only.
-- When the user goes back to the previous language within 5 s, both presses leave the list, so a
-  wrong press does not change the final transcript. A list with only the start entry is stored as
-  NULL, and the recording then counts as one without switches.
+- Choosing the language that is already in use adds nothing to the list. Going back to the previous
+  language within 5 s takes the last switch off the list and adds nothing, so a wrong press does not
+  change the final transcript. Each press works on the list that the presses before it left.
+- A list with only the start entry is stored as NULL, and the recording then counts as one without
+  switches.
 - **Transcribing the recording again follows the same switches,** also after "Save audio only". The
   audio did not change, so the languages in it did not change either. This replaces the fresh
   snapshot of ADR-0051 for recordings with switches.
