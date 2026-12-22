@@ -80,13 +80,15 @@ function App() {
   const applyMeetingLanguage = useCallback((language: TranslationTarget) => {
     const now = languageNow.current;
     if (now.meetingLanguage === language) return;
+    // Also while the translation is off, so that turning it on later leaves the old lines out.
+    if (now.meetingLanguage) translationNow.current.leaveLanguage(now.meetingLanguage);
     now.meetingLanguage = language;
     setMeetingLanguage(language);
     if (now.translationTarget !== language) return;
     const target = language === "ja" ? "en" : "ja";
     now.translationTarget = target;
     setTranslationTarget(target);
-    if (translationNow.current.enabled) translationNow.current.start(target, true);
+    if (translationNow.current.enabled) translationNow.current.start(target);
   }, []);
   // 止めて保存が断られて記録に戻ったとき、止める前に翻訳していたなら始め直す。
   // 画面（パネルが開いているか、会議画面を出しているか）に関係なく App が覚えておく。

@@ -92,21 +92,54 @@ describe("live translation lifecycle", () => {
     expect(x.view().rows).toEqual([]);
   });
 
-  it("does not translate lines final at a language switch again into the new target", async () => {
+  // A meeting in Japanese, translated into English, that goes on in English: the target moves to Japanese.
+  const old = { id: 1, text: "old line", committed: true };
+  const open = { id: 2, text: "open line", committed: false };
+  const epoch = (x: ReturnType<typeof setup>, n: number) => {
+    x.transport.begin = async () => session(n);
+    return () => x.calls.filter((c) => c.epoch === n).map((c) => c.text);
+  };
+
+  it("does not translate lines from before a language switch into their own language", async () => {
     const x = setup();
-    x.controller.update("meeting-a", [{ id: 1, text: "old line", committed: true }, { id: 2, text: "open line", committed: false }]);
-    await x.controller.start("ja"); await flush();
+    x.controller.update("meeting-a", [old, open]);
+    await x.controller.start("en"); await flush();
     x.complete(0, "old translation"); await flush();
-    x.transport.begin = async () => session(2);
-    await x.controller.start("en", true); await flush();
-    const english = () => x.calls.filter((c) => c.epoch === 2).map((c) => c.text);
-    expect(english()).toEqual(["open line"]);
+    x.controller.leaveLanguage("ja");
+    const japanese = epoch(x, 2);
+    await x.controller.start("ja"); await flush();
+    expect(japanese()).toEqual(["open line"]);
     x.complete(x.calls.length - 1, "open translation"); await flush();
-    x.controller.update("meeting-a", [{ id: 1, text: "old line", committed: true }, { id: 2, text: "open line", committed: true }, { id: 3, text: "new line", committed: false }]);
+    x.controller.update("meeting-a", [old, { ...open, committed: true }, { id: 3, text: "new line", committed: false }]);
     await flush();
-    expect(english()).toEqual(["open line", "new line"]);
-    expect(x.view().rows.find((r) => r.sourceId === 1)).toMatchObject({ target: "ja", translation: "old translation" });
-    expect(x.view().rows.filter((r) => r.sourceId === 1)).toHaveLength(1);
+    expect(japanese()).toEqual(["open line", "new line"]);
+    expect(x.view().rows.filter((r) => r.sourceId === 1)).toMatchObject([{ target: "en", translation: "old translation" }]);
+  });
+
+  it("keeps to that when translation is turned off and on, and when it was off at the switch", async () => {
+    const x = setup();
+    x.controller.update("meeting-a", [old, open]);
+    x.controller.leaveLanguage("ja");
+    const japanese = epoch(x, 2);
+    await x.controller.start("ja"); await flush();
+    x.controller.stop();
+    const again = epoch(x, 3);
+    await x.controller.start("ja"); await flush();
+    expect([...japanese(), ...again()]).toEqual(["open line", "open line"]);
+  });
+
+  it("still translates those lines into the other language when the user picks it", async () => {
+    const x = setup();
+    x.controller.update("meeting-a", [old]);
+    x.controller.leaveLanguage("ja");
+    const english = epoch(x, 2);
+    await x.controller.start("en"); await flush();
+    expect(english()).toEqual(["old line"]);
+    x.controller.reset();
+    x.controller.update("meeting-b", [{ ...old, text: "next meeting" }]);
+    x.transport.begin = async () => ({ ...session(3), session_id: "meeting-b" });
+    await x.controller.start("ja"); await flush();
+    expect(x.calls[x.calls.length - 1].text).toBe("next meeting");
   });
 
   it("reuses saved captions when translation is turned back on", async () => {

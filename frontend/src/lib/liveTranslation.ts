@@ -28,7 +28,7 @@ export interface TranslationView {
   skipped: number;
   historyFull: boolean;
 }
-interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; cancelledRequests: Set<number>; skip: Set<number>; unlisten?: () => void }
+interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; cancelledRequests: Set<number>; unlisten?: () => void }
 const emptyView = (): TranslationView => ({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, pending: 0, skipped: 0, historyFull: false });
 
 /** Owned by the app for the whole meeting; callbacks remain activity-scoped. */
@@ -39,6 +39,8 @@ export class LiveTranslationController {
   private archive = new Map<string, SavedLiveTranslation>();
   private activity: Activity | null = null;
   private source: { sessionId: string; lines: readonly TranslationSource[] } | null = null;
+  /** The language of the lines that were final when the meeting language changed (#357). */
+  private spoken = new Map<number, TranslationTarget>();
   private view = emptyView();
   constructor(private transport: TranslationTransport, private changed: (view: TranslationView) => void,
     private limits = { maxRows: 20_000, maxBytes: 32 * 1024 * 1024 }) {}
@@ -59,11 +61,22 @@ export class LiveTranslationController {
     this.changed({ ...this.view });
   }
 
-  /** With `skipFinal` (a language switch, #357), lines already final are not translated again. */
-  async start(target: TranslationTarget, skipFinal = false): Promise<void> {
+  /** Lines from before a language switch are never translated into their own language. */
+  private linesFor(target: TranslationTarget): TranslationSource[] {
+    return (this.source?.lines ?? []).filter((line) => this.spoken.get(line.id) !== target);
+  }
+
+  /** The meeting changed away from `language`: the lines that are final now were spoken in it. */
+  leaveLanguage(language: TranslationTarget): void {
+    for (const line of this.source?.lines ?? []) {
+      if (line.committed && !this.spoken.has(line.id)) this.spoken.set(line.id, language);
+    }
+    if (this.source) this.update(this.source.sessionId, this.source.lines);
+  }
+
+  async start(target: TranslationTarget): Promise<void> {
     if (this.historyFull) return;
     this.stop();
-    const skip = new Set(skipFinal ? (this.source?.lines ?? []).filter((l) => l.committed).map((l) => l.id) : []);
     const generation = this.generation;
     this.view = { ...emptyView(), enabled: true, starting: true };
     this.publish();
@@ -73,9 +86,9 @@ export class LiveTranslationController {
         void this.transport.end(session.epoch).catch(() => {});
         return;
       }
-      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, cancelledRequests: new Set(), skip };
+      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, cancelledRequests: new Set() };
       this.view.starting = false;
-      if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.source.lines.filter((l) => !skip.has(l.id)));
+      if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.linesFor(target));
       this.activity.queue.restore(this.completed().filter((row) => row.target === target));
       this.publish();
       void this.pump(this.activity);
@@ -92,7 +105,7 @@ export class LiveTranslationController {
     this.source = { sessionId, lines };
     const active = this.activity;
     if (!active || active.session.session_id !== sessionId) return;
-    active.queue.update(lines.filter((l) => !active.skip.has(l.id)));
+    active.queue.update(this.linesFor(active.target));
     const request = active.queue.inFlight();
     if (request && !active.queue.isCurrent(request) && !active.cancelledRequests.has(request.requestId)) {
       active.cancelledRequests.add(request.requestId);
@@ -122,6 +135,7 @@ export class LiveTranslationController {
     this.archiveBytes = 0;
     this.historyFull = false;
     this.source = null;
+    this.spoken.clear();
     this.publish();
   }
 

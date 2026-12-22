@@ -24,7 +24,8 @@ export function useLiveTranslation(capturing: boolean, snapshot: LiveSnapshot | 
   }, [capturing, snapshot, controller]);
   return {
     ...view,
-    start: (target: TranslationTarget, skipFinal?: boolean) => { if (capturing) void controller.start(target, skipFinal); },
+    start: (target: TranslationTarget) => { if (capturing) void controller.start(target); },
+    leaveLanguage: (language: TranslationTarget) => controller.leaveLanguage(language),
     stop: () => controller.stop(),
     completed: () => controller.completed(),
     reset: () => controller.reset(),
