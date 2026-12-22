@@ -214,6 +214,13 @@ export const setSegmentNewSpeaker = (recordingId: string, segmentIdx: number) =>
 export const updateSegmentText = (recordingId: string, segmentIdx: number, text: string) =>
   invoke<boolean>("update_segment_text", { recordingId, segmentIdx, text });
 
+/**
+ * やること 1 件を済み/未完了にする（Issue #336）。`index` は `Summary.action_items` の位置。
+ * 議事録が作り直されてその位置の本文が `text` と違えば `error.action_item.changed` で断られる。
+ */
+export const setActionItemDone = (recordingId: string, templateId: string, index: number, text: string, done: boolean) =>
+  invoke<void>("set_action_item_done", { recordingId, templateId, index, text, done });
+
 /** 話者改名（null で既定ラベルに戻す）。クラスタ全体が対象。 */
 export const renameSpeaker = (
   recordingId: string,

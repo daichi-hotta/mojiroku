@@ -24,6 +24,7 @@ import {
   recordingAudioExports,
   recordingAudioSrc,
   renameRecording,
+  setActionItemDone,
   transcribeRecording,
   useJobUpdate,
   setSegmentSpeaker,
@@ -42,6 +43,7 @@ import {
   segmentAt,
   normalizeSegmentText,
   formatDuration,
+  type ActionItem,
   type CustomTemplate,
   type Job,
   type Progress,
@@ -889,6 +891,36 @@ export function DetailView({ id }: { id: string }) {
     [id, t, toast],
   );
 
+  // やることを済み/未完了にする（Issue #336）。先に画面を変え、断られたら戻す。
+  // 本文も比べるので、待つ間に議事録が作り直されていれば別のやることには付けない。
+  const toggleActionItem = async (templateId: string, index: number, item: ActionItem, done: boolean) => {
+    const mark = (value: boolean) =>
+      setDetail((prev) =>
+        prev && prev.recording.id === id
+          ? {
+              ...prev,
+              summaries: prev.summaries.map((s) =>
+                s.template_id !== templateId
+                  ? s
+                  : {
+                      ...s,
+                      action_items: s.action_items.map((a, i) =>
+                        i === index && a.text === item.text ? { ...a, done: value } : a,
+                      ),
+                    },
+              ),
+            }
+          : prev,
+      );
+    mark(done);
+    try {
+      await setActionItemDone(id, templateId, index, item.text, done);
+    } catch (e) {
+      mark(!done);
+      toast(translateError(e, t), "error");
+    }
+  };
+
   const onRenamed = (speakerId: string, displayName: string | null) =>
     setDetail((prev) =>
       prev
@@ -1394,7 +1426,10 @@ export function DetailView({ id }: { id: string }) {
                       return (
                         <>
                           <Markdown text={split.before} />
-                          <ActionItemRows items={s.action_items} />
+                          <ActionItemRows
+                            items={s.action_items}
+                            onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
+                          />
                           {split.after.trim() && (
                             <div className="mt-4">
                               <Markdown text={split.after} />
@@ -1407,7 +1442,10 @@ export function DetailView({ id }: { id: string }) {
                   {/* 以前の議事録・やること（見出しが無い）は、本文の後ろに並べる。 */}
                   {s.action_items.length > 0 && !splitTodoSection(withoutLeadHeading(s.content, s.template_id)) && (
                     <div className="mt-1">
-                      <ActionItemRows items={s.action_items} />
+                      <ActionItemRows
+                        items={s.action_items}
+                        onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
+                      />
                     </div>
                   )}
                 </section>
@@ -1749,14 +1787,30 @@ export function DetailView({ id }: { id: string }) {
 }
 
 /** 本文の先頭が見出し名と同じ見出し（「## 要約」など）なら外す。見出しは議事録タブ側が出すので二重になる。 */
-/** やることのチェックボックスの行（担当・期限は右に小さく）。 */
-function ActionItemRows({ items }: { items: Summary["action_items"] }) {
+/** やることのチェックボックスの行（担当・期限は右に小さく）。本文ごと押せる（Issue #336）。 */
+function ActionItemRows({
+  items,
+  onToggle,
+}: {
+  items: Summary["action_items"];
+  onToggle: (index: number, item: ActionItem, done: boolean) => void;
+}) {
   return (
     <ul className="mt-2 flex flex-col gap-2">
       {items.map((a, j) => (
         <li key={j} className="flex items-start gap-2.5 text-[14px] text-speech">
-          <span aria-hidden="true" className="mt-[5px] h-3.5 w-3.5 shrink-0 rounded-sm border border-border-3" />
-          <span className="min-w-0 flex-1">{a.text}</span>
+          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+            <span className="relative mt-[5px] flex h-3.5 w-3.5 shrink-0">
+              <input
+                type="checkbox"
+                checked={!!a.done}
+                onChange={(e) => onToggle(j, a, e.target.checked)}
+                className="h-3.5 w-3.5 cursor-pointer appearance-none rounded-sm border border-border-3 checked:border-brand/50 checked:bg-brand/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+              />
+              {a.done && <CheckIcon size={11} className="pointer-events-none absolute inset-0 m-auto text-brand-light" />}
+            </span>
+            <span className={cx("min-w-0 flex-1", a.done && "text-muted line-through")}>{a.text}</span>
+          </label>
           {(a.assignee || a.due) && (
             <span className="shrink-0 pt-0.5 text-[12px] text-muted">{[a.assignee, a.due].filter(Boolean).join(" · ")}</span>
           )}

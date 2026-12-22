@@ -143,6 +143,16 @@
       ]
     },
     {
+      "id": "detail-changed-todo",
+      "view": "detail",
+      "url": "/?changedtodo=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-untranscribed",
       "view": "detail",
       "open": [
@@ -1331,6 +1341,101 @@
       ],
       "absent": [
         "main >> text=(owner: Sam, due: 2026-12-11)"
+      ]
+    },
+    {
+      "id": "detail.tick-todo",
+      "screen": "detail",
+      "action": "Tick off a to-do; it stays ticked after going to the transcript and back",
+      "steps": [
+        {
+          "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
+        },
+        {
+          "called": "set_action_item_done"
+        },
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [
+        "set_action_item_done"
+      ],
+      "args": {
+        "set_action_item_done": {
+          "recordingId": "rec-1",
+          "templateId": "summary",
+          "index": 0,
+          "text": "Run the release checklist",
+          "done": true
+        }
+      },
+      "expect": [
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=true]",
+        "main >> span.line-through:text-is(\"Run the release checklist\")"
+      ]
+    },
+    {
+      "id": "detail.clear-todo",
+      "screen": "detail",
+      "action": "Tick off a to-do and clear it again by clicking its text",
+      "steps": [
+        {
+          "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
+        },
+        {
+          "called": "set_action_item_done"
+        },
+        {
+          "click": "main >> label >> text=Run the release checklist"
+        }
+      ],
+      "commands": [
+        "set_action_item_done"
+      ],
+      "args": {
+        "set_action_item_done": {
+          "index": 0,
+          "done": false
+        }
+      },
+      "expect": [
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
+      ],
+      "absent": [
+        "main >> span.line-through"
+      ]
+    },
+    {
+      "id": "detail.tick-todo-refused",
+      "screen": "detail-changed-todo",
+      "action": "Ticking a to-do of minutes that were made again is refused; the row is put back and stays so",
+      "steps": [
+        {
+          "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
+        },
+        {
+          "called": "set_action_item_done"
+        },
+        {
+          "settle": true
+        },
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [
+        "set_action_item_done"
+      ],
+      "expect": [
+        "text=The minutes were made again, so this was not saved.",
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
       ]
     },
     {

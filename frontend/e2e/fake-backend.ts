@@ -416,6 +416,15 @@ export function createHandlers(): Record<string, Handler> {
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return true;
     },
+    // Like the core (Issue #336): refused when the to-do at that position has another text.
+    // `?changedtodo=1` refuses every save, as if the minutes had been made again meanwhile.
+    set_action_item_done: (a) => {
+      const s = find(a.recordingId)?.summaries.find((x) => x.template_id === a.templateId);
+      const item = s?.action_items[a.index as number];
+      if (!item || item.text !== a.text || urlFlag("changedtodo")) throw "error.action_item.changed";
+      item.done = a.done as boolean;
+      return null;
+    },
     set_segment_new_speaker: (a) => {
       const d = find(a.recordingId);
       const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);

@@ -30,6 +30,8 @@ export interface ActionItem {
   text: string;
   assignee: string | null;
   due: string | null;
+  /** 済みにしたか（Issue #336）。旧データには無く、無いものは未完了。 */
+  done?: boolean;
 }
 
 export interface Summary {

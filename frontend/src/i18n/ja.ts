@@ -767,6 +767,7 @@ const ja = {
     "error.segment.not_found": "対象の発言が見つかりません（画面を開き直してください）",
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.segment.empty_text": "発言の本文が空です",
+    "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.secret.unknown_key": "不明なシークレット名です",
