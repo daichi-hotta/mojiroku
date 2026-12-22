@@ -261,6 +261,7 @@ jobs:
           python3 -m unittest discover -s scripts/ci
           python3 -m unittest discover -s eval/app
           python3 -m unittest discover -s eval/diarization
+          python3 -m unittest discover -s eval/diarization/turns
           python3 -m unittest discover -s eval/stt
           python3 -m unittest discover -s eval/summary
           python3 -m unittest discover -s eval/translation
