@@ -97,7 +97,7 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が扱うデータと、端末の外へ出る場面をすべて明記します。録音・文字起こし・要約は既定でこの Mac の中だけに保存されます。",
   },
   title: "プライバシーポリシー",
-  updated: "最終更新: 2026年12月22日",
+  updated: "最終更新: 2026年12月23日",
   lead: [
     "mojiroku は、録音・文字起こし・要約をあなたの Mac の中だけで完結させるデスクトップアプリです。開発・運営は個人が行っています（以下「当方」）。",
     "**アプリから、会議の音声・文字起こし・要約が当方へ自動的に送信されることはありません。**受け取る仕組みを作っていないためです。",
@@ -171,7 +171,7 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "api.anthropic.com / api.openai.com",
         when: "クラウド要約（BYOK）を選んで要約を実行したとき",
-        what: "要約の対象になる文字起こしの本文",
+        what: "要約の対象になる文字起こしの本文と、要約テンプレートの指示（自分で書いたものを含む）",
         trigger: "既定はオフ。自分の API キーを設定したときだけ",
       },
       {
@@ -371,7 +371,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything mojiroku stores, and every case where data leaves your Mac. Recordings, transcripts and summaries stay on your device by default.",
   },
   title: "Privacy Policy",
-  updated: "Last updated: 22 December 2026",
+  updated: "Last updated: 23 December 2026",
   lead: [
     "mojiroku is a desktop app that records, transcribes and summarises meetings entirely on your Mac. It is developed and operated by one individual (\"we\" below).",
     "**The app never automatically sends your meeting audio, transcripts or summaries to us.** We built no mechanism to receive them.",
@@ -445,7 +445,7 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "api.anthropic.com / api.openai.com",
         when: "When you run a cloud summary (BYOK)",
-        what: "The transcript text being summarised",
+        what: "The transcript text being summarised, and the instruction of the summary template, including one you wrote yourself",
         trigger: "Off by default; only after you set your own API key",
       },
       {
