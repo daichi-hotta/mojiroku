@@ -41,7 +41,7 @@
 - [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md) FFI 例外シールドと重い ML ジョブの直列化（クラッシュ/フリーズ対策） — C++ 例外を境界で Err 化（クラッシュ根絶）＋重い ML ジョブを 1 本に直列化（メモリ枯渇予防）
 - [ADR-0022](ADR-0022_AppleDeveloperID署名とnotarization.md) 配布に Apple Developer ID 署名 + notarization を導入 — 配布に Developer ID 署名+notarization（CI env 駆動・quarantine 付きでも警告なし起動）
 - [ADR-0023](ADR-0023_録音PCMのspool化.md) 録音 PCM の spool 化（キャプチャ中のディスク逐次書き出し） — キャプチャ中に WAV へ逐次書き出し（長時間会議のメモリを ~13MB/トラックで一定に）
-- [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) バックグラウンドジョブ基盤（永続キューでキャプチャと重い処理を分離） — 永続ジョブキュー（v5）でキャプチャと重い処理を分離（後付け話者分離/録音のみ→後処理/並行録音・MCP は v5 core から再ビルド）
+- [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) バックグラウンドジョブ基盤（永続キューでキャプチャと重い処理を分離） — 永続ジョブキュー（v5）でキャプチャと重い処理を分離（後付け話者分離/録音のみ→後処理/並行録音・MCP は v5 core から再ビルド） (amended by ADR-0060 and ADR-0062)
 - [ADR-0025](ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md) リモート MCP を OAuth 2.1 ゲートウェイ + Cloudflare Tunnel で公開 — claude.ai から議事録を引けるよう mojiroku-mcp に HTTP モードを足し、OAuth ゲートウェイ（Cloudflare Worker）+ Tunnel で $0 公開（読み取り専用・単一ユーザーのパスフレーズ同意）
 - [ADR-0026](ADR-0026_会議開始の自動録音プロンプト.md) 会議開始の自動録音プロンプト（カレンダー時刻トリガー＋メニューバー常駐＋通知→アプリ内確認） — 会議開始時に録音を促す。増分1=カレンダー開始時刻トリガー＋メニューバー常駐＋通知→アプリ内確認（macOS はアクションボタン非対応）。検知は増分2。prompt-only（自動録音しない）
 - [ADR-0027](ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) ライセンスを AGPL-3.0 + CLA に決定（オープンソース化） — オープンソース化。AGPL-3.0-or-later + 許諾型 CLA（ADR-0011 の独自 EULA を supersede）。v0.6.0 以降が AGPL・v0.5.1 以前は旧 EULA。source-available はデスクトップで空文化するため不採用
@@ -63,7 +63,7 @@
 - [ADR-0043](ADR-0043_Block_simplified_Chinese_characters_in_Japanese_output.md) Block simplified Chinese characters in Japanese output
 - [ADR-0044](ADR-0044_Qwen3.5-4B_for_the_small_summary_tier.md) Qwen3.5-4B for the small summary tier
 - [ADR-0045](ADR-0045_Follow_the_macOS_appearance_with_one_token_set.md) Follow the macOS appearance with one token set
-- [ADR-0046](ADR-0046_Cancel_running_jobs_cooperatively.md) Cancel running jobs cooperatively
+- [ADR-0046](ADR-0046_Cancel_running_jobs_cooperatively.md) Cancel running jobs cooperatively (amended by ADR-0062: a stopped translation keeps its finished lines)
 - [ADR-0047](ADR-0047_Auto-title_recordings_locally_after_transcription.md) Auto-title recordings locally after transcription
 - [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) Save the live transcript next to the final transcript
 - [ADR-0049](ADR-0049_Auto-merge_qualifying_agent_PRs_into_develop.md) Auto-merge qualifying agent PRs into develop
@@ -79,3 +79,4 @@
 - [ADR-0059](ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md) Give Whisper a list of terms before every audio window — amends ADR-0032; vendored `carry_initial_prompt` default, at most 223 tokens, no decoded text between windows
 - [ADR-0060](ADR-0060_Keep_hand-corrected_speakers_when_speakers_are_detected_again.md) Keep hand-corrected speakers when speakers are detected again — amends ADR-0024; a person who is not found again stays as a speaker made by hand
 - [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md) Transcribe each part of a meeting in the language chosen at that time — amends ADR-0051; the recording keeps the switches, cuts move back to the last pause, transcribing again follows them
+- [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md) Translate a saved transcript in the background and keep one translation per line — amends ADR-0024 and ADR-0046; the model of live translation, a job that gives way to all others and keeps its finished lines when stopped, translations matched by the exact text
