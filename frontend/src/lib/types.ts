@@ -110,6 +110,8 @@ export interface StartJobResult {
 
 /** 文字起こし後のタイトル自動生成ジョブ（Issue #4）。裏方なので通知や処理中の表示に出さない。 */
 export const TITLE_JOB_KIND = "title";
+/** 保存済み文字起こしの翻訳ジョブ（ADR-0062）。タイトルと同じく録音の処理中に数えない。 */
+export const TRANSLATE_JOB_KIND = "translate";
 
 /** job://update イベントのペイロード。Rust 側 JobUpdate に対応（相関付けに job_id/recording_id）。 */
 export interface JobUpdate {
