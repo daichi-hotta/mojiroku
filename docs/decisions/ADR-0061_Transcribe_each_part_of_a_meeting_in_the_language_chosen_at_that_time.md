@@ -43,8 +43,9 @@ whatever the user did.
   touch after their padding. The cut is in the middle of it. A switch inside a pause cuts at the
   switch. Without a pause in those 10 s, or without the VAD model, the cut is at the switch too.
 - Each track finds its own pause, because the sentence in progress can be on one side only.
-- A cut never lies before the previous cut of the same track. When it would, it moves to that cut.
-  The part between two cuts at the same place is empty and is left out.
+- A pause counts only when it begins after the previous switch. What was said between two switches
+  therefore keeps the language of the first one, and two cuts never cross. A part without audio is
+  left out.
 - A switch that the user takes back within 5 s is removed from the list, so a wrong press changes
   nothing.
 - **Transcribing the recording again follows the same switches,** also after "Save audio only". The
@@ -68,6 +69,7 @@ whatever the user did.
 
 - A user cannot change the languages or the cuts of a meeting with switches afterwards. They can
   correct the lines by hand (Issue #191).
-- Each part is a separate Whisper call. No text is lost at a cut, because Whisper gets no decoded
-  text from earlier windows anyway (ADR-0032).
+- Each part is a separate Whisper call. A cut in a pause loses no context, because Whisper gets no
+  decoded text from earlier windows anyway (ADR-0032). A cut at the switch can fall inside a word.
+  That word can then be missing, wrong or written twice.
 - An older `mojiroku-mcp` refuses a database with schema v13, as with every new schema version.
