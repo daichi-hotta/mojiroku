@@ -66,6 +66,19 @@ class FromCorrectionsTest(unittest.TestCase):
         self.assertIn('removed speaker: 5.0 s (25.0%)', out)
         self.assertNotIn('secret', out)
 
+    def test_self_lines_are_left_out(self):
+        make_db(self.db, lines=[
+            (0, 0, 10000, 'S1', None),
+            (1, 10000, 20000, 'self', None),            # mic track, untouched
+            (2, 20000, 23000, 'S1', ('self', 'S1')),    # mic leakage moved to S1
+            (3, 23000, 25000, 'self', (None, 'self')),  # re-run lost the old speaker
+        ])
+        result, out = run('--db', str(self.db), '--recording', 'r1')
+        self.assertEqual((result['speech_s'], result['wrong_s'], result['unassigned_s']),
+                         (10.0, 0, 0))
+        self.assertEqual(result['self_s'], 15.0)
+        self.assertIn('own voice (self, not scored): 15.0 s', out)
+
     def test_confirmed_line_counts_as_right(self):
         make_db(self.db, lines=[(0, 0, 5000, 'S1', ('S1', 'S1'))])
         result, _ = run('--db', str(self.db), '--recording', 'r1')

@@ -12,6 +12,7 @@ import subprocess
 
 MIN_SCHEMA = 11  # speaker_corrections (Issue #332)
 REPO = Path(__file__).resolve().parents[2]
+SELF = 'self'  # merge::SELF_SPEAKER_ID: a meeting's mic track, never diarized
 
 
 def load_lines(db, recording):
@@ -46,9 +47,12 @@ def load_lines(db, recording):
 
 
 def score(lines):
-    total = wrong = unassigned = removed = 0.0
+    total = wrong = unassigned = removed = own = 0.0
     for start, end, speaker, predicted, _ in lines:
         length = end - start
+        if SELF in (speaker, predicted):
+            own += length  # mic track or mic leakage (ADR-0050), not a diarization error
+            continue
         if speaker is None:
             if predicted is not None:
                 removed += length  # the user removed a speaker the model gave
@@ -60,7 +64,7 @@ def score(lines):
             wrong += length
     return {'lines': len(lines), 'corrected': sum(1 for line in lines if line[4]),
             'speech_s': total, 'wrong_s': wrong, 'unassigned_s': unassigned,
-            'removed_s': removed}
+            'removed_s': removed, 'self_s': own}
 
 
 def check_out_path(out):
@@ -90,6 +94,7 @@ def main(argv=None):
     print(f"wrong speaker: {result['wrong_s']:.1f} s ({share(result['wrong_s']):.1f}%)")
     print(f"unassigned: {result['unassigned_s']:.1f} s ({share(result['unassigned_s']):.1f}%)")
     print(f"removed speaker: {result['removed_s']:.1f} s ({share(result['removed_s']):.1f}%)")
+    print(f"own voice (self, not scored): {result['self_s']:.1f} s")
     if out:
         out.write_text(json.dumps([
             {'start': start, 'end': end, 'speaker': speaker, 'predicted': predicted}
