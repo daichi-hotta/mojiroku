@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { markMatches } from "@/components/composite";
+import { markMatches, savesOnEnter } from "@/components/composite";
 import { nextRate, PLAYBACK_RATES } from "./AudioPlayer";
 
 describe("nextRate (#111)", () => {
@@ -9,6 +9,14 @@ describe("nextRate (#111)", () => {
   });
   it("falls back to the first speed from an unknown value", () => {
     expect(nextRate(3)).toBe(1);
+  });
+});
+
+describe("savesOnEnter (#308)", () => {
+  it("saves on a plain Enter but not on an Enter that confirms an IME conversion", () => {
+    expect(savesOnEnter({ key: "Enter", isComposing: false, keyCode: 13 })).toBe(true);
+    expect(savesOnEnter({ key: "Enter", isComposing: true, keyCode: 13 })).toBe(false);
+    expect(savesOnEnter({ key: "Enter", isComposing: false, keyCode: 229 })).toBe(false);
   });
 });
 

@@ -196,6 +196,13 @@ export const setSegmentSpeaker = (
 export const setSegmentNewSpeaker = (recordingId: string, segmentIdx: number) =>
   invoke<Speaker>("set_segment_new_speaker", { recordingId, segmentIdx });
 
+/**
+ * 発言 1 件の本文を直す（Issue #294 / #308）。コアは前後の空白を落とし、改行を空白 1 つにして保存し、
+ * 要約を stale にする。戻り値は「実際に変えたか」（同じ本文なら false）。
+ */
+export const updateSegmentText = (recordingId: string, segmentIdx: number, text: string) =>
+  invoke<boolean>("update_segment_text", { recordingId, segmentIdx, text });
+
 /** 話者改名（null で既定ラベルに戻す）。クラスタ全体が対象。 */
 export const renameSpeaker = (
   recordingId: string,

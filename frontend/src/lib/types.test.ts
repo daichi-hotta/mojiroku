@@ -12,11 +12,20 @@ import {
   formatDurationHuman,
   formatEventTime,
   formatTimestamp,
+  normalizeSegmentText,
   speakerIndex,
   speakerLabelFromId,
   speakerName,
   type Speaker,
 } from "./types";
+
+describe("normalizeSegmentText (#308)", () => {
+  it("trims each line and joins the lines with one space, like the core", () => {
+    expect(normalizeSegmentText("  承知しました\r\n 次の議題へ\n")).toBe("承知しました 次の議題へ");
+    expect(normalizeSegmentText(`a${String.fromCharCode(0x2028)}\n\nb`)).toBe("a b");
+    expect(normalizeSegmentText(" \r\n\t ")).toBe("");
+  });
+});
 
 describe("formatTimestamp", () => {
   it("ms → ゼロ詰め mm:ss", () => {

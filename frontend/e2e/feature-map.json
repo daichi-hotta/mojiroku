@@ -1566,7 +1566,7 @@
           "click": "main >> role=button[name=\"Transcript\"]"
         },
         {
-          "click": "main >> li:has-text(\"QA can run\") >> role=button"
+          "click": "main >> li:has-text(\"QA can run\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Alex\"]"
@@ -1574,6 +1574,68 @@
       ],
       "commands": [
         "set_segment_speaker"
+      ]
+    },
+    {
+      "id": "detail.edit-line",
+      "screen": "detail",
+      "action": "Edit the text of one transcript line; the summaries may be out of date",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "  QA runs\n the checklist ",
+          "press": "Enter"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [
+        "update_segment_text"
+      ],
+      "args": {
+        "update_segment_text": {
+          "segmentIdx": 1
+        }
+      },
+      "expect": [
+        "main >> text=May be out of date"
+      ]
+    },
+    {
+      "id": "detail.edit-line-cancel",
+      "screen": "detail",
+      "action": "Cancel editing a transcript line; the text stays as it was",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "Something else"
+        },
+        {
+          "click": "main >> role=button[name=\"Cancel\"]"
+        }
+      ],
+      "commands": [],
+      "notCommands": [
+        "update_segment_text"
+      ],
+      "expect": [
+        "main >> li:has-text(\"QA can run the checklist on Thursday.\")"
+      ],
+      "absent": [
+        "main >> role=textbox[name=\"Edit this line\"]"
       ]
     },
     {
@@ -1585,7 +1647,7 @@
           "click": "main >> role=button[name=\"Transcript\"]"
         },
         {
-          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Someone else\"]"
@@ -1607,13 +1669,13 @@
           "click": "main >> role=button[name=\"Transcript\"]"
         },
         {
-          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Someone else\"]"
         },
         {
-          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Alex\"]"
