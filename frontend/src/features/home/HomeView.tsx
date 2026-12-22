@@ -251,7 +251,7 @@ export function HomeView() {
             title={t.home.withoutMic.desc}
           >
             <Toggle
-              checked={withoutMic}
+              checked={recording ? (meeting.withoutMic ?? false) : withoutMic}
               onChange={setWithoutMic}
               disabled={recording || meetingStarting || !!mic}
               label={t.home.withoutMic.title}
