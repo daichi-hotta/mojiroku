@@ -27,7 +27,7 @@ mod speaker;
 mod translation;
 pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
-pub use job::{TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
+pub use job::{BACKGROUND_JOB_KINDS, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
 pub use recording::SegmentSpeakerChange;
 pub use segment_translation::SegmentTranslation;
