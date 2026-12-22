@@ -494,13 +494,17 @@
     {
       "id": "meeting.language-after-return",
       "screen": "meeting-japanese",
-      "action": "The language switch still shows English after leaving the meeting screen and coming back",
+      "action": "The language switch shows English after it was changed in Settings during the meeting",
       "steps": [
         {
-          "click": "main >> header >> role=radio[name=\"English\"]"
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
         },
         {
-          "click": "role=navigation >> role=button[name=\"History\"]"
+          "select": "main >> role=combobox[name=\"Transcription language\"]",
+          "value": "en"
+        },
+        {
+          "called": "set_settings"
         },
         {
           "click": "role=navigation >> role=button[name=/^Meeting in progress/]"

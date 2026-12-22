@@ -119,7 +119,8 @@ function seed() {
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
   // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
-  if (urlFlag("sttja")) settings.transcribe_language = "ja";  const secrets = new Set<string>();
+  if (urlFlag("sttja")) settings.transcribe_language = "ja";
+  const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
 
@@ -317,6 +318,7 @@ export function createHandlers(): Record<string, Handler> {
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
     stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
+      db.meetingLanguage = null;
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
     resolve_meeting_title: () => null,
@@ -553,6 +555,9 @@ export function createHandlers(): Record<string, Handler> {
       if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
         throw "error.settings.dictionary_too_long";
       db.settings = { ...(a.settings as Settings) };
+      // As in Rust, a transcription language saved during a meeting also changes the meeting (#357).
+      const stt = db.settings.transcribe_language;
+      if (db.meetingLanguage && (stt === "ja" || stt === "en")) db.meetingLanguage = stt;
       return null;
     },
     set_secret: (a) => {

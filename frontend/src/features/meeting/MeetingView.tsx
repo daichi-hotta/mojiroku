@@ -88,10 +88,12 @@ export function MeetingView() {
   }, []);
   // A language saved in Settings during the meeting also changes the running meeting (Rust does it),
   // so ask for it once when the screen opens (#357). null = no meeting runs.
+  // An answer that arrives after the user pressed the switch is ignored.
+  const switchPressed = useRef(false);
   useEffect(() => {
     let active = true;
     getMeetingLanguage()
-      .then((language) => active && language && applyMeetingLanguage(language))
+      .then((language) => active && !switchPressed.current && language && applyMeetingLanguage(language))
       .catch(() => {});
     return () => {
       active = false;
@@ -100,6 +102,7 @@ export function MeetingView() {
   const [changingLanguage, setChangingLanguage] = useState(false);
   const changeLanguage = async (language: "ja" | "en") => {
     if (changingLanguage || language === meetingLanguage) return;
+    switchPressed.current = true;
     setChangingLanguage(true);
     try {
       await setMeetingLanguage(language);
