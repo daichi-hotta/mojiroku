@@ -607,15 +607,19 @@ fn switch_language_windows<'a>(
         .filter(|p| p.0 < p.1)
         .collect();
     let mut windows: Vec<(usize, usize, Option<&str>)> = Vec::new();
+    let mut prev_at = 0;
     for (i, switch) in switches.iter().enumerate() {
         let at = usize::try_from(switch.at_ms.saturating_mul(16)).unwrap_or(usize::MAX);
         let cut = match pauses.iter().rev().find(|p| p.0 <= at) {
             _ if i == 0 => 0,
             _ if at >= total => total,
+            // A pause that begins before the previous switch would let the cuts cross.
+            Some(&(start, _)) if start < prev_at => at,
             Some(&(_, end)) if at <= end => at,
             Some(&(start, end)) if at - (start + end) / 2 <= 10 * 16_000 => (start + end) / 2,
             _ => at,
         };
+        prev_at = at;
         let language = Some(switch.language.as_str());
         let start = windows.last_mut().map_or(0, |last| {
             last.1 = cut.max(last.0);
@@ -896,9 +900,11 @@ mod tests {
         assert_eq!(at_36, "0-36000 ja, 36000-40000 en");
         let in_pause = switch_windows(&speech, &[(0, "ja"), (21_500, "en")]);
         assert_eq!(in_pause, "0-21500 ja, 21500-40000 en");
-        // Taken back within one sentence: both cuts land in the same pause.
-        let back = switch_windows(&speech, &[(0, "ja"), (25_000, "en"), (27_000, "ja")]);
-        assert_eq!(back, "0-40000 ja");
+        // Only the first of two switches after the same pause may use it.
+        let back = switch_windows(&speech, &[(0, "ja"), (22_500, "en"), (31_000, "ja")]);
+        assert_eq!(back, "0-21000 ja, 21000-31000 en, 31000-40000 ja");
+        let around = switch_windows(&speech, &[(0, "ja"), (21_500, "en"), (23_000, "ja")]);
+        assert_eq!(around, "0-21500 ja, 21500-23000 en, 23000-40000 ja");
         // After the end of the audio nothing changes, even with a pause in reach.
         assert_eq!(
             switch_windows(&speech, &[(0, "ja"), (45_000, "en")]),
