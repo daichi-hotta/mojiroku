@@ -608,6 +608,15 @@ const ja = {
         confirmTitle: (name: string) => `「${name}」を削除しますか？`,
         confirmBody: "このテンプレートで作った要約は残ります。",
       },
+      terms: {
+        group: "用語",
+        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac に保存されます。",
+        applies: "変更は、このあと追加する録音やファイルから使われます。",
+        long: "語が多いため、下のほうの語は使われないことがあります",
+        newTerm: "新しい用語",
+        add: "追加",
+        edit: (term: string) => `${term}を編集`,
+      },
     },
     engine: {
       local: { title: "この Mac で作る" },
