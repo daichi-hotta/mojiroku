@@ -16,9 +16,14 @@ optional). The output lists each unsupported item with its line, plus `checked`/
 - **Numbers**: full-width digits, thousands separators and kanji numerals up to 億 are read as
   values (「三万円」 = 30000, 「千円」 = 1000, 「1.2万」 = 12000), supported when the transcript has the
   same value. A lone 一 is not checked in a summary but supports 1 in a transcript (「一時間」).
-- **Times**: a `mm:ss` (may be in `**`/`[ ]` or end with `:`) starting a bullet must be a line time.
+- **Times**: every `mm:ss` in a summary line, including both ends of a range (`00:11〜00:40`,
+  `00:11 - 00:40`), is read as a time, never as numbers. It must be one of the transcript's line
+  times, compared by value (`0:27` = `00:27`).
 - **Names**: katakana words of 3+ characters (substring, ignoring ー) and capitalised Latin words
-  (whole word, ignoring case). Fixed headings, None and 話者N / Speaker N are ignored.
+  (whole word, ignoring case). Fixed headings and None are ignored.
+- **Speaker labels**: a 話者N / Speaker N must be a label the transcript has (by its number, so
+  話者2 = Speaker 2); an invented one such as 「担当: 話者3」 is reported as a name. The number in a
+  label is never checked as a number.
 - `cases/` holds invented meetings: a faithful summary and one with the errors in `expected.json`.
 
 ## What it cannot find
