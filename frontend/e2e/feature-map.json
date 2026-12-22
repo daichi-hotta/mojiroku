@@ -1424,17 +1424,26 @@
     {
       "id": "detail.tick-todo-refused",
       "screen": "detail-changed-todo",
-      "action": "Ticking a to-do of minutes that were made again is refused; the row is put back and stays so after opening another recording and coming back",
+      "action": "Ticking a to-do of minutes that were made again is refused; the open screen puts the row back and says why",
       "steps": [
-        {
-          "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
-        },
-        {
-          "called": "set_action_item_done"
-        },
-        {
-          "settle": true
-        },
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done"],
+      "expect": [
+        "text=The minutes were made again, so this was not saved.",
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
+      ]
+    },
+    {
+      "id": "detail.tick-todo-refused-reload",
+      "screen": "detail-changed-todo",
+      "action": "A refused tick is not there after opening another recording and coming back",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true },
         {
           "click": "role=navigation >> role=button[name=\"History\"]"
         },
@@ -1454,10 +1463,7 @@
       "commands": [
         "set_action_item_done"
       ],
-      "expect": [
-        "text=The minutes were made again, so this was not saved.",
-        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
-      ]
+      "expect": ["main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"]
     },
     {
       "id": "detail.create-from-template",

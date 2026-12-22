@@ -896,6 +896,7 @@ export function DetailView({ id }: { id: string }) {
   // やることを済み/未完了にする（Issue #336）。先に画面を変え、断られたら戻す。
   // 本文も比べるので、待つ間に議事録が作り直されていれば別のやることには付けない。
   // 保存を待つ間はその行を押せなくする。遅れて断られた保存が、後の操作を戻さないように。
+  // 作り直している議事録の行も、やり直しのボタンと同じく押せなくする。
   const todoKey = (templateId: string, index: number) => `${id}\n${templateId}\n${index}`;
   const toggleActionItem = async (templateId: string, index: number, item: ActionItem, done: boolean) => {
     const key = todoKey(templateId, index);
@@ -1441,7 +1442,7 @@ export function DetailView({ id }: { id: string }) {
                           <Markdown text={split.before} />
                           <ActionItemRows
                             items={s.action_items}
-                            pending={(i) => pendingTodos.has(todoKey(s.template_id, i))}
+                            pending={(i) => generating === s.template_id || pendingTodos.has(todoKey(s.template_id, i))}
                             onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
                           />
                           {split.after.trim() && (
@@ -1458,7 +1459,7 @@ export function DetailView({ id }: { id: string }) {
                     <div className="mt-1">
                       <ActionItemRows
                         items={s.action_items}
-                        pending={(i) => pendingTodos.has(todoKey(s.template_id, i))}
+                        pending={(i) => generating === s.template_id || pendingTodos.has(todoKey(s.template_id, i))}
                         onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
                       />
                     </div>
