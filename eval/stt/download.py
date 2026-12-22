@@ -3,11 +3,15 @@
 import argparse
 import csv
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path
 import shutil
+import ssl
 import tarfile
+import time
+import urllib.error
 import urllib.request
 
 REVISION = "70bb2e84b976b7e960aa89f1c648e09c59f894dd"
@@ -21,6 +25,10 @@ METADATA_HASHES = {
     "en_us": "74c046239374deeb60fa63f258f907388093a32bcaa3140965f70ef05c79f7ca",
 }
 CACHE = Path(__file__).resolve().parent / "cache"
+# Hugging Face sometimes answers with 429 or a 5xx, or drops the connection (Issue #288).
+ATTEMPTS = 5
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+MAX_WAIT_SECONDS = 60
 
 
 def sha256(path: Path) -> str:
@@ -31,14 +39,46 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def download(url: str, path: Path, expected: str | None = None) -> None:
+def retry_wait(attempt: int, headers) -> int:
+    """Seconds before the next try: Retry-After when given in seconds, else 5, 10, 20, 40."""
+    value = (headers.get("Retry-After") or "").strip() if headers is not None else ""
+    wait = int(value) if value.isdigit() else 5 * 2 ** (attempt - 1)
+    return min(wait, MAX_WAIT_SECONDS)
+
+
+def download(url: str, path: Path, expected: str | None = None, *,
+             opener=urllib.request.urlopen, sleep=time.sleep) -> None:
     if path.exists() and (expected is None or sha256(path) == expected):
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_suffix(path.suffix + ".part")
     print(f"Downloading {url}", flush=True)
-    with urllib.request.urlopen(url, timeout=120) as response, partial.open("wb") as output:
-        shutil.copyfileobj(response, output)
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            # "wb" truncates, so every attempt starts the partial file from the beginning.
+            with opener(url, timeout=120) as response, partial.open("wb") as output:
+                shutil.copyfileobj(response, output)
+                # read(amt) returns b"" instead of raising when a server closes a
+                # Content-Length body early, so a short file is a dropped connection too.
+                headers = getattr(response, "headers", None)
+                length = (headers.get("Content-Length") or "").strip() if headers else ""
+                if length.isdigit() and output.tell() < int(length):
+                    raise http.client.IncompleteRead(b"", int(length) - output.tell())
+            break
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRY_STATUSES or attempt == ATTEMPTS:
+                raise
+            error.close()
+            wait, reason = retry_wait(attempt, error.headers), f"HTTP {error.code}"
+        # A TLS failure while reading the body (ssl.SSLError) is a dropped connection too.
+        except (urllib.error.URLError, TimeoutError, ConnectionError,
+                http.client.IncompleteRead, ssl.SSLError) as error:
+            if attempt == ATTEMPTS:
+                raise
+            wait, reason = retry_wait(attempt, None), repr(error)
+        print(f"Retrying {url} in {wait} s after {reason} "
+              f"(attempt {attempt + 1} of {ATTEMPTS})", flush=True)
+        sleep(wait)
     if expected is not None and sha256(partial) != expected:
         raise ValueError(f"checksum mismatch: {partial}")
     partial.replace(path)
