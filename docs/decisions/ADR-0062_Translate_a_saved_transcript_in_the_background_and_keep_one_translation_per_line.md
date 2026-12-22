@@ -20,9 +20,13 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
 - **The user starts it with a button in the transcript.** It translates the whole transcript in the
   background, and each finished line appears under its original.
 - **It uses the model of live translation**, Qwen3.5-9B, with the same limit of 16 GiB of memory.
-  Its quality was measured (ADR-0037), and a user of live translation has the file already. Without
-  it on the disk, the button names the size and starts the download of ADR-0038. That is a second
-  copy for a user whose summary model is the same 9B, because ADR-0037 keeps the two files apart.
+  Its quality was measured (ADR-0037), and a user of live translation has the file already. The 9B
+  summary model is the same file under another name. ADR-0037 keeps the two apart, so that a
+  download for one never changes the other. Where one of them is on the disk, the app copies it
+  instead of downloading the same 5.7 GB again.
+- **The model is complete before the job is queued.** Without it, the button names the size and
+  starts the download of ADR-0038. The job itself never downloads, because it would hold the permit
+  for heavy work meanwhile. Settings does not delete the file while a translation waits or runs.
 - The languages are Japanese and English (ADR-0051). The first choice is the language that the
   transcript is not in.
 - `mojiroku-llm --translate-lines` loads the model once and answers line by line. Each line is
@@ -39,10 +43,16 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
   the screen shows nothing under it. This covers a meeting with both languages (ADR-0061).
 - **It is a job of the queue (ADR-0024) that gives way to everything else.** `next_pending_job`
   returns a translation only when no job of another kind waits. A running translation stops within a
-  second when such a job arrives, when a summary waits for the permit for heavy work, or when a
-  meeting begins, because live captions skip their turn while the permit is taken. It then goes back
-  into the queue, and it does not start while a meeting is being recorded. Two translations run one
-  after the other and do not give way to each other.
+  second and goes back into the queue when one of these happens:
+  - A job of another kind arrives.
+  - Anything waits for the permit for heavy work, such as a summary or a title. A counter around
+    `acquire_heavy_job` shows this, because the semaphore does not.
+  - A meeting begins. Live captions skip their turn while the permit is taken.
+- **It does not start while a meeting is being recorded.** The worker checks this, not the store. It
+  looks again every few seconds, because a discarded meeting puts no job into the queue that would
+  wake it.
+- Two translations run one after the other and do not give way to each other. Deleting the recording
+  ends its translation.
 - The job does not mark the recording as "in progress", like a title job. The kind is left out of
   `active_job_row` (which `refuse_while_busy` uses), `list_recording_rows` and `list_jobs`, and the
   screen keeps it out of the state of the recording. Reading, playing and correcting lines go on as
@@ -63,8 +73,9 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
   or keep 6 GB in memory while the user reads.
 - **Columns in `segments`:** a new transcript replaces these rows, so every line would be translated
   again, also the unchanged ones.
-- **Translate with the summary model that the user has chosen:** the 4B model mistranslated technical
-  terms (ADR-0037), and the quality of the others was not measured.
+- **Translate with the summary model that the user has chosen:** with the 9B model it would be the
+  same. The 4B model mistranslated technical terms, and Qwen2.5-7B put Chinese into the Japanese
+  (ADR-0037).
 - **A fixed number of lines per run of the sidecar:** a summary or live captions would wait for the
   rest of the batch, and the model would load again for each batch even when nothing else waits.
 
