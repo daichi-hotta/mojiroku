@@ -113,14 +113,15 @@ that itself. Repository admins can bypass it, so @daichi-hotta's own direct push
   and once a fix run has started on a commit, a re-run that reports the same commit again
   starts nothing; a claim whose fix job ended before the fix started is released, so re-running
   CI or the review retries it. Claims and blocks for one issue run one at a time, so two gate runs that
-  finish together post one fix or one block. When there is nothing to fix (no CI failure and no review finding), a
+  finish together post one fix or one block. Fix runs of different issues can work at the same
+  time, because each issue has its own concurrency group; implement runs go one at a time. When there is nothing to fix (no CI failure and no review finding), a
   CI run that ended other than success, failure or skipped (timed out, failed to start, or
   cancelled with no newer run) blocks the issue, because there is no failed job log to fix from;
   so does a review that failed, timed out or was cancelled with no newer run, on a commit where
   CI did not fail. A queued fix run that finds nothing to fix (a re-run changed the result)
   makes the gate's decision again, so a review that gave no 👍 still blocks. A claimed fix run
-  that is cancelled or fails before it posts its attempt (another agent job took the waiting
-  slot, or an API call failed) blocks the issue too, unless the branch has moved on or another run holds the commit. No
+  that is cancelled or fails before it posts its attempt (a person cancelled it, a newer fix run
+  of the same issue replaced it, or an API call failed) blocks the issue too, unless the branch has moved on or another run holds the commit. No
   block is posted for a commit the branch has already moved past. When Claude thinks a finding is wrong, or a CI failure was not caused
   by the change, it still pushes the real fixes, writes why, and the issue gets `agent:blocked`,
   so a person decides. Anyone can comment on a PR of this public repository, so on agent PRs the
