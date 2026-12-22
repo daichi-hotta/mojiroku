@@ -33,7 +33,8 @@ under the current authoring constraint; localization is deferred.
 - Download 5,680,522,464 bytes only after translation is enabled and a caption is available.
   Store `translation-Qwen3.5-9B-Q4_K_M.gguf` independently of summary selection, so downloading
   translation cannot silently change the existing summary model. It may duplicate weights
-  already downloaded for summaries.
+  already downloaded for summaries. (Since December 2026 the app copies the file when one of the
+  two is already complete. Two downloads that overlap still fetch it twice.)
 - Pin the Unsloth revision `3885219b6810b007914f3a7950a8d1b469d598a5` and verify size plus
   SHA-256 `03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8` before atomic installation.
   A per-process verified-file stamp avoids hashing 5.68 GB for every caption.
