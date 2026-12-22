@@ -13,6 +13,7 @@ benchmark: the models are small, and quality on real meetings stays a manual che
 | The Japanese clips again, with a list of terms (ADR-0059) | The same, or the log has no `stt terms: using 4 of 4 terms` line, so Whisper did not get the terms |
 | 30 s of digital silence, without and with the terms | Any segment comes back |
 | English summary prompt from `summarize::build_prompt` | `mojiroku-llm` exits with an error or prints nothing |
+| 4 lines (quotes, a line break, an empty line, Japanese) for `--translate-lines` (Issue #363) | The exit code is not 0, or the answers are not one per line in input order. Translation quality and errors are not checked |
 
 The error-rate limits are the `--max-cer-ja` and `--max-wer-en` arguments in the workflow:
 CER 0.25 and WER 0.35. The first passing CI run measured CER 0.153 and WER 0.236

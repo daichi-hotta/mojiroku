@@ -13,9 +13,19 @@
 //!   stderr: 進捗・診断ログ
 //!
 //!   環境変数 `MOJIROKU_LLM_GPU_LAYERS`(任意): Metal に載せる層の数（既定は全部）。`0` で CPU だけ。
-//!          要約と `--translate` の両方に効く。
+//!          要約と `--translate` / `--translate-lines` に効く。
 //!          CI の macOS ランナー（仮想マシン）では Metal の生成が CPU より 2.6 倍遅いため、
 //!          アプリの E2E が `0` にする（eval/app/README.md）。利用者の環境では設定しない。
+//!
+//! 翻訳（ADR-0037）:
+//!   `--translate <model.gguf> <source_file> <ja|en> [--no-think]`: 1 行を訳して stdout に本文だけ出す。
+//!   `--translate-lines <model.gguf> <lines.json> <ja|en> [--no-think]`: 保存済みの文字起こしを
+//!          まとめて訳す（Issue #363）。lines.json は文字列の JSON 配列（20,000 行・8 MiB まで。
+//!          超えたら読み込み前に失敗）。モデルは 1 回だけ読み、各行を空の context から
+//!          `--translate` と同じプロンプト・サンプラで訳す。stdout には入力順に 1 行 1 JSON で
+//!          `{"index":0,"text":"…"}` か `{"index":1,"error":"…"}` を出し、そのつど flush する。
+//!          error は固定の短文で行の本文を含まない。行ごとの失敗でも終了コードは 0。
+//!          起動したアプリが消えたら終わる。
 //!
 //! 本体（Tauri）は Tauri externalBin の sidecar として spawn する。
 //! 巨大な文字起こしを引数で渡さないようファイル経由にしている。
@@ -159,6 +169,13 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--translate") {
         if let Err(error) = translate::run(&args[1..]) {
+            eprintln!("translation failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if args.first().is_some_and(|arg| arg == "--translate-lines") {
+        if let Err(error) = translate::run_lines(&args[1..]) {
             eprintln!("translation failed: {error}");
             std::process::exit(1);
         }
