@@ -142,6 +142,8 @@ pub struct OpenActionItem {
     pub recording_id: String,
     pub recording_title: Option<String>,
     pub recording_created_at: String,
+    /// `Recording.source_type`: the screen names an untitled recording by its kind and date.
+    pub recording_source_type: SourceType,
     pub template_id: String,
     pub index: usize,
     pub text: String,
@@ -1146,6 +1148,7 @@ mod tests {
         let b = s.list_open_action_items().unwrap().remove(2);
         assert_eq!((b.template_id.as_str(), b.index), ("minutes", 1));
         assert_eq!(b.recording_title.as_deref(), Some("テスト録音"));
+        assert_eq!(b.recording_source_type, SourceType::File);
         s.set_action_item_done(&b.recording_id, &b.template_id, b.index, &b.text, true)
             .unwrap();
         assert_eq!(open_texts(&s), vec![pair("r2", "C"), pair("r1", "A")]);
@@ -1158,6 +1161,25 @@ mod tests {
             vec![pair("r2", "C"), pair("r1", "A"), pair("r1", "B")],
             "a DB without done_at reads every to-do as open"
         );
+    }
+
+    #[test]
+    fn open_action_items_keep_the_template_order_of_the_detail_view() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        for (template, text) in [
+            ("custom-1", "old"),
+            ("custom-2", "D"),
+            ("action_items", "B"),
+            ("custom-1", "C"),
+            ("minutes", "A"),
+        ] {
+            s.save_summary("r1", &summary(template, vec![todo(text)]))
+                .unwrap();
+        }
+        // The built-in templates first, then the others by their oldest version.
+        let texts: Vec<_> = open_texts(&s).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(texts, ["A", "B", "C", "D"]);
     }
 
     #[test]
