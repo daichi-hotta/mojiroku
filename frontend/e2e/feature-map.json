@@ -1346,7 +1346,7 @@
     {
       "id": "detail.tick-todo",
       "screen": "detail",
-      "action": "Tick off a to-do; it stays ticked after going to the transcript and back",
+      "action": "Tick off a to-do; it stays ticked after opening another recording and coming back",
       "steps": [
         {
           "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
@@ -1355,7 +1355,19 @@
           "called": "set_action_item_done"
         },
         {
-          "click": "main >> role=button[name=\"Transcript\"]"
+          "settle": true
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Interview notes\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Weekly product sync\"]"
         },
         {
           "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
@@ -1412,7 +1424,7 @@
     {
       "id": "detail.tick-todo-refused",
       "screen": "detail-changed-todo",
-      "action": "Ticking a to-do of minutes that were made again is refused; the row is put back and stays so",
+      "action": "Ticking a to-do of minutes that were made again is refused; the row is put back and stays so after opening another recording and coming back",
       "steps": [
         {
           "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
@@ -1424,7 +1436,16 @@
           "settle": true
         },
         {
-          "click": "main >> role=button[name=\"Transcript\"]"
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Interview notes\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Weekly product sync\"]"
         },
         {
           "click": "main >> role=button[name=\"Minutes\"] >> nth=0"

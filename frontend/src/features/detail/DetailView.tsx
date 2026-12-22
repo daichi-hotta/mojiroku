@@ -142,6 +142,8 @@ export function DetailView({ id }: { id: string }) {
   const [detail, setDetail] = useState<RecordingDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 保存を待っているやること（録音・テンプレ・位置。Issue #336）。
+  const [pendingTodos, setPendingTodos] = useState<ReadonlySet<string>>(new Set());
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   // 書き出せる音声ファイルがあるか（文字起こしが無い録音でも共有メニューを開けるように）。
   const [hasAudioFile, setHasAudioFile] = useState(false);
@@ -893,7 +895,12 @@ export function DetailView({ id }: { id: string }) {
 
   // やることを済み/未完了にする（Issue #336）。先に画面を変え、断られたら戻す。
   // 本文も比べるので、待つ間に議事録が作り直されていれば別のやることには付けない。
+  // 保存を待つ間はその行を押せなくする。遅れて断られた保存が、後の操作を戻さないように。
+  const todoKey = (templateId: string, index: number) => `${id}\n${templateId}\n${index}`;
   const toggleActionItem = async (templateId: string, index: number, item: ActionItem, done: boolean) => {
+    const key = todoKey(templateId, index);
+    if (pendingTodos.has(key)) return;
+    setPendingTodos((prev) => new Set(prev).add(key));
     const mark = (value: boolean) =>
       setDetail((prev) =>
         prev && prev.recording.id === id
@@ -918,6 +925,12 @@ export function DetailView({ id }: { id: string }) {
     } catch (e) {
       mark(!done);
       toast(translateError(e, t), "error");
+    } finally {
+      setPendingTodos((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -1428,6 +1441,7 @@ export function DetailView({ id }: { id: string }) {
                           <Markdown text={split.before} />
                           <ActionItemRows
                             items={s.action_items}
+                            pending={(i) => pendingTodos.has(todoKey(s.template_id, i))}
                             onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
                           />
                           {split.after.trim() && (
@@ -1444,6 +1458,7 @@ export function DetailView({ id }: { id: string }) {
                     <div className="mt-1">
                       <ActionItemRows
                         items={s.action_items}
+                        pending={(i) => pendingTodos.has(todoKey(s.template_id, i))}
                         onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
                       />
                     </div>
@@ -1790,9 +1805,11 @@ export function DetailView({ id }: { id: string }) {
 /** やることのチェックボックスの行（担当・期限は右に小さく）。本文ごと押せる（Issue #336）。 */
 function ActionItemRows({
   items,
+  pending,
   onToggle,
 }: {
   items: Summary["action_items"];
+  pending: (index: number) => boolean;
   onToggle: (index: number, item: ActionItem, done: boolean) => void;
 }) {
   return (
@@ -1804,6 +1821,7 @@ function ActionItemRows({
               <input
                 type="checkbox"
                 checked={!!a.done}
+                disabled={pending(j)}
                 onChange={(e) => onToggle(j, a, e.target.checked)}
                 className="h-3.5 w-3.5 cursor-pointer appearance-none rounded-sm border border-border-3 checked:border-brand/50 checked:bg-brand/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
               />

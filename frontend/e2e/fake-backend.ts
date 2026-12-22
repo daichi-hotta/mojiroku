@@ -63,7 +63,7 @@ function seed() {
           { idx: 2, start_ms: 9800, end_ms: 14000, text: "Then we ship on Friday.", speaker_id: "s1" },
         ],
       },
-      summaries: [SUMMARY],
+      summaries: [structuredClone(SUMMARY)],
       speakers: [
         { id: "s1", label: "SPEAKER_00", display_name: "Alex" },
         { id: "s2", label: "SPEAKER_01", display_name: null },
@@ -110,7 +110,7 @@ function seed() {
     recordings[0].speakers[1].display_name = "Sam";
   }
   // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
-  if (urlFlag("orphan")) recordings[0].summaries.push({ ...SUMMARY, template_id: "tpl-gone", content: "- From a deleted template." });
+  if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
   const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
@@ -345,7 +345,7 @@ export function createHandlers(): Record<string, Handler> {
         return new Promise((_, reject) => runningSummaries.set(String(a.recordingId), () => reject("summarize.cancelled")));
       const held = urlFlag("heldsummary");
       if (held) await new Promise((resolve) => void listen("e2e://release-summary", () => resolve(null)));
-      const base = a.templateId === "minutes" ? MINUTES : { ...SUMMARY, template_id: String(a.templateId) };
+      const base = a.templateId === "minutes" ? structuredClone(MINUTES) : { ...structuredClone(SUMMARY), template_id: String(a.templateId) };
       const summary = {
         ...base,
         ...(held ? { content: "## Summary\n\n- Redone while the test was away." } : {}),
