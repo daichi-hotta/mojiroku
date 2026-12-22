@@ -217,7 +217,8 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
 
     // source_type だけ先に読む（軽い。State 借用は await をまたがない）。
     // Also the meeting start offset (Issue #65); 0 when not stored (single track, old rows).
-    let (source_type, mic_offset_ms) = {
+    // And the language switches (Issue #355): a re-run follows them whatever Settings says.
+    let (source_type, mic_offset_ms, language_switches) = {
         let store = app.state::<SqliteStore>();
         let source_type = store
             .get_recording_detail(&id)
@@ -229,7 +230,10 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
             .get_mic_offset_ms(&id)
             .map_err(|e| e.to_string())?
             .unwrap_or(0);
-        (source_type, offset)
+        let switches = store
+            .get_language_switches(&id)
+            .map_err(|e| e.to_string())?;
+        (source_type, offset, switches)
     };
 
     let plan = resolve_transcribe_plan(&rec_dir, &id, source_type, job.params.diarize)?;
@@ -255,6 +259,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
             language: stt_lang.as_deref(),
             model,
             terms: &terms,
+            language_switches: &language_switches,
             ..Default::default()
         };
         match plan {

@@ -74,6 +74,7 @@ Tauri コマンド（`#[tauri::command]`）と `event` で接続する。代表�
 ```
 Recording (=Session, ルート)
   ├─ id, source_type(file|mic|live|system), audio_meta(duration, sample_rate, ...), created_at
+  ├─ language_switches?  [{ at_ms, language(ja|en) }]   ← schema v13, NULL = no switch
   ├─ Transcript
   │    └─ Segment[]  { start, end, text, speaker_id }   ← 話者分離対応の中核
   ├─ Speaker[]       { id, label, display_name }
@@ -97,6 +98,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 ```
 
 - ジョブキューで逐次/並行を制御し、各段で `job://progress` を発行。
+- **言語の切り替え**（Issue #355）: 録音に `recordings.language_switches`（スキーマ v13、system 音声の先頭からの ms、先頭は 0、`ja`/`en`、最大 500 件、2 件未満は NULL）があると、文字起こしジョブは設定の言語ではなくこれに従う。VAD の発話区間から、切り替えの直前の無音の真ん中（最大 10 秒前まで）で切った窓ごとに言語を固定して文字起こしし、時刻を全体の時刻へ戻す。無音の中の切り替えはその時刻で、10 秒以内に無音が無いか VAD が無い・失敗したときも切り替えの時刻で切る。空の窓は捨て、同じ言語の隣の窓はつなぐ。`Transcript.language` は最も長く覆う言語。会議のマイクトラックは時刻から `mic_offset_ms` を引く（0 未満にしない）。
 - **モデル load/unload ライフサイクル**: STT 実行 → モデル解放 → 要約モデルをロード、と順に常駐を切り替え、8GB Mac でも同時常駐メモリを抑える（§10）。
 - **話者マージ**（受容したトレードオフ）: whisper のセグメント/word タイムスタンプと sherpa の話者ターンを時間軸で突き合わせる。境界ズレの扱いを実装で詰める（[ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)）。
 
