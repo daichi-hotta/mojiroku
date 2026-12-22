@@ -292,6 +292,9 @@ async fn summarize_until_saved(
     template_id: String,
 ) -> Result<SavedSummary, String> {
     let app = app.clone();
+    // The text this summary is made from. The save compares it with the stored lines, so a
+    // line edited or moved meanwhile marks the summary out of date (Issue #309).
+    let source = transcript.clone();
     // A cancel that lands between the last poll and the save must still keep the old minutes.
     let not_cancelled = || {
         stop.ticket
@@ -306,12 +309,13 @@ async fn summarize_until_saved(
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
     if cfg.engine == "cloud" {
         let template = mojiroku_core::summarize::template_by_id(&template_id, lang);
-        let summary =
+        let mut summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
-        let summary_id = store
-            .save_summary(&recording_id, &summary)
+        let (summary_id, stale) = store
+            .save_summary_for_transcript(&recording_id, &summary, &source)
             .map_err(|e| e.to_string())?;
+        summary.stale = stale;
         return Ok(SavedSummary {
             summary,
             summary_id,
@@ -407,15 +411,16 @@ async fn summarize_until_saved(
     let stdout = run_local_llm(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
     let content = mojiroku_core::summarize::tidy_local_output(&stdout);
     // The minutes' to-dos also become action items (Issue #222).
-    let summary = mojiroku_core::summarize::finish_summary(
+    let mut summary = mojiroku_core::summarize::finish_summary(
         &mojiroku_core::summarize::template_by_id(&template_id, lang),
         content,
     );
-    // 同一 recording に要約を追加保存（save_summary は同期メソッドで .await を跨がない）。
+    // 同一 recording に要約を追加保存（同期メソッドで .await を跨がない）。
     not_cancelled()?;
-    let summary_id = store
-        .save_summary(&recording_id, &summary)
+    let (summary_id, stale) = store
+        .save_summary_for_transcript(&recording_id, &summary, &source)
         .map_err(|e| e.to_string())?;
+    summary.stale = stale;
     Ok(SavedSummary {
         summary,
         summary_id,

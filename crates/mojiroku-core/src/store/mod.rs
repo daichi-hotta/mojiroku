@@ -1839,6 +1839,58 @@ mod tests {
     }
 
     #[test]
+    fn save_summary_for_transcript_marks_stale_when_lines_changed() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        let stored_stale =
+            |s: &SqliteStore| s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale;
+
+        // 同じ本文 → 最新。
+        let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
+        let (_, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+            .unwrap();
+        assert!(!stale);
+        assert!(!stored_stale(&s));
+
+        // 読んだ後に 1 行訂正 → 古い。
+        let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
+        assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
+        let (_, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+            .unwrap();
+        assert!(stale);
+        assert!(stored_stale(&s));
+
+        // 読んだ後に 1 行を別の話者へ → 古い。
+        let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
+        assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
+        let (_, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+            .unwrap();
+        assert!(stale);
+        assert!(stored_stale(&s));
+    }
+
+    #[test]
+    fn save_summary_for_transcript_without_segments_is_current() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let empty = Transcript {
+            language: Some("ja".into()),
+            segments: vec![],
+        };
+        s.save_recording(&rec("r1"), &empty, &[]).unwrap();
+        let (id, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &empty)
+            .unwrap();
+        assert!(!stale);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(!d.summaries[0].stale);
+        assert!(id > 0);
+    }
+
+    #[test]
     fn replace_speaker_assignments_carries_names_and_marks_stale() {
         let s = SqliteStore::open_in_memory().unwrap();
         // 初回: 話者 S1/S2 付きで保存 + 声紋 + 要約 + S1 を改名。
