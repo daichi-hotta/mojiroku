@@ -704,6 +704,7 @@ const ja = {
     "error.template.too_many": "テンプレートは 50 個までです",
     "error.template.not_found": "このテンプレートは見つかりません。すでに削除された可能性があります",
     "error.template.unreadable": "保存したテンプレートを読めません。ファイルが壊れている可能性があります（summary_templates.json）",
+    "error.template.save_failed": "テンプレートの変更を保存できませんでした（ディスクの空き容量を確認してください）",
     "error.model.download": "モデルのダウンロードに失敗しました（ネットワーク接続を確認してください）",
     // 証明書の検証失敗。回線ではなく、通信を検査する中間装置が原因のことが多い（Issue #31）。
     "error.model.download_tls":

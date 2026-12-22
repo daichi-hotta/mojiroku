@@ -696,6 +696,7 @@ const en: Dict = {
     "error.template.too_many": "You can save up to 50 templates",
     "error.template.not_found": "This template was not found. It may have been deleted",
     "error.template.unreadable": "The saved templates could not be read. The file may be damaged (summary_templates.json)",
+    "error.template.save_failed": "The change to your templates could not be saved (check the free disk space)",
     "error.model.download": "Model download failed (check your network connection)",
     // Certificate verification failure. Usually a traffic-inspecting middlebox, not the connection.
     "error.model.download_tls":

@@ -52,15 +52,20 @@ pub fn load(data_dir: &Path) -> Result<Vec<CustomTemplate>> {
 
 fn save(data_dir: &Path, templates: &[CustomTemplate]) -> Result<()> {
     let path = data_dir.join(FILE);
-    let json = serde_json::to_vec_pretty(templates)
-        .map_err(|e| CoreError::Io(format!("{FILE} encode: {e}")))?;
     let tmp = path.with_extension("json.tmp");
     // Synced before the rename, so a crash cannot leave an empty file that `load` refuses.
-    std::fs::File::create(&tmp)
-        .and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all()))
-        .map_err(|e| CoreError::Io(format!("{FILE} write: {e}")))?;
-    std::fs::rename(&tmp, &path).map_err(|e| CoreError::Io(format!("{FILE} rename: {e}")))?;
-    Ok(())
+    let written = serde_json::to_vec_pretty(templates)
+        .map_err(std::io::Error::from)
+        .and_then(|json| {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&json)?;
+            f.sync_all()?;
+            std::fs::rename(&tmp, &path)
+        });
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        key(&format!("error.template.save_failed: {e}"))
+    })
 }
 
 /// Trim and check name and prompt. Transcript-marker lines are removed from the prompt first,
@@ -185,6 +190,21 @@ mod tests {
         let saved = load(&d).unwrap();
         assert_eq!(saved.len(), ids.len());
         assert!(ids.iter().all(|id| saved.iter().any(|t| &t.id == id)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn failed_save_has_a_stable_key_and_leaves_no_temp_file() {
+        let d = tmp_dir("save-failed");
+        // The data directory does not exist, so the temp file cannot be created.
+        let missing = d.join("missing");
+        let err = add(&missing, "x", "y").unwrap_err().to_string();
+        assert!(err.contains("error.template.save_failed: "), "{err}");
+        // The temp file is written, then the rename onto a directory fails.
+        std::fs::create_dir(d.join(FILE)).unwrap();
+        let err = save(&d, &[]).unwrap_err().to_string();
+        assert!(err.contains("error.template.save_failed: "), "{err}");
+        assert!(!d.join("summary_templates.json.tmp").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
