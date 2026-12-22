@@ -87,7 +87,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 - `Segment.speaker_id` を Phase 1 から持たせることで、Phase 2 の話者分離導入時に**スキーマの retrofit が不要**。
 - Phase 1 では `speaker_id` を単一話者/未割当で埋め、Phase 2 で実値を付与する。
 - `ActionItem.done` は `action_items.done_at`（スキーマ v12、済みにした日時。NULL = 未済。Issue #337）から読む。詳細ビューに出る版（そのテンプレートの最新版）のやることだけを `set_action_item_done` で済みにする / 戻す。位置のやることの本文が違えば `error.action_item.changed` で何も変えない。済みにしても要約は「古い」にしない。議事録を作り直すと、1 つ前の版で済みだったやることと本文が完全に同じものは同じ `done_at` で済みから始まる。「元に戻す」は前の版をその版の状態のまま戻す。
-- `list_open_action_items`（引数なし）は全録音のまだ済みでないやることを 1 回の問い合わせで `OpenActionItem[]`（`recording_id`, `recording_title`, `recording_created_at`, `recording_source_type`, `template_id`, `index`, `text`, `assignee`, `due`）として返す。各テンプレートの最新版だけを数え、「元に戻す」のために残る古い版は数えない。並びは新しい録音が先、1 録音の中は議事録の順。`recording_id`・`template_id`・`index`・`text` をそのまま `set_action_item_done` に渡せる。`done_at` の無い v12 より前の DB をリーダーが開くと全部を未済として返す。`due` はモデルが書いた自由文なので並べ替えにも警告にも使わない（Issue #342）。
+- `list_open_action_items`（引数なし）は全録音のまだ済みでないやることを 1 回の問い合わせで `OpenActionItem[]`（`recording_id`, `recording_title`, `recording_created_at`, `recording_source_type`, `template_id`, `index`, `text`, `assignee`, `due`）として返す。各テンプレートの最新版だけを数え、「元に戻す」のために残る古い版は数えない。並びは新しい録音が先、1 録音の中は詳細ビューと同じ順（作り直したテンプレートも最初の版の位置に残る）。`recording_id`・`template_id`・`index`・`text` をそのまま `set_action_item_done` に渡せる。`done_at` の無い v12 より前の DB をリーダーが開くと全部を未済として返す。`due` はモデルが書いた自由文なので並べ替えにも警告にも使わない（Issue #342）。
 
 ## 6. 処理パイプライン
 

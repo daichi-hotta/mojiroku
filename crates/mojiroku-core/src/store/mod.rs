@@ -1164,6 +1164,24 @@ mod tests {
     }
 
     #[test]
+    fn open_action_items_keep_the_template_order_of_the_detail_view() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        for (template, text) in [("minutes", "old"), ("todos", "B"), ("minutes", "A")] {
+            s.save_summary("r1", &summary(template, vec![todo(text)]))
+                .unwrap();
+        }
+        let detail = s.get_recording_detail("r1").unwrap().unwrap();
+        let shown: Vec<_> = detail
+            .summaries
+            .iter()
+            .flat_map(|m| m.action_items.iter().map(|a| pair("r1", &a.text)))
+            .collect();
+        assert_eq!(shown, vec![pair("r1", "A"), pair("r1", "B")]);
+        assert_eq!(open_texts(&s), shown);
+    }
+
+    #[test]
     fn restore_previous_summary_keeps_the_only_version() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
