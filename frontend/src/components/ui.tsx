@@ -10,7 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
-import { ChevronDownIcon, MoreIcon, XIcon } from "./icons";
+import { CheckIcon, ChevronDownIcon, MoreIcon, XIcon } from "./icons";
 
 // ── Button ──────────────────────────────────────────────────────────────
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
@@ -676,5 +676,35 @@ export function MoreMenu({
         </div>
       )}
     </span>
+  );
+}
+
+// ── TodoCheck ───────────────────────────────────────────────────────────
+/** やること 1 件のチェックボックスと本文。本文ごと押せる。議事録とホームで共有（Issue #336 / #343）。 */
+export function TodoCheck({
+  text,
+  done,
+  disabled,
+  onChange,
+}: {
+  text: string;
+  done: boolean;
+  disabled: boolean;
+  onChange: (done: boolean) => void;
+}) {
+  return (
+    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+      <span className="relative mt-[5px] flex h-3.5 w-3.5 shrink-0">
+        <input
+          type="checkbox"
+          checked={done}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+          className="h-3.5 w-3.5 cursor-pointer appearance-none rounded-sm border border-border-3 checked:border-brand/50 checked:bg-brand/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+        />
+        {done && <CheckIcon size={11} className="pointer-events-none absolute inset-0 m-auto text-brand-light" />}
+      </span>
+      <span className={cx("min-w-0 flex-1", done && "text-muted line-through")}>{text}</span>
+    </label>
   );
 }

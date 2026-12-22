@@ -62,6 +62,7 @@ import {
   ConfirmDialog,
   MoreMenu,
   Spinner,
+  TodoCheck,
   Toggle,
   type MoreMenuItem,
 } from "@/components/ui";
@@ -1817,19 +1818,7 @@ function ActionItemRows({
     <ul className="mt-2 flex flex-col gap-2">
       {items.map((a, j) => (
         <li key={j} className="flex items-start gap-2.5 text-[14px] text-speech">
-          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
-            <span className="relative mt-[5px] flex h-3.5 w-3.5 shrink-0">
-              <input
-                type="checkbox"
-                checked={!!a.done}
-                disabled={pending(j)}
-                onChange={(e) => onToggle(j, a, e.target.checked)}
-                className="h-3.5 w-3.5 cursor-pointer appearance-none rounded-sm border border-border-3 checked:border-brand/50 checked:bg-brand/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
-              />
-              {a.done && <CheckIcon size={11} className="pointer-events-none absolute inset-0 m-auto text-brand-light" />}
-            </span>
-            <span className={cx("min-w-0 flex-1", a.done && "text-muted line-through")}>{a.text}</span>
-          </label>
+          <TodoCheck text={a.text} done={!!a.done} disabled={pending(j)} onChange={(done) => onToggle(j, a, done)} />
           {(a.assignee || a.due) && (
             <span className="shrink-0 pt-0.5 text-[12px] text-muted">{[a.assignee, a.due].filter(Boolean).join(" · ")}</span>
           )}

@@ -10,6 +10,7 @@ import type {
   Job,
   JobUpdate,
   NotionPage,
+  OpenActionItem,
   Progress,
   Recording,
   RecordingDetail,
@@ -220,6 +221,9 @@ export const updateSegmentText = (recordingId: string, segmentIdx: number, text:
  */
 export const setActionItemDone = (recordingId: string, templateId: string, index: number, text: string, done: boolean) =>
   invoke<void>("set_action_item_done", { recordingId, templateId, index, text, done });
+
+/** 全録音の未完了のやること（Issue #342 / #343）。新しい録音が先、1 録音の中は議事録の順。 */
+export const listOpenActionItems = () => invoke<OpenActionItem[]>("list_open_action_items");
 
 /** 話者改名（null で既定ラベルに戻す）。クラスタ全体が対象。 */
 export const renameSpeaker = (
