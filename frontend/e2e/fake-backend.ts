@@ -328,6 +328,8 @@ export function createHandlers(): Record<string, Handler> {
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
     translate_live_line: (a) => ({ epoch: a.epoch, request_id: a.requestId, text: `[translated] ${String(a.text)}`, elapsed_ms: 5 }),
+    translate_recording: (a) => ({ recording_id: String(a.recordingId), job_id: "translate-1" }),
+    get_segment_translations: () => ({ translations: [], untranslated: 0, job: null }),
     list_live_translations: (a) =>
       a.id === "rec-1"
         ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]

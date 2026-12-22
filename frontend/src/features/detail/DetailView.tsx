@@ -57,6 +57,7 @@ import {
   speakerChipStyle,
   speakerName,
   TITLE_JOB_KIND,
+  TRANSLATE_JOB_KIND,
 } from "@/lib/types";
 import type { SavedLiveTranslation } from "@/lib/liveTranslation";
 import {
@@ -530,6 +531,8 @@ export function DetailView({ id }: { id: string }) {
       }
       return;
     }
+    // 文字起こしの翻訳（ADR-0062）は useTranscriptTranslation が扱う。
+    if (u.kind === TRANSLATE_JOB_KIND) return;
     // 中断を頼んだ直後に処理が終わる・失敗することもある。どの終わり方でも「中断しています…」を外す。
     if (u.status === "done" || u.status === "failed" || u.status === "canceled") setCanceling(false);
     if (u.status === "done") {
