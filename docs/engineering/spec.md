@@ -150,6 +150,8 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
   同値なら立てない — ローカル要約の作り直しは分単位かかるので、内容が
   変わっていないのに促すのは害。
 - `rec_fts` は触らない。body は `segment.text` のみで話者を含まない。
+- **文字起こし・話者分離のジョブが待ちか実行中の録音では拒否する**（`error.segment.busy`）。ジョブは
+  開始時に発言を読んで終わりに書き戻すので、その間の訂正は失われる。
 - **エラーは `error.` 始まりのキーで返し、コマンド層の `core_err` が `CoreError` の
   Display 接頭辞を外す。** キーをコア側の文字列に詰めただけでは `db error: ` が前置され、
   フロントの `translateError`（最初の `": "` でキーを切り出す）に掛からず、

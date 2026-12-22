@@ -191,16 +191,6 @@ pub(super) fn carry(
                 )?;
             }
             Some(_) => {}
-            // The new detection leaves out the user's own speaker when no line was on it at the
-            // start. A line that was moved to it since then brings it back.
-            None if chosen == SELF_SPEAKER_ID => {
-                conn.execute(
-                    "INSERT INTO speakers (recording_id, speaker_id, label, display_name)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![recording_id, chosen, person.map(|s| &s.label), name],
-                )?;
-                same.insert(chosen.to_string(), chosen.to_string());
-            }
             // Not found again: keep the person as a speaker made by hand.
             None => {
                 let label = person.map(|s| s.label.clone());
@@ -260,7 +250,7 @@ fn clear_winner<'a>(counts: impl Iterator<Item = (&'a str, usize)>) -> Option<&'
 ///
 /// 1. `self` is `self`.
 /// 2. The new speaker with the old one's display name. When several people share the name, the
-///    closest voice among them, or else the first.
+///    closest voice among them, or else the first whom no other namesake matched.
 /// 3. The new speaker who got most of the old one's lines, if most of its lines came from the old
 ///    one. A tie does not count, and neither do lines the user corrected: the detection had them
 ///    wrong.
@@ -289,11 +279,13 @@ fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<
         let (old_ids, new_ids) = (namesakes(old), namesakes(new));
         let from = pick(&old.voices, &|id| old_ids.contains(id));
         let to = pick(&new.voices, &|id| new_ids.contains(id));
-        let twin = match_voices(&from, &to, CARRY_DISPLAY_NAME_MIN_COS)
-            .into_iter()
-            .find(|(oi, _)| from[*oi].0 == person.id)
-            .map(|(_, ni)| to[ni].0.clone())
-            .or_else(|| new_ids.first().cloned());
+        let pairs = match_voices(&from, &to, CARRY_DISPLAY_NAME_MIN_COS);
+        let own = pairs.iter().find(|(oi, _)| from[*oi].0 == person.id);
+        // Without a voice match, a namesake whom nobody else matched.
+        let free = |id: &&String| !pairs.iter().any(|(_, ni)| to[*ni].0 == **id);
+        let twin = own
+            .map(|(_, ni)| to[*ni].0.clone())
+            .or_else(|| new_ids.iter().find(free).cloned());
         if let Some(twin) = twin {
             same.insert(person.id.clone(), twin);
         }
@@ -636,10 +628,11 @@ mod tests {
         s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
         rerun(&s, &["S1", "S1", "S2"], &two, &voices);
         assert_eq!(lines(&s), ["S2", "S1", "S2"]);
-        // One of them is left: the line stays with the name, without a second speaker of it.
+        // Only the first one is found: the line does not go back to the person it was moved from.
         rerun(&s, &["S1", "S1", "S1"], &two[..1], &voices[..1]);
-        assert_eq!(lines(&s), ["S1", "S1", "S1"]);
-        assert_eq!(speakers(&s).len(), 1);
+        assert_eq!(lines(&s), ["S2", "S1", "S1"]);
+        assert_eq!(speakers(&s)[1].2, some("田中"));
+        assert!(speakers(&s)[1].3);
     }
 
     #[test]
@@ -706,20 +699,31 @@ mod tests {
     }
 
     #[test]
-    fn a_line_moved_to_self_while_the_detection_runs_brings_self_back() {
-        let me = Speaker {
-            label: "あなた".into(),
-            ..speaker(SELF_SPEAKER_ID)
+    fn nobody_changes_a_speaker_while_a_detection_waits_or_runs() {
+        let s = store();
+        let params = crate::store::JobParams {
+            diarize: true,
+            stt_lang: None,
+            transcription_model: String::new(),
+            auto_name: false,
+            terms: Vec::new(),
+            lang: "ja".into(),
         };
-        let s = lines_with(&["S1", "S1"], &[me, speaker("S1")]);
-        s.set_segment_speaker("r1", 0, Some("self")).unwrap();
-        // The job read the lines before that, so it knows no `self`.
-        rerun(&s, &["S1", "S1"], &[speaker("S1")], &[]);
-        assert_eq!(lines(&s), ["self", "S1"]);
-        assert_eq!(
-            speakers(&s)[1],
-            ("self".into(), "あなた".into(), None, false)
-        );
+        s.enqueue_job("j1", "r1", "diarize", &params).unwrap();
+        for step in 0..2 {
+            let busy = |e: crate::error::CoreError| e.to_string().ends_with("error.segment.busy");
+            assert!(busy(
+                s.set_segment_speaker("r1", 0, Some("S2")).unwrap_err()
+            ));
+            let new = s.set_segment_new_speaker("r1", 0, crate::lang::Lang::Ja);
+            assert!(busy(new.unwrap_err()));
+            if step == 0 {
+                s.set_job_running("j1").unwrap();
+            }
+        }
+        assert_eq!(lines(&s), ["S1", "S2", "S1"]);
+        s.set_job_done("j1").unwrap();
+        assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
     }
 
     #[test]

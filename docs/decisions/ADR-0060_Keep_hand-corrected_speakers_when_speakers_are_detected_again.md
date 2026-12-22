@@ -24,7 +24,7 @@ question is which new speaker is the person the user chose.
   | # | Rule | Limit |
   |---|---|---|
   | 1 | Both are `self` | |
-  | 2 | They have the same display name | When several people share it, the closest voice among them decides, or else the first |
+  | 2 | They have the same display name | When several people share it, the closest voice among them decides, or else the first whom no other namesake matched |
   | 3 | The new speaker got most of the old one's lines, and most of its lines came from the old one | The new one has no name. A tie does not count |
   | 4 | Their voiceprints are the closest pair among the people whom rules 1 to 3 did not match, with a cosine of at least 0.5 (`CARRY_DISPLAY_NAME_MIN_COS`) | The new one has no name |
 
@@ -40,6 +40,9 @@ question is which new speaker is the person the user chose.
   `self` it keeps the old `predicted` person, or NULL when that person is not found again.
 - When the new detection agrees with the user, the row stays with the same speaker in both columns,
   so that the next detection keeps the line too.
+- Nobody can change the speaker of a line while a transcription or a detection of the recording
+  waits or runs (`error.segment.busy`, as for the text of a line). The job reads the lines when it
+  starts, so it would undo such a change.
 - `replace_transcript` still drops the rows, because the line numbers then point at other text.
 
 ## Alternatives

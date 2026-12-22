@@ -186,6 +186,17 @@ pub(super) fn add_manual_speaker(
     Ok(speaker)
 }
 
+/// 録音に pending/running のジョブ（title は除く）があれば `error.segment.busy` を返す。ジョブは開始時に
+/// 発言を読んで終わりに書き戻すので、その間に直した本文や話者は失われる。
+fn refuse_while_busy(conn: &Connection, recording_id: &str) -> Result<()> {
+    if super::job::active_job_row(conn, recording_id)?.is_some() {
+        return Err(crate::error::CoreError::Db(
+            "error.segment.busy".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// `set_segment_speaker` の結果。`changed` は実際に変えたか、`removed_speaker_id` は発言ゼロになって
 /// 消した話者（「別の人にする」で作った話者だけ。Issue #260）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -363,6 +374,8 @@ impl SqliteStore {
     /// 呼び出し側（UI）はこれを見て「要約が古い」の表示を出し分ける — 真偽を知っているのは
     /// ここだけなので、UI 側で現在値と比較させない（UI の値が DB と一致している前提に依存してしまう）。
     /// `removed_speaker_id` は上の規則で消した話者（UI はそのチップを外す）。
+    ///
+    /// 文字起こし・話者分離のジョブが待ちか実行中なら `error.segment.busy` で拒否する（`refuse_while_busy`）。
     pub fn set_segment_speaker(
         &self,
         recording_id: &str,
@@ -373,6 +386,7 @@ impl SqliteStore {
         // rusqlite の Transaction は DropBehavior 既定が Rollback。以降の早期 return では
         // tx が drop された時点で自動的にロールバックされる（明示の rollback は不要）。
         let tx = conn.transaction()?;
+        refuse_while_busy(&tx, recording_id)?;
 
         if let Some(sid) = speaker_id {
             let known: i64 = tx.query_row(
@@ -488,11 +502,7 @@ impl SqliteStore {
         let mut conn = self.conn();
         // 早期 return では tx の drop でロールバックされる（set_segment_speaker と同じ）。
         let tx = conn.transaction()?;
-        if super::job::active_job_row(&tx, recording_id)?.is_some() {
-            return Err(crate::error::CoreError::Db(
-                "error.segment.busy".to_string(),
-            ));
-        }
+        refuse_while_busy(&tx, recording_id)?;
         let current: String = tx
             .query_row(
                 "SELECT text FROM segments WHERE recording_id = ?1 AND idx = ?2",
@@ -539,6 +549,7 @@ impl SqliteStore {
     /// 発言をその話者へ移し、既存要約を stale にする。会議の自分の発言（`self`）は動かさず、
     /// `error.segment.self_speaker` を返す。
     /// すべて 1 トランザクションで行い、対象の発言が無ければ何も作らない。
+    /// ジョブが待ちか実行中のときの扱いは `set_segment_speaker` と同じ。
     /// 作った話者を返す（UI は再取得せずに話者チップへ足す）。
     pub fn set_segment_new_speaker(
         &self,
@@ -548,6 +559,7 @@ impl SqliteStore {
     ) -> Result<Speaker> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        refuse_while_busy(&tx, recording_id)?;
 
         let current: Option<Option<String>> = tx
             .query_row(
