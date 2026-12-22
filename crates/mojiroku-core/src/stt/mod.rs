@@ -599,12 +599,18 @@ fn switch_language_windows<'a>(
     total: usize,
     switches: &'a [LanguageSwitch],
 ) -> Vec<(usize, usize, Option<&'a str>)> {
-    // The pauses are the gaps around and between the (disjoint, ascending) speech ranges.
+    // The pauses are the gaps around and between the (disjoint, ascending) speech ranges. Between
+    // two ranges a gap is left only after 0.4 s of silence, because both have padding. The first
+    // and the last gap have padding on one side, so the same silence leaves more than one padding.
+    let pad = (VAD_PAD_MS * 16) as usize;
     let speech_ends = [0].into_iter().chain(ranges.iter().map(|r| r.1));
     let speech_starts = ranges.iter().map(|r| r.0).chain([total]);
     let pauses: Vec<_> = speech_ends
         .zip(speech_starts)
-        .filter(|p| p.0 < p.1)
+        .filter(|&(start, end)| {
+            let at_an_edge = start == 0 || end == total;
+            end.saturating_sub(start) > if at_an_edge { pad } else { 0 }
+        })
         .collect();
     let mut windows: Vec<(usize, usize, Option<&str>)> = Vec::new();
     let mut prev_at = 0;
@@ -908,6 +914,14 @@ mod tests {
         // Of a long pause only the part in the 10 s before the switch counts.
         let long = switch_windows(&[(30 * 16_000, 40 * 16_000)], &[(0, "ja"), (32_000, "en")]);
         assert_eq!(long, "0-26000 ja, 26000-40000 en");
+        // Silence at the start counts as a pause after 0.4 s too (0.2 s of it is padding).
+        let starts_at = |ms: usize| {
+            let speech = [(ms * 16 - 200 * 16, 40 * 16_000)];
+            switch_windows(&speech, &[(0, "ja"), (6_000, "en")])
+        };
+        assert_eq!(starts_at(300), "0-6000 ja, 6000-40000 en");
+        assert_eq!(starts_at(400), "0-6000 ja, 6000-40000 en");
+        assert_eq!(starts_at(500), "0-150 ja, 150-40000 en");
         // After the end of the audio nothing changes, even with a pause in reach.
         assert_eq!(
             switch_windows(&speech, &[(0, "ja"), (45_000, "en")]),

@@ -42,7 +42,8 @@ pub struct Recording {
 }
 
 /// From `at_ms` on, the recording is transcribed in `language` (`"ja"` or `"en"`, Issue #355).
-/// `at_ms` counts from the first sample of the system audio; the first switch is at 0.
+/// `at_ms` counts from the first sample of the system audio, or of the microphone when the
+/// recording has no system audio. The first switch is at 0.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageSwitch {
     pub at_ms: u64,

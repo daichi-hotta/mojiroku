@@ -38,7 +38,8 @@ pub struct TranscriptionOptions<'a> {
     pub decoding: stt::DecodingStrategy,
     /// Names and jargon Whisper sees before every audio window (ADR-0059).
     pub terms: &'a [String],
-    /// Language switches in system-track time; when present they replace `language` (#355).
+    /// Language switches in system-track time, or in mic-track time when there is no system track.
+    /// When present they replace `language` (#355).
     pub language_switches: &'a [LanguageSwitch],
 }
 
