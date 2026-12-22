@@ -16,6 +16,8 @@ KATAKANA = re.compile(r"[ァ-ヺー]{3,}")
 LATIN = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]+(?![A-Za-z])")
 LINE_TIME = re.compile(r"^\s*[\[*]*(\d{1,3}:\d{2})[\]*]*:?\s+")
 TIME = re.compile(r"(?<!\d)(\d{1,3}):(\d{2})(?!\d)")
+CLOCK = r"(?<!\d)\d{1,3}:\d{2}(?!\d)"
+RANGE = re.compile(rf"({CLOCK})\s*[〜~\-–]\s*({CLOCK})")
 BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)]\s)\s*")
 SPEAKER = re.compile(r"(?:話者|Speaker ?)(\d+)")
 HEADINGS = {"決まったこと", "やること", "話の流れ", "Decisions", "To-dos", "Flow"}
@@ -71,6 +73,7 @@ def read_transcript(text):
             times.add(time_value(m.group(1)))
             line = line[m.end():]
         body.append(line)
+        times.update(time_value(m.group()) for m in TIME.finditer(line))
         nums.update(v for _, v in numbers(SPEAKER.sub("", line)))
     joined = fold("\n".join(body))
     return times, nums, speakers, joined, set(re.findall(r"[a-z]+", joined))
@@ -84,7 +87,12 @@ def score(transcript, summary):
         if line in HEADINGS:
             continue
         line = BULLET.sub("", raw, count=1)
-        items = [("time", m.group(), time_value(m.group()) in times) for m in TIME.finditer(line)]
+        items = []
+        for m in RANGE.finditer(line):
+            start, end = time_value(m.group(1)), time_value(m.group(2))
+            items += [("time", m.group(1), start in times), ("time", m.group(2), end > start)]
+        line = RANGE.sub(" ", line)
+        items += [("time", m.group(), time_value(m.group()) in times) for m in TIME.finditer(line)]
         line = TIME.sub(" ", line)
         items += [("name", m.group(), int(m.group(1)) in speakers)
                   for m in SPEAKER.finditer(line)]

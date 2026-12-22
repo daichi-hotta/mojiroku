@@ -69,9 +69,25 @@ class TimeTests(unittest.TestCase):
     def test_times_are_compared_by_value(self):
         self.assertEqual(score.score(self.TRANSCRIPT, "- 予算は0:27から")["findings"], [])
 
-    def test_a_time_that_is_not_a_line_time_is_reported(self):
-        result = score.score(self.TRANSCRIPT, "- 00:11〜00:30 予算")
-        self.assertEqual(result["findings"], [{"line": 1, "kind": "time", "text": "00:30"}])
+    def test_a_time_that_is_not_in_the_transcript_is_reported(self):
+        result = score.score(self.TRANSCRIPT, "- 00:30 予算\n- 00:15〜00:40 広告")
+        self.assertEqual(result["findings"], [{"line": 1, "kind": "time", "text": "00:30"},
+                                              {"line": 2, "kind": "time", "text": "00:15"}])
+
+    def test_a_time_spoken_in_the_transcript_is_supported(self):
+        transcript = "00:05 話者1: 会議は14:00からです"
+        self.assertEqual(score.score(transcript, "- 14:00から会議")["findings"], [])
+
+    def test_a_range_end_is_not_looked_up(self):
+        result = score.score(self.TRANSCRIPT, "- 00:40〜01:30 合意")
+        self.assertEqual(result["findings"], [])
+        self.assertEqual(result["checked"], 2)
+
+    def test_a_range_end_not_later_than_its_start_is_reported(self):
+        for end in ("00:11", "00:27"):
+            with self.subTest(end):
+                result = score.score(self.TRANSCRIPT, f"- 00:27〜{end} 広告")
+                self.assertEqual(result["findings"], [{"line": 1, "kind": "time", "text": end}])
 
 
 class SpeakerTests(unittest.TestCase):
