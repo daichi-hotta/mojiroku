@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { askRecording } from "@/lib/tauri";
 import type { AskAnswer } from "@/lib/types";
-import { ask, asksOf, isAsking, subscribeAsks } from "./asks";
+import { ask, asksOf, clearStoppedAsk, isAsking, stoppedAskOf, subscribeAsks } from "./asks";
 
 const pending = new Map<string, { resolve: (a: AskAnswer) => void; reject: (e: unknown) => void }>();
 vi.mock("@/lib/tauri", () => ({
@@ -10,7 +10,6 @@ vi.mock("@/lib/tauri", () => ({
   ),
   isAskCancelled: (e: unknown) => String(e) === "ask.cancelled",
 }));
-
 
 const ANSWER: AskAnswer = { text: "Yes", sources: [], found: true, omitted: null };
 
@@ -25,7 +24,7 @@ describe("asks", () => {
     expect(asksOf("rec-a")).toMatchObject([{ question: "what was decided?", state: "running" }]);
     expect(asksOf("rec-b")).toMatchObject([{ question: "who?", state: "running" }]);
     pending.get("rec-a")!.resolve(ANSWER);
-    expect(await a).toBeNull();
+    await a;
     expect(asksOf("rec-a")).toMatchObject([{ state: "answered", answer: ANSWER }]);
     expect(asksOf("rec-b")).toMatchObject([{ state: "running" }]);
     pending.get("rec-b")!.resolve(ANSWER);
@@ -38,8 +37,8 @@ describe("asks", () => {
     const list = asksOf("rec-c");
     let calls = 0;
     const off = subscribeAsks(() => calls++);
-    expect(await ask("rec-c", "second")).toBeNull();
-    expect(await ask("rec-d", "   ")).toBeNull();
+    await ask("rec-c", "second");
+    await ask("rec-d", "   ");
     expect(askRecording).toHaveBeenCalledTimes(1);
     expect(asksOf("rec-c")).toBe(list);
     expect(calls).toBe(0);
@@ -52,15 +51,32 @@ describe("asks", () => {
   it("keeps a failure as text", async () => {
     const run = ask("rec-e", "why?");
     pending.get("rec-e")!.reject("ask.no_transcript");
-    expect(await run).toBeNull();
+    await run;
+    expect(stoppedAskOf("rec-e")).toBeNull();
     expect(asksOf("rec-e")).toMatchObject([{ question: "why?", state: "failed", error: "ask.no_transcript" }]);
   });
 
-  it("drops a stopped question and gives it back", async () => {
-    const run = ask("rec-f", "when?");
+  it("drops a stopped question and keeps it when nobody waits for ask", async () => {
+    // 質問した画面はもう閉じていて、誰も ask を待っていない。
+    void ask("rec-f", "when?");
     pending.get("rec-f")!.reject("ask.cancelled");
-    expect(await run).toBe("when?");
+    await vi.waitFor(() => expect(stoppedAskOf("rec-f")).toBe("when?"));
     expect(asksOf("rec-f")).toEqual([]);
     expect(isAsking("rec-f")).toBe(false);
+    expect(stoppedAskOf("rec-g")).toBeNull();
+    clearStoppedAsk("rec-f");
+    expect(stoppedAskOf("rec-f")).toBeNull();
+  });
+
+  it("forgets the stopped question when a new one is asked", async () => {
+    const run = ask("rec-h", "first?");
+    pending.get("rec-h")!.reject("ask.cancelled");
+    await run;
+    expect(stoppedAskOf("rec-h")).toBe("first?");
+    const next = ask("rec-h", "second?");
+    expect(stoppedAskOf("rec-h")).toBeNull();
+    pending.get("rec-h")!.resolve(ANSWER);
+    await next;
+    expect(stoppedAskOf("rec-h")).toBeNull();
   });
 });
