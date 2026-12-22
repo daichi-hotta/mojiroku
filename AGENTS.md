@@ -69,6 +69,8 @@ repo は「全部の家」ではない。
   Speaker separation can be re-run on any transcribed recording (Issue #102). For meetings
   only the system track is re-diarized with the saved start offset; `self` segments are
   never reassigned (`merge::reassign_meeting_speakers`).
+  Lines whose speaker the user corrected stay on that person (ADR-0060). Code that rewrites
+  `segments` must decide what happens to `speaker_corrections`.
 - Live translation is an opt-in meeting feature (ADR-0037, updated by ADR-0038), using the separate
   `mojiroku-llm --translate` path with Qwen3.5-9B and `--no-think`. It requires at least 16 GiB
   of detected RAM and its own 5.68 GB cache file; downloading it must not change summary
@@ -77,7 +79,7 @@ repo は「全部の家」ではない。
   recording in SQLite schema v7; final STT does not overwrite them. Keep session/epoch/request
   checks, bounded pending work, and inference cancellation on stop/disable. Live Whisper now reserves the shared heavy-job semaphore atomically;
   release translation's permit only after its child has terminated and been reaped.
-- The live transcript of a meeting is saved too (ADR-0048, schema v8 `live_captions`). The live worker keeps every caption in a `LiveCaptionArchive` beside its 80-line display window, under the same IDs as `meeting://live` and `live_translations.source_id`; `stop_and_take` hands it to `stop_meeting_recording`, which saves it in the same transaction as the recording. Final STT and speaker re-runs never touch it, and summaries, search, export and MCP keep using the final transcript only. Rebuild `mojiroku-mcp` with the current core (schema v10 since #227: `speaker_rejections`; v9 added `speakers.manual` in #260); an older `mojiroku-mcp` refuses a newer DB.
+- The live transcript of a meeting is saved too (ADR-0048, schema v8 `live_captions`). The live worker keeps every caption in a `LiveCaptionArchive` beside its 80-line display window, under the same IDs as `meeting://live` and `live_translations.source_id`; `stop_and_take` hands it to `stop_meeting_recording`, which saves it in the same transaction as the recording. Final STT and speaker re-runs never touch it, and summaries, search, export and MCP keep using the final transcript only. Rebuild `mojiroku-mcp` with the current core (schema v11 since #332: `speaker_corrections`; v10 added `speaker_rejections` in #227, v9 `speakers.manual` in #260); an older `mojiroku-mcp` refuses a newer DB.
 - For Japanese output the summary sidecar blocks every token containing a CJK ideograph outside Windows-31J (simplified Chinese such as 进・报), via a logit bias built from the vocabulary at start-up (ADR-0043). English output and live translation are unchanged. Qwen3.5-4B wrote simplified Chinese in 3/28 gate outputs without it.
 - The UI follows the macOS light/dark appearance through one token set in `frontend/src/index.css` (ADR-0045). `designTokens.test.ts` fails on font sizes outside 11/12/13/14/15/18/22 px, ad-hoc `rounded-[Npx]` and hard-coded colours in components. Tailwind v4 inlines `--shadow-*` values at build time, so an appearance-dependent shadow colour must live in a `--mj-shadow-*` variable, not in the shadow token.
 - Running jobs stop cooperatively (ADR-0046): a per-job flag bound to the worker thread (`mojiroku_core::cancel`) is checked at every `report_stage` and by the Whisper abort callback. A new heavy stage must go through `report_stage` or call `cancel::check()`, and a job must check the flag again before writing results; otherwise Stop waits for the next boundary or is ignored.

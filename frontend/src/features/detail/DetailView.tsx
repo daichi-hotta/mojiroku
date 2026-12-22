@@ -473,8 +473,8 @@ export function DetailView({ id }: { id: string }) {
   const reloadDetail = useCallback(() => {
     // 訂正モーダルは押した瞬間の Segment を掴んでいる。再取得で segments が
     // 総入れ替えになると（再文字起こし等）、旧発言の本文を表示したまま新しい idx の
-    // 別発言へ書き込む経路ができる。いまは canTranscribe / canDiarize が塞いでいて
-    // 到達しないが、条件を緩めた瞬間に開く穴なのでここで捨てる。
+    // 別発言へ書き込む経路ができる。再話者分離では本文も idx も変わらないが、選べる話者が
+    // 変わるので、どちらの場合もここで捨てる。
     setFixingSeg(null);
     setLineEdit(null);
     getRecording(id)

@@ -23,11 +23,6 @@ use crate::commands::{
     resolve_models_dir, resolve_recordings_dir, JobUpdate,
 };
 
-/// 後付け話者分離で旧話者の表示名を新話者へ引き継ぐ声紋 cosine のしきい値。
-/// 同一音声の再分離なので同一人物の声紋は高く出るはず。**保守的に**高めへ置き、確度の低い
-/// 引き継ぎ（別人へ誤って名前が乗る）を避ける（ADR-0024。境界は実データで再調整しうる）。
-const CARRY_DISPLAY_NAME_MIN_COS: f32 = 0.5;
-
 /// ワーカーを起こす通知チャネル。`app.manage` して各 enqueue コマンドが `wake()` する。
 /// `tokio::Notify` は「待機者がいなければ permit を 1 つ蓄える」ので、enqueue → wake が
 /// ワーカーの `notified()` より先でも取りこぼさない（起こし損ねない）。
@@ -532,7 +527,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     let remap = mojiroku_core::diarization::carry_display_names(
         &old_pairs,
         &new_pairs,
-        CARRY_DISPLAY_NAME_MIN_COS,
+        mojiroku_core::diarization::CARRY_DISPLAY_NAME_MIN_COS,
     );
 
     let store = app.state::<SqliteStore>();

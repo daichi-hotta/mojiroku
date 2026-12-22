@@ -77,3 +77,4 @@
 - [ADR-0057](ADR-0057_Use_the_glound_Clear_B_palette_in_the_app_and_on_the_site.md) Use the glound "Clear B" palette in the app and on the site
 - [ADR-0058](ADR-0058_Name_speakers_automatically_when_the_voice_clearly_matches_the_speaker_library.md) Name speakers automatically when the voice clearly matches the speaker library — τ 0.75, margin 0.15, one person per voice, undo from the chip, setting default ON
 - [ADR-0059](ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md) Give Whisper a list of terms before every audio window — amends ADR-0032; vendored `carry_initial_prompt` default, at most 223 tokens, no decoded text between windows
+- [ADR-0060](ADR-0060_Keep_hand-corrected_speakers_when_speakers_are_detected_again.md) Keep hand-corrected speakers when speakers are detected again — amends ADR-0024; a person who is not found again stays as a speaker made by hand
