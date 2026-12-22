@@ -31,17 +31,19 @@ whatever the user did.
   count from the first sample of the microphone. In the microphone track a switch is at
   `at_ms - mic_offset_ms`, and never before 0. A negative offset therefore moves it later.
 - The final transcript splits each track at the switches and gives Whisper one language per part.
-  The segment times are moved back to the time of the whole track, and the progress counts over all
-  parts. The parts of the microphone track are joined before `crosstalk::filter_mic_track` runs once
-  over the whole track (ADR-0050).
+  The segment times are moved back to the time of the whole track. The parts of the microphone track
+  are joined before `crosstalk::filter_mic_track` runs once over the whole track (ADR-0050).
+  Meetings still show the elapsed time and no percentage, and a job can be stopped between two
+  parts (ADR-0046).
 - **A cut moves back to the last pause before the switch, by at most 10 s.** People press the switch
   after they hear the other language, so the sentence that is being spoken belongs to the new
   language. A pause is a silence of more than 0.4 s, so that the speech ranges of the VAD do not
   touch after their padding. The cut is in the middle of it. A switch inside a pause cuts at the
   switch. Without a pause in those 10 s, or without the VAD model, the cut is at the switch too.
 - Each track finds its own pause, because the sentence in progress can be on one side only.
-- When two cuts move to the same pause, the part between them is empty and is left out. A switch
-  that the user takes back at once therefore changes nothing.
+- A cut never lies before the previous cut of the same track. When it would, it moves to that cut.
+  The part between two cuts at the same place is empty and is left out. A switch that the user takes
+  back at once therefore changes nothing.
 - **Transcribing the recording again follows the same switches,** also after "Save audio only". The
   audio did not change, so the languages in it did not change either. The language in Settings
   applies only to recordings without switches. This replaces the fresh snapshot of ADR-0051 for them.
