@@ -21,8 +21,8 @@ pub enum TemplateKind {
     Minutes,
     Summary,
     ActionItems,
-    /// A user-written template (`summarize::custom`): no times on the transcript lines and
-    /// no to-do parsing.
+    /// A user-written template (`summarize::custom`): transcript lines carry times only
+    /// when the instruction asks for `mm:ss`, and no to-dos are parsed from the output.
     Custom,
 }
 

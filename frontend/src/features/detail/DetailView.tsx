@@ -18,6 +18,7 @@ import {
   getRecording,
   getSettings,
   listJobs,
+  listSummaryTemplates,
   listLiveCaptions,
   listLiveTranslations,
   recordingAudioExports,
@@ -41,6 +42,7 @@ import {
   segmentAt,
   normalizeSegmentText,
   formatDuration,
+  type CustomTemplate,
   type Job,
   type Progress,
   type Settings,
@@ -119,8 +121,16 @@ function TabButton({
 export function DetailView({ id }: { id: string }) {
   const { navigate, toast, refreshRecents } = useApp();
   const { t, lang } = useI18n();
-  // 詳細画面の UI ラベル（テンプレ id → 表示名）。未知 id は id をそのまま出す。
-  const templateLabel = (id: string): string => t.detail.templateNames[id] ?? id;
+  // 自分のテンプレート（Issue #324）。読めなければ null のまま（「テンプレートから作成」を出さない）。
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>(null);
+  useEffect(() => {
+    listSummaryTemplates().then((l) => setCustomTemplates(l.custom), () => {});
+  }, []);
+  const isBuiltin = (id: string) => id in t.detail.templateNames;
+  const customTemplate = (id: string) => customTemplates?.find((c) => c.id === id);
+  // 詳細画面の UI ラベル（テンプレ id → 表示名）。消した・読めない自分のテンプレートは「カスタム」（id は出さない）。
+  const templateLabel = (id: string): string =>
+    t.detail.templateNames[id] ?? customTemplate(id)?.name ?? t.detail.customTemplate;
   const [detail, setDetail] = useState<RecordingDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -337,7 +347,7 @@ export function DetailView({ id }: { id: string }) {
       openModal(templateId);
       return;
     }
-    const label = t.detail.templateNames[templateId] ?? templateId;
+    const label = templateLabel(templateId);
     const replacing = !!findSummary(detail.summaries, templateId);
     const run = summarize(detail.transcript, id, templateId);
     follow(startSummary(id, templateId, run));
@@ -1026,6 +1036,9 @@ export function DetailView({ id }: { id: string }) {
       (ORDER.indexOf(x.template_id) + 1 || 99) - (ORDER.indexOf(y.template_id) + 1 || 99),
   );
   const hasMinutes = !!findSummary(summaries, "minutes");
+  // まだ要約の無い自分のテンプレートと、いまそのどれかから作っている途中か（Issue #324）。
+  const freeCustoms = (customTemplates ?? []).filter((c) => !findSummary(summaries, c.id));
+  const newCustom = generating && !isBuiltin(generating) && !findSummary(summaries, generating) ? generating : null;
   const showTranslations = !!translationRows?.length;
   const draftRows = !hasTranscript && liveRows?.length ? liveRows : null;
   const stopJob = () => (job?.status === "pending" ? void onCancelJob() : setConfirmCancel(true));
@@ -1340,7 +1353,8 @@ export function DetailView({ id }: { id: string }) {
                           {page.stop}
                         </button>
                       </span>
-                    ) : (
+                    ) : !isBuiltin(s.template_id) && !customTemplate(s.template_id) ? null : (
+                      // 消した（または読めない）自分のテンプレートからは作り直せない（Issue #324）。
                       <button
                         onClick={() => void makeSummary(s.template_id)}
                         disabled={!canSummarize || generating !== null || lineEditing}
@@ -1425,6 +1439,40 @@ export function DetailView({ id }: { id: string }) {
                     </p>
                   )
                 ))}
+              {/* 自分のテンプレートから作る（Issue #324）。まだ要約の無いものだけを選べる。 */}
+              {canSummarize && (newCustom || freeCustoms.length > 0) && (
+                <div className="flex items-center justify-end">
+                  {newCustom ? (
+                    <span className="inline-flex h-9 shrink-0 items-center gap-3">
+                      <span role="status" className="inline-flex items-center gap-2 text-[13px] text-sub">
+                        <Spinner size={14} />
+                        {genLabel(page.creating)}
+                      </span>
+                      <button
+                        onClick={stopSummary}
+                        aria-label={`${page.stop} ${templateLabel(newCustom)}`}
+                        className="text-[13px] text-dim transition-colors hover:text-sub"
+                      >
+                        {page.stop}
+                      </button>
+                    </span>
+                  ) : (
+                    <MoreMenu
+                      label={t.detail.createFromTemplate}
+                      disabled={generating !== null || lineEditing}
+                      width={240}
+                      items={freeCustoms.map((c) => ({
+                        label: c.name,
+                        onSelect: () => void makeSummary(c.id),
+                        disabled: generating !== null || lineEditing,
+                      }))}
+                    >
+                      <SparklesIcon size={14} />
+                      {t.detail.createFromTemplate}
+                    </MoreMenu>
+                  )}
+                </div>
+              )}
               {/* シリーズ横断ダイジェスト（モック画面へ）。配布時は隠す。 */}
               {MOCK_PREVIEW && (
                 <button
@@ -1651,6 +1699,7 @@ export function DetailView({ id }: { id: string }) {
         transcript={detail.transcript}
         onCreated={onCreated}
         presetTemplate={presetTemplate}
+        customName={isBuiltin(presetTemplate) ? undefined : templateLabel(presetTemplate)}
         replaces={!!findSummary(summaries, presetTemplate)}
       />
       <AskDrawer key={`ask-${id}`} open={askOpen} onClose={() => setAskOpen(false)} title={title} />

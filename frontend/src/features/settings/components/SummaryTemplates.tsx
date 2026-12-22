@@ -28,6 +28,10 @@ export function SummaryTemplates() {
 
   const reload = () => listSummaryTemplates().then((l) => (setList(l), setListError(null)), setListError);
   useEffect(() => void reload(), []);
+  // 別の画面などで消えていたテンプレートは、一覧からも外す（Issue #324）。
+  const reloadIfGone = (e: unknown) => {
+    if (String(e).startsWith("error.template.not_found")) void reload();
+  };
 
   const open = (d: Draft) => (setSaveError(null), setDraft(d));
   // 名前は文字（コードポイント）単位で 40 文字に収める。切るのは元の名前で、コピーの印は残す。
@@ -48,6 +52,7 @@ export function SummaryTemplates() {
       await reload();
     } catch (e) {
       setSaveError(e);
+      reloadIfGone(e);
     } finally {
       setBusy(false);
     }
@@ -61,6 +66,7 @@ export function SummaryTemplates() {
       await reload();
     } catch (e) {
       toast(translateError(e, t), "error");
+      reloadIfGone(e);
     } finally {
       setBusy(false);
       setConfirm(null);

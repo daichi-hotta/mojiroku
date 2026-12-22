@@ -400,6 +400,8 @@ const en: Dict = {
     summaryStaleTitle: "The transcript or speakers were updated. Regenerating is recommended.",
     finishLineEdit: "Save or cancel the line you are editing first",
     createMinutes: "Create minutes",
+    createFromTemplate: "Create from a template",
+    customTemplate: "Custom",
     find: {
       open: "Find in transcript",
       placeholder: "Find in transcript",

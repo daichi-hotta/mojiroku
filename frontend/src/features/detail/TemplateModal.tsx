@@ -38,6 +38,7 @@ export function TemplateModal({
   onCreated,
   presetTemplate = "minutes",
   replaces = false,
+  customName,
 }: {
   open: boolean;
   onClose: () => void;
@@ -47,6 +48,8 @@ export function TemplateModal({
   presetTemplate?: string;
   /** このテンプレの要約が既にある（生成すると置き換える）。 */
   replaces?: boolean;
+  /** 自分のテンプレートの名前（Issue #324）。あれば「議事録」の代わりに出す。 */
+  customName?: string;
 }) {
   const { toast } = useApp();
   const { t } = useI18n();
@@ -138,7 +141,7 @@ export function TemplateModal({
         : tm.progressGenerating(engineLabel);
   const progressValue =
     progress && progress.total ? progress.done / progress.total : progress ? 0.5 : 0.08;
-  const label = templateLabelFor(templateId, tm.templates);
+  const label = templateLabelFor(templateId, tm.templates, customName);
 
   return (
     <Modal open={open} onClose={handleClose} width={420}>
@@ -220,7 +223,8 @@ export function shouldAutoStart(engine: Settings["engine"] | null, replaces: boo
 
 type TemplateCopy = Record<"minutes" | "summary" | "actionItems", { title: string; desc: string }>;
 
-function templateLabelFor(id: string, copy: TemplateCopy) {
+export function templateLabelFor(id: string, copy: TemplateCopy, customName?: string) {
+  if (customName !== undefined) return { title: customName, desc: "" };
   if (id === "summary") return copy.summary;
   if (id === "action_items") return copy.actionItems;
   return copy.minutes;

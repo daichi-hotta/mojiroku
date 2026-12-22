@@ -193,6 +193,21 @@
       ]
     },
     {
+      "id": "settings-models-gone-template",
+      "view": "settings",
+      "url": "/?gonetemplate=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Settings\"]" },
+        { "click": "main >> role=button[name=\"AI models\"]" }
+      ]
+    },
+    {
+      "id": "detail-orphan-template",
+      "view": "detail",
+      "url": "/?orphan=1",
+      "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }]
+    },
+    {
       "id": "integrations",
       "view": "settings",
       "open": [
@@ -1319,6 +1334,40 @@
       ]
     },
     {
+      "id": "detail.create-from-template",
+      "screen": "detail",
+      "action": "Create a summary from your own template, under the template's name",
+      "steps": [
+        { "click": "main >> role=button[name=\"Create from a template\"]" },
+        { "click": "role=menuitem[name=\"1:1 notes\"]" }
+      ],
+      "commands": ["summarize"],
+      "args": { "summarize": { "templateId": "tpl-1" } },
+      "expect": ["main >> role=heading[name=\"1:1 notes\"]", "main >> role=button[name=\"Redo 1:1 notes\"]"],
+      "absent": ["main >> role=button[name=\"Create from a template\"]"]
+    },
+    {
+      "id": "detail.create-from-template-progress",
+      "screen": "detail-slow-summary",
+      "action": "Show progress and Stop while a summary from your own template is made",
+      "steps": [
+        { "click": "main >> role=button[name=\"Create from a template\"]" },
+        { "click": "role=menuitem[name=\"1:1 notes\"]" },
+        { "called": "summarize" }
+      ],
+      "commands": ["summarize"],
+      "expect": ["main >> role=status >> text=/Creating/", "main >> role=button[name=\"Stop 1:1 notes\"]"]
+    },
+    {
+      "id": "detail.deleted-template-summary",
+      "screen": "detail-orphan-template",
+      "action": "Show a summary whose template was deleted under 'Custom', without Redo",
+      "steps": [],
+      "commands": ["list_summary_templates"],
+      "expect": ["main >> role=heading[name=\"Custom\"]", "main >> text=From a deleted template."],
+      "absent": ["main >> role=button[name=\"Redo Custom\"]", "main >> text=tpl-gone"]
+    },
+    {
       "id": "detail.summary-ignores-other-queued",
       "screen": "detail-slow-summary",
       "action": "Keep showing that minutes are being created when another recording's summary is queued",
@@ -2224,6 +2273,19 @@
       ],
       "commands": ["add_summary_template"],
       "expect": ["role=dialog >> text=/could not be saved/", "role=dialog >> role=textbox[name=\"Name\"]"]
+    },
+    {
+      "id": "settings.template-save-gone",
+      "screen": "settings-models-gone-template",
+      "action": "Saving a template deleted elsewhere keeps the form and drops it from the list",
+      "steps": [
+        { "click": "role=button[name=\"Edit 1:1 notes\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Weekly 1:1" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["update_summary_template", "list_summary_templates"],
+      "expect": ["role=dialog >> text=/was not found/", "role=dialog >> role=textbox[name=\"Name\"]"],
+      "absent": ["role=button[name=\"Edit 1:1 notes\"]"]
     },
     {
       "id": "settings.summary-model",

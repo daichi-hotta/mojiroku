@@ -401,6 +401,9 @@ const ja = {
     // 本文を直している間は要約・話者分離を始めない（Issue #320）。
     finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
+    // 自分のテンプレートから作る（Issue #324）。消したテンプレートの要約は customTemplate の見出しで出す。
+    createFromTemplate: "テンプレートから作成",
+    customTemplate: "カスタム",
     find: {
       open: "文字起こし内を検索",
       placeholder: "文字起こし内を検索",
