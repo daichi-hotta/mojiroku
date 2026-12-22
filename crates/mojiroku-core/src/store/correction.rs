@@ -214,6 +214,8 @@ pub(super) fn carry(
         let predicted = if is_self(&c.predicted) || is_self(&c.corrected) {
             // The detection skips lines on `self` and never predicts it, so it says nothing
             // about a line that was moved to or from the user's own speaker.
+            // NULL when the predicted person was not found again: nobody is made by hand for a
+            // person the user did not choose.
             new_id(c.predicted.as_ref())
         } else {
             detected.clone()
@@ -239,7 +241,7 @@ pub(super) fn carry(
 /// 2. The new speaker with the old one's display name.
 /// 3. The new speaker who got most of the old one's lines, if nobody else gave it more. Lines
 ///    the user corrected do not count: the detection had them wrong.
-/// 4. The closest voice, by the rule that also carries names over.
+/// 4. The closest voice among those who are left, by the rule that also carries names over.
 fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<String, String> {
     let mut same: HashMap<String, String> = HashMap::new();
     for person in &old.speakers {
@@ -286,11 +288,18 @@ fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<
         }
     }
 
-    for (oi, ni) in match_voices(&old.voices, &new.voices, CARRY_DISPLAY_NAME_MIN_COS) {
-        let (from, to) = (&old.voices[oi].0, &new.voices[ni].0);
-        if unnamed.contains(to.as_str()) && !same.values().any(|id| id == to) {
-            same.entry(from.clone()).or_insert_with(|| to.clone());
-        }
+    // Only the people who are left on both sides, so that nobody who already has a match uses up
+    // the voice of somebody else.
+    let left = |voices: &[(String, Vec<f32>)], keep: &dyn Fn(&String) -> bool| {
+        let kept = voices.iter().filter(|(id, _)| keep(id));
+        kept.cloned().collect::<Vec<_>>()
+    };
+    let from = left(&old.voices, &|id| !same.contains_key(id));
+    let to = left(&new.voices, &|id| {
+        unnamed.contains(id.as_str()) && !same.values().any(|taken| taken == id)
+    });
+    for (oi, ni) in match_voices(&from, &to, CARRY_DISPLAY_NAME_MIN_COS) {
+        same.insert(from[oi].0.clone(), to[ni].0.clone());
     }
     same
 }
@@ -617,6 +626,34 @@ mod tests {
             &[("S1", [0., 1.]), ("S2", [1., 0.])],
         );
         assert_eq!(lines(&s), ["S1", "S2", "S2"]);
+        assert_eq!(speakers(&s).len(), 2);
+    }
+
+    #[test]
+    fn a_person_matched_by_lines_does_not_use_up_another_voice() {
+        // S1 has all detected lines and S2 has a voice only.
+        let two = [speaker("S1"), speaker("S2")];
+        let s = lines_with(&["S1", "S1", "S1"], &two);
+        let before = [("S1", [1., 0.]), ("S2", [0.8, 0.6])];
+        rerun(&s, &["S1", "S1", "S1"], &two, &before);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        // The lines say S1 is S1, although the voice of S1 is closest to the new S2.
+        let after = [("S1", [0., 1.]), ("S2", [1., 0.])];
+        rerun(&s, &["S1", "S1", "S1"], &two, &after);
+        assert_eq!(lines(&s), ["S2", "S1", "S1"]);
+        assert_eq!(speakers(&s).len(), 2);
+        assert!(!speakers(&s)[1].3);
+    }
+
+    #[test]
+    fn a_line_moved_to_self_forgets_a_predicted_person_who_is_gone() {
+        let me = speaker(SELF_SPEAKER_ID);
+        let people = [me, speaker("S1"), speaker("S2")];
+        let s = lines_with(&["self", "S1", "S2"], &people);
+        s.set_segment_speaker("r1", 2, Some("self")).unwrap();
+        rerun(&s, &["self", "S1", "self"], &people[..2], &[]);
+        assert_eq!(lines(&s), ["self", "S1", "self"]);
+        assert_eq!(rows(&s), vec![(2, None, some("self"))]);
         assert_eq!(speakers(&s).len(), 2);
     }
 

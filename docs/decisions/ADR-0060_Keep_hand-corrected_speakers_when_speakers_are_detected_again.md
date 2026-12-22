@@ -26,7 +26,7 @@ question is which new speaker is the person the user chose.
   | 1 | Both are `self` | |
   | 2 | They have the same display name | |
   | 3 | The new speaker got most of the old one's lines, and no other old speaker gave it more | The new one has no name |
-  | 4 | Their voiceprints are the closest pair, with a cosine of at least 0.5 (`CARRY_DISPLAY_NAME_MIN_COS`) | The new one has no name and rules 1 to 3 gave it to nobody |
+  | 4 | Their voiceprints are the closest pair among the people whom rules 1 to 3 did not match, with a cosine of at least 0.5 (`CARRY_DISPLAY_NAME_MIN_COS`) | The new one has no name |
 
   Corrected lines do not count in rule 3, because the detection had them wrong.
 - When rule 3 or 4 finds a person whom the user had named, the new speaker gets that name.
@@ -37,7 +37,7 @@ question is which new speaker is the person the user chose.
 - A line set to "no speaker" stays without one.
 - The rows get the new ids. `predicted` becomes what the new detection says, and `corrected_at` does
   not change. The detection never looks at the microphone track, so for a line moved to or from
-  `self` it keeps the old `predicted` person.
+  `self` it keeps the old `predicted` person, or NULL when that person is not found again.
 - When the new detection agrees with the user, the row stays with the same speaker in both columns,
   so that the next detection keeps the line too.
 - `replace_transcript` still drops the rows, because the line numbers then point at other text.

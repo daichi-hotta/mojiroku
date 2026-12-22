@@ -176,6 +176,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 - 見つからない人は、手で作った話者（`speakers.manual = 1`）として、同じ表示名で残す。
 - 「話者なし」にした発言は、話者なしのまま残す。
 - 記録の行は新しい id に書き換え、`predicted` は新しい分離の結果にする。
+  `self` へ、または `self` から移した発言だけは、元の `predicted` の人の新しい id（見つからなければ NULL）にする。
 
 v11 より前の訂正は記録が無いので、再分離すると消える。
 
