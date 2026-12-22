@@ -57,6 +57,12 @@ def download(url: str, path: Path, expected: str | None = None, *,
             # "wb" truncates, so every attempt starts the partial file from the beginning.
             with opener(url, timeout=120) as response, partial.open("wb") as output:
                 shutil.copyfileobj(response, output)
+                # read(amt) returns b"" instead of raising when a server closes a
+                # Content-Length body early, so a short file is a dropped connection too.
+                headers = getattr(response, "headers", None)
+                length = (headers.get("Content-Length") or "").strip() if headers else ""
+                if length.isdigit() and output.tell() < int(length):
+                    raise http.client.IncompleteRead(b"", int(length) - output.tell())
             break
         except urllib.error.HTTPError as error:
             if error.code not in RETRY_STATUSES or attempt == ATTEMPTS:

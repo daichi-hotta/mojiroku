@@ -26,6 +26,15 @@ class DroppedStream(io.BytesIO):
         raise http.client.IncompleteRead(b"partial")
 
 
+class ClosedEarlyStream(io.BytesIO):
+    """Ends cleanly before its Content-Length, as HTTPResponse does on an early FIN."""
+
+    def __init__(self):
+        super().__init__(BODY[:3])
+        self.headers = http.client.HTTPMessage()
+        self.headers["Content-Length"] = str(len(BODY))
+
+
 class FakeOpener:
     """Raises (or returns) each outcome in turn; anything else is the body."""
 
@@ -92,6 +101,12 @@ class DownloadRetryTests(unittest.TestCase):
         self.run_download(opener)
         self.assertEqual(self.path.read_bytes(), BODY)
         self.assertEqual(self.waits, [5, 10, 20])
+
+    def test_retries_a_body_shorter_than_its_content_length(self):
+        opener = FakeOpener(ClosedEarlyStream(), io.BytesIO(BODY))
+        self.run_download(opener)
+        self.assertEqual(self.path.read_bytes(), BODY)
+        self.assertEqual(self.waits, [5])
 
     def test_checksum_mismatch_is_not_retried(self):
         opener = FakeOpener(io.BytesIO(b"other\n"), io.BytesIO(BODY))
