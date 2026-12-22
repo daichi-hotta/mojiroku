@@ -1609,6 +1609,33 @@
       ]
     },
     {
+      "id": "detail.edit-line-text",
+      "screen": "detail",
+      "action": "Save an edited transcript line; the line shows the trimmed text on one line",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "  QA runs\n the checklist ",
+          "press": "Enter"
+        }
+      ],
+      "commands": [
+        "update_segment_text"
+      ],
+      "expect": [
+        "main >> li p:text-is(\"QA runs the checklist\")"
+      ],
+      "absent": [
+        "main >> li:has-text(\"QA can run\")"
+      ]
+    },
+    {
       "id": "detail.edit-line-cancel",
       "screen": "detail",
       "action": "Cancel editing a transcript line; the text stays as it was",

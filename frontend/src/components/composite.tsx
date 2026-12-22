@@ -226,11 +226,11 @@ export function TranscriptList({
 }
 
 /**
- * Enter で保存してよいか（Issue #308）。日本語 IME の変換を確定する Enter は除く。
+ * 入力欄のキー：Enter で保存、Esc で取り消し（Issue #308）。日本語 IME の変換を確定する Enter・候補を戻す Esc は除く。
  * WebKit は変換を終えたあとに keyCode 229 の Enter を送るので、isComposing だけでは足りない。
  */
-export const savesOnEnter = (e: { key: string; isComposing: boolean; keyCode: number }) =>
-  e.key === "Enter" && !e.isComposing && e.keyCode !== 229;
+export const editorKey = (e: { key: string; isComposing: boolean; keyCode: number }) =>
+  e.isComposing || e.keyCode === 229 ? null : e.key === "Enter" ? "save" : e.key === "Escape" ? "cancel" : null;
 
 function LineEditor({
   seg,
@@ -261,13 +261,10 @@ function LineEditor({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          } else if (savesOnEnter({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) {
-            e.preventDefault();
-            void save();
-          }
+          const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+          if (key) e.preventDefault();
+          if (key === "cancel") onCancel();
+          else if (key === "save") void save();
         }}
         aria-label={t.composite.editLine}
         rows={2}

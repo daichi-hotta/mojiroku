@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { markMatches, savesOnEnter } from "@/components/composite";
+import { editorKey, markMatches } from "@/components/composite";
 import { nextRate, PLAYBACK_RATES } from "./AudioPlayer";
 
 describe("nextRate (#111)", () => {
@@ -12,11 +12,13 @@ describe("nextRate (#111)", () => {
   });
 });
 
-describe("savesOnEnter (#308)", () => {
-  it("saves on a plain Enter but not on an Enter that confirms an IME conversion", () => {
-    expect(savesOnEnter({ key: "Enter", isComposing: false, keyCode: 13 })).toBe(true);
-    expect(savesOnEnter({ key: "Enter", isComposing: true, keyCode: 13 })).toBe(false);
-    expect(savesOnEnter({ key: "Enter", isComposing: false, keyCode: 229 })).toBe(false);
+describe("editorKey (#308)", () => {
+  it("saves on Enter and cancels on Esc, but not while an IME conversion uses the key", () => {
+    expect(editorKey({ key: "Enter", isComposing: false, keyCode: 13 })).toBe("save");
+    expect(editorKey({ key: "Enter", isComposing: true, keyCode: 13 })).toBeNull();
+    expect(editorKey({ key: "Enter", isComposing: false, keyCode: 229 })).toBeNull();
+    expect(editorKey({ key: "Escape", isComposing: false, keyCode: 27 })).toBe("cancel");
+    expect(editorKey({ key: "Escape", isComposing: true, keyCode: 229 })).toBeNull();
   });
 });
 

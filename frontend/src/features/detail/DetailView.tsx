@@ -835,7 +835,7 @@ export function DetailView({ id }: { id: string }) {
         toast(translateError(e, t), "error");
         return;
       }
-      setEditingIdx(null);
+      setEditingIdx((cur) => (cur === seg.idx ? null : cur));
       // 同じ本文ならコアは何も変えていないので、要約の stale も撒かない（fixSegmentSpeaker と同じ）。
       if (!changed) return;
       const saved = normalizeSegmentText(text);
