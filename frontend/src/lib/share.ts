@@ -6,6 +6,7 @@ import { dicts } from "@/i18n";
 import {
   formatTimestamp,
   speakerName,
+  type CustomTemplate,
   type Lang,
   type RecordingDetail,
   type Summary,
@@ -48,12 +49,13 @@ export function transcriptPlain(detail: RecordingDetail, lang: Lang): string {
     .join("\n");
 }
 
-/** テキストの書き出し: 題名、議事録（作ってある分すべて）、文字起こし。字幕だけは文字起こしのみ。 */
-export function notesPlain(detail: RecordingDetail, lang: Lang): string {
+/** テキストの書き出し: 題名、議事録（作ってある分すべて）、文字起こし。字幕だけは文字起こしのみ。
+ * custom は自分のテンプレート一覧（見出しに今の名前を使う。null = 読めなかった）。 */
+export function notesPlain(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   const r = detail.recording;
   const parts: string[] = [r.title?.trim() || dicts[lang].output.fallbackTitle, ""];
   for (const s of detail.summaries) {
-    parts.push(`■ ${templateLabel(s.template_id, lang)}`, s.content.trim(), "");
+    parts.push(`■ ${templateLabel(s.template_id, lang, custom)}`, s.content.trim(), "");
   }
   parts.push(`■ ${dicts[lang].output.transcriptHeading}`, transcriptPlain(detail, lang), "");
   return parts.join("\n");
@@ -88,7 +90,7 @@ function yamlStr(s: string): string {
  * Obsidian 向け Markdown。YAML frontmatter（title/date/duration/source/speakers/tags）+
  * 全要約セクション + 文字起こし。Obsidian の Vault にそのまま放り込めるノート 1 枚。
  */
-export function obsidianMarkdown(detail: RecordingDetail, lang: Lang): string {
+export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   const r = detail.recording;
   const title = r.title?.trim() || dicts[lang].output.fallbackTitle;
   const date = r.created_at.slice(0, 10); // RFC3339 → YYYY-MM-DD
@@ -109,7 +111,7 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang): string {
 
   const parts: string[] = [frontmatter, `# ${title}`, ""];
   for (const s of detail.summaries) {
-    parts.push(`## ${templateLabel(s.template_id, lang)}`, "", s.content.trim(), "");
+    parts.push(`## ${templateLabel(s.template_id, lang, custom)}`, "", s.content.trim(), "");
   }
   parts.push(
     `## ${dicts[lang].output.transcriptHeading}`,

@@ -681,6 +681,7 @@ const en: Dict = {
       action_items: "Action Items",
     },
     templateFallback: "Notes",
+    templateCustom: "Custom",
   },
 
   // Err keys from Rust commands ("error.<domain>.<cause>[: detail]") → display text.

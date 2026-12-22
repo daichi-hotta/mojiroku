@@ -690,6 +690,8 @@ const ja = {
     },
     /** 未知テンプレ id の出力見出し（Rust 側フォールバックと一致）。 */
     templateFallback: "メモ",
+    /** 消した・読めなかった自分のテンプレートの出力見出し（Rust 側と一致）。 */
+    templateCustom: "カスタム",
   },
 
   // Rust コマンドの Err キー（"error.<domain>.<cause>[: detail]"）→ 表示文言。

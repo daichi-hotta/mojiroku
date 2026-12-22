@@ -631,7 +631,8 @@ export function MoreMenu({
         <div
           role="menu"
           style={{ width }}
-          className="absolute right-0 top-[34px] z-30 rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
+          // 長い一覧（自分のテンプレートは 50 件まで）は 320px でスクロールさせ、窓からはみ出さない（Issue #329）。
+          className="absolute right-0 top-[34px] z-30 max-h-[320px] overflow-y-auto rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
         >
           {items.map((it, i) => (
             <Fragment key={it.key ?? it.label}>
