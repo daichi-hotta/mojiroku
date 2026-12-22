@@ -48,7 +48,15 @@ pub fn title_template(lang: Lang) -> SummaryTemplate {
 
 /// バックエンドがタイトル未指定の録音に付ける既定名（`commands/recording.rs`）。
 /// これ以外のタイトル（カレンダーの予定名・利用者が付けた名前・ファイル名）は自動生成で上書きしない。
-pub const DEFAULT_TITLES: [&str; 4] = ["録音", "Recording", "会議", "Meeting"];
+/// `Mac の音声` / `Mac audio` はマイクなしの会議録音（`SourceType::System`・Issue #347）。
+pub const DEFAULT_TITLES: [&str; 6] = [
+    "録音",
+    "Recording",
+    "会議",
+    "Meeting",
+    "Mac の音声",
+    "Mac audio",
+];
 
 /// タイトルがバックエンドの既定名か。**未設定（`None`）は含めない。** 録音は必ず既定名つきで
 /// 作られるので、`None` は利用者がタイトルを消した結果であり、その選択を上書きしない。
@@ -61,7 +69,7 @@ const AUTO_TITLE_MIN_SEGMENTS: usize = 5;
 const AUTO_TITLE_MIN_CHARS: usize = 80;
 
 /// 文字起こしが終わった録音にタイトルを自動で付けてよいか（Issue #4）。
-/// - マイク録音と会議だけ。ファイル取り込みのファイル名は利用者が付けた手がかりなので残す
+/// - マイク録音と会議（マイクなしを含む）だけ。ファイル取り込みのファイル名は利用者が付けた手がかりなので残す
 /// - タイトルが既定名のときだけ（カレンダーの予定名や手で付けた名前は上書きしない）
 /// - 中身が短すぎないこと
 pub fn should_auto_title(rec: &Recording, transcript: &Transcript) -> bool {
@@ -327,6 +335,15 @@ mod tests {
         ));
         assert!(should_auto_title(
             &rec(SourceType::Live, Some("Meeting")),
+            &long
+        ));
+        // a meeting recorded without the microphone (Issue #347)
+        assert!(should_auto_title(
+            &rec(SourceType::System, Some("Mac の音声")),
+            &long
+        ));
+        assert!(should_auto_title(
+            &rec(SourceType::System, Some("Mac audio")),
             &long
         ));
         // a title the user cleared is a choice, not a default
