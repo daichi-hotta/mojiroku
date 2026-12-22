@@ -2,6 +2,8 @@ export interface TranslationSource {
   id: number;
   text: string;
   committed: boolean;
+  /** The language the line was decoded in. */
+  language?: "ja" | "en" | null;
 }
 
 export type TranslationRowStatus = "queued" | "translating" | "ready" | "error" | "skipped";

@@ -39,8 +39,8 @@ export class LiveTranslationController {
   private archive = new Map<string, SavedLiveTranslation>();
   private activity: Activity | null = null;
   private source: { sessionId: string; lines: readonly TranslationSource[] } | null = null;
-  /** The language of the lines that were final when the meeting language changed (#357). */
-  private spoken = new Map<number, TranslationTarget>();
+  /** The language since the last switch of the meeting language; null before the first one (#357). */
+  private language: TranslationTarget | null = null;
   private view = emptyView();
   constructor(private transport: TranslationTransport, private changed: (view: TranslationView) => void,
     private limits = { maxRows: 20_000, maxBytes: 32 * 1024 * 1024 }) {}
@@ -61,16 +61,19 @@ export class LiveTranslationController {
     this.changed({ ...this.view });
   }
 
-  /** Lines from before a language switch are never translated into their own language. */
-  private linesFor(target: TranslationTarget): TranslationSource[] {
-    return (this.source?.lines ?? []).filter((line) => this.spoken.get(line.id) !== target);
+  /**
+   * Lines in the language from before a switch are never translated into that language. A target
+   * that is also the current language is the user's own choice, so then all lines are translated.
+   */
+  private linesFor(target: TranslationTarget): readonly TranslationSource[] {
+    const lines = this.source?.lines ?? [];
+    if (!this.language || this.language === target) return lines;
+    return lines.filter((line) => line.language !== target);
   }
 
-  /** The meeting changed away from `language`: the lines that are final now were spoken in it. */
-  leaveLanguage(language: TranslationTarget): void {
-    for (const line of this.source?.lines ?? []) {
-      if (line.committed && !this.spoken.has(line.id)) this.spoken.set(line.id, language);
-    }
+  /** The meeting goes on in `language`. Lines decoded in the old one can still arrive after this. */
+  switchLanguage(language: TranslationTarget): void {
+    this.language = language;
     if (this.source) this.update(this.source.sessionId, this.source.lines);
   }
 
@@ -135,7 +138,7 @@ export class LiveTranslationController {
     this.archiveBytes = 0;
     this.historyFull = false;
     this.source = null;
-    this.spoken.clear();
+    this.language = null;
     this.publish();
   }
 

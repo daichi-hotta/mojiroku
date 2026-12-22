@@ -51,7 +51,8 @@ whatever the user did.
   language within 5 s takes the last switch off the list and adds nothing, so a wrong press does not
   change the final transcript. Each press works on the list that the presses before it left.
 - A list with only the start entry is stored as NULL, and the recording then counts as one without
-  switches.
+  switches. A switch before the first sample also leaves one entry, but in another language than
+  the start. That entry is stored, because Settings would give the whole recording the wrong one.
 - **Transcribing the recording again follows the same switches,** also after "Save audio only". The
   audio did not change, so the languages in it did not change either. This replaces the fresh
   snapshot of ADR-0051 for recordings with switches.

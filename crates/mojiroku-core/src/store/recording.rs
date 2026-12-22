@@ -969,7 +969,8 @@ impl SqliteStore {
 
     /// Store where the language of a recording changes (Issue #355). Refuses a list that does
     /// not start at 0, does not go up in time, has a language other than `ja`/`en` or has more
-    /// than 500 entries. Fewer than two entries mean nobody switched and are stored as NULL.
+    /// than 500 entries. An empty list means nobody switched and is stored as NULL. One entry is
+    /// a meeting whose language was switched before it had any audio (ADR-0061).
     pub fn set_language_switches(
         &self,
         recording_id: &str,
@@ -985,7 +986,7 @@ impl SqliteStore {
             return Err(CoreError::Db("invalid language switches".into()));
         }
         let json = match switches {
-            [] | [_] => None,
+            [] => None,
             _ => Some(serde_json::to_string(switches).map_err(|e| CoreError::Db(e.to_string()))?),
         };
         self.conn().execute(

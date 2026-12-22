@@ -328,15 +328,9 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     let Some(params) = params else {
         return Ok(None);
     };
-    let mut params = params.clone();
-    // The store keeps no list for a meeting in one language, and that language can differ from
-    // Settings when the user switched before the first audio sample.
-    if let [only] = switches {
-        params.stt_lang = Some(only.language.clone());
-    }
     let jid = uuid::Uuid::new_v4().to_string();
     store
-        .enqueue_job(&jid, &recording.id, "transcribe", &params)
+        .enqueue_job(&jid, &recording.id, "transcribe", params)
         .map_err(|e| e.to_string())?;
     Ok(Some(jid))
 }
@@ -549,8 +543,6 @@ mod tests {
         assert_eq!(jobs[0].id, job);
         assert_eq!(jobs[0].recording_id, "m2");
         assert_eq!(jobs[0].kind, "transcribe");
-        // The only language of the meeting wins over the one in Settings.
-        assert_eq!(jobs[0].params.stt_lang.as_deref(), Some("en"));
     }
 
     /// write_wav: [-1,1] クランプと i16 量子化を WAV へ書き出し、読み戻して検証する。

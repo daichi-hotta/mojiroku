@@ -75,7 +75,9 @@ fn push_switch(list: &mut Vec<(Instant, String)>, at: Instant, language: &str) {
 
 /// The switches as milliseconds from `origin`, the first sample of the track the offline
 /// transcription times by. The first entry is at 0, a switch before `origin` counts as 0,
-/// and of several switches at the same millisecond only the last is kept.
+/// and of several switches at the same millisecond only the last is kept. Empty when the whole
+/// meeting is in the language it began with. One entry is left when the user switched before the
+/// first sample, and it is saved like any switch, because Settings can say another language.
 pub fn to_millis(list: &[(Instant, String)], origin: Option<Instant>) -> Vec<LanguageSwitch> {
     let mut out: Vec<LanguageSwitch> = Vec::new();
     for (index, (at, language)) in list.iter().enumerate() {
@@ -93,7 +95,10 @@ pub fn to_millis(list: &[(Instant, String)], origin: Option<Instant>) -> Vec<Lan
             });
         }
     }
-    out
+    match (out.as_slice(), list.first()) {
+        ([only], Some((_, first))) if only.language == *first => Vec::new(),
+        _ => out,
+    }
 }
 
 #[cfg(test)]
@@ -152,7 +157,10 @@ mod tests {
                 (30_000, "en".into())
             ]
         );
-        assert_eq!(to_millis(&list[..1], Some(origin)).len(), 1);
+        assert!(to_millis(&list[..1], Some(origin)).is_empty(), "no switch");
+        let early = to_millis(&list[..2], Some(origin));
+        assert_eq!(early.len(), 1, "a switch before the first sample is kept");
+        assert_eq!((early[0].at_ms, early[0].language.as_str()), (0, "en"));
         assert_eq!(to_millis(&list, None).len(), 1, "no audio: one language");
     }
 

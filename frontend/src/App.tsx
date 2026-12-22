@@ -81,7 +81,7 @@ function App() {
     const now = languageNow.current;
     if (now.meetingLanguage === language) return;
     // Also while the translation is off, so that turning it on later leaves the old lines out.
-    if (now.meetingLanguage) translationNow.current.leaveLanguage(now.meetingLanguage);
+    translationNow.current.switchLanguage(language);
     now.meetingLanguage = language;
     setMeetingLanguage(language);
     if (now.translationTarget !== language) return;

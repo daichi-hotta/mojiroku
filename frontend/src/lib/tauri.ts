@@ -480,6 +480,8 @@ export interface LiveLine {
   id: number;
   text: string;
   committed: boolean;
+  /** The language the line was decoded in. */
+  language?: "ja" | "en" | null;
 }
 
 /**
