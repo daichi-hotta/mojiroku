@@ -221,6 +221,32 @@
       ]
     },
     {
+      "id": "integrations-temporary-broken",
+      "view": "settings",
+      "url": "/?temporary=1&brokenclaude=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-temporary-stale",
+      "view": "settings",
+      "url": "/?temporary=1&staleclaude=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "view": "settings",
       "open": [
@@ -1855,6 +1881,41 @@
         "text=Points to a different mojiroku-mcp",
         "role=button[name=\"Disconnect\"]",
         "role=button[name=\"Connect Claude Desktop\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-temporary-broken-config",
+      "screen": "integrations-temporary-broken",
+      "action": "See the message to move mojiroku when it runs from the disk image and Claude Desktop's settings file cannot be read",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Move mojiroku to the Applications folder"
+      ],
+      "absent": [
+        "text=Claude Desktop's settings file could not be read"
+      ]
+    },
+    {
+      "id": "integrations.claude-temporary-refused-disconnect",
+      "screen": "integrations-temporary-stale",
+      "action": "See that a temporary copy whose status is old keeps the entry another copy registered and reads the status again",
+      "steps": [
+        {
+          "click": "role=button[name=\"Disconnect\"]"
+        }
+      ],
+      "commands": [
+        "disconnect_claude_desktop",
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Failed to disconnect"
+      ],
+      "absent": [
+        "role=button[name=\"Disconnect\"]"
       ]
     },
     {

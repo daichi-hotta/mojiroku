@@ -179,8 +179,20 @@ const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = seed();
-  const find = (id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
+  const db = { ...seed(), claudeRefused: false };
+  const claudeStatus = () => ({
+    desktop:
+      db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
+        ? "connected"
+        : urlFlag("otherclaude") || db.claudeRefused
+          ? "other_command"
+          : "not_connected",
+    command: urlFlag("temporary")
+      ? "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp"
+      : "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+    temporary: urlFlag("temporary"),
+  });
+  const find =(id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
   const row = (d: RecordingDetail): RecordingRow => ({
     recording: d.recording,
     segment_count: d.transcript.segments.length,
@@ -456,18 +468,24 @@ export function createHandlers(): Record<string, Handler> {
     oauth_connect: () => null,
     // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
     // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).
-    claude_mcp_status: () => ({
-      desktop: db.claudeDesktop ? "connected" : urlFlag("otherclaude") ? "other_command" : "not_connected",
-      command: urlFlag("temporary")
-        ? "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp"
-        : "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
-      temporary: urlFlag("temporary"),
-    }),
+    // `?brokenclaude=1` makes Claude Desktop's settings file unreadable (Issue #304).
+    // `?staleclaude=1` shows this copy as connected until Disconnect finds that the copy in
+    // /Applications has registered itself since (Issue #304).
+    claude_mcp_status: () => {
+      if (urlFlag("brokenclaude")) {
+        throw urlFlag("temporary") ? "error.mcp.temporary_location: fake" : "error.mcp.config_invalid";
+      }
+      return claudeStatus();
+    },
     connect_claude_desktop: () => {
       db.claudeDesktop = true;
       return null;
     },
     disconnect_claude_desktop: () => {
+      if (urlFlag("staleclaude")) {
+        db.claudeRefused = true;
+        throw "error.mcp.temporary_location: fake";
+      }
       db.claudeDesktop = false;
       return null;
     },

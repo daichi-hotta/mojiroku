@@ -51,8 +51,15 @@ fn map_err(e: ConfigError) -> String {
 #[tauri::command(async)]
 pub(crate) fn claude_mcp_status() -> Result<ClaudeMcpStatus, String> {
     let command = bundled_mcp()?;
-    let desktop = claude_desktop::status(&config_path()?, &command).map_err(map_err)?;
     let temporary = is_temporary(&command);
+    // 一時の場所からは、設定ファイルが読めなくてもまずアプリを移すよう案内する（Issue #304）。
+    let desktop = claude_desktop::status(&config_path()?, &command).map_err(|e| {
+        if temporary {
+            format!("error.mcp.temporary_location: {command}")
+        } else {
+            map_err(e)
+        }
+    })?;
     Ok(ClaudeMcpStatus {
         desktop,
         command,
@@ -71,7 +78,15 @@ pub(crate) fn connect_claude_desktop() -> Result<(), String> {
     claude_desktop::connect(&config_path()?, &command).map_err(map_err)
 }
 
+/// 一時の場所からは、そのパスを指す項目だけを外す。設定画面の状態が古く、/Applications の版が
+/// あとから登録していても、その項目は残す（Issue #304）。
 #[tauri::command(async)]
 pub(crate) fn disconnect_claude_desktop() -> Result<(), String> {
-    claude_desktop::disconnect(&config_path()?).map_err(map_err)
+    let command = bundled_mcp()?;
+    let only = is_temporary(&command).then_some(command.as_str());
+    if claude_desktop::disconnect(&config_path()?, only).map_err(map_err)? {
+        Ok(())
+    } else {
+        Err(format!("error.mcp.temporary_location: {command}"))
+    }
 }

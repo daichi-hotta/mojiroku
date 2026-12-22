@@ -150,6 +150,8 @@ function ClaudeGroup() {
       toast(done, "success");
     } catch (e) {
       toast(fail(translateError(e, t)), "error");
+      // 断られたのは状態が古いからかもしれない（別の版があとから登録した。Issue #304）。読み直す。
+      await claudeMcpStatus().then(setStatus, () => undefined);
     } finally {
       setBusy(false);
     }
