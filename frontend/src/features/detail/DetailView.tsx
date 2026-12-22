@@ -188,7 +188,10 @@ export function DetailView({ id }: { id: string }) {
   // 議事録の「話の流れ」の時刻から再生する（Issue #392）。音声が無いか、録音の終わりより後なら押せない。
   const seekMinutes = (ms: number) =>
     audioSrc && detail && ms <= detail.recording.duration_ms
-      ? () => playerRef.current?.seek(ms, true)
+      ? () => {
+          setFollowing(true);
+          playerRef.current?.seek(ms, true);
+        }
       : undefined;
 
   // 現在行が画面外に出たら中央へ寄せる（再生中かつ追従中だけ）。

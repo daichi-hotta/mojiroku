@@ -59,7 +59,7 @@ const FLOW_HEADINGS = new Set(["話の流れ", "flow"]);
 export interface FlowTopic {
   /** The start time in milliseconds. */
   ms: number;
-  /** The start time as written (`00:14`, `75:04`, `1:02:03`). */
+  /** The time as written (`00:14`, `75:04`, `1:02:03`, or a whole range such as `00:11〜00:40`). */
   time: string;
   /** The rest of the topic line. */
   text: string;
@@ -75,17 +75,18 @@ export interface FlowSplit {
   after: string;
 }
 
-// `- 00:14 text`, `- **75:04** text`, `- 1:02:03 text`, `- 00:11〜00:40 text` (the start counts).
+// `- 00:14 text`, `- **75:04** text`, `- 1:02:03 text`, `- 00:11〜00:40 text` (the start decides
+// `ms`; the whole range is kept in `time`).
 const TIME = String.raw`(?:\d+:)?\d+:[0-5]\d`;
 const TOPIC = new RegExp(
-  String.raw`^\s*(?:[-*]\s+|・\s*|\d+\.\s+)(\*\*)?(${TIME})(?:\s*[〜～~–-]\s*${TIME})?\1\s*[:：]?\s*(.*)$`,
+  String.raw`^\s*(?:[-*]\s+|・\s*|\d+\.\s+)(\*\*)?((${TIME})(?:\s*[〜～~–-]\s*${TIME})?)\1\s*[:：]?\s*(.*)$`,
 );
 
 function topicOf(line: string): Omit<FlowTopic, "more"> | null {
   const m = TOPIC.exec(line);
   if (!m) return null;
-  const ms = m[2].split(":").reduce((acc, p) => acc * 60 + Number(p), 0) * 1000;
-  return { ms, time: m[2], text: m[3] };
+  const ms = m[3].split(":").reduce((acc, p) => acc * 60 + Number(p), 0) * 1000;
+  return { ms, time: m[2], text: m[4] };
 }
 
 /**
