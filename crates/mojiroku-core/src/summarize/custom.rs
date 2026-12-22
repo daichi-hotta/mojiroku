@@ -3,8 +3,9 @@
 //! They live in `summary_templates.json` in the app data directory, written like
 //! `settings.json` (temp file, then rename). They are not in SQLite, so the schema version
 //! stays the same and `mojiroku-mcp` keeps reading the database.
-//! A file that cannot be parsed is an error and is never overwritten.
+//! A file that cannot be read or parsed is `error.template.unreadable` and is never overwritten.
 
+use std::io::Write;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -44,9 +45,9 @@ pub fn load(data_dir: &Path) -> Result<Vec<CustomTemplate>> {
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(CoreError::Io(format!("{FILE} read: {e}"))),
+        Err(e) => return Err(key(&format!("error.template.unreadable: {e}"))),
     };
-    serde_json::from_slice(&bytes).map_err(|e| CoreError::Io(format!("{FILE} parse: {e}")))
+    serde_json::from_slice(&bytes).map_err(|e| key(&format!("error.template.unreadable: {e}")))
 }
 
 fn save(data_dir: &Path, templates: &[CustomTemplate]) -> Result<()> {
@@ -54,7 +55,10 @@ fn save(data_dir: &Path, templates: &[CustomTemplate]) -> Result<()> {
     let json = serde_json::to_vec_pretty(templates)
         .map_err(|e| CoreError::Io(format!("{FILE} encode: {e}")))?;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &json).map_err(|e| CoreError::Io(format!("{FILE} write: {e}")))?;
+    // Synced before the rename, so a crash cannot leave an empty file that `load` refuses.
+    std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(&json).and_then(|()| f.sync_all()))
+        .map_err(|e| CoreError::Io(format!("{FILE} write: {e}")))?;
     std::fs::rename(&tmp, &path).map_err(|e| CoreError::Io(format!("{FILE} rename: {e}")))?;
     Ok(())
 }
@@ -188,7 +192,8 @@ mod tests {
     fn unparsable_file_is_an_error_and_is_kept() {
         let d = tmp_dir("broken");
         std::fs::write(d.join(FILE), "{not json").unwrap();
-        assert!(load(&d).is_err());
+        let err = load(&d).unwrap_err().to_string();
+        assert!(err.contains("error.template.unreadable: "), "{err}");
         assert!(add(&d, "x", "y").is_err());
         assert_eq!(std::fs::read_to_string(d.join(FILE)).unwrap(), "{not json");
         let _ = std::fs::remove_dir_all(&d);
