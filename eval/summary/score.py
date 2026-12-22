@@ -1,0 +1,101 @@
+"""Find numbers and names in a summary that its transcript does not contain (Issue #299).
+
+Usage: python3 eval/summary/score.py <transcript.txt> <summary.md>
+
+Plain rules, no model: see README.md for what this can and cannot find.
+"""
+import json
+import re
+import sys
+import unicodedata
+
+DIGITS = {c: i for i, c in enumerate("〇一二三四五六七八九")}
+SMALL = {"十": 10, "百": 100, "千": 1000}
+LARGE = {"万": 10_000, "億": 100_000_000}
+NUMBER = re.compile(r"[0-9〇一二三四五六七八九十百千万億]+(?:\.[0-9]+)?")
+KATAKANA = re.compile(r"[ァ-ヺー]{3,}")
+LATIN = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]+(?![A-Za-z])")
+LINE_TIME = re.compile(r"^\s*(\d{1,3}:\d{2})\s+")
+BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)])\s*")
+SPEAKER = re.compile(r"(?:話者|Speaker )\d+")
+HEADINGS = {"決まったこと", "やること", "話の流れ", "Decisions", "To-dos", "Flow"}
+IGNORED_WORDS = {"decisions", "to", "dos", "flow", "none", "speaker", "you"}
+
+
+def normalise(text):
+    """Full-width to ASCII, thousands separators dropped."""
+    text = unicodedata.normalize("NFKC", text)
+    return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+
+
+def to_number(token):
+    """`3万` / `三万` / `30000` -> "30000"; `0.4` stays as is. None for words such as 一 or 万."""
+    if "." in token:
+        return token
+    if not any(c.isdigit() or c in DIGITS for c in token) or token == "一":
+        return None
+    total = section = num = 0
+    for c in token:
+        if c.isdigit() or c in DIGITS:
+            num = num * 10 + (int(c) if c.isdigit() else DIGITS[c])
+        elif c in SMALL:
+            section += (num or 1) * SMALL[c]
+            num = 0
+        else:
+            total += (section + num or 1) * LARGE[c]
+            section = num = 0
+    return str(total + section + num)
+
+
+def numbers(text):
+    return [(m.group(), v) for m in NUMBER.finditer(text) if (v := to_number(m.group()))]
+
+
+def fold(word):
+    return word.replace("ー", "").lower()
+
+
+def read_transcript(text):
+    times, nums, body = set(), set(), []
+    for line in normalise(text).splitlines():
+        if m := LINE_TIME.match(line):
+            times.add(m.group(1))
+            line = line[m.end():]
+        body.append(line)
+        nums.update(v for _, v in numbers(SPEAKER.sub("", line)))
+    joined = fold("\n".join(body))
+    return times, nums, joined, set(re.findall(r"[a-z]+", joined))
+
+
+def score(transcript, summary):
+    times, nums, folded, words = read_transcript(transcript)
+    findings, checked = [], 0
+    for no, raw in enumerate(normalise(summary).splitlines(), 1):
+        line = raw.strip().strip("#").strip().strip("*").strip().rstrip(":")
+        if line in HEADINGS:
+            continue
+        line = BULLET.sub("", raw, count=1)
+        items = []
+        if m := LINE_TIME.match(line):
+            items.append(("time", m.group(1), m.group(1) in times))
+            line = line[m.end():]
+        line = SPEAKER.sub("", line)
+        items += [("number", t, v in nums) for t, v in numbers(line)]
+        items += [("name", w, fold(w) in folded) for w in KATAKANA.findall(line)]
+        items += [("name", w, w.lower() in words)
+                  for w in LATIN.findall(line) if w.lower() not in IGNORED_WORDS]
+        checked += len(items)
+        findings += [{"line": no, "kind": k, "text": t} for k, t, ok in items if not ok]
+    return {"checked": checked, "unsupported": len(findings), "findings": findings}
+
+
+def main(argv):
+    if len(argv) != 3:
+        sys.exit(__doc__)
+    with open(argv[1], encoding="utf-8") as t, open(argv[2], encoding="utf-8") as s:
+        result = score(t.read(), s.read())
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main(sys.argv)
