@@ -79,7 +79,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub auto_name_speakers: bool,
     /// Names and jargon given to Whisper in every transcription (Issue #327, ADR-0059).
-    /// Cleaned on save ([`clean_dictionary`]); a value that is not a list of strings loads
+    /// Cleaned on save ([`clean_dictionary`]) and clamped on [`load`]; a value that is not a list of strings loads
     /// as what it holds of strings, so the rest of the settings still load.
     #[serde(default, deserialize_with = "lenient_terms")]
     pub dictionary: Vec<String>,
@@ -104,16 +104,30 @@ fn lenient_terms<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, 
 /// Trims each term and drops empty ones and repeats, keeping the first. Too many or too
 /// long terms fail with a key the UI translates.
 pub fn clean_dictionary(terms: &[String]) -> Result<Vec<String>, String> {
+    let cleaned = dedupe_terms(terms);
+    if cleaned.len() > MAX_TERMS || cleaned.iter().any(|t| t.chars().count() > MAX_TERM_CHARS) {
+        return Err("error.settings.dictionary_too_long".into());
+    }
+    Ok(cleaned)
+}
+
+fn dedupe_terms(terms: &[String]) -> Vec<String> {
     let mut cleaned: Vec<String> = Vec::new();
     for term in terms.iter().map(|t| t.trim()) {
         if !term.is_empty() && !cleaned.iter().any(|t| t == term) {
             cleaned.push(term.to_string());
         }
     }
-    if cleaned.len() > MAX_TERMS || cleaned.iter().any(|t| t.chars().count() > MAX_TERM_CHARS) {
-        return Err("error.settings.dictionary_too_long".into());
-    }
-    Ok(cleaned)
+    cleaned
+}
+
+/// What [`load`] keeps of a hand-edited list: the first [`MAX_TERMS`] usable terms, without
+/// those over [`MAX_TERM_CHARS`], so that saving the loaded settings again never fails.
+fn clamp_dictionary(terms: &[String]) -> Vec<String> {
+    let mut kept = dedupe_terms(terms);
+    kept.retain(|t| t.chars().count() <= MAX_TERM_CHARS);
+    kept.truncate(MAX_TERMS);
+    kept
 }
 
 impl Default for Settings {
@@ -196,6 +210,7 @@ pub fn load(data_dir: &Path) -> Settings {
         Err(_) => Settings::default(),
     };
     settings.migrate_transcribe_language();
+    settings.dictionary = clamp_dictionary(&settings.dictionary);
     settings
 }
 
@@ -336,7 +351,7 @@ mod tests {
             ["文字録", "Tauri", "tauri"]
         );
         let fifty = "字".repeat(MAX_TERM_CHARS);
-        assert!(clean_dictionary(&[fifty.clone()]).is_ok());
+        assert!(clean_dictionary(std::slice::from_ref(&fifty)).is_ok());
         let too_long = format!("{fifty}字");
         assert_eq!(
             clean_dictionary(&[too_long]).unwrap_err(),
@@ -352,5 +367,24 @@ mod tests {
             clean_dictionary(&too_many).unwrap_err(),
             "error.settings.dictionary_too_long"
         );
+    }
+
+    /// A hand-edited file with 101 terms and a long one loads, and saving it again works.
+    #[test]
+    fn load_clamps_a_dictionary_over_the_limits() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-dict-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut terms: Vec<String> = vec![" t0 ".into(), String::new(), "字".repeat(51)];
+        terms.extend((0..101).map(|i| format!("t{i}")));
+        let cfg = Settings {
+            dictionary: terms,
+            ..Settings::default()
+        };
+        save(&dir, &cfg).unwrap();
+        let loaded = load(&dir).dictionary;
+        let expected: Vec<String> = (0..MAX_TERMS).map(|i| format!("t{i}")).collect();
+        assert_eq!(loaded, expected);
+        assert_eq!(clean_dictionary(&loaded).unwrap(), expected);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
