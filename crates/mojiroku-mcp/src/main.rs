@@ -80,6 +80,13 @@ struct ListRecentArgs {
     limit: Option<usize>,
 }
 
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct ListOpenTodosArgs {
+    /// Maximum number of to-dos to return (default 50). `total` in the result counts all of them.
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
 // ============================ ツール出力（LLM 向け・可読フィールド）============================
 
 #[derive(Serialize)]
@@ -111,6 +118,25 @@ struct ActionItemOut {
     text: String,
     assignee: Option<String>,
     due: Option<String>,
+    /// アプリで済みにしたか。`done_at` の無い古い DB では常に false。
+    done: bool,
+}
+
+#[derive(Serialize)]
+struct OpenTodoOut {
+    recording_id: String,
+    title: String,
+    created_at: String,
+    text: String,
+    assignee: Option<String>,
+    due: Option<String>,
+}
+
+#[derive(Serialize)]
+struct OpenTodosOut {
+    /// `limit` で切る前の件数。
+    total: usize,
+    todos: Vec<OpenTodoOut>,
 }
 
 #[derive(Serialize)]
@@ -203,8 +229,12 @@ impl MojirokuMcp {
     }
 }
 
+fn title_or_untitled(title: Option<String>) -> String {
+    title.unwrap_or_else(|| "(untitled)".to_string())
+}
+
 fn title_of(r: &mojiroku_core::Recording) -> String {
-    r.title.clone().unwrap_or_else(|| "(untitled)".to_string())
+    title_or_untitled(r.title.clone())
 }
 
 fn db_err(ctx: &str, e: impl std::fmt::Display) -> ErrorData {
@@ -292,6 +322,38 @@ impl MojirokuMcp {
     }
 
     #[tool(
+        description = "List the to-dos that are still open in all locally stored meetings, \
+                       newest meeting first. The user ticks a to-do in the app when it is done. \
+                       `due` is free text from the minutes, not a parsed date. Pass a \
+                       recording_id to get_meeting for the meeting behind a to-do."
+    )]
+    fn list_open_todos(
+        &self,
+        Parameters(ListOpenTodosArgs { limit }): Parameters<ListOpenTodosArgs>,
+    ) -> Result<String, ErrorData> {
+        let items = self
+            .store
+            .get()?
+            .list_open_action_items()
+            .map_err(|e| db_err("list_open_todos", e))?;
+        to_json(&OpenTodosOut {
+            total: items.len(),
+            todos: items
+                .into_iter()
+                .take(limit.unwrap_or(50))
+                .map(|a| OpenTodoOut {
+                    recording_id: a.recording_id,
+                    title: title_or_untitled(a.recording_title),
+                    created_at: a.recording_created_at,
+                    text: a.text,
+                    assignee: a.assignee,
+                    due: a.due,
+                })
+                .collect(),
+        })
+    }
+
+    #[tool(
         description = "Get the details of a meeting (summaries, metadata, speakers). The \
                        verbatim transcript is omitted by default; set include_transcript=true \
                        to also return the full speaker-labeled transcript (can be very long)."
@@ -337,6 +399,7 @@ impl MojirokuMcp {
                         text: a.text.clone(),
                         assignee: a.assignee.clone(),
                         due: a.due.clone(),
+                        done: a.done,
                     })
                     .collect(),
             })
@@ -373,7 +436,8 @@ impl ServerHandler for MojirokuMcp {
              to get_meeting for summaries, speakers, and (optionally) the full transcript. \
              Give search_meetings short identifying keywords (e.g. \"MVP\", \"budget\"), not a \
              natural-language question. If a search misses, try shorter or different terms, or \
-             list recent meetings and narrow down with get_meeting.",
+             list recent meetings and narrow down with get_meeting. For what is left to do \
+             across meetings, call list_open_todos.",
         )
     }
 }

@@ -87,16 +87,21 @@ fn fixture_db(dir: &Path) -> PathBuf {
             &Summary {
                 template_id: "standard".into(),
                 content: "予算は据え置き。".into(),
-                action_items: vec![ActionItem {
-                    text: "見積もりを更新".into(),
-                    assignee: Some("田中".into()),
-                    due: None,
-                    done: false,
-                }],
+                action_items: ["見積もりを更新", "会議室を予約", "議事録を送る"]
+                    .map(|text| ActionItem {
+                        text: text.into(),
+                        assignee: Some("田中".into()),
+                        due: None,
+                        done: false,
+                    })
+                    .to_vec(),
                 stale: false,
             },
         )
         .expect("save summary");
+    store
+        .set_action_item_done(REC_ID, "standard", 1, "会議室を予約", true)
+        .expect("tick a to-do");
     path
 }
 
@@ -135,7 +140,7 @@ fn tool_json(resp: &Value) -> Value {
     serde_json::from_str(text).expect("tool output is JSON")
 }
 
-/// initialize 済みのセッションで、3 ツールの一覧と呼び出し結果を確かめる。
+/// initialize 済みのセッションで、4 ツールの一覧と呼び出し結果を確かめる。
 fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     let list = call("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools array");
@@ -143,7 +148,12 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     names.sort_unstable();
     assert_eq!(
         names,
-        ["get_meeting", "list_recent_meetings", "search_meetings"]
+        [
+            "get_meeting",
+            "list_open_todos",
+            "list_recent_meetings",
+            "search_meetings"
+        ]
     );
     let search = tools
         .iter()
@@ -173,15 +183,26 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
         }),
     ));
     assert_eq!(meeting["speakers"][0]["name"], "田中", "{meeting}");
-    assert_eq!(
-        meeting["summaries"][0]["action_items"][0]["text"],
-        "見積もりを更新"
-    );
+    let items = &meeting["summaries"][0]["action_items"];
+    assert_eq!(items[0]["text"], "見積もりを更新");
+    assert_eq!(items[0]["done"], false);
+    assert_eq!(items[1]["done"], true, "{meeting}");
     let transcript = meeting["transcript"].as_str().expect("transcript");
     assert!(
         transcript.contains("MVP の範囲は据え置きです"),
         "{transcript}"
     );
+
+    // 済みの「会議室を予約」は出ない。limit で切っても total は全部の件数。
+    let open = tool_json(&call(
+        "tools/call",
+        json!({ "name": "list_open_todos", "arguments": { "limit": 1 } }),
+    ));
+    assert_eq!(open["total"], 2, "{open}");
+    assert_eq!(open["todos"].as_array().unwrap().len(), 1);
+    assert_eq!(open["todos"][0]["text"], "見積もりを更新");
+    assert_eq!(open["todos"][0]["recording_id"], REC_ID);
+    assert_eq!(open["todos"][0]["title"], "予算会議");
 
     // 存在しない id は JSON-RPC エラーとして返る（ツール結果の isError ではない）。
     let missing = call(
