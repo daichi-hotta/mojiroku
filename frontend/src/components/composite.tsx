@@ -263,8 +263,10 @@ function LineEditor({
         onKeyDown={(e) => {
           const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
           if (key) e.preventDefault();
-          if (key === "cancel") onCancel();
-          else if (key === "save") void save();
+          // 保存中に取り消すと、閉じたあとで保存が終わって取り消した文字が残る（Issue #320）。
+          if (key === "cancel") {
+            if (!saving) onCancel();
+          } else if (key === "save") void save();
         }}
         aria-label={t.composite.editLine}
         rows={2}
@@ -274,7 +276,7 @@ function LineEditor({
         <Button size="sm" variant="primary" disabled={!canSave} onClick={() => void save()}>
           {t.common.save}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
           {t.common.cancel}
         </Button>
       </div>

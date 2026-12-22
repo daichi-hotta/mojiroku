@@ -304,7 +304,8 @@ export function DetailView({ id }: { id: string }) {
   const openModal = (templateId: string) => {
     // A summary sends the transcript and speakers the view holds now; while a job is
     // rewriting them (Issue #102) the result would describe the old speakers.
-    if (processing) return;
+    // 直している行がある間は、保存前の本文で作らない（Issue #320）。
+    if (processing || editingIdx !== null) return;
     setPresetTemplate(templateId);
     setModalOpen(true);
   };
@@ -315,7 +316,7 @@ export function DetailView({ id }: { id: string }) {
   // 設定を読む間に 2 回押されても 2 回作らないよう、押した時点で同期的に止める。
   const startingSummary = useRef(false);
   const makeSummary = async (templateId: string) => {
-    if (processing || generating || startingSummary.current || !detail) return;
+    if (processing || generating || editingIdx !== null || startingSummary.current || !detail) return;
     startingSummary.current = true;
     setGenerating(templateId);
     let engine: Settings["engine"] = "cloud";
@@ -412,6 +413,12 @@ export function DetailView({ id }: { id: string }) {
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
   // 本文を直している発言の idx（Issue #308）。開けるのは 1 行だけ。
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const lineEditing = editingIdx !== null;
+  // 処理・要約が別の道（ほかの画面など）から始まると入力欄は閉じるので、開いていた行も忘れる。
+  // 残すと、終わったあとに古い本文のまま入力欄が戻ってくる（Issue #320）。
+  useEffect(() => {
+    if (processing || generating) setEditingIdx(null);
+  }, [processing, generating]);
   const contentRef = useRef<HTMLDivElement>(null);
   const fixRef = useRef<HTMLDivElement>(null);
   const openFix = useCallback((seg: Segment) => {
@@ -580,7 +587,7 @@ export function DetailView({ id }: { id: string }) {
 
   // 後付け話者分離ジョブ投入（話者未割当の File/Mic、またはやり直し。Issue #102）。
   const startDiarize = async () => {
-    if (starting || processing || generating || startingSummary.current) return;
+    if (starting || processing || generating || lineEditing || startingSummary.current) return;
     setStarting(true);
     try {
       const res = await diarizeRecording(id);
@@ -1024,7 +1031,14 @@ export function DetailView({ id }: { id: string }) {
       : []),
     // 作っている議事録は今の話者で書かれるので、その間は話者を変える操作を止める。
     ...(canRediarize
-      ? [{ label: page.rediarize, onSelect: () => void startDiarize(), disabled: starting || generating !== null }]
+      ? [
+          {
+            label: page.rediarize,
+            onSelect: () => void startDiarize(),
+            disabled: starting || generating !== null || lineEditing,
+            title: lineEditing ? t.detail.finishLineEdit : undefined,
+          },
+        ]
       : []),
     { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
   ];
@@ -1156,8 +1170,8 @@ export function DetailView({ id }: { id: string }) {
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}
-                    disabled={starting}
-                    title={t.detail.runDiarizeDesc}
+                    disabled={starting || lineEditing}
+                    title={lineEditing ? t.detail.finishLineEdit : t.detail.runDiarizeDesc}
                     className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-3 px-2 text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
                   >
                     {starting && <Spinner size={11} />}
@@ -1259,7 +1273,8 @@ export function DetailView({ id }: { id: string }) {
               </span>
               <button
                 onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-                disabled={starting}
+                disabled={starting || (job.kind === "diarize" && lineEditing)}
+                title={job.kind === "diarize" && lineEditing ? t.detail.finishLineEdit : undefined}
                 className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
               >
                 {page.retry}
@@ -1318,7 +1333,8 @@ export function DetailView({ id }: { id: string }) {
                     ) : (
                       <button
                         onClick={() => void makeSummary(s.template_id)}
-                        disabled={!canSummarize || generating !== null}
+                        disabled={!canSummarize || generating !== null || lineEditing}
+                        title={lineEditing ? t.detail.finishLineEdit : undefined}
                         aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
                         className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
                       >
@@ -1383,7 +1399,8 @@ export function DetailView({ id }: { id: string }) {
                     ) : (
                       <button
                         onClick={() => void makeSummary("minutes")}
-                        disabled={generating !== null}
+                        disabled={generating !== null || lineEditing}
+                        title={lineEditing ? t.detail.finishLineEdit : undefined}
                         className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
                       >
                         <SparklesIcon size={14} />

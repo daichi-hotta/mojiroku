@@ -398,6 +398,7 @@ const en: Dict = {
     runDiarizeDesc: "Analyze who spoke and assign it to the transcript afterwards.",
     summaryStale: "May be out of date",
     summaryStaleTitle: "The transcript or speakers were updated. Regenerating is recommended.",
+    finishLineEdit: "Save or cancel the line you are editing first",
     createMinutes: "Create minutes",
     find: {
       open: "Find in transcript",
