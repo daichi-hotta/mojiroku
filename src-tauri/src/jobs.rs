@@ -36,7 +36,7 @@ pub struct JobQueue {
 /// 中断で止まったジョブの結果（エラーではなく canceled として記録する印）。
 pub const JOB_CANCELED: &str = "error.job.canceled";
 /// A translation that gave way to other work (ADR-0062): it goes back to `pending`.
-pub const JOB_YIELDED: &str = "error.job.yielded";
+pub const JOB_YIELDED: &str = "job.yielded";
 
 impl JobQueue {
     pub fn new() -> Self {
