@@ -10,7 +10,8 @@
 |---|---|---|
 | `search_meetings` | `query`（文字列） | 全文検索のヒット（タイトル / 日時 / スニペット / `recording_id`） |
 | `list_recent_meetings` | `limit`（省略時 20） | 最近の会議メタ（`recording_id` / タイトル / 日時 / 長さ） |
-| `get_meeting` | `recording_id`, `include_transcript`（省略時 false） | 要約・メタ・話者。`include_transcript=true` で逐語全文も |
+| `get_meeting` | `recording_id`, `include_transcript`（省略時 false） | 要約・メタ・話者。やることには済みかどうか（`done`）も付く。`include_transcript=true` で逐語全文も |
+| `list_open_todos` | `limit`（省略時 50） | 全部の会議の、まだ済みにしていないやること（新しい会議が先）と、その総数（`total`） |
 
 ## 使うバイナリ
 
@@ -47,10 +48,10 @@ echo "$(pwd)/target/release/mojiroku-mcp"
 アプリの **設定 › 連携 › Claude** から、どちらも数クリックでつなげる（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)）。
 
 - **Claude Desktop**: 「連携する」を押すと、Claude Desktop の設定ファイルに同梱版の `mojiroku-mcp` が
-  登録される。Claude Desktop を再起動すると、ツール一覧に mojiroku の 3 ツールが現れる。「解除」で外れる。
+  登録される。Claude Desktop を再起動すると、ツール一覧に mojiroku の 4 ツールが現れる。「解除」で外れる。
   ほかの MCP サーバーの設定はそのまま残る。
 - **Claude Code**: 表示されたコマンドを「コピー」してターミナルで 1 回実行する。登録後、`/mcp` で
-  サーバーが connected になり、3 ツールが見えれば成功。
+  サーバーが connected になり、4 ツールが見えれば成功。
 
 ### 手で登録する場合
 
@@ -83,6 +84,7 @@ DB パスを明示するなら `"args": ["--db", "/Users/<you>/Library/Applicati
 ## 使い方の例
 
 - 「先週の MVP ミーティングで決まったことは？」→ `search_meetings` で探し、`get_meeting` で要約・決定事項を引く。
+- 「まだ終わっていないやることは？」→ `list_open_todos` で全部の会議からまとめて引く。
 - 「あの会議の◯◯さんの発言を確認したい」→ `get_meeting` を `include_transcript=true` で全文取得。
 
 ## claude.ai（Web / モバイル）から使う
