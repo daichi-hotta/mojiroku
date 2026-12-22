@@ -122,6 +122,15 @@ def check_vad(name: str, log: Path, expect_speech: bool) -> list[str]:
     return []
 
 
+def check_terms(name: str, log: Path, terms: list[str]) -> list[str]:
+    """A run whose terms never reach Whisper looks like a run without terms, so read the log."""
+    wanted = f"stt terms: using {len(terms)} of {len(terms)} terms, "
+    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    if terms and not any(line.startswith(wanted) for line in lines):
+        return [f"{name}: the log has no '{wanted}...' line, so Whisper did not get the terms"]
+    return []
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, required=True, help="eval/stt/download.py output")
@@ -145,7 +154,7 @@ def main() -> None:
     rows = []
     total = 0.0
 
-    # The Japanese clip runs again with terms (ADR-0059): they must not raise the error rate.
+    # The Japanese clip runs again with terms (ADR-0059), under the same error limit.
     for name, language, terms in (("ja", "ja", []), ("en", "en", []), ("ja+terms", "ja", TERMS)):
         records = [r for r in manifest["records"] if r["language"] == language]
         if not records:
@@ -163,6 +172,7 @@ def main() -> None:
         segments = json.loads(out.read_text(encoding="utf-8"))
         problems += check_segments(name, segments, seconds)
         problems += check_vad(name, args.work / f"{name}.log", expect_speech=True)
+        problems += check_terms(name, args.work / f"{name}.log", terms)
         if not any(seg.get("speaker_id") for seg in segments):
             problems.append(f"{name}: no segment has a speaker")
         joiner = "" if language == "ja" else " "

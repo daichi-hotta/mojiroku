@@ -72,16 +72,17 @@ fn select_meeting_language(probabilities: &[f32]) -> Result<&'static str> {
 /// Largest term prompt: `whisper_n_text_ctx / 2 - 1`, so the prompt is never cut (ADR-0059).
 const MAX_TERM_TOKENS: usize = 223;
 
-/// Join whole terms from the top of the list while the text fits in [`MAX_TERM_TOKENS`].
-/// Returns the tokens of the longest fitting prefix; a term is never cut in half.
+/// Join whole terms from the top of the list, leaving out each one that would take the text
+/// over [`MAX_TERM_TOKENS`]. Returns how many terms are in the text, and its tokens.
 fn select_term_tokens<T>(
     terms: &[String],
     language: &str,
     mut tokenize: impl FnMut(&str) -> Result<Vec<T>>,
-) -> Result<Vec<T>> {
+) -> Result<(usize, Vec<T>)> {
     let separator = if language == "ja" { "、" } else { ", " };
     let mut text = String::new();
     let mut tokens = Vec::new();
+    let mut used = 0;
     for term in terms {
         let term: String = term.chars().filter(|c| !c.is_control()).collect();
         let term = term.trim();
@@ -95,12 +96,13 @@ fn select_term_tokens<T>(
         };
         let candidate_tokens = tokenize(&candidate)?;
         if candidate_tokens.len() > MAX_TERM_TOKENS {
-            break;
+            continue;
         }
         text = candidate;
         tokens = candidate_tokens;
+        used += 1;
     }
-    Ok(tokens)
+    Ok((used, tokens))
 }
 
 fn configure_decoder<'a, 'b>(
@@ -412,13 +414,22 @@ impl WhisperStt {
                 .map_err(|e| CoreError::Model(format!("language detection: {e:?}")))?;
             Ok(probabilities)
         })?;
-        let term_tokens = select_term_tokens(&self.terms, selected_language, |text| {
-            // whisper.cpp returns a negative count when max_tokens is too small, and
-            // whisper-rs 0.16 does not check it. A token is never shorter than one byte.
-            self.ctx
-                .tokenize(text, text.len() + 1)
-                .map_err(|e| CoreError::Model(format!("tokenize terms: {e:?}")))
-        })?;
+        let (used_terms, term_tokens) =
+            select_term_tokens(&self.terms, selected_language, |text| {
+                // whisper.cpp returns a negative count when max_tokens is too small, and
+                // whisper-rs 0.16 does not check it. A token is never shorter than one byte.
+                self.ctx
+                    .tokenize(text, text.len() + 1)
+                    .map_err(|e| CoreError::Model(format!("tokenize terms: {e:?}")))
+            })?;
+        if diag && !self.terms.is_empty() {
+            // Counts only: the terms can be names of people.
+            eprintln!(
+                "stt terms: using {used_terms} of {} terms, {} tokens",
+                self.terms.len(),
+                term_tokens.len()
+            );
+        }
         let mut params = FullParams::new(decoding.sampling());
         configure_decoder(&mut params, selected_language, &term_tokens);
         params.set_translate(false);
@@ -966,27 +977,37 @@ mod tests {
         let chars = |text: &str| Ok(text.chars().collect::<Vec<_>>());
         let terms = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<Vec<_>>();
         let pick = |list: &[String], language| {
-            let tokens = select_term_tokens(list, language, chars).unwrap();
-            tokens.into_iter().collect::<String>()
+            let (used, tokens) = select_term_tokens(list, language, chars).unwrap();
+            (used, tokens.into_iter().collect::<String>())
         };
 
-        assert_eq!(pick(&terms(&["文字録", "ずんだ"]), "ja"), "文字録、ずんだ");
+        let joined = |used, text: &str| (used, text.to_string());
+        assert_eq!(
+            pick(&terms(&["文字録", "ずんだ"]), "ja"),
+            joined(2, "文字録、ずんだ")
+        );
         assert_eq!(
             pick(&terms(&["Mojiroku", "Tauri"]), "en"),
-            "Mojiroku, Tauri"
+            joined(2, "Mojiroku, Tauri")
         );
-        assert_eq!(pick(&terms(&["a\0b\n", " ", "\tc"]), "en"), "ab, c");
+        assert_eq!(
+            pick(&terms(&["a\0b\n", " ", "\tc"]), "en"),
+            joined(2, "ab, c")
+        );
 
-        // 100 + 2 + 100 = 202 tokens fit; the next term would make 234, so it and the
-        // rest stop there even though "w" alone would still fit.
+        // 100 + 2 + 100 = 202 tokens fit. The third term would make 234, so it is left out
+        // whole, and "w" is still used.
         let long = terms(&[&"x".repeat(100), &"y".repeat(100), &"z".repeat(30), "w"]);
         assert_eq!(
             pick(&long, "en"),
-            format!("{}, {}", "x".repeat(100), "y".repeat(100))
+            (3, format!("{}, {}, w", "x".repeat(100), "y".repeat(100)))
         );
-        assert_eq!(pick(&terms(&[&"x".repeat(223)]), "en").len(), 223);
-        assert_eq!(pick(&terms(&[&"x".repeat(224), "ok"]), "en"), "");
-        assert_eq!(pick(&[], "ja"), "");
+        assert_eq!(pick(&terms(&[&"x".repeat(223)]), "en").1.len(), 223);
+        assert_eq!(
+            pick(&terms(&[&"x".repeat(224), "ok"]), "en"),
+            joined(1, "ok")
+        );
+        assert_eq!(pick(&[], "ja"), joined(0, ""));
     }
 
     #[test]

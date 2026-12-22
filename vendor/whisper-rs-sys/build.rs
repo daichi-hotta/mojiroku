@@ -405,10 +405,20 @@ fn get_whisper_cpp_version(whisper_root: &std::path::Path) -> std::io::Result<Op
     Ok(None)
 }
 
-/// Write the files of `from` whose content differs into `to`. Files that are the same keep
-/// their time stamp, so cmake compiles only what changed.
+/// Make `to` hold the files of `from`: remove what `from` does not have and write the files
+/// whose content differs. Files that are the same keep their time stamp, so cmake compiles
+/// only what changed.
 fn update_changed_files(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(to).unwrap() {
+        let target = entry.unwrap().path();
+        let source = from.join(target.file_name().unwrap());
+        if target.is_dir() && !source.is_dir() {
+            std::fs::remove_dir_all(&target).unwrap();
+        } else if !target.is_dir() && !source.is_file() {
+            std::fs::remove_file(&target).unwrap();
+        }
+    }
     for entry in std::fs::read_dir(from).unwrap() {
         let source = entry.unwrap().path();
         let target = to.join(source.file_name().unwrap());

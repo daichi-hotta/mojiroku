@@ -29,12 +29,14 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
   a transcription without terms decodes exactly as before.
 - Make the vendored `build.rs` pick up changed sources. It copied `whisper.cpp` into the
   build folder only once, so an existing `target/`, as in the CI cache, kept the old default.
+  It now makes the copy equal to the sources, removed files included.
   With the old default the terms would share their budget with decoded text and break
   ADR-0032, so a unit test pins the flag.
 - `mojiroku-core` joins the terms with 「、」 for Japanese and `, ` for English, in the
-  order given, after removing control characters. Whole terms are taken from the top
-  while the text has at most 223 tokens (`whisper_n_text_ctx / 2 - 1`); a term is never
-  cut in half, and whisper.cpp never has to shorten the prompt itself.
+  order given, after removing control characters. Terms are taken from the top, and one that
+  would take the text over 223 tokens (`whisper_n_text_ctx / 2 - 1`) is left out whole, so
+  whisper.cpp never has to shorten the prompt itself. For recordings of 30 seconds or more,
+  a log line says how many terms were used.
 - The tokens go in through `FullParams::set_tokens`, and `n_max_text_ctx` is the number
   of tokens + 1. The budget left for decoded text is then `(n + 1) - n - 1 = 0`, so
   decoded text still cannot reach a later window, as ADR-0032 requires.
