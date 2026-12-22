@@ -9,13 +9,25 @@ pub(crate) fn get_settings(app: AppHandle) -> Result<settings::Settings, String>
     load_settings(&app)
 }
 
-/// アプリ設定を保存（settings.json を原子的に上書き）。
+/// アプリ設定を保存（settings.json を原子的に上書き）。A change of the effective transcription
+/// language counts as a switch of the running meeting (Issue #365); other settings leave it.
 #[tauri::command]
-pub(crate) fn set_settings(app: AppHandle, mut settings: settings::Settings) -> Result<(), String> {
+pub(crate) fn set_settings(
+    app: AppHandle,
+    meeting: tauri::State<'_, crate::meeting_language::MeetingLanguageState>,
+    mut settings: settings::Settings,
+) -> Result<(), String> {
     settings.dictionary = settings::clean_dictionary(&settings.dictionary)?;
+    let before = load_settings(&app).map(|s| s.effective_transcribe_language().to_owned());
     let data_dir = resolve_app_data_dir(&app)?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    settings::save(&data_dir, &settings)
+    settings::save(&data_dir, &settings)?;
+    let after = settings.effective_transcribe_language();
+    if before.is_ok_and(|before| before != after) {
+        // No meeting running is fine: the next one starts in the new language.
+        let _ = crate::meeting_language::set(&meeting, after);
+    }
+    Ok(())
 }
 
 /// webview から操作できるシークレットのスロット名（既知キーの許可リスト）。

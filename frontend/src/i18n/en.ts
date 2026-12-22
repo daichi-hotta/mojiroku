@@ -706,6 +706,7 @@ const en: Dict = {
   // ja/en key parity is verified by translateError.test.ts (tsc can't check inside Record).
   errors: {
     "error.mic.busy": "Already recording",
+    "error.meeting.not_running": "No meeting is being recorded",
     "error.mic.no_input_device": "No microphone (input device) found",
     "error.mic.input_config": "Couldn't read the microphone input configuration",
     "error.recording.empty": "The recording is empty",
