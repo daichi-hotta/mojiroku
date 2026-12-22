@@ -37,6 +37,10 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
   would take the text over 223 tokens (`whisper_n_text_ctx / 2 - 1`) is left out whole, so
   whisper.cpp never has to shorten the prompt itself. For recordings of 30 seconds or more,
   a log line says how many terms were used.
+- Each term is tokenized alone, and one of more than 223 characters is left out before that.
+  The time of whisper.cpp's tokenizer grows faster than the length of a Japanese text. A copy
+  of it with a made-up vocabulary took 8 ms for 100 terms this way, and 421 ms when the
+  joined text was tokenized again for each term.
 - The tokens go in through `FullParams::set_tokens`, and `n_max_text_ctx` is the number
   of tokens + 1. The budget left for decoded text is then `(n + 1) - n - 1 = 0`, so
   decoded text still cannot reach a later window, as ADR-0032 requires.

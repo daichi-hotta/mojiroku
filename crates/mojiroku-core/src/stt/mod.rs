@@ -72,34 +72,43 @@ fn select_meeting_language(probabilities: &[f32]) -> Result<&'static str> {
 /// Largest term prompt: `whisper_n_text_ctx / 2 - 1`, so the prompt is never cut (ADR-0059).
 const MAX_TERM_TOKENS: usize = 223;
 
-/// Join whole terms from the top of the list, leaving out each one that would take the text
+/// Remove control characters and surrounding spaces, and drop what is empty after that.
+fn clean_terms(terms: &[String]) -> Vec<String> {
+    terms
+        .iter()
+        .map(|term| term.chars().filter(|c| !c.is_control()).collect::<String>())
+        .map(|term| term.trim().to_string())
+        .filter(|term| !term.is_empty())
+        .collect()
+}
+
+/// Take whole terms from the top of the list, leaving out each one that would take the text
 /// over [`MAX_TERM_TOKENS`]. Returns how many terms are in the text, and its tokens.
+///
+/// Each term is tokenized alone, with its separator: whisper.cpp's tokenizer gets much slower
+/// with the length of a Japanese text, and live captions run this every few seconds.
 fn select_term_tokens<T>(
     terms: &[String],
     language: &str,
     mut tokenize: impl FnMut(&str) -> Result<Vec<T>>,
 ) -> Result<(usize, Vec<T>)> {
     let separator = if language == "ja" { "、" } else { ", " };
-    let mut text = String::new();
     let mut tokens = Vec::new();
     let mut used = 0;
     for term in terms {
-        let term: String = term.chars().filter(|c| !c.is_control()).collect();
-        let term = term.trim();
-        if term.is_empty() {
+        // Not a term but a pasted text. Tokenizing it could take seconds.
+        if term.chars().count() > MAX_TERM_TOKENS {
             continue;
         }
-        let candidate = if text.is_empty() {
-            term.to_string()
+        let term_tokens = if used == 0 {
+            tokenize(term)?
         } else {
-            format!("{text}{separator}{term}")
+            tokenize(&format!("{separator}{term}"))?
         };
-        let candidate_tokens = tokenize(&candidate)?;
-        if candidate_tokens.len() > MAX_TERM_TOKENS {
+        if tokens.len() + term_tokens.len() > MAX_TERM_TOKENS {
             continue;
         }
-        text = candidate;
-        tokens = candidate_tokens;
+        tokens.extend(term_tokens);
         used += 1;
     }
     Ok((used, tokens))
@@ -181,7 +190,7 @@ impl WhisperStt {
 
     /// Give Whisper these terms before every audio window, as many as fit (ADR-0059).
     pub fn with_terms(mut self, terms: &[String]) -> Self {
-        self.terms = terms.to_vec();
+        self.terms = clean_terms(terms);
         self
     }
 }
@@ -990,9 +999,10 @@ mod tests {
             pick(&terms(&["Mojiroku", "Tauri"]), "en"),
             joined(2, "Mojiroku, Tauri")
         );
+        // Blank entries are not terms, so the log line does not count them.
         assert_eq!(
-            pick(&terms(&["a\0b\n", " ", "\tc"]), "en"),
-            joined(2, "ab, c")
+            clean_terms(&terms(&["a\0b\n", " ", "\tc", ""])),
+            ["ab", "c"]
         );
 
         // 100 + 2 + 100 = 202 tokens fit. The third term would make 234, so it is left out
@@ -1008,6 +1018,13 @@ mod tests {
             joined(1, "ok")
         );
         assert_eq!(pick(&[], "ja"), joined(0, ""));
+
+        // A pasted text is left out before the slow tokenizer sees it.
+        let pasted = terms(&[&"x".repeat(224)]);
+        let result = select_term_tokens(&pasted, "en", |_| -> Result<Vec<char>> {
+            panic!("tokenized a pasted text")
+        });
+        assert_eq!(result.unwrap(), (0, vec![]));
     }
 
     #[test]
