@@ -26,6 +26,13 @@ describe("splitTodoSection", () => {
     expect(splitTodoSection("# やること\n1. Send\n\n・Book\n  - Ask Sam")?.plain).toBe(true);
   });
 
+  it("keeps the minutes as Markdown when a later heading is also a to-do heading", () => {
+    const ja = "# やること\n- A\n# 話の流れ\n- 00:00 x\n# やること\n- B";
+    expect(splitTodoSection(ja)?.plain).toBe(false);
+    const en = "# やること\n- A\n# 話の流れ\n- 00:00 x\n## To-dos\n- B";
+    expect(splitTodoSection(en)?.plain).toBe(false);
+  });
+
   it("leaves minutes without a to-do heading alone", () => {
     expect(splitTodoSection("# 議題\n- 進捗\n\n# 決定事項\n- 出す")).toBeNull();
   });
