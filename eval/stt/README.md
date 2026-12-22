@@ -20,7 +20,7 @@ Related: [#76](https://github.com/daichi-hotta/mojiroku/issues/76),
 the Japanese `ja_jp` and English `en_us` **test** archives and their existing
 transcripts from revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`.
 Archive and TSV SHA-256 hashes are pinned in `download.py`. Each file is tried up
-to 5 times on HTTP 429/5xx, timeouts and dropped connections, waiting `Retry-After`
+to 5 times on HTTP 429, 500, 502, 503 or 504, timeouts and dropped connections, waiting `Retry-After`
 seconds or 5, 10, 20, 40 s (at most 60 s); a 404 or checksum mismatch fails at once.
 
 The first download is about 739 MB; extracted samples need additional disk space.

@@ -8,6 +8,7 @@ import io
 import json
 from pathlib import Path
 import shutil
+import ssl
 import tarfile
 import time
 import urllib.error
@@ -69,8 +70,9 @@ def download(url: str, path: Path, expected: str | None = None, *,
                 raise
             error.close()
             wait, reason = retry_wait(attempt, error.headers), f"HTTP {error.code}"
+        # A TLS failure while reading the body (ssl.SSLError) is a dropped connection too.
         except (urllib.error.URLError, TimeoutError, ConnectionError,
-                http.client.IncompleteRead) as error:
+                http.client.IncompleteRead, ssl.SSLError) as error:
             if attempt == ATTEMPTS:
                 raise
             wait, reason = retry_wait(attempt, None), repr(error)

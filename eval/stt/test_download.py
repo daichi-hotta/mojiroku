@@ -3,6 +3,7 @@ import hashlib
 import http.client
 import io
 from pathlib import Path
+import ssl
 import tempfile
 import unittest
 import urllib.error
@@ -24,6 +25,11 @@ def http_error(code: int, retry_after: str | None = None) -> urllib.error.HTTPEr
 class DroppedStream(io.BytesIO):
     def read(self, *args):
         raise http.client.IncompleteRead(b"partial")
+
+
+class TlsFailedStream(io.BytesIO):
+    def read(self, *args):
+        raise ssl.SSLError("DECRYPTION_FAILED_OR_BAD_RECORD_MAC")
 
 
 class ClosedEarlyStream(io.BytesIO):
@@ -104,6 +110,12 @@ class DownloadRetryTests(unittest.TestCase):
 
     def test_retries_a_body_shorter_than_its_content_length(self):
         opener = FakeOpener(ClosedEarlyStream(), io.BytesIO(BODY))
+        self.run_download(opener)
+        self.assertEqual(self.path.read_bytes(), BODY)
+        self.assertEqual(self.waits, [5])
+
+    def test_retries_a_tls_error_while_reading_the_body(self):
+        opener = FakeOpener(TlsFailedStream(), io.BytesIO(BODY))
         self.run_download(opener)
         self.assertEqual(self.path.read_bytes(), BODY)
         self.assertEqual(self.waits, [5])
