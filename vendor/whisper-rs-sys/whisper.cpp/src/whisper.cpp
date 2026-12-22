@@ -5936,7 +5936,7 @@ struct whisper_full_params whisper_full_default_params(enum whisper_sampling_str
         /* suppress_regex    =*/ nullptr,
 
         /*.initial_prompt       =*/ nullptr,
-        /*.carry_initial_prompt =*/ false,
+        /*.carry_initial_prompt =*/ true, // mojiroku: whisper-rs 0.16 has no setter (ADR-0059)
         /*.prompt_tokens        =*/ nullptr,
         /*.prompt_n_tokens      =*/ 0,
 

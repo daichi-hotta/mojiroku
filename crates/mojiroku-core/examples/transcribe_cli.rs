@@ -54,6 +54,7 @@ fn main() {
             language: language.as_deref(),
             model,
             decoding,
+            ..Default::default()
         },
         Some(&on_progress),
     )
