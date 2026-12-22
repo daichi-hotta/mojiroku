@@ -447,7 +447,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
       </SettingsCard>
 
       <ModelStorage downloads={downloads} />
-      <SummaryTemplates />
+      <SummaryTemplates visible={visible} />
     </section>
   );
 }
