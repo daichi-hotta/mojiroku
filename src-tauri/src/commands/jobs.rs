@@ -341,12 +341,5 @@ pub(crate) fn cancel_job(
     queue: State<'_, crate::jobs::JobQueue>,
     job_id: String,
 ) -> Result<bool, String> {
-    if store.cancel_job(&job_id).map_err(|e| e.to_string())? {
-        return Ok(true);
-    }
-    if queue.request_cancel(&job_id) {
-        return Ok(true);
-    }
-    // A translation that gave way between the two checks is `pending` again (Issue #383).
-    store.cancel_job(&job_id).map_err(|e| e.to_string())
+    queue.cancel(&store, &job_id).map_err(|e| e.to_string())
 }

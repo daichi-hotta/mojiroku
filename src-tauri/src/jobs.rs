@@ -48,14 +48,17 @@ impl JobQueue {
         self.notify.notify_one();
     }
 
-    /// 実行中のジョブなら中断を求めて true。別のジョブ・実行中でなければ false。
-    pub fn request_cancel(&self, job_id: &str) -> bool {
-        match self.running.lock().unwrap().as_ref() {
+    /// Stops a job: sets the flag if it runs, otherwise cancels it while `pending` (Issue #388).
+    /// Both checks hold the lock under which the worker starts a job or lets a translation give
+    /// way, so neither can slip between them. True when the Stop was accepted.
+    pub fn cancel(&self, store: &SqliteStore, job_id: &str) -> mojiroku_core::Result<bool> {
+        let running = self.running.lock().unwrap();
+        match running.as_ref() {
             Some((id, flag)) if id == job_id => {
                 flag.store(true, Ordering::Relaxed);
-                true
+                Ok(true)
             }
-            _ => false,
+            _ => store.cancel_job(job_id),
         }
     }
 }
@@ -688,8 +691,69 @@ fn find_primary_audio(rec_dir: &Path, id: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_transcribe_plan, TranscribePlan};
+    use super::{resolve_transcribe_plan, JobQueue, TranscribePlan};
+    use mojiroku_core::store::{JobParams, SqliteStore};
     use mojiroku_core::SourceType;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    fn store_with_job(job_id: &str) -> SqliteStore {
+        let store = SqliteStore::open_in_memory().unwrap();
+        let rec = mojiroku_core::schemas::Recording {
+            id: "r".into(),
+            source_type: SourceType::File,
+            title: None,
+            duration_ms: 0,
+            sample_rate: 16000,
+            created_at: "2026-12-22T00:00:00Z".into(),
+        };
+        store.insert_recording_only(&rec).unwrap();
+        let params = JobParams {
+            diarize: false,
+            stt_lang: None,
+            transcription_model: String::new(),
+            lang: "en".into(),
+            auto_name: false,
+            terms: Vec::new(),
+        };
+        store
+            .enqueue_job(job_id, "r", "transcribe", &params)
+            .unwrap();
+        store
+    }
+
+    #[test]
+    fn stop_cancels_a_waiting_job_in_the_store() {
+        let store = store_with_job("j");
+        let queue = JobQueue::new();
+        assert!(queue.cancel(&store, "j").unwrap());
+        // The worker can no longer start it.
+        assert!(!store.set_job_running("j").unwrap());
+    }
+
+    #[test]
+    fn stop_sets_the_flag_of_the_running_job() {
+        let store = store_with_job("j");
+        let queue = JobQueue::new();
+        assert!(store.set_job_running("j").unwrap());
+        let flag = Arc::new(AtomicBool::new(false));
+        *queue.running.lock().unwrap() = Some(("j".into(), Arc::clone(&flag)));
+        assert!(queue.cancel(&store, "j").unwrap());
+        assert!(flag.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn stop_refuses_an_ended_or_unknown_job() {
+        let store = store_with_job("j");
+        let queue = JobQueue::new();
+        assert!(store.set_job_running("j").unwrap());
+        store.set_job_done("j").unwrap();
+        let other = Arc::new(AtomicBool::new(false));
+        *queue.running.lock().unwrap() = Some(("other".into(), Arc::clone(&other)));
+        assert!(!queue.cancel(&store, "j").unwrap());
+        assert!(!queue.cancel(&store, "missing").unwrap());
+        assert!(!other.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn a_recording_without_the_mic_diarizes_its_system_track() {
