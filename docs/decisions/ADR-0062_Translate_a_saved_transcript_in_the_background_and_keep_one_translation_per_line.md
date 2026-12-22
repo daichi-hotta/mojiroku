@@ -2,6 +2,8 @@
 
 - Date: 2026-12-23
 - Status: Accepted
+- Amends: [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md),
+  [ADR-0046](ADR-0046_Cancel_running_jobs_cooperatively.md)
 - Related: [#40](https://github.com/daichi-hotta/mojiroku/issues/40),
   [ADR-0037](ADR-0037_Optional_local_live_translation.md),
   [ADR-0038](ADR-0038_Background_model_downloads_and_saved_live_translations.md)
@@ -45,12 +47,14 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
   returns a translation only when no job of another kind waits. A running translation stops within a
   second and goes back into the queue when one of these happens:
   - A job of another kind arrives.
-  - Anything waits for the permit for heavy work, such as a summary or a title. A counter around
-    `acquire_heavy_job` shows this, because the semaphore does not.
+  - Anything waits for the permit for heavy work, such as a summary or a title. The semaphore does
+    not show its waiters, so `acquire_heavy_job_for`, which all of them use, counts them. The count
+    also goes down when a waiter gives up.
   - A meeting begins. Live captions skip their turn while the permit is taken.
 - **It does not start while a meeting is being recorded.** The worker checks this, not the store. It
   looks again every few seconds, because a discarded meeting puts no job into the queue that would
-  wake it.
+  wake it. All these reasons are checked once more after the job has the permit and before the
+  sidecar starts, because a meeting can begin while the job waits.
 - Two translations run one after the other and do not give way to each other. Deleting the recording
   ends its translation.
 - The job does not mark the recording as "in progress", like a title job. The kind is left out of
