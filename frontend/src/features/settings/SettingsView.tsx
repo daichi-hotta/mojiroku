@@ -26,6 +26,7 @@ import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/component
 import { ChevronDownIcon } from "@/components/icons";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
 import { SummaryTemplates } from "./components/SummaryTemplates";
+import { Terms } from "./components/Terms";
 
 // プロバイダ別の既定モデル/キー形式（プレースホルダ表示用。実値は編集可能）。
 // Rust 側 settings.rs の *_DEFAULT_MODEL と揃える（claude-3-5-sonnet は提供終了済み）。
@@ -316,6 +317,7 @@ function ModelsSection() {
           </div>
         )}
       </SettingsCard>
+      <Terms />
 
       <GroupLabel>{t.settings.models.minutesGroup}</GroupLabel>
       <SettingsCard>

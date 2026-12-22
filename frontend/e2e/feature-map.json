@@ -2211,6 +2211,61 @@
       ]
     },
     {
+      "id": "settings.term-add",
+      "screen": "settings-models",
+      "action": "Add a term for transcription with Enter; a repeat is not added",
+      "steps": [
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "expect": ["role=textbox[name=\"Edit Tauri\"]", "text=A change applies to transcriptions started after it."]
+    },
+    {
+      "id": "settings.term-edit",
+      "screen": "settings-models",
+      "action": "Edit a term for transcription",
+      "steps": [{ "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku", "press": "Enter" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["MojiRoku"] } } },
+      "expect": ["role=textbox[name=\"Edit MojiRoku\"]"]
+    },
+    {
+      "id": "settings.term-remove",
+      "screen": "settings-models",
+      "action": "Remove a term for transcription",
+      "steps": [{ "click": "role=button[name=\"Delete Mojiroku\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "absent": ["role=textbox[name=\"Edit Mojiroku\"]"]
+    },
+    {
+      "id": "settings.term-long-note",
+      "screen": "settings-models",
+      "action": "A note says that terms near the end of a long list may not be used",
+      "steps": [
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term one with a long and rather unusual name here", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term two with a long and rather unusual name here", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term three with a long and rather unusual name", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term four with a long and rather unusual name", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term five with a long and rather unusual name", "press": "Enter" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["text=The list is long, so terms near the end may not be used"]
+    },
+    {
+      "id": "settings.term-save-failed",
+      "screen": "settings-models",
+      "action": "A failed term save shows the error and the saved list comes back",
+      "steps": [
+        { "fill": "role=textbox[name=\"New term\"]", "value": "A term that is much too long to be saved as one term", "press": "Enter" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["role=alert >> text=Use up to 100 terms, each up to 50 characters", "role=textbox[name=\"Edit Mojiroku\"]"],
+      "absent": ["role=textbox[name=\"Edit A term that is much too long to be saved as one term\"]"]
+    },
+    {
       "id": "settings.template-add",
       "screen": "settings-models",
       "action": "Add a summary template",

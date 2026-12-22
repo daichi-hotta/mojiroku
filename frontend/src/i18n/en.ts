@@ -605,6 +605,15 @@ const en: Dict = {
         confirmTitle: (name: string) => `Delete “${name}”?`,
         confirmBody: "Summaries already made with this template stay.",
       },
+      terms: {
+        group: "Terms",
+        note: "Names and words that transcription should write correctly. The list stays on this Mac.",
+        applies: "A change applies to transcriptions started after it.",
+        long: "The list is long, so terms near the end may not be used",
+        newTerm: "New term",
+        add: "Add",
+        edit: (term: string) => `Edit ${term}`,
+      },
     },
     engine: {
       local: { title: "Make on this Mac" },

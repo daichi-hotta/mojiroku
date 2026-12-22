@@ -102,6 +102,7 @@ function seed() {
     local_summary_model: "",
     transcription_model: "",
     auto_name_speakers: true,
+    dictionary: ["Mojiroku"],
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
@@ -491,6 +492,9 @@ export function createHandlers(): Record<string, Handler> {
     // Settings and secrets
     get_settings: () => ({ ...db.settings }),
     set_settings: (a) => {
+      // Rust's limits on the terms (settings::clean_dictionary).
+      const terms = (a.settings as Settings).dictionary ?? [];
+      if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50)) throw "error.settings.dictionary_too_long";
       db.settings = { ...(a.settings as Settings) };
       return null;
     },
