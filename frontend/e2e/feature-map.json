@@ -56,6 +56,22 @@
       ]
     },
     {
+      "id": "home-denied",
+      "view": "home",
+      "url": "/?denied=1",
+      "open": []
+    },
+    {
+      "id": "history-lecture",
+      "view": "history",
+      "url": "/?lecture=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        }
+      ]
+    },
+    {
       "id": "recording",
       "view": "recording",
       "open": [
@@ -339,6 +355,72 @@
       ],
       "expect": [
         "role=heading[name=\"Recording meeting\"]"
+      ]
+    },
+    {
+      "id": "home.start-meeting-without-mic",
+      "screen": "home",
+      "action": "Start an online meeting with Leave my voice out on, and see that the microphone is not recorded",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Leave my voice out\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ],
+      "commands": [
+        "start_meeting_recording"
+      ],
+      "args": {
+        "start_meeting_recording": {
+          "withoutMic": true
+        }
+      },
+      "expect": [
+        "role=heading[name=\"Recording meeting\"]",
+        "text=Microphone is not recorded"
+      ]
+    },
+    {
+      "id": "meeting.permission-keeps-without-mic",
+      "screen": "home-denied",
+      "action": "Leave my voice out survives the permission steps on the meeting screen",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Leave my voice out\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        },
+        {
+          "emit": "e2e://grant",
+          "payload": null
+        },
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        }
+      ],
+      "commands": [
+        "start_meeting_recording"
+      ],
+      "args": {
+        "start_meeting_recording": {
+          "withoutMic": true
+        }
+      },
+      "expect": [
+        "text=Microphone is not recorded"
+      ]
+    },
+    {
+      "id": "history.kind-mac-audio",
+      "screen": "history-lecture",
+      "action": "A meeting recorded without the microphone shows the Mac audio kind",
+      "steps": [],
+      "commands": [],
+      "expect": [
+        "main >> role=img[name=\"Mac audio\"]"
       ]
     },
     {

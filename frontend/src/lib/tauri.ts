@@ -408,9 +408,10 @@ export const checkSystemAudioPermission = () =>
 
 /**
  * 会議モード: 会議録音開始（マイク＝自分 ＋ システム音声＝相手 を同時にキャプチャ）。
- * システム音声の許可が無ければ誘導エラーを返す。
+ * システム音声の許可が無ければ誘導エラーを返す。withoutMic ならマイクは開かず、システム音声だけ録る（#349）。
  */
-export const startMeetingRecording = () => invoke<void>("start_meeting_recording");
+export const startMeetingRecording = (withoutMic = false) =>
+  invoke<void>("start_meeting_recording", { withoutMic });
 
 /** 会議モード: 会議録音を破棄停止（文字起こし/保存しない）。会議画面からの離脱時の解放用。 */
 export const cancelMeetingRecording = () => invoke<void>("cancel_meeting_recording");

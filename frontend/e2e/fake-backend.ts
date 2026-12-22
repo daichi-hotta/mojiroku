@@ -82,7 +82,8 @@ function seed() {
     },
     {
       // ?draft: a meeting whose final transcript is missing (its live captions are shown instead).
-      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : "file", 3 * DAY, 48),
+      // ?lecture: a meeting recorded without the microphone (#349).
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
@@ -189,7 +190,7 @@ const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -281,10 +282,20 @@ export function createHandlers(): Record<string, Handler> {
       urlFlag("slowstop")
         ? new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))))
         : newJob("rec-new"),
-    recording_levels: () => ({ mic: 0.2, system: null }),
+    // A meeting without the microphone (#349) has no mic level, as in Rust.
+    recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
-    check_system_audio_permission: () => !new URLSearchParams(location.search).has("denied"),
-    start_meeting_recording: () => null,
+    // The test grants it later by emitting `e2e://grant`.
+    check_system_audio_permission: () => {
+      if (!urlFlag("denied") || db.granted) return true;
+      if (!db.grantListened) void listen("e2e://grant", () => void (db.granted = true));
+      db.grantListened = true;
+      return false;
+    },
+    start_meeting_recording: (a) => {
+      db.withoutMic = a.withoutMic === true;
+      return null;
+    },
     cancel_meeting_recording: () => null,
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.

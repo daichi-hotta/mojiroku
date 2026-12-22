@@ -12,7 +12,7 @@ import {
   type Speaker,
 } from "@/lib/types";
 import { MOCK_PREVIEW } from "@/lib/mockData";
-import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, VideoIcon } from "./icons";
+import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, SpeakerIcon, VideoIcon } from "./icons";
 import { Button, IconButton, Spinner } from "./ui";
 
 // ── 入力音量メーター（#113） ─────────────────────────────────────────────
@@ -65,7 +65,7 @@ export function LevelMeter({
 export function SourceIcon({ type, size = 14 }: { type: SourceType; size?: number }) {
   const { t } = useI18n();
   const label = t.format.sourceKind[type];
-  const Icon = type === "live" ? VideoIcon : type === "mic" ? MicIcon : FileAudioIcon;
+  const Icon = type === "live" ? VideoIcon : type === "system" ? SpeakerIcon : type === "mic" ? MicIcon : FileAudioIcon;
   return (
     <span role="img" aria-label={label} title={label} className="inline-flex shrink-0 text-muted">
       <Icon size={size} />

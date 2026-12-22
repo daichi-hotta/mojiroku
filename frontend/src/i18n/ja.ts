@@ -78,6 +78,10 @@ const ja = {
       title: "音声だけ保存（後から文字起こし）",
       desc: "停止/取り込み時は文字起こしせず音声だけ保存します。後で詳細画面の「文字起こしを実行」から処理できます。",
     },
+    withoutMic: {
+      title: "自分の声は録音しない",
+      desc: "オンライン会議を Mac の音だけで録音します（マイクは使いません）。講義やウェビナー向けです。",
+    },
     micBusy: "録音中です。停止してからお試しください",
     meetingBusy: "会議を記録中です。停止してからお試しください",
     unsupportedFile: "対応していないファイル形式です",
@@ -216,6 +220,8 @@ const ja = {
       systemLevel: "相手の音（システム音声）",
       micLevel: "自分の声（マイク）",
       silentWarning: "しばらく音を拾えていません。マイクのミュートや、会議アプリの音声出力先を確認してください。録音は続いています。",
+      micOff: "マイクは録音していません",
+      silentWarningNoMic: "しばらく音を拾えていません。会議アプリの音声出力先を確認してください。録音は続いています。",
       transcriptLabel: "ライブ文字起こし",
       empty: "話し始めると、ここに文字が出ます",
       draftFooter: "ライブ表示は下書きです。保存すると話者つきで作り直します。",
@@ -682,7 +688,7 @@ const ja = {
     listSeparator: "、",
     /** タイトル未設定の録音の表示名（#105）。種類と日時で見分けられるようにする。 */
     untitledTitle: (kind: string, when: string) => `${kind}（${when}）`,
-    sourceKind: { file: "音声ファイル", mic: "マイク録音", live: "会議" } as Record<"file" | "mic" | "live", string>,
+    sourceKind: { file: "音声ファイル", mic: "マイク録音", live: "会議", system: "Mac の音声" } as Record<"file" | "mic" | "live" | "system", string>,
   },
 
   // ⚠️ エクスポート/印刷/AI プロンプトの**出力**文言（アプリ UI ラベルとは別物）。

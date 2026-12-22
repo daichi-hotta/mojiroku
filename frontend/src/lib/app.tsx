@@ -52,6 +52,8 @@ export interface MeetingState {
   title: string | null;
   /** 停止時に文字起こしせず音声だけ保存するか（会議画面の … メニュー・#224）。既定 false。 */
   recordOnly?: boolean;
+  /** マイクを開かずシステム音声だけ録っているか（ホームの「自分の声は録音しない」・#349）。 */
+  withoutMic?: boolean;
 }
 
 /**
@@ -101,9 +103,10 @@ export interface AppApi {
   meetingLanguage: TranslationTarget | null;
   /** 許可確認 → システム音声＋マイクのキャプチャ開始。画面遷移はしない。 */
   /** title を渡すとその名前で保存する（未指定なら既定の「会議」）。 */
-  startMeeting: (title?: string | null) => Promise<MeetingStartResult>;
-  /** 許可が無くて始められなかった会議の題名（許可の画面から始めるとき用）。始まるか会議画面を離れると消える。 */
-  peekDeniedMeetingTitle: () => string | null;
+  /** withoutMic ならマイクを録らない（ホームのスイッチだけが渡す）。 */
+  startMeeting: (title?: string | null, withoutMic?: boolean) => Promise<MeetingStartResult>;
+  /** 許可が無くて始められなかった会議の題名とマイクの有無（許可の画面から始めるとき用）。始まるか会議画面を離れると消える。 */
+  peekDeniedMeeting: () => { title: string | null; withoutMic: boolean };
   /** 会議の開始処理中（許可確認〜録音開始）。この間はほかの録音を始めさせない。 */
   meetingStarting: boolean;
   /** 停止 → 文字起こし保存 → 詳細へ遷移。 */
