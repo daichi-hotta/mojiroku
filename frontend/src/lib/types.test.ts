@@ -12,6 +12,7 @@ import {
   formatDurationHuman,
   formatEventTime,
   formatTimestamp,
+  isMeetingSource,
   normalizeSegmentText,
   speakerIndex,
   speakerLabelFromId,
@@ -130,6 +131,15 @@ describe("speaker helpers", () => {
   });
 });
 
+describe("isMeetingSource (#349)", () => {
+  it("treats a meeting without the microphone as a meeting", () => {
+    expect(isMeetingSource("live")).toBe(true);
+    expect(isMeetingSource("system")).toBe(true);
+    expect(isMeetingSource("mic")).toBe(false);
+    expect(isMeetingSource("file")).toBe(false);
+  });
+});
+
 describe("recordingTitle / formatDateTime (#105)", () => {
   const base = { id: "r", sample_rate: 16000, duration_ms: 1000, created_at: "2026-09-21T01:00:00Z" };
   it("keeps a real title", () => {
@@ -146,6 +156,10 @@ describe("recordingTitle / formatDateTime (#105)", () => {
     for (const title of ["録音", "Recording", "会議", "Meeting"]) {
       expect(recordingTitle({ ...base, source_type: "mic", title }, "ja").startsWith("マイク録音（")).toBe(true);
     }
+  });
+  it("names a meeting recorded without the microphone as Mac audio (#349)", () => {
+    expect(recordingTitle({ ...base, source_type: "system", title: "Mac の音声" }, "ja").startsWith("Mac の音声（")).toBe(true);
+    expect(recordingTitle({ ...base, source_type: "system", title: "Mac audio" }, "en").startsWith("Mac audio (")).toBe(true);
   });
     it("shows dates without seconds", () => {
     const s = formatDateTime("2026-09-23T02:03:45Z", "ja");

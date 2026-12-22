@@ -38,6 +38,7 @@ import { dicts, translateError, useI18n } from "@/i18n";
 import {
   formatClockTime,
   formatDateWeekday,
+  isMeetingSource,
   formatDurationHuman,
   recordingTitle,
   segmentAt,
@@ -731,7 +732,7 @@ export function DetailView({ id }: { id: string }) {
   }, [id, navigate, reconcileActiveJob]);
 
   // 会議だけ、保存したライブ文字起こし・翻訳を読む（無くても本体表示は止めない・best-effort）。
-  const isLive = detail?.recording.id === id && detail.recording.source_type === "live";
+  const isLive = detail?.recording.id === id && isMeetingSource(detail.recording.source_type);
   useEffect(() => {
     setLiveRows(null);
     setTranslationRows(null);
@@ -1051,11 +1052,11 @@ export function DetailView({ id }: { id: string }) {
   // 後付けアクションの可否（ADR-0024）。処理中は隠す。会議は録音時に話者付与済み＝diarize 不可。
   const canTranscribe = !processing && !hasTranscript;
   const canDiarize =
-    !processing && hasTranscript && speakers.length === 0 && rec.source_type !== "live";
+    !processing && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
   // Existing speakers can be re-analysed, including meetings (remote track only; Issue #102).
   // A meeting with no speaker rows (its earlier run found no remote turns) can also retry.
   const canRediarize =
-    !processing && hasTranscript && (speakers.length > 0 || rec.source_type === "live");
+    !processing && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
   const queued = !!job && (job.status === "pending" || job.stage === "queued");
   const jobKind = job?.kind === "diarize" ? "diarize" : "transcribe";
   const pct = jobProgress.total

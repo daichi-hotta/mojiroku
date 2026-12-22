@@ -139,7 +139,11 @@ export interface Progress {
   recording_id?: string;
 }
 
-export type SourceType = "file" | "mic" | "live";
+// "system": an online meeting recorded without the microphone (Mac audio only, #349).
+export type SourceType = "file" | "mic" | "live" | "system";
+
+/** Recorded as a meeting (live captions, re-detecting speakers). "system" is one without the mic. */
+export const isMeetingSource = (t: SourceType) => t === "live" || t === "system";
 
 /** 録音/セッション（履歴のルート）。Rust 側 schemas::Recording に対応。 */
 export interface Recording {
@@ -536,7 +540,7 @@ export function formatDateTime(iso: string, lang: Lang): string {
  */
 // バックエンドがタイトル未指定のマイク録音・会議に付ける既定名（commands/recording.rs）。
 // 名前として意味を持たないので、未設定と同じく種類と日時で表示する（#105 レビュー）。
-const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting"]);
+const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio"]);
 
 export function recordingTitle(rec: Recording, lang: Lang): string {
   const title = rec.title?.trim();

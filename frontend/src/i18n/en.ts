@@ -76,6 +76,10 @@ const en: Dict = {
       title: "Save audio only (transcribe later)",
       desc: "Saves just the audio without transcribing on stop/import. You can process it later from the detail view's “Transcribe” action.",
     },
+    withoutMic: {
+      title: "Leave my voice out",
+      desc: "Records an online meeting with only the sound of the Mac (no microphone). For lectures and webinars.",
+    },
     micBusy: "A recording is in progress. Stop it first, then try again",
     meetingBusy: "A meeting is being recorded. Stop it first, then try again",
     unsupportedFile: "Unsupported file type",
@@ -213,6 +217,8 @@ const en: Dict = {
       systemLevel: "Others (system audio)",
       micLevel: "You (microphone)",
       silentWarning: "No sound for a while. Check that the microphone is not muted and where the meeting app sends its audio. Recording continues.",
+      micOff: "Microphone is not recorded",
+      silentWarningNoMic: "No sound for a while. Check where the meeting app sends its audio. Recording continues.",
       transcriptLabel: "Live transcript",
       empty: "Text appears here once people start talking",
       draftFooter: "The live view is a draft. Saving rebuilds it with speakers.",
@@ -675,7 +681,7 @@ const en: Dict = {
     weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     listSeparator: ", ",
     untitledTitle: (kind: string, when: string) => `${kind} (${when})`,
-    sourceKind: { file: "Audio file", mic: "Mic recording", live: "Meeting" } as Record<"file" | "mic" | "live", string>,
+    sourceKind: { file: "Audio file", mic: "Mic recording", live: "Meeting", system: "Mac audio" } as Record<"file" | "mic" | "live" | "system", string>,
   },
 
   // ⚠️ Output strings for export/print/AI prompts (distinct from in-app UI labels).
