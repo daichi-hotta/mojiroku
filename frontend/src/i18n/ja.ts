@@ -344,6 +344,24 @@ const ja = {
   detail: {
     loadFailed: "録音を表示できませんでした",
     backToHistory: "履歴に戻る",
+    // 保存した文字起こしの翻訳（ADR-0062）。
+    transcriptTranslation: {
+      menu: "翻訳",
+      intoJapanese: "日本語へ",
+      intoEnglish: "英語へ",
+      original: "原文だけ",
+      unavailable: "この Mac では翻訳を使えません（メモリ 16GB 以上が必要）。",
+      modelMissing: (size: string) => `翻訳にはモデル（${size}）のダウンロードが必要です。`,
+      download: "ダウンロード",
+      downloading: "翻訳モデルをダウンロードしています…",
+      waiting: "ほかの処理が終わるのを待っています…",
+      running: (done: number, total: number | null) => `翻訳しています… ${done}${total === null ? "" : ` / ${total}`} 行`,
+      stop: "停止",
+      incomplete: (missing: number) => `${missing} 行に翻訳がありません。`,
+      translateRest: "残りを翻訳",
+      alreadyJapanese: "この文字起こしは、もう日本語です。",
+      alreadyEnglish: "この文字起こしは、もう英語です。",
+    },
     // 詳細画面の新しい形（右の列なし・議事録／文字起こしタブ・下の再生バー）。
     page: {
       tabs: { minutes: "議事録", transcript: "文字起こし", translations: "翻訳" },
