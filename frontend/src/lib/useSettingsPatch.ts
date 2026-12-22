@@ -17,13 +17,14 @@ export function useSettingsPatch(
 ) {
   const { toast } = useApp();
   const { t } = useI18n();
-  return (p: Partial<Settings>) => {
+  return (p: Partial<Settings>, onSaved?: () => void) => {
     if (!cfg) return;
     setCfg({ ...cfg, ...p });
     void (async () => {
       try {
         const cur = await getSettings();
         await setSettings({ ...cur, ...p });
+        onSaved?.();
       } catch (e) {
         toast(t.settings.saveFailed(translateError(e, t)), "error");
       }

@@ -11,6 +11,7 @@ import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
 import { byokKeyName, effectiveTranscribeLanguage, type Settings } from "@/lib/types";
 import {
   deleteSecret,
+  getMeetingLanguage,
   getSettings,
   hasSecret,
   setSecret,
@@ -130,6 +131,7 @@ function useSettings() {
 function GeneralSection() {
   const { t, lang, setLang } = useI18n();
   const { cfg, patch } = useSettings();
+  const { applyMeetingLanguage } = useApp();
   const [diarize, setDiarize] = useState(getDiarizePref);
   const [appVersion, setAppVersion] = useState("");
   useEffect(() => {
@@ -155,7 +157,14 @@ function GeneralSection() {
           // Unset follows the saved app language, or "ja" while that is unset, as Rust does
           // (ADR-0051). Not the OS locale.
           value={cfg ? effectiveTranscribeLanguage(cfg) : "ja"}
-          onChange={(v) => patch({ transcribe_language: v as Settings["transcribe_language"] })}
+          // Rust applies the saved language to a running meeting, so App follows it at once (#357).
+          onChange={(v) =>
+            patch({ transcribe_language: v as Settings["transcribe_language"] }, () => {
+              getMeetingLanguage()
+                .then((l) => l && applyMeetingLanguage(l))
+                .catch(() => {});
+            })
+          }
           options={[
             { value: "ja", label: t.settings.language.names.ja },
             { value: "en", label: t.settings.language.names.en },
