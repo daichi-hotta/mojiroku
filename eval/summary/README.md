@@ -29,5 +29,5 @@ The output lists each unsupported item with its summary line, plus `checked` and
 - Reworded false claims, wrong owners named with kanji, wrong decisions, wrong polarity.
 - Numbers written as English words ("three"), or a right number attached to the wrong thing.
 - Kanji names (田中) and lowercase names; kanji words with numerals (千葉) count as numbers.
-- A capitalised word the transcript only has in another form ("Finish" vs "finishes") is
-  reported, so a faithful summary can still have findings.
+- Any capitalised word or katakana loanword the transcript lacks (Agreed, ミーティング, or
+  "Finish" vs "finishes") is reported as a name, so a faithful summary can still have findings.

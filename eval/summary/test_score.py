@@ -49,6 +49,7 @@ class NumberTests(unittest.TestCase):
 
     def test_full_width_and_separators(self):
         self.assertEqual(score.numbers(score.normalise("１，２００円")), [("1200", "1200")])
+        self.assertEqual(score.score("12.50ドル、十.5倍、1万.5", "- 12.5ドル、十.5倍")["findings"], [])
 
 
 if __name__ == "__main__":

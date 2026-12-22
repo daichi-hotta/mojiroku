@@ -13,7 +13,7 @@ from decimal import Decimal
 DIGITS = {c: i for i, c in enumerate("〇一二三四五六七八九")}
 SMALL = {"十": 10, "百": 100, "千": 1000}
 LARGE = {"万": 10_000, "億": 100_000_000}
-NUMBER = re.compile(r"[0-9〇一二三四五六七八九十百千万億]+(?:\.[0-9]+[万億]?)?")
+NUMBER = re.compile(r"[0-9]+\.[0-9]+[万億]?|[0-9〇一二三四五六七八九十百千万億]+")
 KATAKANA = re.compile(r"[ァ-ヺー]{3,}")
 LATIN = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]+(?![A-Za-z])")
 LINE_TIME = re.compile(r"^\s*(\d{1,3}:\d{2})\s+")
@@ -33,7 +33,7 @@ def to_number(token):
     """`3万` / `三万` / `1.2万` -> "12000"; `0.4` stays as is. None for a bare 万 or 億."""
     if "." in token:
         v = Decimal(token.rstrip("万億")) * LARGE.get(token[-1], 1)
-        return str(int(v)) if v == int(v) else str(v)
+        return format(v.normalize(), "f")
     if not any(c.isdigit() or c in DIGITS or c in SMALL for c in token):
         return None
     total = section = num = 0
