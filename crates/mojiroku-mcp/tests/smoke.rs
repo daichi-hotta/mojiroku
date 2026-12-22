@@ -55,6 +55,9 @@ fn fixture_db(dir: &Path) -> PathBuf {
         segments: vec![
             segment(0, "来期の予算を確認します", "S1"),
             segment(1, "MVP の範囲は据え置きです", "S2"),
+            segment(2, "承知しました", "S2"),
+            // speakers に行の無い id。既定ラベルのまま出る。
+            segment(3, "次回は来週です", "S9"),
         ],
     };
     let speakers = [
@@ -65,7 +68,7 @@ fn fixture_db(dir: &Path) -> PathBuf {
         },
         Speaker {
             id: "S2".into(),
-            label: "S2".into(),
+            label: "鈴木さん（仮）".into(),
             display_name: None,
         },
     ];
@@ -182,14 +185,12 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     assert!(message.contains("not found"), "{missing}");
 }
 
-#[test]
-fn stdio_serves_tools() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = fixture_db(dir.path());
+/// stdio で起動して initialize まで済ませ、子プロセスと 1 リクエストずつ送る関数を返す。
+fn stdio_session(db: &Path) -> (ChildGuard, impl FnMut(&str, Value) -> Value) {
     let mut child = ChildGuard(
         Command::new(BIN)
             .arg("--db")
-            .arg(&db)
+            .arg(db)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -200,7 +201,7 @@ fn stdio_serves_tools() {
     let stdout = line_reader(child.0.stdout.take().unwrap());
 
     let mut next_id = 0;
-    let mut call = |method: &str, params: Value| -> Value {
+    let mut call = move |method: &str, params: Value| -> Value {
         if method.starts_with("notifications/") {
             writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "method": method })).unwrap();
             stdin.flush().unwrap();
@@ -232,7 +233,60 @@ fn stdio_serves_tools() {
         .as_str()
         .is_some_and(|s| s.contains("search_meetings")));
     call("notifications/initialized", Value::Null);
+    (child, call)
+}
+
+#[test]
+fn stdio_serves_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let (_child, mut call) = stdio_session(&db);
     exercise_tools(&mut call);
+}
+
+fn meeting_transcript(call: &mut impl FnMut(&str, Value) -> Value) -> String {
+    let meeting = tool_json(&call(
+        "tools/call",
+        json!({
+            "name": "get_meeting",
+            "arguments": { "recording_id": REC_ID, "include_transcript": true },
+        }),
+    ));
+    meeting["transcript"]
+        .as_str()
+        .expect("transcript")
+        .to_string()
+}
+
+/// 1 行の話者を訂正すると、MCP クライアントが読む文字起こしのその行だけが新しい話者の名前になる。
+/// 名前は表示名、無ければ保存ラベル。speakers に無い id は既定ラベル（Issue #291）。
+#[test]
+fn get_meeting_transcript_shows_corrected_speaker_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let (_child, mut call) = stdio_session(&db);
+
+    assert_eq!(
+        meeting_transcript(&mut call),
+        "田中: 来期の予算を確認します\n\
+         鈴木さん（仮）: MVP の範囲は据え置きです\n\
+         鈴木さん（仮）: 承知しました\n\
+         話者9: 次回は来週です\n"
+    );
+
+    let store = SqliteStore::open(&db).expect("open db");
+    let change = store
+        .set_segment_speaker(REC_ID, 1, Some("S1"))
+        .expect("move line");
+    assert!(change.changed);
+
+    assert_eq!(
+        meeting_transcript(&mut call),
+        "田中: 来期の予算を確認します\n\
+         田中: MVP の範囲は据え置きです\n\
+         鈴木さん（仮）: 承知しました\n\
+         話者9: 次回は来週です\n"
+    );
 }
 
 /// SSE 応答（`data: {...}` 行）か素の JSON 応答から、指定 id の JSON-RPC 応答を取り出す。

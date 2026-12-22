@@ -43,7 +43,7 @@ use rmcp::{
 use serde::Serialize;
 
 use mojiroku_core::store::SqliteStore;
-use mojiroku_core::summarize::transcript_to_text;
+use mojiroku_core::summarize::transcript_with_speaker_names;
 
 // ============================ ツール入力 ============================
 
@@ -337,12 +337,14 @@ impl MojirokuMcp {
                     .collect(),
             })
             .collect();
-        // 話者ラベルのフォールバック（生の "S1" → 「話者N」/ "Speaker N"）は、その録音の
-        // 文字起こし言語に合わせる（DB 内容の表示であり、アプリ設定には依存させない）。
+        // 各行は話者の表示名（無ければ保存ラベル）で始める（Issue #291）。speakers に無い id の
+        // フォールバック（生の "S1" → 「話者N」/ "Speaker N"）は、その録音の文字起こし言語に合わせる
+        // （DB 内容の表示であり、アプリ設定には依存させない）。
         let lang = mojiroku_core::lang::Lang::from_code(
             detail.transcript.language.as_deref().unwrap_or("ja"),
         );
-        let transcript = include_transcript.then(|| transcript_to_text(&detail.transcript, lang));
+        let transcript = include_transcript
+            .then(|| transcript_with_speaker_names(&detail.transcript, lang, &detail.speakers));
 
         to_json(&MeetingOut {
             recording_id: detail.recording.id.clone(),

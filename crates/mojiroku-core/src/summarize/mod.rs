@@ -14,7 +14,7 @@ pub use title::{
 
 use crate::error::Result;
 use crate::lang::{default_speaker_label, Lang};
-use crate::schemas::{Summary, SummaryTemplate, TemplateKind, Transcript};
+use crate::schemas::{Speaker, Summary, SummaryTemplate, TemplateKind, Transcript};
 
 /// 要約プロバイダの抽象。
 pub trait SummarizeProvider {
@@ -95,12 +95,39 @@ fn speaker_label(spk: &str, lang: Lang) -> String {
 
 /// 文字起こし → プロンプト本文（話者ラベルがあれば付与。Phase 2 で活きる）。
 pub fn transcript_to_text(transcript: &Transcript, lang: Lang) -> String {
-    render_transcript(transcript, lang, false)
+    render_transcript(transcript, lang, false, &[])
+}
+
+/// [`transcript_to_text`] with each line prefixed by its speaker's display name, or the saved
+/// label when there is none. An id missing from `speakers` keeps the default label. MCP clients
+/// read this (Issue #291); the summary prompt keeps using [`transcript_to_text`].
+pub fn transcript_with_speaker_names(
+    transcript: &Transcript,
+    lang: Lang,
+    speakers: &[Speaker],
+) -> String {
+    render_transcript(transcript, lang, false, speakers)
 }
 
 /// `with_times` puts each line's start time (`mm:ss`, [`format_clock`]) in front of it. Only the
 /// minutes use it: their 話の流れ items start with the time of the line where a topic begins.
-fn render_transcript(transcript: &Transcript, lang: Lang, with_times: bool) -> String {
+fn render_transcript(
+    transcript: &Transcript,
+    lang: Lang,
+    with_times: bool,
+    speakers: &[Speaker],
+) -> String {
+    let name_of = |spk: &str| {
+        speakers
+            .iter()
+            .find(|s| s.id == spk)
+            .and_then(|s| {
+                [s.display_name.as_deref().unwrap_or(""), s.label.as_str()]
+                    .into_iter()
+                    .find(|n| !n.trim().is_empty())
+            })
+            .map_or_else(|| speaker_label(spk, lang), str::to_string)
+    };
     let mut s = String::new();
     for seg in &transcript.segments {
         if with_times {
@@ -108,7 +135,7 @@ fn render_transcript(transcript: &Transcript, lang: Lang, with_times: bool) -> S
             s.push(' ');
         }
         match &seg.speaker_id {
-            Some(spk) => s.push_str(&format!("{}: {}\n", speaker_label(spk, lang), seg.text)),
+            Some(spk) => s.push_str(&format!("{}: {}\n", name_of(spk), seg.text)),
             None => {
                 s.push_str(&seg.text);
                 s.push('\n');
@@ -130,7 +157,7 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
         "{}\n\n{}\n{}{}",
         template.prompt,
         open,
-        render_transcript(transcript, lang, with_times),
+        render_transcript(transcript, lang, with_times, &[]),
         close
     )
 }

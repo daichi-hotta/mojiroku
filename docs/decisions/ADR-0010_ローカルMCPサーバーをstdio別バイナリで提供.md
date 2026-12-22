@@ -42,6 +42,9 @@ beta-1（録音→文字起こし→要約→履歴/検索）と Phase 2b（話�
   - `get_meeting(recording_id, include_transcript=false)` → **既定は要約＋メタ＋話者（表示名）**。
     逐語全文（実会議で 18,000 字超）は `include_transcript=true` の時だけ（`summarize::transcript_to_text`
     の話者ラベル付き整形を再利用）。
+    **Issue #291 以降は `summarize::transcript_with_speaker_names`** で、各行を話者の表示名（無ければ
+    保存ラベル `speakers.label`、`speakers` に行が無い id は既定ラベル）で始める。行ごとに直した話者を
+    クライアントが読めるようにするため。要約プロンプトは `transcript_to_text` のまま。
   - `list_recent_meetings(limit=20)` → 最近の会議メタ。
   - いずれも **裸の UUID でなく title/date/話者表示名**を含め、モデルが会議を引用できるようにする。
 
