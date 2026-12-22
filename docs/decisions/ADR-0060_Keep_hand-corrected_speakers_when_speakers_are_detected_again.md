@@ -25,7 +25,7 @@ question is which new speaker is the person the user chose.
   |---|---|---|
   | 1 | Both are `self` | |
   | 2 | They have the same display name | When several people share it, the closest voice among them decides, or else the first |
-  | 3 | The new speaker got most of the old one's lines, and no other old speaker gave it more | The new one has no name |
+  | 3 | The new speaker got most of the old one's lines, and most of its lines came from the old one | The new one has no name. A tie does not count |
   | 4 | Their voiceprints are the closest pair among the people whom rules 1 to 3 did not match, with a cosine of at least 0.5 (`CARRY_DISPLAY_NAME_MIN_COS`) | The new one has no name |
 
   Corrected lines do not count in rule 3, because the detection had them wrong.

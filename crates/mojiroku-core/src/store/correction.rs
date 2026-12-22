@@ -191,6 +191,16 @@ pub(super) fn carry(
                 )?;
             }
             Some(_) => {}
+            // The new detection leaves out the user's own speaker when no line was on it at the
+            // start. A line that was moved to it since then brings it back.
+            None if chosen == SELF_SPEAKER_ID => {
+                conn.execute(
+                    "INSERT INTO speakers (recording_id, speaker_id, label, display_name)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![recording_id, chosen, person.map(|s| &s.label), name],
+                )?;
+                same.insert(chosen.to_string(), chosen.to_string());
+            }
             // Not found again: keep the person as a speaker made by hand.
             None => {
                 let label = person.map(|s| s.label.clone());
@@ -234,14 +244,26 @@ pub(super) fn carry(
     Ok(())
 }
 
+/// The id with the highest count, or `None` on a tie.
+fn clear_winner<'a>(counts: impl Iterator<Item = (&'a str, usize)>) -> Option<&'a str> {
+    let mut counts: Vec<_> = counts.collect();
+    counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    match counts[..] {
+        [(first, n), (_, next), ..] if n > next => Some(first),
+        [(only, _)] => Some(only),
+        _ => None,
+    }
+}
+
 /// Which new speaker is the same person as an old one, by old id. An old speaker without an
 /// entry was not found again. No new speaker who carries another person's name is returned.
 ///
 /// 1. `self` is `self`.
 /// 2. The new speaker with the old one's display name. When several people share the name, the
 ///    closest voice among them, or else the first.
-/// 3. The new speaker who got most of the old one's lines, if nobody else gave it more. Lines
-///    the user corrected do not count: the detection had them wrong.
+/// 3. The new speaker who got most of the old one's lines, if most of its lines came from the old
+///    one. A tie does not count, and neither do lines the user corrected: the detection had them
+///    wrong.
 /// 4. The closest voice among those who are left, by the rule that also carries names over.
 fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<String, String> {
     let mut same: HashMap<String, String> = HashMap::new();
@@ -285,12 +307,6 @@ fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<
             *moved.entry((from, to)).or_default() += 1;
         }
     }
-    // Most lines first; ids decide a tie, so that a run always gives the same result.
-    let most = |pairs: &mut dyn Iterator<Item = (&(&str, &str), &usize)>| {
-        pairs
-            .min_by_key(|(pair, n)| (std::cmp::Reverse(**n), **pair))
-            .map(|(pair, _)| (pair.0.to_string(), pair.1.to_string()))
-    };
     let unnamed: HashSet<&str> = new
         .speakers
         .iter()
@@ -298,13 +314,14 @@ fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<
         .map(|s| s.id.as_str())
         .collect();
     for person in &old.speakers {
-        let Some((_, to)) = most(&mut moved.iter().filter(|((from, _), _)| *from == person.id))
-        else {
+        let given = moved.iter().filter(|((from, _), _)| *from == person.id);
+        let Some(to) = clear_winner(given.map(|((_, to), n)| (*to, *n))) else {
             continue;
         };
-        let owner = most(&mut moved.iter().filter(|((_, t), _)| *t == to));
-        if owner.is_some_and(|(from, _)| from == person.id) && unnamed.contains(to.as_str()) {
-            same.entry(person.id.clone()).or_insert(to);
+        let got = moved.iter().filter(|((_, t), _)| *t == to);
+        let owner = clear_winner(got.map(|((from, _), n)| (*from, *n)));
+        if owner == Some(person.id.as_str()) && unnamed.contains(to) {
+            same.entry(person.id.clone()).or_insert(to.to_string());
         }
     }
 
@@ -661,6 +678,18 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_decides_when_two_people_gave_a_speaker_as_many_lines() {
+        let two = [speaker("S1"), speaker("S2")];
+        let s = lines_with(&["S1", "S1", "S2"], &two);
+        let before = [("S1", [1., 0.]), ("S2", [0., 1.])];
+        rerun(&s, &["S1", "S1", "S2"], &two, &before);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        rerun(&s, &["S1", "S1", "S1"], &two[..1], &[("S1", [0., 1.])]);
+        assert_eq!(lines(&s), ["S1", "S1", "S1"]);
+        assert_eq!(speakers(&s).len(), 1);
+    }
+
+    #[test]
     fn a_person_matched_by_lines_does_not_use_up_another_voice() {
         // S1 has all detected lines and S2 has a voice only.
         let two = [speaker("S1"), speaker("S2")];
@@ -674,6 +703,23 @@ mod tests {
         assert_eq!(lines(&s), ["S2", "S1", "S1"]);
         assert_eq!(speakers(&s).len(), 2);
         assert!(!speakers(&s)[1].3);
+    }
+
+    #[test]
+    fn a_line_moved_to_self_while_the_detection_runs_brings_self_back() {
+        let me = Speaker {
+            label: "あなた".into(),
+            ..speaker(SELF_SPEAKER_ID)
+        };
+        let s = lines_with(&["S1", "S1"], &[me, speaker("S1")]);
+        s.set_segment_speaker("r1", 0, Some("self")).unwrap();
+        // The job read the lines before that, so it knows no `self`.
+        rerun(&s, &["S1", "S1"], &[speaker("S1")], &[]);
+        assert_eq!(lines(&s), ["self", "S1"]);
+        assert_eq!(
+            speakers(&s)[1],
+            ("self".into(), "あなた".into(), None, false)
+        );
     }
 
     #[test]
