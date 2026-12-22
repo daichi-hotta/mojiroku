@@ -10,7 +10,7 @@ use whisper_rs::{
 };
 
 use crate::error::{CoreError, Result};
-use crate::schemas::{Segment, Transcript};
+use crate::schemas::{LanguageSwitch, Segment, Transcript};
 
 const SAMPLE_RATE_F: f32 = 16_000.0;
 
@@ -157,6 +157,8 @@ pub struct WhisperStt {
     require_vad: bool,
     /// Names and jargon given to Whisper before every audio window (ADR-0059).
     terms: Vec<String>,
+    /// Where the user switched the language (Issue #355); empty = one language as asked.
+    language_switches: Vec<LanguageSwitch>,
 }
 
 impl WhisperStt {
@@ -187,6 +189,7 @@ impl WhisperStt {
             vad_model_path,
             require_vad: false,
             terms: Vec::new(),
+            language_switches: Vec::new(),
         })
     }
 
@@ -200,6 +203,12 @@ impl WhisperStt {
     /// Give Whisper these terms before every audio window, as many as fit (ADR-0059).
     pub fn with_terms(mut self, terms: &[String]) -> Self {
         self.terms = clean_terms(terms);
+        self
+    }
+
+    /// Transcribe each part in the language the user switched to there (Issue #355).
+    pub fn with_language_switches(mut self, switches: &[LanguageSwitch]) -> Self {
+        self.language_switches = switches.to_vec();
         self
     }
 }
@@ -299,29 +308,42 @@ impl WhisperStt {
         decoding: DecodingStrategy,
         on_pct: Option<&dyn Fn(i32)>,
     ) -> Result<Transcript> {
-        if language == Some(MIXED_LANGUAGE_MODE) {
+        if language == Some(MIXED_LANGUAGE_MODE) || !self.language_switches.is_empty() {
             return self.transcribe_mixed_inner(pcm16k_mono, decoding, on_pct);
         }
         self.transcribe_single_inner(pcm16k_mono, language, decoding, on_pct, self.require_vad)
     }
 
+    /// Transcribe window by window and move the times back onto the whole track. Mixed mode
+    /// detects each window's language and needs VAD. With language switches (Issue #355) each
+    /// window has the user's language, and without VAD ranges the cuts are at the switches.
     fn transcribe_mixed_inner(
         &self,
         pcm: &[f32],
         decoding: DecodingStrategy,
         on_pct: Option<&dyn Fn(i32)>,
     ) -> Result<Transcript> {
-        let vad = self
-            .vad_model_path
-            .as_ref()
-            .ok_or_else(|| CoreError::Model("VAD model is required".into()))?;
-        let ranges = vad_sample_ranges(&vad.to_string_lossy(), pcm)?;
-        let windows = mixed_language_windows(&ranges, pcm.len());
+        let switched = !self.language_switches.is_empty();
+        let require_vad = self.require_vad || !switched;
+        let vad = self.vad_model_path.as_ref();
+        let ranges = match vad.map(|vad| vad_sample_ranges(&vad.to_string_lossy(), pcm)) {
+            Some(Ok(ranges)) => ranges,
+            Some(Err(error)) if require_vad => return Err(error),
+            None if require_vad => return Err(CoreError::Model("VAD model is required".into())),
+            _ => Vec::new(),
+        };
+        let windows = match switched {
+            true => switch_language_windows(&ranges, pcm.len(), &self.language_switches),
+            false => mixed_language_windows(&ranges, pcm.len())
+                .into_iter()
+                .map(|(start, end)| (start, end, None))
+                .collect(),
+        };
         let mut segments = Vec::new();
         if let Some(cb) = on_pct {
             cb(0);
         }
-        for (start, end) in windows {
+        for &(start, end, language) in &windows {
             let report = |pct| {
                 if let Some(cb) = on_pct {
                     cb(window_progress(start, end, pcm.len(), pct));
@@ -330,8 +352,13 @@ impl WhisperStt {
             let callback = on_pct.map(|_| &report as &dyn Fn(i32));
             // A fresh decoding call re-detects language without restoring rolling text history.
             // The model is shared; each window's state and filtered PCM are dropped before the next.
-            let transcript =
-                self.transcribe_single_inner(&pcm[start..end], None, decoding, callback, true)?;
+            let transcript = self.transcribe_single_inner(
+                &pcm[start..end],
+                language,
+                decoding,
+                callback,
+                require_vad,
+            )?;
             let offset_ms = start as u64 / 16;
             for mut segment in transcript.segments {
                 segment.start_ms += offset_ms;
@@ -344,7 +371,7 @@ impl WhisperStt {
             cb(100);
         }
         Ok(Transcript {
-            language: None,
+            language: dominant_language(&windows),
             segments,
         })
     }
@@ -561,6 +588,60 @@ fn mixed_language_windows(ranges: &[(usize, usize)], total: usize) -> Vec<(usize
     }
     windows.push((start, total));
     windows
+}
+
+/// Windows with one language each (Issue #355). Each cut moves back to the middle of the
+/// last pause before the switch, by at most 10 s; inside a pause, without a pause in reach
+/// or without VAD ranges it stays at the switch. Empty windows are left out and neighbours
+/// with the same language become one.
+fn switch_language_windows<'a>(
+    ranges: &[(usize, usize)],
+    total: usize,
+    switches: &'a [LanguageSwitch],
+) -> Vec<(usize, usize, Option<&'a str>)> {
+    // The pauses are the gaps around and between the (disjoint, ascending) speech ranges.
+    let speech_ends = [0].into_iter().chain(ranges.iter().map(|r| r.1));
+    let speech_starts = ranges.iter().map(|r| r.0).chain([total]);
+    let pauses: Vec<_> = speech_ends
+        .zip(speech_starts)
+        .filter(|p| p.0 < p.1)
+        .collect();
+    let mut windows: Vec<(usize, usize, Option<&str>)> = Vec::new();
+    for (i, switch) in switches.iter().enumerate() {
+        let at = usize::try_from(switch.at_ms.saturating_mul(16)).unwrap_or(usize::MAX);
+        let cut = match pauses.iter().rev().find(|p| p.0 <= at) {
+            _ if i == 0 => 0,
+            _ if at >= total => total,
+            Some(&(_, end)) if at <= end => at,
+            Some(&(start, end)) if at - (start + end) / 2 <= 10 * 16_000 => (start + end) / 2,
+            _ => at,
+        };
+        let language = Some(switch.language.as_str());
+        let start = windows.last_mut().map_or(0, |last| {
+            last.1 = cut.max(last.0);
+            last.1
+        });
+        windows.push((start, total, language));
+    }
+    // Leave out the empty windows, then join neighbours with the same language.
+    windows.retain(|w| w.0 < w.1);
+    windows.dedup_by(|next, prev| {
+        let same = prev.2 == next.2;
+        if same {
+            prev.1 = next.1;
+        }
+        same
+    });
+    windows
+}
+
+/// The language whose windows cover the most audio.
+fn dominant_language(windows: &[(usize, usize, Option<&str>)]) -> Option<String> {
+    let covered =
+        |l: Option<&str>| -> usize { windows.iter().filter(|w| w.2 == l).map(|w| w.1 - w.0).sum() };
+    // max_by_key keeps the last maximum; reversed, a tie goes to the earlier language.
+    let language = windows.iter().rev().max_by_key(|w| covered(w.2));
+    language.and_then(|w| w.2).map(str::to_string)
 }
 
 fn window_progress(start: usize, end: usize, total: usize, pct: i32) -> i32 {
@@ -788,6 +869,54 @@ mod tests {
             mixed_language_windows(&[(0, 16000), (21600, 32000)], 32000),
             [(0, 18800), (18800, 32000)]
         );
+    }
+
+    /// Windows in ms for 40 s of audio with the given speech ranges (samples).
+    fn switch_windows(speech: &[(usize, usize)], list: &[(u64, &str)]) -> String {
+        let list = list.iter().map(|&(at_ms, l)| (at_ms, l.to_string()));
+        let list: Vec<_> = list
+            .map(|(at_ms, language)| LanguageSwitch { at_ms, language })
+            .collect();
+        let windows = switch_language_windows(speech, 40 * 16_000, &list);
+        let text: Vec<_> = windows
+            .iter()
+            .map(|w| format!("{}-{} {}", w.0 / 16, w.1 / 16, w.2.unwrap()))
+            .collect();
+        text.join(", ")
+    }
+
+    #[test]
+    fn switch_windows_cut_in_the_last_pause_within_ten_seconds() {
+        // The pause 20-22 s lies 8 s before a switch at 30 s and 15 s before one at 36 s.
+        let speech = [(0, 20 * 16_000), (22 * 16_000, 40 * 16_000)];
+        assert_eq!(switch_windows(&speech, &[(0, "ja")]), "0-40000 ja");
+        let at_30 = switch_windows(&speech, &[(0, "ja"), (30_000, "en")]);
+        assert_eq!(at_30, "0-21000 ja, 21000-40000 en");
+        let at_36 = switch_windows(&speech, &[(0, "ja"), (36_000, "en")]);
+        assert_eq!(at_36, "0-36000 ja, 36000-40000 en");
+        let in_pause = switch_windows(&speech, &[(0, "ja"), (21_500, "en")]);
+        assert_eq!(in_pause, "0-21500 ja, 21500-40000 en");
+        // Taken back within one sentence: both cuts land in the same pause.
+        let back = switch_windows(&speech, &[(0, "ja"), (25_000, "en"), (27_000, "ja")]);
+        assert_eq!(back, "0-40000 ja");
+        // After the end of the audio nothing changes, even with a pause in reach.
+        assert_eq!(
+            switch_windows(&speech, &[(0, "ja"), (45_000, "en")]),
+            "0-40000 ja"
+        );
+    }
+
+    #[test]
+    fn switch_windows_without_speech_cut_at_the_switches() {
+        let list = [(0, "en"), (10_000, "ja"), (35_000, "en")];
+        let expected = "0-10000 en, 10000-35000 ja, 35000-40000 en";
+        assert_eq!(switch_windows(&[], &list), expected);
+        let windows = [
+            (0, 10, Some("en")),
+            (10, 35, Some("ja")),
+            (35, 40, Some("en")),
+        ];
+        assert_eq!(dominant_language(&windows).as_deref(), Some("ja"));
     }
 
     #[test]

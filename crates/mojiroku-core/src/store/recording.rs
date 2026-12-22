@@ -967,6 +967,51 @@ impl SqliteStore {
         Ok(v.flatten())
     }
 
+    /// Store where the language of a recording changes (Issue #355). Refuses a list that does
+    /// not start at 0, does not go up in time, has a language other than `ja`/`en` or has more
+    /// than 500 entries. Fewer than two entries mean nobody switched and are stored as NULL.
+    pub fn set_language_switches(
+        &self,
+        recording_id: &str,
+        switches: &[LanguageSwitch],
+    ) -> Result<()> {
+        let valid = switches.first().is_none_or(|s| s.at_ms == 0)
+            && switches.windows(2).all(|w| w[0].at_ms < w[1].at_ms)
+            && switches
+                .iter()
+                .all(|s| s.language == "ja" || s.language == "en")
+            && switches.len() <= 500;
+        if !valid {
+            return Err(CoreError::Db("invalid language switches".into()));
+        }
+        let json = match switches {
+            [] | [_] => None,
+            _ => Some(serde_json::to_string(switches).map_err(|e| CoreError::Db(e.to_string()))?),
+        };
+        self.conn().execute(
+            "UPDATE recordings SET language_switches = ?1 WHERE id = ?2",
+            params![json, recording_id],
+        )?;
+        Ok(())
+    }
+
+    /// The stored switches; empty when nobody switched, before schema v13 and for unknown ids.
+    pub fn get_language_switches(&self, recording_id: &str) -> Result<Vec<LanguageSwitch>> {
+        use rusqlite::OptionalExtension;
+        let json: Option<Option<String>> = self
+            .conn()
+            .query_row(
+                "SELECT language_switches FROM recordings WHERE id = ?1",
+                params![recording_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match json.flatten() {
+            Some(json) => serde_json::from_str(&json).map_err(|e| CoreError::Db(e.to_string())),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// 履歴一覧（created_at 降順）。
     pub fn list_recordings(&self) -> Result<Vec<Recording>> {
         let conn = self.conn();
