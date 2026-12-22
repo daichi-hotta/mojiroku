@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, Result};
 use crate::schemas::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 
+mod correction;
 mod embedding;
 mod job;
 mod live_caption;
@@ -22,6 +23,7 @@ mod recording;
 mod search;
 mod speaker;
 mod translation;
+pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
 pub use job::TITLE_JOB_KIND;
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
@@ -154,7 +156,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 
 /// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
 /// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
@@ -447,6 +449,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v10: speaker_rejections (additive, IF NOT EXISTS).
     if version < 10 {
         conn.execute_batch(DDL_SPEAKER_REJECTIONS)?;
+    }
+
+    // v11: speaker_corrections (Issue #332, additive). Older corrections were not recorded.
+    if version < 11 {
+        conn.execute_batch(correction::DDL)?;
     }
 
     // 全段階の後ろで一括 bump。途中失敗時は version<2 のまま再実行され、
