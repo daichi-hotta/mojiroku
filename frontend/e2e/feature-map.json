@@ -1170,7 +1170,7 @@
         "restore_previous_summary"
       ],
       "expect": [
-        "text=Summary was redone again since, so nothing was undone"
+        "text=Summary could not be undone, so nothing was changed"
       ],
       "absent": [
         "text=Summary restored"

@@ -362,6 +362,7 @@ export function DetailView({ id }: { id: string }) {
   // 作り直しを元に戻す。いま開いている詳細画面（作り直しを始めた後に開き直した画面も）へ前の版を
   // 映す。開いていなければ、次に開いたときに DB から読み直される。
   // 消すのはこの通知の版（summaryId）だけ。後でまた作り直されていれば何も消さない（Issue #287）。
+  // None は録音が消えた・前の版が無い場合も返るので、通知は理由を言わない。
   const undoRedo = async (forId: string, templateId: string, summaryId: number, label: string) => {
     try {
       const previous = await restorePreviousSummary(forId, templateId, summaryId);
