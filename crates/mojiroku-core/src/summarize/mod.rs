@@ -1,6 +1,7 @@
 //! 要約プロバイダ。既定=同梱 llama.cpp（llama-cpp-2, GGUF, Metal）。
 //! 任意で OpenAI / Anthropic（BYOK）。詳細は `docs/engineering/spec.md` §8。
 
+pub mod answer;
 pub mod byok;
 pub mod custom;
 pub mod minutes;
