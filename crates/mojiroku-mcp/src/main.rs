@@ -5,7 +5,8 @@
 //!
 //! 既定は従来通り stdio。`--http <port>` を渡すと streamable HTTP サーバーとして
 //! `127.0.0.1:<port>/mcp` で待ち受ける（Cloudflare Tunnel 経由で claude.ai から使う経路。
-//! Bearer トークン必須・loopback bind のみ）。
+//! Bearer トークン必須・loopback bind のみ）。`--relay <wss URL> --device <ID>` は待ち受けをせず、
+//! こちらから中継へつないで claude.ai の要求に答える（relay.rs、ADR-0053 part 2）。
 //!
 //! **stdio モードでは stdout は JSON-RPC 専用**（rmcp の stdio transport が使う）。ログ・
 //! panic・診断はすべて **stderr** へ出す。stdout に 1 行でも混ざると JSON-RPC ストリームが
@@ -14,12 +15,14 @@
 //! DB は `SqliteStore::open_readonly`（migrate しない・スキーマを触らない）で開く。
 //! アプリ本体（writer）と並行可能（WAL）で、アプリ非起動でも履歴を読める。
 //!
-//! HTTP モードは launchd で常駐する前提なので、次の 2 点で「古いバイナリのまま動き続ける」
+//! HTTP モードと中継モードは launchd で常駐する前提なので、次の 2 点で「古いバイナリのまま動き続ける」
 //! 事故を防ぐ（Issue #198）。
 //! - DB が開けなくても（本バイナリより新しいスキーマなど）待ち受けは続け、ツール呼び出しに
 //!   理由を返す。呼び出しのたびに開き直すので、DB 側が直れば再起動なしで戻る。
 //! - 自分の実行ファイルが置き換わったら（アプリ更新・再ビルド）終了コード 75 で抜け、
 //!   launchd の KeepAlive に新しいビルドを起動させる。
+
+mod relay;
 
 use std::{
     path::{Path, PathBuf},
@@ -307,7 +310,8 @@ impl MojirokuMcp {
             .map_err(|e| db_err("get_meeting", e))?
             .ok_or_else(|| {
                 ErrorData::resource_not_found(
-                    format!("recording_id not found: {recording_id}"),
+                    // rmcp logs this error, so it must not repeat what the client sent.
+                    "recording_id not found",
                     None,
                 )
             })?;
@@ -389,19 +393,27 @@ struct HttpConfig {
     exe_path: PathBuf,
 }
 
-struct Cli {
-    db_path: PathBuf,
-    /// None = 従来通り stdio。
-    http: Option<HttpConfig>,
+enum Mode {
+    /// 既定。MCP クライアントが spawn する。
+    Stdio,
+    Http(HttpConfig),
+    Relay(relay::RelayConfig),
 }
 
-/// 受け付ける引数: `--db <path>` / `--http <port>` / `--allowed-host <host>`（繰り返し可、
-/// いずれも `--flag=value` 形式も可）。未知の引数はエラー（タイポで意図せず stdio モードに
-/// 落ちて launchd がハングする事故を防ぐ）。
+struct Cli {
+    db_path: PathBuf,
+    mode: Mode,
+}
+
+/// 受け付ける引数: `--db <path>` / `--http <port>` / `--allowed-host <host>`（繰り返し可）/
+/// `--relay <wss URL>` と `--device <ID>`（`--http` とは同時に使えない）。いずれも `--flag=value`
+/// 形式も可。未知の引数はエラー（タイポで意図せず stdio モードに落ちて launchd がハングする事故を防ぐ）。
 fn parse_cli() -> Result<Cli, String> {
     let mut db: Option<PathBuf> = None;
     let mut http_port: Option<u16> = None;
     let mut extra_allowed_hosts: Vec<String> = Vec::new();
+    let mut relay_url: Option<String> = None;
+    let mut device_id: Option<String> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -422,6 +434,8 @@ fn parse_cli() -> Result<Cli, String> {
                 http_port = Some(v.parse().map_err(|_| format!("invalid --http port: {v}"))?);
             }
             "--allowed-host" => extra_allowed_hosts.push(take_value()?),
+            "--relay" => relay_url = Some(take_value()?),
+            "--device" => device_id = Some(take_value()?),
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -430,16 +444,22 @@ fn parse_cli() -> Result<Cli, String> {
     let db_path = db
         .or_else(|| std::env::var_os("MOJIROKU_DB").map(PathBuf::from))
         .unwrap_or_else(default_db_path);
-    let http = match http_port {
-        Some(port) => Some(HttpConfig {
+    let exe_path = || {
+        std::env::current_exe()
+            .map_err(|e| format!("cannot resolve the mojiroku-mcp executable path: {e}"))
+    };
+    let mode = match (http_port, relay_url, device_id) {
+        (None, None, None) => Mode::Stdio,
+        (Some(port), None, None) => Mode::Http(HttpConfig {
             port,
             extra_allowed_hosts,
-            exe_path: std::env::current_exe()
-                .map_err(|e| format!("cannot resolve the mojiroku-mcp executable path: {e}"))?,
+            exe_path: exe_path()?,
         }),
-        None => None,
+        (None, Some(url), Some(id)) => Mode::Relay(relay::RelayConfig::new(&url, id, exe_path()?)?),
+        (None, ..) => return Err("--relay and --device must be used together".into()),
+        (Some(_), ..) => return Err("--http and --relay cannot be used together".into()),
     };
-    Ok(Cli { db_path, http })
+    Ok(Cli { db_path, mode })
 }
 
 /// macOS の既定: `~/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db`。
@@ -525,14 +545,7 @@ async fn run_http(
         listener.local_addr()?
     );
     let restart = async move {
-        match exe_check_interval() {
-            Some(interval) => wait_for_exe_change(&http.exe_path, interval).await,
-            None => std::future::pending().await,
-        }
-        tracing::info!(
-            "the mojiroku-mcp executable was replaced (app update or rebuild); exiting with \
-             code {EXIT_EXE_REPLACED} so launchd starts the new build"
-        );
+        exe_replaced(&http.exe_path).await;
         // 開いたままの SSE ストリームがあると graceful shutdown は終わらないので、待つのは少しだけ。
         tokio::spawn(async {
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -544,6 +557,19 @@ async fn run_http(
         .await?;
     // ここに来るのは置き換え検知で止めたときだけ（serve 自体は止まらない）。
     std::process::exit(EXIT_EXE_REPLACED);
+}
+
+/// 自分の実行ファイルが置き換わったら戻る（確認しない設定なら戻らない）。呼び出し側は
+/// `EXIT_EXE_REPLACED` で抜ける。
+async fn exe_replaced(exe_path: &Path) {
+    match exe_check_interval() {
+        Some(interval) => wait_for_exe_change(exe_path, interval).await,
+        None => std::future::pending().await,
+    }
+    tracing::info!(
+        "the mojiroku-mcp executable was replaced (app update or rebuild); exiting with \
+         code {EXIT_EXE_REPLACED} so launchd starts the new build"
+    );
 }
 
 /// 実行ファイルの置き換えで抜けるときの終了コード（EX_TEMPFAIL）。0 以外なので、launchd の
@@ -617,9 +643,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let store = Arc::new(StoreSlot::new(cli.db_path.clone()));
     if let Err(e) = store.get() {
         // stdio はクライアントが起動のたびに spawn するので、従来通り起動失敗として見せる。
-        // HTTP は launchd 常駐なので落とさない（落とすと再起動を繰り返し、claude.ai には
+        // HTTP と中継は launchd 常駐なので落とさない（落とすと再起動を繰り返し、claude.ai には
         // 理由の無い 502 しか見えない）。ツール呼び出しが同じ理由を返す。
-        if cli.http.is_none() {
+        if matches!(cli.mode, Mode::Stdio) {
             return Err(
                 format!("DB open failed ({}): {}", cli.db_path.display(), e.message).into(),
             );
@@ -632,9 +658,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let handler = MojirokuMcp::new(store);
 
-    match cli.http {
-        Some(http) => match run_http(handler, http).await? {},
-        None => {
+    match cli.mode {
+        Mode::Http(http) => match run_http(handler, http).await? {},
+        Mode::Relay(config) => {
+            let exe_path = config.exe_path.clone();
+            let router = relay::router(move || Ok(handler.clone()));
+            tokio::select! {
+                never = relay::run(router, config) => match never {},
+                () = exe_replaced(&exe_path) => std::process::exit(EXIT_EXE_REPLACED),
+            }
+        }
+        Mode::Stdio => {
             let service = handler
                 .serve(stdio())
                 .await

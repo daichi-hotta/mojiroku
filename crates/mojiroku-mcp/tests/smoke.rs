@@ -1,4 +1,4 @@
-//! 実バイナリを起動して stdio / streamable HTTP の両経路を通すスモークテスト。
+//! 実バイナリを起動して stdio / streamable HTTP / 中継の各経路を通すスモークテスト。
 //!
 //! rmcp を上げたときに、MCP クライアント（Claude Desktop / Claude Code / claude.ai）から
 //! 見た振る舞い（initialize → tools/list → tools/call、HTTP の Bearer 検証と Host 検証）が
@@ -13,6 +13,12 @@ use std::time::Duration;
 use mojiroku_core::store::SqliteStore;
 use mojiroku_core::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::{
+    self,
+    handshake::server::{ErrorResponse, Request, Response},
+    protocol::{frame::coding::CloseCode, CloseFrame},
+    Message, WebSocket,
+};
 
 const BIN: &str = env!("CARGO_BIN_EXE_mojiroku-mcp");
 /// `--http` の起動条件（32 文字以上）を満たす固定トークン。
@@ -528,4 +534,207 @@ fn http_exits_when_its_executable_is_replaced() {
         std::thread::sleep(Duration::from_millis(200));
     };
     assert_eq!(status.code(), Some(75), "{status:?}");
+}
+
+/// 中継（workers/mcp-gateway）の代わり。Mac からの接続を 1 本受け、接続時のヘッダも返す。
+fn accept_mac(
+    listener: &std::net::TcpListener,
+) -> (WebSocket<std::net::TcpStream>, Vec<(String, String)>) {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(_) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => panic!("the Mac did not connect: {e}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let mut headers = Vec::new();
+    #[allow(clippy::result_large_err)] // the signature is tungstenite's
+    let check = |req: &Request, res: Response| -> Result<Response, ErrorResponse> {
+        assert_eq!(req.uri().path(), "/relay/connect");
+        for (name, value) in req.headers() {
+            headers.push((name.to_string(), value.to_str().unwrap().to_owned()));
+        }
+        Ok(res)
+    };
+    let socket = tungstenite::accept_hdr(stream, check).expect("WebSocket handshake");
+    (socket, headers)
+}
+
+fn relay_request(id: &str, headers: Value, body: &Value) -> Message {
+    let mut all = json!({
+        "accept": "application/json, text/event-stream",
+        "content-type": "application/json",
+    });
+    all.as_object_mut()
+        .unwrap()
+        .extend(headers.as_object().unwrap().clone());
+    Message::text(
+        json!({
+            "type": "request", "id": id, "method": "POST", "path": "/mcp",
+            "headers": all, "body": body.to_string(),
+        })
+        .to_string(),
+    )
+}
+
+/// 次の応答を読む（ping は読み飛ばす）。
+fn relay_response(socket: &mut WebSocket<std::net::TcpStream>) -> Value {
+    loop {
+        if let Message::Text(text) = socket.read().expect("answer from the Mac") {
+            if text.as_str() != "ping" {
+                return serde_json::from_str(&text).expect("the answer is JSON");
+            }
+        }
+    }
+}
+
+/// 中継モードは待ち受けをせずに自分からつなぎ、1 要求に 1 つの JSON で答え、切られたらつなぎ直す。
+#[test]
+fn relay_dials_out_serves_tools_and_reconnects() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/relay/connect", listener.local_addr().unwrap());
+    let mut child = ChildGuard(
+        Command::new(BIN)
+            .arg("--db")
+            .arg(&db)
+            .args(["--relay", &url, "--device", "test-mac"])
+            .env("MOJIROKU_RELAY_SECRET", TOKEN)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn mojiroku-mcp --relay"),
+    );
+    let mut stderr = child.0.stderr.take().unwrap();
+    let log = std::thread::spawn(move || {
+        let mut log = String::new();
+        let _ = stderr.read_to_string(&mut log);
+        log
+    });
+
+    let (mut socket, headers) = accept_mac(&listener);
+    let has = |name: &str, value: &str| headers.iter().any(|(n, v)| n == name && v == value);
+    assert!(has("authorization", &format!("Bearer {TOKEN}")));
+    assert!(has("mojiroku-device", "test-mac"));
+    assert!(has("mojiroku-relay-version", "1"));
+
+    // 要求でないものを受けても切れない。
+    socket.send(Message::text("pong")).unwrap();
+    socket.send(Message::text("not json")).unwrap();
+
+    let init = request(1, "initialize", initialize_params());
+    socket.send(relay_request("r1", json!({}), &init)).unwrap();
+    let response = relay_response(&mut socket);
+    assert_eq!(response["type"], "response");
+    assert_eq!(response["id"], "r1");
+    assert_eq!(response["status"], 200, "{response}");
+    assert_eq!(response["headers"]["content-type"], "application/json");
+    // セッションは作らない（中継の先で Mac が再起動しても、続きの呼び出しがそのまま通る）。
+    assert!(
+        response["headers"]["mcp-session-id"].is_null(),
+        "{response}"
+    );
+    let body: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["result"]["protocolVersion"], PROTOCOL, "{body}");
+
+    // サーバー側から切る。Mac はつなぎ直し、initialize なしで続きに答える。
+    socket
+        .close(Some(CloseFrame {
+            code: CloseCode::Restart,
+            reason: "".into(),
+        }))
+        .unwrap();
+    while socket.read().is_ok() {}
+    let (mut socket, _) = accept_mac(&listener);
+    let mut next_id = 1;
+    exercise_tools(&mut |method, params| {
+        next_id += 1;
+        let req = request(next_id, method, params);
+        let headers = json!({ "mcp-protocol-version": PROTOCOL });
+        socket
+            .send(relay_request(&next_id.to_string(), headers, &req))
+            .unwrap();
+        let response = relay_response(&mut socket);
+        assert_eq!(response["id"], next_id.to_string());
+        assert_eq!(response["status"], 200, "{response}");
+        serde_json::from_str(response["body"].as_str().unwrap()).unwrap()
+    });
+
+    // Claude が会議名や人名を ID として渡しても、ログには残らない。
+    let unknown = request(
+        99,
+        "tools/call",
+        json!({ "name": "get_meeting", "arguments": { "recording_id": "田中さんとの面談" } }),
+    );
+    socket
+        .send(relay_request("99", json!({}), &unknown))
+        .unwrap();
+    let response = relay_response(&mut socket);
+    assert!(
+        response["body"].as_str().unwrap().contains("not found"),
+        "{response}"
+    );
+
+    // 会議の中身も秘密もログに出さない。
+    drop(child);
+    let log = log.join().unwrap();
+    assert!(log.contains("connected to the relay"), "{log}");
+    for private in ["予算", "MVP", "田中", TOKEN] {
+        assert!(!log.contains(private), "{private} is in the log: {log}");
+    }
+}
+
+/// 設定の間違いは、つなぎに行く前に起動失敗として見せる。
+#[test]
+fn relay_refuses_a_bad_configuration() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let url = "wss://relay.example.com/relay/connect";
+    let cases: [(&[&str], &str, &str); 8] = [
+        (&["--relay", url, "--device", "a"], "short", ">= 32 chars"),
+        (
+            &["--relay", url, "--device", "a"],
+            &format!("{TOKEN}\n"),
+            "line break",
+        ),
+        (&["--relay", url, "--device", ""], TOKEN, "printable ASCII"),
+        (
+            &["--relay", url, "--device", "机のMac"],
+            TOKEN,
+            "printable ASCII",
+        ),
+        (&["--relay", url], TOKEN, "used together"),
+        (&["--device", "a"], TOKEN, "used together"),
+        (
+            &["--relay", "ws://relay.example.com/", "--device", "a"],
+            TOKEN,
+            "wss://",
+        ),
+        (
+            &["--relay", url, "--device", "a", "--http", "0"],
+            TOKEN,
+            "cannot be used together",
+        ),
+    ];
+    for (args, secret, message) in cases {
+        let out = Command::new(BIN)
+            .arg("--db")
+            .arg(&db)
+            .args(args)
+            .env("MOJIROKU_RELAY_SECRET", secret)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
 }

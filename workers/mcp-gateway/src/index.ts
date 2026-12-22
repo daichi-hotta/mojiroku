@@ -5,6 +5,8 @@
 //   ハッシュのみ保存される（ライブラリの設計）。
 // - アクセストークン検証済みの /mcp リクエストだけが apiHandler に届き、
 //   Cloudflare Tunnel の origin へ ORIGIN_TOKEN を付けてプロキシされる。
+// - RELAY_DEVICE_ID と RELAY_DEVICE_SECRET_SHA256 があるときは Tunnel の代わりに中継（device-relay.ts）を使う。Mac が 443 番で
+//   /relay/connect へつないだ WebSocket に要求を流す（ADR-0053 part 2、Issue #265 の試作）。
 // - /authorize の「ユーザー認証」は自分専用パスフレーズ（GATEWAY_PASSPHRASE）。
 //   議事録 DB は単一ユーザーのローカルデータなので、ID 基盤は持たない。
 // - クライアント登録とリダイレクト先は claude.ai のコールバックだけに絞る。DCR は誰でも
@@ -13,9 +15,13 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { OAuthProvider, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
+import { connectDevice, deviceRelay, relayDeviceId, type RelayEnv, type RelayResult } from './device-relay';
 import { classifyOriginResponse, failureResponse, type OriginFailure } from './origin-errors';
+import { requestHeaders, responseHeaders } from './relay-protocol';
 
-interface Env {
+export { DeviceRelay } from './device-relay';
+
+interface Env extends RelayEnv {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   /** パスフレーズ試行回数の全体カウンタ（AuthorizeGuard、インスタンスは 1 つだけ） */
@@ -151,6 +157,8 @@ const defaultHandler = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === '/relay/connect') return connectDevice(request, env);
+
     if (url.pathname === '/authorize') {
       let oauthReqInfo;
       try {
@@ -205,6 +213,8 @@ const defaultHandler = {
 
 const apiHandler = {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const deviceId = relayDeviceId(env);
+    if (deviceId) return forwardToRelay(request, env, deviceId);
     // ここに届く時点でアクセストークン検証は済んでいる。origin へは ORIGIN_TOKEN に
     // 差し替えて転送する（クライアントのトークンを origin に見せない）。
     if (!env.ORIGIN_URL) {
@@ -242,6 +252,33 @@ const apiHandler = {
     return response;
   },
 };
+
+/** 中継につながっている Mac へ要求を渡し、答えを返す。本文は保存もログ出力もしない。 */
+async function forwardToRelay(request: Request, env: Env, deviceId: string): Promise<Response> {
+  const url = new URL(request.url);
+  const body = await request.text();
+  let result: RelayResult;
+  try {
+    result = await deviceRelay(env, deviceId).forward({
+      type: 'request',
+      id: crypto.randomUUID(),
+      method: request.method,
+      path: url.pathname + url.search,
+      headers: requestHeaders(request.headers),
+      body,
+    });
+  } catch (e) {
+    // Durable Object の再起動・過負荷など。次の要求は新しい stub で届く。
+    return originFailure('relay_error', body, 0, e);
+  }
+  if (!result.ok) return originFailure(result.cause, body, 0);
+  const { status, headers, body: answer } = result.response;
+  // Mac 側は大きすぎる答えを 413、読み出せなかった答えを 502 で知らせる（relay.rs）。
+  if (status === 413) return originFailure('too_large', body, status);
+  if (status === 502) return originFailure('relay_error', body, status);
+  const empty = status === 204 || status === 205 || status === 304;
+  return new Response(empty ? null : answer, { status, headers: responseHeaders(headers) });
+}
 
 /** 原因をログ（Workers Logs）に 1 行で残し、MCP クライアント向けの応答にする。 */
 function originFailure(failure: OriginFailure, body: string | undefined, status: number, error?: unknown): Response {
