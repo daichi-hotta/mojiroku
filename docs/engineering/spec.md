@@ -163,19 +163,21 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 - `set_segment_speaker` と `set_segment_new_speaker` が、発言を変えるのと同じトランザクションで書く。
 - 同じ発言を再び訂正すると `corrected` だけが変わり、`predicted` は残る。`predicted` に戻すと行を消す。
   今と同じ話者を選んだときは何も変えない。
-- `replace_transcript` と `replace_speaker_assignments` は、それぞれのトランザクションでその録音の行を消す
-  （行が差し替わると記録が別の発言を指すため）。録音の削除では FK CASCADE で消える。
+- `replace_transcript` は、同じトランザクションでその録音の行を消す（`idx` が別の本文を指すため）。
+  録音の削除では FK CASCADE で消える。
 - 読み出しは `SqliteStore::speaker_corrections(recording_id)`（`idx` 順）。v11 より前の訂正は記録されていない。
 
-#### ⚠️ 再話者分離すると訂正は消える
+#### 再話者分離しても訂正は残る（ADR-0060）
 
-`replace_speaker_assignments` は `segments` を**全削除して再挿入**する（ADR-0024）。
-訂正した `speaker_id` も、上の訂正の記録も残らない。
+「話者分離をやり直す」は `replace_speaker_assignments` で全発言の話者を入れ替える（ADR-0024）。
+訂正した発言は、同じトランザクションの `store::correction::carry` が、選んだ人の新しい id へ戻す。
 
-UI はこれを塞いでいない。#102 以降、詳細ビューは話者付きの録音にも再分離を出す（`canRediarize`）。
-改名は `carry_display_names` が声紋 cosine でベスト努力の引き継ぎをするが、訂正は
-「この発言はこの人」という分離結果そのものへの否定なので、より強い主張である。
-訂正の記録を使って再分離のあとも訂正を残すのは、#19 の次の段で行う。
+- 同じ人かどうかは、`self`、表示名、訂正していない発言の多数、声紋の順で決める。
+- 見つからない人は、手で作った話者（`speakers.manual = 1`）として、同じ表示名で残す。
+- 「話者なし」にした発言は、話者なしのまま残す。
+- 記録の行は新しい id に書き換え、`predicted` は新しい分離の結果にする。
+
+v11 より前の訂正は記録が無いので、再分離すると消える。
 
 ## 10. モデル管理
 

@@ -1,6 +1,12 @@
 //! Lines whose speaker the user corrected by hand (schema v11, Issue #332, part of #19).
-//! A row lives until the lines are replaced (`replace_transcript` / `replace_speaker_assignments`).
+//! `replace_transcript` drops the rows with the old lines. A new speaker detection
+//! (`replace_speaker_assignments`) keeps the lines, so [`carry`] keeps the corrections too
+//! (ADR-0060).
+use std::collections::{HashMap, HashSet};
+
 use super::*;
+use crate::diarization::{match_voices, CARRY_DISPLAY_NAME_MIN_COS};
+use crate::merge::SELF_SPEAKER_ID;
 
 pub(super) const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS speaker_corrections (
@@ -67,26 +73,226 @@ pub(super) fn clear(conn: &Connection, recording_id: &str) -> Result<()> {
     Ok(())
 }
 
+fn read_rows(conn: &Connection, recording_id: &str) -> Result<Vec<SpeakerCorrection>> {
+    let mut stmt = conn.prepare(
+        "SELECT idx, predicted, corrected, corrected_at FROM speaker_corrections
+          WHERE recording_id = ?1 ORDER BY idx",
+    )?;
+    let rows = stmt
+        .query_map(params![recording_id], |r| {
+            Ok(SpeakerCorrection {
+                idx: r.get(0)?,
+                predicted: r.get(1)?,
+                corrected: r.get(2)?,
+                corrected_at: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
 impl SqliteStore {
     /// The corrected lines of a recording, in `idx` order.
     pub fn speaker_corrections(&self, recording_id: &str) -> Result<Vec<SpeakerCorrection>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT idx, predicted, corrected, corrected_at FROM speaker_corrections
-              WHERE recording_id = ?1 ORDER BY idx",
-        )?;
-        let rows = stmt
-            .query_map(params![recording_id], |r| {
-                Ok(SpeakerCorrection {
-                    idx: r.get(0)?,
-                    predicted: r.get(1)?,
-                    corrected: r.get(2)?,
-                    corrected_at: r.get(3)?,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+        read_rows(&self.conn(), recording_id)
     }
+}
+
+/// Who speaks in a recording, before or after a new detection.
+struct People {
+    /// Speaker of each line, by `idx`.
+    lines: HashMap<u32, Option<String>>,
+    speakers: Vec<Speaker>,
+    /// Voiceprints by speaker id. `self` is never detected again, so it is left out.
+    voices: Vec<(String, Vec<f32>)>,
+}
+
+fn read_people(conn: &Connection, recording_id: &str) -> Result<People> {
+    let lines = conn
+        .prepare("SELECT idx, speaker_id FROM segments WHERE recording_id = ?1")?
+        .query_map(params![recording_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+    let speakers = conn
+        .prepare(
+            "SELECT speaker_id, label, display_name FROM speakers
+              WHERE recording_id = ?1 ORDER BY speaker_id",
+        )?
+        .query_map(params![recording_id], |r| {
+            Ok(Speaker {
+                id: r.get(0)?,
+                label: r.get(1)?,
+                display_name: r.get(2)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let voices = conn
+        .prepare(
+            "SELECT speaker_id, vector FROM speaker_embeddings
+              WHERE recording_id = ?1 AND speaker_id <> ?2 ORDER BY speaker_id",
+        )?
+        .query_map(params![recording_id, SELF_SPEAKER_ID], |r| {
+            Ok((r.get(0)?, blob_to_f32(&r.get::<_, Vec<u8>>(1)?)))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(People {
+        lines,
+        speakers,
+        voices,
+    })
+}
+
+/// The corrections of a recording and its speakers, read before a new detection replaces them.
+pub(super) struct BeforeRerun {
+    corrections: Vec<SpeakerCorrection>,
+    people: People,
+}
+
+/// `None` when nothing was corrected, so that [`carry`] has nothing to do.
+pub(super) fn before_rerun(conn: &Connection, recording_id: &str) -> Result<Option<BeforeRerun>> {
+    let corrections = read_rows(conn, recording_id)?;
+    if corrections.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(BeforeRerun {
+        corrections,
+        people: read_people(conn, recording_id)?,
+    }))
+}
+
+/// Put every corrected line back on the person the user chose, under the ids of the new
+/// detection (ADR-0060). Call it in the transaction of the new detection, after its lines,
+/// speakers and voiceprints are written.
+pub(super) fn carry(
+    conn: &Connection,
+    recording_id: &str,
+    before: Option<BeforeRerun>,
+) -> Result<()> {
+    let Some(BeforeRerun {
+        corrections,
+        people: old,
+    }) = before
+    else {
+        return Ok(());
+    };
+    let new = read_people(conn, recording_id)?;
+    let corrected: HashSet<u32> = corrections.iter().map(|c| c.idx).collect();
+    let mut same = same_people(&old, &new, &corrected);
+
+    for chosen in corrections.iter().filter_map(|c| c.corrected.as_deref()) {
+        let person = old.speakers.iter().find(|s| s.id == chosen);
+        let name = person.and_then(|s| s.display_name.as_deref());
+        match same.get(chosen) {
+            // The user named this person, and the voices were too unlike to carry the name.
+            Some(id) if name.is_some() => {
+                conn.execute(
+                    "UPDATE speakers SET display_name = ?3
+                      WHERE recording_id = ?1 AND speaker_id = ?2 AND display_name IS NULL",
+                    params![recording_id, id, name],
+                )?;
+            }
+            Some(_) => {}
+            // Not found again: keep the person as a speaker made by hand.
+            None => {
+                let label = person.map(|s| s.label.clone());
+                let lang = recording::labels_lang(label.as_slice()).unwrap_or_default();
+                let kept = recording::add_manual_speaker(conn, recording_id, name, lang)?;
+                same.insert(chosen.to_string(), kept.id);
+            }
+        }
+    }
+
+    let new_id = |old_id: Option<&String>| old_id.and_then(|id| same.get(id).cloned());
+    for c in &corrections {
+        let Some(detected) = new.lines.get(&c.idx) else {
+            conn.execute(
+                "DELETE FROM speaker_corrections WHERE recording_id = ?1 AND idx = ?2",
+                params![recording_id, c.idx],
+            )?;
+            continue;
+        };
+        let is_self = |id: &Option<String>| id.as_deref() == Some(SELF_SPEAKER_ID);
+        let predicted = if is_self(&c.predicted) || is_self(&c.corrected) {
+            // The detection skips lines on `self` and never predicts it, so it says nothing
+            // about a line that was moved to or from the user's own speaker.
+            new_id(c.predicted.as_ref())
+        } else {
+            detected.clone()
+        };
+        let chosen = new_id(c.corrected.as_ref());
+        conn.execute(
+            "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
+            params![recording_id, c.idx, chosen],
+        )?;
+        conn.execute(
+            "UPDATE speaker_corrections SET predicted = ?3, corrected = ?4
+              WHERE recording_id = ?1 AND idx = ?2",
+            params![recording_id, c.idx, predicted, chosen],
+        )?;
+    }
+    Ok(())
+}
+
+/// Which new speaker is the same person as an old one, by old id. An old speaker without an
+/// entry was not found again. No new speaker who carries another person's name is returned.
+///
+/// 1. `self` is `self`.
+/// 2. The new speaker with the old one's display name.
+/// 3. The new speaker who got most of the old one's lines, if nobody else gave it more. Lines
+///    the user corrected do not count: the detection had them wrong.
+/// 4. The closest voice, by the rule that also carries names over.
+fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<String, String> {
+    let mut same: HashMap<String, String> = HashMap::new();
+    for person in &old.speakers {
+        let twin = new.speakers.iter().find(|s| {
+            if person.id == SELF_SPEAKER_ID || s.id == SELF_SPEAKER_ID {
+                s.id == person.id
+            } else {
+                person.display_name.is_some() && s.display_name == person.display_name
+            }
+        });
+        if let Some(twin) = twin {
+            same.insert(person.id.clone(), twin.id.clone());
+        }
+    }
+
+    // Lines that moved from an old speaker to a new one.
+    let mut moved: HashMap<(&str, &str), usize> = HashMap::new();
+    for (idx, from) in &old.lines {
+        let to = new.lines.get(idx).and_then(Option::as_deref);
+        if let (Some(from), Some(to), false) = (from.as_deref(), to, corrected.contains(idx)) {
+            *moved.entry((from, to)).or_default() += 1;
+        }
+    }
+    // Most lines first; ids decide a tie, so that a run always gives the same result.
+    let most = |pairs: &mut dyn Iterator<Item = (&(&str, &str), &usize)>| {
+        pairs
+            .min_by_key(|(pair, n)| (std::cmp::Reverse(**n), **pair))
+            .map(|(pair, _)| (pair.0.to_string(), pair.1.to_string()))
+    };
+    let unnamed: HashSet<&str> = new
+        .speakers
+        .iter()
+        .filter(|s| s.display_name.is_none() && s.id != SELF_SPEAKER_ID)
+        .map(|s| s.id.as_str())
+        .collect();
+    for person in &old.speakers {
+        let Some((_, to)) = most(&mut moved.iter().filter(|((from, _), _)| *from == person.id))
+        else {
+            continue;
+        };
+        let owner = most(&mut moved.iter().filter(|((_, t), _)| *t == to));
+        if owner.is_some_and(|(from, _)| from == person.id) && unnamed.contains(to.as_str()) {
+            same.entry(person.id.clone()).or_insert(to);
+        }
+    }
+
+    for (oi, ni) in match_voices(&old.voices, &new.voices, CARRY_DISPLAY_NAME_MIN_COS) {
+        let (from, to) = (&old.voices[oi].0, &new.voices[ni].0);
+        if unnamed.contains(to.as_str()) && !same.values().any(|id| id == to) {
+            same.entry(from.clone()).or_insert_with(|| to.clone());
+        }
+    }
+    same
 }
 
 #[cfg(test)]
@@ -96,8 +302,27 @@ mod tests {
     fn speaker(id: &str) -> Speaker {
         Speaker {
             id: id.into(),
-            label: format!("話者{}", &id[1..]),
+            label: format!("話者{}", id.trim_start_matches('S')),
             display_name: None,
+        }
+    }
+
+    /// One line per id; "-" is a line without a speaker.
+    fn transcript(ids: &[&str]) -> Transcript {
+        let segments = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| Segment {
+                idx: i as u32,
+                start_ms: i as u64 * 1000,
+                end_ms: i as u64 * 1000 + 1000,
+                text: format!("発言{i}"),
+                speaker_id: (*id != "-").then(|| id.to_string()),
+            })
+            .collect();
+        Transcript {
+            language: Some("ja".into()),
+            segments,
         }
     }
 
@@ -107,17 +332,10 @@ mod tests {
     }
 
     fn seed(s: SqliteStore) -> SqliteStore {
-        let segments = ["S1", "S2", "S1"]
-            .iter()
-            .enumerate()
-            .map(|(i, id)| Segment {
-                idx: i as u32,
-                start_ms: i as u64 * 1000,
-                end_ms: i as u64 * 1000 + 1000,
-                text: format!("発言{i}"),
-                speaker_id: Some(id.to_string()),
-            })
-            .collect();
+        seed_lines(s, &["S1", "S2", "S1"], &[speaker("S1"), speaker("S2")])
+    }
+
+    fn seed_lines(s: SqliteStore, ids: &[&str], speakers: &[Speaker]) -> SqliteStore {
         let rec = Recording {
             id: "r1".into(),
             source_type: SourceType::File,
@@ -126,12 +344,7 @@ mod tests {
             sample_rate: 16000,
             created_at: "2026-12-22T10:00:00Z".into(),
         };
-        let t = Transcript {
-            language: Some("ja".into()),
-            segments,
-        };
-        s.save_recording(&rec, &t, &[speaker("S1"), speaker("S2")])
-            .unwrap();
+        s.save_recording(&rec, &transcript(ids), speakers).unwrap();
         s
     }
 
@@ -198,11 +411,6 @@ mod tests {
         assert!(rows(&s).is_empty());
 
         s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
-        s.replace_speaker_assignments("r1", &detail.transcript, &speakers, &[], "m", &[])
-            .unwrap();
-        assert!(rows(&s).is_empty());
-
-        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
         s.delete_recording("r1").unwrap();
         let n: i64 = s
             .conn()
@@ -236,5 +444,202 @@ mod tests {
             assert_eq!(rows(&s), vec![(0, some("S1"), some("S2"))]);
         }
         let _ = std::fs::remove_file(path);
+    }
+
+    // --- A new detection (ADR-0060) ---
+
+    fn lines_with(ids: &[&str], speakers: &[Speaker]) -> SqliteStore {
+        seed_lines(SqliteStore::open_in_memory().unwrap(), ids, speakers)
+    }
+
+    fn named(id: &str, name: &str) -> Speaker {
+        Speaker {
+            display_name: Some(name.into()),
+            ..speaker(id)
+        }
+    }
+
+    /// What the job does after a new detection. `speakers` hold the names that were carried over.
+    fn rerun(s: &SqliteStore, ids: &[&str], speakers: &[Speaker], voices: &[(&str, [f32; 2])]) {
+        let voices: Vec<_> = voices
+            .iter()
+            .map(|(id, v)| crate::diarization::SpeakerEmbedding {
+                speaker_id: id.to_string(),
+                vector: v.to_vec(),
+                duration_ms: 10_000,
+            })
+            .collect();
+        s.replace_speaker_assignments("r1", &transcript(ids), speakers, &voices, "m", &[])
+            .unwrap();
+    }
+
+    /// Speaker of each line, "-" for none.
+    fn lines(s: &SqliteStore) -> Vec<String> {
+        let detail = s.get_recording_detail("r1").unwrap().unwrap();
+        let ids = detail.transcript.segments.into_iter().map(|l| l.speaker_id);
+        ids.map(|id| id.unwrap_or("-".into())).collect()
+    }
+
+    /// (id, label, name, made by hand)
+    fn speakers(s: &SqliteStore) -> Vec<(String, String, Option<String>, bool)> {
+        s.conn()
+            .prepare("SELECT speaker_id, label, display_name, manual FROM speakers ORDER BY 1")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_new_detection_keeps_the_choice_under_the_new_id() {
+        let two = [speaker("S1"), speaker("S2")];
+        let s = lines_with(&["S1", "S1", "S1", "S2", "S2"], &two);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        s.set_segment_speaker("r1", 1, None).unwrap();
+        s.conn()
+            .execute("UPDATE speaker_corrections SET corrected_at = 'then'", [])
+            .unwrap();
+        // The ids are swapped, and line 2 changes sides on its own.
+        rerun(&s, &["S2", "S2", "S1", "S1", "S1"], &two, &[]);
+        assert_eq!(lines(&s), ["S1", "-", "S1", "S1", "S1"]);
+        assert_eq!(
+            rows(&s),
+            vec![(0, some("S2"), some("S1")), (1, some("S2"), None)]
+        );
+        let kept = s.speaker_corrections("r1").unwrap();
+        assert!(kept.iter().all(|c| c.corrected_at == "then"));
+        assert_eq!(speakers(&s).len(), 2);
+        // Back to what the new detection said: no longer a correction.
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        assert_eq!(rows(&s), vec![(1, some("S2"), None)]);
+    }
+
+    #[test]
+    fn without_corrections_a_new_detection_is_taken_as_it_is() {
+        let s = store();
+        rerun(&s, &["S2", "-", "S1"], &[speaker("S1"), speaker("S2")], &[]);
+        assert_eq!(lines(&s), ["S2", "-", "S1"]);
+        assert!(rows(&s).is_empty());
+    }
+
+    #[test]
+    fn a_person_who_is_not_found_again_stays_as_a_speaker_made_by_hand() {
+        let s = lines_with(
+            &["S1", "S1", "S1", "S1"],
+            &[speaker("S1"), named("S2", "田中")],
+        );
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        s.set_segment_speaker("r1", 2, Some("S2")).unwrap();
+        for _ in 0..2 {
+            // Twice: the second time the person has no detected line and no voice at all.
+            rerun(&s, &["S1", "S1", "S1", "S1"], &[speaker("S1")], &[]);
+            assert_eq!(lines(&s), ["S2", "S1", "S2", "S1"]);
+            assert_eq!(
+                speakers(&s),
+                vec![
+                    ("S1".into(), "話者1".into(), None, false),
+                    ("S2".into(), "話者2".into(), some("田中"), true),
+                ]
+            );
+            assert_eq!(
+                rows(&s),
+                vec![(0, some("S1"), some("S2")), (2, some("S1"), some("S2"))]
+            );
+        }
+    }
+
+    #[test]
+    fn two_people_who_became_one_go_to_the_one_with_more_lines() {
+        let two = [speaker("S1"), speaker("S2")];
+        // S2 has one line of its own: the merged speaker is S1, so S2 is kept by hand.
+        let s = lines_with(&["S1", "S1", "S1", "S2"], &two);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        rerun(&s, &["S1", "S1", "S1", "S1"], &two[..1], &[]);
+        assert_eq!(lines(&s), ["S2", "S1", "S1", "S1"]);
+        // S2 has more lines: the merged speaker is S2.
+        let s = lines_with(&["S1", "S1", "S2", "S2"], &two);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        rerun(&s, &["S1", "S1", "S1", "S1"], &two[..1], &[]);
+        assert_eq!(lines(&s), ["S1", "S1", "S1", "S1"]);
+        assert_eq!(rows(&s), vec![(0, some("S1"), some("S1"))]);
+    }
+
+    #[test]
+    fn names_come_before_lines_and_another_name_is_never_taken() {
+        // By name: 田中 is S1 now, although the old line of 田中 went to S2.
+        let s = lines_with(&["S1", "S2"], &[speaker("S1"), named("S2", "田中")]);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        rerun(
+            &s,
+            &["S2", "S2"],
+            &[named("S1", "田中"), speaker("S2")],
+            &[],
+        );
+        assert_eq!(lines(&s), ["S1", "S2"]);
+        // The lines of S2 went to a speaker who is now called 鈴木.
+        let s = lines_with(&["S1", "S2"], &[speaker("S1"), speaker("S2")]);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        rerun(&s, &["S1", "S1"], &[named("S1", "鈴木")], &[]);
+        assert_eq!(lines(&s), ["S2", "S1"]);
+        assert_eq!(speakers(&s)[1].2, None);
+    }
+
+    #[test]
+    fn a_name_that_the_voice_did_not_carry_goes_with_the_lines() {
+        let s = lines_with(
+            &["S1", "S1", "S2", "S2"],
+            &[speaker("S1"), named("S2", "田中")],
+        );
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        let two = [speaker("S1"), speaker("S2")];
+        rerun(&s, &["S1", "S1", "S2", "S2"], &two, &[]);
+        assert_eq!(lines(&s), ["S2", "S1", "S2", "S2"]);
+        assert_eq!(speakers(&s)[1].2, some("田中"));
+        assert!(!speakers(&s)[1].3);
+    }
+
+    #[test]
+    fn the_voice_decides_when_no_line_does() {
+        let two = [speaker("S1"), speaker("S2")];
+        let s = lines_with(&["S1", "S1", "S1"], &two);
+        rerun(
+            &s,
+            &["S1", "S1", "S1"],
+            &two,
+            &[("S1", [1., 0.]), ("S2", [0., 1.])],
+        );
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        rerun(
+            &s,
+            &["S2", "S2", "S2"],
+            &two,
+            &[("S1", [0., 1.]), ("S2", [1., 0.])],
+        );
+        assert_eq!(lines(&s), ["S1", "S2", "S2"]);
+        assert_eq!(speakers(&s).len(), 2);
+    }
+
+    #[test]
+    fn a_meeting_keeps_lines_moved_to_and_from_the_users_own_speaker() {
+        let me = Speaker {
+            label: "あなた".into(),
+            ..speaker(SELF_SPEAKER_ID)
+        };
+        let guest = |id: &str, label: &str| Speaker {
+            label: label.into(),
+            ..speaker(id)
+        };
+        let people = [me, guest("S1", "相手1"), guest("S2", "相手2")];
+        let s = lines_with(&["self", "self", "S1", "S1", "S2"], &people);
+        s.set_segment_speaker("r1", 0, Some("S1")).unwrap();
+        s.set_segment_speaker("r1", 2, Some("self")).unwrap();
+        // The detection leaves line 2 on `self`, and finds nobody for the microphone's line 0.
+        rerun(&s, &["-", "self", "self", "S2", "S1"], &people, &[]);
+        assert_eq!(lines(&s), ["S2", "self", "self", "S2", "S1"]);
+        assert_eq!(
+            rows(&s),
+            vec![(0, some("self"), some("S2")), (2, some("S2"), some("self"))]
+        );
     }
 }

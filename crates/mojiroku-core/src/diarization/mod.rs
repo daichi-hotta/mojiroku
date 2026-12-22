@@ -95,17 +95,38 @@ pub struct DiarizationResult {
     pub embeddings: Vec<SpeakerEmbedding>,
 }
 
+/// 後付け話者分離で旧話者の表示名と手の訂正を新話者へ引き継ぐ声紋 cosine のしきい値。
+/// 同一音声の再分離なので同一人物の声紋は高く出るはず。**保守的に**高めへ置き、確度の低い
+/// 引き継ぎ（別人へ誤って名前が乗る）を避ける（ADR-0024。境界は実データで再調整しうる）。
+pub const CARRY_DISPLAY_NAME_MIN_COS: f32 = 0.5;
+
 /// 後付け（再）話者分離で、旧話者の表示名（改名）を新話者へベスト努力で引き継ぐ（ADR-0024）。
-/// 旧新それぞれ `(Speaker, 声紋)` を渡し、声紋 cosine の大きいペアから貪欲に対応づける。
-/// `min_cos` 未満のペアは別人とみなし引き継がない。戻り値は**各新話者**の
+/// 旧新それぞれ `(Speaker, 声紋)` を渡し、[`match_voices`] で対応づける。戻り値は**各新話者**の
 /// `(新 speaker_id, 引き継ぐ display_name)`（対応なし or 旧側が未改名なら None）。
-///
-/// 声紋は L2 正規化済み前提（内積＝cosine）。次元不一致（別モデル）ペアは対象外。
 pub fn carry_display_names(
     old: &[(Speaker, Vec<f32>)],
     new: &[(Speaker, Vec<f32>)],
     min_cos: f32,
 ) -> Vec<(String, Option<String>)> {
+    let mut carried: Vec<Option<String>> = vec![None; new.len()];
+    for (oi, ni) in match_voices(old, new, min_cos) {
+        carried[ni] = old[oi].0.display_name.clone();
+    }
+    new.iter()
+        .enumerate()
+        .map(|(ni, (sp, _))| (sp.id.clone(), carried[ni].take()))
+        .collect()
+}
+
+/// 声紋 cosine の大きいペアから貪欲に 1 対 1 で対応づけ、`(old の添字, new の添字)` を返す。
+/// `min_cos` 未満のペアは別人とみなす。
+///
+/// 声紋は L2 正規化済み前提（内積＝cosine）。次元不一致（別モデル）ペアは対象外。
+pub(crate) fn match_voices<O, N>(
+    old: &[(O, Vec<f32>)],
+    new: &[(N, Vec<f32>)],
+    min_cos: f32,
+) -> Vec<(usize, usize)> {
     // 全ペアの cosine を作り、降順に貪欲マッチ（1 対 1）。
     let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
     for (oi, (_, ov)) in old.iter().enumerate() {
@@ -122,20 +143,17 @@ pub fn carry_display_names(
     pairs.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
 
     let mut old_used = vec![false; old.len()];
-    let mut carried: Vec<Option<String>> = vec![None; new.len()];
-    let mut new_matched = vec![false; new.len()];
+    let mut new_used = vec![false; new.len()];
+    let mut matched = Vec::new();
     for (_, oi, ni) in pairs {
-        if old_used[oi] || new_matched[ni] {
+        if old_used[oi] || new_used[ni] {
             continue;
         }
         old_used[oi] = true;
-        new_matched[ni] = true;
-        carried[ni] = old[oi].0.display_name.clone();
+        new_used[ni] = true;
+        matched.push((oi, ni));
     }
-    new.iter()
-        .enumerate()
-        .map(|(ni, (sp, _))| (sp.id.clone(), carried[ni].take()))
-        .collect()
+    matched
 }
 
 /// 話者分離の抽象。
