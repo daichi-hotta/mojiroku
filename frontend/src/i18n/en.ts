@@ -341,6 +341,7 @@ const en: Dict = {
       created: (name: string) => `${name} created`,
       undo: "Undo",
       undone: (name: string) => `${name} restored`,
+      notUndone: (name: string) => `${name} could not be undone, so nothing was changed`,
       minutesMore: "You can also create decisions, to-dos, and the flow of the discussion.",
       minutesNone: "No minutes yet.",
       minutesNeedsTranscript: "You can create minutes once the recording is transcribed.",
