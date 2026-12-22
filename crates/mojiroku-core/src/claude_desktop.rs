@@ -188,21 +188,35 @@ pub fn connect(path: &Path, command: &str) -> Result<(), ConfigError> {
     write(path, &config)
 }
 
-/// `mojiroku` を外す。無ければ何もしない（ファイルにも触らない）。
-pub fn disconnect(path: &Path) -> Result<(), ConfigError> {
+/// `mojiroku` の項目 `entry` を外してよいか。`only` が `Some(command)` なら、その項目が
+/// `command` を指すときだけ外す。.dmg などから開いたアプリは、/Applications の版が登録した
+/// 項目を消してはいけない（Issue #304）。項目が無ければ外すものが無いので true。
+pub fn may_remove(entry: Option<&Value>, only: Option<&str>) -> bool {
+    match (entry, only) {
+        (Some(entry), Some(command)) => {
+            entry.get("command").and_then(Value::as_str) == Some(command)
+        }
+        _ => true,
+    }
+}
+
+/// `mojiroku` を外す。無ければ何もしない（ファイルにも触らない）。`only` は [`may_remove`] と同じで、
+/// 外してはいけない項目ならファイルに触らず `Ok(false)` を返す。
+pub fn disconnect(path: &Path, only: Option<&str>) -> Result<bool, ConfigError> {
     let mut config = match read(path) {
-        Err(ConfigError::NotInstalled) => return Ok(()),
+        Err(ConfigError::NotInstalled) => return Ok(true),
         other => other?,
     };
-    let removed = config
-        .get_mut("mcpServers")
-        .and_then(Value::as_object_mut)
-        .and_then(|s| s.remove(SERVER_NAME))
-        .is_some();
-    if removed {
+    let Some(servers) = config.get_mut("mcpServers").and_then(Value::as_object_mut) else {
+        return Ok(true);
+    };
+    if !may_remove(servers.get(SERVER_NAME), only) {
+        return Ok(false);
+    }
+    if servers.remove(SERVER_NAME).is_some() {
         write(path, &config)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -285,7 +299,7 @@ mod tests {
             connect(&path, CMD),
             Err(ConfigError::NotInstalled)
         ));
-        disconnect(&path).unwrap();
+        assert!(disconnect(&path, None).unwrap());
         assert!(
             !path.parent().unwrap().exists(),
             "must not create Claude's folder"
@@ -302,7 +316,7 @@ mod tests {
             json!({ "mcpServers": { "mojiroku": { "command": CMD } } })
         );
         assert_eq!(status(&path, CMD).unwrap(), DesktopStatus::Connected);
-        disconnect(&path).unwrap();
+        assert!(disconnect(&path, None).unwrap());
         assert_eq!(read_json(&path), json!({ "mcpServers": {} }));
         assert_eq!(status(&path, CMD).unwrap(), DesktopStatus::NotConnected);
     }
@@ -336,7 +350,7 @@ mod tests {
         );
         assert!(!path.with_extension("json.mojiroku-tmp").exists());
 
-        disconnect(&path).unwrap();
+        assert!(disconnect(&path, None).unwrap());
         let after = read_json(&path);
         assert_eq!(
             after["mcpServers"],
@@ -360,7 +374,7 @@ mod tests {
 
         for kept in [0o600, 0o644] {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(kept)).unwrap();
-            disconnect(&path).unwrap();
+            assert!(disconnect(&path, None).unwrap());
             connect(&path, CMD).unwrap();
             assert_eq!(mode(&path), kept);
         }
@@ -376,7 +390,7 @@ mod tests {
         }
         std::fs::write(&path, "{ not json").unwrap();
         assert!(matches!(status(&path, CMD), Err(ConfigError::Invalid)));
-        assert!(matches!(disconnect(&path), Err(ConfigError::Invalid)));
+        assert!(matches!(disconnect(&path, None), Err(ConfigError::Invalid)));
     }
 
     #[test]
@@ -384,7 +398,30 @@ mod tests {
         let (_dir, path) = home();
         let text = "{\"a\":1}";
         std::fs::write(&path, text).unwrap();
-        disconnect(&path).unwrap();
+        assert!(disconnect(&path, None).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn a_temporary_copy_removes_only_its_own_entry() {
+        const TMP: &str = "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp";
+        let own = json!({ "command": TMP });
+        let other = json!({ "command": CMD });
+        assert!(may_remove(Some(&own), Some(TMP)));
+        assert!(!may_remove(Some(&other), Some(TMP)));
+        assert!(may_remove(None, Some(TMP)));
+        // ほかの場所からなら、どこを指していても外せる。
+        assert!(may_remove(Some(&other), None));
+
+        let (_dir, path) = home();
+        let text = json!({ "mcpServers": { "mojiroku": { "command": CMD } } }).to_string();
+        std::fs::write(&path, &text).unwrap();
+        assert!(!disconnect(&path, Some(TMP)).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+
+        connect(&path, TMP).unwrap();
+        assert!(disconnect(&path, Some(TMP)).unwrap());
+        assert_eq!(read_json(&path), json!({ "mcpServers": {} }));
+        assert!(disconnect(&path, Some(TMP)).unwrap());
     }
 }
