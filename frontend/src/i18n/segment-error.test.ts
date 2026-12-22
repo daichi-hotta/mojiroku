@@ -5,7 +5,12 @@ import en from "@/i18n/en";
 
 describe("発言単位の話者訂正のエラーが翻訳される（Issue #19）", () => {
   // Rust の core_err が Display 接頭辞を外して返す文字列。
-  const KEYS = ["error.speaker.unknown_for_recording", "error.segment.not_found"];
+  const KEYS = [
+    "error.speaker.unknown_for_recording",
+    "error.segment.not_found",
+    "error.segment.empty_text",
+    "error.segment.busy",
+  ];
 
   it("ja: キーが辞書の文言に置き換わる", () => {
     for (const k of KEYS) {

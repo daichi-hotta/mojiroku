@@ -115,6 +115,7 @@ pub fn run() {
             commands::history::get_recording,
             commands::history::delete_recording,
             commands::history::rename_recording,
+            commands::history::update_segment_text,
             commands::speaker::rename_speaker,
             commands::speaker::set_segment_speaker,
             commands::speaker::set_segment_new_speaker,
