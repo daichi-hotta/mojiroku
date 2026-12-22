@@ -122,12 +122,19 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     let recording_id = job.recording_id.clone();
     let kind = job.kind.clone();
 
-    // running へ遷移して通知。
+    // running へ遷移して通知。中断フラグの登録と同じロックの中で行う: Stop は、まだ pending のうちに
+    // ストアで消す（ここでは動かさない）か、登録済みのフラグを必ず見つける。
+    // 順番待ちの間に押されても効くよう、permit を待つ前に登録する。
+    let cancel = Arc::new(AtomicBool::new(false));
     {
-        let store = app.state::<SqliteStore>();
-        if let Err(e) = store.set_job_running(&job_id) {
-            eprintln!("[jobs] set_job_running 失敗: {e}");
+        let queue = app.state::<JobQueue>();
+        let mut running = queue.running.lock().unwrap();
+        match app.state::<SqliteStore>().set_job_running(&job_id) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => eprintln!("[jobs] set_job_running 失敗: {e}"),
         }
+        *running = Some((job_id.clone(), Arc::clone(&cancel)));
     }
     emit_lifecycle(app, &job_id, &recording_id, &kind, "running", None, None);
 
@@ -147,9 +154,6 @@ async fn run_one_job(app: &AppHandle, job: Job) {
             None,
         );
     }
-    // 中断フラグを登録（順番待ちの間に押されても効くよう、permit を待つ前に）。
-    let cancel = Arc::new(AtomicBool::new(false));
-    *app.state::<JobQueue>().running.lock().unwrap() = Some((job_id.clone(), Arc::clone(&cancel)));
 
     // 重い ML を全体 1 本に直列化（既存セマフォ流用・ADR-0021）。permit は処理完了で手放す。
     let permit = if translation {
@@ -183,15 +187,21 @@ async fn run_one_job(app: &AppHandle, job: Job) {
         // A job that gave way waits in its place in the queue. Under the lock, so a Stop either
         // set the flag already (and wins) or finds the job `pending` in the store.
         if result.as_ref().is_err_and(|msg| msg == JOB_YIELDED) {
-            if !cancel.load(Ordering::Relaxed) {
-                if let Err(e) = store.requeue_job(&job_id) {
-                    eprintln!("[jobs] requeue_job 失敗: {e}");
+            result = Err(if cancel.load(Ordering::Relaxed) {
+                JOB_CANCELED.to_string()
+            } else {
+                match store.requeue_job(&job_id) {
+                    Ok(true) => {
+                        // Still under the lock, so it never follows a Stop of the waiting job.
+                        emit_lifecycle(app, &job_id, &recording_id, &kind, "pending", None, None);
+                        return;
+                    }
+                    // The job is gone with its recording: there is nothing to report.
+                    Ok(false) => return,
+                    // Left `running`, nothing would pick it up before the next launch.
+                    Err(e) => e.to_string(),
                 }
-                drop(running);
-                emit_lifecycle(app, &job_id, &recording_id, &kind, "pending", None, None);
-                return;
-            }
-            result = Err(JOB_CANCELED.to_string());
+            });
         }
     }
 

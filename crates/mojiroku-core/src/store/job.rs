@@ -176,9 +176,16 @@ impl SqliteStore {
         Ok(rows)
     }
 
-    /// running へ遷移（stage/error はクリアしない）。
-    pub fn set_job_running(&self, id: &str) -> Result<()> {
-        self.update_job_status(id, "running", None, None)
+    /// pending のジョブを running へ遷移する（stage/error はクリアしない）。できたら true。
+    /// 取り出したあとに中断・削除されたジョブを動かさないよう、pending 以外には何もしない。
+    pub fn set_job_running(&self, id: &str) -> Result<bool> {
+        let conn = self.conn();
+        let n = conn.execute(
+            "UPDATE jobs SET status = 'running', updated_at = datetime('now')
+             WHERE id = ?1 AND status = 'pending'",
+            params![id],
+        )?;
+        Ok(n > 0)
     }
 
     /// 進捗ステージを記録（表示用）。status は据え置き。
@@ -342,6 +349,22 @@ mod tests {
         s.set_job_done("t1").unwrap();
         assert!(!s.requeue_job("t1").unwrap());
         assert_eq!(s.list_jobs(&["done"]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn only_a_pending_job_starts() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
+        // 取り出したあと、始まる前に中断された。
+        assert_eq!(s.next_pending_job().unwrap().unwrap().id, "j1");
+        assert!(s.cancel_job("j1").unwrap());
+        assert!(!s.set_job_running("j1").unwrap());
+        assert_eq!(s.list_jobs(&["canceled"]).unwrap().len(), 1);
+        s.enqueue_job("j2", "r1", "transcribe", &params()).unwrap();
+        assert!(s.set_job_running("j2").unwrap());
+        assert!(!s.set_job_running("j2").unwrap());
+        assert!(!s.set_job_running("missing").unwrap());
     }
 
     #[test]

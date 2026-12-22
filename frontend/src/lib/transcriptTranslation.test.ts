@@ -145,6 +145,21 @@ describe("transcript translation view", () => {
     expect(t.view()).toEqual({ kind: "loading" });
   });
 
+  it("lets go of a job that Stop caught while it gave way, also when its update comes late", async () => {
+    const t = setup();
+    t.controller.setModel(model("ready"));
+    t.controller.choose("en");
+    await t.answer(saved([["a", "A"]], 1, job("j1")));
+    expect(t.view()).toMatchObject({ kind: "running" });
+    // The job was `pending` again in the store, so Stop ended it there without an update.
+    t.controller.stop();
+    await flush();
+    await t.answer(saved([["a", "A"]], 1));
+    expect(t.view()).toEqual({ kind: "incomplete", missing: 1 });
+    t.controller.update(update({ status: "pending", stage: null }));
+    expect(t.view()).toEqual({ kind: "incomplete", missing: 1 });
+  });
+
   it("shows a failed read until the next read, and tries the read again", async () => {
     const t = setup();
     t.controller.choose("en");
