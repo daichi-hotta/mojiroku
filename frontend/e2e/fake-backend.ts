@@ -109,6 +109,8 @@ function seed() {
     library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
     recordings[0].speakers[1].display_name = "Sam";
   }
+  // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
+  if (urlFlag("orphan")) recordings[0].summaries.push({ ...SUMMARY, template_id: "tpl-gone", content: "- From a deleted template." });
   const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
@@ -252,6 +254,8 @@ export function createHandlers(): Record<string, Handler> {
       return saved;
     },
     update_summary_template: ({ id, name, prompt }) => {
+      // `?gonetemplate=1`: the template was deleted elsewhere before the save (#324).
+      if (urlFlag("gonetemplate")) templates = [];
       if (!templates.some((x) => x.id === id)) throw "error.template.not_found";
       const saved = { id: String(id), name: String(name), prompt: String(prompt) };
       templates = templates.map((x) => (x.id === id ? saved : x));

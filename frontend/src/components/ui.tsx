@@ -549,6 +549,8 @@ export function DropdownCaret() {
 // ── その他（…）メニュー ───────────────────────────────────────────────────
 export interface MoreMenuItem {
   label: string;
+  /** React の key。既定は label。同じ名前が並びうるときに渡す（Issue #324）。 */
+  key?: string;
   icon?: ReactNode;
   onSelect: () => void;
   /** 赤字（削除など）。前に区切り線を入れる。 */
@@ -570,8 +572,13 @@ export function MoreMenu({
   width = 180,
   className,
   bordered,
+  children,
+  disabled,
 }: {
   items: MoreMenuItem[];
+  /** 「…」の代わりにボタンへ出す文字（「テンプレートから作成」など。Issue #324）。 */
+  children?: ReactNode;
+  disabled?: boolean;
   /** 隣の「共有」などと並べるときの枠つきの形（32px）。 */
   bordered?: boolean;
   /** ボタンの読み上げ名。既定は「その他」。 */
@@ -606,14 +613,19 @@ export function MoreMenu({
         title={name}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         className={cx(
-          "flex items-center justify-center transition-colors",
-          bordered ? "h-8 w-8 rounded-ctl border border-border-3 bg-surface-2" : "h-7 w-7 rounded-btn",
-          open ? "bg-hover text-ink" : "text-dim hover:bg-surface-2 hover:text-body",
+          "flex items-center justify-center transition-colors disabled:opacity-50",
+          children
+            ? "h-9 gap-1.5 rounded-ctl border border-border-3 px-4 text-[13px] font-medium text-body hover:bg-hover"
+            : bordered
+              ? "h-8 w-8 rounded-ctl border border-border-3 bg-surface-2"
+              : "h-7 w-7 rounded-btn",
+          !children && (open ? "bg-hover text-ink" : "text-dim hover:bg-surface-2 hover:text-body"),
         )}
       >
-        <MoreIcon size={16} />
+        {children ?? <MoreIcon size={16} />}
       </button>
       {open && (
         <div
@@ -622,7 +634,7 @@ export function MoreMenu({
           className="absolute right-0 top-[34px] z-30 rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
         >
           {items.map((it, i) => (
-            <Fragment key={it.label}>
+            <Fragment key={it.key ?? it.label}>
               {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
               <button
                 type="button"

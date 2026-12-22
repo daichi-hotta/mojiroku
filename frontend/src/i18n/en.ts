@@ -400,6 +400,8 @@ const en: Dict = {
     summaryStaleTitle: "The transcript or speakers were updated. Regenerating is recommended.",
     finishLineEdit: "Save or cancel the line you are editing first",
     createMinutes: "Create minutes",
+    createFromTemplate: "Create from a template",
+    customTemplate: "Custom",
     find: {
       open: "Find in transcript",
       placeholder: "Find in transcript",
@@ -417,7 +419,7 @@ const en: Dict = {
       rate: (r: number) => `Playback speed ${r}× (click to change)`,
     },
     templateModal: {
-      titleFor: (what: string) => `Create ${what.toLowerCase()}`,
+      titleFor: (what: string, custom?: boolean) => `Create ${custom ? what : what.toLowerCase()}`,
       templates: {
         minutes: { title: "Minutes", desc: "Decisions, action items, and open questions" },
         summary: { title: "Summary (3 lines)", desc: "Just the key points, kept short" },
@@ -432,7 +434,8 @@ const en: Dict = {
       localNote: "Everything is processed on your Mac · nothing is uploaded.",
       engineHint: "You can switch this in Settings › AI models.",
       sendAndGenerate: (provider: string) => `Send to ${provider} and create`,
-      replaceNote: (what: string) => `This replaces the current ${what.toLowerCase()}.`,
+      replaceNote: (what: string, custom?: boolean) =>
+        `This replaces the current ${custom ? what : what.toLowerCase()}.`,
       progressQueued: "Waiting for another task (transcription, …) to finish…",
       progressDownload: (pct: number) => `Downloading summary model… ${pct}%`,
       progressGenerating: (engine: string) => `Generating summary… (${engine})`,

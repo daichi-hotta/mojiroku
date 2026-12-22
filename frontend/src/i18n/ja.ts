@@ -401,6 +401,9 @@ const ja = {
     // 本文を直している間は要約・話者分離を始めない（Issue #320）。
     finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
+    // 自分のテンプレートから作る（Issue #324）。消したテンプレートの要約は customTemplate の見出しで出す。
+    createFromTemplate: "テンプレートから作成",
+    customTemplate: "カスタム",
     find: {
       open: "文字起こし内を検索",
       placeholder: "文字起こし内を検索",
@@ -418,7 +421,8 @@ const ja = {
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
     },
     templateModal: {
-      titleFor: (what: string) => `${what}を作成`,
+      // custom: 自分のテンプレートの名前。英語ではこのとき小文字にしない（Issue #324）。
+      titleFor: (what: string, _custom?: boolean) => `${what}を作成`,
       templates: {
         minutes: { title: "議事録", desc: "決定事項・宿題・論点つき" },
         summary: { title: "要約（3行）", desc: "要点だけ短く" },
@@ -433,7 +437,7 @@ const ja = {
       localNote: "すべて Mac の中で処理 · 送信なし。",
       engineHint: "作り方は 設定 › AIモデル で切り替えられます。",
       sendAndGenerate: (provider: string) => `${provider} に送信して作成`,
-      replaceNote: (what: string) => `今の${what}を新しく作り直します。`,
+      replaceNote: (what: string, _custom?: boolean) => `今の${what}を新しく作り直します。`,
       progressQueued: "他の処理（文字起こしなど）の完了を待っています…",
       progressDownload: (pct: number) => `要約モデルをDL中… ${pct}%`,
       progressGenerating: (engine: string) => `要約を生成中…（${engine}）`,
