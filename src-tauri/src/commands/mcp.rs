@@ -2,7 +2,7 @@
 //! 登録・解除し、Claude Code 用のコマンドを出すためのパスを返す。設定ファイルの扱いは
 //! `mojiroku_core::claude_desktop`。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use mojiroku_core::claude_desktop::{self, ConfigError, DesktopStatus};
 use serde::Serialize;
@@ -12,6 +12,9 @@ pub(crate) struct ClaudeMcpStatus {
     desktop: DesktopStatus,
     /// 同梱の `mojiroku-mcp` の絶対パス。UI は Claude Code 用のコマンドに埋め込む。
     command: String,
+    /// .dmg や App Translocation から開いていて、`command` があとで消える（Issue #284）。
+    /// このときは登録させず、UI はアプリケーションフォルダへ移すよう案内する。
+    temporary: bool,
 }
 
 /// アプリ本体と同じフォルダ（.app なら Contents/MacOS）にある `mojiroku-mcp`。
@@ -25,6 +28,11 @@ fn bundled_mcp() -> Result<String, String> {
     mcp.into_os_string()
         .into_string()
         .map_err(|_| "error.mcp.binary_missing".to_string())
+}
+
+fn is_temporary(command: &str) -> bool {
+    let path = Path::new(command);
+    claude_desktop::is_temporary_location(path, claude_desktop::is_read_only_volume(path))
 }
 
 fn config_path() -> Result<PathBuf, String> {
@@ -44,13 +52,22 @@ fn map_err(e: ConfigError) -> String {
 pub(crate) fn claude_mcp_status() -> Result<ClaudeMcpStatus, String> {
     let command = bundled_mcp()?;
     let desktop = claude_desktop::status(&config_path()?, &command).map_err(map_err)?;
-    Ok(ClaudeMcpStatus { desktop, command })
+    let temporary = is_temporary(&command);
+    Ok(ClaudeMcpStatus {
+        desktop,
+        command,
+        temporary,
+    })
 }
 
 /// Claude Desktop の設定に `mojiroku` を足す（または同梱版に向け直す）。反映は Claude Desktop の再起動後。
+/// あとで消えるパスは登録しない（設定ファイルにも触らない）。
 #[tauri::command(async)]
 pub(crate) fn connect_claude_desktop() -> Result<(), String> {
     let command = bundled_mcp()?;
+    if is_temporary(&command) {
+        return Err(format!("error.mcp.temporary_location: {command}"));
+    }
     claude_desktop::connect(&config_path()?, &command).map_err(map_err)
 }
 

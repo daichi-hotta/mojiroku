@@ -22,6 +22,46 @@ pub fn config_path(home: &Path) -> PathBuf {
     home.join("Library/Application Support/Claude/claude_desktop_config.json")
 }
 
+/// 実行ファイルが、あとで消える場所にあるか（Issue #284）。マウントした .dmg や
+/// App Translocation のフォルダから起動したアプリのパスを登録すると、取り出したあと
+/// Claude Desktop がサーバーを起動できなくなる。`/Volumes/` の下でも外付けディスクに置いた
+/// アプリは消えないので、読み取り専用でマウントされたボリューム（.dmg）だけを一時とみなす。
+/// .dmg 以外の読み取り専用ボリューム（macOS が読み取り専用でマウントする NTFS ディスク、
+/// 読み取り専用のネットワーク共有、ISO など）も一時とみなす。そこにアプリを置く人はまれで、
+/// ディスクイメージかどうかを見分けるコードに見合わないため（Issue #284）。
+/// `read_only` は [`is_read_only_volume`] の結果。
+pub fn is_temporary_location(exe: &Path, read_only: bool) -> bool {
+    (read_only && exe.starts_with("/Volumes"))
+        || exe
+            .parent()
+            .into_iter()
+            .flat_map(Path::components)
+            .any(|c| c.as_os_str() == "AppTranslocation")
+}
+
+/// `path` のあるボリュームが読み取り専用でマウントされているか（`statfs` の `MNT_RDONLY`）。
+/// macOS 以外と、調べられなかったときは false。
+#[cfg(target_os = "macos")]
+pub fn is_read_only_volume(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: c_path は NUL 終端の文字列で、fs は statfs が書き込む領域。
+    if unsafe { libc::statfs(c_path.as_ptr(), fs.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    // SAFETY: statfs が成功したので fs は初期化済み。
+    let flags = unsafe { fs.assume_init() }.f_flags;
+    flags & (libc::MNT_RDONLY as u32) != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_read_only_volume(_path: &Path) -> bool {
+    false
+}
+
 /// 登録の状態。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -171,6 +211,30 @@ mod tests {
     use serde_json::json;
 
     const CMD: &str = "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp";
+
+    #[test]
+    fn temporary_location_is_a_dmg_or_app_translocation() {
+        let dmg = "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp";
+        assert!(is_temporary_location(Path::new(dmg), true));
+        let translocated = "/private/var/folders/ab/xyz/T/AppTranslocation/1234-ABCD/d/mojiroku.app/Contents/MacOS/mojiroku-mcp";
+        assert!(is_temporary_location(Path::new(translocated), false));
+        // 読み書きできる外付けディスクに置いたアプリは消えない。
+        let external = "/Volumes/External/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp";
+        assert!(!is_temporary_location(Path::new(external), false));
+        let lasting = [
+            CMD,
+            "/Users/me/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/Applications/Volumes/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/VolumesX/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/Users/me/MyAppTranslocation/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+            "/Users/me/AppTranslocationOld/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+        ];
+        for p in lasting {
+            // 読み取り専用のボリュームにあっても、/Volumes の外なら一時ではない。
+            assert!(!is_temporary_location(Path::new(p), true), "{p}");
+            assert!(!is_temporary_location(Path::new(p), false), "{p}");
+        }
+    }
 
     /// テストごとの一時 HOME。drop で消す（core は tempfile に依存していない）。
     struct TempHome(PathBuf);

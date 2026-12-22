@@ -50,6 +50,7 @@ function IntegrationRow({
   onDisconnect,
   warning,
   busyLabel,
+  canReconnect = true,
   children,
   last,
 }: {
@@ -66,6 +67,8 @@ function IntegrationRow({
   warning?: string | null;
   /** 作業中のボタン表示。既定は OAuth 用の「ブラウザで許可を待っています…」。 */
   busyLabel?: string;
+  /** false なら連携済みでも「連携し直す」を出さない（Claude Desktop を一時の場所から開いたとき）。 */
+  canReconnect?: boolean;
   children?: React.ReactNode;
   last?: boolean;
 }) {
@@ -91,9 +94,11 @@ function IntegrationRow({
                 {t.integrations.connected}
               </span>
             )}
-            <Button size="sm" variant="ghost" onClick={onConnect} disabled={busy}>
-              {busy ? busyText : t.integrations.reconnect}
-            </Button>
+            {canReconnect && (
+              <Button size="sm" variant="ghost" onClick={onConnect} disabled={busy}>
+                {busy ? busyText : t.integrations.reconnect}
+              </Button>
+            )}
             <Button size="sm" variant="secondary" onClick={onDisconnect} disabled={busy}>
               {t.integrations.disconnect}
             </Button>
@@ -113,6 +118,10 @@ function IntegrationRow({
  * 「Claude」区分。Claude Desktop は設定ファイルに同梱の mojiroku-mcp を登録・解除し、
  * Claude Code はコマンドを見せてコピーさせる（ターミナルの設定はアプリから触らない）。
  * 状態が取れないとき（同梱版が無い開発ビルドなど）は、行を出さずに理由だけを出す。
+ * .dmg や一時フォルダから開いているとき（Issue #284）は、アプリケーションフォルダへ移すよう
+ * 案内し、「接続」と Claude Code のコマンドを出さない。この一時のパスが登録されているときだけ
+ * 「解除」を出す。別のパス（ふつうは /Applications の版）が登録されているなら、そちらが残すべき
+ * 登録なので、「別の mojiroku-mcp」の警告も「解除」も出さない。
  */
 function ClaudeGroup() {
   const { toast } = useApp();
@@ -147,6 +156,7 @@ function ClaudeGroup() {
   };
 
   const desktop = status?.desktop;
+  const temporary = status?.temporary === true;
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;
 
@@ -162,8 +172,11 @@ function ClaudeGroup() {
               name="Claude Desktop"
               desc={c.desktopDesc}
               connected={
-                desktop === undefined || desktop === "not_installed" ? null : desktop !== "not_connected"
+                desktop === undefined || desktop === "not_installed" || (temporary && desktop !== "connected")
+                  ? null
+                  : desktop !== "not_connected"
               }
+              canReconnect={!temporary}
               busy={busy}
               busyLabel={c.working}
               connectLabel={c.desktopCta}
@@ -171,10 +184,16 @@ function ClaudeGroup() {
               onDisconnect={() =>
                 void run(disconnectClaudeDesktop, c.disconnectedToast, t.integrations.disconnectFailed)
               }
-              warning={desktop === "other_command" ? c.otherCommand : null}
+              warning={desktop === "other_command" && !temporary ? c.otherCommand : null}
+              last={temporary}
             >
-              {desktop === "not_installed" && <div className="mt-2 text-[12px] text-muted">{c.notInstalled}</div>}
+              {temporary ? (
+                <div className="mt-2 text-[12px] text-amber">{c.temporary}</div>
+              ) : (
+                desktop === "not_installed" && <div className="mt-2 text-[12px] text-muted">{c.notInstalled}</div>
+              )}
             </IntegrationRow>
+            {!temporary && (
             <div className="px-4 py-3">
               <div className="text-[13px] font-semibold text-ink">Claude Code</div>
               <div className="mt-0.5 text-[12px] text-muted">{c.codeDesc}</div>
@@ -198,6 +217,7 @@ function ClaudeGroup() {
                 </div>
               )}
             </div>
+            )}
           </>
         )}
       </div>

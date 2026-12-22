@@ -527,6 +527,8 @@ const en: Dict = {
       working: "Updating the settings…",
       notInstalled: "Claude Desktop was not found. Install it, open it once, then come back here.",
       otherCommand: "Points to a different mojiroku-mcp",
+      temporary:
+        "mojiroku is running from a disk image or another read-only place, or from a temporary folder. Move mojiroku to the Applications folder and open it from there.",
       connectedToast: "Added to Claude Desktop. Restart Claude Desktop to use it",
       connectFailed: (e: string) => `Failed to add to Claude Desktop: ${e}`,
       disconnectedToast: "Removed from Claude Desktop. Restart Claude Desktop to apply",
@@ -731,6 +733,8 @@ const en: Dict = {
     "error.mcp.claude_not_installed": "Claude Desktop was not found",
     "error.mcp.config_invalid": "Claude Desktop's settings file could not be read, so it was left unchanged",
     "error.mcp.config_io": "Claude Desktop's settings file could not be read or written",
+    "error.mcp.temporary_location":
+      "mojiroku is running from a disk image or another read-only place, or from a temporary folder. Move mojiroku to the Applications folder and open it from there",
     "error.job.no_audio": "The audio file for this recording was not found",
     "error.job.no_transcript": "Transcribe this recording first",
     "error.job.no_pertrack": "This recording has no per-track audio",
