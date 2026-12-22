@@ -1,8 +1,9 @@
 //! The prompt for a question about one meeting (Issue #405, part of #37).
 //!
 //! The local summary model answers from the transcript only. The question is the last line of
-//! the prompt because `mojiroku-llm` keeps the end of a text that is too long, so a cut takes
-//! the start of the transcript and never the question.
+//! the prompt because `mojiroku-llm` keeps the start and the end of a text that is too long and
+//! cuts the middle (`head_tail`), so the instruction at the start and the question on the last
+//! line both survive.
 
 use super::{omitted_lines, render_lines, strip_transcript_markers, transcript_markers};
 use crate::lang::Lang;
