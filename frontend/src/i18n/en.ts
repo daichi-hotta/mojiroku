@@ -691,6 +691,10 @@ const en: Dict = {
     "error.title.not_generated": "Couldn't create a title. Try again or type one yourself",
     "error.title.model_missing":
       "The summary model isn't downloaded yet. Create a summary once, and title generation will work too",
+    "error.template.empty": "Enter a name and instructions for the template",
+    "error.template.too_long": "The name can be up to 40 characters and the instructions up to 4,000",
+    "error.template.too_many": "You can save up to 50 templates",
+    "error.template.not_found": "This template was not found. It may have been deleted",
     "error.model.download": "Model download failed (check your network connection)",
     // Certificate verification failure. Usually a traffic-inspecting middlebox, not the connection.
     "error.model.download_tls":
