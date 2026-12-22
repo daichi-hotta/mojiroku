@@ -215,8 +215,8 @@ fn render_lines(
 ///
 /// `start..end` are the byte offsets of its `omitted bytes` line, counted in the trimmed
 /// [`build_prompt`] of the same transcript, template and language. The range runs from the
-/// start of the first line not complete in the prompt to the end of the last one. `None` when
-/// the cut touches no line.
+/// start of the first line not complete in the prompt to the latest end of those lines, which
+/// need not be the last one's when two people talk at once. `None` when the cut touches no line.
 pub fn omitted_time_range(
     transcript: &Transcript,
     template: &SummaryTemplate,
@@ -237,8 +237,10 @@ pub fn omitted_time_range(
         let (line_start, text_end) = (at, at + line.len() - 1);
         at += line.len();
         if line_start < end && text_end > start {
-            let first = range.map_or(seg.start_ms, |(s, _)| s);
-            range = Some((first, seg.end_ms));
+            range = Some(match range {
+                Some((first, last)) => (first, last.max(seg.end_ms)),
+                None => (seg.start_ms, seg.end_ms),
+            });
         }
     }
     range
@@ -445,6 +447,27 @@ mod tests {
             );
             assert_eq!(omitted_time_range(&t, &template, Lang::Ja, s, s), None);
         }
+    }
+
+    #[test]
+    fn omitted_range_ends_at_the_latest_end_of_the_lines_it_covers() {
+        // S2 answers while S1 is still talking, so the last line ends before the one above.
+        let t = Transcript {
+            language: None,
+            segments: vec![
+                timed(0, 1_000, "始めます", Some("S1")),
+                timed(1_000, 20_000, "長い説明", Some("S1")),
+                timed(5_000, 8_000, "はい", Some("S2")),
+                timed(20_000, 25_000, "まとめ", Some("S1")),
+            ],
+        };
+        let template = template_by_id("minutes", Lang::Ja);
+        let p = build_prompt(&t, &template, Lang::Ja);
+        let (s, e) = cut(&p, "長い説明", "はい");
+        assert_eq!(
+            omitted_time_range(&t, &template, Lang::Ja, s, e),
+            Some((1_000, 20_000))
+        );
     }
 
     #[test]
