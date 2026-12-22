@@ -5,6 +5,7 @@ pub mod answer;
 pub mod byok;
 pub mod custom;
 pub mod minutes;
+pub mod question;
 pub mod title;
 
 pub use byok::{AnthropicSummarizer, OpenAiSummarizer};
@@ -176,7 +177,7 @@ fn render_transcript(
 }
 
 /// One string per segment, each ending in `\n` (the segment's text may hold more).
-fn render_lines(
+pub(crate) fn render_lines(
     transcript: &Transcript,
     lang: Lang,
     with_times: bool,
@@ -231,9 +232,22 @@ pub fn omitted_time_range(
     let body_len: usize = lines.iter().map(String::len).sum();
     // The transcript sits right before the closing marker, at the end of the prompt.
     let close_len = prompt.len() - prompt.rfind('\n')? - 1;
-    let mut at = (prompt.len() - close_len - body_len).checked_sub(lead)?;
+    let at = (prompt.len() - close_len - body_len).checked_sub(lead)?;
+    omitted_lines(transcript, &lines, at, start, end)
+}
+
+/// The time range of the `lines` of `transcript` that `start..end` touches, where the first
+/// line begins at byte `at`. Shared by [`omitted_time_range`] and
+/// [`question::omitted_from_question`].
+pub(crate) fn omitted_lines(
+    transcript: &Transcript,
+    lines: &[String],
+    mut at: usize,
+    start: usize,
+    end: usize,
+) -> Option<(u64, u64)> {
     let mut range: Option<(u64, u64)> = None;
-    for (seg, line) in transcript.segments.iter().zip(&lines) {
+    for (seg, line) in transcript.segments.iter().zip(lines) {
         // A line whose text is all there is complete, even if its line break is not.
         let (line_start, text_end) = (at, at + line.len() - 1);
         at += line.len();
@@ -271,13 +285,18 @@ fn asks_for_line_times(prompt: &str) -> bool {
     normalized.contains("mm:ss")
 }
 
+/// The lines that open and close the transcript in a prompt of `lang`.
+pub(crate) fn transcript_markers(lang: Lang) -> (&'static str, &'static str) {
+    match lang {
+        Lang::Ja => ("--- 文字起こし ---", "--- ここまで ---"),
+        Lang::En => ("--- Transcript ---", "--- End ---"),
+    }
+}
+
 /// instruction + 文字起こし本文 → ユーザープロンプト。
 /// 区切りマーカーもコンテンツ言語に揃える（en はスパイクで検証済みの形式）。
 pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: Lang) -> String {
-    let (open, close) = match lang {
-        Lang::Ja => ("--- 文字起こし ---", "--- ここまで ---"),
-        Lang::En => ("--- Transcript ---", "--- End ---"),
-    };
+    let (open, close) = transcript_markers(lang);
     let with_times = prompt_with_times(template);
     // A user-written instruction must not open or close the transcript itself.
     let instruction = if template.kind == TemplateKind::Custom {
