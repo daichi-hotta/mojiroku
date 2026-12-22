@@ -62,6 +62,12 @@
       "open": []
     },
     {
+      "id": "home-denied-failstart",
+      "view": "home",
+      "url": "/?denied=1&failstart=1",
+      "open": []
+    },
+    {
       "id": "history-lecture",
       "view": "history",
       "url": "/?lecture=1",
@@ -411,6 +417,36 @@
       },
       "expect": [
         "text=Microphone is not recorded"
+      ]
+    },
+    {
+      "id": "meeting.permission-start-card-without-mic",
+      "screen": "home-denied-failstart",
+      "action": "After the permission is given, the Start card describes a recording without the microphone",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Leave my voice out\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        },
+        {
+          "emit": "e2e://grant",
+          "payload": null
+        },
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        }
+      ],
+      "commands": [
+        "start_meeting_recording"
+      ],
+      "expect": [
+        "main >> role=button[name=\"Start recording\"]",
+        "text=Records an online meeting with only the sound of the Mac"
+      ],
+      "absent": [
+        "text=Records the other side (system audio) and you (microphone)."
       ]
     },
     {

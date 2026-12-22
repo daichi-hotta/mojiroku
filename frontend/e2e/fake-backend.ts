@@ -190,7 +190,7 @@ const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -292,7 +292,12 @@ export function createHandlers(): Record<string, Handler> {
       db.grantListened = true;
       return false;
     },
+    // `?failstart=1` fails the first start, so the meeting screen keeps its Start card.
     start_meeting_recording: (a) => {
+      if (urlFlag("failstart") && !db.startFailed) {
+        db.startFailed = true;
+        throw "error.meeting.start_failed: fake";
+      }
       db.withoutMic = a.withoutMic === true;
       return null;
     },

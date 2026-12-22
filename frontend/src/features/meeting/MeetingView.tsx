@@ -420,7 +420,9 @@ function PermissionGate() {
             <VideoIcon size={22} />
           </span>
           <h1 className="mt-4 text-[18px] font-bold text-ink">{t.meeting.idle.title}</h1>
-          <p className="mt-2 text-[13px] leading-relaxed text-muted">{t.meeting.idle.desc}</p>
+          <p className="mt-2 text-[13px] leading-relaxed text-muted">
+            {peekDeniedMeeting().withoutMic ? t.home.withoutMic.desc : t.meeting.idle.desc}
+          </p>
           <Button variant="primary" className="mt-6" onClick={() => void start()}>
             {t.meeting.idle.start}
           </Button>
