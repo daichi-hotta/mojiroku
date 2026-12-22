@@ -1052,6 +1052,9 @@ mod tests {
             vec![true, false]
         );
         assert_eq!(done_flags(&s), vec![true, false]);
+        let twice = summary("minutes", vec![todo("A"), todo("A")]);
+        s.save_summary("r1", &twice).unwrap();
+        assert_eq!(done_flags(&s), vec![true, false], "one finished copy only");
 
         s.delete_recording("r1").unwrap();
         assert!(done_ats(&s).is_empty());

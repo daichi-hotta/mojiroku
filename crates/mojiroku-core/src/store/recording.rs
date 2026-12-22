@@ -32,9 +32,13 @@ fn insert_summary(
     summary: &Summary,
     stale: bool,
 ) -> Result<i64> {
-    // A to-do with exactly the text of a finished one in the version before starts as done,
-    // with the same done_at (Issue #337).
+    // A to-do takes the done_at of the version before's to-do with exactly its text, paired
+    // one to one in order, so one finished copy never finishes two (Issue #337).
     let previous = newest_summary_id(tx, recording_id, &summary.template_id)?;
+    let mut previous: Vec<(String, Option<String>)> = tx
+        .prepare("SELECT text, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx")?
+        .query_map(params![previous], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     // created_at は DDL の DEFAULT (datetime('now')) に任せる。
     tx.execute(
         "INSERT INTO summaries (recording_id, template_id, content, stale)
@@ -44,17 +48,18 @@ fn insert_summary(
     let summary_id = tx.last_insert_rowid();
     let mut stmt = tx.prepare(
         "INSERT INTO action_items (summary_id, idx, text, assignee, due, done_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT done_at FROM action_items
-           WHERE summary_id = ?6 AND text = ?3 AND done_at IS NOT NULL LIMIT 1))",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (i, item) in summary.action_items.iter().enumerate() {
+        let pair = previous.iter().position(|(text, _)| *text == item.text);
+        let done_at = pair.and_then(|p| previous.remove(p).1);
         stmt.execute(params![
             summary_id,
             i as i64,
             item.text,
             item.assignee,
             item.due,
-            previous
+            done_at
         ])?;
     }
     Ok(summary_id)
@@ -813,6 +818,11 @@ impl SqliteStore {
             action_items,
             stale: previous.2,
         }))
+    }
+
+    /// One saved summary's to-dos as stored, with `done` carried over by a redo (Issue #337).
+    pub fn action_items(&self, summary_id: i64) -> Result<Vec<ActionItem>> {
+        read_action_items(&self.conn(), summary_id)
     }
 
     /// Tick or untick the to-do at `index` of the newest version of one template, which the

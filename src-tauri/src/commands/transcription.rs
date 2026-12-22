@@ -336,6 +336,7 @@ async fn summarize_until_saved(
             .save_summary_for_transcript(&recording_id, &summary, &source)
             .map_err(|e| e.to_string())?;
         summary.stale = stale;
+        summary.action_items = store.action_items(summary_id).map_err(core_err)?;
         return Ok(SavedSummary {
             summary,
             summary_id,
@@ -437,6 +438,8 @@ async fn summarize_until_saved(
         .save_summary_for_transcript(&recording_id, &summary, &source)
         .map_err(|e| e.to_string())?;
     summary.stale = stale;
+    // The to-dos as stored, so the screen shows the done state a redo carried over (#337).
+    summary.action_items = store.action_items(summary_id).map_err(core_err)?;
     Ok(SavedSummary {
         summary,
         summary_id,
