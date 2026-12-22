@@ -9,7 +9,6 @@ import { Button, ConfirmDialog, Modal, ModalHeader } from "@/components/ui";
 import { GroupLabel, SettingsCard } from "../SettingsView";
 
 const NAME_MAX = 40;
-const PROMPT_MAX = 4000;
 const FIELD =
   "w-full rounded-ctl border border-border-2 bg-surface-2 px-3 py-2 text-[13px] text-body focus:border-brand focus:outline-none";
 
@@ -31,9 +30,11 @@ export function SummaryTemplates() {
   useEffect(() => void reload(), []);
 
   const open = (d: Draft) => (setSaveError(null), setDraft(d));
-  // 名前は文字（コードポイント）単位で 40 文字に切る。
-  const duplicate = (src: { name: string; prompt: string }) =>
-    open({ name: Array.from(tt.copyName(src.name)).slice(0, NAME_MAX).join(""), prompt: src.prompt });
+  // 名前は文字（コードポイント）単位で 40 文字に収める。切るのは元の名前で、コピーの印は残す。
+  const duplicate = (src: { name: string; prompt: string }) => {
+    const keep = NAME_MAX - Array.from(tt.copyName("")).length;
+    open({ name: tt.copyName(Array.from(src.name).slice(0, keep).join("")), prompt: src.prompt });
+  };
   const close = () => !busy && setDraft(null);
 
   const save = async () => {
@@ -109,7 +110,6 @@ export function SummaryTemplates() {
             {tt.name}
             <input
               value={draft?.name ?? ""}
-              maxLength={NAME_MAX}
               onChange={(e) => setDraft((d) => d && { ...d, name: e.target.value })}
               className={FIELD}
             />
@@ -118,7 +118,6 @@ export function SummaryTemplates() {
             {tt.prompt}
             <textarea
               value={draft?.prompt ?? ""}
-              maxLength={PROMPT_MAX}
               rows={8}
               onChange={(e) => setDraft((d) => d && { ...d, prompt: e.target.value })}
               className={FIELD}
