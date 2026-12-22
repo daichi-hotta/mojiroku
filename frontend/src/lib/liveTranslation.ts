@@ -39,6 +39,8 @@ export class LiveTranslationController {
   private archive = new Map<string, SavedLiveTranslation>();
   private activity: Activity | null = null;
   private source: { sessionId: string; lines: readonly TranslationSource[] } | null = null;
+  /** The language since the last switch of the meeting language; null before the first one (#357). */
+  private language: TranslationTarget | null = null;
   private view = emptyView();
   constructor(private transport: TranslationTransport, private changed: (view: TranslationView) => void,
     private limits = { maxRows: 20_000, maxBytes: 32 * 1024 * 1024 }) {}
@@ -59,6 +61,22 @@ export class LiveTranslationController {
     this.changed({ ...this.view });
   }
 
+  /**
+   * Lines in the language from before a switch are never translated into that language. A target
+   * that is also the current language is the user's own choice, so then all lines are translated.
+   */
+  private linesFor(target: TranslationTarget): readonly TranslationSource[] {
+    const lines = this.source?.lines ?? [];
+    if (!this.language || this.language === target) return lines;
+    return lines.filter((line) => line.language !== target);
+  }
+
+  /** The meeting goes on in `language`. Lines decoded in the old one can still arrive after this. */
+  switchLanguage(language: TranslationTarget): void {
+    this.language = language;
+    if (this.source) this.update(this.source.sessionId, this.source.lines);
+  }
+
   async start(target: TranslationTarget): Promise<void> {
     if (this.historyFull) return;
     this.stop();
@@ -73,7 +91,7 @@ export class LiveTranslationController {
       }
       this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, cancelledRequests: new Set() };
       this.view.starting = false;
-      if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.source.lines);
+      if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.linesFor(target));
       this.activity.queue.restore(this.completed().filter((row) => row.target === target));
       this.publish();
       void this.pump(this.activity);
@@ -90,7 +108,7 @@ export class LiveTranslationController {
     this.source = { sessionId, lines };
     const active = this.activity;
     if (!active || active.session.session_id !== sessionId) return;
-    active.queue.update(lines);
+    active.queue.update(this.linesFor(active.target));
     const request = active.queue.inFlight();
     if (request && !active.queue.isCurrent(request) && !active.cancelledRequests.has(request.requestId)) {
       active.cancelledRequests.add(request.requestId);
@@ -120,6 +138,7 @@ export class LiveTranslationController {
     this.archiveBytes = 0;
     this.historyFull = false;
     this.source = null;
+    this.language = null;
     this.publish();
   }
 

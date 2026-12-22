@@ -16,6 +16,22 @@
       ]
     },
     {
+      "id": "meeting-japanese",
+      "view": "meeting",
+      "url": "/?sttja=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
+      "id": "meeting-language-changed",
+      "view": "meeting",
+      "url": "/?sttja=1&sttchanged=1",
+      "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }]
+    },
+    {
       "id": "meeting-translation-ready",
       "view": "meeting",
       "url": "/?translation=1",
@@ -458,6 +474,65 @@
       "expect": [
         "main >> role=img[name=\"Mac audio\"]"
       ]
+    },
+    {
+      "id": "meeting.language-english",
+      "screen": "meeting-japanese",
+      "action": "Switch the transcription language of a running meeting from Japanese to English",
+      "steps": [
+        {
+          "click": "main >> header >> role=radio[name=\"English\"]"
+        }
+      ],
+      "commands": [
+        "set_meeting_language"
+      ],
+      "args": {
+        "set_meeting_language": {
+          "language": "en"
+        }
+      },
+      "expect": [
+        "main >> header >> role=radiogroup[name=\"Transcription language\"] >> role=radio[name=\"English\"][checked=true]",
+        "text=The rest of the meeting is transcribed in English."
+      ]
+    },
+    {
+      "id": "meeting.language-after-return",
+      "screen": "meeting-japanese",
+      "action": "The language switch shows English after it was changed in Settings during the meeting",
+      "steps": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "select": "main >> role=combobox[name=\"Transcription language\"]",
+          "value": "en"
+        },
+        {
+          "called": "set_settings"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Meeting in progress/]"
+        }
+      ],
+      "commands": [
+        "meeting_language"
+      ],
+      "expect": [
+        "main >> header >> role=radio[name=\"English\"][checked=true]"
+      ]
+    },
+    {
+      "id": "meeting.language-on-open",
+      "screen": "meeting-language-changed",
+      "action": "The language switch shows the language Rust reports after leaving for History and coming back",
+      "steps": [
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "role=navigation >> role=button[name=/^Meeting in progress/]" }
+      ],
+      "commands": ["meeting_language"],
+      "expect": ["main >> header >> role=radio[name=\"English\"][checked=true]"]
     },
     {
       "id": "sidebar.back-to-meeting",

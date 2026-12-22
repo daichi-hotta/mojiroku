@@ -76,7 +76,13 @@ pub struct LiveLine {
     pub id: u64,
     pub text: String,
     pub committed: bool,
+    /// The language its window was decoded in. A window that began before a language switch
+    /// ends after it, so the UI cannot tell this from the moment of the switch (Issue #357).
+    pub language: Option<String>,
 }
+
+/// A committed caption and its language.
+type CommittedLine = (String, Option<String>);
 
 #[derive(Clone, Serialize)]
 struct LivePayload {
@@ -254,21 +260,24 @@ fn sleep_remainder(t0: Instant, stop: &AtomicBool) {
 fn payload(
     session: &str,
     count: u64,
-    committed: &VecDeque<String>,
+    committed: &VecDeque<CommittedLine>,
     live: &[String],
+    live_language: Option<&str>,
 ) -> LivePayload {
     let lines = committed
         .iter()
         .enumerate()
-        .map(|(index, text)| LiveLine {
+        .map(|(index, (text, language))| LiveLine {
             id: count - committed.len() as u64 + index as u64,
             text: text.clone(),
             committed: true,
+            language: language.clone(),
         })
         .chain(live.iter().enumerate().map(|(index, text)| LiveLine {
             id: count + index as u64,
             text: text.clone(),
             committed: false,
+            language: live_language.map(str::to_owned),
         }))
         .collect();
     LivePayload {
@@ -281,24 +290,29 @@ fn emit<R: tauri::Runtime>(
     app: &AppHandle<R>,
     session: &str,
     count: u64,
-    committed: &VecDeque<String>,
+    committed: &VecDeque<CommittedLine>,
     live: &[String],
+    live_language: Option<&str>,
     archive: &Mutex<LiveCaptionArchive>,
 ) {
     // Keep the saved tail equal to what the UI shows, under the same caption IDs.
     lock_archive(archive).set_tail(count, live);
-    let _ = app.emit("meeting://live", payload(session, count, committed, live));
+    let _ = app.emit(
+        "meeting://live",
+        payload(session, count, committed, live, live_language),
+    );
 }
 
 /// Commit one line: the display window and the saved archive get it under the same ID.
 fn commit_line(
-    committed: &mut VecDeque<String>,
+    committed: &mut VecDeque<CommittedLine>,
     count: &mut u64,
     archive: &mut LiveCaptionArchive,
     text: String,
+    language: Option<&str>,
 ) {
     archive.commit(*count, &text);
-    committed.push_back(text);
+    committed.push_back((text, language.map(str::to_owned)));
     *count += 1;
     if committed.len() > MAX_LINES {
         committed.pop_front();
@@ -355,9 +369,17 @@ fn run_worker<R: tauri::Runtime>(
     let mut sys16k: Vec<f32> = Vec::new();
     let mut mic_consumed: u64 = 0;
     let mut sys_consumed: u64 = 0;
-    let mut committed: VecDeque<String> = VecDeque::new();
+    let mut committed: VecDeque<CommittedLine> = VecDeque::new();
     let mut committed_count = 0;
-    emit(app, session, committed_count, &committed, &[], archive);
+    emit(
+        app,
+        session,
+        committed_count,
+        &committed,
+        &[],
+        None,
+        archive,
+    );
 
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
@@ -435,7 +457,15 @@ fn run_worker<R: tauri::Runtime>(
                 );
             }
             drop(permit);
-            emit(app, session, committed_count, &committed, &[], archive);
+            emit(
+                app,
+                session,
+                committed_count,
+                &committed,
+                &[],
+                None,
+                archive,
+            );
             sleep_remainder(t0, stop);
             continue;
         }
@@ -470,6 +500,7 @@ fn run_worker<R: tauri::Runtime>(
                     &mut committed_count,
                     &mut lock_archive(archive),
                     text,
+                    window_language.as_deref(),
                 );
                 max_committed_end_ms = max_committed_end_ms.max(seg.end_ms);
             } else {
@@ -490,7 +521,15 @@ fn run_worker<R: tauri::Runtime>(
         }
 
         // 7) 送信（確定 + 未確定）。
-        emit(app, session, committed_count, &committed, &live, archive);
+        emit(
+            app,
+            session,
+            committed_count,
+            &committed,
+            &live,
+            window_language.as_deref(),
+            archive,
+        );
 
         sleep_remainder(t0, stop);
     }
@@ -625,18 +664,22 @@ mod tests {
 
     #[test]
     fn caption_ids_survive_commitment_and_window_eviction() {
-        let mut committed = VecDeque::from(["first".to_owned()]);
-        let before = payload("one", 1, &committed, &["draft".into()]);
-        committed.push_back("draft".into());
+        let ja = Some("ja".to_owned());
+        let mut committed = VecDeque::from([("first".to_owned(), ja.clone())]);
+        let before = payload("one", 1, &committed, &["draft".into()], Some("ja"));
+        committed.push_back(("draft".into(), ja));
         committed.pop_front();
-        let after = payload("one", 2, &committed, &["new".into()]);
+        let after = payload("one", 2, &committed, &["new".into()], Some("en"));
         assert_eq!(before.lines[1].id, after.lines[0].id);
         assert_eq!(before.lines[1].text, after.lines[0].text);
         assert!(!before.lines[1].committed && after.lines[0].committed);
         assert_ne!(after.lines[0].id, after.lines[1].id);
+        // Each line keeps the language of its own window after a switch.
+        assert_eq!(after.lines[0].language.as_deref(), Some("ja"));
+        assert_eq!(after.lines[1].language.as_deref(), Some("en"));
         assert_ne!(
             after.session_id,
-            payload("two", 0, &VecDeque::new(), &[]).session_id
+            payload("two", 0, &VecDeque::new(), &[], None).session_id
         );
     }
 
@@ -651,9 +694,10 @@ mod tests {
                 &mut count,
                 &mut archive,
                 format!("line {index}"),
+                None,
             );
         }
-        let shown = payload("one", count, &committed, &["draft".into()]);
+        let shown = payload("one", count, &committed, &["draft".into()], None);
         assert_eq!(shown.lines.len(), MAX_LINES + 1);
         archive.set_tail(count, &["draft".into()]);
         let saved = archive.into_rows();

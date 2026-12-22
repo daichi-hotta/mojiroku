@@ -73,6 +73,23 @@ function App() {
   // stopMeeting の中で今の翻訳の状態を読むため（useCallback の中の translation は古いことがある）。
   const translationNow = useRef(translation);
   translationNow.current = translation;
+  const languageNow = useRef({ meetingLanguage, translationTarget });
+  languageNow.current = { meetingLanguage, translationTarget };
+  // A language change of the running meeting (#357). Only a real change moves the target off the
+  // new language, as at the start, and a running translation goes on in the new target.
+  const applyMeetingLanguage = useCallback((language: TranslationTarget) => {
+    const now = languageNow.current;
+    if (now.meetingLanguage === language) return;
+    // Also while the translation is off, so that turning it on later leaves the old lines out.
+    translationNow.current.switchLanguage(language);
+    now.meetingLanguage = language;
+    setMeetingLanguage(language);
+    if (now.translationTarget !== language) return;
+    const target = language === "ja" ? "en" : "ja";
+    now.translationTarget = target;
+    setTranslationTarget(target);
+    if (translationNow.current.enabled) translationNow.current.start(target);
+  }, []);
   // 止めて保存が断られて記録に戻ったとき、止める前に翻訳していたなら始め直す。
   // 画面（パネルが開いているか、会議画面を出しているか）に関係なく App が覚えておく。
   const [resumeTranslation, setResumeTranslation] = useState(false);
@@ -430,7 +447,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

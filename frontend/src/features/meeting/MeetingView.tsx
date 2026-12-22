@@ -6,9 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useApp } from "@/lib/app";
-import { checkSystemAudioPermission, liveTranslationSupported } from "@/lib/tauri";
+import { checkSystemAudioPermission, getMeetingLanguage, liveTranslationSupported, setMeetingLanguage } from "@/lib/tauri";
 import { cx } from "@/lib/cx";
-import { useI18n } from "@/i18n";
+import { translateError, useI18n } from "@/i18n";
 import { elapsedSeconds, formatTimestamp } from "@/lib/types";
 import { Button, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { LevelWave } from "@/components/composite";
@@ -50,7 +50,9 @@ export function MeetingView() {
     translationTarget,
     setTranslationTarget,
     meetingLanguage,
+    applyMeetingLanguage,
     navigate,
+    toast,
   } = useApp();
   const { t } = useI18n();
   const capturing = meeting.status === "capturing";
@@ -84,6 +86,35 @@ export function MeetingView() {
       active = false;
     };
   }, []);
+  // A language saved in Settings during the meeting also changes the running meeting (Rust does it),
+  // so ask for it once when the screen opens (#357). null = no meeting runs.
+  // An answer that arrives after the user pressed the switch is ignored.
+  const switchPressed = useRef(false);
+  useEffect(() => {
+    let active = true;
+    getMeetingLanguage()
+      .then((language) => active && !switchPressed.current && language && applyMeetingLanguage(language))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [applyMeetingLanguage]);
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const changeLanguage = async (language: "ja" | "en") => {
+    if (changingLanguage || language === meetingLanguage) return;
+    switchPressed.current = true;
+    setChangingLanguage(true);
+    try {
+      await setMeetingLanguage(language);
+      applyMeetingLanguage(language);
+      toast(t.meeting.live.languageChanged(language), "info");
+    } catch (e) {
+      const message = translateError(e, t);
+      toast(message === String(e) ? t.meeting.live.languageFailed : message, "error");
+    } finally {
+      setChangingLanguage(false);
+    }
+  };
   // 止めて保存が断られて記録に戻ったときの翻訳の再開は App が受け持つ（この画面を出していなくても戻る）。
   // 確認を出している間に保存が始まったら（3 時間の自動停止など）確認は取り下げる。
   // 保存が断られて記録に戻っても、確認がひとりでに出直さないようにする。
@@ -177,29 +208,51 @@ export function MeetingView() {
   return (
     <div className="flex h-full min-h-full flex-col bg-bg">
       <header className="flex items-center gap-3 border-b border-line px-5 py-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-light">
+        {/* In a narrow window the header keeps the controls and drops the icon and the title text (#357). */}
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-light max-xl:hidden">
           <VideoIcon size={16} />
         </span>
-        <h1 className="min-w-0 flex-1 truncate text-[15px] font-bold text-ink">{t.meeting.live.title}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-[15px] font-bold text-ink">
+          <span className="max-xl:sr-only">{t.meeting.live.title}</span>
+        </h1>
+
+        {/* The language of the rest of the meeting (#357). It also works with "Save audio only". */}
+        <div role="radiogroup" aria-label={t.meeting.live.language} className="flex shrink-0 rounded-ctl border border-border-2 bg-surface-2 p-0.5">
+          {(["ja", "en"] as const).map((l) => (
+            <button
+              key={l}
+              role="radio"
+              aria-checked={meetingLanguage === l}
+              disabled={!capturing || changingLanguage}
+              onClick={() => void changeLanguage(l)}
+              className={cx(
+                "rounded-tag px-2 py-1 text-[12px] transition-colors disabled:opacity-60",
+                meetingLanguage === l ? "bg-hover font-semibold text-ink" : "text-sub hover:text-body",
+              )}
+            >
+              {t.settings.language.names[l]}
+            </button>
+          ))}
+        </div>
 
         {/* 相手（システム音声）と自分（マイク）の音量。 */}
         <div className="flex h-8 shrink-0 items-center gap-2.5 rounded-full border border-border-2 bg-surface-2 px-3 text-[11px] text-sub">
           <span className="flex items-center gap-1.5 text-body">
             <SpeakerIcon size={13} />
-            <span className="text-sub">{t.meeting.live.other}</span>
-            <LevelWave value={levels.system?.meter ?? 0} label={t.meeting.live.systemLevel} bars={12} maxHeight={12} />
+            <span className="text-sub max-xl:sr-only">{t.meeting.live.other}</span>
+            <LevelWave value={levels.system?.meter ?? 0} label={t.meeting.live.systemLevel} bars={8} maxHeight={12} />
           </span>
           <span aria-hidden="true" className="h-4 w-px bg-border-3" />
           {withoutMic ? (
-            <span className="flex items-center gap-1.5 text-sub">
+            <span className="flex items-center gap-1.5 text-sub" title={t.meeting.live.micOff}>
               <MicIcon size={13} />
-              {t.meeting.live.micOff}
+              <span className="max-xl:sr-only">{t.meeting.live.micOff}</span>
             </span>
           ) : (
             <span className="flex items-center gap-1.5 text-green">
               <MicIcon size={13} />
-              <span className="text-sub">{t.meeting.live.self}</span>
-              <LevelWave value={levels.mic?.meter ?? 0} label={t.meeting.live.micLevel} bars={12} maxHeight={12} />
+              <span className="text-sub max-xl:sr-only">{t.meeting.live.self}</span>
+              <LevelWave value={levels.mic?.meter ?? 0} label={t.meeting.live.micLevel} bars={8} maxHeight={12} />
             </span>
           )}
         </div>
@@ -212,6 +265,7 @@ export function MeetingView() {
         <Button
           variant="destructive"
           size="sm"
+          className="shrink-0 whitespace-nowrap"
           icon={<StopIcon size={14} />}
           onClick={() => void stopMeeting()}
           disabled={stopping}

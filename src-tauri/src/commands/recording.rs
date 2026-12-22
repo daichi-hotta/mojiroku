@@ -562,7 +562,6 @@ pub(crate) async fn stop_meeting_recording(
         true => sys_info.as_ref().and_then(|i| i.first_sample_at),
         false => mic_info.as_ref().and_then(|i| i.first_sample_at),
     };
-    let switches = crate::meeting_language::to_millis(&switches, origin);
 
     // 2.5) 再生用の結合 <id>.wav（mono・48k）を別スレッドで生成する。per-track WAV を
     //    チャンク読み → mono 化 → resample → 加算ミックスのストリーミング処理で、全量を
@@ -599,7 +598,11 @@ pub(crate) async fn stop_meeting_recording(
     //    （dual/相手のみ/自分のみ）はワーカーが per-track WAV の存在（上で採用トラックだけ rename・
     //    非採用は削除済み）から判定する。予定タイトルがあれば使い、無ければ既定の「会議」/ "Meeting"。
     //    diarize フラグは会議では無視される（相手は常に話者分離・自分はソース帰属・ADR-0017）ので false。
-    let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
+    let cfg = load_settings(&app)?;
+    let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
+    // Read after the mix, just before the job takes its language from the same settings.
+    let switches =
+        crate::meeting_language::to_millis(&switches, origin, cfg.effective_transcribe_language());
     let rec_title = resolve_recording_title(
         title,
         match (lang, without_mic) {

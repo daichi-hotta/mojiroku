@@ -227,6 +227,10 @@ const en: Dict = {
       hideTranslation: "Hide translation",
       stopTranslation: "Stop translating",
       recordOnly: "Save audio only",
+      language: "Transcription language",
+      languageChanged: (language: "ja" | "en") =>
+        `The rest of the meeting is transcribed in ${language === "ja" ? "Japanese" : "English"}.`,
+      languageFailed: "Couldn't change the transcription language",
       discard: "Quit without saving",
     },
     discardConfirm: {

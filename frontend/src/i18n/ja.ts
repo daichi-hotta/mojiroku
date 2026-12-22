@@ -230,6 +230,10 @@ const ja = {
       hideTranslation: "翻訳を隠す",
       stopTranslation: "翻訳を止める",
       recordOnly: "音声だけ保存",
+      language: "文字起こしの言語",
+      languageChanged: (language: "ja" | "en") =>
+        `ここからは${language === "ja" ? "日本語" : "英語"}で文字起こしします`,
+      languageFailed: "文字起こしの言語を切り替えられませんでした",
       discard: "保存せずに終了",
     },
     discardConfirm: {

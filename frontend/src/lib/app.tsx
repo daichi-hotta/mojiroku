@@ -96,11 +96,13 @@ export interface AppApi {
   translationTarget: TranslationTarget;
   setTranslationTarget: (target: TranslationTarget) => void;
   /**
-   * The transcription language of the current meeting, read when it started (the live worker
-   * keeps that language for the whole meeting). null before the first meeting, or when Settings
+   * The transcription language of the current meeting, read when it started and changed by
+   * the switch on the meeting screen (#357). null before the first meeting, or when Settings
    * could not be read.
    */
   meetingLanguage: TranslationTarget | null;
+  /** Follows a language change of the running meeting, and moves the translation target off it. */
+  applyMeetingLanguage: (language: TranslationTarget) => void;
   /** 許可確認 → システム音声＋マイクのキャプチャ開始。画面遷移はしない。 */
   /** title を渡すとその名前で保存する（未指定なら既定の「会議」）。 */
   /** withoutMic ならマイクを録らない（ホームのスイッチだけが渡す）。 */

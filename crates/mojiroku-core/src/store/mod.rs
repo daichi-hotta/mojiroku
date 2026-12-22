@@ -1888,7 +1888,7 @@ mod tests {
         assert!(s.get_language_switches("old").unwrap().is_empty());
     }
 
-    /// Switches round-trip; a malformed list is refused, a short one stored as NULL (#355).
+    /// Switches round-trip; a malformed list is refused, an empty one stored as NULL (#355).
     #[test]
     fn language_switches_round_trip_and_are_validated() {
         let sw = |at_ms, language: &str| LanguageSwitch {
@@ -1910,8 +1910,10 @@ mod tests {
             assert!(s.set_language_switches("m", &bad).is_err());
         }
         assert_eq!(s.get_language_switches("m").unwrap(), two);
-        // A single entry would read back as itself if it were stored.
+        // Switched before the first sample: one language, which can differ from Settings.
         s.set_language_switches("m", &[sw(0, "en")]).unwrap();
+        assert_eq!(s.get_language_switches("m").unwrap(), [sw(0, "en")]);
+        s.set_language_switches("m", &[]).unwrap();
         assert!(s.get_language_switches("m").unwrap().is_empty());
     }
 
