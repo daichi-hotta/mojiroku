@@ -448,9 +448,10 @@ export function createHandlers(): Record<string, Handler> {
     export_to_slack: () => null,
     list_calendar_events: () => CALENDAR,
     oauth_connect: () => null,
-    // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284).
+    // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
+    // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).
     claude_mcp_status: () => ({
-      desktop: db.claudeDesktop ? "connected" : "not_connected",
+      desktop: db.claudeDesktop ? "connected" : urlFlag("otherclaude") ? "other_command" : "not_connected",
       command: urlFlag("temporary")
         ? "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp"
         : "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",

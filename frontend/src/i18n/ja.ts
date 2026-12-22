@@ -528,7 +528,7 @@ const ja = {
       notInstalled: "Claude Desktop が見つかりません。入れて一度起動してから、もう一度開いてください。",
       otherCommand: "別の mojiroku-mcp を指しています",
       temporary:
-        "mojiroku をディスクイメージか一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください。",
+        "mojiroku をディスクイメージなどの読み取り専用の場所か、一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください。",
       connectedToast: "Claude Desktop に登録しました。Claude Desktop を再起動すると使えます",
       connectFailed: (e: string) => `Claude Desktop への登録に失敗: ${e}`,
       disconnectedToast: "Claude Desktop から外しました。Claude Desktop を再起動すると反映されます",
@@ -741,7 +741,7 @@ const ja = {
     "error.mcp.config_invalid": "Claude Desktop の設定ファイルを読めないため、書き換えませんでした",
     "error.mcp.config_io": "Claude Desktop の設定ファイルを読み書きできません",
     "error.mcp.temporary_location":
-      "mojiroku をディスクイメージか一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください",
+      "mojiroku をディスクイメージなどの読み取り専用の場所か、一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください",
     "error.job.no_audio": "この録音の音声ファイルが見つかりません",
     "error.job.no_transcript": "先に文字起こしを実行してください",
     "error.job.no_pertrack": "この録音にはトラック別音声がありません",

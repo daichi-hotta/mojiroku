@@ -119,7 +119,9 @@ function IntegrationRow({
  * Claude Code はコマンドを見せてコピーさせる（ターミナルの設定はアプリから触らない）。
  * 状態が取れないとき（同梱版が無い開発ビルドなど）は、行を出さずに理由だけを出す。
  * .dmg や一時フォルダから開いているとき（Issue #284）は、アプリケーションフォルダへ移すよう
- * 案内し、「接続」と Claude Code のコマンドを出さない。登録済みなら「解除」だけは出す。
+ * 案内し、「接続」と Claude Code のコマンドを出さない。この一時のパスが登録されているときだけ
+ * 「解除」を出す。別のパス（ふつうは /Applications の版）が登録されているなら、そちらが残すべき
+ * 登録なので、「別の mojiroku-mcp」の警告も「解除」も出さない。
  */
 function ClaudeGroup() {
   const { toast } = useApp();
@@ -157,7 +159,6 @@ function ClaudeGroup() {
   const temporary = status?.temporary === true;
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;
-  const registered = desktop === "connected" || desktop === "other_command";
 
   return (
     <>
@@ -171,7 +172,7 @@ function ClaudeGroup() {
               name="Claude Desktop"
               desc={c.desktopDesc}
               connected={
-                desktop === undefined || desktop === "not_installed" || (temporary && !registered)
+                desktop === undefined || desktop === "not_installed" || (temporary && desktop !== "connected")
                   ? null
                   : desktop !== "not_connected"
               }
@@ -183,7 +184,7 @@ function ClaudeGroup() {
               onDisconnect={() =>
                 void run(disconnectClaudeDesktop, c.disconnectedToast, t.integrations.disconnectFailed)
               }
-              warning={desktop === "other_command" ? c.otherCommand : null}
+              warning={desktop === "other_command" && !temporary ? c.otherCommand : null}
               last={temporary}
             >
               {temporary ? (

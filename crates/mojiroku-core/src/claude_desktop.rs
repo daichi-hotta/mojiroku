@@ -26,6 +26,9 @@ pub fn config_path(home: &Path) -> PathBuf {
 /// App Translocation のフォルダから起動したアプリのパスを登録すると、取り出したあと
 /// Claude Desktop がサーバーを起動できなくなる。`/Volumes/` の下でも外付けディスクに置いた
 /// アプリは消えないので、読み取り専用でマウントされたボリューム（.dmg）だけを一時とみなす。
+/// .dmg 以外の読み取り専用ボリューム（macOS が読み取り専用でマウントする NTFS ディスク、
+/// 読み取り専用のネットワーク共有、ISO など）も一時とみなす。そこにアプリを置く人はまれで、
+/// ディスクイメージかどうかを見分けるコードに見合わないため（Issue #284）。
 /// `read_only` は [`is_read_only_volume`] の結果。
 pub fn is_temporary_location(exe: &Path, read_only: bool) -> bool {
     (read_only && exe.starts_with("/Volumes"))

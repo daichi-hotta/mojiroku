@@ -208,6 +208,19 @@
       ]
     },
     {
+      "id": "integrations-temporary-other",
+      "view": "settings",
+      "url": "/?temporary=1&otherclaude=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "view": "settings",
       "open": [
@@ -1799,6 +1812,23 @@
       "absent": [
         "role=button[name=\"Connect Claude Desktop\"]",
         "role=button[name=\"Copy the Claude Code command\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-temporary-keeps-other-entry",
+      "screen": "integrations-temporary-other",
+      "action": "See that a temporary copy neither warns about nor offers to remove the entry another copy registered",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Move mojiroku to the Applications folder"
+      ],
+      "absent": [
+        "text=Points to a different mojiroku-mcp",
+        "role=button[name=\"Disconnect\"]",
+        "role=button[name=\"Connect Claude Desktop\"]"
       ]
     },
     {
