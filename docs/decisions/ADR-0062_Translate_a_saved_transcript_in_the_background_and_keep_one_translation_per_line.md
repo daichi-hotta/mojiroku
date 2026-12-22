@@ -20,8 +20,9 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
 - **The user starts it with a button in the transcript.** It translates the whole transcript in the
   background, and each finished line appears under its original.
 - **It uses the model of live translation**, Qwen3.5-9B, with the same limit of 16 GiB of memory.
-  Its quality was measured (ADR-0037), and nobody downloads a second model. Without the model on
-  the disk, the button names the size and starts the download of ADR-0038.
+  Its quality was measured (ADR-0037), and a user of live translation has the file already. Without
+  it on the disk, the button names the size and starts the download of ADR-0038. That is a second
+  copy for a user whose summary model is the same 9B, because ADR-0037 keeps the two files apart.
 - The languages are Japanese and English (ADR-0051). The first choice is the language that the
   transcript is not in.
 - `mojiroku-llm --translate-lines` loads the model once and answers line by line. Each line is
@@ -29,18 +30,29 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
 - **A translation belongs to the exact text of a line.** The table `segment_translations` (schema
   v14) has the key recording, target language and source text. A corrected line has no translation
   until the next run. Renumbered lines need no alignment, and a repeated line is translated once.
-- When a line is corrected or the recording is transcribed again, the translations of texts that are
-  no longer in the transcript are deleted in the same transaction. A name that the user removed
-  from the transcript must not stay in the database.
+- **The table never holds a text that is no longer in the transcript.** A correction and a new
+  transcription delete such rows in their own transaction. Saving a translation checks in its
+  transaction that the transcript still has the source text, and saves nothing otherwise, so a
+  correction during the run leaves no row behind. The saved live captions, their translations and
+  summaries keep their own copies as before (ADR-0038, ADR-0048).
 - A line that is already in the target language is stored with its own text. It counts as done, and
   the screen shows nothing under it. This covers a meeting with both languages (ADR-0061).
-- **It is a job of the queue (ADR-0024) that lets others go first.** The queue takes it only when no
-  other job waits. It handles 50 lines per run of the sidecar and then releases the permit for heavy
-  work. When another job waits at that point, the translation goes back into the queue.
-- The job does not mark the recording as "in progress". Reading, playing and correcting lines go on
-  as usual, because the result is matched by text.
-- Stop keeps the finished lines, and so does an error or a restart of the app. The next run
-  translates only what is missing.
+- **It is a job of the queue (ADR-0024) that gives way to everything else.** `next_pending_job`
+  returns a translation only when no job of another kind waits. A running translation stops within a
+  second when such a job arrives, when a summary waits for the permit for heavy work, or when a
+  meeting begins, because live captions skip their turn while the permit is taken. It then goes back
+  into the queue, and it does not start while a meeting is being recorded. Two translations run one
+  after the other and do not give way to each other.
+- The job does not mark the recording as "in progress", like a title job. The kind is left out of
+  `active_job_row` (which `refuse_while_busy` uses), `list_recording_rows` and `list_jobs`, and the
+  screen keeps it out of the state of the recording. Reading, playing and correcting lines go on as
+  usual. The command that returns the translations of a recording also returns its waiting or running
+  translation job, so the progress and Stop have the job ID.
+- **Each line is saved when its answer arrives.** To stop, for any of the reasons above or by the
+  user, the app kills the sidecar and waits for its end before it releases the permit. The line in
+  progress is lost and the finished lines stay, also after an error or a restart. The next run
+  translates only what is missing. This differs from ADR-0046, where a stopped job has written
+  nothing: a transcript is whole or useless, but each translated line is useful alone.
 - A line that fails is not stored. The original stays alone, and after the run the header says how
   many lines have no translation and offers to translate those.
 - Export, search, summaries and MCP keep using the original only.
@@ -51,7 +63,10 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
   or keep 6 GB in memory while the user reads.
 - **Columns in `segments`:** a new transcript replaces these rows, so every line would be translated
   again, also the unchanged ones.
-- **Translate with the summary model:** the smaller one mistranslated technical terms (ADR-0037).
+- **Translate with the summary model that the user has chosen:** the 4B model mistranslated technical
+  terms (ADR-0037), and the quality of the others was not measured.
+- **A fixed number of lines per run of the sidecar:** a summary or live captions would wait for the
+  rest of the batch, and the model would load again for each batch even when nothing else waits.
 
 ## Consequences
 
