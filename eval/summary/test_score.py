@@ -56,5 +56,53 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(score.score("00:11 話者1: 12.5万円", summary)["findings"], [])
 
 
+class TimeTests(unittest.TestCase):
+    TRANSCRIPT = "00:11 話者1: 予算\n00:27 話者2: 広告\n00:40 話者1: 合意"
+
+    def test_ranges_are_read_as_times_not_numbers(self):
+        for sep in ("〜", "~", "-", "–", " 〜 ", " - ", " – "):
+            with self.subTest(sep):
+                result = score.score(self.TRANSCRIPT, f"- 00:11{sep}00:40 予算")
+                self.assertEqual(result["findings"], [])
+                self.assertEqual(result["checked"], 2)
+
+    def test_times_are_compared_by_value(self):
+        self.assertEqual(score.score(self.TRANSCRIPT, "- 予算は0:27から")["findings"], [])
+
+    def test_a_time_that_is_not_in_the_transcript_is_reported(self):
+        result = score.score(self.TRANSCRIPT, "- 00:30 予算\n- 00:15〜00:40 広告")
+        self.assertEqual(result["findings"], [{"line": 1, "kind": "time", "text": "00:30"},
+                                              {"line": 2, "kind": "time", "text": "00:15"}])
+
+    def test_a_time_spoken_in_the_transcript_is_supported(self):
+        transcript = "00:05 話者1: 会議は14:00からです"
+        self.assertEqual(score.score(transcript, "- 14:00から会議")["findings"], [])
+
+    def test_a_range_end_is_not_looked_up(self):
+        result = score.score(self.TRANSCRIPT, "- 00:40〜01:30 合意")
+        self.assertEqual(result["findings"], [])
+        self.assertEqual(result["checked"], 2)
+
+    def test_a_range_end_not_later_than_its_start_is_reported(self):
+        for end in ("00:11", "00:27"):
+            with self.subTest(end):
+                result = score.score(self.TRANSCRIPT, f"- 00:27〜{end} 広告")
+                self.assertEqual(result["findings"], [{"line": 1, "kind": "time", "text": end}])
+
+
+class SpeakerTests(unittest.TestCase):
+    TRANSCRIPT = "00:00 話者1: 始めます\n00:05 話者2: 見積もりを出します"
+
+    def test_an_invented_speaker_label_is_reported_as_a_name(self):
+        result = score.score(self.TRANSCRIPT, "- 見積もり（担当: 話者3）\n- 担当: Speaker 4")
+        self.assertEqual(result["findings"], [{"line": 1, "kind": "name", "text": "話者3"},
+                                              {"line": 2, "kind": "name", "text": "Speaker 4"}])
+
+    def test_labels_in_the_transcript_are_never_reported(self):
+        result = score.score(self.TRANSCRIPT, "- 見積もり（担当: 話者2）\n- 話者1が進行")
+        self.assertEqual(result["findings"], [])
+        self.assertEqual(result["checked"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,8 +15,11 @@ NUMBER = re.compile(r"[0-9]+\.[0-9]+[万億]?|[0-9〇一二三四五六七八九
 KATAKANA = re.compile(r"[ァ-ヺー]{3,}")
 LATIN = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]+(?![A-Za-z])")
 LINE_TIME = re.compile(r"^\s*[\[*]*(\d{1,3}:\d{2})[\]*]*:?\s+")
+TIME = re.compile(r"(?<!\d)(\d{1,3}):(\d{2})(?!\d)")
+CLOCK = r"(?<!\d)\d{1,3}:\d{2}(?!\d)"
+RANGE = re.compile(rf"({CLOCK})\s*[〜~\-–]\s*({CLOCK})")
 BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)]\s)\s*")
-SPEAKER = re.compile(r"(?:話者|Speaker )\d+")
+SPEAKER = re.compile(r"(?:話者|Speaker ?)(\d+)")
 HEADINGS = {"決まったこと", "やること", "話の流れ", "Decisions", "To-dos", "Flow"}
 IGNORED_WORDS = {"decisions", "to", "dos", "flow", "none", "speaker", "you"}
 
@@ -47,6 +50,12 @@ def to_number(token):
     return str(total + section + num)
 
 
+def time_value(text):
+    """`0:27` and `00:27` -> (0, 27)."""
+    m = TIME.fullmatch(text)
+    return int(m.group(1)), int(m.group(2))
+
+
 def numbers(text):
     return [(m.group(), v) for m in NUMBER.finditer(text) if (v := to_number(m.group()))]
 
@@ -57,18 +66,21 @@ def fold(word):
 
 def read_transcript(text):
     times, nums, body = set(), set(), []
-    for line in normalise(text).splitlines():
+    text = normalise(text)
+    speakers = {int(n) for n in SPEAKER.findall(text)}
+    for line in text.splitlines():
         if m := LINE_TIME.match(line):
-            times.add(m.group(1))
+            times.add(time_value(m.group(1)))
             line = line[m.end():]
         body.append(line)
+        times.update(time_value(m.group()) for m in TIME.finditer(line))
         nums.update(v for _, v in numbers(SPEAKER.sub("", line)))
     joined = fold("\n".join(body))
-    return times, nums, joined, set(re.findall(r"[a-z]+", joined))
+    return times, nums, speakers, joined, set(re.findall(r"[a-z]+", joined))
 
 
 def score(transcript, summary):
-    times, nums, folded, words = read_transcript(transcript)
+    times, nums, speakers, folded, words = read_transcript(transcript)
     findings, checked = [], 0
     for no, raw in enumerate(normalise(summary).splitlines(), 1):
         line = raw.strip().strip("#").strip().strip("*").strip().rstrip(":")
@@ -76,10 +88,15 @@ def score(transcript, summary):
             continue
         line = BULLET.sub("", raw, count=1)
         items = []
-        if m := LINE_TIME.match(line):
-            items.append(("time", m.group(1), m.group(1) in times))
-            line = line[m.end():]
-        line = SPEAKER.sub("", line)
+        for m in RANGE.finditer(line):
+            start, end = time_value(m.group(1)), time_value(m.group(2))
+            items += [("time", m.group(1), start in times), ("time", m.group(2), end > start)]
+        line = RANGE.sub(" ", line)
+        items += [("time", m.group(), time_value(m.group()) in times) for m in TIME.finditer(line)]
+        line = TIME.sub(" ", line)
+        items += [("name", m.group(), int(m.group(1)) in speakers)
+                  for m in SPEAKER.finditer(line)]
+        line = SPEAKER.sub(" ", line)
         items += [("number", t, v in nums) for t, v in numbers(line) if t != "一"]
         items += [("name", w, fold(w) in folded) for w in KATAKANA.findall(line)]
         items += [("name", w, w.lower() in words)
