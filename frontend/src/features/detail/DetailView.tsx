@@ -121,16 +121,22 @@ function TabButton({
 export function DetailView({ id }: { id: string }) {
   const { navigate, toast, refreshRecents } = useApp();
   const { t, lang } = useI18n();
-  // 自分のテンプレート（Issue #324）。読めなければ null のまま（「テンプレートから作成」を出さない）。
-  const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>(null);
+  // 自分のテンプレート（Issue #324）。undefined = まだ読んでいない、null = 読めなかった
+  // （「テンプレートから作成」を出さない）。
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>();
   useEffect(() => {
-    listSummaryTemplates().then((l) => setCustomTemplates(l.custom), () => {});
+    listSummaryTemplates().then(
+      (l) => setCustomTemplates(l.custom),
+      () => setCustomTemplates(null),
+    );
   }, []);
+  const templatesLoading = customTemplates === undefined;
   const isBuiltin = (id: string) => id in t.detail.templateNames;
   const customTemplate = (id: string) => customTemplates?.find((c) => c.id === id);
   // 詳細画面の UI ラベル（テンプレ id → 表示名）。消した・読めない自分のテンプレートは「カスタム」（id は出さない）。
+  // 読み込み中は空にして「カスタム」を一瞬も出さない。
   const templateLabel = (id: string): string =>
-    t.detail.templateNames[id] ?? customTemplate(id)?.name ?? t.detail.customTemplate;
+    t.detail.templateNames[id] ?? customTemplate(id)?.name ?? (templatesLoading ? "" : t.detail.customTemplate);
   const [detail, setDetail] = useState<RecordingDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1353,11 +1359,16 @@ export function DetailView({ id }: { id: string }) {
                           {page.stop}
                         </button>
                       </span>
-                    ) : !isBuiltin(s.template_id) && !customTemplate(s.template_id) ? null : (
-                      // 消した（または読めない）自分のテンプレートからは作り直せない（Issue #324）。
+                    ) : !isBuiltin(s.template_id) && !customTemplate(s.template_id) && !templatesLoading ? null : (
+                      // 消した（または読めない）自分のテンプレートからは作り直せない。読み込み中は押せずに出す（Issue #324）。
                       <button
                         onClick={() => void makeSummary(s.template_id)}
-                        disabled={!canSummarize || generating !== null || lineEditing}
+                        disabled={
+                          !canSummarize ||
+                          generating !== null ||
+                          lineEditing ||
+                          (templatesLoading && !isBuiltin(s.template_id))
+                        }
                         title={lineEditing ? t.detail.finishLineEdit : undefined}
                         aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
                         className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"

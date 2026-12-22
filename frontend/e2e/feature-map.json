@@ -1362,9 +1362,9 @@
       "id": "detail.deleted-template-summary",
       "screen": "detail-orphan-template",
       "action": "Show a summary whose template was deleted under 'Custom', without Redo",
-      "steps": [],
-      "commands": ["list_summary_templates"],
-      "expect": ["main >> role=heading[name=\"Custom\"]", "main >> text=From a deleted template."],
+      "steps": [{ "click": "main >> role=button[name=\"Create from a template\"]" }],
+      "commands": [],
+      "expect": ["role=menuitem[name=\"1:1 notes\"]", "main >> role=heading[name=\"Custom\"]", "main >> text=From a deleted template."],
       "absent": ["main >> role=button[name=\"Redo Custom\"]", "main >> text=tpl-gone"]
     },
     {
