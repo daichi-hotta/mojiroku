@@ -368,6 +368,8 @@ impl SqliteStore {
         replace_speakers_rows(&tx, recording_id, speakers)?;
         // Corrections describe the old lines, so drop them with those lines (Issue #332).
         super::correction::clear(&tx, recording_id)?;
+        // Translations of texts that the new transcript still has stay (ADR-0062).
+        super::segment_translation::prune(&tx, recording_id)?;
         // A new transcription numbers the voices afresh, so old library links and voiceprints
         // would belong to other people (stale links block auto-naming; a stale voiceprint for
         // a reused id, when the new run has none for it, would be matched as if current). The
@@ -569,6 +571,8 @@ impl SqliteStore {
             "UPDATE segments SET text = ?3 WHERE recording_id = ?1 AND idx = ?2",
             params![recording_id, idx, text],
         )?;
+        // A translation of the old text goes unless another line still has it (ADR-0062).
+        super::segment_translation::prune(&tx, recording_id)?;
         // 本文は replace_transcript と同じく、全発言を idx 順に `\n` でつないだもの。
         let body = {
             let mut stmt =
