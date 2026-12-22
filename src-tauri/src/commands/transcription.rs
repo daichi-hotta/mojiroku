@@ -436,8 +436,16 @@ async fn summarize_until_saved(
         0,
         None,
     );
-    let stdout = run_local_llm(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
-    let content = mojiroku_core::summarize::tidy_local_output(&stdout);
+    let (stdout, stderr) =
+        run_local_llm_output(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
+    let mut content = mojiroku_core::summarize::tidy_local_output(&stdout);
+    // Say which part of a long recording the summary leaves out (Issue #399). The note is
+    // part of the text, so the screen, exports and MCP show it as they are.
+    if let Some(range) = omitted_bytes(&stderr).and_then(|(start, end)| {
+        mojiroku_core::summarize::omitted_time_range(&source, &template, lang, start, end)
+    }) {
+        content = mojiroku_core::summarize::with_omission_note(&content, range, lang);
+    }
     // The minutes' to-dos also become action items (Issue #222).
     let mut summary = mojiroku_core::summarize::finish_summary(&template, content);
     // 同一 recording に要約を追加保存（同期メソッドで .await を跨がない）。
@@ -649,6 +657,33 @@ pub(crate) async fn run_local_llm(
     max_tokens: Option<u32>,
     stop: Option<&SidecarStop<'_>>,
 ) -> Result<String, String> {
+    run_local_llm_output(app, model_path, prompt, lang, max_tokens, stop)
+        .await
+        .map(|(stdout, _)| stdout)
+}
+
+/// The byte range of the prompt `mojiroku-llm` left out, from its
+/// `[mojiroku-llm] omitted bytes START..END` line on stderr. `None` without a valid line.
+fn omitted_bytes(stderr: &str) -> Option<(usize, usize)> {
+    stderr.lines().find_map(|line| {
+        let (start, end) = line
+            .trim()
+            .strip_prefix("[mojiroku-llm] omitted bytes ")?
+            .split_once("..")?;
+        let (start, end) = (start.parse().ok()?, end.parse().ok()?);
+        (start < end).then_some((start, end))
+    })
+}
+
+/// [`run_local_llm`] that also returns the sidecar's stderr.
+async fn run_local_llm_output(
+    app: &AppHandle,
+    model_path: &std::path::Path,
+    prompt: &str,
+    lang: mojiroku_core::lang::Lang,
+    max_tokens: Option<u32>,
+    stop: Option<&SidecarStop<'_>>,
+) -> Result<(String, String), String> {
     use tauri_plugin_shell::ShellExt;
 
     // プロンプトは temp ファイルで渡す（巨大な文字起こしを引数で渡さない）。呼び出しごとに別名で
@@ -691,7 +726,10 @@ pub(crate) async fn run_local_llm(
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok((
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
 }
 
 /// クラウド（BYOK）要約。鍵はキーチェーンから Rust 内で直接取得し、webview へ往復させない。
@@ -765,6 +803,35 @@ mod tests {
             push_line(&mut buf, line);
         }
         assert_eq!(buf, b"a\nb\r\nc\n");
+    }
+
+    /// omitted_bytes: only a whole `omitted bytes` line counts, wherever it is among the logs.
+    #[test]
+    fn omitted_bytes_reads_only_a_valid_line() {
+        let logs = "[mojiroku-llm] prompt 40000 tokens > 30000 -> 組み直す\n\
+                    [mojiroku-llm] omitted bytes 1200..56000\n\
+                    [mojiroku-llm] prompt tokens = 29000 (overhead 300)\n";
+        assert_eq!(omitted_bytes(logs), Some((1200, 56000)));
+        assert_eq!(
+            omitted_bytes("[mojiroku-llm] omitted bytes 3..9"),
+            Some((3, 9))
+        );
+        assert_eq!(
+            omitted_bytes("[mojiroku-llm] prompt tokens = 900 (overhead 300)\n"),
+            None
+        );
+        assert_eq!(omitted_bytes(""), None);
+        for broken in [
+            "[mojiroku-llm] omitted bytes 12..",
+            "[mojiroku-llm] omitted bytes ..40",
+            "[mojiroku-llm] omitted bytes a..b",
+            "[mojiroku-llm] omitted bytes 12-40",
+            "[mojiroku-llm] omitted bytes 40..12",
+            "[mojiroku-llm] omitted bytes -1..40",
+            "omitted bytes 12..40",
+        ] {
+            assert_eq!(omitted_bytes(broken), None, "{broken}");
+        }
     }
 
     /// run_sidecar_bounded: 出力と終了コードは `Command::output` と同じ形で返し、上限時間を過ぎたら止める。
