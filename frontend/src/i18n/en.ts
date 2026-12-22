@@ -345,6 +345,22 @@ const en: Dict = {
   detail: {
     loadFailed: "Couldn't load this recording",
     backToHistory: "Back to history",
+    // Translation of the saved transcript (ADR-0062).
+    transcriptTranslation: {
+      menu: "Translate",
+      intoJapanese: "Into Japanese",
+      intoEnglish: "Into English",
+      original: "Original only",
+      unavailable: "Translation needs a Mac with at least 16 GB of memory.",
+      modelMissing: (size: string) => `Translation needs a model download (${size}).`,
+      download: "Download",
+      downloading: "Downloading the translation model…",
+      waiting: "Waiting for other work to finish…",
+      running: (done: number, total: number | null) => `Translating… ${done}${total === null ? "" : ` of ${total}`} lines`,
+      stop: "Stop",
+      incomplete: (missing: number) => `${missing} ${missing === 1 ? "line has" : "lines have"} no translation.`,
+      translateRest: "Translate the rest",
+    },
     // The new detail layout (no right column, Minutes / Transcript tabs, player at the bottom).
     page: {
       tabs: { minutes: "Minutes", transcript: "Transcript", translations: "Translation" },

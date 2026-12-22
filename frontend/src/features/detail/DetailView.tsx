@@ -85,6 +85,8 @@ import { SharePopover } from "./SharePopover";
 import { TemplateModal } from "./TemplateModal";
 import { AskDrawer } from "./AskDrawer";
 import { SavedTranslationRows } from "./SavedTranslations";
+import { TranscriptTranslationBar } from "./TranscriptTranslationBar";
+import { useTranscriptTranslation } from "@/lib/useTranscriptTranslation";
 import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
 import { Markdown } from "@/lib/markdown";
 import { splitTodoSection } from "@/lib/minutes";
@@ -98,8 +100,6 @@ const CHAPTERS = [
   { time: "05:40", color: "var(--spk-6-dot)", grow: 3.6, title: "モデルDLの統合", dur: "3.6分", body: "ダウンロードを初回フローへ統合。進捗は控えめに、状態は分かるように。" },
   { time: "09:20", color: "var(--spk-3-dot)", grow: 3.1, title: "ネクストと宿題の確認", dur: "3.1分", body: "佐藤=初回画面デザイン案、鈴木=DL進捗UI。次回までに共有。" },
 ];
-
-const MOCK_TRANSLATION = "（翻訳プレビュー）この発話の日本語訳がここに表示されます。";
 
 function TabButton({
   active,
@@ -143,6 +143,7 @@ export function DetailView({ id }: { id: string }) {
   const templateLabel = (id: string): string =>
     t.detail.templateNames[id] ?? customTemplate(id)?.name ?? (templatesLoading ? "" : t.detail.customTemplate);
   const [detail, setDetail] = useState<RecordingDetail | null>(null);
+  const transcriptTranslation = useTranscriptTranslation(id, detail?.transcript.segments ?? []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // 保存を待っているやること（録音・テンプレ・位置。Issue #336）。
@@ -253,7 +254,6 @@ export function DetailView({ id }: { id: string }) {
   // 保存したライブ文字起こし・翻訳が読めなかったとき（無いのと区別して文字起こしタブに出す）。
   const [liveLoadFailed, setLiveLoadFailed] = useState(false);
   const [translationLoadFailed, setTranslationLoadFailed] = useState(false);
-  const [translateOn, setTranslateOn] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   // その場での作成・作り直し（ローカルのときだけ。確認ダイアログは出さない）。
   const [generating, setGenerating] = useState<string | null>(null);
@@ -674,7 +674,6 @@ export function DetailView({ id }: { id: string }) {
     setLoading(true);
     setError(null);
     setTab("transcript");
-    setTranslateOn(false);
     setModalOpen(false);
     setGenerating(null);
     setGenProgress(null);
@@ -1615,10 +1614,11 @@ export function DetailView({ id }: { id: string }) {
                   </button>
                 </div>
               )}
+              <TranscriptTranslationBar translation={transcriptTranslation} />
               <TranscriptList
                 segments={detail.transcript.segments}
                 speakers={detail.speakers}
-                translate={translateOn && MOCK_PREVIEW ? () => MOCK_TRANSLATION : undefined}
+                translate={transcriptTranslation.target ? transcriptTranslation.translationOf : undefined}
                 // 話者が 1 人も居ない録音（話者分離していない）では訂正の選択肢が無いので出さない。
                 // 処理中（話者の再検出など）は、ジョブ完了で上書きされる訂正を受け付けない（Issue #102）。
                 onSpeakerClick={speakers.length > 0 && !processing && !generating ? openFix : undefined}

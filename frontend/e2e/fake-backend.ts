@@ -215,6 +215,7 @@ export function createHandlers(): Record<string, Handler> {
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
   });
   const queued = new Set<string>();
+  let translation: "none" | "running" | "done" | "stopped" = "none";
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
   let stored = storedModels();
@@ -343,8 +344,18 @@ export function createHandlers(): Record<string, Handler> {
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
     translate_live_line: (a) => ({ epoch: a.epoch, request_id: a.requestId, text: `[translated] ${String(a.text)}`, elapsed_ms: 5 }),
-    translate_recording: (a) => ({ recording_id: String(a.recordingId), job_id: "translate-1" }),
-    get_segment_translations: () => ({ translations: [], untranslated: 0, job: null }),
+    // Translation of a saved transcript (ADR-0062). It ends at once, or with ?slowtranslation=1
+    // it keeps running until Stop, which leaves every line untranslated.
+    translate_recording: (a) => {
+      translation = urlFlag("slowtranslation") ? "running" : "done";
+      return { recording_id: String(a.recordingId), job_id: "translate-1" };
+    },
+    get_segment_translations: (a) => {
+      const segments = find(a.recordingId)?.transcript.segments ?? [];
+      const job = translation === "running" ? { id: "translate-1", kind: "translate", status: "running", stage: "translate" } : null;
+      const translations = translation === "done" ? segments.map((s) => ({ source_text: s.text, translation: `[${String(a.target)}] ${s.text}` })) : [];
+      return { translations, untranslated: segments.length - translations.length, job };
+    },
     list_live_translations: (a) =>
       a.id === "rec-1"
         ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
@@ -393,7 +404,10 @@ export function createHandlers(): Record<string, Handler> {
     },
     diarize_recording: (a) => newJob(String(a.recordingId)),
     list_jobs: () => db.jobs,
-    cancel_job: () => true,
+    cancel_job: () => {
+      if (translation === "running") translation = "stopped";
+      return true;
+    },
     generate_title: () => "Generated title",
     // With ?slowsummary=1, a summary never finishes, so a test can send progress events meanwhile.
     // `cancel_summarize` rejects it like Rust (Issue #223).
