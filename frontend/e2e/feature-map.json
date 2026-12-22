@@ -2448,6 +2448,20 @@
       ]
     },
     {
+      "id": "detail.minutes-topic-bar",
+      "screen": "detail-audio",
+      "action": "Play the recording from a piece of the topic bar in the minutes; the piece and the row of the playing topic are marked",
+      "steps": [
+        { "click": "role=button[name=\"Create minutes\"]" },
+        { "click": "main >> [data-topic-bar] >> [title=\"00:14 Who drafts the notice.\"]" }
+      ],
+      "commands": ["summarize"],
+      "expect": [
+        "main >> [data-topic-bar] >> [data-current][title^=\"00:14\"]",
+        "main >> li[aria-current=\"true\"] >> text=Who drafts the notice."
+      ]
+    },
+    {
       "id": "detail.player-play",
       "screen": "detail-audio",
       "action": "Play the recording from the bottom player",

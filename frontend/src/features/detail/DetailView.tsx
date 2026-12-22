@@ -1,7 +1,7 @@
 // 録音の詳細。最も大きいビュー。右の列は無く、見出し・本文・再生バーが同じ 720px の列に並ぶ。
 // 見出し（題・日時・尺・話者チップ・共有・…）→ タブ（議事録／文字起こし／翻訳）→ 下に固定した再生バー。
 // 左サイドバーは App が描く。実機能: 取得 / 話者改名 / 話者訂正（発言単位）/ 要約生成 / 共有。
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
 import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
@@ -89,7 +89,7 @@ import { TranscriptTranslationBar } from "./TranscriptTranslationBar";
 import { useTranscriptTranslation } from "@/lib/useTranscriptTranslation";
 import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
 import { Markdown, renderInline } from "@/lib/markdown";
-import { splitFlowSection, splitTodoSection } from "@/lib/minutes";
+import { splitFlowSection, splitTodoSection, topicAt, topicPieces, type FlowTopic } from "@/lib/minutes";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
 import { findSummary } from "@/lib/templates";
 
@@ -186,13 +186,23 @@ export function DetailView({ id }: { id: string }) {
     playerRef.current?.seek(seg.start_ms, true);
   }, []);
   // 議事録の「話の流れ」の時刻から再生する（Issue #392）。音声が無いか、録音の終わりより後なら押せない。
-  const seekMinutes = (ms: number) =>
-    audioSrc && detail && ms <= detail.recording.duration_ms
-      ? () => {
-          setFollowing(true);
-          playerRef.current?.seek(ms, true);
-        }
-      : undefined;
+  // 関数を毎回作り直さない: 話題の行は今の話題が変わったときだけ描き直す（Issue #397）。
+  const recDurationMs = detail?.recording.duration_ms;
+  const seekMinutes = useCallback(
+    (ms: number) =>
+      audioSrc && recDurationMs !== undefined && ms <= recDurationMs
+        ? () => {
+            setFollowing(true);
+            playerRef.current?.seek(ms, true);
+          }
+        : undefined,
+    [audioSrc, recDurationMs],
+  );
+  // 議事録の話題の帯と今の話題の印（Issue #397）。音声が無ければ帯も印も出さない。
+  const flowPlay = {
+    durationMs: audioSrc ? (recDurationMs ?? null) : null,
+    playMs: audioSrc && (playing || playMs > 0) ? playMs : null,
+  };
 
   // 現在行が画面外に出たら中央へ寄せる（再生中かつ追従中だけ）。
   const followIdx =
@@ -1434,10 +1444,10 @@ export function DetailView({ id }: { id: string }) {
                       // 新しい議事録（Issue #222）は「やること」の箇条書きの代わりにチェックボックスの行を出す。
                       // やることにチェックボックスの行で出せない文（続きの行、`+` の箇条書き）があれば、隠さないよう本文のまま出す。
                       const split = s.action_items.length > 0 ? splitTodoSection(body) : null;
-                      if (!split || !split.plain) return <MinutesText text={body} onSeek={seekMinutes} />;
+                      if (!split || !split.plain) return <MinutesText text={body} onSeek={seekMinutes} {...flowPlay} />;
                       return (
                         <>
-                          <MinutesText text={split.before} onSeek={seekMinutes} />
+                          <MinutesText text={split.before} onSeek={seekMinutes} {...flowPlay} />
                           <ActionItemRows
                             items={s.action_items}
                             pending={(i) => generating === s.template_id || pendingTodos.has(todoKey(s.template_id, i))}
@@ -1445,7 +1455,7 @@ export function DetailView({ id }: { id: string }) {
                           />
                           {split.after.trim() && (
                             <div className="mt-4">
-                              <MinutesText text={split.after} onSeek={seekMinutes} />
+                              <MinutesText text={split.after} onSeek={seekMinutes} {...flowPlay} />
                             </div>
                           )}
                         </>
@@ -1839,40 +1849,96 @@ export function withoutLeadHeading(content: string, templateId: string): string 
 }
 
 /** 議事録の本文。「話の流れ」の各話題の時刻は、押すとそこから再生するボタンにする（Issue #392）。 */
-function MinutesText({ text, onSeek }: { text: string; onSeek: (ms: number) => (() => void) | undefined }) {
-  const { t } = useI18n();
-  const flow = splitFlowSection(text);
+// 帯（Issue #397）は各話題の長さと今の話題を示す。下の一覧に同じボタンがあるので、読み上げと Tab からは外す。
+function MinutesText({
+  text,
+  onSeek,
+  durationMs,
+  playMs,
+}: {
+  text: string;
+  onSeek: (ms: number) => (() => void) | undefined;
+  /** The length of the recording, or null without an audio file (no bar). */
+  durationMs: number | null;
+  /** The playback position, or null when nothing has played (no mark). */
+  playMs: number | null;
+}) {
+  const flow = useMemo(() => splitFlowSection(text), [text]);
   if (!flow) return <Markdown text={text} />;
+  const pieces = topicPieces(flow.topics, durationMs);
+  const current = playMs === null ? -1 : topicAt(flow.topics, playMs);
   return (
     <div className="flex flex-col gap-2.5">
       <Markdown text={flow.before} />
-      <ul className="flex flex-col gap-1 text-[15px] leading-[1.75] text-body">
-        {flow.topics.map((topic, i) => {
-          const play = onSeek(topic.ms);
-          return (
-            <li key={i} className="flex gap-2">
-              {play ? (
-                <button
-                  data-seek
-                  onClick={play}
-                  title={t.composite.playFromHere}
-                  aria-label={`${t.composite.playFromHere} ${topic.time}`}
-                  className="h-fit shrink-0 rounded-tag px-1 pt-1 font-mono text-[11px] tnum text-dim transition-colors hover:bg-hover hover:text-brand-light"
-                >
-                  {topic.time}
-                </button>
-              ) : (
-                <span className="shrink-0 px-1 pt-1 font-mono text-[11px] text-dim tnum">{topic.time}</span>
-              )}{" "}
-              <div className="min-w-0 flex-1">
-                {renderInline(topic.text)}
-                {topic.more && <Markdown text={topic.more} className="mt-1" />}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {flow.after.trim() && <Markdown text={flow.after} />}
+      {pieces && (
+        <div aria-hidden className="flex h-2 gap-0.5" data-topic-bar>
+          {pieces.map((p, i) => {
+            const topic = p.topic === null ? null : flow.topics[p.topic];
+            const style = { flexGrow: p.share, flexBasis: 0 };
+            if (!topic) return <span key={i} className="min-w-1 rounded-full bg-line" style={style} />;
+            return (
+              <button
+                key={i}
+                tabIndex={-1}
+                onClick={onSeek(topic.ms)}
+                title={`${topic.time} ${topic.text.replace(/\*/g, "")}`}
+                data-current={p.topic === current || undefined}
+                className={cx(
+                  "min-w-1 rounded-full transition-colors",
+                  p.topic === current ? "bg-brand" : "bg-border-3 hover:bg-dim",
+                )}
+                style={style}
+              />
+            );
+          })}
+        </div>
+      )}
+      <FlowRows topics={flow.topics} current={current} onSeek={onSeek} />
+      {flow.after.trim() && <Markdown text={flow.after} continued />}
     </div>
   );
 }
+
+const FlowRows = memo(function FlowRows({
+  topics,
+  current,
+  onSeek,
+}: {
+  topics: FlowTopic[];
+  current: number;
+  onSeek: (ms: number) => (() => void) | undefined;
+}) {
+  const { t } = useI18n();
+  return (
+    <ul className="flex flex-col gap-1 text-[15px] leading-[1.75] text-body">
+      {topics.map((topic, i) => {
+        const play = onSeek(topic.ms);
+        return (
+          <li
+            key={i}
+            aria-current={i === current || undefined}
+            className={cx("-mx-1 flex gap-2 rounded-tag px-1", i === current && "bg-hover")}
+          >
+            {play ? (
+              <button
+                data-seek
+                onClick={play}
+                title={t.composite.playFromHere}
+                aria-label={`${t.composite.playFromHere} ${topic.time}`}
+                className="h-fit shrink-0 rounded-tag px-1 pt-1 font-mono text-[11px] tnum text-dim transition-colors hover:bg-selected hover:text-brand-light"
+              >
+                {topic.time}
+              </button>
+            ) : (
+              <span className="shrink-0 px-1 pt-1 font-mono text-[11px] text-dim tnum">{topic.time}</span>
+            )}{" "}
+            <div className="min-w-0 flex-1">
+              {renderInline(topic.text)}
+              {topic.more && <Markdown text={topic.more} className="mt-1" />}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});

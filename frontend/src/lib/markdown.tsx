@@ -170,7 +170,8 @@ function withBreaks(text: string): ReactNode[] {
 }
 
 /** 要約・議事録の本文。見出し・箇条書き・表などを描く。 */
-export function Markdown({ text, className }: { text: string; className?: string }) {
+/** `continued`: the text follows other blocks, so a heading at its start keeps the line above it. */
+export function Markdown({ text, className, continued }: { text: string; className?: string; continued?: boolean }) {
   const blocks = parseMarkdown(text);
   return (
     <div className={cx("flex flex-col gap-2.5 text-[15px] leading-[1.75] text-body", className)}>
@@ -180,7 +181,7 @@ export function Markdown({ text, className }: { text: string; className?: string
             return b.level <= 2 ? (
               <h4
                 key={i}
-                className={cx("text-[15px] font-bold text-ink", i > 0 && "mt-2 border-t border-line pt-3")}
+                className={cx("text-[15px] font-bold text-ink", (i > 0 || continued) && "mt-2 border-t border-line pt-3")}
               >
                 {renderInline(b.text)}
               </h4>

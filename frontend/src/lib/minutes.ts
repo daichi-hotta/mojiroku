@@ -94,7 +94,7 @@ function topicOf(line: string): Omit<FlowTopic, "more"> | null {
  * none or its first line is no topic with a time (「なし」). Other lines stay with the topic above.
  */
 export function splitFlowSection(content: string): FlowSplit | null {
-  const lines = content.split("\n");
+  const lines = content.replace(/\r\n?/g, "\n").split("\n");
   const start = lines.findIndex((l) => {
     const h = headingOf(l);
     return h !== null && FLOW_HEADINGS.has(h);
@@ -113,4 +113,40 @@ export function splitFlowSection(content: string): FlowSplit | null {
   }
   for (const t of topics) t.more = t.more.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
   return { before: lines.slice(0, start + 1).join("\n"), topics, after: lines.slice(end).join("\n") };
+}
+
+export interface TopicPiece {
+  /** The index of the topic, or null for the time before the first topic. */
+  topic: number | null;
+  /** The share of the recording, from 0 to 1. */
+  share: number;
+}
+
+/**
+ * The pieces of the bar above the topics (Issue #397): one per topic up to the next one, the last
+ * up to the end of the recording. Null with fewer than two topics, with times that do not rise, with
+ * a time past the end, or without a duration.
+ */
+export function topicPieces(topics: readonly FlowTopic[], durationMs: number | null): TopicPiece[] | null {
+  if (!durationMs || durationMs <= 0 || topics.length < 2) return null;
+  if (topics.some((t, i) => i > 0 && t.ms <= topics[i - 1].ms)) return null;
+  if (topics[topics.length - 1].ms >= durationMs) return null;
+  const pieces: TopicPiece[] = topics[0].ms > 0 ? [{ topic: null, share: topics[0].ms / durationMs }] : [];
+  topics.forEach((t, i) => {
+    const end = i + 1 < topics.length ? topics[i + 1].ms : durationMs;
+    pieces.push({ topic: i, share: (end - t.ms) / durationMs });
+  });
+  return pieces;
+}
+
+/**
+ * The index of the topic playing at `ms` (the one with the latest start not after it, even when the
+ * times are out of order), or -1 before the first.
+ */
+export function topicAt(topics: readonly FlowTopic[], ms: number): number {
+  let at = -1;
+  topics.forEach((t, i) => {
+    if (t.ms <= ms && (at < 0 || t.ms >= topics[at].ms)) at = i;
+  });
+  return at;
 }
