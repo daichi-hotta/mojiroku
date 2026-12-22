@@ -29,7 +29,8 @@ question is which new speaker is the person the user chose.
   | 4 | Their voiceprints are the closest pair among the people whom rules 1 to 3 did not match, with a cosine of at least 0.5 (`CARRY_DISPLAY_NAME_MIN_COS`) | The new one has no name |
 
   Corrected lines do not count in rule 3, because the detection had them wrong.
-- When rule 3 or 4 finds a person whom the user had named, the new speaker gets that name.
+- When rule 3 or 4 finds a person whom the user had chosen for a line and had named, the new
+  speaker gets that name. For everybody else the names follow the voice, as before (ADR-0024).
 - **When no rule applies, the person stays as a speaker made by hand** (`speakers.manual = 1`), with
   the same name and the next free number. All lines on that person share this speaker. This also
   covers two people whom the new detection made one: the one with more lines is the new speaker, and
