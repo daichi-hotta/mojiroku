@@ -29,6 +29,7 @@ const repo = resolve(here, "..", "..");
 const NOT_EGRESS = new Set([
   "tauri.app", // ソースのコメントに書かれたドキュメント URL
   "evil.example.com", // URL 検証のテストで使う偽ホスト
+  "relay.example.com", // mojiroku-mcp の --relay のテストで使う偽ホスト（実際の宛先は起動する人が引数で渡す）
 ]);
 
 function die(msg) {
