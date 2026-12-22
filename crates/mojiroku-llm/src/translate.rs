@@ -182,6 +182,10 @@ fn check_source(source: &str) -> Result<&str, String> {
     if source.trim().is_empty() {
         return Err("translation input is empty".into());
     }
+    // A NUL cannot reach llama.cpp's C string and would panic in tokenization.
+    if source.contains('\0') {
+        return Err("translation input contains a NUL character".into());
+    }
     Ok(source.trim())
 }
 
@@ -379,6 +383,8 @@ mod tests {
         let long = "あ".repeat(1366);
         let error = check_source(&long).unwrap_err();
         assert!(!error.contains('あ'));
+        let error = check_source("会\0議").unwrap_err();
+        assert!(!error.contains('会'));
         assert_eq!(check_source(" 会議 ").unwrap(), "会議");
     }
 
