@@ -431,9 +431,19 @@ pub fn ensure_translation_model(
     )? {
         return Ok(dest);
     }
+    let tmp = dest.with_extension("part");
+    if let Some(twin) = same_weights(TRANSLATION_MODEL_FILE) {
+        copy_same_weights(
+            &models_dir.join(twin),
+            &tmp,
+            TRANSLATION_MODEL_BYTES,
+            TRANSLATION_MODEL_SHA256,
+            cancelled,
+        )?;
+    }
     download_resumable(
         TRANSLATION_MODEL_URL,
-        &dest.with_extension("part"),
+        &tmp,
         &dest,
         TRANSLATION_MODEL_BYTES,
         TRANSLATION_MODEL_SHA256,
@@ -441,6 +451,41 @@ pub fn ensure_translation_model(
         cancelled,
     )?;
     Ok(dest)
+}
+
+/// The other catalog file with the same content. The translation model and the 9B summary model
+/// are one download under two names (ADR-0037), so whoever has one never fetches the other.
+fn same_weights(file: &str) -> Option<&'static str> {
+    let twin = SUMMARY_MODELS
+        .iter()
+        .find(|m| m.sha256 == TRANSLATION_MODEL_SHA256)?
+        .file;
+    match file {
+        TRANSLATION_MODEL_FILE => Some(twin),
+        f if f == twin => Some(TRANSLATION_MODEL_FILE),
+        _ => None,
+    }
+}
+
+/// Puts a copy of `twin` where the partial download goes. `download_resumable` then checks its
+/// digest and installs it without the network. A missing or damaged twin changes nothing, so an
+/// interrupted download still resumes. On APFS `fs::copy` makes a clone, which takes no more space.
+fn copy_same_weights(
+    twin: &Path,
+    tmp: &Path,
+    expected_bytes: u64,
+    expected_hash: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<()> {
+    if !translation_cache_valid(twin, expected_bytes, expected_hash, cancelled)? {
+        return Ok(());
+    }
+    // A clone needs a free name, and a failed copy must not stay as if it were a partial download.
+    let _ = fs::remove_file(tmp);
+    if fs::copy(twin, tmp).is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    Ok(())
 }
 
 // All download callers share ownership of each cache path, including background jobs.
@@ -793,6 +838,9 @@ pub fn ensure_model(
     }
     let tmp = dest.with_extension("part");
     if let (Some(bytes), Some(hash)) = (catalog_bytes, expected_sha256(model_file)) {
+        if let Some(twin) = same_weights(model_file) {
+            copy_same_weights(&models_dir.join(twin), &tmp, bytes, hash, &|| false)?;
+        }
         download_resumable(url, &tmp, &dest, bytes, hash, on_progress, &|| false)?;
         return Ok(dest);
     }
@@ -947,6 +995,49 @@ mod tests {
             .contains("range: bytes=3-"));
         assert_eq!(fs::read(dest).unwrap(), b"abcdef");
         assert!(!tmp.exists());
+    }
+
+    /// The translation model and the 9B summary model are the same file (ADR-0037).
+    #[test]
+    fn the_same_weights_are_copied_and_not_downloaded_again() {
+        assert_eq!(
+            same_weights(TRANSLATION_MODEL_FILE),
+            Some("Qwen3.5-9B-Q4_K_M.gguf")
+        );
+        assert_eq!(
+            same_weights("Qwen3.5-9B-Q4_K_M.gguf"),
+            Some(TRANSLATION_MODEL_FILE)
+        );
+        assert_eq!(same_weights(DEFAULT_WHISPER_MODEL), None);
+        assert_eq!(same_weights(DEFAULT_SUMMARY_MODEL), None);
+
+        let dir = TranslationTestDir::new();
+        let twin = dir.0.join("summary.gguf");
+        let tmp = dir.0.join("translation.part");
+        let dest = dir.0.join("translation.gguf");
+        fs::write(&twin, b"abc").unwrap();
+        fs::write(&tmp, b"a").unwrap();
+        copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| false).unwrap();
+        // Nothing listens on this port, so installing it proves that no download was needed.
+        let offline = "http://127.0.0.1:1/model";
+        download_resumable(offline, &tmp, &dest, 3, ABC_SHA256, None, &|| false).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), b"abc");
+        assert_eq!(fs::read(&twin).unwrap(), b"abc");
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn a_missing_or_damaged_twin_leaves_the_partial_download() {
+        let dir = TranslationTestDir::new();
+        let twin = dir.0.join("summary.gguf");
+        let tmp = dir.0.join("translation.part");
+        fs::write(&tmp, b"a").unwrap();
+        copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| false).unwrap();
+        assert_eq!(fs::read(&tmp).unwrap(), b"a");
+        fs::write(&twin, b"bad").unwrap();
+        copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| false).unwrap();
+        assert_eq!(fs::read(&tmp).unwrap(), b"a");
+        assert!(copy_same_weights(&twin, &tmp, 3, ABC_SHA256, &|| true).is_err());
     }
 
     #[test]
