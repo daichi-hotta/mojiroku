@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use mojiroku_core::store::{Job, SqliteStore, TITLE_JOB_KIND};
+use mojiroku_core::store::{Job, SqliteStore, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 use tauri::{AppHandle, Manager};
 
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
@@ -141,6 +141,10 @@ async fn run_one_job(app: &AppHandle, job: Job) {
             "transcribe" => run_transcribe(app, &job, Arc::clone(&cancel)).await,
             "diarize" => run_diarize(app, &job, Arc::clone(&cancel)).await,
             TITLE_JOB_KIND => run_title(app, &job, Arc::clone(&cancel)).await,
+            // Returns only after the sidecar has ended, so the permit is released after it.
+            TRANSLATE_JOB_KIND => {
+                crate::transcript_translation::run(app, &job, Arc::clone(&cancel)).await
+            }
             other => Err(format!("error.job.unknown_kind: {other}")),
         }
     };

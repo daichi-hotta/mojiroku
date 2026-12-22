@@ -19,6 +19,7 @@ mod scheduler;
 mod secrets;
 mod settings;
 mod system_audio;
+mod transcript_translation;
 mod translation_history;
 mod tray;
 

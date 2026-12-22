@@ -87,7 +87,7 @@ fn catalog() -> Vec<&'static str> {
         .chain([models::TRANSLATION_MODEL_FILE, models::DEFAULT_VAD_MODEL])
         .collect()
 }
-fn cached_snapshot(file: &str, models_dir: &std::path::Path) -> DownloadSnapshot {
+pub(crate) fn cached_snapshot(file: &str, models_dir: &std::path::Path) -> DownloadSnapshot {
     let size = catalog_size(file).unwrap_or(0);
     let ready =
         std::fs::metadata(models_dir.join(file)).is_ok_and(|m| m.is_file() && m.len() == size);
