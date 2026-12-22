@@ -25,6 +25,36 @@ fn insert_segments(
     Ok(())
 }
 
+/// 要約 1 件とアクションアイテムを INSERT し、要約の行 id を返す（save_summary* で共通）。
+fn insert_summary(
+    tx: &rusqlite::Transaction<'_>,
+    recording_id: &str,
+    summary: &Summary,
+    stale: bool,
+) -> Result<i64> {
+    // created_at は DDL の DEFAULT (datetime('now')) に任せる。
+    tx.execute(
+        "INSERT INTO summaries (recording_id, template_id, content, stale)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![recording_id, summary.template_id, summary.content, stale],
+    )?;
+    let summary_id = tx.last_insert_rowid();
+    let mut stmt = tx.prepare(
+        "INSERT INTO action_items (summary_id, idx, text, assignee, due)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (i, item) in summary.action_items.iter().enumerate() {
+        stmt.execute(params![
+            summary_id,
+            i as i64,
+            item.text,
+            item.assignee,
+            item.due
+        ])?;
+    }
+    Ok(summary_id)
+}
+
 /// speakers 行を丸ごと差し替える（既存を DELETE → INSERT）。空なら削除のみ。
 fn replace_speakers_rows(
     tx: &rusqlite::Transaction<'_>,
@@ -637,30 +667,47 @@ impl SqliteStore {
     pub fn save_summary(&self, recording_id: &str, summary: &Summary) -> Result<i64> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        // created_at は DDL の DEFAULT (datetime('now')) に任せる。
-        tx.execute(
-            "INSERT INTO summaries (recording_id, template_id, content)
-             VALUES (?1, ?2, ?3)",
-            params![recording_id, summary.template_id, summary.content],
-        )?;
-        let summary_id = tx.last_insert_rowid();
-        {
-            let mut stmt = tx.prepare(
-                "INSERT INTO action_items (summary_id, idx, text, assignee, due)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?;
-            for (i, item) in summary.action_items.iter().enumerate() {
-                stmt.execute(params![
-                    summary_id,
-                    i as i64,
-                    item.text,
-                    item.assignee,
-                    item.due
-                ])?;
-            }
-        }
+        let summary_id = insert_summary(&tx, recording_id, summary, false)?;
         tx.commit()?;
         Ok(summary_id)
+    }
+
+    /// `save_summary` に、要約の元にした文字起こしを添えて保存する（Issue #309）。
+    ///
+    /// 同じトランザクションで保存済みの発言（idx・本文・`speaker_id`）を `transcript` と比べ、
+    /// 違えば要約を `stale = 1` で入れる。要約の作成中に発言が訂正・移動されても、古い本文から
+    /// 作った要約が最新扱いにならない。`transcript` の発言は並び順を idx とみなす（保存時の採番と
+    /// 同じ。画面から来た `Segment.idx` が欠けていても誤判定しない）。
+    ///
+    /// **戻り値は（挿入した行の id, stale か）。**
+    pub fn save_summary_for_transcript(
+        &self,
+        recording_id: &str,
+        summary: &Summary,
+        transcript: &Transcript,
+    ) -> Result<(i64, bool)> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let stored: Vec<(u32, String, Option<String>)> = {
+            let mut stmt = tx.prepare(
+                "SELECT idx, text, speaker_id FROM segments WHERE recording_id = ?1 ORDER BY idx",
+            )?;
+            let rows = stmt
+                .query_map(params![recording_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        let stale = stored.len() != transcript.segments.len()
+            || stored.iter().zip(&transcript.segments).enumerate().any(
+                |(i, ((idx, text, speaker), seg))| {
+                    *idx as usize != i || *text != seg.text || *speaker != seg.speaker_id
+                },
+            );
+        let summary_id = insert_summary(&tx, recording_id, summary, stale)?;
+        tx.commit()?;
+        Ok((summary_id, stale))
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and

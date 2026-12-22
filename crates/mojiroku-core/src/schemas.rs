@@ -77,7 +77,8 @@ pub struct Summary {
     pub content: String,
     pub action_items: Vec<ActionItem>,
     /// 元の文字起こし/話者が後から更新され、この要約が古くなったか（後付け話者分離で立つ・ADR-0024）。
-    /// 生成直後は常に false。読み戻し（`get_recording_detail`）でのみ DB の値が入る。旧クライアント/
+    /// 生成直後は、作成中に元の発言（本文・話者）が変わっていれば true（`save_summary_for_transcript`
+    /// の判定・Issue #309）。読み戻し（`get_recording_detail`）では DB の値が入る。旧クライアント/
     /// 旧データとの互換のため serde default。
     #[serde(default)]
     pub stale: bool,
