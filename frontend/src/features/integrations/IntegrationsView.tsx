@@ -113,19 +113,26 @@ function IntegrationRow({
  * 「Claude」区分。Claude Desktop は設定ファイルに同梱の mojiroku-mcp を登録・解除し、
  * Claude Code はコマンドを見せてコピーさせる（ターミナルの設定はアプリから触らない）。
  * 状態が取れないとき（同梱版が無い開発ビルドなど）は、行を出さずに理由だけを出す。
+ * .dmg や一時フォルダから開いているとき（Issue #284）も同じだが、前に登録したものを外せるよう
+ * 「解除」だけは残す。
  */
 function ClaudeGroup() {
   const { toast } = useApp();
   const { t } = useI18n();
   const [status, setStatus] = useState<ClaudeMcpStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [temporary, setTemporary] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
     claudeMcpStatus()
       .then((s) => active && setStatus(s))
-      .catch((e) => active && setError(translateError(e, t)));
+      .catch((e) => {
+        if (!active) return;
+        setError(translateError(e, t));
+        setTemporary(String(e).startsWith("error.mcp.temporary_location"));
+      });
     return () => {
       active = false;
     };
@@ -146,6 +153,20 @@ function ClaudeGroup() {
     }
   };
 
+  // 状態は同じエラーで取れないので、解除したら通知だけ出す。
+  const disconnectFromTemporary = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await disconnectClaudeDesktop();
+      toast(t.integrations.claude.disconnectedToast, "success");
+    } catch (e) {
+      toast(t.integrations.disconnectFailed(translateError(e, t)), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const desktop = status?.desktop;
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;
@@ -155,7 +176,14 @@ function ClaudeGroup() {
       <h3 className="mb-2 ml-0.5 mt-6 text-[11px] font-bold tracking-[0.08em] text-dim">{t.integrations.claudeGroup}</h3>
       <div className="overflow-hidden rounded-card border border-border bg-surface">
         {error ? (
-          <div className="px-4 py-3 text-[12px] text-muted">{error}</div>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 text-[12px] text-muted">{error}</div>
+            {temporary && (
+              <Button size="sm" variant="secondary" onClick={() => void disconnectFromTemporary()} disabled={busy}>
+                {busy ? c.working : t.integrations.disconnect}
+              </Button>
+            )}
+          </div>
         ) : (
           <>
             <IntegrationRow
