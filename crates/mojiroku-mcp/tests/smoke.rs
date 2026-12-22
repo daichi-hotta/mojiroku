@@ -644,8 +644,19 @@ fn relay_refuses_a_bad_configuration() {
     let dir = tempfile::tempdir().unwrap();
     let db = fixture_db(dir.path());
     let url = "wss://relay.example.com/relay/connect";
-    let cases: [(&[&str], &str, &str); 5] = [
+    let cases: [(&[&str], &str, &str); 8] = [
         (&["--relay", url, "--device", "a"], "short", ">= 32 chars"),
+        (
+            &["--relay", url, "--device", "a"],
+            &format!("{TOKEN}\n"),
+            "line break",
+        ),
+        (&["--relay", url, "--device", ""], TOKEN, "printable ASCII"),
+        (
+            &["--relay", url, "--device", "机のMac"],
+            TOKEN,
+            "printable ASCII",
+        ),
         (&["--relay", url], TOKEN, "used together"),
         (&["--device", "a"], TOKEN, "used together"),
         (

@@ -129,14 +129,17 @@ interface Device {
 }
 
 function relayDevice(env: RelayEnv): Device | undefined {
-  const id = env.RELAY_DEVICE_ID;
+  const id = env.RELAY_DEVICE_ID?.trim();
   if (!id) return undefined;
   const secretSha256 = env.RELAY_DEVICE_SECRET_SHA256?.trim().toLowerCase() ?? '';
-  if (!/^[0-9a-f]{64}$/.test(secretSha256)) {
+  const error = !/^[\x21-\x7e]+$/.test(id)
+    ? 'RELAY_DEVICE_ID is not printable ASCII without spaces'
+    : !/^[0-9a-f]{64}$/.test(secretSha256)
+      ? 'RELAY_DEVICE_SECRET_SHA256 is not 64 hex digits'
+      : undefined;
+  if (error) {
     // No Mac could connect. Leave the tunnel in use and say what is wrong.
-    console.error(
-      JSON.stringify({ event: 'relay_misconfigured', error: 'RELAY_DEVICE_SECRET_SHA256 is not 64 hex digits' }),
-    );
+    console.error(JSON.stringify({ event: 'relay_misconfigured', error }));
     return undefined;
   }
   return { id, secretSha256 };

@@ -53,7 +53,8 @@ pub struct RelayConfig {
     /// `wss://…/relay/connect`.
     pub url: Uri,
     pub device_id: String,
-    secret: String,
+    bearer: HeaderValue,
+    device: HeaderValue,
     pub exe_path: PathBuf,
 }
 
@@ -67,10 +68,19 @@ impl RelayConfig {
                     .into(),
             );
         }
+        // Checked here, because a value that cannot be sent would otherwise fail on every attempt.
+        let mut bearer = HeaderValue::from_str(&format!("Bearer {secret}"))
+            .map_err(|_| "MOJIROKU_RELAY_SECRET has a line break or another control character")?;
+        bearer.set_sensitive(true);
+        if device_id.is_empty() || !device_id.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err("--device must be printable ASCII without spaces".into());
+        }
+        let device = HeaderValue::from_str(&device_id).map_err(|e| e.to_string())?;
         Ok(Self {
             url: parse_url(url)?,
             device_id,
-            secret,
+            bearer,
+            device,
             exe_path,
         })
     }
@@ -163,11 +173,8 @@ async fn connect(config: &RelayConfig) -> Result<Socket, String> {
         .into_client_request()
         .map_err(|e| e.to_string())?;
     let headers = request.headers_mut();
-    let value = |s: &str| HeaderValue::from_str(s).map_err(|e| e.to_string());
-    let mut bearer = value(&format!("Bearer {}", config.secret))?;
-    bearer.set_sensitive(true);
-    headers.insert(header::AUTHORIZATION, bearer);
-    headers.insert("mojiroku-device", value(&config.device_id)?);
+    headers.insert(header::AUTHORIZATION, config.bearer.clone());
+    headers.insert("mojiroku-device", config.device.clone());
     headers.insert(
         "mojiroku-relay-version",
         HeaderValue::from_static(PROTOCOL_VERSION),

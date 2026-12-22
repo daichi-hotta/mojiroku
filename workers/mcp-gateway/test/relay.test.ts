@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
 import { requestHeaders, parseResponse } from '../src/relay-protocol.ts';
-import { FakeMac, Gateway } from './gateway.ts';
+import { DEVICE_ID, DEVICE_SECRET, FakeMac, Gateway, sha256 } from './gateway.ts';
 
 let gateway: Gateway;
 let token: string;
@@ -159,14 +159,29 @@ test('with no device set, the relay is closed and /mcp still uses the tunnel', a
   }
 });
 
-test('a device ID without a usable hash leaves the tunnel in use and says why', async () => {
-  const half = await Gateway.start({ relay: 'not a hash' });
+test('settings that no Mac could match leave the tunnel in use and say why', async () => {
+  for (const relay of [{ secretSha256: 'not a hash' }, { id: 'two words' }]) {
+    const broken = await Gateway.start({ relay });
+    try {
+      assert.equal((await broken.connectMac()).status, 401);
+      assert.match(await (await broken.callMcp(await broken.signIn(), call)).text(), /ORIGIN_URL/);
+      assert.match(broken.logs.join(''), /relay_misconfigured/);
+    } finally {
+      await broken.stop();
+    }
+  }
+});
+
+test('a line break after a stored setting does no harm', async () => {
+  const relay = { id: `${DEVICE_ID}\n`, secretSha256: `${sha256(DEVICE_SECRET).digest('hex')}\n` };
+  const stray = await Gateway.start({ relay });
   try {
-    assert.equal((await half.connectMac()).status, 401);
-    assert.match(await (await half.callMcp(await half.signIn(), call)).text(), /ORIGIN_URL/);
-    assert.match(half.logs.join(''), /relay_misconfigured/);
+    const mac = await FakeMac.connect(stray, () => reply({ ok: true }));
+    const res = await stray.callMcp(await stray.signIn(), call);
+    assert.deepEqual(await res.json(), { ok: true });
+    mac.close();
   } finally {
-    await half.stop();
+    await stray.stop();
   }
 });
 

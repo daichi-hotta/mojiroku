@@ -14,7 +14,7 @@ const PASSPHRASE = 'test-passphrase';
 export const DEVICE_ID = 'test-mac';
 export const DEVICE_SECRET = 'test-device-secret-0123456789abcdef';
 
-const sha256 = (s: string) => createHash('sha256').update(s);
+export const sha256 = (s: string) => createHash('sha256').update(s);
 
 export class Gateway {
   private readonly mf: Miniflare;
@@ -22,7 +22,7 @@ export class Gateway {
   /** Everything the Worker printed. */
   readonly logs: string[] = [];
 
-  private constructor(script: string, dir: string, secretSha256: string | undefined) {
+  private constructor(script: string, dir: string, device: { id: string; secretSha256: string } | undefined) {
     this.dir = dir;
     this.mf = new Miniflare({
       modules: true,
@@ -38,10 +38,7 @@ export class Gateway {
       bindings: {
         GATEWAY_PASSPHRASE: PASSPHRASE,
         ORIGIN_TOKEN: 'unused',
-        ...(secretSha256 !== undefined && {
-          RELAY_DEVICE_ID: DEVICE_ID,
-          RELAY_DEVICE_SECRET_SHA256: secretSha256,
-        }),
+        ...(device && { RELAY_DEVICE_ID: device.id, RELAY_DEVICE_SECRET_SHA256: device.secretSha256 }),
       },
       handleRuntimeStdio: (stdout, stderr) => {
         for (const s of [stdout, stderr]) s.on('data', (d: Buffer) => this.logs.push(d.toString()));
@@ -49,10 +46,10 @@ export class Gateway {
     });
   }
 
-  /** `relay` is the registered hash of the Mac's secret, or false for a gateway without a relay. */
+  /** `relay` changes how the Mac is registered. False makes a gateway without a relay. */
   static async start({
-    relay = sha256(DEVICE_SECRET).digest('hex'),
-  }: { relay?: string | false } = {}): Promise<Gateway> {
+    relay = {},
+  }: { relay?: { id?: string; secretSha256?: string } | false } = {}): Promise<Gateway> {
     const bundle = await build({
       entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
       bundle: true,
@@ -61,8 +58,12 @@ export class Gateway {
       external: ['cloudflare:*'],
       write: false,
     });
+    const device = relay && {
+      id: relay.id ?? DEVICE_ID,
+      secretSha256: relay.secretSha256 ?? sha256(DEVICE_SECRET).digest('hex'),
+    };
     const dir = await mkdtemp(join(tmpdir(), 'mojiroku-gateway-'));
-    return new Gateway(bundle.outputFiles[0].text, dir, relay === false ? undefined : relay);
+    return new Gateway(bundle.outputFiles[0].text, dir, device || undefined);
   }
 
   /** The address of the local gateway, for a client outside this process. */
