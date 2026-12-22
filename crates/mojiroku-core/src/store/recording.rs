@@ -970,7 +970,7 @@ impl SqliteStore {
     /// Store where the language of a recording changes (Issue #355). Refuses a list that does
     /// not start at 0, does not go up in time, has a language other than `ja`/`en` or has more
     /// than 500 entries. An empty list means nobody switched and is stored as NULL. One entry is
-    /// a meeting whose language was switched before it had any audio (ADR-0061).
+    /// a meeting in one language that is not the one in Settings (ADR-0061).
     pub fn set_language_switches(
         &self,
         recording_id: &str,

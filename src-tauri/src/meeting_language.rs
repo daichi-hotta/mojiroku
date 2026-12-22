@@ -76,9 +76,14 @@ fn push_switch(list: &mut Vec<(Instant, String)>, at: Instant, language: &str) {
 /// The switches as milliseconds from `origin`, the first sample of the track the offline
 /// transcription times by. The first entry is at 0, a switch before `origin` counts as 0,
 /// and of several switches at the same millisecond only the last is kept. Empty when the whole
-/// meeting is in the language it began with. One entry is left when the user switched before the
-/// first sample, and it is saved like any switch, because Settings can say another language.
-pub fn to_millis(list: &[(Instant, String)], origin: Option<Instant>) -> Vec<LanguageSwitch> {
+/// meeting is in the language it began with and `settings`, the language in Settings at Stop, is
+/// the same. Otherwise a meeting in one language has one entry: the user switched before the
+/// first sample, or changed Settings during the meeting and switched back at once.
+pub fn to_millis(
+    list: &[(Instant, String)],
+    origin: Option<Instant>,
+    settings: &str,
+) -> Vec<LanguageSwitch> {
     let mut out: Vec<LanguageSwitch> = Vec::new();
     for (index, (at, language)) in list.iter().enumerate() {
         let at_ms = match origin {
@@ -96,7 +101,7 @@ pub fn to_millis(list: &[(Instant, String)], origin: Option<Instant>) -> Vec<Lan
         }
     }
     match (out.as_slice(), list.first()) {
-        ([only], Some((_, first))) if only.language == *first => Vec::new(),
+        ([only], Some((_, first))) if only.language == *first && first == settings => Vec::new(),
         _ => out,
     }
 }
@@ -145,7 +150,7 @@ mod tests {
             (at(20_300), "ja".to_owned()),
             (at(30_300), "en".to_owned()),
         ];
-        let ms: Vec<_> = to_millis(&list, Some(origin))
+        let ms: Vec<_> = to_millis(&list, Some(origin), "ja")
             .into_iter()
             .map(|s| (s.at_ms, s.language))
             .collect();
@@ -157,11 +162,35 @@ mod tests {
                 (30_000, "en".into())
             ]
         );
-        assert!(to_millis(&list[..1], Some(origin)).is_empty(), "no switch");
-        let early = to_millis(&list[..2], Some(origin));
-        assert_eq!(early.len(), 1, "a switch before the first sample is kept");
-        assert_eq!((early[0].at_ms, early[0].language.as_str()), (0, "en"));
-        assert_eq!(to_millis(&list, None).len(), 1, "no audio: one language");
+        assert_eq!(to_millis(&list, None, "ja").len(), 1, "no audio");
+    }
+
+    #[test]
+    fn one_language_is_kept_unless_the_start_and_settings_have_it_too() {
+        let t0 = Instant::now();
+        let origin = Some(t0 + Duration::from_millis(300));
+        let start = (t0, "ja".to_owned());
+        let early = (t0 + Duration::from_millis(100), "en".to_owned());
+        let one = |list: &[(Instant, String)], settings| {
+            to_millis(list, origin, settings)
+                .into_iter()
+                .map(|s| (s.at_ms, s.language))
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            one(std::slice::from_ref(&start), "ja").is_empty(),
+            "nobody switched"
+        );
+        // Settings were changed to English and the meeting was switched back within 5 s.
+        assert_eq!(
+            one(std::slice::from_ref(&start), "en"),
+            [(0, "ja".to_owned())]
+        );
+        // Switched before the first sample.
+        for settings in ["ja", "en"] {
+            let list = [start.clone(), early.clone()];
+            assert_eq!(one(&list, settings), [(0, "en".to_owned())]);
+        }
     }
 
     #[test]
