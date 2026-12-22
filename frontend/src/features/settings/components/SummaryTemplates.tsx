@@ -14,7 +14,7 @@ const FIELD =
 
 type Draft = { id?: string; name: string; prompt: string };
 
-export function SummaryTemplates() {
+export function SummaryTemplates({ visible }: { visible: boolean }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const tt = t.settings.models.templates;
@@ -28,6 +28,11 @@ export function SummaryTemplates() {
 
   const reload = () => listSummaryTemplates().then((l) => (setList(l), setListError(null)), setListError);
   useEffect(() => void reload(), []);
+  // 区分は隠れても外れないので、開くたびに読み直す（一般で変えたアプリの言語で標準の名前を出す。Issue #359）。
+  // 失敗したら前の一覧を残す。書きかけのテンプレートは draft にあるので消えない。
+  useEffect(() => {
+    if (visible) listSummaryTemplates().then((l) => (setList(l), setListError(null)), () => {});
+  }, [visible]);
   // 別の画面などで消えていたテンプレートは、一覧からも外す（Issue #324）。
   const reloadIfGone = (e: unknown) => {
     if (String(e).startsWith("error.template.not_found")) void reload();
