@@ -18,6 +18,7 @@ import type {
   Settings,
   Summary,
 } from "@/lib/types";
+import { normalizeSegmentText } from "@/lib/types";
 import type { LibrarySpeaker, SummaryModelInfo, TranscriptionModelInfo } from "@/lib/tauri";
 import type { ModelDownload } from "@/lib/modelDownloads";
 import type { StoredModel } from "@/lib/modelStorage";
@@ -365,6 +366,18 @@ export function createHandlers(): Record<string, Handler> {
         removed = sp.id;
       }
       return { changed: true, removed_speaker_id: removed };
+    },
+    update_segment_text: (a) => {
+      // Like the core: trim, one space per line break, `false` for the same text, stale summaries.
+      const text = normalizeSegmentText(a.text as string);
+      if (!text) throw "error.segment.empty_text";
+      const d = find(a.recordingId);
+      const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
+      if (!d || !seg) throw "error.segment.not_found";
+      if (seg.text === text) return false;
+      seg.text = text;
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      return true;
     },
     set_segment_new_speaker: (a) => {
       const d = find(a.recordingId);

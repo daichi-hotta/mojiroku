@@ -12,8 +12,8 @@ import {
   type Speaker,
 } from "@/lib/types";
 import { MOCK_PREVIEW } from "@/lib/mockData";
-import { CheckIcon, FileAudioIcon, MicIcon, VideoIcon } from "./icons";
-import { Spinner } from "./ui";
+import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, VideoIcon } from "./icons";
+import { Button, IconButton, Spinner } from "./ui";
 
 // ── 入力音量メーター（#113） ─────────────────────────────────────────────
 /**
@@ -166,6 +166,7 @@ export function TranscriptList({
   onSeek,
   query = "",
   currentMatchIdx = null,
+  edit,
   className,
 }: {
   segments: Segment[];
@@ -189,6 +190,16 @@ export function TranscriptList({
   query?: string;
   /** 検索で今選んでいる発言（Segment.idx）。 */
   currentMatchIdx?: number | null;
+  /**
+   * 本文を直せるようにする（Issue #308）。idx は開いている行（1 行だけ）、onEdit(null) で閉じる。
+   * onSave が終わっても idx が変わらなければ（失敗など）入力欄は打った文字のまま残る。
+   * 渡さないときの見た目・動きは従来どおり。
+   */
+  edit?: {
+    idx: number | null;
+    onEdit: (idx: number | null) => void;
+    onSave: (seg: Segment, text: string) => Promise<void>;
+  };
   className?: string;
 }) {
   return (
@@ -205,9 +216,69 @@ export function TranscriptList({
           active={activeIdx === seg.idx}
           query={query}
           currentMatch={currentMatchIdx === seg.idx}
+          editing={edit?.idx === seg.idx}
+          onEdit={edit?.onEdit}
+          onSave={edit?.onSave}
         />
       ))}
     </ol>
+  );
+}
+
+/**
+ * 入力欄のキー：Enter で保存、Esc で取り消し（Issue #308）。日本語 IME の変換を確定する Enter・候補を戻す Esc は除く。
+ * WebKit は変換を終えたあとに keyCode 229 の Enter を送るので、isComposing だけでは足りない。
+ */
+export const editorKey = (e: { key: string; isComposing: boolean; keyCode: number }) =>
+  e.isComposing || e.keyCode === 229 ? null : e.key === "Enter" ? "save" : e.key === "Escape" ? "cancel" : null;
+
+function LineEditor({
+  seg,
+  onSave,
+  onCancel,
+}: {
+  seg: Segment;
+  onSave: (seg: Segment, text: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState(seg.text);
+  const [saving, setSaving] = useState(false);
+  const canSave = !!draft.trim() && !saving;
+  const save = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    try {
+      await onSave(seg, draft);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <textarea
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+          if (key) e.preventDefault();
+          if (key === "cancel") onCancel();
+          else if (key === "save") void save();
+        }}
+        aria-label={t.composite.editLine}
+        rows={2}
+        className="w-full resize-y rounded-ctl border border-border-2 bg-surface-2 px-2 py-1 text-[15px] text-ink"
+      />
+      <div className="flex gap-2">
+        <Button size="sm" variant="primary" disabled={!canSave} onClick={() => void save()}>
+          {t.common.save}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          {t.common.cancel}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -222,6 +293,9 @@ const TranscriptRow = memo(function TranscriptRow({
   active,
   query,
   currentMatch,
+  editing,
+  onEdit,
+  onSave,
 }: {
   seg: Segment;
   speakers?: Speaker[];
@@ -232,6 +306,9 @@ const TranscriptRow = memo(function TranscriptRow({
   active: boolean;
   query: string;
   currentMatch: boolean;
+  editing: boolean;
+  onEdit?: (idx: number | null) => void;
+  onSave?: (seg: Segment, text: string) => Promise<void>;
 }) {
   const { t, lang } = useI18n();
   return (
@@ -239,7 +316,7 @@ const TranscriptRow = memo(function TranscriptRow({
       data-seg-idx={seg.idx}
       aria-current={active ? "true" : undefined}
       className={cx(
-        "flex gap-3 rounded-ctl px-1 py-2.5 text-[15px] leading-relaxed transition-colors",
+        "group flex gap-3 rounded-ctl px-1 py-2.5 text-[15px] leading-relaxed transition-colors",
         active && "bg-brand/10",
         currentMatch && "outline outline-2 outline-amber/60",
       )}
@@ -277,8 +354,12 @@ const TranscriptRow = memo(function TranscriptRow({
           />
         </span>
       )}
-      <div className="min-w-0">
-        <p className="text-speech break-words">{markMatches(seg.text, query)}</p>
+      <div className={cx("min-w-0", onEdit && "flex-1")}>
+        {editing && onEdit && onSave ? (
+          <LineEditor seg={seg} onSave={onSave} onCancel={() => onEdit(null)} />
+        ) : (
+          <p className="text-speech break-words">{markMatches(seg.text, query)}</p>
+        )}
         {ja && (
           <p className="mt-1 flex gap-1.5 text-[13px] text-sub">
             <span className="mt-px shrink-0 rounded bg-cyan/13 px-1 text-[11px] font-medium text-cyan">
@@ -288,6 +369,15 @@ const TranscriptRow = memo(function TranscriptRow({
           </p>
         )}
       </div>
+      {onEdit && !editing && (
+        <IconButton
+          label={t.composite.editLine}
+          onClick={() => onEdit(seg.idx)}
+          className="h-6 w-6 shrink-0 self-start opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+        >
+          <PencilIcon size={13} />
+        </IconButton>
+      )}
     </li>
   );
 });

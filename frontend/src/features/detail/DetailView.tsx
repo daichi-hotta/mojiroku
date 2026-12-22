@@ -27,6 +27,7 @@ import {
   useJobUpdate,
   setSegmentSpeaker,
   setSegmentNewSpeaker,
+  updateSegmentText,
   summarize,
   useSummarizeProgress,
 } from "@/lib/tauri";
@@ -38,6 +39,7 @@ import {
   formatDurationHuman,
   recordingTitle,
   segmentAt,
+  normalizeSegmentText,
   formatDuration,
   type Job,
   type Progress,
@@ -408,6 +410,8 @@ export function DetailView({ id }: { id: string }) {
   const [fixingSeg, setFixingSeg] = useState<Segment | null>(null);
   // 小さなメニューを出す位置（本文の列の中の座標）。押した行の話者チップの真下。
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
+  // 本文を直している発言の idx（Issue #308）。開けるのは 1 行だけ。
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const fixRef = useRef<HTMLDivElement>(null);
   const openFix = useCallback((seg: Segment) => {
@@ -442,6 +446,7 @@ export function DetailView({ id }: { id: string }) {
     // 別発言へ書き込む経路ができる。いまは canTranscribe / canDiarize が塞いでいて
     // 到達しないが、条件を緩めた瞬間に開く穴なのでここで捨てる。
     setFixingSeg(null);
+    setEditingIdx(null);
     getRecording(id)
       .then((d) => {
         if (d) {
@@ -641,6 +646,7 @@ export function DetailView({ id }: { id: string }) {
     // 発言を掴んでいる」状態になり、選んだ瞬間に**別録音の無関係な発言**が書き換わる
     // （話者候補は新録音のものなので、コア側の話者検証も素通りしてしまう）。
     setFixingSeg(null);
+    setEditingIdx(null);
     setAudioSrc(null);
     setHasAudioFile(false);
     setJob(null);
@@ -817,6 +823,38 @@ export function DetailView({ id }: { id: string }) {
     );
     toast(t.composite.speakerFixed, "success");
   };
+
+  // 発言の本文を直す（Issue #308）。行は memo なので、再生中に毎回作り直さないよう useCallback にする。
+  // 失敗したら入力欄は打った文字のまま残す（editingIdx を変えない）。
+  const saveSegmentText = useCallback(
+    async (seg: Segment, text: string) => {
+      let changed: boolean;
+      try {
+        changed = await updateSegmentText(id, seg.idx, text);
+      } catch (e) {
+        toast(translateError(e, t), "error");
+        return;
+      }
+      setEditingIdx((cur) => (cur === seg.idx ? null : cur));
+      // 同じ本文ならコアは何も変えていないので、要約の stale も撒かない（fixSegmentSpeaker と同じ）。
+      if (!changed) return;
+      const saved = normalizeSegmentText(text);
+      // await の間に別録音へ遷移していることがあるので、prev 側で id を確かめる。
+      setDetail((prev) =>
+        prev && prev.recording.id === id
+          ? {
+              ...prev,
+              transcript: {
+                ...prev.transcript,
+                segments: prev.transcript.segments.map((x) => (x.idx === seg.idx ? { ...x, text: saved } : x)),
+              },
+              summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
+            }
+          : prev,
+      );
+    },
+    [id, t, toast],
+  );
 
   const onRenamed = (speakerId: string, displayName: string | null) =>
     setDetail((prev) =>
@@ -1441,6 +1479,12 @@ export function DetailView({ id }: { id: string }) {
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
                 currentMatchIdx={currentMatchIdx}
+                // 話者の訂正と同じく、処理中・要約を作っている間は本文も直させない（Issue #308）。
+                edit={
+                  !processing && !generating
+                    ? { idx: editingIdx, onEdit: setEditingIdx, onSave: saveSegmentText }
+                    : undefined
+                }
               />
             </>
           ) : draftRows ? (

@@ -291,6 +291,8 @@ const ja = {
     fixSpeakerToNew: "別の人にする",
     speakerFixed: "話者を訂正しました",
     speakerUnchanged: "すでにその話者です",
+    /** 発言の本文を直す（Issue #308）。 */
+    editLine: "この行を直す",
     valueProps: {
       local: { title: "ローカル完結", body: "録音も推論も Mac の中だけ。送信なし。" },
       free: { title: "基本無料", body: "ローカル推論で API 不要。維持費 $0。" },

@@ -419,6 +419,18 @@ export function segmentAt(segments: Segment[], ms: number): number | null {
   return found < 0 ? null : segments[found].idx;
 }
 
+/**
+ * 発言の本文をコア（`update_segment_text`）と同じ形にする：行ごとに前後の空白を落とし、
+ * 空の行を捨て、残りを空白 1 つでつなぐ（Issue #308）。
+ */
+export function normalizeSegmentText(text: string): string {
+  return text
+    .split(/[\r\n\v\f\x85\p{Zl}\p{Zp}]/u)
+    .map((l) => l.trim())
+    .filter((l) => l)
+    .join(" ");
+}
+
 // ── 時刻・日時フォーマット ─────────────────────────────────────────────
 
 /** ms → mm:ss（タイムスタンプ用）。 */

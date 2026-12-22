@@ -286,6 +286,8 @@ const en: Dict = {
     fixSpeakerToNew: "Someone else",
     speakerFixed: "Speaker corrected",
     speakerUnchanged: "Already set to that speaker",
+    /** Edit the text of one line (Issue #308). */
+    editLine: "Edit this line",
     valueProps: {
       local: {
         title: "Fully local",
