@@ -200,6 +200,17 @@ test("each request writes one data point with no IP, user agent or ID", async ()
   assert.ok(points.every((p) => p.doubles === undefined));
 });
 
+test("the workflows' own manifest checks are answered but not counted", async () => {
+  const points: Point[] = [];
+  const e = env({ "latest.json": MANIFEST }, points);
+  for (const v of ["deploy-check", "release-check"]) {
+    const r = await worker.fetch(req(`/updater/latest.json?v=${v}`), e);
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), MANIFEST);
+  }
+  assert.deepEqual(points, []);
+});
+
 test("a failed write does not change any response", async () => {
   const files = { "latest.json": MANIFEST, "v0.9.0/mojiroku-macos-aarch64.dmg": "DMGDATA" };
   const manifest = await worker.fetch(req("/updater/latest.json"), env(files, [], true));

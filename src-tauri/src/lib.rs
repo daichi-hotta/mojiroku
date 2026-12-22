@@ -23,17 +23,27 @@ mod tray;
 use mojiroku_core::store::SqliteStore;
 use tauri::Manager;
 
+/// 更新の確認をしない印。CI が起動するアプリだけに付ける（起動のたびに mojiroku.com へ
+/// 確かめに行くと、利用回数の `update_check` に数えられる。ADR-0055）。
+const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if std::env::var(NO_UPDATE_CHECK).as_deref() == Ok("1") {
+        // プラグインごと外す。フロントの check() は失敗し、checkForUpdate() が「更新なし」にする。
+        eprintln!("[updater] {NO_UPDATE_CHECK}=1 のため更新を確認しない");
+    } else {
+        // アプリ内アップデート（Tauri v2 updater）: 更新の検出/DL/インストール。
+        // 更新適用後の relaunch に process プラグインを併用。詳細は docs/operations/release-and-update.md。
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         // OS 情報（macOS バージョン / arch）取得。フィードバックフォームのプリフィルに使う。
         .plugin(tauri_plugin_os::init())
-        // アプリ内アップデート（Tauri v2 updater）: 更新の検出/DL/インストール。
-        // 更新適用後の relaunch に process プラグインを併用。詳細は docs/operations/release-and-update.md。
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         // 会議開始の自動録音プロンプト（増分1 / ADR-0026）: 予定開始時の OS 通知。
         .plugin(tauri_plugin_notification::init())

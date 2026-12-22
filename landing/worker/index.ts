@@ -22,6 +22,7 @@ import {
   count,
   download,
   isBot,
+  isCiCheck,
   RELEASE_FILE,
   releaseFile,
   updaterManifest,
@@ -61,11 +62,14 @@ export default {
     // mojiroku.com/updater/latest.json に焼き付いているため、ここを公開 Releases の
     // 最新マニフェストへ常時追従させる（CI が latest.json を Release アセットとして発行）。
     if (url.pathname === "/updater/latest.json") {
-      count(env, "update_check", {
-        version: url.searchParams.get("v"),
-        target: url.searchParams.get("target"),
-        arch: url.searchParams.get("arch"),
-      });
+      const version = url.searchParams.get("v");
+      if (!isCiCheck(version)) {
+        count(env, "update_check", {
+          version,
+          target: url.searchParams.get("target"),
+          arch: url.searchParams.get("arch"),
+        });
+      }
       return updaterManifest(env);
     }
     // 新規ダウンロードの公開 URL。サイトのボタンとアプリ外の案内はすべてここを指す（ADR-0011）。
