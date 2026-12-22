@@ -24,7 +24,7 @@ question is which new speaker is the person the user chose.
   | # | Rule | Limit |
   |---|---|---|
   | 1 | Both are `self` | |
-  | 2 | They have the same display name | |
+  | 2 | They have the same display name | When several people share it, the closest voice among them decides, or else the first |
   | 3 | The new speaker got most of the old one's lines, and no other old speaker gave it more | The new one has no name |
   | 4 | Their voiceprints are the closest pair among the people whom rules 1 to 3 did not match, with a cosine of at least 0.5 (`CARRY_DISPLAY_NAME_MIN_COS`) | The new one has no name |
 

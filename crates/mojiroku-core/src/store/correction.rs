@@ -238,22 +238,42 @@ pub(super) fn carry(
 /// entry was not found again. No new speaker who carries another person's name is returned.
 ///
 /// 1. `self` is `self`.
-/// 2. The new speaker with the old one's display name.
+/// 2. The new speaker with the old one's display name. When several people share the name, the
+///    closest voice among them, or else the first.
 /// 3. The new speaker who got most of the old one's lines, if nobody else gave it more. Lines
 ///    the user corrected do not count: the detection had them wrong.
 /// 4. The closest voice among those who are left, by the rule that also carries names over.
 fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<String, String> {
     let mut same: HashMap<String, String> = HashMap::new();
-    for person in &old.speakers {
-        let twin = new.speakers.iter().find(|s| {
-            if person.id == SELF_SPEAKER_ID || s.id == SELF_SPEAKER_ID {
-                s.id == person.id
-            } else {
-                person.display_name.is_some() && s.display_name == person.display_name
-            }
-        });
+    let pick = |voices: &[(String, Vec<f32>)], keep: &dyn Fn(&String) -> bool| {
+        let kept = voices.iter().filter(|(id, _)| keep(id));
+        kept.cloned().collect::<Vec<_>>()
+    };
+    let has_self = |people: &People| people.speakers.iter().any(|s| s.id == SELF_SPEAKER_ID);
+    if has_self(old) && has_self(new) {
+        same.insert(SELF_SPEAKER_ID.into(), SELF_SPEAKER_ID.into());
+    }
+    for person in old.speakers.iter().filter(|s| s.id != SELF_SPEAKER_ID) {
+        let Some(name) = person.display_name.as_deref() else {
+            continue;
+        };
+        let namesakes = |people: &People| -> Vec<String> {
+            let named = people
+                .speakers
+                .iter()
+                .filter(|s| s.id != SELF_SPEAKER_ID && s.display_name.as_deref() == Some(name));
+            named.map(|s| s.id.clone()).collect()
+        };
+        let (old_ids, new_ids) = (namesakes(old), namesakes(new));
+        let from = pick(&old.voices, &|id| old_ids.contains(id));
+        let to = pick(&new.voices, &|id| new_ids.contains(id));
+        let twin = match_voices(&from, &to, CARRY_DISPLAY_NAME_MIN_COS)
+            .into_iter()
+            .find(|(oi, _)| from[*oi].0 == person.id)
+            .map(|(_, ni)| to[ni].0.clone())
+            .or_else(|| new_ids.first().cloned());
         if let Some(twin) = twin {
-            same.insert(person.id.clone(), twin.id.clone());
+            same.insert(person.id.clone(), twin);
         }
     }
 
@@ -290,12 +310,8 @@ fn same_people(old: &People, new: &People, corrected: &HashSet<u32>) -> HashMap<
 
     // Only the people who are left on both sides, so that nobody who already has a match uses up
     // the voice of somebody else.
-    let left = |voices: &[(String, Vec<f32>)], keep: &dyn Fn(&String) -> bool| {
-        let kept = voices.iter().filter(|(id, _)| keep(id));
-        kept.cloned().collect::<Vec<_>>()
-    };
-    let from = left(&old.voices, &|id| !same.contains_key(id));
-    let to = left(&new.voices, &|id| {
+    let from = pick(&old.voices, &|id| !same.contains_key(id));
+    let to = pick(&new.voices, &|id| {
         unnamed.contains(id.as_str()) && !same.values().any(|taken| taken == id)
     });
     for (oi, ni) in match_voices(&from, &to, CARRY_DISPLAY_NAME_MIN_COS) {
@@ -592,6 +608,21 @@ mod tests {
         rerun(&s, &["S1", "S1"], &[named("S1", "鈴木")], &[]);
         assert_eq!(lines(&s), ["S2", "S1"]);
         assert_eq!(speakers(&s)[1].2, None);
+    }
+
+    #[test]
+    fn the_voice_tells_two_people_with_the_same_name_apart() {
+        let two = [named("S1", "田中"), named("S2", "田中")];
+        let voices = [("S1", [1., 0.]), ("S2", [0., 1.])];
+        let s = lines_with(&["S1", "S1", "S2"], &two);
+        rerun(&s, &["S1", "S1", "S2"], &two, &voices);
+        s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
+        rerun(&s, &["S1", "S1", "S2"], &two, &voices);
+        assert_eq!(lines(&s), ["S2", "S1", "S2"]);
+        // One of them is left: the line stays with the name, without a second speaker of it.
+        rerun(&s, &["S1", "S1", "S1"], &two[..1], &voices[..1]);
+        assert_eq!(lines(&s), ["S1", "S1", "S1"]);
+        assert_eq!(speakers(&s).len(), 1);
     }
 
     #[test]
