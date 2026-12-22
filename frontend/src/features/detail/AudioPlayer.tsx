@@ -168,7 +168,7 @@ function SourceAudioPlayer({
         onClick={toggle}
         aria-label={playing ? t.detail.audio.pause : t.detail.audio.play}
         title={t.detail.audio.spaceHint}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-[filter] hover:brightness-110"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-[filter] hover:brightness-110"
       >
         {playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
       </button>

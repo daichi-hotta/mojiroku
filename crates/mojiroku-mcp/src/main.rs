@@ -13,8 +13,19 @@
 //!
 //! DB は `SqliteStore::open_readonly`（migrate しない・スキーマを触らない）で開く。
 //! アプリ本体（writer）と並行可能（WAL）で、アプリ非起動でも履歴を読める。
+//!
+//! HTTP モードは launchd で常駐する前提なので、次の 2 点で「古いバイナリのまま動き続ける」
+//! 事故を防ぐ（Issue #198）。
+//! - DB が開けなくても（本バイナリより新しいスキーマなど）待ち受けは続け、ツール呼び出しに
+//!   理由を返す。呼び出しのたびに開き直すので、DB 側が直れば再起動なしで戻る。
+//! - 自分の実行ファイルが置き換わったら（アプリ更新・再ビルド）終了コード 75 で抜け、
+//!   launchd の KeepAlive に新しいビルドを起動させる。
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
+};
 
 use axum::response::IntoResponse;
 use rmcp::{
@@ -122,19 +133,68 @@ struct MeetingOut {
 
 // ============================ サーバ ============================
 
+/// 履歴 DB の読み取り専用ハンドル。開けた接続だけを保持し、開けなければ次の呼び出しで開き直す。
+struct StoreSlot {
+    path: PathBuf,
+    // SqliteStore は Mutex<Connection> を内包し非 Clone なので Arc で配る。
+    store: Mutex<Option<Arc<SqliteStore>>>,
+}
+
+impl StoreSlot {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            store: Mutex::new(None),
+        }
+    }
+
+    /// 開いた接続を返す。失敗の理由は MCP クライアント（claude.ai など）にそのまま見せる。
+    /// DB のパスはユーザー名を含むので載せない（ログには main が出す）。
+    ///
+    /// 開いた後も呼び出しのたびにスキーマを確かめる。手元ビルドのように実行ファイルが置き換わらない
+    /// 常駐プロセスでも、アプリが DB を新しいスキーマへ進めた時点で理由を返せるように。
+    fn get(&self) -> Result<Arc<SqliteStore>, ErrorData> {
+        let mut slot = self.store.lock().expect("store slot poisoned");
+        if let Some(store) = slot.as_ref() {
+            match store.ensure_supported_schema() {
+                Ok(()) => return Ok(store.clone()),
+                Err(e) => {
+                    *slot = None;
+                    return Err(open_failed(e));
+                }
+            }
+        }
+        let store = Arc::new(SqliteStore::open_readonly(&self.path).map_err(open_failed)?);
+        *slot = Some(store.clone());
+        Ok(store)
+    }
+}
+
+fn open_failed(e: mojiroku_core::CoreError) -> ErrorData {
+    ErrorData::internal_error(
+        format!(
+            "mojiroku-mcp could not open the meeting database: {e}. If the mojiroku app was \
+             updated, run the mojiroku-mcp bundled with it \
+             (/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp), which always matches the \
+             app's database."
+        ),
+        None,
+    )
+}
+
 #[derive(Clone)]
 struct MojirokuMcp {
-    // SqliteStore は Mutex<Connection> を内包し非 Clone。サーバは rmcp により clone され得るので Arc 共有。
-    store: std::sync::Arc<SqliteStore>,
+    // サーバは rmcp によりセッションごとに clone され得るので Arc 共有。
+    store: Arc<StoreSlot>,
     // #[tool_handler] が生成するコードから参照されるが、lint はマクロ生成の read を見られず誤検知する。
     #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
 }
 
 impl MojirokuMcp {
-    fn new(store: SqliteStore) -> Self {
+    fn new(store: Arc<StoreSlot>) -> Self {
         Self {
-            store: std::sync::Arc::new(store),
+            store,
             tool_router: Self::tool_router(),
         }
     }
@@ -168,17 +228,17 @@ impl MojirokuMcp {
         // LLM クライアントは自然文を渡しがちだが、store の全文検索は「クエリ全体＝1 フレーズの
         // 連続部分文字列一致」（UI 検索ボックス向けの意味論）。ここ（MCP 層）だけ寛容化し、
         // 空白区切りの各語を OR 検索して recording_id で union する（UI の search_recordings は無変更）。
+        let store = self.store.get()?;
         let terms: Vec<&str> = query.split_whitespace().collect();
         let hits = if terms.len() <= 1 {
-            self.store
+            store
                 .search_recordings(query.trim())
                 .map_err(|e| db_err("search", e))?
         } else {
             let mut seen = std::collections::HashSet::new();
             let mut merged = Vec::new();
             for term in terms {
-                let part = self
-                    .store
+                let part = store
                     .search_recordings(term)
                     .map_err(|e| db_err("search", e))?;
                 for h in part {
@@ -212,6 +272,7 @@ impl MojirokuMcp {
         let limit = limit.unwrap_or(20);
         let recs = self
             .store
+            .get()?
             .list_recordings()
             .map_err(|e| db_err("list", e))?;
         let out: Vec<MeetingRef> = recs
@@ -241,6 +302,7 @@ impl MojirokuMcp {
     ) -> Result<String, ErrorData> {
         let detail = self
             .store
+            .get()?
             .get_recording_detail(&recording_id)
             .map_err(|e| db_err("get_meeting", e))?
             .ok_or_else(|| {
@@ -320,6 +382,9 @@ struct HttpConfig {
     /// 既定は loopback のみなので、Tunnel 経由（Host: mcp-origin.example.com）は
     /// `--allowed-host` で明示しないと弾かれる。
     extra_allowed_hosts: Vec<String>,
+    /// 置き換えを見張る自分の実行ファイル。起動時に解決しておく（Linux の `current_exe` は
+    /// 差し替え後に `… (deleted)` を返すので、後から引くと比べられない）。
+    exe_path: PathBuf,
 }
 
 struct Cli {
@@ -363,13 +428,16 @@ fn parse_cli() -> Result<Cli, String> {
     let db_path = db
         .or_else(|| std::env::var_os("MOJIROKU_DB").map(PathBuf::from))
         .unwrap_or_else(default_db_path);
-    Ok(Cli {
-        db_path,
-        http: http_port.map(|port| HttpConfig {
+    let http = match http_port {
+        Some(port) => Some(HttpConfig {
             port,
             extra_allowed_hosts,
+            exe_path: std::env::current_exe()
+                .map_err(|e| format!("cannot resolve the mojiroku-mcp executable path: {e}"))?,
         }),
-    })
+        None => None,
+    };
+    Ok(Cli { db_path, http })
 }
 
 /// macOS の既定: `~/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db`。
@@ -403,7 +471,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 async fn run_http(
     handler: MojirokuMcp,
     http: HttpConfig,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<std::convert::Infallible, Box<dyn std::error::Error>> {
     // トークンは `ps` に映る CLI 引数ではなく環境変数で受ける。未設定・短すぎは起動拒否
     // （fail-closed。認証なしで議事録が公開される事故を構成ミスの段階で止める）。
     let token = std::env::var("MOJIROKU_MCP_TOKEN").unwrap_or_default();
@@ -454,8 +522,76 @@ async fn run_http(
         "serving MCP (streamable HTTP, bearer auth) at http://{}/mcp",
         listener.local_addr()?
     );
-    axum::serve(listener, app).await?;
-    Ok(())
+    let restart = async move {
+        match exe_check_interval() {
+            Some(interval) => wait_for_exe_change(&http.exe_path, interval).await,
+            None => std::future::pending().await,
+        }
+        tracing::info!(
+            "the mojiroku-mcp executable was replaced (app update or rebuild); exiting with \
+             code {EXIT_EXE_REPLACED} so launchd starts the new build"
+        );
+        // 開いたままの SSE ストリームがあると graceful shutdown は終わらないので、待つのは少しだけ。
+        tokio::spawn(async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            std::process::exit(EXIT_EXE_REPLACED);
+        });
+    };
+    axum::serve(listener, app)
+        .with_graceful_shutdown(restart)
+        .await?;
+    // ここに来るのは置き換え検知で止めたときだけ（serve 自体は止まらない）。
+    std::process::exit(EXIT_EXE_REPLACED);
+}
+
+/// 実行ファイルの置き換えで抜けるときの終了コード（EX_TEMPFAIL）。0 以外なので、launchd の
+/// KeepAlive が `true` でも `{SuccessfulExit: false}` でも再起動される。
+const EXIT_EXE_REPLACED: i32 = 75;
+
+/// 置き換えの確認間隔。`MOJIROKU_MCP_EXE_CHECK_SECS` で変えられ、`0` で確認しない。
+fn exe_check_interval() -> Option<Duration> {
+    let secs = std::env::var("MOJIROKU_MCP_EXE_CHECK_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(30);
+    (secs > 0).then(|| Duration::from_secs(secs))
+}
+
+/// 実行ファイルの同一性。アプリ更新（.app の差し替え）でも `cargo build` の上書きでも変わる。
+#[derive(Debug, PartialEq, Eq)]
+struct ExeStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+fn exe_stamp(path: &Path) -> Option<ExeStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(ExeStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        inode: std::os::unix::fs::MetadataExt::ino(&meta),
+    })
+}
+
+/// 起動時と違うファイルが同じパスに現れたら戻る。差し替えの途中でファイルが無い間は待つ。
+/// 起動時に読めなかったときは戻らない（比べる相手が無いので、誤って再起動させない）。
+async fn wait_for_exe_change(path: &Path, interval: Duration) {
+    let Some(started) = exe_stamp(path) else {
+        tracing::warn!(
+            "cannot read {}; restarting on executable replacement is off",
+            path.display()
+        );
+        return std::future::pending().await;
+    };
+    loop {
+        tokio::time::sleep(interval).await;
+        if exe_stamp(path).is_some_and(|now| now != started) {
+            return;
+        }
+    }
 }
 
 #[tokio::main]
@@ -473,16 +609,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = parse_cli()?;
     tracing::info!("opening db (read-only): {}", cli.db_path.display());
     // open_readonly は本バイナリの `SCHEMA_VERSION` より**新しい** DB を拒否する（未来スキーマガード）。
-    // 本体を v5 化（ADR-0024）したら、v4 時にビルドした古い MCP は v5 DB を開けなくなるため、
-    // **MCP は本体と同じ v5 core から再ビルドして同時に配布する**（リリース順序が load-bearing）。
-    // v5 core の `get_recording_detail` は `stale`（column_exists）/`active_job`（table_exists）を
-    // ガード付きで読むので、v5 DB も未 migrate の旧 DB も安全に読める。
-    let store = SqliteStore::open_readonly(&cli.db_path)
-        .map_err(|e| format!("DB open failed ({}): {e}", cli.db_path.display()))?;
+    // **MCP は本体と同じ core からビルドして同時に配布する**（リリース順序が load-bearing）。
+    // core の `get_recording_detail` は `stale`（column_exists）/`active_job`（table_exists）を
+    // ガード付きで読むので、新しい core は未 migrate の旧 DB も安全に読める。
+    let store = Arc::new(StoreSlot::new(cli.db_path.clone()));
+    if let Err(e) = store.get() {
+        // stdio はクライアントが起動のたびに spawn するので、従来通り起動失敗として見せる。
+        // HTTP は launchd 常駐なので落とさない（落とすと再起動を繰り返し、claude.ai には
+        // 理由の無い 502 しか見えない）。ツール呼び出しが同じ理由を返す。
+        if cli.http.is_none() {
+            return Err(
+                format!("DB open failed ({}): {}", cli.db_path.display(), e.message).into(),
+            );
+        }
+        tracing::warn!(
+            "DB open failed ({}): {}; serving anyway and retrying on each tool call",
+            cli.db_path.display(),
+            e.message
+        );
+    }
     let handler = MojirokuMcp::new(store);
 
     match cli.http {
-        Some(http) => run_http(handler, http).await?,
+        Some(http) => match run_http(handler, http).await? {},
         None => {
             let service = handler
                 .serve(stdio())

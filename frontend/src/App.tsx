@@ -4,6 +4,7 @@ import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, useI18n, t
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
+import { longRecordingAction } from "@/lib/longRecording";
 import {
   cancelMeetingRecording,
   checkSystemAudioPermission,
@@ -314,7 +315,11 @@ function App() {
     meetingRef.current = { ...meetingRef.current, status: "stopping" };
     setMeeting(meetingRef.current);
     try {
-      const res = await stopMeetingRecording(meetingRef.current.title, translations);
+      const res = await stopMeetingRecording(
+        meetingRef.current.title,
+        translations,
+        meetingRef.current.recordOnly ?? false,
+      );
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
       navigate({ view: "detail", id: res.recording_id });
@@ -332,6 +337,12 @@ function App() {
       navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
+
+  const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, recordOnly };
+    setMeeting(meetingRef.current);
+  }, []);
 
   useEffect(() => {
     if (!resumeTranslation || meeting.status !== "capturing") return;
@@ -354,20 +365,33 @@ function App() {
   }, []);
 
   // 長尺ガード（メモリ保護・遷移しても効くようアプリ全体で監視）。
-  // 90 分で一度だけ警告、3 時間で自動的に「停止して保存」（データは失わない）。
+  // 90 分で一度だけ警告、3 時間で一度だけ自動的に「停止して保存」（データは失わない）。
+  // 保存が断られて録音が続いても、同じ録音では自動停止を繰り返さない（#228）。
   const longWarnedRef = useRef(false);
+  const autoStopTriedRef = useRef<number | null>(null);
   useEffect(() => {
     if (meeting.status !== "capturing" || meeting.startedAt == null) {
-      longWarnedRef.current = false;
+      // 保存中（stopping）は一時的なので、断られて capturing に戻った時のために記録を残す。
+      if (meeting.status === "idle") {
+        longWarnedRef.current = false;
+        autoStopTriedRef.current = null;
+      }
       return;
     }
     const started = meeting.startedAt;
     const timer = window.setInterval(() => {
-      const sec = elapsedSeconds(started, Date.now());
-      if (sec >= 3 * 60 * 60) {
+      // Stop & save may have begun before this effect's cleanup ran; then this tick neither
+      // stops nor counts as the one auto-stop.
+      if (meetingRef.current.status !== "capturing") return;
+      const action = longRecordingAction(elapsedSeconds(started, Date.now()), {
+        warned: longWarnedRef.current,
+        autoStopTried: autoStopTriedRef.current === started,
+      });
+      if (action === "auto-stop") {
+        autoStopTriedRef.current = started;
         toast(t.app.autoStopAtLimit, "info");
         void stopMeeting();
-      } else if (sec >= 90 * 60 && !longWarnedRef.current) {
+      } else if (action === "warn") {
         longWarnedRef.current = true;
         toast(t.app.longRecordingWarn, "info");
       }
@@ -405,7 +429,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeetingTitle, stopMeeting, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeetingTitle, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
@@ -430,7 +454,7 @@ function App() {
           <div
             key={t.id}
             className={cx(
-              "animate-mjfade flex items-center gap-2 rounded-btn border px-3.5 py-2 text-[13px] shadow-pop",
+              "animate-mjfade flex items-center gap-2 rounded-ctl border px-3.5 py-2 text-[13px] shadow-pop",
               t.kind === "error"
                 ? "border-red/40 bg-surface text-red-light"
                 : t.kind === "success"
@@ -476,7 +500,7 @@ function MeetingStartPrompt({
   const { t } = useI18n();
   return (
     <div className="fixed bottom-5 right-5 z-[58] w-[320px] max-w-[calc(100vw-2.5rem)]">
-      <div className="rounded-win border border-border-3 bg-surface/95 p-4 shadow-pop backdrop-blur">
+      <div className="rounded-win border border-border-3 bg-surface p-4 shadow-pop">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand-light">
             <VideoIcon size={16} />
@@ -497,7 +521,7 @@ function MeetingStartPrompt({
           </button>
           <button
             onClick={onRecord}
-            className="bg-brand-gradient inline-flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-[12px] font-medium text-white transition-[filter] hover:brightness-110"
+            className="bg-brand-gradient inline-flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-[12px] font-medium text-on-brand transition-[filter] hover:brightness-110"
           >
             <VideoIcon size={13} />
             {t.app.meetingStartPrompt.record}

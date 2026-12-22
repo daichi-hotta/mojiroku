@@ -60,6 +60,8 @@ pub fn run() {
             app.manage(live_stt::LiveSttState::new());
             app.manage(live_translation::LiveTranslationState::default());
             app.manage(model_downloads::ModelDownloadsState::default());
+            app.manage(model_downloads::ModelReservations::default());
+            app.manage(commands::transcription::SummarizeCancels::default());
             // バックグラウンドジョブ基盤（ADR-0024）: enqueue 通知チャネルを管理し、ワーカーを起動する。
             // ワーカーは起動時に中断された running を pending へ戻し（再起動継続）、以後 pending を
             // 1 本ずつ直列処理する。キャプチャは permit を取らないので並行録音は常に開始できる。
@@ -87,6 +89,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             model_downloads::list_model_downloads,
             model_downloads::start_model_download,
+            model_downloads::list_stored_models,
+            model_downloads::delete_stored_model,
             translation_history::list_live_translations,
             translation_history::list_live_captions,
             live_translation::begin_live_translation,
@@ -97,6 +101,8 @@ pub fn run() {
             commands::transcription::health,
             commands::transcription::transcribe_file,
             commands::transcription::summarize,
+            commands::transcription::cancel_summarize,
+            commands::transcription::restore_previous_summary,
             commands::transcription::generate_title,
             commands::transcription::summary_model_info,
             commands::transcription::transcription_model_info,
@@ -111,6 +117,7 @@ pub fn run() {
             commands::history::rename_recording,
             commands::speaker::rename_speaker,
             commands::speaker::set_segment_speaker,
+            commands::speaker::set_segment_new_speaker,
             commands::speaker::list_speaker_library,
             commands::speaker::add_speaker_to_library,
             commands::speaker::rename_speaker_library,
@@ -118,7 +125,10 @@ pub fn run() {
             commands::speaker::identify_speakers,
             commands::speaker::link_speaker,
             commands::speaker::unlink_speaker,
+            commands::speaker::reject_speaker_match,
             commands::recording::recording_audio_src,
+            commands::recording::recording_audio_exports,
+            commands::recording::export_recording_audio,
             commands::recording::start_mic_recording,
             commands::recording::stop_mic_recording,
             commands::recording::check_system_audio_permission,
@@ -140,6 +150,9 @@ pub fn run() {
             commands::export::list_calendar_events,
             commands::export::oauth_connect,
             commands::export::notion_accessible_pages,
+            commands::mcp::claude_mcp_status,
+            commands::mcp::connect_claude_desktop,
+            commands::mcp::disconnect_claude_desktop,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
             scheduler::resolve_meeting_title

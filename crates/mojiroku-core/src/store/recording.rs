@@ -45,6 +45,28 @@ fn replace_speakers_rows(
     Ok(())
 }
 
+/// 既存の既定ラベル（話者N/相手N と Speaker N/Guest N）から、その録音のラベルの言語を読む。
+/// 名前を付けた話者のラベルも既定のまま残るので、たいていは分かる。分からなければ None。
+fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
+    labels.iter().find_map(|l| {
+        if l.starts_with("話者") || l.starts_with("相手") {
+            Some(crate::lang::Lang::Ja)
+        } else if l.starts_with("Speaker ") || l.starts_with("Guest ") {
+            Some(crate::lang::Lang::En)
+        } else {
+            None
+        }
+    })
+}
+
+/// `set_segment_speaker` の結果。`changed` は実際に変えたか、`removed_speaker_id` は発言ゼロになって
+/// 消した話者（「別の人にする」で作った話者だけ。Issue #260）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SegmentSpeakerChange {
+    pub changed: bool,
+    pub removed_speaker_id: Option<String>,
+}
+
 impl SqliteStore {
     /// transcribe 完了時に Recording + Transcript（+ 話者）を 1 トランザクションで保存。
     /// `speakers` は話者分離を行った場合のみ非空。各 `speaker.id` は segment.speaker_id と一致する。
@@ -156,6 +178,17 @@ impl SqliteStore {
         )?;
         insert_segments(&tx, recording_id, transcript)?;
         replace_speakers_rows(&tx, recording_id, speakers)?;
+        // A new transcription numbers the voices afresh, so old library links and voiceprints
+        // would belong to other people (stale links block auto-naming; a stale voiceprint for
+        // a reused id, when the new run has none for it, would be matched as if current). The
+        // job saves the new voiceprints right after this. Keep the meeting's own mic speaker,
+        // as `replace_speaker_assignments` does.
+        for table in ["speaker_matches", "speaker_embeddings"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE recording_id = ?1 AND speaker_id <> ?2"),
+                params![recording_id, crate::merge::SELF_SPEAKER_ID],
+            )?;
+        }
         let duration_ms = transcript.segments.last().map(|s| s.end_ms).unwrap_or(0) as i64;
         tx.execute(
             "UPDATE recordings
@@ -188,21 +221,25 @@ impl SqliteStore {
     /// （`speakers` の id 集合と `segments.speaker_id` の集合がズレる）。
     /// `None` は「話者不明に戻す」。
     ///
-    /// **移動元の話者行は消さない。** 最後の 1 発言を移して発言ゼロになっても
+    /// **移動元の話者行はたいてい消さない。** 最後の 1 発言を移して発言ゼロになっても
     /// `speakers` 行・声紋・ライブラリ紐づけは残す（訂正を戻せるようにするため）。
+    /// ただし「別の人にする」で作った話者（`speakers.manual = 1`）が、表示名も声紋もライブラリ紐づけも
+    /// 無いまま発言ゼロになったときは、同じトランザクションで行を消す。残すと消す操作の無い空のチップが残る（Issue #260）。
+    /// 会議の自分の行（`self`）は消さない。
     ///
     /// 既存要約は stale にする（要約本文に話者名が出るため）。
     /// 本文は変わらないので `rec_fts` は触らない。
     ///
-    /// **戻り値は「実際に変えたか」。** 同じ話者を選び直したときは `false` を返して何もしない。
+    /// **戻り値の `changed` は「実際に変えたか」。** 同じ話者を選び直したときは `false` を返して何もしない。
     /// 呼び出し側（UI）はこれを見て「要約が古い」の表示を出し分ける — 真偽を知っているのは
     /// ここだけなので、UI 側で現在値と比較させない（UI の値が DB と一致している前提に依存してしまう）。
+    /// `removed_speaker_id` は上の規則で消した話者（UI はそのチップを外す）。
     pub fn set_segment_speaker(
         &self,
         recording_id: &str,
         idx: u32,
         speaker_id: Option<&str>,
-    ) -> Result<bool> {
+    ) -> Result<SegmentSpeakerChange> {
         let mut conn = self.conn();
         // rusqlite の Transaction は DropBehavior 既定が Rollback。以降の早期 return では
         // tx が drop された時点で自動的にロールバックされる（明示の rollback は不要）。
@@ -236,7 +273,10 @@ impl SqliteStore {
         // 同じ話者を選び直しただけなら何もしない。要約を stale にすると 7B モデルでの
         // 作り直しが分単位で走るため、内容が変わっていないのに促すのは害。
         if current.as_deref() == speaker_id {
-            return Ok(false);
+            return Ok(SegmentSpeakerChange {
+                changed: false,
+                removed_speaker_id: None,
+            });
         }
 
         tx.execute(
@@ -244,12 +284,173 @@ impl SqliteStore {
             params![recording_id, idx, speaker_id],
         )?;
 
+        // 移動元が「別の人にする」で作った話者（`manual = 1`）で、表示名・声紋・紐づけも発言も無ければ消す。
+        // 声紋の無い分離済みの話者（短いターンだけのクラスタ・旧録音）は消さない。
+        let mut removed_speaker_id = None;
+        if let Some(old) = current
+            .as_deref()
+            .filter(|old| *old != crate::merge::SELF_SPEAKER_ID)
+        {
+            let n = tx.execute(
+                "DELETE FROM speakers
+                  WHERE recording_id = ?1 AND speaker_id = ?2 AND manual = 1
+                    AND display_name IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM segments
+                                     WHERE recording_id = ?1 AND speaker_id = ?2)
+                    AND NOT EXISTS (SELECT 1 FROM speaker_embeddings
+                                     WHERE recording_id = ?1 AND speaker_id = ?2)
+                    AND NOT EXISTS (SELECT 1 FROM speaker_matches
+                                     WHERE recording_id = ?1 AND speaker_id = ?2)",
+                params![recording_id, old],
+            )?;
+            if n > 0 {
+                removed_speaker_id = Some(old.to_string());
+            }
+        }
+
         tx.execute(
             "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
             params![recording_id],
         )?;
         tx.commit()?;
-        Ok(true)
+        Ok(SegmentSpeakerChange {
+            changed: true,
+            removed_speaker_id,
+        })
+    }
+
+    /// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+    ///
+    /// 新しい話者行（id はラベルと同じ番号の `S<n>`。番号は今いる人数の次から、その id が 4 つの表の
+    /// どこかで使われているか同じラベルがあれば先へ送る。ラベルは既定ラベルで、自分の行（`self`）か
+    /// 「相手N」/「Guest N」のラベルがある録音では「相手N」/「Guest N」、それ以外は「話者N」。
+    /// 言語は既存ラベルに合わせ、分からなければ `lang`。表示名なし）を作り、
+    /// 発言をその話者へ移し、既存要約を stale にする。会議の自分の発言（`self`）は動かさず、
+    /// `error.segment.self_speaker` を返す。
+    /// すべて 1 トランザクションで行い、対象の発言が無ければ何も作らない。
+    /// 作った話者を返す（UI は再取得せずに話者チップへ足す）。
+    pub fn set_segment_new_speaker(
+        &self,
+        recording_id: &str,
+        idx: u32,
+        lang: crate::lang::Lang,
+    ) -> Result<Speaker> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+
+        let current: Option<Option<String>> = tx
+            .query_row(
+                "SELECT speaker_id FROM segments WHERE recording_id = ?1 AND idx = ?2",
+                params![recording_id, idx],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(current) = current else {
+            return Err(crate::error::CoreError::Db(
+                "error.segment.not_found".to_string(),
+            ));
+        };
+        // 会議の自分（マイク）の発言は動かさない。話者の再実行は `self` の発言だけを相手の話者から外すので
+        // （`merge::reassign_meeting_speakers`）、S<n> に移したマイクの発言は相手の話者に組み込まれてしまう。
+        if current.as_deref() == Some(crate::merge::SELF_SPEAKER_ID) {
+            return Err(crate::error::CoreError::Db(
+                "error.segment.self_speaker".to_string(),
+            ));
+        }
+
+        // 話者行の無い id が発言側に残っていることもあるので、両方の表から採番する。
+        // 声紋とライブラリ紐づけの表も見る。`replace_transcript` はこれらを消さないので、
+        // そこに残る id を再利用すると、新しい話者が以前の別人の声紋と紐づけを引き継いでしまう。
+        let mut used = std::collections::HashSet::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT speaker_id FROM speakers WHERE recording_id = ?1
+                 UNION
+                 SELECT speaker_id FROM segments
+                  WHERE recording_id = ?1 AND speaker_id IS NOT NULL
+                 UNION
+                 SELECT speaker_id FROM speaker_embeddings WHERE recording_id = ?1
+                 UNION
+                 SELECT speaker_id FROM speaker_matches WHERE recording_id = ?1",
+            )?;
+            let ids = stmt.query_map(params![recording_id], |r| r.get::<_, String>(0))?;
+            for id in ids {
+                used.insert(id?);
+            }
+        }
+        // ラベルは録音の既存ラベルの言語に合わせる（ラベルはジョブの言語で固定されている。
+        // 今のアプリの言語で付けると「相手1・相手2」の隣に「Guest 3」が並ぶ）。既存ラベルから
+        // 言語が分からないときだけ `lang`（アプリの言語）を使う。
+        let labels: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT label FROM speakers WHERE recording_id = ?1 AND speaker_id <> ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![recording_id, crate::merge::SELF_SPEAKER_ID], |r| {
+                    r.get::<_, String>(0)
+                })?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        // 自分の行のラベル（「あなた」/「You」）も言語の手がかりにする。相手が見つからず自分の行だけの
+        // 会議でも、アプリの言語で「Guest 1」が「あなた」の隣に並ばないように（Issue #260）。
+        // 番号の数には入れない（`labels` には足さない）。
+        let self_label: Option<String> = tx
+            .query_row(
+                "SELECT label FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2",
+                params![recording_id, crate::merge::SELF_SPEAKER_ID],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let self_lang = match self_label.as_deref() {
+            Some("あなた") => Some(crate::lang::Lang::Ja),
+            Some("You") => Some(crate::lang::Lang::En),
+            _ => None,
+        };
+        let lang = labels_lang(&labels).or(self_lang).unwrap_or(lang);
+        // 2 トラックの会議の相手は「相手N」/「Guest N」で並ぶ（`merge::guest_speaker`）。新しい人も同じ形にする
+        // （en の "Speaker N" は通常録音の既定ラベルと紛れる）。会議でも片方のトラックだけで文字起こしした
+        // ものは「話者N」なので、形は録音の種類ではなく、自分の行があるか・既存ラベルが相手N かで決める。
+        let meeting = self_label.is_some()
+            || labels
+                .iter()
+                .any(|l| l.starts_with("相手") || l.starts_with("Guest "));
+        // 番号は今いる人数の次から始める。要約のプロンプトは話者を id から「話者N」と呼ぶ
+        // （`summarize::speaker_label`）ので、id とラベルは必ず同じ番号にする。その番号の id が 4 つの表の
+        // どこかで使われている（声紋・紐づけに残る id）か、同じラベルが既にあれば、次の番号へ送る。
+        let mut n = labels.len();
+        let speaker = loop {
+            let id = format!("S{}", n + 1);
+            let base = Speaker {
+                id,
+                label: crate::lang::default_speaker_label(n + 1, lang),
+                display_name: None,
+            };
+            let candidate = if meeting {
+                crate::merge::guest_speaker(base, n, lang)
+            } else {
+                base
+            };
+            if !used.contains(&candidate.id) && !labels.contains(&candidate.label) {
+                break candidate;
+            }
+            n += 1;
+        };
+
+        tx.execute(
+            "INSERT INTO speakers (recording_id, speaker_id, label, display_name, manual)
+             VALUES (?1, ?2, ?3, NULL, 1)",
+            params![recording_id, speaker.id, speaker.label],
+        )?;
+        tx.execute(
+            "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
+            params![recording_id, idx, speaker.id],
+        )?;
+        tx.execute(
+            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
+            params![recording_id],
+        )?;
+        tx.commit()?;
+        Ok(speaker)
     }
 
     /// 後付け（再）話者分離の結果で話者割当を差し替える（ベスト努力引き継ぎ・ADR-0024）。
@@ -378,6 +579,63 @@ impl SqliteStore {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Undo the latest redo of one template (Issue #223): delete its newest saved version and
+    /// return the version before it, which the detail view shows again. `None` (and no change)
+    /// when there is no earlier version. Every redo inserts a row (`save_summary`), so the
+    /// earlier versions are still in the table; `get_recording_detail` shows the newest.
+    pub fn restore_previous_summary(
+        &self,
+        recording_id: &str,
+        template_id: &str,
+    ) -> Result<Option<Summary>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let rows: Vec<(i64, String, bool)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, content, stale FROM summaries
+                 WHERE recording_id = ?1 AND template_id = ?2
+                 ORDER BY created_at DESC, id DESC LIMIT 2",
+            )?;
+            let rows = stmt
+                .query_map(params![recording_id, template_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            rows
+        };
+        let [newest, previous] = rows.as_slice() else {
+            return Ok(None);
+        };
+        tx.execute(
+            "DELETE FROM action_items WHERE summary_id = ?1",
+            params![newest.0],
+        )?;
+        tx.execute("DELETE FROM summaries WHERE id = ?1", params![newest.0])?;
+        let action_items = {
+            let mut stmt = tx.prepare(
+                "SELECT text, assignee, due FROM action_items
+                 WHERE summary_id = ?1 ORDER BY idx ASC",
+            )?;
+            let items = stmt
+                .query_map(params![previous.0], |r| {
+                    Ok(ActionItem {
+                        text: r.get(0)?,
+                        assignee: r.get(1)?,
+                        due: r.get(2)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            items
+        };
+        tx.commit()?;
+        Ok(Some(Summary {
+            template_id: template_id.to_owned(),
+            content: previous.1.clone(),
+            action_items,
+            stale: previous.2,
+        }))
     }
 
     /// Store the mic-vs-system start offset of a meeting recording (Issue #65). Positive

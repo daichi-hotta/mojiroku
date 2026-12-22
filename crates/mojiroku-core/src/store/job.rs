@@ -14,6 +14,7 @@ fn row_to_job(r: &rusqlite::Row) -> rusqlite::Result<Job> {
         diarize: false,
         stt_lang: None,
         transcription_model: String::new(),
+        auto_name: false,
         lang: "ja".to_string(),
     });
     Ok(Job {
@@ -211,6 +212,7 @@ mod tests {
             diarize: true,
             stt_lang: Some("ja".into()),
             transcription_model: String::new(),
+            auto_name: false,
             lang: "ja".into(),
         }
     }
@@ -344,6 +346,7 @@ mod tests {
             diarize: false,
             stt_lang: None,
             transcription_model: String::new(),
+            auto_name: false,
             lang: "en".into(),
         };
         s.enqueue_job("j1", "r1", "diarize", &p).unwrap();

@@ -132,6 +132,13 @@ describe("feature map", () => {
     expect(unknown).toEqual([]);
   });
 
+  it("checks arguments only of commands the feature expects", () => {
+    const bad = featureMap.features.flatMap((f) =>
+      Object.keys(f.args ?? {}).filter((c) => !f.commands.includes(c)).map((c) => `${f.id}: ${c}`),
+    );
+    expect(bad).toEqual([]);
+  });
+
   it("gives every feature an action and something to check", () => {
     const empty = featureMap.features.filter((f) => !f.action || (f.commands.length === 0 && !f.expect?.length && !f.absent?.length));
     expect(empty.map((f) => f.id)).toEqual([]);

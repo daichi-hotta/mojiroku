@@ -1,18 +1,8 @@
 #!/usr/bin/env python3
 """Decide whether a CI run needs the app E2E (eval/app/run.py).
 
-The `macos mic` and `macos meeting` jobs in ci.yml run the real app on hosted Macs, about
-18 and 15 minutes after the build.
-A PR whose every changed file is on the list below cannot change the app bundle or the
-E2E, so it skips that part. Anything else, including a path this list does not know,
-runs the whole E2E: a file added later is checked until someone lists it here.
-
-    full  microphone and meeting: any push or manual run, and every PR with a file not
-          on the list
-    none  no app E2E: PRs that change only the files on the list
-
-The jobs themselves always run and report success or failure, so required checks and the
-agent's merge gate (ADR-0049) never wait on a skipped check.
+Only pull requests to develop may take a shorter path. Unknown paths and an
+empty diff keep the full suite. The workflow always reports its required checks.
 
 Reads changed paths, one per line, unquoted and with both sides of a rename
 (`git -c core.quotePath=false diff --no-renames --name-only`), on stdin. Writes `scope=<value>` to the file named by GITHUB_OUTPUT when
@@ -37,37 +27,56 @@ OUTSIDE_APP = [
     ".editorconfig",
     ".claude/*",
     ".github/ISSUE_TEMPLATE/*",
-    ".github/actions/agent-setup/*",
-    ".github/workflows/*",
     "scripts/agent/*",
     "eval/diarization/*",
 ]
 
-# Exceptions to the list above. eval/pipeline and eval/stt are not listed at all: the app
-# E2E imports from both (join_clips, score) and plays the clips eval/stt/download.py fetches.
-INSIDE_APP = [
-    ".github/workflows/ci.yml",
+# Browser tests exercise these screens. Keep labels, recording controls,
+# shared state and the Tauri bridge on the real Mac path.
+BROWSER_ONLY = [
+    "frontend/src/index.css",
+    "frontend/src/features/history/*",
+    "frontend/src/features/digest/*",
+    "frontend/src/features/speakers/*",
+    "frontend/src/features/integrations/*",
+    "frontend/src/features/update/*",
+    "frontend/src/*.test.ts",
+    "frontend/src/*.test.tsx",
+    "frontend/e2e/*",
+]
+
+# These changes still need the Mac build and tests, plus the Linux audio
+# pipeline, but do not change either recording flow.
+BUILD_ONLY = [
+    ".github/actions/agent-setup/*",
+    ".github/workflows/agent.yml",
+    "crates/mojiroku-core/src/calendar/*",
+    "crates/mojiroku-core/src/export/*",
+    "crates/mojiroku-mcp/src/*",
 ]
 
 
-def outside_app(path: str) -> bool:
-    if any(fnmatch.fnmatchcase(path, p) for p in INSIDE_APP):
-        return False
-    return any(fnmatch.fnmatchcase(path, p) for p in OUTSIDE_APP)
+def matches(path: str, patterns: list[str]) -> bool:
+    return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
 def decide(event: str, paths: list[str]) -> tuple[str, str]:
     if event != "pull_request":
         return "full", f"{event or 'unknown'} event"
-    paths = [p.strip() for p in paths if p.strip()]
+    paths = [p for p in paths if p.strip()]
     if not paths:
         # A PR with no file changes. A diff that fails stops the job before this script.
         return "full", "no changed files found"
-    inside = [p for p in paths if not outside_app(p)]
-    if inside:
-        more = f" and {len(inside) - 1} more" if len(inside) > 1 else ""
-        return "full", f"changes {inside[0]}{more}"
-    return "none", "no changed file reaches the app"
+    inside = [p for p in paths if not matches(p, OUTSIDE_APP)]
+    if not inside:
+        return "none", "no changed file reaches the app"
+    native = [p for p in inside if not matches(p, BROWSER_ONLY)]
+    if not native:
+        return "browser", "browser coverage for isolated frontend changes"
+    if all(matches(p, BUILD_ONLY) for p in native):
+        return "build", "native build and pipeline without recording"
+    more = f" and {len(inside) - 1} more" if len(inside) > 1 else ""
+    return "full", f"changes {inside[0]}{more}"
 
 
 def main() -> int:

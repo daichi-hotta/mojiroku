@@ -53,3 +53,22 @@ export function markDetailOpen(recordingId: string): () => void {
 }
 
 export const isDetailOpen = (recordingId: string): boolean => (openDetails.get(recordingId) ?? 0) > 0;
+
+// 作り直しを元に戻したとき、いま開いている詳細画面に前の版を映す（Issue #223）。
+// 作り直しを始めた画面は離れて戻ると作り直されているので、その画面の state では届かない。
+const restoredListeners = new Map<string, Set<(summary: Summary) => void>>();
+
+/** この録音で前の版に戻ったら呼ばれる。戻り値で外す。 */
+export function onSummaryRestored(recordingId: string, fn: (summary: Summary) => void): () => void {
+  const set = restoredListeners.get(recordingId) ?? new Set();
+  set.add(fn);
+  restoredListeners.set(recordingId, set);
+  return () => {
+    set.delete(fn);
+    if (set.size === 0) restoredListeners.delete(recordingId);
+  };
+}
+
+export function summaryRestored(recordingId: string, summary: Summary): void {
+  restoredListeners.get(recordingId)?.forEach((fn) => fn(summary));
+}

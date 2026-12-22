@@ -70,9 +70,3 @@ mojiroku の文書・データは **GitHub repo（ここ）/ GitHub Issues・Pro
 
 > 確定前の走り書きや個人的な作業メモは repo に持ち込まない。**確定した判断だけ**が
 > ADR か `docs/` に降りてくる。
-
-## 用語
-
-- **dev-hub**: 作者の個人リポジトリ群の呼称。`docs/product/requirements.md` と初期の ADR
-  （0001 / 0002 / 0003 / 0006）で「他プロダクトの前例」を指す文脈に出てくる。
-  mojiroku 自体の構成要素ではない。

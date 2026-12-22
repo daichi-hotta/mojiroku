@@ -23,6 +23,11 @@ repo は「全部の家」ではない。
   （`~/Library/Application Support/com.daichi0812.mojiroku/models/`）、sidecar / `.app` /
   `.dmg` は**ビルド成果物**、配布は公開 `mojiroku-releases` の Releases。
   `*.gguf` `*.bin` `*.onnx` `src-tauri/binaries/` は gitignore。
+- **このリポジトリは public。運用の固有名は書かない**：秘密の値と会議の中身に加えて、パスワード管理の
+  項目名・保管庫・`op://` のパス、手元のパス（`/Users/<名前>/…`）、手元の録音 ID、自前の runner や
+  マシン、非公開リポジトリの名前、個人の予定や居場所は、コード・docs・ADR・Issue・PR に書かない。
+  手順は「どの環境変数・secret に何を入れるか」までにする。どこに保管するかは非公開の運用メモに置く。
+  `scripts/ci/check-pitfalls.sh` が `op://`、手元のパス、mojiroku 以外の `daichi-hotta/` リポジトリ名で落ちる。
 
 → 迷ったときの決定表：[`docs/README.md`](./docs/README.md)
 
@@ -72,7 +77,7 @@ repo は「全部の家」ではない。
   recording in SQLite schema v7; final STT does not overwrite them. Keep session/epoch/request
   checks, bounded pending work, and inference cancellation on stop/disable. Live Whisper now reserves the shared heavy-job semaphore atomically;
   release translation's permit only after its child has terminated and been reaped.
-- The live transcript of a meeting is saved too (ADR-0048, schema v8 `live_captions`). The live worker keeps every caption in a `LiveCaptionArchive` beside its 80-line display window, under the same IDs as `meeting://live` and `live_translations.source_id`; `stop_and_take` hands it to `stop_meeting_recording`, which saves it in the same transaction as the recording. Final STT and speaker re-runs never touch it, and summaries, search, export and MCP keep using the final transcript only. Rebuild `mojiroku-mcp` with the v8 core.
+- The live transcript of a meeting is saved too (ADR-0048, schema v8 `live_captions`). The live worker keeps every caption in a `LiveCaptionArchive` beside its 80-line display window, under the same IDs as `meeting://live` and `live_translations.source_id`; `stop_and_take` hands it to `stop_meeting_recording`, which saves it in the same transaction as the recording. Final STT and speaker re-runs never touch it, and summaries, search, export and MCP keep using the final transcript only. Rebuild `mojiroku-mcp` with the current core (schema v10 since #227: `speaker_rejections`; v9 added `speakers.manual` in #260); an older `mojiroku-mcp` refuses a newer DB.
 - For Japanese output the summary sidecar blocks every token containing a CJK ideograph outside Windows-31J (simplified Chinese such as 进・报), via a logit bias built from the vocabulary at start-up (ADR-0043). English output and live translation are unchanged. Qwen3.5-4B wrote simplified Chinese in 3/28 gate outputs without it.
 - The UI follows the macOS light/dark appearance through one token set in `frontend/src/index.css` (ADR-0045). `designTokens.test.ts` fails on font sizes outside 11/12/13/14/15/18/22 px, ad-hoc `rounded-[Npx]` and hard-coded colours in components. Tailwind v4 inlines `--shadow-*` values at build time, so an appearance-dependent shadow colour must live in a `--mj-shadow-*` variable, not in the shadow token.
 - Running jobs stop cooperatively (ADR-0046): a per-job flag bound to the worker thread (`mojiroku_core::cancel`) is checked at every `report_stage` and by the Whisper abort callback. A new heavy stage must go through `report_stage` or call `cancel::check()`, and a job must check the flag again before writing results; otherwise Stop waits for the next boundary or is ignored.
@@ -81,7 +86,7 @@ repo は「全部の家」ではない。
 - LLM プロンプトは **n_batch(2048) ごとに分割して decode** する（長尺会議で `GGML_ASSERT(n_tokens_all <= n_batch)` を踏まないため）。
 - whisper の**逐トークンログ flood** がタイムスタンプ的に長尺会議を停滞させる → `WhisperStt::load()` 先頭で `whisper_rs::install_logging_hooks()` を呼んで抑制（ADR-0009）。話者分離のスケーリングは線形（~0.5xRT）。
 - **C++ 例外は Rust を素通りしてプロセス abort する**（tokio の catch_unwind に届いた時点で "Rust cannot catch foreign exceptions"。v0.3.0 実機クラッシュ 3 件の根本原因＝高負荷時の bad_alloc 等）。whisper / sherpa-onnx を呼ぶ新経路は**必ず `mojiroku_core::ffi_guard::guard` を通す**こと（C++ 側 try/catch で Err 化。ADR-0021）。あわせて重い ML ジョブ（STT/話者分離/ローカル要約 sidecar）は `commands::acquire_heavy_job` で**アプリ全体 1 本に直列化**（16GB 機のメモリ枯渇→クラッシュ/スワップフリーズ対策）。ライブ文字起こしは重いジョブ中 tick をスキップして譲る。
-- **配布は Developer ID 署名+notarization**（v0.4.0〜, ADR-0022）。署名は**CI の env 駆動のみ**（`APPLE_*` 環境変数 → Tauri が一時 keychain 自動作成。conf に signingIdentity は書かない＝ローカル `just build` は無署名で通る）。entitlements は `src-tauri/entitlements.plist`（audio-input のみ。hardened runtime 下でこれが無いとマイク TCC 要求自体が拒否される）。**.dmg は Tauri が notarize しない**ため CI が手動 notarytool+staple。Apple の資格情報は environment `signing`（develop と main だけが使える）の `MOJIROKU_APPLE_*` にあり、PR からは読めない。PR では ci.yml が ad-hoc 署名の .app を `scripts/ci/check-bundle.sh` で、develop への push では `signed.yml` が本番と同じ署名+公証の .dmg を `scripts/ci/verify-notarized.sh` で確かめ、/Applications に入れて起動する（Issue #176）。Tauri は env 不足だと**警告のみで未署名ビルドを完走する**ため CI 冒頭に secrets 存在チェックあり。旧 v0.3.x（未署名）は「damaged」→ `xattr -dr com.apple.quarantine` が必要だった（ADR-0011、install-macos.md の旧バージョン節）。
+- **配布は Developer ID 署名+notarization**（v0.4.0〜, ADR-0022）。署名は**CI の env 駆動のみ**（`APPLE_*` 環境変数 → Tauri が一時 keychain 自動作成。conf に signingIdentity は書かない＝ローカル `just build` は無署名で通る）。entitlements は `src-tauri/entitlements.plist`（audio-input のみ。hardened runtime 下でこれが無いとマイク TCC 要求自体が拒否される）。**.dmg は Tauri が notarize しない**ため CI が手動 notarytool+staple。Apple の資格情報は environment `signing`（develop と main だけが使える）の `MOJIROKU_APPLE_*` にあり、PR からは読めない。PR の `build`・`full` モードでは `ci.yml` が ad-hoc 署名の .app を `scripts/ci/check-bundle.sh` で検証する（ADR-0052）。develop への push（`paths-ignore` の対象ファイルだけの変更を除く）とエージェントのマージ後の明示実行では `signed.yml` が本番と同じ署名+公証の .dmg を `scripts/ci/verify-notarized.sh` で確かめ、/Applications に入れて起動し、その .app で app E2E（`eval/app/run.py`。音漏れの除外も含む）を流す（Issue #176）。リリース前に人が Mac で確かめるのは `scripts/ci/release_checks.py` が差分から挙げた項目だけ（docs/operations/release-and-update.md の 3）。Tauri は env 不足だと**警告のみで未署名ビルドを完走する**ため CI 冒頭に secrets 存在チェックあり。旧 v0.3.x（未署名）は「damaged」→ `xattr -dr com.apple.quarantine` が必要だった（ADR-0011、install-macos.md の旧バージョン節）。
 
 ## ディレクトリ
 
@@ -93,7 +98,7 @@ crates/mojiroku-llm/     ローカル要約 sidecar（llama.cpp）。stdin=プ�
 crates/mojiroku-mcp/     ローカル MCP サーバ（rmcp stdio）。履歴 DB を read-only 公開。MCP クライアントが spawn; bundled as externalBin since 2026-09-03
 eval/diarization/        話者分離の品質ゲート用ハーネス（GT + 再現スクリプト。音声・モデルは含まない。ADR-0028）
 eval/stt/                Public FLEURS CER/WER harness and greedy/beam-5 comparison (ADR-0033; audio and raw results are ignored); reference.py scores a private meeting against its exported transcript, numbers only
-landing/                 配布ランディング（Astro→Cloudflare Workers 静的アセット）。public/_redirects で /download→Releases 302
+landing/                 配布ランディング（Astro→Cloudflare Workers 静的アセット）。/download・/releases/*・/updater/latest.json は worker/releases.ts（R2、未配置なら Releases へ。ADR-0055）
 scripts/build-sidecar.sh mojiroku-llm（triple 名で配置）+ mojiroku-mcp をビルド (both placed as src-tauri/binaries/<name>-<triple>)
 docs/                    product/ engineering/ guides/ operations/ release-notes/ decisions/(ADR)。索引は docs/README.md
 ```
@@ -211,9 +216,9 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
   App のトークンを使うと、action はワークフローファイルが default branch（`main`）上の版と
   **内容まで一致**していないときに警告だけ出して自ら終了する。`develop` と `main` で中身が
   違うあいだ、全 PR が「job は success なのにレビュー 0 件」という**静かな無効化**に入る
-  （2026-08-30 に実際に起きた）。このファイルは private リポジトリ daichi-hotta/ci-workflows に
-  あるジョブの丸ごとのコピー。public リポジトリは private リポジトリのワークフローを呼べないので、
-  ここだけコピーを持つ。直すときは ci-workflows を先に直し、同じ変更をここへ移す。
+  （2026-08-30 に実際に起きた）。このファイルは private リポジトリにある共有ジョブの丸ごとの
+  コピー。public リポジトリは private リポジトリのワークフローを呼べないので、ここだけコピーを
+  持つ。直すときは共有ジョブを先に直し、同じ変更をここへ移す。
 - **PR の required status check になりうるワークフロー**でジョブを条件付きに飛ばすときは、
   ワークフローレベルの `paths:` / `branches:` ではなく **job レベルの `if:`** で書く。
   前者でスキップされた check はそもそも報告されないため、PR が
@@ -263,7 +268,7 @@ Codex の仕様に合わせて英語にしたもので、そのまま残して�
 - 完了: scaffold → 1a 文字起こし → 1b 要約（sidecar+BYOK）→ VAD → **1c マイク録音+履歴/FTS5検索（beta-1）** → **Phase 2 話者分離（ADR-0009）** → **Phase 3 MCP サーバー（ADR-0010）** → **Phase 4 配布: `mojiroku.com` 公開（ADR-0011）** → **Phase 5 UI 刷新 ＋ アプリ内アップデート（Tauri v2 updater）＋ 自動リリースCI（ADR-0020）** → **Apple Developer ID 署名+notarization 導入（2026-07, ADR-0022）** → **日英2言語対応（2026-07-04, landing `/en/` + アプリ UI 辞書 `frontend/src/i18n`（ja が形の正）+ コンテンツ言語 settings.language/transcribe_language + エラーキー化。⚠️ EN landing の公開は英語対応アプリのリリースと同時）**。
 - 配布ゲート実機（macOS 26）: 署名版は quarantine 付き DL を**警告なしダブルクリック起動できることを v0.4.0 で実機確認済み**（spctl「Notarized Developer ID」accepted）。旧未署名版は「damaged」→ `xattr` で起動だった。
 - **自動リリース稼働中（[ADR-0020](./docs/decisions/ADR-0020_自動リリースパイプライン.md)）**: `src-tauri/tauri.conf.json` の `version` を上げて main にマージ（PR 経由）すると `.github/workflows/release.yml`（gate=ubuntu → build-publish=**macos-26**）が .app/.dmg をビルド→Apple 署名+notarization→minisign/Apple 両署名の fail-closed 検証→公開 `mojiroku-releases` に Release→`mojiroku.com/updater/latest.json`（landing Worker プロキシ）が latest を動的配信。**v0.4.0（2026-07-03）で publish まで含む完全自動リリースを実証済み**（PAT write 付与済み。0.2.0→0.3.0 のアプリ内更新 E2E は 2026-06-30 実証）。手順は [docs/operations/release-and-update.md](./docs/operations/release-and-update.md)。
-- 次: ベータを友人・研究室に**配って実会議で品質ゲート評価**（話者分離/要約の質）→ フィードバック反復。署名+公証は導入済み（ADR-0022）なので非技術ユーザーにもそのまま配れる。
+- 次: ベータテスターに**配って実会議で品質ゲート評価**（話者分離/要約の質）→ フィードバック反復。署名+公証は導入済み（ADR-0022）なので非技術ユーザーにもそのまま配れる。
 - 進捗の正は [docs/product/roadmap.md](./docs/product/roadmap.md)。
 
 ## ライセンス

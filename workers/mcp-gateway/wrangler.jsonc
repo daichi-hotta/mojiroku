@@ -1,14 +1,15 @@
 // mojiroku リモート MCP の OAuth 2.1 ゲートウェイ（ADR-0025）
 //
-// claude.ai カスタムコネクタ → mcp.mojiroku.com（この Worker）→ mcp-origin.mojiroku.com
-// （Cloudflare Tunnel）→ ローカルの mojiroku-mcp --http。
+// claude.ai カスタムコネクタ → mcp.mojiroku.com（この Worker）→ origin（Cloudflare Tunnel）
+// → ローカルの mojiroku-mcp --http。
 //
 // デプロイ: cd workers/mcp-gateway && npx wrangler deploy（手動。リリース CI には載せない）
 // Secrets（コード非同梱。npx wrangler secret put <NAME> で設定）:
 //   GATEWAY_PASSPHRASE … /authorize 同意画面のパスフレーズ（自分専用ゲート）
 //   ORIGIN_TOKEN       … origin（mojiroku-mcp --http）の Bearer トークン。
 //                        Mac 側 launchd plist の MOJIROKU_MCP_TOKEN と同じ値にする
-//   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET … 任意。mcp-origin.mojiroku.com を
+//   ORIGIN_URL         … Tunnel の origin の URL（https://…）。無いと /mcp は 500 を返す
+//   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET … 任意。origin を
 //                        Cloudflare Access（サービストークン）で守るときの資格情報
 {
   "$schema": "node_modules/wrangler/config-schema.json",

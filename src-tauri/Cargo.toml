@@ -1,6 +1,6 @@
 [package]
 name = "mojiroku"
-version = "0.9.0"
+version = "0.10.0"
 description = "mojiroku — local transcription & meeting minutes"
 authors = ["daichi"]
 edition = "2021"
@@ -11,6 +11,10 @@ license.workspace = true
 # See https://github.com/rust-lang/cargo/issues/8519
 name = "mojiroku_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Only for the ad-hoc PR bundle. Never enabled by signed or release builds.
+ci-small-summary = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type {
   CalendarEvent,
+  ClaudeMcpStatus,
   Job,
   JobUpdate,
   NotionPage,
@@ -15,6 +16,7 @@ import type {
   SavedLiveCaption,
   SearchHit,
   Settings,
+  Speaker,
   StartJobResult,
   StartingMeeting,
   Summary,
@@ -92,6 +94,17 @@ export const summarize = (
   templateId: string,
 ) => invoke<Summary>("summarize", { transcript, recordingId, templateId });
 
+/** What `summarize` rejects with after `cancelSummarize` (Issue #223). Not an error to show. */
+export const SUMMARIZE_CANCELLED = "summarize.cancelled";
+export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANCELLED;
+
+/** 実行中の議事録・要約の作成をやめる。保存しないので前の内容が残る。動いていなければ false。 */
+export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_summarize", { recordingId });
+
+/** 作り直しを元に戻す: 最新の版を消して 1 つ前の版を返す。前の版が無ければ null。 */
+export const restorePreviousSummary = (recordingId: string, templateId: string) =>
+  invoke<Summary | null>("restore_previous_summary", { recordingId, templateId });
+
 /** 履歴一覧（created_at 降順）。 */
 export const listRecordings = () => invoke<Recording[]>("list_recordings");
 
@@ -157,19 +170,27 @@ export const recordingAudioSrc = async (id: string): Promise<string | null> => {
  * `segmentIdx` は Segment.idx。`speakerId` が null なら「話者不明」に戻す。
  * 改名（renameSpeaker）がクラスタ全体を変えるのに対し、こちらは 1 発言だけを動かす。
  *
- * **戻り値は「実際に変えたか」。** 同じ話者を選び直したときは false。
+ * **`changed` は「実際に変えたか」。** 同じ話者を選び直したときは false。
  * 呼び出し側はこれを見て「要約が古い」の表示を出し分ける（UI 側で現在値と比較しない）。
+ * `removed_speaker_id` は発言ゼロになってコアが消した「別の人にする」の話者（Issue #260）。
  */
 export const setSegmentSpeaker = (
   recordingId: string,
   segmentIdx: number,
   speakerId: string | null,
 ) =>
-  invoke<boolean>("set_segment_speaker", {
+  invoke<{ changed: boolean; removed_speaker_id: string | null }>("set_segment_speaker", {
     recordingId,
     segmentIdx,
     speakerId,
   });
+
+/**
+ * 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+ * 作られた話者（表示名なし）を返す。要約はコア側で stale になる。
+ */
+export const setSegmentNewSpeaker = (recordingId: string, segmentIdx: number) =>
+  invoke<Speaker>("set_segment_new_speaker", { recordingId, segmentIdx });
 
 /** 話者改名（null で既定ラベルに戻す）。クラスタ全体が対象。 */
 export const renameSpeaker = (
@@ -226,6 +247,10 @@ export const linkSpeaker = (
   confidence: number,
 ) => invoke<void>("link_speaker", { recordingId, speakerId, libraryId, confidence });
 
+/** 「この人ではない」: unlink, clear the name, and keep auto-naming from bringing that person back here. */
+export const rejectSpeakerMatch = (recordingId: string, speakerId: string) =>
+  invoke<void>("reject_speaker_match", { recordingId, speakerId });
+
 /** 録音話者の対応づけを解除。 */
 export const unlinkSpeaker = (recordingId: string, speakerId: string) =>
   invoke<void>("unlink_speaker", { recordingId, speakerId });
@@ -259,6 +284,20 @@ export const exportTextFile = (
   filterName: string,
   content: string,
 ) => invoke<boolean>("export_text_file", { defaultName, ext, filterName, content });
+
+/**
+ * 録音の音声のうち WAV で書き出せるもの（Issue #192）。会議は mixed（両トラックが残っているときだけ。
+ * mic_offset_ms で揃えて重ねる）と残っているトラック、マイク録音は recording。
+ * kinds が空で notWav = 音声は残っているが WAV ではない（取り込んだ mp3 など）、notWav でなければ音声なし。
+ */
+export type AudioExportKind = "recording" | "mixed" | "mic" | "system";
+export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean };
+export const recordingAudioExports = (id: string) =>
+  invoke<AudioExports>("recording_audio_exports", { id });
+
+/** 音声を WAV へ書き出す。保存ダイアログは Rust 側が開く。戻り値 false はキャンセル。 */
+export const exportRecordingAudio = (id: string, kind: AudioExportKind, defaultName: string) =>
+  invoke<boolean>("export_recording_audio", { id, kind, defaultName });
 
 /**
  * Notion へ議事録ページを送信（要約 + 文字起こし）。戻り値は作成された Notion ページ URL。
@@ -314,6 +353,17 @@ export const resolveMeetingTitle = () =>
 export const oauthConnect = (provider: "slack" | "google" | "notion") =>
   invoke<void>("oauth_connect", { provider });
 
+// ── Claude との接続（MCP / Issue #199） ─────────────────────────────────────
+
+/** 同梱の mojiroku-mcp のパスと、Claude Desktop への登録状態。 */
+export const claudeMcpStatus = () => invoke<ClaudeMcpStatus>("claude_mcp_status");
+
+/** Claude Desktop の設定に mojiroku を登録する（反映は Claude Desktop の再起動後）。 */
+export const connectClaudeDesktop = () => invoke<void>("connect_claude_desktop");
+
+/** Claude Desktop の設定から mojiroku を外す。 */
+export const disconnectClaudeDesktop = () => invoke<void>("disconnect_claude_desktop");
+
 // ── 会議モード（システム音声 / ADR-0017） ──────────────────────────────────
 
 /**
@@ -336,9 +386,14 @@ export const cancelMeetingRecording = () => invoke<void>("cancel_meeting_recordi
  * 会議モード: 会議録音停止 → 両トラックを WAV 保存 → デュアルトラック文字起こし → Live 保存。
  * system（相手）は STT＋話者分離、mic（自分）は STT のみ、ソースで合成（mic=あなた）。
  * title はカレンダー由来の予定タイトル。両トラック無音ならコマンドが誘導エラーを返す。
+ * recordOnly=true（音声だけ保存・#224）なら両トラックと録音行だけ保存しジョブは積まない。
  */
-export const stopMeetingRecording = (title?: string | null, translations: SavedLiveTranslation[] = []) =>
-  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations });
+export const stopMeetingRecording = (
+  title?: string | null,
+  translations: SavedLiveTranslation[] = [],
+  recordOnly = false,
+) =>
+  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly });
 
 export const listLiveTranslations = (id: string) =>
   invoke<SavedLiveTranslation[]>("list_live_translations", { id });

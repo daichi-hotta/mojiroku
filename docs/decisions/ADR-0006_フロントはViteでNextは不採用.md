@@ -5,14 +5,14 @@
 
 ## Context
 
-dev-hub のフロント標準は Next.js だが、mojiroku は Tauri デスクトップアプリで、フロントは
+作者のほかのプロダクトのフロント標準は Next.js だが、mojiroku は Tauri デスクトップアプリで、フロントは
 **静的書き出し（`output: 'export'`）**で配信される。この形態では Next.js の主要価値
 （SSR / RSC / サーバーアクション / API ルート）が**すべて無効**になり、ルーティングとビルドの
 重さだけが残る。
 
 Tauri フロントの事実上の標準は **Vite + React**。HMR が速く、静的出力がクリーンで、
-shadcn/ui・zustand・Tailwind CSS はそのまま動く。失うのは「dev-hub 標準が Next.js」という
-**一貫性のみ**だが、本アプリは元々 dev-hub 初の Rust・初デスクトップで既に外れ値であり、
+shadcn/ui・zustand・Tailwind CSS はそのまま動く。失うのは「作者のほかのプロダクトの標準が Next.js」という
+**一貫性のみ**だが、本アプリは元々作者のプロダクトで初の Rust・初デスクトップで既に外れ値であり、
 一貫性の利得は小さい。
 
 ## Decision
@@ -24,5 +24,5 @@ UI ライブラリは shadcn/ui、状態管理は zustand、スタイルは Tail
 
 - ✅ ビルドが軽く HMR が速い。静的出力が Tauri に素直に載る。
 - ✅ React/TS/Tailwind/shadcn/zustand の資産・知見はそのまま活かせる。
-- ⚠️ dev-hub の「Next.js 標準」から外れる（本 ADR で根拠化）。
+- ⚠️ 作者のほかのプロダクトの「Next.js 標準」から外れる（本 ADR で根拠化）。
 - ルーティングは軽量ライブラリ（react-router 等）を次フェーズで選定。

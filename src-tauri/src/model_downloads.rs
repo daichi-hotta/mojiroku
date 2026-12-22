@@ -125,6 +125,106 @@ pub(crate) fn list_model_downloads(app: AppHandle) -> Result<Vec<DownloadSnapsho
         .collect())
 }
 
+/// Model files that local summaries and titles are waiting for or running with (Issue #225).
+/// Both pick their model before they wait for the heavy-job slot, so that file must stay on
+/// disk even if Settings switch to another model meanwhile.
+#[derive(Default)]
+pub(crate) struct ModelReservations(Arc<Mutex<Vec<String>>>);
+
+/// Holds one model file until the summary or title ends (dropped on every return path).
+pub(crate) struct ModelReservation {
+    list: Arc<Mutex<Vec<String>>>,
+    file: String,
+}
+
+impl ModelReservations {
+    pub(crate) fn reserve(&self, file: impl Into<String>) -> ModelReservation {
+        let file = file.into();
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(file.clone());
+        ModelReservation {
+            list: Arc::clone(&self.0),
+            file,
+        }
+    }
+
+    fn files(&self) -> Vec<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+impl Drop for ModelReservation {
+    fn drop(&mut self) {
+        let mut list = self.list.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = list.iter().position(|f| *f == self.file) {
+            list.swap_remove(i);
+        }
+    }
+}
+
+/// Files the app needs right now (Issue #225). See `mojiroku_core::models::storage`.
+fn models_in_use(
+    app: &AppHandle,
+    directory: &std::path::Path,
+) -> Result<std::collections::BTreeSet<&'static str>, String> {
+    let cfg = crate::commands::load_settings(app)?;
+    let jobs = app
+        .state::<mojiroku_core::store::SqliteStore>()
+        .list_jobs(&["pending", "running"])
+        .map_err(|e| e.to_string())?;
+    let meeting_active =
+        crate::live_stt::session_id(&app.state::<crate::live_stt::LiveSttState>()).is_some();
+    let reserved = app.state::<ModelReservations>().files();
+    let model_use = models::ModelUse {
+        transcription_model: &cfg.transcription_model,
+        summary_model: cfg.requested_local_summary_model(),
+        total_memory_bytes: mojiroku_core::hardware::total_memory_bytes(),
+        job_transcription_models: jobs
+            .iter()
+            .map(|job| job.params.transcription_model.as_str())
+            .collect(),
+        meeting_active,
+        reserved_models: reserved.iter().map(String::as_str).collect(),
+    };
+    Ok(models::models_in_use(&model_use, directory))
+}
+
+/// Models on this Mac with their size and whether the app needs them (Settings › 保存容量).
+#[tauri::command]
+pub(crate) fn list_stored_models(app: AppHandle) -> Result<Vec<models::StoredModel>, String> {
+    let directory = crate::commands::resolve_models_dir(&app)?;
+    let in_use = models_in_use(&app, &directory)?;
+    Ok(models::list_stored_models(&directory, &in_use))
+}
+
+/// Delete one model the app does not need, with its partial download. Returns bytes freed.
+/// Refuses a model in use and one whose download is running (`error.model.downloading`).
+#[tauri::command(async)]
+pub(crate) fn delete_stored_model(app: AppHandle, file: String) -> Result<u64, String> {
+    let directory = crate::commands::resolve_models_dir(&app)?;
+    let state = app.state::<ModelDownloadsState>();
+    // The transfer is reserved before its task takes the core download lock; check both.
+    let downloading = state
+        .transfers
+        .lock()
+        .unwrap()
+        .get(&file)
+        .is_some_and(|transfer| transfer.result.borrow().is_none());
+    if downloading {
+        return Err(format!("error.model.downloading: {file}"));
+    }
+    let in_use = models_in_use(&app, &directory)?;
+    let freed = models::delete_stored_model(&directory, &file, &in_use)
+        .map_err(crate::commands::core_err)?;
+    // Views that show download buttons (Settings rows, the translation panel) read this.
+    if catalog_size(&file).is_some() {
+        let _ = app.emit("model://download", cached_snapshot(&file, &directory));
+    }
+    Ok(freed)
+}
+
 fn start(app: &AppHandle, file: &str) -> Result<watch::Receiver<DownloadResult>, String> {
     let size = catalog_size(file).ok_or("unknown model")?;
     let directory = crate::commands::resolve_models_dir(app)?;

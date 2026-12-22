@@ -8,7 +8,7 @@
 // `invoke` in src/ or a known plugin call has none, and a call to an unknown command at run time
 // is recorded in `window.__e2e.unhandled`, which every Playwright test checks.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import type {
   CalendarEvent,
   Job,
@@ -20,6 +20,7 @@ import type {
 } from "@/lib/types";
 import type { LibrarySpeaker, SummaryModelInfo, TranscriptionModelInfo } from "@/lib/tauri";
 import type { ModelDownload } from "@/lib/modelDownloads";
+import type { StoredModel } from "@/lib/modelStorage";
 import { E2E_NOW } from "./clock";
 
 type Args = Record<string, unknown>;
@@ -37,6 +38,14 @@ function recording(id: string, title: string, source: Recording["source_type"], 
 const SUMMARY: Summary = {
   template_id: "summary",
   content: "## Summary\n\n- The team agreed to ship the beta on Friday.\n- QA runs the release checklist on Thursday.",
+  action_items: [{ text: "Run the release checklist", assignee: "Sam", due: "2026-12-11" }],
+};
+
+// The minutes as Rust saves them since Issue #222: the to-dos are in the text and in action_items.
+const MINUTES: Summary = {
+  template_id: "minutes",
+  content:
+    "# Decisions\n- Ship the beta on Friday.\n\n# To-dos\n- Run the release checklist (owner: Sam, due: 2026-12-11)\n\n# Flow\n- 00:00 The release plan for the beta.\n- 00:14 Who drafts the notice.",
   action_items: [{ text: "Run the release checklist", assignee: "Sam", due: "2026-12-11" }],
 };
 
@@ -90,10 +99,16 @@ function seed() {
     auto_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",
+    auto_name_speakers: true,
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
+  // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
+  if (urlFlag("autonamed")) {
+    library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
+    recordings[0].speakers[1].display_name = "Sam";
+  }
   const secrets = new Set<string>();
-  return { recordings, settings, library, secrets, jobs: [] as Job[], seq: 0 };
+  return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
 
 // The translation model is optional. It is missing by default, so the meeting panel offers
@@ -104,6 +119,16 @@ const modelsReady = (): ModelDownload[] => [
   urlFlag("translation")
     ? { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 5_680_000_000, status: "ready", error: null }
     : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
+];
+
+// Settings › 保存容量. 9B is the summary model in use; 4B is on disk but unused, so it can be deleted.
+const storedModels = (): StoredModel[] => [
+  { file: "ggml-large-v3-turbo-q5_0.bin", kind: "transcription", bytes: 574_041_195, complete: true, in_use: true },
+  { file: "ggml-silero-v5.1.2.bin", kind: "voice_detection", bytes: 885_098, complete: true, in_use: true },
+  { file: "sherpa-pyannote-segmentation-3-0.onnx", kind: "diarization", bytes: 5_900_000, complete: true, in_use: true },
+  { file: "nemo_titanet_large.onnx", kind: "diarization", bytes: 101_000_000, complete: true, in_use: true },
+  { file: "Qwen3.5-4B-Q4_K_M.gguf", kind: "summary", bytes: 2_740_937_888, complete: true, in_use: false },
+  { file: "Qwen3.5-9B-Q4_K_M.gguf", kind: "summary", bytes: 5_680_522_464, complete: true, in_use: true },
 ];
 
 const SUMMARY_MODELS: SummaryModelInfo = {
@@ -165,6 +190,11 @@ export function createHandlers(): Record<string, Handler> {
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
   });
   const queued = new Set<string>();
+  // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
+  const madeHere = new Set<object>();
+  let stored = storedModels();
+  const runningSummaries = new Map<string, () => void>();
+  const earlierSummaries = new Map<string, Summary>();
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -175,11 +205,29 @@ export function createHandlers(): Record<string, Handler> {
     download_live_transcription_models: () => null,
     list_model_downloads: () => modelsReady(),
     start_model_download: () => null,
+    // The summary model in use follows Settings (automatic = 9B), as the core does.
+    list_stored_models: () => {
+      const chosen = db.settings.local_summary_model || "Qwen3.5-9B-Q4_K_M.gguf";
+      stored = stored.map((m) => (m.kind === "summary" ? { ...m, in_use: m.file === chosen } : m));
+      return stored;
+    },
+    delete_stored_model: ({ file }) => {
+      const model = stored.find((m) => m.file === file);
+      if (!model) throw "error.model.unknown: fake";
+      if (model.in_use) throw "error.model.in_use: fake";
+      stored = stored.filter((m) => m !== model);
+      return model.bytes;
+    },
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),
     start_mic_recording: () => null,
     cancel_mic_recording: () => null,
-    stop_mic_recording: () => newJob("rec-new"),
+    // `?slowstop=1` holds the save until the test emits `e2e://release-stop` (Issue #244), so the
+    // user can leave the recording screen and come back while Stop is still saving.
+    stop_mic_recording: () =>
+      urlFlag("slowstop")
+        ? new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))))
+        : newJob("rec-new"),
     recording_levels: () => ({ mic: 0.2, system: null }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
     check_system_audio_permission: () => !new URLSearchParams(location.search).has("denied"),
@@ -187,9 +235,9 @@ export function createHandlers(): Record<string, Handler> {
     cancel_meeting_recording: () => null,
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
-    stop_meeting_recording: () => {
+    stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
-      return newJob("rec-new");
+      return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,
@@ -241,14 +289,95 @@ export function createHandlers(): Record<string, Handler> {
     list_jobs: () => db.jobs,
     cancel_job: () => true,
     generate_title: () => "Generated title",
-    summarize: (a) => {
-      const summary = { ...SUMMARY, template_id: String(a.templateId) };
+    // With ?slowsummary=1, a summary never finishes, so a test can send progress events meanwhile.
+    // `cancel_summarize` rejects it like Rust (Issue #223).
+    // With ?heldsummary=1, a summary finishes (with different text) when the test emits
+    // `e2e://release-summary`, so the test can leave and reopen the recording meanwhile.
+    summarize: async (a) => {
+      if (urlFlag("slowsummary"))
+        return new Promise((_, reject) => runningSummaries.set(String(a.recordingId), () => reject("summarize.cancelled")));
+      const held = urlFlag("heldsummary");
+      if (held) await new Promise((resolve) => void listen("e2e://release-summary", () => resolve(null)));
+      const base = a.templateId === "minutes" ? MINUTES : { ...SUMMARY, template_id: String(a.templateId) };
+      const summary = {
+        ...base,
+        ...(held ? { content: "## Summary\n\n- Redone while the test was away." } : {}),
+      };
       const d = find(a.recordingId);
-      if (d) d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
+      if (d) {
+        const old = d.summaries.find((s) => s.template_id === summary.template_id);
+        if (old) earlierSummaries.set(`${d.recording.id}/${old.template_id}`, old);
+        d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
+      }
       return summary;
     },
+    cancel_summarize: (a) => {
+      const reject = runningSummaries.get(String(a.recordingId));
+      runningSummaries.delete(String(a.recordingId));
+      reject?.();
+      return !!reject;
+    },
+    // Only the version before the last redo is kept, which is all the undo toast offers.
+    restore_previous_summary: (a) => {
+      const key = `${a.recordingId}/${a.templateId}`;
+      const earlier = earlierSummaries.get(key);
+      const d = find(a.recordingId);
+      if (!earlier || !d) return null;
+      earlierSummaries.delete(key);
+      d.summaries = d.summaries.map((s) => (s.template_id === earlier.template_id ? earlier : s));
+      return earlier;
+    },
     // Speakers
-    set_segment_speaker: () => true,
+    set_segment_speaker: (a) => {
+      const d = find(a.recordingId);
+      const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
+      if (!d || !seg) throw "error.segment.not_found";
+      const to = (a.speakerId as string | null) ?? null;
+      if (to !== null && !d.speakers.some((x) => x.id === to)) throw "error.speaker.unknown_for_recording";
+      const from = seg.speaker_id;
+      if (from === to) return { changed: false, removed_speaker_id: null };
+      seg.speaker_id = to;
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      // Like the core: a speaker made by 「Someone else」 (no name; the fake has no voiceprints or
+      // links, so only those it made count) is deleted once it has no lines left (Issue #260).
+      let removed: string | null = null;
+      const sp = d.speakers.find((x) => x.id === from);
+      if (sp && madeHere.has(sp) && sp.display_name === null && !d.transcript.segments.some((x) => x.speaker_id === from)) {
+        d.speakers = d.speakers.filter((x) => x !== sp);
+        removed = sp.id;
+      }
+      return { changed: true, removed_speaker_id: removed };
+    },
+    set_segment_new_speaker: (a) => {
+      const d = find(a.recordingId);
+      const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
+      if (!d || !seg) throw "error.segment.not_found";
+      // Like the core: a meeting's own (self) line stays with you.
+      if (seg.speaker_id === "self") throw "error.segment.self_speaker";
+      // Like the core: the next number after the people already there; 「Guest N」 only when
+      // the recording has a self row or already has Guest N labels; id and label share the number,
+      // skipping numbers whose id or label is already used.
+      const others = d.speakers.filter((x) => x.id !== "self");
+      const guests = d.speakers.some((x) => x.id === "self") || others.some((x) => x.label.startsWith("Guest "));
+      const used = new Set<string>([...d.speakers.map((x) => x.id), ...d.transcript.segments.flatMap((x) => (x.speaker_id ? [x.speaker_id] : []))]);
+      const labels = new Set(others.map((x) => x.label));
+      // Like the core: the language follows the existing labels, then the self label
+      // (「あなた」/"You", which is not counted for the number), then the app language.
+      const self = d.speakers.find((x) => x.id === "self")?.label;
+      const ja =
+        others.some((x) => /^(話者|相手)/.test(x.label)) ||
+        (!others.some((x) => /^(Speaker|Guest) /.test(x.label)) &&
+          (self === "あなた" || (self !== "You" && db.settings.language === "ja")));
+      const labelOf = (k: number) => (ja ? (guests ? `相手${k}` : `話者${k}`) : guests ? `Guest ${k}` : `Speaker ${k}`);
+      let n = others.length + 1;
+      while (used.has(`S${n}`) || labels.has(labelOf(n))) n += 1;
+      const speaker = { id: `S${n}`, label: labelOf(n), display_name: null };
+      d.speakers.push(speaker);
+      madeHere.add(speaker);
+      seg.speaker_id = speaker.id;
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      return speaker;
+    },
     rename_speaker: (a) => {
       const d = find(a.recordingId);
       const s = d?.speakers.find((x) => x.id === a.speakerId);
@@ -278,13 +407,19 @@ export function createHandlers(): Record<string, Handler> {
         ? ["s1", "s2"].map((speaker_id) => ({
             speaker_id,
             linked_library_id:
-              speaker_id === "s2" && new URLSearchParams(location.search).has("linked") ? "lib-1" : null,
+              speaker_id !== "s2" ? null : urlFlag("linked") ? "lib-1" : urlFlag("autonamed") ? "lib-2" : null,
             top_library_id: null, top_name: null,
             confidence: null, margin: null, below_enroll_gate: false,
           }))
         : [],
     link_speaker: () => null,
     unlink_speaker: () => null,
+    reject_speaker_match: (a) => {
+      const d = find(a.recordingId);
+      const s = d?.speakers.find((x) => x.id === a.speakerId);
+      if (s) s.display_name = null;
+      return null;
+    },
     // Settings and secrets
     get_settings: () => ({ ...db.settings }),
     set_settings: (a) => {
@@ -302,11 +437,30 @@ export function createHandlers(): Record<string, Handler> {
     has_secret: (a) => db.secrets.has(String(a.name)),
     // Export and integrations
     export_text_file: () => true,
+    // The weekly sync is a meeting whose two tracks were kept; the others have no audio.
+    recording_audio_exports: (a) => ({
+      kinds: a.id === "rec-1" ? ["mixed", "mic", "system"] : [],
+      notWav: false,
+    }),
+    export_recording_audio: () => true,
     export_to_notion: () => "https://www.notion.so/example",
     notion_accessible_pages: () => [{ id: "page-1", title: "Meeting notes" }],
     export_to_slack: () => null,
     list_calendar_events: () => CALENDAR,
     oauth_connect: () => null,
+    // Claude (MCP, Issue #199)
+    claude_mcp_status: () => ({
+      desktop: db.claudeDesktop ? "connected" : "not_connected",
+      command: "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+    }),
+    connect_claude_desktop: () => {
+      db.claudeDesktop = true;
+      return null;
+    },
+    disconnect_claude_desktop: () => {
+      db.claudeDesktop = false;
+      return null;
+    },
     // Plugins called through IPC by @tauri-apps/plugin-* packages
     "plugin:app|version": () => "0.7.1",
     "plugin:dialog|open": () => "/Users/test/Lecture.m4a",
@@ -354,6 +508,7 @@ export function installFakeBackend() {
       // Real IPC serializes every result. Cloning does the same here, so the UI never holds an
       // object that a later handler mutates.
       const result = handler(args);
+      if (result instanceof Promise) return result.then((r) => (r === undefined ? r : structuredClone(r)));
       return result === undefined ? result : structuredClone(result);
     },
     { shouldMockEvents: true },

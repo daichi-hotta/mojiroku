@@ -245,24 +245,36 @@ fn rpc_body(body: &str, id: u64) -> Value {
         .unwrap_or_else(|| panic!("no response for id {id}: {body}"))
 }
 
-#[test]
-fn http_checks_bearer_and_host_then_serves_tools() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = fixture_db(dir.path());
-    let tunnel_host = "mcp-origin.example.com";
-    let mut child = ChildGuard(
-        Command::new(BIN)
+/// `--http 0` で起動し、待ち受けログから実際の URL を拾う。stderr は最後まで読み続ける。
+fn spawn_http(
+    bin: &Path,
+    db: &Path,
+    allowed_host: &str,
+    envs: &[(&str, &str)],
+) -> (ChildGuard, String) {
+    let mut attempts = 0;
+    let mut child = loop {
+        let spawned = Command::new(bin)
             .arg("--db")
-            .arg(&db)
-            .args(["--http", "0", "--allowed-host", tunnel_host])
+            .arg(db)
+            .args(["--http", "0", "--allowed-host", allowed_host])
             .env("MOJIROKU_MCP_TOKEN", TOKEN)
+            .envs(envs.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn mojiroku-mcp --http"),
-    );
-    // ポート 0 で起動し、待ち受けログから実際の URL を拾う。stderr は最後まで読み続ける。
+            .spawn();
+        match spawned {
+            Ok(child) => break ChildGuard(child),
+            // 直前にコピーした実行ファイルは、並行するテストが fork した子にまだ書き込み用の
+            // 記述子を握られていることがあり、exec が ETXTBSY（Linux の 26）で失敗する。少し待てば消える。
+            Err(e) if e.raw_os_error() == Some(26) && attempts < 50 => {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => panic!("spawn mojiroku-mcp --http: {e}"),
+        }
+    };
     let stderr = line_reader(child.0.stderr.take().unwrap());
     let url = loop {
         let line = stderr.recv_timeout(TIMEOUT).expect("server did not start");
@@ -270,53 +282,196 @@ fn http_checks_bearer_and_host_then_serves_tools() {
             break line[i..].trim().to_string();
         }
     };
+    // 残りのログも読み続ける（パイプが詰まってサーバーが止まらないように）。
+    std::thread::spawn(move || while stderr.recv().is_ok() {});
+    (child, url)
+}
 
+/// 1 回の POST。戻り値は (status, Mcp-Session-Id, body)。
+fn post(
+    url: &str,
+    host: &str,
+    token: &str,
+    session: Option<&str>,
+    body: &Value,
+) -> (u16, Option<String>, String) {
     let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).build();
-    let post = |host: &str, token: &str, session: Option<&str>, body: &Value| {
-        let mut req = agent
-            .post(&url)
-            .set("Host", host)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Content-Type", "application/json")
-            .set("Accept", "application/json, text/event-stream");
-        if let Some(session) = session {
-            req = req
-                .set("Mcp-Session-Id", session)
-                .set("MCP-Protocol-Version", PROTOCOL);
-        }
-        match req.send_string(&body.to_string()) {
-            Ok(r) | Err(ureq::Error::Status(_, r)) => (
-                r.status(),
-                r.header("Mcp-Session-Id").map(str::to_owned),
-                r.into_string().unwrap_or_default(),
-            ),
-            Err(e) => panic!("transport error: {e}"),
-        }
-    };
+    let mut req = agent
+        .post(url)
+        .set("Host", host)
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Content-Type", "application/json")
+        .set("Accept", "application/json, text/event-stream");
+    if let Some(session) = session {
+        req = req
+            .set("Mcp-Session-Id", session)
+            .set("MCP-Protocol-Version", PROTOCOL);
+    }
+    match req.send_string(&body.to_string()) {
+        Ok(r) | Err(ureq::Error::Status(_, r)) => (
+            r.status(),
+            r.header("Mcp-Session-Id").map(str::to_owned),
+            r.into_string().unwrap_or_default(),
+        ),
+        Err(e) => panic!("transport error: {e}"),
+    }
+}
 
-    let init = request(1, "initialize", initialize_params());
-    // トークン不一致は rmcp に届く前に一律 401。
-    let (status, _, _) = post(tunnel_host, "wrong-token-0123456789abcdef0123", None, &init);
-    assert_eq!(status, 401);
-    // --allowed-host に無い Host は rmcp の DNS rebinding 対策で弾かれる。
-    let (status, _, _) = post("attacker.example.com", TOKEN, None, &init);
-    assert_eq!(status, 403);
-
-    // Tunnel 経由と同じ Host で 1 セッションを通す。
-    let (status, session, body) = post(tunnel_host, TOKEN, None, &init);
+/// initialize と initialized を通し、セッション ID を返す。
+fn open_session(url: &str, host: &str) -> String {
+    let (status, session, body) = post(
+        url,
+        host,
+        TOKEN,
+        None,
+        &request(1, "initialize", initialize_params()),
+    );
     assert_eq!(status, 200, "{body}");
     assert_eq!(rpc_body(&body, 1)["result"]["protocolVersion"], PROTOCOL);
     let session = session.expect("Mcp-Session-Id header");
     let initialized = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-    let (status, _, body) = post(tunnel_host, TOKEN, Some(&session), &initialized);
+    let (status, _, body) = post(url, host, TOKEN, Some(&session), &initialized);
     assert_eq!(status, 202, "{body}");
+    session
+}
 
+#[test]
+fn http_checks_bearer_and_host_then_serves_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let tunnel_host = "mcp-origin.example.com";
+    let (_child, url) = spawn_http(Path::new(BIN), &db, tunnel_host, &[]);
+
+    let init = request(1, "initialize", initialize_params());
+    // トークン不一致は rmcp に届く前に一律 401。
+    let (status, _, _) = post(
+        &url,
+        tunnel_host,
+        "wrong-token-0123456789abcdef0123",
+        None,
+        &init,
+    );
+    assert_eq!(status, 401);
+    // --allowed-host に無い Host は rmcp の DNS rebinding 対策で弾かれる。
+    let (status, _, _) = post(&url, "attacker.example.com", TOKEN, None, &init);
+    assert_eq!(status, 403);
+
+    // Tunnel 経由と同じ Host で 1 セッションを通す。
+    let session = open_session(&url, tunnel_host);
     let mut next_id = 1;
     exercise_tools(&mut |method, params| {
         next_id += 1;
         let req = request(next_id, method, params);
-        let (status, _, body) = post(tunnel_host, TOKEN, Some(&session), &req);
+        let (status, _, body) = post(&url, tunnel_host, TOKEN, Some(&session), &req);
         assert_eq!(status, 200, "{body}");
         rpc_body(&body, next_id)
     });
+}
+
+fn set_user_version(db: &Path, version: i64) {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.pragma_update(None, "user_version", version).unwrap();
+}
+
+fn user_version(db: &Path) -> i64 {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// アプリが新しいスキーマへ進んだ DB でも HTTP サーバーは落ちずに待ち受け、ツールが理由を返す。
+/// DB 側が読める版に戻れば、再起動なしで次の呼び出しから使える（Issue #198）。
+#[test]
+fn http_explains_a_newer_database_and_recovers() {
+    check_newer_database(true);
+}
+
+/// 一度開けた後でアプリが DB を進めた場合も、同じ理由を返す（古いコードで新しいスキーマを読まない）。
+#[test]
+fn http_explains_a_database_that_moved_on_while_running() {
+    check_newer_database(false);
+}
+
+fn check_newer_database(newer_at_start: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let supported = user_version(&db);
+    if newer_at_start {
+        set_user_version(&db, supported + 1);
+    }
+
+    let host = "mcp-origin.example.com";
+    let (_child, url) = spawn_http(Path::new(BIN), &db, host, &[]);
+    let session = open_session(&url, host);
+    let list = |id: u64| {
+        let req = request(
+            id,
+            "tools/call",
+            json!({ "name": "list_recent_meetings", "arguments": {} }),
+        );
+        let (status, _, body) = post(&url, host, TOKEN, Some(&session), &req);
+        assert_eq!(status, 200, "{body}");
+        rpc_body(&body, id)
+    };
+
+    if !newer_at_start {
+        // 開けて使えた後で、アプリが DB を進める。
+        let recent = tool_json(&list(10));
+        assert_eq!(recent[0]["recording_id"], REC_ID, "{recent}");
+        set_user_version(&db, supported + 1);
+    }
+
+    let failed = list(2);
+    let message = failed["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("newer than supported"), "{failed}");
+    assert!(message.contains("bundled"), "{failed}");
+    assert!(
+        !message.contains(&*dir.path().to_string_lossy()),
+        "path leaked: {failed}"
+    );
+
+    set_user_version(&db, supported);
+    let recent = tool_json(&list(3));
+    assert_eq!(recent[0]["recording_id"], REC_ID, "{recent}");
+}
+
+/// 同じパスの実行ファイルが置き換わると（アプリ更新・再ビルド）、launchd が新しいビルドを
+/// 起動できるよう終了コード 75 で抜ける。
+#[test]
+fn http_exits_when_its_executable_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let exe = dir.path().join("mojiroku-mcp");
+    std::fs::copy(BIN, &exe).unwrap();
+
+    let (mut child, _url) = spawn_http(
+        &exe,
+        &db,
+        "localhost",
+        &[("MOJIROKU_MCP_EXE_CHECK_SECS", "1")],
+    );
+    // 置き換え前は動き続ける。
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert!(
+        child.0.try_wait().unwrap().is_none(),
+        "exited before the replacement"
+    );
+
+    // アプリ更新と同じく、別ファイルを書いてから rename で差し替える。
+    let staged = dir.path().join("mojiroku-mcp.new");
+    std::fs::copy(BIN, &staged).unwrap();
+    std::fs::rename(&staged, &exe).unwrap();
+
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "did not exit after the replacement"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(status.code(), Some(75), "{status:?}");
 }

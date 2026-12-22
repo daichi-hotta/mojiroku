@@ -22,11 +22,11 @@ const BTN_SIZE: Record<ButtonSize, string> = {
 };
 
 const BTN_VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-brand-gradient text-white shadow-cta hover:brightness-110",
+  primary: "bg-brand-gradient text-on-brand hover:brightness-110",
   secondary: "bg-surface-2 border border-border-2 text-ink hover:bg-hover",
   ghost: "text-sub hover:bg-hover hover:text-ink",
   danger: "text-red-light hover:bg-red/12",
-  destructive: "bg-danger text-white shadow-[0_10px_26px] shadow-danger/30 hover:brightness-110",
+  destructive: "border border-danger text-danger hover:bg-danger-subtle",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -343,7 +343,7 @@ export function Modal({
   if (!open) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-6"
       onClick={onClose}
     >
       <div
@@ -419,8 +419,8 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy}
             className={cx(
-              "inline-flex h-8 items-center justify-center gap-1.5 rounded-btn px-3.5 text-[13px] font-semibold text-white",
-              tone === "danger" ? "bg-danger" : "bg-brand",
+              "inline-flex h-8 items-center justify-center gap-1.5 rounded-btn px-3.5 text-[13px] font-semibold",
+              tone === "danger" ? "border border-danger text-danger hover:bg-danger-subtle" : "bg-brand text-on-brand",
               "transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60",
             )}
           >
@@ -454,7 +454,7 @@ export function Drawer({
 
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-scrim" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -554,6 +554,8 @@ export interface MoreMenuItem {
   /** 赤字（削除など）。前に区切り線を入れる。 */
   danger?: boolean;
   disabled?: boolean;
+  /** オン/オフの項目（「音声だけ保存」など）。指定すると右に小さなスイッチを出し、menuitemcheckbox になる。 */
+  checked?: boolean;
 }
 
 /**
@@ -622,7 +624,8 @@ export function MoreMenu({
               {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
               <button
                 type="button"
-                role="menuitem"
+                role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={it.checked}
                 disabled={it.disabled}
                 onClick={() => {
                   setOpen(false);
@@ -635,6 +638,22 @@ export function MoreMenu({
               >
                 {it.icon}
                 {it.label}
+                {it.checked !== undefined && (
+                  <span
+                    aria-hidden="true"
+                    className={cx(
+                      "relative ml-auto h-4 w-7 shrink-0 rounded-full transition-colors",
+                      it.checked ? "bg-brand" : "bg-border-3",
+                    )}
+                  >
+                    <span
+                      className={cx(
+                        "absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all",
+                        it.checked ? "left-[14px]" : "left-0.5",
+                      )}
+                    />
+                  </span>
+                )}
               </button>
             </Fragment>
           ))}

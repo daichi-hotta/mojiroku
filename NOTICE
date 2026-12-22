@@ -205,3 +205,25 @@ mojiroku は初回利用時にユーザーの端末へモデルを取得しま�
       http://scripts.sil.org/OFL を参照してください。
 
 依存全体の一覧は `frontend/package-lock.json` を参照してください。
+
+--------------------------------------------------------------------------------
+6. Space Grotesk  (ロゴの文字の元になったフォント)
+--------------------------------------------------------------------------------
+
+ロゴの文字「mojiroku」は Space Grotesk 2.000 の Bold（700）を輪郭（パス）に
+変換し、j の点の色を変えたものです。フォントファイルそのものは同梱していません。
+この輪郭は次のファイルに入っています。
+
+  design/icon/mojiroku-wordmark.svg
+  design/icon/mojiroku-lockup.svg
+  design/icon/mojiroku-lockup-dark.svg
+  landing/src/components/Wordmark.astro
+  landing/scripts/gen-og.mjs と、そこから作る landing/public/og.png・og.en.png
+
+  Copyright 2020 The Space Grotesk Project Authors
+  (https://github.com/floriankarsten/space-grotesk)
+
+  This Font Software is licensed under the SIL Open Font License, Version 1.1.
+  ライセンス全文は https://openfontlicense.org/open-font-license-official-text/
+  を参照してください。
+

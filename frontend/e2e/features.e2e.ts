@@ -5,6 +5,7 @@ import { E2E_NOW } from "./clock";
 import { featureMap, type Screen, type Step } from "./featureMap";
 
 const screens = new Map(featureMap.screens.map((s) => [s.id, s]));
+const calls = (page: Page) => page.evaluate(() => window.__e2e!.calls.map((c) => c.cmd));
 
 async function run(page: Page, step: Step) {
   if ("click" in step) {
@@ -15,6 +16,13 @@ async function run(page: Page, step: Step) {
     if (step.press) await box.press(step.press);
   } else if ("select" in step) {
     await page.locator(step.select).selectOption(step.value);
+  } else if ("called" in step) {
+    await expect.poll(() => calls(page), { message: `${step.called} was called` }).toContain(step.called);
+  } else if ("settle" in step) {
+    // An `emit` returns before React renders its update; `absent` would otherwise pass at once.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))),
+    );
   } else {
     await page.evaluate(({ event, payload }) => window.__e2e!.emit(event, payload), {
       event: step.emit,
@@ -31,7 +39,8 @@ async function open(page: Page, screen: Screen) {
   for (const step of screen.open ?? []) await run(page, step);
 }
 
-const calls = (page: Page) => page.evaluate(() => window.__e2e!.calls.map((c) => c.cmd));
+const argsOf = (page: Page, cmd: string) =>
+  page.evaluate((cmd) => window.__e2e!.calls.filter((c) => c.cmd === cmd).map((c) => c.args), cmd);
 const unhandled = (page: Page) => page.evaluate(() => window.__e2e!.unhandled);
 
 test.describe("features", () => {
@@ -47,6 +56,10 @@ test.describe("features", () => {
         await expect
           .poll(async () => (await calls(page)).slice(before), { message: `${command} was called` })
           .toContain(command);
+      }
+      for (const [command, args] of Object.entries(feature.args ?? {})) {
+        const sent = await argsOf(page, command);
+        expect(sent[sent.length - 1], `${command} arguments`).toMatchObject(args);
       }
       for (const selector of feature.expect ?? []) {
         await expect(page.locator(selector).first()).toBeVisible();

@@ -1,7 +1,7 @@
 //! BYOK 要約（OpenAI / Anthropic）。`ureq` で blocking POST（core は非 async）。
 //! ⚠️ BYOK 利用時はデータが端末外（各プロバイダ）へ送信される（プライバシーのトレードオフ）。
 
-use super::{build_prompt, SummarizeProvider};
+use super::{build_prompt, finish_summary, SummarizeProvider};
 use crate::error::{CoreError, Result};
 use crate::lang::Lang;
 use crate::schemas::{Summary, SummaryTemplate, Transcript};
@@ -75,12 +75,8 @@ impl SummarizeProvider for OpenAiSummarizer {
             .unwrap_or_default()
             .to_string();
         require_content("openai", &content)?;
-        Ok(Summary {
-            template_id: template.id.clone(),
-            content,
-            action_items: Vec::new(),
-            stale: false,
-        })
+        // The minutes' to-dos also become action items (Issue #222).
+        Ok(finish_summary(template, content))
     }
 }
 
@@ -117,11 +113,7 @@ impl SummarizeProvider for AnthropicSummarizer {
             .unwrap_or_default()
             .to_string();
         require_content("anthropic", &content)?;
-        Ok(Summary {
-            template_id: template.id.clone(),
-            content,
-            action_items: Vec::new(),
-            stale: false,
-        })
+        // The minutes' to-dos also become action items (Issue #222).
+        Ok(finish_summary(template, content))
     }
 }

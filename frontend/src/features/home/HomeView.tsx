@@ -171,16 +171,16 @@ export function HomeView() {
             onClick={() => void beginMeeting()}
             disabled={meetingStarting}
             aria-busy={meetingStarting}
-            className={cx(card, "border-brand/30 bg-linear-135 from-brand/18 to-brand-2/10 hover:brightness-[1.06]")}
+            className={cx(card, "border-brand bg-surface-2 hover:bg-hover")}
           >
-            <SceneIcon className="bg-brand/20 text-brand-light">
+            <SceneIcon className="bg-hover text-brand-light">
               <VideoIcon size={20} />
             </SceneIcon>
             <span className="min-w-0">
               <span className="block text-[15px] font-bold text-ink">{t.home.online.title}</span>
               {recording ? (
                 <span className="mt-1 flex items-center gap-2 text-[12px] text-muted">
-                  <span className="h-2 w-2 animate-mjpulse rounded-full bg-red ring-[3px] ring-red/20" />
+                  <span className="h-2 w-2 animate-mjpulse rounded-full bg-live ring-[3px] ring-live/20" />
                   {t.home.online.recording} · <span className="font-mono tnum">{elapsed}</span>
                 </span>
               ) : (
@@ -188,7 +188,7 @@ export function HomeView() {
               )}
             </span>
             {recording && (
-              <span className="bg-brand-gradient inline-flex h-8 items-center gap-2 rounded-btn px-4 text-[12px] font-medium text-white">
+              <span className="bg-brand-gradient inline-flex h-8 items-center gap-2 rounded-btn px-4 text-[12px] font-medium text-on-brand">
                 {t.app.meetingBar.backToMeeting}
               </span>
             )}
@@ -198,7 +198,7 @@ export function HomeView() {
             disabled={locked}
             className={cx(card, "border-border-2 bg-surface-2 hover:bg-hover disabled:hover:bg-surface-2")}
           >
-            <SceneIcon className="bg-red/12 text-red-light">
+            <SceneIcon className="bg-hover text-brand-light">
               <MicIcon size={20} />
             </SceneIcon>
             <span className="min-w-0">
@@ -217,7 +217,7 @@ export function HomeView() {
               dragOver && "border-brand bg-selected",
             )}
           >
-            <SceneIcon className="bg-brand/12 text-brand-light">
+            <SceneIcon className="bg-hover text-brand-light">
               <FileAudioIcon size={20} />
             </SceneIcon>
             <span className="min-w-0">

@@ -5,7 +5,7 @@
 //! rename して確定する。`.spool` を recordings/ 配下に置くのは **rename の同一ボリューム保証**
 //! のため（tmp に移すなら copy フォールバックが必要）。クラッシュ残骸は起動時に掃除（lib.rs）。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::jobs::JobQueue;
@@ -37,6 +37,178 @@ pub(crate) fn recording_audio_src(app: AppHandle, id: String) -> Result<Option<S
         }
     }
     Ok(None)
+}
+
+/// What a recording can export as WAV (Issue #192), from the files that are still on disk.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AudioExports {
+    /// A meeting offers `mixed` (only when both tracks were kept; aligned by `mic_offset_ms`)
+    /// plus each kept track; a mic recording or an imported WAV offers `recording`.
+    kinds: Vec<&'static str>,
+    /// The audio is kept but in another format (an imported mp3 or m4a), which this export
+    /// does not convert. False with empty `kinds` = the audio was not kept.
+    not_wav: bool,
+}
+
+/// The single-file audio `<id>.<ext>` that playback uses (`recording_audio_src`), if any.
+fn single_audio_file(rec_dir: &Path, id: &str) -> Option<PathBuf> {
+    std::fs::read_dir(rec_dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_file() && p.file_stem().and_then(|s| s.to_str()) == Some(id))
+}
+
+fn audio_exports(rec_dir: &Path, id: &str) -> AudioExports {
+    let has = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav")).is_file();
+    let (mic, system) = (has("-mic"), has("-system"));
+    if mic || system {
+        let mut kinds = Vec::new();
+        if mic && system {
+            kinds.push("mixed");
+        }
+        if mic {
+            kinds.push("mic");
+        }
+        if system {
+            kinds.push("system");
+        }
+        return AudioExports {
+            kinds,
+            not_wav: false,
+        };
+    }
+    let Some(file) = single_audio_file(rec_dir, id) else {
+        return AudioExports {
+            kinds: Vec::new(),
+            not_wav: false,
+        };
+    };
+    let wav = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    AudioExports {
+        kinds: if wav { vec!["recording"] } else { Vec::new() },
+        not_wav: !wav,
+    }
+}
+
+#[tauri::command]
+pub(crate) fn recording_audio_exports(app: AppHandle, id: String) -> Result<AudioExports, String> {
+    // The id becomes part of a path: refuse anything but a recording UUID (as delete_recording).
+    if !super::history::is_recording_id(&id) {
+        return Err("error.recording.not_found".into());
+    }
+    let rec_dir = resolve_recordings_dir(&app)?;
+    Ok(audio_exports(&rec_dir, &id))
+}
+
+/// Write a recording's audio to a WAV file the user picks (Issue #192). As with
+/// `export_text_file`, the save dialog opens on the Rust side, so the webview never names a
+/// path. `kind` is one of `recording_audio_exports`. Cancel = Ok(false). The write (a long
+/// meeting's mix can take a while) runs in `spawn_blocking`, as the playback mix does.
+#[tauri::command]
+pub(crate) async fn export_recording_audio(
+    app: AppHandle,
+    store: State<'_, SqliteStore>,
+    id: String,
+    kind: String,
+    default_name: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if !super::history::is_recording_id(&id) {
+        return Err("error.recording.not_found".into());
+    }
+    let rec_dir = resolve_recordings_dir(&app)?;
+    if !audio_exports(&rec_dir, &id)
+        .kinds
+        .iter()
+        .any(|k| *k == kind)
+    {
+        return Err("error.recording.audio_missing".into());
+    }
+    let offset = store
+        .get_mic_offset_ms(&id)
+        .map_err(|e| e.to_string())?
+        .unwrap_or(0);
+    let picked = app
+        .dialog()
+        .file()
+        .set_file_name(&default_name)
+        .add_filter("WAV", &["wav"])
+        .blocking_save_file();
+    let Some(path) = picked else {
+        return Ok(false);
+    };
+    let dest = path.into_path().map_err(|e| e.to_string())?;
+    // The dialog can stay open for a long time: the recording may have been deleted meanwhile.
+    if !audio_exports(&rec_dir, &id)
+        .kinds
+        .iter()
+        .any(|k| *k == kind)
+    {
+        return Err("error.recording.audio_missing".into());
+    }
+    let track = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav"));
+    let sources: Vec<PathBuf> = match kind.as_str() {
+        "mixed" => vec![track("-mic"), track("-system")],
+        "mic" => vec![track("-mic")],
+        "system" => vec![track("-system")],
+        _ => single_audio_file(&rec_dir, &id).into_iter().collect(),
+    };
+    let app_dir = resolve_app_data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        write_export(&app_dir, &dest, |tmp| match sources.as_slice() {
+            [mic, system] => crate::audio::mix::write_mixed_wav(
+                Some(mic.as_path()),
+                Some(system.as_path()),
+                tmp,
+                48_000,
+                offset,
+            )
+            .map_err(|e| format!("error.recording.audio_write: {e}")),
+            [src] => std::fs::copy(src, tmp)
+                .map(|_| ())
+                .map_err(|e| format!("error.recording.audio_write: {e}")),
+            _ => Err("error.recording.audio_missing".into()),
+        })
+    })
+    .await
+    .map_err(|e| format!("error.recording.audio_write: {e}"))??;
+    Ok(true)
+}
+
+/// Write an export to a temp file beside `dest`, then rename it into place, so a failure
+/// partway leaves a file the user chose to replace intact. A `dest` inside the app data folder
+/// is refused: it could replace any recording's audio, the database or the settings.
+/// Compared lowercased, since APFS is case-insensitive.
+fn write_export(
+    app_dir: &Path,
+    dest: &Path,
+    write: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let parent = dest.parent().and_then(|d| d.canonicalize().ok());
+    if let (Some(parent), Ok(app_dir)) = (parent, app_dir.canonicalize()) {
+        if lower(&parent).starts_with(lower(&app_dir)) {
+            return Err("error.recording.export_into_app_data".into());
+        }
+    }
+    if dest.file_name().is_none() {
+        return Err("error.recording.audio_write".into());
+    }
+    // Short and unique: a long chosen name plus a suffix could pass the 255-byte limit, and
+    // two exports to the same place must not share a temp file.
+    let tmp = dest.with_file_name(format!(".mojiroku-export-{}.tmp", uuid::Uuid::new_v4()));
+    let result = write(&tmp).and_then(|()| {
+        std::fs::rename(&tmp, dest).map_err(|e| format!("error.recording.audio_write: {e}"))
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// マイク録音開始。PCM は spool WAV へ逐次書き出される（全量 RAM 蓄積をしない）。
@@ -228,6 +400,9 @@ pub(crate) async fn stop_meeting_recording(
     // 「記録を準備」（カレンダー連携）由来の予定タイトル。未指定/空なら既定の「会議」。
     title: Option<String>,
     translations: Option<Vec<mojiroku_core::store::SavedLiveTranslation>>,
+    // true（「音声だけ保存」・Issue #224）なら両トラックと録音行だけ保存してジョブは積まない。
+    // 後で詳細画面の文字起こしが per-track WAV と保存済み mic_offset_ms で処理する。
+    record_only: Option<bool>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     mojiroku_core::store::validate_live_translations(&translations)
@@ -387,16 +562,86 @@ pub(crate) async fn stop_meeting_recording(
         sample_rate,
         created_at: chrono::Utc::now().to_rfc3339(),
     };
-    // 会議は「音声だけ保存」トグルの対象外（常に文字起こしまで積む）ので record_only=false。
     insert_recording_and_maybe_enqueue_with_live_history(
         &app,
         &store,
         &queue,
         &recording,
         false,
-        false,
+        record_only.unwrap_or(false),
         mic_offset_ms,
         &translations,
         &captions,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{audio_exports, write_export};
+
+    #[test]
+    fn audio_exports_follow_the_files_on_disk() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let touch = |name: &str| std::fs::write(dir.join(name), b"").unwrap();
+        let kinds = |id: &str| audio_exports(&dir, id).kinds;
+        assert!(kinds("gone").is_empty());
+        assert!(!audio_exports(&dir, "gone").not_wav);
+
+        touch("m.wav");
+        assert_eq!(kinds("m"), ["recording"]);
+        touch("u.WAV");
+        assert_eq!(kinds("u"), ["recording"]);
+        // An imported mp3 is kept but not offered, and the UI says why.
+        touch("i.mp3");
+        assert!(kinds("i").is_empty());
+        assert!(audio_exports(&dir, "i").not_wav);
+
+        // A meeting: the combined playback <id>.wav is not offered; the mix is rebuilt.
+        touch("g.wav");
+        touch("g-mic.wav");
+        touch("g-system.wav");
+        assert_eq!(kinds("g"), ["mixed", "mic", "system"]);
+        // Only one track kept: there is nothing to mix.
+        touch("s-system.wav");
+        assert_eq!(kinds("s"), ["system"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_export_keeps_the_old_file_on_failure_and_refuses_the_recordings_folder() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-w-{}", std::process::id()));
+        let rec = dir.join("recordings");
+        std::fs::create_dir_all(&rec).unwrap();
+        let dest = dir.join("out.wav");
+        std::fs::write(&dest, b"old").unwrap();
+
+        let failed = write_export(&rec, &dest, |tmp| {
+            std::fs::write(tmp, b"partial").unwrap();
+            Err("disk full".into())
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            2,
+            "temp file removed"
+        );
+
+        write_export(&rec, &dest, |tmp| {
+            std::fs::write(tmp, b"new").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+
+        // Any file in the recordings folder is refused, not only the exported track.
+        let other_track = rec.join("r-system.wav");
+        std::fs::write(&other_track, b"source").unwrap();
+        assert_eq!(
+            write_export(&rec, &other_track, |_| Ok(())),
+            Err("error.recording.export_into_app_data".to_string())
+        );
+        assert_eq!(std::fs::read(&other_track).unwrap(), b"source");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

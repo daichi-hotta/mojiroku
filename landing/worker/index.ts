@@ -6,14 +6,29 @@
 // 得た資格情報（Slack=Incoming Webhook URL / Notion=アクセストークン）をデスクトップアプリの loopback
 // ポートへ 302 で返す。アプリ側は client_id も secret も持たない。
 //
-// それ以外のパスは従来どおり静的アセット（Astro の ./dist、_redirects/_headers 込み）へ委譲する。
+// それ以外のパスは従来どおり静的アセット（Astro の ./dist）へ委譲する。
 //
 // 必要な Secret（`npx wrangler secret put …`）:
 //   SLACK_CLIENT_ID / SLACK_CLIENT_SECRET     … Slack アプリの Client ID / Secret
 //   NOTION_CLIENT_ID / NOTION_CLIENT_SECRET   … Notion public integration の OAuth client id / secret
 // 各サービス側の Redirect URL には `https://mojiroku.com/oauth/<service>/callback` を登録する。
+//
+// 配布（ADR-0055, Issue #211）: リリースファイルは R2 バケット `mojiroku-releases`（binding RELEASES）に置き、
+// /releases/v{VERSION}/{file}・/download・/updater/latest.json をこの Worker が返す。R2 に latest.json が
+// 無い間は GitHub Releases へフォールバックする。更新確認とダウンロードの回数は Analytics Engine
+// （binding USAGE）に数えるだけで、IP アドレスや識別子は書かない（Issue #202）。
 
-interface Env {
+import {
+  count,
+  download,
+  isBot,
+  RELEASE_FILE,
+  releaseFile,
+  updaterManifest,
+  type ReleaseEnv,
+} from "./releases.ts";
+
+interface Env extends ReleaseEnv {
   ASSETS: { fetch: (request: Request) => Promise<Response> };
   SLACK_CLIENT_ID: string;
   SLACK_CLIENT_SECRET: string;
@@ -45,7 +60,21 @@ export default {
     // アプリ内アップデートのマニフェスト。インストール済みアプリの endpoint は
     // mojiroku.com/updater/latest.json に焼き付いているため、ここを公開 Releases の
     // 最新マニフェストへ常時追従させる（CI が latest.json を Release アセットとして発行）。
-    if (url.pathname === "/updater/latest.json") return updaterManifest();
+    if (url.pathname === "/updater/latest.json") {
+      count(env, "update_check", {
+        version: url.searchParams.get("v"),
+        target: url.searchParams.get("target"),
+        arch: url.searchParams.get("arch"),
+      });
+      return updaterManifest(env);
+    }
+    // 新規ダウンロードの公開 URL。サイトのボタンとアプリ外の案内はすべてここを指す（ADR-0011）。
+    if (url.pathname === "/download") {
+      count(env, "download", { bot: isBot(request) });
+      return download(url, env);
+    }
+    const file = RELEASE_FILE.exec(url.pathname);
+    if (file) return releaseFile(request, env, file[1], file[2]);
     // Google Search Console の所有権確認ファイル。
     // Static Assets の既定（html_handling）は `.html` を落として拡張子なしの URL へ
     // 307 で飛ばすが、Google は `.html` のパスをそのまま見に来る。サイト全体の URL 形は
@@ -56,46 +85,10 @@ export default {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
-    // それ以外は静的アセット（_redirects の /download 302 等もここで効く）。
+    // それ以外は静的アセット。
     return env.ASSETS.fetch(request);
   },
 };
-
-/**
- * Tauri v2 updater のマニフェスト配信。公開 mojiroku-releases の latest リリースに
- * 添付された latest.json をプロキシして 200 で返す（302 ではなく本文を返すので、
- * updater 側のリダイレクト追従に依存しない）。
- *
- * fail-closed: 上流が非 200 のときは古い内容を返さず 503。アプリの checkForUpdate() は
- * 例外/取得失敗を握り潰して「更新なし」扱いにするため、503 は UI を壊さない。
- * 毎起動で叩かれるので 5 分キャッシュで GitHub を保護（伝播は最大 5 分遅れるが無害）。
- */
-async function updaterManifest(): Promise<Response> {
-  const upstream =
-    "https://github.com/daichi-hotta/mojiroku-releases/releases/latest/download/latest.json";
-  let r: Response;
-  try {
-    // cf.cacheTtl/cacheEverything は Cloudflare Workers のサブリクエストキャッシュ制御。
-    // @cloudflare/workers-types を入れていないため RequestInit には無い → 型だけ拡張する。
-    const init = {
-      cf: { cacheTtl: 300, cacheEverything: true },
-    } as RequestInit & { cf: { cacheTtl: number; cacheEverything: boolean } };
-    r = await fetch(upstream, init);
-  } catch {
-    return new Response("manifest fetch failed", { status: 503 });
-  }
-  if (!r.ok) {
-    // latest が無い/アセット未添付など。古い 200 を返さない（fail-closed）。
-    return new Response("manifest unavailable", { status: 503 });
-  }
-  return new Response(r.body, {
-    status: 200,
-    headers: {
-      "content-type": "application/json",
-      "cache-control": "public, max-age=300",
-    },
-  });
-}
 
 /** アプリ → ここ。loopback の port と state を受け、Slack の同意画面へ 302。 */
 function slackStart(url: URL, env: Env): Response {

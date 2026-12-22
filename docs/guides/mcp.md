@@ -42,7 +42,19 @@ echo "$(pwd)/target/release/mojiroku-mcp"
 （cmake / Xcode）と sherpa-onnx の prebuilt ライブラリ取得（初回は要ネット）が要る。
 **議事録を読むためだけに他のマシンでこれを揃えるのは重い**ので、同梱版を使うこと。
 
-## Claude Code に登録
+## Claude Desktop・Claude Code につなぐ
+
+アプリの **設定 › 連携 › Claude** から、どちらも数クリックでつなげる（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)）。
+
+- **Claude Desktop**: 「連携する」を押すと、Claude Desktop の設定ファイルに同梱版の `mojiroku-mcp` が
+  登録される。Claude Desktop を再起動すると、ツール一覧に mojiroku の 3 ツールが現れる。「解除」で外れる。
+  ほかの MCP サーバーの設定はそのまま残る。
+- **Claude Code**: 表示されたコマンドを「コピー」してターミナルで 1 回実行する。登録後、`/mcp` で
+  サーバーが connected になり、3 ツールが見えれば成功。
+
+### 手で登録する場合
+
+Claude Code:
 
 ```bash
 # 既定 DB パスを使う場合（推奨）
@@ -53,11 +65,7 @@ claude mcp add mojiroku -- /Applications/mojiroku.app/Contents/MacOS/mojiroku-mc
   --db "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db"
 ```
 
-登録後、`/mcp` でサーバーが connected になり、3 ツールが見えれば成功。
-
-## Claude Desktop に登録
-
-設定ファイル `~/Library/Application Support/Claude/claude_desktop_config.json` に追記:
+Claude Desktop は `~/Library/Application Support/Claude/claude_desktop_config.json` に追記する:
 
 ```json
 {
@@ -70,96 +78,19 @@ claude mcp add mojiroku -- /Applications/mojiroku.app/Contents/MacOS/mojiroku-mc
 ```
 
 DB パスを明示するなら `"args": ["--db", "/Users/<you>/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db"]`
-を足す。保存して Claude Desktop を再起動すると、ツール一覧に mojiroku の 3 ツールが現れる。
+を足す（アプリの「連携し直す」は `args` を残す）。保存して Claude Desktop を再起動する。
 
 ## 使い方の例
 
 - 「先週の MVP ミーティングで決まったことは？」→ `search_meetings` で探し、`get_meeting` で要約・決定事項を引く。
 - 「あの会議の◯◯さんの発言を確認したい」→ `get_meeting` を `include_transcript=true` で全文取得。
 
-## リモート MCP（claude.ai から引く）
+## claude.ai（Web / モバイル）から使う
 
-同じ `mojiroku-mcp` を **HTTP モード**で常駐させ、OAuth ゲートウェイ（Cloudflare Worker）と
-Cloudflare Tunnel を挟むと、**claude.ai（Web / モバイルの Claude）のカスタムコネクタ**からも
-自分の議事録を検索・参照できます。ローカルは読み取り専用のまま、認可済みリクエストだけを
-内側へ通します。設計は [ADR-0025](../decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)。
-
-```
-claude.ai カスタムコネクタ
-  → mcp.mojiroku.com（Cloudflare Worker = OAuth ゲートウェイ）
-  → mcp-origin.mojiroku.com（Cloudflare Tunnel / cloudflared）
-  → 127.0.0.1:8970（ローカル mojiroku-mcp --http・Bearer 検証・読み取り専用 DB）
-```
-
-> ⚠️ 単一ユーザー（自分専用）の構成です。同意はパスフレーズ 1 本で、多人数の ID 基盤は持ちません。
-> インターネットに口が開くので、下記のトークン・パスフレーズは他人に渡さないこと。
-
-### 1. HTTP モードのトークンを用意
-
-```bash
-openssl rand -hex 32   # これを MOJIROKU_MCP_TOKEN として使う（32 文字未満は起動拒否）
-```
-
-### 2. ローカルを HTTP モードで常駐（launchd）
-
-`~/Library/LaunchAgents/com.daichi0812.mojiroku-mcp.plist` を作り、次を常駐させる
-（`RunAtLoad`・`MOJIROKU_MCP_TOKEN` は `EnvironmentVariables` で渡す）:
-
-```
-/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp --http 8970 \
-  --allowed-host mcp-origin.mojiroku.com
-```
-
-- bind は常に `127.0.0.1`。LAN・インターネットへは自前で出さない（公開は Tunnel の仕事）。
-- `--allowed-host` は必須。付けないと rmcp の Host 検証（DNS rebinding 対策）が Tunnel 経由の
-  `Host: mcp-origin.mojiroku.com` を弾く。
-- ロードは `launchctl load ~/Library/LaunchAgents/com.daichi0812.mojiroku-mcp.plist`。
-  ログは plist の `StandardErrorPath`（例 `~/Library/Logs/mojiroku-mcp.log`）で確認。
-
-### 3. Cloudflare Tunnel で origin を公開（cloudflared）
-
-`mcp-origin.mojiroku.com` を `cloudflared` で `http://127.0.0.1:8970` に向ける（`cloudflared tunnel`）。
-これも launchd 常駐にしておく。ポート開放・固定 IP は不要で $0。
-
-推奨: Cloudflare Zero Trust で `mcp-origin.mojiroku.com` に Access アプリを作り、
-サービストークン（Service Auth）だけを許すポリシーにする。ゲートウェイ以外は Tunnel に届く前に落ちる。
-発行したトークンの Client ID / Secret は手順 4 でゲートウェイの secret に入れる。
-
-### 4. OAuth ゲートウェイ（Cloudflare Worker）をデプロイ
-
-ソースは `workers/mcp-gateway/`。**リリース CI には載せない手動デプロイ**:
-
-```bash
-cd workers/mcp-gateway
-npm install
-# secrets（コード非同梱。値はローカルとゲートウェイで揃える）
-npx wrangler secret put GATEWAY_PASSPHRASE   # /authorize 同意画面のパスフレーズ
-npx wrangler secret put ORIGIN_TOKEN         # ← 手順1の MOJIROKU_MCP_TOKEN と同じ値
-# 任意（手順 3 で Access を張った場合）
-npx wrangler secret put CF_ACCESS_CLIENT_ID
-npx wrangler secret put CF_ACCESS_CLIENT_SECRET
-npx wrangler deploy                          # mcp.mojiroku.com に配信
-```
-
-- 登録できるクライアントは claude.ai のコールバック（`https://claude.ai/api/mcp/auth_callback` と
-  `https://claude.com/api/mcp/auth_callback`）を送り先に持つものだけ。
-- パスフレーズの試行は全体で 1 時間 10 回まで。超えると、最初の試行から 1 時間の窓が明けるまでは正しいパスフレーズでも 429 になる。
-
-疎通の目安（配管が生きているか）:
-
-```bash
-curl -o /dev/null -w "%{http_code}\n" https://mcp.mojiroku.com/.well-known/oauth-authorization-server  # 200
-curl -o /dev/null -w "%{http_code}\n" -X POST https://mcp.mojiroku.com/mcp -d '{}'                       # 401（無トークン）
-```
-
-### 5. claude.ai にカスタムコネクタとして登録
-
-claude.ai の設定 → コネクタ → カスタムコネクタで **`https://mcp.mojiroku.com/mcp`** を追加。
-OAuth のフロー（DCR → 同意画面でパスフレーズ入力 → 認可）を通すと、claude.ai から
-`search_meetings` / `get_meeting` / `list_recent_meetings` の 3 ツールが使える。
-
-> **前提**: claude.ai から引ける間は、Mac・`cloudflared`・`mojiroku-mcp --http` が起動している
-> 必要がある（launchd 常駐でカバー。スリープ中は不達）。
+claude.ai からは、まだ一般の利用者は使えません。mojiroku のアカウントを持つ人向けに、
+mojiroku が運用する中継を用意する計画です（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)）。
+いま `mojiroku-mcp --http` と `workers/mcp-gateway/` は、開発者 1 人向けの構成です
+（設計は [ADR-0025](../decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)）。
 
 ## 注意
 

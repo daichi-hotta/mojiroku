@@ -8,15 +8,20 @@
   // - 一致アセットが無いパスは worker/index.ts が捌き、未処理は env.ASSETS で ./dist へ委譲する。
   // - npx wrangler deploy がこの設定を読み、Worker + dist をアップロードする。
   // Secret は `npx wrangler secret put SLACK_CLIENT_ID` / `… SLACK_CLIENT_SECRET` で設定（コード非同梱）。
-  // account_id を明記する理由（2026-08-29）:
-  //   CI の API トークンは account 一覧を読む権限を持たないため、wrangler が
-  //   「Failed to automatically retrieve account IDs for the logged in user」で落ちる。
-  //   account ID は秘密ではないので、secret を 1 つ増やすより設定に書くほうが
-  //   ローカルと CI で挙動が揃う。
-  "account_id": "7bf10493dc9115e2aec069dfcdd43f22",
+  // account_id はここに書かず、環境変数 CLOUDFLARE_ACCOUNT_ID で渡す（2026-12-21。運用の固有名を
+  // public repo に置かないため）。CI の API トークンは account 一覧を読む権限を持たないので、
+  // 渡さないと wrangler が「Failed to automatically retrieve account IDs for the logged in user」で落ちる。
+  // CI はリポジトリ secret CLOUDFLARE_ACCOUNT_ID、手元のデプロイは同じ値を export してから実行する。
   "name": "mojiroku",
   "main": "./worker/index.ts",
   "compatibility_date": "2025-05-28",
+  // リリースファイル（ADR-0055, Issue #211）。公開 URL（r2.dev）を持たない非公開バケットで、
+  // 中身は worker/releases.ts の /releases/*・/download・/updater/latest.json からだけ見える。
+  // ⚠️ バケットが無いと wrangler deploy が失敗する。2026-12-21 に作成済み。
+  "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "mojiroku-releases" }],
+  // 更新確認とダウンロードの回数（Issue #202）。データセットは最初の書き込みで自動的にできる。
+  // 何を書くかは worker/releases.ts の count() と ADR-0055 を参照。
+  "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "mojiroku_usage" }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -29,6 +34,9 @@
     "run_worker_first": [
       "/oauth/*",
       "/updater/latest.json",
+      // 配布（ADR-0055）。/download は以前 _redirects の静的 302 だったが、数えるため Worker へ移した。
+      "/download",
+      "/releases/*",
       "/google6705194712d0362d.html"
     ]
   }

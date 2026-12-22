@@ -28,21 +28,40 @@ pub(crate) fn rename_speaker(
 ///
 /// 改名（`rename_speaker`）がクラスタ全体を変えるのに対し、こちらは 1 発言だけを動かす。
 ///
-/// **戻り値は「実際に変えたか」。** 同じ話者を選び直したときは `false`。
-/// UI はこれを見て「要約が古い」表示を出し分ける。
+/// **戻り値の `changed` は「実際に変えたか」。** 同じ話者を選び直したときは `false`。
+/// UI はこれを見て「要約が古い」表示を出し分ける。`removed_speaker_id` は発言ゼロになって
+/// 消した「別の人にする」の話者で、UI はそのチップを外す（Issue #260）。
 #[tauri::command]
 pub(crate) fn set_segment_speaker(
     store: State<'_, SqliteStore>,
     recording_id: String,
     segment_idx: u32,
     speaker_id: Option<String>,
-) -> Result<bool, String> {
+) -> Result<mojiroku_core::store::SegmentSpeakerChange, String> {
     let sid = speaker_id
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
     store
         .set_segment_speaker(&recording_id, segment_idx, sid)
+        .map_err(core_err)
+}
+
+/// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+///
+/// 話者の作成・発言の移動・要約の stale 化はコア側で 1 トランザクション。
+/// 既定ラベルは録音の既存ラベルの言語に合わせ、分からないときだけアプリの言語で付ける。
+/// 作った話者を返す（UI は無名のチップとして足す）。
+#[tauri::command]
+pub(crate) fn set_segment_new_speaker(
+    app: AppHandle,
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    segment_idx: u32,
+) -> Result<mojiroku_core::Speaker, String> {
+    let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
+    store
+        .set_segment_new_speaker(&recording_id, segment_idx, lang)
         .map_err(core_err)
 }
 
@@ -120,6 +139,19 @@ pub(crate) fn link_speaker(
 ) -> Result<(), String> {
     store
         .link_speaker(&recording_id, &speaker_id, &library_id, confidence)
+        .map_err(|e| e.to_string())
+}
+
+/// 「この人ではない」: unlink, clear the name, and keep auto-naming from putting that person
+/// back in this recording (Issue #227, ADR-0058).
+#[tauri::command]
+pub(crate) fn reject_speaker_match(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    speaker_id: String,
+) -> Result<(), String> {
+    store
+        .reject_speaker_match(&recording_id, &speaker_id)
         .map_err(|e| e.to_string())
 }
 

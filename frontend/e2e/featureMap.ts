@@ -5,7 +5,11 @@ export type Step =
   | { click: string }
   | { fill: string; value: string; press?: string }
   | { select: string; value: string }
-  | { emit: string; payload: unknown };
+  | { emit: string; payload: unknown }
+  /** Wait until the IPC command has been called, e.g. so an `emit` reaches a run in flight. */
+  | { called: string }
+  /** Wait two animation frames, so React has rendered what the previous `emit` changed. */
+  | { settle: true };
 
 export interface Screen {
   id: string;
@@ -26,6 +30,8 @@ export interface Feature {
   steps: Step[];
   /** IPC commands that must reach the backend during the steps. */
   commands: string[];
+  /** Arguments the last call of a listed command must include, by command (a subset match). */
+  args?: Record<string, Record<string, unknown>>;
   /** IPC commands that must not be called during the steps (checked after `expect` and `absent`). */
   notCommands?: string[];
   /** Selectors that must be visible after the steps. */

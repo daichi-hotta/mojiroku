@@ -49,6 +49,8 @@ export interface JobParams {
   stt_lang: string | null;
   transcription_model: string;
   lang: string;
+  /** Name speakers from the speaker library after separation (Issue #227). Old jobs: false. */
+  auto_name?: boolean;
 }
 
 /** 重い処理ジョブ（文字起こし / 後付け話者分離）。Rust 側 store::Job に対応。 */
@@ -102,6 +104,8 @@ export interface Progress {
     | string;
   done: number;
   total: number | null;
+  /** どの録音の進捗か（summarize://progress だけが載せる）。 */
+  recording_id?: string;
 }
 
 export type SourceType = "file" | "mic" | "live";
@@ -219,6 +223,8 @@ export interface Settings {
   local_summary_model: string;
   /** Offline Whisper model. Empty/unknown = turbo; live always uses turbo. */
   transcription_model: string;
+  /** Name speakers whose voice clearly matches the speaker library (Issue #227, ADR-0058). */
+  auto_name_speakers: boolean;
 }
 
 /**
@@ -246,6 +252,15 @@ export const NOTION_TOKEN_KEY = "notion_token";
  * Notion の書き出し先候補ページ（Rust 側 export::NotionPage に対応）。
  * OAuth 連携で共有を許可したページが返り、選択した id を settings の notion_parent_id に保存する。
  */
+/** Claude Desktop の設定に同梱の mojiroku-mcp が登録されているか（Rust の DesktopStatus）。 */
+export type ClaudeDesktopStatus = "not_installed" | "not_connected" | "connected" | "other_command";
+
+export interface ClaudeMcpStatus {
+  desktop: ClaudeDesktopStatus;
+  /** 同梱の mojiroku-mcp の絶対パス（Claude Code 用コマンドに使う）。 */
+  command: string;
+}
+
 export interface NotionPage {
   id: string;
   title: string;

@@ -13,6 +13,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { OAuthProvider, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
+import { classifyOriginResponse, failureResponse, type OriginFailure } from './origin-errors';
 
 interface Env {
   OAUTH_KV: KVNamespace;
@@ -29,10 +30,12 @@ interface Env {
    */
   CF_ACCESS_CLIENT_ID?: string;
   CF_ACCESS_CLIENT_SECRET?: string;
+  /**
+   * Tunnel の origin の URL（wrangler secret、例: https://origin.example.com）。
+   * 運用の固有名なので repo には書かない。ここより先（Mac 側）は mojiroku-mcp 自身の Bearer 検証が守る。
+   */
+  ORIGIN_URL?: string;
 }
-
-/** Tunnel の origin。ここより先（Mac 側）は mojiroku-mcp 自身の Bearer 検証が守る。 */
-const ORIGIN = 'https://mcp-origin.mojiroku.com';
 
 /**
  * 認可コードの送り先として許すのは claude.ai カスタムコネクタのコールバックだけ。
@@ -186,7 +189,7 @@ const defaultHandler = {
         await guard.reset();
         const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
           request: oauthReqInfo,
-          userId: 'daichi',
+          userId: 'owner',
           metadata: { approvedAt: new Date().toISOString() },
           scope: oauthReqInfo.scope,
           props: {},
@@ -204,8 +207,11 @@ const apiHandler = {
   async fetch(request: Request, env: Env): Promise<Response> {
     // ここに届く時点でアクセストークン検証は済んでいる。origin へは ORIGIN_TOKEN に
     // 差し替えて転送する（クライアントのトークンを origin に見せない）。
+    if (!env.ORIGIN_URL) {
+      return new Response('Gateway is not configured: set the ORIGIN_URL secret', { status: 500 });
+    }
     const url = new URL(request.url);
-    const target = new URL(url.pathname + url.search, ORIGIN);
+    const target = new URL(url.pathname + url.search, env.ORIGIN_URL);
     const headers = new Headers(request.headers);
     headers.set('authorization', `Bearer ${env.ORIGIN_TOKEN}`);
     headers.delete('cookie');
@@ -213,15 +219,37 @@ const apiHandler = {
       headers.set('cf-access-client-id', env.CF_ACCESS_CLIENT_ID);
       headers.set('cf-access-client-secret', env.CF_ACCESS_CLIENT_SECRET);
     }
+    // 失敗時に JSON-RPC の id を返せるよう、POST の本文は先に読む（JSON-RPC の小さな JSON）。
+    const body = request.method === 'POST' ? await request.text() : undefined;
+    let response: Response;
+    try {
+      response = await fetch(target, {
+        method: request.method,
+        headers,
+        body: request.method === 'GET' || request.method === 'HEAD' ? undefined : (body ?? request.body),
+        redirect: 'manual',
+      });
+    } catch (e) {
+      return originFailure('network', body, 0, e);
+    }
+    const failure = classifyOriginResponse(response.status, response.headers);
+    if (failure) {
+      // 置き換える応答の本文（Cloudflare のエラーページなど）は捨てる。
+      await response.body?.cancel();
+      return originFailure(failure, body, response.status);
+    }
     // Response をそのまま返すことで SSE ストリーミングと Mcp-Session-Id を素通しする。
-    return fetch(target, {
-      method: request.method,
-      headers,
-      body: request.body,
-      redirect: 'manual',
-    });
+    return response;
   },
 };
+
+/** 原因をログ（Workers Logs）に 1 行で残し、MCP クライアント向けの応答にする。 */
+function originFailure(failure: OriginFailure, body: string | undefined, status: number, error?: unknown): Response {
+  console.warn(
+    JSON.stringify({ event: 'origin_failure', cause: failure, status, error: error ? String(error) : undefined }),
+  );
+  return failureResponse(failure, body);
+}
 
 export default new OAuthProvider({
   apiRoute: '/mcp',

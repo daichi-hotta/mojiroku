@@ -93,6 +93,18 @@ for wf in "${workflows[@]}"; do
   done < <(grep -E '^[[:space:]-]*uses:' <<<"$code")
 done
 
+# 4. The repository is public: no operational names (AGENTS.md "最優先ルール"). A password
+#    manager path (op://...), a home folder other than the placeholders below, or a daichi-hotta
+#    repository other than the public mojiroku ones says where things live, not what to set.
+#    vendor/ is third-party code and is not checked.
+private_hits=$(git ls-files -z ':!:vendor/**' |
+  xargs -0 grep -I -n -o -E 'op://[A-Za-z]|/Users/[A-Za-z0-9._-]+/|daichi-hotta/[A-Za-z0-9._-]+' 2>/dev/null |
+  grep -v -E ':(/Users/(me|a|test|you)/|daichi-hotta/mojiroku(-releases)?)$')
+if [ -n "$private_hits" ]; then
+  echo "$private_hits"
+  fail "Operational names in a public repository (above). Name the environment variable or secret to set instead, and keep where it lives out of the repository."
+fi
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed. The rules are in AGENTS.md."
   exit 1

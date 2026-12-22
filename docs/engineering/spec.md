@@ -125,12 +125,13 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 |---|---|---|
 | 改名 | **クラスタ全体**（S1 の表示名を「田中」に） | `rename_speaker` |
 | **訂正** | **発言 1 件**（この発言だけ S2 → S1） | `set_segment_speaker` |
+| **別の人にする** | **発言 1 件**を新しい話者へ（S2 → 新規 S3。話者行の作成・移動・要約 stale を 1 トランザクション。ラベルは今いる人数の次の番号（id と同じ番号。声紋・紐づけに残る id や既にあるラベルの番号は飛ばす）で、自分の行（self）か「相手N」のラベルがある録音では「相手N」、それ以外は「話者N」。言語は既存ラベルに合わせ、無ければ自分の行のラベル（あなた/You。番号には数えない）に合わせる。会議の自分の発言は動かさない（`error.segment.self_speaker`）。その話者の発言が 1 行だけなら出さない） | `set_segment_new_speaker` |
 
 訂正は `segments.speaker_id` を 1 行だけ更新する。対象は `(recording_id, idx)` で指す。
 `idx` は `insert_segments` が `enumerate()` で採番した連番で、`Segment.idx` として API 境界に出る。
 
-**戻り値は「実際に変えたか」**（`Result<bool>` → コマンド → `invoke<boolean>`）。
-同じ話者を選び直したときは `false` を返して何もしない。UI はこれを見て「要約が古い」の表示を
+**戻り値は `SegmentSpeakerChange { changed, removed_speaker_id }`**（`Result<SegmentSpeakerChange>` → コマンド → `invoke<{ changed; removed_speaker_id }>`）。
+`changed` は「実際に変えたか」で、同じ話者を選び直したときは `false` を返して何もしない。`removed_speaker_id` は下の例外で消した話者の id。UI はこれを見て「要約が古い」の表示を
 出し分ける — 真偽を知っているのはコアだけなので、**UI 側で現在値と比較させない**
 （UI の値が DB と一致している前提に依存してしまう）。
 
@@ -138,8 +139,10 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 - **当該録音の `speakers` に無い id は拒否する。** 許すと `speakers` の id 集合と
   `segments.speaker_id` の集合がズレ、改名 UI に出ない話者が発言側だけに生まれる。
-- **移動元の話者行は消さない。** 最後の 1 発言を移して発言ゼロになっても、
+- **移動元の話者行は、ふつうは消さない。** 最後の 1 発言を移して発言ゼロになっても、
   `speakers` 行・声紋・ライブラリ紐づけを残す（訂正を戻せるようにするため）。
+  例外は「別の人にする」で作った話者（スキーマ v9 の `speakers.manual = 1`）で、表示名・声紋・
+  ライブラリ紐づけのどれも無いまま発言ゼロになったら同じトランザクションで消し、`removed_speaker_id` で UI にチップを外させる（Issue #260）。
   書き出しヘッダーの話者一覧は `speakingSpeakerNames`（`frontend/src/lib/types.ts`）で
   実際に発言している人だけに絞る。**訂正モーダルと SpeakerPanel は絞らない**
   （発言ゼロになった話者を選び直せないと訂正が戻せない）。
@@ -180,6 +183,7 @@ const canDiarize =
 - 各 OS 向け ONNX Runtime / ggml バイナリの同梱方針。
 - **メモリ予算**: モデルごとのフットプリントを把握し load/unload を制御。
 - **総フットプリントと初回 DL 体験**を数値で規定（whisper ≈1〜3GB / 要約 GGUF 数GB / sherpa ≈数百MB）。同梱 vs 初回 DL の選択は §14 と連動。
+- **削除**（Issue #225）: 設定 › AIモデル › 保存容量の「整理する」で、使っていないモデルを消せる。使用中は決して消さない。使用中とは、常に要るもの（会議の文字起こしの turbo・声の区間検出・話者分離の 2 つ）、設定で選んだ文字起こしモデルと待ち・実行中のジョブが投入時に固めたモデル、次の議事録とタイトル生成が使う要約モデル、会議の録音中の翻訳モデル、取得中のもの。判定は `mojiroku_core::models::storage`。消すときは取得途中の `.part` も消す。
 
 ## 11. フロントエンド設計
 

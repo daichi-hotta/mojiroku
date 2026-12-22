@@ -107,7 +107,7 @@ fn self_speaker_for(lang: Lang) -> Speaker {
     }
 }
 
-fn guest_speaker(mut s: Speaker, i: usize, lang: Lang) -> Speaker {
+pub(crate) fn guest_speaker(mut s: Speaker, i: usize, lang: Lang) -> Speaker {
     s.label = match lang {
         Lang::Ja => format!("相手{}", i + 1),
         Lang::En => format!("Guest {}", i + 1),

@@ -74,7 +74,7 @@ export function SourceIcon({ type, size = 14 }: { type: SourceType; size?: numbe
 }
 
 const STATE_TONE: Record<RecordingState, string> = {
-  processing: "bg-brand/14 text-brand-lighter",
+  processing: "bg-selected text-ink",
   failed: "bg-red/13 text-red-light",
   untranscribed: "bg-hover text-sub",
   noSpeech: "bg-hover text-sub",
@@ -398,7 +398,7 @@ export function Pipeline({ steps }: { steps: PipeStep[] }) {
         <li
           key={s.key}
           className={cx(
-            "flex items-center gap-3 rounded-btn border px-3 py-2.5 text-[13px]",
+            "flex items-center gap-3 rounded-ctl border px-3 py-2.5 text-[13px]",
             s.state === "active"
               ? "border-brand/50 bg-selected text-ink ring-[3px] ring-brand/12"
               : s.state === "done"
@@ -447,7 +447,7 @@ export function ValueProps({ className }: { className?: string }) {
 // ── 「送信なし」緑の安心バー ───────────────────────────────────────────────
 export function PrivacyBar({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-center gap-2 rounded-btn border border-green/25 bg-green/10 px-3.5 py-2 text-[12px] text-green-light">
+    <div className="flex items-center gap-2 rounded-ctl border border-green/25 bg-green/10 px-3.5 py-2 text-[12px] text-green-light">
       <span className="h-1.5 w-1.5 rounded-full bg-green" />
       {children}
     </div>

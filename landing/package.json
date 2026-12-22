@@ -14,12 +14,12 @@
     "og": "node scripts/gen-og.mjs",
     "check:privacy": "node scripts/check-privacy-hosts.mjs",
     "check:markup": "node scripts/test-inline-markup.mjs",
-    "check:locale": "node scripts/test-locale-path.mjs"
+    "check:locale": "node scripts/test-locale-path.mjs",
+    "test:worker": "node --test worker/*.test.ts"
   },
   "dependencies": {
     "@fontsource/dm-mono": "^5.2.7",
     "@fontsource/noto-sans-jp": "^5.2.9",
-    "@fontsource/space-grotesk": "^5.3.1",
     "@tailwindcss/vite": "^4.3.1",
     "astro": "^7.0.2",
     "tailwindcss": "^4.3.1"
