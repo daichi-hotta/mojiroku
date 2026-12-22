@@ -139,11 +139,14 @@ export function topicPieces(topics: readonly FlowTopic[], durationMs: number | n
   return pieces;
 }
 
-/** The index of the topic playing at `ms` (the last one that has started), or -1 before the first. */
+/**
+ * The index of the topic playing at `ms` (the one with the latest start not after it, even when the
+ * times are out of order), or -1 before the first.
+ */
 export function topicAt(topics: readonly FlowTopic[], ms: number): number {
   let at = -1;
   topics.forEach((t, i) => {
-    if (t.ms <= ms) at = i;
+    if (t.ms <= ms && (at < 0 || t.ms >= topics[at].ms)) at = i;
   });
   return at;
 }

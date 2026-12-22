@@ -81,6 +81,11 @@ describe("topicPieces", () => {
     const ts = topics(10, 20);
     expect([5_000, 10_000, 19_999, 50_000].map((ms) => topicAt(ts, ms))).toEqual([-1, 0, 0, 1]);
   });
+
+  it("finds the latest started topic when the times are out of order", () => {
+    const ts = topics(0, 20, 10);
+    expect([5_000, 15_000, 25_000].map((ms) => topicAt(ts, ms))).toEqual([0, 2, 1]);
+  });
 });
 
 describe("splitTodoSection", () => {
