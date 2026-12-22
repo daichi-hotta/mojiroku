@@ -26,7 +26,7 @@ mod speaker;
 mod translation;
 pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
-pub use job::TITLE_JOB_KIND;
+pub use job::{TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
 pub use recording::SegmentSpeakerChange;
 pub use translation::{validate_live_translations, SavedLiveTranslation};
@@ -105,7 +105,7 @@ pub struct JobParams {
 pub struct Job {
     pub id: String,
     pub recording_id: String,
-    /// "transcribe" | "diarize" | "title"（[`TITLE_JOB_KIND`]）。
+    /// "transcribe" | "diarize" | "title"（[`TITLE_JOB_KIND`]）| "translate"（[`TRANSLATE_JOB_KIND`]）。
     pub kind: String,
     /// "pending" | "running" | "done" | "failed" | "canceled"。
     pub status: String,
@@ -2122,6 +2122,14 @@ mod tests {
         assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.transcript.segments[1].text, "新しい本文");
+
+        // 実行中の翻訳（ADR-0062）も数えない。
+        s.enqueue_job("j3", "r1", TRANSLATE_JOB_KIND, &p).unwrap();
+        s.set_job_running("j3").unwrap();
+        assert!(s.update_segment_text("r1", 1, "訳の最中の訂正").unwrap());
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "訳の最中の訂正");
+        assert!(d.active_job.is_none());
     }
 
     #[test]
@@ -2785,5 +2793,29 @@ mod tests {
             ("diarize", "failed")
         );
         assert_eq!(failed.error.as_deref(), Some("error.job.no_speakers_found"));
+    }
+
+    #[test]
+    fn list_recording_rows_ignores_a_failed_translation() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        let p = JobParams {
+            diarize: false,
+            stt_lang: None,
+            transcription_model: String::new(),
+            auto_name: false,
+            terms: Vec::new(),
+            lang: "en".into(),
+        };
+        s.enqueue_job("j1", "r1", "transcribe", &p).unwrap();
+        s.set_job_done("j1").unwrap();
+        s.enqueue_job("j2", "r1", TRANSLATE_JOB_KIND, &p).unwrap();
+        s.set_job_failed("j2", "error.job.boom").unwrap();
+        let rows = s.list_recording_rows().unwrap();
+        let latest = rows[0].latest_job.as_ref().unwrap();
+        assert_eq!(
+            (latest.kind.as_str(), latest.status.as_str()),
+            ("transcribe", "done")
+        );
     }
 }

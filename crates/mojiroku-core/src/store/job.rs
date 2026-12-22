@@ -42,14 +42,28 @@ const SELECT_COLS: &str =
 /// （一覧の処理中・失敗の印、詳細画面の処理中表示）には数えない。
 pub const TITLE_JOB_KIND: &str = "title";
 
+/// 文字起こしの翻訳（ADR-0062）。`params.lang` が訳先の言語。ほかのジョブが待っていれば後に回り、
+/// 実行中でもほかのジョブが来たら `requeue_job` で pending へ戻って譲る。録音の状態には数えない。
+pub const TRANSLATE_JOB_KIND: &str = "translate";
+
+/// 録音の状態に数えない裏方のジョブ。`job.rs` と `recording.rs` のクエリはここを使う。
+pub(super) const BACKGROUND_JOB_KINDS: [&str; 2] = [TITLE_JOB_KIND, TRANSLATE_JOB_KIND];
+
+/// `kind NOT IN ('title', 'translate')` の SQL 断片。`column` は `kind` か `j.kind` など。
+pub(super) fn not_background_kind(column: &str) -> String {
+    let kinds = BACKGROUND_JOB_KINDS.map(|k| format!("'{k}'")).join(", ");
+    format!("{column} NOT IN ({kinds})")
+}
+
 pub(super) fn active_job_row(conn: &Connection, recording_id: &str) -> Result<Option<Job>> {
     let job = conn
         .query_row(
             &format!(
                 "SELECT {SELECT_COLS} FROM jobs
                  WHERE recording_id = ?1 AND status IN ('pending', 'running')
-                   AND kind <> '{TITLE_JOB_KIND}'
-                 ORDER BY updated_at DESC, id ASC LIMIT 1"
+                   AND {}
+                 ORDER BY updated_at DESC, id ASC LIMIT 1",
+                not_background_kind("kind")
             ),
             params![recording_id],
             row_to_job,
@@ -79,19 +93,62 @@ impl SqliteStore {
     }
 
     /// 次に実行すべき pending ジョブ（投入順）。無ければ None。
+    /// 翻訳はほかの種類が 1 本も待っていないときだけ返す。翻訳どうしは古い順（ADR-0062）。
     pub fn next_pending_job(&self) -> Result<Option<Job>> {
         let conn = self.conn();
         let job = conn
             .query_row(
                 &format!(
                     "SELECT {SELECT_COLS} FROM jobs
-                     WHERE status = 'pending' ORDER BY created_at ASC, id ASC LIMIT 1"
+                     WHERE status = 'pending'
+                     ORDER BY kind = '{TRANSLATE_JOB_KIND}' ASC, created_at ASC, id ASC LIMIT 1"
                 ),
                 [],
                 row_to_job,
             )
             .optional()?;
         Ok(job)
+    }
+
+    /// 実行中のジョブを pending へ戻す（`created_at` と `stage` は保つ）。ほかのジョブに譲った翻訳が
+    /// 列の元の位置で続きを待つため。running 以外には何もしない。戻したら true。
+    pub fn requeue_job(&self, id: &str) -> Result<bool> {
+        let conn = self.conn();
+        let n = conn.execute(
+            "UPDATE jobs SET status = 'pending', updated_at = datetime('now')
+             WHERE id = ?1 AND status = 'running'",
+            params![id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// 翻訳以外の種類の pending ジョブがあるか。実行中の翻訳が譲る時を知るために聞く。
+    pub fn other_job_waits(&self) -> Result<bool> {
+        let conn = self.conn();
+        let waits = conn.query_row(
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM jobs
+                 WHERE status = 'pending' AND kind <> '{TRANSLATE_JOB_KIND}')"
+            ),
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(waits)
+    }
+
+    /// この録音をこの言語へ訳す pending または running の翻訳ジョブ。無ければ None。
+    pub fn translation_job(&self, recording_id: &str, target: &str) -> Result<Option<Job>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {SELECT_COLS} FROM jobs
+             WHERE recording_id = ?1 AND kind = '{TRANSLATE_JOB_KIND}'
+               AND status IN ('pending', 'running')
+             ORDER BY created_at ASC, id ASC"
+        ))?;
+        let jobs = stmt
+            .query_map(params![recording_id], row_to_job)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(jobs.into_iter().find(|j| j.params.lang == target))
     }
 
     /// 録音に紐づく「進行中」ジョブ（pending|running）。詳細ビューの初期状態決定に使う。
@@ -232,6 +289,94 @@ mod tests {
         assert_eq!(j.kind, "transcribe");
         assert!(j.params.diarize);
         assert_eq!(j.params.lang, "ja");
+    }
+
+    fn translate_params(lang: &str) -> JobParams {
+        JobParams {
+            lang: lang.into(),
+            ..params()
+        }
+    }
+
+    #[test]
+    fn translation_waits_behind_every_other_kind() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        s.insert_recording_only(&rec("r2")).unwrap();
+        // 古い翻訳のあとに新しい文字起こし → 文字起こしが先。
+        s.enqueue_job("a-tr", "r1", TRANSLATE_JOB_KIND, &translate_params("en"))
+            .unwrap();
+        s.conn()
+            .execute(
+                "UPDATE jobs SET created_at = datetime('now', '-1 hour') WHERE id = 'a-tr'",
+                [],
+            )
+            .unwrap();
+        s.enqueue_job("b-tr", "r2", TRANSLATE_JOB_KIND, &translate_params("en"))
+            .unwrap();
+        s.enqueue_job("z-st", "r2", "transcribe", &params())
+            .unwrap();
+        assert_eq!(s.next_pending_job().unwrap().unwrap().id, "z-st");
+        // ほかが無くなれば翻訳。翻訳どうしは古い順。
+        s.set_job_running("z-st").unwrap();
+        assert_eq!(s.next_pending_job().unwrap().unwrap().id, "a-tr");
+    }
+
+    #[test]
+    fn requeue_job_keeps_created_at_and_stage() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        s.enqueue_job("t1", "r1", TRANSLATE_JOB_KIND, &translate_params("en"))
+            .unwrap();
+        // pending には何もしない。
+        assert!(!s.requeue_job("t1").unwrap());
+        s.set_job_running("t1").unwrap();
+        s.set_job_stage("t1", "translate").unwrap();
+        let created = s.list_jobs(&["running"]).unwrap()[0].created_at.clone();
+        assert!(s.requeue_job("t1").unwrap());
+        let j = s.next_pending_job().unwrap().unwrap();
+        assert_eq!(j.status, "pending");
+        assert_eq!(j.stage.as_deref(), Some("translate"));
+        assert_eq!(j.created_at, created);
+        // 終わったジョブにも何もしない。
+        s.set_job_done("t1").unwrap();
+        assert!(!s.requeue_job("t1").unwrap());
+        assert_eq!(s.list_jobs(&["done"]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn other_job_waits_ignores_translations() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        assert!(!s.other_job_waits().unwrap());
+        s.enqueue_job("t1", "r1", TRANSLATE_JOB_KIND, &translate_params("en"))
+            .unwrap();
+        assert!(!s.other_job_waits().unwrap());
+        s.enqueue_job("j1", "r1", "diarize", &params()).unwrap();
+        assert!(s.other_job_waits().unwrap());
+        // running はもう待っていない。
+        s.set_job_running("j1").unwrap();
+        assert!(!s.other_job_waits().unwrap());
+    }
+
+    #[test]
+    fn translation_job_matches_recording_language_and_state() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        s.insert_recording_only(&rec("r2")).unwrap();
+        s.enqueue_job("t-en", "r1", TRANSLATE_JOB_KIND, &translate_params("en"))
+            .unwrap();
+        s.enqueue_job("t-ja", "r1", TRANSLATE_JOB_KIND, &translate_params("ja"))
+            .unwrap();
+        s.enqueue_job("st", "r2", "transcribe", &translate_params("en"))
+            .unwrap();
+        assert_eq!(s.translation_job("r1", "en").unwrap().unwrap().id, "t-en");
+        assert_eq!(s.translation_job("r1", "ja").unwrap().unwrap().id, "t-ja");
+        assert!(s.translation_job("r2", "en").unwrap().is_none());
+        s.set_job_running("t-en").unwrap();
+        assert_eq!(s.translation_job("r1", "en").unwrap().unwrap().id, "t-en");
+        s.set_job_failed("t-en", "error.job.boom").unwrap();
+        assert!(s.translation_job("r1", "en").unwrap().is_none());
     }
 
     #[test]

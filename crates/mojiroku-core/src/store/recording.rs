@@ -1026,7 +1026,7 @@ impl SqliteStore {
     /// 履歴一覧を状態つきで返す（created_at 降順・Issue #109）。直近のジョブは作成順で最後の 1 本。
     pub fn list_recording_rows(&self) -> Result<Vec<RecordingRow>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT r.id, r.source_type, r.title, r.duration_ms, r.sample_rate, r.created_at,
                     (SELECT COUNT(*) FROM segments s WHERE s.recording_id = r.id),
                     (SELECT COUNT(*) FROM speakers sp WHERE sp.recording_id = r.id),
@@ -1034,11 +1034,12 @@ impl SqliteStore {
                     j.kind, j.status, j.error
              FROM recordings r
              LEFT JOIN jobs j ON j.id = (
-               SELECT id FROM jobs WHERE recording_id = r.id AND kind <> 'title'
+               SELECT id FROM jobs WHERE recording_id = r.id AND {}
                ORDER BY created_at DESC, rowid DESC LIMIT 1
              )
              ORDER BY r.created_at DESC",
-        )?;
+            super::job::not_background_kind("kind")
+        ))?;
         let rows = stmt.query_map([], |r| {
             let kind: Option<String> = r.get(9)?;
             Ok(RecordingRow {
