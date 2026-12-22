@@ -28,6 +28,7 @@ import {
   elapsedSeconds,
   recordingTitle,
   TITLE_JOB_KIND,
+  TRANSLATE_JOB_KIND,
   type RecordingRow,
   type StartingMeeting,
 } from "@/lib/types";
@@ -211,6 +212,8 @@ function App() {
       if (u.status === "done") refreshRecents();
       return;
     }
+    // 文字起こしの翻訳（ADR-0062）も裏方。進み具合は詳細画面だけが描く。
+    if (u.kind === TRANSLATE_JOB_KIND) return;
     const active = u.status === "pending" || u.status === "running";
     setActiveJobIds((prev) => {
       const next = new Set(prev);
