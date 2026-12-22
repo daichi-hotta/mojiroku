@@ -1666,6 +1666,34 @@
       ]
     },
     {
+      "id": "detail.edit-line-keeps-draft",
+      "screen": "detail",
+      "action": "Type in a line, go to Minutes and back; the text box still has the typed text",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "QA runs the checklist on Friday."
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> textarea:has-text(\"QA runs the checklist on Friday.\")",
+        "main >> li:has-text(\"Then we ship\") >> role=button[name=\"Edit this line\"][disabled=true]"
+      ]
+    },
+    {
       "id": "detail.edit-line-cancel-unblocks-summary",
       "screen": "detail",
       "action": "Cancel the line being edited; the summary can be redone again",

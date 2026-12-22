@@ -192,12 +192,17 @@ export function TranscriptList({
   currentMatchIdx?: number | null;
   /**
    * 本文を直せるようにする（Issue #308）。idx は開いている行（1 行だけ）、onEdit(null) で閉じる。
-   * onSave が終わっても idx が変わらなければ（失敗など）入力欄は打った文字のまま残る。
+   * 打った文字（draft）と保存中かどうかは呼び出し側が持つ。タブを移って入力欄が消えても残すため（Issue #320）。
+   * 行が開いている間は、ほかの行の編集ボタンを止める（lockedTitle はその理由）。
    * 渡さないときの見た目・動きは従来どおり。
    */
   edit?: {
     idx: number | null;
-    onEdit: (idx: number | null) => void;
+    draft: string;
+    saving: boolean;
+    lockedTitle: string;
+    onEdit: (seg: Segment | null) => void;
+    onDraft: (text: string) => void;
     onSave: (seg: Segment, text: string) => Promise<void>;
   };
   className?: string;
@@ -216,9 +221,10 @@ export function TranscriptList({
           active={activeIdx === seg.idx}
           query={query}
           currentMatch={currentMatchIdx === seg.idx}
-          editing={edit?.idx === seg.idx}
+          // 開いている行にだけ渡す。ほかの行は打つたびに描き直さない。
+          editor={edit?.idx === seg.idx ? edit : undefined}
+          editLockedTitle={edit && edit.idx !== null ? edit.lockedTitle : undefined}
           onEdit={edit?.onEdit}
-          onSave={edit?.onSave}
         />
       ))}
     </ol>
@@ -234,32 +240,30 @@ export const editorKey = (e: { key: string; isComposing: boolean; keyCode: numbe
 
 function LineEditor({
   seg,
+  draft,
+  saving,
+  onDraft,
   onSave,
   onCancel,
 }: {
   seg: Segment;
+  draft: string;
+  saving: boolean;
+  onDraft: (text: string) => void;
   onSave: (seg: Segment, text: string) => Promise<void>;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState(seg.text);
-  const [saving, setSaving] = useState(false);
   const canSave = !!draft.trim() && !saving;
-  const save = async () => {
-    if (!canSave) return;
-    setSaving(true);
-    try {
-      await onSave(seg, draft);
-    } finally {
-      setSaving(false);
-    }
+  const save = () => {
+    if (canSave) void onSave(seg, draft);
   };
   return (
     <div className="flex flex-col gap-2">
       <textarea
         autoFocus
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => onDraft(e.target.value)}
         onKeyDown={(e) => {
           const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
           if (key) e.preventDefault();
@@ -295,9 +299,9 @@ const TranscriptRow = memo(function TranscriptRow({
   active,
   query,
   currentMatch,
-  editing,
+  editor,
+  editLockedTitle,
   onEdit,
-  onSave,
 }: {
   seg: Segment;
   speakers?: Speaker[];
@@ -308,9 +312,14 @@ const TranscriptRow = memo(function TranscriptRow({
   active: boolean;
   query: string;
   currentMatch: boolean;
-  editing: boolean;
-  onEdit?: (idx: number | null) => void;
-  onSave?: (seg: Segment, text: string) => Promise<void>;
+  editor?: {
+    draft: string;
+    saving: boolean;
+    onDraft: (text: string) => void;
+    onSave: (seg: Segment, text: string) => Promise<void>;
+  };
+  editLockedTitle?: string;
+  onEdit?: (seg: Segment | null) => void;
 }) {
   const { t, lang } = useI18n();
   return (
@@ -357,8 +366,15 @@ const TranscriptRow = memo(function TranscriptRow({
         </span>
       )}
       <div className={cx("min-w-0", onEdit && "flex-1")}>
-        {editing && onEdit && onSave ? (
-          <LineEditor seg={seg} onSave={onSave} onCancel={() => onEdit(null)} />
+        {editor && onEdit ? (
+          <LineEditor
+            seg={seg}
+            draft={editor.draft}
+            saving={editor.saving}
+            onDraft={editor.onDraft}
+            onSave={editor.onSave}
+            onCancel={() => onEdit(null)}
+          />
         ) : (
           <p className="text-speech break-words">{markMatches(seg.text, query)}</p>
         )}
@@ -371,10 +387,13 @@ const TranscriptRow = memo(function TranscriptRow({
           </p>
         )}
       </div>
-      {onEdit && !editing && (
+      {onEdit && !editor && (
         <IconButton
           label={t.composite.editLine}
-          onClick={() => onEdit(seg.idx)}
+          // 別の行が開いている間（保存中も）は押せない。押すと打った文字が消える（Issue #320）。
+          disabled={editLockedTitle !== undefined}
+          title={editLockedTitle}
+          onClick={() => onEdit(seg)}
           className="h-6 w-6 shrink-0 self-start opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
         >
           <PencilIcon size={13} />

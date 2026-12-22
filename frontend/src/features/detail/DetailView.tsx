@@ -412,13 +412,20 @@ export function DetailView({ id }: { id: string }) {
   // 小さなメニューを出す位置（本文の列の中の座標）。押した行の話者チップの真下。
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
   // 本文を直している発言の idx（Issue #308）。開けるのは 1 行だけ。
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
-  const lineEditing = editingIdx !== null;
+  // 打った文字と保存中かどうかもここで持つ。文字起こしタブを離れると入力欄は消えるので（Issue #320）。
+  const [lineEdit, setLineEdit] = useState<{ idx: number; draft: string; saving: boolean } | null>(null);
+  const editingIdx = lineEdit?.idx ?? null;
+  const lineEditing = lineEdit !== null;
   // 処理・要約が別の道（ほかの画面など）から始まると入力欄は閉じるので、開いていた行も忘れる。
   // 残すと、終わったあとに古い本文のまま入力欄が戻ってくる（Issue #320）。
   useEffect(() => {
-    if (processing || generating) setEditingIdx(null);
+    if (processing || generating) setLineEdit(null);
   }, [processing, generating]);
+  const openLine = useCallback(
+    (seg: Segment | null) => setLineEdit(seg ? { idx: seg.idx, draft: seg.text, saving: false } : null),
+    [],
+  );
+  const setLineDraft = useCallback((draft: string) => setLineEdit((cur) => cur && { ...cur, draft }), []);
   const contentRef = useRef<HTMLDivElement>(null);
   const fixRef = useRef<HTMLDivElement>(null);
   const openFix = useCallback((seg: Segment) => {
@@ -453,7 +460,7 @@ export function DetailView({ id }: { id: string }) {
     // 別発言へ書き込む経路ができる。いまは canTranscribe / canDiarize が塞いでいて
     // 到達しないが、条件を緩めた瞬間に開く穴なのでここで捨てる。
     setFixingSeg(null);
-    setEditingIdx(null);
+    setLineEdit(null);
     getRecording(id)
       .then((d) => {
         if (d) {
@@ -558,7 +565,7 @@ export function DetailView({ id }: { id: string }) {
 
   // 文字起こしジョブ投入（空 transcript の録音・再文字起こし）。
   const startTranscribe = async () => {
-    if (starting || processing) return;
+    if (starting || processing || lineEditing) return;
     setStarting(true);
     try {
       const res = await transcribeRecording(id, transcribeDiarize);
@@ -653,7 +660,7 @@ export function DetailView({ id }: { id: string }) {
     // 発言を掴んでいる」状態になり、選んだ瞬間に**別録音の無関係な発言**が書き換わる
     // （話者候補は新録音のものなので、コア側の話者検証も素通りしてしまう）。
     setFixingSeg(null);
-    setEditingIdx(null);
+    setLineEdit(null);
     setAudioSrc(null);
     setHasAudioFile(false);
     setJob(null);
@@ -832,17 +839,20 @@ export function DetailView({ id }: { id: string }) {
   };
 
   // 発言の本文を直す（Issue #308）。行は memo なので、再生中に毎回作り直さないよう useCallback にする。
-  // 失敗したら入力欄は打った文字のまま残す（editingIdx を変えない）。
+  // 失敗したら入力欄は打った文字のまま残す（lineEdit を閉じない）。
   const saveSegmentText = useCallback(
     async (seg: Segment, text: string) => {
+      const mark = (saving: boolean) => setLineEdit((cur) => (cur?.idx === seg.idx ? { ...cur, saving } : cur));
+      mark(true);
       let changed: boolean;
       try {
         changed = await updateSegmentText(id, seg.idx, text);
       } catch (e) {
+        mark(false);
         toast(translateError(e, t), "error");
         return;
       }
-      setEditingIdx((cur) => (cur === seg.idx ? null : cur));
+      setLineEdit((cur) => (cur?.idx === seg.idx ? null : cur));
       // 同じ本文ならコアは何も変えていないので、要約の stale も撒かない（fixSegmentSpeaker と同じ）。
       if (!changed) return;
       const saved = normalizeSegmentText(text);
@@ -1273,8 +1283,8 @@ export function DetailView({ id }: { id: string }) {
               </span>
               <button
                 onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-                disabled={starting || (job.kind === "diarize" && lineEditing)}
-                title={job.kind === "diarize" && lineEditing ? t.detail.finishLineEdit : undefined}
+                disabled={starting || lineEditing}
+                title={lineEditing ? t.detail.finishLineEdit : undefined}
                 className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
               >
                 {page.retry}
@@ -1497,9 +1507,18 @@ export function DetailView({ id }: { id: string }) {
                 query={searchOpen ? query : ""}
                 currentMatchIdx={currentMatchIdx}
                 // 話者の訂正と同じく、処理中・要約を作っている間は本文も直させない（Issue #308）。
+                // ジョブを積んでいる途中（starting）も開かせない。積み終わると閉じて打った文字が消える。
                 edit={
-                  !processing && !generating
-                    ? { idx: editingIdx, onEdit: setEditingIdx, onSave: saveSegmentText }
+                  !processing && !generating && !starting
+                    ? {
+                        idx: editingIdx,
+                        draft: lineEdit?.draft ?? "",
+                        saving: lineEdit?.saving ?? false,
+                        lockedTitle: t.detail.finishLineEdit,
+                        onEdit: openLine,
+                        onDraft: setLineDraft,
+                        onSave: saveSegmentText,
+                      }
                     : undefined
                 }
               />

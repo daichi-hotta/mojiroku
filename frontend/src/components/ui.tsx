@@ -66,12 +66,12 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   label: string;
 }
 
-export function IconButton({ label, className, children, ...rest }: IconButtonProps) {
+export function IconButton({ label, title, className, children, ...rest }: IconButtonProps) {
   return (
     <button
       {...rest}
       aria-label={label}
-      title={label}
+      title={title ?? label}
       className={cx(
         "inline-flex h-8 w-8 items-center justify-center rounded-btn text-sub",
         "transition-colors hover:bg-hover hover:text-ink disabled:opacity-45",
