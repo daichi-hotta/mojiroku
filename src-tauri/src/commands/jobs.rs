@@ -28,6 +28,7 @@ fn params_from_settings(cfg: &crate::settings::Settings, diarize: bool) -> JobPa
         .to_string(),
         lang: cfg.effective_language().to_string(),
         auto_name: cfg.auto_name_speakers,
+        terms: cfg.dictionary.clone(),
     }
 }
 
@@ -88,6 +89,27 @@ mod tests {
             params_from_settings(&cfg, false).transcription_model,
             DEFAULT_WHISPER_MODEL
         );
+    }
+
+    /// A queued job keeps the terms it was queued with (ADR-0024); older jobs have none.
+    #[test]
+    fn queued_terms_survive_settings_changes_and_old_jobs_have_none() {
+        let mut cfg = crate::settings::Settings {
+            dictionary: vec!["文字録".into(), "Tauri".into()],
+            ..Default::default()
+        };
+        let queued = params_from_settings(&cfg, false);
+        cfg.dictionary = vec!["whisper".into()];
+        let restored: JobParams =
+            serde_json::from_str(&serde_json::to_string(&queued).unwrap()).unwrap();
+        assert_eq!(restored.terms, ["文字録", "Tauri"]);
+        assert_eq!(params_from_settings(&cfg, false).terms, ["whisper"]);
+
+        let old: JobParams = serde_json::from_str(
+            r#"{"diarize":true,"stt_lang":"ja","transcription_model":"","auto_name":false,"lang":"ja"}"#,
+        )
+        .unwrap();
+        assert!(old.terms.is_empty());
     }
 }
 

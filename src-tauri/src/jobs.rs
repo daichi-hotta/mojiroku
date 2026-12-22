@@ -239,6 +239,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
 
     let plan = resolve_transcribe_plan(&rec_dir, &id, source_type, job.params.diarize)?;
     let stt_lang = job.params.stt_lang.clone();
+    let terms = job.params.terms.clone();
     let model = mojiroku_core::models::select_whisper_model(Some(&job.params.transcription_model));
     let lang = mojiroku_core::lang::Lang::from_code(&job.params.lang);
     let progress = job_progress_callback(app.clone(), job.id.clone(), id.clone(), job.kind.clone());
@@ -258,6 +259,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
         let options = mojiroku_core::TranscriptionOptions {
             language: stt_lang.as_deref(),
             model,
+            terms: &terms,
             ..Default::default()
         };
         match plan {
