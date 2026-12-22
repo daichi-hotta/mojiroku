@@ -78,7 +78,7 @@ Recording (=Session, ルート)
   │    └─ Segment[]  { start, end, text, speaker_id }   ← 話者分離対応の中核
   ├─ Speaker[]       { id, label, display_name }
   ├─ Summary (=Minutes)  { template_id, content, action_items[] }
-  │    └─ ActionItem[]   { text, assignee?, due? }
+  │    └─ ActionItem[]   { text, assignee?, due?, done }
   └─ Job             { id, recording_id, stage, status, progress }
 
 SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
@@ -86,6 +86,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 - `Segment.speaker_id` を Phase 1 から持たせることで、Phase 2 の話者分離導入時に**スキーマの retrofit が不要**。
 - Phase 1 では `speaker_id` を単一話者/未割当で埋め、Phase 2 で実値を付与する。
+- `ActionItem.done` は `action_items.done_at`（スキーマ v12、済みにした日時。NULL = 未済。Issue #337）から読む。詳細ビューに出る版（そのテンプレートの最新版）のやることだけを `set_action_item_done` で済みにする / 戻す。位置のやることの本文が違えば `error.action_item.changed` で何も変えない。済みにしても要約は「古い」にしない。議事録を作り直すと、1 つ前の版で済みだったやることと本文が完全に同じものは同じ `done_at` で済みから始まる。「元に戻す」は前の版をその版の状態のまま戻す。
 
 ## 6. 処理パイプライン
 

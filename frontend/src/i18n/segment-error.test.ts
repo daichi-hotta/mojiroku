@@ -10,6 +10,7 @@ describe("発言単位の話者訂正のエラーが翻訳される（Issue #19�
     "error.segment.not_found",
     "error.segment.empty_text",
     "error.segment.busy",
+    "error.action_item.changed",
   ];
 
   it("ja: キーが辞書の文言に置き換わる", () => {

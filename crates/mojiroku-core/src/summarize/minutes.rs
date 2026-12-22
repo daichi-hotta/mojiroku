@@ -174,6 +174,7 @@ pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
             text,
             assignee,
             due,
+            done: false,
         });
     }
     items
@@ -190,6 +191,7 @@ mod tests {
             text: text.into(),
             assignee: assignee.map(Into::into),
             due: due.map(Into::into),
+            done: false,
         }
     }
 

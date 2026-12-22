@@ -90,6 +90,9 @@ pub struct ActionItem {
     pub text: String,
     pub assignee: Option<String>,
     pub due: Option<String>,
+    /// Ticked in the detail view (`action_items.done_at` is set, Issue #337).
+    #[serde(default)]
+    pub done: bool,
 }
 
 /// 要約テンプレート

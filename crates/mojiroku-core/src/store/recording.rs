@@ -32,6 +32,9 @@ fn insert_summary(
     summary: &Summary,
     stale: bool,
 ) -> Result<i64> {
+    // A to-do with exactly the text of a finished one in the version before starts as done,
+    // with the same done_at (Issue #337).
+    let previous = newest_summary_id(tx, recording_id, &summary.template_id)?;
     // created_at は DDL の DEFAULT (datetime('now')) に任せる。
     tx.execute(
         "INSERT INTO summaries (recording_id, template_id, content, stale)
@@ -40,8 +43,9 @@ fn insert_summary(
     )?;
     let summary_id = tx.last_insert_rowid();
     let mut stmt = tx.prepare(
-        "INSERT INTO action_items (summary_id, idx, text, assignee, due)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO action_items (summary_id, idx, text, assignee, due, done_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, (SELECT done_at FROM action_items
+           WHERE summary_id = ?6 AND text = ?3 AND done_at IS NOT NULL LIMIT 1))",
     )?;
     for (i, item) in summary.action_items.iter().enumerate() {
         stmt.execute(params![
@@ -49,10 +53,51 @@ fn insert_summary(
             i as i64,
             item.text,
             item.assignee,
-            item.due
+            item.due,
+            previous
         ])?;
     }
     Ok(summary_id)
+}
+
+/// The newest saved version of one template, which the detail view shows.
+fn newest_summary_id(
+    conn: &Connection,
+    recording_id: &str,
+    template_id: &str,
+) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM summaries WHERE recording_id = ?1 AND template_id = ?2
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+            params![recording_id, template_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// One summary's to-dos in order. `done_at` is v12; a reader of an older DB sees none done.
+fn read_action_items(conn: &Connection, summary_id: i64) -> Result<Vec<ActionItem>> {
+    let done = if column_exists(conn, "action_items", "done_at")? {
+        "done_at IS NOT NULL"
+    } else {
+        "0"
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT text, assignee, due, {done} FROM action_items
+         WHERE summary_id = ?1 ORDER BY idx ASC"
+    ))?;
+    let items = stmt
+        .query_map(params![summary_id], |r| {
+            Ok(ActionItem {
+                text: r.get(0)?,
+                assignee: r.get(1)?,
+                due: r.get(2)?,
+                done: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(items)
 }
 
 /// speakers 行を丸ごと差し替える（既存を DELETE → INSERT）。空なら削除のみ。
@@ -760,22 +805,7 @@ impl SqliteStore {
             params![newest.0],
         )?;
         tx.execute("DELETE FROM summaries WHERE id = ?1", params![newest.0])?;
-        let action_items = {
-            let mut stmt = tx.prepare(
-                "SELECT text, assignee, due FROM action_items
-                 WHERE summary_id = ?1 ORDER BY idx ASC",
-            )?;
-            let items = stmt
-                .query_map(params![previous.0], |r| {
-                    Ok(ActionItem {
-                        text: r.get(0)?,
-                        assignee: r.get(1)?,
-                        due: r.get(2)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            items
-        };
+        let action_items = read_action_items(&tx, previous.0)?;
         tx.commit()?;
         Ok(Some(Summary {
             template_id: template_id.to_owned(),
@@ -783,6 +813,42 @@ impl SqliteStore {
             action_items,
             stale: previous.2,
         }))
+    }
+
+    /// Tick or untick the to-do at `index` of the newest version of one template, which the
+    /// detail view shows (Issue #337). `text` is the to-do the user saw: when the saved one at
+    /// that position differs or is missing (the minutes were made again), nothing changes and
+    /// the error is `error.action_item.changed`. Does not mark the summary out of date.
+    pub fn set_action_item_done(
+        &self,
+        recording_id: &str,
+        template_id: &str,
+        index: usize,
+        text: &str,
+        done: bool,
+    ) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let changed = || CoreError::Db("error.action_item.changed".to_string());
+        let summary_id = newest_summary_id(&tx, recording_id, template_id)?.ok_or_else(changed)?;
+        let saved: Option<String> = tx
+            .query_row(
+                "SELECT text FROM action_items WHERE summary_id = ?1 AND idx = ?2",
+                params![summary_id, index as i64],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if saved.as_deref() != Some(text) {
+            return Err(changed());
+        }
+        tx.execute(
+            "UPDATE action_items
+             SET done_at = CASE WHEN ?3 THEN COALESCE(done_at, datetime('now')) END
+             WHERE summary_id = ?1 AND idx = ?2",
+            params![summary_id, index as i64, done],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Store the mic-vs-system start offset of a meeting recording (Issue #65). Positive
@@ -932,19 +998,7 @@ impl SqliteStore {
         // template_id は内容を最新で置換（初出位置は保持）— フロント DetailView のメモリ内 dedup と一致させる。
         let mut summaries: Vec<Summary> = Vec::with_capacity(sum_rows.len());
         for (sid, template_id, content, stale) in sum_rows {
-            let mut stmt = conn.prepare(
-                "SELECT text, assignee, due FROM action_items
-                 WHERE summary_id = ?1 ORDER BY idx ASC",
-            )?;
-            let action_items = stmt
-                .query_map(params![sid], |r| {
-                    Ok(ActionItem {
-                        text: r.get(0)?,
-                        assignee: r.get(1)?,
-                        due: r.get(2)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let action_items = read_action_items(&conn, sid)?;
             let summary = Summary {
                 template_id,
                 content,
