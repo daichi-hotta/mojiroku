@@ -8,6 +8,7 @@
 mod audio;
 mod commands;
 mod jobs;
+mod line_translation;
 mod live_stt;
 mod live_translation;
 mod meeting_language;

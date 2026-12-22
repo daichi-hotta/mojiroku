@@ -707,6 +707,7 @@ const en: Dict = {
   errors: {
     "error.mic.busy": "Already recording",
     "error.meeting.not_running": "No meeting is being recorded",
+    "error.translation.failed": "The translation failed. Please try again",
     "error.mic.no_input_device": "No microphone (input device) found",
     "error.mic.input_config": "Couldn't read the microphone input configuration",
     "error.recording.empty": "The recording is empty",

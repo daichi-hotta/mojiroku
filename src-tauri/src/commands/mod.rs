@@ -17,6 +17,7 @@ pub mod transcription;
 
 use crate::secrets;
 use mojiroku_core::store::SqliteStore;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// 進捗イベントのペイロード（`transcribe://progress` と `summarize://progress`）。
@@ -104,7 +105,34 @@ pub(crate) async fn acquire_heavy_job_for(
     if heavy_job_busy() {
         emit_progress_for(app, event, recording_id, "queued", 0, None);
     }
-    HEAVY_ML_JOB
+    acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await
+}
+
+/// `acquire_heavy_job_for` で permit を待っている呼び出し元の数（セマフォは待ち手を見せない）。
+static HEAVY_JOB_WAITERS: AtomicUsize = AtomicUsize::new(0);
+
+/// `acquire_heavy_job_for` の呼び出し元が permit を待っているか（ジョブキュー自身の
+/// `acquire_heavy_job_permit` は数えない）。
+// 文字起こしのバックグラウンド翻訳ジョブ（#40）がこの待ち手に譲る。ジョブは別 Issue で足す。
+#[allow(dead_code)]
+pub(crate) fn heavy_job_waits() -> bool {
+    HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
+}
+
+/// 待ち始めから permit を得るか future が drop されるまで `waiters` に数える。
+async fn acquire_counted(
+    semaphore: &'static tokio::sync::Semaphore,
+    waiters: &AtomicUsize,
+) -> tokio::sync::SemaphorePermit<'static> {
+    struct Waiting<'a>(&'a AtomicUsize);
+    impl Drop for Waiting<'_> {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    waiters.fetch_add(1, Ordering::SeqCst);
+    let _waiting = Waiting(waiters);
+    semaphore
         .acquire()
         .await
         .expect("HEAVY_ML_JOB semaphore は close しない")
@@ -474,6 +502,27 @@ mod tests {
                 committed: true,
             }],
         )
+    }
+
+    /// 待ち手は待ち始めから、permit を得るか future が drop されるまで数える（Issue #372）。
+    /// 実セマフォは他のテストと共有なので、同じ仕組みを別のセマフォで確かめる。
+    #[tokio::test]
+    async fn waiters_are_counted_until_permit_or_drop() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let waiters = AtomicUsize::new(0);
+        let held = SEMAPHORE.try_acquire().unwrap();
+        let short = std::time::Duration::from_millis(20);
+        let mut first = Box::pin(acquire_counted(&SEMAPHORE, &waiters));
+        assert!(tokio::time::timeout(short, &mut first).await.is_err());
+        let mut second = Box::pin(acquire_counted(&SEMAPHORE, &waiters));
+        assert!(tokio::time::timeout(short, &mut second).await.is_err());
+        assert_eq!(waiters.load(Ordering::SeqCst), 2);
+        drop(second);
+        assert_eq!(waiters.load(Ordering::SeqCst), 1);
+        drop(held);
+        let permit = first.await;
+        assert_eq!(waiters.load(Ordering::SeqCst), 0);
+        drop(permit);
     }
 
     /// 「音声だけ保存」の会議（Issue #224）: 行・開始オフセット・ライブ履歴は残し、ジョブは積まない。
