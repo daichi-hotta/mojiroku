@@ -1742,6 +1742,57 @@ mod tests {
     }
 
     #[test]
+    fn update_segment_text_flattens_unicode_line_breaks() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        assert!(s
+            .update_segment_text("r1", 1, "a\u{b}b\u{c}c\u{85}d\u{2028}e\u{2029}f")
+            .unwrap());
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "a b c d e f");
+    }
+
+    #[test]
+    fn update_segment_text_refuses_while_a_job_is_active() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        let p = JobParams {
+            diarize: true,
+            stt_lang: Some("ja".into()),
+            transcription_model: String::new(),
+            auto_name: false,
+            lang: "ja".into(),
+        };
+        let busy = |e: crate::error::CoreError| matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.busy");
+
+        // 待機中のジョブがあれば拒否し、何も変えない。
+        s.enqueue_job("j1", "r1", "diarize", &p).unwrap();
+        assert!(busy(
+            s.update_segment_text("r1", 1, "新しい本文").unwrap_err()
+        ));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "はい");
+        assert!(!d.summaries[0].stale);
+        assert_eq!(fts_row(&s, "r1").1, "おはよう\nはい\n了解");
+
+        // 実行中も同じ。
+        s.set_job_running("j1").unwrap();
+        assert!(busy(
+            s.update_segment_text("r1", 1, "新しい本文").unwrap_err()
+        ));
+
+        // 終わったジョブと title ジョブは数えない。
+        s.set_job_done("j1").unwrap();
+        s.enqueue_job("j2", "r1", TITLE_JOB_KIND, &p).unwrap();
+        assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "新しい本文");
+    }
+
+    #[test]
     fn replace_speaker_assignments_carries_names_and_marks_stale() {
         let s = SqliteStore::open_in_memory().unwrap();
         // 初回: 話者 S1/S2 付きで保存 + 声紋 + 要約 + S1 を改名。

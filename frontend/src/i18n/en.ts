@@ -725,6 +725,8 @@ const en: Dict = {
     "error.speaker.unknown_for_recording": "That speaker does not exist in this recording",
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
     "error.segment.self_speaker": "Your own lines in a meeting stay with you",
+    "error.segment.empty_text": "The line is empty",
+    "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",
     "error.mcp.claude_not_installed": "Claude Desktop was not found",

@@ -321,9 +321,14 @@ impl SqliteStore {
 
     /// 発言 1 件の本文を書き換える（文字起こしの手動訂正・Issue #294）。
     ///
-    /// 前後の空白は落とし、本文中の改行は空白 1 つにする（1 発言 = 1 行のまま、検索・書き出し・
-    /// 要約プロンプトに渡るように）。空になる本文は `error.segment.empty_text`、存在しない発言は
-    /// `error.segment.not_found` で拒否し、どちらも何も変えない。
+    /// 前後の空白は落とし、本文中の改行（CR・LF・垂直タブ・改ページ・U+0085・U+2028・U+2029）は
+    /// 空白 1 つにする（1 発言 = 1 行のまま、検索・書き出し・要約プロンプトに渡るように）。
+    /// 空になる本文は `error.segment.empty_text`、存在しない発言は `error.segment.not_found` で
+    /// 拒否し、どちらも何も変えない。
+    ///
+    /// 録音に pending/running のジョブ（title は除く）があれば `error.segment.busy` で拒否する。
+    /// ジョブは開始時に本文を読むので、途中の訂正は話者の再分離で古い本文に戻るか、古い本文から
+    /// 作った要約が stale でないまま保存される。判定は同じトランザクションの中で `active_job_row`。
     ///
     /// 同じトランザクションで `rec_fts` の本文を作り直し、既存要約を stale にする。時刻・話者・
     /// 他の発言・`rec_fts` のタイトルは触らない。
@@ -331,7 +336,12 @@ impl SqliteStore {
     /// **戻り値は「実際に変えたか」。** 整えた本文が保存済みと同じなら `false` を返して何もしない。
     pub fn update_segment_text(&self, recording_id: &str, idx: u32, text: &str) -> Result<bool> {
         let text = text
-            .split(['\r', '\n'])
+            .split(|c: char| {
+                matches!(
+                    c,
+                    '\r' | '\n' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+                )
+            })
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .collect::<Vec<_>>()
@@ -345,6 +355,11 @@ impl SqliteStore {
         let mut conn = self.conn();
         // 早期 return では tx の drop でロールバックされる（set_segment_speaker と同じ）。
         let tx = conn.transaction()?;
+        if super::job::active_job_row(&tx, recording_id)?.is_some() {
+            return Err(crate::error::CoreError::Db(
+                "error.segment.busy".to_string(),
+            ));
+        }
         let current: String = tx
             .query_row(
                 "SELECT text FROM segments WHERE recording_id = ?1 AND idx = ?2",
