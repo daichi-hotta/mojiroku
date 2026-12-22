@@ -2,6 +2,8 @@
 
 - Date: 2026-12-19
 - Status: Accepted
+- Amended by: [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md)
+  (a meeting whose language was switched)
 - Related: [#195](https://github.com/daichi-hotta/mojiroku/issues/195), [#75](https://github.com/daichi-hotta/mojiroku/issues/75),
   ADR-0036 (mixed mode), ADR-0039 (detection limited to Japanese and English)
 
