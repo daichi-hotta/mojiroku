@@ -40,6 +40,8 @@ puts the start time in front of every line. Today it is only text.
 - Without minutes there are no chapters.
 - The chapters are only as good as the minutes. Nobody has checked the topics and their times on
   real meetings yet, and #39 stays open for that.
-- The sidecar gives the model at most 32,768 tokens. From a longer transcript it takes the first 60%
-  and the last 40% of what fits, and the topics in between are missing. The user is not told. This
-  was so before for the minutes, and needs its own change.
+- The summary model reads at most 32,768 tokens, which is roughly 80 to 100 minutes of speech
+  (estimated from sample transcripts, not measured on a meeting). From a longer transcript it gets
+  the first 60% and the last 40% of what fits, and the topics in between are missing. A note at the
+  top of the minutes names the part that is left out
+  ([#395](https://github.com/daichi-hotta/mojiroku/issues/395)). Covering all of it is a later step.
