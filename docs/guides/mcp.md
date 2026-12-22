@@ -91,6 +91,7 @@ claude.ai からは、まだ一般の利用者は使えません。mojiroku の�
 mojiroku が運用する中継を用意する計画です（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)）。
 いま `mojiroku-mcp --http` と `workers/mcp-gateway/` は、開発者 1 人向けの構成です
 （設計は [ADR-0025](../decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)）。
+`mojiroku-mcp --relay` は、この中継を開発者 1 人で試すためのものです。
 
 ## 注意
 

@@ -1,0 +1,465 @@
+//! Relay mode: the Mac dials out to the mojiroku gateway and answers claude.ai's requests over that
+//! one WebSocket (ADR-0053 part 2, Issue #265).
+//!
+//! The connection leaves on port 443 and nothing listens on this Mac, so it works on networks that
+//! block Cloudflare Tunnel's port 7844. The gateway side is `workers/mcp-gateway/src/device-relay.ts`,
+//! and the messages are defined in `relay-protocol.ts` next to it. Both ends must change together.
+//!
+//! Requests and answers carry meeting content. Never log a body here, at any level.
+
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
+
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, HeaderName, HeaderValue, Request, StatusCode, Uri},
+    Router,
+};
+use futures_util::{stream::SplitSink, SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+    sync::mpsc,
+    task::JoinSet,
+    time::{interval_at, timeout, Instant, MissedTickBehavior},
+};
+use tokio_tungstenite::{
+    client_async_tls,
+    tungstenite::{client::IntoClientRequest, Error as WsError, Message},
+    MaybeTlsStream, WebSocketStream,
+};
+use tower::ServiceExt;
+
+const PROTOCOL_VERSION: &str = "1";
+/// The gateway sends this close code when the same device ID connects from somewhere else.
+const CLOSE_REPLACED: u16 = 4000;
+/// The gateway answers this text without waking up. It treats 90 s without one as a dead Mac.
+const PING: &str = "ping";
+const PING_EVERY: Duration = Duration::from_secs(30);
+/// How long one address may take, so that an address family that leads nowhere (some networks
+/// advertise IPv6 and drop it) does not use up the whole `CONNECT_TIMEOUT`.
+const ADDRESS_TIMEOUT: Duration = Duration::from_secs(4);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Nothing is read or pinged during a send, so it must end before the gateway's 90 s are over.
+const SEND_TIMEOUT: Duration = Duration::from_secs(45);
+/// Cloudflare takes messages of up to 32 MiB. JSON escaping can grow a body, so leave room.
+const MAX_BODY_BYTES: usize = 15 * 1024 * 1024;
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+pub struct RelayConfig {
+    /// `wss://…/relay/connect`.
+    pub url: Uri,
+    pub device_id: String,
+    secret: String,
+    pub exe_path: PathBuf,
+}
+
+impl RelayConfig {
+    /// The secret comes from the environment, like `MOJIROKU_MCP_TOKEN`, because arguments show in `ps`.
+    pub fn new(url: &str, device_id: String, exe_path: PathBuf) -> Result<Self, String> {
+        let secret = std::env::var("MOJIROKU_RELAY_SECRET").unwrap_or_default();
+        if secret.len() < 32 {
+            return Err(
+                "--relay requires env MOJIROKU_RELAY_SECRET (>= 32 chars, e.g. `openssl rand -hex 32`)"
+                    .into(),
+            );
+        }
+        Ok(Self {
+            url: parse_url(url)?,
+            device_id,
+            secret,
+            exe_path,
+        })
+    }
+}
+
+/// Only TLS, except to this computer (tests and `wrangler dev`).
+fn parse_url(url: &str) -> Result<Uri, String> {
+    let uri: Uri = url
+        .parse()
+        .map_err(|e| format!("invalid --relay URL: {e}"))?;
+    let local = matches!(uri.host(), Some("127.0.0.1" | "localhost"));
+    match uri.scheme_str() {
+        Some("wss") => Ok(uri),
+        Some("ws") if local => Ok(uri),
+        _ => Err("--relay must be a wss:// URL".into()),
+    }
+}
+
+#[derive(Deserialize)]
+struct RelayRequest {
+    id: String,
+    method: String,
+    path: String,
+    headers: BTreeMap<String, String>,
+    body: String,
+}
+
+#[derive(Serialize)]
+struct RelayResponse {
+    r#type: &'static str,
+    id: String,
+    status: u16,
+    headers: BTreeMap<String, String>,
+    body: String,
+}
+
+impl RelayResponse {
+    fn empty(id: String, status: StatusCode) -> Self {
+        Self {
+            r#type: "response",
+            id,
+            status: status.as_u16(),
+            headers: BTreeMap::new(),
+            body: String::new(),
+        }
+    }
+}
+
+/// Stays connected for as long as the process runs. `router` serves `/mcp`.
+pub async fn run(router: Router, config: RelayConfig) -> std::convert::Infallible {
+    // An error means another provider is already installed, which is just as good.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut backoff = Backoff::default();
+    let mut last_error = String::new();
+    loop {
+        match connect(&config).await {
+            Ok(socket) => {
+                last_error.clear();
+                tracing::info!("connected to the relay as {}", config.device_id);
+                let connected = Instant::now();
+                let end = serve(socket, &router).await;
+                tracing::info!("the relay connection ended: {end}");
+                if connected.elapsed() >= Backoff::MAX {
+                    backoff = Backoff::default();
+                }
+                if matches!(end, End::Replaced) {
+                    // Do not fight the other connection for the same device ID.
+                    tokio::time::sleep(Backoff::MAX).await;
+                }
+            }
+            // An offline Mac retries every minute, so log a reason only when it changes.
+            Err(e) if e != last_error => {
+                tracing::warn!("cannot connect to the relay: {e}; retrying");
+                last_error = e;
+            }
+            Err(_) => {}
+        }
+        tokio::time::sleep(backoff.next()).await;
+    }
+}
+
+async fn connect(config: &RelayConfig) -> Result<Socket, String> {
+    let mut request = config
+        .url
+        .clone()
+        .into_client_request()
+        .map_err(|e| e.to_string())?;
+    let headers = request.headers_mut();
+    let value = |s: &str| HeaderValue::from_str(s).map_err(|e| e.to_string());
+    let mut bearer = value(&format!("Bearer {}", config.secret))?;
+    bearer.set_sensitive(true);
+    headers.insert(header::AUTHORIZATION, bearer);
+    headers.insert("mojiroku-device", value(&config.device_id)?);
+    headers.insert(
+        "mojiroku-relay-version",
+        HeaderValue::from_static(PROTOCOL_VERSION),
+    );
+    let handshake = async {
+        let stream = open_tcp(&config.url).await?;
+        client_async_tls(request, stream).await
+    };
+    match timeout(CONNECT_TIMEOUT, handshake).await {
+        Err(_) => Err("timed out".into()),
+        Ok(Ok((socket, _))) => Ok(socket),
+        Ok(Err(WsError::Http(response))) => Err(match response.status() {
+            StatusCode::UNAUTHORIZED => {
+                "the relay does not know this device ID and secret (HTTP 401)".into()
+            }
+            status => format!("the relay answered HTTP {status}"),
+        }),
+        Ok(Err(e)) => Err(e.to_string()),
+    }
+}
+
+/// Tries the relay's addresses in the order the system prefers.
+async fn open_tcp(url: &Uri) -> std::io::Result<TcpStream> {
+    let host = url.host().unwrap_or_default();
+    let tls = url.scheme_str() == Some("wss");
+    let port = url.port_u16().unwrap_or(if tls { 443 } else { 80 });
+    let mut last = std::io::Error::from(std::io::ErrorKind::NotFound);
+    for address in tokio::net::lookup_host((host, port)).await? {
+        match timeout(ADDRESS_TIMEOUT, TcpStream::connect(address)).await {
+            Ok(Ok(stream)) => return Ok(stream),
+            Ok(Err(e)) => last = e,
+            Err(_) => last = std::io::ErrorKind::TimedOut.into(),
+        }
+    }
+    Err(last)
+}
+
+/// Why a connection ended.
+#[derive(Debug, PartialEq, Eq)]
+enum End {
+    Replaced,
+    Closed,
+    NoPong,
+    Stalled,
+    Error(String),
+}
+
+impl std::fmt::Display for End {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            End::Replaced => write!(f, "another process connected with the same device ID"),
+            End::Closed => write!(f, "closed by the relay"),
+            End::NoPong => write!(f, "no answer to a ping (sleep or a network change)"),
+            End::Stalled => write!(f, "an answer could not be sent (sleep or a network change)"),
+            End::Error(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// Answers requests until the connection ends. Requests still running then are cancelled.
+async fn serve<S>(socket: WebSocketStream<S>, router: &Router) -> End
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (mut sink, mut stream) = socket.split();
+    let (answers, mut outbox) = mpsc::channel::<String>(16);
+    let mut running = JoinSet::new();
+    let mut ping = interval_at(Instant::now() + PING_EVERY, PING_EVERY);
+    // A long send delays the next ping. Do not fire the missed ones in a burst after it.
+    ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut waiting_for_pong = false;
+    loop {
+        tokio::select! {
+            // Read first: a pong that came in during a long send counts before the next tick.
+            biased;
+            message = stream.next() => match message {
+                None => return End::Closed,
+                Some(Err(e)) => return End::Error(e.to_string()),
+                Some(Ok(Message::Close(frame))) => {
+                    // Reading once more lets tungstenite send the closing handshake.
+                    let _ = timeout(Duration::from_secs(1), stream.next()).await;
+                    return match frame {
+                        Some(f) if u16::from(f.code) == CLOSE_REPLACED => End::Replaced,
+                        _ => End::Closed,
+                    };
+                }
+                Some(Ok(message)) => {
+                    // Any traffic shows that the connection is alive.
+                    waiting_for_pong = false;
+                    let Message::Text(text) = message else { continue };
+                    // "pong" and anything else that is not a request falls out here.
+                    let Ok(request) = serde_json::from_str::<RelayRequest>(&text) else { continue };
+                    let (router, answers) = (router.clone(), answers.clone());
+                    running.spawn(async move {
+                        let response = answer(router, request).await;
+                        if let Ok(json) = serde_json::to_string(&response) {
+                            let _ = answers.send(json).await;
+                        }
+                    });
+                }
+            },
+            _ = ping.tick() => {
+                if waiting_for_pong {
+                    return End::NoPong;
+                }
+                if let Err(end) = send(&mut sink, PING.into()).await {
+                    return end;
+                }
+                waiting_for_pong = true;
+            }
+            Some(json) = outbox.recv() => {
+                if let Err(end) = send(&mut sink, json).await {
+                    return end;
+                }
+            }
+            Some(_) = running.join_next() => {}
+        }
+    }
+}
+
+async fn send<S>(sink: &mut SplitSink<WebSocketStream<S>, Message>, text: String) -> Result<(), End>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    match timeout(SEND_TIMEOUT, sink.send(Message::text(text))).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(End::Error(e.to_string())),
+        Err(_) => Err(End::Stalled),
+    }
+}
+
+/// Runs one request through the same router that `--http` serves.
+async fn answer(router: Router, request: RelayRequest) -> RelayResponse {
+    let id = request.id;
+    let mut builder = Request::builder()
+        .method(request.method.as_str())
+        .uri(request.path)
+        // rmcp checks the Host against DNS rebinding. There is no DNS here.
+        .header(header::HOST, "localhost");
+    for (name, value) in &request.headers {
+        builder = builder.header(name, value);
+    }
+    let Ok(request) = builder.body(Body::from(request.body)) else {
+        return RelayResponse::empty(id, StatusCode::BAD_REQUEST);
+    };
+    let Ok(response) = router.oneshot(request).await;
+    let status = response.status();
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(name, value): (&HeaderName, &HeaderValue)| {
+            Some((name.to_string(), value.to_str().ok()?.to_owned()))
+        })
+        .collect();
+    let body = to_bytes(response.into_body(), MAX_BODY_BYTES)
+        .await
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes.to_vec()).ok());
+    match body {
+        Some(body) => RelayResponse {
+            status: status.as_u16(),
+            headers,
+            body,
+            ..RelayResponse::empty(id, status)
+        },
+        None => RelayResponse::empty(id, StatusCode::PAYLOAD_TOO_LARGE),
+    }
+}
+
+/// 1 s, 2 s, 4 s … up to a minute, each spread by up to a quarter so that many Macs do not return at
+/// the same moment after the relay restarts.
+#[derive(Default)]
+struct Backoff {
+    failures: u32,
+}
+
+impl Backoff {
+    const MAX: Duration = Duration::from_secs(60);
+
+    fn next(&mut self) -> Duration {
+        let base = Duration::from_secs(1 << self.failures.min(6)).min(Self::MAX);
+        self.failures += 1;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        base + base.mul_f64(0.25 * f64::from(nanos) / 1e9)
+    }
+}
+
+/// The `/mcp` router for the relay. Every request gets one JSON answer, with no session and no open
+/// stream, because the tools never send anything on their own.
+pub fn router<S, F>(factory: F) -> Router
+where
+    S: rmcp::ServerHandler + Send + 'static,
+    F: Fn() -> Result<S, std::io::Error> + Send + Sync + 'static,
+{
+    use rmcp::transport::streamable_http_server::{
+        session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
+    };
+    let mut config = StreamableHttpServerConfig::default().with_json_response(true);
+    config.legacy_session_mode = false;
+    Router::new().nest_service(
+        "/mcp",
+        StreamableHttpService::new(factory, Arc::new(LocalSessionManager::default()), config),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_tls_urls_or_this_computer_are_accepted() {
+        for ok in [
+            "wss://relay.example.com/relay/connect",
+            "ws://127.0.0.1:8787/relay/connect",
+            "ws://localhost:8787/relay/connect",
+        ] {
+            assert!(parse_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "ws://relay.example.com/relay/connect",
+            "https://relay.example.com/relay/connect",
+            "ws://localhost.example.com/",
+            "relay.example.com",
+        ] {
+            assert!(parse_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// A connected pair: the Mac's side, and the relay's side for the test to play.
+    async fn pair() -> (
+        WebSocketStream<tokio::io::DuplexStream>,
+        WebSocketStream<tokio::io::DuplexStream>,
+    ) {
+        use tokio_tungstenite::tungstenite::protocol::Role;
+        let (mac, relay) = tokio::io::duplex(64 * 1024);
+        (
+            WebSocketStream::from_raw_socket(mac, Role::Client, None).await,
+            WebSocketStream::from_raw_socket(relay, Role::Server, None).await,
+        )
+    }
+
+    /// Answers with more than the pair above can buffer.
+    fn large_answers() -> Router {
+        Router::new().route(
+            "/mcp",
+            axum::routing::post(|| async { "x".repeat(1 << 20) }),
+        )
+    }
+
+    fn request() -> Message {
+        Message::text(
+            r#"{"type":"request","id":"1","method":"POST","path":"/mcp","headers":{},"body":""}"#,
+        )
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_nobody_takes_ends_the_connection() {
+        let (mac, mut relay) = pair().await;
+        relay.send(request()).await.unwrap();
+        // The relay stays open and reads nothing, like a network that went away.
+        let end = serve(mac, &large_answers()).await;
+        assert_eq!(end, End::Stalled);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_answer_does_not_look_like_a_dead_connection() {
+        let (mac, mut relay) = pair().await;
+        let relay_side = async {
+            // The first ping, answered. The next request's answer then takes 40 s to get through.
+            assert_eq!(relay.next().await.unwrap().unwrap(), Message::text(PING));
+            relay.send(request()).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            relay.send(Message::text("pong")).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(40)).await;
+            let answer = relay.next().await.unwrap().unwrap();
+            assert!(answer.len() > 1 << 20);
+            assert_eq!(relay.next().await.unwrap().unwrap(), Message::text(PING));
+            relay.close(None).await.unwrap();
+            while relay.next().await.is_some() {}
+        };
+        let router = large_answers();
+        let (end, ()) = tokio::join!(serve(mac, &router), relay_side);
+        assert_eq!(end, End::Closed);
+    }
+
+    #[test]
+    fn backoff_grows_to_a_minute_and_stays_there() {
+        let mut backoff = Backoff::default();
+        let waits: Vec<Duration> = (0..40).map(|_| backoff.next()).collect();
+        assert!(waits[0] < Duration::from_secs(2));
+        for (i, wait) in waits.iter().enumerate() {
+            let base = Duration::from_secs(1 << i.min(6)).min(Backoff::MAX);
+            assert!(
+                *wait >= base && *wait <= base.mul_f64(1.25),
+                "{i}: {wait:?}"
+            );
+        }
+    }
+}

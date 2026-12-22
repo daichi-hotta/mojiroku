@@ -17,7 +17,10 @@ export type OriginFailure =
   | 'origin_auth'
   | 'origin_forbidden'
   | 'access_redirect'
-  | 'network';
+  | 'network'
+  | 'mac_offline'
+  | 'relay_error'
+  | 'too_large';
 
 /** 原因ごとの説明。読むのは MCP クライアント（LLM）なので英語にする（ツール説明と同じ）。 */
 export const FAILURE_MESSAGES: Record<OriginFailure, string> = {
@@ -43,6 +46,15 @@ export const FAILURE_MESSAGES: Record<OriginFailure, string> = {
     'Cloudflare Access sent the gateway to a sign-in page, so its service token was not accepted. ' +
     'Check CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET on the gateway and the Access policy.',
   network: 'The gateway could not connect to the origin because of a network error. Try again shortly.',
+  mac_offline:
+    "mojiroku cannot reach the user's Mac: the Mac is not connected to the mojiroku relay. It may be " +
+    'asleep or offline, or mojiroku-mcp may not be running on it. Wake the Mac, check its internet ' +
+    'connection, then try again in a minute.',
+  relay_error:
+    'The mojiroku relay failed before it got an answer. The Mac itself may be fine. Try again shortly.',
+  too_large:
+    "The answer from the user's Mac is too large to send. Ask for less at once, for example a meeting " +
+    'without its full transcript.',
 };
 
 /**
