@@ -590,10 +590,10 @@ fn mixed_language_windows(ranges: &[(usize, usize)], total: usize) -> Vec<(usize
     windows
 }
 
-/// Windows with one language each (Issue #355). Each cut moves back to the middle of the
-/// last pause before the switch, by at most 10 s; inside a pause, without a pause in reach
-/// or without VAD ranges it stays at the switch. Empty windows are left out and neighbours
-/// with the same language become one.
+/// Windows with one language each (ADR-0061). Each cut moves back to the last pause of the 10 s
+/// before the switch, but never before the previous switch: to the middle of the part of the pause
+/// in there. Inside a pause, without one in reach or without VAD ranges it stays at the switch.
+/// Empty windows are left out and neighbours with the same language become one.
 fn switch_language_windows<'a>(
     ranges: &[(usize, usize)],
     total: usize,
@@ -610,13 +610,13 @@ fn switch_language_windows<'a>(
     let mut prev_at = 0;
     for (i, switch) in switches.iter().enumerate() {
         let at = usize::try_from(switch.at_ms.saturating_mul(16)).unwrap_or(usize::MAX);
+        // So the cuts never cross and no language between two switches disappears.
+        let earliest = prev_at.max(at.saturating_sub(10 * 16_000));
         let cut = match pauses.iter().rev().find(|p| p.0 <= at) {
             _ if i == 0 => 0,
             _ if at >= total => total,
-            // A pause that begins before the previous switch would let the cuts cross.
-            Some(&(start, _)) if start < prev_at => at,
             Some(&(_, end)) if at <= end => at,
-            Some(&(start, end)) if at - (start + end) / 2 <= 10 * 16_000 => (start + end) / 2,
+            Some(&(start, end)) if end > earliest => (start.max(earliest) + end) / 2,
             _ => at,
         };
         prev_at = at;
@@ -904,7 +904,10 @@ mod tests {
         let back = switch_windows(&speech, &[(0, "ja"), (22_500, "en"), (31_000, "ja")]);
         assert_eq!(back, "0-21000 ja, 21000-31000 en, 31000-40000 ja");
         let around = switch_windows(&speech, &[(0, "ja"), (21_500, "en"), (23_000, "ja")]);
-        assert_eq!(around, "0-21500 ja, 21500-23000 en, 23000-40000 ja");
+        assert_eq!(around, "0-21500 ja, 21500-21750 en, 21750-40000 ja");
+        // Of a long pause only the part in the 10 s before the switch counts.
+        let long = switch_windows(&[(30 * 16_000, 40 * 16_000)], &[(0, "ja"), (32_000, "en")]);
+        assert_eq!(long, "0-26000 ja, 26000-40000 en");
         // After the end of the audio nothing changes, even with a pause in reach.
         assert_eq!(
             switch_windows(&speech, &[(0, "ja"), (45_000, "en")]),
