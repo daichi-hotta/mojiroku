@@ -12,6 +12,7 @@ pub mod mcp;
 pub mod recording;
 pub mod settings;
 pub mod speaker;
+pub mod templates;
 pub mod transcription;
 
 use crate::secrets;

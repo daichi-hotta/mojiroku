@@ -154,6 +154,10 @@ pub fn run() {
             commands::mcp::claude_mcp_status,
             commands::mcp::connect_claude_desktop,
             commands::mcp::disconnect_claude_desktop,
+            commands::templates::list_summary_templates,
+            commands::templates::add_summary_template,
+            commands::templates::update_summary_template,
+            commands::templates::delete_summary_template,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
             scheduler::resolve_meeting_title
