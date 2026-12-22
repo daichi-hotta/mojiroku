@@ -1167,18 +1167,19 @@ mod tests {
     fn open_action_items_keep_the_template_order_of_the_detail_view() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
-        for (template, text) in [("minutes", "old"), ("todos", "B"), ("minutes", "A")] {
+        for (template, text) in [
+            ("custom-1", "old"),
+            ("custom-2", "D"),
+            ("action_items", "B"),
+            ("custom-1", "C"),
+            ("minutes", "A"),
+        ] {
             s.save_summary("r1", &summary(template, vec![todo(text)]))
                 .unwrap();
         }
-        let detail = s.get_recording_detail("r1").unwrap().unwrap();
-        let shown: Vec<_> = detail
-            .summaries
-            .iter()
-            .flat_map(|m| m.action_items.iter().map(|a| pair("r1", &a.text)))
-            .collect();
-        assert_eq!(shown, vec![pair("r1", "A"), pair("r1", "B")]);
-        assert_eq!(open_texts(&s), shown);
+        // The built-in templates first, then the others by their oldest version.
+        let texts: Vec<_> = open_texts(&s).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(texts, ["A", "B", "C", "D"]);
     }
 
     #[test]

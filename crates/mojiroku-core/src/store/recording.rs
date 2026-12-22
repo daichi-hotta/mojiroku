@@ -893,9 +893,9 @@ impl SqliteStore {
 
     /// The to-dos not ticked yet in every recording, from the newest version of each template
     /// only (older versions kept for "Undo" are left out), in one query (Issue #342). Newest
-    /// recording first, then in the order of the detail view, where a template keeps the place
-    /// of its oldest version (`f`). A reader of a DB older than v12 (no `done_at`) sees every
-    /// to-do as open.
+    /// recording first, then in the order that `DetailView.tsx` shows: the built-in templates
+    /// (`ORDER` there), then the others by their oldest version (`f`). A reader of a DB older
+    /// than v12 (no `done_at`) sees every to-do as open.
     pub fn list_open_action_items(&self) -> Result<Vec<OpenActionItem>> {
         let conn = self.conn();
         let open = if column_exists(&conn, "action_items", "done_at")? {
@@ -919,7 +919,10 @@ impl SqliteStore {
                  AND template_id = s.template_id
                ORDER BY created_at DESC, id DESC LIMIT 1
              )
-             ORDER BY r.created_at DESC, r.id DESC, f.created_at ASC, f.id ASC, a.idx ASC"
+             ORDER BY r.created_at DESC, r.id DESC,
+               CASE s.template_id WHEN 'summary' THEN 0 WHEN 'minutes' THEN 1
+                 WHEN 'action_items' THEN 2 ELSE 3 END,
+               f.created_at ASC, f.id ASC, a.idx ASC"
         ))?;
         let rows = stmt.query_map([], |r| {
             Ok(OpenActionItem {
