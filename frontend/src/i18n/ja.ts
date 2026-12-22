@@ -340,6 +340,7 @@ const ja = {
       created: (name: string) => `${name}を作成しました`,
       undo: "元に戻す",
       undone: (name: string) => `${name}を元に戻しました`,
+      notUndone: (name: string) => `${name}はこのあとまた作り直されたため、元に戻しませんでした`,
       minutesMore: "決まったこと・やること・話の流れも作れます。",
       minutesNone: "まだ議事録がありません。",
       minutesNeedsTranscript: "文字起こしが終わると、議事録を作れます。",

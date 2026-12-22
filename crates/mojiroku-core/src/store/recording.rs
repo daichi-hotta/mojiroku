@@ -551,8 +551,9 @@ impl SqliteStore {
         Ok(rows)
     }
 
-    /// 既存 recording に要約を後追加（同一 recording に複数テンプレ可）。
-    pub fn save_summary(&self, recording_id: &str, summary: &Summary) -> Result<()> {
+    /// 既存 recording に要約を後追加（同一 recording に複数テンプレ可）。挿入した行の id を返す
+    /// （「元に戻す」がどの版を消すかを指すため。Issue #287）。
+    pub fn save_summary(&self, recording_id: &str, summary: &Summary) -> Result<i64> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         // created_at は DDL の DEFAULT (datetime('now')) に任せる。
@@ -578,17 +579,20 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(summary_id)
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and
     /// return the version before it, which the detail view shows again. `None` (and no change)
     /// when there is no earlier version. Every redo inserts a row (`save_summary`), so the
     /// earlier versions are still in the table; `get_recording_detail` shows the newest.
+    /// `summary_id` is the row the redo saved (`save_summary`'s return value): when the newest
+    /// version is another row, a later redo has replaced it and nothing changes (Issue #287).
     pub fn restore_previous_summary(
         &self,
         recording_id: &str,
         template_id: &str,
+        summary_id: i64,
     ) -> Result<Option<Summary>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -608,6 +612,9 @@ impl SqliteStore {
         let [newest, previous] = rows.as_slice() else {
             return Ok(None);
         };
+        if newest.0 != summary_id {
+            return Ok(None);
+        }
         tx.execute(
             "DELETE FROM action_items WHERE summary_id = ?1",
             params![newest.0],

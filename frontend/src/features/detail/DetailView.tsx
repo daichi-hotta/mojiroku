@@ -340,7 +340,7 @@ export function DetailView({ id }: { id: string }) {
     follow(startSummary(id, templateId, run));
     const forId = id;
     run.then(
-      () => {
+      (saved) => {
         const message = replacing ? t.detail.page.redone(label) : t.detail.page.created(label);
         // 作り直しはしばらく「元に戻す」で前の版に戻せる（Issue #223）。
         // 別の画面にいるときは「開く」で戻れるようにする。
@@ -348,7 +348,7 @@ export function DetailView({ id }: { id: string }) {
           toast(
             message,
             "success",
-            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, label) } : undefined,
+            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
           );
         else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
       },
@@ -361,10 +361,14 @@ export function DetailView({ id }: { id: string }) {
 
   // 作り直しを元に戻す。いま開いている詳細画面（作り直しを始めた後に開き直した画面も）へ前の版を
   // 映す。開いていなければ、次に開いたときに DB から読み直される。
-  const undoRedo = async (forId: string, templateId: string, label: string) => {
+  // 消すのはこの通知の版（summaryId）だけ。後でまた作り直されていれば何も消さない（Issue #287）。
+  const undoRedo = async (forId: string, templateId: string, summaryId: number, label: string) => {
     try {
-      const previous = await restorePreviousSummary(forId, templateId);
-      if (!previous) return;
+      const previous = await restorePreviousSummary(forId, templateId, summaryId);
+      if (!previous) {
+        toast(t.detail.page.notUndone(label), "info");
+        return;
+      }
       summaryRestored(forId, previous);
       toast(t.detail.page.undone(label), "success");
     } catch (e) {

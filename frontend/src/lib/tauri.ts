@@ -92,7 +92,10 @@ export const summarize = (
   transcript: Transcript,
   recordingId: string,
   templateId: string,
-) => invoke<Summary>("summarize", { transcript, recordingId, templateId });
+) => invoke<SavedSummary>("summarize", { transcript, recordingId, templateId });
+
+/** `summarize` の結果。`summary_id` は保存した行で、「元に戻す」がこの版だけを消すのに使う（Issue #287）。 */
+export type SavedSummary = Summary & { summary_id: number };
 
 /** What `summarize` rejects with after `cancelSummarize` (Issue #223). Not an error to show. */
 export const SUMMARIZE_CANCELLED = "summarize.cancelled";
@@ -101,9 +104,10 @@ export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANC
 /** 実行中の議事録・要約の作成をやめる。保存しないので前の内容が残る。動いていなければ false。 */
 export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_summarize", { recordingId });
 
-/** 作り直しを元に戻す: 最新の版を消して 1 つ前の版を返す。前の版が無ければ null。 */
-export const restorePreviousSummary = (recordingId: string, templateId: string) =>
-  invoke<Summary | null>("restore_previous_summary", { recordingId, templateId });
+/** 作り直しを元に戻す: 最新の版を消して 1 つ前の版を返す。前の版が無いとき、または最新の版が
+ *  `summaryId` でない（後の作り直しで置き換わった）ときは何もせず null（Issue #287）。 */
+export const restorePreviousSummary = (recordingId: string, templateId: string, summaryId: number) =>
+  invoke<Summary | null>("restore_previous_summary", { recordingId, templateId, summaryId });
 
 /** 履歴一覧（created_at 降順）。 */
 export const listRecordings = () => invoke<Recording[]>("list_recordings");

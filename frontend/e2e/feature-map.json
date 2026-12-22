@@ -1151,6 +1151,32 @@
       ]
     },
     {
+      "id": "detail.undo-superseded-redo",
+      "screen": "detail",
+      "action": "Redo twice, then undo from the first toast: nothing is undone and the toast says so",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "role=button[name=\"Undo\"s] >> nth=0"
+        }
+      ],
+      "commands": [
+        "summarize",
+        "restore_previous_summary"
+      ],
+      "expect": [
+        "text=Summary was redone again since, so nothing was undone"
+      ],
+      "absent": [
+        "text=Summary restored"
+      ]
+    },
+    {
       "id": "detail.undo-redo-after-returning",
       "screen": "detail-held-summary",
       "action": "Leave during a redo, come back, then undo it: the reopened screen shows the earlier version",

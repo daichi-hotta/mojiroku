@@ -183,6 +183,14 @@ pub(crate) async fn transcribe_file(
     insert_recording_and_maybe_enqueue(&app, &store, &queue, &recording, diarize, record_only, None)
 }
 
+/// 保存した要約と、その行の id（「元に戻す」がこの版だけを消すため。Issue #287）。
+#[derive(serde::Serialize)]
+pub(crate) struct SavedSummary {
+    #[serde(flatten)]
+    summary: mojiroku_core::Summary,
+    summary_id: i64,
+}
+
 /// 文字起こし結果 → 要約/議事録（Phase 1b・ローカル既定）。
 /// ggml 衝突回避のため、ローカル要約は別バイナリ `mojiroku-llm`（sidecar）で実行する（ADR-0007）。
 /// 本体は LLM モデルを確保し、プロンプトを temp に書いて sidecar に渡し、stdout を受け取る。
@@ -197,7 +205,7 @@ pub(crate) async fn summarize(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
-) -> Result<mojiroku_core::Summary, String> {
+) -> Result<SavedSummary, String> {
     let ticket = cancels.0.begin(&recording_id);
     let sidecar_running = std::sync::atomic::AtomicBool::new(false);
     let stop = SidecarStop {
@@ -261,15 +269,17 @@ pub(crate) fn cancel_summarize(cancels: State<'_, SummarizeCancels>, recording_i
     cancels.0.cancel(&recording_id)
 }
 
-/// 作り直しを元に戻す（Issue #223）: 最新の版を消し、1 つ前の版を返す。前の版が無ければ None。
+/// 作り直しを元に戻す（Issue #223）: 最新の版を消し、1 つ前の版を返す。前の版が無いとき、
+/// または最新の版が `summary_id`（その作り直しで保存した行）でないときは何もせず None（Issue #287）。
 #[tauri::command]
 pub(crate) fn restore_previous_summary(
     store: State<'_, SqliteStore>,
     recording_id: String,
     template_id: String,
+    summary_id: i64,
 ) -> Result<Option<mojiroku_core::Summary>, String> {
     store
-        .restore_previous_summary(&recording_id, &template_id)
+        .restore_previous_summary(&recording_id, &template_id, summary_id)
         .map_err(|e| e.to_string())
 }
 
@@ -280,7 +290,7 @@ async fn summarize_until_saved(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
-) -> Result<mojiroku_core::Summary, String> {
+) -> Result<SavedSummary, String> {
     let app = app.clone();
     // A cancel that lands between the last poll and the save must still keep the old minutes.
     let not_cancelled = || {
@@ -299,10 +309,13 @@ async fn summarize_until_saved(
         let summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
-        store
+        let summary_id = store
             .save_summary(&recording_id, &summary)
             .map_err(|e| e.to_string())?;
-        return Ok(summary);
+        return Ok(SavedSummary {
+            summary,
+            summary_id,
+        });
     }
 
     let models_dir = resolve_models_dir(&app)?;
@@ -400,10 +413,13 @@ async fn summarize_until_saved(
     );
     // 同一 recording に要約を追加保存（save_summary は同期メソッドで .await を跨がない）。
     not_cancelled()?;
-    store
+    let summary_id = store
         .save_summary(&recording_id, &summary)
         .map_err(|e| e.to_string())?;
-    Ok(summary)
+    Ok(SavedSummary {
+        summary,
+        summary_id,
+    })
 }
 
 /// タイトル生成で sidecar に許す最大トークン数。プロンプトの調整（Issue #4）はこの値で測った。

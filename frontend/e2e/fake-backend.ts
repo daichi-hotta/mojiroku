@@ -194,7 +194,9 @@ export function createHandlers(): Record<string, Handler> {
   const madeHere = new Set<object>();
   let stored = storedModels();
   const runningSummaries = new Map<string, () => void>();
-  const earlierSummaries = new Map<string, Summary>();
+  // Saved versions per recording/template, oldest first, like the rows of `summaries` (Issue #287).
+  const summaryVersions = new Map<string, { id: number; summary: Summary }[]>();
+  let summarySeq = 0;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -303,13 +305,16 @@ export function createHandlers(): Record<string, Handler> {
         ...base,
         ...(held ? { content: "## Summary\n\n- Redone while the test was away." } : {}),
       };
+      const summaryId = ++summarySeq;
       const d = find(a.recordingId);
       if (d) {
+        const key = `${d.recording.id}/${summary.template_id}`;
         const old = d.summaries.find((s) => s.template_id === summary.template_id);
-        if (old) earlierSummaries.set(`${d.recording.id}/${old.template_id}`, old);
+        const versions = summaryVersions.get(key) ?? (old ? [{ id: 0, summary: old }] : []);
+        summaryVersions.set(key, [...versions, { id: summaryId, summary }]);
         d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
       }
-      return summary;
+      return { ...summary, summary_id: summaryId };
     },
     cancel_summarize: (a) => {
       const reject = runningSummaries.get(String(a.recordingId));
@@ -317,13 +322,14 @@ export function createHandlers(): Record<string, Handler> {
       reject?.();
       return !!reject;
     },
-    // Only the version before the last redo is kept, which is all the undo toast offers.
+    // Like the core: only when the newest version is the one the toast named (Issue #287).
     restore_previous_summary: (a) => {
       const key = `${a.recordingId}/${a.templateId}`;
-      const earlier = earlierSummaries.get(key);
+      const versions = summaryVersions.get(key) ?? [];
       const d = find(a.recordingId);
-      if (!earlier || !d) return null;
-      earlierSummaries.delete(key);
+      if (!d || versions.length < 2 || versions[versions.length - 1].id !== a.summaryId) return null;
+      versions.pop();
+      const earlier = versions[versions.length - 1].summary;
       d.summaries = d.summaries.map((s) => (s.template_id === earlier.template_id ? earlier : s));
       return earlier;
     },
