@@ -5,15 +5,26 @@ import { translateError, useI18n } from "@/i18n";
 import { Button, MoreMenu, ProgressBar, type MoreMenuItem } from "@/components/ui";
 import { formatModelBytes } from "@/lib/modelStorage";
 import type { useTranscriptTranslation } from "@/lib/useTranscriptTranslation";
+import type { Segment } from "@/lib/types";
 
-export function TranscriptTranslationBar({ translation }: { translation: ReturnType<typeof useTranscriptTranslation> }) {
+export function TranscriptTranslationBar({
+  translation,
+  language,
+  segments,
+}: {
+  translation: ReturnType<typeof useTranscriptTranslation>;
+  language: string | null;
+  segments: readonly Segment[];
+}) {
   const { t } = useI18n();
   const copy = t.detail.transcriptTranslation;
   const { supported, target, view } = translation;
   // メモリ 16GB 未満の Mac では 2 つの言語を選べず、その理由をメニューの中に出す。
+  // 文字起こしの言語でない方を先に出す（ADR-0062）。会議は両方の言語を含みうるので、どちらも選べる（ADR-0061）。
+  const ja: MoreMenuItem = { label: copy.intoJapanese, onSelect: () => translation.choose("ja"), checked: target === "ja", disabled: !supported };
+  const en: MoreMenuItem = { label: copy.intoEnglish, onSelect: () => translation.choose("en"), checked: target === "en", disabled: !supported };
   const items: MoreMenuItem[] = [
-    { label: copy.intoJapanese, onSelect: () => translation.choose("ja"), checked: target === "ja", disabled: !supported },
-    { label: copy.intoEnglish, onSelect: () => translation.choose("en"), checked: target === "en", disabled: !supported },
+    ...(language === "ja" ? [en, ja] : [ja, en]),
     { label: copy.original, onSelect: () => translation.choose(null), checked: target === null },
     ...(supported ? [] : [{ label: copy.unavailable, onSelect: () => {}, disabled: true }]),
   ];
@@ -37,6 +48,9 @@ export function TranscriptTranslationBar({ translation }: { translation: ReturnT
         )}
       </>
     );
+  } else if (view.kind === "complete" && target && !segments.some((s) => translation.translationOf(s) !== null)) {
+    // どの行にも原文と違う訳が無い＝もうその言語。長いジョブの後に何も変わらないままにしない。
+    bar = <span>{target === "ja" ? copy.alreadyJapanese : copy.alreadyEnglish}</span>;
   } else if (view.kind === "downloading") {
     bar = (
       <>

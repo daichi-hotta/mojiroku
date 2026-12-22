@@ -1614,7 +1614,11 @@ export function DetailView({ id }: { id: string }) {
                   </button>
                 </div>
               )}
-              <TranscriptTranslationBar translation={transcriptTranslation} />
+              <TranscriptTranslationBar
+                translation={transcriptTranslation}
+                language={detail.transcript.language}
+                segments={detail.transcript.segments}
+              />
               <TranscriptList
                 segments={detail.transcript.segments}
                 speakers={detail.speakers}

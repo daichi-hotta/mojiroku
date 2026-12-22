@@ -360,6 +360,8 @@ const en: Dict = {
       stop: "Stop",
       incomplete: (missing: number) => `${missing} ${missing === 1 ? "line has" : "lines have"} no translation.`,
       translateRest: "Translate the rest",
+      alreadyJapanese: "This transcript is already in Japanese.",
+      alreadyEnglish: "This transcript is already in English.",
     },
     // The new detail layout (no right column, Minutes / Transcript tabs, player at the bottom).
     page: {

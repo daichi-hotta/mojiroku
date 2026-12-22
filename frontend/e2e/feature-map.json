@@ -172,7 +172,8 @@
     },
     { "id": "detail-translation-ready", "view": "detail", "url": "/?translation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-slow-translation", "view": "detail", "url": "/?translation=1&slowtranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
-    { "id": "detail-lowmem", "view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
       "view": "detail",
@@ -2495,6 +2496,18 @@
       ],
       "commands": [],
       "expect": ["role=menuitemcheckbox[name=\"Into Japanese\"][disabled=true]", "role=menuitem[name=/at least 16 GB/]"]
+    },
+    {
+      "id": "detail.transcript-already-in-language",
+      "screen": "detail-same-translation",
+      "action": "Translating a transcript into its own language says that it is already in that language",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" },
+        { "click": "role=menuitemcheckbox[name=\"Into English\"]" }
+      ],
+      "commands": ["get_segment_translations", "translate_recording"],
+      "expect": ["main >> text=This transcript is already in English."]
     },
     {
       "id": "speakers.rename",

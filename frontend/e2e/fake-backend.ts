@@ -353,7 +353,9 @@ export function createHandlers(): Record<string, Handler> {
     get_segment_translations: (a) => {
       const segments = find(a.recordingId)?.transcript.segments ?? [];
       const job = translation === "running" ? { id: "translate-1", kind: "translate", status: "running", stage: "translate" } : null;
-      const translations = translation === "done" ? segments.map((s) => ({ source_text: s.text, translation: `[${String(a.target)}] ${s.text}` })) : [];
+      // ?sametranslation=1: every line comes back unchanged, as when the transcript is already in that language.
+      const text = (s: { text: string }) => (urlFlag("sametranslation") ? s.text : `[${String(a.target)}] ${s.text}`);
+      const translations = translation === "done" ? segments.map((s) => ({ source_text: s.text, translation: text(s) })) : [];
       return { translations, untranslated: segments.length - translations.length, job };
     },
     list_live_translations: (a) =>

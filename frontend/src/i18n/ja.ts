@@ -359,6 +359,8 @@ const ja = {
       stop: "停止",
       incomplete: (missing: number) => `${missing} 行に翻訳がありません。`,
       translateRest: "残りを翻訳",
+      alreadyJapanese: "この文字起こしは、もう日本語です。",
+      alreadyEnglish: "この文字起こしは、もう英語です。",
     },
     // 詳細画面の新しい形（右の列なし・議事録／文字起こしタブ・下の再生バー）。
     page: {
