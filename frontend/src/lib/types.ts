@@ -41,6 +41,20 @@ export interface Summary {
   stale?: boolean;
 }
 
+export interface SummaryTemplate {
+  id: string;
+  name: string;
+  kind: "minutes" | "summary" | "action_items" | "custom";
+  prompt: string;
+}
+
+/** 利用者が作った要約テンプレート（Issue #313）。 */
+export interface CustomTemplate {
+  id: string;
+  name: string;
+  prompt: string;
+}
+
 // ── バックグラウンドジョブ（ADR-0024） ─────────────────────────────────────
 
 /** ジョブ実行時パラメータ（enqueue 時のスナップショット）。Rust 側 store::JobParams に対応。 */

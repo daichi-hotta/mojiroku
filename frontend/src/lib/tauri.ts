@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import type {
   CalendarEvent,
   ClaudeMcpStatus,
+  CustomTemplate,
   Job,
   JobUpdate,
   NotionPage,
@@ -20,6 +21,7 @@ import type {
   StartJobResult,
   StartingMeeting,
   Summary,
+  SummaryTemplate,
   Transcript,
 } from "./types";
 
@@ -108,6 +110,15 @@ export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_
  *  `summaryId` でない（後の作り直しで置き換わった）ときは何もせず null（Issue #287）。 */
 export const restorePreviousSummary = (recordingId: string, templateId: string, summaryId: number) =>
   invoke<Summary | null>("restore_previous_summary", { recordingId, templateId, summaryId });
+
+// 要約テンプレート（Issue #313/#315）。標準の 3 つは複製だけでき、自分のものは編集・削除もできる。
+export const listSummaryTemplates = () =>
+  invoke<{ builtin: SummaryTemplate[]; custom: CustomTemplate[] }>("list_summary_templates");
+export const addSummaryTemplate = (name: string, prompt: string) =>
+  invoke<CustomTemplate>("add_summary_template", { name, prompt });
+export const updateSummaryTemplate = (id: string, name: string, prompt: string) =>
+  invoke<CustomTemplate>("update_summary_template", { id, name, prompt });
+export const deleteSummaryTemplate = (id: string) => invoke<void>("delete_summary_template", { id });
 
 /** 履歴一覧（created_at 降順）。 */
 export const listRecordings = () => invoke<Recording[]>("list_recordings");
