@@ -549,6 +549,8 @@ export function DropdownCaret() {
 // ── その他（…）メニュー ───────────────────────────────────────────────────
 export interface MoreMenuItem {
   label: string;
+  /** React の key。既定は label。同じ名前が並びうるときに渡す（Issue #324）。 */
+  key?: string;
   icon?: ReactNode;
   onSelect: () => void;
   /** 赤字（削除など）。前に区切り線を入れる。 */
@@ -632,7 +634,7 @@ export function MoreMenu({
           className="absolute right-0 top-[34px] z-30 rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
         >
           {items.map((it, i) => (
-            <Fragment key={it.label}>
+            <Fragment key={it.key ?? it.label}>
               {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
               <button
                 type="button"

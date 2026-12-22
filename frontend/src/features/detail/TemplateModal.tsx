@@ -152,7 +152,7 @@ export function TemplateModal({
               {TEMPLATE_ICON[templateId] ?? <LayersIcon size={17} />}
             </span>
             <span className="flex flex-col">
-              <span>{tm.titleFor(label.title)}</span>
+              <span>{tm.titleFor(label.title, customName !== undefined)}</span>
               <span className="text-[12px] font-normal text-muted">{label.desc}</span>
             </span>
           </span>
@@ -190,7 +190,7 @@ export function TemplateModal({
           </p>
         )}
         {replaces && !busy && !error && (
-          <p className="mt-3 text-[13px] text-body">{tm.replaceNote(label.title)}</p>
+          <p className="mt-3 text-[13px] text-body">{tm.replaceNote(label.title, customName !== undefined)}</p>
         )}
         <p className="mt-3 text-[11px] text-faint">{tm.engineHint}</p>
       </div>

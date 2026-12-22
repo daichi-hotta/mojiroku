@@ -1462,6 +1462,7 @@ export function DetailView({ id }: { id: string }) {
                       disabled={generating !== null || lineEditing}
                       width={240}
                       items={freeCustoms.map((c) => ({
+                        key: c.id,
                         label: c.name,
                         onSelect: () => void makeSummary(c.id),
                         disabled: generating !== null || lineEditing,

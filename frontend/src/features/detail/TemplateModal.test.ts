@@ -26,6 +26,12 @@ describe("templateLabelFor", () => {
   it("names a custom template", () => {
     expect(templateLabelFor("tpl-1", copy, "1:1 notes").title).toBe("1:1 notes");
   });
+  it("keeps the capitals of a custom name in English", () => {
+    const tm = dicts.en.detail.templateModal;
+    expect(tm.titleFor("OKR Review", true)).toBe("Create OKR Review");
+    expect(tm.replaceNote("OKR Review", true)).toBe("This replaces the current OKR Review.");
+    expect(tm.titleFor(copy.minutes.title)).toBe("Create minutes");
+  });
   it("keeps the built-in names", () => {
     expect(templateLabelFor("summary", copy).title).toBe(copy.summary.title);
     expect(templateLabelFor("minutes", copy).title).toBe(copy.minutes.title);
