@@ -155,27 +155,27 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
   フロントの `translateError`（最初の `": "` でキーを切り出す）に掛からず、
   日本語 UI に英語がそのまま出る。
 
+#### 訂正の記録（スキーマ v11 `speaker_corrections`、Issue #332）
+
+手で話者を変えた発言を `(recording_id, idx)` ごとに 1 行記録する（`store/correction.rs`）。
+`predicted` は最初の訂正の前の話者、`corrected` はユーザーが選んだ話者で、NULL は「話者なし」。
+
+- `set_segment_speaker` と `set_segment_new_speaker` が、発言を変えるのと同じトランザクションで書く。
+- 同じ発言を再び訂正すると `corrected` だけが変わり、`predicted` は残る。`predicted` に戻すと行を消す。
+  今と同じ話者を選んだときは何も変えない。
+- `replace_transcript` と `replace_speaker_assignments` は、それぞれのトランザクションでその録音の行を消す
+  （行が差し替わると記録が別の発言を指すため）。録音の削除では FK CASCADE で消える。
+- 読み出しは `SqliteStore::speaker_corrections(recording_id)`（`idx` 順）。v11 より前の訂正は記録されていない。
+
 #### ⚠️ 再話者分離すると訂正は消える
 
 `replace_speaker_assignments` は `segments` を**全削除して再挿入**する（ADR-0024）。
-訂正した `speaker_id` は残らない。
+訂正した `speaker_id` も、上の訂正の記録も残らない。
 
-いま事故が起きないのは **UI が塞いでいるからだけ**である。
-
-```ts
-// frontend/src/features/detail/DetailView.tsx
-const canDiarize =
-  !processing && hasTranscript && speakers.length === 0 && rec.source_type !== "live";
-```
-
-`speakers.length === 0` の条件により、話者が付いている録音では再分離ボタンが出ない。
-**バックエンド（`diarize_recording`）が拒否するのは Live のみ**で、「既に話者付き」は拒否していない
-（エラーキー名が `already_diarized` だが、実際に弾いているのは Live）。
-
-**`canDiarize` の条件を緩めるときは、訂正の引き継ぎ方を先に決めること。**
+UI はこれを塞いでいない。#102 以降、詳細ビューは話者付きの録音にも再分離を出す（`canRediarize`）。
 改名は `carry_display_names` が声紋 cosine でベスト努力の引き継ぎをするが、訂正は
 「この発言はこの人」という分離結果そのものへの否定なので、より強い主張である。
-引き継ぎに失敗したときに黙って捨ててよいものではない。
+訂正の記録を使って再分離のあとも訂正を残すのは、#19 の次の段で行う。
 
 ## 10. モデル管理
 

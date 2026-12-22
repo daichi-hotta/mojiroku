@@ -208,6 +208,8 @@ impl SqliteStore {
         )?;
         insert_segments(&tx, recording_id, transcript)?;
         replace_speakers_rows(&tx, recording_id, speakers)?;
+        // Corrections describe the old lines, so drop them with those lines (Issue #332).
+        super::correction::clear(&tx, recording_id)?;
         // A new transcription numbers the voices afresh, so old library links and voiceprints
         // would belong to other people (stale links block auto-naming; a stale voiceprint for
         // a reused id, when the new run has none for it, would be matched as if current). The
@@ -313,6 +315,7 @@ impl SqliteStore {
             "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
             params![recording_id, idx, speaker_id],
         )?;
+        super::correction::record(&tx, recording_id, idx, current.as_deref(), speaker_id)?;
 
         // 移動元が「別の人にする」で作った話者（`manual = 1`）で、表示名・声紋・紐づけも発言も無ければ消す。
         // 声紋の無い分離済みの話者（短いターンだけのクラスタ・旧録音）は消さない。
@@ -556,6 +559,13 @@ impl SqliteStore {
             "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
             params![recording_id, idx, speaker.id],
         )?;
+        super::correction::record(
+            &tx,
+            recording_id,
+            idx,
+            current.as_deref(),
+            Some(&speaker.id),
+        )?;
         tx.execute(
             "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
             params![recording_id],
@@ -586,6 +596,8 @@ impl SqliteStore {
             params![recording_id],
         )?;
         insert_segments(&tx, recording_id, transcript)?;
+        // 訂正の記録は消した行のものなので、同じトランザクションで消す（Issue #332）。
+        super::correction::clear(&tx, recording_id)?;
         // 2) speakers を差し替え、remap の display_name を反映（引き継ぎ）。
         let remap_name = |id: &str| -> Option<String> {
             remap
