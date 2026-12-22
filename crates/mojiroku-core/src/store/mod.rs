@@ -929,9 +929,11 @@ mod tests {
             }],
             stale: false,
         };
-        s.save_summary("r1", &redo).unwrap();
+        let redo_id = s.save_summary("r1", &redo).unwrap();
 
-        let restored = s.restore_previous_summary("r1", "minutes").unwrap();
+        let restored = s
+            .restore_previous_summary("r1", "minutes", redo_id)
+            .unwrap();
         assert_eq!(restored, Some(first.clone()));
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.summaries.len(), 2);
@@ -950,12 +952,56 @@ mod tests {
     fn restore_previous_summary_keeps_the_only_version() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
-        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
-        assert_eq!(s.restore_previous_summary("r1", "minutes").unwrap(), None);
-        assert_eq!(s.restore_previous_summary("r1", "summary").unwrap(), None);
-        assert_eq!(s.restore_previous_summary("nope", "minutes").unwrap(), None);
+        let id = s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        assert_eq!(
+            s.restore_previous_summary("r1", "minutes", id).unwrap(),
+            None
+        );
+        assert_eq!(
+            s.restore_previous_summary("r1", "summary", id).unwrap(),
+            None
+        );
+        assert_eq!(
+            s.restore_previous_summary("nope", "minutes", id).unwrap(),
+            None
+        );
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.summaries, vec![summary("minutes", vec![])]);
+    }
+
+    #[test]
+    fn restore_previous_summary_only_undoes_the_redo_it_names() {
+        // Two quick redos (Issue #287): the first notice's undo must not delete the second.
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        let version = |content: &str| Summary {
+            template_id: "minutes".into(),
+            content: content.into(),
+            action_items: vec![],
+            stale: false,
+        };
+        s.save_summary("r1", &version("v1")).unwrap();
+        let second = s.save_summary("r1", &version("v2")).unwrap();
+        let third = s.save_summary("r1", &version("v3")).unwrap();
+        let count = || -> i64 {
+            s.conn()
+                .query_row("SELECT COUNT(*) FROM summaries", [], |r| r.get(0))
+                .unwrap()
+        };
+
+        assert_eq!(
+            s.restore_previous_summary("r1", "minutes", second).unwrap(),
+            None
+        );
+        assert_eq!(count(), 3);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.summaries, vec![version("v3")]);
+
+        let restored = s.restore_previous_summary("r1", "minutes", third).unwrap();
+        assert_eq!(restored, Some(version("v2")));
+        assert_eq!(count(), 2);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.summaries, vec![version("v2")]);
     }
 
     #[test]
