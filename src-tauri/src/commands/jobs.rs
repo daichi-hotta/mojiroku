@@ -344,5 +344,9 @@ pub(crate) fn cancel_job(
     if store.cancel_job(&job_id).map_err(|e| e.to_string())? {
         return Ok(true);
     }
-    Ok(queue.request_cancel(&job_id))
+    if queue.request_cancel(&job_id) {
+        return Ok(true);
+    }
+    // A translation that gave way between the two checks is `pending` again (Issue #383).
+    store.cancel_job(&job_id).map_err(|e| e.to_string())
 }
