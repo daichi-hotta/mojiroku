@@ -13,6 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
+use crate::schemas::LanguageSwitch;
 use crate::schemas::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 
 mod correction;
@@ -172,7 +173,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 
 /// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
 /// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
@@ -476,6 +477,12 @@ fn migrate(conn: &Connection) -> Result<()> {
     // ADD COLUMN is not idempotent, so check first (as v5).
     if version < 12 && !column_exists(conn, "action_items", "done_at")? {
         conn.execute_batch("ALTER TABLE action_items ADD COLUMN done_at TEXT")?;
+    }
+
+    // v13: recordings.language_switches (Issue #355): JSON list of LanguageSwitch, NULL when
+    // nobody switched. ADD COLUMN is not idempotent, so check first (as v6).
+    if version < 13 && !column_exists(conn, "recordings", "language_switches")? {
+        conn.execute_batch("ALTER TABLE recordings ADD COLUMN language_switches TEXT")?;
     }
 
     // 全段階の後ろで一括 bump。途中失敗時は version<2 のまま再実行され、
@@ -1869,6 +1876,36 @@ mod tests {
         // v6 adds recordings.mic_offset_ms; old rows read back as None.
         assert!(column_exists(&s.conn(), "recordings", "mic_offset_ms").unwrap());
         assert_eq!(s.get_mic_offset_ms("old").unwrap(), None);
+        // v13 adds recordings.language_switches; old rows read back as no switches.
+        assert!(column_exists(&s.conn(), "recordings", "language_switches").unwrap());
+        assert!(s.get_language_switches("old").unwrap().is_empty());
+    }
+
+    /// Switches round-trip; a malformed list is refused, a short one stored as NULL (#355).
+    #[test]
+    fn language_switches_round_trip_and_are_validated() {
+        let sw = |at_ms, language: &str| LanguageSwitch {
+            at_ms,
+            language: language.into(),
+        };
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("m")).unwrap();
+        assert!(s.get_language_switches("m").unwrap().is_empty());
+        let two = [sw(0, "ja"), sw(61_200, "en")];
+        s.set_language_switches("m", &two).unwrap();
+        assert_eq!(s.get_language_switches("m").unwrap(), two);
+        for bad in [
+            vec![sw(5, "ja"), sw(10, "en")],
+            vec![sw(0, "ja"), sw(10, "en"), sw(10, "ja")],
+            vec![sw(0, "ja"), sw(10, "fr")],
+            (0..501).map(|i| sw(i, "ja")).collect(),
+        ] {
+            assert!(s.set_language_switches("m", &bad).is_err());
+        }
+        assert_eq!(s.get_language_switches("m").unwrap(), two);
+        // A single entry would read back as itself if it were stored.
+        s.set_language_switches("m", &[sw(0, "en")]).unwrap();
+        assert!(s.get_language_switches("m").unwrap().is_empty());
     }
 
     /// The meeting start offset round-trips, is None until set, and setting it for a
