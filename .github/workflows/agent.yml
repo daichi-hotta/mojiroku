@@ -362,9 +362,10 @@ jobs:
         run: python3 scripts/agent/context.py "$ISSUE" "$RUNNER_TEMP/issue.md"
       - name: Stop if the branch moved or the issue was blocked since the gate decided
         id: current
-        # The job may have waited behind an earlier fix run of this issue. A newer commit (a person's push, or an
-        # earlier fix run) gets its own CI result and review. A re-run of CI or of the review can
-        # send the same commit to the fix job again; only the first fix run for a commit works.
+        # The job may have waited behind an earlier fix run of this issue. A newer commit (a
+        # person's push, or an earlier fix run) gets its own CI result and review. A re-run of CI
+        # or of the review can send the same commit to the fix job again; only the first fix run
+        # for a commit works.
         env:
           FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
