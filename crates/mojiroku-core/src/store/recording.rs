@@ -903,7 +903,8 @@ impl SqliteStore {
             "1"
         };
         let mut stmt = conn.prepare(&format!(
-            "SELECT r.id, r.title, r.created_at, s.template_id, a.idx, a.text, a.assignee, a.due
+            "SELECT r.id, r.title, r.created_at, r.source_type, s.template_id, a.idx, a.text,
+                    a.assignee, a.due
              FROM action_items a
              JOIN summaries s ON s.id = a.summary_id
              JOIN recordings r ON r.id = s.recording_id
@@ -919,11 +920,12 @@ impl SqliteStore {
                 recording_id: r.get(0)?,
                 recording_title: r.get(1)?,
                 recording_created_at: r.get(2)?,
-                template_id: r.get(3)?,
-                index: r.get::<_, i64>(4)? as usize,
-                text: r.get(5)?,
-                assignee: r.get(6)?,
-                due: r.get(7)?,
+                recording_source_type: source_type_from_str(&r.get::<_, String>(3)?),
+                template_id: r.get(4)?,
+                index: r.get::<_, i64>(5)? as usize,
+                text: r.get(6)?,
+                assignee: r.get(7)?,
+                due: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
