@@ -151,7 +151,8 @@ function ClaudeGroup() {
     } catch (e) {
       toast(fail(translateError(e, t)), "error");
       // 断られたのは状態が古いからかもしれない（別の版があとから登録した。Issue #304）。読み直す。
-      await claudeMcpStatus().then(setStatus, () => undefined);
+      // 読み直しも失敗したら、古い行を残さず、開いたときと同じく理由を出す。
+      await claudeMcpStatus().then(setStatus, (e2) => setError(translateError(e2, t)));
     } finally {
       setBusy(false);
     }
