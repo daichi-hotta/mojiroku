@@ -40,21 +40,23 @@ whatever the user did.
 - **A cut moves back to the last pause before the switch, by at most 10 s.** People press the switch
   after they hear the other language, so the sentence that is being spoken belongs to the new
   language. A pause is a silence of more than 0.4 s, so that the speech ranges of the VAD do not
-  touch after their padding. The cut is in the middle of it. A switch inside a pause cuts at the
-  switch. Without a pause in those 10 s, or without the VAD model, the cut is at the switch too.
+  touch after their padding. The cut is in the middle of it. Of a pause that began earlier, only the
+  part inside the 10 s counts. A switch inside a pause cuts at the switch. Without a pause in those
+  10 s, or without the VAD model, the cut is at the switch too.
 - Each track finds its own pause, because the sentence in progress can be on one side only.
-- A pause counts only when it begins after the previous switch. What was said between two switches
-  therefore keeps the language of the first one, and two cuts never cross. A part without audio is
-  left out.
-- A switch that the user takes back within 5 s is removed from the list, so a wrong press changes
-  nothing.
+- A pause counts only when it begins after the previous switch. A cut therefore never lies before the
+  previous switch, two cuts never cross, and the language between them does not disappear. A part
+  without audio is left out.
+- A switch that the user takes back within 5 s is removed from the list, so a wrong press does not
+  change the final transcript.
 - **Transcribing the recording again follows the same switches,** also after "Save audio only". The
   audio did not change, so the languages in it did not change either. This replaces the fresh
   snapshot of ADR-0051 for recordings with switches.
 - A recording without switches still takes the language from Settings when it is transcribed again.
   That is how a user repairs a meeting that was recorded with the wrong language. Keeping the first
   language of every meeting would take this away.
-- `Transcript.language` of such a recording is the language that covers most of the audio.
+- `Transcript.language` of a recording with switches is the language whose parts are the longest in
+  total. Each track has its own value, and a meeting takes the one of the microphone, as today.
 
 ## Alternatives
 
