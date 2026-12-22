@@ -156,7 +156,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 
 /// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
 /// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
@@ -454,6 +454,12 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v11: speaker_corrections (Issue #332, additive). Older corrections were not recorded.
     if version < 11 {
         conn.execute_batch(correction::DDL)?;
+    }
+
+    // v12: action_items.done_at (Issue #337): when the user ticked the to-do, NULL = not done.
+    // ADD COLUMN is not idempotent, so check first (as v5).
+    if version < 12 && !column_exists(conn, "action_items", "done_at")? {
+        conn.execute_batch("ALTER TABLE action_items ADD COLUMN done_at TEXT")?;
     }
 
     // 全段階の後ろで一括 bump。途中失敗時は version<2 のまま再実行され、
@@ -873,6 +879,7 @@ mod tests {
                     text: "Xをやる".into(),
                     assignee: Some("alice".into()),
                     due: None,
+                    done: false,
                 }],
             ),
         )
@@ -926,6 +933,7 @@ mod tests {
                 text: "初版の宿題".into(),
                 assignee: Some("田中".into()),
                 due: None,
+                done: false,
             }],
         );
         s.save_summary("r1", &first).unwrap();
@@ -937,6 +945,7 @@ mod tests {
                 text: "新しい宿題".into(),
                 assignee: None,
                 due: None,
+                done: false,
             }],
             stale: false,
         };
@@ -957,6 +966,130 @@ mod tests {
         assert_eq!(items, 1);
         drop(conn);
         assert_eq!(d.summaries[1].template_id, "summary");
+    }
+
+    fn todo(text: &str) -> ActionItem {
+        ActionItem {
+            text: text.into(),
+            assignee: None,
+            due: None,
+            done: false,
+        }
+    }
+
+    fn done_flags(s: &SqliteStore) -> Vec<bool> {
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        d.summaries[0].action_items.iter().map(|a| a.done).collect()
+    }
+
+    fn done_ats(s: &SqliteStore) -> Vec<Option<String>> {
+        let conn = s.conn();
+        let mut stmt = conn
+            .prepare("SELECT done_at FROM action_items ORDER BY summary_id, idx")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn action_item_done_is_set_and_cleared_only_for_the_same_text() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("A"), todo("B")]))
+            .unwrap();
+        s.set_action_item_done("r1", "minutes", 1, "B", true)
+            .unwrap();
+        assert_eq!(done_flags(&s), vec![false, true]);
+        let changed =
+            |r: Result<()>| matches!(r, Err(CoreError::Db(m)) if m == "error.action_item.changed");
+        assert!(changed(
+            s.set_action_item_done("r1", "minutes", 0, "B", true)
+        ));
+        assert!(changed(
+            s.set_action_item_done("r1", "minutes", 2, "B", false)
+        ));
+        assert!(changed(
+            s.set_action_item_done("r1", "summary", 0, "A", true)
+        ));
+        assert_eq!(done_flags(&s), vec![false, true]);
+        s.set_action_item_done("r1", "minutes", 1, "B", false)
+            .unwrap();
+        assert_eq!(done_flags(&s), vec![false, false]);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(
+            !d.summaries[0].stale,
+            "ticking does not mark the summary out of date"
+        );
+    }
+
+    #[test]
+    fn finished_action_items_carry_over_to_a_redo_and_undo_restores_the_old_state() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("A"), todo("B")]))
+            .unwrap();
+        s.set_action_item_done("r1", "minutes", 0, "A", true)
+            .unwrap();
+        let redo = summary("minutes", vec![todo("C"), todo("A"), todo("B")]);
+        let redo_id = s.save_summary("r1", &redo).unwrap();
+        assert_eq!(done_flags(&s), vec![false, true, false]);
+        let ats = done_ats(&s);
+        assert!(ats[0].is_some());
+        assert_eq!(ats[3], ats[0], "the same done_at as the version before");
+
+        s.set_action_item_done("r1", "minutes", 2, "B", true)
+            .unwrap();
+        let restored = s
+            .restore_previous_summary("r1", "minutes", redo_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            restored
+                .action_items
+                .iter()
+                .map(|a| a.done)
+                .collect::<Vec<_>>(),
+            vec![true, false]
+        );
+        assert_eq!(done_flags(&s), vec![true, false]);
+        let twice = summary("minutes", vec![todo("A"), todo("A")]);
+        s.save_summary("r1", &twice).unwrap();
+        assert_eq!(done_flags(&s), vec![true, false], "one finished copy only");
+
+        s.delete_recording("r1").unwrap();
+        assert!(done_ats(&s).is_empty());
+    }
+
+    #[test]
+    fn migration_from_v11_adds_done_at_and_keeps_action_items() {
+        let path = std::env::temp_dir().join(format!(
+            "mojiroku-action-done-{}.db",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        {
+            let s = SqliteStore::open(&path).unwrap();
+            s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+            s.save_summary("r1", &summary("minutes", vec![todo("A")]))
+                .unwrap();
+            s.conn()
+                .execute_batch(
+                    "ALTER TABLE action_items DROP COLUMN done_at; PRAGMA user_version=11;",
+                )
+                .unwrap();
+            assert_eq!(done_flags(&s), vec![false], "an old DB reads as not done");
+        }
+        {
+            let s = SqliteStore::open(&path).unwrap();
+            assert!(column_exists(&s.conn(), "action_items", "done_at").unwrap());
+            assert_eq!(done_flags(&s), vec![false]);
+            s.set_action_item_done("r1", "minutes", 0, "A", true)
+                .unwrap();
+            assert_eq!(done_flags(&s), vec![true]);
+        }
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
@@ -1027,6 +1160,7 @@ mod tests {
                     text: "x".into(),
                     assignee: None,
                     due: None,
+                    done: false,
                 }],
             ),
         )

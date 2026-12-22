@@ -283,6 +283,22 @@ pub(crate) fn restore_previous_summary(
         .map_err(|e| e.to_string())
 }
 
+/// 議事録のやることを済みにする / 戻す（Issue #337）。`index` の位置のやることが `text` でなければ
+/// （作り直された）何もせず `error.action_item.changed`。
+#[tauri::command]
+pub(crate) fn set_action_item_done(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    template_id: String,
+    index: usize,
+    text: String,
+    done: bool,
+) -> Result<(), String> {
+    store
+        .set_action_item_done(&recording_id, &template_id, index, &text, done)
+        .map_err(core_err)
+}
+
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,
@@ -320,6 +336,7 @@ async fn summarize_until_saved(
             .save_summary_for_transcript(&recording_id, &summary, &source)
             .map_err(|e| e.to_string())?;
         summary.stale = stale;
+        summary.action_items = store.action_items(summary_id).map_err(core_err)?;
         return Ok(SavedSummary {
             summary,
             summary_id,
@@ -421,6 +438,8 @@ async fn summarize_until_saved(
         .save_summary_for_transcript(&recording_id, &summary, &source)
         .map_err(|e| e.to_string())?;
     summary.stale = stale;
+    // The to-dos as stored, so the screen shows the done state a redo carried over (#337).
+    summary.action_items = store.action_items(summary_id).map_err(core_err)?;
     Ok(SavedSummary {
         summary,
         summary_id,

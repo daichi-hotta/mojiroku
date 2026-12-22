@@ -765,6 +765,7 @@ const en: Dict = {
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
     "error.segment.self_speaker": "Your own lines in a meeting stay with you",
     "error.segment.empty_text": "The line is empty",
+    "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.secret.unknown_key": "Unknown secret name",

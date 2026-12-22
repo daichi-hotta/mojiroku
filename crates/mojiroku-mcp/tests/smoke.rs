@@ -91,6 +91,7 @@ fn fixture_db(dir: &Path) -> PathBuf {
                     text: "見積もりを更新".into(),
                     assignee: Some("田中".into()),
                     due: None,
+                    done: false,
                 }],
                 stale: false,
             },
