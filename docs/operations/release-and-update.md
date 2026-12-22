@@ -9,7 +9,7 @@
 |---|---|
 | `src-tauri/Cargo.toml` | `tauri-plugin-updater = "2"` / `tauri-plugin-process = "2"` |
 | `frontend/package.json` | `@tauri-apps/plugin-updater` / `@tauri-apps/plugin-process` |
-| `src-tauri/src/lib.rs` | Builder に `.plugin(tauri_plugin_updater::Builder::new().build())` と `.plugin(tauri_plugin_process::init())` |
+| `src-tauri/src/lib.rs` | Builder に `.plugin(tauri_plugin_updater::Builder::new().build())`（CI が付ける `MOJIROKU_NO_UPDATE_CHECK=1` のときは外す。[利用回数](./usage-numbers.md)）と `.plugin(tauri_plugin_process::init())` |
 | `src-tauri/capabilities/default.json` | `updater:default`, `process:allow-restart` を許可 |
 | `src-tauri/tauri.conf.json` | `bundle.createUpdaterArtifacts: true` ＋ `plugins.updater`（endpoints / pubkey） |
 | `frontend/src/lib/updater.ts` | `checkForUpdate()` / `downloadAndApply()` |

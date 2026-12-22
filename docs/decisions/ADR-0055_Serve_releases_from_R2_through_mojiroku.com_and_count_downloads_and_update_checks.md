@@ -60,6 +60,12 @@ stored as `other`, so the field cannot carry an identifier.
 time Analytics Engine adds. **Not stored:** the IP address, the User-Agent itself, any cookie or ID.
 A failed write never changes the response.
 
+**CI is not counted (added 2026-12-22).** The macOS jobs start the built app many times a day, with the
+version of the current release, so their update checks could not be told apart from real launches.
+Test launches now set `MOJIROKU_NO_UPDATE_CHECK=1`, which leaves the updater plugin out, so the app sends
+no request. The Worker answers the workflows' own checks (`?v=deploy-check`, `?v=release-check`) without
+writing a data point. Neither needs a new stored field.
+
 `scripts/usage-stats.sh` reads the last 30 days through the Analytics Engine SQL API. Data is kept for
 3 months.
 

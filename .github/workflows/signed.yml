@@ -279,7 +279,8 @@ jobs:
           set -euo pipefail
           # -x matches the process name exactly, so the mojiroku-llm and mojiroku-mcp sidecars
           # (which would outlive a crashed app) do not count.
-          open -a /Applications/mojiroku.app
+          # No update check: mojiroku.com counts each one as usage (ADR-0055).
+          open --env MOJIROKU_NO_UPDATE_CHECK=1 -a /Applications/mojiroku.app
           for _ in $(seq 60); do pgrep -x mojiroku > /dev/null && break; sleep 1; done
           pgrep -x mojiroku > /dev/null || { echo "::error::mojiroku did not start within 60 s"; exit 1; }
           sleep 15
