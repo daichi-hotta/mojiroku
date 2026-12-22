@@ -21,7 +21,7 @@ whatever the user did.
 - A new transcription language saved in Settings during a meeting counts as the same switch. Saving
   any other setting does not touch the meeting.
 - The live captions read the language before every window. The part of the audio that is not final
-  yet, at most 14 s, is transcribed again in the new language. Lines that are final stay.
+  yet, about the last 14 s, is transcribed again in the new language. Lines that are final stay.
 - The live translation follows the rule that holds at the start of a meeting. When the new language
   is also the target, the target moves to the other language. The warning that both are the same
   (ADR-0051) compares the target with the current language.
@@ -37,18 +37,18 @@ whatever the user did.
   A job can be stopped between two parts (ADR-0046).
 - The progress stays as it is on each route. A meeting with two tracks shows no percentage. A meeting
   with only the microphone track shows one, and it counts once from 0 to 100 over all parts.
-- **A cut moves back to the last pause before the switch, by at most 10 s.** People press the switch
-  after they hear the other language, so the sentence that is being spoken belongs to the new
-  language. A pause is a silence of more than 0.4 s, so that the speech ranges of the VAD do not
-  touch after their padding. The cut is in the middle of it. Of a pause that began earlier, only the
-  part inside the 10 s counts. A switch inside a pause cuts at the switch. Without a pause in those
-  10 s, or without the VAD model, the cut is at the switch too.
+- **A cut moves back to the last pause before the switch.** People press the switch after they hear
+  the other language, so the sentence that is being spoken belongs to the new language. A pause is a
+  silence of more than 0.4 s, so that the speech ranges of the VAD do not touch after their padding.
+- The search covers the 10 s before the switch, but nothing before the previous switch. Of a pause
+  that began earlier, only the part inside the search counts. The cut is in the middle of that part.
+  So two cuts never cross, and the language between them does not disappear.
+- A switch inside a pause cuts at the switch. Without a pause in the search, or without the VAD
+  model, the cut is at the switch too. A part without audio is left out.
 - Each track finds its own pause, because the sentence in progress can be on one side only.
-- A pause counts only when it begins after the previous switch. A cut therefore never lies before the
-  previous switch, two cuts never cross, and the language between them does not disappear. A part
-  without audio is left out.
-- A switch that the user takes back within 5 s is removed from the list, so a wrong press does not
-  change the final transcript.
+- When the user goes back to the previous language within 5 s, both presses leave the list, so a
+  wrong press does not change the final transcript. A list with only the start entry is stored as
+  NULL, and the recording then counts as one without switches.
 - **Transcribing the recording again follows the same switches,** also after "Save audio only". The
   audio did not change, so the languages in it did not change either. This replaces the fresh
   snapshot of ADR-0051 for recordings with switches.
