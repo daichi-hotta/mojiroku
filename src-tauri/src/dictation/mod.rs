@@ -5,6 +5,7 @@
 //! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
 
 mod display;
+mod held_key;
 mod listener;
 mod paste;
 
@@ -17,12 +18,13 @@ use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::commands::{load_settings, resolve_models_dir, try_acquire_live_job};
 use crate::mic;
 use crate::settings::Settings;
 use display::{show, Content};
+use held_key::{Change, HeldKey};
 use listener::Listener;
 
 const WHISPER_RATE: u32 = 16_000;
@@ -30,6 +32,9 @@ const WHISPER_RATE: u32 = 16_000;
 const MAX_SPEECH: Duration = Duration::from_secs(5 * 60);
 /// A shorter press is a slip of the finger.
 const MIN_SPEECH: Duration = Duration::from_millis(300);
+/// A key of its own is also part of shortcuts such as ⌘C. They must not turn on the microphone, which
+/// changes the sound of some headphones.
+const HOLD: Duration = Duration::from_millis(200);
 /// People let go of the key while the last syllable is still sounding.
 const TAIL: Duration = Duration::from_millis(150);
 
@@ -182,25 +187,48 @@ pub(crate) fn change_shortcut(
 }
 
 fn registered(app: &AppHandle, settings: &Settings) -> bool {
-    settings
-        .dictation_shortcut
-        .parse::<Shortcut>()
-        .is_ok_and(|keys| app.global_shortcut().is_registered(keys))
+    // Nobody can take a single key away.
+    HeldKey::parse(&settings.dictation_shortcut).is_some()
+        || key_combination(&settings.dictation_shortcut)
+            .is_some_and(|keys| app.global_shortcut().is_registered(keys))
+}
+
+/// Keys to hold together. Not those that type a letter, or that belong to the app in front: ⌘V alone
+/// would start the next dictation with every paste.
+fn key_combination(shortcut: &str) -> Option<Shortcut> {
+    let keys: Shortcut = shortcut.parse().ok()?;
+    let function_key = keys
+        .key
+        .to_string()
+        .strip_prefix('F')
+        .is_some_and(|number| number.parse::<u8>().is_ok());
+    let free = function_key
+        || keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
+        || keys.mods.contains(Modifiers::SUPER | Modifiers::SHIFT);
+    free.then_some(keys)
 }
 
 fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let refused = |_| "error.dictation.shortcut".to_string();
     // The release of the old keys will not arrive any more.
-    app.state::<DictationState>().stop.lock().unwrap().take();
+    throw_away(app);
+    held_key::stop_watching(app);
     // No shortcut other than this one is registered.
     app.global_shortcut().unregister_all().map_err(refused)?;
     if !settings.dictation_enabled {
         return Ok(());
     }
-    let shortcut: Shortcut = settings
-        .dictation_shortcut
-        .parse()
-        .map_err(|_| "error.dictation.shortcut".to_string())?;
+    if let Some(key) = HeldKey::parse(&settings.dictation_shortcut) {
+        let dictation = app.clone();
+        held_key::watch(app, key, move |change| match change {
+            Change::Pressed => press(&dictation),
+            Change::Released => release(&dictation),
+            Change::Shortcut => throw_away(&dictation),
+        });
+        return Ok(());
+    }
+    let shortcut = key_combination(&settings.dictation_shortcut)
+        .ok_or_else(|| "error.dictation.shortcut".to_string())?;
     app.global_shortcut().register(shortcut).map_err(refused)
 }
 
@@ -237,12 +265,21 @@ fn release(app: &AppHandle) {
     }
 }
 
+/// Ends the recording without a text.
+fn throw_away(app: &AppHandle) {
+    app.state::<DictationState>().stop.lock().unwrap().take();
+}
+
 fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Problem> {
+    let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
+    let held_alone = HeldKey::parse(&settings.dictation_shortcut).is_some();
+    if held_alone && stopped.recv_timeout(HOLD) != Err(mpsc::RecvTimeoutError::Timeout) {
+        return Ok(());
+    }
     if !paste::allowed() {
         paste::ask_for_access();
         return Err(Problem::NoAccess);
     }
-    let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
     let models_dir = resolve_models_dir(app).map_err(|_| Problem::NoModel)?;
     if !live_transcription_models_ready(&models_dir) {
         return Err(Problem::NoModel);
@@ -351,12 +388,21 @@ mod tests {
     /// The names in the settings screen and in settings.json have to parse, or the switch
     /// could never be turned on.
     #[test]
-    fn offered_shortcuts_parse() {
-        for keys in ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"] {
-            assert!(keys.parse::<Shortcut>().is_ok(), "{keys}");
-        }
+    fn offered_keys_parse() {
         let default = Settings::default().dictation_shortcut;
-        assert!(default.parse::<Shortcut>().is_ok(), "{default}");
-        assert!("".parse::<Shortcut>().is_err());
+        for key in [default.as_str(), "MetaRight", "AltRight", "Fn"] {
+            assert!(HeldKey::parse(key).is_some(), "{key}");
+        }
+        for keys in [
+            "Control+Shift+Space",
+            "Alt+Space",
+            "Shift+Super+Digit2",
+            "F6",
+        ] {
+            assert!(key_combination(keys).is_some(), "{keys}");
+        }
+        for keys in ["", "KeyD", "Shift+KeyD", "Super+KeyV", "MetaLeft"] {
+            assert!(key_combination(keys).is_none(), "{keys}");
+        }
     }
 }

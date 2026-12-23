@@ -701,6 +701,11 @@ const en: Dict = {
       title: "Type into other apps by voice",
       desc: "Hold the keys while you speak. When you let go, the text appears at the cursor of the app you are using. The audio and the text are not saved.",
       shortcut: "Keys to hold",
+      shortcutDesc: "Hold them for as long as you speak.",
+      rightCommand: "Right ⌘",
+      rightOption: "Right ⌥",
+      otherKeys: "Other keys…",
+      pressKeys: "Press the keys you want: a combination with ⌃ or ⌥, such as ⌃⌥ K, or a key such as F1.",
       keysRefused: "Dictation is not working, because these keys could not be used. Choose others.",
       needsAccess: "Typing into other apps needs the Accessibility permission.",
       addByHand:

@@ -105,7 +105,7 @@ function seed() {
     auto_name_speakers: true,
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
-    dictation_shortcut: "Control+Shift+Space",
+    dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
@@ -679,7 +679,7 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` instead of 1 also takes the
-    // model away. With `keystaken=1` the default keys could not be registered at the start.
+    // model away. With `keystaken=1` the saved keys could not be registered at the start.
     // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
     // the user has forbidden the microphone.
     dictation_status: () => {

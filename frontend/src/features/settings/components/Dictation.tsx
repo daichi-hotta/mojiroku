@@ -4,14 +4,12 @@ import { translateError, useI18n } from "@/i18n";
 import { dictationStatus, getSettings, requestDictationAccess, setSettings, type DictationStatus } from "@/lib/tauri";
 import type { Settings } from "@/lib/types";
 import { Button } from "@/components/ui";
+import { HELD_ALONE, keysLabel, pressedKeys } from "../dictationKeys";
 import { GroupLabel, SelectRow, SettingsCard, ToggleRow } from "../SettingsView";
 
-/** Keys to hold, in the notation Rust registers, and as macOS writes them. */
-const SHORTCUTS = [
-  { value: "Control+Shift+Space", label: "⌃⇧ Space" },
-  { value: "Alt+Space", label: "⌥ Space" },
-  { value: "Alt+Shift+KeyD", label: "⌥⇧ D" },
-];
+const COMBINATIONS = ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"];
+/** The entry of the list that waits for the user's own keys. */
+const OTHER = "other";
 
 type Patch = Partial<Pick<Settings, "dictation_enabled" | "dictation_shortcut">>;
 
@@ -22,12 +20,44 @@ const Note = ({ children, action }: { children: ReactNode; action?: ReactNode })
   </div>
 );
 
+/** Takes the next keys that are pressed. */
+function KeyRecorder({ onKeys, onCancel }: { onKeys: (keys: string) => void; onCancel: () => void }) {
+  const { t } = useI18n();
+  useEffect(() => {
+    let alone: string | null = null;
+    const down = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape") return onCancel();
+      const keys = pressedKeys(e);
+      alone = !keys && !alone && HELD_ALONE.includes(e.code) ? e.code : null;
+      if (keys) onKeys(keys);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === alone) onKeys(e.code);
+    };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+    };
+  }, [onKeys, onCancel]);
+  return (
+    <div role="status" className="flex items-center gap-3 border-t border-line px-4 py-3">
+      <p className="min-w-0 flex-1 text-[12px] text-body">{t.settings.dictation.pressKeys}</p>
+      <Button size="sm" onClick={onCancel}>{t.common.cancel}</Button>
+    </div>
+  );
+}
+
 export function Dictation() {
   const { t } = useI18n();
   const td = t.settings.dictation;
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [status, setStatus] = useState<DictationStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [recordsKeys, setRecordsKeys] = useState(false);
   const enabled = cfg?.dictation_enabled ?? false;
 
   const check = useCallback(() => dictationStatus().then(setStatus, () => {}), []);
@@ -44,7 +74,7 @@ export function Dictation() {
   }, [enabled, keys, check]);
 
   // Rust refuses a shortcut it cannot register, so show a change only once it is saved.
-  const save = async (patch: Patch) => {
+  const save = useCallback(async (patch: Patch) => {
     setError(null);
     try {
       const next = { ...(await getSettings()), ...patch };
@@ -53,11 +83,23 @@ export function Dictation() {
     } catch (e) {
       setError(e);
     }
-  };
+  }, []);
+  const stopRecording = useCallback(() => setRecordsKeys(false), []);
+  const chooseKeys = useCallback((keys: string) => {
+    setRecordsKeys(false);
+    void save({ dictation_shortcut: keys, dictation_enabled: true });
+  }, [save]);
 
   if (!cfg) return null;
   const shortcut = cfg.dictation_shortcut;
-  const known = SHORTCUTS.some((s) => s.value === shortcut);
+  const options = [
+    { value: "MetaRight", label: td.rightCommand },
+    { value: "AltRight", label: td.rightOption },
+    { value: "Fn", label: "fn" },
+    ...COMBINATIONS.map((value) => ({ value, label: keysLabel(value) })),
+  ];
+  if (!options.some((o) => o.value === shortcut)) options.push({ value: shortcut, label: keysLabel(shortcut) });
+  options.push({ value: OTHER, label: td.otherKeys });
   // Keys that another app holds keep dictation off. Choosing others then turns it on.
   const choosesKeys = enabled || error !== null;
   return (
@@ -74,12 +116,14 @@ export function Dictation() {
         {choosesKeys && (
           <SelectRow
             title={td.shortcut}
-            value={shortcut}
-            onChange={(v) => void save({ dictation_shortcut: v, dictation_enabled: true })}
-            options={known ? SHORTCUTS : [...SHORTCUTS, { value: shortcut, label: shortcut }]}
+            desc={td.shortcutDesc}
+            value={recordsKeys ? OTHER : shortcut}
+            onChange={(v) => (v === OTHER ? setRecordsKeys(true) : chooseKeys(v))}
+            options={options}
             last
           />
         )}
+        {choosesKeys && recordsKeys && <KeyRecorder onKeys={chooseKeys} onCancel={stopRecording} />}
         {enabled && status && !status.shortcut && <Note>{td.keysRefused}</Note>}
         {enabled && status && !status.accessibility && (
           <Note action={<Button size="sm" onClick={() => void requestDictationAccess()}>{td.allow}</Button>}>
