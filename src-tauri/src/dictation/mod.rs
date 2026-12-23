@@ -43,7 +43,8 @@ const LOAD_TOGETHER_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 
 #[derive(Default)]
 pub(crate) struct DictationState {
-    /// Ends the recording. Takes the time of the release. `None` while nothing is recorded.
+    /// Ends the recording. Takes the time of the release. Dropping it throws the recording away.
+    /// `None` while nothing is recorded.
     stop: Mutex<Option<mpsc::Sender<Instant>>>,
     /// Set from the key press until the text is pasted: one dictation at a time.
     busy: AtomicBool,
@@ -177,6 +178,8 @@ fn registered(app: &AppHandle, settings: &Settings) -> bool {
 
 fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let refused = |_| "error.dictation.shortcut".to_string();
+    // The release of the old keys will not arrive any more.
+    app.state::<DictationState>().stop.lock().unwrap().take();
     // No shortcut other than this one is registered.
     app.global_shortcut().unregister_all().map_err(refused)?;
     if !settings.dictation_enabled {
@@ -241,6 +244,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
         Problem::Microphone
     })?;
     let started = Instant::now();
+    let first_target = paste::app_in_front(app);
     show_in_menu_bar(app, Some("●"));
 
     // Load the models while the user speaks.
@@ -257,16 +261,22 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
                 Some(models_dir.join(DEFAULT_VAD_MODEL)),
             )
         });
-        let released = stopped
-            .recv_timeout(MAX_SPEECH)
-            .unwrap_or_else(|_| Instant::now());
-        if released.saturating_duration_since(started) < MIN_SPEECH {
+        let released = match stopped.recv_timeout(MAX_SPEECH) {
+            Ok(released) => Some(released),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        };
+        if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
             return None;
         }
         std::thread::sleep(TAIL);
         let pcm = microphone.finish(WHISPER_RATE);
-        // The text belongs to the app the user was looking at when they finished speaking.
-        let target = paste::app_in_front(app);
+        // The text belongs to the app the user was looking at when they finished speaking. If the
+        // release never came, they may have left long ago, for example by locking the screen.
+        let target = match released {
+            Some(_) => paste::app_in_front(app),
+            None => first_target,
+        };
         show_in_menu_bar(app, Some("…"));
         Some((whisper.join(), pcm, target))
     });

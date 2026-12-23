@@ -7,7 +7,8 @@
 
 Prints each text the app would type and what is wrong with it. A refused text is typed as it was
 spoken, a word that the model left out is put back, and a correction can stay as it was spoken: all
-three are safe but less clean. Exits with 1 if a text lost or changed something.
+three are safe but less clean. Exits with 1 if a text lost something, or if it kept a wrong word but
+not the word that corrects it, because then the wrong word reads as meant.
 """
 
 import argparse
@@ -39,6 +40,10 @@ def words(text):
 def judge(case, typed):
     """What the typed text lost, and which fillers it still has."""
     lost = [part for part in case["keep"] if words(part) not in words(typed)]
+    if "mistake" in case:
+        wrong, correction = case["mistake"]
+        if wrong in typed and correction not in typed:
+            lost.append(correction)
     left = [part for part in case["drop"] if part in typed]
     return lost, left
 
@@ -71,7 +76,7 @@ def main():
             totals["refused"] += refused
             totals["put_back"] += put_back
             totals["lost"] += bool(lost)
-            totals["as_spoken"] += case.get("mistake", "\0") in typed
+            totals["as_spoken"] += "mistake" in case and case["mistake"][0] in typed
             totals["left"] += bool(left)
             print(typed)
             if refused:

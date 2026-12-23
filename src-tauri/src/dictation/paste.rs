@@ -82,7 +82,8 @@ pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool 
     true
 }
 
-/// AppKit wants the main thread. `None` if it did not answer.
+/// AppKit wants the main thread. Waits as long as it takes, because work that was given up would
+/// still paste later. `None` if the app is quitting.
 fn on_main_thread<T: Send + 'static>(
     app: &AppHandle,
     work: impl FnOnce() -> T + Send + 'static,
@@ -92,7 +93,7 @@ fn on_main_thread<T: Send + 'static>(
         let _ = done.send(work());
     })
     .ok()?;
-    result.recv_timeout(Duration::from_secs(5)).ok()
+    result.recv().ok()
 }
 
 /// Every item on the clipboard with all its forms, such as plain and styled text.

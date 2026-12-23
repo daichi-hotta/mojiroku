@@ -12,7 +12,7 @@ python3 eval/dictation/run.py /path/to/Qwen3.5-9B-Q4_K_M.gguf
 
 Run it with both models after a change to `polish_ja.txt`, `polish_en.txt` or `checked_text`,
 because an instruction that helps one model can hurt the other. A line with `LOST` means that a name,
-a number or a day is missing or wrong, and the run fails. Every text in `cases.json` is invented. Do
+a number or a day is missing, or that a wrong one reads as meant, and the run fails. Every text in `cases.json` is invented. Do
 not add a real dictation.
 
 ## Results on 2026-12-23
@@ -21,7 +21,7 @@ The counts are the last line that `run.py` prints. A refused text can also count
 
 | Result | Name in the output | Qwen3.5-9B | Qwen3.5-4B |
 |---|---|---|---|
-| Lost or changed a name, number or day | `lost` | 0 of 29 | 0 of 29 |
+| Lost a name, number or day, or kept a wrong one | `lost` | 0 of 29 | 0 of 29 |
 | Refused, typed as spoken | `refused` | 0 | 1 |
 | Typed with a missing word put back | `put_back` | 1 | 3 |
 | Typed with a correction left as spoken | `as_spoken` | 2 | 4 |

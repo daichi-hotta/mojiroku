@@ -4,6 +4,8 @@
 //! and add punctuation. `checked_text` puts back every other word that is missing instead of
 //! trusting the model: a wrong text would go straight into someone's message.
 
+use std::ops::Range;
+
 use crate::lang::Lang;
 use crate::Transcript;
 
@@ -43,7 +45,22 @@ const PAUSED_FILLERS_JA: &[&str] = &[
 ];
 const PAUSED_FILLERS_EN: &[&str] = &["er", "mm", "so", "well", "like", "you know"];
 /// Words between a mistake and its correction.
-const CORRECTIONS_JA: &[&str] = &["いや"];
+const CORRECTIONS_JA: &[&str] = &[
+    "いや",
+    "違う",
+    "違った",
+    "違います",
+    "じゃない",
+    "じゃないや",
+    "じゃなくて",
+    "じゃなかった",
+    "ではなく",
+    "ではなくて",
+    "間違えた",
+    "間違えました",
+    "もとい",
+    "訂正",
+];
 const CORRECTIONS_EN: &[&str] = &[
     "no wait",
     "wait no",
@@ -53,37 +70,19 @@ const CORRECTIONS_EN: &[&str] = &[
     "actually no",
     "actually make it",
     "no make it",
+    "i mean",
 ];
-/// These correct something only with a pause on both sides: 「違う店」 is another shop.
-const PAUSED_CORRECTIONS_JA: &[&str] = &[
-    "違う",
-    "違った",
-    "違います",
-    "じゃない",
-    "じゃないや",
-    "じゃなかった",
-    "間違えた",
-    "間違えました",
-    "もとい",
-    "訂正",
-];
-/// Without a pause before them these contrast two things: 「メールではなく電話で」. Then they count
-/// only between two words of the same kind.
-const CONTRASTS_JA: &[&str] = &["じゃなくて", "ではなく", "ではなくて"];
-/// These are common without any mistake, so they count only between two words of the same kind.
+/// These are common without any mistake: 「田中さん、すみません、鈴木さんが遅れます」. They count only
+/// between two numbers or days.
 const EVERYDAY_CORRECTIONS_JA: &[&str] =
     &["ごめん", "ごめんなさい", "すみません", "やっぱり", "やっぱ"];
-const EVERYDAY_CORRECTIONS_EN: &[&str] = &["i mean", "sorry", "actually", "wait"];
-/// The longest mistake, in tokens (a Japanese character or a word).
+const EVERYDAY_CORRECTIONS_EN: &[&str] = &["sorry", "actually", "wait"];
+/// How far to look back for a mistake, in tokens (a Japanese character or a word).
 const LONGEST_MISTAKE: usize = 12;
 /// The longest repeated phrase, in tokens.
 const LONGEST_REPEAT: usize = 12;
-/// The longest word in hiragana that is taken for one word.
-const LONGEST_HIRAGANA_WORD: usize = 4;
-/// Another word may follow these: 「それはり」.
-const PARTICLES_JA: &str = "のをはがとにでへも";
 const TITLES_JA: &[&str] = &["さん", "くん", "ちゃん", "さま"];
-/// What may follow a noun without starting another word.
+/// What may follow the wrong word. Not だけ: 「3時だけじゃなくて4時も」.
 const ENDINGS_JA: &[&str] = &[
     "", "の", "を", "は", "が", "と", "に", "で", "へ", "も", "から", "まで", "より", "には",
     "では", "です",
@@ -113,7 +112,18 @@ const TIME_WORDS_JA: &[&str] = &[
     "曜日",
 ];
 const UNITS_JA: &str = "曜日月週年時分円人個回本枚階番歳案%";
+/// These may follow a unit: 「10時半」.
+const AFTER_UNIT_JA: &str = "半間前後頃台目";
 const KANJI_NUMBERS: &str = "〇零一二三四五六七八九十百千万";
+const DAYS_EN: &[&str] = &[
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+];
 const NUMBERS_EN: &[&str] = &[
     "zero",
     "oh",
@@ -151,23 +161,26 @@ const NUMBERS_EN: &[&str] = &[
 
 /// The transcript as one text, as Whisper wrote it.
 pub fn spoken_text(transcript: &Transcript, lang: Lang) -> String {
-    let separator = if lang == Lang::En { " " } else { "" };
-    let lines: Vec<&str> = transcript
-        .segments
-        .iter()
-        .map(|s| s.text.trim())
-        .filter(|text| !text.is_empty())
-        .collect();
-    lines.join(separator)
+    let mut text = String::new();
+    for segment in &transcript.segments {
+        let next = segment.text.trim();
+        // "README" and "file" must not become one word in Japanese either.
+        let two_words = text.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && next.starts_with(|c: char| c.is_ascii_alphanumeric());
+        if !text.is_empty() && !next.is_empty() && (lang == Lang::En || two_words) {
+            text.push(' ');
+        }
+        text.push_str(next);
+    }
+    text
 }
 
 /// The cleaned text with every word that was said, or `None` if it has a word that was not said
 /// or another order. Only these may be missing from it:
 /// - fillers;
 /// - the first copy of a repeated word or phrase without a number;
-/// - in "A, no wait, B", the A together with the "no wait". Never the B, never the "no wait"
-///   alone, because "A, B" reads as a list, and never more than one word that the B does not say
-///   again.
+/// - in "A, no wait, B", the A together with the "no wait", if both are the same kind of word, such
+///   as two days. Never the B, and never the "no wait" alone, because "A, B" reads as a list.
 ///
 /// Any other missing word is put back where it was said. A text that lacks more words than it has
 /// is refused too.
@@ -186,13 +199,23 @@ pub fn checked_text(spoken: &str, cleaned: &str, lang: Lang) -> Option<String> {
     for step in steps {
         match step {
             Step::Keep(i, j) => {
-                let gap = if put_back {
-                    gap_before(spoken, &said, i)
+                let spoken_gap = gap_before(spoken, &said, i);
+                let gap = &cleaned[cleaned_end..kept[j].start];
+                // 「-5度」 is not 「5度」.
+                let sign = |gap: &str| gap.chars().last().filter(|&c| "-—–.,'".contains(half(c)));
+                let new_sign =
+                    said[i].is_number() && sign(gap).is_some_and(|c| sign(spoken_gap) != Some(c));
+                text.push_str(if put_back || new_sign {
+                    spoken_gap
                 } else {
-                    &cleaned[cleaned_end..kept[j].start]
-                };
-                text.push_str(gap);
-                text.push_str(&cleaned[kept[j].start..kept[j].end]);
+                    gap
+                });
+                // The model may have started its sentence here.
+                text.push_str(if put_back {
+                    &spoken[said[i].start..said[i].end]
+                } else {
+                    &cleaned[kept[j].start..kept[j].end]
+                });
                 (cleaned_end, put_back) = (kept[j].end, false);
             }
             Step::PutBack(i) => {
@@ -245,9 +268,8 @@ impl Token {
             || NUMBERS_EN.contains(&self.text.as_str())
     }
 
-    /// An English name. Whisper writes "I'm" with a capital letter too.
-    fn is_name(&self) -> bool {
-        self.capital && !matches!(self.text.as_str(), "i" | "im" | "ill" | "ive" | "id")
+    fn is_kanji(&self) -> bool {
+        self.starts_with(|c| matches!(c, '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}'))
     }
 }
 
@@ -384,12 +406,14 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
     for i in 0..said.len() {
         // "the uh the": the first copy and the fillers after it.
         for len in 1..=LONGEST_REPEAT.min((said.len() - i) / 2) {
-            // "five five" may be two digits of one number.
-            if said[i + len - 1].is_number() {
+            // "five five" may be two digits of one number, "Bora Bora" is a name, and "not not"
+            // means something else than "not".
+            let last = i + len - 1;
+            if said[last].is_number() || said[last].text == "not" || is_name(said, last) {
                 break;
             }
-            // 「いろいろ」 is one word.
-            let clear = lang == Lang::En || len >= 3 || said[i + len].pause;
+            // 「ひとつひとつ」 is one word.
+            let clear = lang == Lang::En || said[i + len].pause;
             for next in after_fillers(i + len) {
                 if same_words(said, i, next, len) && (clear || next > i + len) {
                     cuts[i].push(cut(next, false));
@@ -409,9 +433,7 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
                     for start in
                         mistake_starts(said, mistake_end, end, everyday, lang, &after_fillers)
                     {
-                        if !said[start + 1..=i].iter().any(|token| token.new_sentence)
-                            && !only_noise(said, start, mistake_end, &filler_cuts, lang)
-                        {
+                        if !said[start + 1..=i].iter().any(|token| token.new_sentence) {
                             cuts[start].push(cut(end, true));
                         }
                     }
@@ -424,43 +446,31 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
 
 fn same_words(said: &[Token], a: usize, b: usize, len: usize) -> bool {
     match (said.get(a..a + len), said.get(b..b + len)) {
-        (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| a.text == b.text),
+        (Some(a), Some(b)) => same_text(a, b),
         _ => false,
     }
 }
 
-/// Where the correction words that start at `at` end, and whether they need two words of the same
-/// kind around them.
+fn same_text(a: &[Token], b: &[Token]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.text == b.text)
+}
+
+/// Where the correction words that start at `at` end, and whether they are everyday words.
 fn corrections(said: &[Token], at: usize, lang: Lang) -> Vec<(usize, bool)> {
-    let (always, paused, everyday) = match lang {
-        Lang::Ja => (
-            CORRECTIONS_JA,
-            PAUSED_CORRECTIONS_JA,
-            EVERYDAY_CORRECTIONS_JA,
-        ),
-        Lang::En => (CORRECTIONS_EN, &[][..], EVERYDAY_CORRECTIONS_EN),
-    };
-    // 「はいやります」 has no 「いや」.
-    if said[at].text == "い" && !said[at].pause && said[at - 1].is_hiragana() {
-        return Vec::new();
-    }
-    let alone = |end: &usize| said[at].pause && said.get(*end).is_none_or(|next| next.pause);
-    let contrasts = match lang {
-        Lang::Ja => CONTRASTS_JA,
-        Lang::En => &[],
+    let (always, everyday) = match lang {
+        Lang::Ja => (CORRECTIONS_JA, EVERYDAY_CORRECTIONS_JA),
+        Lang::En => (CORRECTIONS_EN, EVERYDAY_CORRECTIONS_EN),
     };
     ends(said, at, always, lang)
-        .chain(ends(said, at, paused, lang).filter(alone))
         .map(|end| (end, false))
-        .chain(ends(said, at, contrasts, lang).map(|end| (end, !said[at].pause)))
         .chain(ends(said, at, everyday, lang).map(|end| (end, true)))
         .collect()
 }
 
 /// Where the A of "A, no wait, B" can start, if it ends at `end` and the B starts at `correction`.
 ///
-/// Only one word of the A may be missing from the B. If the B does not say the others again, they
-/// are no part of the mistake: 「来週の水曜、いや木曜」 is still about 来週.
+/// The B replaces one word of the A with another one of the same kind and says all others again. A
+/// word that it does not say again is no part of the A: 「来週の水曜、いや木曜」 is still about 来週.
 fn mistake_starts(
     said: &[Token],
     end: usize,
@@ -481,19 +491,14 @@ fn mistake_starts(
             .rev()
             .find(|&i| starts_word(said, i))
             .unwrap_or(start);
-        let next_word =
-            |at: usize, end: usize| (at + 1..end).find(|&i| starts_word(said, i)).unwrap_or(end);
-        let word_end = next_word(word, end);
+        let word_end = next_word(said, word, end);
         let new_word = correction + word - start;
         // 「水曜の10時、いや木曜の10時」: the rest comes right after the new word.
         let rest_again = word_end == end
-            || after_fillers(next_word(new_word, said.len()))
+            || after_fillers(next_word(said, new_word, said.len()))
                 .into_iter()
                 .any(|i| same_words(said, word_end, i, end - word_end));
-        if !rest_again
-            || !one_word(said, word, word_end)
-            || (everyday && !same_kind(said, word, new_word, lang))
-        {
+        if !rest_again || !same_kind(said, word..word_end, new_word, everyday, lang) {
             continue;
         }
         starts.push(start);
@@ -514,41 +519,108 @@ fn mistake_starts(
     starts
 }
 
-/// Whether no second word can hide in this one: 「来週りんご」 are two.
-fn one_word(said: &[Token], start: usize, end: usize) -> bool {
-    let hiragana = said[start..end]
-        .iter()
-        .rev()
-        .take_while(|token| token.is_hiragana())
-        .count();
-    let at = end - hiragana;
-    let ending: String = said[at..end].iter().map(|t| t.text.as_str()).collect();
-    let has_particle = ending
-        .chars()
-        .rev()
-        .skip(1)
-        .any(|c| PARTICLES_JA.contains(c));
-    if at == start {
-        return hiragana <= LONGEST_HIRAGANA_WORD && !has_particle;
-    }
-    // 「東京だけじゃなくて大阪も」
-    if ending == "だけ" {
+/// Where the word that starts at `at` ends, at most `end`.
+fn next_word(said: &[Token], at: usize, end: usize) -> usize {
+    (at + 1..end).find(|&i| starts_word(said, i)).unwrap_or(end)
+}
+
+/// A capital letter where no sentence starts. Whisper writes "I'm" with one too.
+fn is_name(said: &[Token], i: usize) -> bool {
+    let token = &said[i];
+    i > 0
+        && token.capital
+        && !token.new_sentence
+        && !matches!(token.text.as_str(), "i" | "im" | "ill" | "ive" | "id")
+}
+
+/// Whether the word at `b` can correct the word `a`: two numbers with one unit, two days, two names,
+/// or two nouns with the same last kanji, such as 「東京駅」 and 「品川駅」. After an everyday word
+/// only numbers and days count.
+fn same_kind(said: &[Token], a: Range<usize>, b: usize, everyday: bool, lang: Lang) -> bool {
+    if b >= said.len() {
         return false;
     }
-    // 「3月水曜」, but not 「10時半」.
-    if (start + 2..at.saturating_sub(1)).any(|i| is_date_unit(&said[i - 1])) {
+    let b = b..next_word(said, b, said.len());
+    match lang {
+        Lang::En => same_kind_en(said, a, b, everyday),
+        Lang::Ja => same_kind_ja(&said[a], &said[b], everyday),
+    }
+}
+
+fn same_kind_en(said: &[Token], a: Range<usize>, b: Range<usize>, everyday: bool) -> bool {
+    // The $ of "$5".
+    let sign = usize::from(said[a.start].is_sign());
+    let (first, second) = (a.start + sign, b.start + sign);
+    if first >= a.end || second >= b.end || !same_words(said, a.start, b.start, sign) {
         return false;
     }
-    let after_title = TITLES_JA
-        .iter()
-        .find_map(|title| ending.strip_prefix(title))
-        .unwrap_or(&ending);
-    ENDINGS_JA.contains(&after_title)
-        // 「赤い」, 「送った」
-        || (hiragana <= 2
-            && !has_particle
-            && !after_time_word(said, at)
-            && !said[start..at].iter().any(is_date_unit))
+    let is_day = |i: usize| DAYS_EN.contains(&said[i].text.as_str());
+    // The % of "5%".
+    same_words(said, first + 1, second + 1, a.end - first - 1)
+        && ((said[first].is_number() && said[second].is_number())
+            || (is_day(first) && is_day(second))
+            || (!everyday && is_name(said, first) && is_name(said, second)))
+}
+
+fn same_kind_ja(a: &[Token], b: &[Token], everyday: bool) -> bool {
+    let (a, a_ending) = split_ending(a);
+    let (b, b_ending) = split_ending(b);
+    let after_title = |ending: &str| {
+        TITLES_JA
+            .iter()
+            .find_map(|title| ending.strip_prefix(title).map(str::to_owned))
+    };
+    let (a_title, b_title) = (after_title(&a_ending), after_title(&b_ending));
+    let a_rest = a_title.as_ref().unwrap_or(&a_ending);
+    let (Some(a_last), Some(b_last)) = (a.last(), b.last()) else {
+        return false;
+    };
+    if !ENDINGS_JA.contains(&a_rest.as_str()) {
+        return false;
+    }
+    // More characters than the new word has may be two words: 「鈴木部長、いや課長」.
+    let short = a.len() <= b.len().max(2);
+    if a_title.is_some() || b_title.is_some() {
+        return a_title.is_some() && b_title.is_some() && short && !everyday;
+    }
+    let digits = |word: &[Token]| word.iter().take_while(|token| token.is_number()).count();
+    let (a_digits, b_digits) = (digits(a), digits(b));
+    if a_digits > 0 || b_digits > 0 {
+        return a_digits > 0 && b_digits > 0 && same_unit(&a[a_digits..], &b[b_digits..]);
+    }
+    if a.len() == 1 && b.len() == 1 && !a_last.is_japanese() && !b_last.is_japanese() {
+        return !everyday; // "index.ts" and "main.ts"
+    }
+    let same_last = a_last.is_kanji() && a_last.text == b_last.text;
+    short && same_last && (!everyday || UNITS_JA.contains(&a_last.text))
+}
+
+/// Whether two numbers count the same: 「10時」 and 「11時半」. In 「14、いや15ピクセル」 the first unit
+/// was not said yet.
+fn same_unit(a: &[Token], b: &[Token]) -> bool {
+    let same = a.len() == b.len() && same_text(a, b);
+    let Some((unit, rest)) = a.split_first() else {
+        return true;
+    };
+    same || (UNITS_JA.contains(&unit.text)
+        && b.first().is_some_and(|other| other.text == unit.text)
+        && rest.len() <= 1
+        && rest.iter().all(|token| AFTER_UNIT_JA.contains(&token.text)))
+}
+
+/// A Japanese word without the hiragana at its end, and that hiragana. 「水曜日」 counts as 「水曜」.
+fn split_ending(word: &[Token]) -> (&[Token], String) {
+    let hiragana = word.iter().rev().take_while(|token| token.is_hiragana());
+    let (mut stem, ending) = word.split_at(word.len() - hiragana.count());
+    if let [day @ .., last] = stem {
+        if last.text == "日" && day.last().is_some_and(|token| token.text == "曜") {
+            stem = day;
+        }
+    }
+    (
+        stem,
+        ending.iter().map(|token| token.text.as_str()).collect(),
+    )
 }
 
 fn is_date_unit(token: &Token) -> bool {
@@ -586,42 +658,6 @@ fn starts_word(said: &[Token], i: usize) -> bool {
         || (token.is_number() && is_date_unit(before))
         || ends(said, i, &["午前", "午後"], Lang::Ja).next().is_some()
         || (!token.starts_with(|c| "中末頃".contains(c)) && after_time_word(said, i))
-}
-
-/// Whether both words are a number with the same unit or, in English, two numbers or two names.
-fn same_kind(said: &[Token], a: usize, b: usize, lang: Lang) -> bool {
-    let (Some(first), Some(second)) = (said.get(a), said.get(b)) else {
-        return false;
-    };
-    if lang == Lang::En {
-        return (first.is_number() && second.is_number()) || (first.is_name() && second.is_name());
-    }
-    // The 曜 of 水曜 and the 時 of 3時.
-    let unit = |at: usize| {
-        said[at + 1..]
-            .iter()
-            .take(4)
-            .take_while(|token| !token.pause && !token.is_hiragana())
-            .map(|token| token.text.as_str())
-            .find(|text| UNITS_JA.contains(text))
-    };
-    unit(a).is_some() && unit(a) == unit(b)
-}
-
-/// Whether `from..to` is nothing but fillers and correction words, so it is no mistake to replace.
-fn only_noise(
-    said: &[Token],
-    from: usize,
-    to: usize,
-    filler_cuts: &[Vec<usize>],
-    lang: Lang,
-) -> bool {
-    from == to
-        || filler_cuts[from]
-            .iter()
-            .copied()
-            .chain(corrections(said, from, lang).into_iter().map(|c| c.0))
-            .any(|end| end <= to && only_noise(said, end, to, filler_cuts, lang))
 }
 
 enum Step {
@@ -757,7 +793,7 @@ mod tests {
             segments: vec![segment(" one two "), segment(""), segment("three")],
         };
         assert_eq!(spoken_text(&transcript, Lang::En), "one two three");
-        assert_eq!(spoken_text(&transcript, Lang::Ja), "one twothree");
+        assert_eq!(spoken_text(&transcript, Lang::Ja), "one two three");
         assert_eq!(spoken_text(&Transcript::default(), Lang::Ja), "");
     }
 
@@ -789,7 +825,9 @@ mod tests {
             ("3時の会議、いや4時の会議に出る", "4時の会議に出る。"),
             ("3月10日、いや11日です", "3月11日です。"),
             ("席は8人、8人じゃなくて9人で", "席は9人で。"),
-            ("食べ物、いや飲み物を買う", "飲み物を買う。"),
+            ("水曜日、いや木曜に", "木曜に。"),
+            ("二十日、いや二十一日に", "二十一日に。"),
+            ("マイケルさんに、いやジョンソンさんに", "ジョンソンさんに。"),
             ("田中さんと鈴木さん、いや佐藤さんを呼んで", "田中さんと佐藤さんを呼んで。"),
             ("3時、やっぱり4時で", "4時で。"),
             ("割引は50%、いや60%です", "割引は60%です。"),
@@ -817,10 +855,7 @@ mod tests {
                 "Tell Jane that it's ready.",
             ),
             ("on Monday sorry on Thursday at ten", "On Thursday at ten."),
-            (
-                "take the red car no wait the blue car",
-                "Take the blue car.",
-            ),
+            ("it costs $5 no wait $6 a month", "It costs $6 a month."),
         ] {
             typed(en(spoken, cleaned), cleaned);
         }
@@ -967,6 +1002,17 @@ mod tests {
             ("なんか食べる", "食べる。"),
             ("まあまあです", "まあです。"),
             ("うん、行きます", "行きます。"),
+            (
+                "大阪支店の鈴木部長、いや課長に送って",
+                "大阪支店の課長に送って。",
+            ),
+            ("東京本社、いや支社に送って", "支社に送って。"),
+            ("田中さん、いや、それは無理です", "それは無理です。"),
+            ("3時会議室、いや4時に", "4時に。"),
+            ("3時だけじゃなくて4時も空いてる", "4時も空いてる。"),
+            ("今日食べ物、いや飲み物を買う", "飲み物を買う。"),
+            ("ひとつひとつ確認します", "ひとつ確認します。"),
+            ("ひとりひとりに配る", "ひとりに配る。"),
         ] {
             refused_or_as_spoken(spoken, ja(spoken, cleaned));
         }
@@ -981,6 +1027,17 @@ mod tests {
             ("take him to the ER", "Take him to the."),
             ("room five-oh-two", "Room five-two."),
             ("okay, I'll go", "I'll go."),
+            ("Okay, sorry, Tuesday is fine", "Tuesday is fine."),
+            (
+                "Tom, no wait, the meeting is Friday",
+                "The meeting is Friday.",
+            ),
+            (
+                "take the red car no wait the blue car",
+                "Take the blue car.",
+            ),
+            ("it's not not working", "It's not working."),
+            ("we flew to Bora Bora", "We flew to Bora."),
             ("I met John on Friday no wait I have to go", "I have to go."),
             ("hi John sorry I'm late today", "Hi I'm late today."),
             (
@@ -1082,6 +1139,29 @@ mod tests {
         typed(
             en("my number is five five two", "My number is five two."),
             "My number is five five two.",
+        );
+    }
+
+    #[test]
+    fn a_sign_before_a_number_is_not_added() {
+        typed(ja("気温は5度です", "気温は-5度です。"), "気温は5度です。");
+        typed(ja("気温は-5度です", "気温は-5度です。"), "気温は-5度です。");
+        typed(ja("3、5回です", "3-5回です。"), "3、5回です。");
+        typed(
+            en("it is 5 percent", "It is .5 percent."),
+            "It is 5 percent.",
+        );
+        typed(
+            en("a well known fact", "A well-known fact."),
+            "A well-known fact.",
+        );
+    }
+
+    #[test]
+    fn a_word_after_one_that_was_put_back_starts_no_sentence() {
+        typed(
+            en("I think we should ship it", "We should ship it."),
+            "I think we should ship it.",
         );
     }
 
