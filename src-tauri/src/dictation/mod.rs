@@ -49,6 +49,8 @@ enum Problem {
     NoModel,
     Recording,
     Working,
+    /// The text before this one is not typed yet.
+    PreviousText,
     Microphone,
     NoMicrophoneAccess,
     Transcription,
@@ -78,6 +80,12 @@ impl Problem {
             }
             (Self::Working, Lang::En) => {
                 "mojiroku is busy with a transcript or minutes. Try again when it is done."
+            }
+            (Self::PreviousText, Lang::Ja) => {
+                "前の文章を処理中です。入力されてから、もう一度お試しください。"
+            }
+            (Self::PreviousText, Lang::En) => {
+                "The text before is not typed yet. Try again in a moment."
             }
             (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
             (Self::Microphone, Lang::En) => "The microphone could not be used.",
@@ -203,8 +211,8 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 fn press(app: &AppHandle) {
     let state = app.state::<DictationState>();
     if state.busy.swap(true, Ordering::SeqCst) {
-        // The text before this one is not finished. Without a word the user would speak for nothing.
-        notify(app, Problem::Working);
+        // Without a word the user would speak for nothing.
+        notify(app, Problem::PreviousText);
         return;
     }
     let (stop, stopped) = mpsc::channel();

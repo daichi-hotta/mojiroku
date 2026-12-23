@@ -76,7 +76,9 @@ CHECKS = [
         " at the cursor and the clipboard is as before. The runner cannot give the permission.",
         [
             "src-tauri/src/dictation/*",
+            "src-tauri/src/commands/settings.rs",
             "src-tauri/src/mic.rs",
+            "crates/mojiroku-core/src/stt/mod.rs",
             "crates/mojiroku-core/src/dictation.rs",
             "frontend/src/features/settings/components/Dictation.tsx",
         ],

@@ -82,9 +82,9 @@ const EVERYDAY_CORRECTIONS_JA: &[&str] =
     &["ごめん", "ごめんなさい", "すみません", "やっぱり", "やっぱ"];
 const EVERYDAY_CORRECTIONS_EN: &[&str] = &["sorry", "actually", "wait"];
 /// Words that nobody says twice in a row on purpose. "He had had enough" is no stutter.
-const STUTTERS_EN: &[&str] = &[
-    "a", "an", "the", "and", "i", "we", "he", "she", "they", "my", "your", "our",
-];
+const STUTTERS_EN: &[&str] = &["a", "an", "the", "and", "my", "your", "our"];
+/// The same, but after a comma only at the start of a clause: "between you and I, I think".
+const CLAUSE_STUTTERS_EN: &[&str] = &["i", "we", "he", "she", "they"];
 /// How far to look back for a mistake, in tokens (a Japanese character or a word).
 const LONGEST_MISTAKE: usize = 12;
 /// The longest repeated phrase, in tokens.
@@ -142,7 +142,6 @@ const DAYS_EN: &[&str] = &[
 ];
 const NUMBERS_EN: &[&str] = &[
     "zero",
-    "oh",
     "one",
     "two",
     "three",
@@ -221,7 +220,7 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
             Some((start, fillers)) => {
                 let before = gap_before(spoken, &said, start);
                 text.push_str(match fillers && start > 0 {
-                    true => joint(before, gap, lang),
+                    true => joint(before, gap, lang, in_list(&said, i)),
                     false => before,
                 });
                 let starts_sentence = start == 0 || said[start].new_sentence;
@@ -258,15 +257,16 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
 
 /// What stands between two words after the fillers between them are gone. `before` and `after` are
 /// the pauses around the fillers.
-fn joint<'a>(before: &'a str, after: &'a str, lang: Lang) -> &'a str {
+fn joint<'a>(before: &'a str, after: &'a str, lang: Lang, in_list: bool) -> &'a str {
     if ends_sentence(before) {
         before
     } else if ends_sentence(after) {
         after
     } else if lang == Lang::En {
-        // "on Monday, um, the third": both commas are there for the filler.
+        // "on Monday, um, the third": both commas are there for the filler. In "eggs, um, milk, and
+        // bread" one is not.
         let both = !before.trim().is_empty() && !after.trim().is_empty();
-        if both {
+        if both && !in_list {
             " "
         } else {
             before
@@ -276,6 +276,24 @@ fn joint<'a>(before: &'a str, after: &'a str, lang: Lang) -> &'a str {
     } else {
         before
     }
+}
+
+/// Whether an English list goes on with the word at `i`: "milk, and bread", "milk, bread or rice".
+fn in_list(said: &[Token], i: usize) -> bool {
+    const LONGEST_ITEM: usize = 3;
+    let mut item = i;
+    for (j, token) in said.iter().enumerate().skip(i + 1) {
+        if token.new_sentence || j - item > LONGEST_ITEM {
+            return false;
+        }
+        if token.pause {
+            if ["and", "or"].contains(&token.text.as_str()) {
+                return true;
+            }
+            item = j;
+        }
+    }
+    false
 }
 
 fn ends_sentence(gap: &str) -> bool {
@@ -295,6 +313,8 @@ struct Token {
     new_sentence: bool,
     /// Only a hyphen stands before it: "so-so".
     joined: bool,
+    /// It stands in quotation marks. There every word is meant.
+    quoted: bool,
     capital: bool,
     /// "UM" is a university and no "um".
     acronym: bool,
@@ -332,13 +352,19 @@ fn tokens(source: &str) -> Vec<Token> {
     let chars: Vec<(usize, char)> = source.char_indices().map(|(i, c)| (i, half(c))).collect();
     let in_word = |c: char| c.is_alphanumeric() && !is_japanese(c);
     let mut out: Vec<Token> = Vec::new();
-    let (mut pause, mut new_sentence) = (true, false);
+    let (mut pause, mut new_sentence, mut quoted) = (true, false, false);
     let mut i = 0;
     while i < chars.len() {
         let (start, c) = chars[i];
         if c.is_whitespace() || PUNCTUATION.contains(c) {
             pause |= !c.is_whitespace();
             new_sentence |= ENDS_SENTENCE.contains(c);
+            quoted = match c {
+                '「' | '『' | '“' => true,
+                '」' | '』' | '”' => false,
+                '"' => !quoted,
+                _ => quoted,
+            };
             i += 1;
             continue;
         }
@@ -368,6 +394,7 @@ fn tokens(source: &str) -> Vec<Token> {
             pause,
             new_sentence,
             joined,
+            quoted,
             capital: c.is_uppercase(),
             acronym: chars[first..i]
                 .iter()
@@ -497,19 +524,25 @@ fn cuts(spoken: &str, said: &[Token], lang: Lang) -> Vec<Option<Cut>> {
         .enumerate()
         .map(|(i, ends)| {
             let end = ends.into_iter().max().filter(|&end| only_pauses(end))?;
-            let opened =
-                gap_before(spoken, said, i).contains(|c| "「『（“‘\"'(-—–".contains(half(c)));
-            (!opened).then_some(Cut { end, filler: true })
+            let opened = gap_before(spoken, said, i).contains(|c| "‘'(-—–".contains(half(c)));
+            (!opened && !said[i].quoted).then_some(Cut { end, filler: true })
         })
         .collect();
+    let stutters: Vec<(usize, usize)> = (0..said.len())
+        .filter_map(|i| Some((i, stutter_end(said, i, lang, &after_fillers)?)))
+        .collect();
     // 「田中さん、えー、中田さんに」 may be a correction without a "no wait". Without the filler it
-    // would read as a list, so the filler stays.
+    // would read as a list, so the filler stays. So does the one in "one, um, one".
     for word_end in 1..said.len() {
         for next in after_fillers(word_end) {
-            if next > word_end
-                && next < said.len()
-                && !mistakes(said, word_end, next, false, lang, &after_fillers).is_empty()
-            {
+            if next <= word_end || next == said.len() {
+                continue;
+            }
+            // One equal Japanese character says nothing.
+            let twice = (lang == Lang::En || said[next].is_number())
+                && same_words(said, word_end - 1, next, 1)
+                && !stutters.iter().any(|&(_, end)| end == next);
+            if twice || !mistakes(said, word_end, next, false, lang, &after_fillers).is_empty() {
                 cuts[word_end..next].fill_with(|| None);
             }
         }
@@ -518,14 +551,14 @@ fn cuts(spoken: &str, said: &[Token], lang: Lang) -> Vec<Option<Cut>> {
         let longer = cuts[start]
             .as_ref()
             .is_none_or(|cut| cut.filler || cut.end < end);
-        if longer && (start + 1..=end).all(only_pauses) {
+        let nothing_else =
+            (start + 1..end).all(|i| said[i].joined || only_pauses(i)) && only_pauses(end);
+        if longer && nothing_else && !said[start].quoted {
             cuts[start] = Some(Cut { end, filler: false });
         }
     };
-    for i in 0..said.len() {
-        if let Some(end) = stutter_end(said, i, lang, &after_fillers) {
-            set(i, end);
-        }
+    for (start, end) in stutters {
+        set(start, end);
     }
     // "A, uh, no wait, B": i is where the "no wait" starts.
     for i in 0..said.len() {
@@ -592,8 +625,20 @@ fn stutter_end(
                 && ends_word(said, next + len)
                 && !said[next].joined
                 && !said[i + 1..=next].iter().any(|token| token.new_sentence)
-                // "Will will send it"
-                && (0..len).all(|k| said[i + k].capital == said[next + k].capital)
+                // "My, my, what a day": the second one has to go on.
+                && (lang == Lang::Ja
+                    || len > 1
+                    || said
+                        .get(next + 1)
+                        .is_some_and(|after| !after.pause || after.text == said[i].text))
+                // "Will will send it", but "The the parser" starts a sentence. "A, a B" are grades.
+                && (0..len).all(|k| {
+                    said[i + k].capital == said[next + k].capital
+                        || k == 0
+                            && (i == 0 || said[i].new_sentence)
+                            && !(said[i].text == "a" && said[i + 1].pause)
+                            && (len > 1 || cannot_stand_alone(&said[i..=i + 1], lang))
+                })
                 && (next > i + len || cannot_stand_alone(&said[i..=next], lang))
         })
         .map(|(_, next)| next)
@@ -606,7 +651,11 @@ fn cannot_stand_alone(words: &[Token], lang: Lang) -> bool {
         return false;
     };
     match (lang, words) {
-        (Lang::En, [word]) => STUTTERS_EN.contains(&word.text.as_str()),
+        (Lang::En, [word]) => {
+            let text = word.text.as_str();
+            STUTTERS_EN.contains(&text)
+                || (word.pause || !next.pause) && CLAUSE_STUTTERS_EN.contains(&text)
+        }
         (Lang::En, _) => false,
         // 「そ、それは」, but 「ひとつひとつ」 is one word.
         (Lang::Ja, [kana]) => next.pause && kana.is_hiragana(),
@@ -828,12 +877,22 @@ fn same_kind_en(said: &[Token], a: Range<usize>, b: Range<usize>, everyday: bool
             );
     }
     let is_day = |i: usize| DAYS_EN.contains(&said[i].text.as_str());
+    // The B may replace all of "Bob Smith".
+    let last_name = first > 0 && said[first - 1].capital && !said[first].pause;
+    // "Ask Bob, no wait, OK."
+    let two_names = is_name(said, first)
+        && is_name(said, second)
+        && said[first].acronym == said[second].acronym;
     same_words(said, first + 1, second + 1, a.end - first - 1)
-        && ((is_day(first) && is_day(second))
-            || (!everyday && is_name(said, first) && is_name(said, second)))
+        && is_day(first) == is_day(second)
+        && (is_day(first) || (!everyday && !last_name && two_names))
 }
 
 fn same_kind_ja(a: &[Token], b: &[Token], everyday: bool) -> bool {
+    // 「3-4時」 is a range.
+    if a.iter().chain(b).any(|token| token.joined) {
+        return false;
+    }
     let (a, a_ending) = split_ending(a);
     let (b, b_ending) = split_ending(b);
     let (a_title, b_title) = (without_title(&a_ending), without_title(&b_ending));
@@ -904,6 +963,9 @@ fn after_time_word(said: &[Token], i: usize) -> bool {
 /// Whether a word starts at this token. In Japanese only some places show it: cutting
 /// 「中さん、いや」 out of 「田中さん、いや中さん」 would leave the wrong name.
 fn starts_word(said: &[Token], i: usize) -> bool {
+    if said[i].joined {
+        return false; // "twenty-five" is one word.
+    }
     if i == 0 || said[i].pause {
         return true;
     }
@@ -930,7 +992,7 @@ fn starts_word(said: &[Token], i: usize) -> bool {
 fn continues_number(said: &[Token], i: usize) -> bool {
     let before = |back: usize| {
         i.checked_sub(back)
-            .filter(|_| !said[i + 1 - back].pause)
+            .filter(|_| !said[i + 1 - back].pause || said[i + 1 - back].joined)
             .map(|i| &said[i])
     };
     let large = |token: &Token| {
@@ -1013,6 +1075,7 @@ mod tests {
                     "いいですね。次は水曜です。",
                 ),
                 ("えーと、えーと、はい", "はい"),
+                ("行きます。まあ、すぐ戻ります。", "行きます。すぐ戻ります。"),
                 ("えーとREADMEを直して", "READMEを直して"),
             ],
         );
@@ -1033,6 +1096,10 @@ mod tests {
                 ),
                 ("It's dangerous, you know.", "It's dangerous."),
                 ("Yes. Um.", "Yes."),
+                (
+                    "We need eggs, uh, milk, and bread.",
+                    "We need eggs, milk, and bread.",
+                ),
                 ("Um, iPhone sales are up.", "iPhone sales are up."),
             ],
         );
@@ -1058,6 +1125,7 @@ mod tests {
                 "えーとね、明日は休み。",
                 "ええとても嬉しい。",
                 "「えーと」は消さない。",
+                "「あの、えーと、その」と言った。",
                 "気温は、えーと、-5度です。",
                 "気温は、えーと．5度です。",
                 // One of these may be a mistake.
@@ -1085,6 +1153,7 @@ mod tests {
                 "Send it to John uh Jane.",
                 "It starts at five, um, six.",
                 "He said \"um\" twice.",
+                "He said \"well, um, fine\" and left.",
             ],
         );
     }
@@ -1111,6 +1180,13 @@ mod tests {
                     "It handles the empty lines.",
                 ),
                 ("I, I think so.", "I think so."),
+                (
+                    "It is small, but I I like it.",
+                    "It is small, but I like it.",
+                ),
+                ("The, uh, the parser is slow.", "The parser is slow."),
+                ("The the parser is slow.", "The parser is slow."),
+                ("We, we should go.", "We should go."),
             ],
         );
     }
@@ -1131,6 +1207,8 @@ mod tests {
                 "明日は休み、休みの日に行く。",
                 "明日は休み。休みの日に行く。",
                 "番号は5、5、2です。",
+                "番号は5、えー、5、2です。",
+                "「そ、それは」と言った。",
                 "番号は五、五、二です。",
                 "100円、100円、200円",
             ],
@@ -1149,8 +1227,14 @@ mod tests {
                 "It's not not working.",
                 "We can stop. Stop by any time.",
                 "Will will send it.",
+                "Between you and I, I think so.",
+                "One, um, one, two.",
+                "My, my, look at you.",
+                "A, a B and a C.",
                 "We flew to Bora Bora.",
                 "My number is five five two.",
+                "Write \"the the\" in the search box.",
+                "Write “look for the the” in the search box.",
             ],
         );
     }
@@ -1201,8 +1285,8 @@ mod tests {
                     "Let's meet at the station at six thirty.",
                 ),
                 (
-                    "Tell John, I mean, Jane that it's ready.",
-                    "Tell Jane that it's ready.",
+                    "Please tell John, I mean, Jane that it's ready.",
+                    "Please tell Jane that it's ready.",
                 ),
                 (
                     "ship it on Tuesday no wait Wednesday",
@@ -1216,6 +1300,10 @@ mod tests {
                 (
                     "It costs twenty five, no wait, twenty six.",
                     "It costs twenty six.",
+                ),
+                (
+                    "It costs twenty-five, no wait, twenty-six.",
+                    "It costs twenty-six.",
                 ),
                 ("Let's meet at 3, actually 4 PM.", "Let's meet at 4 PM."),
                 (
@@ -1278,6 +1366,7 @@ mod tests {
                 "3時にきてもらって、いや4時にしてください。",
                 "値段は¥500、いや¥600です。",
                 "気温は5度、いや-5度です。",
+                "3-4時、いや5時に。",
                 "今日食べ物、いや飲み物を買う。",
                 "再来週、いや来週に。",
                 "はいやります、今日中に。",
@@ -1295,7 +1384,11 @@ mod tests {
                 "The meeting is at 3, actually 2 people can't come.",
                 "The meeting is at 3, actually 4 PM is better.",
                 "We meet on Monday, no wait, Tuesday is a holiday.",
-                "Tell John, I mean, Jane is sick.",
+                "Please tell John, I mean, Jane is sick.",
+                "Send it to Bob Smith, no wait, Alice.",
+                "We ask Bob, no wait, OK, not now.",
+                "We meet on Monday, no wait, Bob.",
+                "Let's meet at five, wait, oh, it's raining.",
                 "It costs twenty five, no wait, twenty six dollars.",
                 "I met John on Friday, no wait, I have to go.",
                 "Hi John, sorry, I'm late today.",
@@ -1303,6 +1396,7 @@ mod tests {
                 "It actually works.",
                 // Whether the new number replaces all of the old one is not clear.
                 "It costs twenty five, no wait, thirty dollars.",
+                "It costs twenty-five, no wait, thirty.",
                 "It costs a hundred and five, no wait, two hundred dollars.",
                 "It costs a hundred, no wait, two hundred dollars.",
                 "It is three point five, no wait, six.",

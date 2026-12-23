@@ -157,7 +157,9 @@ fn punctuated_text(language: &str) -> &'static str {
 /// written what was said. With a text before the audio this happens now and then: it wrote one line
 /// about subtitles for 15 seconds of speech, or a sentence twice.
 fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
-    const LONG_REPEAT: usize = 8;
+    // People say "Thank you. Thank you." too.
+    const SAID_TWICE: usize = 20;
+    const SAID_THREE_TIMES: usize = 8;
     let text: Vec<char> = segments
         .iter()
         .flat_map(|segment| segment.text.chars())
@@ -167,11 +169,12 @@ fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
     // A single word can take a second.
     let too_short = speech_secs > 4.0 && (text.len() as f32) < speech_secs * slowest;
     too_short
-        || (LONG_REPEAT..=text.len() / 2).any(|len| {
+        || (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
+            let enough = if len < SAID_TWICE { 2 * len } else { len };
             let mut same = 0;
             text.iter().zip(&text[len..]).any(|(a, b)| {
                 same = if a == b { same + 1 } else { 0 };
-                same == len
+                same == enough
             })
         })
 }
@@ -1265,8 +1268,8 @@ mod tests {
         };
         assert!(astray("次の文章は、字幕を作成します。", 15.2, "ja"));
         assert!(astray(
-            "ヤギを飼い始めました。ヤギを飼い始めました。",
-            3.7,
+            "皮を簡単に手に入れやすいヤギを飼い始めました。皮を簡単に手に入れやすいヤギを飼い始めました。",
+            5.7,
             "ja"
         ));
         assert!(astray(
@@ -1281,6 +1284,11 @@ mod tests {
         ));
         assert!(!astray("はい。", 1.5, "ja"));
         assert!(!astray("はい、はい、はい。", 2.0, "ja"));
+        assert!(!astray(
+            "ありがとうございます。ありがとうございます。",
+            3.0,
+            "ja"
+        ));
         assert!(!astray("So it feared nothing except", 2.0, "en"));
         assert!(!astray("", 1.0, "en"));
     }
