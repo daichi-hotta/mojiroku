@@ -48,8 +48,11 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   Wednesday" cannot get lost.
 - **A sentence that can also mean something else stays as it was spoken:**
   - In Japanese a correction needs a pause after the A. 「本人じゃない人」 and 「メールではなく電話で」 have none.
+    「違う」 also needs one after it, because 「違う店」 is another shop.
+  - What follows the B has to fit the A. In 「火曜、すみません、水曜は無理です」 and "at 3, actually 2
+    people can't come" the B starts a statement of its own.
   - With "too" or 「も」 the B is one more, as in "Monday is fine, actually Tuesday is fine too".
-  - "Sorry" or 「やっぱり」 count only between two numbers or two days.
+  - "Sorry" or 「やっぱり」 count only between two numbers or two days of the week.
   - A filler between two words of the same kind stays, because 「田中さん、えー、中田さんに」 may be a
     correction. Without the 「えー」 it would read as a list.
   - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
@@ -77,7 +80,7 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - The app gets a new dependency, `tauri-plugin-global-shortcut`, and direct use of AppKit for the
   clipboard and Core Graphics for ⌘V.
 - The rules ran over 160,174 everyday sentences from two public collections, 73,004 Japanese and
-  87,170 English. They changed 6,481. Only 6 corrections were cut, and all 6 were right. Such sentences
+  87,170 English. They changed 6,354. Only 4 corrections were cut, and all 4 were right. Such sentences
   hold few corrections, so this shows above all that the rules leave a normal sentence alone.
 - Corrections between other words stay in the text as they were spoken, such as "the red car, no wait,
   the blue car". Lists of exceptions were tried first. Every new example needed another one, and each

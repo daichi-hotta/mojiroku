@@ -512,7 +512,17 @@ impl WhisperStt {
                 .map_err(|e| CoreError::Model(format!("tokenize terms: {e:?}")))
         };
         let punctuated = match dictation {
-            true => tokenize(punctuated_text(selected_language))?,
+            true => {
+                let after_terms = match (self.terms.is_empty(), selected_language) {
+                    (true, _) => "",
+                    (false, "ja") => "。",
+                    (false, _) => ". ",
+                };
+                tokenize(&format!(
+                    "{after_terms}{}",
+                    punctuated_text(selected_language)
+                ))?
+            }
             false => Vec::new(),
         };
         let limit = MAX_TERM_TOKENS - punctuated.len();
@@ -601,8 +611,13 @@ impl WhisperStt {
             });
         }
 
+        // Without the pauses that the voice detection leaves between two phrases.
+        let speech_secs = match &time_map {
+            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
+            None => pcm_secs(&pcm),
+        };
         // Only a dictation is short enough for this check, and only it uses the answer.
-        let astray = self.dictation && went_astray(&segments, pcm_secs(&pcm), selected_language);
+        let astray = self.dictation && went_astray(&segments, speech_secs, selected_language);
         let transcript = Transcript {
             language: Some(selected_language.to_string()),
             segments,

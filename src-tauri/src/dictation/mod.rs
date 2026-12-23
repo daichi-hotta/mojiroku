@@ -203,6 +203,8 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 fn press(app: &AppHandle) {
     let state = app.state::<DictationState>();
     if state.busy.swap(true, Ordering::SeqCst) {
+        // The text before this one is not finished. Without a word the user would speak for nothing.
+        notify(app, Problem::Working);
         return;
     }
     let (stop, stopped) = mpsc::channel();
