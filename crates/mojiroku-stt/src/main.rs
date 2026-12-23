@@ -54,10 +54,8 @@ fn read_request(input: &mut impl BufRead) -> Result<Option<(String, Vec<f32>)>, 
     }
     let mut bytes = vec![0_u8; request.samples * 4];
     input.read_exact(&mut bytes).map_err(|e| e.to_string())?;
-    let pcm = bytes
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect();
+    let (samples, _) = bytes.as_chunks::<4>();
+    let pcm = samples.iter().map(|b| f32::from_le_bytes(*b)).collect();
     Ok(Some((request.language, pcm)))
 }
 
