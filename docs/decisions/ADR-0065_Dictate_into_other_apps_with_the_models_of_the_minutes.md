@@ -24,11 +24,11 @@ or day in a chat message may already be sent.
   macOS, and fn belongs to macOS or to other dictation apps.
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
-- **Since macOS 27.3 the user gives this permission by hand.** macOS shows no dialog any more, so
-  "Allow" opens the list "System & App Protection Override" and the settings screen says what to do
-  there. It names the choice that covers only some apps, because the other one also lets mojiroku read
-  all data on the Mac. In an app that was not chosen, macOS drops the ⌘V without an error. The app
-  asks macOS about it before the paste and leaves the text on the clipboard.
+- **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog
+  any more, so "Allow" opens the list "System & App Protection Override" and the settings screen says
+  what to do there. The user can also limit the permission to some apps ("Choose Apps"). On a Mac with
+  27.3 every ⌘V was refused under that choice, without an error, although the older check said yes. So
+  dictation asks for the permission for all apps and does not start recording without it.
 - **Nothing is saved.** The audio stays in memory, and neither the audio nor the text goes to the
   database, a file or the log.
 - Whisper turbo transcribes the whole recording after the release, with voice detection and the
@@ -48,7 +48,10 @@ or day in a chat message may already be sent.
   than 10 seconds plus 50 ms for each character. Dictation does not download a model.
 - **What the model made of its instructions is kept in the cache folder** (about 70 MB for each
   language with the 4B model). Reading them again would cost about 3 seconds for every dictation on
-  an M3 with 16 GB. The file has nothing of a dictated text.
+  an M3 with 16 GB. The file has nothing of a dictated text. It is made when dictation is turned on
+  and when the language or the model changes. If the model is still too late for a text, it may
+  finish this work after the paste. Before, it was stopped each time, and on that Mac the first
+  three dictations all ran into the time limit.
 - **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
   in the meantime, the text stays on the clipboard and a notification says so. A password from a
   password manager is not put back, because the manager could no longer clear it.

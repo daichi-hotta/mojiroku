@@ -8,12 +8,17 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use tokio::sync::watch;
 
 /// Loading a model that is not in the file cache can take longer. The transcript is then pasted
 /// as it is, because the user is waiting for the text.
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// The model needs more time to write a longer text.
 const TIMEOUT_PER_CHAR: Duration = Duration::from_millis(50);
+/// How long the model may take to load and to read its instructions while no text waits for it.
+const READY_TIMEOUT: Duration = Duration::from_secs(60);
+/// The sidecar writes this to stderr once it has read its instructions and saved the result.
+const READY: &[u8] = b"polish: ready";
 /// A killed process is gone in a moment. This only bounds the wait if its end is never reported.
 const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -22,6 +27,7 @@ const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) struct Cleaner {
     /// The lines on its stdout. Closed when the process is gone.
     answers: UnboundedReceiver<Vec<u8>>,
+    ready: watch::Receiver<bool>,
     child: Option<CommandChild>,
     /// Holds what the model made of its instructions, and nothing of a dictated text.
     state_dir: Option<PathBuf>,
@@ -49,20 +55,36 @@ impl Cleaner {
         let command = app.shell().sidecar("mojiroku-llm").ok()?.args(args);
         let (mut events, child) = command.spawn().ok()?;
         let (answer, answers) = unbounded_channel();
+        let (is_ready, ready) = watch::channel(false);
         // Read the events from the start. The plugin holds only one, so the model's log would
         // stop the load while the user speaks.
         tauri::async_runtime::spawn(async move {
             while let Some(event) = events.recv().await {
-                if let CommandEvent::Stdout(line) = event {
-                    let _ = answer.send(line);
+                match event {
+                    CommandEvent::Stdout(line) => {
+                        let _ = answer.send(line);
+                    }
+                    CommandEvent::Stderr(line) if line.starts_with(READY) => {
+                        let _ = is_ready.send(true);
+                    }
+                    _ => {}
                 }
             }
         });
         Some(Self {
             answers,
+            ready,
             child: Some(child),
             state_dir,
         })
+    }
+
+    /// Waits until the model has read its instructions and saved the result, which makes the next
+    /// start faster. Returns at once if it has, and also when the process ends.
+    pub(super) fn wait_until_ready(&mut self) {
+        let _ = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(READY_TIMEOUT, self.ready.wait_for(|ready| *ready)).await
+        });
     }
 
     /// The model's version of `text`, or `None` if it failed or took too long.

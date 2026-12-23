@@ -1,12 +1,11 @@
 //! Put text at the cursor of the app in front: clipboard, ⌘V, clipboard back (ADR-0065).
 
-use std::ffi::c_void;
-use std::ptr::NonNull;
+use std::ffi::{c_char, c_void, CStr};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
+use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
     NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace,
 };
@@ -18,8 +17,6 @@ use objc2_foundation::{
 };
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
-
-use super::Problem;
 
 /// The V key by position. Layouts that move V, such as Dvorak, are not supported yet.
 const KEY_V: u16 = 9;
@@ -34,32 +31,20 @@ const CONCEALED: &str = "org.nspasteboard.ConcealedType";
 /// Override", older versions call it "Accessibility".
 const ACCESS_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-/// kAXErrorAPIDisabled: the user did not allow mojiroku to control this app.
-const NOT_ALLOWED: i32 = -25211;
-/// An app that hangs must not hold up the paste for the usual six seconds.
-const ANSWER_SECONDS: f32 = 1.0;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
-    fn AXIsProcessTrusted() -> bool;
     /// Takes a CFDictionary, which is toll-free bridged with NSDictionary.
-    fn AXIsProcessTrustedWithOptions(options: *const NSDictionary<NSString, NSNumber>) -> bool;
-    fn AXUIElementCreateApplication(pid: i32) -> *const c_void;
-    fn AXUIElementSetMessagingTimeout(element: *const c_void, seconds: f32) -> i32;
-    fn AXUIElementCopyAttributeValue(
-        element: *const c_void,
-        attribute: *const NSString,
-        value: *mut *const c_void,
-    ) -> i32;
+    fn AXIsProcessTrustedWithOptions(options: *const NSDictionary<NSString, AnyObject>) -> bool;
 }
 
-#[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
-    fn CFRelease(object: NonNull<c_void>);
+    fn dlsym(library: *mut c_void, name: *const c_char) -> *const c_void;
 }
 
-/// Since macOS 27.3 the user adds mojiroku to the list by hand, and can limit it to some apps.
-pub(super) fn chosen_by_hand() -> bool {
+/// Whether macOS shows no dialog for the permission. Since 27.3 the user adds mojiroku to the list
+/// by hand.
+pub(super) fn allowed_by_hand() -> bool {
     NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(NSOperatingSystemVersion {
         majorVersion: 27,
         minorVersion: 3,
@@ -67,43 +52,20 @@ pub(super) fn chosen_by_hand() -> bool {
     })
 }
 
-/// Whether macOS lets mojiroku send ⌘V to other apps, or since 27.3 to at least one.
+/// Whether macOS lets mojiroku send ⌘V to every other app.
 pub(super) fn allowed() -> bool {
-    // SAFETY: no arguments and no preconditions.
-    unsafe { AXIsProcessTrusted() }
+    check_access(false)
 }
 
-/// Whether macOS lets mojiroku send ⌘V to this app. macOS drops the keys without an error if not.
-/// For an app that the user set to "Ask First", this question makes macOS ask.
-fn allowed_in(pid: i32) -> bool {
-    if !chosen_by_hand() {
-        return allowed();
-    }
-    // SAFETY: takes any process ID. The result is owned and released below.
-    let Some(app) = NonNull::new(unsafe { AXUIElementCreateApplication(pid) }.cast_mut()) else {
-        return true;
-    };
-    let attribute = NSString::from_str("AXFocusedUIElement");
-    let mut value = std::ptr::null();
-    // SAFETY: `app` and `attribute` outlive the calls, and NSString is a CFString. `value` is null
-    // or an object that we own.
-    let answer = unsafe {
-        AXUIElementSetMessagingTimeout(app.as_ptr(), ANSWER_SECONDS);
-        let answer =
-            AXUIElementCopyAttributeValue(app.as_ptr(), Retained::as_ptr(&attribute), &mut value);
-        if let Some(value) = NonNull::new(value.cast_mut()) {
-            CFRelease(value);
-        }
-        CFRelease(app);
-        answer
-    };
-    // Other errors only mean that the app has no answer, for example because nothing has focus.
-    answer != NOT_ALLOWED
+/// Shows the macOS dialog that leads to the list. Since 27.3 there is no dialog, but the list then
+/// offers mojiroku under "Recently Requested".
+pub(super) fn ask_for_access() {
+    check_access(true);
 }
 
 /// Opens the list in System Settings if macOS shows no dialog that leads there.
 pub(super) fn open_access_settings(app: &AppHandle) {
-    if !chosen_by_hand() {
+    if !allowed_by_hand() {
         return;
     }
     if let Err(e) = app.opener().open_url(ACCESS_SETTINGS, None::<&str>) {
@@ -111,14 +73,40 @@ pub(super) fn open_access_settings(app: &AppHandle) {
     }
 }
 
-/// Shows the macOS dialog that leads to the list. Since 27.3 there is no dialog, but the list then
-/// offers mojiroku under "Recently Requested".
-pub(super) fn ask_for_access() {
+fn check_access(ask: bool) -> bool {
     // The value of kAXTrustedCheckOptionPrompt.
     let prompt = NSString::from_str("AXTrustedCheckOptionPrompt");
-    let options = NSDictionary::from_slices(&[&*prompt], &[&*NSNumber::new_bool(true)]);
+    let ask = NSNumber::new_bool(ask);
+    let mut keys = vec![&*prompt];
+    let mut values: Vec<&AnyObject> = vec![&ask];
+    // Since 27.3 the user can limit the permission to some apps. The check without a target is true
+    // even then, but macOS drops the ⌘V without an error.
+    if let (Some(target), Some(all)) = (
+        constant(c"kAXTrustedCheckOptionTargetBundleIdentifier"),
+        constant(c"kAXTrustedCheckTargetAllApplications"),
+    ) {
+        keys.push(target);
+        values.push(all);
+    }
+    let options = NSDictionary::from_slices(&keys, &values);
     // SAFETY: `options` is a valid dictionary that outlives the call.
-    unsafe { AXIsProcessTrustedWithOptions(Retained::as_ptr(&options)) };
+    unsafe { AXIsProcessTrustedWithOptions(Retained::as_ptr(&options)) }
+}
+
+/// A CFString constant of a framework, or `None` on a macOS that does not have it yet. Linked the
+/// usual way, a missing constant would stop mojiroku at the start.
+fn constant(name: &CStr) -> Option<&'static NSString> {
+    /// Every library that is loaded.
+    const RTLD_DEFAULT: *mut c_void = -2_isize as *mut c_void;
+    // SAFETY: `name` ends with a NUL. The symbol is the address of a constant CFStringRef, which is
+    // toll-free bridged with NSString and never released.
+    unsafe {
+        dlsym(RTLD_DEFAULT, name.as_ptr())
+            .cast::<Option<&'static NSString>>()
+            .as_ref()
+            .copied()
+            .flatten()
+    }
 }
 
 /// The process ID of the app in front.
@@ -131,30 +119,26 @@ fn front_pid() -> Option<i32> {
     Some(front.processIdentifier())
 }
 
-/// Pastes `text` if `target` is still in front and puts the old clipboard back. On an error `text`
-/// is on the clipboard.
-pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> Result<(), Problem> {
-    // Not on the main thread, because the other app has to answer.
-    let may_paste = target.is_none_or(allowed_in);
+/// Pastes `text` if `target` is still in front and puts the old clipboard back. Otherwise
+/// leaves `text` on the clipboard and returns `false`.
+pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool {
     let pasted = on_main_thread(app, move || {
         let same_app = target.is_some() && front_pid() == target;
-        let paste = same_app && may_paste;
-        let old = paste.then(read_clipboard);
-        let change = write_text(&text, paste);
-        if paste && press_command_v() {
-            return Ok((old, change));
+        let old = same_app.then(read_clipboard);
+        let change = write_text(&text, same_app);
+        if same_app && press_command_v() {
+            return Some((old, change));
         }
-        if paste {
+        if same_app {
             // No ⌘V was sent. Offer the text as an ordinary copy.
             write_text(&text, false);
         }
-        Err(if same_app && !may_paste {
-            Problem::NotAllowedHere
-        } else {
-            Problem::Copied
-        })
-    });
-    let (old, change) = pasted.unwrap_or(Err(Problem::Copied))?;
+        None
+    })
+    .flatten();
+    let Some((old, change)) = pasted else {
+        return false;
+    };
     std::thread::sleep(READ_TIME);
     on_main_thread(app, move || {
         // Leave it alone if something was copied in the meantime.
@@ -167,7 +151,7 @@ pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> Resul
             write_clipboard(&old);
         }
     });
-    Ok(())
+    true
 }
 
 /// AppKit wants the main thread. Waits as long as it takes, because work that was given up would

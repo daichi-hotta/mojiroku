@@ -61,8 +61,6 @@ enum Problem {
     Transcription,
     /// The app in front changed, so the text is on the clipboard instead.
     Copied,
-    /// The user allowed other apps but not this one, so the text is on the clipboard instead.
-    NotAllowedHere,
 }
 
 impl Problem {
@@ -98,12 +96,6 @@ impl Problem {
             (Self::Copied, Lang::En) => {
                 "The app in front changed, so the text was copied to the clipboard."
             }
-            (Self::NotAllowedHere, Lang::Ja) => {
-                "このアプリへの入力が許可されていないため、文章をクリップボードにコピーしました。"
-            }
-            (Self::NotAllowedHere, Lang::En) => {
-                "mojiroku may not type into this app, so the text was copied to the clipboard."
-            }
         }
     }
 }
@@ -113,7 +105,7 @@ impl Problem {
 pub(crate) struct DictationStatus {
     /// The saved shortcut works. It does not if macOS refused it when mojiroku started.
     shortcut: bool,
-    /// macOS lets mojiroku paste into other apps.
+    /// macOS lets mojiroku paste into every other app.
     accessibility: bool,
     /// macOS shows no dialog for it. The user has to add mojiroku to a list.
     access_by_hand: bool,
@@ -128,7 +120,7 @@ pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String
     Ok(DictationStatus {
         shortcut: registered(&app, &load_settings(&app)?),
         accessibility: paste::allowed(),
-        access_by_hand: paste::chosen_by_hand(),
+        access_by_hand: paste::allowed_by_hand(),
         speech_model: live_transcription_models_ready(&models_dir),
         cleanup_model: cached_summary_model_path(&app, &models_dir)?.is_some(),
     })
@@ -180,6 +172,42 @@ pub(crate) fn change_shortcut(
     register(app, new).inspect_err(|_| {
         let _ = register(app, old);
     })
+}
+
+/// Lets the model read its instructions before the first dictation, if a change of the settings
+/// calls for it. The model keeps what it made of them. Reading them can take longer than the user
+/// waits for a text.
+pub(crate) fn settings_saved(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
+    let cleans_with = |settings: &Settings| {
+        settings.dictation_enabled.then(|| {
+            (
+                settings.effective_transcribe_language().to_owned(),
+                settings.requested_local_summary_model().map(str::to_owned),
+            )
+        })
+    };
+    if !new.dictation_enabled || old.and_then(cleans_with) == cleans_with(new) {
+        return;
+    }
+    let lang = Lang::from_code(new.effective_transcribe_language());
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let model = resolve_models_dir(&app)
+            .and_then(|models_dir| cached_summary_model_path(&app, &models_dir));
+        let Ok(Some(model)) = model else {
+            return;
+        };
+        if recording(&app) {
+            return;
+        }
+        // Held until the model has ended. If other work holds it, the first dictation does this.
+        let Some(_permit) = try_acquire_live_job() else {
+            return;
+        };
+        if let Some(mut cleaner) = Cleaner::start(&app, &model, lang) {
+            cleaner.wait_until_ready();
+        }
+    });
 }
 
 fn registered(app: &AppHandle, settings: &Settings) -> bool {
@@ -317,7 +345,16 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
         .and_then(|cleaner| cleaner.clean(&spoken))
         .and_then(|cleaned| checked_text(&spoken, &cleaned, lang))
         .unwrap_or(spoken);
-    paste::paste(app, text, target)
+    let pasted = paste::paste(app, text, target);
+    if let Some(cleaner) = &mut cleaner {
+        // If the model was too late for this text, it is ready in time for the next one.
+        cleaner.wait_until_ready();
+    }
+    if pasted {
+        Ok(())
+    } else {
+        Err(Problem::Copied)
+    }
 }
 
 /// A meeting or a microphone recording is running.

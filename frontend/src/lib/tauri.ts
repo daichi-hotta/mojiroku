@@ -391,7 +391,7 @@ export const disconnectClaudeDesktop = () => invoke<void>("disconnect_claude_des
 export interface DictationStatus {
   /** The saved keys work. They do not if macOS refused them when mojiroku started. */
   shortcut: boolean;
-  /** macOS lets mojiroku paste into other apps. */
+  /** macOS lets mojiroku paste into every other app. */
   accessibility: boolean;
   /** macOS shows no dialog for it. The user has to add mojiroku to a list. */
   access_by_hand: boolean;
