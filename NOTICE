@@ -65,6 +65,8 @@ Major ML and media components:
   whisper-rs         Unlicense     Rust bindings for whisper.cpp
   llama-cpp-2        MIT OR Apache-2.0   Local summary sidecar
   llama-cpp-sys-2    MIT OR Apache-2.0
+  transcribe-cpp     MIT           Cohere transcription sidecar (transcribe.cpp with ggml)
+  transcribe-cpp-sys MIT
   rubato             MIT           Resampling
   rusqlite           MIT           History database
   rmcp               Apache-2.0    MCP server
@@ -103,6 +105,12 @@ Check the provider's terms before using each model.
                https://huggingface.co/ggerganov/whisper.cpp
                https://github.com/openai/whisper/blob/main/LICENSE
                Converted to ggml and quantized by the model distributor; no retraining here.
+
+  Optional transcription model: cohere-transcribe-2.0-Q4_K_M.gguf (1.40 GB, ADR-0066)
+               By Cohere Labs. License: Apache-2.0.
+               https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+               https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf
+               Converted and quantized by the model distributor; no retraining here.
 
   Summaries    One model selected by installed RAM (ADR-0030).
 

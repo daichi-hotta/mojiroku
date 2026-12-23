@@ -11,9 +11,17 @@ pub(crate) fn health() -> String {
     mojiroku_core::health()
 }
 
+/// The bundled `mojiroku-stt` program that runs the Cohere model (ADR-0066). Tauri puts it beside
+/// the app's own executable. The core starts it, so the shell plugin does not take part.
+pub(crate) fn transcription_helper() -> Result<std::path::PathBuf, String> {
+    let app = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(app.with_file_name("mojiroku-stt"))
+}
+
 #[derive(serde::Serialize)]
 pub(crate) struct TranscriptionModelChoice {
     file: String,
+    engine: mojiroku_core::models::TranscriptionEngine,
     label: String,
     size: String,
     downloaded: bool,
@@ -37,6 +45,7 @@ pub(crate) fn transcription_model_info(app: AppHandle) -> Result<TranscriptionMo
             .iter()
             .map(|model| TranscriptionModelChoice {
                 file: model.file.to_string(),
+                engine: model.engine,
                 label: model.label.to_string(),
                 size: if model.size_bytes < 1_000_000_000 {
                     format!("{:.0} MB", model.size_bytes as f64 / 1_000_000.0)

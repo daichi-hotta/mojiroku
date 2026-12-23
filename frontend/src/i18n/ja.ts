@@ -602,6 +602,8 @@ const ja = {
       standardDesc: "速く仕上がります。",
       accurate: "高精度",
       accurateDesc: "時間はかかりますが、聞き取りが良くなることがあります。",
+      cohere: "Cohere（試用）",
+      cohereDesc: "聞き間違いの少ない新しいモデルです。「用語」と会議中の文字起こしには使われません。",
       liveMissing: "会議中の文字起こしに使うモデルがありません。",
       minutesGroup: "議事録",
       translationGroup: "翻訳",
@@ -625,6 +627,7 @@ const ja = {
         labels: {
           transcriptionStandard: "文字起こし（標準）",
           transcriptionAccurate: "文字起こし（高精度）",
+          transcriptionCohere: "文字起こし（Cohere）",
           diarization: "話者を分ける",
           summary: "議事録",
           summaryLight: "議事録（軽いモデル）",
@@ -790,6 +793,8 @@ const ja = {
     "error.system_audio.permission":
       "システム音声の権限を取得できませんでした（システム設定 > プライバシーとセキュリティ > 画面とシステムオーディオの収録 で mojiroku を許可してください）",
     "error.system_audio.no_display": "ディスプレイが見つかりません",
+    "error.transcribe.helper_failed":
+      "Cohere での文字起こしに失敗しました。もう一度試すか、設定 › AIモデル で「標準」を選んでください",
     "error.summarize.api_key_missing": "クラウド要約には API キーが必要です（設定 › AIモデル）",
     "error.summarize.sidecar_failed": "ローカル要約の実行に失敗しました",
     "error.summarize.timeout": "時間がかかりすぎたため中断しました",

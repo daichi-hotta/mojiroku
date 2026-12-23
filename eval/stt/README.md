@@ -70,6 +70,9 @@ Optional arguments:
 - `run.py --comparison models`: compare turbo with full large-v3 q5_0, both using
   greedy decoding. The default `--comparison decoders` still compares greedy and
   beam 5 on turbo. Both model files must already be cached for the model comparison.
+- `run.py --comparison cohere --language-mode reference`: compare turbo with Cohere
+  Transcribe 2.0 ([ADR-0066](../../docs/decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)).
+  Build its program first with `cargo build --release -p mojiroku-stt`.
 
 To inspect one file:
 

@@ -603,6 +603,8 @@ const en: Dict = {
       standardDesc: "Finishes quickly. ",
       accurate: "High accuracy",
       accurateDesc: "Slower, and may hear speech better. ",
+      cohere: "Cohere (trial)",
+      cohereDesc: "A new model that mishears less. Terms and live transcription do not use it. ",
       liveMissing: "The model for live transcription in meetings is missing.",
       minutesGroup: "Minutes",
       translationGroup: "Translation",
@@ -626,6 +628,7 @@ const en: Dict = {
         labels: {
           transcriptionStandard: "Transcription (standard)",
           transcriptionAccurate: "Transcription (high accuracy)",
+          transcriptionCohere: "Transcription (Cohere)",
           diarization: "Speaker separation",
           summary: "Minutes",
           summaryLight: "Minutes (light model)",
@@ -788,6 +791,8 @@ const en: Dict = {
     "error.system_audio.permission":
       "Couldn't get system-audio permission (allow mojiroku in System Settings > Privacy & Security > Screen & System Audio Recording)",
     "error.system_audio.no_display": "No display found",
+    "error.transcribe.helper_failed":
+      "Transcription with Cohere failed. Try again, or choose Standard in Settings › AI models",
     "error.summarize.api_key_missing": "Cloud summarization requires an API key (Settings › AI models)",
     "error.summarize.sidecar_failed": "Local summarization failed",
     "error.summarize.timeout": "stopped because it took too long",

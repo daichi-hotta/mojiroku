@@ -68,12 +68,9 @@ fn main() {
             path.display()
         );
         // A single invocation per process makes this leak acceptable.
-        options.model = Box::leak(Box::new(mojiroku_core::models::WhisperModel {
-            file: Box::leak(file.into_boxed_str()),
-            label: "custom",
-            size_bytes: 0,
-            sha256: "",
-        }));
+        options.model = Box::leak(Box::new(mojiroku_core::models::WhisperModel::custom(
+            Box::leak(file.into_boxed_str()),
+        )));
     }
     let on_progress = |stage: &str, done: u64, total: Option<u64>| {
         eprintln!("[{stage}] done={done} total={total:?}");
