@@ -1,13 +1,8 @@
-//! ストリーミング結合ミックス（再生用 `<id>.wav` の生成・ADR-0023）。
+//! Stream the mixed playback WAV.
 //!
-//! 会議停止時に per-track WAV（mic/system）をチャンク読み → mono 化 → 線形リサンプル →
-//! 加算クランプ → 逐次書き込みし、全量を RAM に乗せない（従来はメモリ上の PCM を
-//! 一括変換していて 2h 会議で数 GB 級のピークだった）。
+//! Mix per-track meeting WAV files after recording stops.
 //!
-//! 粗いミックスである点は従来と同じ（δ/ドリフト未補正・視聴用途。ADR-0017。
-//! 文字起こしは per-track の元 WAV を使うのでここの品質は影響しない）。
-//!
-//! Update (Issue #65): the start offset δ between the tracks is now applied as leading
+//! Apply the start offset between the tracks (Issue #65) as leading
 //! silence on the later-starting track, so playback stays aligned with the offset-corrected
 //! transcript (the detail view seeks by segment time). Clock drift is still uncorrected.
 
@@ -15,22 +10,19 @@ use std::path::Path;
 
 use super::spool::{dequantize_i16, WavSpoolWriter};
 
-/// チャンク境界をまたいで連続な線形リサンプラ（mono）。
+/// Continuous linear interpolation across mono chunks.
 ///
-/// 写像は `system_audio::resample_linear_mono` と**同一式の絶対 index 版**
-/// （出力 n → 入力位置 `n / ratio` の線形補間）。位相の逐次累積ではなく絶対 index で
-/// 計算するためドリフトが無く、同一入力ならバッチ版と**ビット一致**する
-/// （`resampler_matches_batch_*` テストで固定）。
+/// Match the batch resampler's mapping.
 pub struct ChunkResampler {
     from_rate: u32,
     to_rate: u32,
-    /// 次に生成する出力サンプルの絶対 index。
+    /// Absolute index of the next output sample.
     next_out: u64,
-    /// `pending[0]` の入力絶対 index。
+    /// Absolute input index at `pending[0]`.
     in_base: u64,
-    /// 受領済み入力サンプル総数。
+    /// Total input samples received.
     in_total: u64,
-    /// 未消費入力（補間に次サンプルが要る分の carry を含む）。
+    /// Unconsumed samples including the carry for interpolation.
     pending: Vec<f32>,
 }
 
@@ -50,10 +42,10 @@ impl ChunkResampler {
         self.to_rate as f64 / self.from_rate as f64
     }
 
-    /// 入力チャンクを与え、確定できる出力サンプルを返す（末尾の補間未確定分は carry）。
+    /// Accept a chunk and emit samples with enough input for interpolation.
     pub fn process(&mut self, input: &[f32]) -> Vec<f32> {
         if self.from_rate == self.to_rate || self.from_rate == 0 || self.to_rate == 0 {
-            return input.to_vec(); // バッチ版の素通し条件と同一
+            return input.to_vec(); // Match the batch pass-through condition
         }
         self.pending.extend_from_slice(input);
         self.in_total += input.len() as u64;
@@ -63,8 +55,7 @@ impl ChunkResampler {
         loop {
             let src = self.next_out as f64 / ratio;
             let i0 = src.floor() as u64;
-            // s1（i0+1）が届くまで確定しない（バッチ版の「末尾は s1=s0」フォールバックは
-            // 入力終端でのみ正しいので finish() 側で行う）。
+            // Wait for the next sample before interpolating across chunk boundaries.
             if i0 + 1 >= self.in_total {
                 break;
             }
@@ -74,7 +65,7 @@ impl ChunkResampler {
             out.push(s0 + (s1 - s0) * frac);
             self.next_out += 1;
         }
-        // 消費済みプレフィックスを解放（次に必要な i0 以降だけ残す）。
+        // Free consumed input, retaining samples from the next i0 onward.
         let need = (self.next_out as f64 / ratio).floor() as u64;
         let drop_n = need
             .saturating_sub(self.in_base)
@@ -84,8 +75,7 @@ impl ChunkResampler {
         out
     }
 
-    /// 入力終端を確定し、残りの出力を吐き切る（バッチ版と同じ
-    /// `out_len = round(in_total × ratio)`・終端フォールバック s1=s0）。
+    /// Finish the stream and emit remaining samples as in batch mode.
     pub fn finish(mut self) -> Vec<f32> {
         if self.from_rate == self.to_rate || self.from_rate == 0 || self.to_rate == 0 {
             return Vec::new();
@@ -114,16 +104,16 @@ impl ChunkResampler {
     }
 }
 
-/// WAV を mono・目標レートのチャンクとして逐次読むリーダ。
+/// Read WAV chunks in mono at the target rate.
 struct MonoTrackReader {
     reader: hound::WavReader<std::io::BufReader<std::fs::File>>,
     channels: usize,
-    resampler: Option<ChunkResampler>, // None = 読み尽くして finish 済み
-    /// resampler 出力の未返却分。
+    resampler: Option<ChunkResampler>, // None after the final samples have drained
+    /// Buffered resampler output.
     buf: Vec<f32>,
 }
 
-/// 1 回の読み込みフレーム数（≒1 秒 @48k。ピークメモリを数 MB に抑える）。
+/// Frames per read, about a second at 48 kHz, to bound memory.
 const CHUNK_FRAMES: usize = 48_000;
 
 impl MonoTrackReader {
@@ -144,10 +134,10 @@ impl MonoTrackReader {
         })
     }
 
-    /// 最大 `want` サンプル返す。空 = トラック終端。
+    /// Return up to want samples. Empty means end of track.
     fn next_chunk(&mut self, want: usize) -> Result<Vec<f32>, String> {
         while self.buf.len() < want && self.resampler.is_some() {
-            // フレーム単位で読み、mono 平均 → リサンプラへ。
+            // Read frames, average channels and resample.
             let n = CHUNK_FRAMES * self.channels;
             let mut raw: Vec<f32> = Vec::with_capacity(n);
             {
@@ -192,8 +182,7 @@ fn next_chunk_with_lead(r: &mut MonoTrackReader, lead: &mut usize) -> Result<Vec
     Ok(out)
 }
 
-/// per-track WAV（存在する側のみ）を読み、mono・`out_rate` で加算ミックスした WAV を書く。
-/// どちらも None はエラー。ピークメモリはチャンクサイズ相当（数 MB）。
+/// Mix available track WAVs to mono.
 ///
 /// `mic_offset_ms`: how much later the mic track started than the system track (Issue #65).
 /// The later-starting track is padded with that much leading silence; 0 = no padding.
@@ -238,7 +227,7 @@ pub fn write_mixed_wav(
         if ca.is_empty() && cb.is_empty() {
             break;
         }
-        // 短い側はゼロ詰め（mix_mono と同じ max 長・クランプ規則。クランプは quantize 内）。
+        // Zero-pad the shorter track to match mix_mono.
         let n = ca.len().max(cb.len());
         let mut mixed = Vec::with_capacity(n);
         for i in 0..n {
@@ -261,7 +250,7 @@ mod tests {
         std::env::temp_dir().join(format!("mojiroku-mix-{}-{name}", std::process::id()))
     }
 
-    /// 決定的な擬似ランダム波形（Date/rand 不使用）。
+    /// Deterministic test waveform without time or randomness.
     fn wave(len: usize, seed: u32) -> Vec<f32> {
         (0..len)
             .map(|i| {
@@ -312,14 +301,12 @@ mod tests {
         assert!(rs.finish().is_empty());
     }
 
-    /// 旧パイプライン（全量メモリ: to_playback_mono ×2 + mix_mono + write_wav）と
-    /// 新ストリーミング実装の出力 WAV が一致することを固定する。
-    /// 入力はディスク経由（i16 量子化済み）に揃えるため、旧側も量子化後の値を使う。
+    /// Original in-memory pipeline for comparison.
     #[test]
     fn write_mixed_wav_matches_legacy_pipeline() {
         const OUT_RATE: u32 = 48_000;
-        // mic: 44.1k 2ch / system: 48k mono（異レート・異ch の代表ケース）。
-        let mic_f32 = wave(44_100 * 2, 1); // 1 秒ぶん interleaved 2ch
+        // Stereo mic at 44.1 kHz and system at 48 kHz
+        let mic_f32 = wave(44_100 * 2, 1); // One second of interleaved stereo
         let sys_f32 = wave(50_000, 2);
 
         let mic_wav = tmp("mic.wav");
@@ -327,7 +314,7 @@ mod tests {
         crate::commands::write_wav(&mic_wav, &mic_f32, 44_100, 2).unwrap();
         crate::commands::write_wav(&sys_wav, &sys_f32, 48_000, 1).unwrap();
 
-        // 旧パイプライン（ディスク上の i16 と同じ値になるよう量子化→逆量子化してから）。
+        // Match the old pipeline using the same i16 values as on disk.
         let deq = |v: &[f32]| -> Vec<f32> {
             v.iter().map(|&s| dequantize_i16(quantize_i16(s))).collect()
         };
@@ -337,7 +324,7 @@ mod tests {
         let legacy_wav = tmp("legacy.wav");
         crate::commands::write_wav(&legacy_wav, &legacy_mix, OUT_RATE, 1).unwrap();
 
-        // 新実装。
+        // Streaming implementation.
         let out_wav = tmp("streamed.wav");
         write_mixed_wav(Some(&mic_wav), Some(&sys_wav), &out_wav, OUT_RATE, 0).unwrap();
 
@@ -353,7 +340,7 @@ mod tests {
 
     #[test]
     fn write_mixed_wav_single_track() {
-        // 片側のみ（相手無音の会議）: そのトラックの mono/レート変換結果になる。
+        // With a silent remote side, use the mic alone after conversion.
         let sys_f32 = wave(48_000, 3);
         let sys_wav = tmp("single-sys.wav");
         crate::commands::write_wav(&sys_wav, &sys_f32, 48_000, 1).unwrap();

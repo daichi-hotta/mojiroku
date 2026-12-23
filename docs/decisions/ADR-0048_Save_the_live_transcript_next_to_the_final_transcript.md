@@ -89,16 +89,16 @@ for a meeting with no job.
 
 ## Update: no live transcript tab (2026-12-19, #234)
 
-The revised detail screen has only the 議事録 and 文字起こし tabs (and 翻訳 when live
+The revised detail screen has only the Minutes and Transcript tabs (and Translation when live
 translation was saved). The live transcript is still saved as described above, but it is
-shown only inside 文字起こし when a meeting has no final transcript. The draft rows then sit
+shown only inside Transcript when a meeting has no final transcript. The draft rows then sit
 under one of these:
 
 | Job state | Shown above the draft |
 |---|---|
-| No job | A note that this is a draft, and 「文字起こしする」 |
-| Queued or running | The job's progress with 「やめる」, then the note |
-| Failed | 「文字起こしできませんでした」 with 「もう一度試す」, then the note |
+| No job | A note that this is a draft, and “Transcribe” |
+| Queued or running | The job's progress with “Stop”, then the note |
+| Failed | “Couldn’t transcribe” with “Try again”, then the note |
 
 Once the final transcript exists, the live transcript is not shown in the app. It stays in
 the database, so nothing is lost and a later screen can bring it back.

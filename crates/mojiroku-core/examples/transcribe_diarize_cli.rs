@@ -1,19 +1,18 @@
-//! E2E / 開発用 CLI: 音声ファイル → 文字起こし＋話者分離（話者付き Transcript）。
-//! 使い方: cargo run --release --example transcribe_diarize_cli -- <audio> [models_dir] [lang] [out.json]
-//!   [--whisper-file <name>] [--allow-empty] [--summary-prompt <path>]
+//! Development and E2E CLI for transcription with diarization.
 //!
-//! whisper(STT) → sherpa(diarization) を 1 プロセスで走らせる＝同居の実走確認も兼ねる
-//! （whisper が 0 セグメント化しないこと。ADR-0009 の最終確認）。
-//! `lang` は ja（既定）/ en / auto。`out.json` を渡すと話者付きセグメントを JSON で書き出す
-//! （eval/diarization/turns の評価用）。`MOJIROKU_DEBUG_TURNS=<path>` で話者分離のターンも出る。
+//! `cargo run --release --example transcribe_diarize_cli -- AUDIO [models_dir] [lang] [out.json]`
 //!
-//! CI のパイプライン E2E（eval/pipeline、Issue #171）向けのオプション:
-//! - `--whisper-file <name>`: `models_dir` に置いた小さい Whisper モデルを使う。カタログ外の
-//!   ファイルは DL しない（ハッシュ検証は置いた側の責任）ので、無ければ即失敗する。
-//! - `--allow-empty`: 0 セグメントでも失敗にしない（無音クリップの確認用、ADR-0031）。
-//! - `--summary-prompt <path>`: 本体と同じ `summarize::build_prompt`（議事録テンプレート）で
-//!   組んだ要約プロンプトを書き出す。mojiroku-llm sidecar にそのまま渡せる。
-//! - `--terms <a,b>`: カンマ区切りの用語を毎回の音声窓の前に Whisper へ渡す（ADR-0059）。
+//! Run Whisper and Sherpa in one process and check that Whisper still produces segments
+//! (ADR-0009). Use ja (default), en or auto. Supply out.json to export speaker segments for
+//! eval/diarization/turns. Set MOJIROKU_DEBUG_TURNS to a file path to export speaker turns too.
+//!
+//! Options for eval/pipeline CI (Issue #171)
+//!
+//! - `--whisper-file NAME` selects a small model in models_dir. Supply and verify any file
+//!   outside the catalog yourself. Missing files fail immediately.
+//! - `--allow-empty` accepts silent clips (ADR-0031).
+//! - `--summary-prompt PATH` writes the app's minutes prompt for use by mojiroku-llm.
+//! - `--terms a,b` supplies terms before each Whisper window (ADR-0059).
 
 fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
     match args.iter().position(|a| a == name) {
@@ -68,7 +67,7 @@ fn main() {
             "--whisper-file: {} not found (it is never downloaded)",
             path.display()
         );
-        // 1 プロセス 1 回きりなので leak でよい（TranscriptionOptions は &'static を取る）。
+        // A single invocation per process makes this leak acceptable.
         options.model = Box::leak(Box::new(mojiroku_core::models::WhisperModel {
             file: Box::leak(file.into_boxed_str()),
             label: "custom",

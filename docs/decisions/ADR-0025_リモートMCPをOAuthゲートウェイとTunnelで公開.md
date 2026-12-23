@@ -1,141 +1,106 @@
-# 0025. リモート MCP を OAuth 2.1 ゲートウェイ + Cloudflare Tunnel で公開
+# 0025. Expose remote MCP through an OAuth 2.1 gateway and Cloudflare Tunnel
 
-- ステータス: 採用（claude.ai からのエンドツーエンド実疎通を 2026-07-18 に確認済み）
-- 日付: 2026-07-13（実疎通確認: 2026-07-18）
-- 関連: [[ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供]]（同じ `mojiroku-mcp`・読み取り専用・3 ツール。本 ADR はそれを stdio から HTTP へ延長）/ [[ADR-0011_配布は未署名dmgでCloudflareとReleases]]（Cloudflare を配布に既に使用＝Tunnel も同じ $0 枠）/ [[ADR-0019_連携のOAuthワンクリック化]]（mojiroku.com Worker ブローカーの OAuth 運用ノウハウ）
+- Status: Accepted, verified end to end from claude.ai on 2026-07-18
+- Date: 2026-07-13
+
+See [ADR-0010](./ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md) for local MCP, [ADR-0011](./ADR-0011_配布は未署名dmgでCloudflareとReleases.md) for Cloudflare hosting and [ADR-0019](./ADR-0019_連携のOAuthワンクリック化.md) for Worker OAuth.
 
 ## Context
 
-[[ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供]] の `mojiroku-mcp` は **stdio 専用**で、
-MCP クライアント（Claude Desktop / Claude Code）が**同じ Mac 上でプロセスを spawn** して初めて
-使える。つまり議事録を引けるのは「その Mac で動く Claude」だけだった。
-
-引きたいのは **claude.ai（Web / モバイルの Claude）**からも自分の議事録を検索・参照すること。
-claude.ai の「カスタムコネクタ」はローカルプロセスを spawn できず、**HTTP で到達できる MCP
-エンドポイント + OAuth 2.1** を要求する。よって次の 2 つが要る:
-
-1. `mojiroku-mcp` を **HTTP（streamable HTTP）でも喋れる**ようにする。
-2. ローカルの HTTP エンドポイントを**インターネットから安全に到達可能**にし、かつ
-   claude.ai が求める **OAuth 2.1 の認可フロー**を満たす。
-
-制約は北極星と同じ **サーバー費 $0 の維持**（[[ADR-0011_配布は未署名dmgでCloudflareとReleases]] で
-Cloudflare は既に使用）。議事録 DB は**単一ユーザーのローカルデータ**なので、多人数向けの ID 基盤は不要。
-守るべきは「**自分だけが、自分の Mac の議事録に、読み取り専用で到達できる**」こと。
+Claude Desktop and Claude Code can launch the stdio server on the Mac. Web and mobile
+claude.ai connectors need an HTTP endpoint with OAuth 2.1. The goal is to let a single
+owner read their local minutes remotely while keeping hosting free. No multi-user
+identity system is needed.
 
 ## Decision
 
-**4 段のチェーンで claude.ai → ローカル議事録をつなぐ。** ローカル側は読み取り専用のまま、
-外向き公開は「認可済みリクエストだけを内側へ通す」ゲートウェイに閉じ込める。
+Extend the same three read-only tools to Streamable HTTP. The gateway forwards only
+authorized requests.
 
 ```
-claude.ai カスタムコネクタ
-  │  OAuth 2.1（DCR + S256 PKCE）+ アクセストークン
+claude.ai custom connector
+  │  OAuth 2.1 (DCR and S256 PKCE) plus access token
   ▼
-mcp.mojiroku.com（Cloudflare Worker = OAuth ゲートウェイ）   ← workers/mcp-gateway/
-  │  トークン検証 → ORIGIN_TOKEN(Bearer) に差し替えてプロキシ
+mcp.mojiroku.com (Cloudflare Worker, workers/mcp-gateway/)
+  │  Validate token and replace it with ORIGIN_TOKEN
   ▼
-<origin-host>（Cloudflare Tunnel / cloudflared）
-  │  127.0.0.1:8970 へ転送（LAN にもインターネットにも直接は出さない）
+<origin-host> (Cloudflare Tunnel via cloudflared)
+  │  Forward to 127.0.0.1:8970
   ▼
-mojiroku-mcp --http 8970（ローカル・Bearer 検証・読み取り専用 DB）  ← ADR-0010 のバイナリ
+mojiroku-mcp --http 8970 (local bearer check and read-only database)
 ```
 
-### 1. `mojiroku-mcp` に HTTP モードを追加（既定は stdio のまま）
+### 1. Optional HTTP server
 
-`--http <port>` を渡したときだけ `rmcp` の `transport-streamable-http-server` + `axum` で
-`127.0.0.1:<port>/mcp` を配信する。**引数なしは従来通り stdio**（既存の Claude Code / Desktop
-登録は無改修で動く）。bind は常に loopback＝**LAN にもインターネットにも自前では出さない**
-（外部公開は Tunnel の責務に一元化）。
+With `--http <port>`, use rmcp's `transport-streamable-http-server` and axum at
+`127.0.0.1:<port>/mcp`. Bind only to loopback. Existing no-argument registrations
+keep stdio. Reject unknown arguments so typos cannot leave launchd waiting on a
+stdio process.
 
-- **Bearer 認証必須**: env `MOJIROKU_MCP_TOKEN`（`ps` に映る CLI 引数ではなく環境変数で受ける）。
-  **32 文字未満は起動拒否の fail-closed**（認証なしで議事録が公開される事故を構成ミスの段階で止める）。
-  比較は**定数時間**（トークンを先頭から 1 文字ずつ確定されない）。失敗理由は区別せず一律 401。
-- **DNS rebinding 対策**: rmcp は Host ヘッダを検証し既定で loopback のみ許可。Tunnel 経由は
-  `Host: <origin-host>` で来るので `--allowed-host <origin-host>` で明示追加する。
-- **未知引数はエラー終了**（タイポで意図せず stdio モードに落ち、HTTP を待つ launchd がハングする
-  事故を防ぐ）。
+- Read `MOJIROKU_MCP_TOKEN` from the environment to keep it out of process arguments.
+  Refuse startup below 32 characters. Compare in constant time and return the same
+  401 for all authentication failures.
+- rmcp validates Host against DNS rebinding. It allows loopback by default.
+  Add `--allowed-host <origin-host>` for the Tunnel Host header.
 
-### 2. OAuth ゲートウェイ（`workers/mcp-gateway/` = Cloudflare Worker）
+### 2. OAuth gateway in `workers/mcp-gateway/`
 
-claude.ai が要求する OAuth 2.1 の口（`/authorize` `/token` `/register`(DCR)
-`/.well-known/*`）は **`@cloudflare/workers-oauth-provider`** に任せる。トークン類は
-`OAUTH_KV` に**ハッシュのみ保存**される（ライブラリの設計）。アクセストークン検証済みの
-**`/mcp` リクエストだけ**が `apiHandler` に届き、Tunnel origin へプロキシされる。
+Use `@cloudflare/workers-oauth-provider` for `/authorize`, `/token`, `/register`
+(DCR) and `/.well-known/*`. The library stores token hashes in `OAUTH_KV`.
+Only verified `/mcp` requests reach `apiHandler`. Require S256 with
+`allowPlainPKCE: false`.
 
-- **「ユーザー認証」は単一ユーザー用パスフレーズ**（`GATEWAY_PASSPHRASE`）。`/authorize` の同意画面で
-  入力し、定数時間比較。ID 基盤は持たない（議事録は単一ユーザーのローカルデータ）。
-- **総当たりは全体の試行回数で止める**: 失敗時の 1 秒待ちはリクエストごとにしか効かず、並列に
-  投げられると意味が無い。そこで Durable Object `AuthorizeGuard`（インスタンス 1 つ）が 1 時間の窓で
-  POST の試行を数え、**照合の前に**1 回分を予約する。10 回に達すると窓が明けるまで正しい
-  パスフレーズでも 429。成功すると 0 に戻す。攻撃者が自分を締め出せるが、承認は 30 日に 1 回程度
-  なので許容する。
-- **クライアント登録と送り先は claude.ai のコールバックに限る**: DCR は誰でも叩けるため、絞らないと
-  攻撃者の URL へ認可コードを送るクライアントを登録され、正規ドメインの同意画面でパスフレーズを
-  入れた時点でトークンを持ち去られる。`clientRegistrationCallback` で `redirect_uris` を
-  `https://claude.ai/api/mcp/auth_callback` と `https://claude.com/api/mcp/auth_callback`（公式が
-  移行予定と明記）だけに制限し、`/authorize` でも同じ許可リストを確かめる（制限前に登録された
-  クライアント向け）。同意画面には送り先のホストを表示する。
-- **同意画面は埋め込ませない**: `frame-ancestors 'none'` と `X-Frame-Options: DENY`。`form-action` は
-  付けない（承認後の claude.ai への 302 まで制限され、フローが壊れる）。
-- **クライアントトークンを origin に見せない**: `/mcp` プロキシ時に `Authorization` を
-  `ORIGIN_TOKEN`（＝ローカル `MOJIROKU_MCP_TOKEN` と同値）に差し替え、`cookie` は落とす。
-  Response をそのまま返すことで **SSE ストリーミングと `Mcp-Session-Id` を素通し**する。
-- **DCR のクライアント名は外部入力**なので同意画面表示前に HTML エスケープする。
-- **OAuth 2.1: S256 PKCE のみ**（`allowPlainPKCE: false`）。
-- **Secrets はコード非同梱**（`wrangler secret put`）: `GATEWAY_PASSPHRASE` / `ORIGIN_TOKEN`、
-  任意で `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`（下の 3）。
-  `wrangler.jsonc` / `package.json` / `index.ts` にキー名だけ記す。
+- At consent compare `GATEWAY_PASSPHRASE` in constant time. A one-second delay
+  per failure cannot limit parallel attempts. One `AuthorizeGuard` Durable Object
+  reserves each POST attempt before comparison. At ten attempts in one hour return
+  429 even for the correct phrase until the window ends. Reset after success.
+  Accept possible lockout because approval occurs about once per 30 days.
+- DCR is public. Limit `redirect_uris` in `clientRegistrationCallback` to
+  `https://claude.ai/api/mcp/auth_callback` and the announced migration target
+  `https://claude.com/api/mcp/auth_callback`. Check again at `/authorize` for older
+  clients. Otherwise a malicious registration could divert an approved code.
+  Show the destination host and HTML-escape the externally supplied client name.
+- Prevent framing with `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+  Omit `form-action` because it can also block the 302 to claude.ai.
+- Replace `Authorization` with the bearer `ORIGIN_TOKEN` matching the local
+  `MOJIROKU_MCP_TOKEN`. Drop `cookie`. Return the response unchanged for SSE and
+  `Mcp-Session-Id`. The client sees only revocable OAuth credentials. If those
+  leak, revoke them at the gateway without exposing the fixed local token.
+- Use `wrangler secret put` for `GATEWAY_PASSPHRASE`, `ORIGIN_TOKEN` and optional
+  `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. Keep only key names in
+  `wrangler.jsonc`, `package.json` and `index.ts`.
 
-### 3. Cloudflare Tunnel（`cloudflared`）で origin を公開
+### 3. Tunnel
 
-`<origin-host>` を `cloudflared` で `127.0.0.1:8970` に向ける。ポート開放も固定 IP も
-不要で **$0**。Tunnel より先（Mac 側）は `mojiroku-mcp` 自身の Bearer 検証が守る（多層防御）。
+Route `<origin-host>` through `cloudflared` to `127.0.0.1:8970` without opening a
+port or obtaining a fixed IP. The Mac still checks its bearer. Since public DNS
+exposes the hostname, a Cloudflare Access service-token-only policy can restrict
+the Tunnel to the gateway. Forward `CF-Access-Client-Id` and `CF-Access-Client-Secret`
+only when both settings exist. Configure Access separately in the dashboard.
 
-origin のホスト名は公開 DNS にあり、そのままでは誰でも `ORIGIN_TOKEN` の推測を試せる。
-Cloudflare Access のアプリを `<origin-host>` に張り、サービストークンだけを通すポリシーに
-すると、ゲートウェイ以外は Tunnel に届く前に落ちる。ゲートウェイは `CF_ACCESS_CLIENT_ID` /
-`CF_ACCESS_CLIENT_SECRET` がそろっているときだけ `CF-Access-Client-Id` / `CF-Access-Client-Secret`
-を付けて転送する（Access の設定は Cloudflare のダッシュボードで行い、repo には含めない）。
+### 4. Local services
 
-### 4. ローカル常駐は launchd
+Run `mojiroku-mcp --http 8970 --allowed-host <origin-host>` through launchd with
+`RunAtLoad` and `MOJIROKU_MCP_TOKEN` in plist `EnvironmentVariables`. Keep
+`cloudflared` running the same way. WAL supports concurrent reads even with the
+desktop app closed.
 
-`mojiroku-mcp --http 8970 --allowed-host <origin-host>` を launchd で常駐
-（`RunAtLoad`）。`MOJIROKU_MCP_TOKEN` は plist の `EnvironmentVariables` で渡す。`cloudflared` も
-同様に launchd 常駐。**アプリ本体の起動有無に関係なく動く**（履歴 DB は永続・WAL で並行読み取り可）。
+## Deployment and verification
 
-### なぜゲートウェイと origin でトークンを分けるか
+Deploy separately with `cd workers/mcp-gateway && npx wrangler deploy`. The
+[ADR-0020](./ADR-0020_自動リリースパイプライン.md) pipeline handles app releases only. Commit gateway source and ignore
+`node_modules` and `.wrangler`. Keep personal launchd plists, cloudflared settings,
+secrets and setup notes outside the repository.
 
-claude.ai が持つのは**ゲートウェイが発行した OAuth アクセストークン**で、ローカルの
-`MOJIROKU_MCP_TOKEN` は知らない。ゲートウェイが境界でトークンを差し替えることで、
-**外に出る資格情報（失効・ローテート可能な OAuth トークン）と、内側の固定 Bearer を分離**できる。
-claude.ai 側の資格情報が漏れても、それはゲートウェイで失効させれば足り、ローカルトークンは無傷。
+Live checks returned 201 for DCR, the consent form for a registered client,
+401 for unauthenticated `/mcp` and 200 for `/.well-known/oauth-authorization-server`.
+Both launchd services logged normal startup. On 2026-07-18 a claude.ai connector
+at `https://mcp.mojiroku.com/mcp` registered, completed consent and returned real
+Mac database results from `list_recent_meetings` through the entire chain.
 
-## デプロイ / 運用（リリース CI には載せない）
+## Consequences
 
-- **手動デプロイ**: `cd workers/mcp-gateway && npx wrangler deploy`。リリースパイプライン
-  （[[ADR-0020_自動リリースパイプライン]]）はアプリ配布物専用なので**ゲートウェイは分離**する
-  （アプリのバージョンバンプと Worker のデプロイは無関係）。
-- ゲートウェイのソースは repo にコミット済み（`node_modules` / `.wrangler` は gitignore）。
-  **Worker とローカル（Mac）の常駐設定＝ launchd plist・`cloudflared` 設定・各 secret は個人環境の
-  構成**で、repo には含めない（手順も repo には置かない）。
-
-## 検証
-
-- **配管（OAuth チェーン）**: 実プローブで確認済み — DCR `/register`→201、正規 client での
-  `/authorize`→パスフレーズ同意画面が表示、`/mcp` は無トークンで 401、`/.well-known/oauth-authorization-server`→200。
-  `cloudflared` の常駐とローカル `--http 8970` は launchd 起動でログ正常。
-- ✅ **claude.ai カスタムコネクタからのエンドツーエンド実疎通（2026-07-18 確認済み）**: claude.ai に
-  カスタムコネクタ `https://mcp.mojiroku.com/mcp` を追加 → DCR → 同意画面でパスフレーズ入力で OAuth 承認 →
-  `list_recent_meetings` が実行され、ローカル Mac の議事録 DB から実データが返ることを確認。
-  全チェーン（claude.ai → ゲートウェイ → Tunnel → ローカル `--http` → 読み取り専用 DB）が実データで成立。
-
-## 影響・制約
-
-- **攻撃面が stdio 版から増える**（インターネット公開）。緩和は多層: Tunnel（ポート非開放）→
-  ゲートウェイ（OAuth + パスフレーズ）→ ローカル Bearer（32 文字以上 fail-closed・定数時間）→
-  読み取り専用 DB（そもそも書けない）。単一ユーザー・パスフレーズは**自分専用ゲート**の割り切り。
-- **常時オン前提**: claude.ai から引くには Mac と `cloudflared` と `mojiroku-mcp --http` が
-  起動している必要がある（launchd 常駐でカバー。スリープ中は不達）。
-- **スキーマ整合は stdio 版と同条件**（[[ADR-0024_バックグラウンドジョブ基盤]]）: HTTP モードでも
-  同じ `open_readonly` を使うので、本体を v5 化したら MCP も v5 core から再ビルドして出す。
-- **ローカル MCP（stdio）は無改修で残る**。リモートは stdio の置き換えではなく**追加の到達経路**。
+Internet access expands exposure. The Tunnel, OAuth and passphrase, local bearer
+and read-only database provide separate protections for one owner. Remote access
+requires an awake Mac and both services. Keep stdio unchanged. As in [ADR-0024](./ADR-0024_バックグラウンドジョブ基盤.md),
+`open_readonly` requires rebuilding MCP against v5 core when the app moves to v5.

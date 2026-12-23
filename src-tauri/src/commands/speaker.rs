@@ -1,9 +1,9 @@
-//! 話者コマンド（録音内の話者改名 ＋ 話者ライブラリのクロス会議照合・ADR-0018）。
+//! Speaker names and cross-meeting library matches.
 
 use super::*;
 use tauri::State;
 
-/// 話者の表示名（改名）を更新する。`display_name` が null/空なら既定ラベルへ戻す。
+/// Update a speaker's display name.
 #[tauri::command]
 pub(crate) fn rename_speaker(
     store: State<'_, SqliteStore>,
@@ -11,7 +11,7 @@ pub(crate) fn rename_speaker(
     speaker_id: String,
     display_name: Option<String>,
 ) -> Result<(), String> {
-    // 空白のみは「改名なし」とみなして NULL に正規化する。
+    // Treat blank names as NULL to restore the default.
     let name = display_name
         .as_deref()
         .map(str::trim)
@@ -21,16 +21,13 @@ pub(crate) fn rename_speaker(
         .map_err(|e| e.to_string())
 }
 
-/// 発言 1 件の話者を差し替える（発言単位の手動訂正・Issue #19）。
+/// Correct one turn's speaker (Issue #19).
 ///
-/// `segment_idx` は `get_recording` が返す `Segment.idx`。`speaker_id` が null なら
-/// 「話者不明」に戻す。当該録音に存在しない話者 id はコア側で拒否される。
+/// Use the segment index returned by get_recording.
 ///
-/// 改名（`rename_speaker`）がクラスタ全体を変えるのに対し、こちらは 1 発言だけを動かす。
+/// Unlike renaming a whole cluster, change only this turn.
 ///
-/// **戻り値の `changed` は「実際に変えたか」。** 同じ話者を選び直したときは `false`。
-/// UI はこれを見て「要約が古い」表示を出し分ける。`removed_speaker_id` は発言ゼロになって
-/// 消した「別の人にする」の話者で、UI はそのチップを外す（Issue #260）。
+/// Report whether the assignment actually changed.
 #[tauri::command]
 pub(crate) fn set_segment_speaker(
     store: State<'_, SqliteStore>,
@@ -47,11 +44,9 @@ pub(crate) fn set_segment_speaker(
         .map_err(core_err)
 }
 
-/// 発言 1 件を、録音にまだ居ない新しい話者へ移す（「別の人にする」・Issue #226）。
+/// Move one turn to a newly created speaker.
 ///
-/// 話者の作成・発言の移動・要約の stale 化はコア側で 1 トランザクション。
-/// 既定ラベルは録音の既存ラベルの言語に合わせ、分からないときだけアプリの言語で付ける。
-/// 作った話者を返す（UI は無名のチップとして足す）。
+/// Core creates the speaker, moves the turn and marks summaries stale in one transaction.
 #[tauri::command]
 pub(crate) fn set_segment_new_speaker(
     app: AppHandle,
@@ -65,9 +60,9 @@ pub(crate) fn set_segment_new_speaker(
         .map_err(core_err)
 }
 
-// ── 話者ライブラリ（クロス会議の声紋照合・ADR-0018） ──────────────────────────
+// Cross-meeting speaker library (ADR-0018)
 
-/// 端末内の登録話者一覧（名前昇順・対応づけ数つき）。
+/// List local people alphabetically with match counts.
 #[tauri::command]
 pub(crate) fn list_speaker_library(
     store: State<'_, SqliteStore>,
@@ -75,7 +70,7 @@ pub(crate) fn list_speaker_library(
     store.list_library_speakers().map_err(|e| e.to_string())
 }
 
-/// 話者ライブラリに人物を新規登録し、採番した id を返す。
+/// Register a person and return the new ID.
 #[tauri::command]
 pub(crate) fn add_speaker_to_library(
     store: State<'_, SqliteStore>,
@@ -92,7 +87,7 @@ pub(crate) fn add_speaker_to_library(
     Ok(id)
 }
 
-/// 登録話者の改名。
+/// Rename a registered person.
 #[tauri::command]
 pub(crate) fn rename_speaker_library(
     store: State<'_, SqliteStore>,
@@ -108,7 +103,7 @@ pub(crate) fn rename_speaker_library(
         .map_err(|e| e.to_string())
 }
 
-/// 登録話者の削除（対応づけも CASCADE で消える）。
+/// Delete a person and cascade to links.
 #[tauri::command]
 pub(crate) fn delete_speaker_library(
     store: State<'_, SqliteStore>,
@@ -117,7 +112,7 @@ pub(crate) fn delete_speaker_library(
     store.delete_library_speaker(&id).map_err(|e| e.to_string())
 }
 
-/// 録音の各話者を話者ライブラリへ 1:N 照合（サジェスト先行）。confidence/margin を返す。
+/// Suggest library matches for each recorded speaker.
 #[tauri::command]
 pub(crate) fn identify_speakers(
     store: State<'_, SqliteStore>,
@@ -128,7 +123,7 @@ pub(crate) fn identify_speakers(
         .map_err(|e| e.to_string())
 }
 
-/// 録音話者をライブラリ人物へ対応づけ（サジェスト採用・確定）。
+/// Confirm a match between a recording speaker and a person.
 #[tauri::command]
 pub(crate) fn link_speaker(
     store: State<'_, SqliteStore>,
@@ -142,7 +137,7 @@ pub(crate) fn link_speaker(
         .map_err(|e| e.to_string())
 }
 
-/// 「この人ではない」: unlink, clear the name, and keep auto-naming from putting that person
+/// Reject a match, clear its name and prevent automatic naming from putting that person
 /// back in this recording (Issue #227, ADR-0058).
 #[tauri::command]
 pub(crate) fn reject_speaker_match(
@@ -155,7 +150,7 @@ pub(crate) fn reject_speaker_match(
         .map_err(|e| e.to_string())
 }
 
-/// 録音話者の対応づけを解除。
+/// Unlink a speaker from the library.
 #[tauri::command]
 pub(crate) fn unlink_speaker(
     store: State<'_, SqliteStore>,

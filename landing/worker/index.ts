@@ -1,22 +1,16 @@
-// mojiroku.com の Cloudflare Worker。
+// Cloudflare Worker for mojiroku.com.
 //
-// 主目的: Slack / Notion OAuth のブローカー。どちらも token 交換に client_secret（confidential client）が
-// 要る（Slack は加えて loopback を「非 web リダイレクト」とみなし bot スコープを拒否する）ため、
-// web(https) リダイレクトが必要。この Worker が client_id/secret を保持して同意 → トークン交換まで行い、
-// 得た資格情報（Slack=Incoming Webhook URL / Notion=アクセストークン）をデスクトップアプリの loopback
-// ポートへ 302 で返す。アプリ側は client_id も secret も持たない。
+// Broker Slack and Notion OAuth. Both require confidential clients. Slack bot scopes also require
+// web redirects. Hold client credentials here, exchange codes and redirect the Slack webhook or
+// Notion token to the app's loopback port via HTTP 302.
 //
-// それ以外のパスは従来どおり静的アセット（Astro の ./dist）へ委譲する。
+// Serve other paths from Astro's static output.
 //
-// 必要な Secret（`npx wrangler secret put …`）:
-//   SLACK_CLIENT_ID / SLACK_CLIENT_SECRET     … Slack アプリの Client ID / Secret
-//   NOTION_CLIENT_ID / NOTION_CLIENT_SECRET   … Notion public integration の OAuth client id / secret
-// 各サービス側の Redirect URL には `https://mojiroku.com/oauth/<service>/callback` を登録する。
+// Set SLACK_CLIENT_ID, SLACK_CLIENT_SECRET, NOTION_CLIENT_ID and NOTION_CLIENT_SECRET with wrangler
+// secret put. Register https://mojiroku.com/oauth/<service>/callback with each provider.
 //
-// 配布（ADR-0055, Issue #211）: リリースファイルは R2 バケット `mojiroku-releases`（binding RELEASES）に置き、
-// /releases/v{VERSION}/{file}・/download・/updater/latest.json をこの Worker が返す。R2 に latest.json が
-// 無い間は GitHub Releases へフォールバックする。更新確認とダウンロードの回数は Analytics Engine
-// （binding USAGE）に数えるだけで、IP アドレスや識別子は書かない（Issue #202）。
+// Serve releases via R2 RELEASES with GitHub fallback until latest.json exists (ADR-0055, #211).
+// Count downloads and checks via USAGE without identifiers or IPs (#202).
 
 import {
   count,
@@ -37,8 +31,7 @@ interface Env extends ReleaseEnv {
   NOTION_CLIENT_SECRET: string;
 }
 
-// loopback の許可ポート（アプリ src-tauri/src/oauth.rs の BROKER_REDIRECT_PORTS と一致させる）。
-// 任意ポートへの 302 を防ぐためホワイトリスト化する（open-redirect 対策）。Slack/Notion で共用。
+// Match BROKER_REDIRECT_PORTS in oauth.rs to prevent arbitrary loopback redirects for both services.
 const ALLOWED_PORTS = new Set(["8765", "8766", "8767"]);
 const SLACK_REDIRECT = "https://mojiroku.com/oauth/slack/callback";
 const SLACK_AUTHORIZE = "https://slack.com/oauth/v2/authorize";
@@ -48,7 +41,7 @@ const NOTION_REDIRECT = "https://mojiroku.com/oauth/notion/callback";
 const NOTION_AUTHORIZE = "https://api.notion.com/v1/oauth/authorize";
 const NOTION_TOKEN = "https://api.notion.com/v1/oauth/token";
 
-/** Google Search Console の所有権確認ファイルのパス（Search Console が発行した名前）。 */
+/** Search Console ownership verification path. */
 const GSC_VERIFICATION_PATH = "/google6705194712d0362d.html";
 
 export default {
@@ -58,9 +51,7 @@ export default {
     if (url.pathname === "/oauth/slack/callback") return slackCallback(url, env);
     if (url.pathname === "/oauth/notion/start") return notionStart(url, env);
     if (url.pathname === "/oauth/notion/callback") return notionCallback(url, env);
-    // アプリ内アップデートのマニフェスト。インストール済みアプリの endpoint は
-    // mojiroku.com/updater/latest.json に焼き付いているため、ここを公開 Releases の
-    // 最新マニフェストへ常時追従させる（CI が latest.json を Release アセットとして発行）。
+    // Keep the updater endpoint embedded in installed apps pointed at the latest published manifest.
     if (url.pathname === "/updater/latest.json") {
       const version = url.searchParams.get("v");
       if (!isCiCheck(version)) {
@@ -72,29 +63,25 @@ export default {
       }
       return updaterManifest(env);
     }
-    // 新規ダウンロードの公開 URL。サイトのボタンとアプリ外の案内はすべてここを指す（ADR-0011）。
+    // Stable download link for the site and external references (ADR-0011).
     if (url.pathname === "/download") {
       count(env, "download", { bot: isBot(request) });
       return download(url, env);
     }
     const file = RELEASE_FILE.exec(url.pathname);
     if (file) return releaseFile(request, env, file[1], file[2]);
-    // Google Search Console の所有権確認ファイル。
-    // Static Assets の既定（html_handling）は `.html` を落として拡張子なしの URL へ
-    // 307 で飛ばすが、Google は `.html` のパスをそのまま見に来る。サイト全体の URL 形は
-    // 変えたくないので、このパスだけ中身を直接返す（2026-08-30。実測で 307 を確認）。
-    // ⚠️ 確認後もこの応答を消さないこと（"don't remove the file, even after verification succeeds"）。
+    // Serve Search Console verification.
     if (url.pathname === GSC_VERIFICATION_PATH) {
       return new Response(`google-site-verification: ${GSC_VERIFICATION_PATH.slice(1)}\n`, {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
-    // それ以外は静的アセット。
+    // Fall back to static assets.
     return env.ASSETS.fetch(request);
   },
 };
 
-/** アプリ → ここ。loopback の port と state を受け、Slack の同意画面へ 302。 */
+/** Receive the app's loopback port and state. */
 function slackStart(url: URL, env: Env): Response {
   const port = url.searchParams.get("port") ?? "";
   const state = url.searchParams.get("state") ?? "";
@@ -104,7 +91,7 @@ function slackStart(url: URL, env: Env): Response {
   if (!env.SLACK_CLIENT_ID) {
     return new Response("SLACK_CLIENT_ID not configured", { status: 500 });
   }
-  // callback で loopback ポートを復元できるよう state に port を載せる（state は base64url で "." を含まない）。
+  // Encode the port in state for the callback.
   const packed = `${port}.${state}`;
   const authorize = new URL(SLACK_AUTHORIZE);
   authorize.searchParams.set("client_id", env.SLACK_CLIENT_ID);
@@ -114,7 +101,7 @@ function slackStart(url: URL, env: Env): Response {
   return Response.redirect(authorize.toString(), 302);
 }
 
-/** Slack → ここ。code を secret 付きで交換し、Webhook URL を loopback へ 302 で返す。 */
+/** Exchange Slack codes and return the webhook. */
 async function slackCallback(url: URL, env: Env): Promise<Response> {
   const packed = url.searchParams.get("state") ?? "";
   const dot = packed.indexOf(".");
@@ -130,7 +117,7 @@ async function slackCallback(url: URL, env: Env): Promise<Response> {
   const code = url.searchParams.get("code");
   if (!code) return bounce(port, { error: "no_code", state });
 
-  // confidential client: client_secret を使ってトークン交換（web リダイレクトなので bot スコープ可）。
+  // Provide the confidential client's secret.
   const body = new URLSearchParams({
     client_id: env.SLACK_CLIENT_ID,
     client_secret: env.SLACK_CLIENT_SECRET,
@@ -155,7 +142,7 @@ async function slackCallback(url: URL, env: Env): Promise<Response> {
   return bounce(port, { webhook, state });
 }
 
-/** アプリ → ここ。loopback の port と state を受け、Notion の同意画面へ 302。 */
+/** Receive the app's loopback port and state. */
 function notionStart(url: URL, env: Env): Response {
   const port = url.searchParams.get("port") ?? "";
   const state = url.searchParams.get("state") ?? "";
@@ -165,7 +152,7 @@ function notionStart(url: URL, env: Env): Response {
   if (!env.NOTION_CLIENT_ID) {
     return new Response("NOTION_CLIENT_ID not configured", { status: 500 });
   }
-  // callback で loopback ポートを復元できるよう state に port を載せる（state は base64url で "." を含まない）。
+  // Encode the port in state for the callback.
   const packed = `${port}.${state}`;
   const authorize = new URL(NOTION_AUTHORIZE);
   authorize.searchParams.set("client_id", env.NOTION_CLIENT_ID);
@@ -176,7 +163,7 @@ function notionStart(url: URL, env: Env): Response {
   return Response.redirect(authorize.toString(), 302);
 }
 
-/** Notion → ここ。code を Basic 認証（client_id:secret）で交換し、アクセストークンを loopback へ 302。 */
+/** Exchange Notion codes using HTTP Basic. */
 async function notionCallback(url: URL, env: Env): Promise<Response> {
   const packed = url.searchParams.get("state") ?? "";
   const dot = packed.indexOf(".");
@@ -192,7 +179,7 @@ async function notionCallback(url: URL, env: Env): Promise<Response> {
   const code = url.searchParams.get("code");
   if (!code) return bounce(port, { error: "no_code", state });
 
-  // Notion は token エンドポイントを HTTP Basic（client_id:secret）+ JSON ボディで受ける。
+  // Notion requires HTTP Basic at the token endpoint.
   const basic = btoa(`${env.NOTION_CLIENT_ID}:${env.NOTION_CLIENT_SECRET}`);
   let data: { access_token?: string; error?: string };
   try {
@@ -201,7 +188,7 @@ async function notionCallback(url: URL, env: Env): Promise<Response> {
       headers: {
         Authorization: `Basic ${basic}`,
         "Content-Type": "application/json",
-        // token エンドポイントも Notion-Version 必須（アプリの notion.rs と同じ安定版にピン）。
+        // Include Notion-Version on token requests too.
         "Notion-Version": "2022-06-28",
       },
       body: JSON.stringify({
@@ -220,7 +207,7 @@ async function notionCallback(url: URL, env: Env): Promise<Response> {
   return bounce(port, { notion: token, state });
 }
 
-/** loopback（アプリ）へ 302 で結果を返す。 */
+/** Redirect results to the app's loopback endpoint. */
 function bounce(port: string, params: Record<string, string>): Response {
   const q = new URLSearchParams(params).toString();
   return Response.redirect(`http://127.0.0.1:${port}/?${q}`, 302);

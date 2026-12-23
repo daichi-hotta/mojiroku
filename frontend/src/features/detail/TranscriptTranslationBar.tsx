@@ -1,5 +1,4 @@
-// 文字起こしタブの「翻訳」メニューと、その下の状態の行（ADR-0062, #386）。
-// 状態と操作は useTranscriptTranslation が持つ。ここは view を見せて操作を呼ぶだけ。
+// Render transcript translation controls and status from useTranscriptTranslation (ADR-0062, #386).
 import type { ReactNode } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { Button, MoreMenu, ProgressBar, type MoreMenuItem } from "@/components/ui";
@@ -12,9 +11,7 @@ import type { Segment } from "@/lib/types";
 type Copy = ReturnType<typeof useI18n>["t"]["detail"]["transcriptTranslation"];
 
 /**
- * 「翻訳」メニューの 3 つの選択肢。1 つだけを選ぶ（menuitemradio）。いまの選択を押してもメニューを閉じるだけ（Issue #390）。
- * メモリの確認が「足りない」と答えたときだけ、言語を選べずその理由を出す。答えの前は選べないだけで、理由は出さない。
- * 文字起こしの言語でない方を先に出す（ADR-0062）。会議は両方の言語を含みうるので、どちらも選べる（ADR-0061）。
+ * Select one option. Reselecting closes the menu (#390). Disable languages pending memory checks and explain only confirmed limits. Offer the other language first. Meetings may use both (ADR-0061/62).
  */
 export function translateMenuItems(
   copy: Copy,
@@ -67,7 +64,7 @@ export function TranscriptTranslationBar({
       </>
     );
   } else if (view.kind === "complete" && target && !segments.some((s) => translation.translationOf(s) !== null)) {
-    // どの行にも原文と違う訳が無い＝もうその言語。長いジョブの後に何も変わらないままにしない。
+    // Explain unchanged output when all lines already match the target language.
     bar = <span>{target === "ja" ? copy.alreadyJapanese : copy.alreadyEnglish}</span>;
   } else if (view.kind === "downloading") {
     bar = (
@@ -93,7 +90,7 @@ export function TranscriptTranslationBar({
   } else if (view.kind === "incomplete") {
     bar = (
       <>
-        {/* 出すかどうかは保存の数（untranslated）で決め、数は画面の行から数える（Issue #390）。 */}
+        {/* Check stored untranslated counts for visibility and count displayed rows for the label (#390). */}
         <span>{copy.incomplete(translation.missing)}</span>
         <Button size="sm" onClick={translation.start}>
           {copy.translateRest}

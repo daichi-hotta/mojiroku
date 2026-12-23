@@ -1,17 +1,13 @@
-//! OAuth 連携（Notion MCP / Slack / Google Calendar）の共通基盤。
+//! Shared OAuth support for Notion, Slack and Google Calendar.
 //!
-//! 方針（docs/decisions/ADR-0019_連携のOAuthワンクリック化.md）:
-//! - **loopback リダイレクト一本化**: `http://127.0.0.1:{port}` に std の TcpListener で
-//!   ワンショット（1 リクエストだけ受けて即クローズ）。`gcloud`/`gh` と同方式で、spec.md が
-//!   禁じる「常駐 HTTP サーバー」とは別物（数十秒・loopback bind・1 回限り）。
-//! - **PKCE(S256) で client_secret なし**: 3 連携とも public client。verifier/state の乱数は
-//!   uuid v4 のバイト列を流用（getrandom を直接足さない）。
-//! - **token 交換は ureq（blocking）**: core と同じ。重い/ブロックする処理なので呼び出し側の
-//!   コマンドは `spawn_blocking` の中でこのモジュールを呼ぶこと（UI スレッドを止めない）。
+//! ADR-0019 uses a temporary TcpListener on 127.0.0.1
+//!   for one redirect, like gcloud and gh. It closes after consent.
+//! Use S256 PKCE for public clients. Generate verifier and state from
+//!   UUID v4 bytes to avoid a direct getrandom dependency.
+//! Exchange tokens with blocking ureq as in core.
+//!   Commands must use spawn_blocking to keep the UI responsive.
 //!
-//! 各プロバイダの client_id は公開値（secret ではない）なので定数として同梱する。
-//! Daichi が各サービスでアプリ登録後にここを埋める。空のままなら connect は誘導エラーを返す。
-//! Notion は DCR（動的登録）で client_id すら不要 → 別途実装（このファイルの基盤を流用）。
+//! Provider client IDs are public and can ship as constants.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -23,31 +19,24 @@ use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
-// ── プロバイダ定数 ───────────────────────────────────────────────────────────
+// Provider constants
 
-/// OAuth ブローカー Worker のベース URL（mojiroku.com の Cloudflare Worker）。
-/// Slack は loopback を「非 web リダイレクト」とみなし bot スコープ（incoming-webhook）を
-/// **拒否する**ため、web(https) リダイレクト = この Worker を経由する。Worker が client_id/secret を
-/// 保持してトークン交換まで行い、結果の Webhook URL を下の loopback ポートへ 302 で返す。
-/// アプリ側は client_id も client_secret も PKCE も持たない（最小・登録は Worker 側だけ）。
+/// Base URL of the OAuth broker Worker on mojiroku.com.
 const WORKER_BASE: &str = "https://mojiroku.com";
 
-/// Worker からの 302 を受ける loopback の固定ポート候補（Worker 側の許可ポートと一致させること）。
-/// Slack/Notion とも Worker ブローカー経由でこの受け口を共用する（外部サービスへの登録は不要 —
-/// 各サービスが知るのは Worker の callback URL だけ）。先頭から空きを探す。
+/// Candidate ports for Worker redirects. Keep in sync with its allowlist.
 const BROKER_REDIRECT_PORTS: &[u16] = &[8765, 8766, 8767];
 
-/// ユーザーが同意を完了するまで loopback で待つ最大時間。
+/// Maximum wait for consent.
 const REDIRECT_TIMEOUT: Duration = Duration::from_secs(300);
 
-// ── PKCE / 乱数 ────────────────────────────────────────────────────────────
+// PKCE and randomness
 
 fn b64url(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// PKCE の code_verifier（43〜128 文字の url-safe 文字列）。uuid v4 を 2 本連結した
-/// 32 バイトのエントロピーを base64url 化（= 43 文字）。Google/Notion 用（Slack は Worker 経由）。
+/// URL-safe PKCE verifier (43 to 128 characters).
 fn gen_verifier() -> String {
     let mut bytes = Vec::with_capacity(32);
     bytes.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
@@ -55,23 +44,21 @@ fn gen_verifier() -> String {
     b64url(&bytes)
 }
 
-/// code_challenge = base64url(SHA256(verifier))（method=S256）。Google/Notion 用。
+/// Base64url-encode the SHA-256 digest for S256.
 fn challenge_of(verifier: &str) -> String {
     let mut h = Sha256::new();
     h.update(verifier.as_bytes());
     b64url(&h.finalize())
 }
 
-/// CSRF 用の不透明な state。
+/// Opaque CSRF state.
 fn gen_state() -> String {
     b64url(uuid::Uuid::new_v4().as_bytes())
 }
 
 // ── loopback listener ──────────────────────────────────────────────────────
 
-/// loopback リダイレクトの受け口を bind する。`ports` が空なら ephemeral（:0、Google 用。
-/// 任意ポートが許される）。非空なら先頭から空きを探す（Slack/Notion 用。事前登録ポート）。
-/// 戻り値は (listener, 実際に bind したポート)。
+/// Bind a loopback listener. An empty port list allows an ephemeral port.
 fn bind_loopback(ports: &[u16]) -> Result<(TcpListener, u16), String> {
     if ports.is_empty() {
         let l = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("loopback bind: {e}"))?;
@@ -88,14 +75,12 @@ fn bind_loopback(ports: &[u16]) -> Result<(TcpListener, u16), String> {
     ))
 }
 
-/// リダイレクト URI を 1 箇所で組み立てる（authorize と token 交換で同一文字列を使うこと）。
-/// PKCE 直接フロー（Google/Notion）用。Slack は Worker 経由なので使わない。
+/// Use identical redirect URIs for authorization and token exchange.
 fn redirect_uri(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-/// OS の既定ブラウザで URL を開く。opener はこの spawn_blocking スレッドから呼ばれるため、
-/// 失敗時は macOS の `open` にフォールバックして確実に起動する。
+/// Open the system browser from the blocking thread.
 fn open_browser(app: &AppHandle, url: &str) -> Result<(), String> {
     if let Err(e) = app.opener().open_url(url.to_string(), None::<&str>) {
         std::process::Command::new("open")
@@ -106,19 +91,16 @@ fn open_browser(app: &AppHandle, url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// loopback に届いた 1 リクエストをどう扱うか。
+/// How to handle one loopback request.
 #[derive(Debug, PartialEq)]
 enum RedirectOutcome {
-    /// このフローのリダイレクトではない（favicon 等・`state` の欠落や不一致）。中立ページを返して待ち続ける。
+    /// Ignore unrelated requests such as favicons and mismatched state. Serve a neutral page.
     Ignore,
-    /// このフローのリダイレクト。完了ページを返し、クエリパラメータを呼び出し側へ渡す。
+    /// Show the completion page and return the query parameters.
     Done,
 }
 
-/// 完了とみなすのは `state` が一致し、かつ code（PKCE 直接フロー）/ webhook（Slack の Worker
-/// ブローカー）/ notion（Notion の Worker ブローカー）/ error のいずれかを含むリクエストだけ。
-/// `state` が一致しない `error` で待機を終わらせない（Worker の bounce と Google のエラー応答は
-/// どちらも `state` を返すので、利用者の拒否はこの条件で拾える）。
+/// Require matching state and a recognized result or error.
 fn redirect_outcome(params: &HashMap<String, String>, expected_state: &str) -> RedirectOutcome {
     if params.get("state").map(String::as_str) != Some(expected_state) {
         return RedirectOutcome::Ignore;
@@ -133,9 +115,7 @@ fn redirect_outcome(params: &HashMap<String, String>, expected_state: &str) -> R
     }
 }
 
-/// loopback で 1 回のリダイレクトを待ち、クエリパラメータを返す。`state` が一致する完了リクエスト
-/// （[`redirect_outcome`]）が来るまで、期限（[`REDIRECT_TIMEOUT`]）までループする。
-/// それ以外のリクエストには中立ページを返して継続する。完了時はブラウザに「完了しました」ページを返す。
+/// Wait for one matching redirect and return its query parameters.
 fn wait_for_redirect(
     listener: &TcpListener,
     expected_state: &str,
@@ -146,19 +126,17 @@ fn wait_for_redirect(
     let deadline = Instant::now() + REDIRECT_TIMEOUT;
 
     loop {
-        // 期限は接続の有無に関係なく毎周確かめる（無関係な接続が続いても期限で終わる）。
+        // Check the deadline every iteration, even under continuous unrelated traffic.
         if Instant::now() >= deadline {
             return Err("error.oauth.timeout".into());
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
-                // ⚠️ macOS では accept したストリームがリスナの nonblocking を継承する（BSD 特有。
-                // Linux は継承しない）。明示的に blocking へ戻さないと read が即 WouldBlock を返し、
-                // リクエストを取りこぼして白画面のまま code を拾えない。set_read_timeout は blocking
-                // 前提で効く。
+                // macOS passes nonblocking mode to accepted streams. Restore blocking reads
+                // so the timeout works and WouldBlock cannot discard the redirect.
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                // リクエスト行（"GET /?code=...&state=... HTTP/1.1"）は最初のパケット先頭にある。
+                // Read the HTTP request line at the start of the first packet.
                 let mut buf = [0u8; 8192];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]);
@@ -175,7 +153,7 @@ fn wait_for_redirect(
                      <title>mojiroku</title><body style=\"font-family:system-ui;text-align:center;padding:48px;color:#111\">\
                      <h2>連携が完了しました</h2><p>このタブを閉じて mojiroku に戻ってください。</p></body></html>"
                 } else {
-                    // favicon 等・state が一致しないリクエスト。握りつぶして次の接続を待つ。
+                    // Ignore unrelated requests and wait for the next connection.
                     "<!doctype html><title>mojiroku</title>"
                 };
                 let resp = format!(
@@ -189,7 +167,7 @@ fn wait_for_redirect(
                 if done {
                     return Ok(params);
                 }
-                // 無関係リクエストなら継続
+                // Continue on unrelated requests.
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(Duration::from_millis(120));
@@ -199,7 +177,7 @@ fn wait_for_redirect(
     }
 }
 
-/// "/path?a=b&c=d" → {a:b, c:d}（url-safe デコード）。
+/// Parse and URL-decode the query string.
 fn parse_query(target: &str) -> HashMap<String, String> {
     let query = target.split_once('?').map(|x| x.1).unwrap_or("");
     url::form_urlencoded::parse(query.as_bytes())
@@ -207,26 +185,23 @@ fn parse_query(target: &str) -> HashMap<String, String> {
         .collect()
 }
 
-// ── 汎用フロー（authorization code + PKCE） ─────────────────────────────────
+// Authorization code flow with PKCE
 
-/// authorization code + PKCE フローの設定。client_secret は持たない（public client）。
-/// Google/Notion の loopback 直接フロー用（Slack は Worker 経由のため未使用）。
+/// Authorization code and PKCE configuration.
 pub struct PkceFlow {
     pub client_id: String,
-    /// Google Desktop 型の「秘密扱いしない」client_secret。None なら送らない（純 PKCE）。
+    /// Optional public client secret for Google Desktop.
     pub client_secret: Option<String>,
     pub auth_endpoint: String,
     pub token_endpoint: String,
     pub scope: String,
-    /// 固定ポート（事前登録が要る Slack 等）。空なら ephemeral（Google は任意ポート可）。
+    /// Registered ports where required. Google allows ephemeral ports.
     pub redirect_ports: Vec<u16>,
-    /// authorize URL の追加クエリ（Google の access_type=offline / prompt=consent 等）。
+    /// Extra authorization parameters such as Google's access_type=offline.
     pub extra_auth_params: Vec<(String, String)>,
 }
 
-/// ブラウザ同意 → loopback で code 受領 → token 交換まで一気通貫で行い、token レスポンス JSON を返す。
-/// **blocking**（loopback 待機・ureq）なので必ず `spawn_blocking` の中で呼ぶこと。
-/// Google/Notion 用（Slack は Worker 経由なので未使用）。
+/// Collect consent in the browser, receive the redirect and exchange the code for tokens.
 pub fn authorize_and_exchange(
     app: &AppHandle,
     flow: &PkceFlow,
@@ -238,7 +213,7 @@ pub fn authorize_and_exchange(
     let challenge = challenge_of(&verifier);
     let state = gen_state();
 
-    // authorize URL を組み立て（パラメータは url crate が percent-encode する）。
+    // Let the URL crate encode the parameters.
     let mut auth_url =
         url::Url::parse(&flow.auth_endpoint).map_err(|e| format!("authorize URL: {e}"))?;
     {
@@ -255,17 +230,17 @@ pub fn authorize_and_exchange(
         }
     }
 
-    // OS の既定ブラウザで同意ページを開く。
+    // Request consent in the default browser.
     open_browser(app, auth_url.as_str())?;
 
-    // loopback で code を待つ（state が一致するリダイレクトだけが返る）。
+    // Wait for a matching state and authorization code.
     let params = wait_for_redirect(&listener, &state)?;
     eprintln!(
         "[oauth] リダイレクト受領: keys={:?}",
         params.keys().collect::<Vec<_>>()
     );
     if params.get("state").map(String::as_str) != Some(state.as_str()) {
-        // state 不一致（CSRF 防止）。wait_for_redirect が弾くので通常は来ない。
+        // Check CSRF state again after wait_for_redirect.
         return Err("error.oauth.state_mismatch".into());
     }
     if let Some(err) = params.get("error") {
@@ -282,7 +257,7 @@ pub fn authorize_and_exchange(
         .cloned()
         .ok_or("リダイレクトに認可コードがありません。")?;
 
-    // token 交換（form POST）。PKCE の code_verifier を送る。Google Desktop は非機密 secret も併送。
+    // Submit the verifier and any Google credentials as form data.
     exchange_code(
         &flow.token_endpoint,
         &flow.client_id,
@@ -293,8 +268,7 @@ pub fn authorize_and_exchange(
     )
 }
 
-/// 認可コード → token（form-urlencoded POST）。PKCE の code_verifier を送る。
-/// `client_secret` は Google Desktop 型のみ Some（非機密）。Slack 直接フローは使わない。
+/// Exchange the code with a form-encoded POST including the verifier.
 fn exchange_code(
     token_endpoint: &str,
     client_id: &str,
@@ -317,7 +291,7 @@ fn exchange_code(
         Ok(resp) => resp
             .into_json::<serde_json::Value>()
             .map_err(|e| format!("token 応答の JSON 解析に失敗: {e}")),
-        // OAuth のエラーは 400 + JSON ボディで来る（Slack は 200 + ok:false なのでここには来ない）。
+        // OAuth errors may be HTTP 400 JSON or Slack's HTTP 200 with ok=false.
         Err(ureq::Error::Status(code, resp)) => {
             let body = resp.into_string().unwrap_or_default();
             Err(format!("token エンドポイント {code}: {body}"))
@@ -326,29 +300,27 @@ fn exchange_code(
     }
 }
 
-// ── Slack（Worker ブローカー経由の webhook-via-OAuth） ───────────────────────
+// Slack webhook OAuth through the Worker
 
-/// Worker ブローカー経由 OAuth（Slack / Notion 共通）の 1 プロバイダ分の可変部。
-/// この 6 値だけがプロバイダ差で、CSRF state 照合を含む本体は [`connect_via_broker`] が共有する。
+/// One brokered provider (Slack or Notion).
 struct BrokerConfig {
-    /// URL とログの `[oauth/{slug}]` に使うスラッグ（"slack" / "notion"）。
+    /// Slug for URLs and OAuth logs.
     slug: &'static str,
-    /// 連携エラーの表示名（"Slack" / "Notion"）。
+    /// Provider name in errors.
     display: &'static str,
-    /// Worker が 302 で返す応答パラメータ名（"webhook" / "notion"）。
+    /// Result parameter in the Worker redirect.
     result_key: &'static str,
-    /// 応答に値が無いときのエラー文（全文）。
+    /// Full error message for a missing value.
     missing_msg: &'static str,
-    /// 保存先キーチェーンキー。
+    /// Destination Keychain key.
     secrets_key: &'static str,
-    /// 成功時のログ（全文）。
+    /// Full success log message.
     success_log: &'static str,
 }
 
-/// loopback を立て Worker の start を開き、302 で返る値（webhook/token）を CSRF state 照合の上で
-/// 検証・保存する共通本体。プロバイダ差は `cfg` の 6 値のみ（ログ・エラー文・保存キーは byte 不変）。
+/// Start the listener, open the Worker and save the redirected value.
 fn connect_via_broker(app: &AppHandle, cfg: &BrokerConfig) -> Result<(), String> {
-    // Worker からの 302 を受ける loopback を立てる（プロバイダ側への登録は不要）。
+    // Listen for the Worker redirect. Provider registration is unnecessary here.
     let (listener, port) = bind_loopback(BROKER_REDIRECT_PORTS)?;
     let state = gen_state();
     eprintln!(
@@ -356,7 +328,7 @@ fn connect_via_broker(app: &AppHandle, cfg: &BrokerConfig) -> Result<(), String>
         cfg.slug
     );
 
-    // ブローカー Worker の start を開く（loopback の port と CSRF 用 state を渡す）。
+    // Send the port and CSRF state to the Worker start URL.
     let mut start = url::Url::parse(&format!("{WORKER_BASE}/oauth/{}/start", cfg.slug))
         .map_err(|e| format!("start URL: {e}"))?;
     start
@@ -365,7 +337,7 @@ fn connect_via_broker(app: &AppHandle, cfg: &BrokerConfig) -> Result<(), String>
         .append_pair("state", &state);
     open_browser(app, start.as_str())?;
 
-    // Worker が値（または error）を loopback へ 302 で返す（state が一致するリダイレクトだけが返る）。
+    // The Worker redirects with a value or error and matching state.
     let params = wait_for_redirect(&listener, &state)?;
     eprintln!(
         "[oauth/{}] リダイレクト受領: keys={:?}",
@@ -373,7 +345,7 @@ fn connect_via_broker(app: &AppHandle, cfg: &BrokerConfig) -> Result<(), String>
         params.keys().collect::<Vec<_>>()
     );
     if params.get("state").map(String::as_str) != Some(state.as_str()) {
-        // state 不一致（CSRF 防止）。wait_for_redirect が弾くので通常は来ない。
+        // Recheck CSRF state after wait_for_redirect.
         return Err("error.oauth.state_mismatch".into());
     }
     if let Some(err) = params.get("error") {
@@ -390,12 +362,7 @@ fn connect_via_broker(app: &AppHandle, cfg: &BrokerConfig) -> Result<(), String>
     Ok(())
 }
 
-/// Slack と OAuth 連携し、得た Incoming Webhook URL を既存スロット（`slack_webhook_url`）へ保存する。
-/// Slack は loopback を「非 web リダイレクト」とみなし bot スコープ（incoming-webhook）を拒否するため、
-/// web(https) リダイレクト = mojiroku.com の Worker をブローカーにする。アプリは Worker の start URL を
-/// 開くだけで、Worker が Slack 同意 → トークン交換まで行い、Webhook URL を loopback へ 302 で返す。
-/// 得た Webhook URL を保存 → 既存の `SlackExporter` がそのまま使える（slack.rs 不変）。
-/// **blocking**（loopback 待機）を内部の spawn_blocking で隔離する。
+/// Save the Slack incoming webhook in its existing slot.
 pub async fn connect_slack(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         connect_via_broker(
@@ -414,15 +381,9 @@ pub async fn connect_slack(app: AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-// ── Notion（Worker ブローカー経由の REST OAuth） ─────────────────────────────
+// Notion REST OAuth through the Worker
 
-/// Notion と OAuth 連携し、得たアクセストークンを既存スロット（`notion_token`）へ保存する。
-/// Notion の公開 OAuth は token 交換に client_secret（confidential client）が要るため、Slack と同じく
-/// mojiroku.com の Worker をブローカーにする（Worker が client_id/secret を保持し code→token 交換まで行い、
-/// アクセストークンを loopback へ 302 で返す）。Notion の標準 OAuth はトークン**無期限**なので refresh は
-/// 不要 — Worker は連携時だけ通り、書き出しのホットパス（`NotionExporter`）には一切現れない（slack.rs と同型）。
-/// 得たトークンを保存 → 既存の `NotionExporter` がそのまま使える（notion.rs 不変）。
-/// **blocking**（loopback 待機）を内部の spawn_blocking で隔離する。
+/// Store the Notion access token in the existing notion_token slot.
 pub async fn connect_notion(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         connect_via_broker(
@@ -442,31 +403,28 @@ pub async fn connect_notion(app: AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-// ── Google Calendar（loopback + PKCE 直接フロー・Worker 不要） ───────────────
+// Google Calendar uses direct loopback PKCE
 
-/// Google OAuth クライアント（**Desktop app 型**）。client_id/secret とも Desktop 型では
-/// 「秘密扱いしない」と Google が明言しているため同梱する（Worker 不要・トークンは端末↔Google 直結）。
-/// 空なら connect は誘導エラー。
+/// Google treats desktop client IDs and secrets as public. Exchange tokens directly with Google.
+/// Empty credentials trigger setup guidance.
 ///
-/// ローテーション手順（漏洩を疑う場合や定期更新）:
-/// 1. GCP Console → API とサービス → 認証情報 → 該当 OAuth クライアント → 「シークレットを再発行」
-/// 2. 下の GOOGLE_CLIENT_SECRET を新しい値に差し替えてリリース
-/// 3. 旧シークレットを無効化（再発行時に選択可）。旧バイナリの連携は新規接続のみ失敗し、
-///    保存済み refresh_token はそのまま使える
+/// To rotate, regenerate the OAuth client secret in Google Cloud Console under APIs & Services >
+/// Credentials. Release the new GOOGLE_CLIENT_SECRET, then disable the old secret. Older builds
+/// lose new connections but
+///    can still use stored refresh tokens.
 const GOOGLE_CLIENT_ID: &str =
     "346232126917-hr9l0f8cun26n8e9h53d97hcls2rmff3.apps.googleusercontent.com";
 const GOOGLE_CLIENT_SECRET: &str = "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";
-/// 予定の読み取りのみ（最小権限）。
+/// Request read-only event access.
 const GOOGLE_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
 
-/// Keychain スロット（フロント types.ts の GOOGLE_* と一致させる）。
+/// Match the GOOGLE_* keys in frontend types.ts.
 pub const GOOGLE_ACCESS_KEY: &str = "google_oauth_access";
 pub const GOOGLE_REFRESH_KEY: &str = "google_oauth_refresh";
-/// access token の失効時刻（epoch 秒の文字列）。
+/// Access token expiry in epoch seconds as a string.
 pub const GOOGLE_EXPIRY_KEY: &str = "google_token_expiry";
 
-/// Google と OAuth 連携し、access/refresh token を Keychain に保存する。
-/// Desktop 型 + PKCE + loopback（任意ポート）。refresh 取得のため access_type=offline / prompt=consent。
+/// Authorize Google and store both tokens in Keychain.
 pub async fn connect_google(app: AppHandle) -> Result<(), String> {
     if GOOGLE_CLIENT_ID.is_empty() {
         return Err(
@@ -481,7 +439,7 @@ pub async fn connect_google(app: AppHandle) -> Result<(), String> {
             auth_endpoint: "https://accounts.google.com/o/oauth2/v2/auth".to_string(),
             token_endpoint: "https://oauth2.googleapis.com/token".to_string(),
             scope: GOOGLE_SCOPE.to_string(),
-            redirect_ports: Vec::new(), // ephemeral（Google は loopback の任意ポートを許可）
+            redirect_ports: Vec::new(), // Google accepts any loopback port
             extra_auth_params: vec![
                 ("access_type".to_string(), "offline".to_string()),
                 ("prompt".to_string(), "consent".to_string()),
@@ -505,8 +463,7 @@ pub async fn connect_google(app: AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-/// 有効な Google access token を返す。失効（60 秒バッファ）していれば refresh_token で更新し保存する。
-/// **blocking**（Keychain + ureq）なので呼び出し側の spawn_blocking 内で使うこと。
+/// Return a valid Google token, refreshing 60 seconds before expiry.
 pub fn valid_google_access_token() -> Result<String, String> {
     let refresh = crate::secrets::get(GOOGLE_REFRESH_KEY)?
         .filter(|s| !s.trim().is_empty())
@@ -521,7 +478,7 @@ pub fn valid_google_access_token() -> Result<String, String> {
     refresh_google(&refresh)
 }
 
-/// refresh_token で access token を更新し、保存して返す。
+/// Refresh, store and return the access token.
 fn refresh_google(refresh_token: &str) -> Result<String, String> {
     let mut pairs: Vec<(&str, &str)> = vec![
         ("grant_type", "refresh_token"),
@@ -537,7 +494,7 @@ fn refresh_google(refresh_token: &str) -> Result<String, String> {
             .map_err(|e| format!("Google refresh 応答の JSON 解析に失敗: {e}"))?,
         Err(ureq::Error::Status(code, r)) => {
             let body = r.into_string().unwrap_or_default();
-            // refresh が無効化された（再認可が必要）場合も含む。
+            // Includes revoked refresh tokens that require new consent.
             return Err(format!("error.calendar.google_refresh: {code}: {body}"));
         }
         Err(e) => return Err(format!("error.calendar.google_refresh: {e}")),
@@ -550,12 +507,12 @@ fn refresh_google(refresh_token: &str) -> Result<String, String> {
         .get("expires_in")
         .and_then(|v| v.as_i64())
         .unwrap_or(3600);
-    // refresh_token は通常再発行されないので据え置き（access と expiry のみ更新）。
+    // Usually only the access token and expiry change.
     store_google_tokens(access, None, expires_in)?;
     Ok(access.to_string())
 }
 
-/// access（+任意で refresh）と失効時刻を Keychain に保存する。
+/// Save access, optional refresh token and expiry in Keychain.
 fn store_google_tokens(access: &str, refresh: Option<&str>, expires_in: i64) -> Result<(), String> {
     crate::secrets::set(GOOGLE_ACCESS_KEY, access)?;
     if let Some(r) = refresh {
@@ -571,7 +528,7 @@ mod tests {
 
     #[test]
     fn pkce_challenge_is_b64url_sha256_of_verifier() {
-        // RFC 7636 付録 B のベクタ: verifier の SHA256 を base64url(no-pad) したものが challenge。
+        // RFC 7636 Appendix B challenge vector.
         let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
         let challenge = challenge_of(verifier);
         assert_eq!(challenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
@@ -605,7 +562,7 @@ mod tests {
 
     #[test]
     fn redirect_without_matching_state_keeps_waiting() {
-        // error / code / webhook があっても state が無い・違うなら待機を続ける。
+        // Keep waiting if state is absent or wrong, even with a result or error.
         assert_eq!(outcome("/?error=access_denied"), RedirectOutcome::Ignore);
         assert_eq!(
             outcome("/?error=access_denied&state=other"),
@@ -621,7 +578,7 @@ mod tests {
         assert_eq!(outcome("/?code=abc&state=expected"), RedirectOutcome::Done);
         assert_eq!(outcome("/?webhook=x&state=expected"), RedirectOutcome::Done);
         assert_eq!(outcome("/?notion=t&state=expected"), RedirectOutcome::Done);
-        // 利用者の拒否も state が一致すれば完了として返す（呼び出し側が denied にする）。
+        // A refusal with matching state completes the flow. The caller handles denial.
         assert_eq!(
             outcome("/?error=access_denied&state=expected"),
             RedirectOutcome::Done

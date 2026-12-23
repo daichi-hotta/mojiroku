@@ -1,12 +1,9 @@
-//! 会議開始スケジューラ（増分1 / ADR-0026）。
+//! Meeting start scheduler (ADR-0026).
 //!
-//! メニューバー常駐で回る tokio タスク。カレンダー予定を定期取得し、**開始時刻を跨いだ予定**に
-//! ついて OS 通知を出し、「今始まった会議」を状態として保持＋フロントへイベント発行する。
-//! 録音はユーザーのクリックで始める（自動録音しない＝北極星）。検知（増分2）はここには無い。
+//! A menu bar task polls calendar events with Tokio.
 //!
-//! ⚠️ 通知は「きっかけ」。macOS はアクションボタン非対応なので、通知クリック→前面化→
-//! アプリ内「録音?」プロンプト（既存 prepare 流用）で確定させる。プロンプト対象の会議は
-//! この状態（[`SchedulerState::pending`]）から解決する（クリックのコールバックに依存しない）。
+//! macOS notifications bring the app forward. Confirm recording in the app using
+//! SchedulerState::pending so the prompt works without a click callback.
 
 use crate::{commands::export::fetch_calendar_events, settings};
 use chrono::{Duration as ChronoDuration, Local, NaiveDateTime};
@@ -17,39 +14,31 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-/// 予定の開始を跨いだか判定する周期。開始時刻に対して最悪この分だけ通知が遅れる。
+/// Polling interval bounds the delay after an event starts.
 const CHECK_INTERVAL: Duration = Duration::from_secs(30);
-/// カレンダーを実取得する間隔（tick 数）。開始判定はキャッシュ照合で毎 tick 行うので、
-/// ネットワーク取得は数分に一度でよい（常時ポーリングを避けバッテリ/レート制限に優しく）。
-/// 6 tick × 30s = 3 分ごと。予定は数日先まで取るので 3 分のキャッシュで開始判定に不足はない。
+/// Refresh the calendar every few ticks. Check starts against cached events.
 const FETCH_EVERY_TICKS: u64 = 6;
-/// 開始からこの猶予内なら「今始まった」とみなして発火する。再起動時に遠い過去の予定へ
-/// 誤発火しないための窓でもある（開始が猶予より前なら無視）。
+/// Allow recent starts within this grace period after restarts.
 const START_GRACE_MIN: i64 = 5;
-/// 予定に終了時刻が無いときに仮定する会議の長さ。[`still_running`] の判定に使う。
-/// 発火の猶予（5 分）より長いのは意図的で、「プロンプトを見てから録音を始めるまでの間」を
-/// 許すため。5 分にすると、通知に気づいて 6 分後に録音を始めた人がタイトルを貰えない。
+/// Assumed duration for events without end times.
 const ASSUMED_MEETING_MIN: i64 = 60;
-/// CalendarEvent.start / .end のフォーマット（ローカル壁時計・オフセットなし。ADR-0016）。
+/// Local format for CalendarEvent start and end.
 const WALL_FMT: &str = "%Y-%m-%dT%H:%M:%S";
 
-/// フロントへ渡す「今始まった会議」。`meeting://starting` イベントと
-/// [`get_pending_meeting`] コマンドの戻り値に使う。
+/// Send newly started meetings to the frontend.
 #[derive(Debug, Clone, Serialize)]
 pub struct StartingMeeting {
-    /// CalendarEvent.id（発生ごとに一意）。
+    /// Unique occurrence ID from CalendarEvent.
     pub id: String,
-    /// 予定タイトル（録音タイトルに使う）。
+    /// Use the event title for recording.
     pub title: String,
-    /// 開始（ローカル壁時計）。
+    /// Local start time.
     pub start: String,
-    /// 終了（同形式）。元データに DTEND が無ければ `None`。
-    /// [`still_running`] が「この予定はまだ進行中か」を判定するのに使う。
+    /// Local end time, absent without DTEND.
     pub end: Option<String>,
 }
 
-/// スケジューラの共有状態。直近に発火した会議を保持し、通知クリックでウィンドウが開いた
-/// フロントが [`get_pending_meeting`] で取りに来られるようにする（ライブ購読を取りこぼしても拾える）。
+/// Keep the latest triggered meeting for notification handling.
 pub struct SchedulerState {
     pending: Mutex<Option<StartingMeeting>>,
 }
@@ -62,8 +51,7 @@ impl SchedulerState {
     }
 }
 
-/// 直近に発火した「録音を促す会議」を取得する（消さない）。フロント初期化時に呼び、
-/// あればアプリ内プロンプトを出す。ユーザーが決めたら [`clear_pending_meeting`] で消す。
+/// Read the latest recording prompt without consuming it.
 #[tauri::command]
 pub(crate) fn get_pending_meeting(
     state: tauri::State<'_, SchedulerState>,
@@ -71,21 +59,17 @@ pub(crate) fn get_pending_meeting(
     state.pending.lock().unwrap().clone()
 }
 
-/// 保留中の「録音?」対象を消す（録音開始 or 却下の後にフロントが呼ぶ）。
+/// Clear the prompt after recording starts or the user dismisses it.
 #[tauri::command]
 pub(crate) fn clear_pending_meeting(state: tauri::State<'_, SchedulerState>) {
     *state.pending.lock().unwrap() = None;
 }
 
-/// 会議モードの録音に付ける予定タイトルを解決する。まだ進行中の予定があればその題名、
-/// 無ければ `None`（呼び出し側は既定の「会議」にフォールバックする）。
+/// Use the event title only while the meeting is in progress.
 ///
-/// **判定はここでしか行わない。**フロントに時刻計算を書くと、`started_within` の窓と
-/// 二重定義になっていずれズレる。保留状態の寿命を管理するのではなく、
-/// 「録音を始めるこの瞬間に使ってよいか」を 1 回だけ判定する。
+/// Keep time checks here to avoid duplicating them in the frontend.
 ///
-/// 判定が要る理由: プロンプトはユーザーが操作するまで残り続けるので、放置された予定の
-/// 題名が、あとで始めた無関係な録音に付いてしまう（`8d5af87` が書き残した罠）。
+/// Prompts can outlive meetings until the user responds.
 #[tauri::command]
 pub(crate) fn resolve_meeting_title(state: tauri::State<'_, SchedulerState>) -> Option<String> {
     let pending = state.pending.lock().unwrap().clone()?;
@@ -104,7 +88,7 @@ pub(crate) fn resolve_meeting_title(state: tauri::State<'_, SchedulerState>) -> 
     .then_some(pending.title)
 }
 
-/// 常駐スケジューラを起動する（setup から一度だけ）。
+/// Start the scheduler once from setup.
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         run(app).await;
@@ -112,32 +96,31 @@ pub fn spawn(app: AppHandle) {
 }
 
 async fn run(app: AppHandle) {
-    // settings.json の場所（起動後は不変）。取れなければスケジューラは実質無効。
+    // Resolve the fixed settings path at startup.
     let data_dir = match app.path().app_data_dir() {
         Ok(d) => d,
         Err(_) => return,
     };
-    // 通知済みイベント ID（プロセス内 dedup）。窓＋この集合で二重通知を防ぐ。
+    // Deduplicate notified event IDs within this process.
     let mut notified: HashSet<String> = HashSet::new();
-    // 直近に取得した予定のキャッシュ。開始判定は毎 tick これと now を照合する。
+    // Check cached events every tick.
     let mut cached: Vec<mojiroku_core::calendar::CalendarEvent> = Vec::new();
     let mut ticks: u64 = 0;
 
     loop {
         tokio::time::sleep(CHECK_INTERVAL).await;
 
-        // 毎 tick で設定を読む（トグルの反映を即時に。ファイル読みは軽い）。
+        // Read settings each tick to react promptly to toggles.
         let cfg = settings::load(&data_dir);
         if !cfg.auto_record_prompt {
-            // OFF の間はキャッシュを持ち越さず、ON 直後（ticks=0）に必ず取り直す。
+            // Clear cached events while disabled and refresh immediately on reactivation.
             ticks = 0;
             cached.clear();
             continue;
         }
         let lang = cfg.effective_language().to_string();
 
-        // カレンダー取得は数分に一度。blocking（keyring/ureq）。未接続・失敗は直前のキャッシュを
-        // 維持（空なら何も起きないだけ）＝一時的なオフラインで通知が消えない。
+        // Fetch calendars every few minutes. Keep blocking calls off the async thread.
         if ticks.is_multiple_of(FETCH_EVERY_TICKS) {
             let now_fixed = Local::now().fixed_offset();
             if let Ok(Ok(ev)) =
@@ -166,18 +149,15 @@ async fn run(app: AppHandle) {
     }
 }
 
-/// 予定が「今始まった」窓に入っているか＝**開始済み かつ 猶予内**（開始前や猶予より古い開始は対象外）。
-/// 純関数（テスト可能）。再起動時に遠い過去の予定へ誤発火しないための窓でもある。
+/// Has the event started within the grace period?
 fn started_within(now: NaiveDateTime, start: NaiveDateTime, grace: ChronoDuration) -> bool {
     start <= now && now < start + grace
 }
 
-/// 予定がまだ進行中か＝**開始済み かつ 終了前**。終了時刻が無ければ `assumed` を長さとみなす。
-/// 純関数（テスト可能）。
+/// Has the event started without ending yet?
 ///
-/// `started_within` とは窓が違う。あちらは「通知を出すか」（開始直後の 5 分）、こちらは
-/// 「この録音にその題名を付けてよいか」（会議が続いている間ずっと）。役割が別なので
-/// 定数も別だが、どちらもこのファイルに置いて 1 箇所で管理する。
+/// The five-minute window controls notifications. Titles remain valid throughout the meeting. Keep
+/// both policies together with separate constants.
 fn still_running(
     now: NaiveDateTime,
     start: NaiveDateTime,
@@ -187,20 +167,20 @@ fn still_running(
     if now < start {
         return false;
     }
-    // 終了が開始より前という壊れた予定は、長さ不明として扱う（無視ではなく仮定へ倒す）。
+    // Treat an end before the start as an unknown duration.
     match end.filter(|e| *e > start) {
         Some(e) => now < e,
         None => now < start + assumed,
     }
 }
 
-/// 通知を出し、保留状態を更新し、フロントへ `meeting://starting` を発行する。
+/// Notify the user, update pending state and emit the frontend event.
 fn fire(app: &AppHandle, lang: &str, ev: &mojiroku_core::calendar::CalendarEvent) {
     let meeting = StartingMeeting {
         id: ev.id.clone(),
         title: ev.title.clone(),
         start: ev.start.clone(),
-        // 会議モードのタイトル解決（resolve_meeting_title）が「まだ進行中か」を見るのに使う。
+        // Use this event to resolve the meeting title.
         end: ev.end.clone(),
     };
 
@@ -215,13 +195,13 @@ fn fire(app: &AppHandle, lang: &str, ev: &mojiroku_core::calendar::CalendarEvent
             format!("「{}」— 録音しますか？", ev.title),
         )
     };
-    // granted のときだけ実表示される（未許可なら no-op）。失敗は握り潰す（アプリは動き続ける）。
+    // Show notifications only with permission.
     let _ = app.notification().builder().title(title).body(body).show();
 
     if let Some(state) = app.try_state::<SchedulerState>() {
         *state.pending.lock().unwrap() = Some(meeting.clone());
     }
-    // ウィンドウが開いていればライブでプロンプトを出せるよう通知（取りこぼしは get_pending_meeting で拾う）。
+    // Prompt immediately if the window is open.
     let _ = app.emit("meeting://starting", meeting);
 }
 
@@ -236,16 +216,16 @@ mod tests {
     #[test]
     fn fires_only_when_started_and_within_grace() {
         let now = dt("2026-07-18T10:03:00");
-        let grace = ChronoDuration::minutes(START_GRACE_MIN); // 5 分
+        let grace = ChronoDuration::minutes(START_GRACE_MIN); // Five minutes
 
-        // ちょうど開始・開始 3 分後（猶予内）→ 発火。
+        // Trigger at the start or three minutes later.
         assert!(started_within(now, dt("2026-07-18T10:03:00"), grace));
         assert!(started_within(now, dt("2026-07-18T10:00:00"), grace));
-        // まだ開始前（2 分後に始まる）→ 発火しない。
+        // Skip an event starting in two minutes.
         assert!(!started_within(now, dt("2026-07-18T10:05:00"), grace));
-        // 開始から猶予を過ぎた（6 分前に始まった）→ 発火しない（再起動時の過去予定への誤発火防止）。
+        // Skip events that started six minutes ago.
         assert!(!started_within(now, dt("2026-07-18T09:57:00"), grace));
-        // 猶予境界（ちょうど 5 分前）は排他 → 発火しない。
+        // Exclude exactly five minutes ago.
         assert!(!started_within(now, dt("2026-07-18T09:58:00"), grace));
     }
 
@@ -255,7 +235,7 @@ mod tests {
         let start = dt("2026-07-18T10:00:00");
         let end = Some(dt("2026-07-18T10:30:00"));
 
-        // 開始直後・終了直前 → まだ進行中。
+        // Active just after the start and just before the end.
         assert!(still_running(
             dt("2026-07-18T10:00:00"),
             start,
@@ -268,7 +248,7 @@ mod tests {
             end,
             assumed
         ));
-        // 終了ちょうど・終了後 → 進行中でない（題名を流用しない）。
+        // Do not reuse titles at or after the end.
         assert!(!still_running(
             dt("2026-07-18T10:30:00"),
             start,
@@ -281,7 +261,7 @@ mod tests {
             end,
             assumed
         ));
-        // 開始前 → 進行中でない。
+        // Inactive before the start.
         assert!(!still_running(
             dt("2026-07-18T09:59:59"),
             start,
@@ -292,10 +272,10 @@ mod tests {
 
     #[test]
     fn still_running_falls_back_to_assumed_length_without_end() {
-        let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN); // 60 分
+        let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN); // 60 minutes
         let start = dt("2026-07-18T10:00:00");
 
-        // 終了時刻が無い予定は「開始から 60 分」を仮定する。
+        // Assume one hour without an end time.
         assert!(still_running(
             dt("2026-07-18T10:59:59"),
             start,
@@ -309,8 +289,7 @@ mod tests {
             assumed
         ));
 
-        // 発火の猶予（5 分）より長いことを固定する。通知に気づいて 6 分後に
-        // 録音を始めた人がタイトルを貰えない、という退行を防ぐ。
+        // Keep titles available beyond the five-minute notification window.
         assert!(still_running(
             dt("2026-07-18T10:06:00"),
             start,
@@ -328,8 +307,7 @@ mod tests {
     fn still_running_treats_broken_end_as_unknown_length() {
         let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN);
         let start = dt("2026-07-18T10:00:00");
-        // 終了が開始より前という壊れた予定。無視して即 false にすると、
-        // 壊れた 1 件のせいで題名が付かなくなる。長さ不明として仮定へ倒す。
+        // An invalid end before the start falls back to the assumed duration.
         let broken = Some(dt("2026-07-18T09:00:00"));
 
         assert!(still_running(

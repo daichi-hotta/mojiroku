@@ -1,32 +1,27 @@
-# ランディング（mojiroku.com）の自動デプロイ。
+# Deploy mojiroku.com automatically.
 #
-# なぜ要るか: アプリは version を上げて main にマージすれば自動で公開される（ADR-0020）が、
-# landing/ は手で `wrangler deploy` を打つまで反映されなかった。実際 2026-08-22 に main へ
-# 入った 2 件（sitemap の lastmod 自動化 / ソース公開への導線）が 08-24 まで本番に出ておらず、
-# 気づいたのも偶然だった。同じ期間 /download が旧ユーザー名を指したままだった（Issue #25）。
+# Unlike the app (ADR-0020), landing/ used to require a manual wrangler deploy. Two changes merged on
+# August 22, 2026 (sitemap lastmod and source links) went unnoticed until August 24. /download also
+# pointed at the old username (#25).
 #
-# ⚠️ wrangler は必ず landing/ を作業ディレクトリにして実行する。
-#    リポジトリのルートで打つと landing/wrangler.jsonc を読まず、設定を自動生成して
-#    `"assets": {"directory": "frontend"}`（＝Tauri アプリの UI バンドル）でデプロイしようとする。
-#    実際に踏んだ（既存 Worker の上書き拒否に助けられた）。あわせてルートに wrangler.jsonc を作り
-#    .gitignore と package.json も書き換える。
+# Always run Wrangler from landing/. At the root it ignores landing/wrangler.jsonc and generates a
+# config targeting frontend/ (the Tauri UI), also editing .gitignore and package.json. Only an
+# existing Worker overwrite check prevented an accidental deployment.
 #
-# 前提: secret `CLOUDFLARE_API_TOKEN`（Workers のデプロイ権限）と `CLOUDFLARE_ACCOUNT_ID`（必須。
-#       landing/wrangler.jsonc には account ID を書かない）。R2 バケット `mojiroku-releases` を
-#       binding に持つので、トークンに Workers R2 Storage の権限も要る（ADR-0055）。
+# Set CLOUDFLARE_API_TOKEN with Workers deploy and R2 Storage permissions for the mojiroku-releases
+# binding (ADR-0055). Set CLOUDFLARE_ACCOUNT_ID separately. Keep it out of landing/wrangler.jsonc.
 name: deploy-landing
 
 on:
   push:
     branches: [main]
-    # landing/ に触っていない push でデプロイを走らせない（不要なデプロイを避ける）。
-    # このワークフロー自身の変更も対象にする（壊れていないかを実地で確かめるため）。
+    # Deploy only changes to landing/ or this workflow so edits here get exercised too.
     paths:
       - "landing/**"
       - ".github/workflows/deploy-landing.yml"
   workflow_dispatch:
 
-# 同時実行を直列化（古いビルドが新しいビルドを踏まないように）。
+# Serialize deployments so stale builds cannot overwrite newer ones.
 concurrency:
   group: deploy-landing
   cancel-in-progress: false
@@ -41,39 +36,36 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # secret 不足のまま進むと、ビルドまで通ってからデプロイだけ失敗する。先に落とす。
-      - name: Cloudflare の secret を検証
+      # Fail before building if secrets are missing.
+      - name: Check the Cloudflare token
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${CF_TOKEN:-}" ]; then
-            echo "::error::secret CLOUDFLARE_API_TOKEN が未設定。Cloudflare の API トークン（Workers のデプロイ権限）を repo の secret に登録すること。" >&2
+            echo "::error::Set the CLOUDFLARE_API_TOKEN repository secret to a token with permission to deploy Workers." >&2
             exit 1
           fi
-          echo "CLOUDFLARE_API_TOKEN あり"
+          echo "CLOUDFLARE_API_TOKEN is set"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          # Astro 7 は Node >=22.12 を要求する（20 だと build が
-          # "Node.js v20 is not supported by Astro!" で落ちる。2026-08-29 に実際に落ちた）。
+          # Astro 7 needs Node >=22.12. Node 20 broke the build on August 29, 2026.
           node-version: "22"
           cache: npm
           cache-dependency-path: landing/package-lock.json
 
-      - name: 依存を入れる
+      - name: Install dependencies
         working-directory: landing
         run: npm ci
 
-      # dist/ を作る。wrangler.jsonc の assets.directory が ./dist を指している。
-      - name: ビルド
+      # Build dist/, the assets.directory in wrangler.jsonc.
+      - name: Build
         working-directory: landing
         run: npm run build
 
-      # working-directory を landing にすることで landing/wrangler.jsonc が読まれる（上の ⚠️）。
-      # wrangler は landing/package.json の devDependency として固定してあるので、npx は
-      # ローカルの実体を使う（毎回ダウンロードせず、バージョンも揺れない）。
-      - name: デプロイ
+      # Run in landing/ to pick up its config and the pinned local Wrangler dev dependency via npx.
+      - name: Deploy
         working-directory: landing
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -85,47 +77,45 @@ jobs:
           fi
           npx wrangler deploy
 
-      # デプロイの成功を wrangler の終了コードだけで判断しない。実際に本番を引いて確かめる
-      # （Issue #25 の終了条件「成功を沈黙で判断しない」）。
-      - name: 本番を引いて確かめる
+      # Check production directly as well as the Wrangler exit code (#25).
+      - name: Check the live site
         run: |
           set -euo pipefail
-          # 反映に少し間があるので数回試す。
-          # `|| true` が要る: 接続自体が失敗すると curl は非ゼロで終わり、set -e が
-          # リトライに入る前にステップごと落としてしまう。
+          # Retry while the change propagates. With set -e, a connection failure would abort before
+          # retrying without || true.
           code=000
           for i in 1 2 3 4 5; do
             code=$(curl -s -o /dev/null -w '%{http_code}' https://mojiroku.com/ || true)
             if [ "$code" = "200" ]; then break; fi
-            echo "トップが $code。${i}/5 回目、10 秒待って再試行"
+            echo "Homepage returned $code on attempt ${i}/5. Retrying in 10 seconds."
             sleep 10
           done
           if [ "$code" != "200" ]; then
-            echo "::error::デプロイ後に https://mojiroku.com/ が $code を返した" >&2
+            echo "::error::https://mojiroku.com/ returned $code after deployment" >&2
             exit 1
           fi
 
-          # /download の行き先。R2 に最新版があれば mojiroku.com/releases/、まだ無ければ
-          # GitHub Releases（ADR-0055）。どちらでもない行き先（旧ユーザー名など）は事故。
+          # Expect mojiroku.com/releases/ when R2 has the latest release, otherwise GitHub Releases
+          # (ADR-0055). Reject stale usernames.
           loc=$(curl -s -o /dev/null -w '%{redirect_url}' https://mojiroku.com/download)
           case "$loc" in
             https://mojiroku.com/releases/v*/mojiroku-macos-aarch64.dmg) ;;
             https://github.com/daichi-hotta/mojiroku-releases/*) ;;
             *)
-              echo "::error::/download の行き先が想定外: $loc" >&2
+              echo "::error::Unexpected /download redirect: $loc" >&2
               exit 1
               ;;
           esac
-          # 行き先の .dmg が実際に取れるか（R2 のファイル欠けや binding の不備をここで捕まえる）。
+          # Fetch the target DMG to catch missing files and broken R2 bindings.
           dmg=$(curl -sIL -o /dev/null -w '%{http_code}' "$loc" || true)
           if [ "$dmg" != "200" ]; then
-            echo "::error::/download の行き先 $loc が $dmg を返した" >&2
+            echo "::error::Download target $loc returned $dmg" >&2
             exit 1
           fi
-          # アプリ内アップデートのマニフェスト（R2 か GitHub のどちらかから 200 で返るはず）。
+          # The updater manifest should return 200 from R2 or GitHub.
           manifest=$(curl -s -o /dev/null -w '%{http_code}' 'https://mojiroku.com/updater/latest.json?v=deploy-check' || true)
           if [ "$manifest" != "200" ]; then
-            echo "::error::/updater/latest.json が $manifest を返した" >&2
+            echo "::error::/updater/latest.json returned $manifest" >&2
             exit 1
           fi
-          echo "トップ 200 / download の行き先 OK: $loc / マニフェスト 200"
+          echo "Homepage and manifest returned 200. Download target verified: $loc"

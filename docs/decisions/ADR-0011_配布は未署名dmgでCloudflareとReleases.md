@@ -1,70 +1,80 @@
-# 0011. 配布: 未署名 .dmg + Cloudflare ランディング + 公開 Releases repo
+# 0011. Distribute an unsigned DMG through a Cloudflare site and public GitHub Releases
 
-- ステータス: 採用（**「未署名で配布」の節のみ [ADR-0022](./ADR-0022_AppleDeveloperID署名とnotarization.md) が supersede**。
-  Cloudflare ランディング / 公開 `mojiroku-releases` Releases / 安定名・302 リダイレクトの構成は存続）
-- 日付: 2026-06-27（2026-07-03 一部 supersede）
+- Status: Accepted. [ADR-0022](./ADR-0022_AppleDeveloperID署名とnotarization.md) superseded unsigned distribution on 2026-07-03. The Cloudflare site, public releases, stable name and 302 remained.
+- Date: 2026-06-27
 
 ## Context
 
-北極星は「`mojiroku.com`（取得済み）から配布し、ベータテスターで実用検証→反復」。Phase 4 はその入口＝
-ランディング + ダウンロード導線を、維持費 **$0** で用意する。論点は「**どこにホストし、どう配るか**」と
-「**未署名アプリをどう開いてもらうか**」。
+Phase 4 needs a free site at `mojiroku.com` so beta testers can download the app
+and report how it works. We verified three constraints.
 
-確定済みの裏取り:
-- **macOS 26 Tahoe は右クリック「開く」での Gatekeeper バイパスを廃止**。未署名・未 notarize アプリは
-  ダウンロード（隔離属性付き）だと開けないことがある。正規手順は System Settings > Privacy & Security >
-  「このまま開く」、または `xattr -dr com.apple.quarantine`。摩擦ゼロには Developer ID 署名+notarization
-  （Apple Developer $99/年）が実質必須。
-- **アプリ本体 repo（`daichi8120/mojiroku`）は private**。→ GitHub Pages は無料では公開不可（要 Pro/Team）、
-  **private repo の GitHub Releases 資産は公開ダウンロード不可**（認証必須）。
-- **Cloudflare の無料枠は商用利用OK・帯域無制限・独自ドメイン可**、private repo とも連携可（Pages / Workers 静的アセット）。
+- macOS 26 Tahoe removed Gatekeeper's right-click Open override. Quarantined unsigned
+  downloads may require System Settings → Privacy & Security → Open Anyway or
+  `xattr -dr com.apple.quarantine`. A smooth first launch effectively requires Developer
+  ID signing and notarization ($99/year for Apple Developer membership).
+- At the time the app repository was private. Publishing GitHub Pages required Pro or
+  Team, and private release assets required authentication.
+- Cloudflare's free plan supported commercial use, unlimited bandwidth, custom domains
+  and integration with private repositories.
 
 ## Decision
 
-**未署名 .dmg** を当面の配布形式とし、**ランディングは Astro → Cloudflare**（独自ドメイン `mojiroku.com`）、
-**バイナリは公開 `mojiroku-releases` repo の GitHub Releases** に置く。
+Initially ship an **unsigned DMG**, host an Astro site on Cloudflare and publish binaries
+through GitHub Releases in the public `mojiroku-releases` repository.
 
-- **未署名で配布（$0）**: tauri.conf に署名/notarize は入れない。`docs/guides/install-macos.md`・ランディングに開き方を明記。
-  **配布ゲート**（クリーンな macOS 26 Mac で隔離属性付き .dmg を開けるか）を実機検証し、壁が高ければ Phase 5 で
-  $99 署名へ再判断。
-- **ランディング = Astro/Cloudflare**: 静的・ゼロJS。GitHub Pages は private 不可＋商用 ToS の制約があるため採らない。
-  実装では Cloudflare の新既定に従い **Pages でなく Workers 静的アセット**を使用（`landing/wrangler.jsonc` の
-  `assets.directory: ./dist`、Worker スクリプトなし＝`main` 不要）。商用OK・帯域無制限で private 連携可。
-  `landing/` は本体 repo（private）に同居し、Cloudflare の Git 連携で push（production branch = `main`）時に
-  `cd landing && npm install && npm run build` → `npx wrangler deploy` で自動デプロイ。
-- **バイナリ = 公開 `mojiroku-releases` repo の Releases**: 本体ソースは private のまま、公開 repo には
-  **ビルド済み .dmg + プロプライエタリ EULA + リリースノートのみ**を置く。
-  - **LICENSE は OSS（MIT/Apache）にしない**。ソース非公開・商用前提のため、意図しない許諾を避け独自 EULA とする。
-    **⚠️ 本項は 2026-08-21 に [[ADR-0027_ライセンスをAGPL-3.0とCLAに決定]] が supersede した。**
-    信頼性の獲得を目的にソースを公開し、ライセンスは **AGPL-3.0-or-later** に変更。
-    v0.6.0 以降が AGPL、v0.5.1 以前は旧 EULA（`LICENSE-legacy-eula.txt`）のまま。
-  - **R2 は2手目**: いまの .dmg は約12MB（モデルは起動時DL）でベータ規模、egress 無料の旨味がまだ無い。
-    ダウンロードが伸びたら `dl.mojiroku.com` を R2 に向ける。
-- **「ファイルの置き場所」と「公開URL」を分離**: ランディングの Download は `mojiroku.com/download` を指し、
-  そこから Releases へ **302 リダイレクト**（Cloudflare の `_redirects`。Workers/Pages 静的アセット共通で外部URL 302 をサポート）。
-  実体を後から R2 へ移しても行先1箇所の変更で済み、ブックマーク・将来の Tauri updater も壊れない。
-  - **`releases/latest/download/...` は draft でも prerelease でもない公開リリースにしか解決しない**。初回は
-    フル公開リリースで出す（beta 表記なら `/download` を固定タグへ）。アセットは**版非依存の安定名**
-    `mojiroku-macos-aarch64.dmg` で添付し、版上げでリンクを壊さない。
-  - **公開リリース先行**: `/download` の最終到達先は公開リリースが1本ある時に初めて 200 になる。
-    リリースを先に出してから LP/独自ドメインを公開する。
+### Signing and hosting
+
+Leave signing and notarization out of tauri.conf. Document first launch on the site and
+in `docs/guides/install-macos.md`. Test a quarantined DMG on a clean macOS 26 Mac.
+Reconsider paid signing in Phase 5 if installation is too difficult.
+
+Use static Astro output without JavaScript. GitHub Pages had private repository and
+commercial terms constraints. Follow Cloudflare's new default of Workers static assets
+with `assets.directory: ./dist` in `landing/wrangler.jsonc`. No Worker script or `main`
+is needed. Keep `landing/` in the app repository. Cloudflare Git integration builds
+on pushes to `main` with `cd landing && npm install && npm run build`, then deploys
+with `npx wrangler deploy`.
+
+### Releases
+
+Keep source private and publish only the DMG, proprietary EULA and release notes.
+Originally we avoided MIT or Apache to limit grants for a closed commercial product.
+
+> [ADR-0027](./ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) superseded that licensing decision on 2026-08-21. We published the source
+> to earn trust. AGPL-3.0-or-later applies from v0.6.0. The previous EULA
+> (`LICENSE-legacy-eula.txt`) still covers v0.5.1 and earlier.
+
+The DMG is about 12 MB because models download at startup. At beta scale free R2
+egress has little benefit. Consider pointing `dl.mojiroku.com` to R2 as demand grows.
+
+### Stable links
+
+Send visitors to `mojiroku.com/download`. Cloudflare `_redirects` supports external
+302 redirects for both Workers and Pages static assets. A single destination change
+can later move downloads to R2 without breaking bookmarks or future updater links.
+
+`releases/latest/download/...` resolves only for published releases outside drafts
+and prereleases. Publish a full release first or target a fixed tag for a beta.
+Keep the version-independent asset name `mojiroku-macos-aarch64.dmg`. Publish the
+release before the site and domain so the redirect ends in HTTP 200.
 
 ## Consequences
 
-- 利用者は `mojiroku.com` から DL → 初回のみ未署名アプリの開き方を踏む。摩擦は技術ユーザー（ベータテスター）には許容範囲。
-- ビルドは当面ローカル（`just build`）。Metal/whisper.cpp の CI ビルドは不安定なので CI 化は将来。
-- 署名・notarization・自動更新・R2・Windows は Phase 5 以降。
-- 検証は **`curl -IL`** でリダイレクトを最後まで追い、最終応答が **.dmg の HTTP 200** であることを確認する
-  （302 だけ見て GitHub 側 404 を見逃さない）。
+Technical beta testers can follow one-time unsigned launch instructions. Build locally
+with `just build` until Metal and whisper.cpp CI builds stabilize. Defer signing,
+notarization, automatic updates, R2 and Windows to Phase 5 or later.
+Follow every redirect with `curl -IL` to catch a GitHub 404 behind a successful 302.
 
-## 検証
+## Verification
 
-- **実施済み（2026-06-27, すべて緑）**:
-  - Astro ビルド緑・`dist/_redirects` 反映、desktop/mobile で表示目視確認。未署名 .dmg（実測12MB）生成、`xattr` 除去で起動確認。
-  - 公開リリース `v0.1.0`（非 prerelease・安定名 `mojiroku-macos-aarch64.dmg`）→
-    `curl -IL .../releases/latest/download/mojiroku-macos-aarch64.dmg` が最終 .dmg 200。
-  - `mojiroku.daichi8120.workers.dev` → 独自ドメイン `mojiroku.com`（NS を お名前.com→Cloudflare に委任, Universal SSL 発行）で公開。
-    `curl -IL https://mojiroku.com/download` が最終 .dmg 200（`_redirects` の外部302 が Workers 静的アセットでも有効）。
-- **配布ゲート実機（クリーン macOS 26）**: 未署名 .dmg は DL（隔離属性）の初回起動で「damaged（壊れているため開けません）」表示。
-  `xattr -dr com.apple.quarantine /Applications/mojiroku.app` で起動可（アプリ自体は正常）。右クリック「開く」は macOS 26 で廃止のため
-  **`xattr` が主手順**（System Settings「このまま開く」は別パターン）。→ 技術ユーザー向けベータは未署名で可、広め配布で $99 署名へ。
+On 2026-06-27 the Astro build included `dist/_redirects`. We inspected desktop and
+mobile layouts and launched the 12 MB unsigned DMG after removing quarantine.
+Public v0.1.0 used the stable name and `curl -IL .../releases/latest/download/mojiroku-macos-aarch64.dmg`
+ended in HTTP 200. We moved from `mojiroku.daichi8120.workers.dev` to `mojiroku.com`
+by delegating nameservers from Onamae.com to Cloudflare and enabling Universal SSL.
+`curl -IL https://mojiroku.com/download` also reached the DMG with HTTP 200.
+
+On clean macOS 26 the quarantined download showed a “damaged” warning.
+`xattr -dr com.apple.quarantine /Applications/mojiroku.app` allowed it to open.
+That became the primary beta procedure since right-click Open was gone. Open Anyway
+applied to a different warning. Plan paid signing for wider distribution.

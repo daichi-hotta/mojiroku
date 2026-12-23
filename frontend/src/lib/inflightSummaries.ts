@@ -1,5 +1,4 @@
-// その場で作っている議事録・要約（ローカルのとき）。詳細画面を離れて戻っても、作っている途中だと
-// 分かるように、画面の外で持つ（DetailView は録音ごとに key で作り直されるため）。
+// Track local summaries across navigation.
 import type { Summary } from "@/lib/types";
 
 export interface InflightSummary {
@@ -11,17 +10,17 @@ const runs = new Map<string, InflightSummary>();
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
 
-/** 生成が始まった・終わったときに呼ばれる（useSyncExternalStore 用）。戻り値で外す。 */
+/** Subscribe to generation changes. */
 export function subscribeInflight(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 const openDetails = new Map<string, number>();
 
-/** 作り始めた生成を登録する。終わると（成功でも失敗でも）自動で外れる。 */
+/** Register generation until completion or failure. */
 export function startSummary(recordingId: string, templateId: string, run: Promise<Summary>): InflightSummary {
   const entry = { templateId, run };
-  // 入れ直すと末尾に並ぶ（Map は最初に入れた順を保つため、いったん外す）。
+  // Reinsert to move to the end of Map iteration order.
   runs.delete(recordingId);
   runs.set(recordingId, entry);
   notify();
@@ -36,13 +35,13 @@ export function startSummary(recordingId: string, templateId: string, run: Promi
 
 export const inflightSummary = (recordingId: string): InflightSummary | null => runs.get(recordingId) ?? null;
 
-/** いちばん先に始めた生成がこの録音か（重い処理は 1 つずつ動くので、後の生成は待っている）。 */
+/** Check whether this recording started first. */
 export function isOldestInflight(recordingId: string): boolean {
   const first = runs.keys().next();
   return first.done || first.value === recordingId;
 }
 
-/** 詳細画面が開いている間だけ数える。戻り値で閉じる。 */
+/** Count mounted detail views until cleanup. */
 export function markDetailOpen(recordingId: string): () => void {
   openDetails.set(recordingId, (openDetails.get(recordingId) ?? 0) + 1);
   return () => {
@@ -54,11 +53,10 @@ export function markDetailOpen(recordingId: string): () => void {
 
 export const isDetailOpen = (recordingId: string): boolean => (openDetails.get(recordingId) ?? 0) > 0;
 
-// 作り直しを元に戻したとき、いま開いている詳細画面に前の版を映す（Issue #223）。
-// 作り直しを始めた画面は離れて戻ると作り直されているので、その画面の state では届かない。
+// Notify mounted details after undo.
 const restoredListeners = new Map<string, Set<(summary: Summary) => void>>();
 
-/** この録音で前の版に戻ったら呼ばれる。戻り値で外す。 */
+/** Subscribe to restored versions for this recording. */
 export function onSummaryRestored(recordingId: string, fn: (summary: Summary) => void): () => void {
   const set = restoredListeners.get(recordingId) ?? new Set();
   set.add(fn);

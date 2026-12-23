@@ -1,13 +1,9 @@
-//! 永続ジョブキュー（ADR-0024）の CRUD。mod.rs から分割。
+//! Persistent job queue operations (ADR-0024).
 //!
-//! 録音停止/ファイル取込は録音行だけ先に作り、重い処理（STT / 後付け話者分離）をここへ投入する。
-//! ワーカー（src-tauri/src/jobs.rs）が `next_pending_job` で 1 本ずつ pull し、完了/失敗を書き戻す。
-//! プロセス再起動時は `requeue_running_jobs` で running を pending へ戻し継続する。
+//! Save the recording before enqueueing heavy work on stop or import.
 use super::*;
 
-/// `jobs` の 1 行 → `Job`。列順は下の SELECT_COLS と一致させること。
-/// `params` は JSON 文字列カラム。壊れていたら既定（ja / diarize=false）にフォールバックする
-/// （ジョブ 1 本の params 破損で復元不能にしない。ワーカー側は妥当なデフォルトで回る）。
+/// Read a Job using the column order below.
 fn row_to_job(r: &rusqlite::Row) -> rusqlite::Result<Job> {
     let params_json: String = r.get(4)?;
     let params: JobParams = serde_json::from_str(&params_json).unwrap_or(JobParams {
@@ -31,30 +27,26 @@ fn row_to_job(r: &rusqlite::Row) -> rusqlite::Result<Job> {
     })
 }
 
-/// row_to_job が期待する列順（全メソッドで使い回す）。
+/// Shared column order for row_to_job.
 const SELECT_COLS: &str =
     "id, recording_id, kind, status, params, stage, error, created_at, updated_at";
 
-/// `active_job_for_recording` の実体（`&Connection` を受ける版）。呼び出し側が既に conn を
-/// 保持している場合に使う — `get_recording_detail` は自分の conn を渡すことで、`self.conn()` の
-/// 再ロック（std Mutex は再入不可＝デッドロック）を避ける。pub(super) で store モジュール内に限定公開。
-/// 文字起こし後にタイトルを自動で付けるジョブ（Issue #4）。裏方の処理なので、録音の状態
-/// （一覧の処理中・失敗の印、詳細画面の処理中表示）には数えない。
+/// Generate a title after transcription without changing recording status (Issue #4).
 pub const TITLE_JOB_KIND: &str = "title";
 
-/// 文字起こしの翻訳（ADR-0062）。`params.lang` が訳先の言語。ほかのジョブが待っていれば後に回り、
-/// 実行中でもほかのジョブが来たら `requeue_job` で pending へ戻って譲る。録音の状態には数えない。
+/// Transcript translation (ADR-0062).
 pub const TRANSLATE_JOB_KIND: &str = "translate";
 
-/// 録音の状態に数えない裏方のジョブ。`job.rs` と `recording.rs` のクエリ、アプリの `list_jobs` はここを使う。
+/// Exclude these background jobs from recording status in job, recording and app list queries.
 pub const BACKGROUND_JOB_KINDS: [&str; 2] = [TITLE_JOB_KIND, TRANSLATE_JOB_KIND];
 
-/// `kind NOT IN ('title', 'translate')` の SQL 断片。`column` は `kind` か `j.kind` など。
+/// Build a kind exclusion for a column such as kind or j.kind.
 pub(super) fn not_background_kind(column: &str) -> String {
     let kinds = BACKGROUND_JOB_KINDS.map(|k| format!("'{k}'")).join(", ");
     format!("{column} NOT IN ({kinds})")
 }
 
+/// Reuse the caller's connection. Taking the same mutex again in get_recording_detail deadlocks.
 pub(super) fn active_job_row(conn: &Connection, recording_id: &str) -> Result<Option<Job>> {
     let job = conn
         .query_row(
@@ -73,7 +65,7 @@ pub(super) fn active_job_row(conn: &Connection, recording_id: &str) -> Result<Op
 }
 
 impl SqliteStore {
-    /// ジョブを投入する（status='pending'）。`params` は enqueue 時点の設定スナップショット。
+    /// Enqueue a pending job.
     pub fn enqueue_job(
         &self,
         id: &str,
@@ -92,8 +84,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 次に実行すべき pending ジョブ（投入順）。無ければ None。
-    /// 翻訳はほかの種類が 1 本も待っていないときだけ返す。翻訳どうしは古い順（ADR-0062）。
+    /// Fetch the next pending job in queue order, if any.
     pub fn next_pending_job(&self) -> Result<Option<Job>> {
         let conn = self.conn();
         let job = conn
@@ -110,8 +101,7 @@ impl SqliteStore {
         Ok(job)
     }
 
-    /// 実行中のジョブを pending へ戻す（`created_at` と `stage` は保つ）。ほかのジョブに譲った翻訳が
-    /// 列の元の位置で続きを待つため。running 以外には何もしない。戻したら true。
+    /// Return a running job to pending while preserving its creation time.
     pub fn requeue_job(&self, id: &str) -> Result<bool> {
         let conn = self.conn();
         let n = conn.execute(
@@ -122,7 +112,7 @@ impl SqliteStore {
         Ok(n > 0)
     }
 
-    /// 翻訳以外の種類の pending ジョブがあるか。実行中の翻訳が譲る時を知るために聞く。
+    /// Check for pending work other than translation.
     pub fn other_job_waits(&self) -> Result<bool> {
         let conn = self.conn();
         let waits = conn.query_row(
@@ -136,7 +126,7 @@ impl SqliteStore {
         Ok(waits)
     }
 
-    /// この録音をこの言語へ訳す pending または running の翻訳ジョブ。無ければ None。
+    /// Find pending or running translation for this recording and language.
     pub fn translation_job(&self, recording_id: &str, target: &str) -> Result<Option<Job>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(&format!(
@@ -151,20 +141,19 @@ impl SqliteStore {
         Ok(jobs.into_iter().find(|j| j.params.lang == target))
     }
 
-    /// 録音に紐づく「進行中」ジョブ（pending|running）。詳細ビューの初期状態決定に使う。
-    /// 複数あれば最新（updated_at 降順）の 1 本。
+    /// Find pending or running work on this recording.
     pub fn active_job_for_recording(&self, recording_id: &str) -> Result<Option<Job>> {
         let conn = self.conn();
         active_job_row(&conn, recording_id)
     }
 
-    /// 指定ステータス群のジョブ一覧（更新の新しい順）。UI のキュー表示・バッジ用。
+    /// List jobs matching statuses, most recently updated first.
     pub fn list_jobs(&self, statuses: &[&str]) -> Result<Vec<Job>> {
         if statuses.is_empty() {
             return Ok(Vec::new());
         }
         let conn = self.conn();
-        // IN (?,?,..) を statuses 数だけ生成する（動的だが値はプレースホルダで安全）。
+        // Bind one placeholder per status.
         let placeholders = vec!["?"; statuses.len()].join(", ");
         let mut stmt = conn.prepare(&format!(
             "SELECT {SELECT_COLS} FROM jobs
@@ -176,8 +165,7 @@ impl SqliteStore {
         Ok(rows)
     }
 
-    /// pending のジョブを running へ遷移する（stage/error はクリアしない）。できたら true。
-    /// 取り出したあとに中断・削除されたジョブを動かさないよう、pending 以外には何もしない。
+    /// Move a pending job to running.
     pub fn set_job_running(&self, id: &str) -> Result<bool> {
         let conn = self.conn();
         let n = conn.execute(
@@ -188,7 +176,7 @@ impl SqliteStore {
         Ok(n > 0)
     }
 
-    /// 進捗ステージを記録（表示用）。status は据え置き。
+    /// Record the display stage without changing status.
     pub fn set_job_stage(&self, id: &str, stage: &str) -> Result<()> {
         let conn = self.conn();
         conn.execute(
@@ -198,23 +186,22 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 正常完了。
+    /// Record success.
     pub fn set_job_done(&self, id: &str) -> Result<()> {
         self.update_job_status(id, "done", None, None)
     }
 
-    /// 失敗（キー化メッセージを保存）。
+    /// Save the failure message key.
     pub fn set_job_failed(&self, id: &str, error: &str) -> Result<()> {
         self.update_job_status(id, "failed", Some(error), None)
     }
 
-    /// 実行中に中断されたジョブを canceled にする（Issue #114）。ワーカーが処理を止めた後に呼ぶ。
+    /// Mark interrupted running work canceled.
     pub fn set_job_canceled(&self, id: &str) -> Result<()> {
         self.update_job_status(id, "canceled", None, None)
     }
 
-    /// pending ジョブをキャンセルする（running は対象外）。canceled にできたら true。
-    /// running の中断はワーカーの中断フラグで行い、止まった後に `set_job_canceled` で記録する。
+    /// Cancel pending work only.
     pub fn cancel_job(&self, id: &str) -> Result<bool> {
         let conn = self.conn();
         let n = conn.execute(
@@ -225,8 +212,7 @@ impl SqliteStore {
         Ok(n > 0)
     }
 
-    /// プロセス再起動時の復帰: 中断された running を pending へ戻す。戻した本数を返す。
-    /// （実行中にアプリが落ちるとジョブは running のまま残る。音声はディスクにあるので再実行で足りる。）
+    /// Recover interrupted jobs at process startup.
     pub fn requeue_running_jobs(&self) -> Result<usize> {
         let conn = self.conn();
         let n = conn.execute(
@@ -237,7 +223,7 @@ impl SqliteStore {
         Ok(n)
     }
 
-    /// status（+任意で error/stage）を更新する内部ヘルパ。
+    /// Update status and optional error or stage.
     fn update_job_status(
         &self,
         id: &str,
@@ -290,7 +276,7 @@ mod tests {
         s.insert_recording_only(&rec("r2")).unwrap();
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         s.enqueue_job("j2", "r2", "diarize", &params()).unwrap();
-        // 投入順（created_at, id）で最初の 1 本。
+        // Take the first by creation time and ID.
         let j = s.next_pending_job().unwrap().unwrap();
         assert_eq!(j.id, "j1");
         assert_eq!(j.kind, "transcribe");
@@ -310,7 +296,7 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.insert_recording_only(&rec("r1")).unwrap();
         s.insert_recording_only(&rec("r2")).unwrap();
-        // 古い翻訳のあとに新しい文字起こし → 文字起こしが先。
+        // Prioritize new transcription over older translation.
         s.enqueue_job("a-tr", "r1", TRANSLATE_JOB_KIND, &translate_params("en"))
             .unwrap();
         s.conn()
@@ -324,7 +310,7 @@ mod tests {
         s.enqueue_job("z-st", "r2", "transcribe", &params())
             .unwrap();
         assert_eq!(s.next_pending_job().unwrap().unwrap().id, "z-st");
-        // ほかが無くなれば翻訳。翻訳どうしは古い順。
+        // Run translations oldest first once other work finishes.
         s.set_job_running("z-st").unwrap();
         assert_eq!(s.next_pending_job().unwrap().unwrap().id, "a-tr");
     }
@@ -335,7 +321,7 @@ mod tests {
         s.insert_recording_only(&rec("r1")).unwrap();
         s.enqueue_job("t1", "r1", TRANSLATE_JOB_KIND, &translate_params("en"))
             .unwrap();
-        // pending には何もしない。
+        // Leave pending jobs alone.
         assert!(!s.requeue_job("t1").unwrap());
         s.set_job_running("t1").unwrap();
         s.set_job_stage("t1", "translate").unwrap();
@@ -345,7 +331,7 @@ mod tests {
         assert_eq!(j.status, "pending");
         assert_eq!(j.stage.as_deref(), Some("translate"));
         assert_eq!(j.created_at, created);
-        // 終わったジョブにも何もしない。
+        // Leave finished jobs alone.
         s.set_job_done("t1").unwrap();
         assert!(!s.requeue_job("t1").unwrap());
         assert_eq!(s.list_jobs(&["done"]).unwrap().len(), 1);
@@ -356,7 +342,7 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.insert_recording_only(&rec("r1")).unwrap();
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
-        // 取り出したあと、始まる前に中断された。
+        // Canceled after selection but before starting.
         assert_eq!(s.next_pending_job().unwrap().unwrap().id, "j1");
         assert!(s.cancel_job("j1").unwrap());
         assert!(!s.set_job_running("j1").unwrap());
@@ -377,7 +363,7 @@ mod tests {
         assert!(!s.other_job_waits().unwrap());
         s.enqueue_job("j1", "r1", "diarize", &params()).unwrap();
         assert!(s.other_job_waits().unwrap());
-        // running はもう待っていない。
+        // Running jobs no longer wait.
         s.set_job_running("j1").unwrap();
         assert!(!s.other_job_waits().unwrap());
     }
@@ -409,14 +395,14 @@ mod tests {
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         s.set_job_running("j1").unwrap();
         s.set_job_stage("j1", "transcribe").unwrap();
-        // running は next_pending に出ない。
+        // Exclude running jobs from next_pending.
         assert!(s.next_pending_job().unwrap().is_none());
         let active = s.active_job_for_recording("r1").unwrap().unwrap();
         assert_eq!(active.status, "running");
         assert_eq!(active.stage.as_deref(), Some("transcribe"));
         s.set_job_done("j1").unwrap();
         assert!(s.active_job_for_recording("r1").unwrap().is_none());
-        // done は list_jobs(["done"]) に出る。
+        // List completed jobs under done.
         assert_eq!(s.list_jobs(&["done"]).unwrap().len(), 1);
     }
 
@@ -438,8 +424,8 @@ mod tests {
         s.insert_recording_only(&rec("r1")).unwrap();
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         assert!(s.cancel_job("j1").unwrap()); // pending → canceled
-        assert!(!s.cancel_job("j1").unwrap()); // 既に canceled は false
-                                               // running はキャンセル不可。
+        assert!(!s.cancel_job("j1").unwrap()); // Already canceled returns false
+                                               // Pending cancellation excludes running jobs.
         s.enqueue_job("j2", "r1", "transcribe", &params()).unwrap();
         s.set_job_running("j2").unwrap();
         assert!(!s.cancel_job("j2").unwrap());
@@ -452,7 +438,7 @@ mod tests {
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         s.set_job_running("j1").unwrap();
         s.set_job_stage("j1", "decode").unwrap();
-        // 再起動相当: running → pending（stage クリア）。
+        // Simulate restart by requeueing running work.
         assert_eq!(s.requeue_running_jobs().unwrap(), 1);
         let j = s.next_pending_job().unwrap().unwrap();
         assert_eq!(j.id, "j1");
@@ -465,7 +451,7 @@ mod tests {
         s.insert_recording_only(&rec("r1")).unwrap();
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         s.delete_recording("r1").unwrap();
-        // FK CASCADE でジョブ行も消える。
+        // Recording deletion cascades to jobs.
         assert!(s
             .list_jobs(&["pending", "running", "done", "failed"])
             .unwrap()
@@ -476,19 +462,19 @@ mod tests {
     fn get_recording_detail_includes_active_job() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.insert_recording_only(&rec("r1")).unwrap();
-        // ジョブ無し → active_job は None。
+        // No jobs means no active_job.
         assert!(s
             .get_recording_detail("r1")
             .unwrap()
             .unwrap()
             .active_job
             .is_none());
-        // pending を積むと詳細に同梱される（詳細ビューを「処理中」で開くため）。
+        // Include pending work in recording details.
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.active_job.as_ref().unwrap().id, "j1");
         assert_eq!(d.active_job.as_ref().unwrap().status, "pending");
-        // 完了すると active（pending|running）ではなくなる。
+        // Completed jobs leave the active set.
         s.set_job_running("j1").unwrap();
         s.set_job_done("j1").unwrap();
         assert!(s
@@ -497,7 +483,7 @@ mod tests {
             .unwrap()
             .active_job
             .is_none());
-        // タイトル生成（Issue #4）は詳細を「処理中」にしない。
+        // Title generation keeps details out of processing state (Issue #4).
         s.enqueue_job("j2", "r1", TITLE_JOB_KIND, &params())
             .unwrap();
         assert!(s

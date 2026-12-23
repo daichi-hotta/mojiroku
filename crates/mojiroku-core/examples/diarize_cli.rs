@@ -1,8 +1,8 @@
-//! E2E / 開発用 CLI: 音声ファイル → 話者分離（誰がいつ話したか）。
-//! 使い方: cargo run --release --example diarize_cli -- <audio> [models_dir]
+//! Development and E2E diarization CLI.
 //!
-//! consolidation 込みの話者ターンを出力する。実会議で「話者がそれらしく分かれるか」を
-//! 目視確認する検証ゲート（ADR-0009 の「動いた は実音声で確認」）。
+//! `cargo run --release --example diarize_cli -- AUDIO [models_dir]`
+//!
+//! Print consolidated speaker turns for visual checks on real meetings (ADR-0009).
 
 fn main() {
     let audio = std::env::args()
@@ -35,7 +35,7 @@ fn main() {
     for s in &r.speakers {
         println!("  speaker {} = {}", s.id, s.label);
     }
-    // 話者別の合計尺
+    // Total duration per speaker
     use std::collections::BTreeMap;
     let mut dur: BTreeMap<&str, u64> = BTreeMap::new();
     for t in &r.turns {

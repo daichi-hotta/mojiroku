@@ -2,10 +2,8 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 
-// 静的サイト（ゼロJS既定）。独自ドメイン mojiroku.com（Cloudflare Pages, apex）。
-// i18n: ja は従来どおり `/`（prefix なし）、en は `/en/`。
-// `/download`・`/updater/latest.json`・`/oauth/*` は出荷済みアプリに焼き付いた URL のため
-// ja に prefix を付けない構成が必須（変更禁止）。
+// Static Astro site at mojiroku.com with no client scripts by default.
+// The Worker handles dynamic download and updater routes.
 export default defineConfig({
   site: 'https://mojiroku.com',
   i18n: {

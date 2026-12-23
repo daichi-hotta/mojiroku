@@ -1,6 +1,4 @@
-// 詳細画面の見出しに並べる話者チップ（右の列をやめた代わり）。
-// 名前の無い話者は点線のチップ。押すとその場で名前をつけられる（話者ライブラリからも選べる・ADR-0018）。
-// 多いときは先頭 4 人と「+N」。+N を押すと全員の一覧が出る。
+// Speaker chips in the details header.
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { speakerChipStyle, speakerName, type Speaker } from "@/lib/types";
 import {
@@ -22,7 +20,7 @@ import { CheckIcon, PlayIcon } from "@/components/icons";
 
 const VISIBLE = 4;
 
-/** 外側を押す・Esc で閉じる。 */
+/** Dismiss on outside click or Escape. */
 function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
   useEffect(() => {
     if (!open) return;
@@ -85,11 +83,11 @@ export function SpeakerChips({
 }: {
   speakers: Speaker[];
   recordingId: string;
-  /** 議事録を作っている間は名前を変えさせない（作り終えた議事録が古い名前のまま「最新」になるため）。 */
+  /** Lock names during generation to keep minutes consistent. */
   locked?: boolean;
-  /** 表示名を変えたら親の detail.speakers を直す。 */
+  /** Update the parent speaker list after renaming. */
   onRenamed: (speakerId: string, displayName: string | null) => void;
-  /** その話者の最初の発言から再生する（音声があるときだけ渡す）。 */
+  /** Play from this speaker's first turn if audio exists. */
   onListen?: (speakerId: string) => void;
 }) {
   const { t } = useI18n();
@@ -199,10 +197,10 @@ function SpeakerLabel({ sp, speakers }: { sp: Speaker; speakers: Speaker[] }) {
   );
 }
 
-/** 名前の比べ方（大文字小文字と全角半角を区別しない）。 */
+/** Compare names ignoring case and character width. */
 const norm = (s: string) => s.normalize("NFKC").toLowerCase();
 
-/** 1 人の話者に名前をつける小さな画面。打った名前で保存するか、話者ライブラリの人を選ぶ。 */
+/** Rename one speaker. */
 function NamePopover({
   speaker,
   speakers,
@@ -213,7 +211,7 @@ function NamePopover({
   speaker: Speaker;
   speakers: Speaker[];
   recordingId: string;
-  /** 保存した表示名（null は既定のラベルへ戻した）。 */
+  /** Null restores the default label. */
   onDone: (displayName: string | null) => void;
   onListen?: () => void;
 }) {
@@ -225,8 +223,7 @@ function NamePopover({
   const [suggestion, setSuggestion] = useState<SpeakerMatchSuggestion | null>(null);
   const [toLibrary, setToLibrary] = useState(true);
   const [busy, setBusy] = useState(false);
-  // ライブラリとのつながりを読み終えるまでは保存させない（読む前に保存すると、すでにある
-  // つながりを上書きしたり、同じ人を二重に登録したりするため）。読めなかったら名前だけ保存する。
+  // Wait for library links before allowing saves.
   const [lookup, setLookup] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
@@ -249,25 +246,20 @@ function NamePopover({
   const linkedId = suggestion?.linked_library_id ?? null;
   const linkedName = linkedId ? library.find((l) => l.id === linkedId)?.name : undefined;
   const name = draft.trim() || null;
-  // 声紋の無い話者は identify_speakers に出てこず、つながりも分からない。ライブラリには登録しない
-  // （声紋が無いと照合にも使えないうえ、名前を変えるたびに人が増えてしまう）。
-  // 声が短すぎる話者（below_enroll_gate）の声紋は当てにならないので、声紋なしと同じに扱う。
+  // Handle speakers without voiceprints.
   const hasVoiceprint = suggestion !== null && !suggestion.below_enroll_gate;
-  // 名前に手を入れたか。開いたときの表示名のまま保存したら、つながりには触らない
-  // （表示名が無いままつながっている話者や、ライブラリ側で改名された人がいるため）。
+  // Track explicit edits separately from saving unchanged text.
   const edited = draft.trim() !== (speaker.display_name ?? "").trim();
-  // つながっている人と違う名前にしたら（名前を消したときも）、別の人とみなしてつながりを外す。
+  // Detect renaming or clearing a linked name.
   const relinking = !!linkedId && edited && (!name || norm(name) !== norm(linkedName ?? ""));
   const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
-  // 打った名前と同じ名前の人がライブラリにいるか（大文字小文字・全角半角は区別しない）。
+  // Check for a matching library name.
   const same = name && lookup === "ready" ? library.find((l) => norm(l.name) === norm(name)) : undefined;
-  // 打った名前で保存するとその人とつながるときも、スイッチを見せて保存前に切れるようにする。
-  // 付いている名前に手を入れていないときは出さない。そのまま保存してもつなぎも登録もしないので（下の save）。
-  // まだ名前の無い話者では、打ち始める前から出しておく。
+  // Reflect links inferred from the typed name in the switch.
   const showSwitch = (edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId));
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
   const q = norm(draft.trim());
-  // 候補: 打った文字を含む人（何も打っていなければ全員）。声紋で近い人を先頭に。
+  // Filter candidates by substring. Empty input shows everyone.
   const candidates = library
     .filter((l) => l.id !== linkedId && (!q || norm(l.name).includes(q)))
     .sort((a, b) => (a.id === suggestedId ? -1 : b.id === suggestedId ? 1 : 0))
@@ -278,15 +270,15 @@ function NamePopover({
     await renameSpeaker(recordingId, speaker.id, name);
   };
 
-  // ライブラリの人を選ぶ: 対応づけて、その人の名前を表示名にする。
+  // Link the selected library person and adopt their name.
   const pick = async (person: LibrarySpeaker) => {
     if (busy || lookup === "loading") return;
     setBusy(true);
     try {
       const confidence = person.id === suggestedId ? (suggestion?.confidence ?? 1) : 1;
-      // 当てにならない声紋をその人の平均に混ぜないよう、声紋が無い話者は名前だけ合わせる。
+      // Keep unreliable voiceprints out of the person's average.
       if (hasVoiceprint) await linkSpeaker(recordingId, speaker.id, person.id, confidence);
-      // 声紋を当てにしない話者でも、前の人とのつながりは外す（残すとその人の平均に混ざり続ける）。
+      // Allow unlinking even with an unreliable voiceprint.
       else if (linkedId && linkedId !== person.id) await unlinkSpeaker(recordingId, speaker.id);
       await rename(person.name);
       onDone(person.name);
@@ -296,17 +288,14 @@ function NamePopover({
     }
   };
 
-  // 打った名前で保存。ライブラリに同じ名前の人がいればその人とつなぐ。ただし「話者ライブラリにも
-  // 登録する」を切っていたら、名前を合わせるだけでつながない（その人の平均に声紋を混ぜない）。
+  // Save the typed name and link matching library entries.
   const save = async () => {
     if (busy || lookup === "loading") return;
     if (linkedId && !edited) {
       onDone(speaker.display_name ?? null);
       return;
     }
-    // 名前に手を入れずに保存したときは、つなぎも登録もしない。前にスイッチを切って名前だけ保存した
-    // 話者でも、開き直すとスイッチは入った状態に戻るので、確かめただけの保存でライブラリに入ってしまう。
-    // ライブラリの人とつなぐには一覧から選ぶか、名前を打ち直す。
+    // Skip linking and registration on unchanged names.
     if (same && same.id !== linkedId && toLibrary && edited) {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);
       return pick(same);
@@ -327,7 +316,7 @@ function NamePopover({
   };
 
   // The name came from the linked person (picked by hand, or named automatically from the
-  // speaker library, Issue #227). Then 「この人ではない」 undoes both: unlink and clear the name.
+  // speaker library, #227). Rejecting the match removes both the link and the name.
   const namedByLink = !!linkedName && !!speaker.display_name && norm(speaker.display_name) === norm(linkedName);
   const unlink = async () => {
     if (busy) return;

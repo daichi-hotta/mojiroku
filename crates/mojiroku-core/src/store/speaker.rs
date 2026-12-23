@@ -1,9 +1,8 @@
-//! 話者の改名 + 話者ライブラリ（クロス会議の声紋照合・ADR-0018）。mod.rs から分割。
+//! Speaker names and cross-meeting voiceprint matching (ADR-0018).
 use super::*;
 
 impl SqliteStore {
-    /// 話者の表示名（改名）を更新する。`display_name` が None なら既定ラベルへ戻す（NULL）。
-    /// 該当録音・話者が無ければ 0 行更新で no-op（エラーにしない）。
+    /// Update a speaker's display name.
     pub fn rename_speaker(
         &self,
         recording_id: &str,
@@ -19,8 +18,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 話者ごとの声紋（重心, L2 正規化済み）を保存する。`save_recording` 後に呼ぶ派生データ。
-    /// 同一 (recording, speaker) は置換。空なら no-op。`model` は埋め込みモデル名（差し替え検知用）。
+    /// Save L2-normalized speaker centroids.
     pub fn save_speaker_embeddings(
         &self,
         recording_id: &str,
@@ -52,7 +50,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// ライブラリ人物を 1 件登録。`id` はアプリ層が採番（UUID）。
+    /// Register a person using an app-generated ID.
     pub fn add_library_speaker(&self, id: &str, name: &str) -> Result<()> {
         let conn = self.conn();
         conn.execute(
@@ -62,8 +60,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 登録話者の一覧（名前昇順）。`identified_count` はその人が出てくる録音の数
-    /// （1 つの録音で 2 人の話者に分かれていても 1 と数える）。
+    /// List people alphabetically with counts of linked recordings.
     pub fn list_library_speakers(&self) -> Result<Vec<LibrarySpeaker>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
@@ -85,7 +82,7 @@ impl SqliteStore {
         Ok(rows)
     }
 
-    /// 登録話者の改名。
+    /// Rename a person.
     pub fn rename_library_speaker(&self, id: &str, name: &str) -> Result<()> {
         let conn = self.conn();
         conn.execute(
@@ -95,14 +92,14 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 登録話者の削除（FK CASCADE で speaker_matches も消える）。
+    /// Delete a person and cascade to matches.
     pub fn delete_library_speaker(&self, id: &str) -> Result<()> {
         let conn = self.conn();
         conn.execute("DELETE FROM speaker_library WHERE id = ?1", params![id])?;
         Ok(())
     }
 
-    /// 録音話者をライブラリ人物へ対応づけ（確定 or サジェスト採用）。同一話者は置換。
+    /// Link a recording speaker to a library entry.
     pub fn link_speaker(
         &self,
         recording_id: &str,
@@ -120,8 +117,8 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 「この人ではない」 (Issue #227, ADR-0058): unlink the speaker, clear its name, and
-    /// remember that the person is not in this recording, so auto-naming after a redo does not
+    /// Rejecting a suggestion (Issue #227, ADR-0058) unlinks the speaker, clears the name and
+    /// records that the person is absent so automatic naming after a redo does not
     /// name anyone in it after them again. One transaction. No link = only the name is cleared.
     pub fn reject_speaker_match(&self, recording_id: &str, speaker_id: &str) -> Result<()> {
         let mut conn = self.conn();
@@ -151,7 +148,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// 録音話者の対応づけを解除。
+    /// Unlink a recording speaker.
     pub fn unlink_speaker(&self, recording_id: &str, speaker_id: &str) -> Result<()> {
         let conn = self.conn();
         conn.execute(
@@ -166,7 +163,7 @@ impl SqliteStore {
     /// one transaction. Speakers the user already named or linked, the meeting's own mic
     /// speaker, and speakers below the enrol gate are left alone. Returns who was named.
     ///
-    /// Undo is the speaker chip's 「この人ではない」, which unlinks and clears the name.
+    /// Reject the match on the speaker chip to unlink it and clear the name.
     pub fn auto_name_speakers(&self, recording_id: &str) -> Result<Vec<AutoNamedSpeaker>> {
         let suggestions = self.identify_speakers(recording_id)?;
         let mut conn = self.conn();
@@ -221,16 +218,15 @@ impl SqliteStore {
         Ok(applied)
     }
 
-    /// 録音の各話者を話者ライブラリへ 1:N 照合（サジェスト先行・ADR-0018）。
-    /// - ライブラリ人物の声紋 = その人物へ対応づけ済み話者声紋の平均（L2）。**現録音は除外**
-    ///   （leave-one-recording-out。同一録音での自明な一致を避け、スパイクの評価系と一致させる）。
-    /// - 最小エンロール尺未満の話者は `below_enroll_gate=true` で候補を返さない。
-    /// - ここでは確定しない（confidence/margin を返すだけ）。明確な一致だけを自動で名付けるのは
-    ///   [`SqliteStore::auto_name_speakers`]（ADR-0058）。
+    /// Compare each speaker against library centroids (ADR-0018). Average and normalize linked
+    /// voiceprints, excluding this recording
+    ///   to avoid matching a recording to itself.
+    /// Flag speakers below the minimum enrollment duration.
+    /// See [`SqliteStore::auto_name_speakers`] (ADR-0058).
     pub fn identify_speakers(&self, recording_id: &str) -> Result<Vec<SpeakerMatchSuggestion>> {
         let conn = self.conn();
 
-        // 現録音の話者声紋（speaker_id, vector, duration_ms）。
+        // Read IDs, vectors and durations from this recording.
         let rec_speakers: Vec<(String, Vec<f32>, i64)> = {
             let mut stmt = conn.prepare(
                 "SELECT speaker_id, vector, duration_ms FROM speaker_embeddings
@@ -248,7 +244,7 @@ impl SqliteStore {
             rows
         };
 
-        // 既存の確定リンク（speaker_id -> library_id）。
+        // Read confirmed speaker-to-person links.
         let linked: HashMap<String, String> = {
             let mut stmt = conn.prepare(
                 "SELECT speaker_id, library_id FROM speaker_matches WHERE recording_id = ?1",
@@ -261,7 +257,7 @@ impl SqliteStore {
             rows.into_iter().collect()
         };
 
-        // ライブラリ人物 → 声紋集合（現録音は除外）。matches を embeddings に join。
+        // Group linked voiceprints by person, excluding the current recording.
         let mut lib_vecs: HashMap<String, (String, Vec<Vec<f32>>)> = HashMap::new();
         {
             let mut stmt = conn.prepare(
@@ -288,7 +284,7 @@ impl SqliteStore {
                     .push(vec);
             }
         }
-        // 人物ごとに重心（平均 → L2）。
+        // Average then normalize each person's centroid.
         let library: Vec<(String, String, Vec<f32>)> = lib_vecs
             .into_iter()
             .map(|(id, (name, vecs))| (id, name, l2_mean(&vecs)))
@@ -309,10 +305,10 @@ impl SqliteStore {
                 });
                 continue;
             }
-            // cosine ランキング（vec も centroid も L2 正規化済み → dot = cosine）。
+            // Rank normalized vectors by cosine.
             let mut scored: Vec<(f64, &str, &str)> = library
                 .iter()
-                .filter(|(_, _, c)| c.len() == vec.len()) // 次元不一致（別モデル）は除外
+                .filter(|(_, _, c)| c.len() == vec.len()) // Skip incompatible dimensions from other models
                 .map(|(id, name, c)| (dot(&vec, c) as f64, id.as_str(), name.as_str()))
                 .collect();
             scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
@@ -344,10 +340,10 @@ impl SqliteStore {
 ///
 /// A speaker that already carries the matched person's own name is linked again: a redo of
 /// speaker separation carries names forward but drops library links, and the link is what
-/// keeps the voice in that person's voiceprint and offers 「この人ではない」. Any other name
+/// keeps the voice in that person's voiceprint and offers to reject the match. Any other name
 /// is the user's and is left alone.
 ///
-/// People in `rejected` (「この人ではない」 in this recording) are never picked.
+/// Never pick people whose matches the user rejected for this recording.
 ///
 /// A person already linked to another speaker of this recording is not used again, and when
 /// two speakers clear the bar for the same person, neither is named: one person is one voice,
@@ -460,7 +456,7 @@ mod tests {
 
     #[test]
     fn pick_relinks_a_speaker_carrying_the_persons_own_name() {
-        // After a redo the name 「P1 name」 was carried forward but the link was dropped.
+        // A redo preserved "P1 name" but dropped the link.
         let list = vec![
             sug("S1", "P1", 0.9, Some(0.5)),
             sug("S2", "P2", 0.9, Some(0.5)),

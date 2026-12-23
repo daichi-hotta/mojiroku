@@ -1,13 +1,4 @@
-// ── mojiroku ランディングのコピー（日本語・形の単一情報源） ──
-// 2026-12-19 に Claude Design のホームページ案（案5）に合わせて全面的に書き直した。
-// 文言の決まりごと（@daichi-hotta と決めたもの）:
-//   - 出荷済みの機能だけを書く。まだ無い機能は書かない。
-//   - 「送られることは決してない」「サーバーを持たない」のような言い切りはしない
-//     （将来、登録して使うクラウドの版を出す予定があるため）。今も先も本当のことだけを書く。
-//   - 「あなた」を主語にしない。同じ言い回しを節ごとに繰り返さない。見出しは素直に。
-//   - 対応 OS はダウンロード欄にだけ書く（ブランドを Mac 専用にしない）。MCP は前に出さない。
-// 「作った人より」は @daichi-hotta 本人の文章。手を入れるときは本人に確認する。
-// 英語版（./en.ts）は本ファイルの型（Copy = typeof ja）に従う。
+// Japanese landing copy defines the schema.
 
 const ja = {
   layout: {
@@ -29,7 +20,7 @@ const ja = {
       { label: "GitHub", href: "https://github.com/daichi-hotta/mojiroku" },
     ],
     cta: { label: "ダウンロード", href: "#download" },
-    // 言語スイッチャー（「もう一方の言語」を指す）
+    // Link to the other language.
     langSwitch: { label: "English", href: "/en/" },
   },
 
@@ -40,7 +31,7 @@ const ja = {
     secondaryCta: { label: "できることを見る", href: "#features" },
   },
 
-  // ヒーロー下のアプリ画面（HTML で描いた絵。データは架空）
+  // Fictional app window below the hero.
   app: {
     alt: "mojiroku の画面。左に録音の履歴、右に「ゼミ定例」の議事録（要約とやること）と再生バー。",
     newRecording: "＋ 新しい録音",
@@ -155,7 +146,7 @@ const ja = {
     },
   },
 
-  // 「作った人より」— @daichi-hotta 本人の文章（2026-12-19）
+  // Creator's note by @daichi-hotta.
   about: {
     heading: "作った人より",
     paragraphs: [

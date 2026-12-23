@@ -1,7 +1,9 @@
-//! E2E / 開発用 CLI: 音声ファイル → 文字起こし。
-//! 使い方: cargo run --example transcribe_cli -- <audio> [models_dir] [lang]
-//!   lang: "ja"(既定) | "en" など whisper 言語コード | "auto"（言語自動判定）
-//! Optional trailing arguments: [default|greedy|beam5] [--json] [--model <catalog-file>].
+//! Development and E2E transcription CLI.
+//!
+//! `cargo run --example transcribe_cli -- AUDIO [models_dir] [lang]`
+//!
+//! Use ja by default, another Whisper code such as en, or auto for language detection.
+//! Optional trailing arguments are `[default|greedy|beam5] [--json] [--model <catalog-file>]`.
 //! Language `mixed` opts into language re-detection at speech pauses; `auto` keeps one call.
 //! JSON mode emits one object on stdout; diagnostics stay on stderr.
 
@@ -81,7 +83,7 @@ fn main() {
     for s in &t.segments {
         println!("[{:>6}ms-{:>6}ms] {}", s.start_ms, s.end_ms, s.text);
     }
-    // assert しやすいよう全文も 1 行で
+    // Print the full transcript on one line for assertions
     let full: String = t.segments.iter().map(|s| s.text.as_str()).collect();
     println!("FULLTEXT={full}");
 }

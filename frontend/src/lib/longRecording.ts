@@ -1,6 +1,4 @@
-// 会議録音の長尺ガード（App.tsx が 5 秒ごとに呼ぶ）。90 分で一度だけ警告、3 時間で一度だけ自動停止。
-// 自動停止の保存が断られて録音が続いた後（translation.history_invalid）に、同じ録音で 5 秒ごとに
-// 停止を繰り返さないよう、自動停止も一度きりにする。その後はユーザーが自分で止める。
+// Meeting duration guard polled by App.tsx.
 export const LONG_WARN_SEC = 90 * 60;
 export const AUTO_STOP_SEC = 3 * 60 * 60;
 

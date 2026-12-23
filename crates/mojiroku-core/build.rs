@@ -1,5 +1,4 @@
-// FFI 例外シールド（src/ffi_guard.cc）のビルド。
-// C++ 例外を捕捉するため、例外を有効にしたまま（-fno-exceptions を付けない）コンパイルする。
+// Build the C++ exception guard with exceptions enabled. Never pass -fno-exceptions.
 fn main() {
     println!("cargo:rerun-if-changed=src/ffi_guard.cc");
     cc::Build::new()
@@ -8,10 +7,9 @@ fn main() {
         .flag_if_supported("-std=c++17")
         .compile("mojiroku_ffi_guard");
 
-    // ggml-metal（whisper-rs-sys）の `@available` が要求する `__isPlatformVersionAtLeast`
-    // （compiler-rt）を解決する。src-tauri/build.rs と同じ対処だが、`rustc-link-lib` は
-    // 依存クレートの build.rs から**このクレートを含む最終バイナリ**へしか効かないため、
-    // 本クレートの examples（transcribe_cli 等の release ビルド）用にここでも発行する。
+    // Resolve __isPlatformVersionAtLeast for ggml-metal with compiler-rt as in src-tauri/build.rs.
+    // Emit rustc-link-lib here too so release builds of core examples such as transcribe_cli link
+    // correctly.
     let target = std::env::var("TARGET").unwrap_or_default();
     if target.contains("apple") {
         if let Ok(out) = std::process::Command::new("clang")

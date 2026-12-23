@@ -1,58 +1,76 @@
 # AGENTS
 
-このリポジトリで作業する AI エージェント（Claude Code / Cursor / Codex など）向けの、
-ツール非依存の共通入口。**このファイルが唯一の正本。**
-2026-09-19 に `CLAUDE.md` を統合して廃止した。詳細設計は `docs/` を見ること。
+This file is the single source of instructions for AI agents working on
+mojiroku, including Claude Code, Cursor and Codex. It replaced `CLAUDE.md`
+on September 19, 2026. See `docs/` for design details.
 
-## これは何
+## What we build
 
-**ローカル完結・基本無料の「Notion AI ミーティングノート」代替デスクトップアプリ。**
-録音/音声ファイル → 文字起こし → 要約・議事録。すべてローカル推論（サーバー維持費 $0）。
-北極星と全体計画は [docs/product/roadmap.md](./docs/product/roadmap.md)。
+mojiroku is a desktop alternative to Notion AI Meeting Notes. It turns recordings
+and audio files into transcripts, summaries and minutes. Local inference keeps
+basic use free and server inference costs at zero. See the [roadmap](./docs/product/roadmap.md).
 
-## 最優先ルール：文書とデータの置き場
+## Where to keep information
 
-正本は **repo / GitHub Issues・Projects / ローカル＆配布物** の3層に分かれる。
-repo は「全部の家」ではない。
+- Keep code and settled documentation in this repository. This includes the app,
+  website, Workers, requirements, specifications, operations, decision records,
+  `LICENSE`, `NOTICE` and `CLA.md`.
+- Track tasks, bugs, requests and active design discussions in GitHub Issues
+  and Projects. Once decided, write an ADR or update the relevant doc and link
+  to it from the issue.
+- Keep large files out of Git. Download models at runtime. Git ignores `*.gguf`,
+  `*.bin`, `*.onnx` and `src-tauri/binaries/`. Build the sidecars, app and disk
+  image and publish through the public mojiroku-releases repository.
+- **This repository is public.** Keep secrets, meeting content, password manager
+  item and vault names, secret references, personal paths, recording IDs, private
+  runners, machines, repository names, schedules and locations out of code, docs,
+  ADRs, issues and PRs. Document the required environment variable or secret and
+  its purpose. Keep storage details in private operations notes.
+  `scripts/ci/check-pitfalls.sh` checks password manager URLs, personal paths and
+  references to unrelated repositories under the same owner.
 
-- **repo（ここ）= コード＋確定文書**：`crates/` `frontend/` `src-tauri/` `landing/`
-  `workers/` のコード、`docs/`（要件・仕様・設計・運用・ADR）、`LICENSE` / `NOTICE` / `CLA.md`。
-- **GitHub Issues / Projects = タスクと進行中の議論**：これからやること、バグ、機能要望、
-  設計の検討中スレッド。**確定したら ADR か `docs/` に落とし、Issue からはリンクする。**
-- **大容量バイナリは repo に置かない**：モデルは**実行時 DL**
-  （`~/Library/Application Support/com.daichi0812.mojiroku/models/`）、sidecar / `.app` /
-  `.dmg` は**ビルド成果物**、配布は公開 `mojiroku-releases` の Releases。
-  `*.gguf` `*.bin` `*.onnx` `src-tauri/binaries/` は gitignore。
-- **このリポジトリは public。運用の固有名は書かない**：秘密の値と会議の中身に加えて、パスワード管理の
-  項目名・保管庫・`op://` のパス、手元のパス（`/Users/<名前>/…`）、手元の録音 ID、自前の runner や
-  マシン、非公開リポジトリの名前、個人の予定や居場所は、コード・docs・ADR・Issue・PR に書かない。
-  手順は「どの環境変数・secret に何を入れるか」までにする。どこに保管するかは非公開の運用メモに置く。
-  `scripts/ci/check-pitfalls.sh` が `op://`、手元のパス、mojiroku 以外の `daichi-hotta/` リポジトリ名で落ちる。
+See the [documentation index](./docs/README.md) when unsure.
 
-→ 迷ったときの決定表：[`docs/README.md`](./docs/README.md)
+## Architecture and directories
 
-## アーキテクチャ（案B: Rust 単一ランタイム）
+- `frontend/` uses Vite, React, TypeScript and Tailwind v4 with React state.
+  Keep Next.js out (ADR-0006). We use neither zustand nor shadcn. Use Tauri
+  commands and events for UI communication without a localhost HTTP server.
+- `src-tauri/` houses the Tauri v2 shell, commands, permissions, windows and audio capture.
+- `crates/mojiroku-core/` is independent of the UI. Symphonia and rubato decode
+  to 16 kHz mono f32. whisper-rs uses whisper.cpp with Metal. Silero detects
+  speech. sherpa-onnx uses pyannote segmentation 3.0 ONNX without PyTorch
+  (ADR-0004/0009). Optional OpenAI and Anthropic summaries use ureq and user keys.
+  `SqliteStore` uses rusqlite, WAL and FTS5 trigram search for recordings,
+  transcripts, summaries, speakers and jobs (v5, ADR-0024). Schema v6 added
+  `recordings.mic_offset_ms` for the timing difference between tracks (#65).
+- `crates/mojiroku-llm/` runs llama.cpp with Metal as a separate executable.
+  It reads the prompt and writes the summary to stdout.
+- `crates/mojiroku-mcp/` exposes read-only meeting history over rmcp stdio (ADR-0010).
+  **Since 2026-09-03 it is registered as a Tauri `externalBin` and shipped inside the .app as `Contents/MacOS/mojiroku-mcp`** (Issue #63, PR #64), purely so it gets the same hardened-runtime signing and notarization as the LLM sidecar. The app itself never spawns it: the launcher is the MCP client (Claude Desktop / Claude Code), and the webview holds no shell permission at all (`src-tauri/capabilities/default.json`): only Rust code spawns `mojiroku-llm`, through `ShellExt::sidecar`, which the capability ACL does not gate. Do not remove the `binaries/mojiroku-mcp` entry from `tauri.conf.json`; `docs/guides/mcp.md` points users at the bundled path. `--relay` (ADR-0053 part 2, one Mac only for now) dials out to `workers/mcp-gateway` over a WebSocket. `src/relay.rs` and the gateway's `relay-protocol.ts` are two ends of one protocol: change them together, run the gateway tests with `MOJIROKU_MCP_BIN` set, and never store or log a request or response body on either end.
+- `eval/diarization/` contains reference labels and scripts, excluding audio and
+  models (ADR-0028). `eval/stt/` compares greedy and beam-5 decoding on FLEURS
+  using character and word error rates (ADR-0033). Keep audio and raw output
+  out of Git. `reference.py` reports only numbers for private meetings.
+- `landing/` serves Astro assets on Cloudflare Workers. The release handler in
+  `worker/releases.ts` serves `/download`, `/releases/*` and `/updater/latest.json`
+  from R2 with a GitHub Releases fallback (ADR-0055).
 
-- **デスクトップ**: Tauri v2（`src-tauri/`）
-- **フロント**: Vite + React + TS + Tailwind v4（`frontend/`、状態は素の React state。zustand/shadcn は未導入）。Next.js は使わない（ADR-0006）。UI ↔ コアは Tauri の `invoke`/`event`（localhost HTTP は無い）。
-- **ML コア**: `crates/mojiroku-core`（UI 非依存・単体テスト可能）
-  - STT: `whisper-rs`（whisper.cpp / Metal）
-  - 要約: **別バイナリ sidecar** `crates/mojiroku-llm`（llama.cpp / Metal）＋ BYOK（OpenAI/Anthropic, ureq）
-  - 話者分離: sherpa-onnx（pyannote seg-3.0 ONNX, torch なし。ADR-0004/0009）
-  - VAD: whisper.cpp 内蔵 Silero を `WhisperVadContext` で独立適用
-  - 音声デコード: symphonia + rubato（→ 16kHz mono f32）
-  - 永続化/検索: `SqliteStore`（rusqlite, WAL, FTS5 trigram。録音/文字起こし/要約/話者/**ジョブ**（v5・ADR-0024））; v6 adds `recordings.mic_offset_ms`, the meeting mic-vs-system start offset (Issue #65)
-- **MCP サーバー**: 別バイナリ `crates/mojiroku-mcp`（rmcp stdio）。履歴 DB を read-only で公開し Claude 等から議事録を検索・参照（ADR-0010）。**Since 2026-09-03 it is registered as a Tauri `externalBin` and shipped inside the .app as `Contents/MacOS/mojiroku-mcp`** (Issue #63, PR #64), purely so it gets the same hardened-runtime signing and notarization as the LLM sidecar. The app itself never spawns it: the launcher is the MCP client (Claude Desktop / Claude Code), and the webview holds no shell permission at all (`src-tauri/capabilities/default.json`): only Rust code spawns `mojiroku-llm`, through `ShellExt::sidecar`, which the capability ACL does not gate. Do not remove the `binaries/mojiroku-mcp` entry from `tauri.conf.json`; `docs/guides/mcp.md` points users at the bundled path. `--relay` (ADR-0053 part 2, one Mac only for now) dials out to `workers/mcp-gateway` over a WebSocket. `src/relay.rs` and the gateway's `relay-protocol.ts` are two ends of one protocol: change them together, run the gateway tests with `MOJIROKU_MCP_BIN` set, and never store or log a request or response body on either end.
-- **配布**: `mojiroku.com`（Astro → Cloudflare Workers 静的アセット, `landing/`）から **Developer ID 署名+notarization 済み .dmg**（公開 `mojiroku-releases` repo の Releases。ADR-0011/0022）。署名は CI のみ（env 駆動）でローカルビルドは無署名のまま。サーバー費 $0。
+## Constraints to read first
 
-## ⚠️ 重要な制約・落とし穴（先に読む）
-
-- **whisper.cpp と llama.cpp は同一バイナリに同居できない**（ggml シンボル衝突。リンクは通るが実行時に whisper が壊れて 0 セグメントになる）。だから要約 llama は `crates/mojiroku-llm` の**別バイナリ sidecar**に分離している（[ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)）。`mojiroku-core`（whisper を含む）に llama-cpp-2 を**足さないこと**。
-- **whisper-rs の `state.full()` は whisper.cpp 内蔵 VAD をバイパスする**（VAD は `whisper_full` 側にあり `whisper_full_with_state` には無い）。よって VAD は `WhisperVadContext` で speech 区間を抽出 → 無音除去 PCM を whisper に渡し、タイムスタンプを元時刻へ再マッピングする（[ADR-0008](./docs/decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)）。
-- **sidecar バイナリはビルド成果物**。`src-tauri/binaries/mojiroku-llm-<triple>` は gitignore。`scripts/build-sidecar.sh`（= `just dev`/`just build` が自動実行）で生成する。Tauri externalBin で `.app` に同梱。The same applies to `src-tauri/binaries/mojiroku-mcp-<triple>` since 2026-09-03: the script builds and places both binaries, and both must exist before `cargo build --workspace` or `tauri build`.
-- **モデルは実行時 DL**（`*.gguf`/`*.bin` は gitignore）。保存先は `~/Library/Application Support/com.daichi0812.mojiroku/models/`。whisper large-v3-turbo(547MB) / 要約 Qwen3.5-9B Q4_K_M(5.7GB, 16GB 以上) / Qwen3.5-4B Q4_K_M(2.7GB, それ未満。ADR-0044。Qwen2.5-7B は設定から選べ、手元にある人はそのまま使い続ける) / Silero VAD(864KB)。
+- Keep llama.cpp out of mojiroku-core. It conflicts with whisper.cpp at runtime
+  even if linking succeeds ([ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)). See the review rules below.
+- Apply Silero separately and restore timestamps after removing silence ([ADR-0008](./docs/decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)).
+- Build both target-specific sidecars before building the workspace or Tauri.
+  See the build commands below.
+- Models download to `~/Library/Application Support/com.daichi0812.mojiroku/models/`.
+  Allow 547 MB for Whisper large-v3-turbo and 864 KB for Silero. For summaries
+  use Qwen3.5-9B Q4_K_M (5.7 GB) on machines with at least 16 GB and Qwen3.5-4B
+  Q4_K_M (2.7 GB) on smaller machines (ADR-0044). Qwen2.5-7B remains selectable
+  and existing installations can keep it.
   Full Whisper large-v3 q5_0 (1.08 GB) is an explicit offline option in Settings (ADR-0034). Turbo remains the default and is always used by live transcription. `jobs.params.transcription_model` captures the choice at enqueue time; pass it through every offline route, including both meeting tracks. Old settings/jobs default to turbo without a schema migration.
-- whisper の**無音ハルシネーション**（「ご視聴ありがとうございました」反復）は VAD で対処済み。Since 2026-09-05 the padded VAD spans are separated by 1 s of silence before whisper sees them (gap-free concatenation made whisper merge utterances and drop short replies), and a VAD result with no speech returns an empty transcript instead of falling back to the raw PCM ([ADR-0031](./docs/decisions/ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)). Do not lower the Silero thresholds without re-running the silence fixtures in that ADR.
+- VAD addresses repeated invented phrases such as “Thanks for watching” in silence.
+  Since 2026-09-05 the padded VAD spans are separated by 1 s of silence before whisper sees them (gap-free concatenation made whisper merge utterances and drop short replies), and a VAD result with no speech returns an empty transcript instead of falling back to the raw PCM ([ADR-0031](./docs/decisions/ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)). Do not lower the Silero thresholds without re-running the silence fixtures in that ADR.
 - Very quiet audio receives bounded gain (up to 16x) for **VAD analysis only**; Whisper and diarization still use the original samples. Keep the no-speech result empty. The level estimate ignores digital-silence blocks and resists isolated loud sounds (ADR-0035); `vad_spans_cli` defaults to this preparation and accepts a final `raw` argument for baseline comparisons.
   The live worker skips only all-zero tails when a VAD model is present so quiet speech can reach that preparation; without VAD it retains the RMS 0.001 guard.
   A configured live VAD is mandatory for each inference call (`with_required_vad`): a failed or removed model skips that preview attempt instead of decoding raw audio. Recording continues.
@@ -85,69 +103,74 @@ repo は「全部の家」ではない。
 - Running jobs stop cooperatively (ADR-0046): a per-job flag bound to the worker thread (`mojiroku_core::cancel`) is checked at every `report_stage` and by the Whisper abort callback. A new heavy stage must go through `report_stage` or call `cancel::check()`, and a job must check the flag again before writing results; otherwise Stop waits for the next boundary or is ignored.
 - After a mic or meeting transcription, a background `title` job replaces a default name (「録音」「会議」) using the local summary model only if it is already on disk (ADR-0047). It never sends the transcript to the cloud or starts a download. Title jobs are excluded from recording state (`TITLE_JOB_KIND` in the history row, detail active job and `list_jobs`); keep that exclusion in any new job-state query.
 - Two-track meetings drop mic segments that are the remote side leaking into the microphone (ADR-0050): `crosstalk::filter_mic_track` runs between the mic STT and `merge_tracks`, comparing each mic segment's level (its loudest 300 ms) with the system track at `t + mic_offset_ms` and with the owner's level learned from clear own-voice segments. Keep that order and offset convention, keep it best effort, and drop nothing when fewer than three own-voice segments exist. `meeting_cli` and `eval/stt/reference.py` measure it on a private meeting with numbers only.
-- LLM プロンプトは **n_batch(2048) ごとに分割して decode** する（長尺会議で `GGML_ASSERT(n_tokens_all <= n_batch)` を踏まないため）。
-- whisper の**逐トークンログ flood** がタイムスタンプ的に長尺会議を停滞させる → `WhisperStt::load()` 先頭で `whisper_rs::install_logging_hooks()` を呼んで抑制（ADR-0009）。話者分離のスケーリングは線形（~0.5xRT）。
-- **C++ 例外は Rust を素通りしてプロセス abort する**（tokio の catch_unwind に届いた時点で "Rust cannot catch foreign exceptions"。v0.3.0 実機クラッシュ 3 件の根本原因＝高負荷時の bad_alloc 等）。whisper / sherpa-onnx を呼ぶ新経路は**必ず `mojiroku_core::ffi_guard::guard` を通す**こと（C++ 側 try/catch で Err 化。ADR-0021）。あわせて重い ML ジョブ（STT/話者分離/ローカル要約 sidecar）は `commands::acquire_heavy_job` で**アプリ全体 1 本に直列化**（16GB 機のメモリ枯渇→クラッシュ/スワップフリーズ対策）。ライブ文字起こしは重いジョブ中 tick をスキップして譲る。
-- **配布は Developer ID 署名+notarization**（v0.4.0〜, ADR-0022）。署名は**CI の env 駆動のみ**（`APPLE_*` 環境変数 → Tauri が一時 keychain 自動作成。conf に signingIdentity は書かない＝ローカル `just build` は無署名で通る）。entitlements は `src-tauri/entitlements.plist`（audio-input のみ。hardened runtime 下でこれが無いとマイク TCC 要求自体が拒否される）。**.dmg は Tauri が notarize しない**ため CI が手動 notarytool+staple。Apple の資格情報は environment `signing`（develop と main だけが使える）の `MOJIROKU_APPLE_*` にあり、PR からは読めない。PR の `build`・`full` モードでは `ci.yml` が ad-hoc 署名の .app を `scripts/ci/check-bundle.sh` で検証する（ADR-0052）。develop への push（`paths-ignore` の対象ファイルだけの変更を除く）とエージェントのマージ後の明示実行では `signed.yml` が本番と同じ署名+公証の .dmg を `scripts/ci/verify-notarized.sh` で確かめ、/Applications に入れて起動し、その .app で app E2E（`eval/app/run.py`。音漏れの除外も含む）を流す（Issue #176）。リリース前に人が Mac で確かめるのは `scripts/ci/release_checks.py` が差分から挙げた項目だけ（docs/operations/release-and-update.md の 3）。Tauri は env 不足だと**警告のみで未署名ビルドを完走する**ため CI 冒頭に secrets 存在チェックあり。旧 v0.3.x（未署名）は「damaged」→ `xattr -dr com.apple.quarantine` が必要だった（ADR-0011、install-macos.md の旧バージョン節）。
+- Decode prompts in batches of `n_batch` (2048) tokens to avoid
+  `GGML_ASSERT(n_tokens_all <= n_batch)` on long meetings.
+- Call `whisper_rs::install_logging_hooks()` at the start of `WhisperStt::load()`.
+  Per-token timestamp logs can stall long recordings. Speaker detection
+  scales linearly at about half the recording duration (ADR-0009).
+- Guard every Whisper and sherpa-onnx call and serialize heavy work as described
+  below. Live transcription skips a tick when another heavy job is active.
 
-## ディレクトリ
+## Signing and distribution
 
-```
-frontend/                Vite+React UI（features/transcription, summary, history, recording, lib/, stores/）
-src-tauri/               Tauri v2 シェル。commands（health/transcribe_file/summarize/録音/履歴）、capabilities/、binaries/(gitignore)
-crates/mojiroku-core/    ML コア。audio/ stt/ summarize/(byok) diarization/ vad/ store/(SQLite) models/ pipeline/ merge.rs schemas.rs
-crates/mojiroku-llm/     ローカル要約 sidecar（llama.cpp）。stdin=プロンプトファイル, stdout=要約
-crates/mojiroku-mcp/     ローカル MCP サーバ（rmcp stdio）。履歴 DB を read-only 公開。MCP クライアントが spawn; bundled as externalBin since 2026-09-03
-eval/diarization/        話者分離の品質ゲート用ハーネス（GT + 再現スクリプト。音声・モデルは含まない。ADR-0028）
-eval/stt/                Public FLEURS CER/WER harness and greedy/beam-5 comparison (ADR-0033; audio and raw results are ignored); reference.py scores a private meeting against its exported transcript, numbers only
-landing/                 配布ランディング（Astro→Cloudflare Workers 静的アセット）。/download・/releases/*・/updater/latest.json は worker/releases.ts（R2、未配置なら Releases へ。ADR-0055）
-scripts/build-sidecar.sh mojiroku-llm（triple 名で配置）+ mojiroku-mcp をビルド (both placed as src-tauri/binaries/<name>-<triple>)
-docs/                    product/ engineering/ guides/ operations/ release-notes/ decisions/(ADR)。索引は docs/README.md
-```
+Since v0.4.0, CI signs and notarizes releases (ADR-0022). Set `APPLE_*` through
+the environment so Tauri creates a temporary keychain. Keep `signingIdentity`
+out of config to allow unsigned local builds. Check credentials before building.
+Tauri may warn and finish unsigned if variables are missing.
 
-## ビルド・実行
+Keep audio-input in `src-tauri/entitlements.plist`. Without it, the hardened
+runtime denies even the mic permission request. CI runs notarytool and staples
+the disk image because Tauri does not notarize it. Keep `MOJIROKU_APPLE_*` in
+the `signing` environment restricted to develop and main, out of reach of PRs.
 
-前提: Rust 1.92+, Node 20+, cmake, Xcode（Apple Silicon / Metal）。`just` 推奨（`brew install just`）。
+- In PR build and full modes, `ci.yml` checks the ad hoc app using
+  `scripts/ci/check-bundle.sh` (ADR-0052).
+- On eligible develop pushes and explicit runs after agent merges, `signed.yml`
+  verifies the production-style disk image with `scripts/ci/verify-notarized.sh`,
+  installs it in Applications and runs `eval/app/run.py`, including audio leakage
+  tests (#176). Perform the manual checks identified by `scripts/ci/release_checks.py`.
+  See [release instructions](./docs/operations/release-and-update.md).
+- For quarantine warnings on unsigned v0.3.x builds, see the
+  [installation guide](./docs/guides/install-macos.md) and ADR-0011.
+
+## Build and run
+
+Use Rust 1.92+, Node 20+, CMake and Xcode on Apple Silicon with Metal.
+Install just with `brew install just` if available.
 
 ```bash
-# 依存
-npm install && npm --prefix frontend install
+npm install
+npm --prefix frontend install
+just dev
+just build
+```
 
-# 開発起動（sidecar ビルド込み）
-just dev                 # = bash scripts/build-sidecar.sh && npm run tauri dev
-# just が無ければ:
-bash scripts/build-sidecar.sh && npm run dev
+Without just, run `bash scripts/build-sidecar.sh` before `npm run dev` or
+`npm run build`. Both just recipes already do this. A fresh clone lacks
+`src-tauri/binaries/<name>-<triple>` for both mojiroku-llm and mojiroku-mcp.
+A workspace build without them fails with a missing resource path.
 
-# 配布バンドル（ローカルは無署名 .app/.dmg。配布用の署名+公証は CI）
-just build               # = build-sidecar + npm run tauri build
-
-# 個別
-npm --prefix frontend run build   # tsc + vite → frontend/dist
-bash scripts/build-sidecar.sh     # ★ cargo build の前に必要（下記）
+```bash
+npm --prefix frontend run build
+bash scripts/build-sidecar.sh
 cargo build --workspace
 cargo test --workspace
-npm --prefix frontend run e2e     # ブラウザ E2E（偽バックエンドで全画面を Chromium で操作。初回は npx --prefix frontend playwright install chromium）
+npx --prefix frontend playwright install chromium  # Once
+npm --prefix frontend run e2e                     # Chromium with the fake backend
 cargo run --release -p mojiroku-core --example transcribe_cli -- <audio> <models_dir>
 ```
 
-**clone 直後にいきなり `cargo build --workspace` を叩くと失敗する。** sidecar バイナリ
-`src-tauri/binaries/mojiroku-llm-<triple>` はビルド成果物で gitignore されているため、
-`resource path binaries/mojiroku-llm-aarch64-apple-darwin doesn't exist` になる。
-先に `bash scripts/build-sidecar.sh` を実行する（`just dev` / `just build` は自動実行）。
-The same check covers `binaries/mojiroku-mcp-<triple>` since 2026-09-03; the script produces both.
+Check that the staged tree builds in a clean directory using `git checkout-index`.
+An overly broad `models/` ignore rule once excluded source files.
 
-**「ビルドが通る」は作業ツリーではなくコミット対象ツリーで確認する。**
-過去に `models/` の gitignore で同名ソースが漏れた前例がある:
-`git add -A && git checkout-index -a -f --prefix=/tmp/clean/ && (cd /tmp/clean && cargo build --workspace)`
+## Development workflow
 
-## 開発フロー・ブランチ戦略
-
-- 機能は `feat/<説明>` → `develop`（`--no-ff`）→ マイルストーンで `main`。詳細は [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md)。
-- `main` は安定版のみ。`develop` が最新の動く状態。**`main` へは必ず PR 経由**（ruleset で強制されている）。直コミットしない。
-- コミットは Conventional Commits（`feat(core): ...` / `fix(mojiroku-llm): ...`）。
-- **確定した技術判断は `docs/decisions/ADR-NNNN_*.md` に残す**
-  （→ [ADR の流儀](./docs/decisions/README.md)）。背景・比較案・判断理由・影響が追える形で書く。
-- 設計・運用・再現に関わる確定文書は `docs/` の該当ファイルに置く。**新しいカテゴリを勝手に増やさない。**
+Use `feat/<description>` branches and merge into `develop` with `--no-ff`.
+Keep `main` stable and use a PR for each milestone. Never commit directly to main.
+Use Conventional Commits such as `feat(core): ...` and `fix(mojiroku-llm): ...`.
+Record decisions in `docs/decisions/ADR-NNNN_*.md` with context, alternatives,
+reasons and consequences. Keep settled designs, operations and reproduction
+instructions in the existing documentation categories.
 
 ## Issue and Project synchronization
 
@@ -168,122 +191,127 @@ The same check covers `binaries/mojiroku-mcp-<triple>` since 2026-09-03; the scr
 
 ## Code Review Rules
 
-PR の自動レビュー（Claude のコードレビュー）が読む規則。見出し名は、2026-12-07 に解約した
-Codex の仕様に合わせて英語にしたもので、そのまま残している。
+Claude's automated PR review reads this section. Keep the English heading for
+compatibility with the former Codex setup, retired on December 7, 2026.
+Focus on failures that are easy to miss. Leave formatting and lint to CI.
+This file and the ADRs are authoritative.
 
-ここに書くのは「**壊れ方が静かで、知らないと踏む**」制約だけにする。書式・lint のような
-機械的な検査は CI に任せる。内容は上の「重要な制約・落とし穴」と重なるが、
-レビューで働かせたいものだけを再掲している。**正本はこのファイルと ADR。**
+### Separate the ML runtimes
 
-### ML ランタイムの分離
+Do not add llama.cpp dependencies to `crates/mojiroku-core`. Both runtimes
+export ggml symbols. The binary can link successfully yet Whisper returns zero
+segments. Run llama.cpp in `crates/mojiroku-llm` ([ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)).
 
-- `crates/mojiroku-core`（whisper.cpp を含む）に **llama.cpp 系の依存を足さない**。
-  ggml のシンボルが衝突し、**リンクは通るのに実行時に whisper が壊れて 0 セグメントになる**。
-  安全な道は、要約 LLM を別バイナリ sidecar `crates/mojiroku-llm` の側で動かすこと
-  （[ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)）。
+### Calls into C++
 
-### C++ FFI の呼び出し
+Wrap every new Whisper or sherpa-onnx path in `mojiroku_core::ffi_guard::guard`.
+Only a C++ catch block can turn these exceptions into an error. A foreign
+exception reaching Rust aborts the process despite `catch_unwind`. Allocation
+failures under load contributed to three v0.3.0 crashes ([ADR-0021](./docs/decisions/ADR-0021_FFI例外シールドと重処理直列化.md)).
 
-- whisper / sherpa-onnx を呼ぶ経路を新しく足すときは、必ず
-  `mojiroku_core::ffi_guard::guard` を通す。C++ 例外は Rust を素通りして**プロセスごと
-  abort する**（v0.3.0 の実機クラッシュ 3 件の根本原因）。例外を `Err` に変えられるのは
-  C++ 側の try/catch だけで、Rust の `catch_unwind` では捕まらない
-  （[ADR-0021](./docs/decisions/ADR-0021_FFI例外シールドと重処理直列化.md)）。
-- 重い ML ジョブ（文字起こし・話者分離・ローカル要約）を新しく足すときは、`HEAVY_ML_JOB`
-  セマフォでアプリ全体 1 本に直列化する。並走させると 16GB 機でメモリが枯れ、
-  クラッシュやスワップ固着になる。**取り方は経路で 2 つに分かれる。**
-  Tauri コマンドから直接呼ぶなら `commands::acquire_heavy_job`（待ちを `stage="queued"` の
-  進捗イベントで UI に通知する）。バックグラウンドワーカー（`src-tauri/src/jobs.rs`）からなら
-  `commands::acquire_heavy_job_permit`（通知は呼び出し側が `job://update` で行うため、
-  ヘルパは permit を返すだけ）。**経路に合わない方を使うと、通知が二重になるか消える。**
+Use the app-wide `HEAVY_ML_JOB` semaphore for transcription, speaker detection
+and local summaries. Running them together can exhaust memory on a 16 GB Mac,
+cause a crash or leave the system swapping. Choose the correct helper to avoid
+missing or duplicate notifications.
 
-### 文字起こしの時刻
+- Direct Tauri commands use `commands::acquire_heavy_job`, which reports
+  `stage="queued"` while waiting.
+- The background worker in `src-tauri/src/jobs.rs` uses
+  `commands::acquire_heavy_job_permit` because it sends its own `job://update`.
 
-- whisper-rs の `state.full()` は whisper.cpp 内蔵の VAD を**バイパスする**。
-  VAD を働かせるには `WhisperVadContext` で speech 区間を抜き、無音を除いた PCM を
-  whisper に渡したうえで、**タイムスタンプを元の時刻へ再マッピングする**
-  （[ADR-0008](./docs/decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)）。
-  再マッピングを省くと、除いた無音の長さぶん字幕がずれる。
+### Transcript timing
 
-### GitHub Actions（このリポジトリは public）
+The whisper-rs call `state.full()` bypasses built-in VAD. Extract speech with
+`WhisperVadContext`, pass the trimmed PCM to Whisper and map timestamps back
+to the original timeline. Otherwise captions drift by the amount of silence
+removed ([ADR-0008](./docs/decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)).
 
-- `pull_request_target` を使わない。fork のコードを base の secrets 付きで動かすことになり、
-  「fork PR から secrets に到達する経路が無い」という前提が壊れる。
-- self-hosted runner をこの repo に登録せず、どのワークフローの `runs-on` にも self-hosted の
-  ラベルを書かない。fork PR は自分の版のワークフローを動かすので、登録された runner を直接指定
-  できる。外部の貢献者への承認ゲートを一度でも通せば、そのマシンで任意のコードが動き、次の job まで
-  残るファイルも置ける。GitHub ホストのランナーは public repo では無料なので、移す理由も無い。
-- レビュー用ワークフロー（`claude-code-review.yml`）の `anthropics/claude-code-action` には
-  `github_token: ${{ secrets.GITHUB_TOKEN }}` を渡し、**Claude GitHub App のトークンに戻さない**。
-  App のトークンを使うと、action はワークフローファイルが default branch（`main`）上の版と
-  **内容まで一致**していないときに警告だけ出して自ら終了する。`develop` と `main` で中身が
-  違うあいだ、全 PR が「job は success なのにレビュー 0 件」という**静かな無効化**に入る
-  （2026-08-30 に実際に起きた）。このファイルは private リポジトリにある共有ジョブの丸ごとの
-  コピー。public リポジトリは private リポジトリのワークフローを呼べないので、ここだけコピーを
-  持つ。直すときは共有ジョブを先に直し、同じ変更をここへ移す。
-- **PR の required status check になりうるワークフロー**でジョブを条件付きに飛ばすときは、
-  ワークフローレベルの `paths:` / `branches:` ではなく **job レベルの `if:`** で書く。
-  前者でスキップされた check はそもそも報告されないため、PR が
-  `Waiting for status to be reported` で永久にブロックされる。job レベルの `if:` で
-  飛ばした job は success 扱いになる。
-  なお push トリガーのデプロイ用ワークフロー（`deploy-landing.yml` など）はこの制約の
-  対象外で、ワークフローレベルのフィルタを使ってよい。
-- `release.yml` / `signed.yml` / `deploy-landing.yml` の secrets（updater 署名鍵・Apple の資格情報・公開用 PAT・
-  Cloudflare トークン）は **job の `env:` に置かず、使う step の `env:` にだけ渡す**。
-  あわせて action は**コミット SHA で固定**する（タグやブランチは書き換えられる）。job env だと
-  第三者 action や npm / cargo のビルドスクリプトからも読め、どれか 1 つが侵害されると
-  正規署名つき・公証済みの悪性アップデートを全利用者に配れる。
+### GitHub Actions in a public repository
 
-## 検証の心構え
+- Never use `pull_request_target`. Fork code must have no route to base secrets.
+- Never register a self-hosted runner here or use its label in `runs-on`.
+  Forks control their workflow definitions. Once approved, they could execute
+  arbitrary code on the machine and leave files for later jobs. GitHub-hosted
+  runners are free for this public repository.
+- Pass `github_token: ${{ secrets.GITHUB_TOKEN }}` to
+  `anthropics/claude-code-action` in `claude-code-review.yml`. With the Claude
+  GitHub App token, a workflow that differs from the default branch can exit
+  successfully after a warning without reviewing anything. This happened
+  on August 30, 2026. The public repository cannot call the private shared
+  workflow. Fix the shared job first and copy the same changes here.
+- Use job-level `if:` for checks that may be required on PRs. Workflow-level
+  `paths:` or `branches:` filters may leave a required check waiting indefinitely.
+  A skipped job counts as successful. Push-only deployments such as
+  `deploy-landing.yml` can filter at workflow level.
+- In `release.yml`, `signed.yml` and `deploy-landing.yml`, pass updater keys,
+  Apple credentials, publishing tokens and Cloudflare tokens only to the steps
+  that use them. Job-wide secrets expose signing credentials to third-party
+  actions and npm or Cargo build scripts. Pin actions by commit SHA to prevent
+  a changed tag or branch from compromising signed updates.
 
-- **性能・互換性の前提は断定前に裏取りする。**「動いた」は実音声・実データで確認する。
-  過去に「faster-whisper は Apple Metal 対応」という誤った前提で設計しかけた例がある。
-- 品質ゲートは実会議で評価する。
-- **同じ指摘を 2 回したら、文章の規則ではなく検査にする。** レビューやエージェントへの修正で
-  同じことを 2 回以上直したら、`scripts/ci/check-pitfalls.sh` かテストに足し、CI で落ちるようにする。
-  自動でマージする PR は文章の規則を読み落としても止まらないが、落ちる検査は読み落とせない
-  （Issue #168）。いまの検査: `mojiroku-llm` 以外のクレートが llama.cpp に依存しないこと
-  （dev-dependencies を含む）、whisper / sherpa-onnx を直接呼ぶファイルが許可リストの中だけで
-  あること、ワークフローに `pull_request_target` が無いこと、`runs-on` が GitHub ホストの
-  ラベルそのもの（式はレビュー用ワークフローの 1 つだけ許可）であること、action が
-  コミット SHA（docker イメージは digest）で固定されていること。
-- **Issue エージェント（`.github/workflows/agent.yml`、Issue #173）。** 協力者（OWNER / MEMBER /
-  COLLABORATOR）が書いた Issue に `agent:auto` が付くと、Claude が実装して `agent/issue-<番号>` から
-  `develop` への PR を作る。付けられるのは書き込み権限のある人か、新しい Issue を読む triage ジョブで、
-  実機が要るものには `needs-device` を付けて動かさない。CI が落ちたときと、Claude のレビューが指摘を
-  残したときは、CI とレビューの両方が終わってから、合わせて 3 回まで直す。それでも残れば `agent:blocked` を
-  付けて人に戻す。誰の文章を読ませるかは `scripts/agent/gate.py` と `context.py` が
-  決め、テストがある。触らせない場所（`protected_paths`）と差分の上限は `scripts/agent/policy.json` にあり、
-  実行のたびに `scripts/agent/check_diff.py` が確かめて、破れば止める。
-  Issue のイベントは `main` のワークフローを動かすので、変更は `main` に入ってから効く。
-  CI と Claude のレビューが通ると、`scripts/agent/merge_gate.py` が ADR-0049 の条件（`develop` 宛て、
-  300 行以下、触らせない場所なし、`needs-device` なし、全チェック成功、レビューの 👍）を表にして PR に載せ、
-  すべて満たすときだけ `develop` にマージする（`main` には決してしない）。Issue は閉じない。
-  リポジトリ変数 `AGENT_AUTO_MERGE` を `off` にすると全部止まる。
-- **画面や操作を足したら `frontend/e2e/feature-map.json` にも足す。** 地図の機能ごとに Playwright の
-  テストが 1 本でき、偽のバックエンド（`frontend/e2e/fake-backend.ts`）を相手に Tauri なしで動く
-  （Issue #172）。`invoke` するコマンドを増やしたら偽のバックエンドにも応答を足す。足さないと
-  `npm test` が落ちる。メニューバー・通知・マイクのようなブラウザから届かない部分は対象外。
+## Verification
 
-## 現在地と次
+- Check performance and compatibility with real audio and data before making
+  claims. We once assumed faster-whisper supported Metal. Test quality on real meetings.
+- After correcting the same problem twice, add a test or a check to
+  `scripts/ci/check-pitfalls.sh` (#168). Automated merges depend on checks.
+  Current checks cover llama.cpp dependencies including dev dependencies,
+  the Whisper and sherpa-onnx caller allowlist, forbidden PR triggers, exact
+  GitHub-hosted runner labels (one review expression exception), action SHAs
+  and Docker image digests.
+- When adding screens or interactions, update `frontend/e2e/feature-map.json`.
+  Playwright runs one test per feature using `frontend/e2e/fake-backend.ts`
+  without Tauri (#172). Add responses for new invoke commands or npm tests
+  will fail. Native menu bar, notification and microphone behavior is outside
+  browser coverage.
 
-- 完了: scaffold → 1a 文字起こし → 1b 要約（sidecar+BYOK）→ VAD → **1c マイク録音+履歴/FTS5検索（beta-1）** → **Phase 2 話者分離（ADR-0009）** → **Phase 3 MCP サーバー（ADR-0010）** → **Phase 4 配布: `mojiroku.com` 公開（ADR-0011）** → **Phase 5 UI 刷新 ＋ アプリ内アップデート（Tauri v2 updater）＋ 自動リリースCI（ADR-0020）** → **Apple Developer ID 署名+notarization 導入（2026-07, ADR-0022）** → **日英2言語対応（2026-07-04, landing `/en/` + アプリ UI 辞書 `frontend/src/i18n`（ja が形の正）+ コンテンツ言語 settings.language/transcribe_language + エラーキー化。⚠️ EN landing の公開は英語対応アプリのリリースと同時）**。
-- 配布ゲート実機（macOS 26）: 署名版は quarantine 付き DL を**警告なしダブルクリック起動できることを v0.4.0 で実機確認済み**（spctl「Notarized Developer ID」accepted）。旧未署名版は「damaged」→ `xattr` で起動だった。
-- **自動リリース稼働中（[ADR-0020](./docs/decisions/ADR-0020_自動リリースパイプライン.md)）**: `src-tauri/tauri.conf.json` の `version` を上げて main にマージ（PR 経由）すると `.github/workflows/release.yml`（gate=ubuntu → build-publish=**macos-26**）が .app/.dmg をビルド→Apple 署名+notarization→minisign/Apple 両署名の fail-closed 検証→公開 `mojiroku-releases` に Release→`mojiroku.com/updater/latest.json`（landing Worker プロキシ）が latest を動的配信。**v0.4.0（2026-07-03）で publish まで含む完全自動リリースを実証済み**（PAT write 付与済み。0.2.0→0.3.0 のアプリ内更新 E2E は 2026-06-30 実証）。手順は [docs/operations/release-and-update.md](./docs/operations/release-and-update.md)。
-- 次: ベータテスターに**配って実会議で品質ゲート評価**（話者分離/要約の質）→ フィードバック反復。署名+公証は導入済み（ADR-0022）なので非技術ユーザーにもそのまま配れる。
-- 進捗の正は [docs/product/roadmap.md](./docs/product/roadmap.md)。
+### Issue agent (#173)
 
-## ライセンス
+In `.github/workflows/agent.yml`, Claude handles issues by owners, members or
+collaborators labeled `agent:auto`. Writers and the triage job can apply the
+label. Device-dependent work gets `needs-device` and stays out of automation.
+The agent opens a PR from `agent/issue-<number>` into develop. It waits for
+both CI and review before retrying, up to three repairs total. Remaining
+problems get `agent:blocked` for human review.
 
-本プロジェクトは **AGPL-3.0-or-later**。コードを提供する場合は
-[`CLA.md`](./CLA.md) への同意が必要になる。判断の経緯は
-[ADR-0027](./docs/decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md)。
+Tests cover author checks in `scripts/agent/gate.py` and `context.py`.
+Each run enforces `protected_paths` and size limits from `scripts/agent/policy.json`
+via `scripts/agent/check_diff.py`. Issue events run the workflow from main,
+so changes take effect after merging there.
 
-生成したコードに第三者のコードを含める場合は、そのライセンスを [`NOTICE`](./NOTICE) に
-追記できる形で明示すること。**ライセンス不明のコードを持ち込まない。**
+After CI and review, `scripts/agent/merge_gate.py` posts the ADR-0049 checks
+on the PR. Merge only into develop, never main, with at most 300 changed lines,
+no protected paths or `needs-device`, passing checks and a thumbs-up review.
+Leave the issue open. Setting `AGENT_AUTO_MERGE` to `off` disables automatic merges.
 
-## 詳細ルール
+## Progress and next steps
 
-- [`docs/CONTRIBUTING.md`](./docs/CONTRIBUTING.md) — ブランチ / コミット / タグ / PR の規約
-- [`docs/README.md`](./docs/README.md) — 文書の置き場の決定表
-- [`docs/decisions/README.md`](./docs/decisions/README.md) — ADR の流儀と一覧
+The project shipped transcription, local and BYOK summaries, VAD, mic recording,
+search, speaker detection, MCP, distribution, the UI redesign and in-app updates.
+The signed v0.4.0 disk image launched without warnings on macOS 26 with quarantine
+intact. Gatekeeper reported “Notarized Developer ID”.
+
+A version bump in `src-tauri/tauri.conf.json` merged into main by PR triggers
+`release.yml`. Ubuntu checks eligibility. macos-26 builds and notarizes the app
+and disk image, verifies Apple and minisign signatures independently and publishes
+to mojiroku-releases. The Worker serves `mojiroku.com/updater/latest.json`.
+The 0.2.0 to 0.3.0 update passed on June 30, 2026. Fully automated publishing
+succeeded with v0.4.0 on July 3 after granting the publishing token write access ([ADR-0020](./docs/decisions/ADR-0020_自動リリースパイプライン.md)).
+
+English and Japanese support followed on July 4. Coordinate the English site
+at `/en/` with English-capable app releases. Japanese defines the dictionary
+shape in `frontend/src/i18n`. Keep `settings.language`, `transcribe_language`
+and localized error keys in sync with the app. Gather beta feedback on real
+meeting summaries and speaker accuracy. Follow the roadmap for current priorities.
+
+## License
+
+This project uses AGPL-3.0-or-later. Contributors must agree to the
+[CLA](./CLA.md). See [ADR-0027](./docs/decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md). Identify any third-party code and its license
+in a form suitable for [NOTICE](./NOTICE). Never use code of unknown license.
+
+## Further reading
+
+- [Branch, commit, tag and PR conventions](./docs/CONTRIBUTING.md)
+- [Documentation locations](./docs/README.md)
+- [Decision records and conventions](./docs/decisions/README.md)

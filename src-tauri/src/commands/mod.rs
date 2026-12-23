@@ -1,9 +1,6 @@
-//! Tauri コマンド層。`lib.rs` の `run()` が `generate_handler!` で登録する。
+//! Tauri commands registered in lib.rs by run().
 //!
-//! 重い処理は `spawn_blocking` で回し、`State` は `spawn_blocking` の外で扱う
-//! （`mojiroku-core` は UI 非依存）。本モジュールは複数コマンドで共有する型・ヘルパーを持ち、
-//! 各コマンドはドメイン別サブモジュール（transcription / recording / history / speaker /
-//! export / settings）に分割している。
+//! Move heavy work to spawn_blocking.
 
 pub mod ask;
 pub mod export;
@@ -21,65 +18,54 @@ use mojiroku_core::store::SqliteStore;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// 進捗イベントのペイロード（`transcribe://progress` と `summarize://progress`）。
+/// Payload for transcription progress events.
 #[derive(Clone, serde::Serialize)]
 struct Progress {
     stage: String,
     done: u64,
     total: Option<u64>,
-    /// どの録音の進捗か（`summarize://progress` だけが載せる）。生成中の詳細画面が、後から積んだ
-    /// 別の録音の順番待ちを自分のものと取り違えないようにする（Issue #243）。
+    /// Recording ID for summary progress.
     #[serde(skip_serializing_if = "Option::is_none")]
     recording_id: Option<String>,
 }
 
-/// 録音停止・ファイル取り込み・ジョブ投入系コマンドの共通の戻り（ADR-0024 非同期フリップ）。
-/// キャプチャ（音声確定）は同期で終わり、STT/話者分離はワーカーへ委譲して**即座に返す**。
-/// フロントは即座に DetailView へ遷移し、`job://update`（`job_id`/`recording_id`）で進捗を追う。
+/// Shared response for stopping capture, importing and enqueueing jobs.
 #[derive(Clone, serde::Serialize)]
 pub(crate) struct StartJobResult {
     pub recording_id: String,
-    /// 投入したジョブ ID。**録音のみ保存（ADR-0024 増分5）ではジョブを作らない**ので None
-    /// （フロントは録音行だけ作られたと解釈し、DetailView の「文字起こしを実行」導線へ委ねる）。
+    /// Queued job ID, absent for audio-only saves (ADR-0024).
     pub job_id: Option<String>,
 }
 
-/// バックグラウンドジョブの更新イベント（`job://update`）。ライフサイクル遷移（status）も
-/// ステージ進捗（stage/done/total）も 1 ペイロードに相乗りさせる。**`job_id`/`recording_id` を必ず
-/// 載せる**のが要点で、複数の詳細ビュー・履歴行が自分宛の更新だけを描けるようにする（相関付け）。
+/// Background job update (job://update).
 #[derive(Clone, serde::Serialize)]
 pub(crate) struct JobUpdate {
     pub job_id: String,
     pub recording_id: String,
     pub kind: String,
-    /// "pending" | "running" | "done" | "failed" | "canceled"。
+    /// "pending" | "running" | "done" | "failed" | "canceled".
     pub status: String,
-    /// 実行中の処理ステージ（decode/transcribe/diarization/merge/queued 等）。ライフサイクルのみの
-    /// 更新（done/failed）では None。
+    /// Current processing stage.
     pub stage: Option<String>,
     pub done: u64,
     pub total: Option<u64>,
-    /// 失敗時のキー化メッセージ（`translateError` 対象）。それ以外は None。
+    /// Error key for translateError.
     pub error: Option<String>,
 }
 
-/// `job://update` を emit する薄いヘルパ。失敗は無視（進捗表示は best-effort）。
+/// Emit job://update.
 pub(crate) fn emit_job_update(app: &AppHandle, update: &JobUpdate) {
     let _ = app.emit("job://update", update);
 }
 
-// ── 重い ML ジョブの直列化 ──────────────────────────────────────────────────
+// Serialize heavy ML jobs
 
-/// 重い ML ジョブ（whisper STT / sherpa 話者分離 / ローカル LLM 要約 sidecar）を
-/// アプリ全体で**同時 1 本**に直列化するセマフォ。
+/// Share one permit across Whisper, diarization and local summaries.
 ///
-/// 16GB 級のマシンで whisper(Metal) + onnxruntime + llama sidecar(4.4GB) が同時に走ると
-/// メモリ枯渇で C++ 例外（std::bad_alloc）→ v0.3.0 ではプロセス abort（クラッシュ）、
-/// 良くてもスワップでシステムごと停滞（フリーズ）していた（ADR-0021 の実クラッシュが動機。
-/// 例外自体は core の ffi_guard が Err 化するが、そもそも枯渇させないのが本命）。
+/// Concurrent Metal and ONNX workloads can exhaust memory on 16 GB machines.
 static HEAVY_ML_JOB: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
-/// 重い ML ジョブが実行中か（live STT の tick スキップ等、soft な譲り合い判定用）。
+/// Whether live transcription should skip this tick.
 pub(crate) fn try_acquire_live_job() -> Option<tokio::sync::SemaphorePermit<'static>> {
     HEAVY_ML_JOB.try_acquire().ok()
 }
@@ -88,8 +74,7 @@ pub(crate) fn heavy_job_busy() -> bool {
     HEAVY_ML_JOB.available_permits() == 0
 }
 
-/// 重い ML ジョブの実行権を取得する（解放は戻り値 permit の drop）。
-/// 先行ジョブがある間は完了まで待ち、待ちに入ることを `event` の stage="queued" で UI に通知する。
+/// Return a permit that releases on drop.
 pub(crate) async fn acquire_heavy_job(
     app: &AppHandle,
     event: &str,
@@ -97,7 +82,7 @@ pub(crate) async fn acquire_heavy_job(
     acquire_heavy_job_for(app, event, None).await
 }
 
-/// `acquire_heavy_job` の、順番待ちの通知に `recording_id` を載せる版（`summarize://progress` 用）。
+/// Include recording_id in queued summary notifications.
 pub(crate) async fn acquire_heavy_job_for(
     app: &AppHandle,
     event: &str,
@@ -109,17 +94,16 @@ pub(crate) async fn acquire_heavy_job_for(
     acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await
 }
 
-/// `acquire_heavy_job_for` で permit を待っている呼び出し元の数（セマフォは待ち手を見せない）。
+/// Track acquire_heavy_job_for callers because the semaphore hides waiters.
 static HEAVY_JOB_WAITERS: AtomicUsize = AtomicUsize::new(0);
 
-/// `acquire_heavy_job_for` の呼び出し元が permit を待っているか（ジョブキュー自身の
-/// `acquire_heavy_job_permit` は数えない）。
-/// 文字起こしのバックグラウンド翻訳ジョブ（#40）がこの待ち手に譲る。
+/// Background transcript translation yields to these callers, excluding the job queue's own permit
+/// requests (Issue #40).
 pub(crate) fn heavy_job_waits() -> bool {
     HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
 }
 
-/// 待ち始めから permit を得るか future が drop されるまで `waiters` に数える。
+/// Count until acquisition or cancellation of the future.
 async fn acquire_counted(
     semaphore: &'static tokio::sync::Semaphore,
     waiters: &AtomicUsize,
@@ -138,9 +122,7 @@ async fn acquire_counted(
         .expect("HEAVY_ML_JOB semaphore は close しない")
 }
 
-/// 重い ML ジョブの実行権をイベント通知なしで取得する（バックグラウンドワーカー用）。
-/// 待ちに入ったことの UI 通知は呼び出し側が `job://update`（stage="queued"）で行うため、
-/// ここでは permit を待って返すだけにする（`acquire_heavy_job` の event 版と役割分担）。
+/// Acquire silently for background workers that emit their own updates.
 pub(crate) async fn acquire_heavy_job_permit() -> tokio::sync::SemaphorePermit<'static> {
     HEAVY_ML_JOB
         .acquire()
@@ -148,18 +130,13 @@ pub(crate) async fn acquire_heavy_job_permit() -> tokio::sync::SemaphorePermit<'
         .expect("HEAVY_ML_JOB semaphore は close しない")
 }
 
-// ── 共通ヘルパ（複数コマンドで重複していた定型を集約） ──────────────────────────
+// Shared command helpers
 
-/// core の Err をフロント向け文字列へ変換する。
+/// Convert core errors to frontend strings.
 ///
-/// 主要な user-facing エラーは `error.<domain>.<cause>[: 詳細]` の安定キーで表し、フロントの
-/// `translateError`（`frontend/src/i18n/index.tsx`）がアプリ言語の文言へ置き換える（未知キーは
-/// 原文フォールバック）。core 側でキー化済みのメッセージは `CoreError` の Display 接頭辞
-/// （"model error: " 等）を外し、**キーが文字列の先頭に来る**ようにする（translateError は
-/// 先頭のキーしか解釈しない）。それ以外は従来どおり Display 文字列を返す。
+/// Pass localized error keys through without Display prefixes.
 ///
-/// **対象バリアントは match の arm がすべて。** キー化したエラーを新しいバリアントで
-/// 返すときは、ここに足さないと接頭辞が付いたまま UI に出る（Issue #19 で Db を追加）。
+/// Keep the match arms in sync with variants that return keys.
 pub(crate) fn core_err(e: mojiroku_core::CoreError) -> String {
     use mojiroku_core::CoreError;
     match e {
@@ -173,30 +150,27 @@ pub(crate) fn core_err(e: mojiroku_core::CoreError) -> String {
     }
 }
 
-/// `app_data_dir` を解決する（複数コマンドで重複していた app_data_dir + map_err を集約）。
+/// Resolve the app data directory.
 pub(crate) fn resolve_app_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
-/// モデル保存先 `app_data_dir/models` を解決する。
+/// Resolve app_data_dir/models.
 pub(crate) fn resolve_models_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     resolve_app_data_dir(app).map(|d| d.join("models"))
 }
 
-/// 録音原本の保存先 `app_data_dir/recordings` を解決する
-/// （録音再生パス解決・原本コピー・削除・履歴で重複していた `join("recordings")` を集約）。
+/// Resolve app_data_dir/recordings for original audio.
 pub(crate) fn resolve_recordings_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     resolve_app_data_dir(app).map(|d| d.join("recordings"))
 }
 
-/// アプリ設定を読む（`app_data_dir` 解決 → `settings.json` ロード。無ければ既定）。
-/// 設定・要約・エクスポートで重複していた `settings::load(&resolve_app_data_dir(app)?)` を集約。
+/// Read settings from the app data directory.
 pub(crate) fn load_settings(app: &AppHandle) -> Result<crate::settings::Settings, String> {
     Ok(crate::settings::load(&resolve_app_data_dir(app)?))
 }
 
-/// 録音 id から owned な `RecordingDetail` を取り出す（無ければ `error.recording.not_found`）。
-/// Notion/Slack エクスポートで重複していた取得 + not-found 検証を集約。
+/// Load owned recording details by ID.
 pub(crate) fn resolve_recording_detail(
     store: &SqliteStore,
     id: &str,
@@ -207,8 +181,7 @@ pub(crate) fn resolve_recording_detail(
         .ok_or_else(|| "error.recording.not_found".to_string())
 }
 
-/// 録音タイトルを確定する（trim して空なら `default`）。Mic/会議 保存で重複していた
-/// タイトル・フォールバックを集約。
+/// Trim titles and fall back to the default if empty.
 pub(crate) fn resolve_recording_title(title: Option<String>, default: &str) -> String {
     title
         .map(|t| t.trim().to_string())
@@ -216,16 +189,14 @@ pub(crate) fn resolve_recording_title(title: Option<String>, default: &str) -> S
         .unwrap_or_else(|| default.to_string())
 }
 
-/// キーチェーンから必須シークレットを取り出す（空白のみは未設定扱い）。未設定なら `missing_msg`。
-/// Notion トークン / Slack webhook / iCal URL / BYOK API キーの取得で重複していた検証を集約。
+/// Require a nonblank Keychain secret.
 pub(crate) fn get_secret_or_error(name: &str, missing_msg: &str) -> Result<String, String> {
     secrets::get(name)?
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| missing_msg.to_string())
 }
 
-/// 進捗イベントを emit する薄いヘルパ（`Progress` 構築の重複を畳む）。
-/// 失敗は無視する（UI 進捗表示は best-effort）。
+/// Emit progress.
 pub(crate) fn emit_progress(
     app: &AppHandle,
     event: &str,
@@ -236,7 +207,7 @@ pub(crate) fn emit_progress(
     emit_progress_for(app, event, None, stage, done, total);
 }
 
-/// `emit_progress` に、どの録音の進捗かを添える版。
+/// Attach the recording ID to progress events.
 pub(crate) fn emit_progress_for(
     app: &AppHandle,
     event: &str,
@@ -256,12 +227,7 @@ pub(crate) fn emit_progress_for(
     );
 }
 
-/// 録音行（transcript 無し）を作り、`record_only` でなければ文字起こしジョブを積む共通ヘルパ
-/// （非同期フリップ・ADR-0024）。`record_only=true`（増分5「音声だけ保存」）は録音行だけ作って
-/// ジョブは積まない → 後で DetailView の「文字起こしを実行」（`transcribe_recording`）から処理する。
-/// **順序が load-bearing**: `insert_recording_only`（recordings 行を commit）→ `enqueue_job`
-/// （jobs 行を commit。FK が recordings を参照）→ `queue.wake()`。enqueue を先にすると、ワーカーが
-/// recordings 行のできる前にジョブを拾って `error.recording.not_found` を踏むレースになる。
+/// Insert a recording before transcription and honor audio-only mode.
 pub(crate) fn insert_recording_and_maybe_enqueue(
     app: &AppHandle,
     store: &SqliteStore,
@@ -303,8 +269,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
 ) -> Result<StartJobResult, String> {
-    // params（言語・話者分離指定）は enqueue 時にスナップショット。録音のみ保存では処理を後回しに
-    // するため、話者分離指定は record 時に確定せず後の transcribe_recording 時に選び直す。
+    // Snapshot language and diarization when enqueueing.
     let params = if record_only {
         None
     } else {
@@ -330,7 +295,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
 
 /// Store side of [`insert_recording_and_maybe_enqueue_with_live_history`]: saves the row,
 /// live history and start offset, then queues a transcription job only when `params` is
-/// given (`None` = 「音声だけ保存」). Returns the job id. Kept apart from the `AppHandle`
+/// given (None saves audio only). Returns the job ID. Kept apart from the AppHandle
 /// so it can be tested against an in-memory store.
 pub(crate) fn save_recording_and_maybe_enqueue(
     store: &SqliteStore,
@@ -363,12 +328,9 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     Ok(Some(jid))
 }
 
-/// バックグラウンドジョブの進捗を `job://update` へ流すコールバックを作る。
-/// **job_id/recording_id を載せる**ので、複数ジョブが走っても UI が自分宛だけ描ける（要石: 進捗の相関付け）。
+/// Forward background progress to job://update.
 ///
-/// DB の `jobs.stage` は**ステージ名が変わったときだけ**書く（モデル DL のバイト tick で毎回 UPDATE
-/// しない）。イベント（done/total 付き）は毎 tick 発火してよい（best-effort・軽量）。
-/// `RefCell` で直近ステージを持つので closure は `Fn`（`spawn_blocking` へ持ち込める Send）を保つ。
+/// Write jobs.stage only on stage changes.
 pub(crate) fn job_progress_callback(
     app: AppHandle,
     job_id: String,
@@ -401,18 +363,15 @@ pub(crate) fn job_progress_callback(
     }
 }
 
-/// 取り込みを受け付ける拡張子（大文字小文字は区別しない）。ファイル選択とドロップの絞り込み
-/// （`frontend/src/features/home/HomeView.tsx` の `AUDIO_EXT`）を必ず含めること。
-/// 含め忘れると、画面で選べるファイルがここで拒否される。mp4 / mov はデコーダの isomp4 が読む動画コンテナ。
-/// 足す形式は、`crates/mojiroku-core/Cargo.toml` の symphonia の features で読めるものに限る
-/// （読めないと、受け付けたあとバックグラウンドのジョブでデコードに失敗する）。
+/// Accepted import extensions, case insensitive.
+/// Include everything in HomeView.tsx AUDIO_EXT. Only allow formats enabled in Symphonia.
+/// Its isomp4 decoder handles MP4 and MOV containers.
 const IMPORT_EXTENSIONS: &[&str] = &[
     "mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg", "mp4", "mov",
 ];
 
-/// 取り込む前に、対応する拡張子の通常ファイルかを確かめる。`metadata` はシンボリックリンクを
-/// たどるので、音声ファイルへのリンクは通る。フォルダ・FIFO・デバイスは拒否する（FIFO は
-/// `std::fs::copy` を書き手が現れるまで止めてしまう）。
+/// Check for a regular file with a supported extension.
+/// Follow symlinks but reject directories, devices and FIFOs. Copying a FIFO would block.
 fn check_import_source(path: &std::path::Path) -> Result<(), String> {
     let supported = path
         .extension()
@@ -428,12 +387,9 @@ fn check_import_source(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
-/// 取り込んだ音声ファイルの原本を `recordings/<id>.<元拡張子>` へ複製する。
-/// **フリップ後（ADR-0024）はワーカーがこのコピーを STT の入力に読む正本**なので、成功は必須
-/// （旧 best-effort から致命へ格上げ。失敗したら呼び出し側は録音行もジョブも作らない）。
-/// 音声確定を返答前に済ませる ADR-0023 の不変条件（rename ゲート）を File 経路にも揃える。
-/// 大きいファイルのコピーで async executor を塞がないよう `spawn_blocking` で行う。
-/// 複製の直前に [`check_import_source`] で通常ファイルと拡張子を確かめる。
+/// Copy imported originals under the recording ID.
+/// Workers read this copy. If it fails, create neither a recording nor a job (ADR-0023/0024).
+/// Validate just before copying and run the copy off the async executor.
 pub(crate) async fn copy_recording_original(
     app: &AppHandle,
     id: &str,
@@ -457,9 +413,7 @@ pub(crate) async fn copy_recording_original(
     .map_err(|e| e.to_string())?
 }
 
-/// PCM(f32 interleaved, [-1,1]) を 16bit int WAV に書き出すワンショットヘルパ。
-/// 本番の録音経路は spool 化（ADR-0023, `audio::spool::WavSpoolWriter` へ逐次書き）で
-/// ここを通らなくなったため、旧経路との等価性テスト・量子化の回帰テスト用に残す。
+/// Write interleaved f32 PCM as 16-bit WAV.
 #[cfg(test)]
 pub(crate) fn write_wav(
     path: &std::path::Path,
@@ -504,8 +458,7 @@ mod tests {
         )
     }
 
-    /// 待ち手は待ち始めから、permit を得るか future が drop されるまで数える（Issue #372）。
-    /// 実セマフォは他のテストと共有なので、同じ仕組みを別のセマフォで確かめる。
+    /// Count waiters until acquisition or cancellation.
     #[tokio::test]
     async fn waiters_are_counted_until_permit_or_drop() {
         static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
@@ -525,7 +478,7 @@ mod tests {
         drop(permit);
     }
 
-    /// 「音声だけ保存」の会議（Issue #224）: 行・開始オフセット・ライブ履歴は残し、ジョブは積まない。
+    /// Audio-only meetings retain the recording and start offset (Issue #224).
     #[test]
     fn record_only_meeting_saves_row_without_job() {
         let store = SqliteStore::open_in_memory().unwrap();
@@ -594,8 +547,7 @@ mod tests {
         assert_eq!(jobs[0].kind, "transcribe");
     }
 
-    /// write_wav: [-1,1] クランプと i16 量子化を WAV へ書き出し、読み戻して検証する。
-    /// 範囲外（±2.0）は ±i16::MAX に丸まり、0.5 は floor 量子化される。
+    /// Verify clamping and i16 quantization.
     #[test]
     fn write_wav_clamps_and_roundtrips() {
         let samples = [0.0f32, 1.0, -1.0, 2.0, -2.0, 0.5];
@@ -612,22 +564,20 @@ mod tests {
         assert_eq!(spec.bits_per_sample, 16);
         let got: Vec<i16> = reader.samples::<i16>().map(|s| s.unwrap()).collect();
         let max = i16::MAX;
-        let half = (0.5_f32 * max as f32) as i16; // floor 量子化（16383）
+        let half = (0.5_f32 * max as f32) as i16; // Round down to 16383
         assert_eq!(got, vec![0, max, -max, max, -max, half]);
 
         let _ = std::fs::remove_file(&path);
     }
 
-    /// get_secret_or_error: 存在しない account 名は未設定として `missing_msg` を返す
-    /// （空文字/未登録ガード。debug ビルドは dev 平文ストアを read-only で参照するだけ）。
+    /// Check missing Keychain accounts.
     #[test]
     fn get_secret_or_error_reports_missing() {
         let r = get_secret_or_error("__mojiroku_absent_secret_for_test__", "未設定です");
         assert_eq!(r, Err("未設定です".to_string()));
     }
 
-    /// core_err: `error.*` キーで始まる core メッセージは Display 接頭辞（"model error: " 等）を
-    /// 外してキー先頭のまま返し、それ以外は従来どおり Display 文字列を返す。
+    /// Pass through core errors beginning with error.*.
     #[test]
     fn core_err_strips_display_prefix_only_for_keys() {
         let keyed = mojiroku_core::CoreError::Model("error.model.download: req: timeout".into());
@@ -642,15 +592,14 @@ mod tests {
         let io = mojiroku_core::CoreError::Io("error.model.download: fake".into());
         assert_eq!(core_err(io), "io error: error.model.download: fake");
 
-        // Db も対象（発言単位の話者訂正が返すキー・Issue #19）。接頭辞が付くと
-        // translateError の辞書に当たらず、日本語 UI に英語が素通しで出る。
+        // Include Db errors for speaker corrections (Issue #19).
         let db = mojiroku_core::CoreError::Db("error.segment.not_found".into());
         assert_eq!(core_err(db), "error.segment.not_found");
         let db_plain = mojiroku_core::CoreError::Db("boom".into());
         assert_eq!(core_err(db_plain), "db error: boom");
     }
 
-    /// check_import_source: 対応拡張子の通常ファイルだけを通す（大文字の拡張子・リンク越しも可）。
+    /// Accept regular files with supported extensions.
     #[test]
     fn check_import_source_accepts_only_supported_regular_files() {
         let dir =

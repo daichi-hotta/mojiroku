@@ -1,6 +1,4 @@
-// 会議画面の右に出す翻訳パネル（2026-12 の UI 見直し）。「…」メニューの「翻訳を表示」で開き、× で隠す。
-// 隠しても翻訳は止めない（#196）。翻訳の状態は App（useLiveTranslation）が持つ。
-// 翻訳モデルが無いときは、勝手にダウンロードを始めず「取得」を押してもらう。
+// Right-side live translation panel.
 import { useEffect, useRef, useState } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { Button, ProgressBar } from "@/components/ui";
@@ -25,13 +23,13 @@ export function LiveTranslationPanel({
   target: TranslationTarget;
   setTarget: (target: TranslationTarget) => void;
   capturing: boolean;
-  /** 翻訳モデルの状態。一覧がまだ届いていなければ undefined。 */
+  /** Model status pending inventory. */
   model: ModelDownload | undefined;
   onDownload: () => Promise<void>;
   onClose: () => void;
   /** The meeting's transcription language, fixed at start; null when unknown. */
   sourceLanguage?: TranslationTarget | null;
-  /** false: この Mac のメモリでは使えない（取得を勧めない）。null: まだ確かめ中（取得も「使えない」も出さない）。 */
+  /** False if this Mac lacks memory. */
   supported?: boolean | null;
 }) {
   const { t } = useI18n();
@@ -50,7 +48,7 @@ export function LiveTranslationPanel({
       : progress?.stage === "queued"
         ? copy.waiting
         : null;
-  // 翻訳を始めていない、かつモデルが手元に無いときだけ取得カードを出す（始めてからは状態の行で見せる）。
+  // Offer downloads only before translation when the model is absent.
   const sameLanguage =
     sourceLanguage !== null && sourceLanguage === target
       ? copy.sameLanguage(target === "en" ? copy.english : copy.japanese)

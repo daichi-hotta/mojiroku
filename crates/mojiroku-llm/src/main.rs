@@ -1,34 +1,27 @@
-//! mojiroku ローカル要約 sidecar（llama.cpp / Metal）。
+//! Local llama.cpp summary sidecar.
 //!
-//! whisper.cpp と llama.cpp は ggml シンボルが衝突するため、要約はこの別バイナリで実行する（ADR-0007）。
+//! Keep Whisper and llama.cpp in separate binaries to prevent ggml symbol collisions.
 //!
-//! プロトコル:
-//!   引数1: GGUF モデルのパス（本体側が `mojiroku-core::models` で確保して渡す）
-//!   引数2: プロンプトファイルのパス（ユーザー内容 = instruction + 文字起こし。
-//!          `mojiroku-core::summarize::build_prompt` の出力を本体が temp に書いて渡す）
-//!   引数3(任意): 生成最大トークン数（既定 2048）
-//!   `--lang ja|en`(任意): システムプロンプト等の言語（既定 ja。位置引数のどこに置いてもよい）
-//!   `--no-think`(任意): 思考を出さずに本文から書かせる（Qwen3 系の推論モデル向け）
-//!   stdout: 生成された要約/議事録（プレーンテキスト）
-//!   stderr: 進捗・診断ログ
+//! ## Command line protocol
 //!
-//!   環境変数 `MOJIROKU_LLM_GPU_LAYERS`(任意): Metal に載せる層の数（既定は全部）。`0` で CPU だけ。
-//!          要約と `--translate` / `--translate-lines` に効く。
-//!          CI の macOS ランナー（仮想マシン）では Metal の生成が CPU より 2.6 倍遅いため、
-//!          アプリの E2E が `0` にする（eval/app/README.md）。利用者の環境では設定しない。
+//! Pass the GGUF model path and a temporary file with instructions and transcript from
+//! mojiroku-core's `build_prompt`. The optional third argument limits output to a token
+//! count (default 2,048). A file avoids argument length limits on long transcripts.
 //!
-//! 翻訳（ADR-0037）:
-//!   `--translate <model.gguf> <source_file> <ja|en> [--no-think]`: 1 行を訳して stdout に本文だけ出す。
-//!   `--translate-lines <model.gguf> <lines.json> <ja|en> [--no-think]`: 保存済みの文字起こしを
-//!          まとめて訳す（Issue #363）。lines.json は文字列の JSON 配列（20,000 行・8 MiB まで。
-//!          超えたら読み込み前に失敗）。モデルは 1 回だけ読み、各行を空の context から
-//!          `--translate` と同じプロンプト・サンプラで訳す。stdout には入力順に 1 行 1 JSON で
-//!          `{"index":0,"text":"…"}` か `{"index":1,"error":"…"}` を出し、そのつど flush する。
-//!          error は固定の短文で行の本文を含まない。行ごとの失敗でも終了コードは 0。
-//!          起動したアプリが消えたら終わる。
+//! `MOJIROKU_LLM_GPU_LAYERS` selects Metal layers for summaries and both translation modes.
+//! The default offloads all layers. App E2E sets it to zero for CPU only because Metal was
+//! 2.6 times slower on virtual macOS CI runners (eval/app/README.md). Leave unset on user devices.
 //!
-//! 本体（Tauri）は Tauri externalBin の sidecar として spawn する。
-//! 巨大な文字起こしを引数で渡さないようファイル経由にしている。
+//! ## Translation (ADR-0037)
+//!
+//! `--translate MODEL SOURCE ja|en [--no-think]` writes only translated text to stdout.
+//! `--translate-lines MODEL LINES.json ja|en [--no-think]` takes a JSON array of up to 20,000
+//! strings and 8 MiB for saved transcripts (Issue #363). Load the model once, reset context per
+//! line and reuse the single-line prompt and sampler. Flush one JSON result per input in order
+//! with index and text or a fixed error without source content. Line failures leave exit status
+//! zero. Exit if the parent app disappears.
+//!
+//! Tauri bundles this executable as an external binary.
 
 use std::num::NonZeroU32;
 
@@ -39,17 +32,15 @@ use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
-// Special は deprecated だが token_to_bytes（下記の据え置き理由参照）とセットで使う。
+// Keep the deprecated Special handling for tokenizer compatibility.
 #[allow(deprecated)]
 use llama_cpp_2::model::{AddBos, LlamaChatMessage, LlamaChatTemplate, LlamaModel, Special};
 use llama_cpp_2::sampling::LlamaSampler;
 
-// Qwen2.5-7B-Instruct のネイティブ context（旧 16_384 は半分で、90 分級の講義が
-// 切り詰められていた）。要約は LLM 単独プロセスなので KV キャッシュ増（~1.8GB f16）は
-// Apple Silicon で問題なし。実機メモリ逼迫時は 24_576 へ落とす。
+// Native Qwen2.5-7B-Instruct format.
 const N_CTX: u32 = 32_768;
 
-/// システムプロンプト。コンテンツ言語（アプリ言語）に追従する。
+/// Match system prompt language to app content.
 fn system_prompt(lang: &str) -> &'static str {
     if lang == "en" {
         "You are a precise and concise meeting-minutes assistant."
@@ -58,8 +49,7 @@ fn system_prompt(lang: &str) -> &'static str {
     }
 }
 
-/// Qwen2.5 の ChatML を手で組む。**モデルが chat template を持たないときだけ使う**
-/// フォールバック。GGUF にテンプレートが入っていない古い変換への保険。
+/// Build Qwen2.5 ChatML manually for fallback.
 fn chatml_fallback(lang: &str, body: &str, no_think: bool) -> String {
     let think = if no_think {
         "<think>\n\n</think>\n\n"
@@ -74,17 +64,12 @@ fn chatml_fallback(lang: &str, body: &str, no_think: bool) -> String {
     )
 }
 
-/// プロンプト文字列を組む。**モデル自身の chat template を最優先で使う。**
+/// Use the model's own chat template to build prompts.
 ///
-/// なぜモデル任せにするか: 以前は Qwen2.5 の ChatML を固定で組んでいた。既定モデルが
-/// Qwen 系だったので気づかなかったが、他系統のモデルには native でないテンプレートを
-/// 食わせていたことになる。gemma / Llama / Phi は `<|im_end|>` を特殊トークンとして持たない
-/// ため、それを**ただの文字列として出力**し、`is_eog_token` に一度も引っかからず生成が
-/// 止まらなかった（2026-08-25 実測: 非 Qwen 系 5 本すべてで漏れ、Qwen 系 6 本は 0 件）。
+/// Hard-coded Qwen2.5 markers fail on other model families.
 ///
-/// llama.cpp の `llama_chat_apply_template` は GGUF に焼かれたテンプレートを使うので、
-/// モデルを差し替えても正しいマーカーが付く。トークナイズ側は `parse_special = true` なので、
-/// テンプレート由来の特殊トークンは文字列ではなく特殊トークンとして解釈される。
+/// llama_chat_apply_template uses the GGUF template. parse_special recognizes its control tokens
+/// when switching models.
 fn render_prompt(
     model: &LlamaModel,
     tmpl: Option<&LlamaChatTemplate>,
@@ -97,8 +82,7 @@ fn render_prompt(
     };
     let sys = system_prompt(lang);
 
-    // system ロールを受け付けないモデルがある（gemma 系）。弾かれたら system を user の
-    // 冒頭に畳んで組み直す。捨てるのではなく畳むのは、指示の言語を保つため。
+    // Some models such as Gemma reject the system role.
     let attempts: [Vec<(&str, String)>; 2] = [
         vec![("system", sys.to_string()), ("user", body.to_string())],
         vec![("user", format!("{sys}\n\n{body}"))],
@@ -111,8 +95,7 @@ fn render_prompt(
         let Ok(built) = built else { continue };
         if let Ok(mut s) = model.apply_chat_template(t, &built, true) {
             if no_think {
-                // Qwen3 系の思考を切る。テンプレートは add_ass=true で assistant の
-                // 開始まで出しているので、その直後に空の think ブロックを置けばよい。
+                // Disable Qwen3 reasoning after rendering the generation prompt.
                 s.push_str("<think>\n\n</think>\n\n");
             }
             return s;
@@ -122,15 +105,12 @@ fn render_prompt(
     chatml_fallback(lang, body, no_think)
 }
 
-/// 組み上がったプロンプト文字列をトークン化する。
+/// Tokenize the completed prompt.
 ///
-/// **BOS を付けるかはテンプレート次第**なので、決め打ちしない。llama.cpp のテンプレート
-/// エンジンは、BOS を文字列として出すもの（Qwen 系は そもそも BOS 不要）と、出さずに
-/// トークナイズ側で付ける前提のもの（gemma 系）が混在する。
-/// 先に BOS 無しで引いてみて、先頭が BOS でなければモデルの設定に従って付け直す。
+/// Try without BOS first. Templates may already provide it. If absent, respect model settings.
+/// Gemma expects the tokenizer to add BOS while Qwen needs none.
 ///
-/// 実測: これを `AddBos::Never` に固定していたとき、gemma は BOS 無しのプロンプトを受け取り
-/// 「---」しか返さなかった。テンプレート自体は正しく当たっていたので、原因が見えにくい。
+/// With AddBos::Never, Gemma returned only three dashes despite a correct template.
 fn tokenize_prompt(model: &LlamaModel, prompt: &str) -> Vec<llama_cpp_2::token::LlamaToken> {
     let plain = model
         .str_to_token(prompt, AddBos::Never)
@@ -138,12 +118,11 @@ fn tokenize_prompt(model: &LlamaModel, prompt: &str) -> Vec<llama_cpp_2::token::
     if plain.first() == Some(&model.token_bos()) {
         return plain;
     }
-    // AddBos::Always は「モデルの add_bos_token 設定に従う」の意味。BOS を要らない
-    // モデル（Qwen 系）では何も足されないので、付け過ぎにはならない。
+    // AddBos::Always honors add_bos_token and adds nothing for Qwen.
     model.str_to_token(prompt, AddBos::Always).unwrap_or(plain)
 }
 
-/// トークン列を文字列へ戻す（切り詰めた本文をテンプレートへ入れ直すため）。
+/// Decode truncated body tokens for the template.
 fn detokenize(model: &LlamaModel, tokens: &[llama_cpp_2::token::LlamaToken]) -> String {
     String::from_utf8_lossy(&token_bytes(model, tokens)).into_owned()
 }
@@ -171,7 +150,7 @@ fn head_tail(n: usize, budget: usize, marker_len: usize) -> Option<(usize, usize
     Some((head_len, keep - head_len))
 }
 
-/// Metal に載せる層の数。既定は全部（フルオフロード）。数値でない値は既定に倒す。
+/// Metal layer count. Offload all by default.
 fn gpu_layers() -> u32 {
     parse_gpu_layers(std::env::var("MOJIROKU_LLM_GPU_LAYERS").ok().as_deref())
 }
@@ -181,7 +160,7 @@ fn parse_gpu_layers(value: Option<&str>) -> u32 {
 }
 
 fn main() {
-    // `--lang <ja|en>` を先に抜き取り、残りを位置引数として解釈する（既定 ja）。
+    // Extract --lang and leave positional arguments intact.
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--translate") {
         if let Err(error) = translate::run(&args[1..]) {
@@ -204,7 +183,7 @@ fn main() {
             lang = args.remove(i);
         }
     }
-    // `--no-think`: 思考を出させない（Qwen3 系の推論モデル向け）。既定 false＝従来挙動。
+    // Use --no-think to suppress Qwen reasoning.
     let no_think = args.iter().position(|a| a == "--no-think").map(|i| {
         args.remove(i);
         true
@@ -225,17 +204,16 @@ fn main() {
     let ctx_params = LlamaContextParams::default().with_n_ctx(NonZeroU32::new(N_CTX));
     let mut ctx = model.new_context(&backend, ctx_params).expect("create ctx");
 
-    // 1 回の decode が超えてはならない上限（context の n_batch 既定と一致）
+    // Maximum tokens per decode call.
     let n_batch: usize = 2048;
 
-    // モデル自身の chat template を取る。無ければ render_prompt が ChatML へ落ちる。
+    // Read the model chat template if available.
     let tmpl = model.chat_template(None).ok();
     if tmpl.is_none() {
         eprintln!("[mojiroku-llm] chat template を持たないモデル -> ChatML で組む");
     }
 
-    // テンプレートの長さはモデルごとに違うので、**空の本文で一度組んで実測**する
-    // （prefix/suffix を決め打ちしていた頃の前提はもう無い）。
+    // Measure overhead with an empty body because template lengths vary.
     let max_prompt = (N_CTX as usize).saturating_sub(max_new as usize + 16);
     let overhead = tokenize_prompt(
         &model,
@@ -247,11 +225,9 @@ fn main() {
         .expect("tokenize body");
     let mut body_budget = max_prompt.saturating_sub(overhead);
 
-    // 講義/会議は結論・まとめ・Q&A が末尾に来るため、頭だけ残しは逆効果。
-    // 予算の前 60% + 後 40% を残し、間を省略マーカーでつなぐ（頭尾保持）。
+    // Preserve the end for conclusions, recaps and questions.
     //
-    // 本文をトークン列で切ってから文字列へ戻し、テンプレートに入れ直す。戻して入れ直すと
-    // トークン数がわずかに変わり得るので、収まるまで予算を詰めて組み直す（最大 3 回）。
+    // Trim body tokens, decode and apply the template again.
     let ellipsis_text = if lang == "en" {
         "\n…(omitted)…\n"
     } else {
@@ -299,7 +275,7 @@ fn main() {
             tokens.len(),
             max_prompt
         );
-        // 必ず切り詰めが効くよう、本文長より小さい値まで落としてから 1 割詰める。
+        // Force progress by reducing the budget below the current length.
         body_budget = body_budget.min(body_toks.len()) * 9 / 10;
     }
     if let Some((start, end)) = omitted {
@@ -308,8 +284,7 @@ fn main() {
     }
     let prompt_len = tokens.len();
     eprintln!("[mojiroku-llm] prompt tokens = {prompt_len} (overhead {overhead})");
-    // モデルを差し替えたとき、テンプレートが期待どおり当たっているかを確かめる口。
-    // 出力がおかしいときは、まずここで実際に渡している文字列を見る。
+    // Check template application when switching models.
     if std::env::var("MOJIROKU_LLM_DEBUG").is_ok() {
         let dump = render_prompt(&model, tmpl.as_ref(), &lang, "《本文》", no_think);
         eprintln!(
@@ -317,14 +292,14 @@ fn main() {
         );
     }
 
-    // プロンプトを n_batch ごとに分割して decode（GGML_ASSERT(n_tokens_all <= n_batch) 回避）
+    // Decode prompts in n_batch chunks to avoid exceeding capacity.
     let mut batch = LlamaBatch::new(n_batch, 1);
     let mut i = 0usize;
     while i < prompt_len {
         let end = (i + n_batch).min(prompt_len);
         batch.clear();
         for (j, &token) in tokens.iter().enumerate().take(end).skip(i) {
-            let is_last = j == prompt_len - 1; // logits は最後のトークンだけ要求
+            let is_last = j == prompt_len - 1; // Request logits only for the final token
             batch
                 .add(token, j as i32, &[0], is_last)
                 .expect("batch add");
@@ -335,14 +310,10 @@ fn main() {
 
     let mut n_cur = prompt_len as i32;
     let n_max = n_cur + max_new;
-    // 反復ブレーク用サンプラー（llama.cpp common_sampler 順: 履歴ペナルティ→切り詰め→温度→終端）。
-    // 純グリーディは量子化 Qwen でループに陥りやすく Qwen 公式も非推奨。penalty_repeat は
-    // presence-gate（1回適用）でグリーディ末尾だと高確信ループトークンを倒しきれないため、
-    // 確率的 dist 末尾で確実にループ脱出する。penalty_freq=0 は日本語の頻出助詞(は/を/の)を
-    // 不当に抑制しないため。固定 seed で再現性を確保（同一プロンプト→同一出力）。
-    // 値は Qwen2.5 公式の生成推奨（temp=0.7 / top_p=0.8 / top_k=20 / rep≈1.05）に準拠。
-    // ループ保険として rep を 1.1 へわずかに上げ（量子化対策）、nucleus を絞って
-    // 指示追従（見出し書式など）の安定性を優先する。
+    // Follow common_sampler order with penalties, truncation, temperature and seeded sampling.
+    // Greedy decoding can loop on quantized Qwen even with repeat penalties. Keep frequency
+    // penalties at zero for common Japanese particles. Start from Qwen2.5 recommendations, raise
+    // repeat penalty to 1.1 and tighten nucleus sampling for stable headings.
     const SEED: u32 = 1234;
     let mut samplers = Vec::new();
     if lang != "en" {
@@ -364,7 +335,7 @@ fn main() {
         LlamaSampler::dist(SEED),
     ]);
     let mut sampler = LlamaSampler::chain_simple(samplers);
-    // マルチバイト UTF-8 がトークン境界で割れるのを防ぐため、バイト列を蓄積して最後にデコードする
+    // Handle UTF-8 characters split across tokens.
     let mut out_bytes: Vec<u8> = Vec::new();
 
     while n_cur <= n_max {
@@ -373,9 +344,8 @@ fn main() {
         if model.is_eog_token(token) {
             break;
         }
-        // token_to_bytes は deprecated（→ token_to_piece_bytes）だが、デコード挙動は
-        // 要約品質に直結する（ChatML マーカー・反復ループ対策の履歴あり）ため、
-        // 実モデルでの出力検証とセットで移行する。ここでは据え置きを明示する。
+        // Keep deprecated token_to_bytes until token_to_piece_bytes is verified on real outputs for
+        // ChatML markers and repetition.
         #[allow(deprecated)]
         if let Ok(bytes) = model.token_to_bytes(token, Special::Tokenize) {
             out_bytes.extend_from_slice(&bytes);

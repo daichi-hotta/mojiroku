@@ -27,8 +27,8 @@ for k, lab in labs.items():
         dom[k][spk] = max((c for c in cnt if c != -1), key=lambda c: cnt[c])
 inv = {k: {c: s for s, c in v.items()} for k, v in dom[list(dom)[0]].items()} if False else None
 
-print("=== 割当済みフレーム限定の purity（GT∩VAD発話, consolidated）===")
-print(f"{'条件':<16}{'A':>8}{'B':>8}{'C':>8}{'加重':>8}   | 未割当秒(A/B/C)")
+print("=== Purity on assigned frames (GT ∩ VAD speech, consolidated)===")
+print(f"{'Setup':<16}{'A':>8}{'B':>8}{'C':>8}{'Weighted':>8}   | Unassigned seconds (A/B/C)")
 for k, lab in labs.items():
     ps, tots, miss = [], [], []
     for spk in "ABC":
@@ -39,15 +39,15 @@ for k, lab in labs.items():
         ps.append(cnt[dom[k][spk]]/asg); tots.append(tot); miss.append(cnt.get(-1,0)*FRAME)
     w = sum(p*t for p, t in zip(ps, tots))/sum(tots)
     print(f"{k:<16}{ps[0]*100:>7.0f}%{ps[1]*100:>7.0f}%{ps[2]*100:>7.0f}%{w*100:>7.0f}%   | "
-          f"{miss[0]:.0f}s/{miss[1]:.0f}s/{miss[2]:.0f}s (計 {sum(miss):.0f}s)")
+          f"{miss[0]:.0f}s/{miss[1]:.0f}s/{miss[2]:.0f}s (Total {sum(miss):.0f}s)")
 
-print("\n=== GT 区間ごとの内訳（GT∩VAD発話フレーム。値は正解率=主クラスタ一致率）===")
-print(f"{'区間':<16}{'GT':<4}{'発話s':>7}{'reverb':>9}{'pyannote':>10}   差")
+print("\n=== Agreement with the dominant cluster by GT interval (GT ∩ VAD speech)===")
+print(f"{'Interval':<16}{'GT':<4}{'Talk s':>7}{'reverb':>9}{'pyannote':>10}   Delta")
 for a, b, spk in GT:
     m = np.zeros(NF, bool); m[int(round(a/FRAME)):int(round(b/FRAME))] = True
     m &= speech
     if m.sum() == 0:
-        print(f"{f'{a}-{b}':<16}{spk:<4}{0:>7.0f}  (VAD発話なし)"); continue
+        print(f"{f'{a}-{b}':<16}{spk:<4}{0:>7.0f}  (no VAD speech)"); continue
     accs = {}
     for k, lab in labs.items():
         accs[k] = (lab[m] == dom[k][spk]).sum()/m.sum()
@@ -56,7 +56,7 @@ for a, b, spk in GT:
     print(f"{f'{a}-{b}':<16}{spk:<4}{m.sum()*FRAME:>7.0f}{accs['reverb@0.80']*100:>8.0f}%"
           f"{accs['pyannote@0.80']*100:>9.0f}%{d*100:>+7.0f}pt{flag}")
 
-print("\n=== 誤り内訳（GT∩VAD発話, 秒）===")
+print("\n=== Errors (GT ∩ VAD speech in seconds)===")
 for k, lab in labs.items():
     tot_conf = tot_un = 0.0
     for spk in "ABC":
@@ -66,5 +66,5 @@ for k, lab in labs.items():
         un = cnt.get(-1, 0)*FRAME
         conf = sum(v for c, v in cnt.items() if c != -1 and c != dom[k][spk])*FRAME
         tot_un += un; tot_conf += conf
-        print(f"  {k:<16}{spk}: 他話者へ誤帰属 {conf:>5.1f}s / 未割当 {un:>5.1f}s")
-    print(f"  {k:<16}計: 誤帰属 {tot_conf:.1f}s ({tot_conf/377.7*100:.1f}%) / 未割当 {tot_un:.1f}s ({tot_un/377.7*100:.1f}%)\n")
+        print(f"  {k:<16}{spk}: Wrong speaker {conf:>5.1f}s / Unassigned {un:>5.1f}s")
+    print(f"  {k:<16}Total: Wrong speaker {tot_conf:.1f}s ({tot_conf/377.7*100:.1f}%) / Unassigned {tot_un:.1f}s ({tot_un/377.7*100:.1f}%)\n")

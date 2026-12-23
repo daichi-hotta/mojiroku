@@ -1,31 +1,27 @@
-// プライバシーポリシー本文（ja / en）。LP のマーケコピー（ja.ts / en.ts）とは分けて持つ。
+// Keep bilingual privacy copy separate from marketing text.
 //
-// なぜ独立したページが要るか:
-//   Google の OAuth 審査は「ホームページと同一ドメインで公開されたプライバシーポリシー」を
-//   必須要件にしている（sensitive scope verification）。加えて、配布アプリとして
-//   「何が端末から出るのか」を一箇所で読めるようにする意味がある。
+// Google OAuth review requires a dedicated linked policy.
 //
-// ⚠️ ここに書く事実はコードと一致していなければ意味がない。通信先を増やしたら必ずこの表も足す。
-//    2026-08-29 時点の宛先はソースから機械的に洗い出した（crates/ と src-tauri/src の https:// 全件）。
+// Keep disclosures aligned with the implementation when adding destinations.
 //
-// ja を形の正とし、en は同じ型で構造一致を tsc に守らせる。
+// Use Japanese as the type source for English.
 
 export interface PolicySection {
   heading: string;
-  /** 段落。空配列可 */
+  /** Optional paragraphs */
   body: string[];
-  /** 箇条書き。空配列可 */
+  /** Optional bullets */
   bullets: string[];
 }
 
 export interface EgressRow {
-  /** 宛先ホスト */
+  /** Destination host */
   host: string;
-  /** いつ通信するか */
+  /** Request trigger */
   when: string;
-  /** 何が送られるか */
+  /** Data sent */
   what: string;
-  /** 既定でオンか、ユーザーが選ぶか */
+  /** Default or user-initiated */
   trigger: string;
 }
 
@@ -43,37 +39,34 @@ export interface PrivacyPolicyCopy {
     rows: EgressRow[];
     note: string;
   };
-  /** 声紋（生体データにあたりうる）の扱い。話者ライブラリが会議をまたいで照合するため必須 */
+  /** Explain cross-meeting voiceprints as potentially biometric data. */
   voiceprint: PolicySection;
-  /** 同席者＝利用者以外の人のデータ。録音アプリのポリシーとして欠かせない */
+  /** Cover other meeting participants as well as the user. */
   others: PolicySection;
-  /** 運営者が動かす唯一のサーバー（Slack/Notion の OAuth 中継）の説明 */
+  /** Operator-run Slack and Notion OAuth broker. */
   broker: PolicySection;
   google: PolicySection;
-  /** 運営者が受け取る情報と、その利用目的（個人情報保護法の「利用目的の公表」に対応） */
+  /** Disclose information received by the operator and its purposes. */
   purposes: PolicySection;
   notCollected: PolicySection;
-  /** 保存期間と、行わないことの明示 */
+  /** Explain retention and excluded uses. */
   retention: PolicySection;
-  /** 安全管理措置の概要（法32条1項4号。詳細は求めに応じて回答する方式） */
+  /** Outline safeguards under Article 32(1)(4). Provide details on request. */
   security: PolicySection;
   /**
-   * 開示等の請求と苦情の申出先（個人情報保護法 32条・33条）。
+   * Requests and complaints under Articles 32 and 33 of Japan's privacy law.
    *
-   * GDPR の監督機関への苦情申立権は 2026-08-29 に**外部レビューを受けて削除した**。
-   * 一文だけ置くと GDPR 対応を自認したように読めるが、法的根拠・全権利の列挙・
-   * EU 域内代理人（27条）は用意していない。EU 向けに積極提供していないので、
-   * 日本法と Google の要件に絞るほうが整合する。将来 EU を狙うなら節ごと作り直す。
+   * External review on August 29, 2026 removed an isolated GDPR complaints clause that could imply full compliance. The policy addresses Japan and Google requirements. Revisit the whole section, including legal basis, rights and representation, before targeting the EU.
    */
   rights: PolicySection;
-  /** macOS の権限、未成年、準拠法など */
+  /** macOS permissions, minors and governing law */
   misc: PolicySection;
   deletion: PolicySection;
   website: PolicySection;
   changes: PolicySection;
   contact: {
     heading: string;
-    /** 事業者の氏名（法32条）。住所は保有個人データが実質無いため載せていない */
+    /** Operator name under Article 32. No address listed given minimal retained personal data. */
     operatorLabel: string;
     operator: string;
     emailLabel: string;
@@ -87,7 +80,7 @@ export interface PrivacyPolicyCopy {
 
 const APP_DIR = "~/Library/Application Support/com.daichi0812.mojiroku";
 const ISSUES = "https://github.com/daichi-hotta/mojiroku/issues";
-// 連絡先。公開 repo のコミット著者として既に公開されているアドレス
+// Use an already public contact address.
 const EMAIL = "daichi8120@gmail.com";
 
 export const ja: PrivacyPolicyCopy = {
@@ -640,7 +633,7 @@ export const en: PrivacyPolicyCopy = {
 
 const dict: Record<string, PrivacyPolicyCopy> = { ja, en };
 
-/** Astro.currentLocale を安全に解決する。未知値は ja。 */
+/** Resolve unknown Astro locales safely. */
 export function getPrivacyCopy(locale: string | undefined): PrivacyPolicyCopy {
   return dict[locale ?? "ja"] ?? ja;
 }

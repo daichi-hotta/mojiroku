@@ -1,5 +1,4 @@
-// 録音に質問する引き出し（#37）。質問はこの Mac のモデルが答える。質問と答えは asks.ts が
-// 画面の外で持つので、引き出しを閉じても録音を離れても残る。
+// Ask about this recording using the local model (#37).
 import { useEffect, useRef, useState } from "react";
 import { Drawer } from "@/components/ui";
 import { editorKey } from "@/components/composite";
@@ -21,7 +20,7 @@ export function AskDrawer({
   onClose: () => void;
   title: string;
   recordingId: string;
-  /** その時刻から再生する関数。無ければその時刻は再生できない。 */
+  /** Optional timestamp seek callback. */
   onSeek: (ms: number) => (() => void) | undefined;
 }) {
   const { t } = useI18n();
@@ -34,9 +33,7 @@ export function AskDrawer({
 
   const busy = entries.some((e) => e.state === "running");
 
-  // 質問に使うモデル（設定画面と同じ）がまだ無ければ、その大きさ。質問がダウンロードを始めることを
-  // 最初の質問の前に知らせる（#423）。開くたびと質問が終わるたびに確かめ直すので、
-  // ダウンロードが済めば消える。
+  // Download size if the configured model is missing.
   const [downloadSize, setDownloadSize] = useState<string | null>(null);
   useEffect(() => {
     if (!open || busy) return;
@@ -52,14 +49,14 @@ export function AskDrawer({
     };
   }, [open, busy]);
 
-  // やめた質問を入力欄に戻す。待つ間に何か打っていればそちらを残す。
+  // Restore canceled input unless the user has typed something else.
   useEffect(() => {
     if (stopped === null) return;
     setInput((cur) => (cur.trim() ? cur : stopped));
     clearStoppedAsk(recordingId);
   }, [stopped, recordingId]);
 
-  // 新しい質問や答えで最下部へスクロール。
+  // Scroll to new questions and answers.
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight });
@@ -73,7 +70,7 @@ export function AskDrawer({
 
   return (
     <Drawer open={open} onClose={onClose} width={468}>
-      {/* ヘッダ */}
+      {/* Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand">
@@ -98,12 +95,12 @@ export function AskDrawer({
         {downloadSize && <div className="mt-1">{a.download(downloadSize)}</div>}
       </div>
 
-      {/* 質問と答え */}
+      {/* Questions and answers */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <AskThread entries={entries} progress={progress} onSeek={onSeek} />
       </div>
 
-      {/* 入力 */}
+      {/* Input */}
       <div className="shrink-0 border-t border-line px-5 pb-4 pt-3">
         <div className="mb-2.5 flex flex-wrap gap-1.5">
           {a.suggestions.map((s) => (
@@ -123,7 +120,7 @@ export function AskDrawer({
             e.preventDefault();
             send(input);
           }}
-          // 選択枠は中の素の入力欄ではなく、角の丸い枠の周りに出す。
+          // Put the focus ring on the rounded wrapper.
           className="flex items-center gap-2.5 rounded-card border border-border-3 bg-surface-2 px-3 py-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-brand-light"
         >
           <input
@@ -132,9 +129,9 @@ export function AskDrawer({
             onChange={(e) => setInput(clampQuestion(e.target.value))}
             onKeyDown={(e) => {
               const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
-              // 変換を確定する Enter では送らない。
+              // Ignore Enter during IME composition.
               if (e.key === "Enter" && key !== "save") e.preventDefault();
-              // 変換の候補に戻る Esc で引き出し（window で Esc を聞く）を閉じない。
+              // Keep IME Escape away from the drawer's window handler.
               if (e.key === "Escape" && key !== "cancel") e.stopPropagation();
             }}
             placeholder={a.placeholder}
@@ -142,10 +139,10 @@ export function AskDrawer({
             style={{ outline: "none" }}
             className="min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-dim"
           />
-          {/* 送ると止めるは key の違う別の要素にする。同じ要素だと、押している間に入れ替わって
-              止めるつもりで送ったり、送るつもりで止めたりする。二度押しの二度目が入れ替わった
-              ボタンに届くので、止めるも送るも二度目のクリック（detail が 2 以上）を無視する。
-              Enter での送信は detail が 0 なので通る。 */}
+          {/* Key Send and Stop separately to avoid changing actions mid-click.
+              A second click may reach the replacement button.
+              Ignore clicks with detail >= 2 for both actions.
+              Enter still works because its detail is zero. */}
           {busy ? (
             <button
               key="stop"

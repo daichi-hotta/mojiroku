@@ -1,16 +1,16 @@
-//! 設定・シークレット・テキスト書き出しコマンド。
+//! Settings, credentials and text export commands.
 
 use super::*;
 use crate::settings;
 
-/// アプリ設定を読む（無ければ既定）。シークレット（API キー）は含まない。
+/// Read preferences or defaults without exposing secrets.
 #[tauri::command]
 pub(crate) fn get_settings(app: AppHandle) -> Result<settings::Settings, String> {
     load_settings(&app)
 }
 
-/// アプリ設定を保存（settings.json を原子的に上書き）。A change of the effective transcription
-/// language counts as a switch of the running meeting (Issue #365); other settings leave it.
+/// Replace settings.json atomically. Only changes to the effective transcription language
+/// switch languages in a running meeting (Issue #365).
 #[tauri::command]
 pub(crate) fn set_settings(
     app: AppHandle,
@@ -30,9 +30,7 @@ pub(crate) fn set_settings(
     Ok(())
 }
 
-/// webview から操作できるシークレットのスロット名（既知キーの許可リスト）。
-/// 読み取りコマンドは無いので漏洩経路にはならないが、任意 name を受けると
-/// OAuth トークン等の他スロットを webview から上書き/削除できてしまうため閉じる。
+/// Allow only known credential slots from the webview.
 fn is_known_secret(name: &str) -> bool {
     name == secrets::NOTION_TOKEN_KEY
         || name == secrets::SLACK_WEBHOOK_KEY
@@ -44,10 +42,8 @@ fn is_known_secret(name: &str) -> bool {
         || name == secrets::byok_key_name("openai")
 }
 
-/// webview から値を書き込めるスロット（BYOK の API キーだけ）。
-/// Notion / Slack / Google のトークンは Rust 側の OAuth が書く。webview から書けると、
-/// 乗っ取られた webview が自分のトークンや Webhook を仕込み、次の書き出しで議事録を
-/// 攻撃者の宛先へ送らせられるため、書き込みは BYOK に限る（has/delete は全スロット可）。
+/// The webview may write only BYOK keys. Rust OAuth owns Notion, Slack and Google tokens.
+/// Otherwise a compromised webview could replace export credentials and redirect minutes.
 fn is_settable_secret(name: &str) -> bool {
     name == secrets::byok_key_name("anthropic") || name == secrets::byok_key_name("openai")
 }
@@ -60,8 +56,7 @@ fn ensure_known_secret(name: &str) -> Result<(), String> {
     }
 }
 
-/// シークレット（API キー等）をキーチェーンに保存。鍵の値は保存専用で JS へは戻さない。
-/// `(async)` でスレッドプールへ逃がす（キーチェーンの許可ダイアログ中にメインスレッドを止めない）。
+/// Save a secret in Keychain without returning its value.
 #[tauri::command(async)]
 pub(crate) fn set_secret(name: String, value: String) -> Result<(), String> {
     if !is_settable_secret(&name) {
@@ -70,25 +65,22 @@ pub(crate) fn set_secret(name: String, value: String) -> Result<(), String> {
     secrets::set(&name, &value)
 }
 
-/// シークレットを削除（未登録でも成功）。
+/// Delete a secret even if already absent.
 #[tauri::command(async)]
 pub(crate) fn delete_secret(name: String) -> Result<(), String> {
     ensure_known_secret(&name)?;
     secrets::delete(&name)
 }
 
-/// シークレットが保存済みか（UI のバッジ表示用。値そのものは返さない）。
+/// Return only presence for UI badges.
 #[tauri::command(async)]
 pub(crate) fn has_secret(name: String) -> Result<bool, String> {
     ensure_known_secret(&name)?;
     secrets::has(&name)
 }
 
-/// テキストをファイルへ書き出す（議事録/文字起こしのエクスポート）。
-/// 保存ダイアログを **Rust 側で開く**ことで書き込み先を必ずユーザー選択パスに限定する
-/// （旧 save_text_file は webview から任意パスを受けており、webview 侵害時に任意ファイル
-/// 書き込みへ繋がるため廃止）。キャンセルは Ok(false)。
-/// `(async)` でダイアログ待ち・大きな文字起こしの書き込みをメインスレッド外へ。
+/// Open the save dialog in Rust. Only write to a path selected by the user, never a path
+/// from the webview. Return Ok(false) on cancellation. Keep dialogs and writes off the UI thread.
 #[tauri::command(async)]
 pub(crate) fn export_text_file(
     app: AppHandle,
@@ -129,7 +121,7 @@ mod tests {
             crate::oauth::GOOGLE_EXPIRY_KEY,
         ] {
             assert!(!is_settable_secret(name), "{name} must not be settable");
-            // 連携の解除（delete）と状態表示（has）は引き続き webview から使う。
+            // The webview can still disconnect integrations and check their status.
             assert!(is_known_secret(name), "{name} must stay deletable");
         }
     }

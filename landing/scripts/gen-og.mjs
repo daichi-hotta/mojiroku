@@ -1,7 +1,4 @@
-// OG 画像生成（1200×630、ja/en の2枚）。SVG を sharp で PNG にラスタライズ（ブラウザ非依存・決定論的）。
-// 実行: node scripts/gen-og.mjs  → public/og.png（ja）+ public/og.en.png（en）
-// フォントはシステム（Hiragino=日本語 / Helvetica=ラテン）。Mac で実行する前提。
-// 見た目は 2026-12 のホームページ（glound の配色・ライト）に合わせる。影・グラデーションは使わない。
+// Generate 1200×630 social cards for both languages.
 import sharp from "sharp";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -14,16 +11,16 @@ const H = 630;
 const JP_FONT = "Hiragino Sans, 'Hiragino Kaku Gothic ProN', sans-serif";
 const EN_FONT = "Helvetica Neue, Helvetica, Arial, sans-serif";
 
-// glound の色（landing/src/styles/global.css と同じ値）
-const PAPER = "#F7F3ED"; // ロゴの形（生成り）
-const BG = "#FFFFFF"; // 地（クリアB）
+// Keep glound colors aligned with global.css.
+const PAPER = "#F7F3ED"; // Off-white logo.
+const BG = "#FFFFFF"; // White background.
 const LINE = "#E3E3E1";
 const INK = "#1A1A1A";
 const INK_MUTED = "#4D4D4B";
 const ACCENT = "#325A4C";
 const HIGHLIGHT = "#CF7D4C";
 
-// 言語別の描画内容。headline は行ごとに持つ（librsvg は自動で折り返さないため）。
+// Split localized headings into explicit lines for librsvg.
 const LOCALES = {
   ja: {
     out: "og.png",
@@ -51,7 +48,7 @@ function renderSvg(cfg) {
   <rect width="${W}" height="${H}" fill="${BG}"/>
   <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" fill="none" stroke="${LINE}" stroke-width="1"/>
 
-  <!-- ブランドロックアップ（design/icon/mojiroku-lockup.svg と同じマークと文字。文字は輪郭なのでフォントに依らない） -->
+  <!-- Brand lockup from design/icon. -->
   <g transform="translate(90, 80)">
     <g transform="scale(0.4)">
       <rect width="120" height="120" rx="27" fill="${ACCENT}"/>
@@ -62,10 +59,10 @@ function renderSvg(cfg) {
     </g>
   </g>
 
-  <!-- 見出し -->
+  <!-- Heading -->
   ${headline}
 
-  <!-- サブ -->
+  <!-- Subtitle -->
   <text x="92" y="${cfg.sub.y}" font-family="${cfg.font}" font-size="${cfg.sub.size}" font-weight="400" fill="${INK_MUTED}">${cfg.sub.text}</text>
 
   <text x="${W - 90}" y="${H - 56}" text-anchor="end" font-family="${EN_FONT}" font-size="24" fill="${INK_MUTED}">mojiroku.com</text>

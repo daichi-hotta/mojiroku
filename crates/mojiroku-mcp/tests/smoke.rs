@@ -1,8 +1,6 @@
-//! 実バイナリを起動して stdio / streamable HTTP / 中継の各経路を通すスモークテスト。
+//! Launch the real server and exercise stdio and streamable HTTP.
 //!
-//! rmcp を上げたときに、MCP クライアント（Claude Desktop / Claude Code / claude.ai）から
-//! 見た振る舞い（initialize → tools/list → tools/call、HTTP の Bearer 検証と Host 検証）が
-//! 変わっていないことを確かめる。DB は一時ディレクトリに作るので実データには触れない。
+//! Catch client protocol regressions when upgrading rmcp.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,14 +19,14 @@ use tokio_tungstenite::tungstenite::{
 };
 
 const BIN: &str = env!("CARGO_BIN_EXE_mojiroku-mcp");
-/// `--http` の起動条件（32 文字以上）を満たす固定トークン。
+/// Meet the HTTP minimum token length of 32 characters.
 const TOKEN: &str = "smoke-test-token-0123456789abcdef";
-/// Claude Desktop / Claude Code が送ってくる版。サーバーはこれをそのまま返すべき。
+/// Simulate Claude Desktop and Claude Code.
 const PROTOCOL: &str = "2025-06-18";
 const REC_ID: &str = "rec-smoke";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// テスト終了時（panic 含む）に子プロセスを必ず止める。
+/// Stop child processes even on panic.
 struct ChildGuard(Child);
 
 impl Drop for ChildGuard {
@@ -62,7 +60,7 @@ fn fixture_db(dir: &Path) -> PathBuf {
             segment(0, "来期の予算を確認します", "S1"),
             segment(1, "MVP の範囲は据え置きです", "S2"),
             segment(2, "承知しました", "S2"),
-            // speakers に行の無い id。既定ラベルのまま出る。
+            // An ID absent from speakers keeps its default label.
             segment(3, "次回は来週です", "S9"),
         ],
     };
@@ -105,7 +103,7 @@ fn fixture_db(dir: &Path) -> PathBuf {
     path
 }
 
-/// 読み取りを別スレッドに逃がし、応答が来ないときにテストが固まらないようにする。
+/// Read on a separate thread so missing responses can time out.
 fn line_reader(r: impl Read + Send + 'static) -> Receiver<String> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -131,7 +129,7 @@ fn initialize_params() -> Value {
     })
 }
 
-/// tools/call の結果（JSON 文字列のテキストコンテンツ 1 個）を取り出す。
+/// Decode the JSON text from tools/call.
 fn tool_json(resp: &Value) -> Value {
     assert_ne!(resp["result"]["isError"], json!(true), "tool error: {resp}");
     let text = resp["result"]["content"][0]["text"]
@@ -140,7 +138,7 @@ fn tool_json(resp: &Value) -> Value {
     serde_json::from_str(text).expect("tool output is JSON")
 }
 
-/// initialize 済みのセッションで、5 ツールの一覧と呼び出し結果を確かめる。
+/// Exercise tools on an initialized session.
 fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     let list = call("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools array");
@@ -162,7 +160,7 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
         .unwrap();
     assert_eq!(search["inputSchema"]["required"], json!(["query"]));
 
-    // 空白区切りは OR 検索（片方がヒットしなくても結果は出る）。
+    // Whitespace separates OR terms so one match suffices.
     let hits = tool_json(&call(
         "tools/call",
         json!({ "name": "search_meetings", "arguments": { "query": "来期の予算 存在しない語" } }),
@@ -194,7 +192,7 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
         "{transcript}"
     );
 
-    // 済みの「会議室を予約」は出ない。limit で切っても total は全部の件数。
+    // Omit completed room bookings, even with a limit.
     let open = tool_json(&call(
         "tools/call",
         json!({ "name": "list_open_todos", "arguments": { "limit": 1 } }),
@@ -205,7 +203,7 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     assert_eq!(open["todos"][0]["recording_id"], REC_ID);
     assert_eq!(open["todos"][0]["title"], "予算会議");
 
-    // 存在しない id は JSON-RPC エラーとして返る（ツール結果の isError ではない）。
+    // Return a JSON-RPC error for missing IDs.
     let missing = call(
         "tools/call",
         json!({ "name": "get_meeting", "arguments": { "recording_id": "nope" } }),
@@ -214,7 +212,7 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     assert!(message.contains("not found"), "{missing}");
 }
 
-/// stdio で起動して initialize まで済ませ、子プロセスと 1 リクエストずつ送る関数を返す。
+/// Launch over stdio and initialize.
 fn stdio_session(db: &Path) -> (ChildGuard, impl FnMut(&str, Value) -> Value) {
     let mut child = ChildGuard(
         Command::new(BIN)
@@ -243,7 +241,7 @@ fn stdio_session(db: &Path) -> (ChildGuard, impl FnMut(&str, Value) -> Value) {
             let line = stdout
                 .recv_timeout(TIMEOUT)
                 .unwrap_or_else(|_| panic!("no response to {method}"));
-            // stdout は JSON-RPC 専用。ログが 1 行でも混ざればここで落ちる。
+            // Reserve stdout for JSON-RPC. A single log line breaks framing.
             let msg: Value = serde_json::from_str(&line)
                 .unwrap_or_else(|e| panic!("non JSON-RPC line on stdout ({e}): {line}"));
             if msg["id"] == json!(next_id) {
@@ -287,8 +285,7 @@ fn meeting_transcript(call: &mut impl FnMut(&str, Value) -> Value) -> String {
         .to_string()
 }
 
-/// 1 行の話者を訂正すると、MCP クライアントが読む文字起こしのその行だけが新しい話者の名前になる。
-/// 名前は表示名、無ければ保存ラベル。speakers に無い id は既定ラベル（Issue #291）。
+/// Speaker corrections must reach MCP clients.
 #[test]
 fn get_meeting_transcript_shows_corrected_speaker_names() {
     let dir = tempfile::tempdir().unwrap();
@@ -318,8 +315,7 @@ fn get_meeting_transcript_shows_corrected_speaker_names() {
     );
 }
 
-/// 題名が日付や回数だけ違う会議は 1 つのシリーズ。どの 1 件を渡しても、決まったことと残りの
-/// やることが会議ごとに返る（#38）。仲間のいない会議は total 0、無い id はエラー。
+/// Group meetings whose titles differ only by date or occurrence number.
 #[test]
 fn a_series_is_read_from_any_of_its_meetings() {
     let dir = tempfile::tempdir().unwrap();
@@ -409,7 +405,7 @@ fn a_series_is_read_from_any_of_its_meetings() {
     assert!(message.contains("not found"), "{missing}");
 }
 
-/// SSE 応答（`data: {...}` 行）か素の JSON 応答から、指定 id の JSON-RPC 応答を取り出す。
+/// Handle SSE data lines and plain JSON.
 fn rpc_body(body: &str, id: u64) -> Value {
     body.lines()
         .filter_map(|l| l.strip_prefix("data:"))
@@ -419,7 +415,7 @@ fn rpc_body(body: &str, id: u64) -> Value {
         .unwrap_or_else(|| panic!("no response for id {id}: {body}"))
 }
 
-/// `--http 0` で起動し、待ち受けログから実際の URL を拾う。stderr は最後まで読み続ける。
+/// Start with --http 0 and read the assigned port from logs.
 fn spawn_http(
     bin: &Path,
     db: &Path,
@@ -440,8 +436,8 @@ fn spawn_http(
             .spawn();
         match spawned {
             Ok(child) => break ChildGuard(child),
-            // 直前にコピーした実行ファイルは、並行するテストが fork した子にまだ書き込み用の
-            // 記述子を握られていることがあり、exec が ETXTBSY（Linux の 26）で失敗する。少し待てば消える。
+            // A concurrent fork may briefly retain a writable descriptor for a copied executable.
+            // Retry Linux ETXTBSY (26).
             Err(e) if e.raw_os_error() == Some(26) && attempts < 50 => {
                 attempts += 1;
                 std::thread::sleep(Duration::from_millis(100));
@@ -456,12 +452,12 @@ fn spawn_http(
             break line[i..].trim().to_string();
         }
     };
-    // 残りのログも読み続ける（パイプが詰まってサーバーが止まらないように）。
+    // Drain remaining logs so a full pipe cannot stall the server.
     std::thread::spawn(move || while stderr.recv().is_ok() {});
     (child, url)
 }
 
-/// 1 回の POST。戻り値は (status, Mcp-Session-Id, body)。
+/// Send one POST and return its status, session header and body.
 fn post(
     url: &str,
     host: &str,
@@ -491,7 +487,7 @@ fn post(
     }
 }
 
-/// initialize と initialized を通し、セッション ID を返す。
+/// Send initialize and initialized.
 fn open_session(url: &str, host: &str) -> String {
     let (status, session, body) = post(
         url,
@@ -517,7 +513,7 @@ fn http_checks_bearer_and_host_then_serves_tools() {
     let (_child, url) = spawn_http(Path::new(BIN), &db, tunnel_host, &[]);
 
     let init = request(1, "initialize", initialize_params());
-    // トークン不一致は rmcp に届く前に一律 401。
+    // Reject invalid tokens with 401 before rmcp.
     let (status, _, _) = post(
         &url,
         tunnel_host,
@@ -526,11 +522,11 @@ fn http_checks_bearer_and_host_then_serves_tools() {
         &init,
     );
     assert_eq!(status, 401);
-    // --allowed-host に無い Host は rmcp の DNS rebinding 対策で弾かれる。
+    // Reject hosts outside --allowed-host.
     let (status, _, _) = post(&url, "attacker.example.com", TOKEN, None, &init);
     assert_eq!(status, 403);
 
-    // Tunnel 経由と同じ Host で 1 セッションを通す。
+    // Run a session with the same Host as the tunnel.
     let session = open_session(&url, tunnel_host);
     let mut next_id = 1;
     exercise_tools(&mut |method, params| {
@@ -553,14 +549,13 @@ fn user_version(db: &Path) -> i64 {
         .unwrap()
 }
 
-/// アプリが新しいスキーマへ進んだ DB でも HTTP サーバーは落ちずに待ち受け、ツールが理由を返す。
-/// DB 側が読める版に戻れば、再起動なしで次の呼び出しから使える（Issue #198）。
+/// Keep HTTP available to explain newer database schemas.
 #[test]
 fn http_explains_a_newer_database_and_recovers() {
     check_newer_database(true);
 }
 
-/// 一度開けた後でアプリが DB を進めた場合も、同じ理由を返す（古いコードで新しいスキーマを読まない）。
+/// Report the same error after an upgrade on an open connection.
 #[test]
 fn http_explains_a_database_that_moved_on_while_running() {
     check_newer_database(false);
@@ -589,7 +584,7 @@ fn check_newer_database(newer_at_start: bool) {
     };
 
     if !newer_at_start {
-        // 開けて使えた後で、アプリが DB を進める。
+        // Simulate a database upgrade after a successful read.
         let recent = tool_json(&list(10));
         assert_eq!(recent[0]["recording_id"], REC_ID, "{recent}");
         set_user_version(&db, supported + 1);
@@ -609,8 +604,7 @@ fn check_newer_database(newer_at_start: bool) {
     assert_eq!(recent[0]["recording_id"], REC_ID, "{recent}");
 }
 
-/// 同じパスの実行ファイルが置き換わると（アプリ更新・再ビルド）、launchd が新しいビルドを
-/// 起動できるよう終了コード 75 で抜ける。
+/// Detect executable replacement during app updates or rebuilds.
 #[test]
 fn http_exits_when_its_executable_is_replaced() {
     let dir = tempfile::tempdir().unwrap();
@@ -624,14 +618,14 @@ fn http_exits_when_its_executable_is_replaced() {
         "localhost",
         &[("MOJIROKU_MCP_EXE_CHECK_SECS", "1")],
     );
-    // 置き換え前は動き続ける。
+    // Stay running until replacement.
     std::thread::sleep(Duration::from_millis(2_500));
     assert!(
         child.0.try_wait().unwrap().is_none(),
         "exited before the replacement"
     );
 
-    // アプリ更新と同じく、別ファイルを書いてから rename で差し替える。
+    // Write another file and rename it like an app update.
     let staged = dir.path().join("mojiroku-mcp.new");
     std::fs::copy(BIN, &staged).unwrap();
     std::fs::rename(&staged, &exe).unwrap();
@@ -650,7 +644,7 @@ fn http_exits_when_its_executable_is_replaced() {
     assert_eq!(status.code(), Some(75), "{status:?}");
 }
 
-/// 中継（workers/mcp-gateway）の代わり。Mac からの接続を 1 本受け、接続時のヘッダも返す。
+/// Stand in for workers/mcp-gateway.
 fn accept_mac(
     listener: &std::net::TcpListener,
 ) -> (WebSocket<std::net::TcpStream>, Vec<(String, String)>) {
@@ -697,7 +691,7 @@ fn relay_request(id: &str, headers: Value, body: &Value) -> Message {
     )
 }
 
-/// 次の応答を読む（ping は読み飛ばす）。
+/// Read the next response, skipping pings.
 fn relay_response(socket: &mut WebSocket<std::net::TcpStream>) -> Value {
     loop {
         if let Message::Text(text) = socket.read().expect("answer from the Mac") {
@@ -708,7 +702,7 @@ fn relay_response(socket: &mut WebSocket<std::net::TcpStream>) -> Value {
     }
 }
 
-/// 中継モードは待ち受けをせずに自分からつなぎ、1 要求に 1 つの JSON で答え、切られたらつなぎ直す。
+/// Relay mode connects outbound and responds per request.
 #[test]
 fn relay_dials_out_serves_tools_and_reconnects() {
     let dir = tempfile::tempdir().unwrap();
@@ -740,7 +734,7 @@ fn relay_dials_out_serves_tools_and_reconnects() {
     assert!(has("mojiroku-device", "test-mac"));
     assert!(has("mojiroku-relay-version", "1"));
 
-    // 要求でないものを受けても切れない。
+    // Ignore non-request messages without disconnecting.
     socket.send(Message::text("pong")).unwrap();
     socket.send(Message::text("not json")).unwrap();
 
@@ -751,7 +745,7 @@ fn relay_dials_out_serves_tools_and_reconnects() {
     assert_eq!(response["id"], "r1");
     assert_eq!(response["status"], 200, "{response}");
     assert_eq!(response["headers"]["content-type"], "application/json");
-    // セッションは作らない（中継の先で Mac が再起動しても、続きの呼び出しがそのまま通る）。
+    // Avoid session state across Mac restarts.
     assert!(
         response["headers"]["mcp-session-id"].is_null(),
         "{response}"
@@ -759,7 +753,7 @@ fn relay_dials_out_serves_tools_and_reconnects() {
     let body: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
     assert_eq!(body["result"]["protocolVersion"], PROTOCOL, "{body}");
 
-    // サーバー側から切る。Mac はつなぎ直し、initialize なしで続きに答える。
+    // Disconnect server-side and let the Mac reconnect.
     socket
         .close(Some(CloseFrame {
             code: CloseCode::Restart,
@@ -782,7 +776,7 @@ fn relay_dials_out_serves_tools_and_reconnects() {
         serde_json::from_str(response["body"].as_str().unwrap()).unwrap()
     });
 
-    // Claude が会議名や人名を ID として渡しても、ログには残らない。
+    // Handle meeting titles or people supplied as IDs.
     let unknown = request(
         99,
         "tools/call",
@@ -797,9 +791,9 @@ fn relay_dials_out_serves_tools_and_reconnects() {
         "{response}"
     );
 
-    // 会議の中身も秘密もログに出さない。
+    // Keep meeting data and secrets out of logs.
     drop(child);
-    // DB のパスは除く。一時フォルダの名前は乱数なので、たまたま「MVP」を含むことがある。
+    // Exclude the database path. Random temporary names can contain MVP.
     let log = log.join().unwrap().replace(db.to_str().unwrap(), "");
     assert!(log.contains("connected to the relay"), "{log}");
     for private in ["予算", "MVP", "田中", TOKEN] {
@@ -807,7 +801,7 @@ fn relay_dials_out_serves_tools_and_reconnects() {
     }
 }
 
-/// 設定の間違いは、つなぎに行く前に起動失敗として見せる。
+/// Report configuration errors before connecting.
 #[test]
 fn relay_refuses_a_bad_configuration() {
     let dir = tempfile::tempdir().unwrap();

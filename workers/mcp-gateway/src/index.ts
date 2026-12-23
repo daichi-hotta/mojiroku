@@ -1,17 +1,6 @@
-// mojiroku リモート MCP の OAuth 2.1 ゲートウェイ（ADR-0025）。
+// OAuth gateway for remote mojiroku MCP.
 //
-// - OAuth まわり（/authorize の検証・/token・/register(DCR)・/.well-known/*）は
-//   @cloudflare/workers-oauth-provider が処理する。トークン類は OAUTH_KV に
-//   ハッシュのみ保存される（ライブラリの設計）。
-// - アクセストークン検証済みの /mcp リクエストだけが apiHandler に届き、
-//   Cloudflare Tunnel の origin へ ORIGIN_TOKEN を付けてプロキシされる。
-// - RELAY_DEVICE_ID と RELAY_DEVICE_SECRET_SHA256 があるときは Tunnel の代わりに中継（device-relay.ts）を使う。Mac が 443 番で
-//   /relay/connect へつないだ WebSocket に要求を流す（ADR-0053 part 2、Issue #265 の試作）。
-// - /authorize の「ユーザー認証」は自分専用パスフレーズ（GATEWAY_PASSPHRASE）。
-//   議事録 DB は単一ユーザーのローカルデータなので、ID 基盤は持たない。
-// - クライアント登録とリダイレクト先は claude.ai のコールバックだけに絞る。DCR は誰でも
-//   叩けるので、絞らないと「攻撃者の URL へ認可コードを送るクライアント」を登録され、
-//   正規ドメインの同意画面でパスフレーズを入れた瞬間にトークンを持ち去られる。
+// Delegate OAuth validation and token handling to the provider.
 
 import { DurableObject } from 'cloudflare:workers';
 import { OAuthProvider, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
@@ -24,28 +13,25 @@ export { DeviceRelay } from './device-relay';
 interface Env extends RelayEnv {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
-  /** パスフレーズ試行回数の全体カウンタ（AuthorizeGuard、インスタンスは 1 つだけ） */
+  /** Global passphrase attempt counter. */
   AUTHORIZE_GUARD: DurableObjectNamespace<AuthorizeGuard>;
-  /** /authorize 同意画面のパスフレーズ（wrangler secret） */
+  /** Consent passphrase for /authorize. */
   GATEWAY_PASSPHRASE: string;
-  /** origin（mojiroku-mcp --http）の Bearer トークン（wrangler secret） */
+  /** Origin bearer token for mojiroku-mcp --http. */
   ORIGIN_TOKEN: string;
   /**
-   * origin ホスト名を Cloudflare Access で守るときのサービストークン（wrangler secret、任意）。
-   * 両方そろっているときだけ CF-Access-Client-Id/Secret ヘッダを付ける。
+   * Optional Cloudflare Access credentials.
    */
   CF_ACCESS_CLIENT_ID?: string;
   CF_ACCESS_CLIENT_SECRET?: string;
   /**
-   * Tunnel の origin の URL（wrangler secret、例: https://origin.example.com）。
-   * 運用の固有名なので repo には書かない。ここより先（Mac 側）は mojiroku-mcp 自身の Bearer 検証が守る。
+   * Tunnel origin URL.
    */
   ORIGIN_URL?: string;
 }
 
 /**
- * 認可コードの送り先として許すのは claude.ai カスタムコネクタのコールバックだけ。
- * 公式ドキュメントが claude.com への移行予定を明記しているので両方を許可する。
+ * Allow authorization callbacks only to claude.ai.
  */
 const ALLOWED_REDIRECT_URIS: ReadonlySet<string> = new Set([
   'https://claude.ai/api/mcp/auth_callback',
@@ -53,10 +39,7 @@ const ALLOWED_REDIRECT_URIS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * パスフレーズ試行の全体上限（全 IP 合算）。失敗後の 1 秒待ちはリクエストごとにしか効かず、
- * 並列に投げられると総当たりを止められないため、窓内の試行数を Durable Object で数える。
- * 上限に達すると窓が明けるまで正しいパスフレーズでも拒否する（自分も締め出されるが、
- * 承認は 30 日に 1 回程度なので許容する）。
+ * Limit passphrase attempts globally across IPs.
  */
 const MAX_ATTEMPTS_PER_WINDOW = 10;
 const ATTEMPT_WINDOW_MS = 60 * 60 * 1000;
@@ -67,11 +50,10 @@ interface GuardState {
 }
 
 /**
- * /authorize のパスフレーズ試行を数える Durable Object。インスタンスは idFromName('global') の 1 つ。
- * 試行は照合の前に数え（並列リクエストで上限をすり抜けさせない）、成功したら 0 に戻す。
+ * Durable Object counting /authorize attempts.
  */
 export class AuthorizeGuard extends DurableObject<Env> {
-  /** 窓内の試行が上限未満なら 1 回分を予約して true。上限なら false。 */
+  /** Reserve one attempt if the window allows it. */
   async tryAttempt(): Promise<boolean> {
     const now = Date.now();
     let state = await this.ctx.storage.get<GuardState>('state');
@@ -88,7 +70,7 @@ export class AuthorizeGuard extends DurableObject<Env> {
   }
 }
 
-/** タイミング攻撃でパスフレーズを先頭から確定されないよう、全バイトを必ず比較する。 */
+/** Compare passphrases without revealing prefix matches through timing. */
 function constantTimeEq(a: string, b: string): boolean {
   const ab = new TextEncoder().encode(a);
   const bb = new TextEncoder().encode(b);
@@ -99,9 +81,7 @@ function constantTimeEq(a: string, b: string): boolean {
 }
 
 /**
- * 同意画面の HTML 応答。スクリプトは無く、インライン style だけを許す。
- * frame-ancestors で他サイトへの埋め込み（クリックジャッキング）を拒否する。
- * form-action は付けない（承認後の claude.ai への 302 まで制限され、フローが壊れるため）。
+ * Serve a script-free consent page.
  */
 function html(body: string, status = 200): Response {
   return new Response(body, {
@@ -116,7 +96,7 @@ function html(body: string, status = 200): Response {
   });
 }
 
-/** 同意画面。フォームは同じ /authorize（クエリ付き）へ POST し、OAuth パラメータを引き継ぐ。 */
+/** Post consent back to /authorize with the original query. */
 function consentPage(clientName: string, redirectHost: string, action: string, error?: string): string {
   return `<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
@@ -146,7 +126,7 @@ function consentPage(clientName: string, redirectHost: string, action: string, e
 </form></body></html>`;
 }
 
-/** HTML 属性・テキストに埋め込む値のエスケープ（クライアント名は DCR で外部入力になる）。 */
+/** Escape values embedded in HTML text and attributes. */
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
@@ -164,17 +144,17 @@ const defaultHandler = {
       try {
         oauthReqInfo = await env.OAUTH_PROVIDER.parseAuthRequest(request);
       } catch {
-        // 未登録クライアント・未登録リダイレクト先など。詳細は返さない。
+        // Do not disclose registration or redirect validation details.
         return new Response('Invalid authorization request', { status: 400 });
       }
-      // 許可リスト導入前に登録されたクライアントも、ここで claude.ai 以外への送付を止める。
+      // Recheck redirects for clients registered before the allowlist.
       if (!ALLOWED_REDIRECT_URIS.has(oauthReqInfo.redirectUri)) {
         return new Response('Redirect URI not allowed', { status: 400 });
       }
       const client = await env.OAUTH_PROVIDER.lookupClient(oauthReqInfo.clientId);
       const clientName = escapeHtml(client?.clientName ?? oauthReqInfo.clientId);
       const redirectHost = escapeHtml(new URL(oauthReqInfo.redirectUri).host);
-      // フォームの POST 先に元のクエリをそのまま残す（OAuth パラメータの持ち回り）。
+      // Preserve the original query on form submission.
       const action = escapeHtml(url.pathname + url.search);
 
       if (request.method === 'GET') {
@@ -215,8 +195,7 @@ const apiHandler = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const deviceId = relayDeviceId(env);
     if (deviceId) return forwardToRelay(request, env, deviceId);
-    // ここに届く時点でアクセストークン検証は済んでいる。origin へは ORIGIN_TOKEN に
-    // 差し替えて転送する（クライアントのトークンを origin に見せない）。
+    // The OAuth provider already validated the access token.
     if (!env.ORIGIN_URL) {
       return new Response('Gateway is not configured: set the ORIGIN_URL secret', { status: 500 });
     }
@@ -229,7 +208,7 @@ const apiHandler = {
       headers.set('cf-access-client-id', env.CF_ACCESS_CLIENT_ID);
       headers.set('cf-access-client-secret', env.CF_ACCESS_CLIENT_SECRET);
     }
-    // 失敗時に JSON-RPC の id を返せるよう、POST の本文は先に読む（JSON-RPC の小さな JSON）。
+    // Keep the JSON-RPC ID for failure responses.
     const body = request.method === 'POST' ? await request.text() : undefined;
     let response: Response;
     try {
@@ -244,16 +223,16 @@ const apiHandler = {
     }
     const failure = classifyOriginResponse(response.status, response.headers);
     if (failure) {
-      // 置き換える応答の本文（Cloudflare のエラーページなど）は捨てる。
+      // Discard bodies of replaced error responses.
       await response.body?.cancel();
       return originFailure(failure, body, response.status);
     }
-    // Response をそのまま返すことで SSE ストリーミングと Mcp-Session-Id を素通しする。
+    // Return the response directly to preserve SSE streaming.
     return response;
   },
 };
 
-/** 中継につながっている Mac へ要求を渡し、答えを返す。本文は保存もログ出力もしない。 */
+/** Forward requests to the connected Mac and relay its reply. */
 async function forwardToRelay(request: Request, env: Env, deviceId: string): Promise<Response> {
   const url = new URL(request.url);
   const body = await request.text();
@@ -268,19 +247,19 @@ async function forwardToRelay(request: Request, env: Env, deviceId: string): Pro
       body,
     });
   } catch (e) {
-    // Durable Object の再起動・過負荷など。次の要求は新しい stub で届く。
+    // Handle Durable Object restarts and overload.
     return originFailure('relay_error', body, 0, e);
   }
   if (!result.ok) return originFailure(result.cause, body, 0);
   const { status, headers, body: answer } = result.response;
-  // Mac 側は大きすぎる答えを 413、読み出せなかった答えを 502 で知らせる（relay.rs）。
+  // The Mac reports oversized replies with 413 and unreadable responses separately.
   if (status === 413) return originFailure('too_large', body, status);
   if (status === 502) return originFailure('relay_error', body, status);
   const empty = status === 204 || status === 205 || status === 304;
   return new Response(empty ? null : answer, { status, headers: responseHeaders(headers) });
 }
 
-/** 原因をログ（Workers Logs）に 1 行で残し、MCP クライアント向けの応答にする。 */
+/** Log one line per cause without request contents. */
 function originFailure(failure: OriginFailure, body: string | undefined, status: number, error?: unknown): Response {
   console.warn(
     JSON.stringify({ event: 'origin_failure', cause: failure, status, error: error ? String(error) : undefined }),
@@ -290,17 +269,16 @@ function originFailure(failure: OriginFailure, body: string | undefined, status:
 
 export default new OAuthProvider({
   apiRoute: '/mcp',
-  // ライブラリの型は WorkerEntrypoint 前提の総称型だが、README 記載の通り
-  // 「fetch を持つオブジェクト」も受け付ける。
+  // Adapt the provider's WorkerEntrypoint type.
   apiHandler: apiHandler as any,
   defaultHandler: defaultHandler as any,
   authorizeEndpoint: '/authorize',
   tokenEndpoint: '/token',
   clientRegistrationEndpoint: '/register',
   scopesSupported: ['meetings.read'],
-  // OAuth 2.1: S256 のみ許可（plain PKCE を無効化）。
+  // Require S256 under OAuth 2.1.
   allowPlainPKCE: false,
-  // DCR は claude.ai のコールバックだけを送り先に持つクライアントに限る。
+  // Allow only claude.ai callbacks during dynamic registration.
   clientRegistrationCallback: ({ clientMetadata }) => {
     const uris = clientMetadata.redirect_uris;
     const ok =

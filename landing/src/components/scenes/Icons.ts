@@ -1,4 +1,4 @@
-// シーンの絵で使う小さなアイコン（線のみ）。set:html で差し込む。
+// Stroke icons inserted as HTML.
 export const ICON_SPEAKER =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>';
 export const ICON_MIC =
@@ -10,7 +10,7 @@ export const ICON_MORE =
 export const ICON_SHARE =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 14v6h14v-6"/></svg>';
 
-/** 声のメーター（決まった形の棒の列）。毎回同じ形になるよう乱数は使わない */
+/** Use fixed bar heights for deterministic output. */
 export function waveHeights(seed: number, n: number, amp: number): number[] {
   return Array.from({ length: n }, (_, i) => {
     const s = Math.abs(Math.sin(i * 0.55 + seed));

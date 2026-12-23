@@ -1,5 +1,5 @@
 // ── mojiroku landing copy (English) ──
-// Rewritten on 2026-12-19 to follow the Claude Design homepage draft (案5), like ja.ts.
+// Updated December 19, 2026 to match homepage draft 5 and ja.ts.
 // Same house rules as ja.ts: shipped features only; no absolute "never sent / no server"
 // claims (a sign-up cloud tier is planned); the supported OS appears only in the download
 // section; MCP is not featured. The "From the maker" text translates @daichi-hotta's own

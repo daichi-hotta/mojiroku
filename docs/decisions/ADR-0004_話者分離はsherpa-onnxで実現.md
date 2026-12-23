@@ -1,41 +1,29 @@
-# 0004. 話者分離は sherpa-onnx（pyannote seg-3.0 の ONNX 重みのみ）で実現
+# 0004. Use sherpa-onnx with pyannote segmentation-3.0 ONNX weights for diarization
 
-- ステータス: 採用
-- 日付: 2026-06-24
+- Status: Accepted
+- Date: 2026-06-24
 
 ## Context
 
-確定した製品決定は「**話者分離を本格対応する（誰が話したか）**」。素朴な実装は `pyannote.audio` だが、
-これは **PyTorch 一式**を要求し、Python サイドカー＋PyInstaller 凍結という最大リスクを生む
-（[ADR-0003](./ADR-0003_MLをRust単一ランタイムに集約.md)）。
-
-一方、話者分離を **torch なし**で回す道がある：**sherpa-onnx** は pyannote の
-segmentation-3.0 を ONNX 化したモデルに話者埋め込み＋クラスタリングを組み合わせ、
-**onnxruntime だけで（Python 不要・オフライン）**話者分離を行い、Rust API も提供する。
+The product must identify who spoke when. Full `pyannote.audio` brings in PyTorch and the
+Python packaging risk in [ADR-0003](./ADR-0003_MLをRust単一ランタイムに集約.md). sherpa-onnx combines pyannote segmentation converted to
+ONNX with speaker embeddings and clustering. It has a Rust API and runs offline with ONNX Runtime.
 
 ## Decision
 
-話者分離を **sherpa-onnx** で実装する。**pyannote segmentation-3.0 の ONNX 重みのみ**を採用する。
+Use **sherpa-onnx**. Only the segmentation-3.0 weights come from pyannote. Embeddings and
+clustering use a separate stack. This meets the speaker separation requirement without torch.
 
-> ⚠️ 重要な区別: これは **full `pyannote.audio` パイプラインではない**。pyannote の
-> segmentation モデル（重み）を使い、埋め込み/クラスタリングは別スタックで構成する。
-> 「pyannote 本格対応」という決定を、torch を捨てつつ実質的に満たす再解釈である。
+Offline diarization needs a known speaker count or a clustering threshold. Meetings have
+unknown counts, so tune the threshold on real devices. Finding a usable threshold for
+Japanese meetings matters more than a raw DER score.
 
-### 設計上の肝（実機チューニング項目）
-
-- 会議は**話者数が未知**。sherpa-onnx のオフライン diarization は「話者数既知」または
-  「**クラスタリングしきい値**」を要求する → しきい値ベースを採用する。
-- **このしきい値が日本語会議での実用可否を決める真の指標**（生 DER の数字より重要）。
-
-### フォールバック（案C）
-
-しきい値調整でも日本語品質が不足する場合に限り、torch pyannote(full pyannote.audio) を
-薄い Python サイドカーで Phase 2 のみ遅延起動する。diarization トレイトの実装差し替えで切替える。
+If tuning fails, option C swaps the diarization trait implementation and starts a minimal
+Python sidecar for full `pyannote.audio` on demand in Phase 2 only.
 
 ## Consequences
 
-- ✅ torch を排除しつつ pyannote の segmentation 品質（重み）を活かせる。Rust 単一ランタイムと両立。
-- ✅ Apple Silicon では CoreML で高速。
-- ⚠️ 埋め込み/クラスタリングが pyannote.audio と異なるため、品質は同一保証ではない → 早期スパイクで検証。
-- ⚠️ しきい値チューニングが品質の主たる調整点。
-- 将来、Rust ネイティブ diarization（speakrs 等、ort 2.0 安定後）への置換余地。
+Keep pyannote segmentation quality and a single Rust runtime with Core ML acceleration on
+Apple Silicon. Different embeddings and clustering can change results. Verify early and
+tune the threshold first. Native Rust diarization such as speakrs could replace this once
+ort 2.0 stabilizes.

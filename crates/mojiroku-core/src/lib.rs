@@ -1,9 +1,7 @@
-//! mojiroku-core — ML パイプライン（STT / 話者分離 / 要約）。
+//! mojiroku-core ML pipeline.
 //!
-//! 本クレートは UI / Tauri に依存しない。データモデル（`schemas`）と各エンジン
-//! （whisper.cpp STT / sherpa-onnx 話者分離 / llama.cpp 要約）を高レベル関数
-//! （`transcribe_file` / `transcribe_and_diarize_file` 等）に結線して提供する。
-//! 設計は `docs/engineering/spec.md` / `docs/decisions/` を参照。
+//! Keep UI and Tauri out of core. Connect schemas and engines through high-level file transcription
+//! and diarization functions. See docs/engineering/spec.md and docs/decisions/.
 
 pub mod error;
 pub mod schemas;
@@ -66,18 +64,15 @@ fn mic_language_switches(switches: &[LanguageSwitch], mic_offset_ms: i64) -> Vec
     mic
 }
 
-/// クロスクレート経路の実証用。
-/// frontend の `invoke('health')` → `#[tauri::command] health` → ここ、で土台の連結を確認する。
+/// Exercise the path from frontend invocation across crates.
 pub fn health() -> String {
     format!("mojiroku-core v{} ok", env!("CARGO_PKG_VERSION"))
 }
 
-/// 進捗ステージ通知: `(stage, done_bytes, total_bytes_opt)`。
-/// stage は "download" / "decode" / "transcribe"。
+/// Report stage, completed bytes and optional total.
 pub type StageProgressFn<'a> = dyn Fn(&str, u64, Option<u64>) + 'a;
 
-/// `models::ensure_*` が要求する `Fn(u64, Option<u64>)` 形へ `on_progress` を適合させる薄いラッパ。
-/// DL のバイト進捗を "download" ステージとして転送する（各高レベル関数で重複していたクロージャを集約）。
+/// Adapt progress to model downloads.
 fn download_progress<'a>(
     on_progress: Option<&'a StageProgressFn<'a>>,
 ) -> impl Fn(u64, Option<u64>) + 'a {
@@ -88,10 +83,7 @@ fn download_progress<'a>(
     }
 }
 
-/// `(stage, 0, None)` 形のステージ開始通知を送る薄いヘルパ（各高レベル関数で重複していた
-/// `if let Some(cb) = on_progress { cb("...", 0, None); }` を集約）。
-/// 話者分離のターンを書き出す（Issue #65 の調査用）。`MOJIROKU_DEBUG_TURNS=<path>` のときだけ、
-/// 発話の話者の付き方をデバッガなしで確かめられるよう JSON で保存する。失敗しても処理は続ける。
+/// Signal stage start with zero and no total.
 fn debug_dump_turns(turns: &[diarization::SpeakerTurn]) {
     let Some(path) = std::env::var_os("MOJIROKU_DEBUG_TURNS") else {
         return;
@@ -108,7 +100,7 @@ fn debug_dump_turns(turns: &[diarization::SpeakerTurn]) {
     }
 }
 
-/// 段階の境目。中断が求められていればここで止め（Issue #114）、そうでなければ段階を通知する。
+/// Check for cancellation at each stage boundary.
 fn report_stage(on_progress: Option<&StageProgressFn<'_>>, stage: &str) -> Result<()> {
     cancel::check()?;
     if let Some(cb) = on_progress {
@@ -117,8 +109,7 @@ fn report_stage(on_progress: Option<&StageProgressFn<'_>>, stage: &str) -> Resul
     Ok(())
 }
 
-/// VAD モデルを確保（best-effort・DL 進捗は流さない）→ whisper をロード → PCM を文字起こしする
-/// 共通処理。transcribe_file / transcribe_and_diarize_file で逐語重複していた STT サブブロックを集約。
+/// Try to obtain VAD without requiring a successful download.
 fn transcribe_pcm(
     model_path: &Path,
     models_dir: &Path,
@@ -126,7 +117,7 @@ fn transcribe_pcm(
     options: TranscriptionOptions<'_>,
     on_pct: Option<&dyn Fn(i32)>,
 ) -> Result<schemas::Transcript> {
-    // VAD モデル（無音ハルシネーション対策）。取得失敗時は VAD 無しで続行（best-effort）。
+    // Silero VAD reduces hallucinations on silence.
     let vad_path = models::ensure_model(
         models::DEFAULT_VAD_MODEL,
         &models::vad_model_url(models::DEFAULT_VAD_MODEL),
@@ -140,10 +131,7 @@ fn transcribe_pcm(
     engine.transcribe_with_decoding(pcm, options.language, options.decoding, on_pct)
 }
 
-/// 話者分離モデル（segmentation + embedding）を同順で確保する共通処理。
-/// transcribe_and_diarize_file / diarize_file で逐語重複していた 2 つの ensure を集約。
-/// **呼び出しは各関数の既存位置のまま**にすること（DL 進捗の発火順を変えないため。
-/// ensure と diarize を 1 関数に畳まないこと）。
+/// Get segmentation and embedding models for diarization.
 fn ensure_diar_models(
     models_dir: &Path,
     on_progress: Option<&models::ProgressFn<'_>>,
@@ -158,8 +146,7 @@ fn ensure_diar_models(
     Ok((seg, emb))
 }
 
-/// 高レベル: 音声ファイル → 文字起こし。
-/// モデル確保（必要なら DL）→ デコード(16k mono) → STT の 1 本道（Phase 1a）。
+/// Prepare models and transcribe an audio file.
 pub fn transcribe_file(
     audio_path: &Path,
     models_dir: &Path,
@@ -205,11 +192,9 @@ pub fn transcribe_file_with_options(
     transcribe_file_impl(audio_path, models_dir, options, on_progress, true)
 }
 
-/// `transcribe_file` の実体。`emit_pct` で whisper 0-100% の転送を制御する。
-/// `emit_pct=false` は会議 dual-track の **mic 側サブ STT** 用（[`transcribe_meeting_dual_track`]）。
-/// 会議は full() が複数回走り %が 0→100 を繰り返す（途中でリセット＝「残り約N分」が巻き戻って
-/// 壊れて見える）ため、%は**単一ファイル文字起こしだけ**に出す（会議/話者分離は経過時間で示す。
-/// ADR-0024 / advisor）。
+/// Control Whisper percentage reporting with emit_pct. Repeated inference in meetings resets
+/// percentage and ETA, so reserve percentages for single-file transcription and show elapsed time
+/// otherwise (ADR-0024).
 fn transcribe_file_impl(
     audio_path: &Path,
     models_dir: &Path,
@@ -217,7 +202,7 @@ fn transcribe_file_impl(
     on_progress: Option<&StageProgressFn<'_>>,
     emit_pct: bool,
 ) -> Result<schemas::Transcript> {
-    // 1) モデル確保
+    // 1. Ensure models are available.
     let dl_cb = download_progress(on_progress);
     let model_path = models::ensure_model(
         options.model.file,
@@ -226,12 +211,12 @@ fn transcribe_file_impl(
         Some(&dl_cb),
     )?;
 
-    // 2) デコード（16kHz mono f32）
+    // 2. Decode to mono 16 kHz f32.
     report_stage(on_progress, "decode")?;
     let pcm = audio::decode_to_pcm16k_mono(audio_path)?;
 
-    // 3) STT。whisper 0-100% を transcribe ステージの done/total(=Some(100)) として流す
-    //    （フロントはこの total 有無で ETA を出すか決める）。
+    // 3. Forward Whisper's percentage during transcription.
+    //    The frontend uses the presence of a total to decide whether to show an ETA.
     report_stage(on_progress, "transcribe")?;
     let pct_adapter;
     let on_pct: Option<&dyn Fn(i32)> = match (emit_pct, on_progress) {
@@ -244,15 +229,11 @@ fn transcribe_file_impl(
     transcribe_pcm(&model_path, models_dir, &pcm, options, on_pct)
 }
 
-/// 高レベル: 音声ファイル → 文字起こし＋話者分離（話者付き Transcript）。
-/// 1 プロセスで whisper(STT) → sherpa(diarization) を順に走らせ、結果をマージする。
-/// （ggml × onnxruntime の同居は安全。ADR-0009）。重い 2 段なので呼び出しは opt-in 想定。
+/// Transcribe and diarize an audio file.
 ///
-/// トポロジ（ADR-0009）: STT は VAD 経由（無音ハルシネーション対策、時刻は原時刻へ再マップ）、
-/// diarization は**同じ原音声 PCM**に対し別途実行。両者を時間重なりでマージする。
+/// Use VAD for transcription and original audio for diarization (ADR-0009).
 ///
-/// `language` は whisper への言語ヒント（None=自動判定）、`lang` は生成する話者ラベル等の
-/// コンテンツ言語。別物なので注意（例: 文字起こし auto ＋ ラベル ja があり得る）。
+/// Use language as a Whisper hint.
 pub fn transcribe_and_diarize_file(
     audio_path: &Path,
     models_dir: &Path,
@@ -290,7 +271,7 @@ pub fn transcribe_and_diarize_file_with_options(
 )> {
     let dl_cb = download_progress(on_progress);
 
-    // 1) whisper モデル確保 + 原音声を 16k mono へデコード（1 回だけ。STT/diar で共有）
+    // 1. Prepare Whisper and decode the source to 16 kHz.
     let model_path = models::ensure_model(
         options.model.file,
         &models::whisper_model_url(options.model.file),
@@ -300,36 +281,31 @@ pub fn transcribe_and_diarize_file_with_options(
     report_stage(on_progress, "decode")?;
     let pcm = audio::decode_to_pcm16k_mono(audio_path)?;
 
-    // 2) STT（VAD 経由）。話者分離込みの経路では %を出さない（後段 diarization/merge が続き、
-    //    %が transcribe だけ 0→100 して見えるのは誤解を招く。経過時間で示す・on_pct=None）。
+    // 2. Transcribe with VAD. Suppress percentage because diarization and merging follow.
+    //    Completing transcription alone would look like overall completion.
     report_stage(on_progress, "transcribe")?;
     let mut transcript = transcribe_pcm(&model_path, models_dir, &pcm, options, None)?;
 
-    // 3) diarization（同じ原音声 PCM。VAD を通さない）
+    // 3. Diarize the original PCM before VAD.
     report_stage(on_progress, "diarization")?;
     let (seg, emb) = ensure_diar_models(models_dir, Some(&dl_cb))?;
     let diarizer = diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang);
     use diarization::Diarizer;
     let diar = diarizer.diarize(&pcm, 16_000)?;
-    // sherpa-onnx は途中で止められないので、終わった直後に確かめる（Issue #114 レビュー）。
+    // Check cancellation as soon as sherpa-onnx finishes because it cannot stop midway.
     cancel::check()?;
 
     debug_dump_turns(&diar.turns);
 
-    // 4) マージ（話者 turn → Segment.speaker_id）
+    // 4. Map speaker turns onto segments.
     report_stage(on_progress, "merge")?;
     merge::assign_speakers(&mut transcript, &diar);
     Ok((transcript, diar.speakers, diar.embeddings))
 }
 
-/// 高レベル: 会議モードのデュアルトラック文字起こし。マイク（自分）とシステム音声（相手）の
-/// 2 ファイルを別々に STT し、ソースで合成する（ADR-0017）。
-/// - system: STT＋話者分離（複数の相手話者を分離）。
-/// - mic: STT のみ（単一話者＝あなた）。
+/// Transcribe a dual-track meeting.
 ///
-/// ソース帰属が構造上保証されるためクロックドリフトに免疫（近接する異トラック発話の並び順が
-/// わずかに乱れる cosmetic な影響のみ）。重い 2 STT＋1 diarization。空トラック（無音）は
-/// そのまま空 Transcript として合成される。
+/// Separate tracks preserve source attribution despite clock drift.
 ///
 /// `mic_offset_ms`: how much later the mic track started than the system track (Issue #65),
 /// as stored on the recording; 0 when unknown. Applied in [`merge::merge_tracks`].
@@ -374,7 +350,7 @@ pub fn transcribe_meeting_dual_track_with_options(
     Vec<schemas::Speaker>,
     Vec<diarization::SpeakerEmbedding>,
 )> {
-    // 相手（システム音声）: STT＋話者分離（声紋も取得）。
+    // Transcribe and diarize remote system audio, collecting voiceprints.
     let (system, system_speakers, system_embeddings) = transcribe_and_diarize_file_with_options(
         system_path,
         models_dir,
@@ -382,9 +358,8 @@ pub fn transcribe_meeting_dual_track_with_options(
         lang,
         on_progress,
     )?;
-    // 自分（マイク）: STT のみ。
-    // mic 側は %を抑止（会議は system STT/diarization/mic STT/merge と多段。mic の 0→100 だけ
-    //    出すと全体進捗と誤読される。会議は経過時間で示す・emit_pct=false）。
+    // Transcribe the mic only. Suppress percentage here too.
+    //    Use elapsed time to avoid suggesting this is overall progress.
     let mic_switches = mic_language_switches(options.language_switches, mic_offset_ms);
     let mic_options = TranscriptionOptions {
         language_switches: &mic_switches,
@@ -398,34 +373,30 @@ pub fn transcribe_meeting_dual_track_with_options(
         crosstalk::filter_mic_track(&mut mic, mic_path, system_path, mic_offset_ms)?;
         cancel::check()?;
     }
-    // ソース合成（マイク=self、システム=diarization 話者を保持、時系列マージ）。
-    // system 話者 id は merge_tracks で不変＝声紋（system_embeddings）の id とも整合する。
+    // Merge mic as self and system audio as diarized speakers.
     let (transcript, speakers) =
         merge::merge_tracks(mic, system, system_speakers, lang, mic_offset_ms);
     Ok((transcript, speakers, system_embeddings))
 }
 
-/// 高レベル: 音声ファイル → 話者分離（誰がいつ話したか）。
-/// モデル確保（pyannote seg-3.0 tar.bz2 展開 + TitaNet）→ デコード(16k mono) → diarization。
+/// Find speaker turns in an audio file.
 ///
-/// **トポロジ注意**（ADR-0009）: diarization は **原音声**（VAD で無音除去する前）に対して
-/// 走らせる。VAD→STT とは別ブランチで、結果はマージ段で時間重なり結合する。ここでは
-/// `decode_to_pcm16k_mono` の生 PCM をそのまま渡す（VAD を通さない）。
+/// Always diarize original audio to preserve timing (ADR-0009).
 pub fn diarize_file(
     audio_path: &Path,
     models_dir: &Path,
     lang: lang::Lang,
     on_progress: Option<&StageProgressFn<'_>>,
 ) -> Result<diarization::DiarizationResult> {
-    // 1) モデル確保（segmentation は tar.bz2 展開、embedding は単体 onnx）
+    // 1. Fetch models and extract the segmentation archive.
     let dl_cb = download_progress(on_progress);
     let (seg, emb) = ensure_diar_models(models_dir, Some(&dl_cb))?;
 
-    // 2) 原音声を 16k mono へデコード（VAD は通さない）
+    // 2. Decode original audio to mono 16 kHz without VAD.
     report_stage(on_progress, "decode")?;
     let pcm = audio::decode_to_pcm16k_mono(audio_path)?;
 
-    // 3) 話者分離
+    // 3. Run diarization.
     report_stage(on_progress, "diarization")?;
     let diarizer = diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang);
     use diarization::Diarizer;
@@ -435,9 +406,7 @@ pub fn diarize_file(
     Ok(diar)
 }
 
-// 注: ローカル要約（llama.cpp）のオーケストレーションは、whisper.cpp との ggml シンボル衝突のため
-// このクレート（whisper を含む）には置けない。別バイナリ（sidecar）/別手段で行う。詳細は新 ADR。
-// BYOK 要約は `summarize::{OpenAiSummarizer, AnthropicSummarizer}` が ggml 非依存でそのまま使える。
+// Tauri coordinates local llama.cpp summaries through a separate sidecar.
 
 #[cfg(test)]
 mod tests {

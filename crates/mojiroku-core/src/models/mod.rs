@@ -1,5 +1,4 @@
-//! モデル管理: 初回 DL / キャッシュ（`docs/engineering/spec.md` §10）。
-//! HF `ggerganov/whisper.cpp` の ggml モデルを取得する。
+//! First-use downloads and cache (spec §10), including ggml models from ggerganov/whisper.cpp.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -14,7 +13,7 @@ pub use storage::{
     delete_stored_model, list_stored_models, models_in_use, ModelKind, ModelUse, StoredModel,
 };
 
-/// 既定の文字起こしモデル（large-v3-turbo q5_0, 約 547MiB）。
+/// Default transcription model (large-v3-turbo q5_0, ~547 MiB).
 pub const DEFAULT_WHISPER_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
 pub const FULL_WHISPER_MODEL: &str = "ggml-large-v3-q5_0.bin";
@@ -68,123 +67,107 @@ pub fn live_transcription_models_ready(models_dir: &Path) -> bool {
             .unwrap_or(false)
 }
 
-/// 既定の要約モデル。
+/// Default summary model.
 ///
-/// **「既定」の意味は 2 つ。**小の段が配るモデルであり、かつどの段にも配るものが
-/// 無いときの落とし先（[`model_for_tier`]）。中・大の段は 2026-08-30 に
-/// Qwen3.5-9B へ移った（ADR-0030）。小の段は 2026-09-23 に Qwen2.5-7B から
-/// Qwen3.5-4B へ移った（ADR-0044）。
+/// Both the small-tier default and the fallback for model_for_tier. Medium and large moved to
+/// Qwen3.5-9B on 2026-08-30 (ADR-0030). Small moved from Qwen2.5-7B to Qwen3.5-4B on 2026-09-23
+/// (ADR-0044).
 pub const DEFAULT_SUMMARY_MODEL: &str = "Qwen3.5-4B-Q4_K_M.gguf";
 
-/// 2026-09-23 まで小の段の既定だったモデル。手元にある人はそのまま使い続け、
-/// 設定から明示的に選ぶこともできる（ADR-0044）。
+/// Former small-tier default. Keep cached copies and allow manual selection (ADR-0044).
 pub const QWEN25_7B_SUMMARY_MODEL: &str = "Qwen2.5-7B-Instruct-Q4_K_M.gguf";
 
-/// VAD モデル（Silero, ggml）。whisper の無音ハルシネーション対策（spec の VAD 段）。
+/// Silero VAD (ggml) suppresses Whisper hallucinations on silence.
 pub const DEFAULT_VAD_MODEL: &str = "ggml-silero-v5.1.2.bin";
 pub const VAD_MODEL_BYTES: u64 = 885_098;
 
-/// 話者分離 segmentation（pyannote segmentation-3.0, ONNX, 約 6MB, MIT）。展開後のローカル名。
-/// ADR-0009 は reverb-diarization-v1 を採っていたが、ライセンス（Rev Model Non-Production）が
-/// 非商用・非本番限定と判明したため 2026-08-21 に差し替えた（ADR-0028）。
-/// ADR-0009 の「被覆」指標は過剰検出を報奨していた（reverb は無音も発話と塗る）。
-/// Silero VAD 参照で recall/precision に分けると reverb 98.1%/63.8% に対し本モデルは
-/// 94.7%/92.8%（会議A 実測）。取りこぼしは 3.4pt 差で precision は大幅に上（ADR-0028）。
+/// Extracted pyannote segmentation-3.0 ONNX file (~6 MB, MIT). Replaced reverb-diarization-v1 on
+/// 2026-08-21 due to its non-production license (ADR-0028). ADR-0009 coverage rewarded false
+/// positives on silence. Against Silero on meeting A, recall/precision went from 98.1%/63.8% to
+/// 94.7%/92.8%.
 pub const DEFAULT_DIAR_SEG_MODEL: &str = "sherpa-pyannote-segmentation-3-0.onnx";
-/// 話者分離 embedding（NeMo TitaNet-large, ONNX, 101MB）。日本語話者を分離（ADR-0009）。
+/// NeMo TitaNet-large ONNX embedding (101 MB) for Japanese speakers (ADR-0009).
 pub const DEFAULT_DIAR_EMB_MODEL: &str = "nemo_titanet_large.onnx";
 
-// DL 元はコミット SHA でリビジョン固定する（`resolve/main` だと上流のファイル差し替えで
-// 下の期待 SHA-256 と食い違い、DL が恒久的に失敗するため）。モデルを更新するときは
-// リビジョンと expected_sha256 の両方を揃えて更新すること。
+// Pin downloads to commits. An upstream replacement on main breaks checksums permanently. Update
+// revisions together with expected_sha256.
 const WHISPER_BASE: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
 const SUMMARY_BASE: &str =
     "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/8911e8a47f92bac19d6f5c64a2e2095bd2f7d031/";
 const VAD_BASE: &str =
     "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/";
-/// k2-fsa の話者分離モデル release（segmentation は tar.bz2、embedding は単体 onnx）。
+/// k2-fsa release with tar.bz2 segmentation and standalone ONNX embeddings.
 const DIAR_SEG_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
 const DIAR_EMB_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_large.onnx";
 
-/// 話者分離 embedding（TitaNet）の DL URL（単体 onnx、`ensure_model` で取得可）。
+/// Standalone TitaNet ONNX URL for ensure_model.
 pub fn diar_emb_url() -> &'static str {
     DIAR_EMB_URL
 }
 
-// ───────────────────────── 要約モデルの段（Issue #30） ─────────────────────────
+// Summary model tiers (Issue #30)
 
-/// 要約モデルの段。端末の搭載メモリで決まる。
+/// Summary model tier based on installed RAM.
 ///
-/// 要約 sidecar はモデル全体をメモリに載せる。16GB 機ではメモリ枯渇でクラッシュした
-/// 前例があり、重い ML ジョブをアプリ全体 1 本に直列化したのはその対策（ADR-0021）。
-/// 段はその手前で「そもそも載せるものを小さくする」ための仕組み。
+/// The sidecar loads the entire model. Tiers limit its size alongside job serialization after
+/// out-of-memory crashes on 16 GB machines (ADR-0021).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "lowercase")]
 pub enum SummaryTier {
-    /// 目安 8GB。2026-09-23 から Qwen3.5-4B が受け持つ（ADR-0044）。
+    /// About 8 GB. Qwen3.5-4B since 2026-09-23 (ADR-0044).
     Small,
-    /// 目安 16GB。
+    /// About 16 GB.
     Medium,
-    /// 目安 32GB 以上。
+    /// About 32 GB and above.
     Large,
 }
 
-/// 要約モデル 1 件。DL 元・検証値・段をここに集約する。
+/// Summary model source, checksum and tier.
 ///
-/// **1 モデル 1 行にまとめている理由。** 以前は既定モデル名・base URL・期待ハッシュが
-/// 別々の定数に散っていた。段ごとに違うモデルを持つと、その 3 つがモデル数だけ増えて
-/// 対応が崩れる（URL は新しいのにハッシュは古い、など）。崩れても**ビルドは通る**ので、
-/// 気づくのは利用者の DL が checksum_mismatch で落ちたときになる。
+/// Keep one record per model. Separate filename, source and hash constants can drift silently until
+/// a user's download fails with checksum_mismatch.
 pub struct SummaryModel {
-    /// ローカルのファイル名（`models_dir` 直下）。
+    /// Local filename under models_dir.
     pub file: &'static str,
-    /// HF の DL 元。**リビジョン固定**（`resolve/main` にしない。上流の差し替えで
-    /// 下の `sha256` と食い違い、DL が恒久的に失敗するため）。
+    /// Pinned Hugging Face URL. Changes on main would break checksum verification.
     base_url: &'static str,
-    /// 期待 SHA-256。取得手順は HF の paths-info API（LFS の `oid`）。
+    /// Expected SHA-256 from the LFS oid in Hugging Face paths-info.
     sha256: &'static str,
-    /// ファイルサイズ（バイト）。設定 UI で「落とし直しに何 GB か」を見せるために持つ。
+    /// Bytes to download again, displayed in Settings.
     pub size_bytes: u64,
-    /// この段の候補であること。
+    /// Candidate tier.
     pub tier: SummaryTier,
-    /// ライセンス。**利用者の商用利用を妨げないもの**だけを採用する（NOTICE と対応）。
+    /// Only licenses allowing commercial use (see NOTICE).
     pub license: &'static str,
-    /// 思考トレースを吐くモデルか（Qwen3 系など）。`true` なら sidecar に `--no-think` を渡す。
+    /// Pass --no-think for models that emit reasoning traces, such as Qwen3.
     ///
-    /// **モデルの属性として持つ理由。** このフラグはプロンプトに `<think></think>` を足すので、
-    /// 思考しないモデルに渡すと**出力が変わる**（Qwen2.5 で実測: 文言が変化した）。
-    /// 「常に渡す」も「渡さない」も正しくない。渡すかどうかはモデルが決める。
+    /// This flag adds empty thinking tags to the prompt, changing wording even on non-reasoning
+    /// models such as Qwen2.5. Decide per model.
     ///
-    /// ⚠️ 渡し忘れると壊れ方が派手。アプリと同じ引数で Qwen3.5-9B を叩くと、
-    /// **英語の `<think>` ブロックがそのまま stdout に出る**（2026-08-30 実測）。
-    /// 利用者には議事録の代わりに思考トレースが見える。
+    /// Without it, Qwen3.5-9B sent English reasoning to stdout in place of minutes (2026-08-30).
     pub thinking: bool,
-    /// 実際に配るか。**`false` の間は決して選ばれない。**
+    /// Eligible for distribution. Never select unapproved models.
     ///
-    /// 実会議での品質ゲートを取り直すまで、候補は候補のまま置く。
-    /// 採用済みは設定から明示的に選べる。
+    /// Keep candidates inactive until real-meeting validation. Approved models appear in Settings.
     pub adopted: bool,
-    /// その段の自動選択で選ばれるか（段ごとに 1 件まで）。
+    /// Automatic selection, at most one model per tier.
     ///
-    /// `adopted` と分けたのは、自動では選ばないが設定からは選べるモデルを持つため
-    /// （小の段の 7B。ADR-0044）。配るものが無い段は [`DEFAULT_SUMMARY_MODEL`] へ落ちる。
+    /// Separate from adopted to allow manual-only choices such as 7B (ADR-0044). Fall back to
+    /// DEFAULT_SUMMARY_MODEL when needed.
     pub tier_default: bool,
 }
 
-/// 要約モデルのカタログ。
+/// Summary model catalog.
 ///
-/// 候補の質と速度は 11 モデル × 4 タスクの横断評価で測った（Issue #4 のコメント）。
-/// **段の境界（何 GB で何を選ぶか）は未測定**で、下の定数は Issue #30 のたたき台のまま。
-/// 測るべきは「載るか」ではなく「whisper・話者分離と同居して快適か」。
+/// Issue #4 compares quality and speed across 11 models and four tasks. Memory thresholds remain
+/// provisional (Issue #30). Measure responsiveness alongside Whisper and diarization.
 pub const SUMMARY_MODELS: &[SummaryModel] = &[
-    // 既定であり、小の段の担当（2026-09-23 から。ADR-0044）。ピーク RSS 3.75GB は 7B より
-    // 2.5GB 軽く、実会議 28 生成で 7B の約 1.8 倍速い。議事録は会議の長さに追従する
-    // （28,000 字の会議で 7B 410 字に対し 1,100 字）。8/30 に見送った理由のうち簡体字は
-    // sidecar 側で出力を止めた（ADR-0043）。見出しの欠落は 7B でも同じ頻度で起きる。
-    // ⚠️ 思考モデルなので `--no-think` が要る（thinking: true）。
+    // Small-tier default since 2026-09-23 (ADR-0044). Peak RSS 3.75 GB, 2.5 GB below 7B and ~1.8x
+    // faster over 28 runs. Minutes scaled to 1,100 vs 410 characters on 28k input. ADR-0043 blocks
+    // simplified Chinese. Missing headings were as frequent on 7B. Requires --no-think.
     SummaryModel {
         file: "Qwen3.5-4B-Q4_K_M.gguf",
         base_url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/",
@@ -196,9 +179,8 @@ pub const SUMMARY_MODELS: &[SummaryModel] = &[
         adopted: true,
         tier_default: true,
     },
-    // 2026-09-23 まで小の段の既定。**自動では選ばない**が、手元にある人はそのまま使い続け
-    // （キャッシュ優先）、設定から明示的に選ぶこともできる（ADR-0044）。
-    // ピーク RSS は 6.26GB で、中の段の 9B（6.53GB）とほとんど変わらない。
+    // Former small default until 2026-09-23. Available from cache or Settings only (ADR-0044). Peak
+    // RSS 6.26 GB approaches 9B at 6.53 GB.
     SummaryModel {
         file: QWEN25_7B_SUMMARY_MODEL,
         base_url: SUMMARY_BASE,
@@ -210,12 +192,10 @@ pub const SUMMARY_MODELS: &[SummaryModel] = &[
         adopted: true,
         tier_default: false,
     },
-    // 中・大の段。**2026-08-30 に実会議で品質ゲートを取り直して採用した**（ADR-0030）。
-    // 決め手は機械採点ではなく議事録の中身。現行は入力の長さに追従せず、27,947 字の会議でも
-    // 410 字・8 行しか出さない。本モデルは同じ会議で 1,351 字・23 行を出す。
-    // ピーク RSS は現行 +0.27GB（6.53 / 6.26）で、ファイルが 1.0GB 大きいわりに実行時は変わらない。
-    // ⚠️ 思考モデルなので `--no-think` が要る（thinking: true）。渡さないと英語の
-    //    `<think>` ブロックがそのまま出力に出る。
+    // Medium and large since real-meeting validation on 2026-08-30 (ADR-0030). For 27,947
+    // characters, minutes grew from 410 characters in 8 lines to 1,351 in 23. Peak RSS rose just
+    // 0.27 GB despite a 1 GB larger file. Requires --no-think
+    //    to suppress English reasoning in output.
     SummaryModel {
         file: "Qwen3.5-9B-Q4_K_M.gguf",
         base_url: "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/",
@@ -227,27 +207,24 @@ pub const SUMMARY_MODELS: &[SummaryModel] = &[
         adopted: true,
         tier_default: true,
     },
-    // 大の段（12B 以上）は候補が無い。横断評価で 0/14 だったのは gemma-3-12b だけで、
-    // ライセンスに使用制限がつく。Apache-2.0 の 12B 級は 2026-08-25 時点で見つからなかった。
+    // No 12B+ candidate. Only gemma-3-12b scored 0/14 but carries usage restrictions. No Apache-2.0
+    // alternative found as of 2026-08-25.
 ];
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
-/// 中の段の下限（**仮**。Issue #30 のたたき台で、実測で決め直す）。
+/// Provisional medium threshold pending measurement (Issue #30).
 pub const TIER_MEDIUM_MIN_BYTES: u64 = 16 * GIB;
-/// 大の段の下限（**仮**。同上）。
+/// Provisional large threshold.
 pub const TIER_LARGE_MIN_BYTES: u64 = 32 * GIB;
 
-// 境界の**値**は仮で、実測で動かす前提。順序だけは値が動いても成り立たなければならない
-// （逆転すると `tier_for_memory` の match が上から評価される都合で Medium に到達しない）。
-// 定数同士なのでコンパイル時に見る。
+// Check order at compile time. Reversed thresholds make Medium unreachable in tier_for_memory.
 const _: () = assert!(TIER_MEDIUM_MIN_BYTES < TIER_LARGE_MIN_BYTES);
 
-/// 搭載メモリから段を決める。
+/// Choose a tier by installed memory.
 ///
-/// **分からないときは小さい方に倒す**（macOS 以外や取得失敗）。外した場合の損害が
-/// 非対称だから — 大きすぎるモデルはメモリ枯渇でクラッシュしうる（ADR-0021）のに対し、
-/// 小さすぎるモデルは要約の質が落ちるだけで、設定から上げ直せる。
+/// Default to small on detection failure or outside macOS. Oversizing risks crashes (ADR-0021).
+/// Users can raise a conservative choice in Settings.
 pub fn tier_for_memory(total_memory_bytes: Option<u64>) -> SummaryTier {
     match total_memory_bytes {
         Some(b) if b >= TIER_LARGE_MIN_BYTES => SummaryTier::Large,
@@ -256,21 +233,20 @@ pub fn tier_for_memory(total_memory_bytes: Option<u64>) -> SummaryTier {
     }
 }
 
-/// ファイル名からカタログ項目を引く。載っていなければ `None`。
+/// Find a catalog entry by filename, or None.
 pub fn summary_model(file: &str) -> Option<&'static SummaryModel> {
     SUMMARY_MODELS.iter().find(|m| m.file == file)
 }
 
-/// このモデルに `--no-think` を渡すべきか。
+/// Whether to pass --no-think.
 ///
-/// **カタログに無いファイルは `false`**（＝従来どおり渡さない）。手で置いたモデルに
-/// 対して勝手にプロンプトを書き換えないため。壊れ方は「思考が出る」で、
-/// 出力が黙って変わるより気づきやすい。
+/// Leave unknown models' prompts untouched. Visible reasoning is easier to detect than silent
+/// output changes.
 pub fn needs_no_think(file: &str) -> bool {
     summary_model(file).is_some_and(|m| m.thinking)
 }
 
-/// 既定モデルのカタログ項目。`SUMMARY_MODELS` に必ず 1 件ある（テストで保証）。
+/// Default catalog entry. Tests guarantee exactly one.
 fn default_summary_model() -> &'static SummaryModel {
     SUMMARY_MODELS
         .iter()
@@ -278,15 +254,12 @@ fn default_summary_model() -> &'static SummaryModel {
         .expect("DEFAULT_SUMMARY_MODEL は SUMMARY_MODELS に載せる")
 }
 
-/// 段に対して配るモデル。
+/// Model shipped for a tier.
 ///
-/// **その段以下で、自動選択用（`tier_default`）のうち一番上のものを選ぶ。**「ちょうどその段」だけを探すと、
-/// 上の段に候補が無いときに既定へ落ちてしまい、**余裕のある端末ほど貧しいモデルを掴む**
-/// という逆転が起きる（32GB 機が 16GB 機より悪いものを引く）。段は「これ以上は載せない」
-/// という上限であって、ちょうど一致させる対象ではない。
+/// Pick the highest tier_default at or below the memory limit. Exact matching would penalize larger
+/// machines when their own tier has no model.
 ///
-/// どの段にも配るものが無ければ [`DEFAULT_SUMMARY_MODEL`] へ落ちる。品質ゲートを
-/// 取り直していないモデルを、段が決まったというだけで配らないため。
+/// Fall back to DEFAULT_SUMMARY_MODEL to avoid deploying unvalidated candidates.
 pub fn model_for_tier(tier: SummaryTier) -> &'static SummaryModel {
     SUMMARY_MODELS
         .iter()
@@ -295,11 +268,10 @@ pub fn model_for_tier(tier: SummaryTier) -> &'static SummaryModel {
         .unwrap_or_else(|| default_summary_model())
 }
 
-/// 端末に合わせて要約モデルを選ぶ。**手元にあるものを優先する。**
+/// Choose a summary model, preferring cached files.
 ///
-/// 段の判定より先にキャッシュを見るのは、`models_dir` に既にあるモデルを黙って
-/// 別のものに置き換えないため（Issue #30 の終了条件）。数 GB の再ダウンロードは、
-/// 利用者にとって「勝手に始まった」以外の何物でもない。乗り換えは設定から明示的に行う。
+/// Check cache first to avoid silently replacing existing models or downloading gigabytes (Issue
+/// #30). Switch explicitly in Settings.
 pub fn select_summary_model(
     total_memory_bytes: Option<u64>,
     models_dir: &Path,
@@ -308,8 +280,8 @@ pub fn select_summary_model(
     if cached(&models_dir.join(want.file)) {
         return want;
     }
-    // 段の候補は無いが、別の登録モデルが手元にある場合。**それを使う。**
-    // 複数あるなら小さい方（決定的に選ぶ、かつ載せて安全な方）。
+    // If the tier choice is absent, prefer the smallest cached catalog entry for safety and
+    // determinism.
     SUMMARY_MODELS
         .iter()
         .filter(|m| cached(&models_dir.join(m.file)))
@@ -339,10 +311,10 @@ pub fn select_summary_model_with(
     select_summary_model(total_memory_bytes, models_dir)
 }
 
-/// 手元にある要約モデルだけから選ぶ。**ダウンロードしない経路用**（Issue #4 のタイトル自動生成）。
+/// Offline-only selection for automatic titles (Issue #4).
 ///
-/// 要約で選ばれるはずのモデル（[`select_summary_model_with`]）が手元にあればそれ。設定で別の
-/// モデルを選んだがまだ落としていない場合は、手元にある登録モデル。何も無ければ `None`。
+/// Prefer the usual summary selection if present, then another cached catalog model, otherwise
+/// None.
 pub fn cached_summary_model(
     requested: Option<&str>,
     total_memory_bytes: Option<u64>,
@@ -356,13 +328,12 @@ pub fn cached_summary_model(
     cached(&models_dir.join(fallback.file)).then_some(fallback)
 }
 
-/// 文字起こしモデルの DL URL。
+/// Transcription download URL.
 pub fn whisper_model_url(file: &str) -> String {
     format!("{WHISPER_BASE}{file}")
 }
 
-/// 要約モデルの DL URL。カタログ（[`SUMMARY_MODELS`]）に載っていればその固定リビジョンを、
-/// 載っていなければ既定モデルの repo を基準に組み立てる（従来どおり）。
+/// Use the catalog's pinned revision or the default repository for unknown files.
 pub fn summary_model_url(file: &str) -> String {
     match SUMMARY_MODELS.iter().find(|m| m.file == file) {
         Some(m) => format!("{}{}", m.base_url, m.file),
@@ -370,15 +341,14 @@ pub fn summary_model_url(file: &str) -> String {
     }
 }
 
-/// VAD モデルの DL URL（whisper-vad リポジトリ）。
+/// VAD download URL (whisper-vad).
 pub fn vad_model_url(file: &str) -> String {
     format!("{VAD_BASE}{file}")
 }
 
-/// 既定モデルの期待 SHA-256（DL 完了時に検証。既存キャッシュの再検証はしない —
-/// 4.4GB の再ハッシュは起動を遅くしすぎる。脅威モデルは截断/改竄された DL の検出）。
-/// 出所: HF は LFS メタデータ（paths-info API）、GitHub アセットは実 DL の実測値。
-/// いずれも 2026-07-05 取得・ローカル既存ファイルとの突き合わせ済み。
+/// Verify default SHA-256 on download to catch truncation or tampering. Rehashing 4.4 GB at startup
+/// is too slow. Checked HF LFS paths-info and downloaded GitHub assets against local files on
+/// 2026-07-05.
 fn expected_sha256(model_file: &str) -> Option<&'static str> {
     if let Some(model) = WHISPER_MODELS.iter().find(|model| model.file == model_file) {
         return Some(model.sha256);
@@ -390,7 +360,7 @@ fn expected_sha256(model_file: &str) -> Option<&'static str> {
         DEFAULT_DIAR_EMB_MODEL => {
             Some("d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77")
         }
-        // 要約モデルはカタログが持つ（段ごとに増えるため、ここに散らさない）。
+        // Keep summary hashes in the catalog.
         f => SUMMARY_MODELS
             .iter()
             .find(|m| m.file == f)
@@ -398,11 +368,11 @@ fn expected_sha256(model_file: &str) -> Option<&'static str> {
     }
 }
 
-/// 話者分離 segmentation アーカイブ（tar.bz2）自体の期待 SHA-256（展開前に検証）。
+/// Verify the segmentation tar.bz2 hash before extraction.
 const DIAR_SEG_ARCHIVE_SHA256: &str =
     "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488";
 
-/// 進捗コールバック: `(downloaded_bytes, total_bytes_opt)`。
+/// Progress callback (downloaded bytes, optional total).
 pub type ProgressFn<'a> = dyn Fn(u64, Option<u64>) + 'a;
 
 /// Translation uses its own cache name and does not change summary-model selection.
@@ -719,21 +689,16 @@ pub fn ensure_live_transcription_models(
     Ok(())
 }
 
-/// キャッシュ判定: `dest` が存在し空でなければ true（DL 済みとみなす）。
+/// Treat an existing nonempty destination as cached.
 fn cached(dest: &Path) -> bool {
     dest.exists() && fs::metadata(dest).map(|m| m.len() > 0).unwrap_or(false)
 }
 
-/// `url` をストリーミングで `tmp` に書き出す。request 失敗は user-facing の安定キー
-/// `CoreError::Model("error.model.download: {req_err_label}: {e}")`（オフライン初回起動で普通に
-/// 起きるため。表示文言はフロントの i18n 辞書が持つ）、IO は `CoreError::Io`。
-/// 呼び出し側は tmp の rename/展開を担う（本関数は返る前に file を close する）。
-/// ensure_model / ensure_diar_seg_model で逐語重複していた DL ループを集約。
-/// ダウンロード失敗のエラーキーを選ぶ。
+/// Map download failures to stable frontend keys. Shared downloads stream to a temporary file for
+/// the caller to rename or extract. I/O errors remain CoreError::Io.
 ///
-/// 証明書の検証失敗を「ネットワーク接続を確認してください」と出すと、利用者は回線を疑う。
-/// 実際には TLS を検査する中間装置（社内・学内プロキシ / VPN / セキュリティソフト）が原因で、
-/// 回線は正常なことが多い。**原因の方向を指す文言に振り分ける**（Issue #31 の報告がこれ）。
+/// Distinguish certificate failures from connectivity issues. TLS inspection by proxies, VPNs or
+/// security tools can fail even on a healthy network (Issue #31).
 fn download_error_key(req_err_label: &str, err: &str) -> String {
     let lower = err.to_ascii_lowercase();
     let key = if lower.contains("certificate")
@@ -754,7 +719,7 @@ fn download_to_file(
     expected_sha256: Option<&str>,
     on_progress: Option<&ProgressFn<'_>>,
 ) -> Result<()> {
-    // ureq は既定でリダイレクトを追従（HF → CDN）。
+    // ureq follows redirects from HF to the CDN.
     let resp = ureq::get(url)
         .call()
         .map_err(|e| CoreError::Model(download_error_key(req_err_label, &e.to_string())))?;
@@ -792,10 +757,10 @@ fn download_to_file(
     )
 }
 
-/// DL 結果の完全性検証。失敗時は tmp を削除して Err を返す（截断ファイルを rename させない）。
-/// - サイズ: コネクション切断が正常な EOF として現れると截断ファイルがキャッシュ化され、
-///   以後モデルロード失敗が固定化する（ユーザーは手動削除でしか回復できない）ため必須。
-/// - SHA-256: 上流の差し替え・改竄・経路破損の検出（URL はリビジョン固定済み）。
+/// Remove failed temporary files before rename. Check size because interrupted transfers can look
+/// like clean EOF.
+///   Caching a truncated model otherwise requires manual recovery.
+/// SHA-256 detects upstream replacement, tampering or corruption even with pinned URLs.
 fn verify_download(
     tmp: &Path,
     downloaded: u64,
@@ -823,7 +788,7 @@ fn verify_download(
     Ok(())
 }
 
-/// モデルが無ければ HF から DL し、ローカルパスを返す。既存なら即返す。
+/// Return the cached path or download from Hugging Face.
 pub fn ensure_model(
     model_file: &str,
     url: &str,
@@ -867,9 +832,8 @@ pub fn ensure_model(
     Ok(dest)
 }
 
-/// 話者分離 segmentation モデルを確保する。k2-fsa は tar.bz2 で配布するため、
-/// アーカイブを DL → 内部の `model.onnx`（int8 ではなく f32）を `DEFAULT_DIAR_SEG_MODEL`
-/// として展開する。既存なら即返す。embedding（TitaNet 単体 onnx）は `ensure_model` でよい。
+/// Cache the f32 model.onnx from k2-fsa's tar.bz2 as DEFAULT_DIAR_SEG_MODEL. Standalone TitaNet
+/// uses ensure_model.
 pub fn ensure_diar_seg_model(
     models_dir: &Path,
     on_progress: Option<&ProgressFn<'_>>,
@@ -880,7 +844,7 @@ pub fn ensure_diar_seg_model(
         return Ok(dest);
     }
 
-    // 1) アーカイブを一時ファイルへ DL（展開前にアーカイブ自体を検証）
+    // Download and verify the temporary archive before extraction.
     let archive = dest.with_extension("tar.bz2.part");
     download_to_file(
         DIAR_SEG_ARCHIVE_URL,
@@ -890,7 +854,7 @@ pub fn ensure_diar_seg_model(
         on_progress,
     )?;
 
-    // 2) bzip2 → tar 展開し、末尾が `/model.onnx` のエントリを取り出す（int8 は除外）。
+    // Decompress and select /model.onnx, excluding int8.
     let f = fs::File::open(&archive).map_err(|e| CoreError::Io(e.to_string()))?;
     let mut tar = tar::Archive::new(bzip2::read::BzDecoder::new(f));
     let entries = tar
@@ -927,7 +891,7 @@ pub fn ensure_diar_seg_model(
 mod tests {
     use super::*;
 
-    /// "abc" の SHA-256（既知ベクタ）。
+    /// Known SHA-256 vector for abc.
     const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
     struct TranslationTestDir(PathBuf);
@@ -1159,8 +1123,7 @@ mod tests {
         assert!(other.try_lock().is_ok());
     }
 
-    /// 証明書の失敗を接続の失敗と区別する。**Issue #31 で実際に報告された文字列**を固定する。
-    /// 分けないと「ネットワーク接続を確認してください」と出て、利用者は正常な回線を疑う。
+    /// Use the exact certificate error from Issue #31 to avoid misleading network advice.
     #[test]
     fn certificate_failures_get_their_own_error_key() {
         let reported = "Connection Failed: tls connection init failed: \
@@ -1171,7 +1134,7 @@ mod tests {
             "報告された証明書エラーが download_tls に振り分けられていない"
         );
 
-        // 大文字小文字や表現が違っても拾う。
+        // Accept spelling and case variations.
         for s in [
             "invalid peer certificate: UnknownIssuer",
             "TLS connection init failed",
@@ -1183,7 +1146,7 @@ mod tests {
             );
         }
 
-        // 証明書と無関係な失敗は従来のキーのまま（過剰に振り分けない）。
+        // Other errors keep the original key.
         for s in [
             "Connection Failed: dns error",
             "io: timed out",
@@ -1195,7 +1158,7 @@ mod tests {
             );
         }
 
-        // 元のメッセージは失われない（原因の特定に要る）。
+        // Preserve the diagnostic message.
         assert!(download_error_key("download request", reported).contains("UnknownIssuer"));
     }
 
@@ -1209,10 +1172,10 @@ mod tests {
     fn verify_download_accepts_matching_size_and_hash() {
         let p = tmp_file("mojiroku-verify-ok.part");
         assert!(verify_download(&p, 3, Some(3), ABC_SHA256, Some(ABC_SHA256), "t").is_ok());
-        // 大文字の期待値も許容（eq_ignore_ascii_case）。
+        // Accept uppercase expected hashes.
         let upper = ABC_SHA256.to_uppercase();
         assert!(verify_download(&p, 3, Some(3), ABC_SHA256, Some(&upper), "t").is_ok());
-        // 成功時はファイルを消さない（呼び出し側が rename する）。
+        // Leave successful downloads for the caller to rename.
         assert!(p.exists());
         let _ = fs::remove_file(&p);
     }
@@ -1235,7 +1198,7 @@ mod tests {
 
     #[test]
     fn verify_download_skips_checks_when_unknown() {
-        // Content-Length 無し + 期待ハッシュ無し（未知モデル）は素通し（従来挙動）。
+        // Unknown models without Content-Length or hash retain the previous behavior.
         let p = tmp_file("mojiroku-verify-skip.part");
         assert!(verify_download(&p, 3, None, ABC_SHA256, None, "t").is_ok());
         let _ = fs::remove_file(&p);
@@ -1253,7 +1216,7 @@ mod tests {
             assert_eq!(h.len(), 64, "{f}: SHA-256 hex は 64 桁");
         }
         assert_eq!(DIAR_SEG_ARCHIVE_SHA256.len(), 64);
-        // URL はリビジョン固定（main を含まない）であること。
+        // URLs must pin revisions and avoid main.
         for base in [WHISPER_BASE, SUMMARY_BASE, VAD_BASE] {
             assert!(
                 !base.contains("/resolve/main/"),
@@ -1262,11 +1225,10 @@ mod tests {
         }
     }
 
-    // ───────── 要約モデルの段（Issue #30） ─────────
+    // Summary model tiers (Issue #30)
 
-    /// **挙動が変わっていないことの証明。** カタログ化は純粋な移動で、既定モデルの
-    /// DL URL と期待ハッシュは 1 バイトも変えていない。ここは refactor 前の値を
-    /// 直接書いて固定する（カタログから引いて比べると、両方ずれても通ってしまう）。
+    /// Compare against literal pre-refactor URLs and hashes. Reading both sides from the catalog
+    /// would hide drift.
     #[test]
     fn summary_registry_preserves_the_current_download() {
         assert_eq!(
@@ -1288,15 +1250,14 @@ mod tests {
             expected_sha256(DEFAULT_SUMMARY_MODEL),
             Some("00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4")
         );
-        // カタログに無いファイルは従来どおり既定 repo を基準に組み立てる。
+        // Unknown files still use the default repository.
         assert_eq!(
             summary_model_url("whatever.gguf"),
             format!("{SUMMARY_BASE}whatever.gguf")
         );
     }
 
-    /// カタログの各行が揃っていること。URL とハッシュの対応が崩れてもビルドは通るので、
-    /// ここで落とす（崩れたまま出荷すると、利用者の DL が checksum_mismatch で失敗する）。
+    /// Validate catalog entries before mismatches break downloads for users.
     #[test]
     fn summary_registry_rows_are_wellformed() {
         assert!(!SUMMARY_MODELS.is_empty());
@@ -1330,11 +1291,11 @@ mod tests {
                 m.license
             );
         }
-        // 既定モデルは必ずカタログに居て、自動選択に使われること（落とし先だから）。
+        // The fallback must be a catalog default eligible for automatic selection.
         let d = default_summary_model();
         assert!(d.adopted, "既定モデルが adopted=false だと落とし先が消える");
         assert!(d.tier_default, "既定モデルが自動選択に使われない");
-        // 自動選択に使うのは採用済みだけ。
+        // Only approved models qualify.
         for m in SUMMARY_MODELS {
             assert!(
                 !m.tier_default || m.adopted,
@@ -1344,7 +1305,7 @@ mod tests {
         }
     }
 
-    /// 段の境界。値は**仮**だが、境界そのものの振る舞い（以上/未満）は固定する。
+    /// Pin boundary inclusivity even while thresholds are provisional.
     #[test]
     fn tier_boundaries_are_inclusive_lower_bounds() {
         let cases = [
@@ -1360,16 +1321,14 @@ mod tests {
         }
     }
 
-    /// 取得できないときは小さい方へ倒す。外したときの損害が非対称だから
-    /// （重すぎ = クラッシュしうる / 軽すぎ = 質が落ちるだけ）。
+    /// Unknown memory favors small models to avoid crashes.
     #[test]
     fn unknown_memory_falls_to_the_small_tier() {
         assert_eq!(tier_for_memory(None), SummaryTier::Small);
         assert_eq!(tier_for_memory(Some(0)), SummaryTier::Small);
     }
 
-    /// 段ごとに、いま実際に配られるモデル。**利用者に届くものが変わったら落ちる。**
-    /// 差し替えは意図してこのテストを直すときだけ起きる。
+    /// Require deliberate test updates when changing models shipped by tier.
     #[test]
     fn each_tier_resolves_to_the_intended_model() {
         assert_eq!(
@@ -1386,9 +1345,7 @@ mod tests {
         }
     }
 
-    /// **余裕のある端末が、貧しい端末より悪いモデルを掴まないこと。**
-    /// 「ちょうどその段」だけを探す実装だと、上の段に候補が無いときに既定へ落ちて
-    /// 逆転が起きる（32GB 機が 16GB 機より下のものを引く）。
+    /// More RAM must never downgrade selection when a tier lacks a candidate.
     #[test]
     fn a_bigger_tier_never_gets_a_worse_model() {
         let tiers = [SummaryTier::Small, SummaryTier::Medium, SummaryTier::Large];
@@ -1405,7 +1362,7 @@ mod tests {
         }
     }
 
-    /// 1 つの段に自動選択用が 2 つあると `model_for_tier` の選択が曖昧になる。
+    /// Two defaults in one tier would make selection ambiguous.
     #[test]
     fn at_most_one_tier_default_per_tier() {
         for tier in [SummaryTier::Small, SummaryTier::Medium, SummaryTier::Large] {
@@ -1417,15 +1374,13 @@ mod tests {
         }
     }
 
-    /// **Qwen2.5-7B に `--no-think` は渡さない。** 渡すとプロンプトが変わり、
-    /// 使い続けている人の出力が変わる（Qwen2.5 で実測: 文言が変化した）。
+    /// Avoid --no-think on Qwen2.5-7B because it changes wording.
     #[test]
     fn qwen25_does_not_get_no_think() {
         assert!(!needs_no_think(QWEN25_7B_SUMMARY_MODEL));
     }
 
-    /// **Qwen3 系には必ず渡す。** 渡さないと英語の `<think>` ブロックが
-    /// そのまま出力に出る（2026-08-30 に sidecar で実測）。
+    /// Always suppress English reasoning for Qwen3 (verified 2026-08-30).
     #[test]
     fn qwen3_family_models_get_no_think() {
         let q3: Vec<_> = SUMMARY_MODELS
@@ -1439,8 +1394,7 @@ mod tests {
         }
     }
 
-    /// カタログに無いファイルは従来どおり（渡さない）。手で置いたモデルの
-    /// プロンプトを勝手に書き換えない。
+    /// Keep manually installed models' prompts unchanged.
     #[test]
     fn unknown_models_keep_the_previous_behaviour() {
         assert!(summary_model("not-in-catalog.gguf").is_none());
@@ -1461,13 +1415,11 @@ mod tests {
         dir
     }
 
-    /// **手元にあるものを黙って置き換えない**（Issue #30 の終了条件）。
-    /// 段が別のモデルを指していても、既に落としてあるものがあればそれを返す。
+    /// Preserve existing downloads even when tier recommendations differ (Issue #30).
     ///
-    /// ⚠️ このテストは名前に反して `select_summary_model` の**キャッシュ優先の分岐を
-    /// 踏んでいない**。手元が 1 件だけだと、その分岐を消しても後段の「手元の最小」が
-    /// 同じ答えを返すため。実際に変異を入れて素通りすることを確かめた。
-    /// 分岐を固定しているのは [`multiple_cached_models_resolve_deterministically`]。
+    /// With one cached model the smallest-file fallback masks removal of the cache-first branch,
+    /// confirmed by mutation. See multiple_cached_models_resolve_deterministically for branch
+    /// coverage.
     #[test]
     fn cached_model_wins_over_the_tier_choice() {
         let candidate = SUMMARY_MODELS
@@ -1476,7 +1428,7 @@ mod tests {
             .expect("自動選択されないモデルが 1 件も無い");
         let dir = models_dir_with(&[candidate.file]);
 
-        // どの搭載メモリでも、手元の候補が選ばれる（数 GB の再 DL を起こさない）。
+        // Avoid downloads regardless of installed memory.
         for mem in [None, Some(8 * GIB), Some(16 * GIB), Some(64 * GIB)] {
             assert_eq!(
                 select_summary_model(mem, &dir).file,
@@ -1487,7 +1439,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// ダウンロードしない経路は手元のモデルだけを返す。設定の選択が未取得なら手元の別モデル。
+    /// Offline selection uses another cached model if the preference is unavailable.
     #[test]
     fn cached_summary_model_never_picks_a_missing_file() {
         let empty = models_dir_with(&[]);
@@ -1517,15 +1469,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// 手元に何も無ければ段の選択どおり。**新規インストールがここを通る。**
+    /// Fresh installs use the tier recommendation.
     #[test]
     fn empty_models_dir_falls_back_to_the_tier_choice() {
         let dir = models_dir_with(&[]);
         let cases = [
-            // 搭載メモリが取れない・非力な端末は従来どおり既定。
+            // Low or unknown memory keeps the default.
             (None, DEFAULT_SUMMARY_MODEL),
             (Some(8 * GIB), DEFAULT_SUMMARY_MODEL),
-            // 16GB 以上は 9B。ここが「既定を良くする」の実体。
+            // 16 GB and above gets 9B.
             (Some(16 * GIB), "Qwen3.5-9B-Q4_K_M.gguf"),
             (Some(64 * GIB), "Qwen3.5-9B-Q4_K_M.gguf"),
         ];
@@ -1535,9 +1487,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// **既存利用者に数 GB の再ダウンロードを起こさない。**
-    /// 手元に 7B があるなら、段が 4B や 9B を指していてもそのまま使う
-    /// （Issue #30 の終了条件。ADR-0044 で小の段が 4B に移っても同じ）。
+    /// Keep cached 7B even when tiers recommend 4B or 9B (Issue #30, ADR-0044).
     #[test]
     fn an_existing_install_is_not_upgraded_behind_the_users_back() {
         let dir = models_dir_with(&[QWEN25_7B_SUMMARY_MODEL]);
@@ -1557,15 +1507,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// 複数あるときは決定的に選ぶ（小さい方＝載せて安全な方）。
+    /// Choose the smallest available model deterministically.
     #[test]
     fn multiple_cached_models_resolve_deterministically() {
         let files: Vec<&str> = SUMMARY_MODELS.iter().map(|m| m.file).collect();
         let dir = models_dir_with(&files);
-        // 既定は手元にあるので、段の選択（＝既定）がそのまま通る。
+        // Cached default matches the tier choice.
         assert_eq!(select_summary_model(None, &dir).file, DEFAULT_SUMMARY_MODEL);
 
-        // 既定だけ消すと、残りのうち最小が選ばれる。
+        // Removing it selects the smallest remaining file.
         fs::remove_file(dir.join(DEFAULT_SUMMARY_MODEL)).unwrap();
         let smallest = SUMMARY_MODELS
             .iter()
@@ -1641,9 +1591,9 @@ mod tests {
         let path = ensure_diar_seg_model(&dir, None).unwrap();
         assert!(path.exists());
         let len = fs::metadata(&path).unwrap().len();
-        // pyannote seg-3.0 の f32 model.onnx は約 6.0MB（int8 の 1.5MB ではないこと）。
+        // Expect the ~6 MB f32 model, not the 1.5 MB int8 variant.
         assert!(len > 5_000_000, "expected f32 model.onnx ~6.0MB, got {len}");
-        // 一時アーカイブが残っていないこと。
+        // No temporary archive remains.
         assert!(!dir
             .join("sherpa-pyannote-segmentation-3-0.tar.bz2.part")
             .exists());

@@ -1,14 +1,9 @@
-//! バックグラウンドジョブワーカー（ADR-0024）。
+//! Background job worker (ADR-0024).
 //!
-//! キャプチャ（録音）と重い処理（STT / 話者分離）を分離し、音声を正本にジョブ化して
-//! **1 本ずつ直列**で処理する。キャプチャは `HEAVY_ML_JOB` permit を取らないので、重い処理の
-//! 実行中でも新しい録音はいつでも始められる（並行録音）。重い 2 本同時＝16GB クラッシュ源は作らない
-//! （ADR-0021）。永続キュー（`jobs` テーブル）なので、実行中にアプリが落ちても再起動で継続する。
+//! Separate capture from heavy transcription and diarization work.
 //!
-//! **設計の要（advisor）**: ワーカーループは *ジョブの内容では絶対に死なない*。1 本のジョブが
-//! パニック（例: `spawn_blocking` 内の index out of bounds）しても core が Err を返しても、
-//! どちらも `set_job_failed` に落としてループは次のジョブへ進む。ここで JoinError を握り潰さずに
-//! 伝播させると、ワーカータスクごと死んで以後の全ジョブが pending のまま永久に止まる。
+//! A job must never kill the worker. Convert both panics in spawn_blocking and core errors to
+//! set_job_failed. Propagating a JoinError here would strand every later job.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,17 +18,15 @@ use crate::commands::{
     resolve_models_dir, resolve_recordings_dir, try_acquire_live_job, JobUpdate,
 };
 
-/// ワーカーを起こす通知チャネル。`app.manage` して各 enqueue コマンドが `wake()` する。
-/// `tokio::Notify` は「待機者がいなければ permit を 1 つ蓄える」ので、enqueue → wake が
-/// ワーカーの `notified()` より先でも取りこぼさない（起こし損ねない）。
+/// Manage the worker wake channel as app state.
 #[derive(Default)]
 pub struct JobQueue {
     notify: tokio::sync::Notify,
-    /// 実行中のジョブ id と中断フラグ（Issue #114）。`cancel_job` が立て、コアが見て止まる。
+    /// Running job ID and cancellation flag (Issue #114).
     running: std::sync::Mutex<Option<(String, Arc<AtomicBool>)>>,
 }
 
-/// 中断で止まったジョブの結果（エラーではなく canceled として記録する印）。
+/// Report interruption as canceled.
 pub const JOB_CANCELED: &str = "error.job.canceled";
 /// A translation that gave way to other work (ADR-0062): it goes back to `pending`.
 pub const JOB_YIELDED: &str = "job.yielded";
@@ -43,7 +36,7 @@ impl JobQueue {
         Self::default()
     }
 
-    /// 新しい pending を積んだら呼ぶ。眠っているワーカーを 1 回起こす。
+    /// Wake the worker after enqueueing pending work.
     pub fn wake(&self) {
         self.notify.notify_one();
     }
@@ -63,13 +56,10 @@ impl JobQueue {
     }
 }
 
-/// ワーカーを起動する（`setup` 末尾で 1 回）。
-/// 起動時に中断された running を pending へ戻し（再起動継続）、以後は pending を尽きるまで
-/// 直列処理 → 空になれば `notified().await` で眠り、`wake()` で起きる。
+/// Start once at the end of setup.
 pub fn spawn_worker(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        // 起動時の復帰: 前回異常終了で running のまま残ったジョブを pending へ戻す。
-        // 音声はディスクに確定しているので、頭から実行し直せば足りる。
+        // Recover jobs left running by an abnormal exit.
         {
             let store = app.state::<SqliteStore>();
             match store.requeue_running_jobs() {
@@ -80,7 +70,7 @@ pub fn spawn_worker(app: AppHandle) {
         }
 
         loop {
-            // 次の pending を 1 本取る（State 借用は await をまたがせない）。
+            // Fetch one pending job. Release State borrows before awaiting.
             let next = {
                 let store = app.state::<SqliteStore>();
                 store.next_pending_job()
@@ -97,12 +87,12 @@ pub fn spawn_worker(app: AppHandle) {
                 }
                 Ok(Some(job)) => run_one_job(&app, job).await,
                 Ok(None) => {
-                    // 空。wake() が来るまで眠る（蓄えられた permit があれば即起床）。
+                    // Sleep until wake() when empty. A stored permit prevents missed wakeups.
                     let queue = app.state::<JobQueue>();
                     queue.notify.notified().await;
                 }
                 Err(e) => {
-                    // DB の一時エラーでワーカーを殺さない。少し待って継続する。
+                    // Retry temporary database errors after a short delay.
                     eprintln!("[jobs] next_pending_job 失敗、1s 後に再試行: {e}");
                     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 }
@@ -118,16 +108,13 @@ fn translation_must_wait(app: &AppHandle) -> bool {
         || crate::transcript_translation::must_give_way(&app.state::<SqliteStore>(), outside)
 }
 
-/// ジョブ 1 本を実行する。**このループは決して panic を伝播させない**（ワーカーを殺さない）。
-/// 成否は `set_job_done` / `set_job_failed` に必ず落とし、`job://update` で UI に通知する。
+/// Run one job without letting a panic escape.
 async fn run_one_job(app: &AppHandle, job: Job) {
     let job_id = job.id.clone();
     let recording_id = job.recording_id.clone();
     let kind = job.kind.clone();
 
-    // running へ遷移して通知。中断フラグの登録と同じロックの中で行う: Stop は、まだ pending のうちに
-    // ストアで消す（ここでは動かさない）か、登録済みのフラグを必ず見つける。
-    // 順番待ちの間に押されても効くよう、permit を待つ前に登録する。
+    // Mark running and register cancellation under one lock, then notify.
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let queue = app.state::<JobQueue>();
@@ -142,7 +129,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     emit_lifecycle(app, &job_id, &recording_id, &kind, "running", None, None);
 
     let translation = kind == TRANSLATE_JOB_KIND;
-    // 先行の重い処理があれば「順番待ち」を UI に出す（status は running のまま stage=queued）。
+    // Show queued status while another heavy job runs.
     // A translation never waits for the permit: it gives way below instead.
     if !translation && heavy_job_busy() {
         let store = app.state::<SqliteStore>();
@@ -158,7 +145,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
         );
     }
 
-    // 重い ML を全体 1 本に直列化（既存セマフォ流用・ADR-0021）。permit は処理完了で手放す。
+    // Serialize heavy ML jobs with the shared semaphore.
     let permit = if translation {
         try_acquire_live_job()
     } else {
@@ -181,7 +168,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
             other => Err(format!("error.job.unknown_kind: {other}")),
         }
     };
-    drop(permit); // 重い区間はここまで（以降の判定/emit は軽い）
+    drop(permit); // Release before lightweight checks and notifications
     let store = app.state::<SqliteStore>();
     {
         let queue = app.state::<JobQueue>();
@@ -208,7 +195,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
         }
     }
 
-    // 結果を終端状態へ書き戻す（running のまま残さない＝再起動時の無限リトライを防ぐ）。
+    // Always leave running state so retries remain possible.
     match result {
         Ok(()) => {
             if let Err(e) = store.set_job_done(&job_id) {
@@ -216,7 +203,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
             }
             emit_lifecycle(app, &job_id, &recording_id, &kind, "done", None, None);
         }
-        // 中断（Issue #114）。本文は書き換えていない（保存は処理の最後）ので、録音は元の状態のまま。
+        // Cancellation leaves the transcript untouched (Issue #114).
         Err(msg) if msg == JOB_CANCELED => {
             if let Err(e) = store.set_job_canceled(&job_id) {
                 eprintln!("[jobs] set_job_canceled 失敗: {e}");
@@ -241,7 +228,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     }
 }
 
-/// ライフサイクル更新（進捗 done/total を伴わない status 遷移）を emit する薄いヘルパ。
+/// Lifecycle updates omit progress counts.
 fn emit_lifecycle(
     app: &AppHandle,
     job_id: &str,
@@ -266,17 +253,16 @@ fn emit_lifecycle(
     );
 }
 
-// ── 実処理 ────────────────────────────────────────────────────────────────────
+// Job implementations
 
-/// 文字起こしジョブ。source_type に応じて音声トラックを解決し、STT（+ opt-in 話者分離）を回して
-/// `replace_transcript` で本文を差し替える。会議は per-track が揃えばデュアルトラック。
+/// Select audio tracks by source_type for transcription.
 async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let id = job.recording_id.clone();
     let models_dir = resolve_models_dir(app)?;
     let rec_dir = resolve_recordings_dir(app)?;
 
-    // source_type だけ先に読む（軽い。State 借用は await をまたがない）。
-    // Also the meeting start offset (Issue #65); 0 when not stored (single track, old rows).
+    // Read source_type and the meeting start offset (Issue #65). Older and single-track
+    // recordings default to zero.
     // And the language switches (Issue #355): a re-run follows them whatever Settings says.
     let (source_type, mic_offset_ms, language_switches) = {
         let store = app.state::<SqliteStore>();
@@ -303,7 +289,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
     let lang = mojiroku_core::lang::Lang::from_code(&job.params.lang);
     let progress = job_progress_callback(app.clone(), job.id.clone(), id.clone(), job.kind.clone());
 
-    // 重い core 呼び出しは spawn_blocking。panic は下の JoinError 分岐で failed に落とす。
+    // Run expensive core calls in spawn_blocking.
     let cancel_for_worker = Arc::clone(&cancel);
     let handle = tauri::async_runtime::spawn_blocking(move || -> Result<
         (
@@ -353,16 +339,16 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
         Err(join) => return Err(format!("error.job.failed: {join}")),
     };
 
-    // 中断が処理の最後の瞬間に来ていたら、書き込まない（Issue #114 レビュー）。
+    // Check for last-minute cancellation before writing (Issue #114).
     if cancel.load(Ordering::Relaxed) {
         return Err(JOB_CANCELED.to_string());
     }
-    // 本文・話者を差し替え（duration=0 の file はここで最終 segment 末尾に確定）。
+    // Replace text and speakers and fill missing file duration.
     let store = app.state::<SqliteStore>();
     store
         .replace_transcript(&id, &transcript, &speakers)
         .map_err(|e| e.to_string())?;
-    // 話者分離を含んだ場合は声紋も保存（ライブラリ照合・ADR-0018）。best-effort。
+    // Save voiceprints after diarization for library matching (ADR-0018).
     if !embeddings.is_empty() {
         if let Err(e) = store.save_speaker_embeddings(
             &id,
@@ -377,11 +363,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
     Ok(())
 }
 
-/// 文字起こしが保存された録音に、タイトル自動生成ジョブを積む（Issue #4）。
-/// 対象はマイク録音と会議で、タイトルが既定名のままのものだけ（`should_auto_title`）。
-/// **要約モデルが手元に無ければ積まない**（数 GB のダウンロードを勝手に始めない）。
-/// 自動生成は常にローカルで、クラウド設定でも文字起こしを外へ送らない。
-/// ワーカーは今のジョブが終わると次の pending を取るので、`wake()` は要らない。
+/// Queue title generation after saving the transcript.
 fn enqueue_auto_title(app: &AppHandle, store: &SqliteStore, job: &Job) {
     let wanted = match store.get_recording_detail(&job.recording_id) {
         Ok(Some(d)) => mojiroku_core::summarize::should_auto_title(&d.recording, &d.transcript),
@@ -399,9 +381,7 @@ fn enqueue_auto_title(app: &AppHandle, store: &SqliteStore, job: &Job) {
     }
 }
 
-/// タイトル自動生成ジョブ（Issue #4）。**失敗しても録音には何も起きない**ので、生成できなかった
-/// 場合はログだけ残して成功として終える（失敗の印を出すほどのことではない）。
-/// 生成の前後でタイトルが既定名のままか確かめ直し、利用者が付けた名前は上書きしない。
+/// Title generation failure must leave the recording usable (Issue #4).
 async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let id = &job.recording_id;
     let transcript = {
@@ -439,8 +419,7 @@ async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Resul
         eprintln!("[jobs] タイトルとして使える出力が無かった（既定名のまま）");
         return Ok(());
     };
-    // 生成中に中断されていたら書き込まない（ADR-0046）。一覧に出ないので通常は起きないが、
-    // `cancel_job` はジョブ id さえあれば呼べる。
+    // Skip writes after cancellation during generation (ADR-0046).
     if cancel.load(Ordering::Relaxed) {
         return Err(JOB_CANCELED.to_string());
     }
@@ -457,8 +436,7 @@ async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Resul
     Ok(())
 }
 
-/// 後付け（再）話者分離ジョブ。既存本文に新しい話者割当をマージし、旧表示名を声紋 cosine で
-/// ベスト努力引き継ぎして `replace_speaker_assignments` で差し替える（要約は stale マーク）。
+/// Rerun diarization and merge new assignments into the existing transcript.
 async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Result<(), String> {
     use mojiroku_core::SourceType;
 
@@ -466,7 +444,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     let models_dir = resolve_models_dir(app)?;
     let rec_dir = resolve_recordings_dir(app)?;
 
-    // 既存の本文・source_type・旧話者/声紋を読む（軽い。await をまたがない）。
+    // Read text, source type, speakers and voiceprints.
     let (mut transcript, source_type, old_pairs, self_speaker, mic_offset_ms, had_speakers) = {
         let store = app.state::<SqliteStore>();
         let detail = store
@@ -474,13 +452,13 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
             .map_err(|e| e.to_string())?
             .ok_or_else(|| "error.recording.not_found".to_string())?;
         if detail.transcript.segments.is_empty() {
-            // 文字起こし前は割当先が無い。先に transcribe すること。
+            // Require transcription first so turns can be assigned.
             return Err("error.job.no_transcript".to_string());
         }
         let old_emb = store
             .get_speaker_embeddings(&id)
             .map_err(|e| e.to_string())?;
-        // 旧 (Speaker, 声紋) ペア。声紋を持つ話者だけ（引き継ぎ元）。
+        // Pair old speakers with available voiceprints for name transfer.
         let old_pairs: Vec<(mojiroku_core::Speaker, Vec<f32>)> = detail
             .speakers
             .iter()
@@ -514,10 +492,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         )
     };
 
-    // 対象音声を解決。会議（Live）は **system（相手）トラックだけ**を分離し直す（Issue #102）。
-    // mic（自分）のセグメントは `self` のまま触らない。以前は全 transcript へ merge すると自分の
-    // セグメントが時間重なりで相手話者へ化けるため拒否していたが、`self` を保てば安全に再分離できる。
-    // マイクなしの会議（System・Issue #347）も同じ system トラックを分離し直す。
+    // For meetings, use only remote system audio.
     let audio = match source_type {
         SourceType::Live | SourceType::System => {
             let system = rec_dir.join(format!("{id}-system.wav"));
@@ -546,7 +521,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         Ok(r) => r?,
         Err(join) => return Err(format!("error.job.failed: {join}")),
     };
-    // 話者分離の直後に来た中断は、話者の割り当てを書き換える前にここで止める（Issue #114 レビュー）。
+    // Check cancellation after diarization before changing assignments.
     if cancel.load(Ordering::Relaxed) {
         return Err(JOB_CANCELED.to_string());
     }
@@ -557,10 +532,10 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         return Err("error.job.no_speakers_found".to_string());
     }
 
-    // 本文へ新話者割当をマージ（純関数・text 不変）。
+    // Merge new speakers without changing text.
     let speakers = if matches!(source_type, SourceType::Live | SourceType::System) {
-        // merge_tracks は開始が早かった側を後ろへずらして保存している。system 側がずれたのは
-        // mic_offset_ms が負のとき（Issue #65）。
+        // merge_tracks shifts the earlier track. System audio shifts when mic_offset_ms is negative
+        // (Issue #65).
         let system_shift_ms = if mic_offset_ms < 0 {
             mic_offset_ms.unsigned_abs()
         } else {
@@ -579,7 +554,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         diar.speakers.clone()
     };
 
-    // 新 (Speaker, 声紋) ペア → 旧表示名の引き継ぎ remap。
+    // Use new speaker and voiceprint pairs to restore display names.
     let new_pairs: Vec<(mojiroku_core::Speaker, Vec<f32>)> = diar
         .speakers
         .iter()
@@ -623,18 +598,17 @@ fn auto_name_speakers(store: &SqliteStore, job: &Job) {
     }
 }
 
-/// 文字起こし対象トラックの構成。
+/// Transcription track configuration.
 enum TranscribePlan {
-    /// 会議のデュアルトラック（mic=自分・system=相手）。
+    /// Meeting mic (self) and system (remote) tracks.
     DualTrack { mic: PathBuf, system: PathBuf },
-    /// 単一音声を STT + 話者分離。
+    /// Transcribe and diarize one track.
     Diarize(PathBuf),
-    /// 単一音声を STT のみ。
+    /// Transcribe one track without diarization.
     SttOnly(PathBuf),
 }
 
-/// source_type と存在する WAV から文字起こし構成を決める。
-/// 会議は per-track の有無で dual/相手のみ/自分のみを判定（`stop_meeting_recording` と同じ規約）。
+/// Choose tracks from source_type and available WAV files.
 fn resolve_transcribe_plan(
     rec_dir: &Path,
     id: &str,
@@ -648,14 +622,14 @@ fn resolve_transcribe_plan(
             let system = rec_dir.join(format!("{id}-system.wav"));
             match (mic.exists(), system.exists()) {
                 (true, true) => Ok(TranscribePlan::DualTrack { mic, system }),
-                // 相手のみ = 相手音声を STT + 話者分離（複数話者を分離）。
+                // System only. Transcribe and separate remote speakers.
                 (false, true) => Ok(TranscribePlan::Diarize(system)),
-                // 自分のみ = マイク相当の単一話者 STT。
+                // Mic only. Transcribe as one speaker.
                 (true, false) => Ok(TranscribePlan::SttOnly(mic)),
                 (false, false) => Err("error.job.no_pertrack".to_string()),
             }
         }
-        // マイクなしの会議（Issue #347）: 相手のみの会議と同じく system を STT + 話者分離。
+        // Mic-free meetings use the remote-only path (Issue #347).
         SourceType::System => {
             let system = rec_dir.join(format!("{id}-system.wav"));
             if system.exists() {
@@ -676,8 +650,7 @@ fn resolve_transcribe_plan(
     }
 }
 
-/// recordings/ から録音 id の主音声（`<id>.<ext>`）を探す。会議の per-track（`<id>-mic`/`-system`）は
-/// file_stem が異なるので拾わない（`recording_audio_src` と同じ規約）。無ければ None。
+/// Find the primary audio file by recording ID.
 fn find_primary_audio(rec_dir: &Path, id: &str) -> Option<PathBuf> {
     let entries = std::fs::read_dir(rec_dir).ok()?;
     for entry in entries.flatten() {

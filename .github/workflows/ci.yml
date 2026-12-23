@@ -541,9 +541,8 @@ jobs:
           rm -f "$DATA"/fleurs/*/test.tar.gz
       # The app downloads its own models on the first run (Whisper turbo, VAD, speaker separation
       # and the summary model for a Mac of this size), each checked against its pinned hash.
-      # Saved below even when the E2E fails, but only once the summary model (the last download,
-      # started by 「議事録を作成」 in the mic part) is complete: a cache entry cannot be updated
-      # afterwards.
+      # Save the cache even if the E2E test fails. Wait for the final download, which starts
+      # when the mic test creates minutes. A saved cache entry cannot be updated later.
       - name: Restore the app's models
         id: app-models
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
