@@ -191,6 +191,11 @@ pub struct MemoryReader {
 }
 
 impl MemoryReader {
+    /// The loudest sample since the last call, from 0 to 1.
+    pub fn take_peak(&self) -> f32 {
+        self.samples.take_peak()
+    }
+
     /// What was recorded so far as mono at `rate`, without the first `heard` samples at that rate.
     pub fn read_from(&self, heard: usize, rate: u32) -> Vec<f32> {
         let frame = heard as u64 * u64::from(self.sample_rate) / u64::from(rate);

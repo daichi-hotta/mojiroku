@@ -4,6 +4,7 @@
 //! Neither the audio nor the text is saved or logged. No language model reads the text: Whisper
 //! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
 
+mod display;
 mod listener;
 mod paste;
 
@@ -17,11 +18,11 @@ use mojiroku_core::models::live_transcription_models_ready;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
-use tauri_plugin_notification::NotificationExt;
 
 use crate::commands::{load_settings, resolve_models_dir, try_acquire_live_job};
 use crate::mic;
 use crate::settings::Settings;
+use display::{show, Content};
 use listener::Listener;
 
 const WHISPER_RATE: u32 = 16_000;
@@ -48,11 +49,11 @@ enum Problem {
     NoModel,
     Recording,
     Working,
-    /// The dictation before this one is not finished, or Whisper still loads for it.
-    NotReady,
     Microphone,
     NoMicrophoneAccess,
     Transcription,
+    /// The microphone is quiet, or nobody spoke.
+    NothingHeard,
     /// The app in front changed, so the text is on the clipboard instead.
     Copied,
 }
@@ -80,12 +81,6 @@ impl Problem {
             (Self::Working, Lang::En) => {
                 "mojiroku is busy with a transcript or minutes. Try again when it is done."
             }
-            (Self::NotReady, Lang::Ja) => {
-                "前の音声入力がまだ終わっていません。少し待ってから、もう一度お試しください。"
-            }
-            (Self::NotReady, Lang::En) => {
-                "The dictation before is not finished yet. Try again in a moment."
-            }
             (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
             (Self::Microphone, Lang::En) => "The microphone could not be used.",
             (Self::NoMicrophoneAccess, Lang::Ja) => {
@@ -96,6 +91,8 @@ impl Problem {
             }
             (Self::Transcription, Lang::Ja) => "文字起こしに失敗しました。",
             (Self::Transcription, Lang::En) => "The transcription failed.",
+            (Self::NothingHeard, Lang::Ja) => "声を聞き取れませんでした。",
+            (Self::NothingHeard, Lang::En) => "No speech was heard.",
             (Self::Copied, Lang::Ja) => {
                 "アプリが切り替わったため、文章をクリップボードにコピーしました。"
             }
@@ -210,8 +207,7 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 fn press(app: &AppHandle) {
     let state = app.state::<DictationState>();
     if state.busy.swap(true, Ordering::SeqCst) {
-        // Without a word the user would speak for nothing.
-        notify(app, Problem::NotReady);
+        // The text before this one is not finished, and the display still says so.
         return;
     }
     let (stop, stopped) = mpsc::channel();
@@ -222,13 +218,15 @@ fn press(app: &AppHandle) {
         let result =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dictate(&app, &stopped)))
                 .unwrap_or(Err(Problem::Transcription));
-        show_in_menu_bar(&app, None);
+        let content = match result {
+            Ok(()) => Content::Nothing,
+            Err(problem) => Content::Message(problem.text(display_language(&app))),
+        };
+        // Before the next dictation can start and show its own.
+        show(&app, content);
         let state = app.state::<DictationState>();
         state.stop.lock().unwrap().take();
         state.busy.store(false, Ordering::SeqCst);
-        if let Err(problem) = result {
-            notify(&app, problem);
-        }
     });
 }
 
@@ -271,8 +269,17 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     })?;
     let started = Instant::now();
     let first_target = paste::app_in_front(app);
-    show_in_menu_bar(app, Some("●"));
+    let (listening, working) = match display_language(app) {
+        Lang::Ja => ("録音中", "処理中"),
+        Lang::En => ("Listening", "Working"),
+    };
+    show(app, Content::Listening(listening, microphone.reader()));
 
+    // Whisper may still have to load before this returns.
+    let thrown_away = || {
+        show(app, Content::Nothing);
+        None
+    };
     let recorded = std::thread::scope(|scope| {
         // On its own thread, so that the microphone closes at the release and not after the work.
         // Dropping `speaking` ends it, also when the recording is thrown away.
@@ -284,10 +291,10 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
         let released = match stopped.recv_timeout(MAX_SPEECH) {
             Ok(released) => Some(released),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
-            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return thrown_away(),
         };
         if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
-            return None;
+            return thrown_away();
         }
         std::thread::sleep(TAIL);
         let pcm = microphone.finish(WHISPER_RATE);
@@ -298,7 +305,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
             Some(_) => paste::app_in_front(app),
             None => first_target,
         };
-        show_in_menu_bar(app, Some("…"));
+        show(app, Content::Working(working));
         Some((listener.join(), pcm, target))
     });
     let Some((listener, pcm, target)) = recorded else {
@@ -311,7 +318,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
         .map_err(|_| Problem::Transcription)?;
     let spoken = spoken_text(&transcript, lang);
     if spoken.is_empty() {
-        return Ok(());
+        return Err(Problem::NothingHeard);
     }
     if paste::paste(app, tidy_text(&spoken, lang), target) {
         Ok(())
@@ -331,27 +338,10 @@ fn recording(app: &AppHandle) -> bool {
             .is_some()
 }
 
-/// Text beside the menu bar icon: recording or working.
-fn show_in_menu_bar(app: &AppHandle, text: Option<&str>) {
-    if let Some(tray) = app.tray_by_id("main-tray") {
-        let _ = tray.set_title(text);
-    }
-}
-
-fn notify(app: &AppHandle, problem: Problem) {
-    let lang = load_settings(app)
+fn display_language(app: &AppHandle) -> Lang {
+    load_settings(app)
         .map(|s| Lang::from_code(s.effective_language()))
-        .unwrap_or_default();
-    let title = match lang {
-        Lang::Ja => "音声入力",
-        Lang::En => "Dictation",
-    };
-    let _ = app
-        .notification()
-        .builder()
-        .title(title)
-        .body(problem.text(lang))
-        .show();
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
