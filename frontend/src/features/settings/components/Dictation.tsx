@@ -57,6 +57,8 @@ export function Dictation() {
   if (!cfg) return null;
   const shortcut = cfg.dictation_shortcut;
   const known = SHORTCUTS.some((s) => s.value === shortcut);
+  // Keys that another app holds keep dictation off. Choosing others then turns it on.
+  const choosesKeys = enabled || error !== null;
   return (
     <>
       <GroupLabel>{td.group}</GroupLabel>
@@ -66,13 +68,13 @@ export function Dictation() {
           desc={td.desc}
           checked={enabled}
           onChange={(v) => void save({ dictation_enabled: v })}
-          last={!enabled}
+          last={!choosesKeys}
         />
-        {enabled && (
+        {choosesKeys && (
           <SelectRow
             title={td.shortcut}
             value={shortcut}
-            onChange={(v) => void save({ dictation_shortcut: v })}
+            onChange={(v) => void save({ dictation_shortcut: v, dictation_enabled: true })}
             options={known ? SHORTCUTS : [...SHORTCUTS, { value: shortcut, label: shortcut }]}
             last
           />

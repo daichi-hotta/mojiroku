@@ -6,6 +6,7 @@
 use std::{
     io::{BufRead, Write},
     num::NonZeroU32,
+    path::{Path, PathBuf},
     time::Instant,
 };
 
@@ -113,7 +114,14 @@ struct Ready<'a> {
 }
 
 impl<'a> Ready<'a> {
-    fn new(backend: &LlamaBackend, model: &'a LlamaModel, before: &str) -> Result<Self, String> {
+    /// Reading the instructions takes seconds on a small Mac, so what the model made of them is
+    /// kept in `saved` for the next start. The file never has anything of a dictated text.
+    fn new(
+        backend: &LlamaBackend,
+        model: &'a LlamaModel,
+        before: &str,
+        saved: Option<&Path>,
+    ) -> Result<Self, String> {
         let params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(N_CTX))
             .with_n_seq_max(2)
@@ -122,11 +130,24 @@ impl<'a> Ready<'a> {
             .new_context(backend, params)
             .map_err(|e| e.to_string())?;
         let tokens = super::tokenize_prompt(model, before);
+        let past = tokens.len();
+        if let Some(saved) = saved {
+            // Fails for a file of another model or llama.cpp version. Other instructions show in
+            // the tokens.
+            let loaded = ctx.state_seq_load_file(saved, INSTRUCTIONS, past);
+            if loaded.is_ok_and(|(read, _)| read == tokens) {
+                return Ok(Self { ctx, past });
+            }
+            ctx.clear_kv_cache_seq(Some(INSTRUCTIONS as u32), None, None)
+                .map_err(|e| e.to_string())?;
+        }
         decode(&mut ctx, &tokens, 0, INSTRUCTIONS)?;
-        Ok(Self {
-            ctx,
-            past: tokens.len(),
-        })
+        if let Some(saved) = saved {
+            if let Err(e) = save_state(&ctx, &tokens, saved) {
+                eprintln!("polish: instructions not saved: {e}");
+            }
+        }
+        Ok(Self { ctx, past })
     }
 
     /// Starts a text right after the instructions, without anything from the text before it.
@@ -140,6 +161,35 @@ impl<'a> Ready<'a> {
     }
 }
 
+/// Writes beside `path` first, so that a killed process leaves no half file there.
+fn save_state(ctx: &LlamaContext, tokens: &[LlamaToken], path: &Path) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let part = path.with_extension("part");
+    ctx.state_seq_save_file(&part, INSTRUCTIONS, tokens)
+        .map_err(|e| e.to_string())?;
+    std::fs::rename(&part, path).map_err(|e| e.to_string())
+}
+
+/// Where the state for these instructions and this model is kept.
+fn state_file(dir: &str, model_path: &str, lang: &str) -> PathBuf {
+    let model = Path::new(model_path).file_stem().unwrap_or_default();
+    Path::new(dir).join(format!("{}-{lang}.state", model.to_string_lossy()))
+}
+
+/// Copying the source is the task, so there is no repetition penalty and no randomness.
+fn sampler(model: &LlamaModel, lang: &str) -> LlamaSampler {
+    let mut samplers = Vec::new();
+    if lang == "ja" {
+        // No simplified Chinese in Japanese text (ADR-0043).
+        let biases = super::japanese::non_japanese_token_biases(model);
+        samplers.push(LlamaSampler::logit_bias(model.n_vocab(), &biases));
+    }
+    samplers.push(LlamaSampler::greedy());
+    LlamaSampler::chain_simple(samplers)
+}
+
 /// A cleaned text is about as long as the source, never much longer.
 fn output_limit(source_tokens: usize) -> usize {
     source_tokens + source_tokens / 2 + 32
@@ -148,6 +198,7 @@ fn output_limit(source_tokens: usize) -> usize {
 fn polish(
     model: &LlamaModel,
     ready: &mut Ready,
+    sampler: &mut LlamaSampler,
     source: &str,
     after: &str,
 ) -> Result<String, String> {
@@ -163,8 +214,6 @@ fn polish(
         return Err("the text exceeds the context limit".into());
     }
     let mut last = decode(ctx, &tokens, past, TEXT)?;
-    // Copying the source is the task, so there is no repetition penalty and no randomness.
-    let mut sampler = LlamaSampler::greedy();
     let mut bytes = Vec::new();
     let mut batch = LlamaBatch::new(1, 1);
     for index in 0..limit {
@@ -205,12 +254,14 @@ fn parse_source(line: &str) -> Result<String, String> {
     Ok(source.trim().to_owned())
 }
 
-/// `--polish MODEL ja|en [--no-think]`: answers until stdin closes.
+/// `--polish MODEL ja|en [STATE_DIR] [--no-think]`: answers until stdin closes.
 pub(super) fn run(args: &[String]) -> Result<(), String> {
     let no_think = args.iter().any(|arg| arg == "--no-think");
     let positional: Vec<_> = args.iter().filter(|arg| *arg != "--no-think").collect();
-    let [model_path, lang] = positional[..] else {
-        return Err("usage: --polish <model.gguf> <ja|en> [--no-think]".into());
+    let (model_path, lang, state_dir) = match positional[..] {
+        [model_path, lang] => (model_path, lang, None),
+        [model_path, lang, state_dir] => (model_path, lang, Some(state_dir)),
+        _ => return Err("usage: --polish <model.gguf> <ja|en> [state_dir] [--no-think]".into()),
     };
     if !matches!(lang.as_str(), "ja" | "en") {
         return Err("the language must be ja or en".into());
@@ -221,14 +272,16 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     let backend = LlamaBackend::init().map_err(|e| e.to_string())?;
     let model = load_model(&backend, model_path)?;
     let (before, after) = prompt_parts(&model, lang, no_think)?;
-    let mut ready = Ready::new(&backend, &model, &before)?;
+    let saved = state_dir.map(|dir| state_file(dir, model_path, lang));
+    let mut ready = Ready::new(&backend, &model, &before, saved.as_deref())?;
+    let mut sampler = sampler(&model, lang);
     eprintln!("polish: ready_ms={}", started.elapsed().as_millis());
     let mut stdout = std::io::stdout().lock();
     for (index, line) in std::io::stdin().lock().lines().enumerate() {
         let line = line.map_err(|e| e.to_string())?;
         let started = Instant::now();
-        let result =
-            parse_source(&line).and_then(|source| polish(&model, &mut ready, &source, &after));
+        let result = parse_source(&line)
+            .and_then(|source| polish(&model, &mut ready, &mut sampler, &source, &after));
         eprintln!("polish: line_ms={}", started.elapsed().as_millis());
         writeln!(stdout, "{}", answer(index, &result))
             .and_then(|()| stdout.flush())
@@ -239,7 +292,18 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{output_limit, parse_source, system_prompt, MAX_INPUT_BYTES, N_CTX};
+    use super::{output_limit, parse_source, state_file, system_prompt, MAX_INPUT_BYTES, N_CTX};
+
+    #[test]
+    fn each_model_and_language_has_its_own_state() {
+        let file = |model, lang| state_file("/cache", model, lang).display().to_string();
+        assert_eq!(
+            file("/m/Qwen3.5-9B-Q4_K_M.gguf", "ja"),
+            "/cache/Qwen3.5-9B-Q4_K_M-ja.state"
+        );
+        assert_ne!(file("/m/a.gguf", "ja"), file("/m/a.gguf", "en"));
+        assert_ne!(file("/m/a.gguf", "ja"), file("/m/b.gguf", "ja"));
+    }
 
     #[test]
     fn a_line_is_one_json_string_with_text() {

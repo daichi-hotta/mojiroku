@@ -668,7 +668,8 @@ export function createHandlers(): Record<string, Handler> {
       if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
         throw "error.settings.dictionary_too_long";
       // Stands in for keys that macOS does not give to the app.
-      if ((a.settings as Settings).dictation_enabled && urlFlag("keystaken")) throw "error.dictation.shortcut";
+      const { dictation_enabled: dictates, dictation_shortcut: keys } = a.settings as Settings;
+      if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the

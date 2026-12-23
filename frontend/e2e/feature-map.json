@@ -3258,8 +3258,20 @@
       "action": "Keys that cannot be used leave dictation off and say so",
       "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
       "commands": ["set_settings"],
-      "expect": ["role=alert >> text=These keys could not be used. Choose others", "role=switch[name=\"Type into other apps by voice\"][checked=false]"],
-      "absent": ["role=combobox[name=\"Keys to hold\"]"]
+      "expect": ["role=alert >> text=These keys could not be used. Choose others", "role=switch[name=\"Type into other apps by voice\"][checked=false]", "role=combobox[name=\"Keys to hold\"]"]
+    },
+    {
+      "id": "settings.dictation-other-keys",
+      "screen": "settings-dictation-refused",
+      "action": "Choosing other keys after a refusal turns dictation on",
+      "steps": [
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" },
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
+      "expect": ["role=switch[name=\"Type into other apps by voice\"][checked=true]"],
+      "absent": ["role=alert"]
     },
     {
       "id": "settings.dictation-no-speech-model",

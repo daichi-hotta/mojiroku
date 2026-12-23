@@ -29,12 +29,15 @@ or day in a chat message may already be sent.
 - Whisper turbo transcribes the whole recording after the release, with voice detection and the
   user's terms. The summary model on disk then takes out fillers and settles corrections. It runs
   in `mojiroku-llm --polish`, a mode that reads its instructions before the text arrives.
-- **The app checks the model's text and does not trust it.** `accept_cleaned` in `mojiroku-core`
-  accepts a text only if every word of it was spoken, in that order. A longer text must keep at least
-  half of its words. After "A, no wait, B" the text must keep B, and in Japanese it must drop A.
-  Any other text is thrown away, and the transcript is pasted as Whisper wrote it.
-- The transcript is also pasted when no summary model is on the disk, or when it needs more than 20
-  seconds. Dictation does not download a model.
+- **The app checks the model's text and does not trust it.** Only three things may be missing from
+  it: a filler, a repeated word, and in "A, no wait, B" the A together with the "no wait".
+  `checked_text` in `mojiroku-core` puts every other missing word back where it was said. A text with
+  a word that was not said is thrown away, and the transcript is pasted as Whisper wrote it.
+- The transcript is also pasted when no summary model is on the disk, or when the cleanup takes more
+  than 10 seconds. Dictation does not download a model.
+- **What the model made of its instructions is kept in the cache folder** (about 70 MB for each
+  language with the 4B model). Reading them again would cost about 3 seconds for every dictation on
+  an M3 with 16 GB. The file has nothing of a dictated text.
 - **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
   in the meantime, the text stays on the clipboard and a notification says so.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
@@ -48,10 +51,12 @@ or day in a chat message may already be sent.
   front can take the keys and convert them again.
 - **Write through the Accessibility API:** it needs no clipboard, but many apps, such as those built
   on web technology, do not offer their text field for writing.
-- **No cleanup:** the text would arrive about a second earlier. Whisper drops some fillers by itself
+- **No cleanup:** the text would arrive about two seconds earlier. Whisper drops some fillers by itself
   but keeps corrections.
 - **Trust the model after better instructions:** the instructions were tuned on invented dictations,
   and Qwen3.5-4B still kept the wrong one of two names. The check costs no time.
+- **Refuse every text that lacks a word:** it is as safe, but one lost "again" in a long dictation
+  would bring all fillers back.
 - **Keep the models in memory between dictations:** the text would come faster, but 4 to 8 GB would
   stay in use all day for a feature that is needed for a few seconds.
 
@@ -59,10 +64,10 @@ or day in a chat message may already be sent.
 
 - The app gets a new dependency, `tauri-plugin-global-shortcut`, and direct use of AppKit for the
   clipboard and Core Graphics for ⌘V.
-- Some corrections stay in the text as they were spoken, because a refused text is not cleaned at
-  all. `eval/dictation` has the numbers.
-- The time from release to text is not measured on a Mac yet. We estimate two seconds for a short
-  sentence on an M4 Max, from the times of Whisper and of live translation. A smaller Mac and a first
-  use after a while take longer, because the model has to be loaded.
+- Some corrections stay in the text as they were spoken. In Japanese the check needs to see where the
+  mistake starts, and between two kanji it cannot. `eval/dictation` has the numbers.
+- On an M3 with 16 GB, seven seconds of speech took 1.8 seconds in Whisper, 0.7 to load the 9B model
+  and 4.2 to clean up. About 3 of the 4.2 were the instructions, which are now kept. The first
+  dictation after a restart of the Mac takes longer, so its text may be pasted without cleanup.
 - Dictation uses one language, the one chosen for transcription.
 - On keyboard layouts that move the V key, such as Dvorak, pasting does not work.

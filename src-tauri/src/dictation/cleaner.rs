@@ -1,23 +1,27 @@
 //! The local summary model as a text cleaner: `mojiroku-llm --polish` (ADR-0065).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mojiroku_core::lang::Lang;
 use tauri::async_runtime::Receiver;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
-/// Includes loading a model that is not in the file cache. After that the transcript is
-/// pasted as it is.
-const TIMEOUT: Duration = Duration::from_secs(20);
+/// Loading a model that is not in the file cache can take longer. The transcript is then pasted
+/// as it is, because the user is waiting for the text.
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// A killed process is gone in a moment. This only bounds the wait if its end is never reported.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A running sidecar that loads its model at once and waits for the text. Ends on drop, and
 /// only returns from it when the process is gone.
 pub(super) struct Cleaner {
     events: Receiver<CommandEvent>,
     child: Option<CommandChild>,
+    /// Holds what the model made of its instructions, and nothing of a dictated text.
+    state_dir: Option<PathBuf>,
 }
 
 impl Cleaner {
@@ -27,6 +31,14 @@ impl Cleaner {
             model.to_string_lossy().into_owned(),
             lang.code().to_string(),
         ];
+        let state_dir = app
+            .path()
+            .app_cache_dir()
+            .ok()
+            .map(|dir| dir.join("dictation"));
+        if let Some(dir) = &state_dir {
+            args.push(dir.to_string_lossy().into_owned());
+        }
         let file = model.file_name().unwrap_or_default().to_string_lossy();
         if mojiroku_core::models::needs_no_think(&file) {
             args.push("--no-think".into());
@@ -36,6 +48,7 @@ impl Cleaner {
         Some(Self {
             events,
             child: Some(child),
+            state_dir,
         })
     }
 
@@ -44,12 +57,19 @@ impl Cleaner {
         let line = format!("{}\n", serde_json::to_string(text).ok()?);
         self.child.as_mut()?.write(line.as_bytes()).ok()?;
         let events = &mut self.events;
+        let state_dir = &self.state_dir;
         tauri::async_runtime::block_on(async {
             tokio::time::timeout(TIMEOUT, async {
                 while let Some(event) = events.recv().await {
                     match event {
                         CommandEvent::Stdout(line) => return answer(&line),
-                        CommandEvent::Terminated(_) | CommandEvent::Error(_) => return None,
+                        CommandEvent::Terminated(_) | CommandEvent::Error(_) => {
+                            // A damaged state must not stop the cleaner every time.
+                            if let Some(dir) = state_dir {
+                                let _ = std::fs::remove_dir_all(dir);
+                            }
+                            return None;
+                        }
                         _ => {}
                     }
                 }
@@ -63,10 +83,24 @@ impl Cleaner {
 }
 
 impl Drop for Cleaner {
+    /// Waits for the end of the process: the caller releases the permit for heavy work next, and
+    /// the model must have left the memory by then (ADR-0021).
     fn drop(&mut self) {
-        if let Some(child) = self.child.take() {
-            let _ = child.kill();
-        }
+        let Some(child) = self.child.take() else {
+            return;
+        };
+        let _ = child.kill();
+        let events = &mut self.events;
+        let _ = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(EXIT_TIMEOUT, async {
+                while let Some(event) = events.recv().await {
+                    if matches!(event, CommandEvent::Terminated(_)) {
+                        break;
+                    }
+                }
+            })
+            .await
+        });
     }
 }
 

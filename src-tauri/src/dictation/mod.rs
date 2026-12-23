@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
-use mojiroku_core::dictation::{accept_cleaned, spoken_text};
+use mojiroku_core::dictation::{checked_text, spoken_text};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{
     live_transcription_models_ready, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL,
@@ -43,8 +43,8 @@ const LOAD_TOGETHER_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 
 #[derive(Default)]
 pub(crate) struct DictationState {
-    /// Ends the recording when sent to or dropped. `None` while nothing is recorded.
-    stop: Mutex<Option<mpsc::Sender<()>>>,
+    /// Ends the recording. Takes the time of the release. `None` while nothing is recorded.
+    stop: Mutex<Option<mpsc::Sender<Instant>>>,
     /// Set from the key press until the text is pasted: one dictation at a time.
     busy: AtomicBool,
 }
@@ -198,11 +198,13 @@ fn press(app: &AppHandle) {
 }
 
 fn release(app: &AppHandle) {
-    // Dropping the sender ends the wait in `dictate`.
-    app.state::<DictationState>().stop.lock().unwrap().take();
+    let stop = app.state::<DictationState>().stop.lock().unwrap().take();
+    if let Some(stop) = stop {
+        let _ = stop.send(Instant::now());
+    }
 }
 
-fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<()>) -> Result<(), Problem> {
+fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Problem> {
     if !paste::allowed() {
         paste::ask_for_access();
         return Err(Problem::NoAccess);
@@ -232,23 +234,36 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<()>) -> Result<(), Problem>
     let together = mojiroku_core::hardware::total_memory_bytes()
         .is_some_and(|bytes| bytes >= LOAD_TOGETHER_BYTES);
     let early_cleaner = together.then(start_cleaner).flatten();
-    let whisper = WhisperStt::load(
-        models_dir.join(DEFAULT_WHISPER_MODEL),
-        Some(models_dir.join(DEFAULT_VAD_MODEL)),
-    )
-    .map(|whisper| whisper.with_required_vad().with_terms(&settings.dictionary));
-
-    let _ = stopped.recv_timeout(MAX_SPEECH.saturating_sub(started.elapsed()));
-    if started.elapsed() < MIN_SPEECH {
+    let recorded = std::thread::scope(|scope| {
+        // On its own thread, so that the microphone closes at the release and not after the load.
+        let whisper = scope.spawn(|| {
+            WhisperStt::load(
+                models_dir.join(DEFAULT_WHISPER_MODEL),
+                Some(models_dir.join(DEFAULT_VAD_MODEL)),
+            )
+        });
+        let released = stopped
+            .recv_timeout(MAX_SPEECH)
+            .unwrap_or_else(|_| Instant::now());
+        if released.saturating_duration_since(started) < MIN_SPEECH {
+            return None;
+        }
+        std::thread::sleep(TAIL);
+        let pcm = microphone.finish(WHISPER_RATE);
+        // The text belongs to the app the user was looking at when they finished speaking.
+        let target = paste::app_in_front(app);
+        show_in_menu_bar(app, Some("…"));
+        Some((whisper.join(), pcm, target))
+    });
+    let Some((whisper, pcm, target)) = recorded else {
         return Ok(());
-    }
-    std::thread::sleep(TAIL);
-    let pcm = microphone.finish(WHISPER_RATE);
-    // The text belongs to the app the user was looking at when they finished speaking.
-    let target = paste::app_in_front(app);
-    show_in_menu_bar(app, Some("…"));
+    };
 
-    let whisper = whisper.map_err(|_| Problem::Transcription)?;
+    let whisper = whisper
+        .map_err(|_| Problem::Transcription)?
+        .map_err(|_| Problem::Transcription)?
+        .with_required_vad()
+        .with_terms(&settings.dictionary);
     let transcript = whisper
         .transcribe(&pcm, Some(lang.code()))
         .map_err(|_| Problem::Transcription)?;
@@ -257,10 +272,12 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<()>) -> Result<(), Problem>
     if spoken.is_empty() {
         return Ok(());
     }
-    let text = early_cleaner
-        .or_else(start_cleaner)
-        .and_then(|mut cleaner| cleaner.clean(&spoken))
-        .and_then(|cleaned| accept_cleaned(&spoken, &cleaned, lang))
+    // Dropped after the paste, because it waits for the end of its process.
+    let mut cleaner = early_cleaner.or_else(start_cleaner);
+    let text = cleaner
+        .as_mut()
+        .and_then(|cleaner| cleaner.clean(&spoken))
+        .and_then(|cleaned| checked_text(&spoken, &cleaned, lang))
         .unwrap_or(spoken);
     if paste::paste(app, text, target) {
         Ok(())

@@ -6,7 +6,7 @@
     python3 eval/dictation/run.py /path/to/Qwen3.5-9B-Q4_K_M.gguf
 
 Prints each text the app would type and what is wrong with it. A refused text is typed as it was
-spoken, which is safe but not cleaned. Exits with 1 if a text lost or changed something.
+spoken, and a word that the model left out is put back: both are safe but less clean. Exits with 1 if a text lost or changed something.
 """
 
 import argparse
@@ -25,6 +25,11 @@ def lines(command, inputs):
     return [json.loads(line) for line in done.stdout.splitlines()]
 
 
+def squeeze(text):
+    """The app also removes spaces that the model adds."""
+    return "".join(text.split())
+
+
 def judge(case, typed):
     """What the typed text lost, and which fillers or mistakes it still has."""
     lost = [part for part in case["keep"] if part not in typed]
@@ -40,7 +45,7 @@ def main():
     args = parser.parse_args()
 
     cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
-    totals = {"cases": 0, "refused": 0, "lost": 0, "left": 0}
+    totals = {"cases": 0, "refused": 0, "put_back": 0, "lost": 0, "left": 0}
     for lang in [args.lang] if args.lang else ["ja", "en"]:
         chosen = [case for case in cases if case["lang"] == lang]
         started = time.time()
@@ -52,16 +57,20 @@ def main():
             [{"lang": lang, "spoken": c["spoken"], "cleaned": a.get("text", "")} for c, a in zip(chosen, answers)],
         )
         for case, answer, check in zip(chosen, answers, checked, strict=True):
-            typed = check["accepted"] or case["spoken"]
-            refused = check["accepted"] is None
+            typed = check["typed"] or case["spoken"]
+            refused = check["typed"] is None
+            put_back = not refused and squeeze(typed) != squeeze(answer["text"])
             lost, left = judge(case, typed)
             totals["cases"] += 1
             totals["refused"] += refused
+            totals["put_back"] += put_back
             totals["lost"] += bool(lost)
             totals["left"] += bool(left)
             print(typed)
             if refused:
                 print(f"    refused: {answer.get('text') or answer.get('error')}")
+            if put_back:
+                print(f"    put back what was missing in: {answer['text']}")
             if lost:
                 print(f"    LOST: {lost}")
             if left:
