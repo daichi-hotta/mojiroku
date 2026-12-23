@@ -119,8 +119,11 @@ function seed() {
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
   // `?series=1`: two earlier meetings of the weekly sync, with minutes, a decision and one open to-do each (#421).
+  // `?series=N` with N above 3 makes N meetings in all (#431).
   if (urlFlag("series")) {
-    for (const [n, ago] of [[2, 7 * DAY], [1, 14 * DAY]] as const) {
+    const earlier = Math.max(2, Number(new URLSearchParams(location.search).get("series")) - 1);
+    for (let n = earlier; n >= 1; n--) {
+      const ago = (earlier - n + 1) * 7 * DAY;
       const minutes: Summary = {
         template_id: "minutes",
         content: `# Decisions\n- Decision of week ${n}.\n\n# To-dos\n- Follow up on week ${n}`,
@@ -419,18 +422,23 @@ export function createHandlers(): Record<string, Handler> {
     // Like the core (Issue #342): the open to-dos of every summary, newest recording first.
     list_open_action_items: () => openItems(),
     // Like the core (Issue #417): the recordings whose titles differ only by a trailing counter,
-    // or null when there is no other one.
+    // or null when there is no other one or only a default title is left. Reads the newest 12 (#431).
     series_digest: (a) => {
-      const key = (t: string | null) => t?.toLowerCase().replace(/\s*#\d+$/, "").trim() || null;
+      const defaults = ["録音", "recording", "会議", "meeting", "mac の音声", "mac audio"];
+      const key = (t: string | null) => {
+        const k = t?.toLowerCase().replace(/\s*#\d+$/, "").trim();
+        return k && !defaults.includes(k) ? k : null;
+      };
       const own = key(find(a.recordingId)?.recording.title ?? null);
-      const series = db.recordings
+      const all = db.recordings
         .filter((d) => own !== null && key(d.recording.title) === own)
         .sort((x, y) => y.recording.created_at.localeCompare(x.recording.created_at));
-      if (series.length < 2) return null;
+      if (all.length < 2) return null;
+      const series = all.slice(0, 12);
       const ids = series.map((d) => d.recording.id);
       return {
         title: series[0].recording.title,
-        total: series.length,
+        total: all.length,
         sessions: series.map((d) => ({ recording_id: d.recording.id, title: d.recording.title, created_at: d.recording.created_at })),
         decisions: series.flatMap((d) => {
           const content = d.summaries.find((s) => s.template_id === "minutes")?.content ?? "";

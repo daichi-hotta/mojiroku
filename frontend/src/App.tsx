@@ -42,7 +42,7 @@ import { DetailView } from "@/features/detail/DetailView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { MeetingView } from "@/features/meeting/MeetingView";
 import { SpeakersView } from "@/features/speakers/SpeakersView";
-import { DigestView } from "@/features/digest/DigestView";
+import { SeriesDigest } from "@/features/digest/SeriesDigest";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 
@@ -572,7 +572,8 @@ function Router({ route }: { route: Route }) {
     case "speakers":
       return <SpeakersView />;
     case "digest":
-      return <DigestView />;
+      // 開いた録音の定例のまとめ（#431）。id は戻り先にもなる。
+      return route.id ? <SeriesDigest key={route.id} recordingId={route.id} /> : <HomeView />;
     default:
       return <HomeView />;
   }

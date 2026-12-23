@@ -602,10 +602,12 @@ export function formatClockTime(iso: string, lang: Lang): string {
   return d.toLocaleTimeString(bcp47(lang), { hour: "numeric", minute: "2-digit" });
 }
 
+/** 「12月14日」/ "December 14"。今年でない日は年も付ける（月例が 1 年おいて同じ日付に見えないように。#431）。 */
 export function formatDateShort(iso: string, lang: Lang): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(bcp47(lang), { month: "long", day: "numeric" });
+  const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return d.toLocaleDateString(bcp47(lang), { year, month: "long", day: "numeric" });
 }
 
 /**

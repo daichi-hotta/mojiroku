@@ -20,7 +20,7 @@ export type SettingsSection = "general" | "models" | "integrations" | "privacy";
 
 export interface Route {
   view: ViewKind;
-  /** detail のとき表示する録音 id。 */
+  /** detail のとき表示する録音 id。digest のときはまとめを開いた録音の id。 */
   id?: string;
   /** settings のとき最初に開く区分（既定は一般）。 */
   section?: SettingsSection;
