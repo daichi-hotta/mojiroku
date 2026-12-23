@@ -83,5 +83,16 @@ def check(work: Path, models: Path, sidecar: Path) -> None:
                 raise SystemExit(f"{name}: truncated minutes")
 
 
+def measure(work: Path, models: Path, sidecar: Path) -> None:
+    """Count what is wrong in the models' minutes, answers and translations of invented meetings
+    (Issue #190). The counts go to the job summary; a bad one does not fail the job."""
+    subprocess.run(["cargo", "build", "--release", "--locked", "-p", "mojiroku-core",
+                    "--example", "summary_eval_cli"], check=True)
+    subprocess.run([sys.executable, "eval/summary/run.py", models, sidecar,
+                    "target/release/examples/summary_eval_cli", work, "--quick"], check=True)
+
+
 if __name__ == "__main__":
-    check(*(Path(arg) for arg in sys.argv[1:]))
+    paths = [Path(arg) for arg in sys.argv[1:]]
+    check(*paths)
+    measure(*paths)

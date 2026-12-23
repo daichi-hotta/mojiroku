@@ -335,14 +335,12 @@ fn main() {
 
     let mut n_cur = prompt_len as i32;
     let n_max = n_cur + max_new;
-    // 反復ブレーク用サンプラー（llama.cpp common_sampler 順: 履歴ペナルティ→切り詰め→温度→終端）。
-    // 純グリーディは量子化 Qwen でループに陥りやすく Qwen 公式も非推奨。penalty_repeat は
-    // presence-gate（1回適用）でグリーディ末尾だと高確信ループトークンを倒しきれないため、
-    // 確率的 dist 末尾で確実にループ脱出する。penalty_freq=0 は日本語の頻出助詞(は/を/の)を
-    // 不当に抑制しないため。固定 seed で再現性を確保（同一プロンプト→同一出力）。
-    // 値は Qwen2.5 公式の生成推奨（temp=0.7 / top_p=0.8 / top_k=20 / rep≈1.05）に準拠。
-    // ループ保険として rep を 1.1 へわずかに上げ（量子化対策）、nucleus を絞って
-    // 指示追従（見出し書式など）の安定性を優先する。
+    // Low temperature and no repeat penalty (Issue #190). Minutes must repeat dates, times, names,
+    // `#` and `- `; a repeat penalty of 1.1 over the last 256 tokens at temperature 0.7 made the
+    // models write other dates and leave whole sections out (numbers: eval/summary/README.md).
+    // Loops are what the penalty was for. DRY stops them instead: it only acts on a token that
+    // would extend an exact repeat of 64 tokens or more, so lists of alike items stay untouched.
+    // The fixed seed keeps the output of one prompt the same.
     const SEED: u32 = 1234;
     let mut samplers = Vec::new();
     if lang != "en" {
@@ -356,11 +354,11 @@ fn main() {
         samplers.push(LlamaSampler::logit_bias(model.n_vocab(), &biases));
     }
     samplers.extend([
-        LlamaSampler::penalties(256, 1.1, 0.0, 0.0),
+        LlamaSampler::dry(&model, 0.8, 1.75, 64, 1024, ["\n\n\n"]),
         LlamaSampler::top_k(20),
         LlamaSampler::top_p(0.8, 1),
         LlamaSampler::min_p(0.05, 1),
-        LlamaSampler::temp(0.7),
+        LlamaSampler::temp(0.3),
         LlamaSampler::dist(SEED),
     ]);
     let mut sampler = LlamaSampler::chain_simple(samplers);

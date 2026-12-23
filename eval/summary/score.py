@@ -16,6 +16,8 @@ KATAKANA = re.compile(r"[ァ-ヺー]{3,}")
 LATIN = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]+(?![A-Za-z])")
 LINE_TIME = re.compile(r"^\s*[\[*]*(\d{1,3}:\d{2})[\]*]*:?\s+")
 TIME = re.compile(r"(?<!\d)(\d{1,3}):(\d{2})(?!\d)")
+# "- 01:20 Article count": a capital that only starts the item. "Sam: ..." stays a name.
+FIRST_WORD = re.compile(r"^[\s*:\-–]*[A-Z][a-z]+(?!\w|\**:)")
 CLOCK = r"(?<!\d)\d{1,3}:\d{2}(?!\d)"
 RANGE = re.compile(rf"({CLOCK})\s*[〜~\-–]\s*({CLOCK})")
 BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)]\s)\s*")
@@ -25,8 +27,9 @@ IGNORED_WORDS = {"decisions", "to", "dos", "flow", "none", "speaker", "you"}
 
 
 def normalise(text):
-    """Full-width to ASCII, thousands separators dropped."""
+    """Full-width to ASCII; thousands separators and the spaces in 「5 万円」 or 「話者 2」 dropped."""
     text = unicodedata.normalize("NFKC", text)
+    text = re.sub(r"(?<=\d) +(?=[万億])|(?<=話者) +(?=\d)", "", text)
     return re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
 
 
@@ -99,6 +102,7 @@ def score(transcript, summary):
         line = SPEAKER.sub(" ", line)
         items += [("number", t, v in nums) for t, v in numbers(line) if t != "一"]
         items += [("name", w, fold(w) in folded) for w in KATAKANA.findall(line)]
+        line = FIRST_WORD.sub(" ", line)
         items += [("name", w, w.lower() in words)
                   for w in LATIN.findall(line) if w.lower() not in IGNORED_WORDS]
         checked += len(items)

@@ -29,7 +29,10 @@ PRs to main, `fetch_summary_models` uses the app catalog
 to fetch both default model tiers. `production_summary.py` feeds each the same Japanese and
 English minutes prompts, checks for Japanese text (ja), leaked control tokens and truncation,
 checks that the minutes keep 決まったこと / やること / 話の流れ (Decisions / To-dos / Flow) in
-that order with every flow item starting with `mm:ss` (Issue #222), and records timings. Inspect the generated text in the pipeline artifact for factual quality.
+that order with every flow item starting with `mm:ss` (Issue #222), and records timings. Then it
+runs `eval/summary/run.py --quick`, which counts wrong and missing facts in minutes, answers and
+translations of invented meetings ([README](../summary/README.md)). Those counts are reported and never
+fail the job.
 
 ## Run locally
 

@@ -1,0 +1,30 @@
+00:00 Speaker 1: Okay, let's start. We need to settle the plan for moving the help center to the new site.
+00:08 Speaker 2: Sure.
+00:10 Speaker 1: Maya, how many articles do we have right now?
+00:15 Speaker 2: We have 340 articles, but about 90 of them haven't been opened in a year.
+00:24 Speaker 3: I'd drop those 90. Nobody will miss them.
+00:29 Speaker 1: Agreed, we leave the 90 old articles behind and move the rest.
+00:36 Speaker 2: So that's 250 articles.
+00:39 Speaker 1: Right. When can we do the move? I was hoping for May 4.
+00:45 Speaker 3: May 4 is too early for me. The search isn't ready until May 8.
+00:52 Speaker 1: Then let's say May 11, that's a Monday.
+00:57 Speaker 3: May 11 works.
+01:00 Speaker 2: Works for me too.
+01:02 Speaker 1: Should we translate the articles into Spanish at the same time?
+01:08 Speaker 2: I'd like to, but the agency quoted 6,000 dollars, and we only have 2,500 left.
+01:17 Speaker 1: Then Spanish has to wait. We'll look at it again in the next quarter.
+01:24 Speaker 3: What about the old links? People have bookmarks.
+01:29 Speaker 1: Good point. Can you set up redirects, Leo?
+01:33 Speaker 3: Yes, I'll have them ready by May 6.
+01:38 Speaker 2: I'll rewrite the ten most popular articles before the move. They still show the old screens.
+01:47 Speaker 1: How long will that take?
+01:49 Speaker 2: About two days. I'll finish them by April 30.
+01:54 Speaker 1: Great. Do we keep the chat button on every page?
+02:00 Speaker 3: Support said chat doubled their tickets last month, so they want it only on the contact page.
+02:09 Speaker 1: Okay, chat goes only on the contact page.
+02:14 Speaker 2: Who tells the customers?
+02:17 Speaker 1: I'll write the email, and we send it one week before the move.
+02:23 Speaker 3: Do we need a status page as well?
+02:27 Speaker 1: Not sure. Let's not decide that today.
+02:31 Speaker 2: Fine.
+02:33 Speaker 1: Next meeting is Thursday at 3 pm. Thanks, everyone.
