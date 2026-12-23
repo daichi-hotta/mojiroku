@@ -1270,14 +1270,14 @@ export function DetailView({ id }: { id: string }) {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {/* 質問する（#37）。全員に見せるのは別の Issue で、それまで配布時(MOCK_PREVIEW=false)は隠す。 */}
-              {MOCK_PREVIEW && (
+              {/* 質問する（#37）。どのビルドでも、文字起こしがあれば出す（#423）。MOCK_PREVIEW とは関係ない。 */}
+              {hasTranscript && (
                 <button
                   onClick={() => setAskOpen(true)}
                   className="inline-flex h-8 items-center gap-1.5 rounded-ctl border border-border-3 bg-surface-2 px-2.5 text-[12px] text-body transition-colors hover:bg-hover"
                 >
                   <SparklesIcon size={13} className="text-brand-lighter" />
-                  質問する
+                  {t.detail.ask.open}
                 </button>
               )}
               <SharePopover

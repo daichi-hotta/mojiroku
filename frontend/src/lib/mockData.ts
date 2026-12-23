@@ -3,7 +3,8 @@
 // 実機能の配線（lib/tauri.ts）とは無関係。
 //
 // MOCK_PREVIEW は**単一スイッチ**: false にすると全モック UI が到達不能になる。
-//   - DetailView: 「質問する」（AskDrawer は本物で、入口のボタンだけ消える）/ 横断ダイジェスト（DigestView の入口ごと消える）
+//   - DetailView: 横断ダイジェスト（DigestView の入口ごと消える）。「質問する」は本物なので、
+//     もうこのスイッチでは消えない（#423）
 //   - IntegrationsView: 会議プラットフォーム欄（セクションごと消える）
 //   - PreviewTag（components/composite.tsx）: null を返す
 //

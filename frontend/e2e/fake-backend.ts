@@ -262,7 +262,14 @@ export function createHandlers(): Record<string, Handler> {
   return {
     health: () => "ok",
     // Models
-    summary_model_info: () => SUMMARY_MODELS,
+    // With ?nosummarymodel=1, no summary model is on the disk (#423).
+    summary_model_info: () =>
+      urlFlag("nosummarymodel")
+        ? {
+            auto: { ...SUMMARY_MODELS.auto, downloaded: false },
+            choices: SUMMARY_MODELS.choices.map((c) => ({ ...c, downloaded: false })),
+          }
+        : SUMMARY_MODELS,
     transcription_model_info: () => TRANSCRIPTION_MODELS,
     download_live_transcription_models: () => null,
     list_model_downloads: () => modelsReady(),
@@ -492,11 +499,12 @@ export function createHandlers(): Record<string, Handler> {
       const id = String(a.recordingId);
       if (urlFlag("slowask")) return new Promise((_, reject) => runningAsks.set(id, () => reject("ask.cancelled")));
       if (id !== "rec-1") throw new Error(`fake backend: no answer for ${id}`);
+      // Two lines of rec-1, named like the core does: the display name, else the saved label.
       return {
-        text: "The release moves to Friday, and Sato checks the installer first.",
+        text: "QA runs the checklist on Thursday, and the beta ships on Friday.",
         sources: [
-          { start_ms: 12_000, speaker: "SPEAKER_00", text: "Let's move the release to Friday." },
-          { start_ms: 47_500, speaker: null, text: "I'll check the installer before that." },
+          { start_ms: 4_200, speaker: "SPEAKER_01", text: "QA can run the checklist on Thursday." },
+          { start_ms: 9_800, speaker: "Alex", text: "Then we ship on Friday." },
         ],
         found: true,
         omitted: null,

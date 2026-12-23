@@ -443,6 +443,8 @@ const en: Dict = {
       open: "Ask",
       title: "Ask about this recording",
       note: "Answers are made on this Mac. Each question reads the whole transcript again.",
+      download: (size: string) =>
+        `A question first downloads the model (${size}). The download goes on even if you stop the question.`,
       placeholder: "Ask about this recording",
       send: "Send",
       stop: "Stop",
