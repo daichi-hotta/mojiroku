@@ -1,5 +1,5 @@
 // 録音への質問と答えの一覧（#37）。答えの下に根拠の発言を並べ、押すとその時刻から再生する。
-// 見た目は AskDrawer.tsx のモックの吹き出しに合わせる。
+// AskDrawer.tsx の引き出しの中に出す。
 import type { AskEntry } from "@/lib/asks";
 import { formatTimestamp, type AskAnswer, type AskSource, type Progress } from "@/lib/types";
 import { translateError, useI18n } from "@/i18n";

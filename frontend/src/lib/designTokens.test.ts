@@ -16,7 +16,6 @@ const SIZE_EXCEPTIONS = new Set(["58"]);
 const COLOR_EXCEPTIONS = [
   "components/icons.tsx",
   "features/digest/DigestView.tsx",
-  "features/detail/AskDrawer.tsx",
 ];
 
 describe("design tokens", () => {
