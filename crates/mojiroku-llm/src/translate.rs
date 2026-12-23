@@ -86,6 +86,9 @@ fn prompt(
     Ok(rendered)
 }
 
+/// Always take the likeliest token. A repeat penalty of 1.05 made the 9B turn "one week before" into
+/// 「1 ヶ月前」. DRY stops loops instead: it acts only after an exact repeat of 64 tokens, which happens
+/// when a line repeats a word many times (numbers: eval/summary/README.md).
 fn make_sampler(model: &LlamaModel, header: bool) -> Result<LlamaSampler, String> {
     let mut samplers = Vec::new();
     if header {
@@ -93,11 +96,8 @@ fn make_sampler(model: &LlamaModel, header: bool) -> Result<LlamaSampler, String
             .push(LlamaSampler::grammar(model, HEADER_GRAMMAR, "root").map_err(|e| e.to_string())?);
     }
     samplers.extend([
-        LlamaSampler::penalties(256, 1.05, 0.0, 0.0),
-        LlamaSampler::top_k(20),
-        LlamaSampler::top_p(0.8, 1),
-        LlamaSampler::temp(0.2),
-        LlamaSampler::dist(1234),
+        LlamaSampler::dry(model, 0.8, 1.75, 64, 1024, ["\n\n\n"]),
+        LlamaSampler::greedy(),
     ]);
     Ok(LlamaSampler::chain_simple(samplers))
 }

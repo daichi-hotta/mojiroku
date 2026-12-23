@@ -70,6 +70,25 @@ other dates, forgot to-dos and sometimes left out a whole section. "After" has t
 - An owner that the model wrote in its own way, as in `(Leo: Speaker 3, due: May 6)`, stays in the text
   of the to-do. The app used to drop it.
 
+### Results for translation
+
+The app translates with the 9B only. It had a repeat penalty of 1.05 at temperature 0.2, and "one week
+before the move" became 「引っ越しの 1 ヶ月前」. Now it always takes the likeliest token, and DRY stops
+loops as in the summaries.
+
+| | Before | After |
+|---|---|---|
+| Lines with an expected fact that lost it | 2 of 13 | 1 of 13 |
+| All lines of `ja-workshop` and `en-help-center` with a translation in the right language | not run | 69 of 69 |
+
+Five test lines repeat a word or a sentence 20 to 80 times, as Whisper sometimes writes them. All five
+end with DRY. Two of them ran into the output limit without it.
+
+Reading all 69 lines shows three with a wrong meaning. 「今日は決めないでおきます」 became "I'll decide
+later today" (also before), "we leave the 90 old articles behind" became 「残して」, and "Okay, chat goes
+only on the contact page" starts with 「いいえ」. Each line is translated without the lines around it
+(ADR-0062), so the model cannot see what was agreed just before.
+
 ### Limits
 
 - The meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only two to
