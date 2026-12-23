@@ -766,6 +766,11 @@ const en: Dict = {
     "error.summarize.sidecar_failed": "Local summarization failed",
     "error.summarize.timeout": "stopped because it took too long",
     "error.title.sidecar_failed": "Local title generation failed",
+    "error.ask.empty": "Enter a question",
+    "error.ask.too_long": "A question can be up to 500 characters",
+    "error.ask.no_transcript": "Transcribe this recording first. Questions are answered from the transcript",
+    "error.ask.no_answer": "Couldn't create an answer. Rephrase the question and try again",
+    "error.ask.sidecar_failed": "Answering the question locally failed",
     "error.title.changed": "The title was changed while generating, so the generated one was not used",
     "error.title.not_generated": "Couldn't create a title. Try again or type one yourself",
     "error.title.model_missing":

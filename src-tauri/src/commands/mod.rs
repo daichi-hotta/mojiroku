@@ -5,6 +5,7 @@
 //! 各コマンドはドメイン別サブモジュール（transcription / recording / history / speaker /
 //! export / settings）に分割している。
 
+pub mod ask;
 pub mod export;
 pub mod history;
 pub mod jobs;

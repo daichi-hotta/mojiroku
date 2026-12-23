@@ -777,6 +777,11 @@ const ja = {
     "error.summarize.sidecar_failed": "ローカル要約の実行に失敗しました",
     "error.summarize.timeout": "時間がかかりすぎたため中断しました",
     "error.title.sidecar_failed": "ローカルでのタイトル生成に失敗しました",
+    "error.ask.empty": "質問を入力してください",
+    "error.ask.too_long": "質問は 500 文字までです",
+    "error.ask.no_transcript": "先に文字起こしを実行してください。質問は文字起こしから答えます",
+    "error.ask.no_answer": "答えを作れませんでした。質問を変えてもう一度試してください",
+    "error.ask.sidecar_failed": "ローカルでの質問への回答に失敗しました",
     "error.title.changed": "生成中にタイトルが変更されたため、生成したタイトルは使いませんでした",
     "error.title.not_generated": "タイトルを作れませんでした。もう一度試すか、手で入力してください",
     "error.title.model_missing":
