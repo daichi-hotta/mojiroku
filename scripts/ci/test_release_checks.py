@@ -36,11 +36,11 @@ class NeededTest(unittest.TestCase):
     def test_permission_code(self):
         self.assertEqual(names("src-tauri/src/system_audio.rs"), ["permissions"])
         self.assertEqual(names("src-tauri/entitlements.plist"), ["permissions"])
-        self.assertEqual(names(identity_changed=True), ["permissions"])
+        self.assertEqual(names(identity_changed=True), ["permissions", "dictation"])
 
     def test_microphone(self):
         self.assertEqual(names("src-tauri/src/mic.rs"), ["permissions", "real-microphone", "dictation"])
-        self.assertEqual(names(packages=frozenset({"cpal"})), ["permissions", "real-microphone"])
+        self.assertEqual(names(packages=frozenset({"cpal"})), ["permissions", "real-microphone", "dictation"])
 
     def test_summary_and_speed(self):
         self.assertEqual(names("crates/mojiroku-llm/src/main.rs"), ["metal-summary"])
@@ -52,7 +52,10 @@ class NeededTest(unittest.TestCase):
     def test_dictation(self):
         self.assertEqual(names("src-tauri/src/dictation/paste.rs"), ["dictation"])
         self.assertEqual(names("frontend/src/features/settings/components/Dictation.tsx"), ["dictation"])
+        self.assertEqual(names("frontend/src/features/settings/dictationKeys.ts"), ["dictation"])
+        self.assertEqual(names("src-tauri/src/settings.rs"), ["dictation"])
         self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
+        self.assertEqual(names(packages=frozenset({"objc2-app-kit"})), ["dictation"])
 
 
 class LockTest(unittest.TestCase):

@@ -7,6 +7,8 @@ export type Step =
   | { dblclick: string }
   | { fill: string; value: string; press?: string }
   | { select: string; value: string }
+  /** Keys as Playwright names them, such as "Control+Alt+KeyK", without a field that has the focus. */
+  | { press: string }
   | { emit: string; payload: unknown }
   /** Wait until the IPC command has been called, e.g. so an `emit` reaches a run in flight. */
   | { called: string }
