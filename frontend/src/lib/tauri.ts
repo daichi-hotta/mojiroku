@@ -395,6 +395,8 @@ export interface DictationStatus {
   accessibility: boolean;
   /** macOS shows no dialog for it. The user has to add mojiroku to a list. */
   access_by_hand: boolean;
+  /** The user has not forbidden the microphone. */
+  microphone: boolean;
   speech_model: boolean;
   /** Without it the text is pasted as it was transcribed. */
   cleanup_model: boolean;

@@ -9,8 +9,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use block2::RcBlock;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
+use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
 
@@ -99,6 +101,39 @@ fn input_stream(
         other => return Err(format!("未対応のサンプル形式: {other:?}")),
     }
     .map_err(|e| e.to_string())
+}
+
+/// Whether macOS lets mojiroku use the microphone. Without the permission a recording is silent and
+/// no error says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Allowed,
+    NotAskedYet,
+    Denied,
+}
+
+pub fn access() -> Access {
+    // SAFETY: a constant of AVFoundation, which every supported macOS has.
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+        return Access::Allowed;
+    };
+    // SAFETY: `audio` is a valid media type.
+    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
+        AVAuthorizationStatus::NotDetermined => Access::NotAskedYet,
+        AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => Access::Denied,
+        _ => Access::Allowed,
+    }
+}
+
+/// Shows the macOS dialog for the microphone, if the user has not answered it yet.
+pub fn ask_for_access() {
+    // SAFETY: as in `access`. The block takes the answer and does nothing with it.
+    unsafe {
+        if let Some(audio) = AVMediaTypeAudio {
+            let answered = RcBlock::new(|_| {});
+            AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &answered);
+        }
+    }
 }
 
 /// The default microphone, recording into memory only until it is dropped (dictation, ADR-0065).

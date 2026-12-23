@@ -70,10 +70,17 @@ CHECKS = [
     ),
     (
         "dictation",
-        "Turn on dictation in Settings, allow Accessibility, and dictate a sentence into two other apps,"
-        " one of them a browser. The text appears at the cursor and the clipboard is as before. The"
-        " runner cannot allow Accessibility.",
-        ["src-tauri/src/dictation/*"],
+        "Turn on dictation in Settings and give the permission as the screen says. On macOS 27.3 or later,"
+        " first pick Choose Apps, where the screen must still ask, and then Override System Protections."
+        " Dictate a sentence with a correction into two other apps, one of them a browser. The text appears"
+        " at the cursor and the clipboard is as before. The runner cannot give the permission.",
+        [
+            "src-tauri/src/dictation/*",
+            "src-tauri/src/mic.rs",
+            "crates/mojiroku-core/src/dictation.rs",
+            "crates/mojiroku-llm/src/polish*",
+            "frontend/src/features/settings/components/Dictation.tsx",
+        ],
         {"tauri-plugin-global-shortcut", "global-hotkey"},
     ),
 ]

@@ -706,6 +706,7 @@ const en: Dict = {
       addByHand:
         "Typing into other apps needs your permission in macOS. Add mojiroku with + in the list that opens and click Override System Protections. Choose Apps is not enough.",
       allow: "Allow",
+      needsMicrophone: "mojiroku may not use the microphone. Allow it in System Settings, under Privacy & Security > Microphone.",
       needsSpeechModel: "The transcription model is missing. Get it under AI models.",
       noCleanup: "There is no model for minutes yet, so filler words such as “um” stay in the text.",
     },

@@ -10,6 +10,7 @@ mod paste;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mojiroku_core::dictation::{checked_text, spoken_text};
@@ -22,11 +23,13 @@ use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
+use tokio::sync::{oneshot, SemaphorePermit};
 
 use crate::commands::{
     load_settings, resolve_models_dir, transcription::cached_summary_model_path,
     try_acquire_live_job,
 };
+use crate::mic;
 use crate::settings::Settings;
 use cleaner::Cleaner;
 
@@ -48,6 +51,38 @@ pub(crate) struct DictationState {
     stop: Mutex<Option<mpsc::Sender<Instant>>>,
     /// Set from the key press until the text is pasted: one dictation at a time.
     busy: AtomicBool,
+    preparation: Mutex<Option<Preparation>>,
+}
+
+/// The model reads its instructions for the next dictation. Nobody waits for this, so other work can
+/// end it.
+struct Preparation {
+    /// Dropping it ends the preparation.
+    stop: oneshot::Sender<()>,
+    thread: JoinHandle<()>,
+}
+
+/// Lets the model finish its preparation while the user goes on. Holds the permit for heavy work
+/// until the model has ended.
+fn prepare(app: &AppHandle, mut cleaner: Cleaner, permit: SemaphorePermit<'static>) {
+    let (stop, stopped) = oneshot::channel();
+    let thread = std::thread::spawn(move || {
+        cleaner.wait_until_ready(stopped);
+        drop(cleaner);
+        drop(permit);
+    });
+    let state = app.state::<DictationState>();
+    *state.preparation.lock().unwrap() = Some(Preparation { stop, thread });
+}
+
+/// Ends the preparation, so that the permit is free for work that the user waits for.
+pub(crate) fn stop_preparing(app: &AppHandle) {
+    let state = app.state::<DictationState>();
+    let preparation = state.preparation.lock().unwrap().take();
+    if let Some(Preparation { stop, thread }) = preparation {
+        drop(stop);
+        let _ = thread.join();
+    }
 }
 
 /// Why no text was typed, or not where the user expected it.
@@ -58,6 +93,7 @@ enum Problem {
     Recording,
     Working,
     Microphone,
+    NoMicrophoneAccess,
     Transcription,
     /// The app in front changed, so the text is on the clipboard instead.
     Copied,
@@ -88,6 +124,12 @@ impl Problem {
             }
             (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
             (Self::Microphone, Lang::En) => "The microphone could not be used.",
+            (Self::NoMicrophoneAccess, Lang::Ja) => {
+                "マイクを使う許可がありません。システム設定の「プライバシーとセキュリティ」の「マイク」で許可してください。"
+            }
+            (Self::NoMicrophoneAccess, Lang::En) => {
+                "mojiroku may not use the microphone. Allow it in System Settings, under Privacy & Security > Microphone."
+            }
             (Self::Transcription, Lang::Ja) => "文字起こしに失敗しました。",
             (Self::Transcription, Lang::En) => "The transcription failed.",
             (Self::Copied, Lang::Ja) => {
@@ -109,6 +151,8 @@ pub(crate) struct DictationStatus {
     accessibility: bool,
     /// macOS shows no dialog for it. The user has to add mojiroku to a list.
     access_by_hand: bool,
+    /// The user has not forbidden the microphone.
+    microphone: bool,
     speech_model: bool,
     /// Without it the text is pasted as it was transcribed.
     cleanup_model: bool,
@@ -121,6 +165,7 @@ pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String
         shortcut: registered(&app, &load_settings(&app)?),
         accessibility: paste::allowed(),
         access_by_hand: paste::allowed_by_hand(),
+        microphone: mic::access() != mic::Access::Denied,
         speech_model: live_transcription_models_ready(&models_dir),
         cleanup_model: cached_summary_model_path(&app, &models_dir)?.is_some(),
     })
@@ -189,6 +234,9 @@ pub(crate) fn settings_saved(app: &AppHandle, old: Option<&Settings>, new: &Sett
     if !new.dictation_enabled || old.and_then(cleans_with) == cleans_with(new) {
         return;
     }
+    if mic::access() == mic::Access::NotAskedYet {
+        mic::ask_for_access();
+    }
     let lang = Lang::from_code(new.effective_transcribe_language());
     let app = app.clone();
     std::thread::spawn(move || {
@@ -200,12 +248,13 @@ pub(crate) fn settings_saved(app: &AppHandle, old: Option<&Settings>, new: &Sett
         if recording(&app) {
             return;
         }
-        // Held until the model has ended. If other work holds it, the first dictation does this.
-        let Some(_permit) = try_acquire_live_job() else {
+        stop_preparing(&app);
+        // If other work holds the permit, the first dictation does this.
+        let Some(permit) = try_acquire_live_job() else {
             return;
         };
-        if let Some(mut cleaner) = Cleaner::start(&app, &model, lang) {
-            cleaner.wait_until_ready();
+        if let Some(cleaner) = Cleaner::start(&app, &model, lang) {
+            prepare(&app, cleaner, permit);
         }
     });
 }
@@ -276,11 +325,21 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     if recording(app) {
         return Err(Problem::Recording);
     }
+    match mic::access() {
+        mic::Access::Allowed => {}
+        mic::Access::Denied => return Err(Problem::NoMicrophoneAccess),
+        // The dialog of macOS is in front now, and until the answer every recording is silent.
+        mic::Access::NotAskedYet => {
+            mic::ask_for_access();
+            return Ok(());
+        }
+    }
+    stop_preparing(app);
     // Held until the summary model has ended: declared first, dropped last.
-    let _permit = try_acquire_live_job().ok_or(Problem::Working)?;
+    let permit = try_acquire_live_job().ok_or(Problem::Working)?;
     let lang = Lang::from_code(settings.effective_transcribe_language());
 
-    let microphone = crate::mic::MemoryRecording::start().map_err(|e| {
+    let microphone = mic::MemoryRecording::start().map_err(|e| {
         eprintln!("dictation microphone: {e}");
         Problem::Microphone
     })?;
@@ -338,7 +397,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     if spoken.is_empty() {
         return Ok(());
     }
-    // Dropped after the paste, because it waits for the end of its process.
+    // Ended after the paste, because that waits for the end of its process.
     let mut cleaner = early_cleaner.or_else(start_cleaner);
     let text = cleaner
         .as_mut()
@@ -346,9 +405,9 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
         .and_then(|cleaned| checked_text(&spoken, &cleaned, lang))
         .unwrap_or(spoken);
     let pasted = paste::paste(app, text, target);
-    if let Some(cleaner) = &mut cleaner {
+    if let Some(cleaner) = cleaner {
         // If the model was too late for this text, it is ready in time for the next one.
-        cleaner.wait_until_ready();
+        prepare(app, cleaner, permit);
     }
     if pasted {
         Ok(())
@@ -359,11 +418,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
 
 /// A meeting or a microphone recording is running.
 fn recording(app: &AppHandle) -> bool {
-    app.state::<crate::mic::MicState>()
-        .0
-        .lock()
-        .unwrap()
-        .is_some()
+    app.state::<mic::MicState>().0.lock().unwrap().is_some()
         || app
             .state::<crate::system_audio::SystemAudioState>()
             .0

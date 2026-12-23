@@ -680,13 +680,15 @@ export function createHandlers(): Record<string, Handler> {
     },
     // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` and `nocleanup` instead of 1 also
     // take a model away. With `keystaken=1` the default keys could not be registered at the start.
-    // `macos273=1` stands for a macOS that shows no dialog for the permission.
+    // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
+    // the user has forbidden the microphone.
     dictation_status: () => {
       const models = new URLSearchParams(location.search).get("dictation");
       return {
         shortcut: !(db.settings.dictation_shortcut === "Control+Shift+Space" && urlFlag("keystaken")),
         accessibility: db.dictationAllowed,
         access_by_hand: urlFlag("macos273"),
+        microphone: !urlFlag("nomic"),
         speech_model: models !== "nospeech",
         cleanup_model: models !== "nocleanup",
       };

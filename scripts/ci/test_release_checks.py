@@ -39,7 +39,7 @@ class NeededTest(unittest.TestCase):
         self.assertEqual(names(identity_changed=True), ["permissions"])
 
     def test_microphone(self):
-        self.assertEqual(names("src-tauri/src/mic.rs"), ["permissions", "real-microphone"])
+        self.assertEqual(names("src-tauri/src/mic.rs"), ["permissions", "real-microphone", "dictation"])
         self.assertEqual(names(packages=frozenset({"cpal"})), ["permissions", "real-microphone"])
 
     def test_summary_and_speed(self):
@@ -50,6 +50,8 @@ class NeededTest(unittest.TestCase):
 
     def test_dictation(self):
         self.assertEqual(names("src-tauri/src/dictation/paste.rs"), ["dictation"])
+        self.assertEqual(names("frontend/src/features/settings/components/Dictation.tsx"), ["dictation"])
+        self.assertEqual(names("crates/mojiroku-llm/src/polish_ja.txt"), ["metal-summary", "dictation"])
         self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
 
 

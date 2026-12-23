@@ -86,6 +86,7 @@ export function Dictation() {
             {status.access_by_hand ? td.addByHand : td.needsAccess}
           </Note>
         )}
+        {enabled && status && !status.microphone && <Note>{td.needsMicrophone}</Note>}
         {enabled && status && !status.speech_model && <Note>{td.needsSpeechModel}</Note>}
         {enabled && status?.speech_model && !status.cleanup_model && <Note>{td.noCleanup}</Note>}
       </SettingsCard>

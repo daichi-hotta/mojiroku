@@ -41,6 +41,9 @@ or day in a chat message may already be sent.
   days, two names, or two Japanese nouns with the same last kanji, such as 「東京駅」 and 「品川駅」. The
   A is one word, unless the B says the others again. So the "next" of "next Tuesday, no wait,
   Wednesday" cannot get lost, and 「メールではなく電話で」 stays whole.
+- **A sentence that can also mean something else stays as it was spoken.** 「じゃない」 without a pause
+  can describe the next word, as in 「本人じゃない人」. With "too" or 「も」 the B is one more, as in "Monday
+  is fine, actually Tuesday is fine too".
 - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
 - `checked_text` in `mojiroku-core` puts every other missing word back where it was said. A text with
   a word that was not said is thrown away, and the transcript is pasted as Whisper wrote it.
@@ -56,7 +59,11 @@ or day in a chat message may already be sent.
   in the meantime, the text stays on the clipboard and a notification says so. A password from a
   password manager is not put back, because the manager could no longer clear it.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
-  recording, a transcription or a summary it says why it cannot start.
+  recording, a transcription or a summary it says why it cannot start. The model that reads its
+  instructions for the next dictation holds the permit too, but it ends as soon as the user starts a
+  dictation or a meeting.
+- Without the microphone permission macOS records silence and reports no error. So dictation asks for it
+  when it is turned on, and says so when it was refused.
 - A Mac with 32 GB or more loads the summary model beside Whisper while the user speaks. A smaller
   Mac loads it after Whisper has left the memory.
 

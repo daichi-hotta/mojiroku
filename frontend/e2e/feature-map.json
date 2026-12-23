@@ -288,6 +288,12 @@
       "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
     },
     {
+      "id": "settings-dictation-nomic",
+      "view": "settings",
+      "url": "/?dictation=1&nomic=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
       "id": "settings-dictation-nospeech",
       "view": "settings",
       "url": "/?dictation=nospeech",
@@ -3309,6 +3315,14 @@
       "commands": ["set_settings", "dictation_status"],
       "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
       "absent": ["text=/these keys could not be used/"]
+    },
+    {
+      "id": "settings.dictation-no-microphone",
+      "screen": "settings-dictation-nomic",
+      "action": "Dictation says that the microphone is not allowed",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=mojiroku may not use the microphone."]
     },
     {
       "id": "settings.dictation-no-speech-model",

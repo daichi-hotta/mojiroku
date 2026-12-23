@@ -145,7 +145,7 @@ after seven days. Delete your test recordings when finished.
 | real-microphone | mic.rs or cpal | Speak for a minute and check the transcript. The runner uses BlackHole. |
 | metal-summary | mojiroku-llm, summaries, model selection, hardware.rs or llama-cpp | On a Mac with at least 16 GB, check that Settings selects Qwen3.5-9B and create minutes. The 7 GB runner uses 4B on CPU. |
 | speed | Transcription, voice activity detection, mojiroku-core/Cargo.toml, vendor/whisper-rs-sys or whisper-rs | Record a few minutes online. Log the processing time below and compare with the previous run. The three-core VM cannot predict device speed. |
-| dictation | src-tauri/src/dictation or tauri-plugin-global-shortcut | Turn on dictation in Settings and allow Accessibility. Dictate a sentence into two other apps, one of them a browser. Check that the text appears at the cursor and that the clipboard is as before. |
+| dictation | src-tauri/src/dictation, src-tauri/src/mic.rs, dictation.rs in mojiroku-core, polish in mojiroku-llm, the Dictation settings or tauri-plugin-global-shortcut | Turn on dictation in Settings and give the permission as the screen says. On macOS 27.3 or later, first pick Choose Apps, where the screen must still ask, and then Override System Protections. Dictate a sentence with a correction into two other apps, one of them a browser. Check that the text appears at the cursor and that the clipboard is as before. |
 
 For the permission test, run `tccutil reset Microphone com.daichi0812.mojiroku`
 and `tccutil reset ScreenCapture com.daichi0812.mojiroku`. Start an in-person

@@ -13,6 +13,7 @@ not the word that corrects it, because then the wrong word reads as meant.
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -44,7 +45,9 @@ def judge(case, typed):
         wrong, correction = case["mistake"]
         if wrong in typed and correction not in typed:
             lost.append(correction)
-    left = [part for part in case["drop"] if part in typed]
+    # An English filler is a word of its own: the "um" of "summary" is none.
+    edge = r"\b" if case["lang"] == "en" else ""
+    left = [part for part in case["drop"] if re.search(edge + re.escape(part.strip()) + edge, typed, re.I)]
     return lost, left
 
 

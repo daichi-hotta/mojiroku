@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 /// Loading a model that is not in the file cache can take longer. The transcript is then pasted
 /// as it is, because the user is waiting for the text.
@@ -80,10 +80,14 @@ impl Cleaner {
     }
 
     /// Waits until the model has read its instructions and saved the result, which makes the next
-    /// start faster. Returns at once if it has, and also when the process ends.
-    pub(super) fn wait_until_ready(&mut self) {
-        let _ = tauri::async_runtime::block_on(async {
-            tokio::time::timeout(READY_TIMEOUT, self.ready.wait_for(|ready| *ready)).await
+    /// start faster. Returns at once if it has, and also when the process ends or when the other end
+    /// of `stop` is gone.
+    pub(super) fn wait_until_ready(&mut self, stop: oneshot::Receiver<()>) {
+        tauri::async_runtime::block_on(async {
+            tokio::select! {
+                _ = tokio::time::timeout(READY_TIMEOUT, self.ready.wait_for(|ready| *ready)) => {}
+                _ = stop => {}
+            }
         });
     }
 
