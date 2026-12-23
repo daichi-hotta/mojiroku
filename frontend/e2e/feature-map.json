@@ -2872,6 +2872,15 @@
       ]
     },
     {
+      "id": "settings.transcription-model-cohere",
+      "screen": "settings-models",
+      "action": "Choose the Cohere transcription model, which does not use the terms",
+      "steps": [{ "click": "role=radio[name=/^Cohere/]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "transcription_model": "cohere-transcribe-2.0-Q4_K_M.gguf" } } },
+      "expect": ["text=/Terms and live transcription do not use it/"]
+    },
+    {
       "id": "settings.term-add",
       "screen": "settings-models",
       "action": "Add a term for transcription with Enter; a repeat is not added",

@@ -58,7 +58,7 @@ export const summaryModelInfo = () => invoke<SummaryModelInfo>("summary_model_in
 export type TranscriptionModelInfo = {
   default_file: string;
   live_ready: boolean;
-  choices: { file: string; label: string; size: string; downloaded: boolean }[];
+  choices: { file: string; engine: "whisper" | "cohere"; label: string; size: string; downloaded: boolean }[];
 };
 export const transcriptionModelInfo = () => invoke<TranscriptionModelInfo>("transcription_model_info");
 export const downloadLiveTranscriptionModels = () => invoke<void>("download_live_transcription_models");

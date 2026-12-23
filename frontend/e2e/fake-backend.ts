@@ -176,8 +176,9 @@ const TRANSCRIPTION_MODELS: TranscriptionModelInfo = {
   default_file: "ggml-large-v3-turbo-q5_0.bin",
   live_ready: true,
   choices: [
-    { file: "ggml-large-v3-turbo-q5_0.bin", label: "Whisper large-v3 turbo", size: "547 MB", downloaded: true },
-    { file: "ggml-large-v3-q5_0.bin", label: "Whisper large-v3", size: "1.08 GB", downloaded: false },
+    { file: "ggml-large-v3-turbo-q5_0.bin", engine: "whisper", label: "Whisper large-v3 turbo", size: "547 MB", downloaded: true },
+    { file: "ggml-large-v3-q5_0.bin", engine: "whisper", label: "Whisper large-v3", size: "1.08 GB", downloaded: false },
+    { file: "cohere-transcribe-2.0-Q4_K_M.gguf", engine: "cohere", label: "Cohere Transcribe 2.0", size: "1.40 GB", downloaded: false },
   ],
 };
 
