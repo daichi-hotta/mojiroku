@@ -608,7 +608,7 @@ const ja = {
       speakersGroup: "話者を分ける",
       speakersStandardDesc: "人数に上限がありません。",
       nemotron: "Nemotron（試用）",
-      nemotronDesc: "話者の取り違えが少ない新しいモデルです。分けられるのは8人までです。",
+      nemotronDesc: "とても速い新しいモデルです。日本語の会議では「標準」のほうが合うことがあります。分けられるのは8人までです。",
       minutesGroup: "議事録",
       translationGroup: "翻訳",
       translation: "会議中の翻訳",
