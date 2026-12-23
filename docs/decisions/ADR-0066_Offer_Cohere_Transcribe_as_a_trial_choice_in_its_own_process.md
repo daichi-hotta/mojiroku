@@ -10,13 +10,16 @@
 ## Context
 
 Cohere Transcribe 2.0 (Apache-2.0, 1.40 GB as Q4_K_M) makes fewer mistakes than Whisper turbo on read
-speech. We joined the 20 FLEURS recordings per language of `eval/stt` into one file each, brought them
-to the same level and sent both models through the app's pipeline on the same Linux CPU.
+speech, and it is faster. We joined the 20 FLEURS recordings per language of `eval/stt` into one file
+each, brought them to the same level and sent both models through the app's pipeline on the same Mac
+(M3, 16 GB). The times include loading the model.
 
-| Same file, same machine | Whisper turbo | Cohere |
+| Same file, same Mac | Whisper turbo | Cohere |
 |---|---:|---:|
-| Japanese, character error rate | 3.40% (36 of 1,058) | 1.42% (15 of 1,058) |
-| English, word error rate | 6.00% (28 of 467) | 3.64% (17 of 467) |
+| Japanese, character error rate | 3.6% (38 of 1,058) | 1.2% (13 of 1,058) |
+| Japanese, seconds for 287 s of audio | 13.2 | 8.9 |
+| English, word error rate | 6.0% (28 of 467) | 3.4% (16 of 467) |
+| English, seconds for 221 s of audio | 12.8 | 7.8 |
 
 `eval/stt/run.py --comparison cohere` compares the two on the single recordings. In a published
 comparison on Japanese technical meetings the distance to Whisper large-v3 was smaller, 7.4% against
@@ -57,6 +60,6 @@ whisper.cpp does not run this model. transcribe.cpp (MIT) does, and it brings it
 ## Consequences
 
 - The app gets a third bundled program. It has to be signed like the others.
-- The process holds about 1.8 GB while it transcribes.
+- Transcribing took about 1.7 GB of memory on that Mac, against 1.4 GB with Whisper turbo.
 - A trial on a real Mac decides whether Cohere stays, becomes the default or goes. If it goes, the
   crate, `stt/helper.rs` and one catalog entry can be deleted. Settings then falls back to turbo.

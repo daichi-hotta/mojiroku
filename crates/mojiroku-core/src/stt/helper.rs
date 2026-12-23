@@ -93,8 +93,8 @@ impl HelperStt<'_> {
 }
 
 /// Transcribe one window. When the model stops early (it reached its length limit or repeated
-/// itself), each half gets one more try, and what comes back then is kept: at most 14 s of speech
-/// are at stake, and failing would cost the user the whole transcript.
+/// itself), each half gets one more try, and what comes back then is kept: less than a window of
+/// speech is at stake, and failing would cost the user the whole transcript.
 fn transcribe_window(
     program: &mut Program,
     pcm: &[f32],
