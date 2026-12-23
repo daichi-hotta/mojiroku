@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mojiroku_core::error::Result;
+use mojiroku_core::error::{CoreError, Result};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
 use mojiroku_core::stt::{last_pause, SttEngine, WhisperStt};
@@ -47,13 +47,19 @@ impl Listener {
         })
     }
 
-    /// Transcribes up to the last pause, again and again, until the other end of `spoke` is gone.
+    /// Transcribes up to the last pause, again and again, until a message comes from `spoke`. If its
+    /// other end is gone instead, nobody wants the text, and Whisper leaves the memory here.
     pub(super) fn listen(
         mut self,
         audio: &MemoryReader,
         spoke: &mpsc::Receiver<()>,
     ) -> Result<Self> {
-        while let Err(mpsc::RecvTimeoutError::Timeout) = spoke.recv_timeout(LOOK_AGAIN) {
+        loop {
+            match spoke.recv_timeout(LOOK_AGAIN) {
+                Ok(()) => return Ok(self),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(CoreError::Cancelled),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
             let new = audio.read_from(self.heard, WHISPER_RATE);
             if new.len() < SHORTEST_PART {
                 continue;
@@ -62,7 +68,6 @@ impl Listener {
                 self.transcribe(&new[..cut])?;
             }
         }
-        Ok(self)
     }
 
     /// The text of the whole recording.

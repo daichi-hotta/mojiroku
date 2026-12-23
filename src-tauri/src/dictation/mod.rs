@@ -11,7 +11,7 @@ mod paste;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, Weak};
+use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use mojiroku_core::dictation::{spoken_text, tidy_text};
@@ -50,8 +50,11 @@ pub(crate) struct DictationState {
     busy: AtomicBool,
     /// Whisper may still be loading for a recording that was thrown away, such as a slow ⌘C. The
     /// next dictation shares its permit and does not call the Mac busy.
-    permit: Mutex<Weak<SemaphorePermit<'static>>>,
+    permit: Mutex<Weak<SharedPermit>>,
 }
+
+/// Locked by the one listener that works, so that Whisper is never in the memory twice.
+type SharedPermit = Mutex<SemaphorePermit<'static>>;
 
 /// Why no text was typed, or not where the user expected it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -330,12 +333,15 @@ fn dictate(
     show(app, Content::Listening(listening, microphone.reader()));
 
     // On its own thread, so that the microphone closes at the release and not after the work.
-    // Dropping `speaking` ends it, also when the recording is thrown away. The permit goes with it,
+    // Dropping `speaking` without a word throws the recording away. The permit goes with the listener,
     // because it is needed until Whisper has left the memory.
     let (speaking, spoke) = mpsc::channel::<()>();
     let (audio, terms) = (microphone.reader(), settings.dictionary);
     let listener = std::thread::spawn(move || {
+        // Waits for the listener of a recording that was thrown away. The microphone is open already.
+        let turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
         let listener = Listener::load(&models_dir, &terms, lang)?.listen(&audio, &spoke)?;
+        drop(turn);
         Ok::<_, CoreError>((listener, permit))
     });
     let released = match held_alone {
@@ -356,7 +362,7 @@ fn dictate(
     }
     std::thread::sleep(TAIL);
     let pcm = microphone.finish(WHISPER_RATE);
-    drop(speaking);
+    let _ = speaking.send(());
     // The text belongs to the app the user was looking at when they finished speaking. If the
     // release never came, they may have left long ago, for example by locking the screen.
     let target = match released {
@@ -383,7 +389,7 @@ fn dictate(
 }
 
 /// The folder of the models and the permit for heavy work, if a dictation can start now.
-fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SemaphorePermit<'static>>), Problem> {
+fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SharedPermit>), Problem> {
     if !paste::allowed() {
         paste::ask_for_access();
         return Err(Problem::NoAccess);
@@ -402,7 +408,7 @@ fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SemaphorePermit<'static>>), Pr
     let mut shared = state.permit.lock().unwrap();
     let permit = match shared.upgrade() {
         Some(permit) => permit,
-        None => Arc::new(try_acquire_live_job().ok_or(Problem::Working)?),
+        None => Arc::new(Mutex::new(try_acquire_live_job().ok_or(Problem::Working)?)),
     };
     *shared = Arc::downgrade(&permit);
     Ok((models_dir, permit))
