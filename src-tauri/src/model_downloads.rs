@@ -77,6 +77,18 @@ fn catalog_size(file: &str) -> Option<u64> {
                 .map(|m| m.size_bytes)
         })
 }
+/// Where a catalog file other than the translation model comes from.
+fn model_url(file: &str) -> String {
+    if file == models::DEFAULT_VAD_MODEL {
+        models::vad_model_url(file)
+    } else if file == models::NEMOTRON_DIAR_MODEL {
+        models::nemotron_diar_url()
+    } else if models::WHISPER_MODELS.iter().any(|m| m.file == file) {
+        models::whisper_model_url(file)
+    } else {
+        models::summary_model_url(file)
+    }
+}
 fn catalog() -> Vec<&'static str> {
     models::WHISPER_MODELS
         .iter()
@@ -194,6 +206,12 @@ fn models_in_use(
             .collect(),
         diarization_models: jobs
             .iter()
+            // Other jobs carry the setting too, but they never load the model.
+            .filter(|job| match job.kind.as_str() {
+                "diarize" => true,
+                "transcribe" => job.params.diarize,
+                _ => false,
+            })
             .map(|job| job.params.diarization_model.as_str())
             .chain([cfg.diarization_model.as_str()])
             .collect(),
@@ -286,16 +304,7 @@ fn start(app: &AppHandle, file: &str) -> Result<watch::Receiver<DownloadResult>,
             if progress_file == models::TRANSLATION_MODEL_FILE {
                 models::ensure_translation_model(&directory, Some(&report), &|| false)
             } else {
-                let url = if progress_file == models::DEFAULT_VAD_MODEL {
-                    models::vad_model_url(&progress_file)
-                } else if models::WHISPER_MODELS
-                    .iter()
-                    .any(|m| m.file == progress_file)
-                {
-                    models::whisper_model_url(&progress_file)
-                } else {
-                    models::summary_model_url(&progress_file)
-                };
+                let url = model_url(&progress_file);
                 models::ensure_model(&progress_file, &url, &directory, Some(&report))
             }
             .map_err(crate::commands::core_err)
@@ -445,6 +454,18 @@ mod tests {
         let (retry, worker) = state.reserve(snapshot());
         assert!(worker.is_some());
         assert!(retry.borrow().is_none());
+    }
+    #[test]
+    fn only_summary_models_come_from_the_summary_repositories() {
+        for file in catalog() {
+            if file == models::TRANSLATION_MODEL_FILE {
+                continue; // It has its own download.
+            }
+            let url = model_url(file);
+            assert!(url.ends_with(&format!("/{file}")), "{url}");
+            let summary = models::SUMMARY_MODELS.iter().any(|m| m.file == file);
+            assert_eq!(url == models::summary_model_url(file), summary, "{url}");
+        }
     }
     #[test]
     fn download_requests_are_limited_to_the_shipped_catalog() {

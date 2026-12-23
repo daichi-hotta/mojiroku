@@ -883,7 +883,8 @@ pub fn ensure_model(
         .find(|model| model.file == model_file)
         .map(|model| model.size_bytes)
         .or_else(|| summary_model(model_file).map(|model| model.size_bytes))
-        .or_else(|| (model_file == DEFAULT_VAD_MODEL).then_some(VAD_MODEL_BYTES));
+        .or_else(|| (model_file == DEFAULT_VAD_MODEL).then_some(VAD_MODEL_BYTES))
+        .or_else(|| (model_file == NEMOTRON_DIAR_MODEL).then_some(NEMOTRON_DIAR_MODEL_BYTES));
     let downloaded = catalog_bytes
         .map(|size| fs::metadata(&dest).is_ok_and(|m| m.is_file() && m.len() == size))
         .unwrap_or_else(|| cached(&dest));
