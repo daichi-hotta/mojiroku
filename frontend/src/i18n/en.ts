@@ -707,6 +707,7 @@ const en: Dict = {
       rightCommand: "Right ⌘",
       rightOption: "Right ⌥",
       otherKeys: "Other keys…",
+      sounds: "Play a sound at the start and the end",
       fnHint: "In System Settings, under Keyboard, set the fn (🌐) key to Do Nothing. Otherwise it also changes the input source or opens the emoji.",
       pressKeys: "Press the keys you want: a combination with ⌃ or ⌥, such as ⌃⌥ K, or a key such as F1.",
       keysRefused: "Dictation is not working, because these keys could not be used. Choose others.",

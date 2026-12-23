@@ -106,6 +106,7 @@ function seed() {
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
     dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
+    dictation_sounds: true,
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).

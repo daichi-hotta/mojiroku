@@ -292,6 +292,8 @@ export interface Settings {
   dictation_enabled: boolean;
   /** The keys to hold, such as "Control+Shift+Space". */
   dictation_shortcut: string;
+  /** Play a sound when dictation starts to listen and when it stops. */
+  dictation_sounds: boolean;
 }
 
 /**
