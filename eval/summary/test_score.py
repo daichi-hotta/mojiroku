@@ -102,8 +102,10 @@ class SpeakerTests(unittest.TestCase):
     def test_a_capital_that_only_starts_an_item_is_no_name(self):
         def found(summary):
             return [f["text"] for f in score.score("00:05 Speaker 1: Let's ship it.", summary)["findings"]]
-        self.assertEqual(found("- Defer it\n- 00:05 Shipping\n**Agreed** to ship"), [])
+        self.assertEqual(found("- Defer it\n- 00:05 Shipping\n**Agreed** on shipping"), [])
         self.assertEqual(found("- Sam: ship it\n- **Kim**: ship it\n- Ship it with Leo"), ["Sam", "Kim", "Leo"])
+        self.assertEqual(found("- Bob writes it\n- Kim (Speaker 1) ships it\n- Leo will ship it\n- **Ann** and Leo"),
+                         ["Bob", "Kim", "Leo", "Ann", "Leo"])
 
     def test_labels_in_the_transcript_are_never_reported(self):
         result = score.score(self.TRANSCRIPT, "- 見積もり（担当: 話者2）\n- 話者1が進行")

@@ -2,6 +2,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 import run
@@ -62,22 +63,36 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(run.check_translation({}, ["00:00"], [{"text": "Yes."}], "ja"), {"00:00": "not in ja: Yes."})
 
     def test_the_quick_run_is_minutes_marked_questions_and_translation(self):
+        def kinds(quick):
+            return Counter(step[2] for step in run.plan([Path("m.gguf")], MEETINGS, [CASE], quick=quick))
+        self.assertEqual(kinds(True), {"minutes": 2, "answer": 6, "translation": 2})
+        count, questions = len(MEETINGS) + 1, sum(len(run.read(m)[2]["questions"]) for m in MEETINGS)
+        self.assertEqual(kinds(False), {"minutes": count, "summary": count, "action_items": count,
+                                        "answer": questions, "translation": 2})
+
+    def test_a_step_that_fails_is_a_problem_and_the_next_one_runs(self):
         class Fake:
+            calls = 0
+
             def app(self, command, *_, stdin=None):
-                empty = {"text": "", "decisions": [], "todos": [], "found": False, "sources": []}
-                return json.dumps(empty) if command in ("minutes", "answer") else "prompt"
+                return json.dumps({"text": "- 担当: 山田", "decisions": [], "todos": []}) if command == "minutes" else ""
 
             def model(self, *_):
+                self.calls += 1
+                if self.calls == 1:
+                    raise subprocess.TimeoutExpired("mojiroku-llm", 900)
                 return ""
+        steps = [(Path("m.gguf"), CASE, "minutes", run.run_template, ("minutes", False))] * 2
+        first, second = run.evaluate(Fake(), steps)
+        self.assertIn("TimeoutExpired", first["problems"][0])
+        self.assertEqual(second["problems"], ["copied from the prompt: 山田"])
 
-            def translate(self, _model, texts, _target):
-                return [{"text": ""} for _ in texts]
-
-        def kinds(quick):
-            results = run.evaluate(Fake(), [Path("m.gguf")], MEETINGS[:1], [CASE], quick=quick)
-            return Counter(r["kind"] for r in results)
-        self.assertEqual(kinds(True), {"minutes": 1, "answer": 3, "translation": 1})
-        self.assertEqual(kinds(False), {"minutes": 2, "summary": 2, "action_items": 2, "answer": 10, "translation": 1})
+    def test_no_meeting_has_the_words_of_the_example_in_the_prompt(self):
+        for folder in [*MEETINGS, *(run.HERE / "cases").iterdir()]:
+            self.assertIsNone(run.EXAMPLE.search((folder / "transcript.txt").read_text(encoding="utf-8")), folder.name)
+        prompts = (run.HERE.parents[1] / "crates/mojiroku-core/src/summarize/mod.rs").read_text(encoding="utf-8")
+        self.assertIn("パンフレットを印刷する（担当: 山田、期限: 3月5日）", prompts)
+        self.assertIn("Print the brochures (owner: Kim, due: March 5)", prompts)
 
     def test_table_counts_runs_and_problems(self):
         rows = run.table([{"model": "m", "kind": "answer", "problems": p} for p in ([], ["a", "b"])])

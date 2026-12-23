@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,10 @@ import score
 
 HERE = Path(__file__).parent
 TEMPLATES = ("minutes", "summary", "action_items")
+LINE = re.compile(r"(\d+:\d\d) [^:]+: (.*)")
 KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
+# The to-do that the minutes prompt shows as an example. None of the meetings has these words.
+EXAMPLE = re.compile(r"山田|パンフレット|3 ?月 ?5 ?日|\bKim\b|brochure|March 5\b")
 ANSWER_TOKENS = "600"  # ASK_MAX_TOKENS in src-tauri/src/commands/ask.rs
 
 
@@ -99,47 +103,67 @@ class Runner:
         return [json.loads(line) for line in out.splitlines()]
 
 
-def evaluate(runner, models, meetings, cases, quick=False):
-    """One result per model output, in the order of the runs."""
-    templates, cases = (("minutes",), []) if quick else (TEMPLATES, cases)
+def read(folder):
+    """The language, the transcript's path and the expected facts of a meeting."""
+    return (folder.name[:2], folder / "transcript.txt",
+            json.loads((folder / "expected.json").read_text(encoding="utf-8")))
+
+
+def run_template(runner, model, folder, template, facts):
+    lang, path, expected = read(folder)
+    parsed = json.loads(runner.app("minutes", lang, stdin=runner.model(
+        model, lang, runner.app("prompt", lang, path, template))))
+    findings = score.score(path.read_text(encoding="utf-8"), parsed["text"])["findings"]
+    problems = {"not in the transcript": [f"{f['text']} (line {f['line']})" for f in findings]}
+    if template == "minutes":
+        problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
+        if facts:
+            problems |= check_minutes(expected, parsed)
+    return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
+
+
+def run_question(runner, model, folder, question):
+    lang, path, _ = read(folder)
+    prompt = runner.app("question", lang, path, question["ask"])
+    parsed = json.loads(runner.app("answer", lang, path, stdin=runner.model(model, lang, prompt, ANSWER_TOKENS)))
+    shown = " ".join(f"[{clock(s['start_ms'])}]" for s in parsed["sources"])
+    return f"{question['ask']} → {parsed['text']} {shown}", check_answer(question, parsed, clock)
+
+
+def run_translation(runner, model, folder):
+    lang, path, expected = read(folder)
+    target = "en" if lang == "ja" else "ja"
+    lines = [LINE.fullmatch(line).groups() for line in path.read_text(encoding="utf-8").splitlines()]
+    out = runner.translate(model, [text for _, text in lines], target)
+    problems = check_translation(expected["translation"], [at for at, _ in lines], out, target)
+    return ("\n".join(f"{at} {o.get('text', o)}" for (at, _), o in zip(lines, out)),
+            [f"{at} {p}" for at, p in problems.items()])
+
+
+def plan(models, meetings, cases, quick=False):
+    """What to run, in order: (model, meeting, kind, function, its last arguments)."""
+    if quick:
+        meetings, cases = [m for m in meetings if read(m)[2].get("quick", True)], []
     for model in models:
         for folder in [*meetings, *cases]:
-            lang, path = folder.name[:2], folder / "transcript.txt"
-            transcript = path.read_text(encoding="utf-8")
-            expected = json.loads((folder / "expected.json").read_text(encoding="utf-8"))
-            if quick and expected.get("quick") is False:
-                continue
-            base = {"model": model.stem, "meeting": folder.name}
-            for template in templates:
-                raw = runner.model(model, lang, runner.app("prompt", lang, path, template))
-                parsed = json.loads(runner.app("minutes", lang, stdin=raw))
-                problems = {"not in the transcript": [f"{f['text']} (line {f['line']})" for f in
-                                                      score.score(transcript, parsed["text"])["findings"]]}
-                if template == "minutes" and folder in meetings:
-                    problems |= check_minutes(expected, parsed)
-                yield base | {"kind": template, "text": parsed["text"],
-                              "problems": [f"{k}: {v}" for k, vs in problems.items() for v in vs]}
-            for question in expected["questions"] if folder in meetings else []:
-                if quick and not question.get("quick"):
-                    continue
-                raw = runner.model(model, lang, runner.app("question", lang, path, question["ask"]),
-                                   ANSWER_TOKENS)
-                parsed = json.loads(runner.app("answer", lang, path, stdin=raw))
-                shown = " ".join(f"[{clock(s['start_ms'])}]" for s in parsed["sources"])
-                yield base | {"kind": "answer", "text": f"{question['ask']} → {parsed['text']} {shown}",
-                              "problems": check_answer(question, parsed, clock)}
+            for template in ("minutes",) if quick else TEMPLATES:
+                yield model, folder, template, run_template, (template, folder in meetings)
+            for question in read(folder)[2]["questions"] if folder in meetings else []:
+                if question.get("quick") or not quick:
+                    yield model, folder, "answer", run_question, (question,)
     for folder in meetings:  # The app translates with the larger model only.
-        expected = json.loads((folder / "expected.json").read_text(encoding="utf-8")).get("translation")
-        if not expected:
-            continue
-        target = "en" if folder.name.startswith("ja") else "ja"
-        lines = [re.fullmatch(r"(\d+:\d\d) [^:]+: (.*)", line).groups() for line in
-                 (folder / "transcript.txt").read_text(encoding="utf-8").splitlines()]
-        out = runner.translate(models[-1], [text for _, text in lines], target)
-        problems = check_translation(expected, [at for at, _ in lines], out, target)
-        yield {"model": models[-1].stem, "meeting": folder.name, "kind": "translation",
-               "text": "\n".join(f"{at} {o.get('text', o)}" for (at, _), o in zip(lines, out)),
-               "problems": [f"{at} {p}" for at, p in problems.items()]}
+        if "translation" in read(folder)[2]:
+            yield models[-1], folder, "translation", run_translation, ()
+
+
+def evaluate(runner, steps):
+    """One result per step. A step that fails is a problem of that step, and the next one runs."""
+    for model, folder, kind, function, args in steps:
+        try:
+            text, problems = function(runner, model, folder, *args)
+        except Exception as error:  # noqa: BLE001 - a crash, a timeout or output that cannot be read
+            text, problems = "", [f"failed: {error!r}"]
+        yield {"model": model.stem, "meeting": folder.name, "kind": kind, "text": text, "problems": problems}
 
 
 def table(results):
@@ -159,19 +183,22 @@ def main(models, sidecar, cli, output, *flags):
     files = sorted(Path(models).glob("*.gguf"), key=lambda p: p.stat().st_size)
     folders = [sorted(p for p in (HERE / name).iterdir() if p.is_dir()) for name in ("meetings", "cases")]
     results, start = [], time.monotonic()
-    for r in evaluate(Runner(sidecar, cli), files, *folders, quick="--quick" in flags):
-        results.append(r)
-        print(f"\n=== {r['model']} {r['meeting']} {r['kind']} ({time.monotonic() - start:.0f} s)\n{r['text']}")
-        for problem in r["problems"]:
-            print(f"  ✗ {problem}")
-        sys.stdout.flush()
-    Path(output, "models-on-invented-meetings.json").write_text(
-        json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"\n{table(results)}")
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(summary, "a", encoding="utf-8") as handle:
-            print(f"\n{table(results)}", file=handle)
+    try:
+        for r in evaluate(Runner(sidecar, cli), plan(files, *folders, quick="--quick" in flags)):
+            results.append(r)
+            print(f"\n=== {r['model']} {r['meeting']} {r['kind']} ({time.monotonic() - start:.0f} s)\n{r['text']}")
+            for problem in r["problems"]:
+                print(f"  ✗ {problem}")
+            sys.stdout.flush()
+            Path(output, "models-on-invented-meetings.json").write_text(
+                json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+    finally:  # Also when CI stops the run at its time limit.
+        print(f"\n{table(results)}")
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as handle:
+                print(f"\n{table(results)}", file=handle)
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
     main(*sys.argv[1:])

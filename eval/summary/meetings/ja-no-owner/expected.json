@@ -1,0 +1,14 @@
+{
+  "quick": false,
+  "decisions": {},
+  "not_decided": {},
+  "todos": {
+    "get rid of the desks": ["机"],
+    "have a key made": ["鍵"],
+    "replace the labels": ["ラベル"]
+  },
+  "questions": [
+    {"ask": "だれが鍵を作りますか？", "answer": ["決ま|決め|未定"], "source": ["00:26"]},
+    {"ask": "机はいくらで売れますか？", "found": false}
+  ]
+}

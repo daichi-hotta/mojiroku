@@ -16,8 +16,9 @@ KATAKANA = re.compile(r"[ァ-ヺー]{3,}")
 LATIN = re.compile(r"(?<![A-Za-z])[A-Z][A-Za-z]+(?![A-Za-z])")
 LINE_TIME = re.compile(r"^\s*[\[*]*(\d{1,3}:\d{2})[\]*]*:?\s+")
 TIME = re.compile(r"(?<!\d)(\d{1,3}):(\d{2})(?!\d)")
-# "- 01:20 Article count": a capital that only starts the item. "Sam: ..." stays a name.
-FIRST_WORD = re.compile(r"^[\s*:\-–]*[A-Z][a-z]+(?!\w|\**:)")
+# "- 01:20 Article count": a capital that only starts the item. It can still be a name before a
+# colon, a parenthesis or a verb: "Sam: ship it", "Kim (Speaker 2)", "Bob writes", "Bob will".
+FIRST_WORD = re.compile(r"^[\s*:\-–]*[A-Z][a-z]+(?!\w|\**:|\**\s+(?:\(|(?:will|to|and|[a-z]+s)\b))")
 CLOCK = r"(?<!\d)\d{1,3}:\d{2}(?!\d)"
 RANGE = re.compile(rf"({CLOCK})\s*[〜~\-–]\s*({CLOCK})")
 BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)]\s)\s*")

@@ -85,11 +85,16 @@ def check(work: Path, models: Path, sidecar: Path) -> None:
 
 def measure(work: Path, models: Path, sidecar: Path) -> None:
     """Count what is wrong in the models' minutes, answers and translations of invented meetings
-    (Issue #190). The counts go to the job summary; a bad one does not fail the job."""
-    subprocess.run(["cargo", "build", "--release", "--locked", "-p", "mojiroku-core",
-                    "--example", "summary_eval_cli"], check=True)
-    subprocess.run([sys.executable, "eval/summary/run.py", models, sidecar,
-                    "target/release/examples/summary_eval_cli", work, "--quick"], check=True)
+    (Issue #190). The counts go to the job summary. Neither a bad count nor an error fails the job."""
+    cli = "target/release/examples/summary_eval_cli"
+    build = ["cargo", "build", "--release", "--locked", "-p", "mojiroku-core", "--example", "summary_eval_cli"]
+    try:
+        subprocess.run(build, check=True)
+        # `timeout` sends SIGTERM, so that run.py still writes the counts it has.
+        subprocess.run(["timeout", "25m", sys.executable, "eval/summary/run.py",
+                        models, sidecar, cli, work, "--quick"], check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"::warning::the check on invented meetings did not finish: {error}", flush=True)
 
 
 if __name__ == "__main__":

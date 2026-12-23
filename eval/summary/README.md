@@ -86,7 +86,8 @@ optional). The output lists each unsupported item with its line, plus `checked`/
   recording and no line starts there; it is reported only when it is not later than the start.
 - **Names**: katakana words of 3+ characters (substring, ignoring ー) and capitalised Latin words
   (whole word, ignoring case). Fixed headings and None are ignored, and so is a word that has its
-  capital only because it starts the item ("Shipping the app", but not "Sam: ship the app").
+  capital only because it starts the item ("Shipping the app"). A first word is still checked before
+  a colon, a parenthesis or a verb ("Sam: ship it", "Bob writes", "Bob will").
 - **Speaker labels**: a 話者N / Speaker N must be a label the transcript has (by its number, so
   話者2 = Speaker 2); an invented one such as 「担当: 話者3」 is reported as a name. The number in a
   label is never checked as a number.
