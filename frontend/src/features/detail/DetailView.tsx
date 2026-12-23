@@ -1270,7 +1270,7 @@ export function DetailView({ id }: { id: string }) {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {/* 質問する = ローカル RAG（未実装）のモック。配布時(MOCK_PREVIEW=false)は隠す。 */}
+              {/* 質問する（#37）。全員に見せるのは別の Issue で、それまで配布時(MOCK_PREVIEW=false)は隠す。 */}
               {MOCK_PREVIEW && (
                 <button
                   onClick={() => setAskOpen(true)}
@@ -1780,7 +1780,14 @@ export function DetailView({ id }: { id: string }) {
         customName={isBuiltin(presetTemplate) ? undefined : templateLabel(presetTemplate)}
         replaces={!!findSummary(summaries, presetTemplate)}
       />
-      <AskDrawer key={`ask-${id}`} open={askOpen} onClose={() => setAskOpen(false)} title={title} />
+      <AskDrawer
+        key={`ask-${id}`}
+        open={askOpen}
+        onClose={() => setAskOpen(false)}
+        title={title}
+        recordingId={id}
+        onSeek={seekMinutes}
+      />
       <ConfirmDialog
         open={confirmCancel}
         title={t.job.cancelConfirmTitle}
