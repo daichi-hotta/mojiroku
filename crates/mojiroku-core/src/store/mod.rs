@@ -23,6 +23,7 @@ mod live_caption;
 mod recording;
 mod search;
 mod segment_translation;
+mod series;
 mod speaker;
 mod translation;
 pub use correction::SpeakerCorrection;
@@ -31,6 +32,7 @@ pub use job::{BACKGROUND_JOB_KINDS, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
 pub use recording::SegmentSpeakerChange;
 pub use segment_translation::SegmentTranslation;
+pub use series::{series_key, SeriesDecision, SeriesDigest, SeriesSession};
 pub use translation::{validate_live_translations, SavedLiveTranslation};
 
 /// 履歴詳細。`Transcript`/`Summary` に `recording_id` を足さず集約だけ持つ DTO。
