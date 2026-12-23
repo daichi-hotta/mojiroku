@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>議事録を録音するためにマイクへのアクセスを使用します。</string>
+    <string>議事録の録音と音声入力にマイクを使用します。</string>
     <!-- Meeting mode needs Screen & System Audio Recording access to transcribe remote
          participants locally (ADR-0017). Missing permission can block or crash capture.
          Use open on the bundled .app to test this. Unbundled tauri dev skips this plist. -->

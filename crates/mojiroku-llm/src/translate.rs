@@ -119,7 +119,7 @@ fn parse_output(output: &str, source: &str) -> Result<String, String> {
 /// The app can exit before an async command gets a chance to drop its child guard.
 /// A detached watcher prevents a GPU model from surviving its owning process.
 #[cfg(unix)]
-fn watch_parent() -> Result<(), String> {
+pub(super) fn watch_parent() -> Result<(), String> {
     // getppid has no pointer arguments or memory-safety preconditions.
     let parent = unsafe { libc::getppid() };
     if parent <= 1 {
@@ -189,7 +189,7 @@ fn check_source(source: &str) -> Result<&str, String> {
     Ok(source.trim())
 }
 
-fn load_model(backend: &LlamaBackend, path: &str) -> Result<LlamaModel, String> {
+pub(super) fn load_model(backend: &LlamaBackend, path: &str) -> Result<LlamaModel, String> {
     LlamaModel::load_from_file(
         backend,
         path,
@@ -304,7 +304,7 @@ fn parse_lines(json: &str) -> Result<Vec<String>, String> {
 }
 
 /// One answer per stdout line. Errors are fixed texts and never contain the source.
-fn answer(index: usize, result: &Result<String, String>) -> String {
+pub(super) fn answer(index: usize, result: &Result<String, String>) -> String {
     match result {
         Ok(text) => serde_json::json!({ "index": index, "text": text }),
         Err(error) => serde_json::json!({ "index": index, "error": error }),

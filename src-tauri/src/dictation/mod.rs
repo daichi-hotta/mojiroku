@@ -1,0 +1,325 @@
+//! Dictation into other apps (ADR-0065): hold the shortcut, speak, release, and the text is
+//! pasted at the cursor of the app in front.
+//!
+//! Neither the audio nor the text is saved or logged. The local summary model takes out fillers
+//! when it is on disk; without it, or when its text does not say the same, the transcript is
+//! pasted as it is.
+
+mod cleaner;
+mod paste;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
+
+use mojiroku_core::dictation::{accept_cleaned, spoken_text};
+use mojiroku_core::lang::Lang;
+use mojiroku_core::models::{
+    live_transcription_models_ready, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL,
+};
+use mojiroku_core::stt::{SttEngine, WhisperStt};
+use tauri::plugin::TauriPlugin;
+use tauri::{AppHandle, Manager, Wry};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
+
+use crate::commands::{
+    load_settings, resolve_models_dir, transcription::cached_summary_model_path,
+    try_acquire_live_job,
+};
+use crate::settings::Settings;
+use cleaner::Cleaner;
+
+const WHISPER_RATE: u32 = 16_000;
+/// A longer recording ends by itself and is pasted, also if the release never arrives.
+const MAX_SPEECH: Duration = Duration::from_secs(5 * 60);
+/// A shorter press is a slip of the finger.
+const MIN_SPEECH: Duration = Duration::from_millis(300);
+/// People let go of the key while the last syllable is still sounding.
+const TAIL: Duration = Duration::from_millis(150);
+/// With this much memory the summary model loads beside Whisper while the user speaks. Smaller
+/// Macs load it after Whisper is gone (ADR-0021).
+const LOAD_TOGETHER_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+
+#[derive(Default)]
+pub(crate) struct DictationState {
+    /// Ends the recording when sent to or dropped. `None` while nothing is recorded.
+    stop: Mutex<Option<mpsc::Sender<()>>>,
+    /// Set from the key press until the text is pasted: one dictation at a time.
+    busy: AtomicBool,
+}
+
+/// Why no text was typed, or not where the user expected it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Problem {
+    NoAccess,
+    NoModel,
+    Recording,
+    Working,
+    Microphone,
+    Transcription,
+    /// The app in front changed, so the text is on the clipboard instead.
+    Copied,
+}
+
+impl Problem {
+    fn text(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Self::NoAccess, Lang::Ja) => {
+                "システム設定の「アクセシビリティ」で mojiroku を許可すると、ほかのアプリに入力できます。"
+            }
+            (Self::NoAccess, Lang::En) => {
+                "Allow mojiroku under Accessibility in System Settings to type into other apps."
+            }
+            (Self::NoModel, Lang::Ja) => {
+                "文字起こしのモデルがありません。設定の「AIモデル」で取得してください。"
+            }
+            (Self::NoModel, Lang::En) => {
+                "The transcription model is missing. Get it in Settings, under AI models."
+            }
+            (Self::Recording, Lang::Ja) => "録音中は音声入力を使えません。",
+            (Self::Recording, Lang::En) => "Dictation is not available while recording.",
+            (Self::Working, Lang::Ja) => {
+                "文字起こしや議事録の処理中です。終わってから、もう一度お試しください。"
+            }
+            (Self::Working, Lang::En) => {
+                "mojiroku is busy with a transcript or minutes. Try again when it is done."
+            }
+            (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
+            (Self::Microphone, Lang::En) => "The microphone could not be used.",
+            (Self::Transcription, Lang::Ja) => "文字起こしに失敗しました。",
+            (Self::Transcription, Lang::En) => "The transcription failed.",
+            (Self::Copied, Lang::Ja) => {
+                "アプリが切り替わったため、文章をクリップボードにコピーしました。"
+            }
+            (Self::Copied, Lang::En) => {
+                "The app in front changed, so the text was copied to the clipboard."
+            }
+        }
+    }
+}
+
+/// What the settings screen shows next to the switch.
+#[derive(serde::Serialize)]
+pub(crate) struct DictationStatus {
+    /// macOS lets mojiroku paste into other apps.
+    accessibility: bool,
+    speech_model: bool,
+    /// Without it the text is pasted as it was transcribed.
+    cleanup_model: bool,
+}
+
+#[tauri::command]
+pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String> {
+    let models_dir = resolve_models_dir(&app)?;
+    Ok(DictationStatus {
+        accessibility: paste::allowed(),
+        speech_model: live_transcription_models_ready(&models_dir),
+        cleanup_model: cached_summary_model_path(&app, &models_dir)?.is_some(),
+    })
+}
+
+/// Shows the macOS dialog that leads to the Accessibility list and adds mojiroku to that list.
+#[tauri::command]
+pub(crate) fn request_dictation_access() {
+    paste::ask_for_access();
+}
+
+pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
+    tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app, _, event| match event.state {
+            ShortcutState::Pressed => press(app),
+            ShortcutState::Released => release(app),
+        })
+        .build()
+}
+
+/// Registers the saved shortcut at startup. A failure only leaves dictation off.
+pub(crate) fn setup(app: &AppHandle) {
+    let Ok(settings) = load_settings(app) else {
+        return;
+    };
+    if let Err(e) = register(app, &settings) {
+        eprintln!("dictation shortcut not registered: {e}");
+    }
+}
+
+/// Applies the dictation settings. On an error the old shortcut keeps working.
+pub(crate) fn change_shortcut(
+    app: &AppHandle,
+    old: &Settings,
+    new: &Settings,
+) -> Result<(), String> {
+    if old.dictation_enabled == new.dictation_enabled
+        && old.dictation_shortcut == new.dictation_shortcut
+    {
+        return Ok(());
+    }
+    register(app, new).inspect_err(|_| {
+        let _ = register(app, old);
+    })
+}
+
+fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+    let refused = |_| "error.dictation.shortcut".to_string();
+    // No shortcut other than this one is registered.
+    app.global_shortcut().unregister_all().map_err(refused)?;
+    if !settings.dictation_enabled {
+        return Ok(());
+    }
+    let shortcut: Shortcut = settings
+        .dictation_shortcut
+        .parse()
+        .map_err(|_| "error.dictation.shortcut".to_string())?;
+    app.global_shortcut().register(shortcut).map_err(refused)
+}
+
+fn press(app: &AppHandle) {
+    let state = app.state::<DictationState>();
+    if state.busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (stop, stopped) = mpsc::channel();
+    *state.stop.lock().unwrap() = Some(stop);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // A panic must not leave dictation switched off until the next start.
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dictate(&app, &stopped)))
+                .unwrap_or(Err(Problem::Transcription));
+        show_in_menu_bar(&app, None);
+        let state = app.state::<DictationState>();
+        state.stop.lock().unwrap().take();
+        state.busy.store(false, Ordering::SeqCst);
+        if let Err(problem) = result {
+            notify(&app, problem);
+        }
+    });
+}
+
+fn release(app: &AppHandle) {
+    // Dropping the sender ends the wait in `dictate`.
+    app.state::<DictationState>().stop.lock().unwrap().take();
+}
+
+fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<()>) -> Result<(), Problem> {
+    if !paste::allowed() {
+        paste::ask_for_access();
+        return Err(Problem::NoAccess);
+    }
+    let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
+    let models_dir = resolve_models_dir(app).map_err(|_| Problem::NoModel)?;
+    if !live_transcription_models_ready(&models_dir) {
+        return Err(Problem::NoModel);
+    }
+    if recording(app) {
+        return Err(Problem::Recording);
+    }
+    // Held until the summary model has ended: declared first, dropped last.
+    let _permit = try_acquire_live_job().ok_or(Problem::Working)?;
+    let lang = Lang::from_code(settings.effective_transcribe_language());
+
+    let microphone = crate::mic::MemoryRecording::start().map_err(|e| {
+        eprintln!("dictation microphone: {e}");
+        Problem::Microphone
+    })?;
+    let started = Instant::now();
+    show_in_menu_bar(app, Some("●"));
+
+    // Load the models while the user speaks.
+    let model = cached_summary_model_path(app, &models_dir).ok().flatten();
+    let start_cleaner = || Cleaner::start(app, model.as_deref()?, lang);
+    let together = mojiroku_core::hardware::total_memory_bytes()
+        .is_some_and(|bytes| bytes >= LOAD_TOGETHER_BYTES);
+    let early_cleaner = together.then(start_cleaner).flatten();
+    let whisper = WhisperStt::load(
+        models_dir.join(DEFAULT_WHISPER_MODEL),
+        Some(models_dir.join(DEFAULT_VAD_MODEL)),
+    )
+    .map(|whisper| whisper.with_required_vad().with_terms(&settings.dictionary));
+
+    let _ = stopped.recv_timeout(MAX_SPEECH.saturating_sub(started.elapsed()));
+    if started.elapsed() < MIN_SPEECH {
+        return Ok(());
+    }
+    std::thread::sleep(TAIL);
+    let pcm = microphone.finish(WHISPER_RATE);
+    // The text belongs to the app the user was looking at when they finished speaking.
+    let target = paste::app_in_front(app);
+    show_in_menu_bar(app, Some("…"));
+
+    let whisper = whisper.map_err(|_| Problem::Transcription)?;
+    let transcript = whisper
+        .transcribe(&pcm, Some(lang.code()))
+        .map_err(|_| Problem::Transcription)?;
+    drop(whisper);
+    let spoken = spoken_text(&transcript, lang);
+    if spoken.is_empty() {
+        return Ok(());
+    }
+    let text = early_cleaner
+        .or_else(start_cleaner)
+        .and_then(|mut cleaner| cleaner.clean(&spoken))
+        .and_then(|cleaned| accept_cleaned(&spoken, &cleaned, lang))
+        .unwrap_or(spoken);
+    if paste::paste(app, text, target) {
+        Ok(())
+    } else {
+        Err(Problem::Copied)
+    }
+}
+
+/// A meeting or a microphone recording is running.
+fn recording(app: &AppHandle) -> bool {
+    app.state::<crate::mic::MicState>()
+        .0
+        .lock()
+        .unwrap()
+        .is_some()
+        || app
+            .state::<crate::system_audio::SystemAudioState>()
+            .0
+            .lock()
+            .unwrap()
+            .is_some()
+}
+
+/// Text beside the menu bar icon: recording or working.
+fn show_in_menu_bar(app: &AppHandle, text: Option<&str>) {
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let _ = tray.set_title(text);
+    }
+}
+
+fn notify(app: &AppHandle, problem: Problem) {
+    let lang = load_settings(app)
+        .map(|s| Lang::from_code(s.effective_language()))
+        .unwrap_or_default();
+    let title = match lang {
+        Lang::Ja => "音声入力",
+        Lang::En => "Dictation",
+    };
+    let _ = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(problem.text(lang))
+        .show();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names in the settings screen and in settings.json have to parse, or the switch
+    /// could never be turned on.
+    #[test]
+    fn offered_shortcuts_parse() {
+        for keys in ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"] {
+            assert!(keys.parse::<Shortcut>().is_ok(), "{keys}");
+        }
+        let default = Settings::default().dictation_shortcut;
+        assert!(default.parse::<Shortcut>().is_ok(), "{default}");
+        assert!("".parse::<Shortcut>().is_err());
+    }
+}

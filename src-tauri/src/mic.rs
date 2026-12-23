@@ -63,6 +63,82 @@ fn normalize_u16(s: u16) -> f32 {
     (s as f32 - 32768.0) / 32768.0
 }
 
+/// Build a stream that pushes the device's samples to `samples` as f32.
+fn input_stream(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    format: SampleFormat,
+    samples: Arc<SharedPcm>,
+) -> Result<cpal::Stream, String> {
+    let on_error = |err| eprintln!("cpal stream error: {err}");
+    match format {
+        SampleFormat::F32 => device.build_input_stream(
+            config,
+            move |data: &[f32], _: &_| samples.push(data),
+            on_error,
+            None,
+        ),
+        SampleFormat::I16 => device.build_input_stream(
+            config,
+            move |data: &[i16], _: &_| {
+                let f: Vec<f32> = data.iter().map(|&s| normalize_i16(s)).collect();
+                samples.push(&f);
+            },
+            on_error,
+            None,
+        ),
+        SampleFormat::U16 => device.build_input_stream(
+            config,
+            move |data: &[u16], _: &_| {
+                let f: Vec<f32> = data.iter().map(|&s| normalize_u16(s)).collect();
+                samples.push(&f);
+            },
+            on_error,
+            None,
+        ),
+        other => return Err(format!("未対応のサンプル形式: {other:?}")),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// The default microphone, recording into memory only until it is dropped (dictation, ADR-0065).
+/// Not `Send`: keep it on the thread that opened it.
+pub struct MemoryRecording {
+    stream: cpal::Stream,
+    samples: Arc<SharedPcm>,
+    sample_rate: u32,
+    channels: u16,
+}
+
+impl MemoryRecording {
+    pub fn start() -> Result<Self, String> {
+        let device = cpal::default_host()
+            .default_input_device()
+            .ok_or("error.mic.no_input_device")?;
+        let supported = device
+            .default_input_config()
+            .map_err(|e| format!("error.mic.input_config: {e}"))?;
+        let (sample_rate, channels) = (supported.sample_rate(), supported.channels());
+        let samples = Arc::new(SharedPcm::new());
+        let format = supported.sample_format();
+        let stream = input_stream(&device, supported.into(), format, Arc::clone(&samples))?;
+        stream.play().map_err(|e| e.to_string())?;
+        Ok(Self {
+            stream,
+            samples,
+            sample_rate,
+            channels,
+        })
+    }
+
+    /// Stop and return the audio as mono at `rate`.
+    pub fn finish(self, rate: u32) -> Vec<f32> {
+        drop(self.stream); // Stop CoreAudio synchronously before draining.
+        let samples = self.samples.take_flush_chunk(0);
+        crate::system_audio::to_playback_mono(samples, self.channels, self.sample_rate, rate)
+    }
+}
+
 /// Start a stream on the default input device.
 pub fn start(state: &MicState, spool_path: PathBuf) -> Result<(), String> {
     let mut guard = state.0.lock().unwrap();
@@ -96,42 +172,11 @@ pub fn start(state: &MicState, spool_path: PathBuf) -> Result<(), String> {
 
     // Confine device, configuration and stream to the worker.
     let handle = std::thread::spawn(move || {
-        let stream = match sample_format {
-            SampleFormat::F32 => device.build_input_stream(
-                config,
-                move |data: &[f32], _: &_| samples_cb.push(data),
-                |err| eprintln!("cpal stream error: {err}"),
-                None,
-            ),
-            SampleFormat::I16 => device.build_input_stream(
-                config,
-                move |data: &[i16], _: &_| {
-                    let f: Vec<f32> = data.iter().map(|&s| normalize_i16(s)).collect();
-                    samples_cb.push(&f);
-                },
-                |err| eprintln!("cpal stream error: {err}"),
-                None,
-            ),
-            SampleFormat::U16 => device.build_input_stream(
-                config,
-                move |data: &[u16], _: &_| {
-                    let f: Vec<f32> = data.iter().map(|&s| normalize_u16(s)).collect();
-                    samples_cb.push(&f);
-                },
-                |err| eprintln!("cpal stream error: {err}"),
-                None,
-            ),
-            other => {
-                eprintln!("未対応のサンプル形式: {other:?}");
-                // Finalize even an empty spool on failure and return zero samples
-                //to preserve error.recording.empty behavior.
-                let _ = result_tx.send(spool.finalize());
-                return;
-            }
-        };
-        let stream = match stream {
+        let stream = match input_stream(&device, config, sample_format, samples_cb) {
             Ok(s) => s,
             Err(e) => {
+                // Finalize even an empty spool on failure and return zero samples
+                // to preserve error.recording.empty behavior.
                 eprintln!("build_input_stream 失敗: {e}");
                 let _ = result_tx.send(spool.finalize());
                 return;

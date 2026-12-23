@@ -385,6 +385,21 @@ export const connectClaudeDesktop = () => invoke<void>("connect_claude_desktop")
 /** Remove mojiroku-mcp from Claude Desktop. */
 export const disconnectClaudeDesktop = () => invoke<void>("disconnect_claude_desktop");
 
+// Dictation into other apps (ADR-0065)
+
+/** What dictation has and still needs. */
+export interface DictationStatus {
+  /** macOS lets mojiroku paste into other apps. */
+  accessibility: boolean;
+  speech_model: boolean;
+  /** Without it the text is pasted as it was transcribed. */
+  cleanup_model: boolean;
+}
+export const dictationStatus = () => invoke<DictationStatus>("dictation_status");
+
+/** Show the macOS dialog that leads to the Accessibility list. */
+export const requestDictationAccess = () => invoke<void>("request_dictation_access");
+
 // Meeting capture (ADR-0017)
 
 /**

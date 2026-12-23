@@ -68,6 +68,14 @@ CHECKS = [
         ],
         {"whisper-rs", "whisper-rs-sys"},
     ),
+    (
+        "dictation",
+        "Turn on dictation in Settings, allow Accessibility, and dictate a sentence into two other apps,"
+        " one of them a browser. The text appears at the cursor and the clipboard is as before. The"
+        " runner cannot allow Accessibility.",
+        ["src-tauri/src/dictation/*"],
+        {"tauri-plugin-global-shortcut", "global-hotkey"},
+    ),
 ]
 
 # tauri.conf.json changes with every version bump, so only these keys count: a new bundle

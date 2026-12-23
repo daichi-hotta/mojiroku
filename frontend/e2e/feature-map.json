@@ -276,6 +276,30 @@
       ]
     },
     {
+      "id": "settings-dictation",
+      "view": "settings",
+      "url": "/?dictation=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-nospeech",
+      "view": "settings",
+      "url": "/?dictation=nospeech",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-nocleanup",
+      "view": "settings",
+      "url": "/?dictation=nocleanup",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-refused",
+      "view": "settings",
+      "url": "/?keystaken=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
       "id": "settings-models-unread",
       "view": "settings",
       "url": "/?nosettings=1",
@@ -3194,6 +3218,64 @@
       "commands": [
         "set_settings"
       ]
+    },
+    {
+      "id": "settings.dictation-on",
+      "screen": "settings",
+      "action": "Turn on typing into other apps by voice",
+      "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
+      "commands": ["set_settings", "dictation_status"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Control+Shift+Space" } } },
+      "expect": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
+    },
+    {
+      "id": "settings.dictation-off",
+      "screen": "settings-dictation",
+      "action": "Turn off typing into other apps by voice",
+      "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": false } } },
+      "absent": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
+    },
+    {
+      "id": "settings.dictation-keys",
+      "screen": "settings-dictation",
+      "action": "Choose other keys to hold for dictation",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Alt+Space" } } }
+    },
+    {
+      "id": "settings.dictation-allow",
+      "screen": "settings-dictation",
+      "action": "Ask macOS for the permission to type into other apps",
+      "steps": [{ "click": "role=button[name=\"Allow\"]" }],
+      "commands": ["request_dictation_access"]
+    },
+    {
+      "id": "settings.dictation-keys-refused",
+      "screen": "settings-dictation-refused",
+      "action": "Keys that cannot be used leave dictation off and say so",
+      "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
+      "commands": ["set_settings"],
+      "expect": ["role=alert >> text=These keys could not be used. Choose others", "role=switch[name=\"Type into other apps by voice\"][checked=false]"],
+      "absent": ["role=combobox[name=\"Keys to hold\"]"]
+    },
+    {
+      "id": "settings.dictation-no-speech-model",
+      "screen": "settings-dictation-nospeech",
+      "action": "Dictation says that the transcription model is missing",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=The transcription model is missing. Get it under AI models."]
+    },
+    {
+      "id": "settings.dictation-no-cleanup-model",
+      "screen": "settings-dictation-nocleanup",
+      "action": "Dictation says that filler words stay without the model for minutes",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=/filler words such as “um” stay in the text/"]
     },
     {
       "id": "settings.auto-record-prompt",

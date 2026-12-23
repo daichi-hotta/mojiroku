@@ -12,6 +12,7 @@ pub mod cancel;
 pub mod claude_desktop;
 pub mod crosstalk;
 pub mod diarization;
+pub mod dictation;
 pub mod export;
 pub mod ffi_guard;
 pub mod hardware;

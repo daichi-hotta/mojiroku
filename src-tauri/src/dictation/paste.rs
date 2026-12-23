@@ -1,0 +1,158 @@
+//! Put text at the cursor of the app in front: clipboard, ⌘V, clipboard back (ADR-0065).
+
+use std::sync::mpsc;
+use std::time::Duration;
+
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_app_kit::{
+    NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace,
+};
+use objc2_core_graphics::{
+    CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
+};
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString};
+use tauri::AppHandle;
+
+/// The V key by position. Layouts that move V, such as Dvorak, are not supported yet.
+const KEY_V: u16 = 9;
+/// The app in front reads the clipboard after it gets ⌘V. Nothing tells us when it is done.
+const READ_TIME: Duration = Duration::from_millis(500);
+/// Clipboard managers skip contents with this type (nspasteboard.org).
+const TRANSIENT: &str = "org.nspasteboard.TransientType";
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    /// Takes a CFDictionary, which is toll-free bridged with NSDictionary.
+    fn AXIsProcessTrustedWithOptions(options: *const NSDictionary<NSString, NSNumber>) -> bool;
+}
+
+/// Whether macOS lets mojiroku send ⌘V to other apps.
+pub(super) fn allowed() -> bool {
+    // SAFETY: no arguments and no preconditions.
+    unsafe { AXIsProcessTrusted() }
+}
+
+pub(super) fn ask_for_access() {
+    // The value of kAXTrustedCheckOptionPrompt.
+    let prompt = NSString::from_str("AXTrustedCheckOptionPrompt");
+    let options = NSDictionary::from_slices(&[&*prompt], &[&*NSNumber::new_bool(true)]);
+    // SAFETY: `options` is a valid dictionary that outlives the call.
+    unsafe { AXIsProcessTrustedWithOptions(Retained::as_ptr(&options)) };
+}
+
+/// The process ID of the app in front.
+pub(super) fn app_in_front(app: &AppHandle) -> Option<i32> {
+    on_main_thread(app, front_pid).flatten()
+}
+
+fn front_pid() -> Option<i32> {
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    Some(front.processIdentifier())
+}
+
+/// Pastes `text` if `target` is still in front and puts the old clipboard back. Otherwise
+/// leaves `text` on the clipboard and returns `false`.
+pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool {
+    let pasted = on_main_thread(app, move || {
+        let same_app = target.is_some() && front_pid() == target;
+        let old = same_app.then(read_clipboard);
+        let change = write_text(&text, same_app);
+        if same_app && press_command_v() {
+            return Some((old, change));
+        }
+        if same_app {
+            // No ⌘V was sent. Offer the text as an ordinary copy.
+            write_text(&text, false);
+        }
+        None
+    })
+    .flatten();
+    let Some((old, change)) = pasted else {
+        return false;
+    };
+    std::thread::sleep(READ_TIME);
+    on_main_thread(app, move || {
+        // Leave it alone if something was copied in the meantime.
+        if NSPasteboard::generalPasteboard().changeCount() == change {
+            write_clipboard(&old.unwrap_or_default());
+        }
+    });
+    true
+}
+
+/// AppKit wants the main thread. `None` if it did not answer.
+fn on_main_thread<T: Send + 'static>(
+    app: &AppHandle,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (done, result) = mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = done.send(work());
+    })
+    .ok()?;
+    result.recv_timeout(Duration::from_secs(5)).ok()
+}
+
+/// Every item on the clipboard with all its forms, such as plain and styled text.
+type Clipboard = Vec<Vec<(String, Vec<u8>)>>;
+
+fn read_clipboard() -> Clipboard {
+    let Some(items) = NSPasteboard::generalPasteboard().pasteboardItems() else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .map(|item| {
+            item.types()
+                .iter()
+                .filter_map(|kind| Some((kind.to_string(), item.dataForType(&kind)?.to_vec())))
+                .collect()
+        })
+        .collect()
+}
+
+fn write_clipboard(items: &Clipboard) {
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = items
+        .iter()
+        .map(|forms| {
+            let item = NSPasteboardItem::new();
+            for (kind, data) in forms {
+                item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind));
+            }
+            ProtocolObject::from_retained(item)
+        })
+        .collect();
+    if !items.is_empty() {
+        board.writeObjects(&NSArray::from_retained_slice(&items));
+    }
+}
+
+/// Returns the clipboard's change count after writing.
+fn write_text(text: &str, transient: bool) -> isize {
+    let board = NSPasteboard::generalPasteboard();
+    board.clearContents();
+    // SAFETY: a constant string exported by AppKit.
+    let plain = unsafe { NSPasteboardTypeString };
+    board.setString_forType(&NSString::from_str(text), plain);
+    if transient {
+        board.setString_forType(&NSString::from_str(""), &NSString::from_str(TRANSIENT));
+    }
+    board.changeCount()
+}
+
+fn press_command_v() -> bool {
+    // A private source, so keys the user still holds from the shortcut do not mix in.
+    let source = CGEventSource::new(CGEventSourceStateID::Private);
+    for down in [true, false] {
+        let Some(event) = CGEvent::new_keyboard_event(source.as_deref(), KEY_V, down) else {
+            return false;
+        };
+        CGEvent::set_flags(Some(&event), CGEventFlags::MaskCommand);
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+    }
+    true
+}

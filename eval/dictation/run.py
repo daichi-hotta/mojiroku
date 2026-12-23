@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Clean up invented dictations with the app's model, instructions and check (ADR-0065).
+
+    cargo build --release -p mojiroku-llm
+    cargo build --release -p mojiroku-core --example dictation_check_cli
+    python3 eval/dictation/run.py /path/to/Qwen3.5-9B-Q4_K_M.gguf
+
+Prints each text the app would type and what is wrong with it. A refused text is typed as it was
+spoken, which is safe but not cleaned. Exits with 1 if a text lost or changed something.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+
+def lines(command, inputs):
+    text = "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in inputs)
+    done = subprocess.run(command, input=text, text=True, stdout=subprocess.PIPE, check=True)
+    return [json.loads(line) for line in done.stdout.splitlines()]
+
+
+def judge(case, typed):
+    """What the typed text lost, and which fillers or mistakes it still has."""
+    lost = [part for part in case["keep"] if part not in typed]
+    left = [part for part in case["drop"] if part in typed]
+    return lost, left
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("--target", type=Path, default=HERE.parents[1] / "target" / "release")
+    parser.add_argument("--lang", choices=["ja", "en"], help="only this language")
+    args = parser.parse_args()
+
+    cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
+    totals = {"cases": 0, "refused": 0, "lost": 0, "left": 0}
+    for lang in [args.lang] if args.lang else ["ja", "en"]:
+        chosen = [case for case in cases if case["lang"] == lang]
+        started = time.time()
+        command = [args.target / "mojiroku-llm", "--polish", args.model, lang, "--no-think"]
+        answers = lines(command, [case["spoken"] for case in chosen])
+        seconds = time.time() - started
+        checked = lines(
+            [args.target / "examples" / "dictation_check_cli"],
+            [{"lang": lang, "spoken": c["spoken"], "cleaned": a.get("text", "")} for c, a in zip(chosen, answers)],
+        )
+        for case, answer, check in zip(chosen, answers, checked, strict=True):
+            typed = check["accepted"] or case["spoken"]
+            refused = check["accepted"] is None
+            lost, left = judge(case, typed)
+            totals["cases"] += 1
+            totals["refused"] += refused
+            totals["lost"] += bool(lost)
+            totals["left"] += bool(left)
+            print(typed)
+            if refused:
+                print(f"    refused: {answer.get('text') or answer.get('error')}")
+            if lost:
+                print(f"    LOST: {lost}")
+            if left:
+                print(f"    left: {left}")
+        print(f"-- {lang}: {len(chosen)} texts in {seconds:.0f} s with one model load\n")
+    print(totals)
+    return 1 if totals["lost"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

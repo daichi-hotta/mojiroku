@@ -73,6 +73,17 @@ pub struct Settings {
     /// as what it holds of strings, so the rest of the settings still load.
     #[serde(default, deserialize_with = "lenient_terms")]
     pub dictionary: Vec<String>,
+    /// Type into other apps by voice while the shortcut is held (ADR-0065). Off by default.
+    #[serde(default)]
+    pub dictation_enabled: bool,
+    /// The keys to hold, in the notation of tauri-plugin-global-shortcut.
+    #[serde(default = "default_dictation_shortcut")]
+    pub dictation_shortcut: String,
+}
+
+/// Not fn (Aqua Voice's default), ⌃Space or ⌃⌥Space (macOS switches the input source with them).
+fn default_dictation_shortcut() -> String {
+    "Control+Shift+Space".into()
 }
 
 /// The most terms, and characters per term, that Settings saves.
@@ -136,6 +147,8 @@ impl Default for Settings {
             transcription_model: String::new(),
             auto_name_speakers: true,
             dictionary: Vec::new(),
+            dictation_enabled: false,
+            dictation_shortcut: default_dictation_shortcut(),
         }
     }
 }
@@ -309,6 +322,14 @@ mod tests {
             restored.transcription_model,
             mojiroku_core::models::FULL_WHISPER_MODEL
         );
+    }
+
+    /// An update must not turn dictation on or leave it without a shortcut.
+    #[test]
+    fn old_settings_have_dictation_off_with_a_shortcut() {
+        let s: Settings = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
+        assert!(!s.dictation_enabled);
+        assert_eq!(s.dictation_shortcut, "Control+Shift+Space");
     }
 
     /// An old file has no terms, and a malformed list never stops the rest from loading.

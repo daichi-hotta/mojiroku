@@ -48,6 +48,10 @@ class NeededTest(unittest.TestCase):
         self.assertEqual(names("vendor/whisper-rs-sys/build.rs"), ["speed"])
         self.assertEqual(names("crates/mojiroku-core/src/stt/mod.rs"), ["speed"])
 
+    def test_dictation(self):
+        self.assertEqual(names("src-tauri/src/dictation/paste.rs"), ["dictation"])
+        self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
+
 
 class LockTest(unittest.TestCase):
     def test_version_change(self):

@@ -51,6 +51,12 @@ screencapturekit = "8.0"
 # to relaunch. See docs/operations/release-and-update.md.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Hold-to-talk dictation into other apps (ADR-0065): the shortcut, the clipboard and the ⌘V event.
+tauri-plugin-global-shortcut = "2"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSPasteboard", "NSPasteboardItem", "NSRunningApplication", "NSWorkspace"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSString", "NSValue"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
