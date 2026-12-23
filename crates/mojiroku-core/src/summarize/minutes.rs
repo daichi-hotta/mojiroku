@@ -1,8 +1,8 @@
 //! Parse the three sections shown in the detail view (Issue #222)
 //! (en: Decisions / To-dos / Flow).
 //!
-//! The content is saved as the model wrote it, so exports, search and MCP read the same text.
-//! The to-dos are also saved as `action_items` (text, assignee, due), which the detail view
+//! The content is saved as the model wrote it, so exports, search and MCP read the same text. Only the
+//! action item template loses its empty owner and due fields. The to-dos are also saved as `action_items` (text, assignee, due), which the detail view
 //! shows as checkbox rows. Minutes saved before this change have other headings and no
 //! action items, and still render as Markdown.
 
@@ -31,6 +31,12 @@ pub fn with_omission_note(summary: &str, (start_ms, end_ms): (u64, u64), lang: L
 /// A custom template, even a copy of the minutes, gets no action items by decision
 /// (Issue #318): its to-dos stay in the text of the summary, so nothing is lost.
 pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
+    let content = if template.kind == TemplateKind::ActionItems {
+        let lines: Vec<String> = content.lines().map(without_unknown_details).collect();
+        lines.join("\n")
+    } else {
+        content
+    };
     let action_items = if template.kind == TemplateKind::Minutes {
         parse_action_items(&content)
     } else {
@@ -49,7 +55,7 @@ const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "to
 const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
 const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
 /// What the models write for an owner or a due date that nobody named, and the placeholders of the
-/// example in the minutes prompt. The field stays empty.
+/// example in the prompts. The field stays empty.
 const UNKNOWN: &[&str] = &[
     "tbd",
     "unknown",
@@ -96,21 +102,21 @@ fn list_item(line: &str) -> Option<&str> {
     Some(rest.trim())
 }
 
-/// The `key: value` fields inside an item's trailing parenthesis, keyed by a lowercased
-/// owner/due key. A field starts only where a separator (or the start) is followed by a known
+/// The `key: value` fields inside an item's trailing parenthesis, keyed by an owner/due key
+/// in any case. A field starts only where a separator (or the start) is followed by a known
 /// key and a colon. Preserve punctuation within values, so a numeric date keeps its slash and
 /// `due: December 25, 2026` keeps the year. The first value is what stands before the first field.
-fn detail_fields(inner: &str) -> (&str, Vec<(String, &str)>) {
+fn detail_fields(inner: &str) -> (&str, Vec<(&str, &str)>) {
     const SEPARATORS: &[char] = &['、', ',', '，', ';', '；', '/'];
-    // (byte offset where the field's key starts, lowercased key, byte offset of its value)
-    let mut starts: Vec<(usize, String, usize)> = Vec::new();
+    // (byte offset where the field's key starts, key, byte offset of its value)
+    let mut starts: Vec<(usize, &str, usize)> = Vec::new();
     let mut at_field_start = true;
     for (i, c) in inner.char_indices() {
         if at_field_start && !c.is_whitespace() {
             let rest = &inner[i..];
             if let Some(colon) = rest.find([':', '：']) {
-                let key = rest[..colon].trim().to_lowercase();
-                if OWNER_KEYS.contains(&key.as_str()) || DUE_KEYS.contains(&key.as_str()) {
+                let key = rest[..colon].trim();
+                if is_key(OWNER_KEYS, key) || is_key(DUE_KEYS, key) {
                     let colon_len = rest[colon..].chars().next().map_or(1, char::len_utf8);
                     starts.push((i, key, i + colon + colon_len));
                 }
@@ -138,36 +144,76 @@ fn detail_fields(inner: &str) -> (&str, Vec<(String, &str)>) {
         } else {
             ""
         };
-        fields.push((key.clone(), value));
+        fields.push((*key, value));
     }
     let lead = &inner[..starts.first().map_or(inner.len(), |(start, _, _)| *start)];
     let lead = lead.trim_matches(|c: char| c.is_whitespace() || SEPARATORS.contains(&c));
     (lead, fields)
 }
 
-/// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
-fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
+fn is_key(keys: &[&str], key: &str) -> bool {
+    keys.contains(&key.to_lowercase().as_str())
+}
+
+/// The value of an owner or due field, or None when it only says that nobody named one.
+fn known_value(value: &str) -> Option<&str> {
+    let value = value.trim();
+    let lower = value.to_lowercase();
+    let unknown = value.is_empty() || NOTHING.iter().chain(UNKNOWN).any(|n| *n == lower);
+    (!unknown).then_some(value)
+}
+
+/// The trailing parenthesis of an item: where it starts, its brackets and what is between them.
+fn trailing_parenthesis(item: &str) -> Option<(usize, char, char, &str)> {
     let (open, close) = if item.ends_with('）') {
         ('（', '）')
     } else if item.ends_with(')') {
         ('(', ')')
     } else {
-        return (item.to_string(), None, None);
+        return None;
     };
-    let Some(start) = item.rfind(open) else {
-        return (item.to_string(), None, None);
-    };
+    let start = item.rfind(open)?;
     let inner = &item[start + open.len_utf8()..item.len() - close.len_utf8()];
+    Some((start, open, close, inner))
+}
+
+/// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
+/// becomes 「（期限: 5月）」.
+fn without_unknown_details(line: &str) -> String {
+    let Some((start, open, close, inner)) = trailing_parenthesis(line.trim_end()) else {
+        return line.to_string();
+    };
+    let (lead, fields) = detail_fields(inner);
+    if fields.iter().all(|(_, value)| known_value(value).is_some()) {
+        return line.to_string();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if !lead.is_empty() {
+        parts.push(lead.to_string());
+    }
+    for (key, value) in fields {
+        parts.extend(known_value(value).map(|value| format!("{key}: {value}")));
+    }
+    if parts.is_empty() {
+        return line[..start].trim_end().to_string();
+    }
+    let parts = parts.join(if open == '(' { ", " } else { "、" });
+    format!("{}{open}{parts}{close}", &line[..start])
+}
+
+/// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
+fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
+    let Some((start, open, close, inner)) = trailing_parenthesis(item) else {
+        return (item.to_string(), None, None);
+    };
     let (lead, fields) = detail_fields(inner);
     let known = !fields.is_empty();
     let (mut assignee, mut due) = (None, None);
     for (key, value) in fields {
-        let value = value.trim();
-        let lower = value.to_lowercase();
-        if value.is_empty() || NOTHING.iter().chain(UNKNOWN).any(|n| *n == lower) {
+        let Some(value) = known_value(value) else {
             continue;
-        }
-        if OWNER_KEYS.contains(&key.as_str()) {
+        };
+        if is_key(OWNER_KEYS, key) {
             assignee = Some(value.to_string());
         } else {
             due = Some(value.to_string());
@@ -366,6 +412,32 @@ mod tests {
         );
         let summary = finish_summary(&template_by_id("summary", Lang::Ja), text);
         assert!(summary.action_items.is_empty());
+    }
+
+    #[test]
+    fn action_items_lose_owner_and_due_fields_that_name_nothing() {
+        for (written, kept) in [
+            ("- 資料を送る（担当: ○○、期限: 未定）", "- 資料を送る"),
+            (
+                "- 資料を送る（担当：不明、期限：5月1日）",
+                "- 資料を送る（期限: 5月1日）",
+            ),
+            ("* Send it (Owner: Sam, due: N/A)", "* Send it (Owner: Sam)"),
+            (
+                "- Send it (Leo, owner: TBD, due: May 6)",
+                "- Send it (Leo, due: May 6)",
+            ),
+            (
+                "- 水を買う（担当：佐藤）\n  - 冷やす（任意）",
+                "- 水を買う（担当：佐藤）\n  - 冷やす（任意）",
+            ),
+            ("なし", "なし"),
+        ] {
+            let list = finish_summary(&template_by_id("action_items", Lang::Ja), written.into());
+            assert_eq!(list.content, kept);
+            let summary = finish_summary(&template_by_id("summary", Lang::Ja), written.into());
+            assert_eq!(summary.content, written);
+        }
     }
 
     #[test]
