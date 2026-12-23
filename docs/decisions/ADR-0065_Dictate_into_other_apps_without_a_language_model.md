@@ -36,9 +36,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   database, a file or the log.
 - Whisper turbo transcribes the recording with voice detection and the user's terms. It continues in
   the style of the text before the audio, so for a dictation this text ends with a punctuated sentence.
-  With such a text Whisper lost what was said in 1 of 20 Japanese FLEURS clips, whichever of three
-  texts was used. So a transcript that is far too short for the audio or repeats itself is made again
-  without it. That check found every such case.
+  On 40 FLEURS clips, 20 for each language, this lost nothing. Without the voice detection, though,
+  Whisper dropped everything that was said in one clip. So a transcript that is far too short for the
+  audio or repeats itself is made again without that text.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".

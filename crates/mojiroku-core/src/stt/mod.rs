@@ -420,7 +420,7 @@ impl WhisperStt {
         })
     }
 
-    /// The transcript, and whether it cannot be what was said.
+    /// The transcript, and for a dictation whether it cannot be what was said.
     fn transcribe_single_inner(
         &self,
         pcm16k_mono: &[f32],
@@ -601,7 +601,8 @@ impl WhisperStt {
             });
         }
 
-        let astray = went_astray(&segments, pcm_secs(&pcm), selected_language);
+        // Only a dictation is short enough for this check, and only it uses the answer.
+        let astray = self.dictation && went_astray(&segments, pcm_secs(&pcm), selected_language);
         let transcript = Transcript {
             language: Some(selected_language.to_string()),
             segments,

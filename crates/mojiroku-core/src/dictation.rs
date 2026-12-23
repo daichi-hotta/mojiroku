@@ -171,6 +171,7 @@ const NUMBERS_EN: &[&str] = &[
     "hundred",
     "thousand",
     "million",
+    "billion",
 ];
 
 /// The transcript as one text, as Whisper wrote it.
@@ -731,11 +732,22 @@ fn same_kind_en(said: &[Token], a: Range<usize>, b: Range<usize>, everyday: bool
     if first >= a.end || second >= b.end || !same_words(said, a.start, b.start, sign) {
         return false;
     }
+    let numbers = |word: Range<usize>| word.take_while(|&i| said[i].is_number()).count();
+    let (a_numbers, b_numbers) = (numbers(first..a.end), numbers(second..b.end));
+    if a_numbers > 0 || b_numbers > 0 {
+        // The "six" of "twenty five, no wait, six" may be 26. The rest is the % of "5%".
+        return a_numbers > 0
+            && b_numbers >= a_numbers
+            && same_words(
+                said,
+                first + a_numbers,
+                second + b_numbers,
+                a.end - first - a_numbers,
+            );
+    }
     let is_day = |i: usize| DAYS_EN.contains(&said[i].text.as_str());
-    // The % of "5%".
     same_words(said, first + 1, second + 1, a.end - first - 1)
-        && ((said[first].is_number() && said[second].is_number())
-            || (is_day(first) && is_day(second))
+        && ((is_day(first) && is_day(second))
             || (!everyday && is_name(said, first) && is_name(said, second)))
 }
 
@@ -824,7 +836,7 @@ fn starts_word(said: &[Token], i: usize) -> bool {
         return !before.is_sign() && token.starts_with(|c| "¥￥$€£#@".contains(c));
     }
     if !token.is_japanese() {
-        return true;
+        return !continues_number(said, i);
     }
     // 「3時」 and 「A案」 are one word.
     if !before.is_japanese() || token.is_hiragana() {
@@ -835,6 +847,26 @@ fn starts_word(said: &[Token], i: usize) -> bool {
         || (token.is_number() && is_date_unit(before))
         || ends(said, i, &["午前", "午後"], Lang::Ja).next().is_some()
         || (!token.starts_with(|c| "中末頃".contains(c)) && after_time_word(said, i))
+}
+
+/// Whether this token belongs to the number before it: "twenty five", "a hundred and five",
+/// "three point five".
+fn continues_number(said: &[Token], i: usize) -> bool {
+    let before = |back: usize| {
+        i.checked_sub(back)
+            .filter(|_| !said[i + 1 - back].pause)
+            .map(|i| &said[i])
+    };
+    let large = |token: &Token| {
+        ["hundred", "thousand", "million", "billion"].contains(&token.text.as_str())
+    };
+    said[i].is_number()
+        && before(1).is_some_and(|token| match token.text.as_str() {
+            "a" => true,
+            "point" => before(2).is_some_and(Token::is_number),
+            "and" => before(2).is_some_and(large),
+            _ => token.is_number(),
+        })
 }
 
 /// Whether a word can end before this token.
@@ -1099,6 +1131,14 @@ mod tests {
                     "On Thursday at ten.",
                 ),
                 ("It costs $5, no wait, $6 a month.", "It costs $6 a month."),
+                (
+                    "It costs twenty five, no wait, twenty six dollars.",
+                    "It costs twenty six dollars.",
+                ),
+                (
+                    "We need 5 million, no wait, 6 million.",
+                    "We need 6 million.",
+                ),
             ],
         );
     }
@@ -1158,6 +1198,12 @@ mod tests {
                 "Hi John, sorry, I'm late today.",
                 "Okay, sorry, Tuesday is fine.",
                 "It actually works.",
+                // Whether the new number replaces all of the old one is not clear.
+                "It costs twenty five, no wait, thirty dollars.",
+                "It costs a hundred and five, no wait, two hundred dollars.",
+                "It costs a hundred, no wait, two hundred dollars.",
+                "It is three point five, no wait, six.",
+                "In nineteen ninety five, no wait, six.",
             ],
         );
     }
