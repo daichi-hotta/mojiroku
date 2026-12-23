@@ -53,17 +53,29 @@ pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
 const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "todo", "to do"];
 /// Accept the older Japanese heading used before Issue #222.
 const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
-const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
+const NOTHING: &[&str] = &[
+    "なし",
+    "特になし",
+    "やることなし",
+    "none",
+    "no decisions",
+    "no to-dos",
+    "n/a",
+    "-",
+];
 /// What the models write for an owner or a due date that nobody named, and the placeholders of the
-/// example in the prompts. The field stays empty.
+/// format and the example in the prompts. The field stays empty.
 const UNKNOWN: &[&str] = &[
     "tbd",
     "unknown",
     "not specified",
+    "not mentioned",
     "未定",
     "不明",
     "name",
     "date",
+    "名前",
+    "期限",
     "○○",
     "○月○日",
 ];
@@ -296,7 +308,7 @@ mod tests {
 
     #[test]
     fn an_owner_or_a_due_date_that_nobody_named_stays_empty() {
-        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- 送る（担当: ○○、期限: ○月○日）";
+        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- Print (owner: not mentioned)\n- 送る（担当: ○○、期限: ○月○日）";
         assert_eq!(
             parse_action_items(minutes),
             vec![
@@ -304,6 +316,7 @@ mod tests {
                 item("機材を確認する", None, None),
                 item("Ask", None, None),
                 item("Call", None, None),
+                item("Print", None, None),
                 item("送る", None, None),
             ]
         );
@@ -381,6 +394,10 @@ mod tests {
         )
         .is_empty());
         assert!(parse_action_items("**To-dos**\n- None").is_empty());
+        assert!(parse_action_items("# To-dos\n- No to-dos\n\n# Flow\n- 00:00 Chat").is_empty());
+        assert!(
+            parse_action_items("# やること\n- やることなし\n\n# 話の流れ\n- 00:00 雑談").is_empty()
+        );
         // Keep legacy minutes from before Issue #222 unchanged
         // except for their ToDo list, which has the same meaning.
         assert!(parse_action_items("# 議題\n- 進捗\n\n# 決定事項\n- 出す").is_empty());
@@ -399,6 +416,7 @@ mod tests {
         assert_eq!(parse_decisions(old), ["出す"]);
         assert!(parse_decisions("# 決まったこと\nなし\n- なし\n\n# やること\n- 送る").is_empty());
         assert!(parse_decisions("**Decisions**\n- None").is_empty());
+        assert!(parse_decisions("# Decisions\n- No decisions\n\n# To-dos\n- Send it").is_empty());
     }
 
     #[test]
@@ -418,6 +436,7 @@ mod tests {
     fn action_items_lose_owner_and_due_fields_that_name_nothing() {
         for (written, kept) in [
             ("- 資料を送る（担当: ○○、期限: 未定）", "- 資料を送る"),
+            ("- 資料を送る（担当: 名前、期限: 期限）", "- 資料を送る"),
             (
                 "- 資料を送る（担当：不明、期限：5月1日）",
                 "- 資料を送る（期限: 5月1日）",
