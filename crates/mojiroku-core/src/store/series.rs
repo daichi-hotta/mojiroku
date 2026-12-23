@@ -1,7 +1,7 @@
 //! The earlier meetings of a recurring meeting (Issue #417, part of #38): recordings whose
 //! titles differ only by a counter or a date form a series. Read only, from what is saved.
 use super::*;
-use crate::summarize::minutes::parse_decisions;
+use crate::summarize::{minutes::parse_decisions, DEFAULT_TITLES};
 
 /// How many of the newest recordings of a series the digest reads.
 const SESSIONS: usize = 12;
@@ -62,7 +62,7 @@ fn affix_len(s: &[char]) -> Option<usize> {
 }
 
 /// The series key of a title: case, full-width ASCII and the number of spaces ignored, and
-/// the counters and dates at either end left out. `None` when nothing is left.
+/// the counters and dates at either end left out. `None` when nothing or a default is left.
 pub fn series_key(title: &str) -> Option<String> {
     let folded: String = title
         .chars()
@@ -88,7 +88,8 @@ pub fn series_key(title: &str) -> Option<String> {
         key = rest;
     }
     let key = key.trim();
-    (!key.is_empty()).then(|| key.to_string())
+    let default = DEFAULT_TITLES.iter().any(|t| t.to_lowercase() == key);
+    (!key.is_empty() && !default).then(|| key.to_string())
 }
 
 impl SqliteStore {
@@ -185,8 +186,9 @@ mod tests {
         assert_ne!(series_key("新規録音 12"), series_key("新規録音 13"));
         let middle = "定例 第2回 振り返り";
         assert_eq!(series_key(middle).as_deref(), Some(middle));
-        assert_eq!(series_key("第3回 (12/3)"), None);
-        assert_eq!(series_key("  "), None);
+        for t in ["第3回 (12/3)", " ", "Mac の音声", "RECORDING", "会議 #2"] {
+            assert_eq!(series_key(t), None, "{t}");
+        }
     }
 
     fn rec(s: &SqliteStore, id: &str, title: Option<&str>, day: u32) {
