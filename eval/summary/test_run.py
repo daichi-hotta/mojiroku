@@ -87,6 +87,24 @@ class CheckTests(unittest.TestCase):
         self.assertIn("TimeoutExpired", first["problems"][0])
         self.assertEqual(second["problems"], ["copied from the prompt: ○○"])
 
+    def test_the_action_items_must_name_the_right_owner(self):
+        class Fake:
+            text = ""
+
+            def app(self, command, *_, stdin=None):
+                return json.dumps({"text": self.text}) if command == "minutes" else ""
+
+            def model(self, *_):
+                return ""
+        fake, meeting = Fake(), run.HERE / "meetings" / "en-help-center"
+        def missing():
+            return [p for p in run.run_template(fake, None, meeting, "action_items", True)[1] if "to-do" in p]
+        fake.text = ("- Set up redirects (owner: Leo, due: May 6)\n- Rewrite ten articles (owner: Maya, due: April 30)\n"
+                     "- Write the email (owner: Speaker 1)")
+        self.assertEqual(missing(), [])
+        fake.text = fake.text.replace("Leo", "Maya")
+        self.assertEqual(len(missing()), 1)
+
     def test_no_meeting_has_the_words_of_the_example_in_the_prompt(self):
         for folder in [*MEETINGS, *(run.HERE / "cases").iterdir()]:
             self.assertIsNone(run.EXAMPLE.search((folder / "transcript.txt").read_text(encoding="utf-8")), folder.name)

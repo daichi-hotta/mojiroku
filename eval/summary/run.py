@@ -34,6 +34,11 @@ def has(pattern, text):
     return re.search(pattern, text) is not None
 
 
+def missing_todos(expected, items):
+    """The expected to-dos whose task, owner and due date no item has together."""
+    return [k for k, ps in expected["todos"].items() if not any(all(has(p, i) for p in ps) for i in items)]
+
+
 def check_minutes(expected, parsed):
     """What the minutes miss, and what they call decided although it was not."""
     decisions = "\n".join(parsed["decisions"])
@@ -41,8 +46,7 @@ def check_minutes(expected, parsed):
     return {
         "missing decision": [k for k, p in expected["decisions"].items() if not has(p, decisions)],
         "not decided": [k for k, p in expected["not_decided"].items() if has(p, decisions)],
-        "missing to-do": [k for k, ps in expected["todos"].items()
-                          if not any(all(has(p, t) for p in ps) for t in todos)],
+        "missing to-do": missing_todos(expected, todos),
     }
 
 
@@ -115,10 +119,12 @@ def run_template(runner, model, folder, template, facts):
         model, lang, runner.app("prompt", lang, path, template))))
     findings = score.score(path.read_text(encoding="utf-8"), parsed["text"])["findings"]
     problems = {"not in the transcript": [f"{f['text']} (line {f['line']})" for f in findings]}
-    if template == "minutes":
+    if template != "summary":
         problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
-        if facts:
-            problems |= check_minutes(expected, parsed)
+    if facts and template == "minutes":
+        problems |= check_minutes(expected, parsed)
+    if facts and template == "action_items":
+        problems["missing to-do"] = missing_todos(expected, parsed["text"].splitlines())
     return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
 
 
