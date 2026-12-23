@@ -85,7 +85,7 @@ Capture audio, extract speech with Silero VAD, transcribe with Whisper, align sp
 
 ### Language changes (ADR-0061)
 
-`recordings.language_switches` (schema v13) overrides settings. Store up to 500 entries containing `ja` or `en` and milliseconds from the first system sample (or first mic sample if there is no system track), starting at zero. Null means no switch; a single entry means the language differed from settings. For a meeting's mic track, subtract `mic_offset_ms` and clamp at zero.
+`recordings.language_switches` (schema v13) overrides settings. Store up to 500 entries containing `ja` or `en` and milliseconds from the first system sample (or first mic sample if there is no system track), starting at zero. Null means no switch; a single entry means the language differed from settings at the start or end. For a meeting's mic track, subtract `mic_offset_ms` and clamp at zero.
 
 1. Look back up to 10 seconds from a switch, stopping at the previous switch.
 2. Find the last VAD silence longer than 0.4 seconds and split at the midpoint of the part inside that window.
@@ -94,7 +94,7 @@ Capture audio, extract speech with Silero VAD, transcribe with Whisper, align sp
 
 ### During a meeting (#365)
 
-Start in the configured language so each live caption window reads the active language. `set_meeting_language(language)` accepts only `ja` or `en`, applies immediately without changing saved settings, and returns `error.meeting.not_running` if no meeting is active. `meeting_language()` returns the active language or `None`.
+Start in the configured language. Each live caption window reads the active language. `set_meeting_language(language)` accepts only `ja` or `en`, applies immediately without changing saved settings, and returns `error.meeting.not_running` if no meeting is active. `meeting_language()` returns the active language or `None`.
 
 Ignore repeated selections, and drop the previous switch if the user switches back within 5 seconds. Saving preferences counts as a switch if the effective language changes. On stop, convert timestamps to sample-relative milliseconds and persist them before queuing jobs (even for audio-only saves). Leave the list empty if the language never changed and still matches settings. Keep the recording even if saving switches fails.
 
