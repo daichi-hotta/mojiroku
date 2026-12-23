@@ -288,6 +288,10 @@ export interface Settings {
   auto_name_speakers: boolean;
   /** Terms Whisper should write correctly, top first: up to 100 of 50 characters (Issue #188, ADR-0059). */
   dictionary: string[];
+  /** Type into other apps by voice while the shortcut is held (ADR-0065). */
+  dictation_enabled: boolean;
+  /** The keys to hold, such as "Control+Shift+Space". */
+  dictation_shortcut: string;
 }
 
 /**

@@ -696,6 +696,19 @@ const en: Dict = {
         desc: "Needs calendar integration.",
       },
     },
+    dictation: {
+      group: "Dictation",
+      title: "Type into other apps by voice",
+      desc: "Hold the keys while you speak. When you let go, the text appears at the cursor of the app you are using. The audio and the text are not saved.",
+      shortcut: "Keys to hold",
+      keysRefused: "Dictation is not working, because these keys could not be used. Choose others.",
+      needsAccess: "Typing into other apps needs the Accessibility permission.",
+      addByHand:
+        "Typing into other apps needs your permission in macOS. Add mojiroku with + in the list that opens and click Override System Protections. Choose Apps is not enough.",
+      allow: "Allow",
+      needsMicrophone: "mojiroku may not use the microphone. Allow it in System Settings, under Privacy & Security > Microphone.",
+      needsSpeechModel: "The transcription model is missing. Get it under AI models.",
+    },
     language: {
       uiLabel: "App language",
       transcribeLabel: "Transcription language",
@@ -832,6 +845,7 @@ const en: Dict = {
     "error.segment.empty_text": "The line is empty",
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
+    "error.dictation.shortcut": "These keys could not be used. Choose others",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",

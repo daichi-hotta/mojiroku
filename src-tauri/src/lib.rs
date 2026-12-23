@@ -4,6 +4,7 @@
 
 mod audio;
 mod commands;
+mod dictation;
 mod jobs;
 mod line_translation;
 mod live_stt;
@@ -45,6 +46,8 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // Prompt to record when meetings begin (ADR-0026).
         .plugin(tauri_plugin_notification::init())
+        // Hold a shortcut to dictate into other apps (ADR-0065).
+        .plugin(dictation::shortcut_plugin())
         // Closing the window leaves the app in the menu bar (ADR-0026).
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -84,6 +87,8 @@ pub fn run() {
             // Schedule prompts at calendar event start times (ADR-0026).
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
+            app.manage(dictation::DictationState::default());
+            dictation::setup(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -155,6 +160,8 @@ pub fn run() {
             commands::settings::delete_secret,
             commands::settings::has_secret,
             commands::settings::export_text_file,
+            dictation::dictation_status,
+            dictation::request_dictation_access,
             commands::export::export_to_notion,
             commands::export::export_to_slack,
             commands::export::list_calendar_events,

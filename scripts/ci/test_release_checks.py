@@ -39,14 +39,20 @@ class NeededTest(unittest.TestCase):
         self.assertEqual(names(identity_changed=True), ["permissions"])
 
     def test_microphone(self):
-        self.assertEqual(names("src-tauri/src/mic.rs"), ["permissions", "real-microphone"])
+        self.assertEqual(names("src-tauri/src/mic.rs"), ["permissions", "real-microphone", "dictation"])
         self.assertEqual(names(packages=frozenset({"cpal"})), ["permissions", "real-microphone"])
 
     def test_summary_and_speed(self):
         self.assertEqual(names("crates/mojiroku-llm/src/main.rs"), ["metal-summary"])
         self.assertEqual(names(packages=frozenset({"llama-cpp-sys-2"})), ["metal-summary"])
-        self.assertEqual(names("vendor/whisper-rs-sys/build.rs"), ["speed"])
-        self.assertEqual(names("crates/mojiroku-core/src/stt/mod.rs"), ["speed"])
+        self.assertEqual(names("vendor/whisper-rs-sys/build.rs"), ["speed", "dictation"])
+        self.assertEqual(names(packages=frozenset({"whisper-rs"})), ["speed", "dictation"])
+        self.assertEqual(names("crates/mojiroku-core/src/stt/mod.rs"), ["speed", "dictation"])
+
+    def test_dictation(self):
+        self.assertEqual(names("src-tauri/src/dictation/paste.rs"), ["dictation"])
+        self.assertEqual(names("frontend/src/features/settings/components/Dictation.tsx"), ["dictation"])
+        self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
 
 
 class LockTest(unittest.TestCase):

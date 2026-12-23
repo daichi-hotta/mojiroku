@@ -24,6 +24,7 @@ import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, 
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
+import { Dictation } from "./components/Dictation";
 import { SummaryTemplates } from "./components/SummaryTemplates";
 import { Terms } from "./components/Terms";
 
@@ -197,6 +198,8 @@ function GeneralSection() {
           last
         />
       </SettingsCard>
+
+      <Dictation />
 
       <GroupLabel>{t.settings.general.aboutGroup}</GroupLabel>
       <SettingsCard>

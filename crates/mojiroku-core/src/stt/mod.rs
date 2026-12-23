@@ -88,24 +88,26 @@ fn clean_terms(terms: &[String]) -> Vec<String> {
 }
 
 /// Take whole terms from the top of the list, leaving out each one that would take the text
-/// over [`MAX_TERM_TOKENS`]. Returns how many terms are in the text, and its tokens.
+/// over `limit`, which is at most [`MAX_TERM_TOKENS`]. Returns how many terms are in the text, and
+/// its tokens.
 ///
 /// Each term is tokenized alone, with its separator: whisper.cpp's tokenizer gets much slower
 /// with the length of a Japanese text, and live captions run this every few seconds.
 fn select_term_tokens<T>(
     terms: &[String],
     language: &str,
+    limit: usize,
     mut tokenize: impl FnMut(&str) -> Result<Vec<T>>,
 ) -> Result<(usize, Vec<T>)> {
     let separator = if language == "ja" { "、" } else { ", " };
     let mut tokens = Vec::new();
     let mut used = 0;
     for term in terms {
-        if tokens.len() == MAX_TERM_TOKENS {
+        if tokens.len() == limit {
             break;
         }
         // Not a term but a pasted text. Tokenizing it could take seconds.
-        if term.chars().count() > MAX_TERM_TOKENS {
+        if term.chars().count() > limit {
             continue;
         }
         let term_tokens = if used == 0 {
@@ -113,7 +115,7 @@ fn select_term_tokens<T>(
         } else {
             tokenize(&format!("{separator}{term}"))?
         };
-        if tokens.len() + term_tokens.len() > MAX_TERM_TOKENS {
+        if tokens.len() + term_tokens.len() > limit {
             continue;
         }
         tokens.extend(term_tokens);
@@ -142,6 +144,41 @@ fn configure_decoder<'a, 'b>(
     params.set_n_max_text_ctx(term_tokens.len() as i32 + 1);
 }
 
+/// Whisper continues in the style of the text before the audio, here with punctuation. Without it
+/// Japanese comes without any.
+fn punctuated_text(language: &str) -> &'static str {
+    match language {
+        "ja" => "次の文章には、句読点を付けます。",
+        _ => "The next text has commas, and full stops.",
+    }
+}
+
+/// Whether a transcript is so short for its audio, or repeats so much, that Whisper cannot have
+/// written what was said. With a text before the audio this happens now and then: it wrote one line
+/// about subtitles for 15 seconds of speech, or a sentence twice.
+fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
+    // People say "Thank you. Thank you." too.
+    const SAID_TWICE: usize = 20;
+    const SAID_THREE_TIMES: usize = 8;
+    let text: Vec<char> = segments
+        .iter()
+        .flat_map(|segment| segment.text.chars())
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    let slowest = if language == "ja" { 2.0 } else { 4.0 };
+    // A single word can take a second.
+    let too_short = speech_secs > 4.0 && (text.len() as f32) < speech_secs * slowest;
+    too_short
+        || (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
+            let enough = if len < SAID_TWICE { 2 * len } else { len };
+            let mut same = 0;
+            text.iter().zip(&text[len..]).any(|(a, b)| {
+                same = if a == b { same + 1 } else { 0 };
+                same == enough
+            })
+        })
+}
+
 /// Transcription engine interface.
 pub trait SttEngine {
     /// Transcribe mono 16 kHz f32 PCM with a language hint.
@@ -158,6 +195,7 @@ pub struct WhisperStt {
     terms: Vec<String>,
     /// Where the user switched the language (Issue #355); empty = one language as asked.
     language_switches: Vec<LanguageSwitch>,
+    dictation: bool,
 }
 
 impl WhisperStt {
@@ -182,7 +220,14 @@ impl WhisperStt {
             require_vad: false,
             terms: Vec::new(),
             language_switches: Vec::new(),
+            dictation: false,
         })
+    }
+
+    /// Ask Whisper for punctuation, because nobody corrects the text of a dictation (ADR-0065).
+    pub fn for_dictation(mut self) -> Self {
+        self.dictation = true;
+        self
     }
 
     /// Require successful VAD on every call, including after a cached file is removed.
@@ -294,7 +339,25 @@ impl WhisperStt {
         if language == Some(MIXED_LANGUAGE_MODE) || !self.language_switches.is_empty() {
             return self.transcribe_mixed_inner(pcm16k_mono, decoding, on_pct);
         }
-        self.transcribe_single_inner(pcm16k_mono, language, decoding, on_pct, self.require_vad)
+        let transcribe = |dictation| {
+            self.transcribe_single_inner(
+                pcm16k_mono,
+                language,
+                decoding,
+                on_pct,
+                self.require_vad,
+                dictation,
+            )
+        };
+        let (transcript, astray) = transcribe(self.dictation)?;
+        if self.dictation && astray {
+            let (plain, astray) = transcribe(false)?;
+            // Otherwise the speaker did say it twice.
+            if !astray {
+                return Ok(plain);
+            }
+        }
+        Ok(transcript)
     }
 
     /// Transcribe window by window and move the times back onto the whole track. Mixed mode
@@ -335,12 +398,13 @@ impl WhisperStt {
             let callback = on_pct.map(|_| &report as &dyn Fn(i32));
             // A fresh decoding call re-detects language without restoring rolling text history.
             // The model is shared; each window's state and filtered PCM are dropped before the next.
-            let transcript = self.transcribe_single_inner(
+            let (transcript, _) = self.transcribe_single_inner(
                 &pcm[start..end],
                 language,
                 decoding,
                 callback,
                 require_vad,
+                false,
             )?;
             let offset_ms = start as u64 / 16;
             for mut segment in transcript.segments {
@@ -359,6 +423,7 @@ impl WhisperStt {
         })
     }
 
+    /// The transcript, and for a dictation whether it cannot be what was said.
     fn transcribe_single_inner(
         &self,
         pcm16k_mono: &[f32],
@@ -366,7 +431,8 @@ impl WhisperStt {
         decoding: DecodingStrategy,
         on_pct: Option<&dyn Fn(i32)>,
         require_vad: bool,
-    ) -> Result<Transcript> {
+        dictation: bool,
+    ) -> Result<(Transcript, bool)> {
         let mut state = self
             .ctx
             .create_state()
@@ -391,10 +457,11 @@ impl WhisperStt {
                             pcm_secs(pcm16k_mono)
                         );
                     }
-                    return Ok(Transcript {
+                    let silence = Transcript {
                         language: language.map(|s| s.to_string()),
                         segments: Vec::new(),
-                    });
+                    };
+                    return Ok((silence, false));
                 }
                 Ok((filtered, map)) => {
                     if diag {
@@ -440,24 +507,42 @@ impl WhisperStt {
                 .map_err(|e| CoreError::Model(format!("language detection: {e:?}")))?;
             Ok(probabilities)
         })?;
-        let (used_terms, term_tokens) =
-            select_term_tokens(&self.terms, selected_language, |text| {
-                // whisper.cpp returns a negative count when max_tokens is too small, and
-                // whisper-rs 0.16 does not check it. A token is never shorter than one byte.
-                self.ctx
-                    .tokenize(text, text.len() + 1)
-                    .map_err(|e| CoreError::Model(format!("tokenize terms: {e:?}")))
-            })?;
+        let tokenize = |text: &str| {
+            // whisper.cpp returns a negative count when max_tokens is too small, and
+            // whisper-rs 0.16 does not check it. A token is never shorter than one byte.
+            self.ctx
+                .tokenize(text, text.len() + 1)
+                .map_err(|e| CoreError::Model(format!("tokenize terms: {e:?}")))
+        };
+        let punctuated = match dictation {
+            true => {
+                let after_terms = match (self.terms.is_empty(), selected_language) {
+                    (true, _) => "",
+                    (false, "ja") => "。",
+                    (false, _) => ". ",
+                };
+                tokenize(&format!(
+                    "{after_terms}{}",
+                    punctuated_text(selected_language)
+                ))?
+            }
+            false => Vec::new(),
+        };
+        let limit = MAX_TERM_TOKENS - punctuated.len();
+        let (used_terms, mut prompt) =
+            select_term_tokens(&self.terms, selected_language, limit, tokenize)?;
         if diag && !self.terms.is_empty() {
             // Counts only: the terms can be names of people.
             eprintln!(
                 "stt terms: using {used_terms} of {} terms, {} tokens",
                 self.terms.len(),
-                term_tokens.len()
+                prompt.len()
             );
         }
+        // Last, because the end of the prompt has the most influence.
+        prompt.extend(punctuated);
         let mut params = FullParams::new(decoding.sampling());
-        configure_decoder(&mut params, selected_language, &term_tokens);
+        configure_decoder(&mut params, selected_language, &prompt);
         params.set_translate(false);
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -509,6 +594,9 @@ impl WhisperStt {
                 .to_str_lossy()
                 .map(|c| c.into_owned())
                 .unwrap_or_default();
+            if dictation && text.trim() == punctuated_text(selected_language) {
+                continue; // An echo.
+            }
             // Whisper timestamps use centiseconds (10 ms).
             let mut start_ms = seg.start_timestamp().max(0) as u64 * 10;
             let mut end_ms = seg.end_timestamp().max(0) as u64 * 10;
@@ -526,10 +614,18 @@ impl WhisperStt {
             });
         }
 
-        Ok(Transcript {
+        // Without the pauses that the voice detection leaves between two phrases.
+        let speech_secs = match &time_map {
+            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
+            None => pcm_secs(&pcm),
+        };
+        // Only a dictation is short enough for this check, and only it uses the answer.
+        let astray = self.dictation && went_astray(&segments, speech_secs, selected_language);
+        let transcript = Transcript {
             language: Some(selected_language.to_string()),
             segments,
-        })
+        };
+        Ok((transcript, astray))
     }
 }
 
@@ -1111,7 +1207,8 @@ mod tests {
         let chars = |text: &str| Ok(text.chars().collect::<Vec<_>>());
         let terms = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<Vec<_>>();
         let pick = |list: &[String], language| {
-            let (used, tokens) = select_term_tokens(list, language, chars).unwrap();
+            let (used, tokens) =
+                select_term_tokens(list, language, MAX_TERM_TOKENS, chars).unwrap();
             (used, tokens.into_iter().collect::<String>())
         };
 
@@ -1149,12 +1246,51 @@ mod tests {
         // The slow tokenizer sees neither a pasted text nor a term after the budget is full.
         let mut calls = 0;
         let list = terms(&[&"x".repeat(224), &"y".repeat(223), "z"]);
-        let result = select_term_tokens(&list, "en", |text| {
+        let result = select_term_tokens(&list, "en", MAX_TERM_TOKENS, |text| {
             calls += 1;
             chars(text)
         });
         assert_eq!(result.unwrap().0, 1);
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn a_transcript_that_cannot_be_right_is_noticed() {
+        let astray = |text: &str, secs: f32, language: &str| {
+            let segment = Segment {
+                idx: 0,
+                start_ms: 0,
+                end_ms: 0,
+                text: text.into(),
+                speaker_id: None,
+            };
+            went_astray(&[segment], secs, language)
+        };
+        assert!(astray("次の文章は、字幕を作成します。", 15.2, "ja"));
+        assert!(astray(
+            "皮を簡単に手に入れやすいヤギを飼い始めました。皮を簡単に手に入れやすいヤギを飼い始めました。",
+            5.7,
+            "ja"
+        ));
+        assert!(astray(
+            "In about 400 AD, about 400 AD, about 400 AD",
+            2.2,
+            "en"
+        ));
+        assert!(!astray(
+            "通常、ここではいつも観光客や業者たちが発する音が聞こえてきます。",
+            4.1,
+            "ja"
+        ));
+        assert!(!astray("はい。", 1.5, "ja"));
+        assert!(!astray("はい、はい、はい。", 2.0, "ja"));
+        assert!(!astray(
+            "ありがとうございます。ありがとうございます。",
+            3.0,
+            "ja"
+        ));
+        assert!(!astray("So it feared nothing except", 2.0, "en"));
+        assert!(!astray("", 1.0, "en"));
     }
 
     #[test]
