@@ -42,12 +42,12 @@ export function AskThread({
 function Running({ progress }: { progress: Progress | null }) {
   const { t } = useI18n();
   const tm = t.detail.templateModal;
-  const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+  // 大きさの分からない DL は % を出さない（DetailView の genLabel と同じ）。
   const label =
     progress?.stage === "queued"
       ? tm.progressQueued
-      : progress?.stage === "download_llm"
-        ? tm.progressDownload(pct)
+      : progress?.stage === "download_llm" && progress.total
+        ? tm.progressDownload(Math.min(100, Math.round((progress.done / progress.total) * 100)))
         : t.detail.ask.working;
   // 段階や DL の % はリストの aria-live に入るので、変わるたびに読み上げられないよう隠し、
   // 読み上げには段階によらず同じ文言を渡す。

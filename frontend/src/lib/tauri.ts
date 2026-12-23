@@ -479,8 +479,9 @@ export function useTauriEvent<T>(event: string, handler: (payload: T) => void) {
 export const useSummarizeProgress = (handler: (p: Progress) => void) =>
   useTauriEvent<Progress>("summarize://progress", handler);
 
-/** 質問の進捗（queued / download_llm / ask）。 */
-export const useAskProgress = (handler: (p: Progress) => void) => useTauriEvent<Progress>("ask://progress", handler);
+/** 質問の進捗（queued / download_llm / ask）。画面の外（asks.ts）で聞くので hook ではない。 */
+export const onAskProgress = (handler: (p: Progress) => void) =>
+  listen<Progress>("ask://progress", (e) => handler(e.payload));
 
 /**
  * バックグラウンドジョブの更新（ADR-0024）。ライフサイクル遷移（status）も stage 進捗も

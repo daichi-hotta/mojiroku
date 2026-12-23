@@ -1,14 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { askRecording } from "@/lib/tauri";
-import type { AskAnswer } from "@/lib/types";
-import { ask, asksOf, clearStoppedAsk, isAsking, stoppedAskOf, subscribeAsks } from "./asks";
+import type { AskAnswer, Progress } from "@/lib/types";
+import {
+  MAX_QUESTION_CHARS,
+  ask,
+  askProgressOf,
+  asksOf,
+  clampQuestion,
+  clearStoppedAsk,
+  isAsking,
+  stoppedAskOf,
+  subscribeAsks,
+} from "./asks";
 
 const pending = new Map<string, { resolve: (a: AskAnswer) => void; reject: (e: unknown) => void }>();
+const progressHandlers: ((p: Progress) => void)[] = [];
+const emitProgress = (p: Progress) => progressHandlers.forEach((h) => h(p));
 vi.mock("@/lib/tauri", () => ({
   askRecording: vi.fn(
     (recordingId: string) => new Promise((resolve, reject) => pending.set(recordingId, { resolve, reject })),
   ),
   isAskCancelled: (e: unknown) => String(e) === "ask.cancelled",
+  onAskProgress: (h: (p: Progress) => void) => {
+    progressHandlers.push(h);
+    return Promise.resolve(() => {});
+  },
 }));
 
 const ANSWER: AskAnswer = { text: "Yes", sources: [], found: true, omitted: null };
@@ -66,6 +82,39 @@ describe("asks", () => {
     expect(stoppedAskOf("rec-g")).toBeNull();
     clearStoppedAsk("rec-f");
     expect(stoppedAskOf("rec-f")).toBeNull();
+  });
+
+  it("keeps the last progress of a running question per recording until it ends", async () => {
+    const run = ask("rec-p", "how long?");
+    const queued: Progress = { stage: "queued", done: 0, total: null, recording_id: "rec-p" };
+    const download: Progress = { stage: "download_llm", done: 1, total: 4, recording_id: "rec-p" };
+    emitProgress(queued);
+    expect(askProgressOf("rec-p")).toEqual(queued);
+    emitProgress(download);
+    emitProgress({ stage: "ask", done: 0, total: null, recording_id: "rec-q" });
+    expect(askProgressOf("rec-p")).toEqual(download);
+    expect(askProgressOf("rec-q")).toBeNull();
+    pending.get("rec-p")!.resolve(ANSWER);
+    await run;
+    expect(askProgressOf("rec-p")).toBeNull();
+    // 終わったあとに遅れて届いた進捗は残さない。
+    emitProgress(download);
+    expect(askProgressOf("rec-p")).toBeNull();
+  });
+
+  it("drops the progress of a stopped question", async () => {
+    const run = ask("rec-s", "who?");
+    emitProgress({ stage: "queued", done: 0, total: null, recording_id: "rec-s" });
+    pending.get("rec-s")!.reject("ask.cancelled");
+    await run;
+    expect(askProgressOf("rec-s")).toBeNull();
+  });
+
+  it("cuts a question at the limit, counting an emoji once like Rust's chars()", () => {
+    const emoji = "😀".repeat(MAX_QUESTION_CHARS);
+    expect(clampQuestion(emoji)).toBe(emoji);
+    expect(clampQuestion(emoji + "あ")).toBe(emoji);
+    expect(Array.from(clampQuestion("あ".repeat(MAX_QUESTION_CHARS + 3)))).toHaveLength(MAX_QUESTION_CHARS);
   });
 
   it("forgets the stopped question when a new one is asked", async () => {

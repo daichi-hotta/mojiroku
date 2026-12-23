@@ -2,11 +2,11 @@
 // 画面の外で持つので、引き出しを閉じても録音を離れても残る。
 import { useEffect, useRef, useState } from "react";
 import { Drawer } from "@/components/ui";
-import { SendIcon, SparklesIcon, XIcon } from "@/components/icons";
+import { editorKey } from "@/components/composite";
+import { SendIcon, SparklesIcon, StopIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/i18n";
-import { ask, useAsks } from "@/lib/asks";
-import { useAskProgress } from "@/lib/tauri";
-import type { Progress } from "@/lib/types";
+import { ask, clampQuestion, clearStoppedAsk, useAskProgress, useAsks, useStoppedAsk } from "@/lib/asks";
+import { cancelAsk } from "@/lib/tauri";
 import { AskThread } from "./AskThread";
 
 export function AskDrawer({
@@ -27,18 +27,18 @@ export function AskDrawer({
   const a = t.detail.ask;
   const entries = useAsks(recordingId);
   const [input, setInput] = useState("");
-  const [progress, setProgress] = useState<Progress | null>(null);
+  const progress = useAskProgress(recordingId);
+  const stopped = useStoppedAsk(recordingId);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const runningId = entries.find((e) => e.state === "running")?.id ?? null;
-  const busy = runningId !== null;
+  const busy = entries.some((e) => e.state === "running");
 
-  // 前の質問の進捗を新しい質問に出さない。
-  useEffect(() => setProgress(null), [runningId]);
-
-  useAskProgress((p) => {
-    if (p.recording_id === recordingId) setProgress(p);
-  });
+  // やめた質問を入力欄に戻す。待つ間に何か打っていればそちらを残す。
+  useEffect(() => {
+    if (stopped === null) return;
+    setInput((cur) => (cur.trim() ? cur : stopped));
+    clearStoppedAsk(recordingId);
+  }, [stopped, recordingId]);
 
   // 新しい質問や答えで最下部へスクロール。
   useEffect(() => {
@@ -101,23 +101,52 @@ export function AskDrawer({
             e.preventDefault();
             send(input);
           }}
-          className="flex items-center gap-2.5 rounded-card border border-border-3 bg-surface-2 px-3 py-2"
+          // 選択枠は中の素の入力欄ではなく、角の丸い枠の周りに出す。
+          className="flex items-center gap-2.5 rounded-card border border-border-3 bg-surface-2 px-3 py-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-brand-light"
         >
           <input
+            autoFocus
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => setInput(clampQuestion(e.target.value))}
+            onKeyDown={(e) => {
+              const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+              // 変換を確定する Enter では送らない。
+              if (e.key === "Enter" && key !== "save") e.preventDefault();
+              // 変換の候補に戻る Esc で引き出し（window で Esc を聞く）を閉じない。
+              if (e.key === "Escape" && key !== "cancel") e.stopPropagation();
+            }}
             placeholder={a.placeholder}
             aria-label={a.placeholder}
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-dim"
+            style={{ outline: "none" }}
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-dim"
           />
-          <button
-            type="submit"
-            aria-label={a.send}
-            disabled={busy}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
-          >
-            <SendIcon size={14} />
-          </button>
+          {/* 送ると止めるは key の違う別の要素にする。同じ要素だと、押している間に入れ替わって
+              止めるつもりで送ったり、送るつもりで止めたりする。送るの二度押しで止めないよう、
+              止めるは二度目のクリック（detail が 2 以上）を無視する。 */}
+          {busy ? (
+            <button
+              key="stop"
+              type="button"
+              onClick={(e) => {
+                if (e.detail > 1) return;
+                void cancelAsk(recordingId);
+              }}
+              aria-label={a.stop}
+              title={a.stop}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl border border-border-2 bg-surface text-sub transition-colors hover:bg-hover hover:text-ink"
+            >
+              <StopIcon size={14} />
+            </button>
+          ) : (
+            <button
+              key="send"
+              type="submit"
+              aria-label={a.send}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand transition-[filter] hover:brightness-110"
+            >
+              <SendIcon size={14} />
+            </button>
+          )}
         </form>
       </div>
     </Drawer>

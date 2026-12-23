@@ -51,6 +51,16 @@ describe("AskThread", () => {
     expect(render(running, { progress: { stage: "ask", done: 0, total: null } })).toContain(t.detail.ask.working);
   });
 
+  it("shows a percentage only for a download of known size, and never above 100", () => {
+    const running: AskEntry[] = [{ id: 1, question: "q", state: "running" }];
+    const unknown = render(running, { progress: { stage: "download_llm", done: 5, total: null } });
+    expect(unknown).toContain(`<span aria-hidden="true">${t.detail.ask.working}</span>`);
+    expect(unknown).not.toContain(t.detail.templateModal.progressDownload(0));
+    expect(render(running, { progress: { stage: "download_llm", done: 9, total: 4 } })).toContain(
+      t.detail.templateModal.progressDownload(100),
+    );
+  });
+
   it("hides the changing stage from screen readers and gives them the working text instead", () => {
     const html = render([{ id: 1, question: "q", state: "running" }], {
       progress: { stage: "download_llm", done: 1, total: 4 },
