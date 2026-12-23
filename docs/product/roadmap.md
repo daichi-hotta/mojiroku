@@ -56,8 +56,12 @@ The initial design only covered dark mode. See ADR-0045 for later theme support.
 ### Preview screens, December 23, 2026
 
 Meeting mode, speaker library, chapters, translation, questions and series
-digests now use real data. We removed the mocks (#21) and left the meeting
-platform integrations section out pending #41.
+digests now use real data. We removed the mocks (#21).
+
+There will be no separate integration with Zoom, Google Meet or Teams (#41).
+System audio capture already records any of them without a bot, and the calendar
+import covers scheduled meetings. Prompting for calls that are not on the
+calendar stays in #3.
 
 The manual step for hiding previews was missed through v0.5.2. Since v0.5.3
 previews have been limited to the development server. Automate this restriction
