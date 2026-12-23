@@ -82,7 +82,9 @@ export function Dictation() {
         )}
         {enabled && status && !status.shortcut && <Note>{td.keysRefused}</Note>}
         {enabled && status && !status.accessibility && (
-          <Note action={<Button size="sm" onClick={() => void requestDictationAccess()}>{td.allow}</Button>}>{td.needsAccess}</Note>
+          <Note action={<Button size="sm" onClick={() => void requestDictationAccess()}>{td.allow}</Button>}>
+            {status.access_by_hand ? td.addByHand : td.needsAccess}
+          </Note>
         )}
         {enabled && status && !status.speech_model && <Note>{td.needsSpeechModel}</Note>}
         {enabled && status?.speech_model && !status.cleanup_model && <Note>{td.noCleanup}</Note>}

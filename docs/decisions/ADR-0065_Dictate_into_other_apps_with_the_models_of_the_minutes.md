@@ -24,6 +24,11 @@ or day in a chat message may already be sent.
   macOS, and fn belongs to macOS or to other dictation apps.
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
+- **Since macOS 27.3 the user gives this permission by hand.** macOS shows no dialog any more, so
+  "Allow" opens the list "System & App Protection Override" and the settings screen says what to do
+  there. It names the choice that covers only some apps, because the other one also lets mojiroku read
+  all data on the Mac. In an app that was not chosen, macOS drops the ⌘V without an error. The app
+  asks macOS about it before the paste and leaves the text on the clipboard.
 - **Nothing is saved.** The audio stays in memory, and neither the audio nor the text goes to the
   database, a file or the log.
 - Whisper turbo transcribes the whole recording after the release, with voice detection and the

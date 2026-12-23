@@ -703,6 +703,8 @@ const en: Dict = {
       shortcut: "Keys to hold",
       keysRefused: "Dictation is not working, because these keys could not be used. Choose others.",
       needsAccess: "Typing into other apps needs the Accessibility permission.",
+      addByHand:
+        "Typing into other apps needs your permission in macOS. Add mojiroku with + in the list that opens, click Choose Apps, pick the apps to type into and set them to At Any Time.",
       allow: "Allow",
       needsSpeechModel: "The transcription model is missing. Get it under AI models.",
       noCleanup: "There is no model for minutes yet, so filler words such as “um” stay in the text.",

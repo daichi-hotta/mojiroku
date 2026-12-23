@@ -61,16 +61,18 @@ enum Problem {
     Transcription,
     /// The app in front changed, so the text is on the clipboard instead.
     Copied,
+    /// The user allowed other apps but not this one, so the text is on the clipboard instead.
+    NotAllowedHere,
 }
 
 impl Problem {
     fn text(self, lang: Lang) -> &'static str {
         match (self, lang) {
             (Self::NoAccess, Lang::Ja) => {
-                "システム設定の「アクセシビリティ」で mojiroku を許可すると、ほかのアプリに入力できます。"
+                "ほかのアプリに入力する許可がありません。mojiroku の設定の「音声入力」で許可してください。"
             }
             (Self::NoAccess, Lang::En) => {
-                "Allow mojiroku under Accessibility in System Settings to type into other apps."
+                "mojiroku may not type into other apps yet. Allow it in its settings, under Dictation."
             }
             (Self::NoModel, Lang::Ja) => {
                 "文字起こしのモデルがありません。設定の「AIモデル」で取得してください。"
@@ -96,6 +98,12 @@ impl Problem {
             (Self::Copied, Lang::En) => {
                 "The app in front changed, so the text was copied to the clipboard."
             }
+            (Self::NotAllowedHere, Lang::Ja) => {
+                "このアプリへの入力が許可されていないため、文章をクリップボードにコピーしました。"
+            }
+            (Self::NotAllowedHere, Lang::En) => {
+                "mojiroku may not type into this app, so the text was copied to the clipboard."
+            }
         }
     }
 }
@@ -107,6 +115,8 @@ pub(crate) struct DictationStatus {
     shortcut: bool,
     /// macOS lets mojiroku paste into other apps.
     accessibility: bool,
+    /// macOS shows no dialog for it. The user has to add mojiroku to a list.
+    access_by_hand: bool,
     speech_model: bool,
     /// Without it the text is pasted as it was transcribed.
     cleanup_model: bool,
@@ -118,15 +128,18 @@ pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String
     Ok(DictationStatus {
         shortcut: registered(&app, &load_settings(&app)?),
         accessibility: paste::allowed(),
+        access_by_hand: paste::chosen_by_hand(),
         speech_model: live_transcription_models_ready(&models_dir),
         cleanup_model: cached_summary_model_path(&app, &models_dir)?.is_some(),
     })
 }
 
-/// Shows the macOS dialog that leads to the Accessibility list and adds mojiroku to that list.
+/// Leads the user to the list of apps that may type into others: with the dialog of macOS, or
+/// directly where macOS has none.
 #[tauri::command]
-pub(crate) fn request_dictation_access() {
+pub(crate) fn request_dictation_access(app: AppHandle) {
     paste::ask_for_access();
+    paste::open_access_settings(&app);
 }
 
 pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
@@ -304,11 +317,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
         .and_then(|cleaner| cleaner.clean(&spoken))
         .and_then(|cleaned| checked_text(&spoken, &cleaned, lang))
         .unwrap_or(spoken);
-    if paste::paste(app, text, target) {
-        Ok(())
-    } else {
-        Err(Problem::Copied)
-    }
+    paste::paste(app, text, target)
 }
 
 /// A meeting or a microphone recording is running.

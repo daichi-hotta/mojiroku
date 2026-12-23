@@ -393,13 +393,15 @@ export interface DictationStatus {
   shortcut: boolean;
   /** macOS lets mojiroku paste into other apps. */
   accessibility: boolean;
+  /** macOS shows no dialog for it. The user has to add mojiroku to a list. */
+  access_by_hand: boolean;
   speech_model: boolean;
   /** Without it the text is pasted as it was transcribed. */
   cleanup_model: boolean;
 }
 export const dictationStatus = () => invoke<DictationStatus>("dictation_status");
 
-/** Show the macOS dialog that leads to the Accessibility list. */
+/** Lead the user to the list of apps that may type into others. */
 export const requestDictationAccess = () => invoke<void>("request_dictation_access");
 
 // Meeting capture (ADR-0017)

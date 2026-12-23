@@ -282,6 +282,12 @@
       "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
     },
     {
+      "id": "settings-dictation-macos273",
+      "view": "settings",
+      "url": "/?dictation=1&macos273=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
       "id": "settings-dictation-nospeech",
       "view": "settings",
       "url": "/?dictation=nospeech",
@@ -3257,6 +3263,14 @@
       "action": "Ask macOS for the permission to type into other apps",
       "steps": [{ "click": "role=button[name=\"Allow\"]" }],
       "commands": ["request_dictation_access"]
+    },
+    {
+      "id": "settings.dictation-allow-by-hand",
+      "screen": "settings-dictation-macos273",
+      "action": "Open the list in System Settings where macOS shows no dialog",
+      "steps": [{ "click": "role=button[name=\"Allow\"]" }],
+      "commands": ["request_dictation_access"],
+      "expect": ["text=Add mojiroku with + in the list that opens"]
     },
     {
       "id": "settings.dictation-keys-refused",
