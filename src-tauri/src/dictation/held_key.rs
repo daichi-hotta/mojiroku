@@ -1,16 +1,18 @@
 //! One key held alone, such as the right ⌘. The global shortcuts of macOS need a second key, so
-//! this follows the keyboard events of all apps. macOS sends those only with the permission that
-//! dictation needs for typing anyway.
+//! this follows the modifier keys in all apps. macOS allows that only with the permission that
+//! dictation needs for typing anyway. No other key is followed.
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_app_kit::{NSEvent, NSEventMask, NSEventType};
+use objc2_app_kit::{NSEvent, NSEventMask};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+use objc2_foundation::NSProcessInfo;
 use tauri::AppHandle;
 
 use super::paste;
@@ -55,25 +57,34 @@ impl HeldKey {
 const ALL_MODIFIERS: usize = 0x80_207F;
 /// Another key this soon means a shortcut such as ⌘C. Later it is a slip, and the text that was
 /// already spoken must not get lost.
-const SHORTCUT_SECS: f64 = 1.0;
+pub(super) const SHORTCUT: Duration = Duration::from_secs(1);
+
+/// Whether a key or the mouse was pressed while the key was down. macOS says only how long ago that
+/// was, not which key, and it also counts ⌘Tab and ⌘Space, which it does not pass on to any app.
+pub(super) fn used_in_shortcut(down: Instant, up: Instant) -> bool {
+    [CGEventType::KeyDown, CGEventType::LeftMouseDown]
+        .into_iter()
+        .any(|event| {
+            let hardware = CGEventSourceStateID::HIDSystemState;
+            let secs_ago = CGEventSource::seconds_since_last_event_type(hardware, event);
+            // fn may count as a key when it goes up.
+            (up.elapsed().as_secs_f64()..down.elapsed().as_secs_f64()).contains(&secs_ago)
+        })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Change {
     Pressed,
     Released,
-    /// The key belongs to a shortcut of another app.
+    /// Another modifier joined it, as in ⌘⇧4.
     Shortcut,
 }
 
-/// What the keyboard and the mouse do.
+/// A modifier key that went down or up, and the modifiers that are down now.
 #[derive(Clone, Copy)]
-enum Input {
-    Modifier {
-        code: u16,
-        flags: usize,
-    },
-    /// Any other key, or a click.
-    Other,
+struct Modifier {
+    code: u16,
+    flags: usize,
 }
 
 struct Watch {
@@ -83,20 +94,18 @@ struct Watch {
 }
 
 impl Watch {
-    fn next(&mut self, input: Input, now: f64) -> Option<Change> {
+    fn next(&mut self, modifier: Modifier, now: f64) -> Option<Change> {
+        let this_key = modifier.code == self.key.code();
         let Some(since) = self.since else {
-            let alone = matches!(input, Input::Modifier { code, flags }
-                if code == self.key.code() && flags & ALL_MODIFIERS == self.key.flag());
+            let alone = this_key && modifier.flags & ALL_MODIFIERS == self.key.flag();
             self.since = alone.then_some(now);
             return alone.then_some(Change::Pressed);
         };
-        if let Input::Modifier { code, .. } = input {
-            if code == self.key.code() {
-                self.since = None;
-                return Some(Change::Released);
-            }
+        if this_key {
+            self.since = None;
+            return Some(Change::Released);
         }
-        if now - since < SHORTCUT_SECS {
+        if now - since < SHORTCUT.as_secs_f64() {
             self.since = None;
             return Some(Change::Shortcut);
         }
@@ -112,11 +121,11 @@ thread_local! {
     static MONITORS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Calls `changed` on the main thread, as soon as the permission is there.
+/// Calls `changed` on the main thread, with the time of the change, as soon as the permission is there.
 pub(super) fn watch(
     app: &AppHandle,
     key: HeldKey,
-    changed: impl Fn(Change) + Clone + Send + 'static,
+    changed: impl Fn(Change, Instant) + Clone + Send + 'static,
 ) {
     let turn = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
@@ -142,22 +151,25 @@ pub(super) fn stop_watching(app: &AppHandle) {
     let _ = app.run_on_main_thread(remove_monitors);
 }
 
-fn add_monitors(key: HeldKey, changed: impl Fn(Change) + Clone + 'static) {
-    let mask = NSEventMask::FlagsChanged | NSEventMask::KeyDown | NSEventMask::LeftMouseDown;
+fn add_monitors(key: HeldKey, changed: impl Fn(Change, Instant) + Clone + 'static) {
+    let mask = NSEventMask::FlagsChanged;
     let watch = std::rc::Rc::new(RefCell::new(Watch { key, since: None }));
     let follow = move |event: NonNull<NSEvent>| {
         // SAFETY: AppKit passes a valid event.
         let event = unsafe { event.as_ref() };
-        let input = match event.r#type() {
-            NSEventType::FlagsChanged => Input::Modifier {
-                code: event.keyCode(),
-                flags: event.modifierFlags().0,
-            },
-            _ => Input::Other,
+        let modifier = Modifier {
+            code: event.keyCode(),
+            flags: event.modifierFlags().0,
         };
-        let change = watch.borrow_mut().next(input, event.timestamp());
+        let change = watch.borrow_mut().next(modifier, event.timestamp());
         if let Some(change) = change {
-            changed(change);
+            // The event may have waited for the main thread.
+            let secs_ago = NSProcessInfo::processInfo().systemUptime() - event.timestamp();
+            let ago = Duration::try_from_secs_f64(secs_ago).unwrap_or_default();
+            changed(
+                change,
+                Instant::now().checked_sub(ago).unwrap_or_else(Instant::now),
+            );
         }
     };
     // One for the other apps and one for mojiroku itself.
@@ -187,24 +199,30 @@ fn remove_monitors() {
 mod tests {
     use super::*;
 
-    const RIGHT_COMMAND: Input = Input::Modifier {
+    const RIGHT_COMMAND: Modifier = Modifier {
         code: 54,
         // With the bits for "any ⌘" and "an event", as macOS sends them.
         flags: 0x10_0110,
     };
-    const NO_MODIFIER: Input = Input::Modifier {
+    const NO_MODIFIER: Modifier = Modifier {
         code: 54,
         flags: 0x100,
     };
 
-    fn changes(inputs: &[(f64, Input)]) -> Vec<Option<Change>> {
+    /// Left ⇧ and the right ⌘.
+    const SHIFT_TOO: Modifier = Modifier {
+        code: 56,
+        flags: 0x12_0112,
+    };
+
+    fn changes(inputs: &[(f64, Modifier)]) -> Vec<Option<Change>> {
         let mut watch = Watch {
             key: HeldKey::RightCommand,
             since: None,
         };
         inputs
             .iter()
-            .map(|&(now, input)| watch.next(input, now))
+            .map(|&(now, modifier)| watch.next(modifier, now))
             .collect()
     }
 
@@ -218,11 +236,11 @@ mod tests {
 
     #[test]
     fn a_shortcut_is_no_dictation() {
-        // ⌘C, and then the key alone.
+        // ⌘⇧, and then the key alone.
         assert_eq!(
             changes(&[
                 (0.0, RIGHT_COMMAND),
-                (0.2, Input::Other),
+                (0.2, SHIFT_TOO),
                 (0.4, NO_MODIFIER),
                 (1.0, RIGHT_COMMAND),
             ]),
@@ -234,22 +252,17 @@ mod tests {
             ]
         );
         // Left ⇧ first.
-        let with_shift = Input::Modifier {
+        let with_shift = Modifier {
             code: 54,
-            flags: 0x12_0112,
+            ..SHIFT_TOO
         };
         assert_eq!(changes(&[(0.0, with_shift)]), [None]);
-        assert_eq!(changes(&[(0.0, Input::Other)]), [None]);
     }
 
     #[test]
     fn a_slip_while_speaking_loses_nothing() {
         assert_eq!(
-            changes(&[
-                (0.0, RIGHT_COMMAND),
-                (5.0, Input::Other),
-                (9.0, NO_MODIFIER)
-            ]),
+            changes(&[(0.0, RIGHT_COMMAND), (5.0, SHIFT_TOO), (9.0, NO_MODIFIER)]),
             [Some(Change::Pressed), None, Some(Change::Released)]
         );
     }

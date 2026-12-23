@@ -3294,6 +3294,28 @@
       "absent": ["text=/Press the keys you want/"]
     },
     {
+      "id": "settings.dictation-own-keys-forgotten",
+      "screen": "settings-dictation",
+      "action": "Stop waiting for own keys when dictation is turned off",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-fn",
+      "screen": "settings-dictation",
+      "action": "Hold fn for dictation, with a hint about its action in macOS",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Fn" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Fn" } } },
+      "expect": ["text=/set the fn .* key to Do Nothing/"]
+    },
+    {
       "id": "settings.dictation-allow",
       "screen": "settings-dictation",
       "action": "Ask macOS for the permission to type into other apps",

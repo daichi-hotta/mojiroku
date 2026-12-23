@@ -52,6 +52,7 @@ class NeededTest(unittest.TestCase):
     def test_dictation(self):
         self.assertEqual(names("src-tauri/src/dictation/paste.rs"), ["dictation"])
         self.assertEqual(names("frontend/src/features/settings/components/Dictation.tsx"), ["dictation"])
+        self.assertEqual(names("frontend/src/features/settings/dictationKeys.ts"), ["dictation"])
         self.assertEqual(names("src-tauri/src/settings.rs"), ["dictation"])
         self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
         self.assertEqual(names(packages=frozenset({"objc2-app-kit"})), ["dictation"])

@@ -27,9 +27,13 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   also offers the right ⌥, fn and three combinations, and takes any other combination that the user
   presses.
 - **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
-  a second key. They need only the permission that pasting needs. The microphone opens after 0.2
-  seconds, and another key within the first second throws the recording away, so that ⌘C with the
-  right ⌘ stays ⌘C.
+  a second key. They need only the permission that pasting needs, and they see the modifier keys and no
+  others. The microphone opens after 0.2 seconds. Another key within the first second throws the
+  recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
+  pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
+- **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
+  that, so the settings screen says how to turn it off. fn is still offered, because users of Aqua
+  Voice and Wispr Flow know it as the key for dictation.
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
 - **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog

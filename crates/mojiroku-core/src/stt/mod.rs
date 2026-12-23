@@ -163,7 +163,7 @@ fn short_window(samples: usize) -> Option<std::os::raw::c_int> {
 
 /// Whether a transcript is so short for its audio, or repeats so much, that Whisper cannot have
 /// written what was said. With a text before the audio this happens now and then: it wrote one line
-/// about subtitles for 15 seconds of speech, or a sentence twice, or nothing.
+/// about subtitles for 15 seconds of speech, or a sentence twice.
 fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
     // People say "Thank you. Thank you." too.
     const SAID_TWICE: usize = 20;
@@ -176,8 +176,7 @@ fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
     let slowest = if language == "ja" { 2.0 } else { 4.0 };
     // A single word can take a second.
     let too_short = speech_secs > 4.0 && (text.len() as f32) < speech_secs * slowest;
-    text.is_empty()
-        || too_short
+    too_short
         || (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
             let enough = if len < SAID_TWICE { 2 * len } else { len };
             let mut same = 0;
@@ -1335,7 +1334,8 @@ mod tests {
             "ja"
         ));
         assert!(!astray("So it feared nothing except", 2.0, "en"));
-        assert!(astray("", 1.0, "en"));
+        // A cough. Without the text before the audio, Whisper would write "Thank you." for it.
+        assert!(!astray("", 1.0, "en"));
     }
 
     #[test]

@@ -110,12 +110,16 @@ export function Dictation() {
           title={td.title}
           desc={td.desc}
           checked={enabled}
-          onChange={(v) => void save({ dictation_enabled: v })}
+          onChange={(v) => {
+            stopRecording();
+            void save({ dictation_enabled: v });
+          }}
           last={!choosesKeys}
         />
         {choosesKeys && (
           <SelectRow
             title={td.shortcut}
+            desc={shortcut === "Fn" ? td.fnHint : undefined}
             value={recordsKeys ? OTHER : shortcut}
             onChange={(v) => (v === OTHER ? setRecordsKeys(true) : chooseKeys(v))}
             options={options}
