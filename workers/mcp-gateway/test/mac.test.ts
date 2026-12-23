@@ -51,6 +51,7 @@ test('claude.ai to gateway to mojiroku-mcp and back', { skip: !bin && 'MOJIROKU_
     const { result } = await call('tools/list', {});
     assert.deepEqual(result.tools.map((t: any) => t.name).sort(), [
       'get_meeting',
+      'get_series_digest',
       'list_open_todos',
       'list_recent_meetings',
       'search_meetings',

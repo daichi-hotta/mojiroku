@@ -87,6 +87,13 @@ struct ListOpenTodosArgs {
     limit: Option<usize>,
 }
 
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+struct GetSeriesDigestArgs {
+    /// recording_id of any one meeting of the series (an id returned by search_meetings /
+    /// list_recent_meetings).
+    recording_id: String,
+}
+
 // ============================ ツール出力（LLM 向け・可読フィールド）============================
 
 #[derive(Serialize)]
@@ -137,6 +144,29 @@ struct OpenTodosOut {
     /// `limit` で切る前の件数。
     total: usize,
     todos: Vec<OpenTodoOut>,
+}
+
+#[derive(Serialize)]
+struct SeriesTodoOut {
+    text: String,
+    assignee: Option<String>,
+    due: Option<String>,
+}
+
+#[derive(Serialize)]
+struct SeriesMeetingOut {
+    recording_id: String,
+    title: String,
+    created_at: String,
+    decisions: Vec<String>,
+    open_todos: Vec<SeriesTodoOut>,
+}
+
+#[derive(Serialize)]
+struct SeriesDigestOut {
+    /// 読む件数の上限で切る前の、シリーズの録音数。シリーズが無ければ 0。
+    total: usize,
+    meetings: Vec<SeriesMeetingOut>,
 }
 
 #[derive(Serialize)]
@@ -239,6 +269,11 @@ fn title_of(r: &mojiroku_core::Recording) -> String {
 
 fn db_err(ctx: &str, e: impl std::fmt::Display) -> ErrorData {
     ErrorData::internal_error(format!("{ctx}: {e}"), None)
+}
+
+/// rmcp logs this error, so it must not repeat what the client sent.
+fn recording_not_found() -> ErrorData {
+    ErrorData::resource_not_found("recording_id not found", None)
 }
 
 fn to_json(v: &impl Serialize) -> Result<String, ErrorData> {
@@ -354,6 +389,71 @@ impl MojirokuMcp {
     }
 
     #[tool(
+        description = "Get what a recurring meeting decided over time and which of its to-dos \
+                       are still open, newest meeting first. Meetings belong to one series when \
+                       their titles are the same apart from a number or date at the start or \
+                       end. `total` counts the whole series, `meetings` holds the newest 12. \
+                       `total` is 0 when the meeting belongs to no series: no other meeting \
+                       has the same title, or the title is only a default such as \"Meeting\" or \
+                       a recorder's file name such as \"Zoom\", which never forms a series. \
+                       `decisions` come from the saved minutes, so an empty list can also mean \
+                       that a meeting has no minutes."
+    )]
+    fn get_series_digest(
+        &self,
+        Parameters(GetSeriesDigestArgs { recording_id }): Parameters<GetSeriesDigestArgs>,
+    ) -> Result<String, ErrorData> {
+        let store = self.store.get()?;
+        let digest = store
+            .series_digest(&recording_id)
+            .map_err(|e| db_err("get_series_digest", e))?;
+        let Some(digest) = digest else {
+            // core は「シリーズが無い」も「その id の録音が無い」も None で返す。後者は間違いとして返す。
+            let known = store
+                .list_recordings()
+                .map_err(|e| db_err("get_series_digest", e))?
+                .iter()
+                .any(|r| r.id == recording_id);
+            if !known {
+                return Err(recording_not_found());
+            }
+            return to_json(&SeriesDigestOut {
+                total: 0,
+                meetings: Vec::new(),
+            });
+        };
+        let meetings = digest
+            .sessions
+            .into_iter()
+            .map(|s| SeriesMeetingOut {
+                decisions: digest
+                    .decisions
+                    .iter()
+                    .filter(|d| d.recording_id == s.recording_id)
+                    .map(|d| d.text.clone())
+                    .collect(),
+                open_todos: digest
+                    .open_items
+                    .iter()
+                    .filter(|a| a.recording_id == s.recording_id)
+                    .map(|a| SeriesTodoOut {
+                        text: a.text.clone(),
+                        assignee: a.assignee.clone(),
+                        due: a.due.clone(),
+                    })
+                    .collect(),
+                recording_id: s.recording_id,
+                title: s.title,
+                created_at: s.created_at,
+            })
+            .collect();
+        to_json(&SeriesDigestOut {
+            total: digest.total,
+            meetings,
+        })
+    }
+
+    #[tool(
         description = "Get the details of a meeting (summaries, metadata, speakers). The \
                        verbatim transcript is omitted by default; set include_transcript=true \
                        to also return the full speaker-labeled transcript (can be very long)."
@@ -370,13 +470,7 @@ impl MojirokuMcp {
             .get()?
             .get_recording_detail(&recording_id)
             .map_err(|e| db_err("get_meeting", e))?
-            .ok_or_else(|| {
-                ErrorData::resource_not_found(
-                    // rmcp logs this error, so it must not repeat what the client sent.
-                    "recording_id not found",
-                    None,
-                )
-            })?;
+            .ok_or_else(recording_not_found)?;
 
         let speakers = detail
             .speakers
@@ -437,7 +531,8 @@ impl ServerHandler for MojirokuMcp {
              Give search_meetings short identifying keywords (e.g. \"MVP\", \"budget\"), not a \
              natural-language question. If a search misses, try shorter or different terms, or \
              list recent meetings and narrow down with get_meeting. For what is left to do \
-             across meetings, call list_open_todos.",
+             across meetings, call list_open_todos. For what a recurring meeting decided over \
+             time, pass one of its meetings to get_series_digest.",
         )
     }
 }
