@@ -30,7 +30,26 @@ an expected fact. The counts are in the job summary. Neither a bad count nor an 
 
 ### Results
 
-@@TABLE@@
+Both models on all transcripts, with the prompts that the app builds:
+
+| | 4B before | 4B after | 9B before | 9B after |
+|---|---|---|---|---|
+| Minutes written | 22 | 30 | 16 | 20 |
+| Decisions missing | 6 of 33 | 1 of 51 | 1 of 22 | 0 of 34 |
+| To-dos missing | 29 of 75 | 0 of 99 | 43 of 66 | 13 of 66 |
+| To-dos with the owner in the owner field | 10 of 63 | 105 of 125 | 26 of 31 | 66 of 70 |
+| Minutes without one of the three sections | 1 | 0 | 0 | 0 |
+| Right answers to questions | 55 of 60 | 60 of 60 | 36 of 40 | 38 of 40 |
+
+12 of the 13 to-dos that the 9B still misses are one run of `en-status`, where it wrote "None". Before,
+it did that in one of two runs too. The "after" runs include the two meetings where nobody took the tasks
+(`ja-no-owner`, `en-no-owner`). They were added later and have three decisions and no to-do. Their four
+questions are not in the table: the 4B was right in 9 of 12 answers and the 9B in 6 of 8. Most of the
+wrong ones say in other words that the meeting does not mention it, and the app then still shows lines.
+
+The other two templates did not change much. In the 9B's 16 summaries and action item lists for `ja-workshop`
+and `en-help-center`, `score.py` found three words or times that the transcript lacks before and two after,
+all harmless rewordings such as 「フィードバック」.
 
 "Before" is v0.11.0: temperature 0.7 with a repeat penalty of 1.1 on the last 256 tokens. Minutes have
 to repeat dates, names, `#` and `- `, and the penalty made exactly that unlikely. The models wrote
