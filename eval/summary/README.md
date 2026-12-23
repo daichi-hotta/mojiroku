@@ -43,9 +43,10 @@ Both models on all transcripts, with the prompts that the app builds:
 
 12 of the 13 to-dos that the 9B still misses are one run of `en-status`, where it wrote "None". Before,
 it did that in one of two runs too. A later change fixes it, see "Results for an empty section". The
-"after" runs include the two meetings where nobody took the tasks (`ja-no-owner`, `en-no-owner`). They were added later and have three decisions and no to-do. Their four
-questions are not in the table: the 4B was right in 9 of 12 answers and the 9B in 6 of 8. Most of the
-wrong ones say in other words that the meeting does not mention it, and the app then still shows lines.
+"after" runs include the two meetings where nobody took the tasks (`ja-no-owner`, `en-no-owner`). They
+were added later and have three decisions and no to-do. Their four questions are not in the table: the 4B
+was right in 9 of 12 answers and the 9B in 6 of 8. Most of the wrong ones say in other words that the
+meeting does not mention it, and the app then still shows lines.
 
 The other two templates have the same decoding now, and their numbers and names hardly changed. In 12
 outputs of the 4B for `ja-workshop` and `en-help-center`, `score.py` found four words or numbers that the
@@ -101,6 +102,13 @@ The table gives the probability that the to-dos start with the words for "nothin
 empty. It is the model's own probability for the next token, so it needs no seeds. The app samples at
 temperature 0.3, which makes a likely word even more likely.
 
+A throwaway program on top of `llama-cpp-2` read these numbers. To repeat them, take the prompt from
+`summary_eval_cli prompt`, put it into the chat template as `render_prompt` in `crates/mojiroku-llm` does,
+and add the start of an answer, for example `# Decisions`, `No decisions`, an empty line and `# To-dos`,
+each on its own line. Decode that once and take the softmax of the last logits without any sampler. The
+table adds up the tokens that begin "nothing": `None` and `No`, or 「なし」 and 「やる」. The start of the
+answer uses the words of its own prompt, so it is "None" for "before".
+
 | Meeting with to-dos | 9B before | 9B after | 4B before | 4B after |
 |---|---|---|---|---|
 | `en-status` | 74% | 2% | 2% | 0% |
@@ -117,9 +125,11 @@ meetings that end with "there is nothing left to do", after their two decisions.
 | `en-all-done` | 89% | 87% | 98% | 78% |
 | `ja-all-done` | 93% | 90% | 96% | 92% |
 
-Complete minutes agree. The 9B wrote 14 for seven English meetings, and none of 30 to-dos is missing. One
-of the two for `en-status` says "No decisions" and then lists all twelve. With the old prompt, 3 of 12 runs
-had "None" under both headings. Nothing is made up for `en-small-talk` and `en-all-done`.
+Complete English minutes agree. The 9B wrote 14 for seven meetings, with 0 of 30 to-dos missing, and the
+4B wrote 21, with 0 of 45 missing. Some of those for `en-status` say "No decisions" and then list all
+twelve. With the old prompt, 3 of 12 runs of the 9B had "None" under both headings. Nothing is made up for
+`en-small-talk` and `en-all-done`. For `en-no-owner`, the 4B now lists the storage key in three of three
+runs instead of one, but twice with a speaker as the owner, although nobody took it.
 
 Other wordings did worse on at least one of these meetings.
 
@@ -129,7 +139,7 @@ Other wordings did worse on at least one of these meetings.
 - With the words 「決まったこと」 in the sentence about 「なし」, the 9B wrote 「なし」 under the decisions of
   `ja-status` with 52% instead of 2%. That meeting confirms four times that something ships as planned.
 
-`en-hiring` has six lines and is not in this folder.
+`en-hiring` is in `cases/`, the others are in `meetings/`.
 
 ### Results for translation
 

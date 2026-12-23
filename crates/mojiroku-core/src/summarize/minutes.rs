@@ -59,6 +59,7 @@ const NOTHING: &[&str] = &[
     "やることなし",
     "none",
     "no decisions",
+    "no decisions were made",
     "no to-dos",
     "n/a",
     "-",
@@ -167,11 +168,17 @@ fn is_key(keys: &[&str], key: &str) -> bool {
     keys.contains(&key.to_lowercase().as_str())
 }
 
+/// Whether an item only says that there is nothing to list, also as `**None**` or `No to-dos.`.
+fn is_nothing(item: &str) -> bool {
+    let words = item.trim_matches(|c: char| matches!(c, '*' | '.' | '。') || c.is_whitespace());
+    NOTHING.contains(&words.to_lowercase().as_str())
+}
+
 /// The value of an owner or due field, or None when it only says that nobody named one.
 fn known_value(value: &str) -> Option<&str> {
     let value = value.trim();
     let lower = value.to_lowercase();
-    let unknown = value.is_empty() || NOTHING.iter().chain(UNKNOWN).any(|n| *n == lower);
+    let unknown = value.is_empty() || is_nothing(value) || UNKNOWN.contains(&lower.as_str());
     (!unknown).then_some(value)
 }
 
@@ -252,7 +259,7 @@ pub fn parse_decisions(content: &str) -> Vec<String> {
         if let Some(h) = heading(line) {
             inside = DECISION_HEADINGS.contains(&h.as_str());
         } else if let Some(item) = list_item(line).filter(|i| inside && !i.is_empty()) {
-            if !NOTHING.contains(&item.to_lowercase().as_str()) {
+            if !is_nothing(item) {
                 items.push(item.to_string());
             }
         }
@@ -275,7 +282,7 @@ pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
         let Some(item) = list_item(line) else {
             continue;
         };
-        if item.is_empty() || NOTHING.contains(&item.to_lowercase().as_str()) {
+        if item.is_empty() || is_nothing(item) {
             continue;
         }
         let (text, assignee, due) = split_details(item);
@@ -394,10 +401,15 @@ mod tests {
         )
         .is_empty());
         assert!(parse_action_items("**To-dos**\n- None").is_empty());
-        assert!(parse_action_items("# To-dos\n- No to-dos\n\n# Flow\n- 00:00 Chat").is_empty());
-        assert!(
-            parse_action_items("# やること\n- やることなし\n\n# 話の流れ\n- 00:00 雑談").is_empty()
-        );
+        for nothing in [
+            "No to-dos",
+            "- No to-dos.",
+            "- **None**",
+            "- やることなし。",
+        ] {
+            let minutes = format!("# To-dos\n{nothing}\n\n# Flow\n- 00:00 Chat");
+            assert!(parse_action_items(&minutes).is_empty(), "{nothing}");
+        }
         // Keep legacy minutes from before Issue #222 unchanged
         // except for their ToDo list, which has the same meaning.
         assert!(parse_action_items("# 議題\n- 進捗\n\n# 決定事項\n- 出す").is_empty());
@@ -416,7 +428,14 @@ mod tests {
         assert_eq!(parse_decisions(old), ["出す"]);
         assert!(parse_decisions("# 決まったこと\nなし\n- なし\n\n# やること\n- 送る").is_empty());
         assert!(parse_decisions("**Decisions**\n- None").is_empty());
-        assert!(parse_decisions("# Decisions\n- No decisions\n\n# To-dos\n- Send it").is_empty());
+        for nothing in [
+            "No decisions",
+            "- No decisions.",
+            "- No decisions were made.",
+        ] {
+            let minutes = format!("# Decisions\n{nothing}\n\n# To-dos\n- Send it");
+            assert!(parse_decisions(&minutes).is_empty(), "{nothing}");
+        }
     }
 
     #[test]
