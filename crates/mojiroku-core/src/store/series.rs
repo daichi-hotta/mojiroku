@@ -31,12 +31,59 @@ pub struct SeriesDecision {
     pub text: String,
 }
 
+/// What a recorder calls its files (`REC_20261203`, `Voice Memo 12/3`): no series, like a
+/// default title.
+const RECORDER_NAMES: [&str; 12] = [
+    "rec",
+    "audio",
+    "voice",
+    "voice memo",
+    "memo",
+    "zoom",
+    "gmt",
+    "new recording",
+    "新規録音",
+    "ボイスメモ",
+    "音声",
+    "メモ",
+];
+
+/// Left out with a counter or date between it and the title (`定例_2026-12-03`).
+const SEPARATORS: [char; 6] = ['_', '-', '・', ':', '|', '/'];
+
+/// The length of a weekday in round brackets at the start of `s`, after an optional space
+/// (`(水)`, ` (wed)`). 0 when there is none.
+fn weekday_len(s: &[char]) -> usize {
+    const DAYS: [&str; 14] = [
+        "月", "火", "水", "木", "金", "土", "日", "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+    ];
+    let at = usize::from(s.first() == Some(&' '));
+    if s.get(at) != Some(&'(') {
+        return 0;
+    }
+    let word: String = s[at + 1..].iter().take_while(|&&c| c != ')').collect();
+    let n = word.chars().count();
+    let closed = s.get(at + 1 + n) == Some(&')');
+    if closed && DAYS.contains(&word.as_str()) {
+        at + n + 2
+    } else {
+        0
+    }
+}
+
 /// The length of a counter or date at the start of `s` (`第12回`, `#12`, `12/3`, `12月3日`,
-/// `2026-12-03`, `2026/12/3`, also in round brackets). A bare number is none.
+/// `2026年12月3日`, `2026-12-03`, `2026/12/3`, `2026.12.03`, `20261203`, also in round or
+/// square brackets). A date takes the weekday after it. A bare number is none.
 fn affix_len(s: &[char]) -> Option<usize> {
-    if s.first() == Some(&'(') {
+    let close = match s.first() {
+        Some('(') => Some(')'),
+        Some('[') => Some(']'),
+        Some('【') => Some('】'),
+        _ => None,
+    };
+    if let Some(close) = close {
         let n = affix_len(&s[1..])?;
-        return (s.get(n + 1) == Some(&')')).then_some(n + 2);
+        return (s.get(n + 1) == Some(&close)).then_some(n + 2);
     }
     let digits = |at: usize| s.iter().skip(at).take_while(|c| c.is_ascii_digit()).count();
     // `sep` at `at`, then digits: the end of those digits.
@@ -44,25 +91,41 @@ fn affix_len(s: &[char]) -> Option<usize> {
         (s.get(at) == Some(&sep) && digits(at + 1) > 0).then(|| at + 1 + digits(at + 1))
     };
     let end_with = |n: Option<usize>, c: char| n.filter(|&n| s.get(n) == Some(&c)).map(|n| n + 1);
-    match s.first()? {
-        '第' => end_with(then(0, '第'), '回'),
-        '#' => then(0, '#'),
+    // `月`, digits and `日` after a month that ends at `m`.
+    let month_day = |m: usize| end_with(then(m, '月'), '日');
+    let number = |from: usize, to: usize| {
+        let n: String = s[from..to].iter().collect();
+        n.parse::<u32>().unwrap_or(0)
+    };
+    let date = match s.first()? {
+        '第' => return end_with(then(0, '第'), '回'),
+        '#' => return then(0, '#'),
         c if c.is_ascii_digit() => {
             let n = digits(0);
+            let eight =
+                n == 8 && (1..=12).contains(&number(4, 6)) && (1..=31).contains(&number(6, 8));
             if let Some(m) = then(n, '-') {
-                return then(m, '-');
+                then(m, '-')
+            } else if let Some(m) = then(n, '年') {
+                month_day(m)
+            } else if n == 4 && s.get(n) == Some(&'.') {
+                then(n, '.').and_then(|m| then(m, '.'))
+            } else if eight {
+                Some(8)
+            } else if s.get(n) == Some(&'月') {
+                month_day(n)
+            } else {
+                then(n, '/').map(|m| then(m, '/').unwrap_or(m))
             }
-            if let Some(m) = then(n, '月') {
-                return end_with(Some(m), '日');
-            }
-            then(n, '/').map(|m| then(m, '/').unwrap_or(m))
         }
         _ => None,
-    }
+    }?;
+    Some(date + weekday_len(&s[date..]))
 }
 
 /// The series key of a title: case, full-width ASCII and the number of spaces ignored, and
-/// the counters and dates at either end left out. `None` when nothing or a default is left.
+/// the counters and dates at either end left out with their separators. `None` when nothing,
+/// a default title or a recorder's file name is left.
 pub fn series_key(title: &str) -> Option<String> {
     let folded: String = title
         .chars()
@@ -76,12 +139,19 @@ pub fn series_key(title: &str) -> Option<String> {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
+    let separator = |c: char| c.is_whitespace() || SEPARATORS.contains(&c);
     loop {
         let s: Vec<char> = key.trim().chars().collect();
+        // A date at the end starts after a non-digit, so `120261203` keeps its `1`.
+        let at_end = |i: usize| {
+            (i == 0 || !s[i - 1].is_ascii_digit()) && affix_len(&s[i..]) == Some(s.len() - i)
+        };
         let rest: String = if let Some(n) = affix_len(&s) {
-            s[n..].iter().collect()
-        } else if let Some(i) = (0..s.len()).find(|&i| affix_len(&s[i..]) == Some(s.len() - i)) {
-            s[..i].iter().collect()
+            let rest: String = s[n..].iter().collect();
+            rest.trim_start_matches(separator).into()
+        } else if let Some(i) = (0..s.len()).find(|&i| at_end(i)) {
+            let rest: String = s[..i].iter().collect();
+            rest.trim_end_matches(separator).into()
         } else {
             break;
         };
@@ -89,7 +159,8 @@ pub fn series_key(title: &str) -> Option<String> {
     }
     let key = key.trim();
     let default = DEFAULT_TITLES.iter().any(|t| t.to_lowercase() == key);
-    (!key.is_empty() && !default).then(|| key.to_string())
+    let recorder = RECORDER_NAMES.contains(&key);
+    (!key.is_empty() && !default && !recorder).then(|| key.to_string())
 }
 
 impl SqliteStore {
@@ -187,6 +258,62 @@ mod tests {
         let middle = "定例 第2回 振り返り";
         assert_eq!(series_key(middle).as_deref(), Some(middle));
         for t in ["第3回 (12/3)", " ", "Mac の音声", "RECORDING", "会議 #2"] {
+            assert_eq!(series_key(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn key_leaves_out_more_date_forms_and_their_separators() {
+        for t in [
+            "定例 12/3(水)",
+            "定例 12/3（水）",
+            "12月3日(水) 定例",
+            "定例 12/3 (Wed)",
+            "定例 (12/3(水))",
+            "2026年12月3日 定例",
+            "定例 2026.12.03",
+            "[12/3] 定例",
+            "【第3回】定例",
+            "定例_2026-12-03",
+            "定例 - 第3回",
+            "定例・12/3",
+            "定例: #4",
+            "定例 | 12/3",
+            "定例／2026/12/3",
+            "20261203_定例",
+            "定例 20261203",
+        ] {
+            assert_eq!(series_key(t).as_deref(), Some("定例"), "{t}");
+        }
+        assert_eq!(series_key("定例_2026-12-03"), series_key("定例 2026-12-03"));
+        let kept = [
+            ("定例(水)", "定例(水)"),
+            ("2026年 定例", "2026年 定例"),
+            ("定例 1.2.3", "定例 1.2.3"),
+            ("定例 20261303", "定例 20261303"),
+            ("定例 20261232", "定例 20261232"),
+            ("定例 120261203", "定例 120261203"),
+            ("定例 12345", "定例 12345"),
+            ("定例 12/3(祝)", "定例 12/3(祝)"),
+        ];
+        for (t, key) in kept {
+            assert_eq!(series_key(t).as_deref(), Some(key), "{t}");
+        }
+        assert_ne!(series_key("定例(水)"), series_key("定例(金)"));
+        for t in [
+            "REC_20261203",
+            "REC_20261210",
+            "Audio 12/3",
+            "Voice Memo 2026-12-03",
+            "memo #2",
+            "Zoom 20261203",
+            "GMT20261203",
+            "New Recording 3/4",
+            "新規録音 12/3",
+            "ボイスメモ_20261203",
+            "音声 #3",
+            "メモ 第1回",
+        ] {
             assert_eq!(series_key(t), None, "{t}");
         }
     }
