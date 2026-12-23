@@ -39,29 +39,29 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 
 - **Run Silero VAD separately and restore timestamps** ([ADR-0008](./docs/decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)). `state.full()` bypasses built-in VAD, which causes silence hallucinations ("ご視聴ありがとうございました").
 - **Keep 1 s silence gaps between VAD spans and return empty on no speech** ([ADR-0031](./docs/decisions/ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)). Gap-free concatenation merges utterances and drops short replies. Do not lower Silero thresholds without re-running ADR-0031's silence fixtures.
-- **Bounded gain applies to VAD analysis only** (ADR-0035, up to 16x). Whisper and diarization still receive raw samples, and no-speech stays empty. Live preview requires a valid VAD model when configured (`with_required_vad`) rather than falling back to raw audio; without VAD it keeps the RMS 0.001 guard.
+- **Bounded gain applies to VAD analysis only** (ADR-0035, up to 16x). Whisper and diarization still receive raw samples, and no-speech stays empty. The live worker skips only all-zero tails when a VAD model is present so quiet speech reaches this preparation; without VAD it keeps the RMS 0.001 guard. A configured live VAD is mandatory for each inference call (`with_required_vad`); a failed or removed model skips that preview attempt instead of decoding raw audio.
 - **Transcription language is `"ja"` or `"en"`** (ADR-0051, ADR-0061). `effective_transcribe_language` maps unset, `"auto"`, or `"mixed"` to the app language, and every route snapshots it (`stt_lang` for offline jobs). Mid-meeting switches (`set_meeting_language` or Settings changes) are stored in `recordings.language_switches` and respected by final transcription. Turbo and greedy remain defaults. Core still honors legacy queued jobs with `stt_lang: None` (Auto) or `"mixed"` (ADR-0036, ADR-0039); never pass `"mixed"` directly to Whisper.
 - **Offline Whisper models:** `large-v3-turbo` (547 MB) is the default and always used for live captions; full `large-v3` q5_0 (1.08 GB) is an explicit offline option (ADR-0034). `jobs.params.transcription_model` captures the choice at enqueue time; pass it through every offline route, including both meeting tracks. Old settings/jobs default to turbo without a schema migration. Silero VAD is 864 KB.
 - **Crosstalk filtering in two-track meetings** (ADR-0050): `crosstalk::filter_mic_track` runs between mic STT and `merge_tracks`, comparing each mic segment's peak 300 ms level against the system track at `t + mic_offset_ms` and against own-voice segments. Keep that order and offset convention, keep it best effort, and drop nothing when fewer than 3 own-voice segments exist.
 
 ### Speaker diarization and corrections
 
-- **Brief-speaker cleanup** (ADR-0041, ADR-0042): Seed anchor groups by duration, require at least 1 s of speech and clear voice separation to keep brief speakers, and require sub-2 s clusters to score below the anchor's own short-turn 5th percentile. Weak turns inherit their cluster's anchor. Verify both within-speaker consistency and the brief-speaker eval suite.
+- **Brief-speaker cleanup** (ADR-0041, ADR-0042): Seed anchor groups by duration, require at least 1 s of total speech, at least one turn of 1 s or longer, and clear voice separation to keep a new brief speaker. Any cluster of only sub-2 s turns must also score below the anchor's own short-turn 5th percentile. Weak turns inherit their cluster's anchor. Verify both within-speaker consistency and the public brief-speaker eval suite.
 - **Re-diarization and manual corrections** (#102, ADR-0060): Re-diarizing a meeting only re-runs the system track using the saved `mic_offset_ms` (`merge::reassign_meeting_speakers`); `self` segments are never reassigned. Hand-corrected lines persist across re-diarization, so any code rewriting `segments` must explicitly handle `speaker_corrections`.
 
 ### Summaries, translation, and dictation
 
 - **Summary model tiers** (ADR-0030, ADR-0044): Qwen3.5-9B Q4_K_M (5.7 GB) on Macs with 16 GB+ RAM; Qwen3.5-4B Q4_K_M (2.7 GB) below 16 GB. Qwen2.5-7B stays selectable for existing users.
 - **Simplified-Chinese logit bias** (ADR-0043): For Japanese summaries, `mojiroku-llm` blocks tokens containing CJK ideographs outside Windows-31J (e.g. `进`, `报`). English output and live translation are unaffected.
-- **Auto-titling** (ADR-0047): A background `title` job replaces default names ("録音", "会議") only if a local summary model is already cached; it never downloads models or calls cloud APIs. Keep `TITLE_JOB_KIND` excluded from recording job-state queries.
-- **Live translation** (ADR-0037, ADR-0038): Opt-in via `mojiroku-llm --translate` (Qwen3.5-9B, `--no-think`), requiring 16 GiB+ RAM and its own 5.68 GB file without affecting summary selection. Downloads resume verified partial files. Completed pairs persist atomically in schema v7 (`live_translations`) and are untouched by final STT. Keep session/epoch/request checks, bounded pending work, and inference cancellation on stop/disable. Reserve `HEAVY_ML_JOB` atomically and release the translation permit only after the child process exits and is reaped.
+- **Auto-titling** (ADR-0047): After a mic or meeting transcription, a background `title` job replaces a default name ("録音", "会議") using the local summary model only if it is already cached on disk; it never downloads models or calls cloud APIs. Keep `TITLE_JOB_KIND` excluded from recording state (history row, detail active job, `list_jobs`, and any new job-state query).
+- **Live translation** (ADR-0037, ADR-0038): Opt-in via `mojiroku-llm --translate` (Qwen3.5-9B, `--no-think`), requiring 16 GiB+ RAM and its own 5.68 GB file without affecting summary selection. Downloads resume verified partial files. Completed pairs persist atomically in schema v7 (`live_translations`) and are untouched by final STT. Keep session/epoch/request checks, bounded pending work, and inference cancellation on stop/disable. Live Whisper reserves `HEAVY_ML_JOB` atomically; release translation's permit only after its child process terminates and is reaped.
 - **Dictation** (`src-tauri/src/dictation/`, ADR-0065): Off by default, saves nothing (never write dictation audio or text to DB, files, or logs), and uses no LLM. `tidy_text` removes fillers and clear self-corrections by rule; ambiguous text stays verbatim, so widen rules only with positive and negative test cases.
 
 ### Database, jobs, and UI
 
 - **SQLite schema history:** Currently v14 (`v5` job queue ADR-0024, `v6` `recordings.mic_offset_ms` #65, `v7` `live_translations` ADR-0038, `v8` `live_captions` ADR-0048, `v9` `speakers.manual` #260, `v10` `speaker_rejections` #227, `v11` `speaker_corrections` #332, `v12` `action_items.done_at` #337, `v13` `recordings.language_switches` #355, `v14` `segment_translations` ADR-0062). Rebuild `mojiroku-mcp` whenever the schema advances; an older binary refuses a newer DB.
 - **Saved live captions** (ADR-0048): `LiveCaptionArchive` saves every caption beside the 80-line display window in the same transaction as the recording. Final STT and re-diarization never touch `live_captions`; summaries, search, export, and MCP read only the final transcript.
-- **Cooperative cancellation** (ADR-0046): Heavy stages check `mojiroku_core::cancel` via `report_stage` / `cancel::check()` and Whisper's abort callback, and re-check before writing results.
+- **Cooperative cancellation** (ADR-0046): Running jobs check a per-job flag (`mojiroku_core::cancel`) at every `report_stage` and in Whisper's abort callback. Every new heavy stage must go through `report_stage` or call `cancel::check()`, and every job must re-check the flag before writing results; otherwise Stop waits for the next boundary or is ignored.
 - **UI theme tokens and i18n** (ADR-0045): Follow macOS light/dark appearance via `frontend/src/index.css`. `designTokens.test.ts` enforces allowed font sizes (`11/12/13/14/15/18/22 px`), disallows ad-hoc `rounded-[Npx]` and hard-coded colors, and requires appearance-dependent shadow colors in `--mj-shadow-*` variables because Tailwind v4 inlines `--shadow-*` at build time. For localization, Japanese defines the dictionary shape in `frontend/src/i18n` (TypeScript checks English); keep `settings.language`, `transcribe_language`, and localized error keys in sync.
 
 ## Signing and distribution
@@ -94,7 +94,7 @@ npm --prefix frontend run e2e                     # Chromium with fake backend
 cargo run --release -p mojiroku-core --example transcribe_cli -- <audio> <models_dir>
 ```
 
-Check that the tracked tree builds cleanly with `git checkout-index` if you edit `.gitignore` (an overly broad `models/` rule once excluded source files).
+Check that the staged tree builds cleanly in a clean directory using `git checkout-index` (an overly broad `models/` ignore rule once excluded source files).
 
 ## Development workflow
 
@@ -107,7 +107,7 @@ Check that the tracked tree builds cleanly with `git checkout-index` if you edit
 
 - Opening a PR is incomplete until each implemented issue has a native **Development** link and verified Project status. Follow [docs/CONTRIBUTING.md#issue-and-project-synchronization](docs/CONTRIBUTING.md#issue-and-project-synchronization).
 - For `develop` PRs, create the native link in the browser's **Development** selector by searching the exact PR URL (a `Refs`/`Closes` mention alone does not link non-default-branch PRs), preserve existing links, and verify with `python3 scripts/sync_issue_project.py --issue N --pr P`.
-- Run again with `--apply` and `--open-status 'In Progress'` (active work) or `--open-status Todo` (deferred work). Closed issues must stay **Done**. Re-verify after merge or issue closure; never close an issue or set open work to Done merely to make its Project status match a merged PR.
+- After authorized linking, run the same command with `--apply` and explicit `--open-status 'In Progress'` (active work) or `--open-status Todo` (deferred work). Closed issues must stay **Done**. Re-verify after a merge or authorized issue closure. A merged PR does not establish that acceptance criteria are complete; never close an issue or set open work to Done merely to make its Project status match a merged PR.
 - Keep public issue checklists current. Report missing browser or Project access as unfinished sync.
 
 ## Code Review Rules
@@ -137,7 +137,7 @@ Serialize transcription, speaker detection, and local summaries with `HEAVY_ML_J
 - Never register a self-hosted runner here or use its label in `runs-on`; use literal GitHub-hosted labels (the shared review workflow expression is the only allowlisted exception).
 - Pass `github_token: ${{ secrets.GITHUB_TOKEN }}` to `anthropics/claude-code-action` in `claude-code-review.yml` (the App token silently skips reviews when the workflow differs from `main`). This public repo cannot call private reusable workflows; fix the shared workflow first, then copy here.
 - Use job-level `if:` rather than workflow-level `paths:` or `branches:` on required PR checks so skipped jobs still report status.
-- Scope secrets (`MOJIROKU_APPLE_*`, updater keys, Cloudflare/publishing tokens) to the exact steps that need them, never job-wide, and pin third-party actions by full commit SHA (or Docker images by `@sha256:` digest).
+- Scope secrets (`MOJIROKU_APPLE_*`, updater keys, Cloudflare/publishing tokens) to the exact steps that need them, never job-wide, and pin every remote action (`uses:`) by full commit SHA (or Docker images by `@sha256:` digest).
 
 ## Verification
 

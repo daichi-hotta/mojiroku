@@ -32,7 +32,7 @@ React UI  ← Tauri commands and events →  Rust desktop shell
 5. Generate minutes, summaries, or action items with `mojiroku-llm` (llama.cpp) or an optional cloud provider using the user's API key.
 6. Save results in SQLite and emit progress updates to the UI through Tauri events.
 
-Models are loaded and unloaded between stages so the pipeline fits within 8 GB of RAM on Apple Silicon Macs.
+Models are loaded and unloaded between stages to limit memory use on Macs with 8 GB of RAM.
 
 ## Key design decisions
 

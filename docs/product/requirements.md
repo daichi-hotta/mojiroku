@@ -49,12 +49,12 @@ Include history, export, local summaries, and optional cloud summaries with a us
 | Privacy | Process locally by default. State clearly in Settings that supplying an OpenAI or Anthropic key sends text to that provider. |
 | Memory | Support 8 GB Macs by unloading the transcription model before loading the summary model (spec §6). |
 | Storage | Budget 1 to 3 GB for Whisper, several GB for GGUF, and several hundred MB for diarization. Measure total size and first-run download time (spec §10). |
-| Platforms | Ship on macOS first, then evaluate Windows and Linux. |
+| Platforms | Prioritize macOS, then Windows and Linux. |
 | Cost | Zero server hosting cost and free local use. Users pay their provider only for optional API calls. |
 
 ## 6. Constraints
 
-Plan first launch around multi-gigabyte model downloads. System audio capture requires OS permissions, including Screen Recording on macOS. Package `sherpa-onnx` and ONNX Runtime binaries per platform, and meet macOS code-signing and notarization requirements.
+Plan first launch around multi-gigabyte model downloads. System audio capture requires OS permissions, including Screen Recording on macOS. Package `sherpa-onnx` and ONNX Runtime binaries per platform, and meet platform code-signing requirements (including notarization on macOS).
 
 ## 7. Risks and trade-offs
 

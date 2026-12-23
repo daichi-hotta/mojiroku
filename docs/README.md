@@ -19,7 +19,7 @@
 
 | Location | What belongs there |
 |---|---|
-| Repository (`docs/`) | Code, settings, and settled decisions. Pick a subfolder by audience and purpose, keep engineering docs in sync with code, put images in `docs/images/`, and keep `CONTRIBUTING.md` in `docs/` so GitHub discovers it. |
+| Repository | Keep code, settings, and settled decisions in the repository. Under `docs/`, pick a subfolder by audience and purpose, keep engineering docs in sync with code, put images in `docs/images/`, and keep `CONTRIBUTING.md` in `docs/` so GitHub discovers it. |
 | Local storage and releases | Large binaries and model weights stay out of Git. The app downloads models to `~/Library/Application Support/com.daichi0812.mojiroku/models/`. Git ignores `*.gguf`, `*.bin`, `*.onnx`, and generated binaries in `src-tauri/binaries/`. Publish builds in `mojiroku-releases`. |
 | GitHub Issues and Projects | Tasks, bugs, feature requests, and open design discussions. Once a design is settled, record the decision in `docs/` and link back to it from the issue. Keep personal notes local. |
 

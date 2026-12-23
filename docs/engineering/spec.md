@@ -110,7 +110,7 @@ For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_reco
 
 ## 8. Summary providers
 
-`SummarizeProvider` supports the local `mojiroku-llm` GGUF sidecar by default, plus optional OpenAI and Anthropic cloud calls using API keys stored in the OS keychain (`keyring`).
+Local summaries run the `mojiroku-llm` GGUF sidecar directly (spawned from `src-tauri/src/commands/transcription.rs`). Cloud providers (OpenAI and Anthropic) implement the `SummarizeProvider` trait (`crates/mojiroku-core/src/summarize/byok.rs`) using API keys stored in the OS keychain (`keyring`).
 
 ## 9. Speaker diarization
 
