@@ -314,7 +314,7 @@ fn main() {
     // `#` and `- `; a repeat penalty of 1.1 over the last 256 tokens at temperature 0.7 made the
     // models write other dates and leave whole sections out (numbers: eval/summary/README.md).
     // Loops are what the penalty was for. DRY stops them instead: it only acts on a token that
-    // would extend an exact repeat of 64 tokens or more, so lists of alike items stay untouched.
+    // would extend an exact repeat of 64 tokens or more. A right list of alike items had one of 31.
     // The fixed seed keeps the output of one prompt the same.
     const SEED: u32 = 1234;
     let mut samplers = Vec::new();
@@ -341,8 +341,8 @@ fn main() {
     let mut out_bytes: Vec<u8> = Vec::new();
 
     while n_cur <= n_max {
+        // sample() also accepts the token. A second accept would double it in DRY's history.
         let token = sampler.sample(&ctx, batch.n_tokens() - 1);
-        sampler.accept(token);
         if model.is_eog_token(token) {
             break;
         }
