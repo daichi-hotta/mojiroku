@@ -76,3 +76,4 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0063](ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md) | Derive recording chapters from minutes topics and timestamps | No extra model run or table |
 | [ADR-0064](ADR-0064_Answer_questions_about_a_meeting_from_the_whole_transcript_and_show_the_real_lines.md) | Answer single-meeting questions from the full transcript with verified line citations | No embeddings in v1 |
 | [ADR-0065](ADR-0065_Dictate_into_other_apps_without_a_language_model.md) | Dictate into other apps using rule-based cleanup without a language model | Hold shortcut, off by default, nothing saved |
+| [ADR-0066](ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md) | Offer Cohere Transcribe as a trial choice in its own process | `transcribe.cpp` in `mojiroku-stt` sidecar, up to 28 s windows, one line per sentence; Whisper turbo stays default and live |

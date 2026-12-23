@@ -18,27 +18,70 @@ pub const DEFAULT_WHISPER_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
 pub const FULL_WHISPER_MODEL: &str = "ggml-large-v3-q5_0.bin";
 
-/// Allowed offline transcription models. Live transcription always uses turbo.
+/// Cohere Transcribe 2.0 (2B, Apache-2.0), an offline choice on trial (ADR-0066).
+pub const COHERE_MODEL: &str = "cohere-transcribe-2.0-Q4_K_M.gguf";
+
+/// What runs a transcription model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TranscriptionEngine {
+    /// whisper.cpp inside this process.
+    Whisper,
+    /// The separate `mojiroku-stt` program (ADR-0066). It cannot use the user's dictionary.
+    Cohere,
+}
+
+/// Allowed offline transcription models: Whisper's, and Cohere's since ADR-0066.
+/// Live transcription always uses turbo.
 #[derive(Debug)]
 pub struct WhisperModel {
     pub file: &'static str,
     pub label: &'static str,
+    pub engine: TranscriptionEngine,
+    /// Pinned Hugging Face revision, like [`SummaryModel`]'s.
+    base_url: &'static str,
     pub size_bytes: u64,
     pub sha256: &'static str,
+}
+
+impl WhisperModel {
+    /// A Whisper file outside the catalog, for developer tools. It has no hash and no download.
+    pub fn custom(file: &'static str) -> Self {
+        Self {
+            file,
+            label: "custom",
+            engine: TranscriptionEngine::Whisper,
+            base_url: WHISPER_BASE,
+            size_bytes: 0,
+            sha256: "",
+        }
+    }
 }
 
 pub const WHISPER_MODELS: &[WhisperModel] = &[
     WhisperModel {
         file: DEFAULT_WHISPER_MODEL,
         label: "Whisper large-v3-turbo q5_0",
+        engine: TranscriptionEngine::Whisper,
+        base_url: WHISPER_BASE,
         size_bytes: 574041195,
         sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
     WhisperModel {
         file: FULL_WHISPER_MODEL,
         label: "Whisper large-v3 q5_0",
+        engine: TranscriptionEngine::Whisper,
+        base_url: WHISPER_BASE,
         size_bytes: 1081140203,
         sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+    },
+    WhisperModel {
+        file: COHERE_MODEL,
+        label: "Cohere Transcribe 2.0 Q4_K_M",
+        engine: TranscriptionEngine::Cohere,
+        base_url: COHERE_BASE,
+        size_bytes: 1_404_711_296,
+        sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
     },
 ];
 
@@ -93,6 +136,8 @@ pub const DEFAULT_DIAR_EMB_MODEL: &str = "nemo_titanet_large.onnx";
 // revisions together with expected_sha256.
 const WHISPER_BASE: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
+const COHERE_BASE: &str =
+    "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/";
 const SUMMARY_BASE: &str =
     "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/8911e8a47f92bac19d6f5c64a2e2095bd2f7d031/";
 const VAD_BASE: &str =
@@ -330,7 +375,8 @@ pub fn cached_summary_model(
 
 /// Transcription download URL.
 pub fn whisper_model_url(file: &str) -> String {
-    format!("{WHISPER_BASE}{file}")
+    let model = WHISPER_MODELS.iter().find(|model| model.file == file);
+    format!("{}{file}", model.map_or(WHISPER_BASE, |m| m.base_url))
 }
 
 /// Use the catalog's pinned revision or the default repository for unknown files.
@@ -1635,9 +1681,12 @@ mod tests {
         for model in WHISPER_MODELS {
             assert_eq!(expected_sha256(model.file), Some(model.sha256));
             assert_eq!(model.sha256.len(), 64);
-            assert!(
-                whisper_model_url(model.file).contains("5359861c739e955e79d9a303bcbc70fb988958b1")
-            );
+            let revision = match model.engine {
+                TranscriptionEngine::Whisper => "5359861c739e955e79d9a303bcbc70fb988958b1",
+                TranscriptionEngine::Cohere => "c5ee570b152bafdede71a08da15a10526d889209",
+            };
+            let url = whisper_model_url(model.file);
+            assert!(url.contains(revision) && url.ends_with(model.file), "{url}");
         }
     }
 

@@ -227,8 +227,8 @@ jobs:
             - Add or update a test that fails without your change, when the change has behaviour to test. New screens or actions go into frontend/e2e/feature-map.json (AGENTS.md).
             - Before you commit, run the checks for what you touched, and fix what fails:
               cargo fmt --all --check; bash scripts/ci/check-pitfalls.sh;
-              cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings;
-              cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm;
+              cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm -p mojiroku-stt --all-targets -- -D warnings;
+              cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm -p mojiroku-stt;
               npm --prefix frontend run build; npm --prefix frontend test; npm --prefix frontend run e2e.
               Run them from the repository root in exactly these forms: other forms (cd frontend, npm test, npx) are denied.
               src-tauri does not build on Linux; CI builds it on macOS.
@@ -496,8 +496,8 @@ jobs:
             Some items may be left for a person: a finding you think is wrong, a CI failure your change did not cause (a flaky test, a runner problem), or anything you cannot fix. For each, write the item and why in two or three sentences to ${{ runner.temp }}/blocked.md. A person then decides.
             If you fixed anything real, run the checks for what you touched, from the repository root in exactly these forms (other forms such as cd frontend, npm test or npx are denied):
               cargo fmt --all --check; bash scripts/ci/check-pitfalls.sh;
-              cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings;
-              cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm;
+              cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm -p mojiroku-stt --all-targets -- -D warnings;
+              cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm -p mojiroku-stt;
               npm --prefix frontend run build; npm --prefix frontend test; npm --prefix frontend run e2e.
               src-tauri does not build on Linux; CI builds it on macOS.
             Then git add, git commit with a Conventional Commits message whose last line is "Refs #${{ env.ISSUE }}", and run exactly: git push origin ${{ env.BRANCH }}

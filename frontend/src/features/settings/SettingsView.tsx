@@ -302,7 +302,8 @@ function ModelsSection({ visible }: { visible: boolean }) {
       <GroupLabel first>{t.settings.models.transcriptionGroup}</GroupLabel>
       <SettingsCard>
         {transcriptionModel?.choices.map((model, i) => {
-          const standard = model.file === transcriptionModel.default_file;
+          const kind =
+            model.engine === "cohere" ? "cohere" : model.file === transcriptionModel.default_file ? "standard" : "accurate";
           const ready = isDownloaded(model.file, model.downloaded);
           return (
             <RadioRow
@@ -310,8 +311,8 @@ function ModelsSection({ visible }: { visible: boolean }) {
               name="transcription-model"
               checked={selectedTranscription === model.file}
               onSelect={() => patch({ transcription_model: model.file })}
-              title={standard ? t.settings.models.standard : t.settings.models.accurate}
-              desc={`${standard ? t.settings.models.standardDesc : t.settings.models.accurateDesc}${model.size}`}
+              title={t.settings.models[kind]}
+              desc={`${t.settings.models[`${kind}Desc`]}${model.size}`}
               right={ready ? undefined : downloadControl(model.file)}
               last={i === transcriptionModel.choices.length - 1 && liveReady}
             />

@@ -41,7 +41,8 @@
     "targets": "all",
     "externalBin": [
       "binaries/mojiroku-llm",
-      "binaries/mojiroku-mcp"
+      "binaries/mojiroku-mcp",
+      "binaries/mojiroku-stt"
     ],
     "icon": [
       "icons/32x32.png",

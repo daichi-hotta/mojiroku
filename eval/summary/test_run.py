@@ -42,6 +42,13 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(run.check_minutes(EXPECTED, parsed), {
             "missing decision": ["the 25th"], "not decided": ["the 18th"], "missing to-do": ["draft"]})
 
+    def test_a_speaker_in_the_text_is_not_the_owner(self):
+        for line, owner in (("- 話者3に確認してもらう（担当: 話者1、期限: 16日）", "話者1"), ("- Write it (Owner: Sam, due: Friday)", "Sam"),
+                            ("- 鈴木: 下書きを出す（13日）", None)):
+            self.assertEqual(run.owner_in(line), owner)
+        self.assertEqual(run.missing_todos(EXPECTED, [("鈴木に下書きをもらう 田中 13日", "田中")]), ["draft"])
+        self.assertEqual(run.missing_todos(EXPECTED, [("- 鈴木: 下書きを出す（13日）", None)]), [])
+
     def test_an_answer_needs_the_fact_and_the_line(self):
         question = {"ask": "?", "answer": ["25日"], "source": ["00:36"]}
         def check(text, *starts, found=True):
@@ -86,6 +93,24 @@ class CheckTests(unittest.TestCase):
         first, second = run.evaluate(Fake(), steps)
         self.assertIn("TimeoutExpired", first["problems"][0])
         self.assertEqual(second["problems"], ["copied from the prompt: ○○"])
+
+    def test_the_action_items_must_name_the_right_owner(self):
+        class Fake:
+            text = ""
+
+            def app(self, command, *_, stdin=None):
+                return json.dumps({"text": self.text}) if command == "minutes" else ""
+
+            def model(self, *_):
+                return ""
+        fake, meeting = Fake(), run.HERE / "meetings" / "en-help-center"
+        def missing():
+            return [p for p in run.run_template(fake, None, meeting, "action_items", True)[1] if "to-do" in p]
+        fake.text = ("- Set up redirects (owner: Leo, due: May 6)\n- Rewrite ten articles (owner: Maya, due: April 30)\n"
+                     "- Write the email (owner: Speaker 1)")
+        self.assertEqual(missing(), [])
+        fake.text = fake.text.replace("Leo", "Maya")
+        self.assertEqual(len(missing()), 1)
 
     def test_no_meeting_has_the_words_of_the_example_in_the_prompt(self):
         for folder in [*MEETINGS, *(run.HERE / "cases").iterdir()]:

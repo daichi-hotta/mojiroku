@@ -21,6 +21,7 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 | `src-tauri/` | Tauri v2 desktop shell: windows, permissions, audio capture, sidecar spawning, packaging. |
 | `crates/mojiroku-core/` | UI-independent pipeline: Symphonia/rubato (16 kHz mono f32), `whisper-rs` (Metal), Silero VAD, `sherpa-onnx` (pyannote seg-3.0 ONNX, no PyTorch; ADR-0004/0009), optional OpenAI/Anthropic via `ureq`, and `SqliteStore` (`rusqlite`, WAL, FTS5 trigram, schema v14). |
 | `crates/mojiroku-llm/` | Separate `llama.cpp` (Metal) sidecar binary reading prompts and writing summaries/translations to stdout ([ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)). |
+| `crates/mojiroku-stt/` | Separate `transcribe.cpp` executable running optional Cohere Transcribe (ADR-0066); `crates/mojiroku-core/src/stt/helper.rs` starts it and sends audio. |
 | `crates/mojiroku-mcp/` | Read-only MCP server over `rmcp` stdio ([ADR-0010](./docs/decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)), bundled as a Tauri `externalBin` at `Contents/MacOS/mojiroku-mcp` for signing/notarization (#63, #64). Never spawned by the app; MCP clients launch it directly, and the webview holds no shell permission (`src-tauri/capabilities/default.json`; only Rust spawns `mojiroku-llm` via `ShellExt::sidecar`). Keep `binaries/mojiroku-mcp` in `tauri.conf.json`. `--relay` (ADR-0053) pairs `crates/mojiroku-mcp/src/relay.rs` with `workers/mcp-gateway/src/relay-protocol.ts`: update both together, test with `MOJIROKU_MCP_BIN`, and never store or log request/response bodies. |
 | `eval/` | Diarization (`eval/diarization/`, ADR-0028), STT (`eval/stt/`, ADR-0033), summary, translation, pipeline, and app E2E harnesses. Keep audio and raw outputs out of Git; `reference.py` reports numbers only for private meetings. |
 | `landing/` | Astro website on Cloudflare Workers. `worker/releases.ts` serves `/download`, `/releases/*`, and `/updater/latest.json` from R2 with a GitHub Releases fallback (ADR-0055). |
@@ -30,7 +31,7 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 ### Runtime and build boundaries
 
 - **Never link `llama.cpp` into `mojiroku-core`.** Both `llama.cpp` and `whisper.cpp` export ggml symbols; linking succeeds but Whisper silently returns zero segments ([ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)).
-- **Build sidecars first.** A fresh clone lacks `src-tauri/binaries/<name>-<triple>` for `mojiroku-llm` and `mojiroku-mcp`. Run `bash scripts/build-sidecar.sh` (or use `just dev` / `just build`) before workspace builds.
+- **Build sidecars first.** A fresh clone lacks `src-tauri/binaries/<name>-<triple>` for `mojiroku-llm`, `mojiroku-mcp`, and `mojiroku-stt`. Run `bash scripts/build-sidecar.sh` (or use `just dev` / `just build`) before workspace builds.
 - **Guard C++ FFI and serialize heavy ML work.** Wrap every `whisper-rs` and `sherpa-onnx` call in `mojiroku_core::ffi_guard::guard` (ADR-0021) and acquire `HEAVY_ML_JOB`. Live transcription skips a tick when another heavy job is active.
 - **Keep `whisper_rs::install_logging_hooks()` at the start of `WhisperStt::load()`.** Per-token timestamp logs stall long recordings. Speaker detection scales linearly at roughly half the recording duration (ADR-0009).
 - **Batch prompt decoding.** Decode LLM prompts in chunks of `n_batch` (2048) tokens to avoid `GGML_ASSERT(n_tokens_all <= n_batch)` on long meetings.
@@ -41,7 +42,7 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 - **Keep 1 s silence gaps between VAD spans and return empty on no speech** ([ADR-0031](./docs/decisions/ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)). Gap-free concatenation merges utterances and drops short replies. Do not lower Silero thresholds without re-running ADR-0031's silence fixtures.
 - **Bounded gain applies to VAD analysis only** (ADR-0035, up to 16x). Whisper and diarization still receive raw samples, and no-speech stays empty. The level estimate ignores digital-silence blocks and resists isolated loud sounds; `vad_spans_cli` defaults to this preparation and accepts a final `raw` argument for baseline comparisons. The live worker skips only all-zero tails when a VAD model is present so quiet speech reaches this preparation; without VAD it keeps the RMS 0.001 guard. A configured live VAD is mandatory for each inference call (`with_required_vad`); a failed or removed model skips that preview attempt instead of decoding raw audio.
 - **Transcription language is `"ja"` or `"en"`** (ADR-0051, ADR-0061). `effective_transcribe_language` maps unset, `"auto"`, or `"mixed"` to the app language, and every route snapshots it (`stt_lang` for offline jobs). Settings no longer offers Auto or mixed. Mid-meeting switches (`set_meeting_language` or Settings changes) are stored in `recordings.language_switches` and respected by final transcription. Turbo and greedy remain defaults. Core still honors legacy queued jobs with `stt_lang: None` (Auto) or `"mixed"` (ADR-0036, ADR-0039); never pass `"mixed"` directly to Whisper. Mixed mode requires successful VAD and offsets both timestamps and progress across windows.
-- **Offline Whisper models:** `large-v3-turbo` (547 MB) is the default and always used for live captions; full `large-v3` q5_0 (1.08 GB) is an explicit offline option (ADR-0034). `jobs.params.transcription_model` captures the choice at enqueue time; pass it through every offline route, including both meeting tracks. Old settings/jobs default to turbo without a schema migration. Silero VAD is 864 KB.
+- **Offline STT models:** `large-v3-turbo` (547 MB) is the default and always used for live captions; full `large-v3` q5_0 (1.08 GB) is an explicit offline option (ADR-0034). `jobs.params.transcription_model` captures the choice at enqueue time; pass it through every offline route, including both meeting tracks. Old settings/jobs default to turbo without a schema migration. Cohere Transcribe 2.0 (1.40 GB) is a third offline choice on trial and cannot use the user terms list (ADR-0066). Silero VAD is 864 KB.
 - **Crosstalk filtering in two-track meetings** (ADR-0050): `crosstalk::filter_mic_track` runs between mic STT and `merge_tracks`, comparing each mic segment's peak 300 ms level against the system track at `t + mic_offset_ms` and against the owner's level learned from clear own-voice segments. Keep that order and offset convention, keep it best effort, and drop nothing when fewer than 3 own-voice segments exist. `meeting_cli` and `eval/stt/reference.py` measure it on a private meeting with numbers only.
 
 ### Speaker diarization and corrections
@@ -117,7 +118,7 @@ Claude's automated PR review reads this section. Keep this exact English heading
 
 ### Separate the ML runtimes
 
-Never add `llama.cpp` dependencies to `crates/mojiroku-core`. Both runtimes export ggml symbols; the binary links but Whisper returns zero segments. Keep `llama.cpp` isolated in `crates/mojiroku-llm` ([ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)).
+Never add `llama.cpp` dependencies to `crates/mojiroku-core`. Both runtimes export ggml symbols; the binary links but Whisper returns zero segments. Keep `llama.cpp` isolated in `crates/mojiroku-llm` ([ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)). The same holds for `transcribe.cpp`, which stays in `crates/mojiroku-stt` (ADR-0066).
 
 ### Calls into C++
 
@@ -143,7 +144,7 @@ Serialize transcription, speaker detection, and local summaries with `HEAVY_ML_J
 ## Verification
 
 - Verify performance and hardware claims on real audio and devices before stating them.
-- After correcting the same problem twice, add a test or a check to `scripts/ci/check-pitfalls.sh` (#168; currently checks `llama.cpp` dependencies including dev dependencies, Whisper and `sherpa-onnx` caller allowlist, forbidden PR triggers, exact GitHub-hosted runner labels, action SHAs, Docker image digests, and public-repo operational names).
+- After correcting the same problem twice, add a test or a check to `scripts/ci/check-pitfalls.sh` (#168; currently checks `llama.cpp` and `transcribe.cpp` dependencies including dev dependencies, Whisper and `sherpa-onnx` caller allowlist, forbidden PR triggers, exact GitHub-hosted runner labels, action SHAs, Docker image digests, and public-repo operational names).
 - Update `frontend/e2e/feature-map.json` and `frontend/e2e/fake-backend.ts` whenever adding screens, interactions, or Tauri invoke commands (#172). Native menu bar, notification, and microphone behavior is outside browser coverage.
 
 ### Issue agent (#173)

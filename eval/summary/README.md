@@ -47,17 +47,37 @@ it did that in one of two runs too. The "after" runs include the two meetings wh
 questions are not in the table: the 4B was right in 9 of 12 answers and the 9B in 6 of 8. Most of the
 wrong ones say in other words that the meeting does not mention it, and the app then still shows lines.
 
-The other two templates did not change much. In the 9B's 16 summaries and action item lists for `ja-workshop`
-and `en-help-center`, `score.py` found three words or times that the transcript lacks before and two after,
-all harmless rewordings such as 「フィードバック」.
+The other two templates have the same decoding now, and their numbers and names hardly changed. In 12
+outputs of the 4B for `ja-workshop` and `en-help-center`, `score.py` found four words or numbers that the
+transcript lacks before and one after. In 8 outputs of the 9B it found three before and two after.
+
+`score.py` cannot see a task with the wrong owner. With the old Japanese action item prompt, the 4B gave
+many tasks to somebody else when each speaker takes a few (`ja-workshop`). It had to write 「担当者: 内容」,
+the owner before the task. The new prompt uses the words of the minutes, with the task first. Both
+columns have the new decoding. Each run has another seed: six and three on the 4B, four and two on the 9B.
+
+| Japanese action items: missing, or a wrong owner or date | 4B before | 4B after | 9B before | 9B after |
+|---|---|---|---|---|
+| `ja-workshop` (6 to-dos) | 13 of 36 | 1 of 36 | 0 of 24 | 2 of 24 |
+| `ja-status` (12 to-dos) | 0 of 36 | 0 of 36 | 0 of 24 | 0 of 24 |
+
+The 9B's two are one task that it words in another way. The new prompt does worse with tasks that nobody
+took (`ja-no-owner`). One of the 9B's four lists says 「なし」, and one of the 4B's three lists names a
+speaker as their owner. The old prompt did neither. The app removes fields such as 「担当: 未定」 and a
+copied 「担当: ○○」 from this list.
+
+English keeps the old prompt. The 4B had 2 of 45 wrong there and the 9B none. With an example of a to-do
+in it, the 9B wrote "None" for the twelve promises of `en-status`.
 
 "Before" is v0.11.0: temperature 0.7 with a repeat penalty of 1.1 on the last 256 tokens. Minutes have
 to repeat dates, names, `#` and `- `, and the penalty made exactly that unlikely. The models wrote
 other dates, forgot to-dos and sometimes left out a whole section. "After" has these changes.
 
 - Temperature 0.3 and no repeat penalty. DRY stops loops instead. It acts only after 64 tokens in a row
-  were repeated word for word. A prompt that asks for endless repetition ends after about 160 characters
-  with it and runs into the length limit without it.
+  were repeated word for word. In 199 measured outputs the longest repeat has 31 tokens. It is a right list
+  of alike to-dos, so a limit near 32 could change a date in such a list. A prompt that asks for one word a
+  thousand times ends after about 630 characters, and one that asks for the same three lines 200 times
+  after about 4,400. Without DRY, both run into the length limit.
 - The minutes prompt has one example of a to-do. The models now put the owner and the due date where
   the app reads them. The example has placeholders (「担当: ○○」, `owner: NAME`). With an invented name in
   it, the 9B once wrote that name for a speaker whose name nobody said. `run.py` counts words copied from
@@ -92,7 +112,7 @@ only on the contact page" starts with 「いいえ」. Each line is translated w
 ### Limits
 
 - The meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only two to
-  four times. The numbers compare two versions of the app. They do not say how good the minutes of a real
+  six times, with other seeds than the app's fixed one. The numbers compare two versions of the app. They do not say how good the minutes of a real
   meeting are.
 - The Japanese wording was picked from twelve by its result on two of these meetings, `ja-status` and
   `ja-workshop`, so the numbers for them are on the good side. Small changes of the wording moved the

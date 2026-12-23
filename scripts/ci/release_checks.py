@@ -69,8 +69,8 @@ CHECKS = [
         "speed",
         "Record a meeting of a few minutes and add its transcription time to the table in section 3."
         " The runner is a 3-core virtual machine, so its times say nothing about a real Mac.",
-        TRANSCRIPTION,
-        WHISPER,
+        [*TRANSCRIPTION, "crates/mojiroku-stt/*"],
+        {*WHISPER, "transcribe-cpp", "transcribe-cpp-sys"},
     ),
     (
         "dictation",

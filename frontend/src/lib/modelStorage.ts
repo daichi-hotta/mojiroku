@@ -20,6 +20,7 @@ export const deleteStoredModel = (file: string) => invoke<number>("delete_stored
 export type ModelRowLabel =
   | "transcriptionStandard"
   | "transcriptionAccurate"
+  | "transcriptionCohere"
   | "diarization"
   | "summary"
   | "summaryLight"
@@ -44,6 +45,7 @@ const LIVE_FILE = "ggml-large-v3-turbo-q5_0.bin";
 function labelOf(m: StoredModel): ModelRowLabel {
   switch (m.kind) {
     case "transcription":
+      if (m.file.startsWith("cohere-transcribe")) return "transcriptionCohere";
       return m.file === LIVE_FILE ? "transcriptionStandard" : "transcriptionAccurate";
     case "voice_detection":
       // Live captions need it with the standard model, so it is shown inside that row.

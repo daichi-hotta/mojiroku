@@ -41,7 +41,10 @@ for exe in "$app"/Contents/MacOS/*; do
   rm -f "$got_file"
   echo "$name: flags=$flags"
 done
-[ "$count" -ge 3 ] || problems+=("expected the app and its two sidecars in Contents/MacOS, found $count")
+for name in mojiroku-llm mojiroku-mcp mojiroku-stt; do
+  [ -f "$app/Contents/MacOS/$name" ] || problems+=("Contents/MacOS has no $name")
+done
+[ "$count" -ge 4 ] || problems+=("expected the app and its three sidecars in Contents/MacOS, found $count")
 
 # Without these strings macOS refuses the permission prompt outright.
 for key in NSMicrophoneUsageDescription NSScreenCaptureUsageDescription; do

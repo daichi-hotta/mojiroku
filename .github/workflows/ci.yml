@@ -273,10 +273,10 @@ jobs:
           python3 -m unittest discover -s eval/translation
       - name: Clippy
         if: needs.scope.outputs.native == 'true'
-        run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm --all-targets -- -D warnings
+        run: cargo clippy --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm -p mojiroku-stt --all-targets -- -D warnings
       - name: Test
         if: needs.scope.outputs.native == 'true'
-        run: cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm
+        run: cargo test --locked -p mojiroku-core -p mojiroku-mcp -p mojiroku-llm -p mojiroku-stt
       # The claude.ai connector from end to end: the gateway of workers/mcp-gateway talks to a real
       # mojiroku-mcp, so the two ends of the relay protocol cannot drift apart. The gateway job has
       # no Rust and skips this test. The tests above have already built the binary.
@@ -423,6 +423,7 @@ jobs:
           set -euo pipefail
           cargo tree --locked -p mojiroku-core -e features -i whisper-rs | grep -q 'whisper-rs feature "metal"'
           cargo tree --locked -p mojiroku-llm -e features -i llama-cpp-2 | grep -q 'llama-cpp-2 feature "metal"'
+          cargo tree --locked -p mojiroku-stt -e features -i transcribe-cpp | grep -q 'transcribe-cpp feature "metal"'
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
