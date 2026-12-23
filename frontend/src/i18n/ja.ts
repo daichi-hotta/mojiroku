@@ -713,6 +713,7 @@ const ja = {
   // 定例のまとめ（Issue #421、#38 の一部）。
   digest: {
     open: "この定例のまとめ",
+    back: "録音に戻る",
     note: (n: number) => `同じ名前の録音 ${n} 件から集めました。この Mac の中だけで集計します。`,
     newest: (n: number) => `新しい ${n} 件から集めています。`,
     sessions: "これまでの会議",

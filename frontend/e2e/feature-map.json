@@ -393,10 +393,80 @@
     {
       "id": "digest",
       "view": "digest",
-      "unreachable": "Development preview only: the link is shown when MOCK_PREVIEW (import.meta.env.DEV) is true, so release builds cannot open it."
+      "url": "/?series=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Digest of this series\"]" }
+      ]
+    },
+    {
+      "id": "digest-changed-todo",
+      "view": "digest",
+      "url": "/?series=1&changedtodo=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Digest of this series\"]" }
+      ]
     }
   ],
   "features": [
+    {
+      "id": "digest.other-meetings",
+      "screen": "digest",
+      "action": "See a decision and a to-do of another meeting of the series",
+      "steps": [],
+      "commands": ["series_digest"],
+      "expect": ["main >> text=Decision of week 2.", "main >> role=checkbox[name=\"Follow up on week 2\"]"]
+    },
+    {
+      "id": "digest.tick-todo",
+      "screen": "digest",
+      "action": "Tick a to-do of another meeting",
+      "steps": [{ "click": "main >> role=checkbox[name=\"Follow up on week 1\"]" }],
+      "commands": ["set_action_item_done"],
+      "args": { "set_action_item_done": { "recordingId": "rec-sync-1", "done": true } },
+      "expect": ["main >> role=checkbox[name=\"Follow up on week 1\"][checked=true]"]
+    },
+    {
+      "id": "digest.todo-changed",
+      "screen": "digest-changed-todo",
+      "action": "A refused tick reads the whole digest again",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Follow up on week 1\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done", "series_digest"],
+      "expect": [
+        "main >> text=Decision of week 1.",
+        "main >> role=checkbox[name=\"Follow up on week 1\"][checked=false]"
+      ]
+    },
+    {
+      "id": "digest.open-meeting",
+      "screen": "digest",
+      "action": "Open another meeting of the series",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly product sync #2\"s]" }],
+      "commands": ["get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync #2\"]"]
+    },
+    {
+      "id": "digest.back",
+      "screen": "digest",
+      "action": "Go back to the recording the digest was opened from",
+      "steps": [{ "click": "main >> role=button[name=\"Back to the recording\"]" }],
+      "commands": ["get_recording", "series_digest"],
+      "args": { "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
+    {
+      "id": "detail.no-series-digest",
+      "screen": "detail",
+      "action": "A recording without a series has no link to a digest",
+      "steps": [{ "settle": true }],
+      "commands": [],
+      "absent": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
     {
       "id": "home.start-meeting",
       "screen": "home",

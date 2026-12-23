@@ -3,6 +3,7 @@ import {
   SPEAKER_PALETTE,
   effectiveTranscribeLanguage,
   elapsedSeconds,
+  formatDateShort,
   formatDateTime,
   formatDuration,
   canStartTranscription,
@@ -85,6 +86,15 @@ describe("formatDurationHuman", () => {
     expect(formatDurationHuman(24 * 60_000, "en")).toBe("24 min");
     expect(formatDurationHuman(72 * 60_000, "en")).toBe("1 hr 12 min");
     expect(formatDurationHuman(120 * 60_000, "en")).toBe("2 hr");
+  });
+});
+
+describe("formatDateShort (#431)", () => {
+  it("shows the year only outside the current year", () => {
+    const year = new Date().getFullYear();
+    expect(formatDateShort(`${year}-12-14T12:00:00`, "ja")).toBe("12月14日");
+    expect(formatDateShort(`${year - 1}-12-14T12:00:00`, "ja")).toBe(`${year - 1}年12月14日`);
+    expect(formatDateShort(`${year - 1}-12-14T12:00:00`, "en")).toBe(`December 14, ${year - 1}`);
   });
 });
 

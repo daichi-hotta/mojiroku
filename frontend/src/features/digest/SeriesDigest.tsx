@@ -10,6 +10,7 @@ import { OpenTodos } from "@/features/home/OpenTodos";
 import { cx } from "@/lib/cx";
 
 export function SeriesDigest({ recordingId }: { recordingId: string }) {
+  const { navigate } = useApp();
   const { t } = useI18n();
   const [digest, setDigest] = useState<Digest | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -26,18 +27,37 @@ export function SeriesDigest({ recordingId }: { recordingId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recordingId]);
 
-  if (error) return <p className="px-8 py-10 text-center text-[13px] text-muted">{error}</p>;
-  if (digest === undefined) {
-    return (
-      <div className="flex min-h-full items-center justify-center">
-        <Spinner size={22} />
-      </div>
-    );
-  }
-  if (digest === null) return <p className="px-8 py-10 text-center text-[13px] text-muted">{t.digest.none}</p>;
   // やることは読み込み済みの open_items を出し、済みにして断られたときだけ core から読み直す。
-  const loadTodos = () => seriesDigest(recordingId).then((d) => d?.open_items ?? []);
-  return <SeriesDigestBody digest={digest} loadTodos={loadTodos} />;
+  // そのときはまとめごと差し替え、決まったこととやることを同じ 1 回の読み込みからにする（#431）。
+  const loadTodos = () =>
+    seriesDigest(recordingId).then((d) => {
+      setDigest(d);
+      return d?.open_items ?? [];
+    });
+  return (
+    <>
+      <div className="mx-auto max-w-[760px] px-8 pt-6">
+        <button
+          onClick={() => navigate({ view: "detail", id: recordingId })}
+          className="text-[13px] text-sub transition-colors hover:text-ink"
+        >
+<span aria-hidden>← </span>
+          {t.digest.back}
+        </button>
+      </div>
+      {error ? (
+        <p className="px-8 py-10 text-center text-[13px] text-muted">{error}</p>
+      ) : digest === undefined ? (
+        <div className="flex justify-center py-10">
+          <Spinner size={22} />
+        </div>
+      ) : digest === null ? (
+        <p className="px-8 py-10 text-center text-[13px] text-muted">{t.digest.none}</p>
+      ) : (
+        <SeriesDigestBody digest={digest} loadTodos={loadTodos} />
+      )}
+    </>
+  );
 }
 
 /** 読み込んだまとめを出す部分。読み込みを持たないので、そのまま描画して試せる。 */
@@ -48,7 +68,7 @@ export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTo
     .map((s) => ({ session: s, items: digest.decisions.filter((d) => d.recording_id === s.recording_id) }))
     .filter((g) => g.items.length > 0);
   return (
-    <div className="mx-auto flex max-w-[760px] flex-col gap-7 px-8 py-10">
+    <div className="mx-auto flex max-w-[760px] flex-col gap-7 px-8 pb-10 pt-4">
       <header>
         <h1 className="text-[18px] font-bold text-ink">{digest.title}</h1>
         <p className="mt-1 text-[13px] text-muted">

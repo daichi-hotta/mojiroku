@@ -710,6 +710,7 @@ const en: Dict = {
   // The digest of a recurring meeting (Issue #421, part of #38).
   digest: {
     open: "Digest of this series",
+    back: "Back to the recording",
     note: (n: number) => `Collected from ${n} recordings with the same name, on this Mac only.`,
     newest: (n: number) => `Shows the newest ${n}.`,
     sessions: "Meetings",

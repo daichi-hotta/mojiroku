@@ -24,6 +24,7 @@ import {
   recordingAudioExports,
   recordingAudioSrc,
   renameRecording,
+  seriesDigest,
   setActionItemDone,
   transcribeRecording,
   useJobUpdate,
@@ -33,7 +34,6 @@ import {
   summarize,
   useSummarizeProgress,
 } from "@/lib/tauri";
-import { MOCK_PREVIEW } from "@/lib/mockData";
 import { dicts, translateError, useI18n } from "@/i18n";
 import {
   formatClockTime,
@@ -127,6 +127,14 @@ export function DetailView({ id }: { id: string }) {
       () => setCustomTemplates(null),
     );
   }, []);
+  // この録音が定例の一部か（#431）。開いたときに 1 回だけ尋ね、まとめがあるときだけリンクを出す。
+  const [hasSeries, setHasSeries] = useState(false);
+  useEffect(() => {
+    seriesDigest(id).then(
+      (d) => setHasSeries(d !== null),
+      () => setHasSeries(false),
+    );
+  }, [id]);
   const templatesLoading = customTemplates === undefined;
   const isBuiltin = (id: string) => id in t.detail.templateNames;
   const customTemplate = (id: string) => customTemplates?.find((c) => c.id === id);
@@ -1548,13 +1556,13 @@ export function DetailView({ id }: { id: string }) {
                   )}
                 </div>
               )}
-              {/* シリーズ横断ダイジェスト（モック画面へ）。配布時は隠す。 */}
-              {MOCK_PREVIEW && (
+              {/* 定例のまとめ（#431）。どのビルドでも、同じ名前の録音があれば出す。 */}
+              {hasSeries && (
                 <button
-                  onClick={() => navigate({ view: "digest" })}
+                  onClick={() => navigate({ view: "digest", id })}
                   className="inline-flex items-center gap-1 self-start text-[12px] text-brand-light transition-colors hover:text-brand-lighter"
                 >
-                  シリーズの横断ダイジェスト
+                  {t.digest.open}
                   <ArrowUpRightIcon size={13} />
                 </button>
               )}

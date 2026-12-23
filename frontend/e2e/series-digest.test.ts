@@ -29,4 +29,27 @@ describe("series_digest in the fake backend", () => {
     expect(h.series_digest({ recordingId: "rec-sync-1" })).toMatchObject({ total: 3 });
     expect(h.series_digest({ recordingId: "rec-2" })).toBeNull();
   });
+
+  it("is null for a default title, as the core leaves those out (#431)", () => {
+    const h = createHandlers();
+    h.rename_recording({ id: "rec-1", title: "Meeting #2" });
+    h.rename_recording({ id: "rec-2", title: "meeting" });
+    expect(h.series_digest({ recordingId: "rec-1" })).toBeNull();
+    h.rename_recording({ id: "rec-1", title: "会議" });
+    h.rename_recording({ id: "rec-2", title: "会議" });
+    expect(h.series_digest({ recordingId: "rec-1" })).toBeNull();
+  });
+
+  it("reads only the newest 12 meetings (#431)", () => {
+    vi.stubGlobal("location", { search: "?series=14" });
+    const d = createHandlers().series_digest({ recordingId: "rec-1" }) as SeriesDigest;
+    expect(d.total).toBe(14);
+    expect(d.sessions).toHaveLength(12);
+    expect(d.sessions[11].recording_id).toBe("rec-sync-3");
+    const ids = d.sessions.map((s) => s.recording_id);
+    expect(d.decisions.every((x) => ids.includes(x.recording_id))).toBe(true);
+    expect(d.decisions).toHaveLength(11);
+    expect(d.open_items.every((x) => ids.includes(x.recording_id))).toBe(true);
+    expect(d.open_items.some((x) => x.text === "Follow up on week 1")).toBe(false);
+  });
 });
