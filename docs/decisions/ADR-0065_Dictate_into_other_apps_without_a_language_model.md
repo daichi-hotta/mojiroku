@@ -49,6 +49,11 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   On 40 FLEURS clips, 20 for each language, this lost nothing. Without the voice detection, though,
   Whisper dropped everything that was said in one clip. So a transcript that is far too short for the
   audio or repeats itself is made again without that text.
+- **A part of that text in the transcript also means "again".** For 3 of 20 Japanese clips of two seconds
+  Whisper wrote 「次の文章は、」 or 「詳しくは、句読点を付けます。」. Eight letters in a row count (18 in English),
+  or four (9) at the start if they are half of the segment. If nothing else came back for less than a
+  second of speech, it was a cough: without the text Whisper would make up a "Thank you." for it
+  ([ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)).
 - **Whisper encodes 10 seconds for a short text.** It always encodes 30 seconds, also for one word. For
   up to 8 seconds of speech a window of 10 seconds takes 0.4 instead of 1.5 seconds on the M3, and lost
   nothing in 29 recordings cut from FLEURS. A window that ends 2 or 5 seconds after the speech is

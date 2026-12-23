@@ -112,6 +112,8 @@ const COMMA_AFTER_EN: &[&str] = &[
     "yeah",
     "yes",
 ];
+/// The longest thing in a list, in words: "orange juice".
+const LONGEST_ITEM: usize = 3;
 /// And before these: "I like it, but it is late".
 const COMMA_BEFORE_EN: &[&str] = &["but", "ma'am", "madam", "sir"];
 /// How far to look back for a mistake, in tokens (a Japanese character or a word).
@@ -311,8 +313,9 @@ fn keeps_comma(said: &[Token], before: usize, after: usize) -> bool {
     let is_in = |i: usize, words: &[&str]| words.contains(&said[i].text.as_str());
     let starts_sentence = before == 0 || said[before].new_sentence;
     // "Eggs, um, milk, and bread."
-    let list = (said.get(after + 1))
-        .is_some_and(|next| next.pause && matches!(next.text.as_str(), "and" | "or"));
+    let list = (said.iter().skip(after + 1).take(LONGEST_ITEM))
+        .find(|word| word.pause)
+        .is_some_and(|word| matches!(word.text.as_str(), "and" | "or"));
     // "It is late, um, she left" and "it is late, you know, we should go".
     let word = &said[before].text;
     let goes_on = [STUTTERS_EN, CLAUSE_STUTTERS_EN, GOES_ON_EN]
@@ -329,8 +332,7 @@ fn keeps_comma(said: &[Token], before: usize, after: usize) -> bool {
     starts_sentence && is_in(before, COMMA_AFTER_EN)
         || is_in(before, DAYS_EN)
         || is_in(after, COMMA_BEFORE_EN)
-        || list
-        || !goes_on && (new_clause || says_you_know)
+        || !goes_on && (list || new_clause || says_you_know)
 }
 
 fn ends_sentence(gap: &str) -> bool {
@@ -1214,6 +1216,10 @@ mod tests {
                 (
                     "We need eggs, uh, milk and bread.",
                     "We need eggs milk and bread.",
+                ),
+                (
+                    "We need apples, um, orange juice, and bread.",
+                    "We need apples, orange juice, and bread.",
                 ),
                 ("I want, um, a coffee.", "I want a coffee."),
                 ("Put it in, uh, the box.", "Put it in the box."),

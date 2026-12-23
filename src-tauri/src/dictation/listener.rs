@@ -14,7 +14,7 @@ use mojiroku_core::Transcript;
 use super::WHISPER_RATE;
 use crate::mic::MemoryReader;
 
-/// How often to look for a pause.
+/// How often to look for a pause at most.
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
 /// Whisper understands a longer part better, and a shorter text is done quickly at the release.
 const SHORTEST_PART: usize = 8 * WHISPER_RATE as usize;
@@ -54,20 +54,39 @@ impl Listener {
         audio: &MemoryReader,
         spoke: &mpsc::Receiver<()>,
     ) -> Result<Self> {
+        let mut wait = LOOK_AGAIN;
+        let mut enough = SHORTEST_PART;
         loop {
-            match spoke.recv_timeout(LOOK_AGAIN) {
+            match spoke.recv_timeout(wait) {
                 Ok(()) => return Ok(self),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Err(CoreError::Cancelled),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
             let new = audio.read_from(self.heard, WHISPER_RATE);
-            if new.len() < SHORTEST_PART {
-                continue;
+            if new.len() >= enough {
+                // Without a pause the next look comes later and later, because each one reads all of it.
+                enough = match self.transcribe_to_last_pause(&new) {
+                    Ok(true) => SHORTEST_PART,
+                    Ok(false) => new.len() / 4 * 5,
+                    Err(error) => {
+                        // `finish` tries this part once more.
+                        eprintln!("dictation while the user speaks: {error}");
+                        new.len() / 4 * 5
+                    }
+                };
             }
-            if let Some(cut) = last_pause(&self.vad_model, &new, SHORTEST_PART)? {
-                self.transcribe(&new[..cut])?;
-            }
+            let missing = enough.saturating_sub(new.len()) as f64 / f64::from(WHISPER_RATE);
+            wait = Duration::from_secs_f64(missing).max(LOOK_AGAIN);
         }
+    }
+
+    /// Whether there was a pause.
+    fn transcribe_to_last_pause(&mut self, new: &[f32]) -> Result<bool> {
+        let cut = last_pause(&self.vad_model, new, SHORTEST_PART)?;
+        if let Some(cut) = cut {
+            self.transcribe(&new[..cut])?;
+        }
+        Ok(cut.is_some())
     }
 
     /// The text of the whole recording.

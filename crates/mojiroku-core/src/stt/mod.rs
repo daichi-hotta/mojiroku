@@ -161,6 +161,8 @@ fn echoes(text: &str, language: &str) -> bool {
         text.flat_map(char::to_lowercase).collect()
     };
     let (text, before) = (letters(text), letters(punctuated_text(language)));
+    let pairs = text.iter().zip(&before);
+    let same_start = pairs.take_while(|(a, b)| a == b).count();
     // The longest part that both have.
     let same = (0..text.len())
         .flat_map(|i| (0..before.len()).map(move |j| (i, j)))
@@ -170,8 +172,9 @@ fn echoes(text: &str, language: &str) -> bool {
         })
         .max()
         .unwrap_or(0);
-    let (some, most) = if language == "ja" { (4, 8) } else { (9, 18) };
-    same >= most || same >= some && same * 2 >= text.len()
+    // People say 「気を付けます」 too, so a short part counts only at the start.
+    let (short, long) = if language == "ja" { (4, 8) } else { (9, 18) };
+    same >= long || same_start >= short && same_start * 2 >= text.len()
 }
 
 /// The encoder positions for a dictation, 50 for a second. Whisper always encodes 30 seconds, also for
@@ -655,9 +658,11 @@ impl WhisperStt {
             Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
             None => pcm_secs(&pcm),
         };
-        // Nothing but the text before the audio, for a sound that is too short for a word, is a cough.
-        // Without that text Whisper would write "Thank you." for it (ADR-0031).
-        let cough = echo && segments.is_empty() && speech_secs < SHORTEST_ECHO;
+        // Nothing but the text before the audio, for a short sound, is a cough. Without that text
+        // Whisper would write "Thank you." for it (ADR-0031).
+        let padding_ms = 2 * VAD_PAD_MS * time_map.as_ref().map_or(0, Vec::len) as u64;
+        let sound_secs = speech_secs - padding_ms as f32 / 1000.0;
+        let cough = echo && segments.is_empty() && sound_secs < SHORTEST_ECHO;
         // Only a dictation is short enough for this check, and only it uses the answer.
         let astray = self.dictation
             && !cough
@@ -682,7 +687,8 @@ struct TimeSpan {
 
 const VAD_PAD_MS: u64 = 200;
 
-/// Seconds of speech, with the padding, from which an echo stands for words that were not written.
+/// Seconds of speech from which an echo stands for words that were not written. Of 40 clips with one
+/// second of speech none came back as an echo, of 40 with two seconds 3 did.
 const SHORTEST_ECHO: f32 = 1.0;
 
 /// Re-detect language across a pause of at least 750 ms before VAD padding.
@@ -895,7 +901,8 @@ fn pcm_secs(pcm: &[f32]) -> f32 {
 const LONG_PAUSE_MS: u64 = 700;
 
 /// Where a recording that still goes on can be cut, as a sample index: in its last long pause, if
-/// that comes after `min` samples. The part before it can be transcribed while the user speaks.
+/// that comes after `min` samples. The part before it can be transcribed while the user speaks. If
+/// nobody has spoken at all, that is nearly the end.
 pub fn last_pause(vad_model: &Path, pcm: &[f32], min: usize) -> Result<Option<usize>> {
     let speech = crate::ffi_guard::guard("音声検出 (silero)", || {
         vad_sample_ranges(&vad_model.to_string_lossy(), pcm)
@@ -905,6 +912,11 @@ pub fn last_pause(vad_model: &Path, pcm: &[f32], min: usize) -> Result<Option<us
 
 fn cut_in_last_pause(speech: &[(usize, usize)], total: usize, min: usize) -> Option<usize> {
     let samples = |ms: u64| ms as usize * 16;
+    if speech.is_empty() {
+        return total
+            .checked_sub(samples(LONG_PAUSE_MS / 2))
+            .filter(|cut| *cut >= min);
+    }
     let next_starts = speech
         .iter()
         .skip(1)
@@ -1380,6 +1392,8 @@ mod tests {
             "",
             "はい。",
             "この文章には誤りがあります。",
+            "気を付けます。",
+            "はい、名前を付けます。",
             "次の会議は三時からです。",
         ] {
             assert!(!echoes(text, "ja"), "{text}");
@@ -1404,7 +1418,10 @@ mod tests {
         assert_eq!(cut(122, 50), None);
         // The user is silent since 12 s.
         assert_eq!(cut(130, 50), Some(125 * second / 10));
-        assert_eq!(cut_in_last_pause(&[], 10 * second, 0), None);
+        // Nobody has spoken yet. The end may be the start of a word.
+        let silent = cut_in_last_pause(&[], 10 * second, 8 * second);
+        assert_eq!(silent, Some(10 * second - 350 * 16));
+        assert_eq!(cut_in_last_pause(&[], 8 * second, 8 * second), None);
     }
 
     #[test]
