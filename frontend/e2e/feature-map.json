@@ -3273,7 +3273,7 @@
       "steps": [{ "click": "role=switch[name=\"Play a sound at the start and the end\"]" }],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_sounds": false } } },
-      "expect": ["css=[role=switch][aria-checked=false]"]
+      "expect": ["css=[role=switch][aria-label=\"Play a sound at the start and the end\"][aria-checked=false]"]
     },
     {
       "id": "settings.dictation-own-keys",

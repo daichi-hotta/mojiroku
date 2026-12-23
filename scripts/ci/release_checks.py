@@ -82,9 +82,10 @@ CHECKS = [
         " follows the voice, rolls up into another shape each time and closes into a text cursor. A sound"
         " marks the start and the end, unless Settings turns it off. The text appears at the cursor and the"
         " clipboard is as before. ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display"
-        " may appear for a moment. The runner cannot give the permission.",
+        " may appear for a moment, with its two sounds. The runner cannot give the permission.",
         [
             "src-tauri/src/dictation/*",
+            "src-tauri/sounds/*",
             "src-tauri/src/commands/settings.rs",
             "src-tauri/src/settings.rs",
             "src-tauri/src/mic.rs",

@@ -32,7 +32,7 @@ use crate::settings::Settings;
 use display::{show, Content};
 use held_key::{Change, HeldKey};
 use listener::Listener;
-use sound::{play, Sound};
+use sound::Pen;
 
 const WHISPER_RATE: u32 = 16_000;
 /// A longer recording ends by itself and is pasted, also if the release never arrives.
@@ -338,14 +338,12 @@ fn dictate(
     };
     let transcribed = Arc::new(AtomicUsize::new(0));
     let progress = Arc::clone(&transcribed);
-    let sounds = settings.dictation_sounds;
     show(
         app,
         Content::Listening(listening, microphone.reader(), progress),
     );
-    if sounds {
-        play(app, Sound::Start);
-    }
+    // Also leaves the paper at every return below, when the recording is thrown away.
+    let pen = settings.dictation_sounds.then(|| Pen::down(app));
 
     // On its own thread, so that the microphone closes at the release and not after the work.
     // Dropping `speaking` without a word throws the recording away. The permit goes with the listener,
@@ -387,9 +385,7 @@ fn dictate(
     };
     show(app, Content::Working(working));
     // Only now, so that the microphone does not hear it.
-    if sounds {
-        play(app, Sound::End);
-    }
+    drop(pen);
 
     let (listener, _permit) = listener
         .join()

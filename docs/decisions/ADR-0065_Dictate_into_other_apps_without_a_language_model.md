@@ -89,7 +89,8 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   shape stands still.
 - **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
   (`design/sounds/dictation.py`), and Settings can turn them off. The first comes 0.2 seconds after the
-  press, like the display, so ⌘C stays silent. The second comes when the microphone is closed.
+  press, like the display, so a quick ⌘C stays silent. The second comes when the microphone closes, also
+  when the recording is thrown away, as after a slow ⌘C.
 - **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
   in the meantime, the text stays on the clipboard and the display says so. A password from a
   password manager is not put back, because the manager could no longer clear it.

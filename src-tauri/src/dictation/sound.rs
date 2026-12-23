@@ -17,18 +17,25 @@ thread_local! {
     static PLAYING: RefCell<Option<Retained<NSSound>>> = const { RefCell::new(None) };
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Sound {
-    Start,
-    End,
+/// The pen on the paper. It leaves it when this is dropped, so that no start stays without its end.
+pub(super) struct Pen<'a>(&'a AppHandle);
+
+impl<'a> Pen<'a> {
+    pub(super) fn down(app: &'a AppHandle) -> Self {
+        play(app, START);
+        Self(app)
+    }
 }
 
-pub(super) fn play(app: &AppHandle, sound: Sound) {
+impl Drop for Pen<'_> {
+    fn drop(&mut self) {
+        play(self.0, END);
+    }
+}
+
+fn play(app: &AppHandle, sound: &'static [u8]) {
     let _ = app.run_on_main_thread(move || {
-        let data = NSData::with_bytes(match sound {
-            Sound::Start => START,
-            Sound::End => END,
-        });
+        let data = NSData::with_bytes(sound);
         let sound = NSSound::initWithData(NSSound::alloc(), &data);
         if let Some(sound) = &sound {
             sound.play();
