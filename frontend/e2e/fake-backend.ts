@@ -670,6 +670,8 @@ export function createHandlers(): Record<string, Handler> {
       // Stands in for keys that macOS does not give to the app.
       const { dictation_enabled: dictates, dictation_shortcut: keys } = a.settings as Settings;
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
+      // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
+      if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the

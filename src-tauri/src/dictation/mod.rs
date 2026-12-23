@@ -11,7 +11,7 @@ mod paste;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use mojiroku_core::dictation::{spoken_text, tidy_text};
@@ -48,6 +48,9 @@ pub(crate) struct DictationState {
     stop: Mutex<Option<mpsc::Sender<Instant>>>,
     /// Set from the key press until the text is pasted: one dictation at a time.
     busy: AtomicBool,
+    /// Whisper may still be loading for a recording that was thrown away, such as a slow ⌘C. The
+    /// next dictation shares its permit and does not call the Mac busy.
+    permit: Mutex<Weak<SemaphorePermit<'static>>>,
 }
 
 /// Why no text was typed, or not where the user expected it.
@@ -231,7 +234,7 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
         return Ok(());
     }
     let shortcut = key_combination(&settings.dictation_shortcut)
-        .ok_or_else(|| "error.dictation.shortcut".to_string())?;
+        .ok_or_else(|| "error.dictation.keys".to_string())?;
     app.global_shortcut().register(shortcut).map_err(refused)
 }
 
@@ -380,7 +383,7 @@ fn dictate(
 }
 
 /// The folder of the models and the permit for heavy work, if a dictation can start now.
-fn ready(app: &AppHandle) -> Result<(PathBuf, SemaphorePermit<'static>), Problem> {
+fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SemaphorePermit<'static>>), Problem> {
     if !paste::allowed() {
         paste::ask_for_access();
         return Err(Problem::NoAccess);
@@ -395,7 +398,13 @@ fn ready(app: &AppHandle) -> Result<(PathBuf, SemaphorePermit<'static>), Problem
     if mic::access() == mic::Access::Denied {
         return Err(Problem::NoMicrophoneAccess);
     }
-    let permit = try_acquire_live_job().ok_or(Problem::Working)?;
+    let state = app.state::<DictationState>();
+    let mut shared = state.permit.lock().unwrap();
+    let permit = match shared.upgrade() {
+        Some(permit) => permit,
+        None => Arc::new(try_acquire_live_job().ok_or(Problem::Working)?),
+    };
+    *shared = Arc::downgrade(&permit);
     Ok((models_dir, permit))
 }
 

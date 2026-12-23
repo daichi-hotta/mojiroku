@@ -851,6 +851,7 @@ const en: Dict = {
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
     "error.dictation.shortcut": "These keys could not be used. Choose others",
+    "error.dictation.keys": "Choose a combination with ⌃, ⌥ or ⇧⌘, or a key such as F1",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",

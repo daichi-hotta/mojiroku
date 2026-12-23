@@ -80,7 +80,7 @@ CHECKS = [
         " Dictate a sentence with a correction into two other apps, one of them a browser and one in full"
         " screen, once with the right ⌘ and once with a combination of keys. The display at the bottom"
         " follows the voice, the text appears at the cursor and the clipboard is as before. ⌘C and"
-        " ⌘Tab with the right ⌘ still work and show nothing. The runner cannot give the permission.",
+        " ⌘Tab with the right ⌘ still work and type nothing. The runner cannot give the permission.",
         [
             "src-tauri/src/dictation/*",
             "src-tauri/src/commands/settings.rs",

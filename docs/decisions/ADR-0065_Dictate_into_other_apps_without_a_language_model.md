@@ -24,8 +24,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 
 - **Hold a key, speak, release.** The text is pasted at the cursor of the app in front. The default is
   the right ⌘. Every Mac keyboard has it, and people usually type shortcuts with the left one. Settings
-  also offers the right ⌥, fn and three combinations, and takes any other combination that the user
-  presses.
+  also offers the right ⌥, fn and three combinations. Users can press their own: a combination with
+  ⌃, ⌥ or ⇧⌘, or a function key. Others type a letter or belong to the app in front, so they are
+  refused with a message that says so.
 - **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
   a second key. They need only the permission that pasting needs, and they see the modifier keys and no
   others. The microphone opens after 0.2 seconds. Another key within the first second throws the

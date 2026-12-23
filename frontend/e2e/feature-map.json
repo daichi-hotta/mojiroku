@@ -3282,6 +3282,20 @@
       "args": { "set_settings": { "settings": { "dictation_shortcut": "AltRight" } } }
     },
     {
+      "id": "settings.dictation-own-keys-refused",
+      "screen": "settings-dictation",
+      "action": "Read which keys can be held after choosing one that types a letter",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Shift+KeyD" }
+      ],
+      "commands": ["set_settings"],
+      "expect": [
+        "role=alert >> text=/combination with ⌃, ⌥ or ⇧⌘/",
+        "css=select:has(option[value='MetaRight']:checked)"
+      ]
+    },
+    {
       "id": "settings.dictation-own-keys-cancel",
       "screen": "settings-dictation",
       "action": "Keep the keys for dictation with Esc",
