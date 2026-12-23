@@ -20,6 +20,15 @@ import os
 import subprocess
 import sys
 
+# Recordings and dictation both depend on these.
+TRANSCRIPTION = [
+    "crates/mojiroku-core/src/stt/*",
+    "crates/mojiroku-core/src/vad/*",
+    "crates/mojiroku-core/Cargo.toml",
+    "vendor/whisper-rs-sys/*",
+]
+WHISPER = {"whisper-rs", "whisper-rs-sys"}
+
 # (check, what a person does, paths whose change needs it, Cargo.lock packages whose version
 # change needs it). fnmatch's * also matches /. Keep the steps in step with section 3.
 CHECKS = [
@@ -60,14 +69,24 @@ CHECKS = [
         "speed",
         "Record a meeting of a few minutes and add its transcription time to the table in section 3."
         " The runner is a 3-core virtual machine, so its times say nothing about a real Mac.",
+        [*TRANSCRIPTION, "crates/mojiroku-stt/*"],
+        {*WHISPER, "transcribe-cpp", "transcribe-cpp-sys"},
+    ),
+    (
+        "dictation",
+        "Turn on dictation in Settings and give the permission as the screen says. On macOS 27.3 or later,"
+        " first pick Choose Apps, where the screen must still ask, and then Override System Protections."
+        " Dictate a sentence with a correction into two other apps, one of them a browser. The text appears"
+        " at the cursor and the clipboard is as before. The runner cannot give the permission.",
         [
-            "crates/mojiroku-core/src/stt/*",
-            "crates/mojiroku-core/src/vad/*",
-            "crates/mojiroku-core/Cargo.toml",
-            "crates/mojiroku-stt/*",
-            "vendor/whisper-rs-sys/*",
+            "src-tauri/src/dictation/*",
+            "src-tauri/src/commands/settings.rs",
+            "src-tauri/src/mic.rs",
+            "crates/mojiroku-core/src/dictation.rs",
+            *TRANSCRIPTION,
+            "frontend/src/features/settings/components/Dictation.tsx",
         ],
-        {"whisper-rs", "whisper-rs-sys", "transcribe-cpp", "transcribe-cpp-sys"},
+        {"tauri-plugin-global-shortcut", "global-hotkey", *WHISPER},
     ),
 ]
 

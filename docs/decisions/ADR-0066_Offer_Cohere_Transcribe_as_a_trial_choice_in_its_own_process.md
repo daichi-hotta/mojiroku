@@ -39,7 +39,7 @@ whisper.cpp does not run this model. transcribe.cpp (MIT) does, and it brings it
   kept, because an error would cost the user the whole transcript.
 - **Each sentence becomes a line**, and a pause of 1.5 seconds starts a new one. The model returns one
   text per window, and speaker names and playback need shorter lines.
-- **Live transcription stays on Whisper turbo.** The Cohere model cannot stream.
+- **Live transcription and dictation (ADR-0065) stay on Whisper turbo.** The Cohere model cannot stream.
 - **The list of terms (ADR-0059) has no effect with Cohere,** because the model takes no prompt.
   Settings says so beside the choice.
 - When the program fails, the transcription fails with a message. It does not change to Whisper by

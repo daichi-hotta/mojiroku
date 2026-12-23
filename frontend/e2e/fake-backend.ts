@@ -104,6 +104,8 @@ function seed() {
     transcription_model: "",
     auto_name_speakers: true,
     dictionary: ["Mojiroku"],
+    dictation_enabled: urlFlag("dictation"),
+    dictation_shortcut: "Control+Shift+Space",
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
@@ -217,7 +219,7 @@ const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: false };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -666,12 +668,33 @@ export function createHandlers(): Record<string, Handler> {
       const terms = (a.settings as Settings).dictionary ?? [];
       if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
         throw "error.settings.dictionary_too_long";
+      // Stands in for keys that macOS does not give to the app.
+      const { dictation_enabled: dictates, dictation_shortcut: keys } = a.settings as Settings;
+      if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
       // meeting (ADR-0061); saving another setting keeps the language the switch chose (#357).
       const stt = db.settings.transcribe_language;
       if (db.meetingLanguage && stt !== before && (stt === "ja" || stt === "en")) db.meetingLanguage = stt;
+      return null;
+    },
+    // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` instead of 1 also takes the
+    // model away. With `keystaken=1` the default keys could not be registered at the start.
+    // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
+    // the user has forbidden the microphone.
+    dictation_status: () => {
+      const models = new URLSearchParams(location.search).get("dictation");
+      return {
+        shortcut: !(db.settings.dictation_shortcut === "Control+Shift+Space" && urlFlag("keystaken")),
+        accessibility: db.dictationAllowed,
+        access_by_hand: urlFlag("macos273"),
+        microphone: !urlFlag("nomic"),
+        speech_model: models !== "nospeech",
+      };
+    },
+    request_dictation_access: () => {
+      db.dictationAllowed = true;
       return null;
     },
     set_secret: (a) => {

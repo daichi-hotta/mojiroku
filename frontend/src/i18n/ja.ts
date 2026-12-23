@@ -698,6 +698,19 @@ const ja = {
         desc: "カレンダーの連携が必要です。",
       },
     },
+    dictation: {
+      group: "音声入力",
+      title: "ほかのアプリに声で入力する",
+      desc: "キーを押しながら話して離すと、使っているアプリのカーソル位置に文章が入ります。音声と文章は保存されません。",
+      shortcut: "押すキー",
+      keysRefused: "このキーを使えないため、音声入力が動いていません。ほかのキーを選んでください。",
+      needsAccess: "ほかのアプリに入力するには、アクセシビリティの許可が必要です。",
+      addByHand:
+        "ほかのアプリに入力するには、macOS の許可が必要です。開いた一覧の「＋」で mojiroku を追加し、「システム保護を上書き」を選んでください。「アプリを選択」では入力できません。",
+      allow: "許可する",
+      needsMicrophone: "マイクを使う許可がありません。システム設定の「プライバシーとセキュリティ」の「マイク」で許可してください。",
+      needsSpeechModel: "文字起こしのモデルがありません。「AIモデル」で取得してください。",
+    },
     language: {
       uiLabel: "アプリの言語",
       transcribeLabel: "文字起こしの言語",
@@ -839,6 +852,7 @@ const ja = {
     "error.segment.empty_text": "発言の本文が空です",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
+    "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.secret.unknown_key": "不明なシークレット名です",
     "error.mcp.binary_missing": "アプリに同梱の mojiroku-mcp が見つかりません",
