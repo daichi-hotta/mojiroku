@@ -98,10 +98,13 @@ impl Shape {
                 let radius = 1.6 + height * 3.2;
                 let far = 6.8 + out * radius / x.hypot(y).max(1.0);
                 let near = -(3.0 * around).sin() * 7.0 + radius * thick;
-                Point(x * far, y * far, near)
+                // Seen from the side it would be a ring, so it only sways.
+                let Point(x, y, near) = Point(x * far, y * far, near)
                     .leaning(secs * 1.5)
-                    .turned(0.75 * (secs * 1.4).sin())
-                    .tilted(0.45)
+                    .turned(0.4 * (secs * 1.4 - 1.2).sin())
+                    .tilted(0.2);
+                // It is flat, and needs more light on what lies in front to show where it crosses.
+                Point(x, y, near * 2.4)
             }
         };
         (point.0, point.1, point.2)

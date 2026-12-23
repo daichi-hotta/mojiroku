@@ -24,9 +24,12 @@ const RIGHT: f64 = LEFT + (COLUMNS - 1) as f64 * PITCH;
 const STEP: f64 = 0.075;
 
 /// Seconds for the landscape to roll up, with the oldest sound last.
-const ROLL: f64 = 0.42;
-const ROLL_DELAY: f64 = 0.26;
-/// Seconds after the text was typed: the cursor is there, blinks, and fades.
+const ROLL: f64 = 0.36;
+const ROLL_DELAY: f64 = 0.2;
+/// It closes no sooner after the release, or nobody would see the shape of a few words. Their text is
+/// there already by then.
+const SEEN: f64 = 1.1;
+/// Seconds after it began to close: the cursor is there, blinks, and fades.
 const CURSOR: f64 = 0.26;
 const BLINK: std::ops::Range<f64> = 0.72..0.9;
 const FADE_OUT: std::ops::Range<f64> = 1.2..1.45;
@@ -110,8 +113,9 @@ impl Voice {
         }
     }
 
-    /// `secs` after the release and `done` after the text was typed. `None` when nothing is left.
-    pub(super) fn closing(&self, secs: f64, done: f64) -> Option<Picture> {
+    /// `secs` after the release and `typed` after the text was typed. `None` when nothing is left.
+    pub(super) fn closing(&self, secs: f64, typed: f64) -> Option<Picture> {
+        let done = typed.min(secs - SEEN).max(0.0);
         if done >= FADE_OUT.end {
             return None;
         }
@@ -138,7 +142,7 @@ impl Voice {
             },
             cursor: is_cursor.then(|| (22.0 * ease((done - CURSOR) / 0.16), ink)),
             width: mix(WIDTH, CLOSED_WIDTH, ease((done - 0.12) / 0.4)),
-            word_alpha: 1.0 - (done / 0.12).min(1.0),
+            word_alpha: 1.0 - (typed / 0.12).min(1.0),
             alpha: 1.0 - ease(faded),
         })
     }
@@ -240,17 +244,61 @@ impl Place {
     }
 }
 
-/// How loud each tone is in the last moment, from 0 to 1. `loudest` is the level in dB that reaches
-/// the top. It goes up with a loud voice and slowly down again, so a distant microphone works too.
-pub(super) fn heights(samples: &[f32], rate: u32, loudest: &mut f64) -> [f64; TONES] {
+/// Hears how loud each tone is, compared with the voice and with the noise of the room. So a soft voice
+/// and a distant microphone make hills too.
+pub(super) struct Ear {
+    /// The level in dB that reaches the top. It goes up with a loud voice and slowly down again.
+    loudest: f64,
+    /// The level of each tone in dB while nobody speaks.
+    noise: [f64; TONES],
+}
+
+impl Ear {
+    pub(super) const fn new() -> Self {
+        Self {
+            loudest: -45.0,
+            noise: [-60.0; TONES],
+        }
+    }
+
+    /// The height of each tone in `samples`, from 0 to 1.
+    pub(super) fn heights(&mut self, samples: &[f32], rate: u32) -> [f64; TONES] {
+        /// From the top to a flat landscape, in dB.
+        const RANGE: f64 = 34.0;
+        /// The top is at least this far above the floor, or the noise itself would make hills.
+        const LEAST: f64 = 16.0;
+        /// Noise goes up and down by itself.
+        const ABOVE_NOISE: f64 = 9.0;
+        // Before the microphone runs, there is no noise to learn from.
+        if samples.iter().all(|&sample| sample == 0.0) {
+            return [0.0; TONES];
+        }
+        let levels = levels(samples, rate);
+        for (noise, level) in self.noise.iter_mut().zip(levels) {
+            // Down with every pause between two syllables, and up only slowly.
+            let step = match level < *noise {
+                true => 0.25 * (level - *noise),
+                false => 0.1 + 0.006 * (level - *noise),
+            };
+            *noise = (*noise + step).clamp(-84.0, -44.0);
+        }
+        let top = levels.into_iter().fold(f64::MIN, f64::max);
+        self.loudest = top.max(self.loudest - 0.15);
+        std::array::from_fn(|tone| {
+            let quiet = self.noise[tone] + ABOVE_NOISE;
+            let floor = quiet.max(self.loudest - RANGE);
+            let top = self.loudest.max(quiet + LEAST);
+            ((levels[tone] - floor) / (top - floor)).clamp(0.0, 1.0)
+        })
+    }
+}
+
+/// The level of each tone in dB.
+fn levels(samples: &[f32], rate: u32) -> [f64; TONES] {
     const LOWEST: f64 = 130.0;
     const HIGHEST: f64 = 4800.0;
     /// Frequencies to look at for each tone.
     const EACH: usize = 3;
-    /// Below the loudest, in dB.
-    const RANGE: f64 = 34.0;
-    /// Room noise stays flat.
-    const QUIET: f64 = -46.0;
     let window = |i: usize| 0.5 - 0.5 * (TAU * (i as f64 + 0.5) / samples.len() as f64).cos();
     let level = |frequency: f64| {
         let turn = TAU * frequency / f64::from(rate);
@@ -261,11 +309,11 @@ pub(super) fn heights(samples: &[f32], rate: u32, loudest: &mut f64) -> [f64; TO
             real += sample * cos;
             imaginary += sample * sin;
         }
-        let loud = 4.0 * f64::hypot(real, imaginary) / samples.len().max(1) as f64;
+        let loud = 4.0 * f64::hypot(real, imaginary) / samples.len() as f64;
         // High tones of a voice are much softer than low ones.
         20.0 * loud.max(1e-6).log10() + 6.0 * (frequency / 500.0).log2().max(0.0)
     };
-    let levels: [f64; TONES] = std::array::from_fn(|tone| {
+    std::array::from_fn(|tone| {
         let frequency = |i: usize| {
             let share = (tone * EACH + i) as f64 / (TONES * EACH - 1) as f64;
             LOWEST * (HIGHEST / LOWEST).powf(share)
@@ -273,14 +321,6 @@ pub(super) fn heights(samples: &[f32], rate: u32, loudest: &mut f64) -> [f64; TO
         (0..EACH)
             .map(|i| level(frequency(i)))
             .fold(f64::MIN, f64::max)
-    });
-    let top = levels.iter().copied().fold(QUIET + RANGE / 2.0, f64::max);
-    *loudest = top.max(*loudest - 0.15);
-    levels.map(|level| {
-        let floor = (*loudest - RANGE).max(QUIET);
-        ((level - floor) / (*loudest - floor))
-            .clamp(0.0, 1.0)
-            .powf(1.3)
     })
 }
 
@@ -323,15 +363,47 @@ mod tests {
     #[test]
     fn a_tone_is_a_hill_at_its_place() {
         let highest = |frequency| {
-            let heights = heights(&tone(frequency, 0.2), RATE, &mut -29.0);
+            let heights = Ear::new().heights(&tone(frequency, 0.2), RATE);
             (0..TONES).max_by(|&a, &b| heights[a].total_cmp(&heights[b]))
         };
         assert_eq!(highest(150.0), Some(0));
         assert_eq!(highest(4500.0), Some(TONES - 1));
         assert!(highest(400.0) < highest(1500.0));
-        for silent in [tone(400.0, 0.0), tone(400.0, 0.002), Vec::new()] {
-            assert_eq!(heights(&silent, RATE, &mut -29.0), [0.0; TONES]);
+        for silent in [tone(400.0, 0.0), Vec::new()] {
+            assert_eq!(Ear::new().heights(&silent, RATE), [0.0; TONES]);
         }
+    }
+
+    #[test]
+    fn a_soft_voice_makes_hills_and_the_noise_of_a_room_does_not() {
+        for (noise, voice) in [(0.0002, 0.004), (0.002, 0.04), (0.01, 0.3)] {
+            let mut ear = Ear::new();
+            let mut random = 1_u32;
+            let mut hear = |voice: f64| {
+                let samples = tone(400.0, voice).into_iter().map(|sample| {
+                    random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    sample + (noise * (f64::from(random) / f64::from(u32::MAX) - 0.5) * 2.0) as f32
+                });
+                let heights = ear.heights(&samples.collect::<Vec<_>>(), RATE);
+                heights.into_iter().fold(0.0, f64::max)
+            };
+            let highest = |heights: Vec<f64>| heights.into_iter().fold(0.0, f64::max);
+            let _learns = highest((0..30).map(|_| hear(0.0)).collect());
+            let room = highest((0..60).map(|_| hear(0.0)).collect());
+            assert!(room < 0.2, "{room} for a noise of {noise}");
+            let spoken = hear(voice);
+            assert!(spoken > 0.6, "{spoken} for a voice of {voice}");
+        }
+    }
+
+    #[test]
+    fn the_shape_of_a_few_words_is_seen_before_it_closes() {
+        let voice = voice(Shape::Globe);
+        // The text came 0.2 seconds after the release.
+        let picture = |secs: f64| voice.closing(secs, secs - 0.2);
+        assert!(picture(1.0).is_some_and(|p| p.width == WIDTH && p.word_alpha == 0.0));
+        assert!(picture(1.8).is_some_and(|p| p.width < WIDTH && p.cursor.is_some()));
+        assert!(picture(SEEN + FADE_OUT.end + 0.01).is_none());
     }
 
     #[test]

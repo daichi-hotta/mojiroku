@@ -19,7 +19,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::AppHandle;
 
 use super::shapes::Shape;
-use super::voiceprint::{heights, Ink, Picture, Voice, HEIGHT, WIDTH, WORD_LEFT};
+use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, WIDTH, WORD_LEFT};
 use super::WHISPER_RATE;
 use crate::mic::MemoryReader;
 
@@ -63,8 +63,7 @@ pub(super) fn show(app: &AppHandle, content: Content) {
         // A person who turned motion off sees the shape stand still, and it does not close.
         let calm = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
         begin(&content);
-        // The level of a voice that is neither soft nor loud, in dB.
-        let mut loudest = -29.0;
+        let mut ear = Ear::new();
         while is_newest() {
             let frame = match &content {
                 Content::Nothing => return draw(None),
@@ -72,7 +71,7 @@ pub(super) fn show(app: &AppHandle, content: Content) {
                     let (samples, rate) = microphone.latest(FRAME);
                     let voice = &mut last_voice().0;
                     let now = started.elapsed().as_secs_f64();
-                    voice.push(now, heights(&samples, rate, &mut loudest));
+                    voice.push(now, ear.heights(&samples, rate));
                     voice.transcribed =
                         transcribed.load(Ordering::Relaxed) as f64 / f64::from(WHISPER_RATE);
                     Frame::Picture(word, voice.landscape())

@@ -85,8 +85,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - **The display draws the voice itself.** Dots form a landscape: time runs to the left, high tones lie
   further back, loud ones are hills. What is transcribed already turns green. After the release the
   landscape rolls up into one of six shapes that take turns, and closes into a text cursor when the text
-  is there. The hills stay on the shape, so every dictation looks different. With "Reduce motion" the
-  shape stands still.
+  is there. The hills stay on the shape, so every dictation looks different. They are measured against
+  the voice and the noise of the room, so a soft voice makes them too. The shape stays for a second after
+  the release even if the text was typed sooner. With "Reduce motion" it stands still.
 - **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
   (`design/sounds/dictation.py`), and Settings can turn them off. The first comes 0.2 seconds after the
   press, like the display, so a quick ⌘C stays silent. The second comes when the microphone closes, also
