@@ -30,7 +30,7 @@ import { Terms } from "./components/Terms";
 // Default model and API key placeholder per provider.
 const MODEL_PLACEHOLDER: Record<Settings["provider"], string> = {
   anthropic: "claude-sonnet-4-6",
-  openai: "gpt-4o-mini",
+  openai: "gpt-6-luna",
 };
 const PROVIDER_LABEL: Record<Settings["provider"], string> = {
   anthropic: "Anthropic",
