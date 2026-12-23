@@ -14,7 +14,11 @@ const FIRST_ROWS = 5;
 
 const keyOf = (a: OpenActionItem) => `${a.recording_id}\n${a.template_id}\n${a.index}`;
 
-export function OpenTodos() {
+/** `load` は一覧の出どころ（既定は全録音）、`heading` は見出し（既定は「やること」）。定例のまとめ（#428）が渡す。 */
+export function OpenTodos({
+  load: source = listOpenActionItems,
+  heading,
+}: { load?: () => Promise<OpenActionItem[]>; heading?: string } = {}) {
   const { navigate, toast } = useApp();
   const { t, lang } = useI18n();
   const [items, setItems] = useState<OpenActionItem[]>([]);
@@ -23,7 +27,7 @@ export function OpenTodos() {
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const load = () =>
-    listOpenActionItems()
+    source()
       .then(setItems)
       .catch((e) => setError(translateError(e, t)));
   useEffect(() => {
@@ -64,7 +68,7 @@ export function OpenTodos() {
     <section>
       <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-sub">
         <CheckIcon size={14} />
-        {t.home.todos}{" "}
+        {heading ?? t.home.todos}{" "}
         {!error && <span className="font-normal text-muted tnum">{items.length - done.size}</span>}
       </h2>
       {error ? (
