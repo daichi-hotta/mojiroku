@@ -5,7 +5,7 @@ import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { listOpenActionItems, setActionItemDone } from "@/lib/tauri";
 import { recordingTitle, type OpenActionItem } from "@/lib/types";
-import { TodoCheck } from "@/components/ui";
+import { SectionLabel, TodoCheck } from "@/components/ui";
 import { CheckIcon } from "@/components/icons";
 import { cx } from "@/lib/cx";
 
@@ -14,20 +14,30 @@ const FIRST_ROWS = 5;
 
 const keyOf = (a: OpenActionItem) => `${a.recording_id}\n${a.template_id}\n${a.index}`;
 
-export function OpenTodos() {
+/**
+ * `load` は一覧の出どころ（既定は全録音）。ほかは定例のまとめ（#428）が渡す:
+ * `initial` は読み込み済みの一覧で、あれば最初は読まず、断られたときだけ `load` で読み直す。
+ * `heading` があれば見出しをまわりの `SectionLabel` にそろえ、`empty` があれば空でも節を残してそれを出す。
+ */
+export function OpenTodos({
+  load: source = listOpenActionItems,
+  initial,
+  heading,
+  empty,
+}: { load?: () => Promise<OpenActionItem[]>; initial?: OpenActionItem[]; heading?: string; empty?: string } = {}) {
   const { navigate, toast } = useApp();
   const { t, lang } = useI18n();
-  const [items, setItems] = useState<OpenActionItem[]>([]);
+  const [items, setItems] = useState<OpenActionItem[]>(initial ?? []);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
   const load = () =>
-    listOpenActionItems()
+    source()
       .then(setItems)
       .catch((e) => setError(translateError(e, t)));
   useEffect(() => {
-    void load();
+    if (!initial) void load();
     // 読むのはホームを開いたときと、議事録が作り直されて保存を断られたときだけ。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -58,17 +68,27 @@ export function OpenTodos() {
     }
   };
 
-  if (!error && items.length === 0) return null;
+  if (!error && items.length === 0 && empty === undefined) return null;
   const shown = showAll ? items : items.slice(0, FIRST_ROWS);
+  const count = !error && <span className="font-normal text-muted tnum">{items.length - done.size}</span>;
   return (
     <section>
-      <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-sub">
-        <CheckIcon size={14} />
-        {t.home.todos}{" "}
-        {!error && <span className="font-normal text-muted tnum">{items.length - done.size}</span>}
-      </h2>
+      {heading !== undefined ? (
+        <div className="mb-2">
+          <SectionLabel>
+            {heading} {count}
+          </SectionLabel>
+        </div>
+      ) : (
+        <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-sub">
+          <CheckIcon size={14} />
+          {t.home.todos} {count}
+        </h2>
+      )}
       {error ? (
         <p className="px-1 text-[13px] text-muted">{error}</p>
+      ) : items.length === 0 ? (
+        <p className="px-1 text-[13px] text-muted">{empty}</p>
       ) : (
         <ul className="overflow-hidden rounded-card border border-border bg-surface-2">
           {shown.map((a, i) => (

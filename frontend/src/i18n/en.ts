@@ -716,6 +716,7 @@ const en: Dict = {
     decisions: "Decisions",
     noDecisions: "The minutes have no decisions.",
     todos: "Open to-dos",
+    noTodos: "There are no open to-dos.",
     none: "There is no other recording with this name yet.",
   },
 
