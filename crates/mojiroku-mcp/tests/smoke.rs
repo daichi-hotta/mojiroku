@@ -140,7 +140,7 @@ fn tool_json(resp: &Value) -> Value {
     serde_json::from_str(text).expect("tool output is JSON")
 }
 
-/// initialize 済みのセッションで、4 ツールの一覧と呼び出し結果を確かめる。
+/// initialize 済みのセッションで、5 ツールの一覧と呼び出し結果を確かめる。
 fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     let list = call("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools array");
@@ -150,6 +150,7 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
         names,
         [
             "get_meeting",
+            "get_series_digest",
             "list_open_todos",
             "list_recent_meetings",
             "search_meetings"
@@ -315,6 +316,97 @@ fn get_meeting_transcript_shows_corrected_speaker_names() {
          鈴木さん（仮）: 承知しました\n\
          話者9: 次回は来週です\n"
     );
+}
+
+/// 題名が日付や回数だけ違う会議は 1 つのシリーズ。どの 1 件を渡しても、決まったことと残りの
+/// やることが会議ごとに返る（#38）。仲間のいない会議は total 0、無い id はエラー。
+#[test]
+fn a_series_is_read_from_any_of_its_meetings() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let store = SqliteStore::open(&db).expect("open db");
+    for (id, title, created_at, decision) in [
+        (
+            "week-1",
+            "週次定例 12/3(水)",
+            "2026-12-03T10:00:00Z",
+            "色は青",
+        ),
+        (
+            "week-2",
+            "週次定例 12/10(水)",
+            "2026-12-10T10:00:00Z",
+            "色は緑",
+        ),
+    ] {
+        let rec = Recording {
+            id: id.into(),
+            source_type: SourceType::File,
+            title: Some(title.into()),
+            duration_ms: 60_000,
+            sample_rate: 16_000,
+            created_at: created_at.into(),
+        };
+        store
+            .save_recording(&rec, &Transcript::default(), &[])
+            .expect("save recording");
+        let todo = |text: &str| ActionItem {
+            text: format!("{text} {id}"),
+            assignee: None,
+            due: Some("金曜".into()),
+            done: false,
+        };
+        store
+            .save_summary(
+                id,
+                &Summary {
+                    template_id: "minutes".into(),
+                    content: format!("# 決まったこと\n- {decision}\n"),
+                    action_items: vec![todo("連絡する"), todo("片づける")],
+                    stale: false,
+                },
+            )
+            .expect("save minutes");
+        store
+            .set_action_item_done(id, "minutes", 1, &format!("片づける {id}"), true)
+            .expect("tick a to-do");
+    }
+
+    let (_child, mut call) = stdio_session(&db);
+    let mut digest = |id: &str| {
+        call(
+            "tools/call",
+            json!({ "name": "get_series_digest", "arguments": { "recording_id": id } }),
+        )
+    };
+    let series = tool_json(&digest("week-1"));
+    let meeting = |id: &str, title: &str, created_at: &str, decision: &str| {
+        json!({
+            "recording_id": id,
+            "title": title,
+            "created_at": created_at,
+            "decisions": [decision],
+            "open_todos": [{ "text": format!("連絡する {id}"), "assignee": null, "due": "金曜" }],
+        })
+    };
+    assert_eq!(
+        series,
+        json!({
+            "total": 2,
+            "meetings": [
+                meeting("week-2", "週次定例 12/10(水)", "2026-12-10T10:00:00Z", "色は緑"),
+                meeting("week-1", "週次定例 12/3(水)", "2026-12-03T10:00:00Z", "色は青"),
+            ],
+        })
+    );
+    assert_eq!(tool_json(&digest("week-2")), series);
+    assert_eq!(
+        tool_json(&digest(REC_ID)),
+        json!({ "total": 0, "meetings": [] })
+    );
+    let missing = digest("nope");
+    let message = missing["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("not found"), "{missing}");
 }
 
 /// SSE 応答（`data: {...}` 行）か素の JSON 応答から、指定 id の JSON-RPC 応答を取り出す。
