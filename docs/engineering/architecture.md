@@ -20,7 +20,8 @@ React UI  ← Tauri commands and events →  Rust desktop shell
 | `frontend` | Render views, manage UI state, and invoke core commands through Tauri. |
 | `src-tauri` | Manage windows, OS permissions, audio capture, packaging, and sidecar lifecycle. |
 | `crates/mojiroku-core` | Manage models, run the transcription and diarization pipeline, and persist recordings in SQLite. Independent of Tauri and UI code so CLI tools and tests can reuse it directly. |
-| `crates/mojiroku-llm` | Run local llama.cpp summaries and translations in a separate process. |
+| `crates/mojiroku-llm` | Run local `llama.cpp` summaries and translations in a separate process. |
+| `crates/mojiroku-stt` | Run optional Cohere Transcribe via `transcribe.cpp` in a separate process ([ADR-0066](../decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)). |
 | `crates/mojiroku-mcp` | Expose read-only meeting history to MCP clients over stdio (or relay). |
 
 ## From audio to minutes

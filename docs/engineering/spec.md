@@ -23,7 +23,7 @@ The UI communicates with Rust via Tauri commands and events without a local HTTP
 |---|---|---|
 | Frontend | Vite, React, TypeScript, Tailwind CSS v4 | Plain React state (no shadcn or zustand). See [ADR-0006](../decisions/ADR-0006_フロントはViteでNextは不採用.md). |
 | Shell | Tauri v2 in Rust | Windows, permissions, packaging, and audio capture |
-| Inference | `whisper-rs`, `sherpa-onnx`, `llama-cpp-2` (sidecar) | `llama-cpp-2` runs only in `mojiroku-llm` ([ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)) |
+| Inference | `whisper-rs`, `sherpa-onnx`, `llama-cpp-2` (`mojiroku-llm`), `transcribe.cpp` (`mojiroku-stt`) | `llama-cpp-2` ([ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)) and `transcribe.cpp` ([ADR-0066](../decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)) stay in separate sidecar binaries to avoid ggml symbol collisions |
 | Voice activity detection (VAD) | Silero from `whisper.cpp` via `WhisperVadContext` | Run separately because `state.full()` skips VAD ([ADR-0008](../decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)) |
 | Storage | SQLite via `rusqlite` | History, jobs, and speakers (WAL + FTS5); user settings live in `settings.json`, not SQLite |
 | Cloud requests | `ureq` / HTTP client | Optional OpenAI or Anthropic API calls |
