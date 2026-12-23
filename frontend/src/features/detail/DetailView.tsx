@@ -127,14 +127,6 @@ export function DetailView({ id }: { id: string }) {
       () => setCustomTemplates(null),
     );
   }, []);
-  // この録音が定例の一部か（#431）。開いたときに 1 回だけ尋ね、まとめがあるときだけリンクを出す。
-  const [hasSeries, setHasSeries] = useState(false);
-  useEffect(() => {
-    seriesDigest(id).then(
-      (d) => setHasSeries(d !== null),
-      () => setHasSeries(false),
-    );
-  }, [id]);
   const templatesLoading = customTemplates === undefined;
   const isBuiltin = (id: string) => id in t.detail.templateNames;
   const customTemplate = (id: string) => customTemplates?.find((c) => c.id === id);
@@ -143,6 +135,20 @@ export function DetailView({ id }: { id: string }) {
   const templateLabel = (id: string): string =>
     t.detail.templateNames[id] ?? customTemplate(id)?.name ?? (templatesLoading ? "" : t.detail.customTemplate);
   const [detail, setDetail] = useState<RecordingDetail | null>(null);
+  // この録音が定例の一部か（#431）。定例は題名で決まるので、題名が変わるたびに尋ね直す。
+  const [hasSeries, setHasSeries] = useState(false);
+  const savedTitle = detail?.recording.title;
+  useEffect(() => {
+    if (savedTitle === undefined) return; // まだ読み込んでいない
+    let current = true;
+    seriesDigest(id).then(
+      (d) => current && setHasSeries(d !== null),
+      () => current && setHasSeries(false),
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, savedTitle]);
   const transcriptTranslation = useTranscriptTranslation(id, detail?.transcript.segments ?? []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

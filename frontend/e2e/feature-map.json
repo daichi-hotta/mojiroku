@@ -468,6 +468,34 @@
       "absent": ["main >> role=button[name=\"Digest of this series\"]"]
     },
     {
+      "id": "detail.rename-into-series",
+      "screen": "detail",
+      "action": "The link to the digest appears when the new title belongs to a series",
+      "steps": [
+        { "click": "main >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Rename\"]" },
+        { "fill": "main >> role=textbox[name=\"Rename\"]", "value": "Interview notes" },
+        { "click": "main >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["rename_recording", "series_digest"],
+      "expect": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
+    {
+      "id": "detail.rename-out-of-series",
+      "screen": "digest",
+      "action": "The link to the digest goes away when the new title belongs to no series",
+      "steps": [
+        { "click": "main >> role=button[name=\"Back to the recording\"]" },
+        { "click": "main >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Rename\"]" },
+        { "fill": "main >> role=textbox[name=\"Rename\"]", "value": "Renamed sync" },
+        { "click": "main >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["rename_recording", "series_digest"],
+      "expect": ["role=heading[name=\"Renamed sync\"]"],
+      "absent": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
+    {
       "id": "home.start-meeting",
       "screen": "home",
       "action": "Start an online meeting from the home card",
