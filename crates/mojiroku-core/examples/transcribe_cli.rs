@@ -3,7 +3,8 @@
 //! `cargo run --example transcribe_cli -- AUDIO [models_dir] [lang]`
 //!
 //! Use ja by default, another Whisper code such as en, or auto for language detection.
-//! Optional trailing arguments are `[default|greedy|beam5] [--json] [--model <catalog-file>]`.
+//! Optional trailing arguments are `[default|greedy|beam5] [--json] [--model <catalog-file>]
+//! [--terms <file>]`. The file holds one registered term per line (ADR-0059).
 //! The Cohere model also needs `--helper <path of mojiroku-stt>` (ADR-0066).
 //! Language `mixed` opts into language re-detection at speech pauses; `auto` keeps one call.
 //! JSON mode emits one object on stdout; diagnostics stay on stderr.
@@ -31,6 +32,7 @@ fn main() {
     let mut json_output = false;
     let mut model = mojiroku_core::models::select_whisper_model(None);
     let mut helper = None;
+    let mut terms: Vec<String> = Vec::new();
     let mut flags = std::env::args().skip(5);
     while let Some(flag) = flags.next() {
         match flag.as_str() {
@@ -46,6 +48,14 @@ fn main() {
                 helper = Some(std::path::PathBuf::from(
                     flags.next().expect("--helper needs a path"),
                 ))
+            }
+            "--terms" => {
+                let path = flags.next().expect("--terms needs a file");
+                terms = std::fs::read_to_string(&path)
+                    .expect("read the terms file")
+                    .lines()
+                    .map(str::to_string)
+                    .collect();
             }
             _ => panic!("unknown option: {flag}"),
         }
@@ -64,6 +74,7 @@ fn main() {
             model,
             decoding,
             helper: helper.as_deref(),
+            terms: &terms,
             ..Default::default()
         },
         Some(&on_progress),

@@ -311,3 +311,51 @@ Measured against `45dfae5` on Apple M4 Max, 128 GiB RAM, macOS 26.6.2:
 The switching recordings total 225.74 seconds and reuse six source clips. The
 2.39x measured cost is why the new mode is opt-in. Word-level switches without a
 clear pause remain outside what these fixtures establish.
+
+## Registered terms
+
+This measures what the **Terms** setting ([ADR-0059](../../docs/decisions/ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md))
+changes: how many of the spoken names and technical words are written right, and whether a term
+appears that nobody said.
+
+`terms.json` has two lists of 16 to 18 terms per language. They were chosen from the FLEURS
+sentences before any transcript was read. For each list, `terms.py` joins one clip of every sentence
+that has its terms into a recording of 2 to 4 minutes, with all clips equally loud. It transcribes
+the recording without terms, with its own list, and with the other list. No term of the other list
+is spoken, so each one that appears is an error. A term counts as right when it is written as in the
+list, apart from spaces, punctuation and capital letters.
+
+```bash
+python3 eval/stt/download.py --limit 647
+cargo build --release -p mojiroku-core --example transcribe_cli
+python3 eval/stt/terms.py ja --models /path/to/models --output eval/stt/results/terms-ja
+```
+
+`--audio quiet` lowers the recording by 40 dB and adds white noise 10 dB below the speech.
+`--audio voices` puts three other speakers over it, together 5 dB louder than the speech.
+
+Measured 2026-12-23 with the default large-v3-turbo q5_0 on a Linux CPU build:
+
+| Language | Terms given to Whisper | Spoken terms written right | Terms nobody said | Error rate |
+|---|---|---:|---:|---:|
+| Japanese | None | 22 of 32 | 0 | 8.5% |
+| Japanese | The list with the spoken terms | **30 of 32** | 0 | 7.6% |
+| Japanese | Only unrelated terms | 21 of 32 | 0 | 8.4% |
+| English | None | 17 of 36 | 0 | 9.5% |
+| English | The list with the spoken terms | **26 of 36** | 0 | 6.9% |
+| English | Only unrelated terms | 18 of 36 | 0 | 9.2% |
+
+The Japanese error rates include one sentence of 12 s that is missing with and without terms
+([#448](https://github.com/daichi-hotta/mojiroku/issues/448)).
+
+The list ends with a full stop, because Whisper copies the style of the text before the audio. While the
+list just stopped, no Japanese recording had a full stop:
+
+| Terms given to Whisper | Full stops, Japanese (reference: 36) | Full stops, English (reference: 40) |
+|---|---:|---:|
+| None | 24 | 44 |
+| The list with the spoken terms, open at the end | 0 | 33 |
+| The same list, closed by a full stop | 35 | 42 |
+
+Live captions keep the open list. Their audio ends in the middle of a sentence, and with the closed
+list Whisper made up the rest of one of five Japanese clips that were cut there.
