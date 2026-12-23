@@ -6,7 +6,8 @@ import { editorKey } from "@/components/composite";
 import { SendIcon, SparklesIcon, StopIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/i18n";
 import { ask, clampQuestion, clearStoppedAsk, useAskProgress, useAsks, useStoppedAsk } from "@/lib/asks";
-import { cancelAsk } from "@/lib/tauri";
+import { shownSummaryModel } from "@/lib/summaryModel";
+import { cancelAsk, getSettings, summaryModelInfo } from "@/lib/tauri";
 import { AskThread } from "./AskThread";
 
 export function AskDrawer({
@@ -32,6 +33,24 @@ export function AskDrawer({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const busy = entries.some((e) => e.state === "running");
+
+  // 質問に使うモデル（設定画面と同じ）がまだ無ければ、その大きさ。質問がダウンロードを始めることを
+  // 最初の質問の前に知らせる（#423）。開くたびと質問が終わるたびに確かめ直すので、
+  // ダウンロードが済めば消える。
+  const [downloadSize, setDownloadSize] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || busy) return;
+    let live = true;
+    Promise.all([summaryModelInfo(), getSettings()])
+      .then(([info, cfg]) => {
+        const model = shownSummaryModel(info, cfg.local_summary_model);
+        if (live) setDownloadSize(model && !model.downloaded ? model.size : null);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open, busy]);
 
   // やめた質問を入力欄に戻す。待つ間に何か打っていればそちらを残す。
   useEffect(() => {
@@ -74,7 +93,10 @@ export function AskDrawer({
         </button>
       </div>
 
-      <div className="shrink-0 border-b border-line px-5 py-2 text-[11px] text-muted">{a.note}</div>
+      <div className="shrink-0 border-b border-line px-5 py-2 text-[11px] text-muted">
+        {a.note}
+        {downloadSize && <div className="mt-1">{a.download(downloadSize)}</div>}
+      </div>
 
       {/* 質問と答え */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">

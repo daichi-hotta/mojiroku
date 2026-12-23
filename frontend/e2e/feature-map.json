@@ -236,6 +236,14 @@
       ]
     },
     {
+      "id": "detail-ask-no-model",
+      "view": "detail",
+      "url": "/?nosummarymodel=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" }
+      ]
+    },
+    {
       "id": "detail-asking",
       "view": "detail",
       "url": "/?slowask=1",
@@ -3145,6 +3153,23 @@
       "commands": ["cancel_ask"],
       "notCommands": ["ask_recording"],
       "expect": ["role=dialog >> input[value=\"When do we ship?\"]", "role=dialog >> role=button[name=\"Send\"s]"]
+    },
+    {
+      "id": "detail.ask-download-note",
+      "screen": "detail-ask-no-model",
+      "action": "Before the first question, the drawer says that a question downloads the missing model",
+      "steps": [{ "click": "main >> role=button[name=\"Ask\"s]" }],
+      "commands": ["summary_model_info"],
+      "expect": ["role=dialog >> text=A question first downloads the model (5.7 GB)."]
+    },
+    {
+      "id": "detail.ask-no-download-note",
+      "screen": "detail",
+      "action": "With the model on the disk, the drawer has no download line",
+      "steps": [{ "click": "main >> role=button[name=\"Ask\"s]" }, { "called": "summary_model_info" }, { "settle": true }],
+      "commands": ["summary_model_info"],
+      "expect": ["role=dialog >> text=Answers are made on this Mac."],
+      "absent": ["role=dialog >> text=A question first downloads the model"]
     }
   ]
 }

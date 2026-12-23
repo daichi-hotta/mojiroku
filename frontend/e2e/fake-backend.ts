@@ -235,7 +235,14 @@ export function createHandlers(): Record<string, Handler> {
   return {
     health: () => "ok",
     // Models
-    summary_model_info: () => SUMMARY_MODELS,
+    // With ?nosummarymodel=1, no summary model is on the disk (#423).
+    summary_model_info: () =>
+      urlFlag("nosummarymodel")
+        ? {
+            auto: { ...SUMMARY_MODELS.auto, downloaded: false },
+            choices: SUMMARY_MODELS.choices.map((c) => ({ ...c, downloaded: false })),
+          }
+        : SUMMARY_MODELS,
     transcription_model_info: () => TRANSCRIPTION_MODELS,
     download_live_transcription_models: () => null,
     list_model_downloads: () => modelsReady(),

@@ -21,6 +21,7 @@ import {
   type TranscriptionModelInfo,
 } from "@/lib/tauri";
 import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
+import { shownSummaryModel } from "@/lib/summaryModel";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, type ModelRow, type StoredModel } from "@/lib/modelStorage";
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
@@ -249,7 +250,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
   // is derived from `choices` on the client, so it updates the moment the user picks. A stale
   // file name that is no longer offered counts as automatic, matching core.
   const summaryChoice = summaryModel?.choices.find((c) => c.file === cfg?.local_summary_model);
-  const shownSummaryModel = summaryChoice ?? summaryModel?.auto;
+  const shownSummary = shownSummaryModel(summaryModel, cfg?.local_summary_model);
   const selectedTranscription =
     transcriptionModel?.choices.find((m) => m.file === cfg?.transcription_model.trim())?.file ??
     transcriptionModel?.default_file;
@@ -336,8 +337,8 @@ function ModelsSection({ visible }: { visible: boolean }) {
           onSelect={() => patch({ engine: "local" })}
           title={t.settings.engine.local.title}
           right={
-            engine === "local" && !isDownloaded(shownSummaryModel?.file, shownSummaryModel?.downloaded)
-              ? downloadControl(shownSummaryModel?.file)
+            engine === "local" && !isDownloaded(shownSummary?.file, shownSummary?.downloaded)
+              ? downloadControl(shownSummary?.file)
               : undefined
           }
         >
