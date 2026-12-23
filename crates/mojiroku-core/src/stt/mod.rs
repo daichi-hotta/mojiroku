@@ -230,6 +230,7 @@ pub struct WhisperStt {
     /// Where the user switched the language (Issue #355); empty = one language as asked.
     language_switches: Vec<LanguageSwitch>,
     dictation: bool,
+    whole_recordings: bool,
 }
 
 impl WhisperStt {
@@ -255,6 +256,7 @@ impl WhisperStt {
             terms: Vec::new(),
             language_switches: Vec::new(),
             dictation: false,
+            whole_recordings: false,
         })
     }
 
@@ -262,6 +264,13 @@ impl WhisperStt {
     /// one, because somebody waits for it (ADR-0065).
     pub fn for_dictation(mut self) -> Self {
         self.dictation = true;
+        self
+    }
+
+    /// The audio ends where people stop talking, so Whisper may finish its last sentence. Live captions
+    /// end in the middle of one: there it made up the rest (ADR-0059).
+    pub fn for_whole_recordings(mut self) -> Self {
+        self.whole_recordings = true;
         self
     }
 
@@ -561,6 +570,13 @@ impl WhisperStt {
                     punctuated_text(selected_language)
                 ))?
             }
+            // After a list that just stops, Whisper leaves out the full stops in its own text too.
+            false if self.whole_recordings && !self.terms.is_empty() => {
+                tokenize(match selected_language {
+                    "ja" => "。",
+                    _ => ".",
+                })?
+            }
             false => Vec::new(),
         };
         let limit = MAX_TERM_TOKENS - punctuated.len();
@@ -574,8 +590,11 @@ impl WhisperStt {
                 prompt.len()
             );
         }
-        // Last, because the end of the prompt has the most influence.
-        prompt.extend(punctuated);
+        // Last, because the end of the prompt has the most influence. If no term fits, a recording
+        // decodes as it does without terms.
+        if dictation || used_terms > 0 {
+            prompt.extend(punctuated);
+        }
         let mut params = FullParams::new(decoding.sampling());
         configure_decoder(&mut params, selected_language, &prompt);
         if let Some(window) = short_window(pcm.len()).filter(|_| dictation) {
