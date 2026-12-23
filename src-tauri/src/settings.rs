@@ -10,7 +10,7 @@ const FILE: &str = "settings.json";
 
 /// Default summary models by provider when model is empty.
 const ANTHROPIC_DEFAULT_MODEL: &str = "claude-sonnet-4-6";
-const OPENAI_DEFAULT_MODEL: &str = "gpt-4o-mini";
+const OPENAI_DEFAULT_MODEL: &str = "gpt-6-luna";
 
 fn default_engine() -> String {
     "local".into()
