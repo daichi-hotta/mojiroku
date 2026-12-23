@@ -393,9 +393,11 @@ impl MojirokuMcp {
                        are still open, newest meeting first. Meetings belong to one series when \
                        their titles are the same apart from a number or date at the start or \
                        end. `total` counts the whole series, `meetings` holds the newest 12. \
-                       `total` is 0 when no other meeting has the same title. `decisions` come \
-                       from the saved minutes, so an empty list can also mean that a meeting \
-                       has no minutes."
+                       `total` is 0 when the meeting belongs to no series: no other meeting \
+                       has the same title, or the title is only a default such as \"Meeting\" or \
+                       a recorder's file name such as \"Zoom\", which never forms a series. \
+                       `decisions` come from the saved minutes, so an empty list can also mean \
+                       that a meeting has no minutes."
     )]
     fn get_series_digest(
         &self,

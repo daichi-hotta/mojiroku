@@ -12,7 +12,7 @@
 | `list_recent_meetings` | `limit`（省略時 20） | 最近の会議メタ（`recording_id` / タイトル / 日時 / 長さ） |
 | `get_meeting` | `recording_id`, `include_transcript`（省略時 false） | 要約・メタ・話者。やることには済みかどうか（`done`）も付く。`include_transcript=true` で逐語全文も |
 | `list_open_todos` | `limit`（省略時 50） | 全部の会議の、まだ済みにしていないやること（新しい会議が先）と、その総数（`total`） |
-| `get_series_digest` | `recording_id`（定例のどれか 1 回） | 題名が回数や日付だけ違う会議を 1 つの定例とみなし、新しい 12 回の決まったことと、済みにしていないやること。`total` は定例の全部の回数で、ほかの回が無ければ 0 |
+| `get_series_digest` | `recording_id`（定例のどれか 1 回） | 題名が回数や日付だけ違う会議を 1 つの定例とみなし、新しい 12 回の決まったことと、済みにしていないやること。`total` は定例の全部の回数。ほかの回が無いときと、題名が「会議」のような既定のままのときや「Zoom」のような録音アプリのファイル名のときは 0 |
 
 ## 使うバイナリ
 
