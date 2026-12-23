@@ -19,7 +19,7 @@ expressions.
 
 | Output | Counted as a problem |
 |---|---|
-| Minutes | A decision or a to-do that is missing. A to-do needs its task, owner and due date in one item. Also a decision that the meeting left open |
+| Minutes | A decision or a to-do that is missing. A to-do needs its task, owner and due date in one item. Also a decision that the meeting left open, and anything under a heading for which the meeting has nothing (`*-small-talk`, `*-all-done`) |
 | Answers to questions (#37) | The fact is missing, or none of the shown lines is the right one. For a question that the meeting does not answer: the answer shows a line |
 | Translation (#40, 9B only) | A line without a translation or in the wrong language, or a fact that got lost |
 | Every summary | What `score.py` finds |
@@ -42,8 +42,8 @@ Both models on all transcripts, with the prompts that the app builds:
 | Right answers to questions | 55 of 60 | 60 of 60 | 36 of 40 | 38 of 40 |
 
 12 of the 13 to-dos that the 9B still misses are one run of `en-status`, where it wrote "None". Before,
-it did that in one of two runs too. The "after" runs include the two meetings where nobody took the tasks
-(`ja-no-owner`, `en-no-owner`). They were added later and have three decisions and no to-do. Their four
+it did that in one of two runs too. A later change fixes it, see "Results for an empty section". The
+"after" runs include the two meetings where nobody took the tasks (`ja-no-owner`, `en-no-owner`). They were added later and have three decisions and no to-do. Their four
 questions are not in the table: the 4B was right in 9 of 12 answers and the 9B in 6 of 8. Most of the
 wrong ones say in other words that the meeting does not mention it, and the app then still shows lines.
 
@@ -89,6 +89,47 @@ other dates, forgot to-dos and sometimes left out a whole section. "After" has t
   are also decisions made the 4B write "None" in 2 of 3 English runs.
 - An owner that the model wrote in its own way, as in `(Leo: Speaker 3, due: May 6)`, stays in the text
   of the to-do. The app used to drop it.
+
+### Results for an empty section
+
+A meeting without decisions can still have to-dos. The minutes prompt asked for "None" (「なし」) under every
+heading with nothing to report. After "None" under the decisions, the 9B mostly wrote "None" under the
+to-dos too. Now each heading has its own words: "No decisions" and "No to-dos" in English, 「なし」 and
+「やることなし」 in Japanese. The prompt also says that a meeting without decisions can still have to-dos.
+
+The table gives the probability that the to-dos start with the words for "nothing" when the decisions are
+empty. It is the model's own probability for the next token, so it needs no seeds. The app samples at
+temperature 0.3, which makes a likely word even more likely.
+
+| Meeting with to-dos | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| `en-status` | 74% | 2% | 2% | 0% |
+| `en-help-center` | 81% | 0% | 7% | 0% |
+| `en-hiring` | 91% | 24% | 75% | 0% |
+| `ja-status` | 48% | 2% | 0% | 0% |
+| `ja-workshop` | 85% | 5% | 3% | 0% |
+
+In a meeting without to-dos, the same probability must stay high. The second table has it for two short
+meetings that end with "there is nothing left to do", after their two decisions.
+
+| Meeting without to-dos | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| `en-all-done` | 89% | 87% | 98% | 78% |
+| `ja-all-done` | 93% | 90% | 96% | 92% |
+
+Complete minutes agree. The 9B wrote 14 for seven English meetings, and none of 30 to-dos is missing. One
+of the two for `en-status` says "No decisions" and then lists all twelve. With the old prompt, 3 of 12 runs
+had "None" under both headings. Nothing is made up for `en-small-talk` and `en-all-done`.
+
+Other wordings did worse on at least one of these meetings.
+
+- Asking for "everything that somebody has to do" left the 74% of `en-status` at 78%.
+- With 「決定なし」 for the Japanese decisions, the 9B started a list of decisions for `ja-small-talk` with a
+  probability of 37% instead of 6%.
+- With the words 「決まったこと」 in the sentence about 「なし」, the 9B wrote 「なし」 under the decisions of
+  `ja-status` with 52% instead of 2%. That meeting confirms four times that something ships as planned.
+
+`en-hiring` has six lines and is not in this folder.
 
 ### Results for translation
 
