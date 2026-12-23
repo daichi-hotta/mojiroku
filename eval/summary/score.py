@@ -24,7 +24,7 @@ RANGE = re.compile(rf"({CLOCK})\s*[〜~\-–]\s*({CLOCK})")
 BULLET = re.compile(r"^\s*(?:[-*・]|\d+[.)]\s)\s*")
 SPEAKER = re.compile(r"(?:話者|Speaker ?)(\d+)")
 HEADINGS = {"決まったこと", "やること", "話の流れ", "Decisions", "To-dos", "Flow"}
-IGNORED_WORDS = {"decisions", "to", "dos", "flow", "none", "speaker", "you"}
+IGNORED_WORDS = {"decisions", "to", "dos", "flow", "none", "no", "speaker", "you"}
 
 
 def normalise(text):

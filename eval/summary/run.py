@@ -52,13 +52,16 @@ def missing_todos(expected, items):
 
 
 def check_minutes(expected, parsed):
-    """What the minutes miss, and what they call decided although it was not."""
+    """What the minutes miss, what they call decided although it was not, and what they list under a
+    heading that the meeting has nothing for."""
     decisions = "\n".join(parsed["decisions"])
     todos = [(" ".join(filter(None, (t["text"], t["assignee"], t["due"]))), t["assignee"]) for t in parsed["todos"]]
     return {
         "missing decision": [k for k, p in expected["decisions"].items() if not has(p, decisions)],
         "not decided": [k for k, p in expected["not_decided"].items() if has(p, decisions)],
         "missing to-do": missing_todos(expected, todos),
+        "made up": [item if isinstance(item, str) else item["text"]
+                    for key in expected.get("nothing", []) for item in parsed[key]],
     }
 
 

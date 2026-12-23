@@ -40,7 +40,13 @@ class CheckTests(unittest.TestCase):
     def test_missing_and_invented_decisions_and_split_todos_are_found(self):
         parsed = {"decisions": ["18日に開催"], "todos": [todo("下書きを出す", "田中", "2月13日"), todo("鈴木が確認")]}
         self.assertEqual(run.check_minutes(EXPECTED, parsed), {
-            "missing decision": ["the 25th"], "not decided": ["the 18th"], "missing to-do": ["draft"]})
+            "missing decision": ["the 25th"], "not decided": ["the 18th"], "missing to-do": ["draft"], "made up": []})
+
+    def test_a_meeting_with_nothing_to_list(self):
+        expected = {"decisions": {}, "not_decided": {}, "todos": {}, "nothing": ["decisions", "todos"]}
+        parsed = {"decisions": ["Use a cache"], "todos": [todo("Meet for lunch")]}
+        self.assertEqual(run.check_minutes(expected, parsed)["made up"], ["Use a cache", "Meet for lunch"])
+        self.assertEqual(run.check_minutes(expected, {"decisions": [], "todos": []})["made up"], [])
 
     def test_a_speaker_in_the_text_is_not_the_owner(self):
         for line, owner in (("- 話者3に確認してもらう（担当: 話者1、期限: 16日）", "話者1"), ("- Write it (Owner: Sam, due: Friday)", "Sam"),
