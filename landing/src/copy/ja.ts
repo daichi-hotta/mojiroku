@@ -1,4 +1,6 @@
 // Japanese landing copy defines the schema.
+// Describe only shipped features. Avoid absolute claims about sending data or running servers.
+// Mention the OS only in the download section. Ask the author before editing the personal note.
 
 const ja = {
   layout: {

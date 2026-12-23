@@ -20,7 +20,7 @@ appears when the next version ships.
 
 The initial implementation passed `npm --prefix frontend run build` and `cargo check -p mojiroku`.
 
-## Signing keys
+## 1. Signing keys
 
 The updater already has a key (ID `1A7458C0EE859094`, public key starts with
 `dW50cnVzdGVk`). For reference, the interactive setup command was
@@ -53,7 +53,7 @@ restricted to `develop` and `main` (#176). **Run release dry runs on main.**
 Agent merges to develop may lack human review (ADR-0049), and the release workflow
 still builds and signs in one job.
 
-## Publish a release
+## 2. Publish a release
 
 Bump `version` in `src-tauri/tauri.conf.json` and merge into `main` via PR.
 GitHub Actions runs `.github/workflows/release.yml`. You can also use `workflow_dispatch`.
@@ -99,7 +99,7 @@ The first publish failed with HTTP 403. We recovered by downloading the saved
 artifacts and using the owner's authorized `gh release create -R daichi-hotta/mojiroku-releases ...`
 without rebuilding. Granting the token write access fixed subsequent runs.
 
-## Before opening a release PR
+## 3. Before opening a release PR
 
 On pushes to `develop`, **Signed build** (`signed.yml`) builds a signed and notarized
 disk image using the release process. The Mac checks take about 90 minutes.
@@ -156,7 +156,7 @@ enable mojiroku and return. If recording does not start, restart mojiroku and re
 |---|---|---|---|---|---|
 | | | | | | |
 
-## After publishing
+## 4. After publishing
 
 Verify an update from the previous version on a Mac. Keep these distinctions in mind.
 

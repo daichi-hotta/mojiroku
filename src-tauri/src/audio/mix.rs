@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn write_mixed_wav_single_track() {
-        // With a silent remote side, use the mic alone after conversion.
+        // With no mic track, write the system audio alone.
         let sys_f32 = wave(48_000, 3);
         let sys_wav = tmp("single-sys.wav");
         crate::commands::write_wav(&sys_wav, &sys_f32, 48_000, 1).unwrap();

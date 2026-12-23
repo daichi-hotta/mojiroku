@@ -188,9 +188,13 @@ assignments (#340). Tuning from corrections and the third increment remain open.
 
 ## Key decisions
 
-We prioritized MCP as soon as history existed. The original Rust design
-([ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md)) and Vite frontend ([ADR-0006](../decisions/ADR-0006_フロントはViteでNextは不採用.md)) evolved to isolate llama.cpp because it
-shares conflicting ggml symbols with whisper.cpp. We use `WhisperVadContext`
-separately because `state.full()` skips built-in voice detection.
+- We built MCP access as soon as the history database was ready.
+- We chose Vite for the frontend ([ADR-0006](../decisions/ADR-0006_フロントはViteでNextは不採用.md)).
+- The original design ran all inference in one Rust process ([ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md)).
+  We moved llama.cpp to a separate process because its ggml symbols conflict
+  with whisper.cpp ([ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)).
+- We run `WhisperVadContext` separately because `state.full()` skips built-in voice detection.
+- GitHub Actions publishes releases and the website Worker serves update manifests (ADR-0020).
+
 The original list of follow-up decisions included local RAG, authentication
 and the limits on sending data to integrations.

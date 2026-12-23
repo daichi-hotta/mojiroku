@@ -271,7 +271,7 @@ mod tests {
         assert!(!exceeds_wav_limit(MAX_WAV_SAMPLES, 0)); // Exactly at the limit
         assert!(!exceeds_wav_limit(MAX_WAV_SAMPLES - 1, 1)); // Reach the limit exactly
         assert!(exceeds_wav_limit(MAX_WAV_SAMPLES, 1)); // One over
-        assert!(exceeds_wav_limit(MAX_WAV_SAMPLES - 1, 2)); // Two over
+        assert!(exceeds_wav_limit(MAX_WAV_SAMPLES - 1, 2)); // One sample over the limit.
         assert!(!exceeds_wav_limit(0, 48_000 * 60 * 60)); // An hour of mono at 48 kHz fits easily
     }
 }

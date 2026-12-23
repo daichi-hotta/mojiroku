@@ -195,7 +195,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
         }
     }
 
-    // Always leave running state so retries remain possible.
+    // Save a final state so the app does not retry this job on every restart.
     match result {
         Ok(()) => {
             if let Err(e) = store.set_job_done(&job_id) {

@@ -83,7 +83,8 @@ fn download_progress<'a>(
     }
 }
 
-/// Signal stage start with zero and no total.
+/// Save speaker turns as JSON only when MOJIROKU_DEBUG_TURNS specifies a path (#65).
+/// Continue processing if the diagnostic write fails.
 fn debug_dump_turns(turns: &[diarization::SpeakerTurn]) {
     let Some(path) = std::env::var_os("MOJIROKU_DEBUG_TURNS") else {
         return;

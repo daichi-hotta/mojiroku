@@ -7,6 +7,8 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   site: 'https://mojiroku.com',
   i18n: {
+    // Keep Japanese routes unprefixed. Shipped apps rely on /download,
+    // /updater/latest.json and /oauth/* at the site root.
     locales: ['ja', 'en'],
     defaultLocale: 'ja',
     routing: { prefixDefaultLocale: false },

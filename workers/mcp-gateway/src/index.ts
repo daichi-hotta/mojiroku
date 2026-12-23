@@ -31,7 +31,7 @@ interface Env extends RelayEnv {
 }
 
 /**
- * Allow authorization callbacks only to claude.ai.
+ * Accept only the listed callback URLs on claude.ai and claude.com.
  */
 const ALLOWED_REDIRECT_URIS: ReadonlySet<string> = new Set([
   'https://claude.ai/api/mcp/auth_callback',
@@ -50,7 +50,8 @@ interface GuardState {
 }
 
 /**
- * Durable Object counting /authorize attempts.
+ * Count each /authorize attempt before comparing passphrases so concurrent
+ * requests cannot bypass the limit.
  */
 export class AuthorizeGuard extends DurableObject<Env> {
   /** Reserve one attempt if the window allows it. */
@@ -81,7 +82,8 @@ function constantTimeEq(a: string, b: string): boolean {
 }
 
 /**
- * Serve a script-free consent page.
+ * Serve a script-free consent page. A form-action restriction can block
+ * the 302 redirect back to Claude after consent.
  */
 function html(body: string, status = 200): Response {
   return new Response(body, {
@@ -232,7 +234,7 @@ const apiHandler = {
   },
 };
 
-/** Forward requests to the connected Mac and relay its reply. */
+/** Forward requests to the connected Mac. Never store or log request or response bodies. */
 async function forwardToRelay(request: Request, env: Env, deviceId: string): Promise<Response> {
   const url = new URL(request.url);
   const body = await request.text();
@@ -278,7 +280,7 @@ export default new OAuthProvider({
   scopesSupported: ['meetings.read'],
   // Require S256 under OAuth 2.1.
   allowPlainPKCE: false,
-  // Allow only claude.ai callbacks during dynamic registration.
+  // Apply the same callback allowlist during dynamic registration.
   clientRegistrationCallback: ({ clientMetadata }) => {
     const uris = clientMetadata.redirect_uris;
     const ok =

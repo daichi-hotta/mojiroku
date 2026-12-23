@@ -291,7 +291,7 @@ fn exchange_code(
         Ok(resp) => resp
             .into_json::<serde_json::Value>()
             .map_err(|e| format!("token 応答の JSON 解析に失敗: {e}")),
-        // OAuth errors may be HTTP 400 JSON or Slack's HTTP 200 with ok=false.
+        // HTTP 400 errors land here. Slack's HTTP 200 with ok=false goes through Ok above.
         Err(ureq::Error::Status(code, resp)) => {
             let body = resp.into_string().unwrap_or_default();
             Err(format!("token エンドポイント {code}: {body}"))

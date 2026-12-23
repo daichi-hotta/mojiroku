@@ -22,8 +22,9 @@ basic use free and server inference costs at zero. See the [roadmap](./docs/prod
   `*.bin`, `*.onnx` and `src-tauri/binaries/`. Build the sidecars, app and disk
   image and publish through the public mojiroku-releases repository.
 - **This repository is public.** Keep secrets, meeting content, password manager
-  item and vault names, secret references, personal paths, recording IDs, private
-  runners, machines, repository names, schedules and locations out of code, docs,
+  item and vault names, secret references (`op://`), local paths (`/Users/<name>/…`),
+  recording IDs, personal runners and machines, private repository names,
+  schedules and locations out of code, docs,
   ADRs, issues and PRs. Document the required environment variable or secret and
   its purpose. Keep storage details in private operations notes.
   `scripts/ci/check-pitfalls.sh` checks password manager URLs, personal paths and
@@ -69,7 +70,7 @@ See the [documentation index](./docs/README.md) when unsure.
   Q4_K_M (2.7 GB) on smaller machines (ADR-0044). Qwen2.5-7B remains selectable
   and existing installations can keep it.
   Full Whisper large-v3 q5_0 (1.08 GB) is an explicit offline option in Settings (ADR-0034). Turbo remains the default and is always used by live transcription. `jobs.params.transcription_model` captures the choice at enqueue time; pass it through every offline route, including both meeting tracks. Old settings/jobs default to turbo without a schema migration.
-- VAD addresses repeated invented phrases such as “Thanks for watching” in silence.
+- VAD prevents repeated phrases such as “ご視聴ありがとうございました” (“Thanks for watching”) during silence.
   Since 2026-09-05 the padded VAD spans are separated by 1 s of silence before whisper sees them (gap-free concatenation made whisper merge utterances and drop short replies), and a VAD result with no speech returns an empty transcript instead of falling back to the raw PCM ([ADR-0031](./docs/decisions/ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)). Do not lower the Silero thresholds without re-running the silence fixtures in that ADR.
 - Very quiet audio receives bounded gain (up to 16x) for **VAD analysis only**; Whisper and diarization still use the original samples. Keep the no-speech result empty. The level estimate ignores digital-silence blocks and resists isolated loud sounds (ADR-0035); `vad_spans_cli` defaults to this preparation and accepts a final `raw` argument for baseline comparisons.
   The live worker skips only all-zero tails when a VAD model is present so quiet speech can reach that preparation; without VAD it retains the RMS 0.001 guard.
@@ -118,7 +119,7 @@ the environment so Tauri creates a temporary keychain. Keep `signingIdentity`
 out of config to allow unsigned local builds. Check credentials before building.
 Tauri may warn and finish unsigned if variables are missing.
 
-Keep audio-input in `src-tauri/entitlements.plist`. Without it, the hardened
+Keep only audio-input in `src-tauri/entitlements.plist`. Without it, the hardened
 runtime denies even the mic permission request. CI runs notarytool and staples
 the disk image because Tauri does not notarize it. Keep `MOJIROKU_APPLE_*` in
 the `signing` environment restricted to develop and main, out of reach of PRs.
@@ -128,7 +129,7 @@ the `signing` environment restricted to develop and main, out of reach of PRs.
 - On eligible develop pushes and explicit runs after agent merges, `signed.yml`
   verifies the production-style disk image with `scripts/ci/verify-notarized.sh`,
   installs it in Applications and runs `eval/app/run.py`, including audio leakage
-  tests (#176). Perform the manual checks identified by `scripts/ci/release_checks.py`.
+  tests (#176). Perform only the manual checks listed by `scripts/ci/release_checks.py`.
   See [release instructions](./docs/operations/release-and-update.md).
 - For quarantine warnings on unsigned v0.3.x builds, see the
   [installation guide](./docs/guides/install-macos.md) and ADR-0011.

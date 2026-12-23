@@ -42,7 +42,7 @@ fi
 
 if [ -z "$subjects" ]; then
   # Flag empty ranges because they often indicate an incorrect revision.
-  echo "Could not list the changes in this release."
+  echo "（このリリースに含まれる変更を取得できませんでした）"
   exit 0
 fi
 
@@ -59,6 +59,7 @@ emit_section() {
   printf '\n'
 }
 
-emit_section "New features" "$feats"
-emit_section "Fixes" "$fixes"
-emit_section "Other changes" "$others"
+# These fallback headings appear in the app's update dialog.
+emit_section "新機能" "$feats"
+emit_section "修正" "$fixes"
+emit_section "その他" "$others"
