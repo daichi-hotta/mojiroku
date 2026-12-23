@@ -13,9 +13,12 @@ A user wants to ask "what did we decide about the price?" and see where it was s
 has held a mock of this since v0.5. #37 planned it as local RAG: an embedding model, a store for
 vectors and a search in front of the summary model.
 
-The summary model reads 32,768 tokens. By the token counts of the transcripts in
-`eval/summary/cases` that is about 80 to 100 minutes of speech, which is an estimate. So most
-meetings fit as a whole, and a search would only take lines away from the model.
+The summary model holds 32,768 tokens, and about 32,000 of them are left for the transcript. We
+estimate that this is 80 to 100 minutes of Japanese speech. The estimate assumes 300 to 350 characters
+and 8 to 12 lines a minute, which nobody has measured on a meeting. A character takes about 0.68
+tokens, and the time and name of a line take about 12.5 (counted on the Japanese transcripts in
+`eval/summary/cases`). So most meetings fit as a whole, and a search would only take lines away from
+the model.
 
 A small local model invents things, and nothing in its text shows when it does.
 
