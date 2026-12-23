@@ -47,8 +47,9 @@ See the [documentation index](./docs/README.md) when unsure.
   `recordings.mic_offset_ms` for the timing difference between tracks (#65).
 - `crates/mojiroku-llm/` runs llama.cpp with Metal as a separate executable.
   It reads the prompt and writes the summary to stdout.
-- `crates/mojiroku-stt/` runs Cohere Transcribe through transcribe.cpp as a separate
-  executable (ADR-0066). `stt/helper.rs` in the core starts it and sends the audio.
+- `crates/mojiroku-stt/` runs Cohere Transcribe (ADR-0066) and Nemotron diarization
+  (ADR-0067) through transcribe.cpp as a separate executable. `helper.rs` in the core
+  starts it and sends the audio.
 - `crates/mojiroku-mcp/` exposes read-only meeting history over rmcp stdio (ADR-0010).
   **Since 2026-09-03 it is registered as a Tauri `externalBin` and shipped inside the .app as `Contents/MacOS/mojiroku-mcp`** (Issue #63, PR #64), purely so it gets the same hardened-runtime signing and notarization as the LLM sidecar. The app itself never spawns it: the launcher is the MCP client (Claude Desktop / Claude Code), and the webview holds no shell permission at all (`src-tauri/capabilities/default.json`): only Rust code spawns `mojiroku-llm`, through `ShellExt::sidecar`, which the capability ACL does not gate. Do not remove the `binaries/mojiroku-mcp` entry from `tauri.conf.json`; `docs/guides/mcp.md` points users at the bundled path. `--relay` (ADR-0053 part 2, one Mac only for now) dials out to `workers/mcp-gateway` over a WebSocket. `src/relay.rs` and the gateway's `relay-protocol.ts` are two ends of one protocol: change them together, run the gateway tests with `MOJIROKU_MCP_BIN` set, and never store or log a request or response body on either end.
 - `eval/diarization/` contains reference labels and scripts, excluding audio and
@@ -73,6 +74,7 @@ See the [documentation index](./docs/README.md) when unsure.
   and existing installations can keep it.
   Full Whisper large-v3 q5_0 (1.08 GB) is an explicit offline option in Settings (ADR-0034). Turbo remains the default and is always used by live transcription. `jobs.params.transcription_model` captures the choice at enqueue time; pass it through every offline route, including both meeting tracks. Old settings/jobs default to turbo without a schema migration.
   Cohere Transcribe 2.0 (1.40 GB) is a third offline choice on trial. It cannot use the list of terms (ADR-0066).
+  Nemotron 3 Diarization (109 MB) is a trial choice to tell up to eight speakers apart. `jobs.params.diarization_model` captures it like the transcription model; TitaNet still makes the voiceprints (ADR-0067).
 - VAD prevents repeated phrases such as “ご視聴ありがとうございました” (“Thanks for watching”) during silence.
   Since 2026-09-05 the padded VAD spans are separated by 1 s of silence before whisper sees them (gap-free concatenation made whisper merge utterances and drop short replies), and a VAD result with no speech returns an empty transcript instead of falling back to the raw PCM ([ADR-0031](./docs/decisions/ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)). Do not lower the Silero thresholds without re-running the silence fixtures in that ADR.
 - Very quiet audio receives bounded gain (up to 16x) for **VAD analysis only**; Whisper and diarization still use the original samples. Keep the no-speech result empty. The level estimate ignores digital-silence blocks and resists isolated loud sounds (ADR-0035); `vad_spans_cli` defaults to this preparation and accepts a final `raw` argument for baseline comparisons.

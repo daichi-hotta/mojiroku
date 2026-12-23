@@ -1,0 +1,64 @@
+# ADR-0067: Offer Nemotron as a trial choice to tell speakers apart
+
+- Date: 2026-12-23
+- Status: Accepted
+- Related: [ADR-0018](ADR-0018_話者ライブラリの声紋照合.md),
+  [ADR-0028](ADR-0028_話者分離segmentationをpyannoteに差し替え.md),
+  [ADR-0058](ADR-0058_Name_speakers_automatically_when_the_voice_clearly_matches_the_speaker_library.md),
+  [ADR-0066](ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)
+
+## Context
+
+Today pyannote finds the turns, TitaNet makes a voiceprint for each one, and clustering guesses how
+many people there are. In meetings with one distant microphone this gives one person several labels.
+
+Nemotron 3 Diarization (NVIDIA, OpenMDW-1.1, 109 MB as Q8_0) follows each speaker through the
+recording instead. It also reports two people who speak at the same time. We ran both through the app's
+code on 10 minutes each of three English meetings of the AMI corpus (EN2002b, TS3003a and ES2004c,
+four people each, one distant microphone). The lines are those of Whisper turbo.
+
+| Three meetings, 403 lines | Today | Nemotron |
+|---|---:|---:|
+| Lines with the right person | 280 (69%) | 360 (89%) |
+| Lines with the wrong person | 123 | 43 |
+| Lines without a person | 0 | 0 |
+| Speakers found, 4 are right | 6, 5, 6 | 4, 3, 4 |
+
+The same audio cut into halves of 5 minutes gave no difference: both ways had 357 of 401 lines right.
+So the gain appears in longer recordings, where the clustering has more chances to go wrong.
+
+`eval/diarization/score_lines.py` counts the lines. Nobody has measured Nemotron with mojiroku on a
+Japanese meeting. Its model card names English only.
+
+## Decision
+
+- **Settings offers Nemotron as a second choice under "Speaker separation", marked as a trial.** The
+  way of ADR-0028 stays the default, and nobody gets the new model without choosing it.
+- **It runs in `mojiroku-stt`,** the program of ADR-0066, because transcribe.cpp runs this model too.
+  The program sees from the model file what it has to do.
+- **The core sends the recording in pieces of one minute** and gets all turns at the end. The result is
+  the same as with longer pieces. A cancelled job stops the program at once.
+- **TitaNet still makes the voiceprints,** because Nemotron makes none and the names of the speaker
+  library depend on them. Each speaker gets one, from up to a minute of their longest speech without
+  anybody else.
+- **The limits for automatic names (ADR-0058) stay.** On the halves of the same three meetings all 8
+  people reached a similarity of 0.80 or more with their own voiceprint from the other half. Two
+  different people reached 0.65 at most. The limit is 0.75.
+- The choice is stored with a job when it is queued, like the transcription model.
+- When the program fails, the job fails with a message. It does not change to the other way by itself,
+  because the user would then judge the wrong model.
+
+## Alternatives
+
+- **Replace pyannote now:** Nemotron separates at most eight people, and Japanese is not measured.
+- **Use Nemotron's turns and cluster the voiceprints as today:** the clustering is what gives one
+  person several labels.
+- **Run the model through ONNX in the core:** sherpa-onnx 1.13.3 does not support it.
+
+## Consequences
+
+- With more than eight people, some share a label. Settings says so beside the choice.
+- `mojiroku-stt` is now needed for two models. If one trial ends, the program stays for the other.
+- A trial on real Japanese meetings decides whether Nemotron stays, becomes the default or goes. If it
+  goes, `diarization/nemotron.rs` and one catalog entry can be deleted. Settings then falls back to
+  the standard way.
