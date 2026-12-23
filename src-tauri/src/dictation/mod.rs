@@ -102,6 +102,8 @@ impl Problem {
 /// What the settings screen shows next to the switch.
 #[derive(serde::Serialize)]
 pub(crate) struct DictationStatus {
+    /// The saved shortcut works. It does not if macOS refused it when mojiroku started.
+    shortcut: bool,
     /// macOS lets mojiroku paste into other apps.
     accessibility: bool,
     speech_model: bool,
@@ -112,7 +114,11 @@ pub(crate) struct DictationStatus {
 #[tauri::command]
 pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String> {
     let models_dir = resolve_models_dir(&app)?;
+    let shortcut = load_settings(&app)?.dictation_shortcut;
     Ok(DictationStatus {
+        shortcut: shortcut
+            .parse::<Shortcut>()
+            .is_ok_and(|keys| app.global_shortcut().is_registered(keys)),
         accessibility: paste::allowed(),
         speech_model: live_transcription_models_ready(&models_dir),
         cleanup_model: cached_summary_model_path(&app, &models_dir)?.is_some(),
@@ -134,7 +140,7 @@ pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
         .build()
 }
 
-/// Registers the saved shortcut at startup. A failure only leaves dictation off.
+/// Registers the saved shortcut at startup. The settings screen says if that failed.
 pub(crate) fn setup(app: &AppHandle) {
     let Ok(settings) = load_settings(app) else {
         return;

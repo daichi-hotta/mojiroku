@@ -294,6 +294,12 @@
       "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
     },
     {
+      "id": "settings-dictation-taken",
+      "view": "settings",
+      "url": "/?dictation=1&keystaken=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
       "id": "settings-dictation-refused",
       "view": "settings",
       "url": "/?keystaken=1",
@@ -3272,6 +3278,23 @@
       "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
       "expect": ["role=switch[name=\"Type into other apps by voice\"][checked=true]"],
       "absent": ["role=alert"]
+    },
+    {
+      "id": "settings.dictation-keys-taken",
+      "screen": "settings-dictation-taken",
+      "action": "Dictation says that its keys were refused when mojiroku started",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=Dictation is not working, because these keys could not be used. Choose others."]
+    },
+    {
+      "id": "settings.dictation-keys-replaced",
+      "screen": "settings-dictation-taken",
+      "action": "Choosing other keys makes dictation work again",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
+      "commands": ["set_settings", "dictation_status"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
+      "absent": ["text=/these keys could not be used/"]
     },
     {
       "id": "settings.dictation-no-speech-model",

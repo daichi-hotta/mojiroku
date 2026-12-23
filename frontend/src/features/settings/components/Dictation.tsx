@@ -35,12 +35,13 @@ export function Dictation() {
     getSettings().then(setCfg, () => {});
   }, []);
   // The permission changes in System Settings, so look again when the user comes back.
+  const keys = cfg?.dictation_shortcut;
   useEffect(() => {
     if (!enabled) return;
     void check();
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, [enabled, check]);
+  }, [enabled, keys, check]);
 
   // Rust refuses a shortcut it cannot register, so show a change only once it is saved.
   const save = async (patch: Patch) => {
@@ -79,6 +80,7 @@ export function Dictation() {
             last
           />
         )}
+        {enabled && status && !status.shortcut && <Note>{td.keysRefused}</Note>}
         {enabled && status && !status.accessibility && (
           <Note action={<Button size="sm" onClick={() => void requestDictationAccess()}>{td.allow}</Button>}>{td.needsAccess}</Note>
         )}

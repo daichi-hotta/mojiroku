@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mojiroku_core::lang::Lang;
-use tauri::async_runtime::Receiver;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 /// Loading a model that is not in the file cache can take longer. The transcript is then pasted
 /// as it is, because the user is waiting for the text.
@@ -18,7 +18,8 @@ const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// A running sidecar that loads its model at once and waits for the text. Ends on drop, and
 /// only returns from it when the process is gone.
 pub(super) struct Cleaner {
-    events: Receiver<CommandEvent>,
+    /// The lines on its stdout. Closed when the process is gone.
+    answers: UnboundedReceiver<Vec<u8>>,
     child: Option<CommandChild>,
     /// Holds what the model made of its instructions, and nothing of a dictated text.
     state_dir: Option<PathBuf>,
@@ -44,9 +45,19 @@ impl Cleaner {
             args.push("--no-think".into());
         }
         let command = app.shell().sidecar("mojiroku-llm").ok()?.args(args);
-        let (events, child) = command.spawn().ok()?;
+        let (mut events, child) = command.spawn().ok()?;
+        let (answer, answers) = unbounded_channel();
+        // Read the events from the start. The plugin holds only one, so the model's log would
+        // stop the load while the user speaks.
+        tauri::async_runtime::spawn(async move {
+            while let Some(event) = events.recv().await {
+                if let CommandEvent::Stdout(line) = event {
+                    let _ = answer.send(line);
+                }
+            }
+        });
         Some(Self {
-            events,
+            answers,
             child: Some(child),
             state_dir,
         })
@@ -55,30 +66,22 @@ impl Cleaner {
     /// The model's version of `text`, or `None` if it failed or took too long.
     pub(super) fn clean(&mut self, text: &str) -> Option<String> {
         let line = format!("{}\n", serde_json::to_string(text).ok()?);
-        self.child.as_mut()?.write(line.as_bytes()).ok()?;
-        let events = &mut self.events;
-        let state_dir = &self.state_dir;
-        tauri::async_runtime::block_on(async {
-            tokio::time::timeout(TIMEOUT, async {
-                while let Some(event) = events.recv().await {
-                    match event {
-                        CommandEvent::Stdout(line) => return answer(&line),
-                        CommandEvent::Terminated(_) | CommandEvent::Error(_) => {
-                            // A damaged state must not stop the cleaner every time.
-                            if let Some(dir) = state_dir {
-                                let _ = std::fs::remove_dir_all(dir);
-                            }
-                            return None;
-                        }
-                        _ => {}
-                    }
+        // This fails if the process has ended. The closed `answers` say so too.
+        let _ = self.child.as_mut()?.write(line.as_bytes());
+        let next = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(TIMEOUT, self.answers.recv()).await
+        });
+        match next {
+            Ok(Some(line)) => answer(&line),
+            // It ended by itself. A damaged state must not stop the cleaner every time.
+            Ok(None) => {
+                if let Some(dir) = &self.state_dir {
+                    let _ = std::fs::remove_dir_all(dir);
                 }
                 None
-            })
-            .await
-            .ok()
-            .flatten()
-        })
+            }
+            Err(_) => None,
+        }
     }
 }
 
@@ -90,14 +93,9 @@ impl Drop for Cleaner {
             return;
         };
         let _ = child.kill();
-        let events = &mut self.events;
         let _ = tauri::async_runtime::block_on(async {
             tokio::time::timeout(EXIT_TIMEOUT, async {
-                while let Some(event) = events.recv().await {
-                    if matches!(event, CommandEvent::Terminated(_)) {
-                        break;
-                    }
-                }
+                while self.answers.recv().await.is_some() {}
             })
             .await
         });

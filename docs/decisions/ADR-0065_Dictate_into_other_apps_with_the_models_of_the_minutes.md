@@ -30,8 +30,11 @@ or day in a chat message may already be sent.
   user's terms. The summary model on disk then takes out fillers and settles corrections. It runs
   in `mojiroku-llm --polish`, a mode that reads its instructions before the text arrives.
 - **The app checks the model's text and does not trust it.** Only three things may be missing from
-  it: a filler, a repeated word, and in "A, no wait, B" the A together with the "no wait".
-  `checked_text` in `mojiroku-core` puts every other missing word back where it was said. A text with
+  it: a filler, a repeated word that is no number, and in "A, no wait, B" the A together with the
+  "no wait". The A is one word. More words belong to it only if the B says them again, so the
+  "next" of "next Tuesday, no wait, Wednesday" cannot get lost. "Sorry" and other everyday words
+  count as a "no wait" only between two days, times, amounts or English names.
+- `checked_text` in `mojiroku-core` puts every other missing word back where it was said. A text with
   a word that was not said is thrown away, and the transcript is pasted as Whisper wrote it.
 - The transcript is also pasted when no summary model is on the disk, or when the cleanup takes more
   than 10 seconds. Dictation does not download a model.
@@ -64,10 +67,11 @@ or day in a chat message may already be sent.
 
 - The app gets a new dependency, `tauri-plugin-global-shortcut`, and direct use of AppKit for the
   clipboard and Core Graphics for ⌘V.
-- Some corrections stay in the text as they were spoken. In Japanese the check needs to see where the
-  mistake starts, and between two kanji it cannot. `eval/dictation` has the numbers.
+- Some corrections stay in the text as they were spoken. In Japanese the check needs to see where a
+  word starts, and between two kanji it cannot. `eval/dictation` has the numbers.
 - On an M3 with 16 GB, seven seconds of speech took 1.8 seconds in Whisper, 0.7 to load the 9B model
-  and 4.2 to clean up. About 3 of the 4.2 were the instructions, which are now kept. The first
-  dictation after a restart of the Mac takes longer, so its text may be pasted without cleanup.
+  and 4.2 to clean up. About 3 of the 4.2 were the instructions. Now that they are kept, loading and
+  cleaning up take 2.1 seconds together. The first dictation after a restart of the Mac takes
+  longer, so its text may be pasted without cleanup.
 - Dictation uses one language, the one chosen for transcription.
 - On keyboard layouts that move the V key, such as Dvorak, pasting does not work.

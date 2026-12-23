@@ -679,10 +679,11 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` and `nocleanup` instead of 1 also
-    // take a model away.
+    // take a model away. With `keystaken=1` the default keys could not be registered at the start.
     dictation_status: () => {
       const models = new URLSearchParams(location.search).get("dictation");
       return {
+        shortcut: !(db.settings.dictation_shortcut === "Control+Shift+Space" && urlFlag("keystaken")),
         accessibility: db.dictationAllowed,
         speech_model: models !== "nospeech",
         cleanup_model: models !== "nocleanup",
