@@ -33,7 +33,9 @@ or day in a chat message may already be sent.
   it: a filler, a repeated word that is no number, and in "A, no wait, B" the A together with the
   "no wait". The A is one word. More words belong to it only if the B says them again, so the
   "next" of "next Tuesday, no wait, Wednesday" cannot get lost. "Sorry" and other everyday words
-  count as a "no wait" only between two days, times, amounts or English names.
+  count as a "no wait" only between two days, times, amounts or English names. So does 「じゃなくて」
+  without a pause before it, because 「メールではなく電話で」 corrects nothing.
+- A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
 - `checked_text` in `mojiroku-core` puts every other missing word back where it was said. A text with
   a word that was not said is thrown away, and the transcript is pasted as Whisper wrote it.
 - The transcript is also pasted when no summary model is on the disk, or when the cleanup takes more

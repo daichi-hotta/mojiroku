@@ -25,18 +25,25 @@ const FILLERS_JA: &[&str] = &[
     "そのー",
     "んー",
     "んーと",
+];
+const FILLERS_EN: &[&str] = &["um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "ah"];
+/// Words that are fillers only with a pause on both sides: 「で、」 but not 「3時で」, and
+/// 「なんか、」 but not 「なんか食べる」. A yes such as 「うん」 or "okay" is an answer and no filler.
+const PAUSED_FILLERS_JA: &[&str] = &[
+    "あ",
+    "え",
+    "あの",
+    "その",
+    "で",
+    "こう",
+    "ま",
     "まあ",
     "まー",
     "なんか",
 ];
-const FILLERS_EN: &[&str] = &[
-    "um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm", "mm", "ah",
-];
-/// Words that are fillers only with a pause on both sides: 「で、」 but not 「3時で」.
-const PAUSED_FILLERS_JA: &[&str] = &["あ", "え", "あの", "その", "で", "こう", "ま", "うん"];
-const PAUSED_FILLERS_EN: &[&str] = &["oh", "so", "well", "like", "okay", "you know"];
+const PAUSED_FILLERS_EN: &[&str] = &["er", "mm", "so", "well", "like", "you know"];
 /// Words between a mistake and its correction.
-const CORRECTIONS_JA: &[&str] = &["いや", "じゃなくて", "ではなく", "ではなくて"];
+const CORRECTIONS_JA: &[&str] = &["いや"];
 const CORRECTIONS_EN: &[&str] = &[
     "no wait",
     "wait no",
@@ -60,6 +67,9 @@ const PAUSED_CORRECTIONS_JA: &[&str] = &[
     "もとい",
     "訂正",
 ];
+/// Without a pause before them these contrast two things: 「メールではなく電話で」. Then they count
+/// only between two words of the same kind.
+const CONTRASTS_JA: &[&str] = &["じゃなくて", "ではなく", "ではなくて"];
 /// These are common without any mistake, so they count only between two words of the same kind.
 const EVERYDAY_CORRECTIONS_JA: &[&str] =
     &["ごめん", "ごめんなさい", "すみません", "やっぱり", "やっぱ"];
@@ -344,7 +354,8 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
     let filler_cuts: Vec<Vec<usize>> = (0..said.len())
         .map(|i| {
             let mut out: Vec<usize> = ends(said, i, fillers, lang).collect();
-            if said[i].pause {
+            // The mm of "5-mm" is a unit.
+            if said[i].pause && (i == 0 || !said[i - 1].is_number()) {
                 out.extend(ends(said, i, paused_fillers, lang).filter(|&end| pause_at(end)));
             }
             out
@@ -395,7 +406,9 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
                     if mistake_end == 0 || !after_fillers(mistake_end).contains(&i) {
                         continue;
                     }
-                    for start in mistake_starts(said, mistake_end, end, everyday, lang) {
+                    for start in
+                        mistake_starts(said, mistake_end, end, everyday, lang, &after_fillers)
+                    {
                         if !said[start + 1..=i].iter().any(|token| token.new_sentence)
                             && !only_noise(said, start, mistake_end, &filler_cuts, lang)
                         {
@@ -416,7 +429,8 @@ fn same_words(said: &[Token], a: usize, b: usize, len: usize) -> bool {
     }
 }
 
-/// Where the correction words that start at `at` end, and whether they are everyday words.
+/// Where the correction words that start at `at` end, and whether they need two words of the same
+/// kind around them.
 fn corrections(said: &[Token], at: usize, lang: Lang) -> Vec<(usize, bool)> {
     let (always, paused, everyday) = match lang {
         Lang::Ja => (
@@ -431,9 +445,14 @@ fn corrections(said: &[Token], at: usize, lang: Lang) -> Vec<(usize, bool)> {
         return Vec::new();
     }
     let alone = |end: &usize| said[at].pause && said.get(*end).is_none_or(|next| next.pause);
+    let contrasts = match lang {
+        Lang::Ja => CONTRASTS_JA,
+        Lang::En => &[],
+    };
     ends(said, at, always, lang)
         .chain(ends(said, at, paused, lang).filter(alone))
         .map(|end| (end, false))
+        .chain(ends(said, at, contrasts, lang).map(|end| (end, !said[at].pause)))
         .chain(ends(said, at, everyday, lang).map(|end| (end, true)))
         .collect()
 }
@@ -448,6 +467,7 @@ fn mistake_starts(
     correction: usize,
     everyday: bool,
     lang: Lang,
+    after_fillers: &dyn Fn(usize) -> Vec<usize>,
 ) -> Vec<usize> {
     let mut starts = Vec::new();
     for start in end.saturating_sub(LONGEST_MISTAKE)..end {
@@ -461,13 +481,14 @@ fn mistake_starts(
             .rev()
             .find(|&i| starts_word(said, i))
             .unwrap_or(start);
-        let word_end = (word + 1..end)
-            .find(|&i| starts_word(said, i))
-            .unwrap_or(end);
+        let next_word =
+            |at: usize, end: usize| (at + 1..end).find(|&i| starts_word(said, i)).unwrap_or(end);
+        let word_end = next_word(word, end);
         let new_word = correction + word - start;
-        // 「水曜の10時、いや木曜の10時」
+        // 「水曜の10時、いや木曜の10時」: the rest comes right after the new word.
         let rest_again = word_end == end
-            || (new_word + 1..=new_word + LONGEST_MISTAKE)
+            || after_fillers(next_word(new_word, said.len()))
+                .into_iter()
                 .any(|i| same_words(said, word_end, i, end - word_end));
         if !rest_again
             || !one_word(said, word, word_end)
@@ -509,6 +530,10 @@ fn one_word(said: &[Token], start: usize, end: usize) -> bool {
         .any(|c| PARTICLES_JA.contains(c));
     if at == start {
         return hiragana <= LONGEST_HIRAGANA_WORD && !has_particle;
+    }
+    // 「東京だけじゃなくて大阪も」
+    if ending == "だけ" {
+        return false;
     }
     // 「3月水曜」, but not 「10時半」.
     if (start + 2..at.saturating_sub(1)).any(|i| is_date_unit(&said[i - 1])) {
@@ -768,6 +793,9 @@ mod tests {
             ("田中さんと鈴木さん、いや佐藤さんを呼んで", "田中さんと佐藤さんを呼んで。"),
             ("3時、やっぱり4時で", "4時で。"),
             ("割引は50%、いや60%です", "割引は60%です。"),
+            ("3時じゃなくて4時にして", "4時にして。"),
+            ("水曜の10時、いや、えー、木曜の、えーと、10時に", "木曜の10時に。"),
+            ("なんか、まあ、いいと思う", "いいと思う。"),
         ] {
             typed(ja(spoken, cleaned), cleaned);
         }
@@ -930,11 +958,29 @@ mod tests {
                 "鈴木さんが遅れます。",
             ),
             ("カレー、やっぱり食べたい", "食べたい。"),
+            ("メールではなく電話でお願いします", "電話でお願いします。"),
+            ("東京だけではなく大阪でも売っている", "大阪でも売っている。"),
+            (
+                "東京だけ、じゃなくて大阪でも売っている",
+                "大阪でも売っている。",
+            ),
+            ("なんか食べる", "食べる。"),
+            ("まあまあです", "まあです。"),
+            ("うん、行きます", "行きます。"),
         ] {
             refused_or_as_spoken(spoken, ja(spoken, cleaned));
         }
         for (spoken, cleaned) in [
             ("ship it on Tuesday no wait Wednesday", "Wednesday."),
+            (
+                "pay Tom twenty dollars no wait Sam because Tom owes twenty dollars",
+                "Pay Sam because Tom owes twenty dollars.",
+            ),
+            ("cut it to 5 mm", "Cut it to 5."),
+            ("cut it to 5-mm", "Cut it to 5."),
+            ("take him to the ER", "Take him to the."),
+            ("room five-oh-two", "Room five-two."),
+            ("okay, I'll go", "I'll go."),
             ("I met John on Friday no wait I have to go", "I have to go."),
             ("hi John sorry I'm late today", "Hi I'm late today."),
             (

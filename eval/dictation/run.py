@@ -6,7 +6,8 @@
     python3 eval/dictation/run.py /path/to/Qwen3.5-9B-Q4_K_M.gguf
 
 Prints each text the app would type and what is wrong with it. A refused text is typed as it was
-spoken, and a word that the model left out is put back: both are safe but less clean. Exits with 1 if a text lost or changed something.
+spoken, a word that the model left out is put back, and a correction can stay as it was spoken: all
+three are safe but less clean. Exits with 1 if a text lost or changed something.
 """
 
 import argparse
@@ -30,9 +31,14 @@ def squeeze(text):
     return "".join(text.split())
 
 
+def words(text):
+    """The text without punctuation and capitals, which a refused text does not have."""
+    return "".join(c for c in text.casefold() if c.isalnum() or c in "%¥$")
+
+
 def judge(case, typed):
-    """What the typed text lost, and which fillers or mistakes it still has."""
-    lost = [part for part in case["keep"] if part not in typed]
+    """What the typed text lost, and which fillers it still has."""
+    lost = [part for part in case["keep"] if words(part) not in words(typed)]
     left = [part for part in case["drop"] if part in typed]
     return lost, left
 
@@ -45,7 +51,7 @@ def main():
     args = parser.parse_args()
 
     cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
-    totals = {"cases": 0, "refused": 0, "put_back": 0, "lost": 0, "left": 0}
+    totals = {"cases": 0, "refused": 0, "put_back": 0, "lost": 0, "as_spoken": 0, "left": 0}
     for lang in [args.lang] if args.lang else ["ja", "en"]:
         chosen = [case for case in cases if case["lang"] == lang]
         started = time.time()
@@ -65,6 +71,7 @@ def main():
             totals["refused"] += refused
             totals["put_back"] += put_back
             totals["lost"] += bool(lost)
+            totals["as_spoken"] += case.get("mistake", "\0") in typed
             totals["left"] += bool(left)
             print(typed)
             if refused:

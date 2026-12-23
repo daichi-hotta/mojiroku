@@ -17,13 +17,15 @@ not add a real dictation.
 
 ## Results on 2026-12-23
 
-| Result | Qwen3.5-9B | Qwen3.5-4B |
-|---|---|---|
-| Lost or changed a name, number or day | 0 of 29 | 0 of 29 |
-| Refused, typed as spoken | 0 | 1 |
-| Typed with a missing word put back | 1 | 3 |
-| Typed with a correction left as spoken | 2 | 3 |
-| Typed with a filler left | 2 | 1 |
+The counts are the last line that `run.py` prints. A refused text can also count in the rows below it.
+
+| Result | Name in the output | Qwen3.5-9B | Qwen3.5-4B |
+|---|---|---|---|
+| Lost or changed a name, number or day | `lost` | 0 of 29 | 0 of 29 |
+| Refused, typed as spoken | `refused` | 0 | 1 |
+| Typed with a missing word put back | `put_back` | 1 | 3 |
+| Typed with a correction left as spoken | `as_spoken` | 2 | 4 |
+| Typed with a filler left | `left` | 1 | 1 |
 
 Two texts of the 4B model would have been wrong without the check. It wrote
 「田中さん、中田さんに送っといて。」 for 「田中さん、いや中田さんに送っといて」, which sends the message

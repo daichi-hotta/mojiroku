@@ -114,11 +114,8 @@ pub(crate) struct DictationStatus {
 #[tauri::command]
 pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String> {
     let models_dir = resolve_models_dir(&app)?;
-    let shortcut = load_settings(&app)?.dictation_shortcut;
     Ok(DictationStatus {
-        shortcut: shortcut
-            .parse::<Shortcut>()
-            .is_ok_and(|keys| app.global_shortcut().is_registered(keys)),
+        shortcut: registered(&app, &load_settings(&app)?),
         accessibility: paste::allowed(),
         speech_model: live_transcription_models_ready(&models_dir),
         cleanup_model: cached_summary_model_path(&app, &models_dir)?.is_some(),
@@ -159,11 +156,23 @@ pub(crate) fn change_shortcut(
     if old.dictation_enabled == new.dictation_enabled
         && old.dictation_shortcut == new.dictation_shortcut
     {
+        // The keys may be free again since the start. Other settings are saved here too, so this
+        // must not fail.
+        if new.dictation_enabled && !registered(app, new) {
+            let _ = register(app, new);
+        }
         return Ok(());
     }
     register(app, new).inspect_err(|_| {
         let _ = register(app, old);
     })
+}
+
+fn registered(app: &AppHandle, settings: &Settings) -> bool {
+    settings
+        .dictation_shortcut
+        .parse::<Shortcut>()
+        .is_ok_and(|keys| app.global_shortcut().is_registered(keys))
 }
 
 fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
