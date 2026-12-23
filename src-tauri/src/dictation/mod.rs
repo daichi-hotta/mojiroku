@@ -297,7 +297,9 @@ fn dictate(
     // to belong to a shortcut.
     let released_within = |time: Duration| {
         let released = stopped.recv_timeout(time.saturating_sub(pressed.elapsed()));
+        // The microphone may have taken longer to open than `time`, and a later key is a slip.
         let up = *released.as_ref().unwrap_or(&Instant::now());
+        let up = up.min(pressed + time);
         match held_key::used_in_shortcut(pressed, up) {
             true => Err(NoRelease::Disconnected),
             false => released,

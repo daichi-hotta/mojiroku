@@ -314,6 +314,7 @@ fn keeps_comma(said: &[Token], before: usize, after: usize) -> bool {
     let starts_sentence = before == 0 || said[before].new_sentence;
     // "Eggs, um, milk, and bread."
     let list = (said.iter().skip(after + 1).take(LONGEST_ITEM))
+        .take_while(|word| !word.new_sentence)
         .find(|word| word.pause)
         .is_some_and(|word| matches!(word.text.as_str(), "and" | "or"));
     // "It is late, um, she left" and "it is late, you know, we should go".
@@ -1250,6 +1251,7 @@ mod tests {
                     "We need eggs, uh, milk, and bread.",
                     "We need eggs, milk, and bread.",
                 ),
+                ("I want, um, coffee. And cake.", "I want coffee. And cake."),
                 ("Um, iPhone sales are up.", "iPhone sales are up."),
             ],
         );

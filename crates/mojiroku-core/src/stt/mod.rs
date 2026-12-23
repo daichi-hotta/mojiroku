@@ -662,8 +662,10 @@ impl WhisperStt {
         };
         // Nothing but the text before the audio, for a short sound, is a cough. Without that text
         // Whisper would write "Thank you." for it (ADR-0031).
-        let padding_ms = 2 * VAD_PAD_MS * time_map.as_ref().map_or(0, Vec::len) as u64;
-        let sound_secs = speech_secs - padding_ms as f32 / 1000.0;
+        let sound_secs = match &time_map {
+            Some(map) => without_padding(map, pcm16k_mono.len() as u64 / 16) as f32 / 1000.0,
+            None => speech_secs,
+        };
         let cough = echo && segments.is_empty() && sound_secs < SHORTEST_ECHO;
         // Only a dictation is short enough for this check, and only it uses the answer.
         let astray = self.dictation
@@ -801,6 +803,22 @@ fn padded_sample_ranges(segs_ms: &[(u64, u64)], total: usize) -> Vec<(usize, usi
         prev_end = i1;
     }
     out
+}
+
+/// The length of the speech in a recording of `total_ms` without the padding of its spans. A side where
+/// another span or the end of the recording may have cut the padding counts as speech.
+fn without_padding(map: &[TimeSpan], total_ms: u64) -> u64 {
+    let mut prev_end = 0;
+    map.iter()
+        .map(|span| {
+            let start = span.orig_start_ms;
+            let end = start + span.dur_ms;
+            // The times are rounded down.
+            let whole_sides = u64::from(start > prev_end + 1) + u64::from(end + 2 < total_ms);
+            prev_end = end;
+            span.dur_ms.saturating_sub(whole_sides * VAD_PAD_MS)
+        })
+        .sum()
 }
 
 /// Give very quiet speech a usable level for Silero without changing Whisper's audio.
@@ -1586,6 +1604,20 @@ mod tests {
         let total = 2000 * SPMS;
         let r = padded_sample_ranges(&[(1000, 2500), (2600, 2900)], total);
         assert_eq!(r, vec![(800 * SPMS, total)]);
+    }
+
+    #[test]
+    fn only_padding_that_is_surely_there_is_left_out_of_the_speech() {
+        let speech = |segs_ms: &[(u64, u64)], total_ms: usize| {
+            let pcm = vec![0.0; total_ms * SPMS];
+            let (_, map) = concat_ranges(&pcm, &padded_sample_ranges(segs_ms, pcm.len()));
+            without_padding(&map, total_ms as u64)
+        };
+        assert_eq!(speech(&[(500, 900)], 2000), 400);
+        // Somebody who spoke from the press to the release: nothing is known to be padding.
+        assert_eq!(speech(&[(100, 1200)], 1300), 1300);
+        // Between two spans only one side is whole.
+        assert_eq!(speech(&[(500, 900), (1200, 1500)], 2000), 400 + 400);
     }
 
     #[test]
