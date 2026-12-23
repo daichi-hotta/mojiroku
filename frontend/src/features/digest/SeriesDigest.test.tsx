@@ -59,4 +59,34 @@ describe("SeriesDigestBody (#428)", () => {
     expect(html).toContain(t.digest.note(15));
     expect(html).toContain(t.digest.newest(3));
   });
+
+  it("shows the loaded open to-dos at once", () => {
+    const html = render({
+      title: "Weekly sync",
+      total: 3,
+      sessions,
+      decisions: [],
+      open_items: [
+        {
+          recording_id: "r2",
+          recording_title: "Weekly sync",
+          recording_created_at: "2026-12-07T12:00:00Z",
+          template_id: "minutes",
+          index: 0,
+          text: "Send the agenda",
+          assignee: null,
+          due: null,
+        },
+      ],
+    });
+    expect(html).toContain(t.digest.todos);
+    expect(html).toContain("Send the agenda");
+    expect(html).not.toContain(t.digest.noTodos);
+  });
+
+  it("keeps the to-do section and says so when nothing is open", () => {
+    const html = render({ title: "Weekly sync", total: 3, sessions, decisions: [], open_items: [] });
+    expect(html).toContain(t.digest.todos);
+    expect(html).toContain(t.digest.noTodos);
+  });
 });

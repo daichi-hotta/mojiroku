@@ -35,7 +35,7 @@ export function SeriesDigest({ recordingId }: { recordingId: string }) {
     );
   }
   if (digest === null) return <p className="px-8 py-10 text-center text-[13px] text-muted">{t.digest.none}</p>;
-  // 済みにして断られたとき OpenTodos が読み直すので、やることはその都度 core から取る。
+  // やることは読み込み済みの open_items を出し、済みにして断られたときだけ core から読み直す。
   const loadTodos = () => seriesDigest(recordingId).then((d) => d?.open_items ?? []);
   return <SeriesDigestBody digest={digest} loadTodos={loadTodos} />;
 }
@@ -96,7 +96,7 @@ export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTo
         )}
       </section>
 
-      <OpenTodos load={loadTodos} heading={t.digest.todos} />
+      <OpenTodos initial={digest.open_items} load={loadTodos} heading={t.digest.todos} empty={t.digest.noTodos} />
     </div>
   );
 }
