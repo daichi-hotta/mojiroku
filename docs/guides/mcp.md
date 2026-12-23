@@ -2,7 +2,7 @@
 
 Claude Desktop and Claude Code can read your local mojiroku history through the Model Context Protocol (MCP). The server opens the SQLite database read-only and works even when mojiroku is closed, using SQLite write-ahead logging (WAL) for concurrent reads.
 
-The local server communicates over stdio without a network connection or subscription ([ADR-0010](../decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)). Tool responses returned to Claude follow your Claude client's provider terms.
+The local server communicates over stdio without a network connection or subscription ([ADR-0010](../decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)). Your Claude client can send tool results, including transcript text, to its provider.
 
 ## Connect on your Mac
 

@@ -1,6 +1,6 @@
 # mojiroku technical specification
 
-Initial specification from June 24, 2026, updated with shipped schema and pipeline behavior.
+Initial design specification from June 24, 2026, with later implementation notes. Where the initial proposal changed, see `src-tauri/src/commands/` and the [decision records](../decisions/) for shipped behavior.
 [Requirements](../product/requirements.md) · [Architecture](architecture.md) · [Decisions](../decisions/)
 
 ## 1. System overview
@@ -25,7 +25,7 @@ The UI communicates with Rust via Tauri commands and events without a local HTTP
 | Shell | Tauri v2 in Rust | Windows, permissions, packaging, and audio capture |
 | Inference | `whisper-rs`, `sherpa-onnx`, `llama-cpp-2` (sidecar) | `llama-cpp-2` runs only in `mojiroku-llm` ([ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)) |
 | Voice activity detection (VAD) | Silero from `whisper.cpp` via `WhisperVadContext` | Run separately because `state.full()` skips VAD ([ADR-0008](../decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)) |
-| Storage | SQLite via `rusqlite` | History, jobs, speakers, and settings (WAL + FTS5) |
+| Storage | SQLite via `rusqlite` | History, jobs, and speakers (WAL + FTS5); user settings live in `settings.json`, not SQLite |
 | Cloud requests | `ureq` / HTTP client | Optional OpenAI or Anthropic API calls |
 | API keys | `keyring` | OS keychain |
 | Models | Whisper and Silero ggml, pyannote segmentation 3.0 ONNX, GGUF summaries | Managed by the core models module |
@@ -36,7 +36,7 @@ Keep long-running ML work off the UI thread using background workers and coopera
 
 ## 4. UI and core communication
 
-Use Tauri commands (`#[tauri::command]`) and events. Representative interfaces from the core design:
+Use Tauri commands (`#[tauri::command]`) and events. The table below shows example interfaces from the initial design proposal; see `src-tauri/src/commands/` for current shipped command and event names (for example, `job://update`).
 
 | Kind | Name | Purpose |
 |---|---|---|
@@ -81,7 +81,7 @@ When regenerating minutes, carry over `done_at` for exact text matches. Undo res
 
 ## 6. Processing pipeline
 
-Capture audio, extract speech with Silero VAD, transcribe with Whisper, align speaker turns from `sherpa-onnx` to segment timestamps ([ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)), and summarize locally or via BYOK. The job queue serializes heavy ML stages and emits `job://progress`. Unload the transcription model before loading the summary model to fit 8 GB Macs.
+Capture audio, extract speech with Silero VAD, transcribe with Whisper, align speaker turns from `sherpa-onnx` to segment timestamps ([ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)), and summarize locally or via BYOK. The job queue serializes heavy ML stages and emits `job://update`. Unload the transcription model before loading the summary model to fit 8 GB Macs.
 
 ### Language changes (ADR-0061)
 
@@ -143,7 +143,7 @@ Both commands return `SegmentSpeakerChange { changed, removed_speaker_id }`. Sel
 
 #### Correction history (schema v11, #332)
 
-`store/correction.rs` stores one `speaker_corrections` row per `(recording_id, idx)` with `predicted` (original speaker, null if unassigned) and `corrected` (user choice).
+`store/correction.rs` stores one `speaker_corrections` row per `(recording_id, idx)` with `predicted` (original speaker, null if unassigned) and `corrected` (user choice, null if unassigned).
 
 - Both reassignment commands persist the correction in the same transaction as the segment update.
 - Subsequent edits update `corrected`; reverting to `predicted` deletes the row; no-op edits do nothing.

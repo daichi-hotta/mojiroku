@@ -43,10 +43,10 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0030](ADR-0030_要約モデルを端末のメモリで段分けする.md) | Select local summary model by installed RAM (9B at 16 GB+) | Small tier updated in ADR-0044 |
 | [ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md) | Insert 1 s silence between VAD spans and return empty transcript on no speech | Fixes missing short replies and silence hallucinations (#65) |
 | [ADR-0032](ADR-0032_Disable_rolling_Whisper_text_history.md) | Disable rolling Whisper text history across audio windows | Prevents repetition loops; amended by ADR-0059 |
-| [ADR-0033](ADR-0033_Evaluate_beam_search_before_changing_the_default.md) | Keep greedy decoding as default and add beam-5 offline option with FLEURS harness | |
+| [ADR-0033](ADR-0033_Evaluate_beam_search_before_changing_the_default.md) | Keep greedy decoding as default and add beam-5 offline evaluation harness (`eval/stt/`) | No UI setting |
 | [ADR-0034](ADR-0034_Offer_full_Whisper_large_v3_for_offline_transcription.md) | Offer full Whisper large-v3 q5_0 as an explicit offline option | Turbo stays default and live model |
 | [ADR-0035](ADR-0035_Bounded_level_adjustment_for_quiet_VAD_input.md) | Apply bounded gain (up to 16x) to very quiet audio for VAD analysis only | Whisper input stays raw |
-| [ADR-0036](ADR-0036_Opt_in_language_switching_at_speech_pauses.md) | Opt-in language re-detection at speech pauses | Superseded by ADR-0051, ADR-0061 |
+| [ADR-0036](ADR-0036_Opt_in_language_switching_at_speech_pauses.md) | Opt-in language re-detection at speech pauses | Mixed mode no longer offered in Settings (ADR-0051); legacy queued jobs still run |
 | [ADR-0037](ADR-0037_Optional_local_live_translation.md) | Optional local live ja/en translation with an isolated 9B sidecar | Requires 16 GB+ RAM; updated by ADR-0038 |
 | [ADR-0038](ADR-0038_Background_model_downloads_and_saved_live_translations.md) | Background model downloads and persisted live translations | Schema v7 |
 | [ADR-0039](ADR-0039_Restrict_automatic_recognition_to_Japanese_and_English.md) | Restrict automatic language detection to Japanese and English | |
