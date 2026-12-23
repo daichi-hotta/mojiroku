@@ -49,6 +49,8 @@ pub(super) enum Content {
 /// Shows this instead of what is there now.
 pub(super) fn show(app: &AppHandle, content: Content) {
     let turn = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
+    // Not on the thread below: one that starts late would undo what a newer content has begun.
+    begin(&content);
     let is_newest = move || NEWEST.load(Ordering::SeqCst) == turn;
     let app = app.clone();
     let draw = move |frame: Option<Frame>| {
@@ -62,7 +64,6 @@ pub(super) fn show(app: &AppHandle, content: Content) {
         let started = Instant::now();
         // A person who turned motion off sees the shape stand still, and it does not close.
         let calm = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
-        begin(&content);
         let mut ear = Ear::new();
         while is_newest() {
             let frame = match &content {
