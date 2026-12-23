@@ -49,8 +49,8 @@ enum Problem {
     NoModel,
     Recording,
     Working,
-    /// The text before this one is not typed yet.
-    PreviousText,
+    /// The dictation before this one is not finished, or Whisper still loads for it.
+    NotReady,
     Microphone,
     NoMicrophoneAccess,
     Transcription,
@@ -81,11 +81,11 @@ impl Problem {
             (Self::Working, Lang::En) => {
                 "mojiroku is busy with a transcript or minutes. Try again when it is done."
             }
-            (Self::PreviousText, Lang::Ja) => {
-                "前の文章を処理中です。入力されてから、もう一度お試しください。"
+            (Self::NotReady, Lang::Ja) => {
+                "前の音声入力がまだ終わっていません。少し待ってから、もう一度お試しください。"
             }
-            (Self::PreviousText, Lang::En) => {
-                "The text before is not typed yet. Try again in a moment."
+            (Self::NotReady, Lang::En) => {
+                "The dictation before is not finished yet. Try again in a moment."
             }
             (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
             (Self::Microphone, Lang::En) => "The microphone could not be used.",
@@ -212,7 +212,7 @@ fn press(app: &AppHandle) {
     let state = app.state::<DictationState>();
     if state.busy.swap(true, Ordering::SeqCst) {
         // Without a word the user would speak for nothing.
-        notify(app, Problem::PreviousText);
+        notify(app, Problem::NotReady);
         return;
     }
     let (stop, stopped) = mpsc::channel();

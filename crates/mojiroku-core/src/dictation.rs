@@ -313,6 +313,8 @@ struct Token {
     new_sentence: bool,
     /// Only a hyphen stands before it: "so-so".
     joined: bool,
+    /// A hyphen stands right before it, which may be a minus.
+    hyphen: bool,
     /// It stands in quotation marks. There every word is meant.
     quoted: bool,
     capital: bool,
@@ -352,19 +354,32 @@ fn tokens(source: &str) -> Vec<Token> {
     let chars: Vec<(usize, char)> = source.char_indices().map(|(i, c)| (i, half(c))).collect();
     let in_word = |c: char| c.is_alphanumeric() && !is_japanese(c);
     let mut out: Vec<Token> = Vec::new();
-    let (mut pause, mut new_sentence, mut quoted) = (true, false, false);
+    let (mut pause, mut new_sentence) = (true, false);
+    // Open 「 and “, and whether a " or a single quote is open.
+    let (mut open, mut double, mut single) = (0_usize, false, false);
+    // "'til" has no closing quote.
+    let closes = |i: usize| {
+        "'’".contains(chars[i].1)
+            && i > 0
+            && chars[i - 1].1.is_alphanumeric()
+            && chars
+                .get(i + 1)
+                .is_none_or(|next| !next.1.is_alphanumeric())
+    };
     let mut i = 0;
     while i < chars.len() {
         let (start, c) = chars[i];
         if c.is_whitespace() || PUNCTUATION.contains(c) {
             pause |= !c.is_whitespace();
             new_sentence |= ENDS_SENTENCE.contains(c);
-            quoted = match c {
-                '「' | '『' | '“' => true,
-                '」' | '』' | '”' => false,
-                '"' => !quoted,
-                _ => quoted,
-            };
+            match c {
+                '「' | '『' | '“' => open += 1,
+                '」' | '』' | '”' => open = open.saturating_sub(1),
+                '"' => double = !double,
+                '\'' | '‘' if !single => single = (i + 1..chars.len()).any(closes),
+                '\'' | '’' => single = false,
+                _ => {}
+            }
             i += 1;
             continue;
         }
@@ -394,7 +409,8 @@ fn tokens(source: &str) -> Vec<Token> {
             pause,
             new_sentence,
             joined,
-            quoted,
+            hyphen: first > 0 && chars[first - 1].1 == '-',
+            quoted: open > 0 || double || single,
             capital: c.is_uppercase(),
             acronym: chars[first..i]
                 .iter()
@@ -524,8 +540,10 @@ fn cuts(spoken: &str, said: &[Token], lang: Lang) -> Vec<Option<Cut>> {
         .enumerate()
         .map(|(i, ends)| {
             let end = ends.into_iter().max().filter(|&end| only_pauses(end))?;
-            let opened = gap_before(spoken, said, i).contains(|c| "‘'(-—–".contains(half(c)));
-            (!opened && !said[i].quoted).then_some(Cut { end, filler: true })
+            // A bracket or a colon before it would get lost.
+            let pause = (gap_before(spoken, said, i).chars())
+                .all(|c| c.is_whitespace() || "、,。.…!?".contains(half(c)));
+            (pause && !said[i].quoted).then_some(Cut { end, filler: true })
         })
         .collect();
     let stutters: Vec<(usize, usize)> = (0..said.len())
@@ -730,6 +748,11 @@ fn mistakes(
             .unwrap_or(start);
         let word_end = next_word(said, word, end);
         let new_word = correction + word - start;
+        // Whether the 6 of "-5, no wait, 6" is below zero too is not clear.
+        let minus = |i: usize| said.get(i).is_some_and(|token| token.hyphen);
+        if minus(word) != minus(new_word) || (word == start && belongs_to_more(said, word, lang)) {
+            continue;
+        }
         // 「水曜の10時、いや木曜の10時」: the rest comes right after the new word.
         // "Monday is fine, actually Tuesday is fine": after an everyday word both can be meant.
         let new_word_end = next_word(said, new_word, said.len());
@@ -807,6 +830,19 @@ fn without_title(ending: &str) -> Option<&str> {
         .find_map(|title| ending.strip_prefix(title))
 }
 
+/// Whether the word at `i` is only a part of what the B may replace: "minus five", "two or three",
+/// 「5、6人」.
+fn belongs_to_more(said: &[Token], i: usize, lang: Lang) -> bool {
+    let before: &[&str] = match lang {
+        Lang::Ja => &["マイナス", "か"],
+        Lang::En => &["minus", "negative", "or"],
+    };
+    if said[i].pause {
+        return i > 0 && said[i].is_number() && said[i - 1].is_number();
+    }
+    (i.saturating_sub(4)..i).any(|at| ends(said, at, before, lang).any(|end| end == i))
+}
+
 /// Where the word that starts at `at` ends, at most `end`.
 fn next_word(said: &[Token], at: usize, end: usize) -> usize {
     (at + 1..end).find(|&i| starts_word(said, i)).unwrap_or(end)
@@ -869,6 +905,7 @@ fn same_kind_en(said: &[Token], a: Range<usize>, b: Range<usize>, everyday: bool
         // The "six" of "twenty five, no wait, six" may be 26. The rest is the % of "5%".
         return a_numbers > 0
             && b_numbers >= a_numbers
+            && keeps_unit(&said[first + a_numbers - 1], &said[second + b_numbers - 1])
             && same_words(
                 said,
                 first + a_numbers,
@@ -910,13 +947,26 @@ fn same_kind_ja(a: &[Token], b: &[Token], everyday: bool) -> bool {
     let digits = |word: &[Token]| word.iter().take_while(|token| token.is_number()).count();
     let (a_digits, b_digits) = (digits(a), digits(b));
     if a_digits > 0 || b_digits > 0 {
-        return a_digits > 0 && b_digits > 0 && same_unit(&a[a_digits..], &b[b_digits..]);
+        return a_digits > 0
+            && b_digits > 0
+            && (a_digits < a.len() || keeps_unit(&a[a_digits - 1], &b[b_digits - 1]))
+            && same_unit(&a[a_digits..], &b[b_digits..]);
     }
     if a.len() == 1 && b.len() == 1 && !a_last.is_japanese() && !b_last.is_japanese() {
         return !everyday; // "index.ts" and "main.ts"
     }
     let same_last = a_last.is_kanji() && a_last.text == b_last.text;
     short && same_last && (!everyday || a_last.text == "曜")
+}
+
+/// Whether nothing of "5k", "9am" or 「5万」 gets lost with the new number. In "5k, no wait, 6" it
+/// may be 6k.
+fn keeps_unit(a: &Token, b: &Token) -> bool {
+    let ends_with_unit = |token: &Token| {
+        (token.text.chars().next()).is_some_and(|c| c.is_ascii_digit())
+            && token.text.ends_with(char::is_alphabetic)
+    };
+    (!ends_with_unit(a) || ends_with_unit(b)) && (!"百千万".contains(&a.text) || a.text == b.text)
 }
 
 /// Whether two numbers count the same: 「10時」 and 「11時半」. In 「14、いや15ピクセル」 the first unit
@@ -1088,6 +1138,7 @@ mod tests {
                     "We met on Monday the third.",
                 ),
                 ("I uh think so.", "I think so."),
+                ("Wait 'til, um, Monday.", "Wait 'til Monday."),
                 ("It is, like, fine.", "It is fine."),
                 ("Am I? Um... my face gets red.", "Am I? My face gets red."),
                 (
@@ -1126,6 +1177,8 @@ mod tests {
                 "ええとても嬉しい。",
                 "「えーと」は消さない。",
                 "「あの、えーと、その」と言った。",
+                "「部長が『了解』、えー、と言った」と聞いた。",
+                "件名は「会議」、えーと。",
                 "気温は、えーと、-5度です。",
                 "気温は、えーと．5度です。",
                 // One of these may be a mistake.
@@ -1154,6 +1207,9 @@ mod tests {
                 "It starts at five, um, six.",
                 "He said \"um\" twice.",
                 "He said \"well, um, fine\" and left.",
+                "He said 'well, um, fine' and left.",
+                "He said \"fine\", um, and left.",
+                "Check the docs (README), um, first.",
             ],
         );
     }
@@ -1235,6 +1291,7 @@ mod tests {
                 "My number is five five two.",
                 "Write \"the the\" in the search box.",
                 "Write “look for the the” in the search box.",
+                "Type 'the the parser' here.",
             ],
         );
     }
@@ -1264,6 +1321,11 @@ mod tests {
                 ("三月十日、いや十一日です", "三月十一日です"),
                 ("十三時、いや三時です", "三時です"),
                 ("割引は50%、いや60%です", "割引は60%です"),
+                ("長さは5、いや6kmです", "長さは6kmです"),
+                (
+                    "気温はマイナス5度、いやマイナス6度です。",
+                    "気温はマイナス6度です。",
+                ),
                 ("文字の大きさは14、じゃなくて15ピクセルに", "文字の大きさは15ピクセルに"),
                 ("A案、いやB案でいきましょう。", "B案でいきましょう。"),
                 ("東京駅、違う、えーと、品川駅で待ち合わせ。", "品川駅で待ち合わせ。"),
@@ -1367,6 +1429,12 @@ mod tests {
                 "値段は¥500、いや¥600です。",
                 "気温は5度、いや-5度です。",
                 "3-4時、いや5時に。",
+                "気温は-5度、いや6度です。",
+                "人口は5万、いや6です。",
+                "長さは5km、いや6です。",
+                "気温はマイナス5度、いや6度です。",
+                "5、6人、いや7人です。",
+                "月曜か火曜、いや水曜に。",
                 "今日食べ物、いや飲み物を買う。",
                 "再来週、いや来週に。",
                 "はいやります、今日中に。",
@@ -1397,6 +1465,11 @@ mod tests {
                 // Whether the new number replaces all of the old one is not clear.
                 "It costs twenty five, no wait, thirty dollars.",
                 "It costs twenty-five, no wait, thirty.",
+                "The balance is -5, no wait, 6.",
+                "It costs 5k, no wait, 6.",
+                "Let's meet at 9am, no wait, 10.",
+                "The balance is minus five, no wait, six.",
+                "We are two or three, no wait, four.",
                 "It costs a hundred and five, no wait, two hundred dollars.",
                 "It costs a hundred, no wait, two hundred dollars.",
                 "It is three point five, no wait, six.",

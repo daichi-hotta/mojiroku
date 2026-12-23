@@ -81,7 +81,7 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - The app gets a new dependency, `tauri-plugin-global-shortcut`, and direct use of AppKit for the
   clipboard and Core Graphics for ⌘V.
 - The rules ran over 160,174 everyday sentences from two public collections, 73,004 Japanese and
-  87,170 English. They changed 6,350. Only 4 corrections were cut, and all 4 were right. Such sentences
+  87,170 English. They changed 6,347. Only 4 corrections were cut, and all 4 were right. Such sentences
   hold few corrections, so this shows above all that the rules leave a normal sentence alone.
 - Corrections between other words stay in the text as they were spoken, such as "the red car, no wait,
   the blue car". Lists of exceptions were tried first. Every new example needed another one, and each

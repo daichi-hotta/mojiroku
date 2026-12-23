@@ -45,7 +45,8 @@ class NeededTest(unittest.TestCase):
     def test_summary_and_speed(self):
         self.assertEqual(names("crates/mojiroku-llm/src/main.rs"), ["metal-summary"])
         self.assertEqual(names(packages=frozenset({"llama-cpp-sys-2"})), ["metal-summary"])
-        self.assertEqual(names("vendor/whisper-rs-sys/build.rs"), ["speed"])
+        self.assertEqual(names("vendor/whisper-rs-sys/build.rs"), ["speed", "dictation"])
+        self.assertEqual(names(packages=frozenset({"whisper-rs"})), ["speed", "dictation"])
         self.assertEqual(names("crates/mojiroku-core/src/stt/mod.rs"), ["speed", "dictation"])
 
     def test_dictation(self):

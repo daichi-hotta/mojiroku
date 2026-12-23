@@ -20,6 +20,15 @@ import os
 import subprocess
 import sys
 
+# Recordings and dictation both depend on these.
+TRANSCRIPTION = [
+    "crates/mojiroku-core/src/stt/*",
+    "crates/mojiroku-core/src/vad/*",
+    "crates/mojiroku-core/Cargo.toml",
+    "vendor/whisper-rs-sys/*",
+]
+WHISPER = {"whisper-rs", "whisper-rs-sys"}
+
 # (check, what a person does, paths whose change needs it, Cargo.lock packages whose version
 # change needs it). fnmatch's * also matches /. Keep the steps in step with section 3.
 CHECKS = [
@@ -60,13 +69,8 @@ CHECKS = [
         "speed",
         "Record a meeting of a few minutes and add its transcription time to the table in section 3."
         " The runner is a 3-core virtual machine, so its times say nothing about a real Mac.",
-        [
-            "crates/mojiroku-core/src/stt/*",
-            "crates/mojiroku-core/src/vad/*",
-            "crates/mojiroku-core/Cargo.toml",
-            "vendor/whisper-rs-sys/*",
-        ],
-        {"whisper-rs", "whisper-rs-sys"},
+        TRANSCRIPTION,
+        WHISPER,
     ),
     (
         "dictation",
@@ -78,11 +82,11 @@ CHECKS = [
             "src-tauri/src/dictation/*",
             "src-tauri/src/commands/settings.rs",
             "src-tauri/src/mic.rs",
-            "crates/mojiroku-core/src/stt/mod.rs",
             "crates/mojiroku-core/src/dictation.rs",
+            *TRANSCRIPTION,
             "frontend/src/features/settings/components/Dictation.tsx",
         ],
-        {"tauri-plugin-global-shortcut", "global-hotkey"},
+        {"tauri-plugin-global-shortcut", "global-hotkey", *WHISPER},
     ),
 ]
 
