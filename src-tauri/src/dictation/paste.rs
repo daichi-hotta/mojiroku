@@ -20,6 +20,8 @@ const KEY_V: u16 = 9;
 const READ_TIME: Duration = Duration::from_millis(500);
 /// Clipboard managers skip contents with this type (nspasteboard.org).
 const TRANSIENT: &str = "org.nspasteboard.TransientType";
+/// Password managers mark a password with this and clear it later if nobody else wrote since then.
+const CONCEALED: &str = "org.nspasteboard.ConcealedType";
 
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
@@ -76,7 +78,12 @@ pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool 
     on_main_thread(app, move || {
         // Leave it alone if something was copied in the meantime.
         if NSPasteboard::generalPasteboard().changeCount() == change {
-            write_clipboard(&old.unwrap_or_default());
+            let mut old = old.unwrap_or_default();
+            // Put back, a password would stay there for good.
+            if old.iter().flatten().any(|(kind, _)| kind == CONCEALED) {
+                old.clear();
+            }
+            write_clipboard(&old);
         }
     });
     true

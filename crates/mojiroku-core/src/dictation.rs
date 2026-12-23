@@ -82,10 +82,10 @@ const LONGEST_MISTAKE: usize = 12;
 /// The longest repeated phrase, in tokens.
 const LONGEST_REPEAT: usize = 12;
 const TITLES_JA: &[&str] = &["さん", "くん", "ちゃん", "さま"];
-/// What may follow the wrong word. Not だけ: 「3時だけじゃなくて4時も」.
+/// What may follow the wrong word. With は, が or も it is a statement of its own:
+/// 「水曜は違う、木曜なら空いてる」.
 const ENDINGS_JA: &[&str] = &[
-    "", "の", "を", "は", "が", "と", "に", "で", "へ", "も", "から", "まで", "より", "には",
-    "では", "です",
+    "", "の", "を", "と", "に", "で", "へ", "から", "まで", "より",
 ];
 /// Words that often have no particle after them: 「来週水曜」.
 const TIME_WORDS_JA: &[&str] = &[
@@ -196,44 +196,70 @@ pub fn checked_text(spoken: &str, cleaned: &str, lang: Lang) -> Option<String> {
     let mut text = String::new();
     // The end of the last word taken from `cleaned`, and whether a word was put back after it.
     let (mut cleaned_end, mut put_back) = (0, false);
+    // The last word of the spoken text that is in the result.
+    let mut last = None;
     for step in steps {
-        match step {
-            Step::Keep(i, j) => {
-                let spoken_gap = gap_before(spoken, &said, i);
-                let gap = &cleaned[cleaned_end..kept[j].start];
-                // 「-5度」 is not 「5度」.
-                let sign = |gap: &str| gap.chars().last().filter(|&c| "-—–.,'".contains(half(c)));
-                let new_sign =
-                    said[i].is_number() && sign(gap).is_some_and(|c| sign(spoken_gap) != Some(c));
-                text.push_str(if put_back || new_sign {
-                    spoken_gap
-                } else {
-                    gap
-                });
-                // The model may have started its sentence here.
-                text.push_str(if put_back {
-                    &spoken[said[i].start..said[i].end]
-                } else {
-                    &cleaned[kept[j].start..kept[j].end]
-                });
-                (cleaned_end, put_back) = (kept[j].end, false);
-            }
-            Step::PutBack(i) => {
-                if !text.is_empty() {
-                    text.push_str(gap_before(spoken, &said, i));
-                }
-                text.push_str(&spoken[said[i].start..said[i].end]);
-                put_back = true;
-            }
+        let (i, from_model) = match step {
+            // After a word that was put back, the model may have started a sentence here.
+            Step::Keep(i, j) if !put_back => (i, Some(&kept[j])),
+            Step::Keep(i, _) | Step::PutBack(i) => (i, None),
+        };
+        let (gap, word) = match from_model {
+            Some(word) => (
+                &cleaned[cleaned_end..word.start],
+                &cleaned[word.start..word.end],
+            ),
+            None => (
+                gap_before(spoken, &said, i),
+                &spoken[said[i].start..said[i].end],
+            ),
+        };
+        if from_model.is_some() || !text.is_empty() {
+            text.push_str(checked_gap(gap, spoken, &said, last, i));
+        }
+        text.push_str(word);
+        last = Some(i);
+        put_back = matches!(step, Step::PutBack(_));
+        if let Step::Keep(_, j) = step {
+            cleaned_end = kept[j].end;
         }
     }
     text.push_str(&cleaned[cleaned_end..]);
     Some(text)
 }
 
+/// What the model wrote before said[i], unless that changes a number. `last` is the word before it
+/// in the result.
+fn checked_gap<'a>(
+    gap: &'a str,
+    spoken: &'a str,
+    said: &[Token],
+    last: Option<usize>,
+    i: usize,
+) -> &'a str {
+    let spoken_gap = gap_before(spoken, said, i);
+    if !said[i].is_number() && !said[i].is_sign() {
+        return gap;
+    }
+    // 「千、二百円」 is not 「千二百円」.
+    if let Some(last) = last.filter(|&last| said[last].is_number()) {
+        return [gap_before(spoken, said, last + 1), spoken_gap, gap]
+            .into_iter()
+            .find(|gap| !gap.trim().is_empty())
+            .unwrap_or(if last + 1 == i { spoken_gap } else { " " });
+    }
+    // 「-5度」 and 「.5度」 are not 「5度」.
+    let has_dash = |gap: &str| gap.contains(|c| "-—–".contains(half(c)));
+    let point = |gap: &str| gap.ends_with(['.', ',']);
+    if (has_dash(gap) && !has_dash(spoken_gap)) || (point(gap) && !point(spoken_gap)) {
+        return spoken_gap;
+    }
+    gap
+}
+
 /// A Japanese character, a word in another script, or a number.
 struct Token {
-    /// Without case, width and apostrophes.
+    /// Without case and width.
     text: String,
     /// Where it is in the source, in bytes.
     start: usize,
@@ -242,6 +268,8 @@ struct Token {
     pause: bool,
     /// A sentence ended before it.
     new_sentence: bool,
+    /// Only a hyphen stands before it: "so-so".
+    joined: bool,
     capital: bool,
 }
 
@@ -299,16 +327,20 @@ fn tokens(source: &str) -> Vec<Token> {
             }
             i += 1;
         }
+        let joined = out
+            .last()
+            .is_some_and(|before| &source[before.end..start] == "-");
         out.push(Token {
             text: chars[first..i]
                 .iter()
-                .filter(|(_, c)| !"'\u{2019}".contains(*c))
-                .flat_map(|(_, c)| c.to_lowercase())
+                .map(|&(_, c)| if c == '\u{2019}' { '\'' } else { c })
+                .flat_map(char::to_lowercase)
                 .collect(),
             start,
             end: chars.get(i).map_or(source.len(), |next| next.0),
             pause,
             new_sentence,
+            joined,
             capital: c.is_uppercase(),
         });
         (pause, new_sentence) = (false, false);
@@ -380,6 +412,9 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
             if said[i].pause && (i == 0 || !said[i - 1].is_number()) {
                 out.extend(ends(said, i, paused_fillers, lang).filter(|&end| pause_at(end)));
             }
+            // "uh-huh" is a yes, and "so-so" is one word.
+            let joined = |i: usize| said.get(i).is_some_and(|token| token.joined);
+            out.retain(|&end| !joined(i) && !joined(end));
             out
         })
         .collect();
@@ -414,8 +449,19 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
             }
             // 「ひとつひとつ」 is one word.
             let clear = lang == Lang::En || said[i + len].pause;
+            // 「京、京」 in 「東京、京都」 is no repeat.
+            if !starts_word(said, i) || !ends_word(said, i + len) {
+                continue;
+            }
             for next in after_fillers(i + len) {
-                if same_words(said, i, next, len) && (clear || next > i + len) {
+                if same_words(said, i, next, len)
+                    && ends_word(said, next + len)
+                    && (clear || next > i + len)
+                    && !said[next].joined
+                    && !said[i + 1..=next].iter().any(|token| token.new_sentence)
+                    // "Will will send it"
+                    && (0..len).all(|k| said[i + k].capital == said[next + k].capital)
+                {
                     cuts[i].push(cut(next, false));
                 }
             }
@@ -433,7 +479,7 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
                     for start in
                         mistake_starts(said, mistake_end, end, everyday, lang, &after_fillers)
                     {
-                        if !said[start + 1..=i].iter().any(|token| token.new_sentence) {
+                        if !said[start + 1..=end].iter().any(|token| token.new_sentence) {
                             cuts[start].push(cut(end, true));
                         }
                     }
@@ -530,7 +576,7 @@ fn is_name(said: &[Token], i: usize) -> bool {
     i > 0
         && token.capital
         && !token.new_sentence
-        && !matches!(token.text.as_str(), "i" | "im" | "ill" | "ive" | "id")
+        && !matches!(token.text.as_str(), "i" | "i'm" | "i'll" | "i've" | "i'd")
 }
 
 /// Whether the word at `b` can correct the word `a`: two numbers with one unit, two days, two names,
@@ -575,7 +621,9 @@ fn same_kind_ja(a: &[Token], b: &[Token], everyday: bool) -> bool {
     let (Some(a_last), Some(b_last)) = (a.last(), b.last()) else {
         return false;
     };
-    if !ENDINGS_JA.contains(&a_rest.as_str()) {
+    let b_rest = b_title.as_ref().unwrap_or(&b_ending);
+    // 「火曜、やっぱり水曜も」 adds a day.
+    if !ENDINGS_JA.contains(&a_rest.as_str()) || b_rest.starts_with('も') {
         return false;
     }
     // More characters than the new word has may be two words: 「鈴木部長、いや課長」.
@@ -658,6 +706,12 @@ fn starts_word(said: &[Token], i: usize) -> bool {
         || (token.is_number() && is_date_unit(before))
         || ends(said, i, &["午前", "午後"], Lang::Ja).next().is_some()
         || (!token.starts_with(|c| "中末頃".contains(c)) && after_time_word(said, i))
+}
+
+/// Whether a word can end before this token.
+fn ends_word(said: &[Token], i: usize) -> bool {
+    said.get(i)
+        .is_none_or(|token| token.is_hiragana() || starts_word(said, i))
 }
 
 enum Step {
@@ -1008,6 +1062,13 @@ mod tests {
             ),
             ("東京本社、いや支社に送って", "支社に送って。"),
             ("田中さん、いや、それは無理です", "それは無理です。"),
+            ("東京、京都に行く", "東京都に行く。"),
+            ("田中、中村さんに送って", "田中村さんに送って。"),
+            ("東、東京に行く", "東京に行く。"),
+            ("明日は休み。休みの日に行く", "明日は休みの日に行く。"),
+            ("明日じゃない？明後日は休み", "明後日は休み。"),
+            ("火曜、やっぱり水曜も空いてる", "水曜も空いてる。"),
+            ("水曜は違う、木曜なら空いてる", "木曜なら空いてる。"),
             ("3時会議室、いや4時に", "4時に。"),
             ("3時だけじゃなくて4時も空いてる", "4時も空いてる。"),
             ("今日食べ物、いや飲み物を買う", "飲み物を買う。"),
@@ -1037,6 +1098,10 @@ mod tests {
                 "Take the blue car.",
             ),
             ("it's not not working", "It's not working."),
+            ("We can stop. Stop by any time", "We can stop by any time."),
+            ("it was so-so", "It was so."),
+            ("uh-huh, that works", "Huh, that works."),
+            ("Will will send it", "Will send it."),
             ("we flew to Bora Bora", "We flew to Bora."),
             ("I met John on Friday no wait I have to go", "I have to go."),
             ("hi John sorry I'm late today", "Hi I'm late today."),
@@ -1084,6 +1149,10 @@ mod tests {
         }
         typed(en("do not ship it", "Do ship it."), "Do not ship it.");
         typed(en("it actually works", "It works."), "It actually works.");
+        typed(
+            en("We'll, uh, see you tomorrow", "See you tomorrow."),
+            "We'll, see you tomorrow.",
+        );
     }
 
     #[test]
@@ -1144,6 +1213,17 @@ mod tests {
 
     #[test]
     fn a_sign_before_a_number_is_not_added() {
+        typed(
+            en("it was 5 degrees", "It was - 5 degrees."),
+            "It was 5 degrees.",
+        );
+        typed(en("it costs $5", "It costs -$5."), "It costs $5.");
+        typed(ja("千、二百円です", "千二百円です。"), "千、二百円です。");
+        typed(ja("五、えーと、六です", "五六です。"), "五、六です。");
+        typed(
+            ja("大丈夫です3時に行きます", "大丈夫です。3時に行きます。"),
+            "大丈夫です。3時に行きます。",
+        );
         typed(ja("気温は5度です", "気温は-5度です。"), "気温は5度です。");
         typed(ja("気温は-5度です", "気温は-5度です。"), "気温は-5度です。");
         typed(ja("3、5回です", "3-5回です。"), "3、5回です。");
@@ -1186,7 +1266,8 @@ mod tests {
             ja("ｖ０．１を出します", "V0.1を出します。"),
             "V0.1を出します。",
         );
-        typed(en("its fine", "It's fine."), "It's fine.");
+        typed(en("it’s fine", "It's fine."), "It's fine.");
+        assert_eq!(en("we were late", "We we're late."), None);
     }
 
     /// Five minutes of speech must not keep the user waiting.

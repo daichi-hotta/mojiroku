@@ -40,12 +40,13 @@ or day in a chat message may already be sent.
 - `checked_text` in `mojiroku-core` puts every other missing word back where it was said. A text with
   a word that was not said is thrown away, and the transcript is pasted as Whisper wrote it.
 - The transcript is also pasted when no summary model is on the disk, or when the cleanup takes more
-  than 10 seconds. Dictation does not download a model.
+  than 10 seconds plus 50 ms for each character. Dictation does not download a model.
 - **What the model made of its instructions is kept in the cache folder** (about 70 MB for each
   language with the 4B model). Reading them again would cost about 3 seconds for every dictation on
   an M3 with 16 GB. The file has nothing of a dictated text.
 - **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
-  in the meantime, the text stays on the clipboard and a notification says so.
+  in the meantime, the text stays on the clipboard and a notification says so. A password from a
+  password manager is not put back, because the manager could no longer clear it.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
   recording, a transcription or a summary it says why it cannot start.
 - A Mac with 32 GB or more loads the summary model beside Whisper while the user speaks. A smaller

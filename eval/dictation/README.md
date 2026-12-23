@@ -12,8 +12,8 @@ python3 eval/dictation/run.py /path/to/Qwen3.5-9B-Q4_K_M.gguf
 
 Run it with both models after a change to `polish_ja.txt`, `polish_en.txt` or `checked_text`,
 because an instruction that helps one model can hurt the other. A line with `LOST` means that a name,
-a number or a day is missing, or that a wrong one reads as meant, and the run fails. Every text in `cases.json` is invented. Do
-not add a real dictation.
+a number or a day is missing, or that a wrong one reads as meant, and the run fails. Every text in
+`cases.json` is invented. Do not add a real dictation.
 
 ## Results on 2026-12-23
 

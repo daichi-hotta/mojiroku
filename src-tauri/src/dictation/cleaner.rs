@@ -12,6 +12,8 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 /// Loading a model that is not in the file cache can take longer. The transcript is then pasted
 /// as it is, because the user is waiting for the text.
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// The model needs more time to write a longer text.
+const TIMEOUT_PER_CHAR: Duration = Duration::from_millis(50);
 /// A killed process is gone in a moment. This only bounds the wait if its end is never reported.
 const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -68,8 +70,9 @@ impl Cleaner {
         let line = format!("{}\n", serde_json::to_string(text).ok()?);
         // This fails if the process has ended. The closed `answers` say so too.
         let _ = self.child.as_mut()?.write(line.as_bytes());
+        let limit = TIMEOUT + TIMEOUT_PER_CHAR * text.chars().count() as u32;
         let next = tauri::async_runtime::block_on(async {
-            tokio::time::timeout(TIMEOUT, self.answers.recv()).await
+            tokio::time::timeout(limit, self.answers.recv()).await
         });
         match next {
             Ok(Some(line)) => answer(&line),
