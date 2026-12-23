@@ -168,17 +168,22 @@ fn is_key(keys: &[&str], key: &str) -> bool {
     keys.contains(&key.to_lowercase().as_str())
 }
 
+/// The words of an item or a field in lower case, without `**`, a final period and spaces.
+fn bare_words(text: &str) -> String {
+    text.trim_matches(|c: char| matches!(c, '*' | '.' | '。') || c.is_whitespace())
+        .to_lowercase()
+}
+
 /// Whether an item only says that there is nothing to list, also as `**None**` or `No to-dos.`.
 fn is_nothing(item: &str) -> bool {
-    let words = item.trim_matches(|c: char| matches!(c, '*' | '.' | '。') || c.is_whitespace());
-    NOTHING.contains(&words.to_lowercase().as_str())
+    NOTHING.contains(&bare_words(item).as_str())
 }
 
 /// The value of an owner or due field, or None when it only says that nobody named one.
 fn known_value(value: &str) -> Option<&str> {
     let value = value.trim();
-    let lower = value.to_lowercase();
-    let unknown = value.is_empty() || is_nothing(value) || UNKNOWN.contains(&lower.as_str());
+    let unknown =
+        value.is_empty() || is_nothing(value) || UNKNOWN.contains(&bare_words(value).as_str());
     (!unknown).then_some(value)
 }
 
@@ -315,7 +320,7 @@ mod tests {
 
     #[test]
     fn an_owner_or_a_due_date_that_nobody_named_stays_empty() {
-        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- Print (owner: not mentioned)\n- 送る（担当: ○○、期限: ○月○日）";
+        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- Print (owner: Not mentioned., due: **TBD**)\n- 送る（担当: ○○、期限: ○月○日）";
         assert_eq!(
             parse_action_items(minutes),
             vec![
@@ -403,6 +408,7 @@ mod tests {
         assert!(parse_action_items("**To-dos**\n- None").is_empty());
         for nothing in [
             "No to-dos",
+            "- No to-dos",
             "- No to-dos.",
             "- **None**",
             "- やることなし。",
@@ -430,6 +436,7 @@ mod tests {
         assert!(parse_decisions("**Decisions**\n- None").is_empty());
         for nothing in [
             "No decisions",
+            "- No decisions",
             "- No decisions.",
             "- No decisions were made.",
         ] {
