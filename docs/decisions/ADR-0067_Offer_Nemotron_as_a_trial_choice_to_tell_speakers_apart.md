@@ -14,21 +14,22 @@ many people there are. In meetings with one distant microphone this gives one pe
 
 Nemotron 3 Diarization (NVIDIA, OpenMDW-1.1, 109 MB as Q8_0) follows each speaker through the
 recording instead. It also reports two people who speak at the same time. We ran both through the app's
-code on 10 minutes each of three English meetings of the AMI corpus (EN2002b, TS3003a and ES2004c,
-four people each, one distant microphone). The lines are those of Whisper turbo.
+code on three whole English meetings of the AMI corpus, recorded with one distant microphone (IS1009a,
+TS3003a and EN2002b, with 14, 25 and 30 minutes and four people each). Each utterance of the
+reference that lasts a second or more counts as one line.
 
-| Three meetings, 403 lines | Today | Nemotron |
+| Three whole meetings, 525 lines | Today | Nemotron |
 |---|---:|---:|
-| Lines with the right person | 280 (69%) | 360 (89%) |
-| Lines with the wrong person | 123 | 43 |
-| Lines without a person | 0 | 0 |
-| Speakers found, 4 are right | 6, 5, 6 | 4, 3, 4 |
+| Lines with the right person | 271 (52%) | 418 (80%) |
+| Lines with the wrong person | 247 | 106 |
+| Lines without a person | 7 | 1 |
+| Speakers found, 4 are right | 11, 4, 8 | 4, 4, 4 |
 
-The same audio cut into halves of 5 minutes gave no difference: both ways had 357 of 401 lines right.
-So the gain appears in longer recordings, where the clustering has more chances to go wrong.
+The gain depends on the length. On six pieces of 5 minutes from such meetings both ways had 357 of 401
+lines right. In a longer recording the clustering has more chances to go wrong.
 
 `eval/diarization/score_lines.py` counts the lines. Nobody has measured Nemotron with mojiroku on a
-Japanese meeting. Its model card names English only.
+Japanese meeting with a reference. Its model card names English only.
 
 ## Decision
 
@@ -41,9 +42,9 @@ Japanese meeting. Its model card names English only.
 - **TitaNet still makes the voiceprints,** because Nemotron makes none and the names of the speaker
   library depend on them. Each speaker gets one, from up to a minute of their longest speech without
   anybody else.
-- **The limits for automatic names (ADR-0058) stay.** On the halves of the same three meetings all 8
-  people reached a similarity of 0.80 or more with their own voiceprint from the other half. Two
-  different people reached 0.65 at most. The limit is 0.75.
+- **The limits for automatic names (ADR-0058) stay.** Between two pieces of 5 minutes from the same
+  meeting, all 8 people who spoke enough in both reached a similarity of 0.80 or more with
+  themselves. Two different people reached 0.65 at most. The limit is 0.75.
 - The choice is stored with a job when it is queued, like the transcription model.
 - When the program fails, the job fails with a message. It does not change to the other way by itself,
   because the user would then judge the wrong model.

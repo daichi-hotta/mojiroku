@@ -181,8 +181,9 @@ python3 eval/diarization/check_brief_speakers.py \
 ## Lines with the right speaker (ADR-0067)
 
 `diarize_cli` runs Nemotron when it gets the path of the `mojiroku-stt` program. `score_lines.py`
-then counts the transcript lines that get the right person. ADR-0067 used minutes 5 to 15 of three
-AMI meetings (single distant microphone, CC BY 4.0) and the lines of Whisper turbo.
+then counts the transcript lines that get the right person. ADR-0067 used the AMI meetings IS1009a,
+TS3003a and EN2002b (single distant microphone, CC BY 4.0). Its lines are the reference utterances of a
+second or more, so the numbers do not depend on a transcription model.
 
 ```sh
 cargo build --release -p mojiroku-core --example diarize_cli && cargo build --release -p mojiroku-stt
