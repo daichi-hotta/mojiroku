@@ -83,7 +83,8 @@ fn affix_len(s: &[char]) -> Option<usize> {
     };
     if let Some(close) = close {
         let n = affix_len(&s[1..])?;
-        return (s.get(n + 1) == Some(&close)).then_some(n + 2);
+        let n = (s.get(n + 1) == Some(&close)).then_some(n + 2)?;
+        return Some(n + weekday_len(&s[n..]));
     }
     let digits = |at: usize| s.iter().skip(at).take_while(|c| c.is_ascii_digit()).count();
     // `sep` at `at`, then digits: the end of those digits.
@@ -134,17 +135,19 @@ pub fn series_key(title: &str) -> Option<String> {
             _ => c,
         })
         .collect();
-    let mut key = folded
+    let whole = folded
         .to_lowercase()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
+    let mut key = whole.clone();
     let separator = |c: char| c.is_whitespace() || SEPARATORS.contains(&c);
     loop {
         let s: Vec<char> = key.trim().chars().collect();
         // A date at the end starts after a non-digit, so `120261203` keeps its `1`.
         let at_end = |i: usize| {
-            (i == 0 || !s[i - 1].is_ascii_digit()) && affix_len(&s[i..]) == Some(s.len() - i)
+            (i == 0 || !s[i].is_ascii_digit() || !s[i - 1].is_ascii_digit())
+                && affix_len(&s[i..]) == Some(s.len() - i)
         };
         let rest: String = if let Some(n) = affix_len(&s) {
             let rest: String = s[n..].iter().collect();
@@ -160,7 +163,9 @@ pub fn series_key(title: &str) -> Option<String> {
     let key = key.trim();
     let default = DEFAULT_TITLES.iter().any(|t| t.to_lowercase() == key);
     let recorder = RECORDER_NAMES.contains(&key);
-    (!key.is_empty() && !default && !recorder).then(|| key.to_string())
+    // A file counter left after a date (`20261203_001`) is no series either.
+    let counter = key != whole && key.chars().all(|c| c.is_ascii_digit() || separator(c));
+    (!key.is_empty() && !default && !recorder && !counter).then(|| key.to_string())
 }
 
 impl SqliteStore {
@@ -282,6 +287,8 @@ mod tests {
             "定例／2026/12/3",
             "20261203_定例",
             "定例 20261203",
+            "定例（12/3）（水）",
+            "(12/3)(水) 定例",
         ] {
             assert_eq!(series_key(t).as_deref(), Some("定例"), "{t}");
         }
@@ -295,6 +302,11 @@ mod tests {
             ("定例 120261203", "定例 120261203"),
             ("定例 12345", "定例 12345"),
             ("定例 12/3(祝)", "定例 12/3(祝)"),
+            ("1on1#3", "1on1"),
+            ("Q4第1回", "q4"),
+            ("MTG2【第3回】", "mtg2"),
+            ("1on1(12/3)", "1on1"),
+            ("12345", "12345"),
         ];
         for (t, key) in kept {
             assert_eq!(series_key(t).as_deref(), Some(key), "{t}");
@@ -313,6 +325,8 @@ mod tests {
             "ボイスメモ_20261203",
             "音声 #3",
             "メモ 第1回",
+            "20261203_001",
+            "20261204_001",
         ] {
             assert_eq!(series_key(t), None, "{t}");
         }
