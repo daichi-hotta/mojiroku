@@ -46,7 +46,7 @@ API key in v1. Defer cloud sync, team sharing, live captions and a web version.
 | FR-7 | Speakers | Use sherpa-onnx to label each segment and let users rename speakers | 2 |
 | FR-8 | Microphone | Record in person | 3 |
 | FR-9 | Live input | Capture system audio from Zoom, Meet and similar apps | 4 |
-| FR-10 | Dictation | Hold a shortcut, speak and paste the cleaned text into any app ([ADR-0065](../decisions/ADR-0065_Dictate_into_other_apps_with_the_models_of_the_minutes.md)) | Later |
+| FR-10 | Dictation | Hold a shortcut, speak and paste the cleaned text into any app ([ADR-0065](../decisions/ADR-0065_Dictate_into_other_apps_without_a_language_model.md)) | Later |
 
 ## 5. Quality and cost targets
 

@@ -90,11 +90,10 @@ See the [documentation index](./docs/README.md) when unsure.
   never reassigned (`merge::reassign_meeting_speakers`).
   Lines whose speaker the user corrected stay on that person (ADR-0060). Code that rewrites
   `segments` must decide what happens to `speaker_corrections`.
-- Dictation into other apps (`src-tauri/src/dictation/`, ADR-0065) is off by default and saves
-  nothing: never write its audio or text to the database, a file or the log. It uses
-  `mojiroku-llm --polish`, and `checked_text` in the core puts back every spoken word that the model
-  may not leave out. After a change to `polish_ja.txt`, `polish_en.txt` or that check, run
-  `eval/dictation/run.py` with both the 4B and the 9B model.
+- Dictation into other apps (`src-tauri/src/dictation/`, ADR-0065) is off by default and
+  saves nothing: never write its audio or text to the database, a file or the log. It uses no language
+  model. `tidy_text` in the core takes out fillers and settled corrections by rule. A sentence that can
+  also mean something else must stay as it was spoken, so widen a rule only with a case for both sides.
 - Live translation is an opt-in meeting feature (ADR-0037, updated by ADR-0038), using the separate
   `mojiroku-llm --translate` path with Qwen3.5-9B and `--no-think`. It requires at least 16 GiB
   of detected RAM and its own 5.68 GB cache file; downloading it must not change summary

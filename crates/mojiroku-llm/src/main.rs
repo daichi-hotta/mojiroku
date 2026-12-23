@@ -26,7 +26,6 @@
 use std::num::NonZeroU32;
 
 mod japanese;
-mod polish;
 mod translate;
 
 use llama_cpp_2::context::params::LlamaContextParams;
@@ -173,13 +172,6 @@ fn main() {
     if args.first().is_some_and(|arg| arg == "--translate-lines") {
         if let Err(error) = translate::run_lines(&args[1..]) {
             eprintln!("translation failed: {error}");
-            std::process::exit(1);
-        }
-        return;
-    }
-    if args.first().is_some_and(|arg| arg == "--polish") {
-        if let Err(error) = polish::run(&args[1..]) {
-            eprintln!("polish failed: {error}");
             std::process::exit(1);
         }
         return;

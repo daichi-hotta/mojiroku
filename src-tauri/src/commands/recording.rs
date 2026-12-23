@@ -344,7 +344,6 @@ pub(crate) fn start_meeting_recording(
     let cfg = load_settings(&app).unwrap_or_default();
     crate::meeting_language::begin(&language, cfg.effective_transcribe_language());
     if let Ok(models_dir) = resolve_models_dir(&app) {
-        crate::dictation::stop_preparing(&app);
         live_stt::start(
             &live,
             app.clone(),

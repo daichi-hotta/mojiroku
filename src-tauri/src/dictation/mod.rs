@@ -1,19 +1,16 @@
 //! Dictation into other apps (ADR-0065): hold the shortcut, speak, release, and the text is
 //! pasted at the cursor of the app in front.
 //!
-//! Neither the audio nor the text is saved or logged. The local summary model takes out fillers
-//! when it is on disk; without it, or when its text does not say the same, the transcript is
-//! pasted as it is.
+//! Neither the audio nor the text is saved or logged. No language model reads the text: Whisper
+//! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
 
-mod cleaner;
 mod paste;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mojiroku_core::dictation::{checked_text, spoken_text};
+use mojiroku_core::dictation::{spoken_text, tidy_text};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{
     live_transcription_models_ready, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL,
@@ -23,15 +20,10 @@ use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
-use tokio::sync::{oneshot, SemaphorePermit};
 
-use crate::commands::{
-    load_settings, resolve_models_dir, transcription::cached_summary_model_path,
-    try_acquire_live_job,
-};
+use crate::commands::{load_settings, resolve_models_dir, try_acquire_live_job};
 use crate::mic;
 use crate::settings::Settings;
-use cleaner::Cleaner;
 
 const WHISPER_RATE: u32 = 16_000;
 /// A longer recording ends by itself and is pasted, also if the release never arrives.
@@ -40,9 +32,6 @@ const MAX_SPEECH: Duration = Duration::from_secs(5 * 60);
 const MIN_SPEECH: Duration = Duration::from_millis(300);
 /// People let go of the key while the last syllable is still sounding.
 const TAIL: Duration = Duration::from_millis(150);
-/// With this much memory the summary model loads beside Whisper while the user speaks. Smaller
-/// Macs load it after Whisper is gone (ADR-0021).
-const LOAD_TOGETHER_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 
 #[derive(Default)]
 pub(crate) struct DictationState {
@@ -51,38 +40,6 @@ pub(crate) struct DictationState {
     stop: Mutex<Option<mpsc::Sender<Instant>>>,
     /// Set from the key press until the text is pasted: one dictation at a time.
     busy: AtomicBool,
-    preparation: Mutex<Option<Preparation>>,
-}
-
-/// The model reads its instructions for the next dictation. Nobody waits for this, so other work can
-/// end it.
-struct Preparation {
-    /// Dropping it ends the preparation.
-    stop: oneshot::Sender<()>,
-    thread: JoinHandle<()>,
-}
-
-/// Lets the model finish its preparation while the user goes on. Holds the permit for heavy work
-/// until the model has ended.
-fn prepare(app: &AppHandle, mut cleaner: Cleaner, permit: SemaphorePermit<'static>) {
-    let (stop, stopped) = oneshot::channel();
-    let thread = std::thread::spawn(move || {
-        cleaner.wait_until_ready(stopped);
-        drop(cleaner);
-        drop(permit);
-    });
-    let state = app.state::<DictationState>();
-    *state.preparation.lock().unwrap() = Some(Preparation { stop, thread });
-}
-
-/// Ends the preparation, so that the permit is free for work that the user waits for.
-pub(crate) fn stop_preparing(app: &AppHandle) {
-    let state = app.state::<DictationState>();
-    let preparation = state.preparation.lock().unwrap().take();
-    if let Some(Preparation { stop, thread }) = preparation {
-        drop(stop);
-        let _ = thread.join();
-    }
 }
 
 /// Why no text was typed, or not where the user expected it.
@@ -154,8 +111,6 @@ pub(crate) struct DictationStatus {
     /// The user has not forbidden the microphone.
     microphone: bool,
     speech_model: bool,
-    /// Without it the text is pasted as it was transcribed.
-    cleanup_model: bool,
 }
 
 #[tauri::command]
@@ -167,7 +122,6 @@ pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String
         access_by_hand: paste::allowed_by_hand(),
         microphone: mic::access() != mic::Access::Denied,
         speech_model: live_transcription_models_ready(&models_dir),
-        cleanup_model: cached_summary_model_path(&app, &models_dir)?.is_some(),
     })
 }
 
@@ -216,47 +170,11 @@ pub(crate) fn change_shortcut(
     }
     register(app, new).inspect_err(|_| {
         let _ = register(app, old);
-    })
-}
-
-/// Lets the model read its instructions before the first dictation, if a change of the settings
-/// calls for it. The model keeps what it made of them. Reading them can take longer than the user
-/// waits for a text.
-pub(crate) fn settings_saved(app: &AppHandle, old: Option<&Settings>, new: &Settings) {
-    let cleans_with = |settings: &Settings| {
-        settings.dictation_enabled.then(|| {
-            (
-                settings.effective_transcribe_language().to_owned(),
-                settings.requested_local_summary_model().map(str::to_owned),
-            )
-        })
-    };
-    if !new.dictation_enabled || old.and_then(cleans_with) == cleans_with(new) {
-        return;
-    }
-    if mic::access() == mic::Access::NotAskedYet {
+    })?;
+    if new.dictation_enabled && mic::access() == mic::Access::NotAskedYet {
         mic::ask_for_access();
     }
-    let lang = Lang::from_code(new.effective_transcribe_language());
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let model = resolve_models_dir(&app)
-            .and_then(|models_dir| cached_summary_model_path(&app, &models_dir));
-        let Ok(Some(model)) = model else {
-            return;
-        };
-        if recording(&app) {
-            return;
-        }
-        stop_preparing(&app);
-        // If other work holds the permit, the first dictation does this.
-        let Some(permit) = try_acquire_live_job() else {
-            return;
-        };
-        if let Some(cleaner) = Cleaner::start(&app, &model, lang) {
-            prepare(&app, cleaner, permit);
-        }
-    });
+    Ok(())
 }
 
 fn registered(app: &AppHandle, settings: &Settings) -> bool {
@@ -334,9 +252,8 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
             return Ok(());
         }
     }
-    stop_preparing(app);
-    // Held until the summary model has ended: declared first, dropped last.
-    let permit = try_acquire_live_job().ok_or(Problem::Working)?;
+    // Held until Whisper has left the memory: declared first, dropped last.
+    let _permit = try_acquire_live_job().ok_or(Problem::Working)?;
     let lang = Lang::from_code(settings.effective_transcribe_language());
 
     let microphone = mic::MemoryRecording::start().map_err(|e| {
@@ -347,14 +264,9 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     let first_target = paste::app_in_front(app);
     show_in_menu_bar(app, Some("●"));
 
-    // Load the models while the user speaks.
-    let model = cached_summary_model_path(app, &models_dir).ok().flatten();
-    let start_cleaner = || Cleaner::start(app, model.as_deref()?, lang);
-    let together = mojiroku_core::hardware::total_memory_bytes()
-        .is_some_and(|bytes| bytes >= LOAD_TOGETHER_BYTES);
-    let early_cleaner = together.then(start_cleaner).flatten();
     let recorded = std::thread::scope(|scope| {
-        // On its own thread, so that the microphone closes at the release and not after the load.
+        // Load the model while the user speaks. On its own thread, so that the microphone closes at
+        // the release and not after the load.
         let whisper = scope.spawn(|| {
             WhisperStt::load(
                 models_dir.join(DEFAULT_WHISPER_MODEL),
@@ -383,12 +295,12 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     let Some((whisper, pcm, target)) = recorded else {
         return Ok(());
     };
-
     let whisper = whisper
         .map_err(|_| Problem::Transcription)?
         .map_err(|_| Problem::Transcription)?
         .with_required_vad()
-        .with_terms(&settings.dictionary);
+        .with_terms(&settings.dictionary)
+        .for_dictation();
     let transcript = whisper
         .transcribe(&pcm, Some(lang.code()))
         .map_err(|_| Problem::Transcription)?;
@@ -397,19 +309,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     if spoken.is_empty() {
         return Ok(());
     }
-    // Ended after the paste, because that waits for the end of its process.
-    let mut cleaner = early_cleaner.or_else(start_cleaner);
-    let text = cleaner
-        .as_mut()
-        .and_then(|cleaner| cleaner.clean(&spoken))
-        .and_then(|cleaned| checked_text(&spoken, &cleaned, lang))
-        .unwrap_or(spoken);
-    let pasted = paste::paste(app, text, target);
-    if let Some(cleaner) = cleaner {
-        // If the model was too late for this text, it is ready in time for the next one.
-        prepare(app, cleaner, permit);
-    }
-    if pasted {
+    if paste::paste(app, tidy_text(&spoken, lang), target) {
         Ok(())
     } else {
         Err(Problem::Copied)

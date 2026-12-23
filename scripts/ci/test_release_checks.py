@@ -51,7 +51,6 @@ class NeededTest(unittest.TestCase):
     def test_dictation(self):
         self.assertEqual(names("src-tauri/src/dictation/paste.rs"), ["dictation"])
         self.assertEqual(names("frontend/src/features/settings/components/Dictation.tsx"), ["dictation"])
-        self.assertEqual(names("crates/mojiroku-llm/src/polish_ja.txt"), ["metal-summary", "dictation"])
         self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
 
 

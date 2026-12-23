@@ -398,8 +398,6 @@ export interface DictationStatus {
   /** The user has not forbidden the microphone. */
   microphone: boolean;
   speech_model: boolean;
-  /** Without it the text is pasted as it was transcribed. */
-  cleanup_model: boolean;
 }
 export const dictationStatus = () => invoke<DictationStatus>("dictation_status");
 

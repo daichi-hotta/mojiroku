@@ -678,8 +678,8 @@ export function createHandlers(): Record<string, Handler> {
       if (db.meetingLanguage && stt !== before && (stt === "ja" || stt === "en")) db.meetingLanguage = stt;
       return null;
     },
-    // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` and `nocleanup` instead of 1 also
-    // take a model away. With `keystaken=1` the default keys could not be registered at the start.
+    // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` instead of 1 also takes the
+    // model away. With `keystaken=1` the default keys could not be registered at the start.
     // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
     // the user has forbidden the microphone.
     dictation_status: () => {
@@ -690,7 +690,6 @@ export function createHandlers(): Record<string, Handler> {
         access_by_hand: urlFlag("macos273"),
         microphone: !urlFlag("nomic"),
         speech_model: models !== "nospeech",
-        cleanup_model: models !== "nocleanup",
       };
     },
     request_dictation_access: () => {

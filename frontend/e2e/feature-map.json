@@ -300,12 +300,6 @@
       "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
     },
     {
-      "id": "settings-dictation-nocleanup",
-      "view": "settings",
-      "url": "/?dictation=nocleanup",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
-    },
-    {
       "id": "settings-dictation-taken",
       "view": "settings",
       "url": "/?dictation=1&keystaken=1",
@@ -3331,14 +3325,6 @@
       "steps": [],
       "commands": ["dictation_status"],
       "expect": ["text=The transcription model is missing. Get it under AI models."]
-    },
-    {
-      "id": "settings.dictation-no-cleanup-model",
-      "screen": "settings-dictation-nocleanup",
-      "action": "Dictation says that filler words stay without the model for minutes",
-      "steps": [],
-      "commands": ["dictation_status"],
-      "expect": ["text=/filler words such as “um” stay in the text/"]
     },
     {
       "id": "settings.auto-record-prompt",

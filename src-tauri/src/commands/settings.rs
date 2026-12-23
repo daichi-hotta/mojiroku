@@ -28,7 +28,6 @@ pub(crate) fn set_settings(
     let data_dir = resolve_app_data_dir(&app)?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     settings::save(&data_dir, &settings)?;
-    crate::dictation::settings_saved(&app, old.as_ref().ok(), &settings);
     let after = settings.effective_transcribe_language();
     if before.is_ok_and(|before| before != after) {
         // No meeting running is fine: the next one starts in the new language.

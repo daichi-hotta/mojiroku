@@ -1,8 +1,8 @@
 //! Text for dictation into other apps (ADR-0065).
 //!
-//! The local model may only take out fillers, repeated words and the first half of a correction,
-//! and add punctuation. `checked_text` puts back every other word that is missing instead of
-//! trusting the model: a wrong text would go straight into someone's message.
+//! Whisper writes the punctuation. `tidy_text` takes out fillers, stutters and settled corrections
+//! by rule, because the user waits for the text. It goes straight into someone's message, so
+//! whatever can also be meant stays as it was spoken.
 
 use std::ops::Range;
 
@@ -47,6 +47,10 @@ const PAUSED_FILLERS_JA: &[&str] = &[
     "なんか",
 ];
 const PAUSED_FILLERS_EN: &[&str] = &["er", "mm", "so", "well", "like", "you know"];
+/// The words above that go. The others only do not count between a mistake and its correction, because
+/// they can mean something: 「あ、そうだ」, 「こう、手を上げて」.
+const EMPTY_WORDS_JA: &[&str] = &["あの", "ま", "まあ", "まー", "なんか"];
+const EMPTY_WORDS_EN: &[&str] = &["er", "mm", "like", "you know"];
 /// Words between a mistake and its correction.
 const CORRECTIONS_JA: &[&str] = &[
     "いや",
@@ -185,95 +189,89 @@ pub fn spoken_text(transcript: &Transcript, lang: Lang) -> String {
     text
 }
 
-/// The cleaned text with every word that was said, or `None` if it has a word that was not said
-/// or another order. Only these may be missing from it:
+/// The spoken text without what the user did not mean to write:
 /// - fillers;
-/// - the first copy of a repeated word or phrase without a number;
+/// - the first copy of a word that was started twice: 「そ、それは」, "the the";
 /// - in "A, no wait, B", the A together with the "no wait", if both are the same kind of word, such
-///   as two days. Never the B, and never the "no wait" alone, because "A, B" reads as a list.
-///
-/// Any other missing word is put back where it was said. A text that lacks more words than it has
-/// is refused too.
-pub fn checked_text(spoken: &str, cleaned: &str, lang: Lang) -> Option<String> {
-    let cleaned = match_spacing(spoken, cleaned.trim());
+///   as two days.
+pub fn tidy_text(spoken: &str, lang: Lang) -> String {
     let said = tokens(spoken);
-    let kept = tokens(&cleaned);
-    if kept.is_empty() {
-        return None;
-    }
-    let steps = align(&said, &kept, &cuts(&said, lang))?;
-
+    let cuts = cuts(spoken, &said, lang);
     let mut text = String::new();
-    // The end of the last word taken from `cleaned`, and whether a word was put back after it.
-    let (mut cleaned_end, mut put_back) = (0, false);
-    // The last word of the spoken text that is in the result.
-    let mut last = None;
-    for step in steps {
-        let (i, from_model) = match step {
-            // After a word that was put back, the model may have started a sentence here.
-            Step::Keep(i, j) if !put_back => (i, Some(&kept[j])),
-            Step::Keep(i, _) | Step::PutBack(i) => (i, None),
-        };
-        let (gap, word) = match from_model {
-            Some(word) => (
-                &cleaned[cleaned_end..word.start],
-                &cleaned[word.start..word.end],
-            ),
-            None => (
-                gap_before(spoken, &said, i),
-                &spoken[said[i].start..said[i].end],
-            ),
-        };
-        let gap = checked_gap(gap, spoken, &said, last, i);
-        if from_model.is_some() || !text.is_empty() {
-            text.push_str(gap);
-        } else {
-            // The minus of a number, but not the pause after a filler.
-            text.push_str(
-                gap.trim_start_matches(|c: char| c.is_whitespace() || "、,。.".contains(c)),
-            );
+    // Where the last pieces that were taken out start, and whether all of them were fillers.
+    let mut gone: Option<(usize, bool)> = None;
+    let mut i = 0;
+    while i < said.len() {
+        if let Some(cut) = &cuts[i] {
+            let (start, fillers) = gone.unwrap_or((i, true));
+            gone = Some((start, fillers && cut.filler));
+            i = cut.end;
+            continue;
         }
-        text.push_str(word);
-        last = Some(i);
-        put_back = matches!(step, Step::PutBack(_));
-        if let Step::Keep(_, j) = step {
-            cleaned_end = kept[j].end;
+        let gap = gap_before(spoken, &said, i);
+        let word = &spoken[said[i].start..said[i].end];
+        match gone.take() {
+            None => {
+                text.push_str(gap);
+                text.push_str(word);
+            }
+            Some((start, fillers)) => {
+                let before = gap_before(spoken, &said, start);
+                text.push_str(match fillers && start > 0 {
+                    true => joint(before, gap, lang),
+                    false => before,
+                });
+                let starts_sentence = start == 0 || said[start].new_sentence;
+                let mut letters = word.chars();
+                match letters.next() {
+                    Some(first) if said[start].capital && starts_sentence => {
+                        text.extend(first.to_uppercase());
+                        text.push_str(letters.as_str());
+                    }
+                    _ => text.push_str(word),
+                }
+            }
         }
+        i += 1;
     }
-    text.push_str(&cleaned[cleaned_end..]);
-    Some(text)
+    if text.is_empty() {
+        // Somebody who says nothing but "um" may want just that.
+        return spoken.trim().to_owned();
+    }
+    let ending = said.last().map_or("", |last| &spoken[last.end..]);
+    let before = gone.map_or("", |(start, _)| gap_before(spoken, &said, start));
+    text.push_str(if ends_sentence(before) {
+        before
+    } else {
+        ending
+    });
+    text.trim().to_owned()
 }
 
-/// What the model wrote before said[i], unless that changes a number. `last` is the word before it
-/// in the result.
-fn checked_gap<'a>(
-    gap: &'a str,
-    spoken: &'a str,
-    said: &[Token],
-    last: Option<usize>,
-    i: usize,
-) -> &'a str {
-    let spoken_gap = gap_before(spoken, said, i);
-    if !said[i].is_number() && !said[i].is_sign() {
-        return gap;
-    }
-    // 「千、二百円」 is not 「千二百円」, and 「十二時」 is not 「十、二時」.
-    if let Some(last) = last.filter(|&last| said[last].is_number()) {
-        if last + 1 == i {
-            return spoken_gap;
+/// What stands between two words after the fillers between them are gone. `before` and `after` are
+/// the pauses around the fillers.
+fn joint<'a>(before: &'a str, after: &'a str, lang: Lang) -> &'a str {
+    if ends_sentence(before) {
+        before
+    } else if ends_sentence(after) {
+        after
+    } else if lang == Lang::En {
+        // "on Monday, um, the third": both commas are there for the filler.
+        let both = !before.trim().is_empty() && !after.trim().is_empty();
+        if both {
+            " "
+        } else {
+            before
         }
-        return [gap_before(spoken, said, last + 1), spoken_gap]
-            .into_iter()
-            .find(|gap| !gap.trim().is_empty())
-            .unwrap_or(" ");
+    } else if before.trim().is_empty() {
+        after
+    } else {
+        before
     }
-    // 「-5度」 and 「.5度」 are not 「5度」.
-    let has_dash = |gap: &str| gap.contains(|c| "-—–−".contains(half(c)));
-    let point = |gap: &str| gap.ends_with(['.', ',']);
-    if has_dash(gap) != has_dash(spoken_gap) || point(gap) != point(spoken_gap) {
-        return spoken_gap;
-    }
-    gap
+}
+
+fn ends_sentence(gap: &str) -> bool {
+    gap.contains(|c| ENDS_SENTENCE.contains(half(c))) && !gap.contains("..")
 }
 
 /// A Japanese character, a word in another script, or a number.
@@ -330,7 +328,7 @@ fn tokens(source: &str) -> Vec<Token> {
         let (start, c) = chars[i];
         if c.is_whitespace() || PUNCTUATION.contains(c) {
             pause |= !c.is_whitespace();
-            new_sentence |= "。.!?".contains(c);
+            new_sentence |= ENDS_SENTENCE.contains(c);
             i += 1;
             continue;
         }
@@ -367,6 +365,7 @@ fn tokens(source: &str) -> Vec<Token> {
     out
 }
 
+const ENDS_SENTENCE: &str = "。.!?";
 const PUNCTUATION: &str = "、。，．・…‥「」『』（）“”‘’—–,.!?:;\"'()-";
 
 /// Full-width letters, digits and signs as their ASCII form.
@@ -410,43 +409,47 @@ fn ends<'a>(
     })
 }
 
-/// A piece of the spoken text that may be missing. It starts at the token it is listed under.
+/// A piece of the spoken text that goes. It starts at the token it is listed under.
 struct Cut {
     end: usize,
-    /// A mistake with its correction word, and not a filler or a repeat.
-    correction: bool,
+    filler: bool,
 }
 
-/// The pieces that may be missing, for every token.
-fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
-    let (fillers, paused_fillers) = match lang {
-        Lang::Ja => (FILLERS_JA, PAUSED_FILLERS_JA),
-        Lang::En => (FILLERS_EN, PAUSED_FILLERS_EN),
-    };
+/// Where the fillers end that start at each token. The words of `paused` need a pause on both sides.
+fn filler_ends(said: &[Token], always: &[&str], paused: &[&str], lang: Lang) -> Vec<Vec<usize>> {
     let pause_at = |i: usize| said.get(i).is_none_or(|token| token.pause);
-    let filler_cuts: Vec<Vec<usize>> = (0..said.len())
+    (0..said.len())
         .map(|i| {
             let mut out = Vec::new();
             let after_word = |i: usize| said[i - 1].starts_with(|c| BEFORE_FILLER_JA.contains(c));
             if lang == Lang::En || said[i].pause || after_word(i) {
-                out.extend(ends(said, i, fillers, lang));
+                out.extend(ends(said, i, always, lang));
             }
             // The mm of "5-mm" is a unit.
             if said[i].pause && (i == 0 || !said[i - 1].is_number()) {
-                out.extend(ends(said, i, paused_fillers, lang).filter(|&end| pause_at(end)));
+                out.extend(ends(said, i, paused, lang).filter(|&end| pause_at(end)));
             }
             // "uh-huh" is a yes, and "so-so" is one word.
             let joined = |i: usize| said.get(i).is_some_and(|token| token.joined);
             out.retain(|&end| !joined(i) && !joined(end));
             out
         })
-        .collect();
+        .collect()
+}
+
+/// The piece that goes, for every token where one starts.
+fn cuts(spoken: &str, said: &[Token], lang: Lang) -> Vec<Option<Cut>> {
+    let (fillers, paused_fillers, empty_words) = match lang {
+        Lang::Ja => (FILLERS_JA, PAUSED_FILLERS_JA, EMPTY_WORDS_JA),
+        Lang::En => (FILLERS_EN, PAUSED_FILLERS_EN, EMPTY_WORDS_EN),
+    };
     // Every place reached from `at` by leaving out fillers.
+    let between = filler_ends(said, fillers, paused_fillers, lang);
     let after_fillers = |at: usize| {
         let mut reached = vec![at];
         let mut next = 0;
         while next < reached.len() {
-            for &end in filler_cuts.get(reached[next]).into_iter().flatten() {
+            for &end in between.get(reached[next]).into_iter().flatten() {
                 if !reached.contains(&end) {
                     reached.push(end);
                 }
@@ -455,42 +458,56 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
         }
         reached
     };
+    // Quotes, brackets and the minus of "-5" must not get lost, and "Ah!" is no filler.
+    let only_pauses = |i: usize| {
+        let gap = match said.get(i) {
+            Some(_) => gap_before(spoken, said, i),
+            None => said.last().map_or("", |last| &spoken[last.end..]),
+        };
+        let point =
+            gap.ends_with(|c| ".,".contains(half(c))) && said.get(i).is_some_and(Token::is_number);
+        !point
+            && gap
+                .chars()
+                .all(|c| c.is_whitespace() || "、,。.…".contains(half(c)))
+    };
 
-    let cut = |end: usize, correction: bool| Cut { end, correction };
-    let mut cuts: Vec<Vec<Cut>> = filler_cuts
-        .iter()
-        .map(|ends| ends.iter().map(|&end| cut(end, false)).collect())
+    let mut cuts: Vec<Option<Cut>> = (filler_ends(said, fillers, empty_words, lang).into_iter())
+        .enumerate()
+        .map(|(i, ends)| {
+            let end = ends.into_iter().max().filter(|&end| only_pauses(end))?;
+            let opened =
+                gap_before(spoken, said, i).contains(|c| "「『（“‘\"'(-—–".contains(half(c)));
+            (!opened).then_some(Cut { end, filler: true })
+        })
         .collect();
-    for i in 0..said.len() {
-        // "the uh the": the first copy and the fillers after it.
-        for len in 1..=LONGEST_REPEAT.min((said.len() - i) / 2) {
-            // "five five" may be two digits of one number, "Bora Bora" is a name, and "not not"
-            // means something else than "not".
-            let last = i + len - 1;
-            if said[last].is_number() || said[last].text == "not" || is_name(said, last) {
-                break;
-            }
-            // 「ひとつひとつ」 is one word.
-            let clear = said[i + len].pause
-                || (lang == Lang::En && len == 1 && STUTTERS_EN.contains(&said[i].text.as_str()));
-            // 「京、京」 in 「東京、京都」 is no repeat.
-            if !starts_word(said, i) || !ends_word(said, i + len) {
-                continue;
-            }
-            for next in after_fillers(i + len) {
-                if same_words(said, i, next, len)
-                    && ends_word(said, next + len)
-                    && (clear || next > i + len)
-                    && !said[next].joined
-                    && !said[i + 1..=next].iter().any(|token| token.new_sentence)
-                    // "Will will send it"
-                    && (0..len).all(|k| said[i + k].capital == said[next + k].capital)
-                {
-                    cuts[i].push(cut(next, false));
-                }
+    // 「田中さん、えー、中田さんに」 may be a correction without a "no wait". Without the filler it
+    // would read as a list, so the filler stays.
+    for word_end in 1..said.len() {
+        for next in after_fillers(word_end) {
+            if next > word_end
+                && next < said.len()
+                && !mistake_starts(said, word_end, next, false, lang, &after_fillers).is_empty()
+            {
+                cuts[word_end..next].fill_with(|| None);
             }
         }
-        // "A, uh, no wait, B": i is where the "no wait" starts.
+    }
+    let mut set = |start: usize, end: usize| {
+        let longer = cuts[start]
+            .as_ref()
+            .is_none_or(|cut| cut.filler || cut.end < end);
+        if longer && (start + 1..=end).all(only_pauses) {
+            cuts[start] = Some(Cut { end, filler: false });
+        }
+    };
+    for i in 0..said.len() {
+        if let Some(end) = stutter_end(said, i, lang, &after_fillers) {
+            set(i, end);
+        }
+    }
+    // "A, uh, no wait, B": i is where the "no wait" starts.
+    for i in 0..said.len() {
         for (correction_end, everyday) in corrections(said, i, lang) {
             for end in after_fillers(correction_end) {
                 if end >= said.len() {
@@ -500,11 +517,17 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
                     if mistake_end == 0 || !after_fillers(mistake_end).contains(&i) {
                         continue;
                     }
+                    // People stop when they notice a mistake. 「本人じゃない人」 is none, and
+                    // 「キキョウ科じゃなくてリンドウ科」 is meant like that.
+                    let stopped = said[mistake_end..=i].iter().any(|token| token.pause);
+                    if lang == Lang::Ja && !stopped {
+                        continue;
+                    }
                     for start in
                         mistake_starts(said, mistake_end, end, everyday, lang, &after_fillers)
                     {
                         if !said[start + 1..=end].iter().any(|token| token.new_sentence) {
-                            cuts[start].push(cut(end, true));
+                            set(start, end);
                         }
                     }
                 }
@@ -512,6 +535,67 @@ fn cuts(said: &[Token], lang: Lang) -> Vec<Vec<Cut>> {
         }
     }
     cuts
+}
+
+/// Where the second copy starts, if the words at `i` were started twice.
+///
+/// "OK, OK" and 「設定、設定！」 are meant, and in "when she uses it, it makes a noise" two clauses
+/// meet. So only a copy that cannot stand alone counts, or one with a filler after it.
+fn stutter_end(
+    said: &[Token],
+    i: usize,
+    lang: Lang,
+    after_fillers: &dyn Fn(usize) -> Vec<usize>,
+) -> Option<usize> {
+    // 「京、京」 in 「東京、京都」 is no repeat.
+    if !starts_word(said, i) {
+        return None;
+    }
+    (1..=LONGEST_REPEAT.min((said.len() - i) / 2))
+        // "five five" may be two digits of one number, "Bora Bora" is a name, and "not not" means
+        // something else than "not".
+        .take_while(|&len| {
+            let last = i + len - 1;
+            !said[last].is_number() && said[last].text != "not" && !is_name(said, last)
+        })
+        .filter(|&len| ends_word(said, i + len))
+        .flat_map(|len| {
+            after_fillers(i + len)
+                .into_iter()
+                .map(move |next| (len, next))
+        })
+        .filter(|&(len, next)| {
+            same_words(said, i, next, len)
+                && ends_word(said, next + len)
+                && !said[next].joined
+                && !said[i + 1..=next].iter().any(|token| token.new_sentence)
+                // "Will will send it"
+                && (0..len).all(|k| said[i + k].capital == said[next + k].capital)
+                && (next > i + len || cannot_stand_alone(&said[i..=next], lang))
+        })
+        .map(|(_, next)| next)
+        .max()
+}
+
+/// Whether nobody says these words and stops there. The last token is the one after them.
+fn cannot_stand_alone(words: &[Token], lang: Lang) -> bool {
+    let Some((next, words)) = words.split_last() else {
+        return false;
+    };
+    match (lang, words) {
+        (Lang::En, [word]) => STUTTERS_EN.contains(&word.text.as_str()),
+        (Lang::En, _) => false,
+        // 「そ、それは」, but 「ひとつひとつ」 is one word.
+        (Lang::Ja, [kana]) => next.pause && kana.is_hiragana(),
+        // 「私が、私が行きます」, 「その、その機能」
+        (Lang::Ja, _) => {
+            let (stem, ending) = split_ending(words);
+            next.pause
+                && (["その", "この", "あの"].contains(&ending.as_str())
+                    || !stem.is_empty()
+                        && ["は", "が", "を", "へ", "の"].contains(&ending.as_str()))
+        }
+    }
 }
 
 fn same_words(said: &[Token], a: usize, b: usize, len: usize) -> bool {
@@ -526,9 +610,6 @@ fn same_text(a: &[Token], b: &[Token]) -> bool {
 }
 
 /// Where the correction words that start at `at` end, and whether they are everyday words.
-///
-/// 「じゃない」 and 「違う」 can also describe the next word: 「本人じゃない人」. So a Japanese one needs a
-/// pause on one side, unless its form cannot do that: 「3時じゃなくて4時」.
 fn corrections(said: &[Token], at: usize, lang: Lang) -> Vec<(usize, bool)> {
     let (always, everyday) = match lang {
         Lang::Ja => (CORRECTIONS_JA, EVERYDAY_CORRECTIONS_JA),
@@ -537,12 +618,6 @@ fn corrections(said: &[Token], at: usize, lang: Lang) -> Vec<(usize, bool)> {
     ends(said, at, always, lang)
         .map(|end| (end, false))
         .chain(ends(said, at, everyday, lang).map(|end| (end, true)))
-        .filter(|&(end, _)| {
-            lang == Lang::En
-                || said[at].pause
-                || said.get(end).is_none_or(|token| token.pause)
-                || matches!(said[end - 1].text.as_str(), "て" | "く")
-        })
         .collect()
 }
 
@@ -768,103 +843,6 @@ fn ends_word(said: &[Token], i: usize) -> bool {
         .is_none_or(|token| token.is_hiragana() || starts_word(said, i))
 }
 
-enum Step {
-    /// A word of the spoken text and the same word in the cleaned text.
-    Keep(usize, usize),
-    /// A word of the spoken text that the cleaned text should have.
-    PutBack(usize),
-}
-
-/// Finds every word of `kept` in `said`, in order, so that the fewest words have to be put back.
-/// `None` if `kept` has a word that is not there, or lacks more words than it has.
-///
-/// A correction is only taken out between two words that the model kept. Next to a word that has
-/// to be put back, the model did not mean this correction but dropped more than it may.
-fn align(said: &[Token], kept: &[Token], cuts: &[Vec<Cut>]) -> Option<Vec<Step>> {
-    const NO_WAY: u16 = u16::MAX;
-    let same =
-        |i: usize, j: usize| i < said.len() && j < kept.len() && said[i].text == kept[j].text;
-    // The number of words to put back from said[i] and kept[j] to the end. The last index is 1
-    // if the word before was put back.
-    let width = kept.len() + 1;
-    let at = |i: usize, j: usize, after_put_back: usize| (i * width + j) * 2 + after_put_back;
-    let mut cost = vec![NO_WAY; (said.len() + 1) * width * 2];
-    cost[at(said.len(), kept.len(), 0)] = 0;
-    cost[at(said.len(), kept.len(), 1)] = 0;
-    let after_cut = |cost: &[u16], cut: &Cut, j: usize, after_put_back: usize| {
-        if !cut.correction {
-            cost[at(cut.end, j, after_put_back)]
-        } else if after_put_back == 0 && same(cut.end, j) {
-            cost[at(cut.end + 1, j + 1, 0)]
-        } else {
-            NO_WAY
-        }
-    };
-    for i in (0..said.len()).rev() {
-        for j in 0..width {
-            for after_put_back in 0..2 {
-                let mut best = cost[at(i + 1, j, 1)].saturating_add(1);
-                if same(i, j) {
-                    best = best.min(cost[at(i + 1, j + 1, 0)]);
-                }
-                for cut in &cuts[i] {
-                    best = best.min(after_cut(&cost, cut, j, after_put_back));
-                }
-                cost[at(i, j, after_put_back)] = best;
-            }
-        }
-    }
-    if usize::from(cost[0]) > kept.len() {
-        return None;
-    }
-
-    let mut steps = Vec::with_capacity(said.len());
-    let (mut i, mut j, mut after_put_back) = (0, 0, 0);
-    while i < said.len() {
-        let best = cost[at(i, j, after_put_back)];
-        if same(i, j) && cost[at(i + 1, j + 1, 0)] == best {
-            steps.push(Step::Keep(i, j));
-            (i, j, after_put_back) = (i + 1, j + 1, 0);
-        } else if let Some(cut) = cuts[i]
-            .iter()
-            .find(|cut| after_cut(&cost, cut, j, after_put_back) == best)
-        {
-            i = cut.end;
-            if cut.correction {
-                steps.push(Step::Keep(i, j));
-                (i, j) = (i + 1, j + 1);
-            }
-        } else {
-            steps.push(Step::PutBack(i));
-            (i, after_put_back) = (i + 1, 1);
-        }
-    }
-    Some(steps)
-}
-
-/// Qwen likes to write "Node 20 以上" for "Node 20以上". Take out the spaces it puts between
-/// Japanese and Latin characters unless the spoken text has some too.
-fn match_spacing(spoken: &str, cleaned: &str) -> String {
-    let mixed_space = |chars: &[char], i: usize| {
-        chars[i] == ' '
-            && i > 0
-            && chars.get(i + 1).is_some_and(|next| {
-                let previous = chars[i - 1];
-                (is_japanese(previous) && next.is_ascii_graphic())
-                    || (previous.is_ascii_graphic() && is_japanese(*next))
-            })
-    };
-    let source: Vec<char> = spoken.chars().collect();
-    if (0..source.len()).any(|i| mixed_space(&source, i)) {
-        return cleaned.to_owned();
-    }
-    let chars: Vec<char> = cleaned.chars().collect();
-    (0..chars.len())
-        .filter(|&i| !mixed_space(&chars, i))
-        .map(|i| chars[i])
-        .collect()
-}
-
 fn is_japanese(c: char) -> bool {
     matches!(c, '\u{3000}'..='\u{30FF}' | '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '！'..='～')
 }
@@ -874,17 +852,18 @@ mod tests {
     use super::*;
     use crate::Segment;
 
-    fn ja(spoken: &str, cleaned: &str) -> Option<String> {
-        checked_text(spoken, cleaned, Lang::Ja)
-    }
-
-    fn en(spoken: &str, cleaned: &str) -> Option<String> {
-        checked_text(spoken, cleaned, Lang::En)
+    #[track_caller]
+    fn typed(lang: Lang, cases: &[(&str, &str)]) {
+        for (spoken, expected) in cases {
+            assert_eq!(tidy_text(spoken, lang), *expected, "{spoken}");
+        }
     }
 
     #[track_caller]
-    fn typed(result: Option<String>, expected: &str) {
-        assert_eq!(result.as_deref(), Some(expected));
+    fn stay(lang: Lang, cases: &[&str]) {
+        for spoken in cases {
+            assert_eq!(tidy_text(spoken, lang), *spoken);
+        }
     }
 
     #[test]
@@ -905,470 +884,289 @@ mod tests {
         assert_eq!(spoken_text(&Transcript::default(), Lang::Ja), "");
     }
 
-    // Many of the outputs below are what Qwen3.5 4B and 9B wrote while the instructions were tuned.
-
     #[test]
-    fn fillers_repeats_and_settled_corrections_stay_out() {
-        for (spoken, cleaned) in [
-            (
-                "えーと明日の打ち合わせなんですけど、3時から、あ、違う、4時からに変更してもらえますか",
-                "明日の打ち合わせなんですけど、4時からに変更してもらえますか。",
-            ),
-            ("山田さんに、じゃない、山本さんに確認しておきます", "山本さんに確認しておきます。"),
-            ("来週の水曜、いや木曜の午前中に予約お願いします", "来週の木曜の午前中に予約お願いします。"),
-            ("火曜、あ、ごめん水曜の10時からで", "水曜の10時からで。"),
-            ("明日は10時、いや10時半に来てください", "明日は10時半に来てください。"),
-            (
-                "午前中に、えー、5人で、5人じゃなくて6人で予約お願いします",
-                "午前中に、6人で予約お願いします。",
-            ),
-            ("A案、いやB案でいきましょう", "B案でいきましょう。"),
-            ("東京駅、違う、えーと、品川駅で待ち合わせ", "品川駅で待ち合わせ。"),
-            ("その、その機能は、機能はまだ使えません", "その機能はまだ使えません。"),
-            ("寄りすぎてる気がしていて、で、えーと、余白も違う", "寄りすぎてる気がしていて、余白も違う。"),
-            ("えーと、えーと、はい", "はい。"),
-            ("来週水曜、いや木曜に", "来週木曜に。"),
-            ("来週の水曜、いや来週の木曜に", "来週の木曜に。"),
-            ("水曜の10時、いや木曜の10時に", "木曜の10時に。"),
-            ("3時の会議、いや4時の会議に出る", "4時の会議に出る。"),
-            ("3月10日、いや11日です", "3月11日です。"),
-            ("席は8人、8人じゃなくて9人で", "席は9人で。"),
-            ("水曜日、いや木曜に", "木曜に。"),
-            ("二十日、いや二十一日に", "二十一日に。"),
-            ("マイケルさんに、いやジョンソンさんに", "ジョンソンさんに。"),
-            ("田中さんと鈴木さん、いや佐藤さんを呼んで", "田中さんと佐藤さんを呼んで。"),
-            ("3時、やっぱり4時で", "4時で。"),
-            ("割引は50%、いや60%です", "割引は60%です。"),
-            ("3時じゃなくて4時にして", "4時にして。"),
-            ("4時、違う、5時に行くかもしれない", "5時に行くかもしれない。"),
-            ("水曜の10時、いや、えー、木曜の、えーと、10時に", "木曜の10時に。"),
-            ("なんか、まあ、いいと思う", "いいと思う。"),
-        ] {
-            typed(ja(spoken, cleaned), cleaned);
-        }
-        for (spoken, cleaned) in [
-            (
-                "um so I think we should uh ship it on Tuesday no wait Wednesday",
-                "So I think we should ship it on Wednesday.",
-            ),
-            (
-                "let's meet at the station at six uh actually make it six thirty",
-                "Let's meet at the station at six thirty.",
-            ),
-            (
-                "so it, you know, handles the uh the empty lines",
-                "So it handles the empty lines.",
-            ),
-            ("refactor the the parser", "Refactor the parser."),
-            (
-                "tell John I mean Jane that it's ready",
-                "Tell Jane that it's ready.",
-            ),
-            ("on Monday sorry on Thursday at ten", "On Thursday at ten."),
-            ("it costs $5 no wait $6 a month", "It costs $6 a month."),
-        ] {
-            typed(en(spoken, cleaned), cleaned);
-        }
-    }
-
-    #[test]
-    fn what_the_model_left_as_spoken_stays() {
-        for (spoken, cleaned) in [
-            (
-                "東京駅、違う、品川駅で待ち合わせ",
-                "東京駅、違う、品川駅で待ち合わせ。",
-            ),
-            ("いや、それは違うと思う", "いや、それは違うと思う。"),
-            (
-                "嫌いじゃなくて、むしろ好きなんだよね",
-                "嫌いじゃなくて、むしろ好きなんだよね。",
-            ),
-        ] {
-            typed(ja(spoken, cleaned), cleaned);
-        }
-    }
-
-    /// Each of these texts would have named the wrong person, day or time.
-    #[test]
-    fn a_correction_settled_the_wrong_way_is_typed_as_spoken() {
-        for (spoken, cleaned, expected) in [
-            // 9B, first instructions.
-            (
-                "来週の水曜、いや木曜の午前中に予約お願いします",
-                "来週の水曜の午前中に予約お願いします。",
-                "来週の水曜、いや木曜の午前中に予約お願いします。",
-            ),
-            // 4B: it would go to both people.
-            (
-                "田中さん、いや中田さんに送っといて",
-                "田中さん、中田さんに送っといて。",
-                "田中さん、いや中田さんに送っといて。",
-            ),
-            // The characters of the wrong name are all in the right one.
-            (
-                "田中さん、いや中田さんに送っといて",
-                "田中さんに送っといて。",
-                "田中さん、いや中田さんに送っといて。",
-            ),
-            (
-                "田中さん、いや中さんに送っといて",
-                "田中さんに送っといて。",
-                "田中さん、いや中さんに送っといて。",
-            ),
-            (
-                "13時、いや3時に集合",
-                "13時に集合。",
-                "13時、いや3時に集合。",
-            ),
-            ("15日、いや5日です", "15日です。", "15日、いや5日です。"),
-            (
-                "十三時、いや三時です",
-                "十三時です。",
-                "十三時、いや三時です。",
-            ),
-            (
-                "火曜、あ、ごめん水曜の10時",
-                "火曜の10時。",
-                "火曜、ごめん水曜の10時。",
-            ),
-            (
-                "田中さん、えー、いや中田さんに",
-                "田中さん、中田さんに",
-                "田中さん、いや中田さんに",
-            ),
-        ] {
-            typed(ja(spoken, cleaned), expected);
-        }
+    fn fillers_go() {
         typed(
-            en(
-                "ship it on Tuesday no wait Wednesday",
-                "Ship it on Tuesday.",
-            ),
-            "Ship it on Tuesday no wait Wednesday.",
+            Lang::Ja,
+            &[
+                (
+                    "えーと、明日の会議は、えー、3時からです。",
+                    "明日の会議は、3時からです。",
+                ),
+                (
+                    "あのー、えっと、READMEのところに、Node 20以上が必要って書いて。",
+                    "READMEのところに、Node 20以上が必要って書いて。",
+                ),
+                ("今日はえーと雨です", "今日は雨です"),
+                ("あの、すみません。", "すみません。"),
+                ("なんか、まあ、いいと思う", "いいと思う"),
+                (
+                    "いいですね、えー。次は水曜です。",
+                    "いいですね。次は水曜です。",
+                ),
+                ("えーと、えーと、はい", "はい"),
+            ],
         );
         typed(
-            en("on Monday sorry on Thursday at ten", "On Monday at ten."),
-            "On Monday sorry on Thursday at ten.",
-        );
-        typed(
-            en(
-                "tell John I mean Jane that it's ready",
-                "Tell John, Jane that it's ready.",
-            ),
-            "Tell John I mean Jane that it's ready.",
+            Lang::En,
+            &[
+                ("Um, the meeting is at three.", "The meeting is at three."),
+                (
+                    "We met on Monday, um, the third.",
+                    "We met on Monday the third.",
+                ),
+                ("I uh think so.", "I think so."),
+                ("It is, like, fine.", "It is fine."),
+                ("Am I? Um... my face gets red.", "Am I? My face gets red."),
+                (
+                    "That's true. You know, we're old friends.",
+                    "That's true. We're old friends.",
+                ),
+                ("It's dangerous, you know.", "It's dangerous."),
+                ("Yes. Um.", "Yes."),
+            ],
         );
     }
 
-    /// Only the word before a correction can be wrong, not what was said before that word.
     #[test]
-    fn nothing_but_the_mistake_gets_lost() {
-        let refused_or_as_spoken = |spoken: &str, result: Option<String>| {
-            let words = |text: &str| -> Vec<String> {
-                tokens(text).into_iter().map(|token| token.text).collect()
-            };
-            if let Some(text) = result {
-                assert_eq!(words(&text), words(spoken));
-            }
-        };
-        for (spoken, cleaned) in [
-            ("来週の水曜、いや木曜の午前中に予約", "木曜の午前中に予約。"),
-            ("来週水曜、いや木曜の午前中に予約", "木曜の午前中に予約。"),
-            ("水曜午前、いや午後に予約", "午後に予約。"),
-            (
-                "田中さんと鈴木さん、いや佐藤さんを呼んで",
-                "佐藤さんを呼んで。",
-            ),
-            ("3月10日、いや11日です", "11日です。"),
-            ("三月十日、いや十一日です", "十一日です。"),
-            ("3月水曜、いや木曜です", "木曜です。"),
-            ("値段は¥500、いや¥600です", "¥600です。"),
-            ("それはりんご、いやみかんです", "みかんです。"),
-            ("来週のりんご、いやみかんを送る", "みかんを送る。"),
-            ("来週りんご、いやみかんを送る", "みかんを送る。"),
-            ("来週いえ、いや公園で会おう", "公園で会おう。"),
-            ("私うどん、いやラーメンにします", "ラーメンにします。"),
-            (
-                "3時にきてもらって、いや4時にしてください",
-                "4時にしてください。",
-            ),
-            ("さっき送った資料、いや写真を見て", "写真を見て。"),
-            ("再来週、いや来週に", "再来週に。"),
-            ("はいやります、今日中に", "ります、今日中に。"),
-            ("学生じゃない人も来ました", "人も来ました。"),
-            ("最高じゃない、行こうよ", "行こうよ。"),
-            ("駅前、違う店に行こう", "店に行こう。"),
-            ("田中さん、すみません遅れます", "遅れます。"),
-            (
-                "田中さん、すみません鈴木さんが遅れます",
-                "鈴木さんが遅れます。",
-            ),
-            ("カレー、やっぱり食べたい", "食べたい。"),
-            ("メールではなく電話でお願いします", "電話でお願いします。"),
-            ("東京だけではなく大阪でも売っている", "大阪でも売っている。"),
-            (
-                "東京だけ、じゃなくて大阪でも売っている",
-                "大阪でも売っている。",
-            ),
-            ("なんか食べる", "食べる。"),
-            ("まあまあです", "まあです。"),
-            ("うん、行きます", "行きます。"),
-            (
-                "大阪支店の鈴木部長、いや課長に送って",
-                "大阪支店の課長に送って。",
-            ),
-            ("東京本社、いや支社に送って", "支社に送って。"),
-            ("田中さん、いや、それは無理です", "それは無理です。"),
-            ("東京、京都に行く", "東京都に行く。"),
-            ("田中、中村さんに送って", "田中村さんに送って。"),
-            ("東、東京に行く", "東京に行く。"),
-            ("明日は休み。休みの日に行く", "明日は休みの日に行く。"),
-            ("明日じゃない？明後日は休み", "明後日は休み。"),
-            ("火曜、やっぱり水曜も空いてる", "水曜も空いてる。"),
-            ("水曜は違う、木曜なら空いてる", "木曜なら空いてる。"),
-            ("3時会議室、いや4時に", "4時に。"),
-            ("3時だけじゃなくて4時も空いてる", "4時も空いてる。"),
-            ("今日食べ物、いや飲み物を買う", "飲み物を買う。"),
-            ("火曜に、やっぱり水曜にも行く", "水曜にも行く。"),
-            ("火曜、いや水曜と木曜も空いてる", "水曜と木曜も空いてる。"),
-            ("水曜は空いてる、やっぱり木曜は空いてる", "木曜は空いてる。"),
-            ("本人じゃない人がログインした", "人がログインした。"),
-            ("今日じゃない日に行こう", "日に行こう。"),
-            ("本社じゃない会社に送って", "会社に送って。"),
-            ("MacじゃないPCで開いて", "PCで開いて。"),
-            ("場所が違う場所に行った", "場所に行った。"),
-            ("やり方を教えといて", "やり方を教いて。"),
-            ("田中さんに伝えときます", "田中さんに伝きます。"),
-            ("へえーと思った", "へ思った。"),
-            ("あのうちに行く", "ちに行く。"),
-            ("すみませんー、遅れます", "すみませ、遅れます。"),
-            ("ひとつひとつ確認します", "ひとつ確認します。"),
-            ("ひとりひとりに配る", "ひとりに配る。"),
-        ] {
-            refused_or_as_spoken(spoken, ja(spoken, cleaned));
-        }
-        for (spoken, cleaned) in [
-            ("ship it on Tuesday no wait Wednesday", "Wednesday."),
-            (
-                "pay Tom twenty dollars no wait Sam because Tom owes twenty dollars",
-                "Pay Sam because Tom owes twenty dollars.",
-            ),
-            ("cut it to 5 mm", "Cut it to 5."),
-            ("cut it to 5-mm", "Cut it to 5."),
-            ("take him to the ER", "Take him to the."),
-            ("room five-oh-two", "Room five-two."),
-            ("okay, I'll go", "I'll go."),
-            ("Okay, sorry, Tuesday is fine", "Tuesday is fine."),
-            (
-                "Tom, no wait, the meeting is Friday",
-                "The meeting is Friday.",
-            ),
-            (
-                "take the red car no wait the blue car",
-                "Take the blue car.",
-            ),
-            ("it's not not working", "It's not working."),
-            ("We can stop. Stop by any time", "We can stop by any time."),
-            ("it was so-so", "It was so."),
-            ("uh-huh, that works", "Huh, that works."),
-            ("Will will send it", "Will send it."),
-            ("we flew to Bora Bora", "We flew to Bora."),
-            ("He had had enough", "He had enough."),
-            ("I know that that is wrong", "I know that is wrong."),
-            ("whatever it is it is fine", "Whatever it is fine."),
-            (
-                "Monday is fine, actually Tuesday is fine too",
-                "Tuesday is fine too.",
-            ),
-            (
-                "Monday, no wait, Tuesday works as well",
-                "Tuesday works as well.",
-            ),
-            (
-                "Monday is fine, actually Tuesday is fine",
-                "Tuesday is fine.",
-            ),
-            ("I met John on Friday no wait I have to go", "I have to go."),
-            ("hi John sorry I'm late today", "Hi I'm late today."),
-            (
-                "I'm late sorry I'm stuck in traffic",
-                "I'm stuck in traffic.",
-            ),
-            (
-                "the meeting is long actually it's fine",
-                "The meeting is it's fine.",
-            ),
-        ] {
-            refused_or_as_spoken(spoken, en(spoken, cleaned));
-        }
+    fn what_can_be_no_filler_stays() {
+        stay(
+            Lang::Ja,
+            &[
+                "あの人に聞いて、あの本も借りてきて。",
+                "あのうちに行く。",
+                "なんか食べる？",
+                "まあまあです。",
+                "あ、そうだ。",
+                "うん、行きます。",
+                "やり方を教えといて。",
+                "田中さんに伝えときます。",
+                "へえーと思った。",
+                "すみませんー、遅れます。",
+                "えー！本当？",
+                "「えーと」は消さない。",
+                "気温は、えーと、-5度です。",
+                "気温は、えーと．5度です。",
+                // One of these may be a mistake.
+                "田中さん、えー、中田さんに送っといて。",
+                "火曜、えっと、えー、水曜の10時に。",
+                "部屋は5、えーと6です。",
+                "いやー、それはちょっと無理じゃないかな。知らんけど。",
+                // Nothing else was said.
+                "えーと。",
+            ],
+        );
+        stay(
+            Lang::En,
+            &[
+                "I like it.",
+                "Uh-huh, that works.",
+                "Well, yes.",
+                "Okay, I'll go.",
+                "It was so-so.",
+                "Take him to the ER.",
+                "Cut it to 5 mm.",
+                "Cut it to 5-mm.",
+                "Ah! That sounds interesting.",
+                "Send it to John uh Jane.",
+                "It starts at five, um, six.",
+                "He said \"um\" twice.",
+            ],
+        );
     }
 
     #[test]
-    fn missing_words_are_put_back() {
-        for (spoken, cleaned, expected) in [
-            (
-                "それは必要ないです",
-                "それは必要です。",
-                "それは必要ないです。",
-            ),
-            // 4B left out the また.
-            (
-                "直してみて、またスクリーンショットを送ります",
-                "直してみて、スクリーンショットを送ります。",
-                "直してみて、またスクリーンショットを送ります。",
-            ),
-            (
-                "いろいろありました",
-                "いろありました。",
+    fn a_word_that_was_started_twice_is_typed_once() {
+        typed(
+            Lang::Ja,
+            &[
+                ("そ、それは、私が、私が行きます。", "それは、私が行きます。"),
+                (
+                    "その、その機能は、機能はまだ使えません。",
+                    "その機能はまだ使えません。",
+                ),
+                ("それは、えーと、それは無理。", "それは無理。"),
+            ],
+        );
+        typed(
+            Lang::En,
+            &[
+                ("Refactor the the parser.", "Refactor the parser."),
+                (
+                    "It handles the uh the empty lines.",
+                    "It handles the empty lines.",
+                ),
+                ("I, I think so.", "I think so."),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_repetition_that_can_be_meant_stays() {
+        stay(
+            Lang::Ja,
+            &[
+                "はい、はい。",
+                "本当に、本当に嬉しいです。",
+                "ひとつひとつ確認します。",
+                "ひとりひとりに配る。",
                 "いろいろありました。",
-            ),
-            (
-                "3時からです。いや、それは違うと思います",
-                "それは違うと思います。",
+                "東京、京都に行く。",
+                "東、東京に行く。",
+                "りんご、りんごジュースを買う。",
+                "明日は休み、休みの日に行く。",
+                "明日は休み。休みの日に行く。",
+                "番号は5、5、2です。",
+                "番号は五、五、二です。",
+                "100円、100円、200円",
+            ],
+        );
+        stay(
+            Lang::En,
+            &[
+                "OK, OK, I got it!",
+                "Buy apple, apple juice and milk.",
+                "When she uses it, it makes a noise.",
+                "Thank you, you are so thoughtful.",
+                "Sign here, and here, and here we go.",
+                "He had had enough.",
+                "I know that that is wrong.",
+                "Whatever it is it is fine.",
+                "It's not not working.",
+                "We can stop. Stop by any time.",
+                "Will will send it.",
+                "We flew to Bora Bora.",
+                "My number is five five two.",
+            ],
+        );
+    }
+
+    #[test]
+    fn a_settled_correction_goes() {
+        typed(
+            Lang::Ja,
+            &[
+                (
+                    "えーと、明日の打ち合わせなんですけど、3時から、あ、違う、4時からに変更してもらえますか？",
+                    "明日の打ち合わせなんですけど、4時からに変更してもらえますか？",
+                ),
+                ("山田さんに、じゃない、山本さんに確認します。", "山本さんに確認します。"),
+                ("来週の水曜、いや木曜の午前中に予約して。", "来週の木曜の午前中に予約して。"),
+                ("来週の水曜、いや来週の木曜に", "来週の木曜に"),
+                ("来週水曜、いや木曜に", "来週木曜に"),
+                ("水曜日、いや木曜に", "木曜に"),
+                ("火曜、あ、ごめん水曜の10時からで。", "水曜の10時からで。"),
+                ("明日は10時、いや10時半に来てください。", "明日は10時半に来てください。"),
+                ("水曜の10時、いや木曜の10時に", "木曜の10時に"),
+                ("3時、いや4時、いや5時に", "5時に"),
+                ("3時の会議、いや4時の会議に出る", "4時の会議に出る"),
+                ("4時、違う、5時に行くかもしれない", "5時に行くかもしれない"),
+                ("3時、やっぱり4時で", "4時で"),
+                ("3月10日、いや11日です", "3月11日です"),
+                ("三月十日、いや十一日です", "三月十一日です"),
+                ("十三時、いや三時です", "三時です"),
+                ("割引は50%、いや60%です", "割引は60%です"),
+                ("文字の大きさは14、じゃなくて15ピクセルに", "文字の大きさは15ピクセルに"),
+                ("A案、いやB案でいきましょう。", "B案でいきましょう。"),
+                ("東京駅、違う、えーと、品川駅で待ち合わせ。", "品川駅で待ち合わせ。"),
+                ("田中さん、いや中田さんに送っといて。", "中田さんに送っといて。"),
+                ("田中さんと鈴木さん、いや佐藤さんを呼んで", "田中さんと佐藤さんを呼んで"),
+                ("ファイル名はindex.ts、じゃなくてmain.tsです。", "ファイル名はmain.tsです。"),
+                ("明日から…いや、今日から頑張る！", "今日から頑張る！"),
+            ],
+        );
+        typed(
+            Lang::En,
+            &[
+                (
+                    "Um, so I think we should, uh, ship it on Tuesday, no wait, Wednesday.",
+                    "So I think we should ship it on Wednesday.",
+                ),
+                (
+                    "Let's meet at the station at five, uh, actually make it six thirty.",
+                    "Let's meet at the station at six thirty.",
+                ),
+                (
+                    "Tell John, I mean, Jane that it's ready.",
+                    "Tell Jane that it's ready.",
+                ),
+                (
+                    "ship it on Tuesday no wait Wednesday",
+                    "ship it on Wednesday",
+                ),
+                (
+                    "On Monday, sorry, on Thursday at ten.",
+                    "On Thursday at ten.",
+                ),
+                ("It costs $5, no wait, $6 a month.", "It costs $6 a month."),
+            ],
+        );
+    }
+
+    /// In each of these the first word may be meant too, or the two are not the same kind of word.
+    #[test]
+    fn what_can_be_no_correction_stays() {
+        stay(
+            Lang::Ja,
+            &[
+                "いや、それは違うと思う。",
+                "嫌いじゃなくて、むしろ好きなんだよね。",
                 "3時からです。いや、それは違うと思います。",
-            ),
-            ("はい、やります", "ります。", "はい、やります。"),
-            ("割引は50%です", "割引は50です。", "割引は50%です。"),
-        ] {
-            typed(ja(spoken, cleaned), expected);
-        }
-        typed(en("do not ship it", "Do ship it."), "Do not ship it.");
-        typed(en("it actually works", "It works."), "It actually works.");
-        typed(
-            en("We'll, uh, see you tomorrow", "See you tomorrow."),
-            "We'll, see you tomorrow.",
+                "席は8人じゃなくて9人で。",
+                "キキョウ科じゃなくてリンドウ科の花です。",
+                "動物ではなく、植物です。",
+                "メールではなく電話でお願いします。",
+                "東京だけ、じゃなくて大阪でも売っている。",
+                "本人じゃない人がログインした。",
+                "今日じゃない日に行こう。",
+                "学生じゃない人も来ました。",
+                "MacじゃないPCで開いて。",
+                "場所が違う場所に行った。",
+                "駅前、違う店に行こう。",
+                "最高じゃない、行こうよ。",
+                "明日じゃない？明後日は休み。",
+                "火曜、やっぱり水曜も空いてる。",
+                "火曜に、やっぱり水曜にも行く。",
+                "火曜、いや水曜と木曜も空いてる。",
+                "水曜は違う、木曜なら空いてる。",
+                "水曜は空いてる、やっぱり木曜は空いてる。",
+                "田中さん、すみません、鈴木さんが遅れます。",
+                "田中さん、いや、それは無理です。",
+                "カレー、やっぱり食べたい。",
+                "大阪支店の鈴木部長、いや課長に送って。",
+                "東京本社、いや支社に送って。",
+                "水曜午前、いや午後に予約。",
+                "3時会議室、いや4時に。",
+                "3時にきてもらって、いや4時にしてください。",
+                "値段は¥500、いや¥600です。",
+                "気温は5度、いや-5度です。",
+                "今日食べ物、いや飲み物を買う。",
+                "再来週、いや来週に。",
+                "はいやります、今日中に。",
+            ],
         );
-    }
-
-    #[test]
-    fn words_that_were_not_said_are_refused() {
-        assert_eq!(ja("日本の首都はどこですか", "東京です。"), None);
-        assert_eq!(en("what's the capital of France", "Paris."), None);
-        assert_eq!(ja("明日行きます", "明日は行きます。"), None);
-        assert_eq!(ja("Aを見てからBを見る", "Bを見てからAを見る。"), None);
-        assert_eq!(
-            en(
-                "tell John I mean Jane that the build is broken",
-                "Tell John that Jane said the build is broken."
-            ),
-            None
+        stay(
+            Lang::En,
+            &[
+                "Monday is fine, actually Tuesday is fine too.",
+                "Monday, no wait, Tuesday works as well.",
+                "Monday is fine, actually Tuesday is fine.",
+                "Tom, no wait, the meeting is Friday.",
+                "Pay Tom twenty dollars, no wait, Sam owes me.",
+                "Take the red car, no wait, the blue car.",
+                "I met John on Friday, no wait, I have to go.",
+                "Hi John, sorry, I'm late today.",
+                "Okay, sorry, Tuesday is fine.",
+                "It actually works.",
+            ],
         );
-    }
-
-    #[test]
-    fn a_text_that_lacks_most_words_is_refused() {
-        let spoken =
-            "今日は新しい画面のデザインを見直していました。明日までに直して、もう一度送ります";
-        assert_eq!(ja(spoken, "もう一度送ります。"), None);
-        assert_eq!(
-            en(
-                "can you send the report to the whole team I mean the leads",
-                "The leads."
-            ),
-            None
-        );
-        assert_eq!(ja("えーと", "。"), None);
-    }
-
-    #[test]
-    fn a_part_of_a_number_or_word_is_not_that_number_or_word() {
-        assert_eq!(ja("15時に行く", "5時に行く。"), None);
-        assert_eq!(ja("1500円です", "500円です。"), None);
-        assert_eq!(ja("1、2回やる", "12回やる。"), None);
-        assert_eq!(en("it costs 3.5 dollars", "It costs 35 dollars."), None);
-        assert_eq!(en("I don't think so", "I do think so."), None);
-        // Two fives may be two digits of one number.
-        typed(
-            ja("番号は5、5、2です", "番号は5、2です。"),
-            "番号は5、5、2です。",
-        );
-        typed(
-            ja("番号は五、五、二です", "番号は五、二です。"),
-            "番号は五、五、二です。",
-        );
-        typed(
-            ja("100円、100円、200円", "100円、200円"),
-            "100円、100円、200円",
-        );
-        typed(
-            en("my number is five five two", "My number is five two."),
-            "My number is five five two.",
-        );
-    }
-
-    #[test]
-    fn a_sign_before_a_number_is_not_added() {
-        typed(
-            en("it was 5 degrees", "It was - 5 degrees."),
-            "It was 5 degrees.",
-        );
-        typed(en("it costs $5", "It costs -$5."), "It costs $5.");
-        typed(ja("千、二百円です", "千二百円です。"), "千、二百円です。");
-        typed(ja("五、えーと、六です", "五六です。"), "五、六です。");
-        typed(
-            ja("大丈夫です3時に行きます", "大丈夫です。3時に行きます。"),
-            "大丈夫です。3時に行きます。",
-        );
-        typed(ja("気温は5度です", "気温は-5度です。"), "気温は5度です。");
-        typed(ja("気温は-5度です", "気温は-5度です。"), "気温は-5度です。");
-        typed(ja("気温は-5度です", "気温は5度です。"), "気温は-5度です。");
-        typed(
-            ja("えーと、-5度の部屋です", "部屋です。"),
-            "-5度の部屋です。",
-        );
-        typed(ja("十二時に行く", "十、二時に行く。"), "十二時に行く。");
-        typed(
-            en("twenty five people", "Twenty. five people."),
-            "Twenty five people.",
-        );
-        typed(ja("3、5回です", "3-5回です。"), "3、5回です。");
-        typed(
-            en("it is 5 percent", "It is .5 percent."),
-            "It is 5 percent.",
-        );
-        typed(
-            en("a well known fact", "A well-known fact."),
-            "A well-known fact.",
-        );
-    }
-
-    #[test]
-    fn a_word_after_one_that_was_put_back_starts_no_sentence() {
-        typed(
-            en("I think we should ship it", "We should ship it."),
-            "I think we should ship it.",
-        );
-    }
-
-    #[test]
-    fn spaces_added_next_to_latin_words_are_removed() {
-        typed(
-            ja(
-                "READMEのところにNode 20以上が必要って書いて",
-                "README のところに Node 20 以上が必要って書いて。",
-            ),
-            "READMEのところにNode 20以上が必要って書いて。",
-        );
-        typed(
-            ja("Node 20 以上が必要", "Node 20 以上が必要。"),
-            "Node 20 以上が必要。",
-        );
-    }
-
-    #[test]
-    fn width_case_and_apostrophes_do_not_count_as_changes() {
-        typed(
-            ja("ｖ０．１を出します", "V0.1を出します。"),
-            "V0.1を出します。",
-        );
-        typed(en("it’s fine", "It's fine."), "It's fine.");
-        assert_eq!(en("we were late", "We we're late."), None);
     }
 
     /// Five minutes of speech must not keep the user waiting.
     #[test]
-    fn a_long_text_is_checked() {
-        let spoken = "えーと今日は新しい画面のデザインを見直していました、".repeat(80);
-        let cleaned = "今日は新しい画面のデザインを見直していました。".repeat(80);
-        typed(ja(&spoken, &cleaned), &cleaned);
+    fn a_long_text_is_quick() {
+        let spoken = "えーと、今日は新しい画面のデザインを見直していました。".repeat(80);
+        let expected = "今日は新しい画面のデザインを見直していました。".repeat(80);
+        assert_eq!(tidy_text(&spoken, Lang::Ja), expected);
     }
 }

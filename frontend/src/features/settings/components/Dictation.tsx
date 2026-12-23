@@ -88,7 +88,6 @@ export function Dictation() {
         )}
         {enabled && status && !status.microphone && <Note>{td.needsMicrophone}</Note>}
         {enabled && status && !status.speech_model && <Note>{td.needsSpeechModel}</Note>}
-        {enabled && status?.speech_model && !status.cleanup_model && <Note>{td.noCleanup}</Note>}
       </SettingsCard>
       {error !== null && <p role="alert" className="mt-2 ml-0.5 text-[12px] text-red">{translateError(error, t)}</p>}
     </>

@@ -78,7 +78,6 @@ CHECKS = [
             "src-tauri/src/dictation/*",
             "src-tauri/src/mic.rs",
             "crates/mojiroku-core/src/dictation.rs",
-            "crates/mojiroku-llm/src/polish*",
             "frontend/src/features/settings/components/Dictation.tsx",
         ],
         {"tauri-plugin-global-shortcut", "global-hotkey"},
