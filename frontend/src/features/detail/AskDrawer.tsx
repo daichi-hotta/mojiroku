@@ -120,10 +120,17 @@ export function AskDrawer({
             style={{ outline: "none" }}
             className="min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-dim"
           />
+          {/* 送ると止めるは key の違う別の要素にする。同じ要素だと、押している間に入れ替わって
+              止めるつもりで送ったり、送るつもりで止めたりする。送るの二度押しで止めないよう、
+              止めるは二度目のクリック（detail が 2 以上）を無視する。 */}
           {busy ? (
             <button
+              key="stop"
               type="button"
-              onClick={() => void cancelAsk(recordingId)}
+              onClick={(e) => {
+                if (e.detail > 1) return;
+                void cancelAsk(recordingId);
+              }}
               aria-label={a.stop}
               title={a.stop}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl border border-border-2 bg-surface text-sub transition-colors hover:bg-hover hover:text-ink"
@@ -132,6 +139,7 @@ export function AskDrawer({
             </button>
           ) : (
             <button
+              key="send"
               type="submit"
               aria-label={a.send}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand transition-[filter] hover:brightness-110"
