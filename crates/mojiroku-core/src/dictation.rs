@@ -85,6 +85,11 @@ const EVERYDAY_CORRECTIONS_EN: &[&str] = &["sorry", "actually", "wait"];
 const STUTTERS_EN: &[&str] = &["a", "an", "the", "and", "my", "your", "our"];
 /// The same, but after a comma only at the start of a clause: "between you and I, I think".
 const CLAUSE_STUTTERS_EN: &[&str] = &["i", "we", "he", "she", "they"];
+/// The sentence goes on after these, as after the words that nobody says twice.
+const GOES_ON_EN: &[&str] = &[
+    "am", "are", "at", "because", "but", "can", "could", "for", "from", "if", "is", "of", "or",
+    "should", "til", "to", "until", "was", "were", "will", "with", "would",
+];
 /// A comma stands after these when they start a sentence, also without a filler: "Yes, that works".
 const COMMA_AFTER_EN: &[&str] = &[
     "actually",
@@ -300,19 +305,32 @@ fn joint<'a>(before: &'a str, after: &'a str, lang: Lang, keeps_comma: bool) -> 
     }
 }
 
-/// Whether a comma belongs between two English words that had a filler between them. In 800,000 places
-/// of public sentences without fillers, 5% had a comma, and more than half of those are not found
-/// here. The other way round, 60% of the places would get a comma that does not belong there.
+/// Whether a comma belongs between two English words that had a filler between them. Without a sign for
+/// one there is none: in 800,000 places of public sentences without fillers, only 5% had a comma.
 fn keeps_comma(said: &[Token], before: usize, after: usize) -> bool {
     let is_in = |i: usize, words: &[&str]| words.contains(&said[i].text.as_str());
     let starts_sentence = before == 0 || said[before].new_sentence;
     // "Eggs, um, milk, and bread."
     let list = (said.get(after + 1))
         .is_some_and(|next| next.pause && matches!(next.text.as_str(), "and" | "or"));
+    // "It is late, um, she left" and "it is late, you know, we should go".
+    let word = &said[before].text;
+    let goes_on = [STUTTERS_EN, CLAUSE_STUTTERS_EN, GOES_ON_EN]
+        .iter()
+        .any(|words| is_in(before, words))
+        || ["'s", "'m", "'re", "'ll", "'d", "'ve"]
+            .iter()
+            .any(|end| word.ends_with(end));
+    let subject = said[after].text.split('\'').next().unwrap_or_default();
+    let new_clause = CLAUSE_STUTTERS_EN.contains(&subject) || matches!(subject, "it" | "you");
+    let says_you_know = said[before + 1..after]
+        .iter()
+        .any(|word| word.text == "know");
     starts_sentence && is_in(before, COMMA_AFTER_EN)
         || is_in(before, DAYS_EN)
         || is_in(after, COMMA_BEFORE_EN)
         || list
+        || !goes_on && (new_clause || says_you_know)
 }
 
 fn ends_sentence(gap: &str) -> bool {
@@ -1207,6 +1225,11 @@ mod tests {
                     "I like it, but it is late.",
                 ),
                 ("There is, um, no time.", "There is no time."),
+                ("It is late, um, she left.", "It is late, she left."),
+                (
+                    "I want to go camping, you know, just for a day.",
+                    "I want to go camping, just for a day.",
+                ),
                 ("I uh think so.", "I think so."),
                 ("Wait 'til, um, Monday.", "Wait 'til Monday."),
                 ("It is, like, fine.", "It is fine."),
