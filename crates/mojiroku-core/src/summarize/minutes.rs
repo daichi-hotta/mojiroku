@@ -45,6 +45,8 @@ pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
 }
 
 const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "todo", "to do"];
+/// 決定事項 is the heading of the minutes saved before Issue #222.
+const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
 const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
 const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
 const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
@@ -159,6 +161,23 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     (item[..start].trim().to_string(), assignee, due)
 }
 
+/// The items under the 決まったこと / Decisions heading (決定事項 in older minutes), in their
+/// order (Issue #417). Empty when there is no such heading or it says なし / None.
+pub fn parse_decisions(content: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut inside = false;
+    for line in content.lines() {
+        if let Some(h) = heading(line) {
+            inside = DECISION_HEADINGS.contains(&h.as_str());
+        } else if let Some(item) = list_item(line).filter(|i| inside && !i.is_empty()) {
+            if !NOTHING.contains(&item.to_lowercase().as_str()) {
+                items.push(item.to_string());
+            }
+        }
+    }
+    items
+}
+
 /// The items under the やること / To-dos heading. Empty when there is no such heading or it
 /// says なし / None.
 pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
@@ -268,6 +287,21 @@ mod tests {
         // Minutes saved before Issue #222 (議題 / 決定事項 / 議論の要点 / ToDo) are left alone
         // except for their ToDo list, which has the same meaning.
         assert!(parse_action_items("# 議題\n- 進捗\n\n# 決定事項\n- 出す").is_empty());
+    }
+
+    #[test]
+    fn decisions_come_from_their_heading_only() {
+        let minutes = "# 決まったこと\n- ベータ版は金曜に出す\n・告知は来週\n\n# やること\n- 資料を送る\n\n# 話の流れ\n- 00:00 計画";
+        assert_eq!(
+            parse_decisions(minutes),
+            ["ベータ版は金曜に出す", "告知は来週"]
+        );
+        let en = "## Decisions:\n1. Ship on Friday\n\n## To-dos\n- Draft";
+        assert_eq!(parse_decisions(en), ["Ship on Friday"]);
+        let old = "# 議題\n- 進捗\n\n# 決定事項\n- 出す";
+        assert_eq!(parse_decisions(old), ["出す"]);
+        assert!(parse_decisions("# 決まったこと\nなし\n- なし\n\n# やること\n- 送る").is_empty());
+        assert!(parse_decisions("**Decisions**\n- None").is_empty());
     }
 
     #[test]
