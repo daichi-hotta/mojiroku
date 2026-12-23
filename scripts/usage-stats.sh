@@ -1,34 +1,30 @@
 #!/usr/bin/env bash
-# mojiroku.com の利用回数（更新確認とダウンロード）を日ごとに出す（Issue #202, ADR-0055）。
+# Daily update checks and downloads (#202, ADR-0055).
 #
-# 使い方:
-#   scripts/usage-stats.sh            # 直近 30 日、ボットを除く
-#   scripts/usage-stats.sh 7          # 直近 7 日
-#   scripts/usage-stats.sh 30 --bots  # ボットらしいものも含める
+# Run scripts/usage-stats.sh [days] [--bots]. Defaults to 30 days without bots.
 #
-# 環境変数（どちらも必須）:
-#   CLOUDFLARE_ANALYTICS_TOKEN  Cloudflare の API トークン（権限 Account > Account Analytics > Read だけ）
-#   CLOUDFLARE_ACCOUNT_ID       Cloudflare の account ID
-# 読み方は docs/operations/usage-numbers.md。
+# Set CLOUDFLARE_ANALYTICS_TOKEN with Account Analytics Read only and CLOUDFLARE_ACCOUNT_ID. See
+# docs/operations/usage-numbers.md.
 #
-# 出力は TSV: day（日本時間の日付）, event, version, count。数は「回数」で人数ではない（ADR-0055）。
+# TSV columns are day (JST), event, version and count. Counts represent events, not people
+# (ADR-0055).
 set -euo pipefail
 
 days="${1:-30}"
 bots="${2:-}"
 if ! [[ "$days" =~ ^[0-9]{1,3}$ ]] || (( days < 1 || days > 92 )); then
-  echo "days は 1〜92（Analytics Engine の保持は 3 か月）: $days" >&2
+  echo "Choose 1 to 92 days. Analytics Engine keeps three months of data. Received: $days" >&2
   exit 2
 fi
 if [[ -n "$bots" && "$bots" != "--bots" ]]; then
-  echo "2 つ目の引数は --bots だけ: $bots" >&2
+  echo "The only valid second argument is --bots. Received: $bots" >&2
   exit 2
 fi
-: "${CLOUDFLARE_ANALYTICS_TOKEN:?CLOUDFLARE_ANALYTICS_TOKEN を設定する（docs/operations/usage-numbers.md）}"
-: "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID を設定する（docs/operations/usage-numbers.md）}"
+: "${CLOUDFLARE_ANALYTICS_TOKEN:?CLOUDFLARE_ANALYTICS_TOKEN is required. See docs/operations/usage-numbers.md}"
+: "${CLOUDFLARE_ACCOUNT_ID:?CLOUDFLARE_ACCOUNT_ID is required. See docs/operations/usage-numbers.md}"
 account="$CLOUDFLARE_ACCOUNT_ID"
 if ! [[ "$account" =~ ^[0-9a-f]{32}$ ]]; then
-  echo "CLOUDFLARE_ACCOUNT_ID は 32 桁の 16 進: $account" >&2
+  echo "CLOUDFLARE_ACCOUNT_ID must contain 32 hexadecimal digits: $account" >&2
   exit 2
 fi
 

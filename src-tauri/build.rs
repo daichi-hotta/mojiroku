@@ -1,8 +1,6 @@
 fn main() {
-    // ggml-metal（whisper-rs-sys）の `@available`（residency sets 等の新しい macOS 機能）が要求する
-    // `__isPlatformVersionAtLeast`（compiler-rt の os_version_check）を解決する。
-    // Rust の最終リンクは `-nodefaultlibs` で clang_rt を含めないため、最終バイナリ側で
-    // libclang_rt.osx.a を明示リンクする。ディレクトリは clang から動的取得（ハードコードしない）。
+    // Link libclang_rt.osx.a explicitly for the __isPlatformVersionAtLeast checks used by
+    // ggml-metal. Rust's -nodefaultlibs omits this runtime. Ask clang for its location.
     let target = std::env::var("TARGET").unwrap_or_default();
     if target.contains("apple") {
         if let Ok(out) = std::process::Command::new("clang")
@@ -16,15 +14,12 @@ fn main() {
             }
         }
 
-        // 会議モード（ADR-0017）: screencapturekit の Swift ブリッジが libswift_Concurrency.dylib
-        // に依存する。cargo の `rustc-link-arg` は依存先（クレートの build.rs）から最終バイナリへ
-        // **伝播しない**ため、消費側（この src-tauri）で Swift ランタイムへの -rpath を再発行する。
-        // 無いと実行時に `dyld: Library not loaded: @rpath/libswift_Concurrency.dylib
-        // ... no LC_RPATH's found` で落ちる。
+        // ScreenCaptureKit's Swift bridge needs libswift_Concurrency.dylib (ADR-0017). Dependencies
+        // cannot propagate rustc-link-arg to the final binary, so set the Swift runtime rpath here
+        // to avoid a dyld startup failure.
         //
-        // ⚠️ 配布知見: 下の Xcode ツールチェーン path はユーザー機に無い。配布 .app では
-        // この dylib を同梱（@executable_path/../Frameworks）するか OS 提供の /usr/lib/swift で
-        // 解決できるかを別途検証する（Phase 7 の配布フェーズ）。
+        // Users may lack the Xcode path below. Verify the shipped app bundles the library in
+        // Frameworks or resolves it from /usr/lib/swift.
         println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
         if let Ok(out) = std::process::Command::new("xcode-select")
             .arg("-p")

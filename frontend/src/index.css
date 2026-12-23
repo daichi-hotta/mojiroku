@@ -1,19 +1,14 @@
 @import "tailwindcss";
 
 /*
- * mojiroku デザイントークン。既定はダーク、下の @media でライト。
- * 値は glound デザインシステムの役割の色（ホームページと同じ）。地と灰色は黄みを抜いた「クリアB」（2026-12-21）。
- * 押せるものは苔緑（brand = glound accent）、粘土色（live）は録音中の点だけ。影とグラデーションは使わない。
- * Tailwind v4 @theme で
- * `bg-surface` `text-ink` `border-border` `text-brand` のようなユーティリティを生成する。
- * 既定パレット（white/black 等）も併存させる（オーバーレイの bg-black/50 等で使う）。
+ * mojiroku design tokens. Dark by default.
  */
 @theme {
-  /* フォント: 日本語は macOS ネイティブの Hiragino を主、数字は DM Mono（@fontsource で同梱） */
+  /* Use native macOS fonts for Japanese. */
   --font-sans: "Hiragino Sans", "Noto Sans JP", system-ui, -apple-system, sans-serif;
   --font-mono: "DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  /* サーフェス（暗→明の階層） */
+  /* Surfaces from dark to light */
   --color-bg: #19191a;
   --color-surface: #222223;
   --color-surface-2: #222223;
@@ -23,13 +18,13 @@
   --color-popover: #222223;
   --color-popover-2: #2a2a2b;
 
-  /* ボーダー（暗→明） */
+  /* Borders from dark to light */
   --color-line: #2d2d2f;
   --color-border: #39393b;
   --color-border-2: #39393b;
   --color-border-3: #47474a;
 
-  /* テキスト（濃→淡）。disabled 以外は全サーフェス上で WCAG AA（4.5:1）以上（#104）。 */
+  /* Text from strong to muted. Maintain WCAG AA (4.5:1) except for disabled text (#104). */
   --color-ink: #eeeeee;
   --color-speech: #e6e6e6;
   --color-body: #d9d9da;
@@ -39,7 +34,7 @@
   --color-dim: #a2a2a4;
   --color-disabled: #6b6b6e;
 
-  /* ブランド / アクセント */
+  /* Brand and accents */
   --color-brand: #8fb8a8;
   --color-brand-2: #a0c6b7;
   --color-brand-light: #8fb8a8;
@@ -52,39 +47,39 @@
   --color-teal: #8cc0b4;
   --color-amber: #e3c26b;
   --color-red: #f07580;
-  /* 削除・停止・エラー。glound に合わせて線と文字だけに使い、塗りつぶしの地にはしない。 */
+  /* Use for destructive actions, stop and errors. Lines and text only. */
   --color-danger: #f07580;
   --color-red-light: #f07580;
   --color-pink: #e3a1b0;
   --color-purple: #b8a6d9;
 
-  /* ブランド塗り（苔緑）の上の文字。ダークでは淡い緑の地に暗い文字（glound の on-accent）。 */
+  /* Foreground on moss green. Use dark text on pale green in dark mode. */
   --color-on-brand: #19191a;
 
-  /* glound の役割で、アプリの名前に無かったもの。
-   * live = 粘土色。「いま起きていること」（録音中の点）だけに使う。外観で変えない。 */
+  /* Additional glound color roles.
+   * Reserve clay for live activity across themes. */
   --color-live: #cf7d4c;
   --color-sidebar: #1d1d1e;
   --color-danger-subtle: #3a1f24;
   --color-scrim: rgba(0, 0, 0, 0.5);
 
-  /* 影（ポップオーバー・モーダル） */
-  /* Tailwind は影の値をビルド時に展開するので、外観で変える色は var() に逃がす（var は実行時に解決される）。 */
+  /* Popover and modal shadows */
+  /* Use CSS variables for theme colors because Tailwind inlines shadows at build time. */
   --shadow-pop: 0 0 #0000;
   --shadow-modal: 0 0 #0000;
   --shadow-cta: 0 0 #0000;
 
-  /* 文字サイズ（#104）。この 7 段だけを使う: 11 / 12 / 13 / 14 / 15 / 18 / 22 px。
-   * 長文（文字起こし・議事録）は 15px。text-[Npx] で書くときもこの値に限る。 */
+  /* Use only 11, 12, 13, 14, 15, 18 and 22 px (#104).
+   * Use 15 px for transcripts and minutes. Keep explicit sizes on this scale. */
 
-  /* 角丸（#104）。tag=小バッジ・アイコン台, ctl=小ボタン・入力, btn, card, win。 */
+  /* Corner radii for badges, icons and containers (#104). */
   --radius-tag: 6px;
   --radius-ctl: 10px;
   --radius-win: 16px;
   --radius-card: 16px;
   --radius-btn: 999px;
 
-  /* アニメーション（keyframes は下で定義） */
+  /* Animation keyframes appear below. */
   --animate-mjspin: mjspin 0.8s linear infinite;
   --animate-mjpulse: mjpulse 1.3s ease-in-out infinite;
   --animate-mjfade: mjfade 0.16s ease-out both;
@@ -111,8 +106,8 @@
   50% { transform: scaleY(1); }
 }
 
-/* 話者の配色（8 色。文字 / 地 / ドット）。lib/types.ts の SPEAKER_PALETTE が参照する。
- * 文字は地の上で 4.5:1 以上（#104）。 */
+/* Eight speaker palettes for text, background and dot.
+ * Maintain 4.5:1 text contrast (#104). */
 :root {
   --spk-1-text: #a9bedf; --spk-1-bg: rgba(134, 163, 207, 0.16); --spk-1-dot: #86a3cf;
   --spk-2-text: #9ccabe; --spk-2-bg: rgba(120, 179, 164, 0.16); --spk-2-dot: #78b3a4;
@@ -125,8 +120,8 @@
   --spk-none-bg: rgba(178, 178, 180, 0.12);
 }
 
-/* ライト外観（macOS の設定に追従。#104）。@theme の既定（ダーク）を上書きする。
- * 淡色のアクセント（green / amber …）は白地で読めないので、文字として読める濃さに差し替える。 */
+/* Follow macOS light appearance (#104).
+ * Light accent colors */
 @media (prefers-color-scheme: light) {
   :root {
     --color-bg: #ffffff;
@@ -186,12 +181,12 @@
   }
 }
 
-/* ベース */
+/* Base styles */
 :root {
   color-scheme: light dark;
 }
 
-/* キーボード操作時の選択枠（#104）。レイヤ外に置いて outline-none 等のユーティリティより優先する。 */
+/* Keyboard focus ring (#104) */
 :focus-visible {
   outline: 2px solid var(--color-brand-light);
   outline-offset: 2px;
@@ -202,7 +197,7 @@ select:focus-visible {
   outline-offset: 0;
 }
 
-/* 「視差効果を減らす」設定では動きを止める（#104）。 */
+/* Honor reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -230,7 +225,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* スクロールバー（Design の指定） */
+/* Scrollbars */
 ::-webkit-scrollbar {
   width: 9px;
   height: 9px;
@@ -246,13 +241,13 @@ body {
   background: transparent;
 }
 
-/* ブランドの塗り（主ボタン）。glound に合わせてグラデーションはやめ、苔緑の平らな面にする。
- * 上の文字は text-on-brand（ライト 7.0:1、ダーク 7.9:1）。 */
+/* Primary button brand fill
+ * Use text-on-brand for foreground. */
 .bg-brand-gradient {
   background: var(--color-brand);
 }
 
-/* タイマー・タイムスタンプ用の等幅数字 */
+/* Tabular numerals for timers and timestamps */
 .tnum {
   font-feature-settings: "tnum";
   font-variant-numeric: tabular-nums;

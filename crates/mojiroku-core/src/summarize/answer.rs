@@ -1,4 +1,4 @@
-//! Keep only the sources of an answer (`決まりました [12:34]`) found in the transcript (#401).
+//! Keep only citations such as `[12:34]` that match the transcript (Issue #401).
 
 use super::{format_clock, speaker_label};
 use crate::lang::Lang;
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_time_inside_a_line_finds_the_line_being_spoken() {
-        // 01:10 is inside 「資料は金曜に出します」 (01:05.4-01:20); 01:20 starts the next line.
+        // 01:10 falls inside the line spanning 01:05.4–01:20. The next line starts at 01:20.
         assert_eq!(starts(&parse("[01:10]", Lang::Ja)), [65_400]);
         assert_eq!(starts(&parse("[01:20]", Lang::En)), [80_000]);
         let a = parse("Nothing then [00:30]. Later [9:00:00].", Lang::En);

@@ -73,7 +73,7 @@ describe("asks", () => {
   });
 
   it("drops a stopped question and keeps it when nobody waits for ask", async () => {
-    // 質問した画面はもう閉じていて、誰も ask を待っていない。
+    // The originating view closed and no caller awaits the answer.
     void ask("rec-f", "when?");
     pending.get("rec-f")!.reject("ask.cancelled");
     await vi.waitFor(() => expect(stoppedAskOf("rec-f")).toBe("when?"));
@@ -97,7 +97,7 @@ describe("asks", () => {
     pending.get("rec-p")!.resolve(ANSWER);
     await run;
     expect(askProgressOf("rec-p")).toBeNull();
-    // 終わったあとに遅れて届いた進捗は残さない。
+    // Ignore progress after completion.
     emitProgress(download);
     expect(askProgressOf("rec-p")).toBeNull();
   });

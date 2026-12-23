@@ -1,5 +1,4 @@
-// 共有メニュー: コピー / AIに聞く / ファイルに書き出す（形式は横のメニュー）/ 送る（つないだ先だけ）。
-// すべてユーザー操作起点のコピー / ブラウザ起動。自動送信なし。
+// Share via clipboard, AI or file.
 import { useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -46,7 +45,7 @@ function Sec({ children }: { children: ReactNode }) {
   return <div className="px-2 pb-1 pt-2 text-[11px] font-medium text-muted">{children}</div>;
 }
 
-/** メニューの 1 行。右に薄い補足（拡張子など）や矢印を出せる。 */
+/** Menu row with a hint or arrow on the right. */
 function Row({
   icon,
   label,
@@ -60,7 +59,7 @@ function Row({
 }: {
   icon?: ReactNode;
   label: string;
-  /** ラベルの下の小さな一行（送る中身の説明など）。 */
+  /** Short description under the label. */
   sub?: string;
   hint?: string;
   disabled?: boolean;
@@ -111,25 +110,24 @@ export function SharePopover({
   detail: RecordingDetail;
   disabled?: boolean;
   textless?: boolean;
-  /** 詳細画面が読んだ自分のテンプレート一覧（見出しに今の名前を使う。null = 読めなかった）。 */
+  /** Use current custom template names from the detail view. */
   customTemplates?: CustomTemplate[] | null;
 }) {
   const { toast, navigate } = useApp();
   const { t, lang } = useI18n();
-  // Notion 送信中フラグ。ポップオーバーは close で unmount されるが、SharePopover 自体は
-  // マウントされ続けるため、送信の await 中に再オープン→再クリックで二重作成され得る。それを防ぐ。
+  // Guard Notion sends across popover closures.
   const notionSending = useRef(false);
-  // Slack 送信中フラグ（同上。二重投稿を防ぐ）。
+  // Guard against duplicate Slack posts.
   const slackSending = useRef(false);
   const [exportOpen, setExportOpen] = useState(false);
-  // つないだ書き出し先（null = 読めなかった）。開くたびに読み直す。
+  // Null means destinations could not be read.
   const [links, setLinks] = useState<{ notion: boolean | null; slack: boolean | null }>({
     notion: null,
     slack: null,
   });
-  // 書き出せる音声（null = 読み込み中、"error" = 読めなかった）。開くたびに読み直す。
+  // Exportable audio. Null while loading.
   const [audio, setAudio] = useState<AudioExports | null | "error">(null);
-  // 音声の書き出し中フラグ（長いミックスの最中の二度押しを無視する）。
+  // Block repeat clicks during long mixes.
   const audioExporting = useRef(false);
   const loadLinks = async () => {
     setAudio(null);
@@ -152,7 +150,7 @@ export function SharePopover({
   };
 
   const doExportAudio = async (close: () => void, kind: AudioExportKind) => {
-    // 先に閉じる（長いミックスの後で、開き直したメニューを閉じてしまわないように）。
+    // Close before mixing so a reopened menu stays open.
     close();
     if (audioExporting.current) {
       toast(t.detail.share.audioExporting, "info");
@@ -190,7 +188,7 @@ export function SharePopover({
     }
   };
 
-  // 保存ダイアログ（Rust 側で開く）→ 実ファイル書き出し。キャンセル時は何もしない。
+  // Rust opens the save dialog and writes the file.
   const doExport = async (
     close: () => void,
     content: string,
@@ -212,10 +210,9 @@ export function SharePopover({
     }
   };
 
-  // Notion へ送信（要約 + 文字起こしをページ化）。ポップオーバーは即閉じて二重送信を防ぐ。
-  // 未設定（トークン/親ページ）の場合はコマンドが設定誘導メッセージを返すので toast で案内。
+  // Send summaries and transcript to a Notion page.
   const doNotion = async (close: () => void) => {
-    if (notionSending.current) return; // 送信中の再入を無視（二重ページ作成を防ぐ）
+    if (notionSending.current) return; // Prevent duplicate pages.
     notionSending.current = true;
     close();
     toast(t.detail.share.notionSending, "info");
@@ -230,9 +227,9 @@ export function SharePopover({
     }
   };
 
-  // Slack へ投稿（要約のみ。文字起こしは送らない）。要約が無ければコマンドが誘導メッセージを返す。
+  // Post summaries only to Slack.
   const doSlack = async (close: () => void) => {
-    if (slackSending.current) return; // 送信中の再入を無視（二重投稿を防ぐ）
+    if (slackSending.current) return; // Prevent duplicate posts.
     slackSending.current = true;
     close();
     toast(t.detail.share.slackSending, "info");
@@ -273,7 +270,7 @@ export function SharePopover({
       <Row key={kind} label={audioLabel[kind]} hint=".wav" onClick={() => doExportAudio(close, kind)} />
     ));
   };
-  // 文字起こしも要約もまだない録音は、音声の書き出しだけを出す。
+  // Allow audio export before transcription or summarization.
   const textlessMenu = (close: () => void) => (
     <div role="menu" aria-label={t.detail.share.secExport}>
       <Sec>{t.detail.share.secExport}</Sec>
@@ -281,8 +278,7 @@ export function SharePopover({
     </div>
   );
 
-  // 「議事録」は minutes テンプレ、「要約だけ」は summary テンプレの結果だけを使う。
-  // summaries[0] は生成順依存なので、ラベルと中身がずれないよう id で引く。
+  // Use the corresponding template for minutes and summary only.
   const minutesRow = findSummary(detail.summaries, "minutes");
   const summaryRow = findSummary(detail.summaries, "summary");
 
@@ -311,7 +307,7 @@ export function SharePopover({
       {(close) => textless ? textlessMenu(close) : (
         <div>
           <Sec>{t.detail.share.secCopy}</Sec>
-          {/* 詳細画面で作れるのは議事録だけ。前に作った要約がある録音にだけ出す。 */}
+          {/* Allow existing summaries alongside newly generated minutes. */}
           {summaryRow && (
             <Row
               icon={<CopyIcon size={13} />}
@@ -349,7 +345,7 @@ export function SharePopover({
               trailing={<ChevronDownIcon size={13} className="-rotate-90 text-dim" />}
             />
             {exportOpen && (
-              // 書き出しの形式は横に出す小さなメニュー（共有メニューの左側）。
+              // Show formats in a side menu.
               <div
                 role="menu"
                 aria-label={t.detail.share.secExport}
@@ -389,7 +385,7 @@ export function SharePopover({
 
           <Divider />
           <Sec>{t.detail.share.secSend}</Sec>
-          {/* つないだ先だけ出す（読めなかったときは出しておく。押せば未設定の案内が返る）。 */}
+          {/* Show connected targets unless connection status is unknown. */}
           {links.notion !== false && (
             <Row
               icon={<SendIcon size={13} />}

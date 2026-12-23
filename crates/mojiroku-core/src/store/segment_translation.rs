@@ -217,7 +217,7 @@ mod tests {
     fn correcting_a_line_drops_only_texts_that_left_the_transcript() {
         let s = store(&["はい", "議題", "はい"]);
         assert!(save(&s, "r", "はい", "Yes") && save(&s, "r", "議題", "Agenda"));
-        // Another line still says はい, so its translation stays.
+        // Another line still says yes, so its translation stays.
         assert!(s.update_segment_text("r", 0, "了解").unwrap());
         assert_eq!(sources(&s), vec!["はい", "議題"]);
         assert!(s.update_segment_text("r", 1, "次へ").unwrap());

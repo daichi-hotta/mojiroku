@@ -10,7 +10,7 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
 
-  // `@/` → src（tsconfig の paths と一致させる）
+  // Match the tsconfig source alias.
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Developer ID 署名（hardened runtime）用の entitlements（ADR-0022）。
-  bundler は同一の entitlements を全署名ターゲット（sidecar mojiroku-llm 含む）に適用する。
+  Developer ID signing with the hardened runtime (ADR-0022).
+  The bundler applies these entitlements to every signed target, including mojiroku-llm.
 
-  audio-input のみで足りる根拠:
-  - 画面収録（ScreenCaptureKit）に対応する hardened runtime entitlement は存在しない（TCC のみ）
-  - disable-library-validation 不要: bundle 内 dylib は同一 identity で署名、/usr/lib/swift は Apple 署名
-  - allow-jit / allow-unsigned-executable-memory 不要: ggml/Metal は実行時 CPU コード生成をしない。
-    WKWebView の JIT は Apple 署名の WebContent 別プロセス側
-  - network / keychain 系は App Sandbox 専用（sandbox は使わない）
+  Only audio-input is needed.
+  - TCC controls ScreenCaptureKit access. There is no hardened runtime entitlement for it.
+  - Bundled libraries share a signing identity. Apple signs /usr/lib/swift.
+  - ggml and Metal generate no CPU code at runtime. WKWebView runs its JIT in a separate
+    WebContent process signed by Apple.
+  - The app does not use App Sandbox, so its network and Keychain entitlements do not apply.
 -->
 <plist version="1.0">
 <dict>

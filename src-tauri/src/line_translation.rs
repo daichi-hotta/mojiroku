@@ -156,7 +156,7 @@ mod tests {
 
     #[tokio::test]
     async fn answers_are_read_across_and_within_pieces() {
-        // The second piece ends inside 「あ」(E3 81 82); the last piece holds several lines.
+        // The second piece ends inside a UTF-8 character (E3 81 82). The last holds several lines.
         let script = r#"printf '{"index":0,"te'; sleep 0.1; printf 'xt":"\343\201'; sleep 0.1
 printf '\202"}\n{"index":1,"error":"failed"}\nnot json\n{"index":2,"text":"x"}\n{"index":1,"text":"b"}'"#;
         let (result, answers) = run(script, 2, LONG).await;

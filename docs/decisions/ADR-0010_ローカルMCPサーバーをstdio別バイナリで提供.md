@@ -1,74 +1,72 @@
-# 0010. ローカル MCP サーバーを stdio 別バイナリで提供（履歴 DB を読み取り専用公開）
+# 0010. Expose local meeting history through a separate read-only stdio MCP server
 
-- ステータス: 採用 (the "Tauri externalBin には登録しない" part alone was withdrawn on 2026-09-03; see the addendum under Consequences)
-- 日付: 2026-06-26
+- Status: Accepted, externalBin exclusion withdrawn 2026-09-03 (see Consequences)
+- Date: 2026-06-26
 
 ## Context
 
-北極星の差別化の核は「**MCP で Claude 等から自分のローカル議事録を検索・参照**できる」こと（[roadmap](../product/roadmap.md)）。
-beta-1（録音→文字起こし→要約→履歴/検索）と Phase 2b（話者分離）で、履歴は `SqliteStore`
-（`mojiroku.db`, WAL, FTS5 trigram）に永続化され、読み取り API
-（`list_recordings` / `get_recording_detail` / `search_recordings`）が揃った。これを MCP で外部に出す。
-
-設計上の論点は「**誰がサーバを起動し、どこで動くか**」と「**履歴 DB をどう安全に読むか**」。
+A key [roadmap](../product/roadmap.md) goal is to search and read local minutes from
+Claude and other clients. Beta-1 and Phase 2b store recordings, transcripts, summaries
+and speakers in `SqliteStore` (`mojiroku.db`, WAL and FTS5 trigram). We can reuse
+`list_recordings`, `get_recording_detail` and `search_recordings`. The questions are
+who starts the server and how it can safely read the database.
 
 ## Decision
 
-**`crates/mojiroku-mcp` = stdio MCP サーバの別バイナリ**を新設し、`rmcp`（公式 Rust SDK, 1.8.0）で実装する。
-履歴 DB を**読み取り専用**で開き、3 ツール（`search_meetings` / `get_meeting` / `list_recent_meetings`）を公開する。
+Build `crates/mojiroku-mcp` with the official Rust SDK `rmcp` 1.8.0. Claude Desktop
+or Claude Code starts it over stdio. It can read history while the app is closed,
+with no HTTP listener or hosting cost. The app starts only its summary sidecar
+([ADR-0007](./ADR-0007_要約llamaを別バイナリsidecarに分離.md)). Pure Rust `rmcp` needs neither ONNX Runtime nor ggml and runs separately.
 
-- **stdio・別バイナリ**: MCP クライアント（Claude Desktop / Claude Code）が stdio で spawn する。
-  HTTP を持たない（案B「localhost HTTP は無い」を維持・$0）。アプリ非起動でも履歴 DB を読める。
-  - ローカル要約 sidecar（[ADR-0007](./ADR-0007_要約llamaを別バイナリsidecarに分離.md)）と違い、**起動者は MCP クライアント**で
-    アプリではない。The original rule here was "do not register it as a Tauri `externalBin`". **Withdrawn on
-    2026-09-03**: it is now registered as an `externalBin` purely for signing and notarization, while the app
-    still never spawns it (see the addendum under Consequences). `scripts/build-sidecar.sh` builds it and
-    places it at `src-tauri/binaries/mojiroku-mcp-<triple>`; the bundled copy is `Contents/MacOS/mojiroku-mcp`.
-  - `rmcp` は純 Rust（onnxruntime/ggml 非依存）なので [ADR-0007](./ADR-0007_要約llamaを別バイナリsidecarに分離.md) の
-    ggml シンボル衝突とは無関係。要約 sidecar とも別プロセスで干渉しない。
+The original decision excluded Tauri `externalBin` registration. Since 2026-09-03 we
+register it for signing and notarization only. `scripts/build-sidecar.sh` puts it at
+`src-tauri/binaries/mojiroku-mcp-<triple>` for bundling in `Contents/MacOS/mojiroku-mcp`.
 
-- **読み取り専用 open（`SqliteStore::open_readonly`）**: アプリ本体（writer）と MCP（reader）は
-  別々に更新され得る（**バージョン skew**）。リーダーが `open()`（= `migrate()` + `journal_mode` 書き込み）を
-  呼ぶと、アプリ所有 DB を勝手にマイグレートしてしまう。これを避けるため:
-  - `migrate()` も `journal_mode` 設定も**呼ばない**（スキーマを一切触らない）。
-  - `PRAGMA user_version` を検査し、DB が**バイナリの理解より新しい**ときは誤読を避けて `Err`。古い分
-    （v2 等）は読める範囲で許容（`speakers` 表が無い場合は存在確認して空 Vec フォールバック）。
-  - OS レベルでは **read-write ハンドル**で開く（書き込みクエリは発行しない）。**理由**: 厳格な
-    `SQLITE_OPEN_READ_ONLY` は WAL の `-shm`/`-wal` を生成できず、アプリ非起動時に開けないことがあるため。
-    実測（`-wal` 1.5MB が未チェックポイントの実 DB）でアプリ閉状態でも読めることを確認。
+### Read-only access
 
-- **ツール出力は LLM コンテキスト向けに整形**（UI 向けではない）:
-  - `search_meetings(query)` → ヒット配列（title / created_at / **snippet** / recording_id）。全文は返さない。
-  - `get_meeting(recording_id, include_transcript=false)` → **既定は要約＋メタ＋話者（表示名）**。
-    逐語全文（実会議で 18,000 字超）は `include_transcript=true` の時だけ（`summarize::transcript_to_text`
-    の話者ラベル付き整形を再利用）。
-    **Issue #291 以降は `summarize::transcript_with_speaker_names`** で、各行を話者の表示名（無ければ
-    保存ラベル `speakers.label`、`speakers` に行が無い id は既定ラベル）で始める。行ごとに直した話者を
-    クライアントが読めるようにするため。要約プロンプトは `transcript_to_text` のまま。
-  - `list_recent_meetings(limit=20)` → 最近の会議メタ。
-  - いずれも **裸の UUID でなく title/date/話者表示名**を含め、モデルが会議を引用できるようにする。
+The app and reader may update independently. Normal `open()` would migrate the app's
+database and set `journal_mode`. Instead `SqliteStore::open_readonly` does neither.
+Check `PRAGMA user_version` and return `Err` for newer schemas. Read older schemas
+such as v2 where possible. Return an empty Vec if the `speakers` table is absent.
 
-- **stdout 純度**: stdio では stdout が JSON-RPC チャネル。ログ（tracing）と panic hook は **stderr** に固定。
-  raw `initialize`→`tools/list`→`tools/call` ハンドシェイクで stdout が純 JSON-RPC のみであることを実測確認。
+Open a read-write OS handle but issue no writes. Strict `SQLITE_OPEN_READ_ONLY` can
+prevent creation of WAL `-shm` and `-wal` files while the app is closed. We verified
+reads with the app closed on a real database with 1.5 MB of uncheckpointed WAL.
+
+### Tools
+
+Keep results compact for the model. Include titles, dates and speaker names where
+applicable so the model can cite meetings.
+
+- `search_meetings(query)` returns matches with title, created_at, snippet and recording_id.
+- `get_meeting(recording_id, include_transcript=false)` returns summary, metadata and
+  speaker names. Full transcripts can exceed 18,000 characters, so request one explicitly
+  with `include_transcript=true`. Originally formatted with `summarize::transcript_to_text`,
+  each line now uses `summarize::transcript_with_speaker_names` (Issue #291) to expose
+  corrected speakers. Prefer display name, then `speakers.label`, then the default
+  label for missing rows. Summary prompts still use `transcript_to_text`.
+- `list_recent_meetings(limit=20)` returns recent meeting metadata.
+
+Reserve stdout for JSON-RPC and direct tracing and panic hooks to stderr. We verified
+the raw `initialize` → `tools/list` → `tools/call` exchange.
 
 ## Consequences
 
-- 利用者は MCP クライアント設定にバイナリ絶対パスと DB パスを書く（[docs/guides/mcp.md](../guides/mcp.md)）。
-  beta は**文書化のみ**（設定ジェネレータや UI トグルは将来）。
-- `.app` への同梱（bundle resources）と署名付き配布は将来。当面は dev/release バイナリを直接指定する。
-  - **2026-09-03 追記: 同梱した（Issue #63）。**ただし bundle resources ではなく **externalBin**。理由は署名——
-    externalBin は llm sidecar と同じ経路で hardened runtime 署名＋公証され、release.yml が
-    `Contents/MacOS/` の各バイナリの runtime フラグを検証する（v0.4.0 から実績あり）。
-    bundle resources に置いた Mach-O が同様に署名される保証は取れなかった。
-    「アプリは spawn しない」は変わらない: webview には shell の許可を一切与えておらず
-    （`capabilities/default.json`）、`mojiroku-llm` を起動するのは Rust 側のコードだけなので、
-    externalBin に足しても起動経路は増えない。
-    利用者は `/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp` を指定する。
-- 書き込み系ツール・認証・複数 DB は対象外。読み取り専用に限定することで安全側に倒す。
+Users configure absolute binary and database paths in their [MCP client](../guides/mcp.md).
+Beta provides instructions. A generator or UI toggle can come later. Write tools,
+authentication and multiple databases are out of scope.
 
-## 検証
+Initially users pointed to dev or release binaries. **Update, 2026-09-03 (Issue #63)**.
+Use `/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp`. Tauri `externalBin`
+uses the LLM sidecar's hardened runtime signing and notarization path. Since v0.4.0
+`release.yml` checks runtime flags for each binary in `Contents/MacOS/`. We could
+not confirm equivalent signing for Mach-O bundle resources. The webview still has no
+shell permission (`capabilities/default.json`). Only Rust launches `mojiroku-llm`.
+Bundling adds no new launch path.
 
-- `cargo test -p mojiroku-core`（`open_readonly` の no-migrate / 未来スキーマ Err / v2 互換読み取り）。
-- 実 DB（54 分会議含む 5 録音）に対し stdio ハンドシェイクで 3 ツールを実行 → 検索ヒット・
-  要約/話者/全文取得・不存在 id のエラー応答・stdout 純度をすべて確認。
-- 実 MCP クライアント（Claude Code）登録での E2E。
+## Verification
+
+- `cargo test -p mojiroku-core` covers no migration, rejection of future schemas and v2 reads.
+- Called all three tools over stdio on five real recordings including a 54-minute meeting.
+  Verified hits, summaries, speakers, transcripts, missing-ID errors and clean stdout.
+- End-to-end check with registration in Claude Code.

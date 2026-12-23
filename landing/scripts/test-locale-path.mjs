@@ -1,5 +1,4 @@
-// 言語別パスの対応と、sitemap が出す対の整合を確かめる。
-// hreflang と sitemap がずれると、検索エンジンは相互参照が成立しないとみなして両方を無効化する。
+// Check locale paths against sitemap and hreflang.
 import { localePaths, counterpartPath } from "../src/lib/locale-path.js";
 import { readFileSync } from "node:fs";
 
@@ -10,27 +9,27 @@ const eq = (got, want, why) => {
   console.log(`  ${ok ? "ok  " : "FAIL"} ${why}\n       got=${JSON.stringify(got)}`);
 };
 
-eq(localePaths("/"), { ja: "/", en: "/en/" }, "トップ");
-eq(localePaths("/en/"), { ja: "/", en: "/en/" }, "英語トップ");
-eq(localePaths("/privacy"), { ja: "/privacy", en: "/en/privacy" }, "ja の下層");
-eq(localePaths("/en/privacy"), { ja: "/privacy", en: "/en/privacy" }, "en の下層");
+eq(localePaths("/"), { ja: "/", en: "/en/" }, "Japanese home");
+eq(localePaths("/en/"), { ja: "/", en: "/en/" }, "English home");
+eq(localePaths("/privacy"), { ja: "/privacy", en: "/en/privacy" }, "Japanese subpage");
+eq(localePaths("/en/privacy"), { ja: "/privacy", en: "/en/privacy" }, "English subpage");
 eq(localePaths("/english-notes"), { ja: "/english-notes", en: "/en/english-notes" },
-   "/en で始まる別の語を prefix と誤認しない");
-eq(counterpartPath("/privacy", "en"), "/en/privacy", "切替 ja→en");
-eq(counterpartPath("/en/privacy", "ja"), "/privacy", "切替 en→ja");
+   "rejects longer words starting with /en as locale prefixes");
+eq(counterpartPath("/privacy", "en"), "/en/privacy", "switch ja→en");
+eq(counterpartPath("/en/privacy", "ja"), "/privacy", "switch en→ja");
 
-// sitemap の対がヘルパと一致すること（片方だけ直る事故を防ぐ）
+// Verify sitemap pairs match the helper.
 const src = readFileSync(new URL("../src/pages/sitemap.xml.ts", import.meta.url), "utf8");
 const pairs = [...src.matchAll(/ja:\s*"([^"]+)",\s*\n?\s*en:\s*"([^"]+)"/g)];
 if (!pairs.length) {
-  console.log("  FAIL sitemap の PAGE_PAIRS を読み取れない");
+  console.log("  FAIL cannot read sitemap PAGE_PAIRS");
   bad++;
 }
 for (const [, ja, en] of pairs) {
   const got = localePaths(ja);
   const ok = got.ja === ja && got.en === en;
   if (!ok) bad++;
-  console.log(`  ${ok ? "ok  " : "FAIL"} sitemap の対 ${ja} ⇔ ${en}`);
+  console.log(`  ${ok ? "ok  " : "FAIL"} sitemap pair ${ja} ⇔ ${en}`);
 }
 
 process.exit(bad ? 1 : 0);

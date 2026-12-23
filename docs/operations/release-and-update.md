@@ -1,175 +1,188 @@
-# アプリ内アップデート（Tauri v2 updater）
+# Releases and in-app updates
 
-すでにインストール済みのユーザーへ「新バージョンがあります」と通知し、アプリ内のボタンから
-自動 DL → 置換 → 再起動できるようにする。roadmap Phase 5「自動アップデート」の実装。
+At launch, mojiroku checks for a newer release. Users can click the banner to
+download the update, replace the app and restart (roadmap phase 5).
+Early beta builds without the updater need one manual install from
+[the download page](https://mojiroku.com/download). The first notification
+appears when the next version ships.
 
-## 実装済み（このコミット）
+## How the Tauri v2 updater works
 
-| 対象 | 内容 |
+| Location | Responsibility |
 |---|---|
-| `src-tauri/Cargo.toml` | `tauri-plugin-updater = "2"` / `tauri-plugin-process = "2"` |
-| `frontend/package.json` | `@tauri-apps/plugin-updater` / `@tauri-apps/plugin-process` |
-| `src-tauri/src/lib.rs` | Builder に `.plugin(tauri_plugin_updater::Builder::new().build())`（CI が付ける `MOJIROKU_NO_UPDATE_CHECK=1` のときは外す。[利用回数](./usage-numbers.md)）と `.plugin(tauri_plugin_process::init())` |
-| `src-tauri/capabilities/default.json` | `updater:default`, `process:allow-restart` を許可 |
-| `src-tauri/tauri.conf.json` | `bundle.createUpdaterArtifacts: true` ＋ `plugins.updater`（endpoints / pubkey） |
-| `frontend/src/lib/updater.ts` | `checkForUpdate()` / `downloadAndApply()` |
-| `frontend/src/features/update/UpdateBanner.tsx` | 起動時チェック＋フロート通知 UI（App.tsx に配線済み） |
+| `src-tauri/Cargo.toml` | Version 2 of `tauri-plugin-updater` and `tauri-plugin-process` |
+| `frontend/package.json` | `@tauri-apps/plugin-updater` and `@tauri-apps/plugin-process` |
+| `src-tauri/tauri.conf.json` | Enable `bundle.createUpdaterArtifacts` and set endpoints and public key under `plugins.updater` |
+| `src-tauri/src/lib.rs` | Register the updater and process plugins. CI skips the updater with `MOJIROKU_NO_UPDATE_CHECK=1` ([usage counts](./usage-numbers.md)). |
+| `src-tauri/capabilities/default.json` | Grant `updater:default` and `process:allow-restart` |
+| `frontend/src/lib/updater.ts` | `checkForUpdate()` and `downloadAndApply()` |
+| `frontend/src/features/update/UpdateBanner.tsx` | Check at startup and show a floating banner in App.tsx |
 
-検証: `npm --prefix frontend run build`（tsc+vite）クリーン / `cargo check -p mojiroku` クリーン。
+The initial implementation passed `npm --prefix frontend run build` and `cargo check -p mojiroku`.
 
-## 重要: 誰に通知が届くか（期待値のズレ注意）
+## 1. Signing keys
 
-**いま配布済みの updater 無しビルドを使っている人には、アプリ内通知は出せない**（その実体に updater コードが無いため）。
-- 既存ベータユーザーは **一度だけ手動で `mojiroku.com/download` から入れ直す**必要がある（= updater 入りビルドに乗る）。
-- 通知が出るのは「updater 入り版をインストール済み」かつ「より新しい版を公開した」とき。
-  → updater 入りを最初のリリースとして撒き、**その次のリリース**で初めてポップアップが出る。
+The updater already has a key (ID `1A7458C0EE859094`, public key starts with
+`dW50cnVzdGVk`). For reference, the interactive setup command was
 
-## リリース運用
+```bash
+npx tauri signer generate -w ~/.tauri/mojiroku.key
+```
 
-### 1. updater 専用鍵（設定済み）
-- 鍵生成（ユーザー、対話的）:
-  ```bash
-  npx tauri signer generate -w ~/.tauri/mojiroku.key
-  ```
-- `tauri.conf.json` の `plugins.updater.pubkey` に貼るのは、**`~/.tauri/mojiroku.key.pub` の中身そのまま**
-  （= `cat ~/.tauri/mojiroku.key.pub` の出力）。このファイルの中身が既に base64（minisign 2行を base64 化したもの）なので、
-  **`base64` で再エンコードしない**こと（二重エンコードになり検証に失敗する）。手打ちせずコピペ。
-  ※ 設定済み: pubkey `dW50cnVzdGVk...`（keyid `1A7458C0EE859094`）。秘密鍵 `~/.tauri/mojiroku.key`。
-- 秘密鍵とパスワードはビルド時 env（commit しない）:
-  ```bash
-  export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/mojiroku.key)"
-  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="********"
-  ```
-- pubkey が仮のままでも開発実行/コンパイルは通る（`check()` の検証失敗を握りつぶすため）。
-  実際に更新を配るには本物の鍵が必須。
+Copy the contents of `~/.tauri/mojiroku.key.pub` directly into `plugins.updater.pubkey`.
+The file already encodes the two minisign lines in base64. Encoding again breaks
+verification. Development builds can compile with a placeholder because the app
+handles failed checks silently. Releases need the matching key.
 
-### 2. リリース手順（GitHub Actions 自動。`.github/workflows/release.yml`）
+Keep the private key and password out of Git. Supply them at build time.
 
-リリースは CI で自動化済み。**`src-tauri/tauri.conf.json` の `version` を上げて main にマージ**すると、
-`release.yml` が以下を自動実行する（手動実行は Actions の `workflow_dispatch`）:
+```bash
+export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/mojiroku.key)"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="********"
+```
 
-1. **gate（ubuntu・無料）**: `tauri.conf.json` の version が `HEAD^` から変わったか判定し、公開
-   `mojiroku-releases` に同 version が既存なら skip（冪等）。満たすときだけ macOS ジョブを起動。
-2. **build-publish（macos-26 / Apple Silicon）**:
-   - `scripts/build-sidecar.sh` → `npm run tauri build`（署名 env は GitHub Secrets で注入）。
-   - 出力は**ワークスペース直下** `target/release/bundle/`（`dmg/*.dmg` と `macos/*.app.tar.gz` + `.sig`）。
-     ※ `src-tauri/target/...` ではない（ワークスペース構成のため）。
-   - 安定名へリネーム: `mojiroku-macos-aarch64.dmg` / `mojiroku-macos-aarch64.app.tar.gz`。
-   - `scripts/make-updater-manifest.sh` で `latest.json` を生成（signature は `.sig` 中身そのまま）。
-   - **署名検証**: 生成 `.sig` が `tauri.conf.json` の pubkey で `minisign -V` を通ることを確認
-     （不一致なら全 0.2.0 ユーザが**サイレントに**更新失敗するため、publish 前に決定的に落とす）。
-   - 公開 `mojiroku-releases` に **draft** で 3 アセット（.dmg / .app.tar.gz / latest.json）を添付
-     → 揃ったら `--draft=false` に flip（原子的切替。draft 中は `releases/latest` が前版に解決し続ける）。
-3. **配信**: `latest.json` は Release アセット。`mojiroku.com/updater/latest.json` は landing Worker の
-   route（`landing/worker/releases.ts`）が返す。R2 バケット `mojiroku-releases` に `latest.json` があれば
-   それを、まだ無ければ `releases/latest/download/latest.json` をプロキシして 200 で返し、
-   latest 解決で常時追従する（ADR-0055。R2 への upload は #213）。更新確認とダウンロードの回数の
-   読み方は [usage-numbers.md](usage-numbers.md)。**version 上げ→main マージだけで既存 0.2.0+ ユーザに通知が届く**
-   （landing の再デプロイは不要）。
+In repository **Settings → Secrets**, configure both variables above and
+`RELEASES_REPO_TOKEN`. Use a fine-grained personal access token with **Contents:
+Read and write** only on `daichi-hotta/mojiroku-releases`. The default
+`GITHUB_TOKEN` cannot write across repositories. A read-only token passes
+`gh release view` on a public repository but fails at `gh release create`
+with HTTP 403, “Resource not accessible by personal access token”.
 
-必要 Secrets（リポジトリ Settings → Secrets）:
-- `TAURI_SIGNING_PRIVATE_KEY` = `cat ~/.tauri/mojiroku.key` の中身
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-- `RELEASES_REPO_TOKEN` = `daichi-hotta/mojiroku-releases` のみに **Contents: Read and write** の fine-grained PAT
-  （デフォルト `GITHUB_TOKEN` は別 repo に書けない）。**read-only だと気づきにくい**: releases repo が public なので
-  `gh release view` は通るが、`gh release create`（POST）で初めて `HTTP 403: Resource not accessible by personal access token`。
-  必ず write を付与すること（未付与時のリカバリは下記「初回切替」末尾参照）。
+Apple credentials are `MOJIROKU_APPLE_*` secrets in the `signing` environment,
+restricted to `develop` and `main` (#176). **Run release dry runs on main.**
+Agent merges to develop may lack human review (ADR-0049), and the release workflow
+still builds and signs in one job.
 
-注意:
-- **macOS ランナーは public repo の無料枠で動く**（[ADR-0027](../decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) で OSS 化）。
-  private 時代は分課金10倍で spending limit/有料プランが必須だった（public 化後は消費されない）。
-- **ランナーは `macos-26`**。macos-14 は macOS 26 SDK 不足で依存 `apple-metal`（`screencapturekit 8.0` 経由）がコンパイル不可（実地で判明）。
-- `url` は latest 解決（**非 draft・非 prerelease** の公開リリースにしか解決しない）。
-- Intel 対応時のみ `darwin-x86_64` も足す（当面 aarch64 のみ）。
-- **Cloudflare Static Assets は dist の一致ファイルを Worker route より優先**する（`run_worker_first` 未設定）。
-  `mojiroku.com/updater/latest.json` は Worker プロキシで動的配信するため、静的 `landing/public/updater/latest.json` は**置かない**
-  （置くと route がバイパスされ旧版が固定で返り続ける＝初回切替で実際に踏んだ）。詳細は [ADR-0020](../decisions/ADR-0020_自動リリースパイプライン.md)。
+## 2. Publish a release
 
-Apple 署名の資格情報は environment `signing`（`develop` と `main` だけが使える）の `MOJIROKU_APPLE_*` にある
-（Issue #176）。`release.yml` の `dry_run` は main で回す。develop には人のレビューを経ないエージェントのマージ
-（ADR-0049）が入り、`release.yml` はまだビルドと署名を同じジョブで行うため。
+Bump `version` in `src-tauri/tauri.conf.json` and merge into `main` via PR.
+GitHub Actions runs `.github/workflows/release.yml`. You can also use `workflow_dispatch`.
 
-#### 初回切替（実施済み・2026-06-30）
+1. **gate** on Ubuntu compares the version with `HEAD^`. It skips unchanged versions
+   and versions already published to `mojiroku-releases`.
+2. **build-publish** on Apple Silicon (`macos-26`) runs `scripts/build-sidecar.sh`
+   and `npm run tauri build` with signing secrets. Look in the workspace root under
+   `target/release/bundle/` for `dmg/*.dmg`, `macos/*.app.tar.gz` and its `.sig`.
+   - Rename the files to `mojiroku-macos-aarch64.dmg` and `mojiroku-macos-aarch64.app.tar.gz`.
+   - Generate `latest.json` with `scripts/make-updater-manifest.sh`. Copy the signature verbatim.
+   - Run `minisign -V` against the configured public key. Stop on failure.
+     A mismatch would silently prevent updates for v0.2.0 users.
+   - Upload the disk image, archive and manifest to a draft release. Set
+     `--draft=false` only when all three are ready. The latest URL keeps serving
+     the previous release until then. Drafts and prereleases are excluded.
+3. **Delivery** uses `landing/worker/releases.ts` at `mojiroku.com/updater/latest.json`.
+   The Worker reads `latest.json` from the `mojiroku-releases` R2 bucket when available.
+   Otherwise it proxies `releases/latest/download/latest.json` with HTTP 200
+   (ADR-0055, R2 upload #213). Users on v0.2.0 or later get the notification
+   without a website deployment. See [usage counts](usage-numbers.md).
 
-`latest.json` は当初 Release アセットに無く静的ファイル配信だったため、以下の順で投入して成立（履歴・再現用）:
-1. `workflow_dispatch` の **dry_run** で高価なビルド+署名検証を1回確認（公開しない／成果物は artifact）。
-2. version を **0.3.0** に上げて初回リリースを公開 → `latest.json` が Release アセットになる。
-3. `curl -IL .../releases/latest/download/latest.json` が **200** を確認。
-4. **そのあと** Worker に `/updater/latest.json` route 追加 → `npx wrangler deploy` → 静的 `landing/public/updater/latest.json` を撤去して再 deploy。
-5. インストール済み 0.2.0 → 0.3.0 のアプリ内 E2E（通知→DL→relaunch）。→ **全段グリーンで成立**。
+### Deployment constraints
 
-> 未付与 PAT で publish 段（`gh release create`）が 403 で落ちても、成果物は `if: success()` で artifact 化されるため、
-> ダウンロードしてオーナーの `gh`（releases repo admin）で `gh release create -R daichi-hotta/mojiroku-releases ...` すれば
-> 再ビルド無しで手動公開できる（v0.3.0 はこの手動リカバリで公開）。`RELEASES_REPO_TOKEN` に write 付与後は自動で完結。
+- Keep `landing/public/updater/latest.json` out of the static assets. Without
+  `run_worker_first`, a matching file takes precedence over the route. This
+  pinned users to a stale version during rollout ([ADR-0020](../decisions/ADR-0020_自動リリースパイプライン.md)).
+- Use `macos-26`. The macOS 14 runner lacked the SDK required by `apple-metal`
+  via `screencapturekit 8.0`. Public repository runners are free
+  ([ADR-0027](../decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md)). Private builds previously incurred a 10× minutes multiplier.
+- Add `darwin-x86_64` only when Intel support ships. Currently we support aarch64.
 
-### 3. リリース前の Mac チェック（ふだんは自動）
+### Initial rollout on 2026-06-30
 
-**Signed build**（`signed.yml`）が develop への push ごとに、release.yml と同じ手順で署名・公証した .dmg を作り、
-GitHub の Mac ランナーで次を確かめる。走り切るまで 1 時間半ほどかかる。
+We ran `workflow_dispatch` with `dry_run` to verify signing and save artifacts
+without publishing. We released 0.3.0 with the first manifest asset and verified
+HTTP 200 with `curl -IL .../releases/latest/download/latest.json`. We added the
+Worker route, ran `npx wrangler deploy`, removed the static manifest and deployed
+again. The installed 0.2.0 app showed the notification, downloaded and relaunched
+on 0.3.0.
 
-| ジョブ | 確かめること |
+The first publish failed with HTTP 403. We recovered by downloading the saved
+artifacts and using the owner's authorized `gh release create -R daichi-hotta/mojiroku-releases ...`
+without rebuilding. Granting the token write access fixed subsequent runs.
+
+## 3. Before opening a release PR
+
+On pushes to `develop`, **Signed build** (`signed.yml`) builds a signed and notarized
+disk image using the release process. The Mac checks take about 90 minutes.
+
+| Job | Checks |
 |---|---|
-| `sign` | 署名・公証・staple と Gatekeeper の判定（`scripts/ci/verify-notarized.sh`） |
-| `try` | .dmg から /Applications に入れ、`spctl` が通り（ダブルクリックで警告なしに開く）、起動して 15 秒落ちない |
-| `app-e2e` | 入れたアプリを `eval/app/run.py` で人と同じように操作する。マイク録音（録音中に「履歴」へ移り、サイドバーの「録音中」から戻る）→ 文字起こし → 議事録、オンライン会議（相手側の文字起こしと話者、マイクのトラック、停止から長さがずれないこと、ライブ字幕）、音漏れの除外（下記） |
-| `release-checks` | main との差分から、人が Mac で確かめる項目を Run の Summary に「Manual pre-release checks」として出す |
+| `sign` | Signature, notarization, stapled ticket and Gatekeeper via `scripts/ci/verify-notarized.sh` |
+| `try` | Install in Applications, pass `spctl`, launch without warnings and stay open for 15 seconds |
+| `app-e2e` | Use `eval/app/run.py` to record with the mic, visit History and return via the recording indicator, transcribe and create minutes. For online meetings, check remote speech and speakers, mic track, duration at stop, live captions and audio leakage. |
+| `release-checks` | Compare with main and list manual checks in the run summary |
 
-音漏れの除外（ADR-0050）は、ランナーでは自分の声だけをマイクに流せない（画面収録が、どのプロセスの音も、
-どのデバイスとチャンネルに流しても拾う。2026-12-20 に確認、`eval/app/README.md`）。そこで短い会議を保存して
-文字起こしを止め、その会議の 2 本のトラックを用意したものに差し替えてから「文字起こしする」を押す。
-マイクは自分の声 4 文のあとに相手の声を 20 dB 下げたもの（漏れ）、システム音声は自分の番が無音で、そのあと相手の声。
-アプリのログの `meeting crosstalk` の行で own voice が分かっていて `dropped` が 1 以上、相手の番に「あなた」の発言がなく、
-自分と相手の文字起こしがどちらも CER 0.25 以下であることを確かめる。マイクと画面収録からの取り込みは、
-`ci.yml` の会議の部分と `app-e2e` の会議が別に確かめている。
+### Test audio leakage
 
-リリース PR（develop → main）を出す前に、次の 2 つを見る。
+On 2026-12-20 we confirmed that screen capture on the runner picks up every
+process across devices and channels (see `eval/app/README.md`). To test ADR-0050,
+save a short meeting, stop transcription and replace its two tracks before
+starting transcription again.
 
-- [ ] リリース PR の head のコミットで、Signed build の全ジョブが通っている。実行は一度に 1 つで、走っている途中の push は
-      待たされ、終わると最新のコミットが次に走る（待っている古い実行は飛ばされる）。
-      人の push のうち `signed.yml` の `paths-ignore` に当たるもの（docs・landing など）だけを変えたときは走らない（エージェントのマージ後は常に走る）。
-      待っている実行が後の起動に置き換えられると cancelled と出るが、失敗ではない。
-      head のコミットの実行が無ければ、Actions の **Signed build** を develop で手動実行（Run workflow）する
-- [ ] その実行の Summary の「Manual pre-release checks」。**None** ならこのまま出してよい。項目が出たら、下の表のその項目だけを
-      手で確かめる
+- Mic track: four local sentences, then remote speech 20 dB quieter.
+- System track: silence during the local turn, then remote speech.
 
-| 項目 | 出るとき（`scripts/ci/release_checks.py`） | 手で確かめること |
+Check the `meeting crosstalk` log for a known local voice level and `dropped` of at
+least one. No remote turn should be attributed to “You”. Each side's character
+error rate (CER) must be at most 0.25. Separate meeting tests in `ci.yml` and
+`app-e2e` verify capture from the microphone and system.
+
+### Review the build
+
+- [ ] Check that all Signed build jobs passed for the release PR's head commit.
+      Only one run executes at a time. The latest pending commit replaces older
+      pending runs, which appear as cancelled. Human pushes limited to ignored
+      paths such as docs or landing may skip the workflow. Agent merges always
+      trigger it. If the head has no run, select **Run workflow** on develop.
+- [ ] Read **Manual pre-release checks** in the summary. If it says **None**,
+      open the PR. Otherwise run only the listed checks from the table below.
+
+Use the disk image in `mojiroku-signed-<sha>` matching the PR head. It expires
+after seven days. Delete your test recordings when finished.
+
+| Check | Trigger in `scripts/ci/release_checks.py` | What to verify on a Mac |
 |---|---|---|
-| permissions | `system_audio.rs`、`mic.rs`、`Info.plist`、`entitlements.plist`、`MeetingView.tsx`（許可の画面）、bundle identifier か macOS の bundle 設定、screencapturekit・cpal の版が変わった | `tccutil reset Microphone com.daichi0812.mojiroku` と `tccutil reset ScreenCapture com.daichi0812.mojiroku` のあと、ホームの「対面・ひとりで」でマイクの許可ダイアログが出て、許可すると録音が始まる。「オンライン会議」で「システム音声の許可が必要です」の画面が出て、「システム設定を開く」で mojiroku をオンにして戻ると記録が始まる（始まらなければ「mojiroku を再起動」し、もう一度「オンライン会議」を押す）。ランナーのイメージは最初から許可済みで、ダイアログが出ない |
-| real-microphone | `mic.rs`、cpal の版が変わった | Mac のマイクで 1 分ほど話し、話した内容が文字になる。ランナーのマイクは BlackHole |
-| metal-summary | `crates/mojiroku-llm/`、要約・モデル選び・`hardware.rs`、llama-cpp の版が変わった | 16 GB 以上の Mac で、設定の「要約に使うモデル」が Qwen3.5-9B になっていて、「議事録を作成」で議事録ができる。ランナーは 7 GB なので 4B を選び、CPU だけで動かす |
-| speed | 文字起こし・VAD・`crates/mojiroku-core/Cargo.toml`・`vendor/whisper-rs-sys/`、whisper-rs の版が変わった | 数分のオンライン会議を録り、文字起こしにかかった時間を下の表に書く。前回より目立って遅くなっていない。ランナーは 3 コアの VM なので、そこでの時間は実機の目安にならない |
+| permissions | Changes to system_audio.rs, mic.rs, Info.plist, entitlements.plist, MeetingView.tsx, bundle ID, macOS bundle settings, screencapturekit or cpal | Follow the permission test below. The runner already has permissions. |
+| real-microphone | mic.rs or cpal | Speak for a minute and check the transcript. The runner uses BlackHole. |
+| metal-summary | mojiroku-llm, summaries, model selection, hardware.rs or llama-cpp | On a Mac with at least 16 GB, check that Settings selects Qwen3.5-9B and create minutes. The 7 GB runner uses 4B on CPU. |
+| speed | Transcription, voice activity detection, mojiroku-core/Cargo.toml, vendor/whisper-rs-sys or whisper-rs | Record a few minutes online. Log the processing time below and compare with the previous run. The three-core VM cannot predict device speed. |
 
-手で確かめるときは、Signed build の artifact `mojiroku-signed-<sha>`（7 日で消える）の `<sha>` がリリース PR の head と
-一致する .dmg を使い、試した録音は最後に削除する。
+For the permission test, run `tccutil reset Microphone com.daichi0812.mojiroku`
+and `tccutil reset ScreenCapture com.daichi0812.mojiroku`. Start an in-person
+recording from Home. Grant microphone access and check that recording begins.
+Start an online meeting. Follow the system audio prompt to System Settings,
+enable mojiroku and return. If recording does not start, restart mojiroku and retry.
 
-| 日付 | 版（commit） | Mac | 要約モデル | 会議の長さ | 文字起こし時間 |
+| Date | Version (commit) | Mac | Summary model | Meeting duration | Transcription time |
 |---|---|---|---|---|---|
 | | | | | | |
 
-アプリ内アップデート（前の版からの更新）は公開後に確かめる（下の「検証（実機・リリース後）」）。
+## 4. After publishing
 
-## 重要な前提（落とし穴）
+Verify an update from the previous version on a Mac. Keep these distinctions in mind.
 
-1. **updater は Apple コード署名とは独立の minisign 鍵で検証**する。当初は未署名配布のまま動くことが要件だったが、
-   **Developer ID 署名+notarization 導入後（ADR-0022）も検証チェーンは独立のまま不変**（CI は minisign 検証と
-   Apple 署名検証を別ステップで両方 fail-closed 実行）。
-2. **更新アーティファクトは `.dmg` ではなく `.app.tar.gz`（+ `.sig`）**。updater がこれを DL して `.app` を直接置換 → 再起動。
-   署名導入後は notarize+staple 済みの `.app` がそのまま tar.gz 化される（再署名不要・順序問題なし）。
-3. **Tauri v2 は `bundle.createUpdaterArtifacts: true` が必須**（無いと `.app.tar.gz`/`.sig` が生成されない）。
-4. **quarantine（"damaged"）はアップデート時には回避される — 実機検証済み（2026-06-30）**。
-   初回DLの「壊れているため開けません」はブラウザDLの quarantine 属性が原因。updater はアプリ自身が
-   HTTP 取得・展開・置換するため quarantine が付かず、**0.2.0→0.3.0 の更新後に "damaged" が再発しないことを実機で確認**。
-5. **未署名(0.3.x) → 署名版へのアプリ内更新では、署名 identity の変化（ad-hoc → Developer ID）で TCC
-   （マイク・画面収録）が一度だけ再プロンプトされる**。updater の動作自体（DL→検証→置換→再起動）は不変。
-   以後の署名版どうしの更新は安定 DR により TCC が永続する（ADR-0022）。
+1. CI must stop if either the independent minisign check or the Apple signature
+   check fails. Adding Developer ID and notarization kept the updater key unchanged (ADR-0022).
+2. The updater downloads `.app.tar.gz`, checks its signature, replaces the app
+   and restarts. The archive contains the notarized, stapled app and needs no
+   further signing. The disk image is for manual installation.
+3. Set `bundle.createUpdaterArtifacts: true` in Tauri v2 to generate the archive and signature.
+4. The updater fetches files directly over HTTP. Browser quarantine did not recur
+   in the unsigned 0.2.0 to 0.3.0 test on 2026-06-30.
+5. Moving from ad hoc signing in 0.3.x to Developer ID prompts once more for mic
+   and screen recording access. The stable identity preserves permissions on later updates.
 
-## 検証（実機・リリース後）— **実証済み（2026-06-30, 0.2.0→0.3.0）**
-- ✅ 旧版（updater 入り）→ 新版リリース → 起動で通知 → 更新 → 再起動でバージョンが 0.3.0 に上がる。
-- ✅ 未署名のまま updater 適用後に Gatekeeper "damaged" が**再発しない**（前提4）。
-- オフライン時にチェックが静かに失敗し UI を邪魔しないこと（Worker 503 時も同挙動）。
-- ✅ `curl -IL https://github.com/daichi-hotta/mojiroku-releases/releases/latest/download/mojiroku-macos-aarch64.app.tar.gz` が最後まで 200、
-  `curl -s https://mojiroku.com/updater/latest.json | jq .version` が `0.3.0`。
+### Verification on 2026-06-30
 
+The notification, download and restart succeeded. The app showed 0.3.0 without
+a Gatekeeper “damaged” warning. The archive returned HTTP 200 and the manifest
+reported 0.3.0.
+
+```bash
+curl -IL https://github.com/daichi-hotta/mojiroku-releases/releases/latest/download/mojiroku-macos-aarch64.app.tar.gz
+curl -s https://mojiroku.com/updater/latest.json | jq .version
+```
+
+Also check that offline requests and Worker 503 responses fail quietly.
 
 ## Release verification (2026-09-06, v0.5.7 to v0.6.0)
 

@@ -1,5 +1,4 @@
-// 録音への質問と答え（#37）。答えには 1 分以上かかることがあるので、詳細画面を離れて戻っても
-// 残るよう、inflightSummaries.ts と同じく画面の外で持つ。アプリを閉じると消える（保存しない）。
+// Keep slow answers in memory across navigation like inflightSummaries.ts. Clear on exit (#37).
 import { useCallback, useSyncExternalStore } from "react";
 import { askRecording, isAskCancelled, onAskProgress } from "@/lib/tauri";
 import type { AskAnswer, Progress } from "@/lib/types";
@@ -12,9 +11,9 @@ export type AskEntry = { id: number; question: string } & (
 
 const NONE: readonly AskEntry[] = [];
 const entries = new Map<string, readonly AskEntry[]>();
-// やめた質問。質問した画面がもう無くても、開いている画面が入力欄に戻せるよう録音ごとに持つ。
+// Keep canceled questions per recording for restoration by any open view.
 const stopped = new Map<string, string>();
-// 動いている質問の最後の ask://progress。引き出しが無い間も持ち、録音に戻ったとき順番待ちや DL の様子を出す。
+// Cache ask://progress while the drawer is closed.
 const progress = new Map<string, Progress>();
 let listening = false;
 const listeners = new Set<() => void>();
@@ -27,13 +26,13 @@ function update(recordingId: string, fn: (list: readonly AskEntry[]) => readonly
   notify();
 }
 
-/** 質問が増えた・終わったときに呼ばれる（useSyncExternalStore 用）。戻り値で外す。 */
+/** Subscribe to question changes for useSyncExternalStore. Returns an unsubscribe function. */
 export function subscribeAsks(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 
-/** この録音の質問。何も変わらなければ同じ配列を返す。 */
+/** Keep array identity until questions change. */
 export const asksOf = (recordingId: string): readonly AskEntry[] => entries.get(recordingId) ?? NONE;
 
 export const isAsking = (recordingId: string): boolean => asksOf(recordingId).some((e) => e.state === "running");
@@ -43,7 +42,7 @@ export function useAsks(recordingId: string): readonly AskEntry[] {
   return useSyncExternalStore(subscribeAsks, get);
 }
 
-/** この録音でやめた質問。無ければ null。 */
+/** Canceled question or null. */
 export const stoppedAskOf = (recordingId: string): string | null => stopped.get(recordingId) ?? null;
 
 export function useStoppedAsk(recordingId: string): string | null {
@@ -51,12 +50,12 @@ export function useStoppedAsk(recordingId: string): string | null {
   return useSyncExternalStore(subscribeAsks, get);
 }
 
-/** やめた質問を忘れる（画面が入力欄に戻したあとに呼ぶ）。 */
+/** Clear after restoring canceled input. */
 export function clearStoppedAsk(recordingId: string): void {
   if (stopped.delete(recordingId)) notify();
 }
 
-/** この録音で動いている質問の最後の進捗。無ければ null。 */
+/** Latest progress for the current question or null. */
 export const askProgressOf = (recordingId: string): Progress | null => progress.get(recordingId) ?? null;
 
 export function useAskProgress(recordingId: string): Progress | null {
@@ -64,10 +63,10 @@ export function useAskProgress(recordingId: string): Progress | null {
   return useSyncExternalStore(subscribeAsks, get);
 }
 
-/** 質問の文字数の上限（Rust の MAX_QUESTION_CHARS。chars() と同じく絵文字も 1 字と数える）。 */
+/** Match the Rust question length limit. */
 export const MAX_QUESTION_CHARS = 500;
 
-/** 上限を超えた分を切る。 */
+/** Truncate excess characters. */
 export function clampQuestion(text: string): string {
   const chars = Array.from(text);
   return chars.length > MAX_QUESTION_CHARS ? chars.slice(0, MAX_QUESTION_CHARS).join("") : text;
@@ -77,7 +76,7 @@ function listenProgress() {
   if (listening) return;
   listening = true;
   void onAskProgress((p) => {
-    // 終わった質問に遅れて届いた進捗は残さない。
+    // Ignore late events for completed questions.
     if (!p.recording_id || !isAsking(p.recording_id)) return;
     progress.set(p.recording_id, p);
     notify();
@@ -85,8 +84,7 @@ function listenProgress() {
 }
 
 /**
- * 質問を送る。空の質問や、同じ録音の質問が動いている間は何もしない。
- * やめたときは項目を消し、質問をこの録音のやめた質問として残す（useStoppedAsk で読む）。
+ * Reject blank questions or concurrent requests on this recording.
  */
 export async function ask(recordingId: string, question: string): Promise<void> {
   const q = question.trim();

@@ -6,7 +6,7 @@
 
 ## Context
 
-A user can change the speaker of one line (Issue #19). 「話者分離をやり直す」 / "Redetect
+A user can change the speaker of one line (Issue #19). "Redetect
 speakers" writes a new speaker on every line (`replace_speaker_assignments`), so since
 v0.7.0 it dropped those corrections without a word.
 

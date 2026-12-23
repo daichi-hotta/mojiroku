@@ -1,19 +1,14 @@
-//! 非機密のアプリ設定（要約エンジン選択・プロバイダ・プライバシートグル）の永続化。
+//! Nonsecret settings for summary engines, providers and privacy.
 //!
-//! 保存先は `app_data_dir/settings.json`（DB やモデルと同じ親）。`std::fs` で直接書くため
-//! JS の fs プラグイン/capability は不要。シークレット（API キー）は **ここには入れず**
-//! キーチェーン（[`crate::secrets`]）に保管する。
+//! Store in app_data_dir/settings.json.
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// settings.json のファイル名。
+/// Settings filename.
 const FILE: &str = "settings.json";
 
-/// 要約エンジンのプロバイダ既定モデル（`model` が空のときに使う）。
-/// ⚠️ モデル名は将来変わり得るうえ、利用可否は各ユーザーのアカウント次第。
-/// UI で編集可能にしてあり、これは「未指定時の出発点」に過ぎない。
-/// claude-3-5-sonnet 系は 2025-10-28 に提供終了（API 404）のため現行 4 系を既定にする。
+/// Default summary models by provider when model is empty.
 const ANTHROPIC_DEFAULT_MODEL: &str = "claude-sonnet-4-6";
 const OPENAI_DEFAULT_MODEL: &str = "gpt-4o-mini";
 
@@ -27,32 +22,28 @@ fn default_true() -> bool {
     true
 }
 
-/// 永続化するアプリ設定。フィールドが欠けた古い settings.json でも安全に既定へ倒れるよう
-/// per-field `serde(default)` を付ける。シークレットは含めない（キーチェーン管轄）。
+/// Use defaults for fields missing from older settings files.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
-    /// "local"（同梱モデル, 既定） | "cloud"（BYOK）。
+    /// Local by default or cloud
     #[serde(default = "default_engine")]
     pub engine: String,
-    /// "anthropic" | "openai"（cloud のとき有効）。
+    /// Anthropic or OpenAI for cloud
     #[serde(default = "default_provider")]
     pub provider: String,
-    /// モデル名の上書き。空なら provider 既定（[`Settings::effective_model`]）。
+    /// Model override. Empty selects the provider default.
     #[serde(default)]
     pub model: String,
-    /// 録音原本を保存するか（既定 ON）。
+    /// Keep original audio by default.
     #[serde(default = "default_true")]
     pub save_recordings: bool,
-    /// 匿名の使用状況送信（既定 OFF）。
+    /// Anonymous usage reporting is off by default.
     #[serde(default)]
     pub send_usage: bool,
-    /// Notion 連携の親ページ ID または URL（空なら未設定）。
-    /// トークンはここに置かずキーチェーン（[`crate::secrets`]）管轄。
+    /// Notion parent page ID or URL.
     #[serde(default)]
     pub notion_parent_id: String,
-    /// アプリ言語 "ja" | "en"。UI 表示のほか、要約の出力言語・話者ラベル・
-    /// エクスポート見出しにも使う（コンテンツ言語を兼ねる）。
-    /// 空 = 未設定（初回起動でフロントが OS 言語から解決して保存する）。
+    /// App language for UI and generated content (ja or en).
     #[serde(default)]
     pub language: String,
     /// Transcription (Whisper) language, `"ja"` or `"en"` (ADR-0051). Empty = not chosen yet:
@@ -61,8 +52,7 @@ pub struct Settings {
     /// The next save keeps it, so later app-language changes no longer move it.
     #[serde(default)]
     pub transcribe_language: String,
-    /// 会議開始時に録音を促す通知を出すか（ADR-0026・増分1）。既定 OFF＝明示オプトイン。
-    /// カレンダー連携が前提（未接続時はスケジューラが何もしない）。
+    /// Prompt to record when a meeting starts (ADR-0026).
     #[serde(default)]
     pub auto_record_prompt: bool,
     /// Explicit local summary model (catalog file name, e.g. `Qwen3.5-9B-Q4_K_M.gguf`).
@@ -151,8 +141,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// API へ送る実モデル名。`model` 未指定なら provider 既定へ解決する
-    /// （空文字を API に送ると 400 になるため、ここで必ず非空にする）。
+    /// Resolve the API model name using the provider default if needed.
     pub fn effective_model(&self) -> String {
         let m = self.model.trim();
         if !m.is_empty() {
@@ -165,8 +154,7 @@ impl Settings {
         .to_string()
     }
 
-    /// アプリ言語（コンテンツ言語を兼ねる）。未設定（旧 settings.json / 初回起動前）は
-    /// 従来挙動の "ja" に倒す。
+    /// Resolve the content language for older settings too.
     pub fn effective_language(&self) -> &str {
         if self.language == "en" {
             "en"
@@ -203,7 +191,7 @@ impl Settings {
     }
 }
 
-/// settings.json を読む。無い/壊れているなら既定。
+/// Use defaults if settings.json is missing or invalid.
 pub fn load(data_dir: &Path) -> Settings {
     let mut settings = match std::fs::read(data_dir.join(FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
@@ -214,7 +202,7 @@ pub fn load(data_dir: &Path) -> Settings {
     settings
 }
 
-/// settings.json を原子的に書く（temp → rename。半端な JSON を残さない）。
+/// Write settings.json atomically through a temporary file.
 pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), String> {
     let path = data_dir.join(FILE);
     let json = serde_json::to_vec_pretty(settings).map_err(|e| format!("settings encode: {e}"))?;
@@ -228,8 +216,7 @@ pub fn save(data_dir: &Path, settings: &Settings) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// 言語フィールドの無い旧 settings.json（v0.4.0 以前）は language="" に倒れ、
-    /// effective_* が従来挙動（日本語）を返すこと（後方互換）。
+    /// Older settings without a language field.
     #[test]
     fn old_settings_json_defaults_to_ja() {
         let s: Settings =
@@ -301,7 +288,7 @@ mod tests {
         );
     }
 
-    /// 未知の language 値は "ja" に倒す（設定ファイルの手編集耐性）。
+    /// Fall back to ja for unknown language values.
     #[test]
     fn unknown_language_falls_back_to_ja() {
         let s = Settings {

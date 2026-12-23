@@ -1,18 +1,12 @@
-//! Notion へ議事録を書き出す（内部インテグレーション トークン = BYOK, $0, OAuth 不要）。
+//! Export minutes through a Notion integration.
 //!
-//! ⚠️ 送信時にデータ（要約 + 文字起こし）が Notion のサーバへ出る（プライバシーのトレードオフ）。
-//! 呼び出しはユーザー操作（ボタン）起点のみ。トークンは平文に置かずキーチェーン管轄
-//! （[`crate::store`] ではなく src-tauri の `secrets`）。
+//! Sending transfers both summaries and transcript to Notion.
 //!
-//! ## 構成
-//! - 本モジュール（`notion.rs`）: **Notion HTTP/API クライアント**。ページ作成/追記
-//!   （`NotionExporter`）、書き出し先候補の列挙（`accessible_pages`）、ID 正規化・エラー整形。
-//! - `blocks` サブモジュール: **議事録 → Notion ブロック JSON への変換**（純粋層・I/O 無し）。
+//! This module handles Notion HTTP requests, including
+//!   page exports and destination discovery.
+//! The blocks submodule renders meeting content.
 //!
-//! API バージョンは安定版 `2022-06-28` をピン。`page_id` 親 + paragraph/heading/bulleted_list_item +
-//! 応答の `url` フィールドは 2021 年から不変のコア。⚠️ もし database 親に変えるなら、新しい
-//! Notion-Version は `database_id` ではなく `data_source_id` を要求する → ここの前提が崩れる
-//! （MVP を **ページ親**で完結させている理由）。
+//! Use stable API version 2022-06-28.
 
 use super::common::{cap_chars, meeting_title};
 use crate::error::{CoreError, Result};
@@ -21,48 +15,45 @@ use crate::store::RecordingDetail;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// 議事録 → Notion ブロック JSON への変換（純粋層・ネットワーク I/O 無し）。
+/// Render minutes as Notion block JSON.
 mod blocks;
 use blocks::build_blocks;
 
-/// 安定版にピン（page 親 + 基本ブロックはこのバージョンで不変）。
+/// Pin a stable version supporting parent pages and basic blocks.
 const NOTION_VERSION: &str = "2022-06-28";
 const API_PAGES: &str = "https://api.notion.com/v1/pages";
-/// Notion: ページ作成 children / append children は 1 リクエスト 100 ブロックまで。
+/// Limit children per page creation or append request.
 const MAX_CHILDREN: usize = 100;
-/// Notion: rich_text 1 要素は 2000 文字まで（超えると 400 validation_error）。
-/// 応答本文の title cap（本モジュール）と blocks の rich_text チャンク（`super::RICH_TEXT_LIMIT`
-/// で参照）で共有する Notion API 制約。
+/// Notion limits each rich_text element to 2,000 characters.
 const RICH_TEXT_LIMIT: usize = 2000;
-/// Notion API 呼び出しの全体タイムアウト（秒）。応答ストールでスレッドが無期限ブロックしない保険。
+/// Total timeout in seconds for Notion API calls.
 const HTTP_TIMEOUT_SECS: u64 = 60;
 
-/// Notion へ議事録ページを作る BYOK エクスポータ。
+/// Create Notion pages with a user-supplied token.
 pub struct NotionExporter {
-    /// 内部インテグレーション トークン（`ntn_...` / `secret_...`）。キーチェーン由来。
+    /// Internal integration token.
     pub token: String,
-    /// 親ページの ID または Notion ページ URL（[`normalize_page_id`] が吸収する）。
+    /// Parent page ID or Notion page URL.
     pub parent_id: String,
-    /// 見出し・既定文言のコンテンツ言語（エクスポート実行時のアプリ設定に追従）。
+    /// Use the app language at export time for headings and defaults.
     pub lang: Lang,
-    /// 自分のテンプレートの id → 今の名前（要約の見出し用）。読めなければ空でよい（「カスタム」になる）。
+    /// Map custom template IDs to current heading names.
     pub template_names: HashMap<String, String>,
 }
 
 impl NotionExporter {
-    /// 親ページ配下に議事録ページを作成し、作成された Notion ページの URL を返す。
+    /// Create minutes under the parent page and return the resulting Notion URL.
     pub fn export(&self, detail: &RecordingDetail) -> Result<String> {
         let parent = normalize_page_id(&self.parent_id)?;
         let title = meeting_title(detail.recording.title.as_deref(), self.lang);
         let blocks = build_blocks(detail, self.lang, &self.template_names);
 
-        // 応答ストール（read 段の無期限ブロック）でスレッドが永久に返らないよう全体タイムアウトを設ける。
-        // ureq 既定は connect 30s のみで read/write は無期限。
+        // Bound reads so stalled responses cannot tie up threads.
         let agent = ureq::AgentBuilder::new()
             .timeout(std::time::Duration::from_secs(HTTP_TIMEOUT_SECS))
             .build();
 
-        // 1) ページ作成（最初の 100 ブロックまで同梱。残りは後で append）。
+        // 1. Create the page with up to 100 blocks.
         let head_len = blocks.len().min(MAX_CHILDREN);
         let body = json!({
             "parent": { "type": "page_id", "page_id": parent },
@@ -86,14 +77,14 @@ impl NotionExporter {
             .to_string();
         let url = v["url"].as_str().unwrap_or_default().to_string();
 
-        // 2) 残りを 100 ずつ追記（無言の切り捨てはしない）。
+        // 2. Append all remaining blocks in groups of 100.
         for chunk in blocks[head_len..].chunks(MAX_CHILDREN) {
             self.append(&agent, &page_id, chunk)?;
         }
         Ok(url)
     }
 
-    /// 既存ページ末尾へブロックを追記（1 回 100 まで）。agent はタイムアウト設定を export と共有。
+    /// Append up to 100 blocks to an existing page.
     fn append(&self, agent: &ureq::Agent, page_id: &str, children: &[Value]) -> Result<()> {
         let url = format!("https://api.notion.com/v1/blocks/{page_id}/children");
         agent
@@ -106,20 +97,17 @@ impl NotionExporter {
     }
 }
 
-/// 連携トークンでアクセスできる書き出し先ページの候補（OAuth 同意時にユーザーが共有したページ）。
-/// id は API が返すダッシュ付き UUID。フロントのドロップダウンに出し、選択を `notion_parent_id` に保存する。
+/// Pages visible to the integration as export destinations.
 #[derive(serde::Serialize)]
 pub struct NotionPage {
     pub id: String,
     pub title: String,
 }
 
-/// 検索（書き出し先候補の列挙）。
+/// Search for export destinations.
 const API_SEARCH: &str = "https://api.notion.com/v1/search";
 
-/// 連携トークンでアクセスできるページ一覧を返す（object=page のみ）。
-/// OAuth 連携直後にユーザーが共有を許可したページがここに出る。DB（行）は page 親に使えない
-/// （新 Notion-Version は data_source_id を要求）ため除外し、純粋なページのみを候補にする。
+/// List pages accessible with the integration token.
 pub fn accessible_pages(token: &str) -> Result<Vec<NotionPage>> {
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(HTTP_TIMEOUT_SECS))
@@ -151,8 +139,7 @@ pub fn accessible_pages(token: &str) -> Result<Vec<NotionPage>> {
     Ok(pages)
 }
 
-/// page オブジェクトの properties から type=title のプロパティのテキストを取り出す。
-/// （タイトルプロパティの名前はページにより異なるので type で探す。）
+/// Extract the title from page properties.
 fn page_title(page: &Value) -> Option<String> {
     let props = page["properties"].as_object()?;
     for prop in props.values() {
@@ -172,10 +159,7 @@ fn page_title(page: &Value) -> Option<String> {
     None
 }
 
-/// Notion エラーを `error.export.*` の安定キーに整形する（表示文言はフロントの i18n 辞書が持ち、
-/// 401=トークン無効 / 403・404=ページ未共有系 を原因別キーで区別する。これが無いと「トークン誤り」か
-/// 「ページ未共有」かが分からない）。label・HTTP コード・応答ボディはキーの後ろに ": " で連結して
-/// 詳細として原文のまま届ける（フロントは「文言 (詳細)」で表示する）。
+/// Map Notion errors to stable error.export.* keys.
 fn notion_err(label: &str, e: ureq::Error) -> CoreError {
     match e {
         ureq::Error::Status(code, resp) => {
@@ -196,9 +180,7 @@ fn notion_err(label: &str, e: ureq::Error) -> CoreError {
     }
 }
 
-/// ユーザーが貼る Notion ページ URL or 生 ID から 32 桁 ID を取り出しダッシュ整形する。
-/// 例: `https://www.notion.so/My-Cafe-Notes-1f2e...32hex?v=...`（`?` 以降のビュー ID は除外）。
-/// ID は URL 末尾に来るため、タイトル中の hex 文字（"Cafe" 等）は前方に落ち、末尾 32 桁が常に ID。
+/// Parse a pasted Notion page URL or raw ID.
 fn normalize_page_id(input: &str) -> Result<String> {
     let s = input.trim();
     if s.is_empty() {
@@ -206,7 +188,7 @@ fn normalize_page_id(input: &str) -> Result<String> {
             "error.export.notion_parent_missing".to_string(),
         ));
     }
-    // `?`（クエリ＝ビュー ID も 32 hex）と `#`（フラグメント）より前だけを見る。
+    // Remove query and fragment first because view IDs can also be 32 hex digits.
     let path = s.split(['?', '#']).next().unwrap_or(s);
     let hex: String = path.chars().filter(|c| c.is_ascii_hexdigit()).collect();
     if hex.len() < 32 {
@@ -235,7 +217,7 @@ mod tests {
         let dashed = "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f6a7b8";
         assert_eq!(normalize_page_id(id).unwrap(), dashed);
         assert_eq!(normalize_page_id(dashed).unwrap(), dashed);
-        // タイトルに hex 語 "Cafe" を含み、末尾に `?v=<32hex ビュー ID>` が付く実 URL。
+        // Handle hex-like title words such as Cafe before the trailing ID.
         let url = format!(
             "https://www.notion.so/My-Cafe-Notes-{id}?v=00000000000000000000000000000000&pvs=4"
         );

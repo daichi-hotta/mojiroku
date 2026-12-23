@@ -1,8 +1,8 @@
-// 録音の経過秒（1 秒ごとに更新）。サイドバーの「記録中の会議」とホームのカードが使う。
+// Refresh elapsed seconds across screens.
 import { useEffect, useState } from "react";
 import { elapsedSeconds } from "@/lib/types";
 
-/** stoppedAt を渡すと、その時刻で止まる（停止の確定を待つ間に数え続けないため）。 */
+/** Freeze at stoppedAt while waiting for confirmation. */
 export function useElapsed(startedAt: number | null, stoppedAt: number | null = null): number {
   const [elapsed, setElapsed] = useState(() => elapsedSeconds(startedAt, stoppedAt ?? Date.now()));
   useEffect(() => {

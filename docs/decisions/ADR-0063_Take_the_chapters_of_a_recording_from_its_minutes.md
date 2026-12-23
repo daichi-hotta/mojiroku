@@ -8,10 +8,10 @@
 
 ## Context
 
-A long recording has no table of contents. The detail view has held a mock of one, "チャプター",
+A long recording has no table of contents. The detail view has held a mock of one, "Chapters",
 since v0.5. #39 asks for topics that a user can click to play the recording from there.
 
-Since #222 the minutes end with such a list. Under 話の流れ (English: Flow) there is one line per
+Since #222 the minutes end with such a list. Under Flow (話の流れ in Japanese) there is one line per
 topic, `- mm:ss topic`. The time is copied from the transcript, because the prompt of the minutes
 puts the start time in front of every line. Today it is only text.
 

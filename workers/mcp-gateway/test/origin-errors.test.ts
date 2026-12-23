@@ -1,5 +1,4 @@
-// node --test で動く（Node 22.18 以降は型注釈を外して TypeScript をそのまま読む）。
-// 依存を増やさないため、Worker のランタイムではなく純粋な関数だけを試す。
+// Test pure functions with node --test on Node 22.18+ without a Workers runtime.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -20,11 +19,11 @@ test('Cloudflare and origin failures map to one cause each', () => {
 });
 
 test('answers the MCP client needs are passed through', () => {
-  // 200 / 202（通知）/ 400 / 404（未知のセッション。クライアントはこれで再 initialize する）。
+  // Preserve successful responses, notifications and client errors including 404 session resets.
   for (const status of [200, 202, 400, 404, 405, 500]) {
     assert.equal(classifyOriginResponse(status, none), null, String(status));
   }
-  // Access 以外へのリダイレクトはそのまま返す。
+  // Pass through redirects outside Access.
   assert.equal(classifyOriginResponse(302, new Headers({ location: 'https://example.com/' })), null);
   assert.equal(classifyOriginResponse(302, new Headers({ location: 'https://evil.com/.cloudflareaccess.com/' })), null);
 });

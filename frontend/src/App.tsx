@@ -58,20 +58,19 @@ function App() {
   const [recents, setRecents] = useState<RecordingRow[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
-  // UI 言語。真実は settings.json（起動時に load）。未確定の間は OS 言語で描画し、
-  // 確定後に上書きする（ちらつき最小化）。
+  // Use the OS locale until settings.json loads.
   const [lang, setLangState] = useState<Locale>(detectLocale);
-  // Provider の内側でない App 本体（toast 文言など）用に辞書を直接引く。
+  // App sits outside the provider and needs direct dictionary access for toasts.
   const t = dicts[lang];
-  // 会議録音はアプリ全体の状態（録音実体はバックエンドに常駐し、画面遷移で消えない）。
+  // Backend meeting capture survives navigation.
   const [meeting, setMeeting] = useState<MeetingState>({ status: "idle", startedAt: null, title: null });
-  // マイク録音（録音中もほかの画面へ移れるよう、画面の外で持つ）。
+  // Keep mic state across screens.
   const [mic, setMic] = useState<MicSession | null>(null);
   const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
   const [translationTarget, setTranslationTarget] = useState<TranslationTarget>(lang);
   const [meetingLanguage, setMeetingLanguage] = useState<TranslationTarget | null>(null);
   const translation = useLiveTranslation(meeting.status === "capturing", liveSnapshot);
-  // stopMeeting の中で今の翻訳の状態を読むため（useCallback の中の translation は古いことがある）。
+  // Read current translation state inside stopMeeting despite stale closures.
   const translationNow = useRef(translation);
   translationNow.current = translation;
   const languageNow = useRef({ meetingLanguage, translationTarget });
@@ -91,36 +90,33 @@ function App() {
     setTranslationTarget(target);
     if (translationNow.current.enabled) translationNow.current.start(target);
   }, []);
-  // 止めて保存が断られて記録に戻ったとき、止める前に翻訳していたなら始め直す。
-  // 画面（パネルが開いているか、会議画面を出しているか）に関係なく App が覚えておく。
+  // Remember whether to restart translation after a failed save, even offscreen.
   const [resumeTranslation, setResumeTranslation] = useState(false);
   useMeetingLiveSnapshot((snapshot) => {
     if (meetingRef.current.status === "capturing") setLiveSnapshot(snapshot);
   });
   const meetingRef = useRef(meeting);
   meetingRef.current = meeting;
-  // 開始処理は許可確認→開始の間に await を挟むので、status が capturing になる前に
-  // 連打されると二重に start_meeting_recording を呼びうる。同期 ref で多重起動を防ぐ。
+  // Block repeated starts synchronously while waiting on permission checks.
   const startingRef = useRef(false);
-  // 開始処理中か（画面に出す用）。この間にホームの別のカードで 2 本目の録音を始めないため。
+  // Disable competing home cards during startup.
   const [meetingStarting, setMeetingStarting] = useState(false);
 
-  // 進行中ジョブ（pending|running）を持つ録音 id の集合。サイドバー最近の処理中ドット用（ADR-0024）。
+  // Pending or running recording IDs for sidebar dots (ADR-0024).
   const [activeJobIds, setActiveJobIds] = useState<Set<string>>(new Set());
 
-  // 会議開始の自動録音プロンプト（ADR-0026）。スケジューラが発火した会議を保持し、あれば
-  // フロートカードで「録音する?」を出す。ライブ購読＋初期化時の取りこぼし回収の二段構え。
+  // Watch scheduler events and recover missed prompts on startup (ADR-0026).
   const [pendingMeeting, setPendingMeeting] = useState<StartingMeeting | null>(null);
   const promptBusyRef = useRef(false);
   useMeetingStarting((m) => setPendingMeeting(m));
   useEffect(() => {
-    // 通知が発火した時にウィンドウが購読していなくても、開いた時点で拾う。
+    // Catch notifications sent before subscription.
     getPendingMeeting()
       .then((m) => {
         if (m) setPendingMeeting(m);
       })
       .catch(() => {
-        /* スケジューラ未初期化などは無視 */
+        /* Scheduler may be unavailable. */
       });
   }, []);
 
@@ -128,7 +124,7 @@ function App() {
     listRecordingRows()
       .then(setRecents)
       .catch(() => {
-        /* 履歴未初期化などは無視（サイドバーは空のまま） */
+        /* Leave the sidebar empty if history is unavailable. */
       });
   }, []);
 
@@ -136,7 +132,7 @@ function App() {
     refreshRecents();
   }, [refreshRecents]);
 
-  // 起動時に進行中ジョブを拾って処理中ドットの初期状態にする（バックグラウンド継続の可視化）。
+  // Show active background jobs immediately on startup.
   useEffect(() => {
     listJobs()
       .then((jobs) =>
@@ -151,8 +147,7 @@ function App() {
       .catch(() => {});
   }, []);
 
-  // 起動時に settings.json から言語を確定。未設定（初回起動 / 旧バージョンからの更新）なら
-  // OS 言語で解決して書き戻す（以後 navigator.language に依存しない）。
+  // Persist the OS locale on first launch or upgrade if language is unset.
   useEffect(() => {
     let active = true;
     (async () => {
@@ -165,7 +160,7 @@ function App() {
           await setSettings({ ...s, language: resolved });
         }
       } catch {
-        /* 設定が読めなくても OS 言語のまま動作継続 */
+        /* Keep the OS locale if reading fails. */
       }
     })();
     return () => {
@@ -173,8 +168,7 @@ function App() {
     };
   }, []);
 
-  // 言語切替（設定画面から呼ばれる）。state を即反映し、settings.json へは
-  // 「読み直し → language だけ差し替え」の read-modify-write で保存（他フィールドの巻き戻し防止）。
+  // Switch immediately and patch only language on fresh settings.
   const setLang = useCallback((next: Locale) => {
     setLangState(next);
     void (async () => {
@@ -182,14 +176,14 @@ function App() {
         const cur = await getSettings();
         await setSettings({ ...cur, language: next });
       } catch {
-        /* 保存失敗でも表示言語は切り替わる。次回起動時は旧言語に戻る */
+        /* If saving fails, the old locale returns on restart. */
       }
     })();
   }, []);
 
   const navigate = useCallback((next: Route) => {
     setRoute(next);
-    // メイン領域を上端へ
+    // Scroll content to top.
     document.getElementById("mj-main")?.scrollTo({ top: 0 });
   }, []);
 
@@ -197,22 +191,22 @@ function App() {
   const toast = useCallback((message: string, kind: ToastKind = "info", action?: ToastAction) => {
     const id = ++toastSeq.current;
     setToasts((t) => [...t, { id, message, kind, action }]);
-    // 押せるボタンがあるときは長めに残す。
+    // Leave actionable toasts visible longer.
     window.setTimeout(() => dropToast(id), action ? 6000 : 2200);
   }, [dropToast]);
-  // 完了トーストに録音名を出すため、サイドバーの一覧を同期で引けるようにしておく。
+  // Read sidebar titles synchronously for completion toasts.
   const recentsRef = useRef<RecordingRow[]>([]);
   recentsRef.current = recents;
 
-  // アプリ全体の job://update 購読（ADR-0024）。完了/失敗トースト＋最近更新＋処理中ドットの増減を
-  // 一手に扱う。DetailView は自分のビュー更新に専念し、トーストはここへ集約（二重通知を避ける）。
+  // Handle job://update globally for toasts, recents and activity dots. DetailView only refreshes
+  // its own state (ADR-0024).
   useJobUpdate((u) => {
-    // タイトル自動生成は裏方。付いたらサイドバーの名前だけ更新する。
+    // Generated titles only refresh sidebar names.
     if (u.kind === TITLE_JOB_KIND) {
       if (u.status === "done") refreshRecents();
       return;
     }
-    // 文字起こしの翻訳（ADR-0062）も裏方。進み具合は詳細画面だけが描く。
+    // Only details show transcript translation progress (ADR-0062).
     if (u.kind === TRANSLATE_JOB_KIND) return;
     const active = u.status === "pending" || u.status === "running";
     setActiveJobIds((prev) => {
@@ -221,24 +215,22 @@ function App() {
       else next.delete(u.recording_id);
       return next;
     });
-    // 経過時間の起点を画面から独立して確定/破棄（DetailView がどの画面から開いても継続表示できる）。
-    // 実処理に入った段（queued=permit 待ちを除く running）で種を蒔き、終了で捨てる。
+    // Track elapsed time across screens from actual execution to completion, excluding permit waits.
     if (u.status === "running" && u.stage !== "queued") {
       markJobStart(u.job_id);
-      // ETA の起点は「実進捗が出た最初の tick」(done>0 かつ total あり)。ステージ入場では
-      // なくこの瞬間を起点にして固定オーバーヘッド(モデル読込等)を残り時間から除く。
+      // Start ETA at the first measurable progress to exclude model loading.
       if (u.stage && u.total != null && u.done > 0) {
         markStageStart(u.job_id, u.stage);
       }
     } else if (u.status === "done" || u.status === "failed" || u.status === "canceled") {
       clearJobStart(u.job_id);
     }
-    // 状態（失敗など）をサイドバーに反映する。
+    // Reflect failures and other state changes in the sidebar.
     if (u.status === "done" || u.status === "failed" || u.status === "canceled") refreshRecents();
     if (u.status === "canceled") {
       toast(t.job.canceledToast, "info");
     } else if (u.status === "done") {
-      // 録音名と「開く」を出す（どの録音が終わったか分かるように）。名前が分からないときは従来の文言。
+      // Include the recording name and Open action when available.
       const row = recentsRef.current.find((r) => r.recording.id === u.recording_id);
       const name = row ? recordingTitle(row.recording, lang) : null;
       const message =
@@ -250,17 +242,15 @@ function App() {
         onClick: () => navigate({ view: "detail", id: u.recording_id }),
       });
     } else if (u.status === "failed") {
-      // 詳細画面がこのジョブを表示しているなら、そちらの赤枠（再試行つき）だけにする（#107）。
+      // Avoid duplicating the detail view's retry alert (#107).
       if (!isJobShown(u.job_id)) {
         toast(u.error ? translateError(u.error, t) : t.job.failedToast, "error");
       }
     }
   });
 
-  // 会議録音: 許可確認 → キャプチャ開始。画面遷移は呼び出し側に任せる（idle のときだけ開始）。
-  // 許可が無くて始められなかったときの題名。許可の画面から始めるときだけ使う（予定はもう終わっていることがある）。
-  // 会議画面を離れたら捨てる。ほかの経路の開始には使わない。
-  // 「自分の声は録音しない」も同じく持ち越す（許可の画面から始めてもマイクを録らない・#349）。
+  // Check permissions before capture. The caller navigates. Carry the title and mic opt-out through
+  // a permission retry only, then clear on exit (#349).
   const deniedRef = useRef<{ title: string | null; withoutMic: boolean }>({ title: null, withoutMic: false });
   const peekDeniedMeeting = useCallback(() => deniedRef.current, []);
   useEffect(() => {
@@ -276,23 +266,20 @@ function App() {
       try {
         granted = await checkSystemAudioPermission();
       } catch {
-        /* 取得失敗時は未許可として扱う */
+        /* Treat failures as denied. */
       }
-      // 許可が無ければ会議画面が手順を出す（トーストは出さない）。
+      // Show instructions in the meeting view without a toast.
       if (!granted) {
         deniedRef.current = { title, withoutMic };
         return "denied";
       }
-      // 呼び出し側が題名を指定しなければ、進行中のカレンダー予定から解決する。
-      // 「まだ進行中か」の判定は Rust（resolve_meeting_title）が持つ。ここで
-      // start / end を比べると scheduler.rs の窓と二重定義になるので、比べない。
-      // 解決に失敗しても録音は始める（題名は既定の「会議」に落ちるだけ）。
+      // Let Rust resolve active events using the scheduler window. Default to Meeting on failure.
       let resolved = title ?? null;
       if (resolved === null) {
         try {
           resolved = await resolveMeetingTitle();
         } catch {
-          /* 題名が無いだけなので録音は続ける */
+          /* Record even without a title. */
         }
       }
       // start_meeting_recording snapshots the same setting for the live worker, so read it just
@@ -306,14 +293,13 @@ function App() {
       await startMeetingRecording(withoutMic);
       deniedRef.current = { title: null, withoutMic: false };
       setMeetingLanguage(language);
-      // 翻訳先が文字起こしと同じ言語なら、もう一方にしておく（開いてすぐ同じ言語へ訳し始めないように）。
+      // Avoid translating into the source language.
       if (language) setTranslationTarget((cur) => (cur === language ? (language === "ja" ? "en" : "ja") : cur));
       translation.reset();
       setLiveSnapshot(null);
       setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved, withoutMic });
       if (resolved !== null) {
-        // 予定を消費したのでプロンプトを畳む（recordPendingMeeting と同じ扱い）。
-        // 残すと、この録音を止めた後に同じ予定のプロンプトがまた出る。
+        // Dismiss consumed prompts to prevent repeats after stopping.
         setPendingMeeting(null);
         void clearPendingMeeting();
       }
@@ -327,7 +313,7 @@ function App() {
     }
   }, [toast, t]);
 
-  // 会議録音: 停止 → デュアルトラック文字起こし保存 → 詳細へ。
+  // Stop, save the dual-track transcript and open details.
   const stopMeeting = useCallback(async () => {
     if (meetingRef.current.status !== "capturing") return;
     const wasTranslating = translationNow.current.enabled || translationNow.current.starting;
@@ -371,9 +357,9 @@ function App() {
     translation.start(translationTarget);
   }, [resumeTranslation, meeting.status, translation, translationTarget]);
 
-  // 会議録音: 破棄（保存しない）。誤開始のやり直し用。
+  // Discard an accidental meeting without saving.
   const discardMeeting = useCallback(async () => {
-    // 保存が始まったあと（stopping）は捨てない。保存と取り消しが同時に走る。
+    // Never race discard against saving.
     if (meetingRef.current.status !== "capturing") return;
     translation.reset();
     setLiveSnapshot(null);
@@ -381,18 +367,17 @@ function App() {
     try {
       await cancelMeetingRecording();
     } catch {
-      /* 既に解放済みなどは無視 */
+      /* Resources may already be released. */
     }
   }, []);
 
-  // 長尺ガード（メモリ保護・遷移しても効くようアプリ全体で監視）。
-  // 90 分で一度だけ警告、3 時間で一度だけ自動的に「停止して保存」（データは失わない）。
-  // 保存が断られて録音が続いても、同じ録音では自動停止を繰り返さない（#228）。
+  // Guard memory across screens. Warn once at 90 minutes and stop and save once at three hours, even
+  // if saving fails (#228).
   const longWarnedRef = useRef(false);
   const autoStopTriedRef = useRef<number | null>(null);
   useEffect(() => {
     if (meeting.status !== "capturing" || meeting.startedAt == null) {
-      // 保存中（stopping）は一時的なので、断られて capturing に戻った時のために記録を残す。
+      // Retain guards through stopping in case capture resumes.
       if (meeting.status === "idle") {
         longWarnedRef.current = false;
         autoStopTriedRef.current = null;
@@ -420,7 +405,7 @@ function App() {
     return () => clearInterval(timer);
   }, [meeting.status, meeting.startedAt, toast, stopMeeting, t]);
 
-  // プロンプトの「この会議を記録」= マイク録音開始＋予定タイトル＋話者分離 ON。
+  // Record with the event title and speaker separation.
   const recordPendingMeeting = useCallback(async () => {
     if (promptBusyRef.current || !pendingMeeting) return;
     promptBusyRef.current = true;
@@ -443,7 +428,7 @@ function App() {
     void clearPendingMeeting();
   }, []);
 
-  // 既に録音中（会議モード or マイク録音画面）のときはプロンプトを出さない（二重録音の誘発を避ける）。
+  // Suppress prompts while either capture mode is active.
   const showMeetingPrompt =
     !!pendingMeeting && meeting.status === "idle" && !mic;
 
@@ -460,7 +445,7 @@ function App() {
       </div>
 
 
-      {/* 会議開始の自動録音プロンプト（ADR-0026）。通知の受け皿＝クリックで録音開始。 */}
+      {/* Click to record a scheduled meeting (ADR-0026). */}
       {showMeetingPrompt && pendingMeeting && (
         <MeetingStartPrompt
           title={pendingMeeting.title}
@@ -469,7 +454,7 @@ function App() {
         />
       )}
 
-      {/* トースト */}
+      {/* Toasts */}
       <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2">
         {toasts.map((t) => (
           <div
@@ -506,8 +491,7 @@ function App() {
 }
 
 /**
- * 会議開始の自動録音プロンプト（ADR-0026）。予定開始時にフロート表示し、
- * 「この会議を記録」で予定名をタイトルにして会議の記録を始める。通知（バナー）と同じ受け皿を UI 側にも置く。
+ * Mirror the scheduled notification with a floating prompt that uses the event title (ADR-0026).
  */
 function MeetingStartPrompt({
   title,
@@ -562,8 +546,7 @@ function Router({ route }: { route: Route }) {
     case "history":
       return <HistoryView />;
     case "detail":
-      // key で録音ごとに作り直す。再生位置・追従・検索・中断中などの画面内の状態を、
-      // 別の録音へ持ち越さないため（#110 レビュー）。
+      // Remount per recording to reset playback, tracking, search and stop state (#110).
       return route.id ? <DetailView key={route.id} id={route.id} /> : <HomeView />;
     case "settings":
       return <SettingsView section={route.section} />;
@@ -572,7 +555,7 @@ function Router({ route }: { route: Route }) {
     case "speakers":
       return <SpeakersView />;
     case "digest":
-      // 開いた録音の定例のまとめ（#431）。id は戻り先にもなる。
+      // Series digest with the recording ID as return target (#431).
       return route.id ? <SeriesDigest key={route.id} recordingId={route.id} /> : <HomeView />;
     default:
       return <HomeView />;

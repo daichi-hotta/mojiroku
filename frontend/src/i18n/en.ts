@@ -19,7 +19,7 @@ const en: Dict = {
       saving: "Saving…",
       stopAndSave: "Stop & save",
     },
-    // 会議開始の自動録音プロンプト（ADR-0026）。
+    // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "Meeting started",
       body: (title: string) => `Record “${title}”?`,
@@ -290,7 +290,7 @@ const en: Dict = {
 
   composite: {
     translated: "Translated",
-    /** 発言単位の話者訂正（Issue #19）。 */
+    /** Per-turn speaker corrections (#19). */
     speakerUnknown: "?",
     clickToFixSpeaker: "Click to fix the speaker",
     playFromHere: "Play from here",

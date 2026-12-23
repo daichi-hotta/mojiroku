@@ -1,5 +1,4 @@
-// 録音への質問と答えの一覧（#37）。答えの下に根拠の発言を並べ、押すとその時刻から再生する。
-// AskDrawer.tsx の引き出しの中に出す。
+// Show each answer with playable source quotes (#37).
 import type { AskEntry } from "@/lib/asks";
 import { formatTimestamp, type AskAnswer, type AskSource, type Progress } from "@/lib/types";
 import { translateError, useI18n } from "@/i18n";
@@ -10,11 +9,11 @@ export function AskThread({
   progress,
   onSeek,
 }: {
-  /** 古い順。 */
+  /** Oldest first. */
   entries: readonly AskEntry[];
-  /** 動いている質問の最後の ask://progress。無ければ null。 */
+  /** Latest ask://progress or null. */
   progress: Progress | null;
-  /** その時刻から再生する関数。無ければその時刻は再生できない。 */
+  /** Optional timestamp seek callback. */
   onSeek: (ms: number) => (() => void) | undefined;
 }) {
   return (
@@ -42,15 +41,14 @@ export function AskThread({
 function Running({ progress }: { progress: Progress | null }) {
   const { t } = useI18n();
   const tm = t.detail.templateModal;
-  // 大きさの分からない DL は % を出さない（DetailView の genLabel と同じ）。
+  // Omit percentages for unknown download sizes.
   const label =
     progress?.stage === "queued"
       ? tm.progressQueued
       : progress?.stage === "download_llm" && progress.total
         ? tm.progressDownload(Math.min(100, Math.round((progress.done / progress.total) * 100)))
         : t.detail.ask.working;
-  // 段階や DL の % はリストの aria-live に入るので、変わるたびに読み上げられないよう隠し、
-  // 読み上げには段階によらず同じ文言を渡す。
+  // Announce stage and download changes via the live list.
   return (
     <div className="flex items-center gap-2 text-[13px] text-muted">
       <Spinner size={13} />

@@ -1,19 +1,11 @@
-// mojiroku リモート MCP の OAuth 2.1 ゲートウェイ（ADR-0025）
+// Remote MCP OAuth 2.1 gateway (ADR-0025)
 //
-// claude.ai カスタムコネクタ → mcp.mojiroku.com（この Worker）→ origin（Cloudflare Tunnel）
-// → ローカルの mojiroku-mcp --http。
+// claude.ai connects through this Worker and Cloudflare Tunnel to mojiroku-mcp --http.
 //
-// デプロイ: cd workers/mcp-gateway && npx wrangler deploy（手動。リリース CI には載せない）
-// Secrets（コード非同梱。npx wrangler secret put <NAME> で設定）:
-//   GATEWAY_PASSPHRASE … /authorize 同意画面のパスフレーズ（自分専用ゲート）
-//   ORIGIN_TOKEN       … origin（mojiroku-mcp --http）の Bearer トークン。
-//                        Mac 側 launchd plist の MOJIROKU_MCP_TOKEN と同じ値にする
-//   ORIGIN_URL         … Tunnel の origin の URL（https://…）。無いと /mcp は 500 を返す
-//   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET … 任意。origin を
-//                        Cloudflare Access（サービストークン）で守るときの資格情報
-//   RELAY_DEVICE_ID / RELAY_DEVICE_SECRET_SHA256 … 任意。中継につなぐ Mac の ID と、その秘密の
-//                        SHA-256（16 進。`printf %s "$SECRET" | shasum -a 256 | cut -c1-64`）。
-//                        両方あると /mcp は Tunnel ではなく中継へ行く。ID を消せば Tunnel に戻る
+// Deploy manually from workers/mcp-gateway with npx wrangler deploy. Use wrangler secret put for
+// GATEWAY_PASSPHRASE, ORIGIN_TOKEN (match MOJIROKU_MCP_TOKEN), ORIGIN_URL (required for Tunnel), and
+// optional CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET. Setting both RELAY_DEVICE_ID and
+// RELAY_DEVICE_SECRET_SHA256 (hex digest) selects relay mode. Remove the ID to restore Tunnel.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mojiroku-mcp-gateway",
@@ -23,8 +15,7 @@
   "kv_namespaces": [
     { "binding": "OAUTH_KV", "id": "a826ec3e7a1642c981aa13a485e73aa9" }
   ],
-  // AUTHORIZE_GUARD: /authorize のパスフレーズ試行を全体で数える（index.ts の AuthorizeGuard）。
-  // DEVICE_RELAY: Mac 1 台ごとの中継（device-relay.ts）。
+  // AUTHORIZE_GUARD counts attempts globally. DEVICE_RELAY manages each connected Mac.
   "durable_objects": {
     "bindings": [
       { "name": "AUTHORIZE_GUARD", "class_name": "AuthorizeGuard" },

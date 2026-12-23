@@ -1,12 +1,8 @@
-// 要約・議事録の Markdown を React 要素に描く小さなレンダラー（#106）。
+// Render summary Markdown as React elements.
 //
-// 要約プロンプトは「# 議題 / # 決定事項 …」の見出しと箇条書きで出力させている。以前は本文をそのまま
-// 出していたので `#` や `- ` が記号のまま見えていた。
+// Support the headings produced by summary prompts.
 //
-// ⚠️ HTML は一切解釈しない（dangerouslySetInnerHTML を使わない）。モデルの出力は信頼できない入力で、
-// 文字列はすべて React のテキストノードとして描く。リンクもテキストとして出し、遷移させない。
-// 対応する記法は LLM が実際に出すものに絞る: 見出し・箇条書き（入れ子）・番号付き・チェックボックス・
-// 区切り線・表・太字・斜体・インラインコード。コピー/書き出しは元の Markdown のまま使う。
+// Never interpret raw HTML.
 import { Fragment, type ReactNode } from "react";
 import { cx } from "./cx";
 
@@ -25,7 +21,7 @@ interface ListItem {
 
 const BULLET = /^(\s*)(?:[-*+•・])\s+(.*)$/;
 const ORDERED = /^(\s*)\d+[.)]\s+(.*)$/;
-// 閉じの # は空白を挟んだものだけ（`# C#` の # は本文）。
+// Strip closing hashes only after spaces to preserve C#.
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const RULE = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
@@ -50,7 +46,7 @@ export function parseMarkdown(src: string): Block[] {
     const h = HEADING.exec(line);
     if (h) {
       flush();
-      // モデルが「## # 議題」のように記号を重ねることがある。本文側の先頭 # も落とす。
+      // Handle doubled heading markers.
       blocks.push({ kind: "heading", level: h[1].length, text: h[2].replace(/^#+\s+/, "") });
       continue;
     }
@@ -90,7 +86,7 @@ export function parseMarkdown(src: string): Block[] {
       else blocks.push({ kind: "list", ordered, items: [item] });
       continue;
     }
-    // 箇条書き直後のインデントされた行は、その項目の続き。
+    // Attach indented continuations to the preceding item.
     const last = blocks[blocks.length - 1];
     if (!para.length && last && last.kind === "list" && /^\s{2,}\S/.test(line)) {
       last.items[last.items.length - 1].text += "\n" + line.trim();
@@ -110,8 +106,7 @@ function toItem(indent: string, rest: string): ListItem {
     : { depth, text: rest, checked: null };
 }
 
-// インライン: **太字** / __太字__ / *斜体* / `code` / [text](url)。
-// 日本語の「*」単独（注記）を斜体と誤読しないよう、斜体は前後が空白でない * のペアに限る。
+// Inline emphasis using paired markers.
 const INLINE = /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|\[[^\]\n]+?\]\([^)\s]+?\)|\*[^*\s][^*\n]*?[^*\s]\*|\*[^*\s]\*)/g;
 
 export function renderInline(text: string): ReactNode[] {
@@ -150,7 +145,7 @@ export function renderInline(text: string): ReactNode[] {
   return out;
 }
 
-/** 番号付き箇条書きの番号を入れ子の深さごとに数える（深い項目のあとで浅い番号が続くように）。 */
+/** Track ordered list numbering at each nesting depth. */
 export function numberItems(items: ListItem[]): { it: ListItem; n: number }[] {
   const counters: number[] = [];
   return items.map((it) => {
@@ -169,7 +164,7 @@ function withBreaks(text: string): ReactNode[] {
   ));
 }
 
-/** 要約・議事録の本文。見出し・箇条書き・表などを描く。 */
+/** Render headings, lists and tables in minutes and summaries. */
 /** `continued`: the text follows other blocks, so a heading at its start keeps the line above it. */
 export function Markdown({ text, className, continued }: { text: string; className?: string; continued?: boolean }) {
   const blocks = parseMarkdown(text);

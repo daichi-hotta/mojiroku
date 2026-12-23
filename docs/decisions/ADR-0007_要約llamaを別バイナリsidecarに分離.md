@@ -1,52 +1,44 @@
-# 0007. ローカル要約 llama.cpp を別バイナリ sidecar に分離（whisper との ggml 衝突）
+# 0007. Isolate local llama.cpp summaries in a sidecar to avoid ggml collisions
 
-- ステータス: 採用（**ADR-0003 の「whisper.cpp と llama.cpp を Rust 単一バイナリに in-process 同居」を一部訂正**）
-- 日付: 2026-06-24
+- Status: Accepted, partially revises ADR-0003 on in-process coexistence
+- Date: 2026-06-24
 
 ## Context
 
-ADR-0003 は STT(whisper.cpp) と要約(llama.cpp) を **同一 Rust バイナリに in-process で同居**させる前提だった。
-実装して検証した結果、この前提は誤りと判明した：
+ADR-0003 assumed whisper.cpp and llama.cpp could share one Rust binary. Each vendors ggml,
+exporting duplicate `ggml_*` symbols. The macOS linker accepts one copy. At runtime Whisper
+then calls llama's ggml. Adding llama-cpp-2 to mojiroku-core made Whisper return **zero segments**
+for the same recording. Removing it immediately restored transcription. The projects manually
+synchronize ggml sources (llama.cpp#9267, ggml#1148, whisper.cpp#1887).
 
-- **whisper.cpp と llama.cpp は、それぞれが ggml を vendoring**しており、同名のシンボル（`ggml_*` 等）を持つ。
-- 両方を 1 つのバイナリにリンクすると、macOS ではリンクは通る（リンカが一方の ggml を採用）が、
-  **実行時に whisper が llama 側の ggml を呼んで壊れる**。実測で、llama-cpp-2 を mojiroku-core に追加した
-  途端、同じ音声で whisper が **0 セグメント**（空）になった。llama を外すと即復旧。
-- これは ggml の既知問題（ggml ソースが ggml/whisper.cpp/llama.cpp 間で手動 sync されるため重複シンボルになる）。
-  参照: llama.cpp#9267 / ggml#1148 / whisper.cpp#1887。
-
-並行して**品質ゲート**を実施: 実会議（Google Meet 録音 15 分）を whisper で文字起こしし、
-ローカル `Qwen2.5-7B-Instruct Q4_K_M`（llama.cpp/Metal）で議事録を生成 → **議題・決定事項・担当者付き
-アクションアイテム（実名＋期限）を正確に抽出する実用品質**を確認（約 40 秒、完全ローカル）。
-→ この llama.cpp 級の品質を維持したい。
+A quality check on a 15-minute Google Meet recording showed that local `Qwen2.5-7B-Instruct Q4_K_M`
+on llama.cpp/Metal accurately extracted topics, decisions and actions with names and deadlines
+from a Whisper transcript in about 40 seconds. Preserve that quality.
 
 ## Decision
 
-- **STT(whisper) は従来どおり mojiroku-core / 本体アプリに in-process** で残す。
-- **ローカル要約(llama.cpp) は別バイナリ `crates/mojiroku-llm`（sidecar）に分離**する。Tauri の externalBin として
-  同梱し、要約時に spawn して **stdin（プロンプト）→ stdout（要約）** で受け渡す。各バイナリは ggml を 1 つしか
-  リンクしないため衝突しない。
-- **BYOK 要約（OpenAI/Anthropic, ureq）は ggml 非依存**なので mojiroku-core に in-process のまま残す。
-- 候補だった **B: candle（純Rust）は不採用**（品質ゲートで local llama 品質が十分 → llama.cpp 級を優先。candle の
-  量子化Qwen on Metal 成熟度リスクを取らない）。
+- Keep Whisper in process in mojiroku-core and the app.
+- Bundle `crates/mojiroku-llm` as a Tauri `externalBin`. Spawn it per summary, originally
+  passing prompts over stdin and reading summaries from stdout. Each process links one ggml.
+- Keep BYOK summaries (OpenAI and Anthropic via ureq) in mojiroku-core. They have no ggml dependency.
+- Reject option B, pure Rust candle. Local llama passed the quality gate and support for
+  quantized Qwen on Metal in candle was less mature.
 
 ## Consequences
 
-- ✅ whisper + llama を**プロセス分離**で共存。**全 Rust・ローカル完結・$0 は維持**（小さな Rust sidecar であり、
-  却下した Python sidecar とは別物 — PyInstaller/torch/localhost 無し）。
-- ✅ llama.cpp のリファレンス品質を維持。
-- ⚠️ 要約ごとに sidecar を spawn しモデルをロードする（会議 1 回なら許容）。常駐デーモン化は将来の最適化、
-  必要になるまで作らない。
-- ⚠️ sidecar の各 OS 向け同梱/署名（Tauri externalBin が triple 付き命名を処理）。
-- **Phase 2 の sherpa-onnx は onnxruntime（ggml ではない）**ので whisper と衝突しない見込みだが、同様に実機検証する。
+The Rust sidecar preserves local inference at $0 and llama.cpp reference quality without
+PyInstaller, torch or localhost. Loading a model per meeting is acceptable. Defer a resident
+daemon until needed. Bundle and sign per OS using Tauri's target-triple naming.
+Verify Phase 2 sherpa-onnx on hardware too, although ONNX Runtime should avoid ggml collisions.
 
-## 関連して確定した実装上の注意
+## Implementation notes
 
-- **UTF-8 トークン復号**: `token_to_str` をトークン単位で呼ぶと日本語がトークン境界で壊れる。
-  `token_to_bytes` でバイト蓄積し、最後に UTF-8 デコードする（sidecar で対応）。
-- **VAD 必須**: whisper は無音区間で「ご視聴ありがとうございました」等をハルシネーションする。
-  Silero VAD で無音を除去する（Phase 1a の改善として別途。spec の VAD 段）。
-- **プロンプトの受け渡しと上限時間**（2026-10-22）: プロンプトは引数でなく一時ファイルのパスで渡す。ファイルは
-  ライブ翻訳と同じ `PromptFile`（新規作成のみ・0600・使い終わると削除）で作る。要約とタイトル生成の sidecar は
-  60 分（`LOCAL_LLM_TIMEOUT`）で止める。測った値ではなく、固まった sidecar が重い処理の許可（`HEAVY_ML_JOB`）を
-  持ち続けないための上限。止めたときもプロセスの終了を待ってから許可を返す。
+- Calling `token_to_str` on each token breaks Japanese UTF-8 across boundaries. Accumulate
+  `token_to_bytes` output and decode once at the end.
+- Whisper hallucinates phrases such as “Thank you for watching” in silence. Add Silero VAD
+  as a Phase 1a improvement (see the VAD section of the spec).
+- **2026-10-22**. Pass a temporary file path in place of prompt text in arguments. Reuse
+  live translation's `PromptFile` (exclusive creation, mode 0600, delete after use).
+  Stop the summary or title sidecar after 60 minutes (`LOCAL_LLM_TIMEOUT`). This cap keeps
+  a hung child from holding `HEAVY_ML_JOB` indefinitely and is independent of measured
+  performance. Wait for the process to exit before returning the permit, even on timeout.

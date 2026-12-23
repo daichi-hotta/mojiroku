@@ -1,12 +1,9 @@
-//! Claude Desktop に、アプリ同梱の `mojiroku-mcp` を MCP サーバーとして登録する（Issue #199）。
+//! Register the bundled mojiroku-mcp server with Claude Desktop.
 //!
-//! Claude Desktop は `~/Library/Application Support/Claude/claude_desktop_config.json` の
-//! `mcpServers` を起動時に読む。ここではその 1 項目（`mojiroku`）だけを足し・外し・確かめ、
-//! ほかの項目や設定は値をそのまま残す（キーの並びは保たない）。
+//! Read Claude Desktop's macOS configuration.
 //!
-//! `.mcpb`（Desktop Extension）にしない理由: 拡張は中身を Claude 側にコピーして動かすので、
-//! アプリを更新しても古い `mojiroku-mcp` が残り、新しいスキーマの DB を開けなくなる。
-//! 設定ファイルが同梱版のパスを指していれば、アプリの更新と常に揃う。
+//! Point to the bundled path so updates keep the server and database schema in sync. A .mcpb
+//! extension would leave a separate stale copy.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -14,22 +11,17 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// `mcpServers` の中で使う名前。
+/// Entry name under mcpServers.
 pub const SERVER_NAME: &str = "mojiroku";
 
-/// Claude Desktop の設定ファイル（macOS）。
+/// Claude Desktop configuration on macOS.
 pub fn config_path(home: &Path) -> PathBuf {
     home.join("Library/Application Support/Claude/claude_desktop_config.json")
 }
 
-/// 実行ファイルが、あとで消える場所にあるか（Issue #284）。マウントした .dmg や
-/// App Translocation のフォルダから起動したアプリのパスを登録すると、取り出したあと
-/// Claude Desktop がサーバーを起動できなくなる。`/Volumes/` の下でも外付けディスクに置いた
-/// アプリは消えないので、読み取り専用でマウントされたボリューム（.dmg）だけを一時とみなす。
-/// .dmg 以外の読み取り専用ボリューム（macOS が読み取り専用でマウントする NTFS ディスク、
-/// 読み取り専用のネットワーク共有、ISO など）も一時とみなす。そこにアプリを置く人はまれで、
-/// ディスクイメージかどうかを見分けるコードに見合わないため（Issue #284）。
-/// `read_only` は [`is_read_only_volume`] の結果。
+/// Reject temporary paths such as mounted disk images and App Translocation (Issue #284). Treat
+/// read-only mounts under /Volumes as temporary, including NTFS, ISO and network shares. Writable
+/// external drives are safe.
 pub fn is_temporary_location(exe: &Path, read_only: bool) -> bool {
     (read_only && exe.starts_with("/Volumes"))
         || exe
@@ -39,8 +31,7 @@ pub fn is_temporary_location(exe: &Path, read_only: bool) -> bool {
             .any(|c| c.as_os_str() == "AppTranslocation")
 }
 
-/// `path` のあるボリュームが読み取り専用でマウントされているか（`statfs` の `MNT_RDONLY`）。
-/// macOS 以外と、調べられなかったときは false。
+/// Check whether the volume containing path is mounted read-only.
 #[cfg(target_os = "macos")]
 pub fn is_read_only_volume(path: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
@@ -48,11 +39,11 @@ pub fn is_read_only_volume(path: &Path) -> bool {
         return false;
     };
     let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: c_path は NUL 終端の文字列で、fs は statfs が書き込む領域。
+    // SAFETY: c_path is a NUL-terminated string.
     if unsafe { libc::statfs(c_path.as_ptr(), fs.as_mut_ptr()) } != 0 {
         return false;
     }
-    // SAFETY: statfs が成功したので fs は初期化済み。
+    // SAFETY: successful statfs initialized fs.
     let flags = unsafe { fs.assume_init() }.f_flags;
     flags & (libc::MNT_RDONLY as u32) != 0
 }
@@ -62,23 +53,23 @@ pub fn is_read_only_volume(_path: &Path) -> bool {
     false
 }
 
-/// 登録の状態。
+/// Registration status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DesktopStatus {
-    /// Claude Desktop の設定フォルダが無い（入っていないか、一度も起動していない）。
+    /// Missing Claude Desktop settings directory.
     NotInstalled,
     NotConnected,
-    /// `mojiroku` が、渡したコマンド（同梱版）を指している。
+    /// The entry points to the supplied bundled command.
     Connected,
-    /// `mojiroku` はあるが、別の `mojiroku-mcp`（手元ビルドなど）を指している。
+    /// Another mojiroku-mcp command is registered.
     OtherCommand,
 }
 
 #[derive(Debug)]
 pub enum ConfigError {
     NotInstalled,
-    /// 設定ファイルが JSON のオブジェクトとして読めない。壊さないよう書き換えない。
+    /// The configuration is not a readable JSON object.
     Invalid,
     Io(std::io::Error),
 }
@@ -95,7 +86,7 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-/// 設定を読む。フォルダが無ければ NotInstalled、ファイルが無いか空なら空のオブジェクト。
+/// Return NotInstalled when the directory is absent.
 fn read(path: &Path) -> Result<Map<String, Value>, ConfigError> {
     let dir_exists = path.parent().is_some_and(Path::is_dir);
     if !dir_exists {
@@ -115,10 +106,10 @@ fn read(path: &Path) -> Result<Map<String, Value>, ConfigError> {
     }
 }
 
-/// 一時ファイルに書いてから rename する（途中で落ちても元の設定を壊さない）。
+/// Write a temporary file and rename it for crash safety.
 ///
-/// 設定にはほかの MCP サーバーの API キー（`env`）が入っていることがあるので、一時ファイルは
-/// 本人だけが読める権限で作り、元のファイルがあればその権限に合わせてから置き換える。
+/// Other servers may store API keys in env. Create the temporary file with owner-only access and
+/// restore existing permissions before replacement.
 fn write(path: &Path, config: &Map<String, Value>) -> Result<(), ConfigError> {
     let mut text = serde_json::to_string_pretty(config).map_err(|_| ConfigError::Invalid)?;
     text.push('\n');
@@ -151,7 +142,7 @@ fn servers(config: &Map<String, Value>) -> Option<&Map<String, Value>> {
     config.get("mcpServers").and_then(Value::as_object)
 }
 
-/// `command` は同梱の `mojiroku-mcp` の絶対パス。
+/// Supply the bundled mojiroku-mcp executable as command.
 pub fn status(path: &Path, command: &str) -> Result<DesktopStatus, ConfigError> {
     let config = match read(path) {
         Err(ConfigError::NotInstalled) => return Ok(DesktopStatus::NotInstalled),
@@ -166,8 +157,7 @@ pub fn status(path: &Path, command: &str) -> Result<DesktopStatus, ConfigError> 
     })
 }
 
-/// `mojiroku` を `command` に向ける。既にある項目の `args` / `env` などは残す
-/// （`--db` で別の DB を見ている人の設定を消さない）。
+/// Point the mojiroku entry at command.
 pub fn connect(path: &Path, command: &str) -> Result<(), ConfigError> {
     let mut config = read(path)?;
     let servers = config
@@ -188,9 +178,8 @@ pub fn connect(path: &Path, command: &str) -> Result<(), ConfigError> {
     write(path, &config)
 }
 
-/// `mojiroku` の項目 `entry` を外してよいか。`only` が `Some(command)` なら、その項目が
-/// `command` を指すときだけ外す。.dmg などから開いたアプリは、/Applications の版が登録した
-/// 項目を消してはいけない（Issue #304）。項目が無ければ外すものが無いので true。
+/// When only specifies a command, remove only a matching entry. A disk image must never unregister
+/// the installed app (Issue #304). Missing entries are safe.
 pub fn may_remove(entry: Option<&Value>, only: Option<&str>) -> bool {
     match (entry, only) {
         (Some(entry), Some(command)) => {
@@ -200,8 +189,7 @@ pub fn may_remove(entry: Option<&Value>, only: Option<&str>) -> bool {
     }
 }
 
-/// `mojiroku` を外す。無ければ何もしない（ファイルにも触らない）。`only` は [`may_remove`] と同じで、
-/// 外してはいけない項目ならファイルに触らず `Ok(false)` を返す。
+/// Remove mojiroku if present. Leave missing entries untouched.
 pub fn disconnect(path: &Path, only: Option<&str>) -> Result<bool, ConfigError> {
     let mut config = match read(path) {
         Err(ConfigError::NotInstalled) => return Ok(true),
@@ -232,7 +220,7 @@ mod tests {
         assert!(is_temporary_location(Path::new(dmg), true));
         let translocated = "/private/var/folders/ab/xyz/T/AppTranslocation/1234-ABCD/d/mojiroku.app/Contents/MacOS/mojiroku-mcp";
         assert!(is_temporary_location(Path::new(translocated), false));
-        // 読み書きできる外付けディスクに置いたアプリは消えない。
+        // Apps on writable external drives persist.
         let external = "/Volumes/External/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp";
         assert!(!is_temporary_location(Path::new(external), false));
         let lasting = [
@@ -244,13 +232,13 @@ mod tests {
             "/Users/me/AppTranslocationOld/mojiroku.app/Contents/MacOS/mojiroku-mcp",
         ];
         for p in lasting {
-            // 読み取り専用のボリュームにあっても、/Volumes の外なら一時ではない。
+            // Only consider read-only mounts under /Volumes.
             assert!(!is_temporary_location(Path::new(p), true), "{p}");
             assert!(!is_temporary_location(Path::new(p), false), "{p}");
         }
     }
 
-    /// テストごとの一時 HOME。drop で消す（core は tempfile に依存していない）。
+    /// Per-test temporary home removed on drop.
     struct TempHome(PathBuf);
 
     impl TempHome {
@@ -278,7 +266,7 @@ mod tests {
         }
     }
 
-    /// Claude の設定フォルダを持つ一時 HOME。
+    /// Temporary home with Claude settings.
     fn home() -> (TempHome, PathBuf) {
         let dir = TempHome::new();
         let path = config_path(dir.path());
@@ -410,7 +398,7 @@ mod tests {
         assert!(may_remove(Some(&own), Some(TMP)));
         assert!(!may_remove(Some(&other), Some(TMP)));
         assert!(may_remove(None, Some(TMP)));
-        // ほかの場所からなら、どこを指していても外せる。
+        // Other locations may remove entries regardless of target.
         assert!(may_remove(Some(&other), None));
 
         let (_dir, path) = home();

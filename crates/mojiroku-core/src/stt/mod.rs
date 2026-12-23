@@ -1,5 +1,4 @@
-//! STT（音声→文字起こし）。whisper.cpp / whisper-rs（Core ML/Metal）。
-//! 受容したトレードオフは `docs/decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md` を参照。
+//! Speech recognition with whisper.cpp and whisper-rs.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -143,16 +142,16 @@ fn configure_decoder<'a, 'b>(
     params.set_n_max_text_ctx(term_tokens.len() as i32 + 1);
 }
 
-/// 文字起こしエンジンの抽象。
+/// Transcription engine interface.
 pub trait SttEngine {
-    /// 16kHz mono f32 PCM を文字起こしする。`language=None` で自動判定。
+    /// Transcribe mono 16 kHz f32 PCM with a language hint.
     fn transcribe(&self, pcm16k_mono: &[f32], language: Option<&str>) -> Result<Transcript>;
 }
 
-/// whisper.cpp による STT。モデルを 1 度ロードして使い回す。
+/// Load Whisper once and reuse it.
 pub struct WhisperStt {
     ctx: WhisperContext,
-    /// VAD モデル（Silero, ggml）。Some なら無音区間をスキップしハルシネーションを抑制。
+    /// Optional Silero ggml model to remove silence.
     vad_model_path: Option<PathBuf>,
     require_vad: bool,
     /// Names and jargon given to Whisper before every audio window (ADR-0059).
@@ -162,15 +161,9 @@ pub struct WhisperStt {
 }
 
 impl WhisperStt {
-    /// モデルをロード（既定で GPU/Metal 有効）。`vad_model_path=Some` で VAD を有効化。
+    /// Load with GPU/Metal enabled by default.
     pub fn load<P: AsRef<Path>>(model_path: P, vad_model_path: Option<PathBuf>) -> Result<Self> {
-        // whisper.cpp の既定ログコールバックは逐トークンの大量ログを stderr に吐く
-        // （54分会議で 45k 行超／全ログの 94%）。本クレートは whisper-rs を
-        // log/tracing feature 無効でリンクしているため、install_logging_hooks() は
-        // これらを Rust 側トランポリンに差し替え＝実質破棄する（出力先なし）。
-        // tauri dev では子プロセスの stdout が node 経由でターミナルへ中継され、
-        // この洪水が実行を体感的に停滞させる要因になるため無効化する。
-        // 冪等（内部 Once で一度だけ作用）なので load 毎に呼んでよい。
+        // Suppress verbose per-token logs that stall long recordings.
         whisper_rs::install_logging_hooks();
 
         let mut cparams = WhisperContextParameters::default();
@@ -178,8 +171,7 @@ impl WhisperStt {
         let cpu_only = std::env::var("MOJIROKU_WHISPER_CPU_ONLY").as_deref() == Ok("1");
         cparams.use_gpu(!cpu_only);
         let path = model_path.as_ref().to_string_lossy();
-        // FFI 例外シールド: whisper.cpp（C++）のロード中の例外（bad_alloc 等）を Err に変換
-        // し、プロセス abort を防ぐ（ffi_guard 参照）。
+        // Catch C++ exceptions during model loading.
         let ctx = crate::ffi_guard::guard("whisper モデルのロード", || {
             WhisperContext::new_with_params(path.as_ref(), cparams)
         })?
@@ -215,33 +207,26 @@ impl WhisperStt {
 
 impl SttEngine for WhisperStt {
     fn transcribe(&self, pcm16k_mono: &[f32], language: Option<&str>) -> Result<Transcript> {
-        // FFI 例外シールド: whisper.cpp（C++）の推論中の例外（メモリ枯渇の bad_alloc 等）を
-        // Err に変換。シールド無しだと例外が tokio の catch_unwind に達してプロセスごと
-        // abort する（ADR-0021 の実クラッシュ）。
+        // Catch C++ exceptions during inference.
         crate::ffi_guard::guard("文字起こし (whisper)", || {
             self.transcribe_inner(pcm16k_mono, language, DecodingStrategy::Greedy, None)
         })?
     }
 }
 
-/// whisper の progress コールバックへ渡す借用コンテキスト。`full()` 実行中だけ有効な
-/// スタックローカルを指す（借用なので `'static` 不要＝safe 版 set_progress_callback_safe が
-/// 要求する 'static を回避するために unsafe 版を使う理由）。`last` は整数%が増えた時だけ
-/// 発火させるスロットル（whisper は同一%を何度も呼ぶ・イベントバス洪水を避ける）。
+/// Borrowed context for Whisper progress callbacks.
 struct ProgressCtx<'a> {
     cb: &'a dyn Fn(i32),
     last: std::cell::Cell<i32>,
 }
 
-/// whisper.cpp（C++）から呼ばれる progress コールバックのトランポリン（0-100%）。
+/// Progress callback invoked by whisper.cpp.
 ///
-/// ⚠️ 同一スレッド前提: whisper は **`full()` と同じスレッド**でチャンク境界ごとにこれを呼ぶ
-/// （ggml ワーカースレッドではない）。だから `user_data` が指す `&ProgressCtx`（!Send・借用+Cell）
-/// を触って安全。将来 whisper-rs 更新でこの前提が崩れると静かに UB になる（コンパイルは通る）。
+/// Whisper calls this on the full() thread at chunk boundaries. ProgressCtx borrows data and uses
+/// Cell, so switching to worker callbacks would introduce undefined behavior. Recheck on upgrades.
 ///
-/// ⚠️ 非パニック必須: plain `extern "C"`（`C-unwind` ではない）なので、Rust の unwind が C++
-/// フレームへ抜けるとプロセス abort する（ffi_guard は C++ 例外用で Rust panic は救えない・ADR-0021）。
-/// よって本体は emit のみ・添字/unwrap を持たないコールバック（`ProgressCtx::cb`）だけを通すこと。
+/// Never panic across extern "C". Unwinding aborts the process and ffi_guard handles only C++
+/// exceptions (ADR-0021). Only emit progress here. Avoid indexing and unwrap.
 unsafe extern "C" fn whisper_progress_trampoline(
     _ctx: *mut whisper_rs::WhisperSysContext,
     _state: *mut whisper_rs::WhisperSysState,
@@ -258,13 +243,12 @@ unsafe extern "C" fn whisper_progress_trampoline(
     }
 }
 
-/// whisper.cpp の abort コールバック（Issue #114）。`user_data` は中断フラグ（`AtomicBool`）を指す。
+/// Whisper cancellation callback (Issue #114).
 ///
-/// ⚠️ ggml の計算スレッドから呼ばれうるので、読むのは `Sync` な `AtomicBool` だけにする。
-/// ⚠️ 非パニック必須（plain `extern "C"`。unwind が C++ フレームへ抜けるとプロセス abort）。
+/// ggml workers may call this. Read only thread-safe state.
 ///
-/// whisper-rs の `set_abort_callback_safe` は使わない。0.16 では保存した `Box<Box<dyn FnMut>>` を
-/// トランポリンが `&mut F` として読み、型が食い違う。
+/// Avoid set_abort_callback_safe in whisper-rs 0.16. Its trampoline misreads a boxed trait object
+/// as a mutable concrete closure.
 unsafe extern "C" fn whisper_abort_trampoline(user_data: *mut std::os::raw::c_void) -> bool {
     if user_data.is_null() {
         return false;
@@ -274,8 +258,7 @@ unsafe extern "C" fn whisper_abort_trampoline(user_data: *mut std::os::raw::c_vo
 }
 
 impl WhisperStt {
-    /// 進捗コールバック付き文字起こし（whisper 0-100% を `on_pct` へ）。FFI 例外シールドは
-    /// [`SttEngine::transcribe`] と同じ。`on_pct=None` なら素の transcribe と等価。
+    /// Report Whisper progress from 0 to 100 percent.
     pub fn transcribe_with_progress(
         &self,
         pcm16k_mono: &[f32],
@@ -389,9 +372,7 @@ impl WhisperStt {
             .create_state()
             .map_err(|e| CoreError::Model(format!("create_state: {e:?}")))?;
 
-        // VAD（無音ハルシネーション対策）。whisper-rs の state.full() は内蔵VAD(whisper_full)を
-        // バイパスするため、明示的に WhisperVadContext で無音を除去してから渡す。
-        // 失敗時は元の PCM をそのまま使う（best-effort）。
+        // Run VAD separately to prevent hallucinations because state.full bypasses built-in VAD.
         //
         // When the VAD runs fine but finds no speech at all, the answer is an empty transcript.
         // Handing the raw (silent) PCM to whisper instead is exactly the case the VAD exists to
@@ -483,16 +464,14 @@ impl WhisperStt {
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
 
-        // whisper 0-100% を on_pct へ流す。set_progress_callback_safe は `'static` を要求し
-        // 借用 on_pct を通せないため、unsafe 版で **full() 実行中だけ有効な**借用コンテキストを
-        // user_data に渡す（詳細は whisper_progress_trampoline の注記）。
+        // Forward progress to on_pct.
         let progress_ctx = on_pct.map(|cb| ProgressCtx {
             cb,
             last: std::cell::Cell::new(-1),
         });
         if let Some(ctx) = &progress_ctx {
-            // SAFETY: ctx は本関数のスタックに生き、下の full() は同期実行で、コールバックは
-            // full() の内側からのみ・同一スレッドで呼ばれる。full() 完了後に user_data は使われない。
+            // SAFETY: full calls back only on this thread before returning. The stack context
+            // remains live throughout and Whisper does not use user_data afterward.
             unsafe {
                 params.set_progress_callback(Some(whisper_progress_trampoline));
                 params.set_progress_callback_user_data(
@@ -501,14 +480,12 @@ impl WhisperStt {
             }
         }
 
-        // 中断（Issue #114）。このスレッドに中断フラグが結び付いていれば、推論中も
-        // whisper.cpp の abort コールバックで見る。`cancel_flag` は関数末尾まで生存する
-        // （full() 中の user_data 参照より長命）。
+        // Install cancellation only when this thread has a flag (Issue #114).
         crate::cancel::check()?;
         let cancel_flag = crate::cancel::current();
         if let Some(flag) = &cancel_flag {
-            // SAFETY: user_data は `cancel_flag`（Arc）が指す AtomicBool で、full() の完了まで生きる。
-            // トランポリンは AtomicBool を読むだけ（別スレッドから呼ばれても安全）。
+            // SAFETY: cancel_flag keeps its AtomicBool alive until full returns. The callback
+            // only reads that atomic, even when called on another thread.
             unsafe {
                 params.set_abort_callback(Some(whisper_abort_trampoline));
                 params.set_abort_callback_user_data(
@@ -517,10 +494,10 @@ impl WhisperStt {
             }
         }
 
-        // progress_ctx は named local として関数末尾まで生存する（full() 中の user_data 参照より長命）。
+        // Keep progress_ctx alive as a named local.
         let full = state.full(params, &pcm);
         if full.is_err() {
-            // 中断で止まった whisper はエラーを返す。失敗ではなく中断として返す。
+            // Treat Whisper errors after an abort as cancellation.
             crate::cancel::check()?;
         }
         full.map_err(|e| CoreError::Model(format!("full: {e:?}")))?;
@@ -532,16 +509,15 @@ impl WhisperStt {
                 .to_str_lossy()
                 .map(|c| c.into_owned())
                 .unwrap_or_default();
-            // whisper のタイムスタンプは centiseconds（10ms 単位）→ ms
+            // Whisper timestamps use centiseconds (10 ms).
             let mut start_ms = seg.start_timestamp().max(0) as u64 * 10;
             let mut end_ms = seg.end_timestamp().max(0) as u64 * 10;
-            // VAD でフィルタした場合は filtered-time → original-time に戻す。
-            // 区間境界では開始は次区間へ、終了は前区間へ寄せ、無音ギャップの飛び越えを防ぐ。
+            // Restore original timestamps after VAD.
             if let Some(map) = &time_map {
                 (start_ms, end_ms) = remap_segment(map, start_ms, end_ms);
             }
             segments.push(Segment {
-                // idx は保存時に insert_segments が enumerate で採番し直す（schemas.rs 参照）。
+                // insert_segments assigns idx by enumeration on save.
                 idx: 0,
                 start_ms,
                 end_ms,
@@ -557,13 +533,13 @@ impl WhisperStt {
     }
 }
 
-/// フィルタ後 PCM の区間と元 PCM の対応（時刻マップの 1 要素）。
+/// Map a filtered PCM span to its original timeline.
 struct TimeSpan {
-    /// フィルタ後 PCM 上の開始時刻(ms)
+    /// Filtered start in ms
     filtered_start_ms: u64,
-    /// 元 PCM 上の開始時刻(ms)
+    /// Original start in ms
     orig_start_ms: u64,
-    /// 区間長(ms)
+    /// Duration in ms
     dur_ms: u64,
 }
 
@@ -662,10 +638,7 @@ fn window_progress(start: usize, end: usize, total: usize, pct: i32) -> i32 {
         as i32
 }
 
-/// VAD 区間（ms, 元時刻）へ前後パディングを付け、切り出すサンプル範囲へ変換する。
-/// 隣接区間の間隔が 2×VAD_PAD_MS 未満だとパディング同士が重なるため、開始を前区間の
-/// 末尾でクランプして**同じ音声を二重に切り出さない**（重複すると境界の語が二重に
-/// 転写され得る）。返す範囲は互いに素で昇順。
+/// Pad VAD spans on both sides and compute sample ranges.
 fn padded_sample_ranges(segs_ms: &[(u64, u64)], total: usize) -> Vec<(usize, usize)> {
     let ms_to_sample = |ms: u64| ((ms as f32 / 1000.0) * SAMPLE_RATE_F) as usize;
     let mut out: Vec<(usize, usize)> = Vec::new();
@@ -705,7 +678,7 @@ pub fn vad_analysis_pcm(pcm: &[f32]) -> Cow<'_, [f32]> {
     Cow::Owned(pcm.iter().map(|s| (s * gain).clamp(-1.0, 1.0)).collect())
 }
 
-/// Silero VAD で発話区間だけを抜き出した PCM と、filtered→original の時刻マップを返す。
+/// Extract speech with Silero and keep a map to original time.
 fn vad_filter(model_path: &str, pcm: &[f32]) -> Result<(Vec<f32>, Vec<TimeSpan>)> {
     let ranges = vad_sample_ranges(model_path, pcm)?;
     Ok(concat_ranges(pcm, &ranges))
@@ -723,7 +696,7 @@ fn vad_sample_ranges(model_path: &str, pcm: &[f32]) -> Result<Vec<(usize, usize)
             .map_err(|e| CoreError::Model(format!("vad segments: {e:?}")))?
     };
 
-    // centiseconds(10ms) → ms。
+    // Convert centiseconds to milliseconds.
     let segs_ms: Vec<(u64, u64)> = segs
         .into_iter()
         .map(|seg| {
@@ -741,7 +714,7 @@ fn vad_sample_ranges(model_path: &str, pcm: &[f32]) -> Result<Vec<(usize, usize)
 ///
 /// Gluing the ranges back to back hands whisper one continuous stream with no pauses, and it
 /// then merges many short utterances into one long segment and drops the short replies
-/// ("はい", "なるほど", "OKです") in between. A 1 s pause restores the utterance boundaries:
+/// in between, such as yes or OK. A one-second pause restores utterance boundaries:
 /// on a 257 s two-track meeting the segment count went from 26 to 39 (mic) and 35 to 71
 /// (system) with the same content and ~20% more whisper wall time (ADR-0031).
 const VAD_GAP_MS: u64 = 1000;
@@ -753,10 +726,7 @@ const VAD_GAP_MS: u64 = 1000;
 fn concat_ranges(pcm: &[f32], ranges: &[(usize, usize)]) -> (Vec<f32>, Vec<TimeSpan>) {
     let sample_to_ms = |s: usize| ((s as f32 / SAMPLE_RATE_F) * 1000.0) as u64;
     let gap_samples = ((VAD_GAP_MS as f32 / 1000.0) * SAMPLE_RATE_F) as usize;
-    // filtered は各区間の連結長 + ギャップ、map は区間数だけ伸びる。事前予約で倍化 realloc の
-    // ピークを避ける（発話支配的な長尺録音では filtered が原 PCM の大半に達しうる＝ADR-0021 の
-    // 16GB 機メモリ枯渇面）。ranges は互いに素で各 i1 が pcm.len() で clamp 済＝合計は
-    // pcm.len() 以下の信頼できる長さ。
+    // Filtered audio includes gaps. The map tracks each speech span.
     let total: usize = ranges.iter().map(|&(i0, i1)| i1 - i0).sum();
     let mut filtered: Vec<f32> =
         Vec::with_capacity(total + gap_samples * ranges.len().saturating_sub(1));
@@ -781,15 +751,9 @@ fn pcm_secs(pcm: &[f32]) -> f32 {
     pcm.len() as f32 / SAMPLE_RATE_F
 }
 
-/// フィルタ後の時刻(ms)を元 PCM の時刻(ms)に変換する。
+/// Convert filtered milliseconds back to original time.
 ///
-/// span は filtered / original とも時刻昇順。filtered 上では連続して並ぶか、
-/// [`VAD_GAP_MS`] の無音ギャップを挟む。span の境界（連続点）に時刻が一致したとき、
-/// セグメント開始(`at_end=false`)は次区間の先頭へ、終了(`at_end=true`)は前区間の末尾へ
-/// 割り当てる。ギャップの内側に落ちた時刻も同じ規則で、開始は次区間の先頭へ、終了は
-/// 前区間の末尾へ寄せる。これにより終了時刻が無音ギャップをまたいで次区間へ飛ぶ誤りを
-/// 防ぎ、変換後の時刻が単調非減少になることを保証する。
-/// filtered 長を超える時刻は最終区間の末尾へクランプする。
+/// Both timelines are sorted.
 fn filtered_ms_to_original(map: &[TimeSpan], t_ms: u64, at_end: bool) -> u64 {
     let Some(first) = map.first() else {
         return t_ms;
@@ -797,7 +761,7 @@ fn filtered_ms_to_original(map: &[TimeSpan], t_ms: u64, at_end: bool) -> u64 {
     let mut chosen = first;
     let mut next: Option<&TimeSpan> = None;
     for span in map {
-        // 終了は境界で前 span に留まり(`>`)、開始は次 span へ進む(`>=`)。
+        // At boundaries, keep ends in the previous span and starts in the next.
         let past = if at_end {
             t_ms > span.filtered_start_ms
         } else {
@@ -819,7 +783,7 @@ fn filtered_ms_to_original(map: &[TimeSpan], t_ms: u64, at_end: bool) -> u64 {
             return n.orig_start_ms;
         }
     }
-    // 区間内オフセットは区間長でクランプ（filtered 長超過・ギャップ内の終了もここで吸収）。
+    // Clamp offsets to the span length for gaps and overruns.
     let offset = (t_ms - chosen.filtered_start_ms).min(chosen.dur_ms);
     chosen.orig_start_ms + offset
 }
@@ -1295,8 +1259,8 @@ mod tests {
         );
     }
 
-    /// filtered 0-2000ms→orig 1000-3000ms、filtered 2000-3500ms→orig 8000-9500ms。
-    /// 元 time の無音 3000-8000ms を VAD が除去した想定（filtered 上では連続）。
+    /// Map 0–2000 ms to 1000–3000 ms and 2000–3500 ms to 8000–9500 ms.
+    /// VAD removed silence from 3000 to 8000 ms.
     fn sample_map() -> Vec<TimeSpan> {
         vec![
             TimeSpan {
@@ -1312,12 +1276,12 @@ mod tests {
         ]
     }
 
-    /// 16kHz: 1ms = 16 サンプル。
+    /// At 16 kHz each millisecond contains 16 samples.
     const SPMS: usize = 16;
 
     #[test]
     fn padded_ranges_disjoint_segments_get_full_padding() {
-        // 十分離れた 2 区間（1000-2000ms, 5000-6000ms）は前後 200ms パディング付きで独立。
+        // Two well-separated spans at 1000–2000 and 5000–6000 ms.
         let r = padded_sample_ranges(&[(1000, 2000), (5000, 6000)], 10_000 * SPMS);
         assert_eq!(
             r,
@@ -1327,23 +1291,22 @@ mod tests {
 
     #[test]
     fn padded_ranges_do_not_duplicate_overlapping_padding() {
-        // 間隔 300ms（< 2×200ms パディング）の隣接区間。旧実装は 2100-2300ms 帯を
-        // 二重に切り出し、境界の語が二重転写され得た。開始を前区間末尾でクランプする。
+        // A 300 ms gap is shorter than two 200 ms pads.
         let r = padded_sample_ranges(&[(1000, 2100), (2400, 3000)], 10_000 * SPMS);
         assert_eq!(
             r,
             vec![
                 (800 * SPMS, 2300 * SPMS),
-                (2300 * SPMS, 3200 * SPMS), // 2200(=2400-200) でなく前区間末尾 2300 から
+                (2300 * SPMS, 3200 * SPMS), // Start at the previous end (2300), skipping overlapping padding.
             ]
         );
-        // 互いに素（重複サンプルなし）。
+        // No shared samples.
         assert!(r[0].1 <= r[1].0);
     }
 
     #[test]
     fn padded_ranges_clamp_to_total_and_skip_empty() {
-        // 末尾クランプ + クランプ後に空になった区間はスキップ。
+        // Clamp at the end and skip empty spans.
         let total = 2000 * SPMS;
         let r = padded_sample_ranges(&[(1000, 2500), (2600, 2900)], total);
         assert_eq!(r, vec![(800 * SPMS, total)]);
@@ -1359,7 +1322,7 @@ mod tests {
 
     #[test]
     fn boundary_start_goes_next_end_stays_prev() {
-        // filtered=2000 は区間境界。開始は次区間先頭、終了は前区間末尾へ。
+        // At filtered time 2000, starts use the next span and ends use the previous span.
         let m = sample_map();
         assert_eq!(filtered_ms_to_original(&m, 2000, false), 8000);
         assert_eq!(filtered_ms_to_original(&m, 2000, true), 3000);
@@ -1367,17 +1330,17 @@ mod tests {
 
     #[test]
     fn segment_ending_at_boundary_does_not_cross_silence() {
-        // 回帰テスト: 旧実装は終了 2000ms を次区間(8000)へ飛ばし無音をまたいでいた。
+        // Regression test for mapping an end at 2000 to 8000.
         let m = sample_map();
         let start = filtered_ms_to_original(&m, 1500, false); // orig 1000+1500
-        let end = filtered_ms_to_original(&m, 2000, true); // 区間境界→前区間末尾
+        let end = filtered_ms_to_original(&m, 2000, true); // Boundary maps to previous end
         assert_eq!((start, end), (2500, 3000));
         assert!(end - start < 5000, "終了が無音ギャップをまたいでいる");
     }
 
     #[test]
     fn clamps_beyond_filtered_length() {
-        // filtered 長(3500)超は最終区間末尾(9500)へクランプ。
+        // Clamp beyond 3500 to the final end at 9500.
         let m = sample_map();
         assert_eq!(filtered_ms_to_original(&m, 5000, true), 9500);
         assert_eq!(filtered_ms_to_original(&m, 5000, false), 9500);

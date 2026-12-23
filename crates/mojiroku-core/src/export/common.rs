@@ -1,20 +1,13 @@
-//! Notion / Slack エクスポータで共有する pure な Markdown ヘルパー。
+//! Pure helpers shared by Notion and Slack.
 //!
-//! ⚠️ `parse_heading` は**共有しない**。notion は見出し内に残った `#` を保持し
-//! （`## # 議題` → `(2, "# 議題")`）、slack は全 `#` を剥がす（`## # 議題` → `"議題"`）。
-//! これは「重複」ではなく**意図的なプラットフォーム差**なので、各モジュールに据え置く。
-//! `is_thematic_break` / `chunk_chars` も slack 固有（notion は `---` を落とさず、
-//! rich_text は JSON 生成にチャンク幅を埋め込む）のため共有対象にしない。
+//! Keep heading parsing separate because Notion and Slack handle inner hashes differently.
 
 use std::collections::HashMap;
 
 use crate::lang::Lang;
 use crate::summarize::custom::ID_PREFIX;
 
-/// テンプレ id → 出力見出しラベル。自分のテンプレート（`custom:`）は `names`（id → 今の名前）から引き、
-/// 消した・読めなかったものは「カスタム」/ "Custom"（Issue #329）。
-/// ⚠️ frontend `templates.ts` の `templateLabel` と**両言語とも完全一致必須**
-/// （ズレると Notion/Slack 追記と Obsidian/印刷の見出しの整合が壊れる。両側のテストで固定）。
+/// Map template IDs to export headings, including custom names.
 pub(crate) fn template_label<'a>(
     id: &str,
     lang: Lang,
@@ -41,7 +34,7 @@ pub(crate) fn template_label<'a>(
     }
 }
 
-/// `- ` / `* ` / `+ ` を箇条書きテキストに。
+/// Extract bullet text after a dash, asterisk or plus.
 pub(crate) fn parse_bullet(line: &str) -> Option<&str> {
     for p in ["- ", "* ", "+ "] {
         if let Some(rest) = line.strip_prefix(p) {
@@ -51,13 +44,12 @@ pub(crate) fn parse_bullet(line: &str) -> Option<&str> {
     None
 }
 
-/// 先頭 `limit` 文字に丸める（char 単位、マルチバイト安全）。
+/// Limit by Unicode character count.
 pub(crate) fn cap_chars(s: &str, limit: usize) -> String {
     s.chars().take(limit).collect()
 }
 
-/// 会議タイトルを解決する。前後空白を落とし、空/未設定なら既定の「会議」/ "Meeting"。
-/// 返り値は入力（または 'static の既定値）を借用する。
+/// Trim the meeting title and use a localized default if empty.
 pub(crate) fn meeting_title(raw: Option<&str>, lang: Lang) -> &str {
     raw.map(str::trim)
         .filter(|s| !s.is_empty())
@@ -71,8 +63,7 @@ pub(crate) fn meeting_title(raw: Option<&str>, lang: Lang) -> &str {
 mod tests {
     use super::*;
 
-    /// ⚠️ 期待値は frontend templates.test.ts と突き合わせて**両言語ともハードコード**で固定する
-    /// （ja: 議事録/要約/アクションアイテム/メモ、en: Minutes/Summary/Action Items/Notes）。
+    /// Keep expectations aligned with frontend templates.test.ts.
     #[test]
     fn template_label_maps_known_and_falls_back() {
         let none = HashMap::new();
@@ -92,7 +83,7 @@ mod tests {
         assert_eq!(template_label("", Lang::En), "Notes");
     }
 
-    /// ⚠️ frontend templates.test.ts の自分のテンプレートのテストと同じ結果を固定する（Issue #329）。
+    /// Match custom template behavior in frontend templates.test.ts.
     #[test]
     fn template_label_uses_custom_names() {
         let names = HashMap::from([("custom:a".to_string(), "1on1".to_string())]);
@@ -119,14 +110,14 @@ mod tests {
         assert_eq!(parse_bullet("- 箇条"), Some("箇条"));
         assert_eq!(parse_bullet("*  星  "), Some("星"));
         assert_eq!(parse_bullet("+ プラス"), Some("プラス"));
-        // プレフィックス直後にスペースが無いものは箇条書き扱いしない。
+        // Require a space after the bullet marker.
         assert_eq!(parse_bullet("-ダッシュ"), None);
         assert_eq!(parse_bullet("本文"), None);
     }
 
     #[test]
     fn cap_chars_is_multibyte_safe() {
-        // char 単位で丸める（マルチバイトをバイト境界で割らない）。
+        // Avoid splitting multibyte characters.
         assert_eq!(cap_chars("あいうえお", 3), "あいう");
         assert_eq!(cap_chars("あいうえお", 2), "あい");
         assert_eq!(cap_chars("あいうえお", 10), "あいうえお");

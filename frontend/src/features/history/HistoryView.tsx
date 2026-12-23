@@ -1,6 +1,4 @@
-// 履歴 + 検索（Studio 05、2026-12 の UI 見直し）。全文検索 / 一覧 / 名前の変更 / 削除 / ハイライト。
-// 行の操作は「…」にまとめ、まだ文字起こししていない録音には「文字起こしする」を出す。
-// trim 空 → listRecordings、それ以外 → searchRecordings（250ms デバウンス + レースガード）。
+// History and search
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "@/lib/app";
@@ -24,7 +22,7 @@ import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TrashIcon, XIcon } from "
 type Filter = "all" | "week" | "untranscribed";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-// FTS5 snippet の [..] マッチ部分を <mark> に。ダーク: 文字=brand-tint / 地=indigo 25%。
+// Highlight bracketed FTS5 matches.
 function highlight(snippet: string): ReactNode[] {
   const parts: ReactNode[] = [];
   const re = /\[([^\]]*)\]/g;
@@ -52,17 +50,17 @@ export function HistoryView() {
   const { t, lang } = useI18n();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  // null = 初回ロード中。再検索では null に戻さず前結果を残す（チラつき防止・旧実装踏襲）。
+  // Null only while loading for the first time.
   const [items, setItems] = useState<SearchHit[] | null>(null);
-  // 削除は取り消し不可なので確認を一段挟む。pending = 確認中の対象。
+  // Confirm permanent deletion.
   const [pending, setPending] = useState<SearchHit | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // タイトルのインライン編集。editing = 編集中の録音 id。
+  // Edit one title inline.
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [savingRename, setSavingRename] = useState(false);
   const reqId = useRef(0);
-  // 状態（処理中・失敗…）と絞り込み用の集計。検索結果にも id で引き当てる（#109）。
+  // Aggregate statuses for filtering.
   const [rowsById, setRowsById] = useState<Map<string, RecordingRow>>(new Map());
 
   const searching = query.trim().length > 0;
@@ -88,12 +86,12 @@ export function HistoryView() {
     [toast, t],
   );
 
-  // ジョブが終わる・失敗すると状態が変わるので取り直す。
+  // Refresh after job completion or failure.
   useJobUpdate((u) => {
     if (u.status !== "running") void load(query);
   });
 
-  // 250ms デバウンス（マウント時の初回 load も兼ねる）。
+  // Debounce searches by 250 ms.
   useEffect(() => {
     const t = setTimeout(() => load(query), 250);
     return () => clearTimeout(t);
@@ -145,7 +143,7 @@ export function HistoryView() {
     [savingRename, editValue, load, query, refreshRecents, toast, t],
   );
 
-  // まだ文字起こししていない録音を、その場で文字起こしに回す（話者分離は設定の既定に従う）。
+  // Start transcription from history.
   const [transcribing, setTranscribing] = useState<string | null>(null);
   const transcribe = useCallback(
     async (id: string) => {
@@ -164,7 +162,7 @@ export function HistoryView() {
     [transcribing, load, query, refreshRecents, toast, t],
   );
 
-  // 絞り込みはクライアント側（件数は多くない）。「今週」は直近 7 日。
+  // Filter small result sets locally.
   const filtered = useMemo(() => {
     const list = items ?? [];
     if (filter === "all") return list;
@@ -184,7 +182,7 @@ export function HistoryView() {
     <div className="mx-auto flex max-w-[840px] flex-col gap-0 px-8 py-8">
       <h1 className="mb-4 text-[18px] font-bold text-ink">{t.history.title}</h1>
 
-      {/* 検索バー */}
+      {/* Search bar */}
       <div className="flex items-center gap-2.5 rounded-ctl border border-border-3 bg-surface-2 px-4 py-3">
         <SearchIcon size={16} className="shrink-0 text-faint" />
         <input
@@ -204,7 +202,7 @@ export function HistoryView() {
         )}
       </div>
 
-      {/* フィルタ chip */}
+      {/* Filter chips */}
       <div className="my-4 flex items-center gap-1.5">
         <Chip active={filter === "all"} onClick={() => setFilter("all")}>
           {t.history.filters.all}
@@ -222,7 +220,7 @@ export function HistoryView() {
         )}
       </div>
 
-      {/* 結果リスト */}
+      {/* Results */}
       {items === null ? (
         <div className="flex items-center justify-center gap-2 py-16 text-[13px] text-muted">
           <Spinner size={16} /> {t.common.loading}
@@ -263,7 +261,7 @@ export function HistoryView() {
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <SourceIcon type={r.source_type} />
                     {isEditing ? (
-                      // 行の形はそのまま、タイトルの場所で書き換える（枠つきの入力欄にしない）。
+                      // Edit the title in place without shifting the row.
                       <input
                         autoFocus
                         onFocus={(e) => e.currentTarget.select()}
@@ -282,11 +280,11 @@ export function HistoryView() {
                         }}
                         placeholder={recordingTitle({ ...r, title: null }, lang)}
                         className="min-w-0 flex-1 bg-transparent text-[14px] font-semibold text-ink caret-brand outline-none selection:bg-brand/38"
-                        // カードの紫の枠がフォーカスの印なので、全体の focus-visible の枠は出さない。
+                        // Use the purple card border for focus.
                         style={{ outline: "none" }}
                       />
                     ) : (
-                      // 行全体はマウスで押せる。キーボードではタイトルのボタンで開く。
+                      // Click anywhere or use the title button with a keyboard.
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
@@ -312,7 +310,7 @@ export function HistoryView() {
                         {t.history.transcribe}
                       </button>
                     )}
-                    {/* 処理中・失敗・発話なしだけ印を出す（「要約あり」は出さない）。 */}
+                    {/* Mark processing, failures and empty speech only. */}
                     {!isEditing && state && state !== "untranscribed" && state !== "summarized" && (
                       <RecordingStateBadge state={state} />
                     )}

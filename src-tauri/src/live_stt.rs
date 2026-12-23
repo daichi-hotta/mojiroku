@@ -1,19 +1,15 @@
-//! 会議モードのリアルタイム文字起こし（増分C・ADR-0017）。
+//! Live meeting transcription (ADR-0017).
 //!
-//! キャプチャ中の mic＋system 音声を周期的に whisper で文字起こしし、`meeting://live` イベントで
-//! UI のライブ表示へ流す。**使い捨てプレビュー**であり、保存される権威データは停止時の
-//! デュアルトラック文字起こし（per-track STT＋ソース合成 = ドリフト免疫）の方。
+//! Periodically transcribe mic and system audio with Whisper during capture.
 //!
-//! 設計（advisor 確定）:
-//! - **完全 best-effort・隔離（ブロッカー要件）**: モデルロード失敗 / whisper エラー / panic は
-//!   「ライブ表示なし・録音は継続」へ縮退する。検証済みの録音経路を絶対に巻き込まない。
-//! - **A: mix・ラベル無し**: mic＋system を 16k mono に混ぜて 1 回/tick で起こす（ソース帰属＝
-//!   あなた/相手 は停止時に確定するので、プレビューには付けない）。
-//! - **スライディングウィンドウ**: 確定済みは音声バッファから drain し、未確定 tail だけ毎 tick
-//!   起こす（長尺でも tick あたりの仕事とメモリが一定）。tail 末尾 - GUARD より前を確定。
-//! - **VAD ＋ RMS ゲート**: VAD で無音を除去しつつ、tail 全体が無音なら RMS で事前スキップする
-//!   （完全無音 tail は VAD が空を返し生 PCM にフォールバック → whisper がハルシネーションする。
-//!   CLAUDE.md の「ご視聴ありがとうございました」反復）。
+//! Isolate model loading failures, inference errors and panics.
+//!   Recording must continue even if preview stops.
+//! Mix mic and system audio into one 16 kHz mono input per tick.
+//!   Assign speakers only after recording stops.
+//! Drain committed audio and transcribe only the remaining tail
+//!   to bound memory and work per tick on long meetings.
+//! Filter silence with VAD and skip silent tails
+//!   to avoid Whisper hallucinations on raw silence.
 //!
 //! Since ADR-0035, a present VAD model handles quiet nonzero tails; the RMS gate
 //! below is only a fallback when VAD is unavailable. Digital silence is always skipped.
@@ -39,26 +35,26 @@ use crate::audio::spool::SharedPcm;
 use crate::meeting_language::MeetingLanguageHandle;
 use crate::system_audio::{mix_mono, rms, to_playback_mono};
 
-/// ライブ用のマイク共有ハンドル（バッファ, native rate, channels）。
+/// Shared live mic buffer and native format.
 pub type MicHandle = (Arc<SharedPcm>, u32, u16);
-/// ライブ用のシステム音声共有ハンドル（バッファ = mono, native rate）。
+/// Shared mono system buffer and rate.
 pub type SystemHandle = (Arc<SharedPcm>, u32);
 
-/// ライブ文字起こしの内部レート（whisper 入力）。
+/// Internal Whisper input rate.
 const TARGET_RATE: u32 = 16_000;
-/// 1 tick の目標周期。whisper 実行が長引いたら超過分を待たない（adaptive）。
+/// Target interval. Slow inference can overrun it.
 const TICK: Duration = Duration::from_millis(3500);
-/// これ未満の tail は起こさない（whisper に十分な文脈を与える）。
+/// Minimum tail length for useful Whisper context.
 const MIN_TAIL_MS: u64 = 2000;
-/// tail 末尾からこの分は「未確定」として残す（次 tick で書き換わりうる）。
+/// Keep the end provisional for the next tick.
 const COMMIT_GUARD_MS: u64 = 1500;
-/// tail がこれを超えたら（連続発話で確定点が出ない等）強制的に前進させる上限。
+/// Limit growth when continuous speech prevents commits.
 const MAX_TAIL_MS: u64 = 14000;
-/// 表示保持する確定行の上限（古いものから捨てる）。The saved archive keeps every line.
+/// Drop older committed lines from display only. Archive every line.
 const MAX_LINES: usize = 80;
-/// tail 全体がこの RMS 未満なら無音とみなし whisper に渡さない。
+/// RMS silence threshold for tails without VAD.
 const SILENCE_RMS: f32 = 1e-3;
-/// stop 応答性のためのスリープ刻み。
+/// Check for stop requests at this interval.
 const SLEEP_STEP: Duration = Duration::from_millis(80);
 
 /// Let VAD classify quiet speech; retain the old noise guard without a VAD model.
@@ -70,7 +66,7 @@ fn skip_silent_tail(tail: &[f32], vad_available: bool) -> bool {
     }
 }
 
-/// UI へ送るライブ行。committed=true は確定（以後書き換えない）、false は未確定 tail。
+/// Live UI line. Committed lines are final.
 #[derive(Clone, Serialize)]
 pub struct LiveLine {
     pub id: u64,
@@ -90,7 +86,7 @@ struct LivePayload {
     lines: Vec<LiveLine>,
 }
 
-/// ライブ文字起こしセッション（停止フラグ＋ワーカー join ハンドル）。
+/// Session with stop flag and worker join handle.
 pub struct LiveSttSession {
     session_id: String,
     app: AppHandle,
@@ -100,7 +96,7 @@ pub struct LiveSttSession {
     archive: Arc<Mutex<LiveCaptionArchive>>,
 }
 
-/// managed state。会議録音の全 teardown 経路（stop/cancel/rollback/離脱）から `stop` を呼ぶ。
+/// Managed state shared by all meeting teardown paths.
 pub struct LiveSttState(pub Mutex<Option<LiveSttSession>>);
 
 impl LiveSttState {
@@ -115,8 +111,7 @@ impl Default for LiveSttState {
     }
 }
 
-/// ライブ文字起こしを開始する。**best-effort**: 失敗しても Err は返さず、ライブ表示が出ないだけ。
-/// mic/system はキャプチャ中の共有バッファ・レート（`*::live_handle`）。
+/// Start optional live transcription.
 /// `language` is the meeting's language list (Issue #365): the worker reads its last entry
 /// before every window, so a switch reaches the next window without a restart.
 /// `terms` (Settings' list, ADR-0059) is captured the same way.
@@ -129,7 +124,7 @@ pub fn start(
     language: MeetingLanguageHandle,
     terms: Vec<String>,
 ) {
-    // 既存ワーカーがあれば止める（多重起動防止）。
+    // Stop any previous worker before starting another.
     stop(state);
 
     let session_id = uuid::Uuid::new_v4().to_string();
@@ -140,7 +135,7 @@ pub fn start(
     let archive = Arc::new(Mutex::new(LiveCaptionArchive::new()));
     let archive_for_worker = Arc::clone(&archive);
     let handle = std::thread::spawn(move || {
-        // panic ガード: ワーカーの panic を呑み、録音経路へ波及させない。
+        // Isolate worker panics from recording.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_worker(
                 &worker_app,
@@ -168,7 +163,7 @@ pub fn start(
     });
 }
 
-/// ライブ文字起こしを停止して join する。全 teardown 経路から呼ぶ。冪等（未起動でも安全）。
+/// Stop and join the live worker on teardown.
 /// The live transcript is dropped; Stop-and-save uses `stop_and_take`.
 pub fn stop(state: &LiveSttState) {
     let _ = stop_and_take(state);
@@ -207,17 +202,14 @@ pub(crate) fn session_id(state: &LiveSttState) -> Option<String> {
         .map(|s| s.session_id.clone())
 }
 
-/// 共有バッファから「まだ取り込んでいない」新規サンプルだけを複製して返す（O(new)）。
-/// 返り値の bool は「先頭を spool flush に追い越された」印（consumed < base）。
-/// true のときは時刻整合が壊れているため、呼び出し側はローカルバッファを捨てて再同期する。
+/// Copy only unread samples from the shared buffer.
 fn take_new(buf: &SharedPcm, consumed: &mut u64) -> (Vec<f32>, bool) {
     let (new_consumed, samples, skipped) = buf.snapshot_from(*consumed);
     *consumed = new_consumed;
     (samples, skipped)
 }
 
-/// 再同期用: 2 バッファの**末尾**（=ほぼ現在時刻）を揃え、長い方の先頭を捨てて同長にする。
-/// 「index 0 = 同時刻」の前提を作り直す（min 長ミックスは先頭合わせで動くため）。
+/// Resynchronize by aligning the most recent samples of both buffers.
 fn tail_align(a: &mut Vec<f32>, b: &mut Vec<f32>) {
     let n = a.len().min(b.len());
     let da = a.len() - n;
@@ -230,8 +222,7 @@ fn ms_to_samples(ms: u64) -> usize {
     (ms * TARGET_RATE as u64 / 1000) as usize
 }
 
-/// 16k バッファ両方の先頭 n サンプルを捨てて前進する（確定済み音声の解放）。両者を同数捨てて
-/// インデックス整合（時刻整合）を保つ。
+/// Discard the first n samples from both 16 kHz buffers.
 fn drain_front(mic16k: &mut Vec<f32>, sys16k: &mut Vec<f32>, n: usize) {
     let m = n.min(mic16k.len());
     mic16k.drain(..m);
@@ -247,7 +238,7 @@ fn bound_failed_tail(mic16k: &mut Vec<f32>, sys16k: &mut Vec<f32>, tail_ms: u64)
     }
 }
 
-/// TICK までの残りを stop を見ながら細かくスリープ（stop 応答 ~80ms）。
+/// Sleep in short intervals until the next tick or stop request.
 fn sleep_remainder(t0: Instant, stop: &AtomicBool) {
     while t0.elapsed() < TICK {
         if stop.load(Ordering::Relaxed) {
@@ -331,8 +322,7 @@ fn run_worker<R: tauri::Runtime>(
     stop: &AtomicBool,
     archive: &Mutex<LiveCaptionArchive>,
 ) {
-    // whisper ロード（VAD 付き）。モデル未 DL / ロード失敗 = ライブ表示なしで静かに終了
-    // （録音は継続。停止時の本番文字起こしが必要ならモデルを DL する）。
+    // Load Whisper with VAD. Missing models disable preview.
     let whisper_path = models_dir.join(DEFAULT_WHISPER_MODEL);
     if !whisper_path.exists() {
         return;
@@ -363,8 +353,7 @@ fn run_worker<R: tauri::Runtime>(
 
     drop(load_permit);
 
-    // 16k mono の「未確定」バッファ（確定分は drain 済み＝メモリ一定）。両者はインデックス＝
-    // ほぼ同時刻で整合（mic/system とも 16k・キャプチャ開始ほぼ同時。δ は cosmetic）。
+    // Uncommitted 16 kHz mono samples. Drain committed audio.
     let mut mic16k: Vec<f32> = Vec::new();
     let mut sys16k: Vec<f32> = Vec::new();
     let mut mic_consumed: u64 = 0;
@@ -384,10 +373,9 @@ fn run_worker<R: tauri::Runtime>(
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
 
-        // 1) 各ソースの新規サンプルを取得。どちらかが spool flush に追い越されていたら
-        //    （長い whisper 実行や重処理休止で 30 秒超読めなかった等）、時刻整合が壊れて
-        //    いるのでローカルバッファを捨て、今回チャンクを末尾揃えで積み直して再同期する
-        //    （プレビューは使い捨てなので数秒の欠落は許容）。
+        // 1. Read new samples. If spool flushing passed either reader,
+        //    discard local buffers and realign chunk ends. A long inference pause can cost a few
+        //    seconds of preview.
         let (new_mic, mic_skipped) = match &mic {
             Some((buf, _, _)) => take_new(buf, &mut mic_consumed),
             None => (Vec::new(), false),
@@ -407,7 +395,7 @@ fn run_worker<R: tauri::Runtime>(
         }
         if let Some((_, rate)) = &system {
             if !new_sys.is_empty() {
-                // system は downmix_to_mono 済みで常に mono なので channels=1。
+                // System audio is already mono.
                 sys16k.extend_from_slice(&to_playback_mono(new_sys, 1, *rate, TARGET_RATE));
             }
         }
@@ -415,7 +403,7 @@ fn run_worker<R: tauri::Runtime>(
             tail_align(&mut mic16k, &mut sys16k);
         }
 
-        // 2) 両者の min 長で tail を作る（揃っている範囲のみ。残りは次 tick へ）。
+        // 2. Use the shorter length so both tracks cover the tail.
         let len = match (&mic, &system) {
             (Some(_), Some(_)) => mic16k.len().min(sys16k.len()),
             (Some(_), None) => mic16k.len(),
@@ -428,9 +416,8 @@ fn run_worker<R: tauri::Runtime>(
             continue;
         }
 
-        // 重い ML ジョブ（ファイル文字起こし・話者分離・ローカル要約）の実行中は
-        // ライブ推論を休止して譲る（whisper 同時実行によるメモリピーク回避。16GB 機対策）。
-        // プレビューは使い捨てなので、休止中に溜まりすぎた分は捨てて前進する（メモリ有界）。
+        // Yield to heavy jobs to avoid memory spikes on 16 GB machines. Discard excess preview
+        // audio during pauses.
         let Some(permit) = crate::commands::try_acquire_live_job() else {
             if tail_ms > MAX_TAIL_MS {
                 drain_front(
@@ -447,7 +434,7 @@ fn run_worker<R: tauri::Runtime>(
             sys16k.get(..len).unwrap_or(&[]),
         );
 
-        // 3) 無音 tail は whisper に渡さない（ハルシネーション回避）。長すぎる無音は drain で前進。
+        // 3. Skip silent tails to avoid hallucinations.
         if skip_silent_tail(&tail, vad_available) {
             if tail_ms > MAX_TAIL_MS {
                 drain_front(
@@ -470,8 +457,8 @@ fn run_worker<R: tauri::Runtime>(
             continue;
         }
 
-        // 4) tail を文字起こし（エラーは呑む＝ライブはスキップ・録音継続）。Committed lines
-        //    stay; the uncommitted tail is transcribed again in the language chosen now.
+        // 4. Transcribe the tail. Skip this preview on error.
+        //    Keep committed lines. Transcribe the tail again in the current language.
         let window_language = crate::meeting_language::current(language);
         let transcript = match engine.transcribe(&tail, window_language.as_deref()) {
             Ok(t) => t,
@@ -485,7 +472,7 @@ fn run_worker<R: tauri::Runtime>(
 
         drop(permit);
 
-        // 5) tail 末尾 - GUARD より前に終わるセグメントを確定、残りは未確定 tail。
+        // 5. Commit segments ending before the guard interval.
         let commit_ms = tail_ms.saturating_sub(COMMIT_GUARD_MS);
         let mut live: Vec<String> = Vec::new();
         let mut max_committed_end_ms: u64 = 0;
@@ -508,7 +495,7 @@ fn run_worker<R: tauri::Runtime>(
             }
         }
 
-        // 6) 確定分の音声を drain（メモリ/負荷を一定に）。確定が無くても長すぎなら強制前進。
+        // 6. Drain committed samples to bound memory and work.
         let drop_ms = if max_committed_end_ms > 0 {
             max_committed_end_ms
         } else if tail_ms > MAX_TAIL_MS {
@@ -520,7 +507,7 @@ fn run_worker<R: tauri::Runtime>(
             drain_front(&mut mic16k, &mut sys16k, ms_to_samples(drop_ms));
         }
 
-        // 7) 送信（確定 + 未確定）。
+        // 7. Send committed and provisional lines.
         emit(
             app,
             session,
@@ -774,13 +761,13 @@ mod tests {
 
     #[test]
     fn tail_align_trims_heads_to_equal_len() {
-        // 長い方の先頭を捨て、両者の末尾（=現在時刻）を揃える。
+        // Trim the longer buffer at the front to align ends.
         let mut a = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         let mut b = vec![10.0, 20.0, 30.0];
         tail_align(&mut a, &mut b);
         assert_eq!(a, vec![3.0, 4.0, 5.0]);
         assert_eq!(b, vec![10.0, 20.0, 30.0]);
-        // 同長は無変化。空も安全。
+        // Equal lengths stay unchanged. Empty buffers are safe.
         let mut c = vec![1.0];
         let mut d = Vec::new();
         tail_align(&mut c, &mut d);
@@ -794,16 +781,16 @@ mod tests {
         let mut consumed = 0u64;
         let (s, skipped) = take_new(&buf, &mut consumed);
         assert_eq!((s.len(), skipped, consumed), (4, false, 4));
-        // flush で先頭が飛んでも、追い越されていなければ skip ではない。
+        // Flushing already consumed samples does not skip audio.
         buf.take_flush_chunk(0);
         buf.push(&[5.0, 6.0]);
         let (s, skipped) = take_new(&buf, &mut consumed);
         assert_eq!((s, skipped, consumed), (vec![5.0, 6.0], false, 6));
-        // consumed より先まで flush されたら skip 印。
+        // Detect when flushing passes the reader.
         buf.push(&[7.0, 8.0]);
         buf.take_flush_chunk(0);
         buf.push(&[9.0]);
-        let mut stale = 6u64; // 7.0, 8.0 を読む前に flush された想定
+        let mut stale = 6u64; // Samples 7 and 8 were flushed before reading
         let (s, skipped) = take_new(&buf, &mut stale);
         assert_eq!((s, skipped, stale), (vec![9.0], true, 9));
     }

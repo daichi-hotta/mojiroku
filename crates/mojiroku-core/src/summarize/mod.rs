@@ -1,5 +1,4 @@
-//! 要約プロバイダ。既定=同梱 llama.cpp（llama-cpp-2, GGUF, Metal）。
-//! 任意で OpenAI / Anthropic（BYOK）。詳細は `docs/engineering/spec.md` §8。
+//! Summary providers. Use the local llama.cpp sidecar by default.
 
 pub mod answer;
 pub mod byok;
@@ -19,30 +18,25 @@ use crate::error::Result;
 use crate::lang::{default_speaker_label, Lang};
 use crate::schemas::{Speaker, Summary, SummaryTemplate, TemplateKind, Transcript};
 
-/// 要約プロバイダの抽象。
+/// Summary provider interface.
 pub trait SummarizeProvider {
     fn summarize(&self, transcript: &Transcript, template: &SummaryTemplate) -> Result<Summary>;
 }
 
-// 議事録は 決まったこと / やること / 話の流れ の 3 つ（Issue #222、2026-12 の UI 見直し）。
-// 話の流れの時刻は、議事録のときだけ文字起こしの各行の先頭に付ける時刻（`build_prompt`）から取る。
-// やることは `minutes::parse_action_items` が拾ってチェックボックスの行にする。
+// Minutes have three sections for decisions, to-dos and discussion flow.
 const MINUTES_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、日本語で議事録を作成してください。次の3つの見出しをこの順で使い、簡潔にまとめてください。\n# 決まったこと\n決まったことの箇条書き。\n# やること\n「- 内容（担当: 名前、期限: 期限）」の形の箇条書き。担当と期限は分かるときだけ添えてください。\n# 話の流れ\n話題ごとに「- mm:ss 話題の要点」の形の箇条書き。mm:ss は、その話題が始まった文字起こしの行の先頭にある時刻です。\n書くことが無い見出しには「なし」とだけ書いてください。文字起こしに無い情報は創作しないでください。前置きや結びの挨拶（「承知しました」「以上です」等）は書かず、見出しと内容のみを出力してください。";
 const SUMMARY_INSTRUCTION_JA: &str = "以下の会議の文字起こしを、日本語で3〜6個の箇条書きに要約してください。重要な結論を優先し、相槌や言い淀みは省いてください。文字起こしに無い情報は創作しないでください。前置きは書かず、箇条書きのみを出力してください。";
 const ACTION_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、アクションアイテム（やるべきこと）だけを日本語の箇条書きで抽出してください。可能なら「担当者: 内容（期限）」の形式。該当が無ければ「なし」とだけ書いてください。文字起こしに無い情報は創作しないでください。前置きは書かず、箇条書き（または「なし」）のみを出力してください。";
 
-// 英語 instruction は Qwen2.5-7B Q4_K_M の実測スパイクで採用した文面（構造遵守・反復なし・
-// 忠実性良好を確認済み。変更するなら要再検証）。
-// ⚠️ スパイクで判明した罠: instruction に日付の扱い（"write dates exactly as spoken" 等）を
-// 足すと Q4 量子化 Qwen は逆に月日をフル創作する。日付に言及しないこの文面が最良だった。
+// Retest changes against Qwen2.5-7B Q4_K_M for structure, repetition and accuracy. Even reminders
+// to copy dates made the model invent dates, so avoid mentioning them.
 // 2026-12 (Issue #222): the minutes moved to Decisions / To-dos / Flow. The owner/due wording
 // is the one the spike above kept ("when they are mentioned"); no other date rule is added.
 const MINUTES_INSTRUCTION_EN: &str = "From the meeting transcript below, write meeting minutes in English. Use exactly these three headings in this order and keep it concise.\n# Decisions\nBullet points of what was decided.\n# To-dos\nBullet points in the form \"- task (owner: name, due: date)\"; include the owner and due date only when they are mentioned.\n# Flow\nOne bullet per topic in the form \"- mm:ss what was discussed\", where mm:ss is the time at the start of the transcript line where the topic begins.\nUnder a heading with nothing to report, write only \"None\". Do not invent information that is not in the transcript. Do not add any preamble or closing remarks - output only the headings and their content.";
 const SUMMARY_INSTRUCTION_EN: &str = "Summarize the meeting transcript below into 3-6 bullet points in English. Prioritize the important conclusions and leave out filler and back-channel remarks. Do not invent information that is not in the transcript. Output only the bullet points, with no preamble.";
 const ACTION_INSTRUCTION_EN: &str = "From the meeting transcript below, extract only the action items (things somebody has to do) as bullet points in English. Use the format \"Owner: task (due date)\" when possible. If there are none, write only \"None\". Do not invent information that is not in the transcript. Output only the bullet points (or \"None\"), with no preamble.";
 
-/// 組み込みの要約テンプレート（議事録 / 要約 / アクションアイテム）。
-/// instruction と表示名はコンテンツ言語（`lang`）に追従する。
+/// Built-in minutes, summary and action item templates.
 pub fn builtin_templates(lang: Lang) -> Vec<SummaryTemplate> {
     let (minutes, summary, actions) = match lang {
         Lang::Ja => (
@@ -78,7 +72,7 @@ pub fn builtin_templates(lang: Lang) -> Vec<SummaryTemplate> {
     ]
 }
 
-/// テンプレート id から取得（無ければ議事録）。
+/// Look up by template ID, falling back to minutes.
 pub fn template_by_id(id: &str, lang: Lang) -> SummaryTemplate {
     builtin_templates(lang)
         .into_iter()
@@ -138,9 +132,7 @@ pub(crate) fn strip_transcript_markers(prompt: &str) -> String {
         .join("\n")
 }
 
-/// speaker_id（"S1"）→ 既定ラベル（ja "話者1" / en "Speaker 1"）。要約プロンプトに生の "S1" を
-/// 渡すと LLM 出力に不可読な記号が漏れるため、人間が読めるラベルへ変換する。
-/// フロントの speakerLabelFromId と表記を揃える。解析できなければそのまま返す。
+/// Convert speaker IDs to localized numbered labels.
 fn speaker_label(spk: &str, lang: Lang) -> String {
     spk.strip_prefix('S')
         .filter(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
@@ -148,7 +140,7 @@ fn speaker_label(spk: &str, lang: Lang) -> String {
         .unwrap_or_else(|| spk.to_string())
 }
 
-/// 文字起こし → プロンプト本文（話者ラベルがあれば付与。Phase 2 で活きる）。
+/// Render transcript text with speaker labels when available.
 pub fn transcript_to_text(transcript: &Transcript, lang: Lang) -> String {
     render_transcript(transcript, lang, false, &[])
 }
@@ -165,7 +157,7 @@ pub fn transcript_with_speaker_names(
 }
 
 /// `with_times` puts each line's start time (`mm:ss`, [`format_clock`]) in front of it. The
-/// minutes use it: their 話の流れ items start with the time of the line where a topic begins.
+/// minutes use it. Each Flow item starts with the timestamp of its first line.
 /// So does a custom template whose instruction asks for `mm:ss`, such as a copy of the minutes.
 fn render_transcript(
     transcript: &Transcript,
@@ -293,8 +285,7 @@ pub(crate) fn transcript_markers(lang: Lang) -> (&'static str, &'static str) {
     }
 }
 
-/// instruction + 文字起こし本文 → ユーザープロンプト。
-/// 区切りマーカーもコンテンツ言語に揃える（en はスパイクで検証済みの形式）。
+/// Combine instructions and transcript into a user prompt.
 pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: Lang) -> String {
     let (open, close) = transcript_markers(lang);
     let with_times = prompt_with_times(template);
@@ -377,12 +368,12 @@ mod tests {
     fn speaker_id_is_rendered_as_japanese_label() {
         assert_eq!(speaker_label("S1", Lang::Ja), "話者1");
         assert_eq!(speaker_label("S12", Lang::Ja), "話者12");
-        // 解析できない id はそのまま（生の記号を勝手に書き換えない）。
+        // Preserve unrecognized IDs exactly.
         assert_eq!(speaker_label("guest", Lang::Ja), "guest");
         assert_eq!(speaker_label("S", Lang::Ja), "S");
     }
 
-    /// en はフロント speakerLabelFromId（"Speaker N"）と表記一致。
+    /// Match English labels to frontend speakerLabelFromId.
     #[test]
     fn speaker_id_is_rendered_as_english_label() {
         assert_eq!(speaker_label("S1", Lang::En), "Speaker 1");
@@ -457,7 +448,7 @@ mod tests {
                 Some((0, 9_000)),
                 "{id}"
             );
-            // Only the line break after 「始めます」 and whole lines in between.
+            // Only the break after the opening line and the intervening complete lines.
             let (s, e) = cut(&p, "始めます", "続き\n");
             let s = s + "始めます".len();
             assert_eq!(
@@ -514,10 +505,10 @@ mod tests {
         }
     }
 
-    /// テンプレート解決と build_prompt の区切りマーカーが lang に追従する。
+    /// Check template lookup and build_prompt delimiters together.
     #[test]
     fn templates_and_prompt_follow_lang() {
-        // ja（従来挙動の保存）: 名前・instruction・マーカーとも日本語。
+        // Preserve Japanese names, instructions and markers.
         let t_ja = template_by_id("minutes", Lang::Ja);
         assert_eq!(t_ja.name, "議事録");
         assert_eq!(t_ja.prompt, MINUTES_INSTRUCTION_JA);
@@ -530,7 +521,7 @@ mod tests {
             Lang::Ja,
         );
         assert!(p_ja.contains("--- 文字起こし ---") && p_ja.ends_with("--- ここまで ---"));
-        // 議事録だけ各行に開始時刻が付く（話の流れの時刻の出どころ。Issue #222）。
+        // Only minutes include line start times for the Flow section.
         assert!(p_ja.contains("00:00 本文\n"));
         let p_summary = build_prompt(
             &Transcript {
@@ -542,7 +533,7 @@ mod tests {
         );
         assert!(p_summary.contains("\n本文\n"));
 
-        // en: スパイク採用の instruction + 英語マーカー。未知 id は議事録へフォールバック。
+        // English instructions and markers from the evaluation.
         let t_en = template_by_id("minutes", Lang::En);
         assert_eq!(t_en.name, "Minutes");
         assert_eq!(t_en.prompt, MINUTES_INSTRUCTION_EN);

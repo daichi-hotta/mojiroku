@@ -1,5 +1,4 @@
-// 話者ライブラリ（ADR-0018）。端末内に登録した人物（声紋）の一覧と、名前の変更・削除。
-// 人を増やすのは録音の詳細画面の話者チップ（SpeakerChips）から。ここには追加の欄を置かない。
+// Local speaker library (ADR-0018).
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
@@ -13,7 +12,7 @@ import {
   type LibrarySpeaker,
 } from "@/lib/tauri";
 
-/** 32px のカラー丸アバター（地色は id 由来、文字は白）。 */
+/** 32 px circular avatar colored by ID. */
 function Avatar({ id, initial }: { id: string; initial: string }) {
   return (
     <span
@@ -110,7 +109,7 @@ export function SpeakersView() {
               <li
                 key={v.id}
                 className={
-                  // 1 行だけのときも「…」のメニューが切れないよう、リストは overflow を隠さず角を行で丸める。
+                  // Keep menus visible even with one row.
                   "flex items-center gap-3 px-3.5 py-2.5 first:rounded-t-card last:rounded-b-card " +
                   (i > 0 ? "border-t border-border " : "") +
                   (isEditing ? "bg-brand/[0.06] ring-[3px] ring-inset ring-brand/16" : "")
@@ -134,7 +133,7 @@ export function SpeakersView() {
                       }
                     }}
                     className="min-w-0 flex-1 bg-transparent text-[14px] font-semibold text-ink caret-brand outline-none selection:bg-brand/38"
-                    // 行の紫の枠がフォーカスの印なので、全体の focus-visible の枠は出さない。
+                    // Use the purple row border for focus.
                     style={{ outline: "none" }}
                   />
                 ) : (

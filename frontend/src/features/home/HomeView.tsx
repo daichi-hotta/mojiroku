@@ -1,7 +1,4 @@
-// ホーム＝「新しい録音」（#115、2026-12 の UI 見直し）。場面を 3 つから選ぶ（オンライン会議 /
-// 対面・ひとりで / 音声ファイル）→ 音声だけ保存 → これからの予定。最近の録音はサイドバーにだけ置く。
-// 会議の入口はここだけ（サイドバーの「会議モード」は無くした）。話者分離の既定は設定 › 一般。
-// 会議録音はアプリ全体の状態（useApp().meeting）。記録中は二重録音を避けてほかの 2 つは押せない。
+// Home is the new recording screen (#115).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -17,10 +14,10 @@ import { Toggle } from "@/components/ui";
 import { CalendarIcon, FileAudioIcon, MicIcon, VideoIcon } from "@/components/icons";
 import { OpenTodos } from "./OpenTodos";
 
-/** 終了時刻の無い予定は、開始からこの時間は「進行中」とみなす。 */
+/** Treat events with no end time as active for this duration. */
 const OPEN_ENDED_MS = 60 * 60 * 1000;
 
-/** これから・進行中の予定（終わったものは除く）。 */
+/** Upcoming and ongoing events. */
 export function upcomingEvents(evs: CalendarEvent[], now: number): CalendarEvent[] {
   return evs.filter((e) => {
     const start = new Date(e.start).getTime();
@@ -29,7 +26,7 @@ export function upcomingEvents(evs: CalendarEvent[], now: number): CalendarEvent
   });
 }
 
-// 足すときは Rust 側の取り込み許可リスト（src-tauri/src/commands/mod.rs の IMPORT_EXTENSIONS）にも足す。
+// Keep in sync with the Rust import allowlist.
 const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
 
@@ -38,28 +35,28 @@ export function HomeView() {
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
-    // カレンダー未連携はエラーで返る。そのときは予定の欄ごと出さない。
+    // Hide events when no calendar is connected.
     listCalendarEvents()
       .then((evs) => setEvents(upcomingEvents(evs, Date.now()).slice(0, 3)))
       .catch(() => setEvents([]));
   }, []);
-  // 音声だけ保存（後から文字起こし・ADR-0024 増分5）。ON のとき停止/取込は録音行だけ作りジョブは積まない。
+  // Save audio now and transcribe later (ADR-0024).
   const [recordOnly, setRecordOnly] = useState(false);
-  // 自分の声は録音しない（#349）。オンライン会議にだけ効く。覚えない（次の会議で声が抜けないように）。
+  // Exclude mic audio for online meetings only (#349).
   const [withoutMic, setWithoutMic] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  // drag&drop のクロージャから最新 recordOnly / busy / 会議状態を読むための ref
+  // Read current recording state from drag handlers.
   const recordOnlyRef = useRef(recordOnly);
   recordOnlyRef.current = recordOnly;
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  // 録音中（会議 or マイク）は取り込みを始めない。
+  // Block imports during capture.
   const meetingActiveRef = useRef<false | "meeting" | "mic">(false);
   meetingActiveRef.current = meeting.status !== "idle" ? "meeting" : mic ? "mic" : false;
 
-  // オンライン会議: idle なら開始 → 会議画面へ。記録中なら会議画面へ戻る。
+  // Start idle meetings and open the meeting screen.
   const beginMeeting = useCallback(async (title?: string) => {
     if (mic) {
       toast(t.home.micBusy, "info");
@@ -70,7 +67,7 @@ export function HomeView() {
       return;
     }
     const r = await startMeeting(title, withoutMic);
-    // started → 録音中ビュー、denied → 会議画面で許可の手順を出す（トーストは出さない。error はトースト済み）。
+    // Show capture or permission instructions as appropriate.
     if (r !== "error") navigate({ view: "meeting" });
   }, [meeting.status, mic, startMeeting, navigate, toast, t, withoutMic]);
 
@@ -80,8 +77,7 @@ export function HomeView() {
         toast(meetingActiveRef.current === "mic" ? t.home.micBusy : t.home.meetingBusy, "info");
         return;
       }
-      // ref を同期更新して二重起動を防ぐ（state 経由の再レンダー同期だけだと、
-      // 同一イベント内に複数ハンドラが発火した場合に両方すり抜ける）。
+      // Set the ref synchronously to prevent duplicate starts.
       if (busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
@@ -108,9 +104,7 @@ export function HomeView() {
     if (typeof selected === "string") runFile(selected);
   }, [runFile, t]);
 
-  // OS のドラッグ&ドロップ（Tauri webview イベント）。
-  // unlisten は Promise で返るため、cleanup が解決前に走っても解除漏れしないよう
-  // active フラグ + Promise 経由の解除にする（lib/tauri.ts の useTauriEvent と同じパターン）。
+  // Handle OS file drops through Tauri.
   useEffect(() => {
     let active = true;
     const unlistenP = getCurrentWebview().onDragDropEvent((e) => {
@@ -119,7 +113,7 @@ export function HomeView() {
       else if (e.payload.type === "leave") setDragOver(false);
       else if (e.payload.type === "drop") {
         setDragOver(false);
-        if (busyRef.current) return; // 処理中はドロップを無視（二重起動防止）
+        if (busyRef.current) return; // Ignore drops while busy.
         const p = e.payload.paths.find(isAudio);
         if (p) runFile(p);
         else if (e.payload.paths.length > 0)
@@ -151,7 +145,7 @@ export function HomeView() {
   }, [navigate, toast, recordOnly, meeting.status, mic, setMic, t]);
 
   const recording = meeting.status !== "idle";
-  // 会議を始めている途中も、ほかのカードは押せない（2 本目の録音を始めないため）。
+  // Lock competing cards during meeting startup.
   const locked = busy || recording || meetingStarting;
   const elapsed = formatTimestamp(useElapsed(recording ? meeting.startedAt : null) * 1000);
 
@@ -164,7 +158,7 @@ export function HomeView() {
         <h1 className="text-[22px] font-bold text-ink">{t.home.title}</h1>
       </header>
 
-      {/* 初回だけ: 文字起こしモデルの準備（#112）。揃っていれば何も出さない。 */}
+      {/* Prepare missing transcription models on first use (#112). */}
       <ModelSetupCard variant="home" />
 
       <section className="flex flex-col gap-3">
@@ -232,7 +226,7 @@ export function HomeView() {
           </button>
         </div>
 
-        {/* 「音声だけ保存」は対面とファイル、「自分の声は録音しない」はオンライン会議と予定の記録に効く。 */}
+        {/* Scope audio-only to in-person recordings and files, and mic exclusion to meetings. */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-1 text-[13px] text-body">
           <label
             className={cx("flex items-center gap-2", recording && "opacity-45")}
@@ -261,7 +255,7 @@ export function HomeView() {
         </div>
       </section>
 
-      {/* これからの予定（カレンダー連携時だけ）。予定名で会議の記録を始められる。 */}
+      {/* Start meetings using titles from connected calendars. */}
       {events.length > 0 && (
         <section>
           <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-sub">

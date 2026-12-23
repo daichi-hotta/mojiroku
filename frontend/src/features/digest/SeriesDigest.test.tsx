@@ -38,7 +38,7 @@ describe("SeriesDigestBody (#428)", () => {
     expect(html).toContain("Weekly sync");
     expect(html).toContain(t.digest.note(3));
     expect(html).not.toContain(t.digest.newest(3));
-    // 会議は新しい順。
+    // Newest meetings first.
     expect(html.indexOf("December 14")).toBeLessThan(html.indexOf("December 7"));
     expect(html.indexOf("December 7")).toBeLessThan(html.indexOf("November 30"));
     const decisions = html.slice(html.indexOf(t.digest.decisions));

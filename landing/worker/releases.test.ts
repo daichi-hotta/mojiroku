@@ -1,5 +1,4 @@
-// landing Worker の配布と回数計測のテスト（Issue #211 / #202）。
-// 実行: npm --prefix landing run test:worker（Node 22.18 以降は TypeScript をそのまま読む）。
+// Test release delivery and usage counts.
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./index.ts";
@@ -63,7 +62,7 @@ function req(path: string, init: RequestInit = {}) {
   });
 }
 
-// GitHub へのフォールバック用 fetch を差し替える。
+// Mock GitHub fallback requests.
 const realFetch = globalThis.fetch;
 let githubCalls: string[] = [];
 let githubStatus = 200;
@@ -107,9 +106,9 @@ test("HEAD answers without a body", async () => {
 test("unknown names and missing versions are 404, with no listing", async () => {
   const e = env({ "v0.9.0/mojiroku-macos-aarch64.dmg": "DMGDATA", "latest.json": MANIFEST });
   for (const path of [
-    "/releases/v0.9.1/mojiroku-macos-aarch64.dmg", // 版が無い
-    "/releases/v0.9.0/other.zip", // 許可していない名前
-    "/releases/latest.json", // バケット直下は見せない
+    "/releases/v0.9.1/mojiroku-macos-aarch64.dmg", // Missing version
+    "/releases/v0.9.0/other.zip", // Disallowed filename
+    "/releases/latest.json", // Hide the bucket root.
     "/releases/v0.9.0/",
     "/releases/",
   ]) {
@@ -154,7 +153,7 @@ test("update manifest falls back to GitHub, and is 503 when neither has it", asy
   assert.equal(await ok.text(), '{"version":"0.8.0"}');
   assert.equal(githubCalls.length, 1);
 
-  // 壊れた latest.json は使わない。
+  // Ignore invalid latest.json.
   const bad = await worker.fetch(req("/updater/latest.json"), env({ "latest.json": "{oops" }));
   assert.equal(bad.status, 200);
 
@@ -175,8 +174,8 @@ test("each request writes one data point with no IP, user agent or ID", async ()
     }),
     e,
   );
-  await worker.fetch(req("/updater/latest.json"), e); // 旧版（クエリなし）
-  await worker.fetch(req("/updater/latest.json?v=" + "x".repeat(40)), e); // 識別子の持ち込み
+  await worker.fetch(req("/updater/latest.json"), e); // Legacy client without query parameters
+  await worker.fetch(req("/updater/latest.json?v=" + "x".repeat(40)), e); // Attempted identifier injection
   await worker.fetch(req("/download"), e);
   await worker.fetch(req("/download", { headers: { "user-agent": "curl/8.7.1" } }), e);
   await worker.fetch(req("/releases/v0.9.0/mojiroku-macos-aarch64.dmg"), e);

@@ -1,7 +1,4 @@
-// 設定。左のたて並びで「一般／AIモデル／連携／プライバシー」を切り替える（2026-12 の UI 見直し）。
-// 設定は settings.json（app_data_dir）に永続化し、BYOK API キーは OS キーチェーンに保管する。
-// マウント時に load、変更で即 save（getSettings/setSettings + set_secret/has_secret/delete_secret）。
-// 連携（カレンダー / Notion / Slack）は以前は独立した画面だったが、設定の中の 1 区分になった。
+// Settings sections with vertical navigation.
 import { useEffect, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { useApp, type SettingsSection } from "@/lib/app";
@@ -30,8 +27,7 @@ import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
 import { SummaryTemplates } from "./components/SummaryTemplates";
 import { Terms } from "./components/Terms";
 
-// プロバイダ別の既定モデル/キー形式（プレースホルダ表示用。実値は編集可能）。
-// Rust 側 settings.rs の *_DEFAULT_MODEL と揃える（claude-3-5-sonnet は提供終了済み）。
+// Default model and API key placeholder per provider.
 const MODEL_PLACEHOLDER: Record<Settings["provider"], string> = {
   anthropic: "claude-sonnet-4-6",
   openai: "gpt-4o-mini",
@@ -45,10 +41,10 @@ const KEY_PLACEHOLDER: Record<Settings["provider"], string> = {
   openai: "sk-••••",
 };
 
-// ラベルは t.settings.nav[key] から引く（言語切替に追従させるため文字列は持たない）。
+// Look up section labels by navigation key.
 const NAV_KEYS: SettingsSection[] = ["general", "models", "integrations", "privacy"];
 
-/** 区分の中の小見出し（「言語」「録音」など）。 */
+/** Section subheading. */
 export function GroupLabel({ children, first }: { children: ReactNode; first?: boolean }) {
   return (
     <h3 className={cx("mb-2 ml-0.5 text-[11px] font-bold tracking-[0.08em] text-dim", first ? "mt-0" : "mt-6")}>
@@ -57,7 +53,7 @@ export function GroupLabel({ children, first }: { children: ReactNode; first?: b
   );
 }
 
-/** 行を束ねるカード。 */
+/** Group related rows. */
 export function SettingsCard({ children }: { children: ReactNode }) {
   return <div className="overflow-hidden rounded-card border border-border bg-surface">{children}</div>;
 }
@@ -65,13 +61,13 @@ export function SettingsCard({ children }: { children: ReactNode }) {
 export function SettingsView({ section = "general" }: { section?: SettingsSection }) {
   const { t } = useI18n();
   const [active, setActive] = useState<SettingsSection>(section);
-  // 別の場所から「設定 › 連携」などへ直接来たとき（navigate({ view: "settings", section })）に追従する。
+  // Handle direct links to specific settings sections.
   useEffect(() => setActive(section), [section]);
 
   return (
     <div className="flex min-h-full">
-      {/* h-full は sticky を無効化する（内容と同じ高さになり貼り付く余地が消える）。
-          h-screen + self-start でビューポート高に固定し、スクロール中も追従させる。 */}
+      {/* Full height breaks sticky positioning.
+          Use h-screen and self-start to keep the nav fixed to the viewport while scrolling. */}
       <nav
         aria-label={t.settings.title}
         className="sticky top-0 h-screen w-[200px] shrink-0 self-start border-r border-line bg-surface px-3 py-4"
@@ -94,7 +90,7 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
 
       <div className="min-w-0 flex-1 px-8 py-6">
         <div className="mx-auto max-w-[640px] pb-6">
-          {/* 区分は切り替えても外さない（連携の OAuth 待ちなど、画面内の状態を保つため）。 */}
+          {/* Keep hidden sections mounted through OAuth. */}
           <div hidden={active !== "general"}><GeneralSection /></div>
           <div hidden={active !== "models"}><ModelsSection visible={active === "models"} /></div>
           <div hidden={active !== "integrations"}><IntegrationsSection /></div>
@@ -105,7 +101,7 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
   );
 }
 
-/** 設定を読み、部分更新を返す（read-modify-write は useSettingsPatch に集約）。 */
+/** Load settings and persist partial updates. */
 function useSettings() {
   const { toast } = useApp();
   const { t } = useI18n();
@@ -128,7 +124,7 @@ function useSettings() {
   return { cfg, setCfg, patch };
 }
 
-// ── 一般 ──
+// General
 function GeneralSection() {
   const { t, lang, setLang } = useI18n();
   const { cfg, patch } = useSettings();
@@ -192,7 +188,7 @@ function GeneralSection() {
           checked={cfg?.auto_name_speakers ?? true}
           onChange={(v) => patch({ auto_name_speakers: v })}
         />
-        {/* 会議開始の自動録音プロンプト（ADR-0026）。カレンダー連携が前提。 */}
+        {/* Scheduled meeting prompts (ADR-0026) */}
         <ToggleRow
           title={t.settings.general.autoRecordPrompt.title}
           desc={t.settings.general.autoRecordPrompt.desc}
@@ -214,13 +210,13 @@ function GeneralSection() {
   );
 }
 
-// ── AIモデル ──
+// AI models
 function ModelsSection({ visible }: { visible: boolean }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const { cfg, patch } = useSettings();
 
-  // 要約モデルは端末のメモリで変わる（ADR-0030）。**固定文字列で書かない。**
+  // Choose the summary model by available memory.
   const [summaryModel, setSummaryModel] = useState<SummaryModelInfo | null>(null);
   const [transcriptionModel, setTranscriptionModel] = useState<TranscriptionModelInfo | null>(null);
   const { downloads, error: downloadError } = useModelDownloads();
@@ -229,7 +225,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
     summaryModelInfo().then(setSummaryModel).catch(() => {});
   }, []);
 
-  // 入力中の API キー（平文。保存後は state に残さない）と、キーチェーン保存済みフラグ。
+  // Clear plaintext API keys from state after saving.
   const [apiKey, setApiKey] = useState("");
   const [keySaved, setKeySaved] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
@@ -238,7 +234,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
   useEffect(() => {
     if (!cfg) return;
     hasSecret(byokKeyName(cfg.provider)).then(setKeySaved).catch(() => setKeySaved(false));
-    // 保存済みかは provider ごとに違う。provider が変わったときだけ読み直す。
+    // Check saved keys separately for each provider.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg?.provider]);
 
@@ -258,7 +254,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
     isDownloaded(LIVE_MODEL_FILE, transcriptionModel?.live_ready) &&
     isDownloaded(VAD_MODEL_FILE, transcriptionModel?.live_ready);
 
-  // provider 切替: model をリセット（前 provider 用モデル名の誤送信を防ぐ）し、入力中キーを破棄する。
+  // Reset the model on provider changes.
   const changeProvider = (next: Settings["provider"]) => {
     if (next === provider) return;
     patch({ provider: next, model: "" });
@@ -318,7 +314,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
             />
           );
         })}
-        {/* 会議中の文字起こしは常に turbo + 声の区間検出を使う。どちらかが無いときだけ出す。 */}
+        {/* Live transcription always uses Turbo and voice detection. */}
         {transcriptionModel && !liveReady && (
           <div className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1 text-[12px] text-muted">{t.settings.models.liveMissing}</div>
@@ -462,15 +458,14 @@ function ModelsSection({ visible }: { visible: boolean }) {
   );
 }
 
-// ── 保存容量（Issue #225）──
-// この Mac にあるモデルの合計と、「整理する」で開く一覧。使用中のモデルは消せない（Rust が判定して断る）。
+// Local storage (#225)
 function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const [models, setModels] = useState<StoredModel[] | null>(null);
   const [confirm, setConfirm] = useState<ModelRow | null>(null);
   const [busy, setBusy] = useState(false);
-  // 取得が終わるたびに読み直す（取得の途中や完了で合計が変わる）。
+  // Refresh after downloads finish.
   const doneKey = Object.values(downloads)
     .map((d) => `${d.file}:${d.status}`)
     .sort()
@@ -579,7 +574,7 @@ function ModelStorage({ downloads }: { downloads: Record<string, ModelDownload> 
   );
 }
 
-// ── プライバシー ──
+// Privacy
 function PrivacySection() {
   const { t } = useI18n();
   return (
@@ -599,7 +594,7 @@ function PrivacySection() {
   );
 }
 
-/** ラジオボタンの行。children は選んでいるときだけ出す追加の入力欄。 */
+/** Radio row with details for the selected option. */
 function RadioRow({
   name,
   checked,
@@ -642,7 +637,7 @@ function RadioRow({
   );
 }
 
-/** 小さなセレクト（右寄せ）。 */
+/** Small right-aligned selector. */
 function Select({
   label,
   value,
@@ -696,7 +691,7 @@ export function DownloadControl({ model }: { model: ModelDownload | undefined })
   </div>;
 }
 
-// ── セレクト行（言語設定など） ──
+// Selection row
 export function SelectRow({
   title,
   desc,
@@ -723,7 +718,7 @@ export function SelectRow({
   );
 }
 
-// ── トグル行 ──
+// Toggle row
 export function ToggleRow({
   title,
   desc,

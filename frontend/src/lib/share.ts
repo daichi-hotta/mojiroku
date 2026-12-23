@@ -1,6 +1,4 @@
-// 「AI に送る / コピー / 書き出し」の整形と操作（フロント完結）。
-// 送信はすべてユーザー操作起点。自動送信は行わない（北極星 "送信なし" と両立）。
-// 出力の見出し・既定タイトルはアプリ言語（lang）に従う。
+// Format content for AI, copy and export.
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { dicts } from "@/i18n";
 import {
@@ -14,12 +12,12 @@ import {
 } from "./types";
 import { templateLabel } from "./templates";
 
-/** 要約 1 件を Markdown に（content はそのまま Markdown 想定）。 */
+/** Format one summary as Markdown. */
 export function summaryMarkdown(summary: Summary): string {
   return summary.content.trim();
 }
 
-/** 文字起こしを Markdown に。話者つき／時刻つきを切り替えられる。 */
+/** Transcript Markdown with optional speaker labels. */
 export function transcriptMarkdown(
   detail: RecordingDetail,
   lang: Lang,
@@ -37,7 +35,7 @@ export function transcriptMarkdown(
   return lines.join("\n");
 }
 
-/** プレーンテキスト（話者ラベルつき・記号なし）。 */
+/** Plain text with speaker labels. */
 export function transcriptPlain(detail: RecordingDetail, lang: Lang): string {
   return detail.transcript.segments
     .map((seg) => {
@@ -49,8 +47,8 @@ export function transcriptPlain(detail: RecordingDetail, lang: Lang): string {
     .join("\n");
 }
 
-/** テキストの書き出し: 題名、議事録（作ってある分すべて）、文字起こし。字幕だけは文字起こしのみ。
- * custom は自分のテンプレート一覧（見出しに今の名前を使う。null = 読めなかった）。 */
+/** Export title, available minutes and transcript.
+ * Use current custom templates for headings. */
 export function notesPlain(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   const r = detail.recording;
   const parts: string[] = [r.title?.trim() || dicts[lang].output.fallbackTitle, ""];
@@ -61,7 +59,7 @@ export function notesPlain(detail: RecordingDetail, lang: Lang, custom?: CustomT
   return parts.join("\n");
 }
 
-/** SRT 字幕。 */
+/** SRT subtitles. */
 export function transcriptSrt(detail: RecordingDetail, lang: Lang): string {
   const ts = (ms: number) => {
     const h = Math.floor(ms / 3600000);
@@ -81,14 +79,13 @@ export function transcriptSrt(detail: RecordingDetail, lang: Lang): string {
     .join("\n");
 }
 
-/** YAML 文字列値のエスケープ（" と改行を無害化）。 */
+/** Escape YAML quotes and line breaks. */
 function yamlStr(s: string): string {
   return `"${s.replace(/["\\]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
 }
 
 /**
- * Obsidian 向け Markdown。YAML frontmatter（title/date/duration/source/speakers/tags）+
- * 全要約セクション + 文字起こし。Obsidian の Vault にそのまま放り込めるノート 1 枚。
+ * Obsidian Markdown with YAML front matter.
  */
 export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   const r = detail.recording;
@@ -122,7 +119,7 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: C
   return parts.join("\n");
 }
 
-/** 書き出しファイル名のベース（拡張子なし）。title を安全化し日付を添える。 */
+/** Export basename without extension. */
 export function exportBaseName(detail: RecordingDetail): string {
   const raw = detail.recording.title?.trim() || "mojiroku";
   const safe = raw.replace(/[/\\:*?"<>|\n\r\t]/g, "_").slice(0, 80);
@@ -130,37 +127,32 @@ export function exportBaseName(detail: RecordingDetail): string {
   return `${safe}_${date}`;
 }
 
-/** 生成 AI に渡すプロンプト（要約があれば添える）。プロンプト言語もアプリ言語に従う。 */
+/** AI prompt including available summaries. */
 export function aiPrompt(detail: RecordingDetail, lang: Lang): string {
   const o = dicts[lang].output;
   const title = detail.recording.title ?? o.fallbackTitle;
   return o.aiPromptHead(title) + transcriptMarkdown(detail, lang, { withSpeakers: true });
 }
 
-/** クリップボードへコピー（Tauri webview の navigator.clipboard を使用）。 */
+/** Copy via the webview clipboard. */
 export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }
 
 export type AiProvider = "chatgpt" | "claude";
 
-/** 生成 AI のチャット画面。**クエリに本文を載せない**（下記）。 */
+/** Keep meeting text out of AI chat URLs. */
 export const AI_CHAT_URL: Record<AiProvider, string> = {
   chatgpt: "https://chatgpt.com/",
   claude: "https://claude.ai/new",
 };
 
 /**
- * 生成 AI のチャットを開く。プロンプトはクリップボードへコピーし、貼り付けで渡す。
+ * Copy prompts to the clipboard before opening chat.
  *
- * 以前は 1500 字以内なら `?q=<文字起こし>` として URL に載せていた（2026-08-29 に廃止）。
- * 送信先が ChatGPT / Claude であること自体は利用者の選択だが、**URL はブラウザの履歴・
- * 同期・拡張機能・Referer に残る**ため、同じ内容が経路上の別の場所にも複製されていた。
- * 短い会議ほど URL に載るという挙動も、機密性が長さと無関係である以上おかしい。
+ * Even short prompts in query parameters can leak meeting content.
  *
- * 得られていたのは「貼り付けの一手間が省ける」ことだけで、割に合わない。コピーは
- * 元々どちらの経路でも行っており、トーストも「プロンプトをコピーして開きました」と
- * しか言っていないので、UI の文言は変えていない。
+ * Avoid exposing text merely to save a paste.
  */
 export async function openInAi(provider: AiProvider, prompt: string): Promise<void> {
   await copyText(prompt);

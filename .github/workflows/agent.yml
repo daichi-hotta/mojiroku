@@ -233,7 +233,7 @@ jobs:
               Run them from the repository root in exactly these forms: other forms (cd frontend, npm test, npx) are denied.
               src-tauri does not build on Linux; CI builds it on macOS.
             - Then: git checkout -b ${{ env.BRANCH }}; git add the files; git commit with a Conventional Commits message whose last line is "Refs #${{ env.ISSUE }}"; git push -u origin ${{ env.BRANCH }}.
-            - Write the PR description to ${{ runner.temp }}/pr.md in English with these headings: "## 概要" (why, in two or three sentences, then "Closes #${{ env.ISSUE }}"), "## 変更内容" (what changed and where), "## 確認項目" (each check you ran and its result, and what only a real Mac can check).
+            - Write the PR description to ${{ runner.temp }}/pr.md in English with these headings: "## Summary" (why, in two or three sentences, then "Closes #${{ env.ISSUE }}"), "## Changes" (what changed and where), "## Verification" (each check you ran and its result, and what only a real Mac can check).
               Then run exactly: gh pr create --base develop --head ${{ env.BRANCH }} --body-file ${{ runner.temp }}/pr.md --title "<Conventional Commits title>"
             - If you cannot finish (the issue is unclear, needs a protected path, needs a real Mac, or a check keeps failing), do not push. Write the reason in two or three sentences to ${{ runner.temp }}/blocked.md and stop.
           claude_args: |
