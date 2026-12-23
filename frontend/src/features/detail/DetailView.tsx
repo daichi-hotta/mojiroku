@@ -1278,7 +1278,7 @@ export function DetailView({ id }: { id: string }) {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {/* 質問する（#37）。どのビルドでも、文字起こしがあれば出す（#423）。MOCK_PREVIEW とは関係ない。 */}
+              {/* 質問する（#37）。文字起こしがあれば出す（#423）。 */}
               {hasTranscript && (
                 <button
                   onClick={() => setAskOpen(true)}
@@ -1556,7 +1556,7 @@ export function DetailView({ id }: { id: string }) {
                   )}
                 </div>
               )}
-              {/* 定例のまとめ（#431）。どのビルドでも、同じ名前の録音があれば出す。 */}
+              {/* 定例のまとめ（#431）。同じ名前の録音がほかにあれば出す。 */}
               {hasSeries && (
                 <button
                   onClick={() => navigate({ view: "digest", id })}

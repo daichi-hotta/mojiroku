@@ -311,9 +311,6 @@ const en: Dict = {
         body: "Summaries and minutes with who said what.",
       },
     },
-    previewTag: "Preview",
-    previewTagTitle:
-      "This screen is a design preview (mock data). The backend is not implemented yet.",
   },
 
   recording: {

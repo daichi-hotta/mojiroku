@@ -12,11 +12,8 @@ const TYPE_SCALE = new Set(["11", "12", "13", "14", "15", "18", "22"]);
 // 録音タイマーの大きな数字だけは表示用の特大サイズ。
 const SIZE_EXCEPTIONS = new Set(["58"]);
 
-// 色を直書きしてよいファイル: ブランドのロゴ（外観で変えない）と、未実装機能のモック画面。
-const COLOR_EXCEPTIONS = [
-  "components/icons.tsx",
-  "features/digest/DigestView.tsx",
-];
+// 色を直書きしてよいファイル: ブランドのロゴ（外観で変えない）。
+const COLOR_EXCEPTIONS = ["components/icons.tsx"];
 
 describe("design tokens", () => {
   it("uses only the type scale", () => {
