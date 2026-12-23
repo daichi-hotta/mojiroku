@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Before tauri dev or build, compile mojiroku-llm and mojiroku-mcp with target triple suffixes under
-# src-tauri/binaries/ for externalBin. The just recipes run this automatically.
+# Before tauri dev or build, compile mojiroku-llm, mojiroku-mcp and mojiroku-stt with target triple
+# suffixes under src-tauri/binaries/ for externalBin. The just recipes run this automatically.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,3 +25,9 @@ cargo build --release -p mojiroku-mcp
 cp "target/release/mojiroku-mcp" "src-tauri/binaries/mojiroku-mcp-${TRIPLE}"
 chmod +x "src-tauri/binaries/mojiroku-mcp-${TRIPLE}"
 echo "placed: src-tauri/binaries/mojiroku-mcp-${TRIPLE}"
+
+# Cohere Transcribe through transcribe.cpp, which has its own ggml (ADR-0066).
+cargo build --release -p mojiroku-stt
+cp "target/release/mojiroku-stt" "src-tauri/binaries/mojiroku-stt-${TRIPLE}"
+chmod +x "src-tauri/binaries/mojiroku-stt-${TRIPLE}"
+echo "placed: src-tauri/binaries/mojiroku-stt-${TRIPLE}"

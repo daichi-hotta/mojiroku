@@ -13,20 +13,25 @@ fail() {
   failures=$((failures + 1))
 }
 
-# 1. whisper.cpp and llama.cpp must never link into one binary (ADR-0007). ggml symbols collide:
-#    the link succeeds and whisper then returns 0 segments at run time. Only the mojiroku-llm
-#    sidecar may depend on llama.cpp, so check every other workspace crate, dev-dependencies too
-#    (test and example binaries link mojiroku-core). --target all also covers macOS-only entries.
+# 1. whisper.cpp, llama.cpp and transcribe.cpp must never link into one binary (ADR-0007). ggml
+#    symbols collide: the link succeeds and whisper then returns 0 segments at run time. Only the
+#    mojiroku-llm sidecar may depend on llama.cpp and only mojiroku-stt on transcribe.cpp
+#    (ADR-0066), so check every workspace crate, dev-dependencies too (test and example binaries
+#    link mojiroku-core). --target all also covers macOS-only entries.
 if ! members=$(cargo metadata --locked --no-deps --format-version 1 |
   python3 -c 'import json, sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))'); then
   fail "cargo metadata failed"
 fi
 for member in $members; do
-  [ "$member" = mojiroku-llm ] && continue
+  case "$member" in
+    mojiroku-llm) others='^(whisper-rs|transcribe-cpp)' ;;
+    mojiroku-stt) others='^(whisper-rs|llama-cpp)' ;;
+    *) others='^(llama-cpp|transcribe-cpp)' ;;
+  esac
   if ! deps=$(cargo tree --locked -p "$member" --target all -e normal,build,dev --prefix none); then
     fail "cargo tree -p $member failed"
-  elif llama=$(grep -E '^llama-cpp' <<<"$deps" | sort -u) && [ -n "$llama" ]; then
-    fail "$member depends on llama.cpp ($(tr '\n' ' ' <<<"$llama")). Keep llama.cpp in the mojiroku-llm sidecar (ADR-0007)."
+  elif found=$(grep -E "$others" <<<"$deps" | sort -u) && [ -n "$found" ]; then
+    fail "$member depends on another copy of ggml ($(tr '\n' ' ' <<<"$found")). Keep llama.cpp in the mojiroku-llm sidecar and transcribe.cpp in mojiroku-stt (ADR-0007, ADR-0066)."
   fi
 done
 

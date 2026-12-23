@@ -39,6 +39,8 @@ pub struct TranscriptionOptions<'a> {
     /// Language switches in system-track time, or in mic-track time when there is no system track.
     /// When present they replace `language` (#355).
     pub language_switches: &'a [LanguageSwitch],
+    /// The `mojiroku-stt` program, for a model that does not run on Whisper (ADR-0066).
+    pub helper: Option<&'a Path>,
 }
 
 impl Default for TranscriptionOptions<'_> {
@@ -49,6 +51,7 @@ impl Default for TranscriptionOptions<'_> {
             decoding: stt::FILE_DECODING,
             terms: &[],
             language_switches: &[],
+            helper: None,
         }
     }
 }
@@ -126,6 +129,17 @@ fn transcribe_pcm(
         None,
     )
     .ok();
+    if options.model.engine == models::TranscriptionEngine::Cohere {
+        let engine = stt::helper::HelperStt {
+            exe: options.helper.ok_or_else(|| {
+                CoreError::Model("error.transcribe.helper_failed: no program given".into())
+            })?,
+            model_path,
+            vad_model_path: vad_path.as_deref(),
+            language_switches: options.language_switches,
+        };
+        return engine.transcribe(pcm, options.language, on_pct);
+    }
     let engine = stt::WhisperStt::load(model_path, vad_path)?
         .with_terms(options.terms)
         .with_language_switches(options.language_switches);

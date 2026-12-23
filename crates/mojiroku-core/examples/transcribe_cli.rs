@@ -4,6 +4,7 @@
 //!
 //! Use ja by default, another Whisper code such as en, or auto for language detection.
 //! Optional trailing arguments are `[default|greedy|beam5] [--json] [--model <catalog-file>]`.
+//! The Cohere model also needs `--helper <path of mojiroku-stt>` (ADR-0066).
 //! Language `mixed` opts into language re-detection at speech pauses; `auto` keeps one call.
 //! JSON mode emits one object on stdout; diagnostics stay on stderr.
 
@@ -29,6 +30,7 @@ fn main() {
     };
     let mut json_output = false;
     let mut model = mojiroku_core::models::select_whisper_model(None);
+    let mut helper = None;
     let mut flags = std::env::args().skip(5);
     while let Some(flag) = flags.next() {
         match flag.as_str() {
@@ -38,7 +40,12 @@ fn main() {
                 model = mojiroku_core::models::WHISPER_MODELS
                     .iter()
                     .find(|model| model.file == file)
-                    .expect("unknown Whisper model; use a catalog file name");
+                    .expect("unknown model; use a catalog file name");
+            }
+            "--helper" => {
+                helper = Some(std::path::PathBuf::from(
+                    flags.next().expect("--helper needs a path"),
+                ))
             }
             _ => panic!("unknown option: {flag}"),
         }
@@ -56,6 +63,7 @@ fn main() {
             language: language.as_deref(),
             model,
             decoding,
+            helper: helper.as_deref(),
             ..Default::default()
         },
         Some(&on_progress),

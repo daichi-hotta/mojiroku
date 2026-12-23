@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "crates/mojiroku-core", "crates/mojiroku-llm", "crates/mojiroku-mcp"]
+members = ["src-tauri", "crates/mojiroku-core", "crates/mojiroku-llm", "crates/mojiroku-mcp", "crates/mojiroku-stt"]
 resolver = "2"
 
 [workspace.package]

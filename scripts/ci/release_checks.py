@@ -64,9 +64,10 @@ CHECKS = [
             "crates/mojiroku-core/src/stt/*",
             "crates/mojiroku-core/src/vad/*",
             "crates/mojiroku-core/Cargo.toml",
+            "crates/mojiroku-stt/*",
             "vendor/whisper-rs-sys/*",
         ],
-        {"whisper-rs", "whisper-rs-sys"},
+        {"whisper-rs", "whisper-rs-sys", "transcribe-cpp", "transcribe-cpp-sys"},
     ),
 ]
 

@@ -11,6 +11,8 @@ use whisper_rs::{
 use crate::error::{CoreError, Result};
 use crate::schemas::{LanguageSwitch, Segment, Transcript};
 
+pub mod helper;
+
 const SAMPLE_RATE_F: f32 = 16_000.0;
 
 /// Decoder choices measured by the public-audio evaluation harness.
@@ -682,6 +684,13 @@ pub fn vad_analysis_pcm(pcm: &[f32]) -> Cow<'_, [f32]> {
 fn vad_filter(model_path: &str, pcm: &[f32]) -> Result<(Vec<f32>, Vec<TimeSpan>)> {
     let ranges = vad_sample_ranges(model_path, pcm)?;
     Ok(concat_ranges(pcm, &ranges))
+}
+
+/// [`vad_sample_ranges`] for callers that do not run Whisper themselves.
+fn speech_ranges(model_path: &Path, pcm: &[f32]) -> Result<Vec<(usize, usize)>> {
+    crate::ffi_guard::guard("発話区間の検出 (silero)", || {
+        vad_sample_ranges(&model_path.to_string_lossy(), pcm)
+    })?
 }
 
 /// Detect and pad original-time speech ranges with the same policy for both modes.
