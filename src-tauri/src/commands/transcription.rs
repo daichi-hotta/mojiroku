@@ -316,6 +316,15 @@ pub(crate) fn list_open_action_items(
     store.list_open_action_items().map_err(core_err)
 }
 
+/// 録音が属する定例の決まったことと未完了のやること（Issue #421）。定例でなければ `None`。
+#[tauri::command]
+pub(crate) fn series_digest(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+) -> Result<Option<mojiroku_core::store::SeriesDigest>, String> {
+    store.series_digest(&recording_id).map_err(core_err)
+}
+
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,

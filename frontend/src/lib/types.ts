@@ -49,6 +49,19 @@ export interface OpenActionItem {
   due: string | null;
 }
 
+/** 定例のまとめ（`series_digest`・Issue #417 / #421）。core の store::SeriesDigest に対応。 */
+export interface SeriesDigest {
+  /** 最新の録音のタイトル（保存されたまま）。 */
+  title: string;
+  /** 同じ定例の録音の数。`sessions` は新しい 12 件まで。 */
+  total: number;
+  /** 新しい順。 */
+  sessions: { recording_id: string; title: string; created_at: string }[];
+  /** 各回の最新の議事録から、`sessions` の順。 */
+  decisions: { recording_id: string; text: string }[];
+  open_items: OpenActionItem[];
+}
+
 export interface Summary {
   template_id: string;
   content: string;

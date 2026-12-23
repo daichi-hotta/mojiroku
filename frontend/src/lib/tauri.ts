@@ -18,6 +18,7 @@ import type {
   RecordingRow,
   SavedLiveCaption,
   SearchHit,
+  SeriesDigest,
   Settings,
   Speaker,
   StartJobResult,
@@ -236,6 +237,9 @@ export const setActionItemDone = (recordingId: string, templateId: string, index
 
 /** 全録音の未完了のやること（Issue #342 / #343）。新しい録音が先、1 録音の中は議事録の順。 */
 export const listOpenActionItems = () => invoke<OpenActionItem[]>("list_open_action_items");
+
+/** 録音が属する定例の決まったことと未完了のやること（Issue #421）。定例でなければ null。 */
+export const seriesDigest = (recordingId: string) => invoke<SeriesDigest | null>("series_digest", { recordingId });
 
 /** 話者改名（null で既定ラベルに戻す）。クラスタ全体が対象。 */
 export const renameSpeaker = (
