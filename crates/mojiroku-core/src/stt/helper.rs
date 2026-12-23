@@ -20,8 +20,8 @@ const SAMPLES_PER_SEC: usize = 16_000;
 /// The model decodes up to 35 s at once. Below that the program never cuts a window itself, which
 /// can fall into a sentence.
 const MAX_WINDOW: usize = 28 * SAMPLES_PER_SEC;
-/// Speech without a pause goes out in parts of this length; the program cuts them at quiet places.
-const MAX_RANGE: usize = 5 * 60 * SAMPLES_PER_SEC;
+/// Speech without a pause is cut in the quietest block of this length.
+const QUIET_BLOCK: usize = SAMPLES_PER_SEC / 10;
 /// [`concat_ranges`] puts this much silence between two ranges.
 const GAP: usize = SAMPLES_PER_SEC;
 /// A pause this long starts a new line even without a full stop.
@@ -69,7 +69,7 @@ impl HelperStt<'_> {
                 .map(|r| (r.0.max(start), r.1.min(end)))
                 .filter(|r| r.0 < r.1)
                 .collect();
-            for window in decode_windows(&inside) {
+            for window in decode_windows(pcm, &inside) {
                 crate::cancel::check()?;
                 // Started only for audio with speech, because loading the model takes seconds.
                 if program.is_none() {
@@ -93,7 +93,8 @@ impl HelperStt<'_> {
 }
 
 /// Transcribe one window. When the model stops early (it reached its length limit or repeated
-/// itself), each half gets one more try, and what comes back then is kept.
+/// itself), each half gets one more try, and what comes back then is kept: at most 14 s of speech
+/// are at stake, and failing would cost the user the whole transcript.
 fn transcribe_window(
     program: &mut Program,
     pcm: &[f32],
@@ -106,16 +107,12 @@ fn transcribe_window(
         program.ask(language, &audio).map(|answer| (answer, map))
     };
     let (answer, map) = ask(window)?;
-    if !answer.incomplete || window.len() < 2 {
-        if answer.incomplete {
-            eprintln!("stt helper: a window of speech without a pause is incomplete");
-        }
+    if !answer.incomplete {
         segments.extend(to_segments(&answer, &map));
         return Ok(());
     }
-    let (first, second) = window.split_at(window.len() / 2);
-    for half in [first, second] {
-        let (answer, map) = ask(half)?;
+    for half in halves(pcm, window) {
+        let (answer, map) = ask(&half)?;
         if answer.incomplete {
             eprintln!("stt helper: half of a window is still incomplete");
         }
@@ -124,15 +121,46 @@ fn transcribe_window(
     Ok(())
 }
 
+/// The middle of the quietest [`QUIET_BLOCK`] between two samples.
+fn quietest(pcm: &[f32], from: usize, to: usize) -> usize {
+    let energy = |block: &[f32]| block.iter().map(|s| s * s).sum::<f32>();
+    pcm[from..to]
+        .as_chunks::<QUIET_BLOCK>()
+        .0
+        .iter()
+        .enumerate()
+        .min_by(|a, b| energy(a.1).total_cmp(&energy(b.1)))
+        .map_or((from + to) / 2, |(i, _)| {
+            from + i * QUIET_BLOCK + QUIET_BLOCK / 2
+        })
+}
+
+/// Cut a window in two between its ranges, or a single range where its middle part is quietest.
+fn halves(pcm: &[f32], window: &[(usize, usize)]) -> [Vec<(usize, usize)>; 2] {
+    if let &[(start, end)] = window {
+        let quarter = (end - start) / 4;
+        let cut = quietest(pcm, start + quarter, end - quarter);
+        return [vec![(start, cut)], vec![(cut, end)]];
+    }
+    let (first, second) = window.split_at(window.len() / 2);
+    [first.to_vec(), second.to_vec()]
+}
+
 /// Group speech ranges into windows of up to [`MAX_WINDOW`]. A window that is full ends at the
-/// longest pause of its second half, so that a cut rarely falls into a sentence.
-fn decode_windows(ranges: &[(usize, usize)]) -> Vec<Vec<(usize, usize)>> {
+/// longest pause of its second half, so that a cut rarely falls into a sentence. Speech that goes
+/// on for longer without a pause is cut at a quiet place.
+fn decode_windows(pcm: &[f32], ranges: &[(usize, usize)]) -> Vec<Vec<(usize, usize)>> {
     let ranges: Vec<(usize, usize)> = ranges
         .iter()
-        .flat_map(|&(start, end)| {
-            (start..end)
-                .step_by(MAX_RANGE)
-                .map(move |s| (s, end.min(s + MAX_RANGE)))
+        .flat_map(|&(mut start, end)| {
+            let mut parts = Vec::new();
+            while end - start > MAX_WINDOW {
+                let cut = quietest(pcm, start + MAX_WINDOW / 2, start + MAX_WINDOW);
+                parts.push((start, cut));
+                start = cut;
+            }
+            parts.push((start, end));
+            parts
         })
         .collect();
     let mut windows = Vec::new();
@@ -431,26 +459,41 @@ mod tests {
             (36 * SEC, 46 * SEC),
         ];
         assert_eq!(
-            decode_windows(&ranges),
+            decode_windows(&[0.0; 46 * SEC], &ranges),
             [ranges[..3].to_vec(), ranges[3..].to_vec()]
         );
     }
 
     #[test]
-    fn short_audio_is_one_window_and_endless_speech_is_split() {
-        assert!(decode_windows(&[]).is_empty());
-        assert_eq!(decode_windows(&[(5, 9)]), [[(5, 9)]]);
-        let split = decode_windows(&[(0, MAX_RANGE + 10), (MAX_RANGE + SEC, MAX_RANGE + 2 * SEC)]);
-        assert_eq!(
-            split,
-            [
-                vec![(0, MAX_RANGE)],
-                vec![
-                    (MAX_RANGE, MAX_RANGE + 10),
-                    (MAX_RANGE + SEC, MAX_RANGE + 2 * SEC)
-                ]
-            ]
+    fn speech_without_a_pause_is_cut_where_it_is_quietest() {
+        // One minute of sound with a quiet moment at 20 s and at 41 s.
+        let mut pcm = vec![0.5; 60 * SEC];
+        let quiet = [
+            20 * SEC..20 * SEC + 3 * QUIET_BLOCK,
+            41 * SEC..41 * SEC + 3 * QUIET_BLOCK,
+        ];
+        for moment in quiet.clone() {
+            pcm[moment].fill(0.01);
+        }
+        let windows = decode_windows(&pcm, &[(0, pcm.len())]);
+        let &[[(0, first)], [(second, third)], [(fourth, end)]] =
+            &windows.iter().map(|w| [w[0]]).collect::<Vec<_>>()[..]
+        else {
+            panic!("{windows:?}");
+        };
+        assert_eq!((first, third, end), (second, fourth, pcm.len()));
+        assert!(
+            quiet[0].contains(&first) && quiet[1].contains(&third),
+            "{windows:?}"
         );
+
+        let [before, after] = halves(&pcm, &[(10 * SEC, 30 * SEC)]);
+        assert_eq!((before[0].0, after[0].1), (10 * SEC, 30 * SEC));
+        assert_eq!(before[0].1, after[0].0);
+        assert!(quiet[0].contains(&after[0].0));
+
+        assert!(decode_windows(&pcm, &[]).is_empty());
+        assert_eq!(decode_windows(&pcm, &[(5, 9)]), [[(5, 9)]]);
     }
 
     #[test]
@@ -562,6 +605,28 @@ done"#,
             lines(&transcript.segments),
             [("ja", 0, 900), ("en", 1_000, 1_900)]
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_incomplete_window_is_asked_again_in_halves() {
+        let script = fake(
+            "halves",
+            r#"echo '{"ready":true}'
+echo '{"text":"lost","words":[["lost",0,900]],"incomplete":true}'
+echo '{"text":"first","words":[["first",0,400]]}'
+echo '{"text":"second","words":[["second",0,400]],"incomplete":true}'
+cat > /dev/null"#,
+        );
+        let transcript = run("/bin/sh", &script, Some("en"), &[]).unwrap();
+        let texts: Vec<_> = transcript
+            .segments
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(texts, ["first", "second"]);
+        // The two halves of two seconds meet at a quiet place near the middle.
+        assert!((500..=1_500).contains(&transcript.segments[1].start_ms));
     }
 
     #[cfg(unix)]
