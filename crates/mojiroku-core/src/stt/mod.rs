@@ -163,7 +163,7 @@ fn short_window(samples: usize) -> Option<std::os::raw::c_int> {
 
 /// Whether a transcript is so short for its audio, or repeats so much, that Whisper cannot have
 /// written what was said. With a text before the audio this happens now and then: it wrote one line
-/// about subtitles for 15 seconds of speech, or a sentence twice.
+/// about subtitles for 15 seconds of speech, or a sentence twice, or nothing.
 fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
     // People say "Thank you. Thank you." too.
     const SAID_TWICE: usize = 20;
@@ -176,7 +176,8 @@ fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
     let slowest = if language == "ja" { 2.0 } else { 4.0 };
     // A single word can take a second.
     let too_short = speech_secs > 4.0 && (text.len() as f32) < speech_secs * slowest;
-    too_short
+    text.is_empty()
+        || too_short
         || (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
             let enough = if len < SAID_TWICE { 2 * len } else { len };
             let mut same = 0;
@@ -601,13 +602,16 @@ impl WhisperStt {
         drop(cancel_flag);
 
         let mut segments = Vec::new();
+        let mut echo = false;
         for seg in state.as_iter() {
             let text = seg
                 .to_str_lossy()
                 .map(|c| c.into_owned())
                 .unwrap_or_default();
-            if dictation && text.trim() == punctuated_text(selected_language) {
-                continue; // An echo.
+            // The text before the audio. Something that was said may stand beside it.
+            if dictation && text.contains(punctuated_text(selected_language)) {
+                echo = true;
+                continue;
             }
             // Whisper timestamps use centiseconds (10 ms).
             let mut start_ms = seg.start_timestamp().max(0) as u64 * 10;
@@ -632,7 +636,8 @@ impl WhisperStt {
             None => pcm_secs(&pcm),
         };
         // Only a dictation is short enough for this check, and only it uses the answer.
-        let astray = self.dictation && went_astray(&segments, speech_secs, selected_language);
+        let astray =
+            self.dictation && (echo || went_astray(&segments, speech_secs, selected_language));
         let transcript = Transcript {
             language: Some(selected_language.to_string()),
             segments,
@@ -1328,7 +1333,7 @@ mod tests {
             "ja"
         ));
         assert!(!astray("So it feared nothing except", 2.0, "en"));
-        assert!(!astray("", 1.0, "en"));
+        assert!(astray("", 1.0, "en"));
     }
 
     #[test]

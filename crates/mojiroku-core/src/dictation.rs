@@ -85,6 +85,11 @@ const EVERYDAY_CORRECTIONS_EN: &[&str] = &["sorry", "actually", "wait"];
 const STUTTERS_EN: &[&str] = &["a", "an", "the", "and", "my", "your", "our"];
 /// The same, but after a comma only at the start of a clause: "between you and I, I think".
 const CLAUSE_STUTTERS_EN: &[&str] = &["i", "we", "he", "she", "they"];
+/// The sentence goes on after these, as after the words that nobody says twice.
+const GOES_ON_EN: &[&str] = &[
+    "am", "are", "at", "because", "but", "can", "could", "for", "from", "if", "is", "of", "or",
+    "should", "til", "to", "until", "was", "were", "will", "with", "would",
+];
 /// How far to look back for a mistake, in tokens (a Japanese character or a word).
 const LONGEST_MISTAKE: usize = 12;
 /// The longest repeated phrase, in tokens.
@@ -220,7 +225,7 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
             Some((start, fillers)) => {
                 let before = gap_before(spoken, &said, start);
                 text.push_str(match fillers && start > 0 {
-                    true => joint(before, gap, lang, in_list(&said, i)),
+                    true => joint(before, gap, lang, goes_on(&said[start - 1])),
                     false => before,
                 });
                 let starts_sentence = start == 0 || said[start].new_sentence;
@@ -257,19 +262,16 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
 
 /// What stands between two words after the fillers between them are gone. `before` and `after` are
 /// the pauses around the fillers.
-fn joint<'a>(before: &'a str, after: &'a str, lang: Lang, in_list: bool) -> &'a str {
+fn joint<'a>(before: &'a str, after: &'a str, lang: Lang, goes_on: bool) -> &'a str {
     if ends_sentence(before) {
         before
     } else if ends_sentence(after) {
         after
     } else if lang == Lang::En {
-        // "on Monday, um, the third": both commas are there for the filler. In "eggs, um, milk, and
-        // bread" one is not.
-        let both = !before.trim().is_empty() && !after.trim().is_empty();
-        if both && !in_list {
-            " "
-        } else {
-            before
+        // "Yes, um, that works" keeps one of the commas, "we should, um, go" none.
+        match goes_on && !after.trim().is_empty() {
+            true => " ",
+            false => before,
         }
     } else if before.trim().is_empty() {
         after
@@ -278,22 +280,13 @@ fn joint<'a>(before: &'a str, after: &'a str, lang: Lang, in_list: bool) -> &'a 
     }
 }
 
-/// Whether an English list goes on with the word at `i`: "milk, and bread", "milk, bread or rice".
-fn in_list(said: &[Token], i: usize) -> bool {
-    const LONGEST_ITEM: usize = 3;
-    let mut item = i;
-    for (j, token) in said.iter().enumerate().skip(i + 1) {
-        if token.new_sentence || j - item > LONGEST_ITEM {
-            return false;
-        }
-        if token.pause {
-            if ["and", "or"].contains(&token.text.as_str()) {
-                return true;
-            }
-            item = j;
-        }
-    }
-    false
+/// Whether no comma can stand after this English word, unless it was put there for a filler.
+fn goes_on(token: &Token) -> bool {
+    let shortened = ["'s", "'m", "'re", "'ll", "'d", "'ve"];
+    [STUTTERS_EN, CLAUSE_STUTTERS_EN, GOES_ON_EN]
+        .iter()
+        .any(|words| words.contains(&token.text.as_str()))
+        || shortened.iter().any(|end| token.text.ends_with(end))
 }
 
 fn ends_sentence(gap: &str) -> bool {
@@ -905,6 +898,11 @@ fn same_kind_en(said: &[Token], a: Range<usize>, b: Range<usize>, everyday: bool
         // The "six" of "twenty five, no wait, six" may be 26. The rest is the % of "5%".
         return a_numbers > 0
             && b_numbers >= a_numbers
+            && as_long(
+                &said[first..first + a_numbers],
+                &said[second..second + b_numbers],
+                Lang::En,
+            )
             && keeps_unit(&said[first + a_numbers - 1], &said[second + b_numbers - 1])
             && same_words(
                 said,
@@ -949,7 +947,9 @@ fn same_kind_ja(a: &[Token], b: &[Token], everyday: bool) -> bool {
     if a_digits > 0 || b_digits > 0 {
         return a_digits > 0
             && b_digits > 0
-            && (a_digits < a.len() || keeps_unit(&a[a_digits - 1], &b[b_digits - 1]))
+            && (a_digits < a.len()
+                || keeps_unit(&a[a_digits - 1], &b[b_digits - 1])
+                    && as_long(a, &b[..b_digits], Lang::Ja))
             && same_unit(&a[a_digits..], &b[b_digits..]);
     }
     if a.len() == 1 && b.len() == 1 && !a_last.is_japanese() && !b_last.is_japanese() {
@@ -957,6 +957,30 @@ fn same_kind_ja(a: &[Token], b: &[Token], everyday: bool) -> bool {
     }
     let same_last = a_last.is_kanji() && a_last.text == b_last.text;
     short && same_last && (!everyday || a_last.text == "曜")
+}
+
+/// Whether the number `b` has as many digits as `a`. The 6 of "25, no wait, 6" may be 26. Nothing
+/// can replace a part of a number that is one word, such as "ten", and "1:30" is a whole time.
+fn as_long(a: &[Token], b: &[Token], lang: Lang) -> bool {
+    let digits = |token: &Token| -> String {
+        (token.text.chars())
+            .filter(|c| c.is_ascii_digit())
+            .collect()
+    };
+    let one_word = |token: &Token| {
+        let longest = if lang == Lang::Ja { 10 } else { 20 };
+        let digits = digits(token);
+        token.text.starts_with(&digits)
+            && (digits.parse::<u8>())
+                .is_ok_and(|number| number <= longest || number < 100 && number % 10 == 0)
+    };
+    let length = |token: &Token| digits(token).len().max(1);
+    let shortest: usize = a
+        .iter()
+        .map(|token| if one_word(token) { 1 } else { length(token) })
+        .sum();
+    let is_time = |number: &[Token]| number.iter().any(|token| token.text.contains(':'));
+    is_time(a) && is_time(b) || b.iter().map(length).sum::<usize>() >= shortest
 }
 
 /// Whether nothing of "5k", "9am" or 「5万」 gets lost with the new number. In "5k, no wait, 6" it
@@ -1135,7 +1159,15 @@ mod tests {
                 ("Um, the meeting is at three.", "The meeting is at three."),
                 (
                     "We met on Monday, um, the third.",
-                    "We met on Monday the third.",
+                    "We met on Monday, the third.",
+                ),
+                ("Yes, uh, that works.", "Yes, that works."),
+                ("We should, um, go.", "We should go."),
+                ("But, you know, I like it.", "But I like it."),
+                ("It's, like, five dollars.", "It's five dollars."),
+                (
+                    "We need eggs, uh, milk and bread.",
+                    "We need eggs, milk and bread.",
                 ),
                 ("I uh think so.", "I think so."),
                 ("Wait 'til, um, Monday.", "Wait 'til Monday."),
@@ -1333,6 +1365,9 @@ mod tests {
                 ("田中さんと鈴木さん、いや佐藤さんを呼んで", "田中さんと佐藤さんを呼んで"),
                 ("ファイル名はindex.ts、じゃなくてmain.tsです。", "ファイル名はmain.tsです。"),
                 ("明日から…いや、今日から頑張る！", "今日から頑張る！"),
+                ("15時、いや9時に", "9時に"),
+                ("部屋は25、いや30です", "部屋は30です"),
+                ("部屋は10、いや9です", "部屋は9です"),
             ],
         );
         typed(
@@ -1368,6 +1403,13 @@ mod tests {
                     "It costs twenty-six.",
                 ),
                 ("Let's meet at 3, actually 4 PM.", "Let's meet at 4 PM."),
+                ("Let's meet at 10, actually 9.", "Let's meet at 9."),
+                ("Let's meet at 12:30, no wait, 1:30.", "Let's meet at 1:30."),
+                ("It costs 25, no wait, 30.", "It costs 30."),
+                (
+                    "We need 10 million, no wait, 9 million.",
+                    "We need 9 million.",
+                ),
                 (
                     "On Tuesday, no wait, Wednesday at ten.",
                     "On Wednesday at ten.",
@@ -1434,6 +1476,9 @@ mod tests {
                 "長さは5km、いや6です。",
                 "気温はマイナス5度、いや6度です。",
                 "5、6人、いや7人です。",
+                "部屋は25、いや6です。",
+                "部屋は12、いや6です。",
+                "部屋は二十五、いや六です。",
                 "月曜か火曜、いや水曜に。",
                 "今日食べ物、いや飲み物を買う。",
                 "再来週、いや来週に。",
@@ -1474,6 +1519,10 @@ mod tests {
                 "It costs a hundred, no wait, two hundred dollars.",
                 "It is three point five, no wait, six.",
                 "In nineteen ninety five, no wait, six.",
+                "In 1995, no wait, 6.",
+                "It costs 25, no wait, 6.",
+                "It is 3.5, no wait, 6.",
+                "Let's meet at 10:30, no wait, 40.",
             ],
         );
     }

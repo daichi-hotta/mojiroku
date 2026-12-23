@@ -28,6 +28,7 @@ TRANSCRIPTION = [
     "vendor/whisper-rs-sys/*",
 ]
 WHISPER = {"whisper-rs", "whisper-rs-sys"}
+MICROPHONE = {"cpal", "coreaudio-rs", "coreaudio-sys"}
 
 # (check, what a person does, paths whose change needs it, Cargo.lock packages whose version
 # change needs it). fnmatch's * also matches /. Keep the steps in step with section 3.
@@ -44,14 +45,14 @@ CHECKS = [
             "src-tauri/entitlements.plist",
             "frontend/src/features/meeting/MeetingView.tsx",  # PermissionGate
         ],
-        {"screencapturekit", "cpal", "coreaudio-rs", "coreaudio-sys"},
+        {"screencapturekit", *MICROPHONE},
     ),
     (
         "real-microphone",
         "Record from the Mac's own microphone for a minute and read the transcript. The runner's"
         " microphone is BlackHole.",
         ["src-tauri/src/mic.rs"],
-        {"cpal", "coreaudio-rs", "coreaudio-sys"},
+        MICROPHONE,
     ),
     (
         "metal-summary",
@@ -83,12 +84,20 @@ CHECKS = [
         [
             "src-tauri/src/dictation/*",
             "src-tauri/src/commands/settings.rs",
+            "src-tauri/src/settings.rs",
             "src-tauri/src/mic.rs",
             "crates/mojiroku-core/src/dictation.rs",
             *TRANSCRIPTION,
             "frontend/src/features/settings/components/Dictation.tsx",
         ],
-        {"tauri-plugin-global-shortcut", "global-hotkey", *WHISPER},
+        {
+            "tauri-plugin-global-shortcut",
+            "global-hotkey",
+            "objc2-app-kit",
+            "objc2-core-graphics",
+            *MICROPHONE,
+            *WHISPER,
+        },
     ),
 ]
 
@@ -103,7 +112,7 @@ def needed(paths: list[str], packages: set[str], identity_changed: bool) -> list
     for name, steps, patterns, crates in CHECKS:
         reasons = [p for p in paths if any(fnmatch.fnmatchcase(p, pattern) for pattern in patterns)]
         reasons += [f"Cargo.lock: {c}" for c in sorted(packages & crates)]
-        if name == "permissions" and identity_changed:
+        if name in ("permissions", "dictation") and identity_changed:
             reasons.append("src-tauri/tauri.conf.json: bundle identifier or macOS settings")
         if reasons:
             out.append((name, steps, reasons))
