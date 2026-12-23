@@ -4,16 +4,11 @@
 //! This side finds the speech, sends it window by window and turns each answer into lines with
 //! times on the original audio.
 
-use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use super::{concat_ranges, remap_segment, speech_ranges, switch_language_windows, TimeSpan};
 use crate::error::{CoreError, Result};
+use crate::helper::Program;
 use crate::schemas::{LanguageSwitch, Segment, Transcript};
 
 const SAMPLES_PER_SEC: usize = 16_000;
@@ -26,6 +21,8 @@ const QUIET_BLOCK: usize = SAMPLES_PER_SEC / 10;
 const GAP: usize = SAMPLES_PER_SEC;
 /// A pause this long starts a new line even without a full stop.
 const LINE_PAUSE_MS: u64 = 1_500;
+/// What the user sees when the program fails.
+const FAILED: &str = "error.transcribe.helper_failed";
 
 /// What a transcription through the program needs besides the audio.
 pub struct HelperStt<'a> {
@@ -73,7 +70,7 @@ impl HelperStt<'_> {
                 crate::cancel::check()?;
                 // Started only for audio with speech, because loading the model takes seconds.
                 if program.is_none() {
-                    program = Some(Program::start(self.exe, self.model_path)?);
+                    program = Some(Program::start(self.exe, self.model_path, FAILED)?);
                 }
                 let program = program.as_mut().expect("started above");
                 transcribe_window(program, pcm, &window, language, &mut segments)?;
@@ -104,7 +101,9 @@ fn transcribe_window(
 ) -> Result<()> {
     let mut ask = |ranges: &[(usize, usize)]| {
         let (audio, map) = concat_ranges(pcm, ranges);
-        program.ask(language, &audio).map(|answer| (answer, map))
+        let header = serde_json::json!({ "language": language, "samples": audio.len() });
+        let answer: Reply = program.ask(&header, &audio)?;
+        Ok::<_, CoreError>((answer, map))
     };
     let (answer, map) = ask(window)?;
     if !answer.incomplete {
@@ -311,117 +310,25 @@ fn to_segments(answer: &Reply, map: &[TimeSpan]) -> Vec<Segment> {
 }
 
 fn failed(detail: impl std::fmt::Display) -> CoreError {
-    CoreError::Model(format!("error.transcribe.helper_failed: {detail}"))
+    CoreError::Model(format!("{FAILED}: {detail}"))
 }
 
-/// Any line the program writes.
+/// The program's answer to one window.
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
 struct Reply {
-    error: Option<String>,
     text: String,
     /// Word or character, and its start and end in ms from the start of the window.
     words: Vec<(String, i64, i64)>,
     incomplete: bool,
 }
 
-/// The running program. It is stopped when this is dropped, and when the job is cancelled.
-struct Program {
-    child: Arc<Mutex<Child>>,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    /// Dropping it ends the thread that watches for a cancellation.
-    _watch: Option<Sender<()>>,
-}
-
-impl Program {
-    fn start(exe: &Path, model_path: &Path) -> Result<Self> {
-        let mut command = Command::new(exe);
-        command.arg(model_path);
-        if std::env::var("MOJIROKU_WHISPER_CPU_ONLY").as_deref() == Ok("1") {
-            command.arg("--cpu");
-        }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(failed)?;
-        let stdin = child.stdin.take().expect("piped");
-        let stdout = BufReader::new(child.stdout.take().expect("piped"));
-        let child = Arc::new(Mutex::new(child));
-        // Loading and decoding block this thread, so another one waits for the cancel flag.
-        let watch = crate::cancel::current().map(|flag| {
-            let (sender, receiver) = channel::<()>();
-            let child = Arc::clone(&child);
-            std::thread::spawn(move || {
-                while receiver.recv_timeout(Duration::from_millis(100))
-                    == Err(RecvTimeoutError::Timeout)
-                {
-                    if flag.load(Ordering::Relaxed) {
-                        stop(&child);
-                        break;
-                    }
-                }
-            });
-            sender
-        });
-        let mut program = Self {
-            child,
-            stdin,
-            stdout,
-            _watch: watch,
-        };
-        program.reply()?; // The model is loaded.
-        Ok(program)
-    }
-
-    fn ask(&mut self, language: &str, audio: &[f32]) -> Result<Reply> {
-        let header = serde_json::json!({ "language": language, "samples": audio.len() });
-        let mut request = format!("{header}\n").into_bytes();
-        request.extend(audio.iter().flat_map(|sample| sample.to_le_bytes()));
-        let sent = self
-            .stdin
-            .write_all(&request)
-            .and_then(|()| self.stdin.flush());
-        // When the program has stopped, its last line says why better than a broken pipe.
-        self.reply().and_then(|reply| {
-            sent.map_err(failed)?;
-            Ok(reply)
-        })
-    }
-
-    fn reply(&mut self) -> Result<Reply> {
-        let mut line = String::new();
-        let read = self.stdout.read_line(&mut line);
-        crate::cancel::check()?;
-        if read.map_err(failed)? == 0 {
-            return Err(failed("mojiroku-stt stopped"));
-        }
-        let reply: Reply = serde_json::from_str(&line).map_err(failed)?;
-        match reply.error {
-            Some(error) => Err(failed(error)),
-            None => Ok(reply),
-        }
-    }
-}
-
-impl Drop for Program {
-    fn drop(&mut self) {
-        stop(&self.child);
-    }
-}
-
-fn stop(child: &Mutex<Child>) {
-    let mut child = child.lock().unwrap_or_else(|e| e.into_inner());
-    // Both fail only when the program has ended already.
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
 
     const SEC: usize = SAMPLES_PER_SEC;
 

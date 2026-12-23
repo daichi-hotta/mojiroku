@@ -2,6 +2,10 @@
 //!
 //! Sherpa split three people into 8–13 clusters. Embed each turn with TitaNet, select anchors by
 //! duration and reassign to the nearest anchor. Meeting A improved from 75% to 94% (ADR-0009).
+//!
+//! [`nemotron`] is the other way to find the speakers, a choice on trial (ADR-0067).
+
+pub mod nemotron;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

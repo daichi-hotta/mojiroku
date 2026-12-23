@@ -17,7 +17,7 @@ import {
   type SummaryModelInfo,
   type TranscriptionModelInfo,
 } from "@/lib/tauri";
-import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
+import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, NEMOTRON_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
 import { shownSummaryModel } from "@/lib/summaryModel";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, type ModelRow, type StoredModel } from "@/lib/modelStorage";
@@ -253,6 +253,7 @@ function ModelsSection({ visible }: { visible: boolean }) {
   const selectedTranscription =
     transcriptionModel?.choices.find((m) => m.file === cfg?.transcription_model.trim())?.file ??
     transcriptionModel?.default_file;
+  const nemotron = downloads[NEMOTRON_MODEL_FILE];
   const liveReady =
     isDownloaded(LIVE_MODEL_FILE, transcriptionModel?.live_ready) &&
     isDownloaded(VAD_MODEL_FILE, transcriptionModel?.live_ready);
@@ -328,6 +329,26 @@ function ModelsSection({ visible }: { visible: boolean }) {
         )}
       </SettingsCard>
       <Terms visible={visible} />
+
+      <GroupLabel>{t.settings.models.speakersGroup}</GroupLabel>
+      <SettingsCard>
+        <RadioRow
+          name="diarization-model"
+          checked={cfg?.diarization_model !== NEMOTRON_MODEL_FILE}
+          onSelect={() => patch({ diarization_model: "" })}
+          title={t.settings.models.standard}
+          desc={t.settings.models.speakersStandardDesc}
+        />
+        <RadioRow
+          name="diarization-model"
+          checked={cfg?.diarization_model === NEMOTRON_MODEL_FILE}
+          onSelect={() => patch({ diarization_model: NEMOTRON_MODEL_FILE })}
+          title={t.settings.models.nemotron}
+          desc={`${t.settings.models.nemotronDesc}${nemotron ? formatModelBytes(nemotron.size_bytes) : ""}`}
+          right={<DownloadControl model={nemotron} />}
+          last
+        />
+      </SettingsCard>
 
       <GroupLabel>{t.settings.models.minutesGroup}</GroupLabel>
       <SettingsCard>

@@ -63,6 +63,9 @@ fn catalog_size(file: &str) -> Option<u64> {
     if file == models::DEFAULT_VAD_MODEL {
         return Some(models::VAD_MODEL_BYTES);
     }
+    if file == models::NEMOTRON_DIAR_MODEL {
+        return Some(models::NEMOTRON_DIAR_MODEL_BYTES);
+    }
     models::WHISPER_MODELS
         .iter()
         .find(|m| m.file == file)
@@ -84,7 +87,11 @@ fn catalog() -> Vec<&'static str> {
                 .filter(|m| m.adopted)
                 .map(|m| m.file),
         )
-        .chain([models::TRANSLATION_MODEL_FILE, models::DEFAULT_VAD_MODEL])
+        .chain([
+            models::TRANSLATION_MODEL_FILE,
+            models::DEFAULT_VAD_MODEL,
+            models::NEMOTRON_DIAR_MODEL,
+        ])
         .collect()
 }
 pub(crate) fn cached_snapshot(file: &str, models_dir: &std::path::Path) -> DownloadSnapshot {
@@ -184,6 +191,11 @@ fn models_in_use(
         job_transcription_models: jobs
             .iter()
             .map(|job| job.params.transcription_model.as_str())
+            .collect(),
+        diarization_models: jobs
+            .iter()
+            .map(|job| job.params.diarization_model.as_str())
+            .chain([cfg.diarization_model.as_str()])
             .collect(),
         meeting_active,
         reserved_models: reserved
@@ -401,6 +413,7 @@ mod tests {
             stt_lang: None,
             transcription_model: String::new(),
             lang: "en".into(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
         };
