@@ -116,7 +116,6 @@ export function Dictation() {
         {choosesKeys && (
           <SelectRow
             title={td.shortcut}
-            desc={td.shortcutDesc}
             value={recordsKeys ? OTHER : shortcut}
             onChange={(v) => (v === OTHER ? setRecordsKeys(true) : chooseKeys(v))}
             options={options}

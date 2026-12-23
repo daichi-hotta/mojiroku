@@ -700,7 +700,6 @@ const ja = {
       title: "ほかのアプリに声で入力する",
       desc: "キーを押しながら話して離すと、使っているアプリのカーソル位置に文章が入ります。音声と文章は保存されません。",
       shortcut: "押すキー",
-      shortcutDesc: "話している間、押し続けます。",
       rightCommand: "右 ⌘",
       rightOption: "右 ⌥",
       otherKeys: "ほかのキー…",

@@ -152,6 +152,8 @@ impl Panel {
         window.setIgnoresMouseEvents(true);
         // A panel would go away as soon as another app is in front, which is always the case here.
         window.setHidesOnDeactivate(false);
+        // Nor with the windows of mojiroku, when the user hides them.
+        window.setCanHide(false);
         window.setOpaque(false);
         window.setBackgroundColor(Some(&NSColor::clearColor()));
         window.setHasShadow(true);

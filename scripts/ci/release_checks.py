@@ -76,8 +76,10 @@ CHECKS = [
         "dictation",
         "Turn on dictation in Settings and give the permission as the screen says. On macOS 27.3 or later,"
         " first pick Choose Apps, where the screen must still ask, and then Override System Protections."
-        " Dictate a sentence with a correction into two other apps, one of them a browser. The text appears"
-        " at the cursor and the clipboard is as before. The runner cannot give the permission.",
+        " Dictate a sentence with a correction into two other apps, one of them a browser and one in full"
+        " screen, once with the right ⌘ and once with a combination of keys. The display at the bottom"
+        " follows the voice, the text appears at the cursor and the clipboard is as before. ⌘C with the"
+        " right ⌘ still copies. The runner cannot give the permission.",
         [
             "src-tauri/src/dictation/*",
             "src-tauri/src/commands/settings.rs",
