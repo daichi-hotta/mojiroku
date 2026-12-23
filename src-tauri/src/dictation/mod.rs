@@ -4,6 +4,7 @@
 //! Neither the audio nor the text is saved or logged. No language model reads the text: Whisper
 //! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
 
+mod listener;
 mod paste;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,10 +13,7 @@ use std::time::{Duration, Instant};
 
 use mojiroku_core::dictation::{spoken_text, tidy_text};
 use mojiroku_core::lang::Lang;
-use mojiroku_core::models::{
-    live_transcription_models_ready, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL,
-};
-use mojiroku_core::stt::{SttEngine, WhisperStt};
+use mojiroku_core::models::live_transcription_models_ready;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -24,6 +22,7 @@ use tauri_plugin_notification::NotificationExt;
 use crate::commands::{load_settings, resolve_models_dir, try_acquire_live_job};
 use crate::mic;
 use crate::settings::Settings;
+use listener::Listener;
 
 const WHISPER_RATE: u32 = 16_000;
 /// A longer recording ends by itself and is pasted, also if the release never arrives.
@@ -275,14 +274,13 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     show_in_menu_bar(app, Some("●"));
 
     let recorded = std::thread::scope(|scope| {
-        // Load the model while the user speaks. On its own thread, so that the microphone closes at
-        // the release and not after the load.
-        let whisper = scope.spawn(|| {
-            WhisperStt::load(
-                models_dir.join(DEFAULT_WHISPER_MODEL),
-                Some(models_dir.join(DEFAULT_VAD_MODEL)),
-            )
-        });
+        // On its own thread, so that the microphone closes at the release and not after the work.
+        // Dropping `speaking` ends it, also when the recording is thrown away.
+        let (speaking, spoke) = mpsc::channel::<()>();
+        let audio = microphone.reader();
+        let (models_dir, terms) = (&models_dir, &settings.dictionary);
+        let listener =
+            scope.spawn(move || Listener::load(models_dir, terms, lang)?.listen(&audio, &spoke));
         let released = match stopped.recv_timeout(MAX_SPEECH) {
             Ok(released) => Some(released),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -293,6 +291,7 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
         }
         std::thread::sleep(TAIL);
         let pcm = microphone.finish(WHISPER_RATE);
+        drop(speaking);
         // The text belongs to the app the user was looking at when they finished speaking. If the
         // release never came, they may have left long ago, for example by locking the screen.
         let target = match released {
@@ -300,21 +299,16 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
             None => first_target,
         };
         show_in_menu_bar(app, Some("…"));
-        Some((whisper.join(), pcm, target))
+        Some((listener.join(), pcm, target))
     });
-    let Some((whisper, pcm, target)) = recorded else {
+    let Some((listener, pcm, target)) = recorded else {
         return Ok(());
     };
-    let whisper = whisper
+    // This also takes Whisper out of the memory.
+    let transcript = listener
         .map_err(|_| Problem::Transcription)?
-        .map_err(|_| Problem::Transcription)?
-        .with_required_vad()
-        .with_terms(&settings.dictionary)
-        .for_dictation();
-    let transcript = whisper
-        .transcribe(&pcm, Some(lang.code()))
+        .and_then(|listener| listener.finish(&pcm))
         .map_err(|_| Problem::Transcription)?;
-    drop(whisper);
     let spoken = spoken_text(&transcript, lang);
     if spoken.is_empty() {
         return Ok(());

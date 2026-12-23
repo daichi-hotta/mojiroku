@@ -153,6 +153,14 @@ fn punctuated_text(language: &str) -> &'static str {
     }
 }
 
+/// The encoder positions for a dictation, 50 for a second. Whisper always encodes 30 seconds, also for
+/// one word. A window of 10 seconds takes a third of the time. A shorter one, or one that ends right
+/// after the speech, made Whisper repeat whole sentences.
+fn short_window(samples: usize) -> Option<std::os::raw::c_int> {
+    const LONGEST: usize = 8 * 16_000;
+    (samples <= LONGEST).then_some(512)
+}
+
 /// Whether a transcript is so short for its audio, or repeats so much, that Whisper cannot have
 /// written what was said. With a text before the audio this happens now and then: it wrote one line
 /// about subtitles for 15 seconds of speech, or a sentence twice.
@@ -224,7 +232,8 @@ impl WhisperStt {
         })
     }
 
-    /// Ask Whisper for punctuation, because nobody corrects the text of a dictation (ADR-0065).
+    /// Write punctuation, because nobody corrects the text of a dictation, and be quick with a short
+    /// one, because somebody waits for it (ADR-0065).
     pub fn for_dictation(mut self) -> Self {
         self.dictation = true;
         self
@@ -543,6 +552,9 @@ impl WhisperStt {
         prompt.extend(punctuated);
         let mut params = FullParams::new(decoding.sampling());
         configure_decoder(&mut params, selected_language, &prompt);
+        if let Some(window) = short_window(pcm.len()).filter(|_| dictation) {
+            params.set_audio_ctx(window);
+        }
         params.set_translate(false);
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -845,6 +857,32 @@ fn concat_ranges(pcm: &[f32], ranges: &[(usize, usize)]) -> (Vec<f32>, Vec<TimeS
 
 fn pcm_secs(pcm: &[f32]) -> f32 {
     pcm.len() as f32 / SAMPLE_RATE_F
+}
+
+/// A pause between two sentences, or the breath before the next one.
+const LONG_PAUSE_MS: u64 = 700;
+
+/// Where a recording that still goes on can be cut, as a sample index: in its last long pause, if
+/// that comes after `min` samples. The part before it can be transcribed while the user speaks.
+pub fn last_pause(vad_model: &Path, pcm: &[f32], min: usize) -> Result<Option<usize>> {
+    let speech = vad_sample_ranges(&vad_model.to_string_lossy(), pcm)?;
+    Ok(cut_in_last_pause(&speech, pcm.len(), min))
+}
+
+fn cut_in_last_pause(speech: &[(usize, usize)], total: usize, min: usize) -> Option<usize> {
+    let samples = |ms: u64| ms as usize * 16;
+    let next_starts = speech
+        .iter()
+        .skip(1)
+        .map(|next| next.0 + samples(VAD_PAD_MS));
+    speech
+        .iter()
+        .zip(next_starts.chain([total]))
+        .map(|(range, next)| (range.1.saturating_sub(samples(VAD_PAD_MS)), next))
+        .filter(|(end, next)| next.saturating_sub(*end) >= samples(LONG_PAUSE_MS))
+        .map(|(end, next)| (end + next) / 2)
+        .filter(|cut| *cut >= min)
+        .last()
 }
 
 /// Convert filtered milliseconds back to original time.
@@ -1291,6 +1329,24 @@ mod tests {
         ));
         assert!(!astray("So it feared nothing except", 2.0, "en"));
         assert!(!astray("", 1.0, "en"));
+    }
+
+    #[test]
+    fn a_running_recording_is_cut_in_its_last_long_pause() {
+        let second = 16_000;
+        let pad = VAD_PAD_MS as usize * 16;
+        let spoken = |from: usize, to: usize| (from * second / 10 - pad, to * second / 10 + pad);
+        // Speech from 0.5 to 4 s, 5 to 9 s and 9.5 to 12 s.
+        let speech = [spoken(5, 40), spoken(50, 90), spoken(95, 120)];
+        let cut = |total: usize, min: usize| {
+            cut_in_last_pause(&speech, total * second / 10, min * second / 10)
+        };
+        // The half second at 9 s is too short, and the recording ends with speech.
+        assert_eq!(cut(122, 20), Some(45 * second / 10));
+        assert_eq!(cut(122, 50), None);
+        // The user is silent since 12 s.
+        assert_eq!(cut(130, 50), Some(125 * second / 10));
+        assert_eq!(cut_in_last_pause(&[], 10 * second, 0), None);
     }
 
     #[test]
