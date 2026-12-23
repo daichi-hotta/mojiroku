@@ -705,6 +705,18 @@ const en: Dict = {
     },
   },
 
+  // The digest of a recurring meeting (Issue #421, part of #38).
+  digest: {
+    open: "Digest of this series",
+    note: (n: number) => `Collected from ${n} recordings with the same name, on this Mac only.`,
+    newest: (n: number) => `Shows the newest ${n}.`,
+    sessions: "Meetings",
+    decisions: "Decisions",
+    noDecisions: "The minutes have no decisions.",
+    todos: "Open to-dos",
+    none: "There is no other recording with this name yet.",
+  },
+
   // Shared formatting strings referenced by pure functions in lib/ via dicts[lang].
   format: {
     speakerLabel: (n: string) => `Speaker ${n}`,

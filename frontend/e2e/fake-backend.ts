@@ -118,6 +118,23 @@ function seed() {
     const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: null, due: null }));
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
+  // `?series=1`: two earlier meetings of the weekly sync, with minutes, a decision and one open to-do each (#421).
+  if (urlFlag("series")) {
+    for (const [n, ago] of [[2, 7 * DAY], [1, 14 * DAY]] as const) {
+      const minutes: Summary = {
+        template_id: "minutes",
+        content: `# Decisions\n- Decision of week ${n}.\n\n# To-dos\n- Follow up on week ${n}`,
+        action_items: [{ text: `Follow up on week ${n}`, assignee: null, due: null }],
+      };
+      recordings.push({
+        recording: recording(`rec-sync-${n}`, `Weekly product sync #${n}`, "live", ago, 30),
+        transcript: { language: "en", segments: [{ idx: 0, start_ms: 0, end_ms: 3000, text: `Week ${n} notes.`, speaker_id: null }] },
+        summaries: [minutes],
+        speakers: [],
+        active_job: null,
+      });
+    }
+  }
   // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
   if (urlFlag("sttja")) settings.transcribe_language = "ja";
   const secrets = new Set<string>();
@@ -231,6 +248,16 @@ export function createHandlers(): Record<string, Handler> {
   let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
   let templateSeq = 1;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
+  const openItems = () =>
+    db.recordings.flatMap((d) =>
+      d.summaries.flatMap((s) =>
+        s.action_items.flatMap((x, index) =>
+          x.done
+            ? []
+            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
+        ),
+      ),
+    );
 
   return {
     health: () => "ok",
@@ -383,16 +410,29 @@ export function createHandlers(): Record<string, Handler> {
         .map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" }));
     },
     // Like the core (Issue #342): the open to-dos of every summary, newest recording first.
-    list_open_action_items: () =>
-      db.recordings.flatMap((d) =>
-        d.summaries.flatMap((s) =>
-          s.action_items.flatMap((x, index) =>
-            x.done
-              ? []
-              : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
-          ),
-        ),
-      ),
+    list_open_action_items: () => openItems(),
+    // Like the core (Issue #417): the recordings whose titles differ only by a trailing counter,
+    // or null when there is no other one.
+    series_digest: (a) => {
+      const key = (t: string | null) => t?.toLowerCase().replace(/\s*#\d+$/, "").trim() || null;
+      const own = key(find(a.recordingId)?.recording.title ?? null);
+      const series = db.recordings
+        .filter((d) => own !== null && key(d.recording.title) === own)
+        .sort((x, y) => y.recording.created_at.localeCompare(x.recording.created_at));
+      if (series.length < 2) return null;
+      const ids = series.map((d) => d.recording.id);
+      return {
+        title: series[0].recording.title,
+        total: series.length,
+        sessions: series.map((d) => ({ recording_id: d.recording.id, title: d.recording.title, created_at: d.recording.created_at })),
+        decisions: series.flatMap((d) => {
+          const content = d.summaries.find((s) => s.template_id === "minutes")?.content ?? "";
+          const section = content.split(/^# /m).find((s) => s.startsWith("Decisions")) ?? "";
+          return section.split("\n").filter((l) => l.startsWith("- ")).map((l) => ({ recording_id: d.recording.id, text: l.slice(2) }));
+        }),
+        open_items: openItems().filter((x) => ids.includes(x.recording_id)),
+      };
+    },
     get_recording: (a) => find(a.id),
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);

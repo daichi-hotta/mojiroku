@@ -120,6 +120,7 @@ pub fn run() {
             commands::transcription::restore_previous_summary,
             commands::transcription::set_action_item_done,
             commands::transcription::list_open_action_items,
+            commands::transcription::series_digest,
             commands::transcription::generate_title,
             commands::ask::ask_recording,
             commands::ask::cancel_ask,

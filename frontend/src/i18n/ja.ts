@@ -708,6 +708,18 @@ const ja = {
     },
   },
 
+  // 定例のまとめ（Issue #421、#38 の一部）。
+  digest: {
+    open: "この定例のまとめ",
+    note: (n: number) => `同じ名前の録音 ${n} 件から集めました。この Mac の中だけで集計します。`,
+    newest: (n: number) => `新しい ${n} 件から集めています。`,
+    sessions: "これまでの会議",
+    decisions: "決まったこと",
+    noDecisions: "議事録に決まったことはありません。",
+    todos: "終わっていないやること",
+    none: "同じ名前の録音はまだありません。",
+  },
+
   // 非 React 純関数（lib/types・share・print・templates）が dicts[lang] 経由で参照する
   // 汎用整形文言。UI コンポーネントは従来どおり useI18n() の t を使う。
   format: {
