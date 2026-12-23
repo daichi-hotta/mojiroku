@@ -61,7 +61,7 @@ Claude Design で全画面のリデザイン（**ダークテーマ / indigo ブ
 | 11 ミーティングに質問 | ローカル RAG・引用つきチャット | Otter Chat / AskFred | ⚠️ **要 ADR + スパイク**（埋め込み + 検索 + LLM sidecar）。Phase 9 候補 |
 | 12 連携 | Google カレンダー / Notion / Slack / Obsidian 書き出し | Fireflies / tl;dv | Phase 6 候補（外向き・操作時送信） |
 | 13 メニューバー常駐 | 常駐 + グローバルショートカット録音（⌥⌘R） | 即録音体験 | Phase 11 候補（Tauri tray / global-shortcut。TCC・未署名注記） |
-| 14 多言語 / 翻訳字幕 | 言語自動検出・日本語訳・.srt | 多国籍チーム | Phase 10 候補 |
+| 14 多言語 / 翻訳字幕 | 言語自動検出・日本語訳・.srt | 多国籍チーム | 🚧 着手（[ADR-0062](../decisions/ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)、#40） |
 | 15 トピック自動チャプター | 議事録の「話の流れ」を目次に使う | 長尺会議の閲覧性 | 🚧 着手（[ADR-0063](../decisions/ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md)、#39） |
 | 16 横断ダイジェスト | 定例横断の決定事項/未完了アクション集計 | **独自価値**（ローカル RAG の応用） | Phase 9 候補（RAG 基盤を共有） |
 | 17 オフライン完全動作 / 比較 | 機内モード訴求・対クラウド比較 | 訴求（マーケ） | ランディング / オンボーディングに反映 |
