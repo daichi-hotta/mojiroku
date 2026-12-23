@@ -870,7 +870,9 @@ const LONG_PAUSE_MS: u64 = 700;
 /// Where a recording that still goes on can be cut, as a sample index: in its last long pause, if
 /// that comes after `min` samples. The part before it can be transcribed while the user speaks.
 pub fn last_pause(vad_model: &Path, pcm: &[f32], min: usize) -> Result<Option<usize>> {
-    let speech = vad_sample_ranges(&vad_model.to_string_lossy(), pcm)?;
+    let speech = crate::ffi_guard::guard("音声検出 (silero)", || {
+        vad_sample_ranges(&vad_model.to_string_lossy(), pcm)
+    })??;
     Ok(cut_in_last_pause(&speech, pcm.len(), min))
 }
 
