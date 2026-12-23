@@ -69,13 +69,78 @@ fn select_meeting_language(probabilities: &[f32]) -> Result<&'static str> {
     Ok(if japanese > english { "ja" } else { "en" })
 }
 
-fn configure_decoder<'a, 'b>(params: &mut FullParams<'a, 'b>, language: &'a str) {
+/// Largest term prompt: `whisper_n_text_ctx / 2 - 1`, so the prompt is never cut (ADR-0059).
+const MAX_TERM_TOKENS: usize = 223;
+
+/// Turn control characters, such as a pasted tab or line break, into one space, and drop the
+/// terms that are empty after that. Other spaces stay as typed, full-width ones included.
+fn clean_terms(terms: &[String]) -> Vec<String> {
+    terms
+        .iter()
+        .map(|term| {
+            term.split(|c: char| c.is_control())
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|term| !term.is_empty())
+        .collect()
+}
+
+/// Take whole terms from the top of the list, leaving out each one that would take the text
+/// over [`MAX_TERM_TOKENS`]. Returns how many terms are in the text, and its tokens.
+///
+/// Each term is tokenized alone, with its separator: whisper.cpp's tokenizer gets much slower
+/// with the length of a Japanese text, and live captions run this every few seconds.
+fn select_term_tokens<T>(
+    terms: &[String],
+    language: &str,
+    mut tokenize: impl FnMut(&str) -> Result<Vec<T>>,
+) -> Result<(usize, Vec<T>)> {
+    let separator = if language == "ja" { "、" } else { ", " };
+    let mut tokens = Vec::new();
+    let mut used = 0;
+    for term in terms {
+        if tokens.len() == MAX_TERM_TOKENS {
+            break;
+        }
+        // Not a term but a pasted text. Tokenizing it could take seconds.
+        if term.chars().count() > MAX_TERM_TOKENS {
+            continue;
+        }
+        let term_tokens = if used == 0 {
+            tokenize(term)?
+        } else {
+            tokenize(&format!("{separator}{term}"))?
+        };
+        if tokens.len() + term_tokens.len() > MAX_TERM_TOKENS {
+            continue;
+        }
+        tokens.extend(term_tokens);
+        used += 1;
+    }
+    Ok((used, tokens))
+}
+
+fn configure_decoder<'a, 'b>(
+    params: &mut FullParams<'a, 'b>,
+    language: &'a str,
+    term_tokens: &'b [std::os::raw::c_int],
+) {
     params.set_language(Some(language));
     // no_context clears history only when full() starts. The bundled whisper.cpp still
     // feeds decoded text into subsequent audio windows, allowing a mistaken phrase to
     // reinforce itself for the rest of a recording. Disable that rolling prompt too.
     // This keeps every window conditioned on its audio (ADR-0032).
-    params.set_n_max_text_ctx(0);
+    if term_tokens.is_empty() {
+        params.set_n_max_text_ctx(0);
+        return;
+    }
+    // carry_initial_prompt (vendored default) puts the terms before every window. Decoded
+    // text gets n_max_text_ctx - terms - 1 tokens, which is zero here (ADR-0059).
+    params.set_tokens(term_tokens);
+    params.set_n_max_text_ctx(term_tokens.len() as i32 + 1);
 }
 
 /// 文字起こしエンジンの抽象。
@@ -90,6 +155,8 @@ pub struct WhisperStt {
     /// VAD モデル（Silero, ggml）。Some なら無音区間をスキップしハルシネーションを抑制。
     vad_model_path: Option<PathBuf>,
     require_vad: bool,
+    /// Names and jargon given to Whisper before every audio window (ADR-0059).
+    terms: Vec<String>,
 }
 
 impl WhisperStt {
@@ -119,6 +186,7 @@ impl WhisperStt {
             ctx,
             vad_model_path,
             require_vad: false,
+            terms: Vec::new(),
         })
     }
 
@@ -126,6 +194,12 @@ impl WhisperStt {
     /// Live workers use this when admitting quiet tails that must not reach raw Whisper.
     pub fn with_required_vad(mut self) -> Self {
         self.require_vad = true;
+        self
+    }
+
+    /// Give Whisper these terms before every audio window, as many as fit (ADR-0059).
+    pub fn with_terms(mut self, terms: &[String]) -> Self {
+        self.terms = clean_terms(terms);
         self
     }
 }
@@ -358,8 +432,24 @@ impl WhisperStt {
                 .map_err(|e| CoreError::Model(format!("language detection: {e:?}")))?;
             Ok(probabilities)
         })?;
+        let (used_terms, term_tokens) =
+            select_term_tokens(&self.terms, selected_language, |text| {
+                // whisper.cpp returns a negative count when max_tokens is too small, and
+                // whisper-rs 0.16 does not check it. A token is never shorter than one byte.
+                self.ctx
+                    .tokenize(text, text.len() + 1)
+                    .map_err(|e| CoreError::Model(format!("tokenize terms: {e:?}")))
+            })?;
+        if diag && !self.terms.is_empty() {
+            // Counts only: the terms can be names of people.
+            eprintln!(
+                "stt terms: using {used_terms} of {} terms, {} tokens",
+                self.terms.len(),
+                term_tokens.len()
+            );
+        }
         let mut params = FullParams::new(decoding.sampling());
-        configure_decoder(&mut params, selected_language);
+        configure_decoder(&mut params, selected_language, &term_tokens);
         params.set_translate(false);
         params.set_print_special(false);
         params.set_print_progress(false);
@@ -877,11 +967,78 @@ mod tests {
         for language in ["ja", "en"] {
             for decoding in [DecodingStrategy::Greedy, DecodingStrategy::BeamSearch5] {
                 let mut params = FullParams::new(decoding.sampling());
-                configure_decoder(&mut params, language);
+                configure_decoder(&mut params, language, &[]);
                 let debug = format!("{params:?}");
                 assert!(debug.contains("n_max_text_ctx: 0,"), "{debug}");
             }
         }
+    }
+
+    #[test]
+    fn decoder_carries_terms_without_decoded_text() {
+        let tokens = [10, 20, 30];
+        for language in ["ja", "en"] {
+            for decoding in [DecodingStrategy::Greedy, DecodingStrategy::BeamSearch5] {
+                let mut params = FullParams::new(decoding.sampling());
+                configure_decoder(&mut params, language, &tokens);
+                let debug = format!("{params:?}");
+                assert!(debug.contains("carry_initial_prompt: true,"), "{debug}");
+                assert!(debug.contains("prompt_n_tokens: 3,"), "{debug}");
+                // Budget left for decoded text: 4 - 3 terms - 1 marker = 0.
+                assert!(debug.contains("n_max_text_ctx: 4,"), "{debug}");
+            }
+        }
+    }
+
+    #[test]
+    fn terms_are_joined_whole_until_the_token_budget() {
+        let chars = |text: &str| Ok(text.chars().collect::<Vec<_>>());
+        let terms = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let pick = |list: &[String], language| {
+            let (used, tokens) = select_term_tokens(list, language, chars).unwrap();
+            (used, tokens.into_iter().collect::<String>())
+        };
+
+        let joined = |used, text: &str| (used, text.to_string());
+        assert_eq!(
+            pick(&terms(&["文字録", "ずんだ"]), "ja"),
+            joined(2, "文字録、ずんだ")
+        );
+        assert_eq!(
+            pick(&terms(&["Mojiroku", "Tauri"]), "en"),
+            joined(2, "Mojiroku, Tauri")
+        );
+        // A pasted tab or line break stays a word boundary. Blank entries are not terms, so
+        // the log line does not count them.
+        assert_eq!(
+            clean_terms(&terms(&["Taro\tYamada\n", " \0", " New \r\n York", ""])),
+            ["Taro Yamada", "New York"]
+        );
+        assert_eq!(clean_terms(&terms(&["　山田　太郎 "])), ["山田　太郎"]);
+
+        // 100 + 2 + 100 = 202 tokens fit. The third term would make 234, so it is left out
+        // whole, and "w" is still used.
+        let long = terms(&[&"x".repeat(100), &"y".repeat(100), &"z".repeat(30), "w"]);
+        assert_eq!(
+            pick(&long, "en"),
+            (3, format!("{}, {}, w", "x".repeat(100), "y".repeat(100)))
+        );
+        assert_eq!(pick(&terms(&[&"x".repeat(223)]), "en").1.len(), 223);
+        assert_eq!(
+            pick(&terms(&[&"x".repeat(224), "ok"]), "en"),
+            joined(1, "ok")
+        );
+        assert_eq!(pick(&[], "ja"), joined(0, ""));
+
+        // The slow tokenizer sees neither a pasted text nor a term after the budget is full.
+        let mut calls = 0;
+        let list = terms(&[&"x".repeat(224), &"y".repeat(223), "z"]);
+        let result = select_term_tokens(&list, "en", |text| {
+            calls += 1;
+            chars(text)
+        });
+        assert_eq!(result.unwrap().0, 1);
+        assert_eq!(calls, 1);
     }
 
     #[test]
@@ -950,7 +1107,7 @@ mod tests {
                         resolve_language(automatic, || Ok(probabilities.clone())).unwrap();
                     assert_eq!(language, expected);
                     let mut params = FullParams::new(DecodingStrategy::Greedy.sampling());
-                    configure_decoder(&mut params, language);
+                    configure_decoder(&mut params, language, &[]);
                     assert!(!format!("{params:?}").contains("language: 0x0"));
                 }
             }

@@ -1,4 +1,4 @@
-//! 実バイナリを起動して stdio / streamable HTTP の両経路を通すスモークテスト。
+//! 実バイナリを起動して stdio / streamable HTTP / 中継の各経路を通すスモークテスト。
 //!
 //! rmcp を上げたときに、MCP クライアント（Claude Desktop / Claude Code / claude.ai）から
 //! 見た振る舞い（initialize → tools/list → tools/call、HTTP の Bearer 検証と Host 検証）が
@@ -13,6 +13,12 @@ use std::time::Duration;
 use mojiroku_core::store::SqliteStore;
 use mojiroku_core::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 use serde_json::{json, Value};
+use tokio_tungstenite::tungstenite::{
+    self,
+    handshake::server::{ErrorResponse, Request, Response},
+    protocol::{frame::coding::CloseCode, CloseFrame},
+    Message, WebSocket,
+};
 
 const BIN: &str = env!("CARGO_BIN_EXE_mojiroku-mcp");
 /// `--http` の起動条件（32 文字以上）を満たす固定トークン。
@@ -55,6 +61,9 @@ fn fixture_db(dir: &Path) -> PathBuf {
         segments: vec![
             segment(0, "来期の予算を確認します", "S1"),
             segment(1, "MVP の範囲は据え置きです", "S2"),
+            segment(2, "承知しました", "S2"),
+            // speakers に行の無い id。既定ラベルのまま出る。
+            segment(3, "次回は来週です", "S9"),
         ],
     };
     let speakers = [
@@ -65,7 +74,7 @@ fn fixture_db(dir: &Path) -> PathBuf {
         },
         Speaker {
             id: "S2".into(),
-            label: "S2".into(),
+            label: "鈴木さん（仮）".into(),
             display_name: None,
         },
     ];
@@ -78,15 +87,21 @@ fn fixture_db(dir: &Path) -> PathBuf {
             &Summary {
                 template_id: "standard".into(),
                 content: "予算は据え置き。".into(),
-                action_items: vec![ActionItem {
-                    text: "見積もりを更新".into(),
-                    assignee: Some("田中".into()),
-                    due: None,
-                }],
+                action_items: ["見積もりを更新", "会議室を予約", "議事録を送る"]
+                    .map(|text| ActionItem {
+                        text: text.into(),
+                        assignee: Some("田中".into()),
+                        due: None,
+                        done: false,
+                    })
+                    .to_vec(),
                 stale: false,
             },
         )
         .expect("save summary");
+    store
+        .set_action_item_done(REC_ID, "standard", 1, "会議室を予約", true)
+        .expect("tick a to-do");
     path
 }
 
@@ -125,7 +140,7 @@ fn tool_json(resp: &Value) -> Value {
     serde_json::from_str(text).expect("tool output is JSON")
 }
 
-/// initialize 済みのセッションで、3 ツールの一覧と呼び出し結果を確かめる。
+/// initialize 済みのセッションで、4 ツールの一覧と呼び出し結果を確かめる。
 fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     let list = call("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools array");
@@ -133,7 +148,12 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     names.sort_unstable();
     assert_eq!(
         names,
-        ["get_meeting", "list_recent_meetings", "search_meetings"]
+        [
+            "get_meeting",
+            "list_open_todos",
+            "list_recent_meetings",
+            "search_meetings"
+        ]
     );
     let search = tools
         .iter()
@@ -163,15 +183,26 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
         }),
     ));
     assert_eq!(meeting["speakers"][0]["name"], "田中", "{meeting}");
-    assert_eq!(
-        meeting["summaries"][0]["action_items"][0]["text"],
-        "見積もりを更新"
-    );
+    let items = &meeting["summaries"][0]["action_items"];
+    assert_eq!(items[0]["text"], "見積もりを更新");
+    assert_eq!(items[0]["done"], false);
+    assert_eq!(items[1]["done"], true, "{meeting}");
     let transcript = meeting["transcript"].as_str().expect("transcript");
     assert!(
         transcript.contains("MVP の範囲は据え置きです"),
         "{transcript}"
     );
+
+    // 済みの「会議室を予約」は出ない。limit で切っても total は全部の件数。
+    let open = tool_json(&call(
+        "tools/call",
+        json!({ "name": "list_open_todos", "arguments": { "limit": 1 } }),
+    ));
+    assert_eq!(open["total"], 2, "{open}");
+    assert_eq!(open["todos"].as_array().unwrap().len(), 1);
+    assert_eq!(open["todos"][0]["text"], "見積もりを更新");
+    assert_eq!(open["todos"][0]["recording_id"], REC_ID);
+    assert_eq!(open["todos"][0]["title"], "予算会議");
 
     // 存在しない id は JSON-RPC エラーとして返る（ツール結果の isError ではない）。
     let missing = call(
@@ -182,14 +213,12 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     assert!(message.contains("not found"), "{missing}");
 }
 
-#[test]
-fn stdio_serves_tools() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = fixture_db(dir.path());
+/// stdio で起動して initialize まで済ませ、子プロセスと 1 リクエストずつ送る関数を返す。
+fn stdio_session(db: &Path) -> (ChildGuard, impl FnMut(&str, Value) -> Value) {
     let mut child = ChildGuard(
         Command::new(BIN)
             .arg("--db")
-            .arg(&db)
+            .arg(db)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -200,7 +229,7 @@ fn stdio_serves_tools() {
     let stdout = line_reader(child.0.stdout.take().unwrap());
 
     let mut next_id = 0;
-    let mut call = |method: &str, params: Value| -> Value {
+    let mut call = move |method: &str, params: Value| -> Value {
         if method.starts_with("notifications/") {
             writeln!(stdin, "{}", json!({ "jsonrpc": "2.0", "method": method })).unwrap();
             stdin.flush().unwrap();
@@ -232,7 +261,60 @@ fn stdio_serves_tools() {
         .as_str()
         .is_some_and(|s| s.contains("search_meetings")));
     call("notifications/initialized", Value::Null);
+    (child, call)
+}
+
+#[test]
+fn stdio_serves_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let (_child, mut call) = stdio_session(&db);
     exercise_tools(&mut call);
+}
+
+fn meeting_transcript(call: &mut impl FnMut(&str, Value) -> Value) -> String {
+    let meeting = tool_json(&call(
+        "tools/call",
+        json!({
+            "name": "get_meeting",
+            "arguments": { "recording_id": REC_ID, "include_transcript": true },
+        }),
+    ));
+    meeting["transcript"]
+        .as_str()
+        .expect("transcript")
+        .to_string()
+}
+
+/// 1 行の話者を訂正すると、MCP クライアントが読む文字起こしのその行だけが新しい話者の名前になる。
+/// 名前は表示名、無ければ保存ラベル。speakers に無い id は既定ラベル（Issue #291）。
+#[test]
+fn get_meeting_transcript_shows_corrected_speaker_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let (_child, mut call) = stdio_session(&db);
+
+    assert_eq!(
+        meeting_transcript(&mut call),
+        "田中: 来期の予算を確認します\n\
+         鈴木さん（仮）: MVP の範囲は据え置きです\n\
+         鈴木さん（仮）: 承知しました\n\
+         話者9: 次回は来週です\n"
+    );
+
+    let store = SqliteStore::open(&db).expect("open db");
+    let change = store
+        .set_segment_speaker(REC_ID, 1, Some("S1"))
+        .expect("move line");
+    assert!(change.changed);
+
+    assert_eq!(
+        meeting_transcript(&mut call),
+        "田中: 来期の予算を確認します\n\
+         田中: MVP の範囲は据え置きです\n\
+         鈴木さん（仮）: 承知しました\n\
+         話者9: 次回は来週です\n"
+    );
 }
 
 /// SSE 応答（`data: {...}` 行）か素の JSON 応答から、指定 id の JSON-RPC 応答を取り出す。
@@ -474,4 +556,208 @@ fn http_exits_when_its_executable_is_replaced() {
         std::thread::sleep(Duration::from_millis(200));
     };
     assert_eq!(status.code(), Some(75), "{status:?}");
+}
+
+/// 中継（workers/mcp-gateway）の代わり。Mac からの接続を 1 本受け、接続時のヘッダも返す。
+fn accept_mac(
+    listener: &std::net::TcpListener,
+) -> (WebSocket<std::net::TcpStream>, Vec<(String, String)>) {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(_) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => panic!("the Mac did not connect: {e}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let mut headers = Vec::new();
+    #[allow(clippy::result_large_err)] // the signature is tungstenite's
+    let check = |req: &Request, res: Response| -> Result<Response, ErrorResponse> {
+        assert_eq!(req.uri().path(), "/relay/connect");
+        for (name, value) in req.headers() {
+            headers.push((name.to_string(), value.to_str().unwrap().to_owned()));
+        }
+        Ok(res)
+    };
+    let socket = tungstenite::accept_hdr(stream, check).expect("WebSocket handshake");
+    (socket, headers)
+}
+
+fn relay_request(id: &str, headers: Value, body: &Value) -> Message {
+    let mut all = json!({
+        "accept": "application/json, text/event-stream",
+        "content-type": "application/json",
+    });
+    all.as_object_mut()
+        .unwrap()
+        .extend(headers.as_object().unwrap().clone());
+    Message::text(
+        json!({
+            "type": "request", "id": id, "method": "POST", "path": "/mcp",
+            "headers": all, "body": body.to_string(),
+        })
+        .to_string(),
+    )
+}
+
+/// 次の応答を読む（ping は読み飛ばす）。
+fn relay_response(socket: &mut WebSocket<std::net::TcpStream>) -> Value {
+    loop {
+        if let Message::Text(text) = socket.read().expect("answer from the Mac") {
+            if text.as_str() != "ping" {
+                return serde_json::from_str(&text).expect("the answer is JSON");
+            }
+        }
+    }
+}
+
+/// 中継モードは待ち受けをせずに自分からつなぎ、1 要求に 1 つの JSON で答え、切られたらつなぎ直す。
+#[test]
+fn relay_dials_out_serves_tools_and_reconnects() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/relay/connect", listener.local_addr().unwrap());
+    let mut child = ChildGuard(
+        Command::new(BIN)
+            .arg("--db")
+            .arg(&db)
+            .args(["--relay", &url, "--device", "test-mac"])
+            .env("MOJIROKU_RELAY_SECRET", TOKEN)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn mojiroku-mcp --relay"),
+    );
+    let mut stderr = child.0.stderr.take().unwrap();
+    let log = std::thread::spawn(move || {
+        let mut log = String::new();
+        let _ = stderr.read_to_string(&mut log);
+        log
+    });
+
+    let (mut socket, headers) = accept_mac(&listener);
+    let has = |name: &str, value: &str| headers.iter().any(|(n, v)| n == name && v == value);
+    assert!(has("authorization", &format!("Bearer {TOKEN}")));
+    assert!(has("mojiroku-device", "test-mac"));
+    assert!(has("mojiroku-relay-version", "1"));
+
+    // 要求でないものを受けても切れない。
+    socket.send(Message::text("pong")).unwrap();
+    socket.send(Message::text("not json")).unwrap();
+
+    let init = request(1, "initialize", initialize_params());
+    socket.send(relay_request("r1", json!({}), &init)).unwrap();
+    let response = relay_response(&mut socket);
+    assert_eq!(response["type"], "response");
+    assert_eq!(response["id"], "r1");
+    assert_eq!(response["status"], 200, "{response}");
+    assert_eq!(response["headers"]["content-type"], "application/json");
+    // セッションは作らない（中継の先で Mac が再起動しても、続きの呼び出しがそのまま通る）。
+    assert!(
+        response["headers"]["mcp-session-id"].is_null(),
+        "{response}"
+    );
+    let body: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["result"]["protocolVersion"], PROTOCOL, "{body}");
+
+    // サーバー側から切る。Mac はつなぎ直し、initialize なしで続きに答える。
+    socket
+        .close(Some(CloseFrame {
+            code: CloseCode::Restart,
+            reason: "".into(),
+        }))
+        .unwrap();
+    while socket.read().is_ok() {}
+    let (mut socket, _) = accept_mac(&listener);
+    let mut next_id = 1;
+    exercise_tools(&mut |method, params| {
+        next_id += 1;
+        let req = request(next_id, method, params);
+        let headers = json!({ "mcp-protocol-version": PROTOCOL });
+        socket
+            .send(relay_request(&next_id.to_string(), headers, &req))
+            .unwrap();
+        let response = relay_response(&mut socket);
+        assert_eq!(response["id"], next_id.to_string());
+        assert_eq!(response["status"], 200, "{response}");
+        serde_json::from_str(response["body"].as_str().unwrap()).unwrap()
+    });
+
+    // Claude が会議名や人名を ID として渡しても、ログには残らない。
+    let unknown = request(
+        99,
+        "tools/call",
+        json!({ "name": "get_meeting", "arguments": { "recording_id": "田中さんとの面談" } }),
+    );
+    socket
+        .send(relay_request("99", json!({}), &unknown))
+        .unwrap();
+    let response = relay_response(&mut socket);
+    assert!(
+        response["body"].as_str().unwrap().contains("not found"),
+        "{response}"
+    );
+
+    // 会議の中身も秘密もログに出さない。
+    drop(child);
+    // DB のパスは除く。一時フォルダの名前は乱数なので、たまたま「MVP」を含むことがある。
+    let log = log.join().unwrap().replace(db.to_str().unwrap(), "");
+    assert!(log.contains("connected to the relay"), "{log}");
+    for private in ["予算", "MVP", "田中", TOKEN] {
+        assert!(!log.contains(private), "{private} is in the log: {log}");
+    }
+}
+
+/// 設定の間違いは、つなぎに行く前に起動失敗として見せる。
+#[test]
+fn relay_refuses_a_bad_configuration() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fixture_db(dir.path());
+    let url = "wss://relay.example.com/relay/connect";
+    let cases: [(&[&str], &str, &str); 8] = [
+        (&["--relay", url, "--device", "a"], "short", ">= 32 chars"),
+        (
+            &["--relay", url, "--device", "a"],
+            &format!("{TOKEN}\n"),
+            "line break",
+        ),
+        (&["--relay", url, "--device", ""], TOKEN, "printable ASCII"),
+        (
+            &["--relay", url, "--device", "机のMac"],
+            TOKEN,
+            "printable ASCII",
+        ),
+        (&["--relay", url], TOKEN, "used together"),
+        (&["--device", "a"], TOKEN, "used together"),
+        (
+            &["--relay", "ws://relay.example.com/", "--device", "a"],
+            TOKEN,
+            "wss://",
+        ),
+        (
+            &["--relay", url, "--device", "a", "--http", "0"],
+            TOKEN,
+            "cannot be used together",
+        ),
+    ];
+    for (args, secret, message) in cases {
+        let out = Command::new(BIN)
+            .arg("--db")
+            .arg(&db)
+            .args(args)
+            .env("MOJIROKU_RELAY_SECRET", secret)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+    }
 }

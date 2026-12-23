@@ -12,8 +12,8 @@ import {
   type Speaker,
 } from "@/lib/types";
 import { MOCK_PREVIEW } from "@/lib/mockData";
-import { CheckIcon, FileAudioIcon, MicIcon, VideoIcon } from "./icons";
-import { Spinner } from "./ui";
+import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, SpeakerIcon, VideoIcon } from "./icons";
+import { Button, IconButton, Spinner } from "./ui";
 
 // ── 入力音量メーター（#113） ─────────────────────────────────────────────
 /**
@@ -65,7 +65,7 @@ export function LevelMeter({
 export function SourceIcon({ type, size = 14 }: { type: SourceType; size?: number }) {
   const { t } = useI18n();
   const label = t.format.sourceKind[type];
-  const Icon = type === "live" ? VideoIcon : type === "mic" ? MicIcon : FileAudioIcon;
+  const Icon = type === "live" ? VideoIcon : type === "system" ? SpeakerIcon : type === "mic" ? MicIcon : FileAudioIcon;
   return (
     <span role="img" aria-label={label} title={label} className="inline-flex shrink-0 text-muted">
       <Icon size={size} />
@@ -166,6 +166,7 @@ export function TranscriptList({
   onSeek,
   query = "",
   currentMatchIdx = null,
+  edit,
   className,
 }: {
   segments: Segment[];
@@ -189,6 +190,21 @@ export function TranscriptList({
   query?: string;
   /** 検索で今選んでいる発言（Segment.idx）。 */
   currentMatchIdx?: number | null;
+  /**
+   * 本文を直せるようにする（Issue #308）。idx は開いている行（1 行だけ）、onEdit(null) で閉じる。
+   * 打った文字（draft）と保存中かどうかは呼び出し側が持つ。タブを移って入力欄が消えても残すため（Issue #320）。
+   * 行が開いている間は、ほかの行の編集ボタンを止める（lockedTitle はその理由）。
+   * 渡さないときの見た目・動きは従来どおり。
+   */
+  edit?: {
+    idx: number | null;
+    draft: string;
+    saving: boolean;
+    lockedTitle: string;
+    onEdit: (seg: Segment | null) => void;
+    onDraft: (text: string) => void;
+    onSave: (seg: Segment, text: string) => Promise<void>;
+  };
   className?: string;
 }) {
   return (
@@ -205,9 +221,70 @@ export function TranscriptList({
           active={activeIdx === seg.idx}
           query={query}
           currentMatch={currentMatchIdx === seg.idx}
+          // 開いている行にだけ渡す。ほかの行は打つたびに描き直さない。
+          editor={edit?.idx === seg.idx ? edit : undefined}
+          editLockedTitle={edit && edit.idx !== null ? edit.lockedTitle : undefined}
+          onEdit={edit?.onEdit}
         />
       ))}
     </ol>
+  );
+}
+
+/**
+ * 入力欄のキー：Enter で保存、Esc で取り消し（Issue #308）。日本語 IME の変換を確定する Enter・候補を戻す Esc は除く。
+ * WebKit は変換を終えたあとに keyCode 229 の Enter を送るので、isComposing だけでは足りない。
+ */
+export const editorKey = (e: { key: string; isComposing: boolean; keyCode: number }) =>
+  e.isComposing || e.keyCode === 229 ? null : e.key === "Enter" ? "save" : e.key === "Escape" ? "cancel" : null;
+
+function LineEditor({
+  seg,
+  draft,
+  saving,
+  onDraft,
+  onSave,
+  onCancel,
+}: {
+  seg: Segment;
+  draft: string;
+  saving: boolean;
+  onDraft: (text: string) => void;
+  onSave: (seg: Segment, text: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const canSave = !!draft.trim() && !saving;
+  const save = () => {
+    if (canSave) void onSave(seg, draft);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <textarea
+        autoFocus
+        value={draft}
+        onChange={(e) => onDraft(e.target.value)}
+        onKeyDown={(e) => {
+          const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+          if (key) e.preventDefault();
+          // 保存中に取り消すと、閉じたあとで保存が終わって取り消した文字が残る（Issue #320）。
+          if (key === "cancel") {
+            if (!saving) onCancel();
+          } else if (key === "save") void save();
+        }}
+        aria-label={t.composite.editLine}
+        rows={2}
+        className="w-full resize-y rounded-ctl border border-border-2 bg-surface-2 px-2 py-1 text-[15px] text-ink"
+      />
+      <div className="flex gap-2">
+        <Button size="sm" variant="primary" disabled={!canSave} onClick={() => void save()}>
+          {t.common.save}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
+          {t.common.cancel}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -222,6 +299,9 @@ const TranscriptRow = memo(function TranscriptRow({
   active,
   query,
   currentMatch,
+  editor,
+  editLockedTitle,
+  onEdit,
 }: {
   seg: Segment;
   speakers?: Speaker[];
@@ -232,6 +312,14 @@ const TranscriptRow = memo(function TranscriptRow({
   active: boolean;
   query: string;
   currentMatch: boolean;
+  editor?: {
+    draft: string;
+    saving: boolean;
+    onDraft: (text: string) => void;
+    onSave: (seg: Segment, text: string) => Promise<void>;
+  };
+  editLockedTitle?: string;
+  onEdit?: (seg: Segment | null) => void;
 }) {
   const { t, lang } = useI18n();
   return (
@@ -239,7 +327,7 @@ const TranscriptRow = memo(function TranscriptRow({
       data-seg-idx={seg.idx}
       aria-current={active ? "true" : undefined}
       className={cx(
-        "flex gap-3 rounded-ctl px-1 py-2.5 text-[15px] leading-relaxed transition-colors",
+        "group flex gap-3 rounded-ctl px-1 py-2.5 text-[15px] leading-relaxed transition-colors",
         active && "bg-brand/10",
         currentMatch && "outline outline-2 outline-amber/60",
       )}
@@ -277,8 +365,19 @@ const TranscriptRow = memo(function TranscriptRow({
           />
         </span>
       )}
-      <div className="min-w-0">
-        <p className="text-speech break-words">{markMatches(seg.text, query)}</p>
+      <div className={cx("min-w-0", onEdit && "flex-1")}>
+        {editor && onEdit ? (
+          <LineEditor
+            seg={seg}
+            draft={editor.draft}
+            saving={editor.saving}
+            onDraft={editor.onDraft}
+            onSave={editor.onSave}
+            onCancel={() => onEdit(null)}
+          />
+        ) : (
+          <p className="text-speech break-words">{markMatches(seg.text, query)}</p>
+        )}
         {ja && (
           <p className="mt-1 flex gap-1.5 text-[13px] text-sub">
             <span className="mt-px shrink-0 rounded bg-cyan/13 px-1 text-[11px] font-medium text-cyan">
@@ -288,6 +387,18 @@ const TranscriptRow = memo(function TranscriptRow({
           </p>
         )}
       </div>
+      {onEdit && !editor && (
+        <IconButton
+          label={t.composite.editLine}
+          // 別の行が開いている間（保存中も）は押せない。押すと打った文字が消える（Issue #320）。
+          disabled={editLockedTitle !== undefined}
+          title={editLockedTitle}
+          onClick={() => onEdit(seg)}
+          className="h-6 w-6 shrink-0 self-start opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+        >
+          <PencilIcon size={13} />
+        </IconButton>
+      )}
     </li>
   );
 });

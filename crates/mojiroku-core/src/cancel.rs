@@ -89,6 +89,15 @@ impl Registry {
             None => false,
         }
     }
+
+    /// Whether a [`Ticket`] for `key` is open, i.e. work runs under it (Issue #294: a transcript
+    /// line is not edited while its minutes are being made).
+    pub fn is_running(&self, key: &str) -> bool {
+        self.flags
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(key)
+    }
 }
 
 /// One piece of running work in a [`Registry`]. Dropping it removes the key (unless newer work
@@ -150,6 +159,17 @@ mod tests {
             !registry.cancel("r1"),
             "the finished work left the registry"
         );
+    }
+
+    #[test]
+    fn is_running_follows_open_tickets_per_key() {
+        let registry = Registry::default();
+        assert!(!registry.is_running("r1"), "nothing runs yet");
+        let ticket = registry.begin("r1");
+        assert!(registry.is_running("r1"), "open ticket");
+        assert!(!registry.is_running("r2"), "another recording");
+        drop(ticket);
+        assert!(!registry.is_running("r1"), "dropped ticket");
     }
 
     #[test]

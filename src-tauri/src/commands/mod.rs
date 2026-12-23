@@ -12,6 +12,7 @@ pub mod mcp;
 pub mod recording;
 pub mod settings;
 pub mod speaker;
+pub mod templates;
 pub mod transcription;
 
 use crate::secrets;
@@ -500,6 +501,7 @@ mod tests {
             stt_lang: None,
             transcription_model: String::new(),
             auto_name: false,
+            terms: Vec::new(),
             lang: "ja".into(),
         };
         let job = save_recording_and_maybe_enqueue(

@@ -18,15 +18,18 @@ import {
   getRecording,
   getSettings,
   listJobs,
+  listSummaryTemplates,
   listLiveCaptions,
   listLiveTranslations,
   recordingAudioExports,
   recordingAudioSrc,
   renameRecording,
+  setActionItemDone,
   transcribeRecording,
   useJobUpdate,
   setSegmentSpeaker,
   setSegmentNewSpeaker,
+  updateSegmentText,
   summarize,
   useSummarizeProgress,
 } from "@/lib/tauri";
@@ -35,10 +38,14 @@ import { dicts, translateError, useI18n } from "@/i18n";
 import {
   formatClockTime,
   formatDateWeekday,
+  isMeetingSource,
   formatDurationHuman,
   recordingTitle,
   segmentAt,
+  normalizeSegmentText,
   formatDuration,
+  type ActionItem,
+  type CustomTemplate,
   type Job,
   type Progress,
   type Settings,
@@ -56,6 +63,7 @@ import {
   ConfirmDialog,
   MoreMenu,
   Spinner,
+  TodoCheck,
   Toggle,
   type MoreMenuItem,
 } from "@/components/ui";
@@ -117,11 +125,27 @@ function TabButton({
 export function DetailView({ id }: { id: string }) {
   const { navigate, toast, refreshRecents } = useApp();
   const { t, lang } = useI18n();
-  // 詳細画面の UI ラベル（テンプレ id → 表示名）。未知 id は id をそのまま出す。
-  const templateLabel = (id: string): string => t.detail.templateNames[id] ?? id;
+  // 自分のテンプレート（Issue #324）。undefined = まだ読んでいない、null = 読めなかった
+  // （「テンプレートから作成」を出さない）。
+  const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>();
+  useEffect(() => {
+    listSummaryTemplates().then(
+      (l) => setCustomTemplates(l.custom),
+      () => setCustomTemplates(null),
+    );
+  }, []);
+  const templatesLoading = customTemplates === undefined;
+  const isBuiltin = (id: string) => id in t.detail.templateNames;
+  const customTemplate = (id: string) => customTemplates?.find((c) => c.id === id);
+  // 詳細画面の UI ラベル（テンプレ id → 表示名）。消した・読めない自分のテンプレートは「カスタム」（id は出さない）。
+  // 読み込み中は空にして「カスタム」を一瞬も出さない。
+  const templateLabel = (id: string): string =>
+    t.detail.templateNames[id] ?? customTemplate(id)?.name ?? (templatesLoading ? "" : t.detail.customTemplate);
   const [detail, setDetail] = useState<RecordingDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 保存を待っているやること（録音・テンプレ・位置。Issue #336）。
+  const [pendingTodos, setPendingTodos] = useState<ReadonlySet<string>>(new Set());
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   // 書き出せる音声ファイルがあるか（文字起こしが無い録音でも共有メニューを開けるように）。
   const [hasAudioFile, setHasAudioFile] = useState(false);
@@ -302,7 +326,8 @@ export function DetailView({ id }: { id: string }) {
   const openModal = (templateId: string) => {
     // A summary sends the transcript and speakers the view holds now; while a job is
     // rewriting them (Issue #102) the result would describe the old speakers.
-    if (processing) return;
+    // 直している行がある間は、保存前の本文で作らない（Issue #320）。
+    if (processing || editingIdx !== null) return;
     setPresetTemplate(templateId);
     setModalOpen(true);
   };
@@ -313,7 +338,7 @@ export function DetailView({ id }: { id: string }) {
   // 設定を読む間に 2 回押されても 2 回作らないよう、押した時点で同期的に止める。
   const startingSummary = useRef(false);
   const makeSummary = async (templateId: string) => {
-    if (processing || generating || startingSummary.current || !detail) return;
+    if (processing || generating || editingIdx !== null || startingSummary.current || !detail) return;
     startingSummary.current = true;
     setGenerating(templateId);
     let engine: Settings["engine"] = "cloud";
@@ -334,13 +359,13 @@ export function DetailView({ id }: { id: string }) {
       openModal(templateId);
       return;
     }
-    const label = t.detail.templateNames[templateId] ?? templateId;
+    const label = templateLabel(templateId);
     const replacing = !!findSummary(detail.summaries, templateId);
     const run = summarize(detail.transcript, id, templateId);
     follow(startSummary(id, templateId, run));
     const forId = id;
     run.then(
-      () => {
+      (saved) => {
         const message = replacing ? t.detail.page.redone(label) : t.detail.page.created(label);
         // 作り直しはしばらく「元に戻す」で前の版に戻せる（Issue #223）。
         // 別の画面にいるときは「開く」で戻れるようにする。
@@ -348,7 +373,7 @@ export function DetailView({ id }: { id: string }) {
           toast(
             message,
             "success",
-            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, label) } : undefined,
+            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
           );
         else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
       },
@@ -361,10 +386,15 @@ export function DetailView({ id }: { id: string }) {
 
   // 作り直しを元に戻す。いま開いている詳細画面（作り直しを始めた後に開き直した画面も）へ前の版を
   // 映す。開いていなければ、次に開いたときに DB から読み直される。
-  const undoRedo = async (forId: string, templateId: string, label: string) => {
+  // 消すのはこの通知の版（summaryId）だけ。後でまた作り直されていれば何も消さない（Issue #287）。
+  // None は録音が消えた・前の版が無い場合も返るので、通知は理由を言わない。
+  const undoRedo = async (forId: string, templateId: string, summaryId: number, label: string) => {
     try {
-      const previous = await restorePreviousSummary(forId, templateId);
-      if (!previous) return;
+      const previous = await restorePreviousSummary(forId, templateId, summaryId);
+      if (!previous) {
+        toast(t.detail.page.notUndone(label), "info");
+        return;
+      }
       summaryRestored(forId, previous);
       toast(t.detail.page.undone(label), "success");
     } catch (e) {
@@ -403,6 +433,21 @@ export function DetailView({ id }: { id: string }) {
   const [fixingSeg, setFixingSeg] = useState<Segment | null>(null);
   // 小さなメニューを出す位置（本文の列の中の座標）。押した行の話者チップの真下。
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
+  // 本文を直している発言の idx（Issue #308）。開けるのは 1 行だけ。
+  // 打った文字と保存中かどうかもここで持つ。文字起こしタブを離れると入力欄は消えるので（Issue #320）。
+  const [lineEdit, setLineEdit] = useState<{ idx: number; draft: string; saving: boolean } | null>(null);
+  const editingIdx = lineEdit?.idx ?? null;
+  const lineEditing = lineEdit !== null;
+  // 処理・要約が別の道（ほかの画面など）から始まると入力欄は閉じるので、開いていた行も忘れる。
+  // 残すと、終わったあとに古い本文のまま入力欄が戻ってくる（Issue #320）。
+  useEffect(() => {
+    if (processing || generating) setLineEdit(null);
+  }, [processing, generating]);
+  const openLine = useCallback(
+    (seg: Segment | null) => setLineEdit(seg ? { idx: seg.idx, draft: seg.text, saving: false } : null),
+    [],
+  );
+  const setLineDraft = useCallback((draft: string) => setLineEdit((cur) => cur && { ...cur, draft }), []);
   const contentRef = useRef<HTMLDivElement>(null);
   const fixRef = useRef<HTMLDivElement>(null);
   const openFix = useCallback((seg: Segment) => {
@@ -434,9 +479,10 @@ export function DetailView({ id }: { id: string }) {
   const reloadDetail = useCallback(() => {
     // 訂正モーダルは押した瞬間の Segment を掴んでいる。再取得で segments が
     // 総入れ替えになると（再文字起こし等）、旧発言の本文を表示したまま新しい idx の
-    // 別発言へ書き込む経路ができる。いまは canTranscribe / canDiarize が塞いでいて
-    // 到達しないが、条件を緩めた瞬間に開く穴なのでここで捨てる。
+    // 別発言へ書き込む経路ができる。再話者分離では本文も idx も変わらないが、選べる話者が
+    // 変わるので、どちらの場合もここで捨てる。
     setFixingSeg(null);
+    setLineEdit(null);
     getRecording(id)
       .then((d) => {
         if (d) {
@@ -541,7 +587,7 @@ export function DetailView({ id }: { id: string }) {
 
   // 文字起こしジョブ投入（空 transcript の録音・再文字起こし）。
   const startTranscribe = async () => {
-    if (starting || processing) return;
+    if (starting || processing || lineEditing) return;
     setStarting(true);
     try {
       const res = await transcribeRecording(id, transcribeDiarize);
@@ -570,7 +616,7 @@ export function DetailView({ id }: { id: string }) {
 
   // 後付け話者分離ジョブ投入（話者未割当の File/Mic、またはやり直し。Issue #102）。
   const startDiarize = async () => {
-    if (starting || processing || generating || startingSummary.current) return;
+    if (starting || processing || generating || lineEditing || startingSummary.current) return;
     setStarting(true);
     try {
       const res = await diarizeRecording(id);
@@ -636,6 +682,7 @@ export function DetailView({ id }: { id: string }) {
     // 発言を掴んでいる」状態になり、選んだ瞬間に**別録音の無関係な発言**が書き換わる
     // （話者候補は新録音のものなので、コア側の話者検証も素通りしてしまう）。
     setFixingSeg(null);
+    setLineEdit(null);
     setAudioSrc(null);
     setHasAudioFile(false);
     setJob(null);
@@ -685,7 +732,7 @@ export function DetailView({ id }: { id: string }) {
   }, [id, navigate, reconcileActiveJob]);
 
   // 会議だけ、保存したライブ文字起こし・翻訳を読む（無くても本体表示は止めない・best-effort）。
-  const isLive = detail?.recording.id === id && detail.recording.source_type === "live";
+  const isLive = detail?.recording.id === id && isMeetingSource(detail.recording.source_type);
   useEffect(() => {
     setLiveRows(null);
     setTranslationRows(null);
@@ -813,6 +860,83 @@ export function DetailView({ id }: { id: string }) {
     toast(t.composite.speakerFixed, "success");
   };
 
+  // 発言の本文を直す（Issue #308）。行は memo なので、再生中に毎回作り直さないよう useCallback にする。
+  // 失敗したら入力欄は打った文字のまま残す（lineEdit を閉じない）。
+  const saveSegmentText = useCallback(
+    async (seg: Segment, text: string) => {
+      const mark = (saving: boolean) => setLineEdit((cur) => (cur?.idx === seg.idx ? { ...cur, saving } : cur));
+      mark(true);
+      let changed: boolean;
+      try {
+        changed = await updateSegmentText(id, seg.idx, text);
+      } catch (e) {
+        mark(false);
+        toast(translateError(e, t), "error");
+        return;
+      }
+      setLineEdit((cur) => (cur?.idx === seg.idx ? null : cur));
+      // 同じ本文ならコアは何も変えていないので、要約の stale も撒かない（fixSegmentSpeaker と同じ）。
+      if (!changed) return;
+      const saved = normalizeSegmentText(text);
+      // await の間に別録音へ遷移していることがあるので、prev 側で id を確かめる。
+      setDetail((prev) =>
+        prev && prev.recording.id === id
+          ? {
+              ...prev,
+              transcript: {
+                ...prev.transcript,
+                segments: prev.transcript.segments.map((x) => (x.idx === seg.idx ? { ...x, text: saved } : x)),
+              },
+              summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
+            }
+          : prev,
+      );
+    },
+    [id, t, toast],
+  );
+
+  // やることを済み/未完了にする（Issue #336）。先に画面を変え、断られたら戻す。
+  // 本文も比べるので、待つ間に議事録が作り直されていれば別のやることには付けない。
+  // 保存を待つ間はその行を押せなくする。遅れて断られた保存が、後の操作を戻さないように。
+  // 作り直している議事録の行も、やり直しのボタンと同じく押せなくする。
+  const todoKey = (templateId: string, index: number) => `${id}\n${templateId}\n${index}`;
+  const toggleActionItem = async (templateId: string, index: number, item: ActionItem, done: boolean) => {
+    const key = todoKey(templateId, index);
+    if (pendingTodos.has(key)) return;
+    setPendingTodos((prev) => new Set(prev).add(key));
+    const mark = (value: boolean) =>
+      setDetail((prev) =>
+        prev && prev.recording.id === id
+          ? {
+              ...prev,
+              summaries: prev.summaries.map((s) =>
+                s.template_id !== templateId
+                  ? s
+                  : {
+                      ...s,
+                      action_items: s.action_items.map((a, i) =>
+                        i === index && a.text === item.text ? { ...a, done: value } : a,
+                      ),
+                    },
+              ),
+            }
+          : prev,
+      );
+    mark(done);
+    try {
+      await setActionItemDone(id, templateId, index, item.text, done);
+    } catch (e) {
+      mark(!done);
+      toast(translateError(e, t), "error");
+    } finally {
+      setPendingTodos((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  };
+
   const onRenamed = (speakerId: string, displayName: string | null) =>
     setDetail((prev) =>
       prev
@@ -928,11 +1052,11 @@ export function DetailView({ id }: { id: string }) {
   // 後付けアクションの可否（ADR-0024）。処理中は隠す。会議は録音時に話者付与済み＝diarize 不可。
   const canTranscribe = !processing && !hasTranscript;
   const canDiarize =
-    !processing && hasTranscript && speakers.length === 0 && rec.source_type !== "live";
+    !processing && hasTranscript && speakers.length === 0 && !isMeetingSource(rec.source_type);
   // Existing speakers can be re-analysed, including meetings (remote track only; Issue #102).
   // A meeting with no speaker rows (its earlier run found no remote turns) can also retry.
   const canRediarize =
-    !processing && hasTranscript && (speakers.length > 0 || rec.source_type === "live");
+    !processing && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
   const queued = !!job && (job.status === "pending" || job.stage === "queued");
   const jobKind = job?.kind === "diarize" ? "diarize" : "transcribe";
   const pct = jobProgress.total
@@ -966,6 +1090,9 @@ export function DetailView({ id }: { id: string }) {
       (ORDER.indexOf(x.template_id) + 1 || 99) - (ORDER.indexOf(y.template_id) + 1 || 99),
   );
   const hasMinutes = !!findSummary(summaries, "minutes");
+  // まだ要約の無い自分のテンプレートと、いまそのどれかから作っている途中か（Issue #324）。
+  const freeCustoms = (customTemplates ?? []).filter((c) => !findSummary(summaries, c.id));
+  const newCustom = generating && !isBuiltin(generating) && !findSummary(summaries, generating) ? generating : null;
   const showTranslations = !!translationRows?.length;
   const draftRows = !hasTranscript && liveRows?.length ? liveRows : null;
   const stopJob = () => (job?.status === "pending" ? void onCancelJob() : setConfirmCancel(true));
@@ -981,7 +1108,14 @@ export function DetailView({ id }: { id: string }) {
       : []),
     // 作っている議事録は今の話者で書かれるので、その間は話者を変える操作を止める。
     ...(canRediarize
-      ? [{ label: page.rediarize, onSelect: () => void startDiarize(), disabled: starting || generating !== null }]
+      ? [
+          {
+            label: page.rediarize,
+            onSelect: () => void startDiarize(),
+            disabled: starting || generating !== null || lineEditing,
+            title: lineEditing ? t.detail.finishLineEdit : undefined,
+          },
+        ]
       : []),
     { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
   ];
@@ -1113,8 +1247,8 @@ export function DetailView({ id }: { id: string }) {
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}
-                    disabled={starting}
-                    title={t.detail.runDiarizeDesc}
+                    disabled={starting || lineEditing}
+                    title={lineEditing ? t.detail.finishLineEdit : t.detail.runDiarizeDesc}
                     className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-3 px-2 text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
                   >
                     {starting && <Spinner size={11} />}
@@ -1137,6 +1271,7 @@ export function DetailView({ id }: { id: string }) {
               <SharePopover
                 key={detail.recording.id}
                 detail={detail}
+                customTemplates={customTemplates}
                 textless={!hasTranscript && summaries.length === 0}
                 disabled={!hasTranscript && summaries.length === 0 && !hasAudioFile}
               />
@@ -1216,7 +1351,8 @@ export function DetailView({ id }: { id: string }) {
               </span>
               <button
                 onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-                disabled={starting}
+                disabled={starting || lineEditing}
+                title={lineEditing ? t.detail.finishLineEdit : undefined}
                 className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
               >
                 {page.retry}
@@ -1272,10 +1408,17 @@ export function DetailView({ id }: { id: string }) {
                           {page.stop}
                         </button>
                       </span>
-                    ) : (
+                    ) : !isBuiltin(s.template_id) && !customTemplate(s.template_id) && !templatesLoading ? null : (
+                      // 消した（または読めない）自分のテンプレートからは作り直せない。読み込み中は押せずに出す（Issue #324）。
                       <button
                         onClick={() => void makeSummary(s.template_id)}
-                        disabled={!canSummarize || generating !== null}
+                        disabled={
+                          !canSummarize ||
+                          generating !== null ||
+                          lineEditing ||
+                          (templatesLoading && !isBuiltin(s.template_id))
+                        }
+                        title={lineEditing ? t.detail.finishLineEdit : undefined}
                         aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
                         className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
                       >
@@ -1299,7 +1442,11 @@ export function DetailView({ id }: { id: string }) {
                       return (
                         <>
                           <Markdown text={split.before} />
-                          <ActionItemRows items={s.action_items} />
+                          <ActionItemRows
+                            items={s.action_items}
+                            pending={(i) => generating === s.template_id || pendingTodos.has(todoKey(s.template_id, i))}
+                            onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
+                          />
                           {split.after.trim() && (
                             <div className="mt-4">
                               <Markdown text={split.after} />
@@ -1312,7 +1459,11 @@ export function DetailView({ id }: { id: string }) {
                   {/* 以前の議事録・やること（見出しが無い）は、本文の後ろに並べる。 */}
                   {s.action_items.length > 0 && !splitTodoSection(withoutLeadHeading(s.content, s.template_id)) && (
                     <div className="mt-1">
-                      <ActionItemRows items={s.action_items} />
+                      <ActionItemRows
+                        items={s.action_items}
+                        pending={(i) => generating === s.template_id || pendingTodos.has(todoKey(s.template_id, i))}
+                        onToggle={(i, a, done) => void toggleActionItem(s.template_id, i, a, done)}
+                      />
                     </div>
                   )}
                 </section>
@@ -1340,7 +1491,8 @@ export function DetailView({ id }: { id: string }) {
                     ) : (
                       <button
                         onClick={() => void makeSummary("minutes")}
-                        disabled={generating !== null}
+                        disabled={generating !== null || lineEditing}
+                        title={lineEditing ? t.detail.finishLineEdit : undefined}
                         className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
                       >
                         <SparklesIcon size={14} />
@@ -1355,6 +1507,41 @@ export function DetailView({ id }: { id: string }) {
                     </p>
                   )
                 ))}
+              {/* 自分のテンプレートから作る（Issue #324）。まだ要約の無いものだけを選べる。 */}
+              {canSummarize && (newCustom || freeCustoms.length > 0) && (
+                <div className="flex items-center justify-end">
+                  {newCustom ? (
+                    <span className="inline-flex h-9 shrink-0 items-center gap-3">
+                      <span role="status" className="inline-flex items-center gap-2 text-[13px] text-sub">
+                        <Spinner size={14} />
+                        {genLabel(page.creating)}
+                      </span>
+                      <button
+                        onClick={stopSummary}
+                        aria-label={`${page.stop} ${templateLabel(newCustom)}`}
+                        className="text-[13px] text-dim transition-colors hover:text-sub"
+                      >
+                        {page.stop}
+                      </button>
+                    </span>
+                  ) : (
+                    <MoreMenu
+                      label={t.detail.createFromTemplate}
+                      disabled={generating !== null || lineEditing}
+                      width={240}
+                      items={freeCustoms.map((c) => ({
+                        key: c.id,
+                        label: c.name,
+                        onSelect: () => void makeSummary(c.id),
+                        disabled: generating !== null || lineEditing,
+                      }))}
+                    >
+                      <SparklesIcon size={14} />
+                      {t.detail.createFromTemplate}
+                    </MoreMenu>
+                  )}
+                </div>
+              )}
               {/* シリーズ横断ダイジェスト（モック画面へ）。配布時は隠す。 */}
               {MOCK_PREVIEW && (
                 <button
@@ -1436,6 +1623,21 @@ export function DetailView({ id }: { id: string }) {
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
                 currentMatchIdx={currentMatchIdx}
+                // 話者の訂正と同じく、処理中・要約を作っている間は本文も直させない（Issue #308）。
+                // ジョブを積んでいる途中（starting）も開かせない。積み終わると閉じて打った文字が消える。
+                edit={
+                  !processing && !generating && !starting
+                    ? {
+                        idx: editingIdx,
+                        draft: lineEdit?.draft ?? "",
+                        saving: lineEdit?.saving ?? false,
+                        lockedTitle: t.detail.finishLineEdit,
+                        onEdit: openLine,
+                        onDraft: setLineDraft,
+                        onSave: saveSegmentText,
+                      }
+                    : undefined
+                }
               />
             </>
           ) : draftRows ? (
@@ -1566,6 +1768,7 @@ export function DetailView({ id }: { id: string }) {
         transcript={detail.transcript}
         onCreated={onCreated}
         presetTemplate={presetTemplate}
+        customName={isBuiltin(presetTemplate) ? undefined : templateLabel(presetTemplate)}
         replaces={!!findSummary(summaries, presetTemplate)}
       />
       <AskDrawer key={`ask-${id}`} open={askOpen} onClose={() => setAskOpen(false)} title={title} />
@@ -1602,14 +1805,21 @@ export function DetailView({ id }: { id: string }) {
 }
 
 /** 本文の先頭が見出し名と同じ見出し（「## 要約」など）なら外す。見出しは議事録タブ側が出すので二重になる。 */
-/** やることのチェックボックスの行（担当・期限は右に小さく）。 */
-function ActionItemRows({ items }: { items: Summary["action_items"] }) {
+/** やることのチェックボックスの行（担当・期限は右に小さく）。本文ごと押せる（Issue #336）。 */
+function ActionItemRows({
+  items,
+  pending,
+  onToggle,
+}: {
+  items: Summary["action_items"];
+  pending: (index: number) => boolean;
+  onToggle: (index: number, item: ActionItem, done: boolean) => void;
+}) {
   return (
     <ul className="mt-2 flex flex-col gap-2">
       {items.map((a, j) => (
         <li key={j} className="flex items-start gap-2.5 text-[14px] text-speech">
-          <span aria-hidden="true" className="mt-[5px] h-3.5 w-3.5 shrink-0 rounded-sm border border-border-3" />
-          <span className="min-w-0 flex-1">{a.text}</span>
+          <TodoCheck text={a.text} done={!!a.done} disabled={pending(j)} onChange={(done) => onToggle(j, a, done)} />
           {(a.assignee || a.due) && (
             <span className="shrink-0 pt-0.5 text-[12px] text-muted">{[a.assignee, a.due].filter(Boolean).join(" · ")}</span>
           )}

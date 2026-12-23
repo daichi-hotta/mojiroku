@@ -10,6 +10,7 @@ use crate::export::common::{parse_bullet, template_label};
 use crate::lang::Lang;
 use crate::store::RecordingDetail;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 /// 段落 1 ブロックあたりの文字数上限（< 2000 にして rich_text を 1 要素に収める）。
 /// 話者分離なしの長尺文字起こしが 1 段落へ collapse して壁テキスト/巨大 rich_text 配列に
@@ -18,12 +19,18 @@ const PARAGRAPH_CHAR_LIMIT: usize = 1800;
 
 /// 議事録ページの本文ブロックを組む（要約セクション → 区切り → 文字起こし）。
 /// 見出し・既定文言は `lang` に追従する（内容自体は保存時のまま）。
-pub(super) fn build_blocks(detail: &RecordingDetail, lang: Lang) -> Vec<Value> {
+/// `template_names` は自分のテンプレートの id → 今の名前（見出しに使う）。
+pub(super) fn build_blocks(
+    detail: &RecordingDetail,
+    lang: Lang,
+    template_names: &HashMap<String, String>,
+) -> Vec<Value> {
     let mut blocks: Vec<Value> = Vec::new();
 
-    // 要約セクション（議事録 / 要約 / アクションアイテム）。各 content は LLM の Markdown。
+    // 要約セクション（議事録 / 要約 / アクションアイテム / 自分のテンプレート）。各 content は LLM の Markdown。
     for s in &detail.summaries {
-        blocks.push(heading_block(2, template_label(&s.template_id, lang)));
+        let label = template_label(&s.template_id, lang, template_names);
+        blocks.push(heading_block(2, label));
         blocks.extend(md_to_blocks(&s.content));
     }
 
@@ -270,7 +277,7 @@ mod tests {
 
         // build_blocks: 要約セクション(見出し2 + 本文 md の 見出し1 + 段落 = 3)
         //              + divider + 文字起こし見出し + 2 ターン = 7 ブロック
-        let blocks = build_blocks(&detail, Lang::Ja);
+        let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
         assert_eq!(blocks.len(), 7);
         assert_eq!(blocks[0]["type"], "heading_2"); // "議事録"
         assert_eq!(
@@ -316,7 +323,7 @@ mod tests {
         let turns = merged_turns(&detail);
         assert_eq!(turns.len(), 2); // speaker_id が違うので別ターン
                                     // 文字起こしブロックは 2 段落（同名でも分かれる）。
-        let blocks = build_blocks(&detail, Lang::Ja);
+        let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
         let paras: Vec<_> = blocks.iter().filter(|b| b["type"] == "paragraph").collect();
         assert_eq!(paras.len(), 2);
     }
@@ -334,7 +341,7 @@ mod tests {
                 stale: false,
             }],
         );
-        let blocks = build_blocks(&detail, Lang::En);
+        let blocks = build_blocks(&detail, Lang::En, &HashMap::new());
         assert_eq!(
             blocks[0]["heading_2"]["rich_text"][0]["text"]["content"],
             "Minutes"
@@ -345,12 +352,32 @@ mod tests {
         );
 
         // 中身が何も無ければ "(empty)" 段落 1 つだけ。
-        let empty = build_blocks(&detail_with(vec![], vec![], vec![]), Lang::En);
+        let empty = build_blocks(
+            &detail_with(vec![], vec![], vec![]),
+            Lang::En,
+            &HashMap::new(),
+        );
         assert_eq!(empty.len(), 1);
         assert_eq!(
             empty[0]["paragraph"]["rich_text"][0]["text"]["content"],
             "(empty)"
         );
+    }
+
+    /// 自分のテンプレートの要約は今の名前を見出しにする（Issue #329）。
+    #[test]
+    fn build_blocks_custom_template_heading() {
+        let summary = Summary {
+            template_id: "custom:a".into(),
+            content: "body".into(),
+            action_items: vec![],
+            stale: false,
+        };
+        let detail = detail_with(vec![], vec![], vec![summary]);
+        let names = HashMap::from([("custom:a".to_string(), "1on1 <メモ>".to_string())]);
+        let blocks = build_blocks(&detail, Lang::En, &names);
+        let heading = &blocks[0]["heading_2"]["rich_text"][0]["text"]["content"];
+        assert_eq!(heading, "1on1 <メモ>");
     }
 
     /// #6: 空テキストのセグメントは段落を生まない。文字起こしが空ターンのみなら見出しも出さない。
@@ -365,7 +392,7 @@ mod tests {
             }],
             vec![],
         );
-        let blocks = build_blocks(&detail, Lang::Ja);
+        let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
         // 要約も無いので「（内容なし）」段落 1 つだけ（divider/文字起こし見出しは出ない）。
         assert_eq!(blocks.len(), 1);
         assert_eq!(
@@ -379,7 +406,7 @@ mod tests {
     fn long_turn_splits_into_multiple_paragraphs() {
         let long = "あ".repeat(PARAGRAPH_CHAR_LIMIT * 2 + 10); // 話者なし → 全文 1 ターン
         let detail = detail_with(vec![seg(&long, None)], vec![], vec![]);
-        let blocks = build_blocks(&detail, Lang::Ja);
+        let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
         let paras: Vec<_> = blocks.iter().filter(|b| b["type"] == "paragraph").collect();
         assert_eq!(paras.len(), 3); // 1800 + 1800 + 10
                                     // 各段落の rich_text は 1 要素（PARAGRAPH_CHAR_LIMIT < 2000 のため）。

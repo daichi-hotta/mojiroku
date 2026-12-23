@@ -23,17 +23,27 @@ mod tray;
 use mojiroku_core::store::SqliteStore;
 use tauri::Manager;
 
+/// 更新の確認をしない印。CI が起動するアプリだけに付ける（起動のたびに mojiroku.com へ
+/// 確かめに行くと、利用回数の `update_check` に数えられる。ADR-0055）。
+const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if std::env::var(NO_UPDATE_CHECK).as_deref() == Ok("1") {
+        // プラグインごと外す。フロントの check() は失敗し、checkForUpdate() が「更新なし」にする。
+        eprintln!("[updater] {NO_UPDATE_CHECK}=1 のため更新を確認しない");
+    } else {
+        // アプリ内アップデート（Tauri v2 updater）: 更新の検出/DL/インストール。
+        // 更新適用後の relaunch に process プラグインを併用。詳細は docs/operations/release-and-update.md。
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         // OS 情報（macOS バージョン / arch）取得。フィードバックフォームのプリフィルに使う。
         .plugin(tauri_plugin_os::init())
-        // アプリ内アップデート（Tauri v2 updater）: 更新の検出/DL/インストール。
-        // 更新適用後の relaunch に process プラグインを併用。詳細は docs/operations/release-and-update.md。
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         // 会議開始の自動録音プロンプト（増分1 / ADR-0026）: 予定開始時の OS 通知。
         .plugin(tauri_plugin_notification::init())
@@ -103,6 +113,8 @@ pub fn run() {
             commands::transcription::summarize,
             commands::transcription::cancel_summarize,
             commands::transcription::restore_previous_summary,
+            commands::transcription::set_action_item_done,
+            commands::transcription::list_open_action_items,
             commands::transcription::generate_title,
             commands::transcription::summary_model_info,
             commands::transcription::transcription_model_info,
@@ -115,6 +127,7 @@ pub fn run() {
             commands::history::get_recording,
             commands::history::delete_recording,
             commands::history::rename_recording,
+            commands::history::update_segment_text,
             commands::speaker::rename_speaker,
             commands::speaker::set_segment_speaker,
             commands::speaker::set_segment_new_speaker,
@@ -153,6 +166,10 @@ pub fn run() {
             commands::mcp::claude_mcp_status,
             commands::mcp::connect_claude_desktop,
             commands::mcp::disconnect_claude_desktop,
+            commands::templates::list_summary_templates,
+            commands::templates::add_summary_template,
+            commands::templates::update_summary_template,
+            commands::templates::delete_summary_template,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
             scheduler::resolve_meeting_title

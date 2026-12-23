@@ -107,9 +107,11 @@ export function MeetingView() {
   if (capturing && startedAt !== null && liveModels.ready === false) unavailableMeetings.add(startedAt);
   const liveUnavailable = capturing && startedAt !== null && unavailableMeetings.has(startedAt);
   const levels = useRecordingLevels(capturing);
+  // マイクを録らない会議（#349）は、システム音声だけで無音を判断する。
+  const withoutMic = meeting.withoutMic ?? false;
   const meetingSilent =
     capturing &&
-    (levels.mic?.silentSec ?? 0) >= MEETING_SILENCE_WARN_SEC &&
+    (withoutMic || (levels.mic?.silentSec ?? 0) >= MEETING_SILENCE_WARN_SEC) &&
     (levels.system?.silentSec ?? 0) >= MEETING_SILENCE_WARN_SEC;
   const liveScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -188,11 +190,18 @@ export function MeetingView() {
             <LevelWave value={levels.system?.meter ?? 0} label={t.meeting.live.systemLevel} bars={12} maxHeight={12} />
           </span>
           <span aria-hidden="true" className="h-4 w-px bg-border-3" />
-          <span className="flex items-center gap-1.5 text-green">
-            <MicIcon size={13} />
-            <span className="text-sub">{t.meeting.live.self}</span>
-            <LevelWave value={levels.mic?.meter ?? 0} label={t.meeting.live.micLevel} bars={12} maxHeight={12} />
-          </span>
+          {withoutMic ? (
+            <span className="flex items-center gap-1.5 text-sub">
+              <MicIcon size={13} />
+              {t.meeting.live.micOff}
+            </span>
+          ) : (
+            <span className="flex items-center gap-1.5 text-green">
+              <MicIcon size={13} />
+              <span className="text-sub">{t.meeting.live.self}</span>
+              <LevelWave value={levels.mic?.meter ?? 0} label={t.meeting.live.micLevel} bars={12} maxHeight={12} />
+            </span>
+          )}
         </div>
 
         <span className="flex shrink-0 items-center gap-2">
@@ -218,7 +227,7 @@ export function MeetingView() {
 
       {meetingSilent && (
         <p role="alert" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
-          {t.meeting.live.silentWarning}
+          {withoutMic ? t.meeting.live.silentWarningNoMic : t.meeting.live.silentWarning}
         </p>
       )}
 
@@ -316,7 +325,7 @@ export function MeetingView() {
  * システム設定を開いたのに許可が確かめられないときは、再起動を勧める（macOS は再起動まで反映しないことが多い）。
  */
 function PermissionGate() {
-  const { startMeeting, peekDeniedMeetingTitle, mic, toast } = useApp();
+  const { startMeeting, peekDeniedMeeting, mic, toast } = useApp();
   const { t } = useI18n();
   const copy = t.meeting.permission;
   // null = 確かめ中。許可があるのにここへ来たとき（ほかの経路から）は、開始ボタンだけを出す。
@@ -341,14 +350,16 @@ function PermissionGate() {
       return;
     }
     // ホームの予定カードから来たときは、その予定の題名で始める（許可が無いあいだに予定が終わっていることがある）。
+    // 「自分の声は録音しない」も引き継ぐ（#349）。
     // 読むだけで消さない。始まったら startMeeting が消す（失敗したら次に押したときも同じ題名で始める）。
-    const r = await startMeeting(peekDeniedMeetingTitle());
+    const denied = peekDeniedMeeting();
+    const r = await startMeeting(denied.title, denied.withoutMic);
     // 直前の確認では許可があったのに、始めるときの確認で断られた（取り消された等）。手順の画面に戻す。
     if (r === "denied" && mounted.current) {
       waitingForGrant.current = true;
       setGranted(false);
     }
-  }, [mic, toast, t, startMeeting, peekDeniedMeetingTitle]);
+  }, [mic, toast, t, startMeeting, peekDeniedMeeting]);
   // 再起動するとマイク録音の途中のファイルは消える（次の起動で .spool を片づける）ので、録音中は再起動させない。
   const restart = useCallback(() => {
     if (mic) return;
@@ -409,7 +420,9 @@ function PermissionGate() {
             <VideoIcon size={22} />
           </span>
           <h1 className="mt-4 text-[18px] font-bold text-ink">{t.meeting.idle.title}</h1>
-          <p className="mt-2 text-[13px] leading-relaxed text-muted">{t.meeting.idle.desc}</p>
+          <p className="mt-2 text-[13px] leading-relaxed text-muted">
+            {peekDeniedMeeting().withoutMic ? t.home.withoutMic.desc : t.meeting.idle.desc}
+          </p>
           <Button variant="primary" className="mt-6" onClick={() => void start()}>
             {t.meeting.idle.start}
           </Button>

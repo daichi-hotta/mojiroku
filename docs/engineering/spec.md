@@ -73,12 +73,12 @@ Tauri コマンド（`#[tauri::command]`）と `event` で接続する。代表�
 
 ```
 Recording (=Session, ルート)
-  ├─ id, source_type(file|mic|live), audio_meta(duration, sample_rate, ...), created_at
+  ├─ id, source_type(file|mic|live|system), audio_meta(duration, sample_rate, ...), created_at
   ├─ Transcript
   │    └─ Segment[]  { start, end, text, speaker_id }   ← 話者分離対応の中核
   ├─ Speaker[]       { id, label, display_name }
   ├─ Summary (=Minutes)  { template_id, content, action_items[] }
-  │    └─ ActionItem[]   { text, assignee?, due? }
+  │    └─ ActionItem[]   { text, assignee?, due?, done }
   └─ Job             { id, recording_id, stage, status, progress }
 
 SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
@@ -86,6 +86,8 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 - `Segment.speaker_id` を Phase 1 から持たせることで、Phase 2 の話者分離導入時に**スキーマの retrofit が不要**。
 - Phase 1 では `speaker_id` を単一話者/未割当で埋め、Phase 2 で実値を付与する。
+- `ActionItem.done` は `action_items.done_at`（スキーマ v12、済みにした日時。NULL = 未済。Issue #337）から読む。詳細ビューに出る版（そのテンプレートの最新版）のやることだけを `set_action_item_done` で済みにする / 戻す。位置のやることの本文が違えば `error.action_item.changed` で何も変えない。済みにしても要約は「古い」にしない。議事録を作り直すと、1 つ前の版で済みだったやることと本文が完全に同じものは同じ `done_at` で済みから始まる。「元に戻す」は前の版をその版の状態のまま戻す。
+- `list_open_action_items`（引数なし）は全録音のまだ済みでないやることを 1 回の問い合わせで `OpenActionItem[]`（`recording_id`, `recording_title`, `recording_created_at`, `recording_source_type`, `template_id`, `index`, `text`, `assignee`, `due`）として返す。各テンプレートの最新版だけを数え、「元に戻す」のために残る古い版は数えない。並びは新しい録音が先、1 録音の中は詳細ビューと同じ順（要約、議事録、アクションアイテム、そのほかは最初の版を作った順）。`recording_id`・`template_id`・`index`・`text` をそのまま `set_action_item_done` に渡せる。`done_at` の無い v12 より前の DB をリーダーが開くと全部を未済として返す。`due` はモデルが書いた自由文なので並べ替えにも警告にも使わない（Issue #342）。
 
 ## 6. 処理パイプライン
 
@@ -103,6 +105,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 - **ファイル**（Phase 1）: Tauri のファイルダイアログ→デコード（ffmpeg 同梱 or symphonia）。
 - **マイク**（Phase 3）: OS マイク権限、録音 UI、PCM 取得。
 - **ライブ取り込み**（Phase 4）: OS 別のシステム音声キャプチャ。macOS は ScreenCaptureKit / Core Audio（仮想オーディオデバイス不要の方向を優先）、Windows は WASAPI ループバック。**各 OS で単独の設計課題**として扱う。
+- **マイクなしの会議録音**（Issue #347）: `start_meeting_recording` に `withoutMic: true` を渡すと、Mac の音声とライブ字幕だけを始め、マイクは開かない（講義やウェビナーで自分の声が文字起こしに入らない）。停止時は始めたときのこの指定で `source_type` を `system`（`SourceType::System`）にする。マイクが無音だった普通の会議は `live` のまま。既定タイトルは `Mac の音声` / `Mac audio`。文字起こしと話者の再分離は相手だけの会議と同じく `-system.wav` で行う。`source_type` は自由文の列なのでスキーマは変えず、古いリーダーは `system` をファイルとして扱う。
 
 ## 8. 要約プロバイダ抽象化
 
@@ -150,32 +153,37 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
   同値なら立てない — ローカル要約の作り直しは分単位かかるので、内容が
   変わっていないのに促すのは害。
 - `rec_fts` は触らない。body は `segment.text` のみで話者を含まない。
+- **文字起こし・話者分離のジョブが待ちか実行中の録音では拒否する**（`error.segment.busy`）。ジョブは
+  開始時に発言を読んで終わりに書き戻すので、その間の訂正は失われる。
 - **エラーは `error.` 始まりのキーで返し、コマンド層の `core_err` が `CoreError` の
   Display 接頭辞を外す。** キーをコア側の文字列に詰めただけでは `db error: ` が前置され、
   フロントの `translateError`（最初の `": "` でキーを切り出す）に掛からず、
   日本語 UI に英語がそのまま出る。
 
-#### ⚠️ 再話者分離すると訂正は消える
+#### 訂正の記録（スキーマ v11 `speaker_corrections`、Issue #332）
 
-`replace_speaker_assignments` は `segments` を**全削除して再挿入**する（ADR-0024）。
-訂正した `speaker_id` は残らない。
+手で話者を変えた発言を `(recording_id, idx)` ごとに 1 行記録する（`store/correction.rs`）。
+`predicted` は最初の訂正の前の話者、`corrected` はユーザーが選んだ話者で、NULL は「話者なし」。
 
-いま事故が起きないのは **UI が塞いでいるからだけ**である。
+- `set_segment_speaker` と `set_segment_new_speaker` が、発言を変えるのと同じトランザクションで書く。
+- 同じ発言を再び訂正すると `corrected` だけが変わり、`predicted` は残る。`predicted` に戻すと行を消す。
+  今と同じ話者を選んだときは何も変えない。
+- `replace_transcript` は、同じトランザクションでその録音の行を消す（`idx` が別の本文を指すため）。
+  録音の削除では FK CASCADE で消える。
+- 読み出しは `SqliteStore::speaker_corrections(recording_id)`（`idx` 順）。v11 より前の訂正は記録されていない。
 
-```ts
-// frontend/src/features/detail/DetailView.tsx
-const canDiarize =
-  !processing && hasTranscript && speakers.length === 0 && rec.source_type !== "live";
-```
+#### 再話者分離しても訂正は残る（ADR-0060）
 
-`speakers.length === 0` の条件により、話者が付いている録音では再分離ボタンが出ない。
-**バックエンド（`diarize_recording`）が拒否するのは Live のみ**で、「既に話者付き」は拒否していない
-（エラーキー名が `already_diarized` だが、実際に弾いているのは Live）。
+「話者分離をやり直す」は `replace_speaker_assignments` で全発言の話者を入れ替える（ADR-0024）。
+訂正した発言は、同じトランザクションの `store::correction::carry` が、選んだ人の新しい id へ戻す。
 
-**`canDiarize` の条件を緩めるときは、訂正の引き継ぎ方を先に決めること。**
-改名は `carry_display_names` が声紋 cosine でベスト努力の引き継ぎをするが、訂正は
-「この発言はこの人」という分離結果そのものへの否定なので、より強い主張である。
-引き継ぎに失敗したときに黙って捨ててよいものではない。
+- 同じ人かどうかは、`self`、表示名、訂正していない発言の多数、声紋の順で決める。
+- 見つからない人は、手で作った話者（`speakers.manual = 1`）として、同じ表示名で残す。
+- 「話者なし」にした発言は、話者なしのまま残す。
+- 記録の行は新しい id に書き換え、`predicted` は新しい分離の結果にする。
+  `self` へ、または `self` から移した発言だけは、元の `predicted` の人の新しい id（見つからなければ NULL）にする。
+
+v11 より前の訂正は記録が無いので、再分離すると消える。
 
 ## 10. モデル管理
 

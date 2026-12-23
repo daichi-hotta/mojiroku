@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { markMatches } from "@/components/composite";
+import { editorKey, markMatches } from "@/components/composite";
 import { nextRate, PLAYBACK_RATES } from "./AudioPlayer";
 
 describe("nextRate (#111)", () => {
@@ -9,6 +9,16 @@ describe("nextRate (#111)", () => {
   });
   it("falls back to the first speed from an unknown value", () => {
     expect(nextRate(3)).toBe(1);
+  });
+});
+
+describe("editorKey (#308)", () => {
+  it("saves on Enter and cancels on Esc, but not while an IME conversion uses the key", () => {
+    expect(editorKey({ key: "Enter", isComposing: false, keyCode: 13 })).toBe("save");
+    expect(editorKey({ key: "Enter", isComposing: true, keyCode: 13 })).toBeNull();
+    expect(editorKey({ key: "Enter", isComposing: false, keyCode: 229 })).toBeNull();
+    expect(editorKey({ key: "Escape", isComposing: false, keyCode: 27 })).toBe("cancel");
+    expect(editorKey({ key: "Escape", isComposing: true, keyCode: 229 })).toBeNull();
   });
 });
 

@@ -52,6 +52,7 @@ fn main() {
         language: language.as_deref(),
         model,
         decoding,
+        ..Default::default()
     };
     let on_progress = |stage: &str, done: u64, total: Option<u64>| {
         eprintln!("[{stage}] done={done} total={total:?}");

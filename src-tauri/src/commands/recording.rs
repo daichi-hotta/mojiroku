@@ -6,6 +6,7 @@
 //! のため（tmp に移すなら copy フォールバックが必要）。クラッシュ残骸は起動時に掃除（lib.rs）。
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::jobs::JobQueue;
@@ -324,17 +325,25 @@ pub(crate) fn check_system_audio_permission() -> bool {
 /// 会議録音開始（マイク＝自分 ＋ システム音声＝相手 を同時にキャプチャ）。
 /// システム音声（TCC ゲートあり）を先に開始し、続いてマイク。マイク開始に失敗したら
 /// システム音声も止めて spool を消し、エラーを返す（片側だけの録音を残さない）。
+///
+/// `without_mic` が true なら Mac の音声だけを録り、マイクは開かない（Issue #347。講義や
+/// ウェビナーで自分の声が文字起こしに入らない）。停止時はこのフラグで `SourceType::System` にする。
 #[tauri::command]
 pub(crate) fn start_meeting_recording(
     app: AppHandle,
     mic: State<'_, mic::MicState>,
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
+    without_mic: Option<bool>,
 ) -> Result<(), String> {
+    let without_mic = without_mic.unwrap_or(false);
     let spool_dir = resolve_spool_dir(&app)?;
     let session = uuid::Uuid::new_v4();
     system_audio::start(&sys, spool_dir.join(format!("{session}-system.wav")))?;
-    if let Err(e) = mic::start(&mic, spool_dir.join(format!("{session}-mic.wav"))) {
+    MEETING_WITHOUT_MIC.store(without_mic, Ordering::SeqCst);
+    if without_mic {
+        // マイクは開かない。
+    } else if let Err(e) = mic::start(&mic, spool_dir.join(format!("{session}-mic.wav"))) {
         // ロールバック（破棄）: システム音声を止めて spool も消す。
         if let Ok(info) = system_audio::stop(&sys) {
             let _ = std::fs::remove_file(&info.spool_path);
@@ -348,23 +357,28 @@ pub(crate) fn start_meeting_recording(
     if let Ok(models_dir) = resolve_models_dir(&app) {
         // whisper への言語ヒントはセッション開始時の設定をスナップショット（best-effort に合わせ
         // 読めなければ既定＝ja）。セッション中の設定変更は次セッションから反映される。
-        let stt_lang = Some(
-            load_settings(&app)
-                .unwrap_or_default()
-                .effective_transcribe_language()
-                .to_string(),
-        );
+        let cfg = load_settings(&app).unwrap_or_default();
+        let stt_lang = Some(cfg.effective_transcribe_language().to_string());
         live_stt::start(
             &live,
             app.clone(),
             models_dir,
-            mic::live_handle(&mic),
+            if without_mic {
+                None
+            } else {
+                mic::live_handle(&mic)
+            },
             system_audio::live_handle(&sys),
             stt_lang,
+            cfg.dictionary,
         );
     }
     Ok(())
 }
+
+/// 進行中の会議録音がマイクなしで始まったか（Issue #347）。停止時はマイクのファイルの有無ではなく
+/// これで `SourceType::System` を決める（マイクが無音だった普通の会議は `Live` のまま）。
+static MEETING_WITHOUT_MIC: AtomicBool = AtomicBool::new(false);
 
 /// 会議録音を破棄停止（文字起こし/保存しない）。会議画面からの離脱時の解放用。
 /// 両トラックを止め、spool WAV も削除する。
@@ -375,8 +389,13 @@ pub(crate) fn cancel_meeting_recording(
     live: State<'_, live_stt::LiveSttState>,
 ) -> Result<(), String> {
     live_stt::stop(&live); // 共有バッファを掴むワーカーを先に止めて join
+    let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
     if let Ok(info) = system_audio::stop(&sys) {
         let _ = std::fs::remove_file(&info.spool_path);
+    }
+    // マイクなしの会議では、開いていないマイク（別の録音かもしれない）に触らない。
+    if without_mic {
+        return Ok(());
     }
     if let Ok(info) = mic::stop(&mic) {
         let _ = std::fs::remove_file(&info.spool_path);
@@ -413,8 +432,13 @@ pub(crate) async fn stop_meeting_recording(
     //    Stopped before the live worker is joined: the join waits for a live Whisper call that
     //    is already running, and the tracks kept recording during that wait (Issue #175 found
     //    minutes of extra audio after Stop on a slow CI runner).
+    let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
     let sys_info = system_audio::stop(&sys).ok();
-    let mic_info = mic::stop(&mic).ok();
+    let mic_info = if without_mic {
+        None
+    } else {
+        mic::stop(&mic).ok()
+    };
     // 1) ライブワーカーを止めて join する（共有バッファを解放し、本番文字起こしが whisper を
     //    ロードする前に Metal/メモリの競合を避ける。advisor）。The worker holds the shared
     //    buffers through Arc, so it can finish its last tick after the tracks stopped.
@@ -549,14 +573,20 @@ pub(crate) async fn stop_meeting_recording(
     let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
     let rec_title = resolve_recording_title(
         title,
-        match lang {
-            mojiroku_core::lang::Lang::Ja => "会議",
-            mojiroku_core::lang::Lang::En => "Meeting",
+        match (lang, without_mic) {
+            (mojiroku_core::lang::Lang::Ja, false) => "会議",
+            (mojiroku_core::lang::Lang::En, false) => "Meeting",
+            (mojiroku_core::lang::Lang::Ja, true) => "Mac の音声",
+            (mojiroku_core::lang::Lang::En, true) => "Mac audio",
         },
     );
     let recording = mojiroku_core::Recording {
         id: id.clone(),
-        source_type: mojiroku_core::SourceType::Live,
+        source_type: if without_mic {
+            mojiroku_core::SourceType::System
+        } else {
+            mojiroku_core::SourceType::Live
+        },
         title: Some(rec_title),
         duration_ms,
         sample_rate,

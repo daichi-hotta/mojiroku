@@ -71,10 +71,16 @@ const ja = {
     busyDesc: "会議の記録中は使えません",
     upcoming: "これからの予定",
     recordThisMeeting: "この会議を記録",
+    todos: "やること",
+    todosMore: (n: number) => `ほか ${n} 件を表示`,
     recordOnly: {
       label: "音声だけ保存",
       title: "音声だけ保存（後から文字起こし）",
       desc: "停止/取り込み時は文字起こしせず音声だけ保存します。後で詳細画面の「文字起こしを実行」から処理できます。",
+    },
+    withoutMic: {
+      title: "自分の声は録音しない",
+      desc: "オンライン会議を Mac の音だけで録音します（マイクは使いません）。講義やウェビナー向けです。",
     },
     micBusy: "録音中です。停止してからお試しください",
     meetingBusy: "会議を記録中です。停止してからお試しください",
@@ -214,6 +220,8 @@ const ja = {
       systemLevel: "相手の音（システム音声）",
       micLevel: "自分の声（マイク）",
       silentWarning: "しばらく音を拾えていません。マイクのミュートや、会議アプリの音声出力先を確認してください。録音は続いています。",
+      micOff: "マイクは録音していません",
+      silentWarningNoMic: "しばらく音を拾えていません。会議アプリの音声出力先を確認してください。録音は続いています。",
       transcriptLabel: "ライブ文字起こし",
       empty: "話し始めると、ここに文字が出ます",
       draftFooter: "ライブ表示は下書きです。保存すると話者つきで作り直します。",
@@ -291,6 +299,8 @@ const ja = {
     fixSpeakerToNew: "別の人にする",
     speakerFixed: "話者を訂正しました",
     speakerUnchanged: "すでにその話者です",
+    /** 発言の本文を直す（Issue #308）。 */
+    editLine: "この行を直す",
     valueProps: {
       local: { title: "ローカル完結", body: "録音も推論も Mac の中だけ。送信なし。" },
       free: { title: "基本無料", body: "ローカル推論で API 不要。維持費 $0。" },
@@ -340,6 +350,7 @@ const ja = {
       created: (name: string) => `${name}を作成しました`,
       undo: "元に戻す",
       undone: (name: string) => `${name}を元に戻しました`,
+      notUndone: (name: string) => `${name}は元に戻せなかったため、何も変えていません`,
       minutesMore: "決まったこと・やること・話の流れも作れます。",
       minutesNone: "まだ議事録がありません。",
       minutesNeedsTranscript: "文字起こしが終わると、議事録を作れます。",
@@ -395,7 +406,12 @@ const ja = {
     runDiarizeDesc: "誰が話したかを後から解析して発話に割り当てます。",
     summaryStale: "内容が古い可能性",
     summaryStaleTitle: "文字起こしまたは話者が更新されました。作り直しをおすすめします。",
+    // 本文を直している間は要約・話者分離を始めない（Issue #320）。
+    finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
+    // 自分のテンプレートから作る（Issue #324）。消したテンプレートの要約は customTemplate の見出しで出す。
+    createFromTemplate: "テンプレートから作成",
+    customTemplate: "カスタム",
     find: {
       open: "文字起こし内を検索",
       placeholder: "文字起こし内を検索",
@@ -413,7 +429,8 @@ const ja = {
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
     },
     templateModal: {
-      titleFor: (what: string) => `${what}を作成`,
+      // custom: 自分のテンプレートの名前。英語ではこのとき小文字にしない（Issue #324）。
+      titleFor: (what: string, _custom?: boolean) => `${what}を作成`,
       templates: {
         minutes: { title: "議事録", desc: "決定事項・宿題・論点つき" },
         summary: { title: "要約（3行）", desc: "要点だけ短く" },
@@ -428,7 +445,7 @@ const ja = {
       localNote: "すべて Mac の中で処理 · 送信なし。",
       engineHint: "作り方は 設定 › AIモデル で切り替えられます。",
       sendAndGenerate: (provider: string) => `${provider} に送信して作成`,
-      replaceNote: (what: string) => `今の${what}を新しく作り直します。`,
+      replaceNote: (what: string, _custom?: boolean) => `今の${what}を新しく作り直します。`,
       progressQueued: "他の処理（文字起こしなど）の完了を待っています…",
       progressDownload: (pct: number) => `要約モデルをDL中… ${pct}%`,
       progressGenerating: (engine: string) => `要約を生成中…（${engine}）`,
@@ -527,6 +544,8 @@ const ja = {
       working: "設定を書き換えています…",
       notInstalled: "Claude Desktop が見つかりません。入れて一度起動してから、もう一度開いてください。",
       otherCommand: "別の mojiroku-mcp を指しています",
+      temporary:
+        "mojiroku をディスクイメージなどの読み取り専用の場所か、一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください。",
       connectedToast: "Claude Desktop に登録しました。Claude Desktop を再起動すると使えます",
       connectFailed: (e: string) => `Claude Desktop への登録に失敗: ${e}`,
       disconnectedToast: "Claude Desktop から外しました。Claude Desktop を再起動すると反映されます",
@@ -582,6 +601,29 @@ const ja = {
           summaryPrevious: "議事録（以前のモデル）",
           translation: "翻訳",
         },
+      },
+      templates: {
+        group: "要約テンプレート",
+        localNote: "テンプレートはこの Mac に保存されます。",
+        builtin: "標準",
+        add: "テンプレートを追加",
+        edit: "編集",
+        duplicate: "複製",
+        copyName: (name: string) => `${name}のコピー`,
+        editTitle: "テンプレートを編集",
+        name: "名前",
+        prompt: "指示",
+        confirmTitle: (name: string) => `「${name}」を削除しますか？`,
+        confirmBody: "このテンプレートで作った要約は残ります。",
+      },
+      terms: {
+        group: "用語",
+        note: "文字起こしで正しく書いてほしい名前や言葉です。一覧はこの Mac に保存されます。",
+        applies: "変更は、このあと追加する録音やファイルから使われます。",
+        long: "語が多いため、下のほうの語は使われないことがあります",
+        newTerm: "新しい用語",
+        add: "追加",
+        edit: (term: string) => `${term}を編集`,
       },
     },
     engine: {
@@ -646,7 +688,7 @@ const ja = {
     listSeparator: "、",
     /** タイトル未設定の録音の表示名（#105）。種類と日時で見分けられるようにする。 */
     untitledTitle: (kind: string, when: string) => `${kind}（${when}）`,
-    sourceKind: { file: "音声ファイル", mic: "マイク録音", live: "会議" } as Record<"file" | "mic" | "live", string>,
+    sourceKind: { file: "音声ファイル", mic: "マイク録音", live: "会議", system: "Mac の音声" } as Record<"file" | "mic" | "live" | "system", string>,
   },
 
   // ⚠️ エクスポート/印刷/AI プロンプトの**出力**文言（アプリ UI ラベルとは別物）。
@@ -665,6 +707,8 @@ const ja = {
     },
     /** 未知テンプレ id の出力見出し（Rust 側フォールバックと一致）。 */
     templateFallback: "メモ",
+    /** 消した・読めなかった自分のテンプレートの出力見出し（Rust 側と一致）。 */
+    templateCustom: "カスタム",
   },
 
   // Rust コマンドの Err キー（"error.<domain>.<cause>[: detail]"）→ 表示文言。
@@ -698,6 +742,12 @@ const ja = {
     "error.title.not_generated": "タイトルを作れませんでした。もう一度試すか、手で入力してください",
     "error.title.model_missing":
       "要約モデルがまだありません。先に要約を一度作ると、タイトルも生成できるようになります",
+    "error.template.empty": "テンプレートの名前と指示を入力してください",
+    "error.template.too_long": "名前は 40 文字、指示は 4,000 文字までです",
+    "error.template.too_many": "テンプレートは 50 個までです",
+    "error.template.not_found": "このテンプレートは見つかりません。すでに削除された可能性があります",
+    "error.template.unreadable": "保存したテンプレートを読めません。ファイルが壊れている可能性があります（summary_templates.json）",
+    "error.template.save_failed": "テンプレートの変更を保存できませんでした（ディスクの空き容量を確認してください）",
     "error.model.download": "モデルのダウンロードに失敗しました（ネットワーク接続を確認してください）",
     // 証明書の検証失敗。回線ではなく、通信を検査する中間装置が原因のことが多い（Issue #31）。
     "error.model.download_tls":
@@ -733,11 +783,17 @@ const ja = {
     "error.speaker.unknown_for_recording": "この録音に存在しない話者です",
     "error.segment.not_found": "対象の発言が見つかりません（画面を開き直してください）",
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
+    "error.segment.empty_text": "発言の本文が空です",
+    "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
+    "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
+    "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.secret.unknown_key": "不明なシークレット名です",
     "error.mcp.binary_missing": "アプリに同梱の mojiroku-mcp が見つかりません",
     "error.mcp.claude_not_installed": "Claude Desktop が見つかりません",
     "error.mcp.config_invalid": "Claude Desktop の設定ファイルを読めないため、書き換えませんでした",
     "error.mcp.config_io": "Claude Desktop の設定ファイルを読み書きできません",
+    "error.mcp.temporary_location":
+      "mojiroku をディスクイメージなどの読み取り専用の場所か、一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください",
     "error.job.no_audio": "この録音の音声ファイルが見つかりません",
     "error.job.no_transcript": "先に文字起こしを実行してください",
     "error.job.no_pertrack": "この録音にはトラック別音声がありません",

@@ -6,9 +6,11 @@ import { useEffect, useRef } from "react";
 import type {
   CalendarEvent,
   ClaudeMcpStatus,
+  CustomTemplate,
   Job,
   JobUpdate,
   NotionPage,
+  OpenActionItem,
   Progress,
   Recording,
   RecordingDetail,
@@ -20,6 +22,7 @@ import type {
   StartJobResult,
   StartingMeeting,
   Summary,
+  SummaryTemplate,
   Transcript,
 } from "./types";
 
@@ -92,7 +95,10 @@ export const summarize = (
   transcript: Transcript,
   recordingId: string,
   templateId: string,
-) => invoke<Summary>("summarize", { transcript, recordingId, templateId });
+) => invoke<SavedSummary>("summarize", { transcript, recordingId, templateId });
+
+/** `summarize` の結果。`summary_id` は保存した行で、「元に戻す」がこの版だけを消すのに使う（Issue #287）。 */
+export type SavedSummary = Summary & { summary_id: number };
 
 /** What `summarize` rejects with after `cancelSummarize` (Issue #223). Not an error to show. */
 export const SUMMARIZE_CANCELLED = "summarize.cancelled";
@@ -101,9 +107,19 @@ export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANC
 /** 実行中の議事録・要約の作成をやめる。保存しないので前の内容が残る。動いていなければ false。 */
 export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_summarize", { recordingId });
 
-/** 作り直しを元に戻す: 最新の版を消して 1 つ前の版を返す。前の版が無ければ null。 */
-export const restorePreviousSummary = (recordingId: string, templateId: string) =>
-  invoke<Summary | null>("restore_previous_summary", { recordingId, templateId });
+/** 作り直しを元に戻す: 最新の版を消して 1 つ前の版を返す。前の版が無いとき、または最新の版が
+ *  `summaryId` でない（後の作り直しで置き換わった）ときは何もせず null（Issue #287）。 */
+export const restorePreviousSummary = (recordingId: string, templateId: string, summaryId: number) =>
+  invoke<Summary | null>("restore_previous_summary", { recordingId, templateId, summaryId });
+
+// 要約テンプレート（Issue #313/#315）。標準の 3 つは複製だけでき、自分のものは編集・削除もできる。
+export const listSummaryTemplates = () =>
+  invoke<{ builtin: SummaryTemplate[]; custom: CustomTemplate[] }>("list_summary_templates");
+export const addSummaryTemplate = (name: string, prompt: string) =>
+  invoke<CustomTemplate>("add_summary_template", { name, prompt });
+export const updateSummaryTemplate = (id: string, name: string, prompt: string) =>
+  invoke<CustomTemplate>("update_summary_template", { id, name, prompt });
+export const deleteSummaryTemplate = (id: string) => invoke<void>("delete_summary_template", { id });
 
 /** 履歴一覧（created_at 降順）。 */
 export const listRecordings = () => invoke<Recording[]>("list_recordings");
@@ -191,6 +207,23 @@ export const setSegmentSpeaker = (
  */
 export const setSegmentNewSpeaker = (recordingId: string, segmentIdx: number) =>
   invoke<Speaker>("set_segment_new_speaker", { recordingId, segmentIdx });
+
+/**
+ * 発言 1 件の本文を直す（Issue #294 / #308）。コアは前後の空白を落とし、改行を空白 1 つにして保存し、
+ * 要約を stale にする。戻り値は「実際に変えたか」（同じ本文なら false）。
+ */
+export const updateSegmentText = (recordingId: string, segmentIdx: number, text: string) =>
+  invoke<boolean>("update_segment_text", { recordingId, segmentIdx, text });
+
+/**
+ * やること 1 件を済み/未完了にする（Issue #336）。`index` は `Summary.action_items` の位置。
+ * 議事録が作り直されてその位置の本文が `text` と違えば `error.action_item.changed` で断られる。
+ */
+export const setActionItemDone = (recordingId: string, templateId: string, index: number, text: string, done: boolean) =>
+  invoke<void>("set_action_item_done", { recordingId, templateId, index, text, done });
+
+/** 全録音の未完了のやること（Issue #342 / #343）。新しい録音が先、1 録音の中は議事録の順。 */
+export const listOpenActionItems = () => invoke<OpenActionItem[]>("list_open_action_items");
 
 /** 話者改名（null で既定ラベルに戻す）。クラスタ全体が対象。 */
 export const renameSpeaker = (
@@ -375,9 +408,10 @@ export const checkSystemAudioPermission = () =>
 
 /**
  * 会議モード: 会議録音開始（マイク＝自分 ＋ システム音声＝相手 を同時にキャプチャ）。
- * システム音声の許可が無ければ誘導エラーを返す。
+ * システム音声の許可が無ければ誘導エラーを返す。withoutMic ならマイクは開かず、システム音声だけ録る（#349）。
  */
-export const startMeetingRecording = () => invoke<void>("start_meeting_recording");
+export const startMeetingRecording = (withoutMic = false) =>
+  invoke<void>("start_meeting_recording", { withoutMic });
 
 /** 会議モード: 会議録音を破棄停止（文字起こし/保存しない）。会議画面からの離脱時の解放用。 */
 export const cancelMeetingRecording = () => invoke<void>("cancel_meeting_recording");

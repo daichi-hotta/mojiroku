@@ -364,7 +364,10 @@ class Run:
             json.dumps({"language": "ja", "transcribe_language": "ja"}), encoding="utf-8")
 
         log = (self.work / "app.log").open("wb")
-        self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT)
+        # The app asks mojiroku.com for updates at every launch, and those are counted as usage
+        # (ADR-0055). A test launch is not usage.
+        self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT,
+                                    env={**os.environ, "MOJIROKU_NO_UPDATE_CHECK": "1"})
         if args.part in ("all", "mic"):
             self.microphone(records, audio, seconds)
         if args.meeting_output and args.part != "none":

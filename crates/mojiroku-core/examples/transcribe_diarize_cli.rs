@@ -13,6 +13,7 @@
 //! - `--allow-empty`: 0 セグメントでも失敗にしない（無音クリップの確認用、ADR-0031）。
 //! - `--summary-prompt <path>`: 本体と同じ `summarize::build_prompt`（議事録テンプレート）で
 //!   組んだ要約プロンプトを書き出す。mojiroku-llm sidecar にそのまま渡せる。
+//! - `--terms <a,b>`: カンマ区切りの用語を毎回の音声窓の前に Whisper へ渡す（ADR-0059）。
 
 fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
     match args.iter().position(|a| a == name) {
@@ -36,9 +37,10 @@ fn main() {
     let whisper_file = take_value(&mut args, "--whisper-file");
     let summary_prompt = take_value(&mut args, "--summary-prompt");
     let allow_empty = take_flag(&mut args, "--allow-empty");
+    let terms = take_value(&mut args, "--terms");
     let audio = args
         .get(1)
-        .expect("usage: transcribe_diarize_cli <audio> [models_dir] [lang] [out.json] [--whisper-file <name>] [--allow-empty] [--summary-prompt <path>]");
+        .expect("usage: transcribe_diarize_cli <audio> [models_dir] [lang] [out.json] [--whisper-file <name>] [--allow-empty] [--summary-prompt <path>] [--terms <a,b>]");
     let models_dir = args
         .get(2)
         .cloned()
@@ -50,8 +52,13 @@ fn main() {
         Some(lang_arg)
     };
     let lang = mojiroku_core::lang::Lang::from_code(if lang_arg == "en" { "en" } else { "ja" });
+    let terms: Vec<String> = terms
+        .as_deref()
+        .map(|list| list.split(',').map(str::to_string).collect())
+        .unwrap_or_default();
     let mut options = mojiroku_core::TranscriptionOptions {
         language: stt_lang,
+        terms: &terms,
         ..Default::default()
     };
     if let Some(file) = whisper_file {

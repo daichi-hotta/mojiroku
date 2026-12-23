@@ -56,6 +56,28 @@
       ]
     },
     {
+      "id": "home-denied",
+      "view": "home",
+      "url": "/?denied=1",
+      "open": []
+    },
+    {
+      "id": "home-denied-failstart",
+      "view": "home",
+      "url": "/?denied=1&failstart=1",
+      "open": []
+    },
+    {
+      "id": "history-lecture",
+      "view": "history",
+      "url": "/?lecture=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        }
+      ]
+    },
+    {
       "id": "recording",
       "view": "recording",
       "open": [
@@ -133,6 +155,26 @@
       ]
     },
     {
+      "id": "detail-failed-save",
+      "view": "detail",
+      "url": "/?failsave=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
+      "id": "detail-changed-todo",
+      "view": "detail",
+      "url": "/?changedtodo=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-untranscribed",
       "view": "detail",
       "open": [
@@ -183,8 +225,84 @@
       ]
     },
     {
+      "id": "settings-models-unread",
+      "view": "settings",
+      "url": "/?nosettings=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Settings\"]" },
+        { "click": "main >> role=button[name=\"AI models\"]" }
+      ]
+    },
+    {
+      "id": "settings-models-gone-template",
+      "view": "settings",
+      "url": "/?gonetemplate=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Settings\"]" },
+        { "click": "main >> role=button[name=\"AI models\"]" }
+      ]
+    },
+    {
+      "id": "detail-orphan-template",
+      "view": "detail",
+      "url": "/?orphan=1",
+      "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }]
+    },
+    {
       "id": "integrations",
       "view": "settings",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-temporary",
+      "view": "settings",
+      "url": "/?temporary=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-temporary-other",
+      "view": "settings",
+      "url": "/?temporary=1&otherclaude=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-temporary-broken",
+      "view": "settings",
+      "url": "/?temporary=1&brokenclaude=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-temporary-stale",
+      "view": "settings",
+      "url": "/?temporary=1&staleclaude=1",
       "open": [
         {
           "click": "role=navigation >> role=button[name=\"Settings\"]"
@@ -210,6 +328,18 @@
       "open": []
     },
     {
+      "id": "home-many-todos",
+      "view": "home",
+      "url": "/?manytodos=1",
+      "open": []
+    },
+    {
+      "id": "home-changed-todo",
+      "view": "home",
+      "url": "/?changedtodo=1",
+      "open": []
+    },
+    {
       "id": "digest",
       "view": "digest",
       "unreachable": "Development preview only: the link is shown when MOCK_PREVIEW (import.meta.env.DEV) is true, so release builds cannot open it."
@@ -231,6 +361,102 @@
       ],
       "expect": [
         "role=heading[name=\"Recording meeting\"]"
+      ]
+    },
+    {
+      "id": "home.start-meeting-without-mic",
+      "screen": "home",
+      "action": "Start an online meeting with Leave my voice out on, and see that the microphone is not recorded",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Leave my voice out\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ],
+      "commands": [
+        "start_meeting_recording"
+      ],
+      "args": {
+        "start_meeting_recording": {
+          "withoutMic": true
+        }
+      },
+      "expect": [
+        "role=heading[name=\"Recording meeting\"]",
+        "text=Microphone is not recorded"
+      ]
+    },
+    {
+      "id": "meeting.permission-keeps-without-mic",
+      "screen": "home-denied",
+      "action": "Leave my voice out survives the permission steps on the meeting screen",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Leave my voice out\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        },
+        {
+          "emit": "e2e://grant",
+          "payload": null
+        },
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        }
+      ],
+      "commands": [
+        "start_meeting_recording"
+      ],
+      "args": {
+        "start_meeting_recording": {
+          "withoutMic": true
+        }
+      },
+      "expect": [
+        "text=Microphone is not recorded"
+      ]
+    },
+    {
+      "id": "meeting.permission-start-card-without-mic",
+      "screen": "home-denied-failstart",
+      "action": "After the permission is given, the Start card describes a recording without the microphone",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Leave my voice out\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        },
+        {
+          "emit": "e2e://grant",
+          "payload": null
+        },
+        {
+          "click": "main >> role=button[name=\"Start\"]"
+        }
+      ],
+      "commands": [
+        "start_meeting_recording"
+      ],
+      "expect": [
+        "main >> role=button[name=\"Start recording\"]",
+        "text=Records an online meeting with only the sound of the Mac"
+      ],
+      "absent": [
+        "text=Records the other side (system audio) and you (microphone)."
+      ]
+    },
+    {
+      "id": "history.kind-mac-audio",
+      "screen": "history-lecture",
+      "action": "A meeting recorded without the microphone shows the Mac audio kind",
+      "steps": [],
+      "commands": [],
+      "expect": [
+        "main >> role=img[name=\"Mac audio\"]"
       ]
     },
     {
@@ -317,6 +543,86 @@
       "expect": [
         "text=Design review"
       ]
+    },
+    {
+      "id": "home.tick-todo",
+      "screen": "home",
+      "action": "Tick an open to-do on Home; it stays struck through there and is ticked in the minutes",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" },
+        { "click": "main >> role=button[name=\"Minutes\"] >> nth=0" }
+      ],
+      "commands": ["set_action_item_done"],
+      "args": {
+        "set_action_item_done": { "recordingId": "rec-1", "templateId": "summary", "index": 0, "text": "Run the release checklist", "done": true }
+      },
+      "expect": ["main >> role=checkbox[name=\"Run the release checklist\"][checked=true]"]
+    },
+    {
+      "id": "home.tick-todo-stays",
+      "screen": "home",
+      "action": "A to-do ticked on Home stays there struck through and the count follows",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done"],
+      "expect": [
+        "main >> span.line-through:text-is(\"Run the release checklist\")",
+        "main >> role=heading[name=\"To-dos 0\"]"
+      ]
+    },
+    {
+      "id": "home.todo-open-recording",
+      "screen": "home",
+      "action": "Open the recording of a to-do from its title on Home",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly product sync\"]" }],
+      "commands": ["get_recording"],
+      "args": { "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> role=button[name=\"Minutes\"]"]
+    },
+    {
+      "id": "home.todos-more",
+      "screen": "home-many-todos",
+      "action": "Home shows the first five to-dos and Show n more shows the rest",
+      "steps": [{ "click": "main >> role=button[name=\"Show 2 more\"]" }],
+      "commands": [],
+      "expect": ["main >> role=checkbox[name=\"Follow-up 6\"]", "main >> role=heading[name=\"To-dos 7\"]"],
+      "absent": ["main >> role=button[name=\"Show 2 more\"]"]
+    },
+    {
+      "id": "home.todo-changed",
+      "screen": "home-changed-todo",
+      "action": "A tick refused because the minutes were made again reads the to-dos again",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done", "list_open_action_items"],
+      "expect": [
+        "text=The minutes were made again, so this was not saved.",
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
+      ]
+    },
+    {
+      "id": "home.no-todos",
+      "screen": "home",
+      "action": "Home without open to-dos has no To-dos section",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true },
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "role=button[name=\"New recording\"]" }
+      ],
+      "commands": ["set_action_item_done"],
+      "expect": ["role=heading[name=\"New recording\"]"],
+      "absent": ["main >> role=heading[name=/^To-dos/]"]
     },
     {
       "id": "home.update-install",
@@ -1151,6 +1457,32 @@
       ]
     },
     {
+      "id": "detail.undo-superseded-redo",
+      "screen": "detail",
+      "action": "Redo twice, then undo from the first toast: nothing is undone and the toast says so",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=/^Redo/] >> nth=0"
+        },
+        {
+          "click": "role=button[name=\"Undo\"s] >> nth=0"
+        }
+      ],
+      "commands": [
+        "summarize",
+        "restore_previous_summary"
+      ],
+      "expect": [
+        "text=Summary could not be undone, so nothing was changed"
+      ],
+      "absent": [
+        "text=Summary restored"
+      ]
+    },
+    {
       "id": "detail.undo-redo-after-returning",
       "screen": "detail-held-summary",
       "action": "Leave during a redo, come back, then undo it: the reopened screen shows the earlier version",
@@ -1229,6 +1561,162 @@
       "absent": [
         "main >> text=(owner: Sam, due: 2026-12-11)"
       ]
+    },
+    {
+      "id": "detail.tick-todo",
+      "screen": "detail",
+      "action": "Tick off a to-do; it stays ticked after opening another recording and coming back",
+      "steps": [
+        {
+          "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
+        },
+        {
+          "called": "set_action_item_done"
+        },
+        {
+          "settle": true
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Interview notes\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Weekly product sync\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [
+        "set_action_item_done"
+      ],
+      "args": {
+        "set_action_item_done": {
+          "recordingId": "rec-1",
+          "templateId": "summary",
+          "index": 0,
+          "text": "Run the release checklist",
+          "done": true
+        }
+      },
+      "expect": [
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=true]",
+        "main >> span.line-through:text-is(\"Run the release checklist\")"
+      ]
+    },
+    {
+      "id": "detail.clear-todo",
+      "screen": "detail",
+      "action": "Tick off a to-do and clear it again by clicking its text",
+      "steps": [
+        {
+          "click": "main >> role=checkbox[name=\"Run the release checklist\"]"
+        },
+        {
+          "called": "set_action_item_done"
+        },
+        {
+          "click": "main >> label >> text=Run the release checklist"
+        }
+      ],
+      "commands": [
+        "set_action_item_done"
+      ],
+      "args": {
+        "set_action_item_done": {
+          "index": 0,
+          "done": false
+        }
+      },
+      "expect": [
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
+      ],
+      "absent": [
+        "main >> span.line-through"
+      ]
+    },
+    {
+      "id": "detail.tick-todo-refused",
+      "screen": "detail-changed-todo",
+      "action": "Ticking a to-do of minutes that were made again is refused; the open screen puts the row back and says why",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done"],
+      "expect": [
+        "text=The minutes were made again, so this was not saved.",
+        "main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"
+      ]
+    },
+    {
+      "id": "detail.tick-todo-refused-reload",
+      "screen": "detail-changed-todo",
+      "action": "A refused tick is not there after opening another recording and coming back",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Run the release checklist\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Interview notes\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Weekly product sync\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [
+        "set_action_item_done"
+      ],
+      "expect": ["main >> role=checkbox[name=\"Run the release checklist\"][checked=false]"]
+    },
+    {
+      "id": "detail.create-from-template",
+      "screen": "detail",
+      "action": "Create a summary from your own template, under the template's name",
+      "steps": [
+        { "click": "main >> role=button[name=\"Create from a template\"]" },
+        { "click": "role=menuitem[name=\"1:1 notes\"]" }
+      ],
+      "commands": ["summarize"],
+      "args": { "summarize": { "templateId": "tpl-1" } },
+      "expect": ["main >> role=heading[name=\"1:1 notes\"]", "main >> role=button[name=\"Redo 1:1 notes\"]"],
+      "absent": ["main >> role=button[name=\"Create from a template\"]"]
+    },
+    {
+      "id": "detail.create-from-template-progress",
+      "screen": "detail-slow-summary",
+      "action": "Show progress and Stop while a summary from your own template is made",
+      "steps": [
+        { "click": "main >> role=button[name=\"Create from a template\"]" },
+        { "click": "role=menuitem[name=\"1:1 notes\"]" },
+        { "called": "summarize" }
+      ],
+      "commands": ["summarize"],
+      "expect": ["main >> role=status >> text=/Creating/", "main >> role=button[name=\"Stop 1:1 notes\"]"]
+    },
+    {
+      "id": "detail.deleted-template-summary",
+      "screen": "detail-orphan-template",
+      "action": "Show a summary whose template was deleted under 'Custom', without Redo",
+      "steps": [{ "click": "main >> role=button[name=\"Create from a template\"]" }],
+      "commands": [],
+      "expect": ["role=menuitem[name=\"1:1 notes\"]", "main >> role=heading[name=\"Custom\"]", "main >> text=From a deleted template."],
+      "absent": ["main >> role=button[name=\"Redo Custom\"]", "main >> text=tpl-gone"]
     },
     {
       "id": "detail.summary-ignores-other-queued",
@@ -1514,7 +2002,7 @@
           "click": "main >> role=button[name=\"Transcript\"]"
         },
         {
-          "click": "main >> li:has-text(\"QA can run\") >> role=button"
+          "click": "main >> li:has-text(\"QA can run\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Alex\"]"
@@ -1522,6 +2010,212 @@
       ],
       "commands": [
         "set_segment_speaker"
+      ]
+    },
+    {
+      "id": "detail.edit-line",
+      "screen": "detail",
+      "action": "Edit the text of one transcript line; the summaries may be out of date",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "  QA runs\n the checklist ",
+          "press": "Enter"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [
+        "update_segment_text"
+      ],
+      "args": {
+        "update_segment_text": {
+          "segmentIdx": 1
+        }
+      },
+      "expect": [
+        "main >> text=May be out of date"
+      ]
+    },
+    {
+      "id": "detail.edit-line-blocks-summary",
+      "screen": "detail",
+      "action": "While a line is open for editing, the summary cannot be redone and says why",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> role=button[name=/^Redo Summary/][disabled=true]",
+        "main >> button[title=\"Save or cancel the line you are editing first\"]"
+      ]
+    },
+    {
+      "id": "detail.edit-line-keeps-draft",
+      "screen": "detail",
+      "action": "Type in a line, go to Minutes and back; the text box still has the typed text",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "QA runs the checklist on Friday."
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> textarea:has-text(\"QA runs the checklist on Friday.\")",
+        "main >> li:has-text(\"Then we ship\") >> role=button[name=\"Edit this line\"][disabled=true]"
+      ]
+    },
+    {
+      "id": "detail.edit-line-cancel-unblocks-summary",
+      "screen": "detail",
+      "action": "Cancel the line being edited; the summary can be redone again",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Cancel\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Minutes\"] >> nth=0"
+        },
+        {
+          "click": "main >> role=button[name=/^Redo Summary/]"
+        }
+      ],
+      "commands": [
+        "summarize"
+      ],
+      "notCommands": [
+        "update_segment_text"
+      ]
+    },
+    {
+      "id": "detail.edit-line-save-fails",
+      "screen": "detail-failed-save",
+      "action": "Esc does nothing while a line is saving; after the save fails the text box stays open and Cancel works",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "QA runs the checklist",
+          "press": "Enter"
+        },
+        {
+          "called": "update_segment_text"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "QA runs the checklist",
+          "press": "Escape"
+        },
+        {
+          "emit": "e2e://release-save",
+          "payload": null
+        },
+        {
+          "settle": true
+        }
+      ],
+      "commands": [
+        "update_segment_text"
+      ],
+      "expect": [
+        "main >> role=textbox[name=\"Edit this line\"]",
+        "main >> role=button[name=\"Cancel\"][disabled=false]"
+      ]
+    },
+    {
+      "id": "detail.edit-line-text",
+      "screen": "detail",
+      "action": "Save an edited transcript line; the line shows the trimmed text on one line",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "  QA runs\n the checklist ",
+          "press": "Enter"
+        }
+      ],
+      "commands": [
+        "update_segment_text"
+      ],
+      "expect": [
+        "main >> li p:text-is(\"QA runs the checklist\")"
+      ],
+      "absent": [
+        "main >> li:has-text(\"QA can run\")"
+      ]
+    },
+    {
+      "id": "detail.edit-line-cancel",
+      "screen": "detail",
+      "action": "Cancel editing a transcript line; the text stays as it was",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]"
+        },
+        {
+          "fill": "main >> role=textbox[name=\"Edit this line\"]",
+          "value": "Something else"
+        },
+        {
+          "click": "main >> role=button[name=\"Cancel\"]"
+        }
+      ],
+      "commands": [],
+      "notCommands": [
+        "update_segment_text"
+      ],
+      "expect": [
+        "main >> li:has-text(\"QA can run the checklist on Thursday.\")"
+      ],
+      "absent": [
+        "main >> role=textbox[name=\"Edit this line\"]"
       ]
     },
     {
@@ -1533,7 +2227,7 @@
           "click": "main >> role=button[name=\"Transcript\"]"
         },
         {
-          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Someone else\"]"
@@ -1555,13 +2249,13 @@
           "click": "main >> role=button[name=\"Transcript\"]"
         },
         {
-          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Someone else\"]"
         },
         {
-          "click": "main >> li:has-text(\"Then we ship\") >> role=button"
+          "click": "main >> li:has-text(\"Then we ship\") >> role=button >> nth=0"
         },
         {
           "click": "role=dialog >> role=button[name=\"Alex\"]"
@@ -1773,6 +2467,74 @@
       ]
     },
     {
+      "id": "integrations.claude-temporary-location",
+      "screen": "integrations-temporary",
+      "action": "See that Claude cannot be connected while mojiroku runs from the disk image",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Move mojiroku to the Applications folder"
+      ],
+      "absent": [
+        "role=button[name=\"Connect Claude Desktop\"]",
+        "role=button[name=\"Copy the Claude Code command\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-temporary-keeps-other-entry",
+      "screen": "integrations-temporary-other",
+      "action": "See that a temporary copy neither warns about nor offers to remove the entry another copy registered",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Move mojiroku to the Applications folder"
+      ],
+      "absent": [
+        "text=Points to a different mojiroku-mcp",
+        "role=button[name=\"Disconnect\"]",
+        "role=button[name=\"Connect Claude Desktop\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-temporary-broken-config",
+      "screen": "integrations-temporary-broken",
+      "action": "See the message to move mojiroku when it runs from the disk image and Claude Desktop's settings file cannot be read",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Move mojiroku to the Applications folder"
+      ],
+      "absent": [
+        "text=Claude Desktop's settings file could not be read"
+      ]
+    },
+    {
+      "id": "integrations.claude-temporary-refused-disconnect",
+      "screen": "integrations-temporary-stale",
+      "action": "See that a temporary copy whose status is old keeps the entry another copy registered and reads the status again",
+      "steps": [
+        {
+          "click": "role=button[name=\"Disconnect\"]"
+        }
+      ],
+      "commands": [
+        "disconnect_claude_desktop",
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Failed to disconnect"
+      ],
+      "absent": [
+        "role=button[name=\"Disconnect\"]"
+      ]
+    },
+    {
       "id": "integrations.copy-claude-code-command",
       "screen": "integrations",
       "action": "Copy the Claude Code command",
@@ -1798,6 +2560,168 @@
       "commands": [
         "set_settings"
       ]
+    },
+    {
+      "id": "settings.term-add",
+      "screen": "settings-models",
+      "action": "Add a term for transcription with Enter; a repeat is not added",
+      "steps": [
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "expect": ["role=textbox[name=\"Edit Tauri\"]", "text=A change applies to recordings and files added after it."]
+    },
+    {
+      "id": "settings.term-edit",
+      "screen": "settings-models",
+      "action": "Edit a term for transcription",
+      "steps": [{ "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku", "press": "Enter" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["MojiRoku"] } } },
+      "expect": ["role=textbox[name=\"Edit MojiRoku\"]"]
+    },
+    {
+      "id": "settings.term-remove",
+      "screen": "settings-models",
+      "action": "Remove a term for transcription",
+      "steps": [{ "click": "role=button[name=\"Delete Mojiroku\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "absent": ["role=textbox[name=\"Edit Mojiroku\"]"]
+    },
+    {
+      "id": "settings.term-remove-while-editing",
+      "screen": "settings-models",
+      "action": "Delete removes a term also while its text is being edited",
+      "steps": [
+        { "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku" },
+        { "click": "role=button[name=\"Delete Mojiroku\"]" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "absent": ["role=textbox[name=\"Edit Mojiroku\"]", "role=textbox[name=\"Edit MojiRoku\"]"]
+    },
+    {
+      "id": "settings.term-long-note",
+      "screen": "settings-models",
+      "action": "A note says that terms near the end of a long list may not be used",
+      "steps": [
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term one with a long and rather unusual name here", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term two with a long and rather unusual name here", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term three with a long and rather unusual name", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term four with a long and rather unusual name", "press": "Enter" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Term five with a long and rather unusual name", "press": "Enter" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["text=The list is long, so terms near the end may not be used"]
+    },
+    {
+      "id": "settings.term-save-failed",
+      "screen": "settings-models",
+      "action": "A failed term save shows the error and the saved list comes back",
+      "steps": [
+        { "fill": "role=textbox[name=\"New term\"]", "value": "Unsaveable", "press": "Enter" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["role=alert >> text=Use up to 100 terms, each up to 50 characters", "role=textbox[name=\"Edit Mojiroku\"]"],
+      "absent": ["role=textbox[name=\"Edit Unsaveable\"]"]
+    },
+    {
+      "id": "settings.term-too-long",
+      "screen": "settings-models",
+      "action": "A term cannot be typed longer than the 50 characters that can be saved",
+      "steps": [{ "fill": "role=textbox[name=\"New term\"]", "value": "A term that is much too long to be saved as one term", "press": "Enter" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "A term that is much too long to be saved as one te"] } } },
+      "absent": ["role=alert"]
+    },
+    {
+      "id": "settings.terms-unread",
+      "screen": "settings-models-unread",
+      "action": "Settings that cannot be read show the error and no field for a new term",
+      "steps": [],
+      "commands": [],
+      "expect": ["main >> role=alert"],
+      "absent": ["role=textbox[name=\"New term\"]"]
+    },
+    {
+      "id": "settings.template-add",
+      "screen": "settings-models",
+      "action": "Add a summary template",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add template\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Retro" },
+        { "fill": "role=dialog >> role=textbox[name=\"Instruction\"]", "value": "List what went well." },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["add_summary_template", "list_summary_templates"],
+      "args": { "add_summary_template": { "name": "Retro", "prompt": "List what went well." } },
+      "expect": ["role=button[name=\"Edit Retro\"]"]
+    },
+    {
+      "id": "settings.template-edit",
+      "screen": "settings-models",
+      "action": "Edit your own summary template",
+      "steps": [
+        { "click": "role=button[name=\"Edit 1:1 notes\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Weekly 1:1" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["update_summary_template"],
+      "args": { "update_summary_template": { "id": "tpl-1", "name": "Weekly 1:1" } },
+      "expect": ["role=button[name=\"Edit Weekly 1:1\"]"]
+    },
+    {
+      "id": "settings.template-duplicate",
+      "screen": "settings-models",
+      "action": "Duplicate a built-in summary template, which cannot be edited or deleted",
+      "steps": [
+        { "click": "role=button[name=\"Duplicate Minutes\"]" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["add_summary_template"],
+      "args": { "add_summary_template": { "name": "Copy of Minutes", "prompt": "Write the minutes." } },
+      "expect": ["role=button[name=\"Edit Copy of Minutes\"]"],
+      "absent": ["role=button[name=\"Edit Minutes\"]", "role=button[name=\"Delete Minutes\"]"]
+    },
+    {
+      "id": "settings.template-delete",
+      "screen": "settings-models",
+      "action": "Delete your own summary template, after a confirm",
+      "steps": [
+        { "click": "role=button[name=\"Delete 1:1 notes\"]" },
+        { "click": "role=dialog >> role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_summary_template"],
+      "args": { "delete_summary_template": { "id": "tpl-1" } },
+      "absent": ["role=button[name=\"Edit 1:1 notes\"]"]
+    },
+    {
+      "id": "settings.template-save-failed",
+      "screen": "settings-models",
+      "action": "A failed template save shows the error and keeps the form",
+      "steps": [
+        { "click": "role=button[name=\"Duplicate Summary\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Unsaveable" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["add_summary_template"],
+      "expect": ["role=dialog >> text=/could not be saved/", "role=dialog >> role=textbox[name=\"Name\"]"]
+    },
+    {
+      "id": "settings.template-save-gone",
+      "screen": "settings-models-gone-template",
+      "action": "Saving a template deleted elsewhere keeps the form and drops it from the list",
+      "steps": [
+        { "click": "role=button[name=\"Edit 1:1 notes\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Weekly 1:1" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["update_summary_template", "list_summary_templates"],
+      "expect": ["role=dialog >> text=/was not found/", "role=dialog >> role=textbox[name=\"Name\"]"],
+      "absent": ["role=button[name=\"Edit 1:1 notes\"]"]
     },
     {
       "id": "settings.summary-model",

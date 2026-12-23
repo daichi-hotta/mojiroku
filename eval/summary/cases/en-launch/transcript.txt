@@ -1,0 +1,7 @@
+00:00 Speaker 1: Let's plan the Atlas launch.
+00:09 Speaker 2: The beta has 1,500 users and the crash rate is 0.4 percent.
+00:24 Speaker 1: Can we ship on March 14?
+00:33 Speaker 2: Yes, if Priya finishes the billing fix by Tuesday.
+00:47 Speaker 1: Then we ship on March 14 and keep the price at 12 dollars.
+01:02 Speaker 2: I will write the release notes.
+01:15 Speaker 1: Priya will also check the Stripe webhooks.

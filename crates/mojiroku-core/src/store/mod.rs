@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, Result};
 use crate::schemas::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 
+mod correction;
 mod embedding;
 mod job;
 mod live_caption;
@@ -22,6 +23,7 @@ mod recording;
 mod search;
 mod speaker;
 mod translation;
+pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
 pub use job::TITLE_JOB_KIND;
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
@@ -88,6 +90,10 @@ pub struct JobParams {
     /// older versions do not name anyone.
     #[serde(default)]
     pub auto_name: bool,
+    /// Settings' list of terms for Whisper, captured at enqueue time (Issue #327, ADR-0059).
+    /// Jobs queued by older versions have none.
+    #[serde(default)]
+    pub terms: Vec<String>,
     /// 話者ラベル・既定タイトル等のコンテンツ言語（"ja"|"en"）。
     pub lang: String,
 }
@@ -129,6 +135,22 @@ pub struct RecordingRow {
     pub latest_job: Option<JobBrief>,
 }
 
+/// A to-do that is not ticked yet, from the newest version of one template (Issue #342).
+/// `recording_id`, `template_id`, `index` and `text` are what `set_action_item_done` takes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OpenActionItem {
+    pub recording_id: String,
+    pub recording_title: Option<String>,
+    pub recording_created_at: String,
+    /// `Recording.source_type`: the screen names an untitled recording by its kind and date.
+    pub recording_source_type: SourceType,
+    pub template_id: String,
+    pub index: usize,
+    pub text: String,
+    pub assignee: Option<String>,
+    pub due: Option<String>,
+}
+
 /// 一覧に出す分だけのジョブ情報。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JobBrief {
@@ -150,7 +172,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 12;
 
 /// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
 /// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
@@ -445,6 +467,17 @@ fn migrate(conn: &Connection) -> Result<()> {
         conn.execute_batch(DDL_SPEAKER_REJECTIONS)?;
     }
 
+    // v11: speaker_corrections (Issue #332, additive). Older corrections were not recorded.
+    if version < 11 {
+        conn.execute_batch(correction::DDL)?;
+    }
+
+    // v12: action_items.done_at (Issue #337): when the user ticked the to-do, NULL = not done.
+    // ADD COLUMN is not idempotent, so check first (as v5).
+    if version < 12 && !column_exists(conn, "action_items", "done_at")? {
+        conn.execute_batch("ALTER TABLE action_items ADD COLUMN done_at TEXT")?;
+    }
+
     // 全段階の後ろで一括 bump。途中失敗時は version<2 のまま再実行され、
     // backfill_fts 先頭の DELETE で二重投入を防ぐ。
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -516,6 +549,7 @@ fn source_type_str(s: SourceType) -> &'static str {
         SourceType::File => "file",
         SourceType::Mic => "mic",
         SourceType::Live => "live",
+        SourceType::System => "system",
     }
 }
 
@@ -523,6 +557,7 @@ fn source_type_from_str(s: &str) -> SourceType {
     match s {
         "mic" => SourceType::Mic,
         "live" => SourceType::Live,
+        "system" => SourceType::System,
         _ => SourceType::File,
     }
 }
@@ -835,6 +870,17 @@ mod tests {
     }
 
     #[test]
+    fn system_source_type_is_saved_as_system_and_read_back() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let mut r = rec("r1");
+        r.source_type = SourceType::System;
+        s.save_recording(&r, &transcript(), &[]).unwrap();
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.recording.source_type, SourceType::System);
+        assert_eq!(source_type_str(SourceType::System), "system");
+    }
+
+    #[test]
     fn detail_preserves_segment_order() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
@@ -862,6 +908,7 @@ mod tests {
                     text: "Xをやる".into(),
                     assignee: Some("alice".into()),
                     due: None,
+                    done: false,
                 }],
             ),
         )
@@ -915,6 +962,7 @@ mod tests {
                 text: "初版の宿題".into(),
                 assignee: Some("田中".into()),
                 due: None,
+                done: false,
             }],
         );
         s.save_summary("r1", &first).unwrap();
@@ -926,12 +974,15 @@ mod tests {
                 text: "新しい宿題".into(),
                 assignee: None,
                 due: None,
+                done: false,
             }],
             stale: false,
         };
-        s.save_summary("r1", &redo).unwrap();
+        let redo_id = s.save_summary("r1", &redo).unwrap();
 
-        let restored = s.restore_previous_summary("r1", "minutes").unwrap();
+        let restored = s
+            .restore_previous_summary("r1", "minutes", redo_id)
+            .unwrap();
         assert_eq!(restored, Some(first.clone()));
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.summaries.len(), 2);
@@ -946,16 +997,258 @@ mod tests {
         assert_eq!(d.summaries[1].template_id, "summary");
     }
 
+    fn todo(text: &str) -> ActionItem {
+        ActionItem {
+            text: text.into(),
+            assignee: None,
+            due: None,
+            done: false,
+        }
+    }
+
+    fn done_flags(s: &SqliteStore) -> Vec<bool> {
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        d.summaries[0].action_items.iter().map(|a| a.done).collect()
+    }
+
+    fn done_ats(s: &SqliteStore) -> Vec<Option<String>> {
+        let conn = s.conn();
+        let mut stmt = conn
+            .prepare("SELECT done_at FROM action_items ORDER BY summary_id, idx")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn action_item_done_is_set_and_cleared_only_for_the_same_text() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("A"), todo("B")]))
+            .unwrap();
+        s.set_action_item_done("r1", "minutes", 1, "B", true)
+            .unwrap();
+        assert_eq!(done_flags(&s), vec![false, true]);
+        let changed =
+            |r: Result<()>| matches!(r, Err(CoreError::Db(m)) if m == "error.action_item.changed");
+        assert!(changed(
+            s.set_action_item_done("r1", "minutes", 0, "B", true)
+        ));
+        assert!(changed(
+            s.set_action_item_done("r1", "minutes", 2, "B", false)
+        ));
+        assert!(changed(
+            s.set_action_item_done("r1", "summary", 0, "A", true)
+        ));
+        assert_eq!(done_flags(&s), vec![false, true]);
+        s.set_action_item_done("r1", "minutes", 1, "B", false)
+            .unwrap();
+        assert_eq!(done_flags(&s), vec![false, false]);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(
+            !d.summaries[0].stale,
+            "ticking does not mark the summary out of date"
+        );
+    }
+
+    #[test]
+    fn finished_action_items_carry_over_to_a_redo_and_undo_restores_the_old_state() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("A"), todo("B")]))
+            .unwrap();
+        s.set_action_item_done("r1", "minutes", 0, "A", true)
+            .unwrap();
+        let redo = summary("minutes", vec![todo("C"), todo("A"), todo("B")]);
+        let redo_id = s.save_summary("r1", &redo).unwrap();
+        assert_eq!(done_flags(&s), vec![false, true, false]);
+        let ats = done_ats(&s);
+        assert!(ats[0].is_some());
+        assert_eq!(ats[3], ats[0], "the same done_at as the version before");
+
+        s.set_action_item_done("r1", "minutes", 2, "B", true)
+            .unwrap();
+        let restored = s
+            .restore_previous_summary("r1", "minutes", redo_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            restored
+                .action_items
+                .iter()
+                .map(|a| a.done)
+                .collect::<Vec<_>>(),
+            vec![true, false]
+        );
+        assert_eq!(done_flags(&s), vec![true, false]);
+        let twice = summary("minutes", vec![todo("A"), todo("A")]);
+        s.save_summary("r1", &twice).unwrap();
+        assert_eq!(done_flags(&s), vec![true, false], "one finished copy only");
+
+        s.delete_recording("r1").unwrap();
+        assert!(done_ats(&s).is_empty());
+    }
+
+    #[test]
+    fn migration_from_v11_adds_done_at_and_keeps_action_items() {
+        let path = std::env::temp_dir().join(format!(
+            "mojiroku-action-done-{}.db",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        {
+            let s = SqliteStore::open(&path).unwrap();
+            s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+            s.save_summary("r1", &summary("minutes", vec![todo("A")]))
+                .unwrap();
+            s.conn()
+                .execute_batch(
+                    "ALTER TABLE action_items DROP COLUMN done_at; PRAGMA user_version=11;",
+                )
+                .unwrap();
+            assert_eq!(done_flags(&s), vec![false], "an old DB reads as not done");
+        }
+        {
+            let s = SqliteStore::open(&path).unwrap();
+            assert!(column_exists(&s.conn(), "action_items", "done_at").unwrap());
+            assert_eq!(done_flags(&s), vec![false]);
+            s.set_action_item_done("r1", "minutes", 0, "A", true)
+                .unwrap();
+            assert_eq!(done_flags(&s), vec![true]);
+        }
+        let _ = std::fs::remove_file(path);
+    }
+
+    fn open_texts(s: &SqliteStore) -> Vec<(String, String)> {
+        let items = s.list_open_action_items().unwrap();
+        items
+            .into_iter()
+            .map(|a| (a.recording_id, a.text))
+            .collect()
+    }
+
+    fn pair(id: &str, text: &str) -> (String, String) {
+        (id.to_string(), text.to_string())
+    }
+
+    #[test]
+    fn open_action_items_come_from_the_newest_version_of_every_recording() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let newer = Recording {
+            created_at: "2026-06-25T10:00:00Z".into(),
+            ..rec("r2")
+        };
+        for r in [rec("r1"), newer, rec("r3"), rec("r4")] {
+            s.save_recording(&r, &transcript(), &[]).unwrap();
+        }
+        s.save_summary("r1", &summary("minutes", vec![todo("old")]))
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("A"), todo("B")]))
+            .unwrap();
+        s.save_summary("r2", &summary("minutes", vec![todo("C")]))
+            .unwrap();
+        s.save_summary("r3", &summary("minutes", vec![])).unwrap();
+        s.save_summary("r4", &summary("minutes", vec![todo("D")]))
+            .unwrap();
+        s.delete_recording("r4").unwrap();
+        assert_eq!(
+            open_texts(&s),
+            vec![pair("r2", "C"), pair("r1", "A"), pair("r1", "B")]
+        );
+
+        let b = s.list_open_action_items().unwrap().remove(2);
+        assert_eq!((b.template_id.as_str(), b.index), ("minutes", 1));
+        assert_eq!(b.recording_title.as_deref(), Some("テスト録音"));
+        assert_eq!(b.recording_source_type, SourceType::File);
+        s.set_action_item_done(&b.recording_id, &b.template_id, b.index, &b.text, true)
+            .unwrap();
+        assert_eq!(open_texts(&s), vec![pair("r2", "C"), pair("r1", "A")]);
+
+        s.conn()
+            .execute_batch("ALTER TABLE action_items DROP COLUMN done_at")
+            .unwrap();
+        assert_eq!(
+            open_texts(&s),
+            vec![pair("r2", "C"), pair("r1", "A"), pair("r1", "B")],
+            "a DB without done_at reads every to-do as open"
+        );
+    }
+
+    #[test]
+    fn open_action_items_keep_the_template_order_of_the_detail_view() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        for (template, text) in [
+            ("custom-1", "old"),
+            ("custom-2", "D"),
+            ("action_items", "B"),
+            ("custom-1", "C"),
+            ("minutes", "A"),
+        ] {
+            s.save_summary("r1", &summary(template, vec![todo(text)]))
+                .unwrap();
+        }
+        // The built-in templates first, then the others by their oldest version.
+        let texts: Vec<_> = open_texts(&s).into_iter().map(|(_, text)| text).collect();
+        assert_eq!(texts, ["A", "B", "C", "D"]);
+    }
+
     #[test]
     fn restore_previous_summary_keeps_the_only_version() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
-        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
-        assert_eq!(s.restore_previous_summary("r1", "minutes").unwrap(), None);
-        assert_eq!(s.restore_previous_summary("r1", "summary").unwrap(), None);
-        assert_eq!(s.restore_previous_summary("nope", "minutes").unwrap(), None);
+        let id = s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        assert_eq!(
+            s.restore_previous_summary("r1", "minutes", id).unwrap(),
+            None
+        );
+        assert_eq!(
+            s.restore_previous_summary("r1", "summary", id).unwrap(),
+            None
+        );
+        assert_eq!(
+            s.restore_previous_summary("nope", "minutes", id).unwrap(),
+            None
+        );
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.summaries, vec![summary("minutes", vec![])]);
+    }
+
+    #[test]
+    fn restore_previous_summary_only_undoes_the_redo_it_names() {
+        // Two quick redos (Issue #287): the first notice's undo must not delete the second.
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        let version = |content: &str| Summary {
+            template_id: "minutes".into(),
+            content: content.into(),
+            action_items: vec![],
+            stale: false,
+        };
+        s.save_summary("r1", &version("v1")).unwrap();
+        let second = s.save_summary("r1", &version("v2")).unwrap();
+        let third = s.save_summary("r1", &version("v3")).unwrap();
+        let count = || -> i64 {
+            s.conn()
+                .query_row("SELECT COUNT(*) FROM summaries", [], |r| r.get(0))
+                .unwrap()
+        };
+
+        assert_eq!(
+            s.restore_previous_summary("r1", "minutes", second).unwrap(),
+            None
+        );
+        assert_eq!(count(), 3);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.summaries, vec![version("v3")]);
+
+        let restored = s.restore_previous_summary("r1", "minutes", third).unwrap();
+        assert_eq!(restored, Some(version("v2")));
+        assert_eq!(count(), 2);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.summaries, vec![version("v2")]);
     }
 
     #[test]
@@ -970,6 +1263,7 @@ mod tests {
                     text: "x".into(),
                     assignee: None,
                     due: None,
+                    done: false,
                 }],
             ),
         )
@@ -1637,6 +1931,214 @@ mod tests {
         );
     }
 
+    fn fts_row(s: &SqliteStore, id: &str) -> (Option<String>, String) {
+        let conn = s.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT title, body FROM rec_fts WHERE recording_id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn update_segment_text_rewrites_one_line_and_search() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        for id in ["r1", "r2"] {
+            s.save_recording(&rec(id), &transcript_with_speakers(), &speakers())
+                .unwrap();
+            s.save_summary(id, &summary("minutes", vec![])).unwrap();
+        }
+        let before = s.get_recording_detail("r1").unwrap().unwrap();
+
+        // 改行は空白 1 つに、前後の空白は落とす。
+        assert!(s
+            .update_segment_text("r1", 1, "  承知しました\r\n 次の議題へ\n")
+            .unwrap());
+
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "承知しました 次の議題へ");
+        for (a, b) in before
+            .transcript
+            .segments
+            .iter()
+            .zip(&d.transcript.segments)
+        {
+            assert_eq!(
+                (a.start_ms, a.end_ms, &a.speaker_id),
+                (b.start_ms, b.end_ms, &b.speaker_id),
+                "時刻・話者は変えない"
+            );
+        }
+        assert_eq!(d.transcript.segments[0].text, "おはよう");
+        assert_eq!(d.transcript.segments[2].text, "了解");
+        assert!(d.summaries[0].stale);
+
+        let (title, body) = fts_row(&s, "r1");
+        assert_eq!(title.as_deref(), Some("テスト録音"));
+        assert_eq!(body, "おはよう\n承知しました 次の議題へ\n了解");
+        let hits = s.search_recordings("承知しました").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].recording.id, "r1");
+        let old: Vec<_> = s
+            .search_recordings("はい")
+            .unwrap()
+            .into_iter()
+            .map(|h| h.recording.id)
+            .collect();
+        assert_eq!(old, vec!["r2".to_string()], "旧本文は r1 では見つからない");
+
+        // 他の録音は無傷。
+        let d2 = s.get_recording_detail("r2").unwrap().unwrap();
+        assert_eq!(d2.transcript.segments[1].text, "はい");
+        assert!(!d2.summaries[0].stale);
+        assert_eq!(fts_row(&s, "r2").1, "おはよう\nはい\n了解");
+
+        // 読み戻した本文で再話者分離しても訂正は残る。
+        let t = d.transcript.clone();
+        s.replace_speaker_assignments("r1", &t, &speakers(), &[], "titanet", &[])
+            .unwrap();
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "承知しました 次の議題へ");
+        assert_eq!(s.search_recordings("承知しました").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn update_segment_text_same_text_is_noop() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        assert!(!s.update_segment_text("r1", 1, " はい \n").unwrap());
+        assert!(!s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
+    }
+
+    #[test]
+    fn update_segment_text_rejects_empty_text_and_missing_line() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+
+        let e = s.update_segment_text("r1", 1, " \r\n\t ").unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.empty_text"));
+        let e = s.update_segment_text("r1", 999, "新しい本文").unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.not_found"));
+        let e = s
+            .update_segment_text("missing", 0, "新しい本文")
+            .unwrap_err();
+        assert!(matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.not_found"));
+
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "はい");
+        assert!(!d.summaries[0].stale);
+        assert_eq!(fts_row(&s, "r1").1, "おはよう\nはい\n了解");
+    }
+
+    #[test]
+    fn update_segment_text_flattens_unicode_line_breaks() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        assert!(s
+            .update_segment_text("r1", 1, "a\u{b}b\u{c}c\u{85}d\u{2028}e\u{2029}f")
+            .unwrap());
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "a b c d e f");
+    }
+
+    #[test]
+    fn update_segment_text_refuses_while_a_job_is_active() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        let p = JobParams {
+            diarize: true,
+            stt_lang: Some("ja".into()),
+            transcription_model: String::new(),
+            auto_name: false,
+            terms: Vec::new(),
+            lang: "ja".into(),
+        };
+        let busy = |e: crate::error::CoreError| matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.busy");
+
+        // 待機中のジョブがあれば拒否し、何も変えない。
+        s.enqueue_job("j1", "r1", "diarize", &p).unwrap();
+        assert!(busy(
+            s.update_segment_text("r1", 1, "新しい本文").unwrap_err()
+        ));
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "はい");
+        assert!(!d.summaries[0].stale);
+        assert_eq!(fts_row(&s, "r1").1, "おはよう\nはい\n了解");
+
+        // 実行中も同じ。
+        s.set_job_running("j1").unwrap();
+        assert!(busy(
+            s.update_segment_text("r1", 1, "新しい本文").unwrap_err()
+        ));
+
+        // 終わったジョブと title ジョブは数えない。
+        s.set_job_done("j1").unwrap();
+        s.enqueue_job("j2", "r1", TITLE_JOB_KIND, &p).unwrap();
+        assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "新しい本文");
+    }
+
+    #[test]
+    fn save_summary_for_transcript_marks_stale_when_lines_changed() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        let stored_stale =
+            |s: &SqliteStore| s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale;
+
+        // 同じ本文 → 最新。
+        let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
+        let (_, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+            .unwrap();
+        assert!(!stale);
+        assert!(!stored_stale(&s));
+
+        // 読んだ後に 1 行訂正 → 古い。
+        let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
+        assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
+        let (_, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+            .unwrap();
+        assert!(stale);
+        assert!(stored_stale(&s));
+
+        // 読んだ後に 1 行を別の話者へ → 古い。
+        let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
+        assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
+        let (_, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+            .unwrap();
+        assert!(stale);
+        assert!(stored_stale(&s));
+    }
+
+    #[test]
+    fn save_summary_for_transcript_without_segments_is_current() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let empty = Transcript {
+            language: Some("ja".into()),
+            segments: vec![],
+        };
+        s.save_recording(&rec("r1"), &empty, &[]).unwrap();
+        let (id, stale) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &empty)
+            .unwrap();
+        assert!(!stale);
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert!(!d.summaries[0].stale);
+        assert!(id > 0);
+    }
+
     #[test]
     fn replace_speaker_assignments_carries_names_and_marks_stale() {
         let s = SqliteStore::open_in_memory().unwrap();
@@ -2209,6 +2711,7 @@ mod tests {
             stt_lang: None,
             transcription_model: String::new(),
             auto_name: false,
+            terms: Vec::new(),
             lang: "ja".into(),
         };
         s.enqueue_job("j1", "retry", "transcribe", &p).unwrap();

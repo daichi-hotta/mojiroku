@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
+futures-util = { version = "0.3.32", default-features = false, features = ["sink", "std"] }
 mojiroku-core = { path = "../mojiroku-core" }
 rmcp = { version = "3.8.0", features = [
     "server",
@@ -18,10 +19,16 @@ rmcp = { version = "3.8.0", features = [
     "macros",
     "transport-streamable-http-server",
 ] }
+# The TLS provider for the relay's WebSocket (relay.rs). ring is already in the graph through ureq.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 schemars = "1.2.1"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
-tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "net", "time"] }
+tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+# webpki roots, not the system's: a network that adds its own certificate to the Mac must not be able
+# to read meetings on their way to the relay.
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 
@@ -30,4 +37,6 @@ tracing-subscriber = "0.3.23"
 # DB の user_version を書き換えて「アプリが先に進んだ DB」を作る。core と同じ版。
 rusqlite = "0.40.1"
 tempfile = "3"
+# src/relay.rs: 時計を進めて、送信の停滞と ping の扱いを確かめる。
+tokio = { version = "1.52.3", features = ["test-util"] }
 ureq = { version = "2", default-features = false }

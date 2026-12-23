@@ -2,7 +2,8 @@
 
 CI uses this for native changes (Issue #171). It fails when the pipeline returns no text,
 when segment times go backwards, when digital silence produces text (ADR-0031), when the error
-rate goes over the limit given on the command line, or when the summary sidecar does not finish.
+rate goes over the limit given on the command line, when a list of terms does not reach Whisper
+(ADR-0059), or when the summary sidecar does not finish.
 Python 3.10+, standard library only.
 """
 
@@ -25,6 +26,8 @@ GAP_SECONDS = 1.0
 SILENCE_SECONDS = 30.0
 MAX_TOTAL_SECONDS = 120.0
 MIN_SECONDS = 30.5
+# Terms given to Whisper before every window (ADR-0059).
+TERMS = ["文字録", "議事録", "Mojiroku", "Whisper"]
 
 
 def sha256(path: Path) -> str:
@@ -120,6 +123,15 @@ def check_vad(name: str, log: Path, expect_speech: bool) -> list[str]:
     return []
 
 
+def check_terms(name: str, log: Path, terms: list[str]) -> list[str]:
+    """A run whose terms never reach Whisper looks like a run without terms, so read the log."""
+    wanted = f"stt terms: using {len(terms)} of {len(terms)} terms, "
+    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    if terms and not any(line.startswith(wanted) for line in lines):
+        return [f"{name}: the log has no '{wanted}...' line, so Whisper did not get the terms"]
+    return []
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, required=True, help="eval/stt/download.py output")
@@ -143,31 +155,35 @@ def main() -> None:
     rows = []
     total = 0.0
 
-    for language in ("ja", "en"):
+    # The Japanese clip runs again with terms (ADR-0059), under the same error limit.
+    for name, language, terms in (("ja", "ja", []), ("en", "en", []), ("ja+terms", "ja", TERMS)):
         records = [r for r in manifest["records"] if r["language"] == language]
         if not records:
             raise SystemExit(f"no {language} records in {args.manifest}")
         audio = args.work / f"{language}.wav"
         seconds = join_clips(records, cache, audio)
-        total += seconds
-        out = args.work / f"{language}.json"
-        prompt = args.work / f"{language}-prompt.txt"
+        if not terms:
+            total += seconds
+        out = args.work / f"{name}.json"
+        prompt = args.work / f"{name}-prompt.txt"
         elapsed = run([str(args.cli), str(audio), str(args.models), language, str(out),
-                       "--whisper-file", args.whisper_file, "--summary-prompt", str(prompt)],
-                      args.work / f"{language}.log", args.timeout)
+                       "--whisper-file", args.whisper_file, "--summary-prompt", str(prompt),
+                       *(["--terms", ",".join(terms)] if terms else [])],
+                      args.work / f"{name}.log", args.timeout)
         segments = json.loads(out.read_text(encoding="utf-8"))
-        problems += check_segments(language, segments, seconds)
-        problems += check_vad(language, args.work / f"{language}.log", expect_speech=True)
+        problems += check_segments(name, segments, seconds)
+        problems += check_vad(name, args.work / f"{name}.log", expect_speech=True)
+        problems += check_terms(name, args.work / f"{name}.log", terms)
         if not any(seg.get("speaker_id") for seg in segments):
-            problems.append(f"{language}: no segment has a speaker")
+            problems.append(f"{name}: no segment has a speaker")
         joiner = "" if language == "ja" else " "
         result = score(joiner.join(r["reference"] for r in records),
                        joiner.join(seg["text"].strip() for seg in segments), language)
         metric = "CER" if language == "ja" else "WER"
         if result["rate"] > limits[language]:
-            problems.append(f"{language}: {metric} {result['rate']:.3f} is over {limits[language]}")
+            problems.append(f"{name}: {metric} {result['rate']:.3f} is over {limits[language]}")
         speakers = len({seg["speaker_id"] for seg in segments if seg.get("speaker_id")})
-        rows.append((language, f"{len(records)} clips, {seconds:.0f} s", f"{metric} {result['rate']:.3f}"
+        rows.append((name, f"{len(records)} clips, {seconds:.0f} s", f"{metric} {result['rate']:.3f}"
                      f" (limit {limits[language]})", f"{len(segments)} segments, {speakers} speakers",
                      f"{elapsed:.0f} s"))
 
@@ -176,15 +192,17 @@ def main() -> None:
 
     silence = args.work / "silence.wav"
     write_wav(silence, b"\0\0" * int(RATE * SILENCE_SECONDS))
-    out = args.work / "silence.json"
-    elapsed = run([str(args.cli), str(silence), str(args.models), "ja", str(out),
-                   "--whisper-file", args.whisper_file, "--allow-empty"],
-                  args.work / "silence.log", args.timeout)
-    segments = json.loads(out.read_text(encoding="utf-8"))
-    problems += check_vad("silence", args.work / "silence.log", expect_speech=False)
-    if segments:
-        problems.append(f"silence: {len(segments)} segments of text from digital silence (ADR-0031)")
-    rows.append(("silence", f"{SILENCE_SECONDS:.0f} s", "-", f"{len(segments)} segments", f"{elapsed:.0f} s"))
+    for name, terms in (("silence", []), ("silence+terms", TERMS)):
+        out = args.work / f"{name}.json"
+        elapsed = run([str(args.cli), str(silence), str(args.models), "ja", str(out),
+                       "--whisper-file", args.whisper_file, "--allow-empty",
+                       *(["--terms", ",".join(terms)] if terms else [])],
+                      args.work / f"{name}.log", args.timeout)
+        segments = json.loads(out.read_text(encoding="utf-8"))
+        problems += check_vad(name, args.work / f"{name}.log", expect_speech=False)
+        if segments:
+            problems.append(f"{name}: {len(segments)} segments of text from digital silence (ADR-0031)")
+        rows.append((name, f"{SILENCE_SECONDS:.0f} s", "-", f"{len(segments)} segments", f"{elapsed:.0f} s"))
 
     # Quality is not checked: a 0.5B model only shows that the sidecar loads, prompts and stops.
     summary = args.work / "summary.txt"

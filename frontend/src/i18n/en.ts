@@ -69,10 +69,16 @@ const en: Dict = {
     busyDesc: "Not available while a meeting is recording",
     upcoming: "Coming up",
     recordThisMeeting: "Record this meeting",
+    todos: "To-dos",
+    todosMore: (n: number) => `Show ${n} more`,
     recordOnly: {
       label: "Save audio only",
       title: "Save audio only (transcribe later)",
       desc: "Saves just the audio without transcribing on stop/import. You can process it later from the detail view's “Transcribe” action.",
+    },
+    withoutMic: {
+      title: "Leave my voice out",
+      desc: "Records an online meeting with only the sound of the Mac (no microphone). For lectures and webinars.",
     },
     micBusy: "A recording is in progress. Stop it first, then try again",
     meetingBusy: "A meeting is being recorded. Stop it first, then try again",
@@ -211,6 +217,8 @@ const en: Dict = {
       systemLevel: "Others (system audio)",
       micLevel: "You (microphone)",
       silentWarning: "No sound for a while. Check that the microphone is not muted and where the meeting app sends its audio. Recording continues.",
+      micOff: "Microphone is not recorded",
+      silentWarningNoMic: "No sound for a while. Check where the meeting app sends its audio. Recording continues.",
       transcriptLabel: "Live transcript",
       empty: "Text appears here once people start talking",
       draftFooter: "The live view is a draft. Saving rebuilds it with speakers.",
@@ -286,6 +294,8 @@ const en: Dict = {
     fixSpeakerToNew: "Someone else",
     speakerFixed: "Speaker corrected",
     speakerUnchanged: "Already set to that speaker",
+    /** Edit the text of one line (Issue #308). */
+    editLine: "Edit this line",
     valueProps: {
       local: {
         title: "Fully local",
@@ -341,6 +351,7 @@ const en: Dict = {
       created: (name: string) => `${name} created`,
       undo: "Undo",
       undone: (name: string) => `${name} restored`,
+      notUndone: (name: string) => `${name} could not be undone, so nothing was changed`,
       minutesMore: "You can also create decisions, to-dos, and the flow of the discussion.",
       minutesNone: "No minutes yet.",
       minutesNeedsTranscript: "You can create minutes once the recording is transcribed.",
@@ -395,7 +406,10 @@ const en: Dict = {
     runDiarizeDesc: "Analyze who spoke and assign it to the transcript afterwards.",
     summaryStale: "May be out of date",
     summaryStaleTitle: "The transcript or speakers were updated. Regenerating is recommended.",
+    finishLineEdit: "Save or cancel the line you are editing first",
     createMinutes: "Create minutes",
+    createFromTemplate: "Create from a template",
+    customTemplate: "Custom",
     find: {
       open: "Find in transcript",
       placeholder: "Find in transcript",
@@ -413,7 +427,7 @@ const en: Dict = {
       rate: (r: number) => `Playback speed ${r}× (click to change)`,
     },
     templateModal: {
-      titleFor: (what: string) => `Create ${what.toLowerCase()}`,
+      titleFor: (what: string, custom?: boolean) => `Create ${custom ? what : what.toLowerCase()}`,
       templates: {
         minutes: { title: "Minutes", desc: "Decisions, action items, and open questions" },
         summary: { title: "Summary (3 lines)", desc: "Just the key points, kept short" },
@@ -428,7 +442,8 @@ const en: Dict = {
       localNote: "Everything is processed on your Mac · nothing is uploaded.",
       engineHint: "You can switch this in Settings › AI models.",
       sendAndGenerate: (provider: string) => `Send to ${provider} and create`,
-      replaceNote: (what: string) => `This replaces the current ${what.toLowerCase()}.`,
+      replaceNote: (what: string, custom?: boolean) =>
+        `This replaces the current ${custom ? what : what.toLowerCase()}.`,
       progressQueued: "Waiting for another task (transcription, …) to finish…",
       progressDownload: (pct: number) => `Downloading summary model… ${pct}%`,
       progressGenerating: (engine: string) => `Generating summary… (${engine})`,
@@ -526,6 +541,8 @@ const en: Dict = {
       working: "Updating the settings…",
       notInstalled: "Claude Desktop was not found. Install it, open it once, then come back here.",
       otherCommand: "Points to a different mojiroku-mcp",
+      temporary:
+        "mojiroku is running from a disk image or another read-only place, or from a temporary folder. Move mojiroku to the Applications folder and open it from there.",
       connectedToast: "Added to Claude Desktop. Restart Claude Desktop to use it",
       connectFailed: (e: string) => `Failed to add to Claude Desktop: ${e}`,
       disconnectedToast: "Removed from Claude Desktop. Restart Claude Desktop to apply",
@@ -581,6 +598,29 @@ const en: Dict = {
           summaryPrevious: "Minutes (previous model)",
           translation: "Translation",
         },
+      },
+      templates: {
+        group: "Summary templates",
+        localNote: "Templates are saved on this Mac.",
+        builtin: "Built-in",
+        add: "Add template",
+        edit: "Edit",
+        duplicate: "Duplicate",
+        copyName: (name: string) => `Copy of ${name}`,
+        editTitle: "Edit template",
+        name: "Name",
+        prompt: "Instruction",
+        confirmTitle: (name: string) => `Delete “${name}”?`,
+        confirmBody: "Summaries already made with this template stay.",
+      },
+      terms: {
+        group: "Terms",
+        note: "Names and words that transcription should write correctly. The list stays on this Mac.",
+        applies: "A change applies to recordings and files added after it.",
+        long: "The list is long, so terms near the end may not be used",
+        newTerm: "New term",
+        add: "Add",
+        edit: (term: string) => `Edit ${term}`,
       },
     },
     engine: {
@@ -641,7 +681,7 @@ const en: Dict = {
     weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
     listSeparator: ", ",
     untitledTitle: (kind: string, when: string) => `${kind} (${when})`,
-    sourceKind: { file: "Audio file", mic: "Mic recording", live: "Meeting" } as Record<"file" | "mic" | "live", string>,
+    sourceKind: { file: "Audio file", mic: "Mic recording", live: "Meeting", system: "Mac audio" } as Record<"file" | "mic" | "live" | "system", string>,
   },
 
   // ⚠️ Output strings for export/print/AI prompts (distinct from in-app UI labels).
@@ -658,6 +698,7 @@ const en: Dict = {
       action_items: "Action Items",
     },
     templateFallback: "Notes",
+    templateCustom: "Custom",
   },
 
   // Err keys from Rust commands ("error.<domain>.<cause>[: detail]") → display text.
@@ -690,6 +731,12 @@ const en: Dict = {
     "error.title.not_generated": "Couldn't create a title. Try again or type one yourself",
     "error.title.model_missing":
       "The summary model isn't downloaded yet. Create a summary once, and title generation will work too",
+    "error.template.empty": "Enter a name and instructions for the template",
+    "error.template.too_long": "The name can be up to 40 characters and the instructions up to 4,000",
+    "error.template.too_many": "You can save up to 50 templates",
+    "error.template.not_found": "This template was not found. It may have been deleted",
+    "error.template.unreadable": "The saved templates could not be read. The file may be damaged (summary_templates.json)",
+    "error.template.save_failed": "The change to your templates could not be saved (check the free disk space)",
     "error.model.download": "Model download failed (check your network connection)",
     // Certificate verification failure. Usually a traffic-inspecting middlebox, not the connection.
     "error.model.download_tls":
@@ -725,11 +772,17 @@ const en: Dict = {
     "error.speaker.unknown_for_recording": "That speaker does not exist in this recording",
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
     "error.segment.self_speaker": "Your own lines in a meeting stay with you",
+    "error.segment.empty_text": "The line is empty",
+    "error.action_item.changed": "The minutes were made again, so this was not saved.",
+    "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
+    "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",
     "error.mcp.claude_not_installed": "Claude Desktop was not found",
     "error.mcp.config_invalid": "Claude Desktop's settings file could not be read, so it was left unchanged",
     "error.mcp.config_io": "Claude Desktop's settings file could not be read or written",
+    "error.mcp.temporary_location":
+      "mojiroku is running from a disk image or another read-only place, or from a temporary folder. Move mojiroku to the Applications folder and open it from there",
     "error.job.no_audio": "The audio file for this recording was not found",
     "error.job.no_transcript": "Transcribe this recording first",
     "error.job.no_pertrack": "This recording has no per-track audio",

@@ -11,6 +11,9 @@
 //   ORIGIN_URL         … Tunnel の origin の URL（https://…）。無いと /mcp は 500 を返す
 //   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET … 任意。origin を
 //                        Cloudflare Access（サービストークン）で守るときの資格情報
+//   RELAY_DEVICE_ID / RELAY_DEVICE_SECRET_SHA256 … 任意。中継につなぐ Mac の ID と、その秘密の
+//                        SHA-256（16 進。`printf %s "$SECRET" | shasum -a 256 | cut -c1-64`）。
+//                        両方あると /mcp は Tunnel ではなく中継へ行く。ID を消せば Tunnel に戻る
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mojiroku-mcp-gateway",
@@ -20,10 +23,17 @@
   "kv_namespaces": [
     { "binding": "OAUTH_KV", "id": "a826ec3e7a1642c981aa13a485e73aa9" }
   ],
-  // /authorize のパスフレーズ試行を全体で数える（index.ts の AuthorizeGuard）。
+  // AUTHORIZE_GUARD: /authorize のパスフレーズ試行を全体で数える（index.ts の AuthorizeGuard）。
+  // DEVICE_RELAY: Mac 1 台ごとの中継（device-relay.ts）。
   "durable_objects": {
-    "bindings": [{ "name": "AUTHORIZE_GUARD", "class_name": "AuthorizeGuard" }]
+    "bindings": [
+      { "name": "AUTHORIZE_GUARD", "class_name": "AuthorizeGuard" },
+      { "name": "DEVICE_RELAY", "class_name": "DeviceRelay" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AuthorizeGuard"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AuthorizeGuard"] },
+    { "tag": "v2", "new_sqlite_classes": ["DeviceRelay"] }
+  ],
   "observability": { "enabled": true }
 }

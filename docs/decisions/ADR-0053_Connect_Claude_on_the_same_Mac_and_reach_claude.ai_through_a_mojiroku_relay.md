@@ -1,6 +1,6 @@
 # 0053. Connect Claude on the same Mac in one click, and reach claude.ai through a mojiroku relay
 
-- Status: Accepted (@daichi-hotta chose the relay, and accounts as its boundary, on 2026-12-21). Part 1 is built in PR #264; part 2 in #265, after accounts (#266).
+- Status: Accepted (@daichi-hotta chose the relay, and accounts as its boundary, on 2026-12-21). Part 1 is built in PR #264; part 2 in #265, first for the developer alone (2026-12-22) and for others after accounts (#266).
 - Date: 2026-12-21
 - Related: [[ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供]] (the stdio server), [[ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開]] (the developer's claude.ai path), Issue #199, Issue #198
 
@@ -90,6 +90,19 @@ The shape of B, to be detailed and built in #265:
   login agent runs it is decided in the build issue (the app does not spawn it today).
 - **Cost.** Start inside Cloudflare's free tier with WebSocket hibernation. Whether the feature stays
   free or moves to the planned paid tier (#254) is decided when usage is known.
+- **Order: the relay first, for one Mac; accounts after** (@daichi-hotta, 2026-12-22). The relay part
+  is built before #266 and serves only the developer, behind today's passphrase, as a test of the
+  design on a real network. It replaces the tunnel, whose port 7844 some networks block. Anyone else
+  gets it only once accounts exist.
+  - The gateway knows one device ID and the SHA-256 of its secret, from Worker secrets. Setting the
+    device ID switches `/mcp` from the tunnel to the relay, and removing it switches back. #266
+    replaces these two values with a device table; the Mac side does not change.
+  - `mojiroku-mcp --relay <URL> --device <ID>` runs as a login agent and dials out. It has no listener.
+    Whether the app starts it for other users stays open in #265.
+  - Each MCP request gets one JSON answer, without MCP sessions or open streams: the tools are
+    read-only and never send anything on their own, so a dropped connection loses no state.
+  - What this test cannot show is separation between accounts, revocation and load. #265 still has to
+    prove those with a second account.
 - **The developer's ADR-0025 setup** (passphrase, shared origin token, tunnel to one Mac) keeps
   working until the relay replaces it, then it is removed.
 

@@ -87,6 +87,16 @@ function label(value: string | null | undefined): string {
   return /^[0-9A-Za-z._-]{1,32}$/.test(value) ? value : "other";
 }
 
+/**
+ * deploy-landing.yml と release.yml が配信を確かめに来たときの `?v=`。アプリの起動ではないので数えない。
+ * CI が起動するアプリのほうは、アプリ側が確認をやめる（MOJIROKU_NO_UPDATE_CHECK。ADR-0055）。
+ */
+const CI_CHECKS = ["deploy-check", "release-check"];
+
+export function isCiCheck(version: string | null): boolean {
+  return version !== null && CI_CHECKS.includes(version);
+}
+
 const BOT_UA =
   /bot|crawl|spider|slurp|curl|wget|python|go-http|java\/|okhttp|headless|preview|facebookexternalhit|scan|monitor/i;
 

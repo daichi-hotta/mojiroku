@@ -25,6 +25,7 @@ pub(crate) async fn export_to_notion(
 
     // 見出し・既定文言の言語はエクスポート実行時のアプリ設定に追従する。
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
+    let template_names = custom_template_names(&app);
 
     // キーチェーン取得（許可ダイアログでブロックし得る）と ureq はどちらも blocking → spawn_blocking。
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
@@ -33,6 +34,7 @@ pub(crate) async fn export_to_notion(
             token,
             parent_id,
             lang,
+            template_names,
         }
         .export(&detail)
         .map_err(core_err)
@@ -56,6 +58,7 @@ pub(crate) async fn export_to_slack(
 
     // ラベル・既定タイトルの言語はエクスポート実行時のアプリ設定に追従する。
     let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
+    let template_names = custom_template_names(&app);
 
     // キーチェーン取得と ureq はどちらも blocking → spawn_blocking。
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
@@ -63,12 +66,23 @@ pub(crate) async fn export_to_slack(
         mojiroku_core::export::SlackExporter {
             webhook_url: webhook,
             lang,
+            template_names,
         }
         .export(&detail)
         .map_err(core_err)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// 自分のテンプレートの id → 今の名前（要約の見出し用、Issue #329）。一覧が読めなくても
+/// エクスポートは止めず、空を返す（見出しは「カスタム」/ "Custom" になる）。
+fn custom_template_names(app: &AppHandle) -> std::collections::HashMap<String, String> {
+    resolve_app_data_dir(app)
+        .ok()
+        .and_then(|dir| mojiroku_core::summarize::custom::load(&dir).ok())
+        .map(|list| list.into_iter().map(|t| (t.id, t.name)).collect())
+        .unwrap_or_default()
 }
 
 /// Google カレンダーの限定公開 iCal フィードから直近の予定を取り込む（読み取り専用・$0・OAuth 不要）。

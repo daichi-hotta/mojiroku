@@ -10,7 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
-import { ChevronDownIcon, MoreIcon, XIcon } from "./icons";
+import { CheckIcon, ChevronDownIcon, MoreIcon, XIcon } from "./icons";
 
 // ── Button ──────────────────────────────────────────────────────────────
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
@@ -66,12 +66,12 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   label: string;
 }
 
-export function IconButton({ label, className, children, ...rest }: IconButtonProps) {
+export function IconButton({ label, title, className, children, ...rest }: IconButtonProps) {
   return (
     <button
       {...rest}
       aria-label={label}
-      title={label}
+      title={title ?? label}
       className={cx(
         "inline-flex h-8 w-8 items-center justify-center rounded-btn text-sub",
         "transition-colors hover:bg-hover hover:text-ink disabled:opacity-45",
@@ -549,11 +549,15 @@ export function DropdownCaret() {
 // ── その他（…）メニュー ───────────────────────────────────────────────────
 export interface MoreMenuItem {
   label: string;
+  /** React の key。既定は label。同じ名前が並びうるときに渡す（Issue #324）。 */
+  key?: string;
   icon?: ReactNode;
   onSelect: () => void;
   /** 赤字（削除など）。前に区切り線を入れる。 */
   danger?: boolean;
   disabled?: boolean;
+  /** ツールチップ（押せない理由など）。 */
+  title?: string;
   /** オン/オフの項目（「音声だけ保存」など）。指定すると右に小さなスイッチを出し、menuitemcheckbox になる。 */
   checked?: boolean;
 }
@@ -568,8 +572,13 @@ export function MoreMenu({
   width = 180,
   className,
   bordered,
+  children,
+  disabled,
 }: {
   items: MoreMenuItem[];
+  /** 「…」の代わりにボタンへ出す文字（「テンプレートから作成」など。Issue #324）。 */
+  children?: ReactNode;
+  disabled?: boolean;
   /** 隣の「共有」などと並べるときの枠つきの形（32px）。 */
   bordered?: boolean;
   /** ボタンの読み上げ名。既定は「その他」。 */
@@ -604,29 +613,36 @@ export function MoreMenu({
         title={name}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         className={cx(
-          "flex items-center justify-center transition-colors",
-          bordered ? "h-8 w-8 rounded-ctl border border-border-3 bg-surface-2" : "h-7 w-7 rounded-btn",
-          open ? "bg-hover text-ink" : "text-dim hover:bg-surface-2 hover:text-body",
+          "flex items-center justify-center transition-colors disabled:opacity-50",
+          children
+            ? "h-9 gap-1.5 rounded-ctl border border-border-3 px-4 text-[13px] font-medium text-body hover:bg-hover"
+            : bordered
+              ? "h-8 w-8 rounded-ctl border border-border-3 bg-surface-2"
+              : "h-7 w-7 rounded-btn",
+          !children && (open ? "bg-hover text-ink" : "text-dim hover:bg-surface-2 hover:text-body"),
         )}
       >
-        <MoreIcon size={16} />
+        {children ?? <MoreIcon size={16} />}
       </button>
       {open && (
         <div
           role="menu"
           style={{ width }}
-          className="absolute right-0 top-[34px] z-30 rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
+          // 長い一覧（自分のテンプレートは 50 件まで）は 320px でスクロールさせ、窓からはみ出さない（Issue #329）。
+          className="absolute right-0 top-[34px] z-30 max-h-[320px] overflow-y-auto rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
         >
           {items.map((it, i) => (
-            <Fragment key={it.label}>
+            <Fragment key={it.key ?? it.label}>
               {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
               <button
                 type="button"
                 role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
                 aria-checked={it.checked}
                 disabled={it.disabled}
+                title={it.title}
                 onClick={() => {
                   setOpen(false);
                   it.onSelect();
@@ -660,5 +676,35 @@ export function MoreMenu({
         </div>
       )}
     </span>
+  );
+}
+
+// ── TodoCheck ───────────────────────────────────────────────────────────
+/** やること 1 件のチェックボックスと本文。本文ごと押せる。議事録とホームで共有（Issue #336 / #343）。 */
+export function TodoCheck({
+  text,
+  done,
+  disabled,
+  onChange,
+}: {
+  text: string;
+  done: boolean;
+  disabled: boolean;
+  onChange: (done: boolean) => void;
+}) {
+  return (
+    <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+      <span className="relative mt-[5px] flex h-3.5 w-3.5 shrink-0">
+        <input
+          type="checkbox"
+          checked={done}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+          className="h-3.5 w-3.5 cursor-pointer appearance-none rounded-sm border border-border-3 checked:border-brand/50 checked:bg-brand/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+        />
+        {done && <CheckIcon size={11} className="pointer-events-none absolute inset-0 m-auto text-brand-light" />}
+      </span>
+      <span className={cx("min-w-0 flex-1", done && "text-muted line-through")}>{text}</span>
+    </label>
   );
 }

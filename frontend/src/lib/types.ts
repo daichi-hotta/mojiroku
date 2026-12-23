@@ -30,6 +30,23 @@ export interface ActionItem {
   text: string;
   assignee: string | null;
   due: string | null;
+  /** 済みにしたか（Issue #336）。旧データには無く、無いものは未完了。 */
+  done?: boolean;
+}
+
+/** 全録音の未完了のやること 1 件（`list_open_action_items`・Issue #342 / #343）。 */
+export interface OpenActionItem {
+  recording_id: string;
+  recording_title: string | null;
+  recording_created_at: string;
+  /** `Recording.source_type`。#342 の後の小さな変更で core が送る。それまでは無い。 */
+  recording_source_type?: SourceType;
+  template_id: string;
+  /** `Summary.action_items` での位置。 */
+  index: number;
+  text: string;
+  assignee: string | null;
+  due: string | null;
 }
 
 export interface Summary {
@@ -39,6 +56,20 @@ export interface Summary {
   /** 元の文字起こし/話者が後から更新され、この要約が古くなったか（後付け話者分離で立つ・ADR-0024）。
    *  旧クライアント/旧データ互換のため optional（未定義は false 扱い）。 */
   stale?: boolean;
+}
+
+export interface SummaryTemplate {
+  id: string;
+  name: string;
+  kind: "minutes" | "summary" | "action_items" | "custom";
+  prompt: string;
+}
+
+/** 利用者が作った要約テンプレート（Issue #313）。 */
+export interface CustomTemplate {
+  id: string;
+  name: string;
+  prompt: string;
 }
 
 // ── バックグラウンドジョブ（ADR-0024） ─────────────────────────────────────
@@ -108,7 +139,11 @@ export interface Progress {
   recording_id?: string;
 }
 
-export type SourceType = "file" | "mic" | "live";
+// "system": an online meeting recorded without the microphone (Mac audio only, #349).
+export type SourceType = "file" | "mic" | "live" | "system";
+
+/** Recorded as a meeting (live captions, re-detecting speakers). "system" is one without the mic. */
+export const isMeetingSource = (t: SourceType) => t === "live" || t === "system";
 
 /** 録音/セッション（履歴のルート）。Rust 側 schemas::Recording に対応。 */
 export interface Recording {
@@ -225,6 +260,8 @@ export interface Settings {
   transcription_model: string;
   /** Name speakers whose voice clearly matches the speaker library (Issue #227, ADR-0058). */
   auto_name_speakers: boolean;
+  /** Terms Whisper should write correctly, top first: up to 100 of 50 characters (Issue #188, ADR-0059). */
+  dictionary: string[];
 }
 
 /**
@@ -259,6 +296,8 @@ export interface ClaudeMcpStatus {
   desktop: ClaudeDesktopStatus;
   /** 同梱の mojiroku-mcp の絶対パス（Claude Code 用コマンドに使う）。 */
   command: string;
+  /** .dmg や一時フォルダから開いていて、command があとで消える（Issue #284）。登録はできない。 */
+  temporary: boolean;
 }
 
 export interface NotionPage {
@@ -417,6 +456,18 @@ export function segmentAt(segments: Segment[], ms: number): number | null {
   return found < 0 ? null : segments[found].idx;
 }
 
+/**
+ * 発言の本文をコア（`update_segment_text`）と同じ形にする：行ごとに前後の空白を落とし、
+ * 空の行を捨て、残りを空白 1 つでつなぐ（Issue #308）。
+ */
+export function normalizeSegmentText(text: string): string {
+  return text
+    .split(/[\r\n\v\f\x85\p{Zl}\p{Zp}]/u)
+    .map((l) => l.trim())
+    .filter((l) => l)
+    .join(" ");
+}
+
 // ── 時刻・日時フォーマット ─────────────────────────────────────────────
 
 /** ms → mm:ss（タイムスタンプ用）。 */
@@ -489,7 +540,7 @@ export function formatDateTime(iso: string, lang: Lang): string {
  */
 // バックエンドがタイトル未指定のマイク録音・会議に付ける既定名（commands/recording.rs）。
 // 名前として意味を持たないので、未設定と同じく種類と日時で表示する（#105 レビュー）。
-const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting"]);
+const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio"]);
 
 export function recordingTitle(rec: Recording, lang: Lang): string {
   const title = rec.title?.trim();

@@ -183,6 +183,14 @@ pub(crate) async fn transcribe_file(
     insert_recording_and_maybe_enqueue(&app, &store, &queue, &recording, diarize, record_only, None)
 }
 
+/// 保存した要約と、その行の id（「元に戻す」がこの版だけを消すため。Issue #287）。
+#[derive(serde::Serialize)]
+pub(crate) struct SavedSummary {
+    #[serde(flatten)]
+    summary: mojiroku_core::Summary,
+    summary_id: i64,
+}
+
 /// 文字起こし結果 → 要約/議事録（Phase 1b・ローカル既定）。
 /// ggml 衝突回避のため、ローカル要約は別バイナリ `mojiroku-llm`（sidecar）で実行する（ADR-0007）。
 /// 本体は LLM モデルを確保し、プロンプトを temp に書いて sidecar に渡し、stdout を受け取る。
@@ -197,7 +205,7 @@ pub(crate) async fn summarize(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
-) -> Result<mojiroku_core::Summary, String> {
+) -> Result<SavedSummary, String> {
     let ticket = cancels.0.begin(&recording_id);
     let sidecar_running = std::sync::atomic::AtomicBool::new(false);
     let stop = SidecarStop {
@@ -261,16 +269,42 @@ pub(crate) fn cancel_summarize(cancels: State<'_, SummarizeCancels>, recording_i
     cancels.0.cancel(&recording_id)
 }
 
-/// 作り直しを元に戻す（Issue #223）: 最新の版を消し、1 つ前の版を返す。前の版が無ければ None。
+/// 作り直しを元に戻す（Issue #223）: 最新の版を消し、1 つ前の版を返す。前の版が無いとき、
+/// または最新の版が `summary_id`（その作り直しで保存した行）でないときは何もせず None（Issue #287）。
 #[tauri::command]
 pub(crate) fn restore_previous_summary(
     store: State<'_, SqliteStore>,
     recording_id: String,
     template_id: String,
+    summary_id: i64,
 ) -> Result<Option<mojiroku_core::Summary>, String> {
     store
-        .restore_previous_summary(&recording_id, &template_id)
+        .restore_previous_summary(&recording_id, &template_id, summary_id)
         .map_err(|e| e.to_string())
+}
+
+/// 議事録のやることを済みにする / 戻す（Issue #337）。`index` の位置のやることが `text` でなければ
+/// （作り直された）何もせず `error.action_item.changed`。
+#[tauri::command]
+pub(crate) fn set_action_item_done(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    template_id: String,
+    index: usize,
+    text: String,
+    done: bool,
+) -> Result<(), String> {
+    store
+        .set_action_item_done(&recording_id, &template_id, index, &text, done)
+        .map_err(core_err)
+}
+
+/// 全録音のまだ済みでないやること（各テンプレートの最新版だけ。新しい録音が先。Issue #342）。
+#[tauri::command]
+pub(crate) fn list_open_action_items(
+    store: State<'_, SqliteStore>,
+) -> Result<Vec<mojiroku_core::store::OpenActionItem>, String> {
+    store.list_open_action_items().map_err(core_err)
 }
 
 async fn summarize_until_saved(
@@ -280,8 +314,11 @@ async fn summarize_until_saved(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
-) -> Result<mojiroku_core::Summary, String> {
+) -> Result<SavedSummary, String> {
     let app = app.clone();
+    // The text this summary is made from. The save compares it with the stored lines, so a
+    // line edited or moved meanwhile marks the summary out of date (Issue #309).
+    let source = transcript.clone();
     // A cancel that lands between the last poll and the save must still keep the old minutes.
     let not_cancelled = || {
         stop.ticket
@@ -294,15 +331,24 @@ async fn summarize_until_saved(
     // 要約の出力言語（テンプレ instruction・プロンプトのマーカー・sidecar/BYOK の
     // システムプロンプトに反映）。未設定の旧 settings.json は ja。
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
+    // Resolved once, before any download or provider call, so a template edited meanwhile
+    // cannot mix two texts and an unknown id never becomes the minutes (Issue #318).
+    let template =
+        mojiroku_core::summarize::load_template(&resolve_app_data_dir(&app)?, &template_id, lang)
+            .map_err(core_err)?;
     if cfg.engine == "cloud" {
-        let template = mojiroku_core::summarize::template_by_id(&template_id, lang);
-        let summary =
+        let mut summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
-        store
-            .save_summary(&recording_id, &summary)
+        let (summary_id, stale) = store
+            .save_summary_for_transcript(&recording_id, &summary, &source)
             .map_err(|e| e.to_string())?;
-        return Ok(summary);
+        summary.stale = stale;
+        summary.action_items = store.action_items(summary_id).map_err(core_err)?;
+        return Ok(SavedSummary {
+            summary,
+            summary_id,
+        });
     }
 
     let models_dir = resolve_models_dir(&app)?;
@@ -333,13 +379,12 @@ async fn summarize_until_saved(
     // The explicit switch from Settings; empty = automatic. Owned because the closure moves.
     let requested = cfg.requested_local_summary_model().map(str::to_owned);
     let app_dl = app.clone();
-    let template_id2 = template_id.clone();
+    let template2 = template.clone();
     let recording_id2 = recording_id.clone();
     let (model_path, prompt) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(std::path::PathBuf, String), String> {
             let _reserved = download_reservation;
-            let template = mojiroku_core::summarize::template_by_id(&template_id2, lang);
-            let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
+            let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template2, lang);
             // The PR harness prefetches and verifies this fixture. Keep the real
             // template, sidecar, SQLite write and live-worker handoff under test.
             #[cfg(feature = "ci-small-summary")]
@@ -394,16 +439,19 @@ async fn summarize_until_saved(
     let stdout = run_local_llm(&app, &model_path, &prompt, lang, None, Some(stop)).await?;
     let content = mojiroku_core::summarize::tidy_local_output(&stdout);
     // The minutes' to-dos also become action items (Issue #222).
-    let summary = mojiroku_core::summarize::finish_summary(
-        &mojiroku_core::summarize::template_by_id(&template_id, lang),
-        content,
-    );
-    // 同一 recording に要約を追加保存（save_summary は同期メソッドで .await を跨がない）。
+    let mut summary = mojiroku_core::summarize::finish_summary(&template, content);
+    // 同一 recording に要約を追加保存（同期メソッドで .await を跨がない）。
     not_cancelled()?;
-    store
-        .save_summary(&recording_id, &summary)
+    let (summary_id, stale) = store
+        .save_summary_for_transcript(&recording_id, &summary, &source)
         .map_err(|e| e.to_string())?;
-    Ok(summary)
+    summary.stale = stale;
+    // The to-dos as stored, so the screen shows the done state a redo carried over (#337).
+    summary.action_items = store.action_items(summary_id).map_err(core_err)?;
+    Ok(SavedSummary {
+        summary,
+        summary_id,
+    })
 }
 
 /// タイトル生成で sidecar に許す最大トークン数。プロンプトの調整（Issue #4）はこの値で測った。

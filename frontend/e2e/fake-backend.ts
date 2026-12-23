@@ -11,6 +11,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit, listen } from "@tauri-apps/api/event";
 import type {
   CalendarEvent,
+  CustomTemplate,
   Job,
   Recording,
   RecordingDetail,
@@ -18,6 +19,7 @@ import type {
   Settings,
   Summary,
 } from "@/lib/types";
+import { normalizeSegmentText } from "@/lib/types";
 import type { LibrarySpeaker, SummaryModelInfo, TranscriptionModelInfo } from "@/lib/tauri";
 import type { ModelDownload } from "@/lib/modelDownloads";
 import type { StoredModel } from "@/lib/modelStorage";
@@ -61,7 +63,7 @@ function seed() {
           { idx: 2, start_ms: 9800, end_ms: 14000, text: "Then we ship on Friday.", speaker_id: "s1" },
         ],
       },
-      summaries: [SUMMARY],
+      summaries: [structuredClone(SUMMARY)],
       speakers: [
         { id: "s1", label: "SPEAKER_00", display_name: "Alex" },
         { id: "s2", label: "SPEAKER_01", display_name: null },
@@ -80,7 +82,8 @@ function seed() {
     },
     {
       // ?draft: a meeting whose final transcript is missing (its live captions are shown instead).
-      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : "file", 3 * DAY, 48),
+      // ?lecture: a meeting recorded without the microphone (#349).
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
@@ -100,12 +103,20 @@ function seed() {
     local_summary_model: "",
     transcription_model: "",
     auto_name_speakers: true,
+    dictionary: ["Mojiroku"],
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
   if (urlFlag("autonamed")) {
     library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
     recordings[0].speakers[1].display_name = "Sam";
+  }
+  // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
+  if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
+  // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343).
+  if (urlFlag("manytodos")) {
+    const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: null, due: null }));
+    recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
   const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
@@ -179,8 +190,20 @@ const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = seed();
-  const find = (id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false };
+  const claudeStatus = () => ({
+    desktop:
+      db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
+        ? "connected"
+        : urlFlag("otherclaude") || db.claudeRefused
+          ? "other_command"
+          : "not_connected",
+    command: urlFlag("temporary")
+      ? "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp"
+      : "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
+    temporary: urlFlag("temporary"),
+  });
+  const find =(id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
   const row = (d: RecordingDetail): RecordingRow => ({
     recording: d.recording,
     segment_count: d.transcript.segments.length,
@@ -194,7 +217,11 @@ export function createHandlers(): Record<string, Handler> {
   const madeHere = new Set<object>();
   let stored = storedModels();
   const runningSummaries = new Map<string, () => void>();
-  const earlierSummaries = new Map<string, Summary>();
+  // Saved versions per recording/template, oldest first, like the rows of `summaries` (Issue #287).
+  const summaryVersions = new Map<string, { id: number; summary: Summary }[]>();
+  let summarySeq = 0;
+  let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
+  let templateSeq = 1;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
 
   return {
@@ -218,6 +245,33 @@ export function createHandlers(): Record<string, Handler> {
       stored = stored.filter((m) => m !== model);
       return model.bytes;
     },
+    // Summary templates (Issue #315). Saving the name "Unsaveable" fails.
+    list_summary_templates: () => ({
+      builtin: [
+        { id: "minutes", name: "Minutes", kind: "minutes", prompt: "Write the minutes." },
+        { id: "summary", name: "Summary", kind: "summary", prompt: "Summarise the meeting." },
+        { id: "action_items", name: "Action items", kind: "action_items", prompt: "List the to-dos." },
+      ],
+      custom: templates,
+    }),
+    add_summary_template: ({ name, prompt }) => {
+      if (name === "Unsaveable") throw "error.template.save_failed: fake";
+      const saved = { id: `tpl-${++templateSeq}`, name: String(name), prompt: String(prompt) };
+      templates = [...templates, saved];
+      return saved;
+    },
+    update_summary_template: ({ id, name, prompt }) => {
+      // `?gonetemplate=1`: the template was deleted elsewhere before the save (#324).
+      if (urlFlag("gonetemplate")) templates = [];
+      if (!templates.some((x) => x.id === id)) throw "error.template.not_found";
+      const saved = { id: String(id), name: String(name), prompt: String(prompt) };
+      templates = templates.map((x) => (x.id === id ? saved : x));
+      return saved;
+    },
+    delete_summary_template: ({ id }) => {
+      templates = templates.filter((x) => x.id !== id);
+      return null;
+    },
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),
     start_mic_recording: () => null,
@@ -228,10 +282,25 @@ export function createHandlers(): Record<string, Handler> {
       urlFlag("slowstop")
         ? new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))))
         : newJob("rec-new"),
-    recording_levels: () => ({ mic: 0.2, system: null }),
+    // A meeting without the microphone (#349) has no mic level, as in Rust.
+    recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
-    check_system_audio_permission: () => !new URLSearchParams(location.search).has("denied"),
-    start_meeting_recording: () => null,
+    // The test grants it later by emitting `e2e://grant`.
+    check_system_audio_permission: () => {
+      if (!urlFlag("denied") || db.granted) return true;
+      if (!db.grantListened) void listen("e2e://grant", () => void (db.granted = true));
+      db.grantListened = true;
+      return false;
+    },
+    // `?failstart=1` fails the first start, so the meeting screen keeps its Start card.
+    start_meeting_recording: (a) => {
+      if (urlFlag("failstart") && !db.startFailed) {
+        db.startFailed = true;
+        throw "error.meeting.start_failed: fake";
+      }
+      db.withoutMic = a.withoutMic === true;
+      return null;
+    },
     cancel_meeting_recording: () => null,
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
@@ -269,6 +338,17 @@ export function createHandlers(): Record<string, Handler> {
         .filter((d) => d.transcript.segments.some((s) => s.text.toLowerCase().includes(q)))
         .map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" }));
     },
+    // Like the core (Issue #342): the open to-dos of every summary, newest recording first.
+    list_open_action_items: () =>
+      db.recordings.flatMap((d) =>
+        d.summaries.flatMap((s) =>
+          s.action_items.flatMap((x, index) =>
+            x.done
+              ? []
+              : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
+          ),
+        ),
+      ),
     get_recording: (a) => find(a.id),
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
@@ -298,18 +378,21 @@ export function createHandlers(): Record<string, Handler> {
         return new Promise((_, reject) => runningSummaries.set(String(a.recordingId), () => reject("summarize.cancelled")));
       const held = urlFlag("heldsummary");
       if (held) await new Promise((resolve) => void listen("e2e://release-summary", () => resolve(null)));
-      const base = a.templateId === "minutes" ? MINUTES : { ...SUMMARY, template_id: String(a.templateId) };
+      const base = a.templateId === "minutes" ? structuredClone(MINUTES) : { ...structuredClone(SUMMARY), template_id: String(a.templateId) };
       const summary = {
         ...base,
         ...(held ? { content: "## Summary\n\n- Redone while the test was away." } : {}),
       };
+      const summaryId = ++summarySeq;
       const d = find(a.recordingId);
       if (d) {
+        const key = `${d.recording.id}/${summary.template_id}`;
         const old = d.summaries.find((s) => s.template_id === summary.template_id);
-        if (old) earlierSummaries.set(`${d.recording.id}/${old.template_id}`, old);
+        const versions = summaryVersions.get(key) ?? (old ? [{ id: 0, summary: old }] : []);
+        summaryVersions.set(key, [...versions, { id: summaryId, summary }]);
         d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
       }
-      return summary;
+      return { ...summary, summary_id: summaryId };
     },
     cancel_summarize: (a) => {
       const reject = runningSummaries.get(String(a.recordingId));
@@ -317,13 +400,14 @@ export function createHandlers(): Record<string, Handler> {
       reject?.();
       return !!reject;
     },
-    // Only the version before the last redo is kept, which is all the undo toast offers.
+    // Like the core: only when the newest version is the one the toast named (Issue #287).
     restore_previous_summary: (a) => {
       const key = `${a.recordingId}/${a.templateId}`;
-      const earlier = earlierSummaries.get(key);
+      const versions = summaryVersions.get(key) ?? [];
       const d = find(a.recordingId);
-      if (!earlier || !d) return null;
-      earlierSummaries.delete(key);
+      if (!d || versions.length < 2 || versions[versions.length - 1].id !== a.summaryId) return null;
+      versions.pop();
+      const earlier = versions[versions.length - 1].summary;
       d.summaries = d.summaries.map((s) => (s.template_id === earlier.template_id ? earlier : s));
       return earlier;
     },
@@ -347,6 +431,32 @@ export function createHandlers(): Record<string, Handler> {
         removed = sp.id;
       }
       return { changed: true, removed_speaker_id: removed };
+    },
+    update_segment_text: async (a) => {
+      // `?failsave=1` holds the save until the test emits `e2e://release-save`, then fails (Issue #320).
+      if (urlFlag("failsave")) {
+        await new Promise<void>((resolve) => void listen("e2e://release-save", () => resolve()));
+        throw "error.segment.not_found";
+      }
+      // Like the core: trim, one space per line break, `false` for the same text, stale summaries.
+      const text = normalizeSegmentText(a.text as string);
+      if (!text) throw "error.segment.empty_text";
+      const d = find(a.recordingId);
+      const seg = d?.transcript.segments.find((x) => x.idx === a.segmentIdx);
+      if (!d || !seg) throw "error.segment.not_found";
+      if (seg.text === text) return false;
+      seg.text = text;
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      return true;
+    },
+    // Like the core (Issue #336): refused when the to-do at that position has another text.
+    // `?changedtodo=1` refuses every save, as if the minutes had been made again meanwhile.
+    set_action_item_done: (a) => {
+      const s = find(a.recordingId)?.summaries.find((x) => x.template_id === a.templateId);
+      const item = s?.action_items[a.index as number];
+      if (!item || item.text !== a.text || urlFlag("changedtodo")) throw "error.action_item.changed";
+      item.done = a.done as boolean;
+      return null;
     },
     set_segment_new_speaker: (a) => {
       const d = find(a.recordingId);
@@ -421,8 +531,16 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // Settings and secrets
-    get_settings: () => ({ ...db.settings }),
+    // `?nosettings=1`: the settings cannot be read (Issue #331).
+    get_settings: () => {
+      if (urlFlag("nosettings")) throw "error.settings.read_failed: fake";
+      return { ...db.settings };
+    },
     set_settings: (a) => {
+      // Rust's limits on the terms (settings::clean_dictionary); "Unsaveable" stands in for a refused term.
+      const terms = (a.settings as Settings).dictionary ?? [];
+      if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
+        throw "error.settings.dictionary_too_long";
       db.settings = { ...(a.settings as Settings) };
       return null;
     },
@@ -448,16 +566,26 @@ export function createHandlers(): Record<string, Handler> {
     export_to_slack: () => null,
     list_calendar_events: () => CALENDAR,
     oauth_connect: () => null,
-    // Claude (MCP, Issue #199)
-    claude_mcp_status: () => ({
-      desktop: db.claudeDesktop ? "connected" : "not_connected",
-      command: "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
-    }),
+    // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
+    // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).
+    // `?brokenclaude=1` makes Claude Desktop's settings file unreadable (Issue #304).
+    // `?staleclaude=1` shows this copy as connected until Disconnect finds that the copy in
+    // /Applications has registered itself since (Issue #304).
+    claude_mcp_status: () => {
+      if (urlFlag("brokenclaude")) {
+        throw urlFlag("temporary") ? "error.mcp.temporary_location: fake" : "error.mcp.config_invalid";
+      }
+      return claudeStatus();
+    },
     connect_claude_desktop: () => {
       db.claudeDesktop = true;
       return null;
     },
     disconnect_claude_desktop: () => {
+      if (urlFlag("staleclaude")) {
+        db.claudeRefused = true;
+        throw "error.mcp.temporary_location: fake";
+      }
       db.claudeDesktop = false;
       return null;
     },

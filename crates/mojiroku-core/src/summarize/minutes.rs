@@ -16,6 +16,8 @@ pub fn format_clock(ms: u64) -> String {
 }
 
 /// Wrap a model's output in a [`Summary`]: for the minutes, also pick out the to-dos.
+/// A custom template, even a copy of the minutes, gets no action items by decision
+/// (Issue #318): its to-dos stay in the text of the summary, so nothing is lost.
 pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
     let action_items = if template.kind == TemplateKind::Minutes {
         parse_action_items(&content)
@@ -172,6 +174,7 @@ pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
             text,
             assignee,
             due,
+            done: false,
         });
     }
     items
@@ -188,6 +191,7 @@ mod tests {
             text: text.into(),
             assignee: assignee.map(Into::into),
             due: due.map(Into::into),
+            done: false,
         }
     }
 

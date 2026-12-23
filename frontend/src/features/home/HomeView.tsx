@@ -15,6 +15,7 @@ import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
 import { Toggle } from "@/components/ui";
 import { CalendarIcon, FileAudioIcon, MicIcon, VideoIcon } from "@/components/icons";
+import { OpenTodos } from "./OpenTodos";
 
 /** 終了時刻の無い予定は、開始からこの時間は「進行中」とみなす。 */
 const OPEN_ENDED_MS = 60 * 60 * 1000;
@@ -44,6 +45,8 @@ export function HomeView() {
   }, []);
   // 音声だけ保存（後から文字起こし・ADR-0024 増分5）。ON のとき停止/取込は録音行だけ作りジョブは積まない。
   const [recordOnly, setRecordOnly] = useState(false);
+  // 自分の声は録音しない（#349）。オンライン会議にだけ効く。覚えない（次の会議で声が抜けないように）。
+  const [withoutMic, setWithoutMic] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
@@ -66,10 +69,10 @@ export function HomeView() {
       navigate({ view: "meeting" });
       return;
     }
-    const r = await startMeeting(title);
+    const r = await startMeeting(title, withoutMic);
     // started → 録音中ビュー、denied → 会議画面で許可の手順を出す（トーストは出さない。error はトースト済み）。
     if (r !== "error") navigate({ view: "meeting" });
-  }, [meeting.status, mic, startMeeting, navigate, toast, t]);
+  }, [meeting.status, mic, startMeeting, navigate, toast, t, withoutMic]);
 
   const runFile = useCallback(
     async (path: string) => {
@@ -229,7 +232,7 @@ export function HomeView() {
           </button>
         </div>
 
-        {/* 対面とファイルに効く（オンライン会議には効かない）。 */}
+        {/* 「音声だけ保存」は対面とファイル、「自分の声は録音しない」はオンライン会議と予定の記録に効く。 */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-1 text-[13px] text-body">
           <label
             className={cx("flex items-center gap-2", recording && "opacity-45")}
@@ -242,6 +245,18 @@ export function HomeView() {
               label={t.home.recordOnly.label}
             />
             {t.home.recordOnly.title}
+          </label>
+          <label
+            className={cx("flex items-center gap-2", (recording || !!mic) && "opacity-45")}
+            title={t.home.withoutMic.desc}
+          >
+            <Toggle
+              checked={recording ? (meeting.withoutMic ?? false) : withoutMic}
+              onChange={setWithoutMic}
+              disabled={recording || meetingStarting || !!mic}
+              label={t.home.withoutMic.title}
+            />
+            {t.home.withoutMic.title}
           </label>
         </div>
       </section>
@@ -275,6 +290,8 @@ export function HomeView() {
           </ul>
         </section>
       )}
+
+      <OpenTodos />
     </div>
   );
 }

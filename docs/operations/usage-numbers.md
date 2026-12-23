@@ -29,7 +29,12 @@ IP アドレスや識別子は持たない。データは 3 か月で消える�
 | `dmg_file` | R2 の `.dmg` が実際に取られた回数 | `download` の後に続く。差はリンク直打ちや途中で止まったもの |
 | `update_file` | R2 の `.app.tar.gz` が取られた回数 | アプリ内アップデートを実行した回数 |
 
-`version` が `deploy-check` / `release-check` の `update_check` は、`deploy-landing.yml` と `release.yml` が確かめに来たもの。数えるときは除く。
+CI の分は数えない。app E2E（`eval/app/run.py`）と `signed.yml` は `MOJIROKU_NO_UPDATE_CHECK=1` を付けて
+アプリを起動し、アプリは更新を確かめない。`deploy-landing.yml` と `release.yml` が配信を確かめる要求
+（`?v=deploy-check` / `?v=release-check`）は、Worker が答えるだけで数えない。
+
+この変更より前の `update_check` には CI の分が混ざっている。CI は配布中の版と同じ `version` で起動していたので、
+あとから分けることはできない（`deploy-check` / `release-check` だけは `version` で分かる）。
 
 ## 注意
 

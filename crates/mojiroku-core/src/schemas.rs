@@ -12,6 +12,9 @@ pub enum SourceType {
     File,
     Mic,
     Live,
+    /// A meeting recorded from the Mac's sound only, without the microphone (Issue #347).
+    /// Only the `-system.wav` track exists. An older reader treats `system` as a file.
+    System,
 }
 
 /// 要約テンプレートの種別
@@ -21,6 +24,9 @@ pub enum TemplateKind {
     Minutes,
     Summary,
     ActionItems,
+    /// A user-written template (`summarize::custom`): transcript lines carry times only
+    /// when the instruction asks for `mm:ss`, and no to-dos are parsed from the output.
+    Custom,
 }
 
 /// 録音 / セッション（ルートエンティティ）。履歴・エクスポートはここに紐づく。
@@ -74,7 +80,8 @@ pub struct Summary {
     pub content: String,
     pub action_items: Vec<ActionItem>,
     /// 元の文字起こし/話者が後から更新され、この要約が古くなったか（後付け話者分離で立つ・ADR-0024）。
-    /// 生成直後は常に false。読み戻し（`get_recording_detail`）でのみ DB の値が入る。旧クライアント/
+    /// 生成直後は、作成中に元の発言（本文・話者）が変わっていれば true（`save_summary_for_transcript`
+    /// の判定・Issue #309）。読み戻し（`get_recording_detail`）では DB の値が入る。旧クライアント/
     /// 旧データとの互換のため serde default。
     #[serde(default)]
     pub stale: bool,
@@ -86,6 +93,9 @@ pub struct ActionItem {
     pub text: String,
     pub assignee: Option<String>,
     pub due: Option<String>,
+    /// Ticked in the detail view (`action_items.done_at` is set, Issue #337).
+    #[serde(default)]
+    pub done: bool,
 }
 
 /// 要約テンプレート
