@@ -153,6 +153,27 @@ fn punctuated_text(language: &str) -> &'static str {
     }
 }
 
+/// Whether Whisper wrote the text before the audio, or a part of it, and not what was said. For two
+/// seconds of Japanese it wrote 「詳しくは、句読点を付けます。」 or only 「次の文章は、」.
+fn echoes(text: &str, language: &str) -> bool {
+    let letters = |text: &str| -> Vec<char> {
+        let text = text.chars().filter(|c| c.is_alphanumeric());
+        text.flat_map(char::to_lowercase).collect()
+    };
+    let (text, before) = (letters(text), letters(punctuated_text(language)));
+    // The longest part that both have.
+    let same = (0..text.len())
+        .flat_map(|i| (0..before.len()).map(move |j| (i, j)))
+        .map(|(i, j)| {
+            let pairs = text[i..].iter().zip(&before[j..]);
+            pairs.take_while(|(a, b)| a == b).count()
+        })
+        .max()
+        .unwrap_or(0);
+    let (some, most) = if language == "ja" { (4, 8) } else { (9, 18) };
+    same >= most || same >= some && same * 2 >= text.len()
+}
+
 /// The encoder positions for a dictation, 50 for a second. Whisper always encodes 30 seconds, also for
 /// one word. A window of 10 seconds takes a third of the time. A shorter one, or one that ends right
 /// after the speech, made Whisper repeat whole sentences.
@@ -607,8 +628,8 @@ impl WhisperStt {
                 .to_str_lossy()
                 .map(|c| c.into_owned())
                 .unwrap_or_default();
-            // The text before the audio. Something that was said may stand beside it.
-            if dictation && text.contains(punctuated_text(selected_language)) {
+            // Something that was said may stand beside it.
+            if dictation && echoes(&text, selected_language) {
                 echo = true;
                 continue;
             }
@@ -634,9 +655,13 @@ impl WhisperStt {
             Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
             None => pcm_secs(&pcm),
         };
+        // Nothing but the text before the audio, for a sound that is too short for a word, is a cough.
+        // Without that text Whisper would write "Thank you." for it (ADR-0031).
+        let cough = echo && segments.is_empty() && speech_secs < SHORTEST_ECHO;
         // Only a dictation is short enough for this check, and only it uses the answer.
-        let astray =
-            self.dictation && (echo || went_astray(&segments, speech_secs, selected_language));
+        let astray = self.dictation
+            && !cough
+            && (echo || went_astray(&segments, speech_secs, selected_language));
         let transcript = Transcript {
             language: Some(selected_language.to_string()),
             segments,
@@ -656,6 +681,9 @@ struct TimeSpan {
 }
 
 const VAD_PAD_MS: u64 = 200;
+
+/// Seconds of speech, with the padding, from which an echo stands for words that were not written.
+const SHORTEST_ECHO: f32 = 1.0;
 
 /// Re-detect language across a pause of at least 750 ms before VAD padding.
 const MIXED_LANGUAGE_PAUSE_MS: u64 = 750;
@@ -1336,6 +1364,29 @@ mod tests {
         assert!(!astray("So it feared nothing except", 2.0, "en"));
         // A cough. Without the text before the audio, Whisper would write "Thank you." for it.
         assert!(!astray("", 1.0, "en"));
+    }
+
+    #[test]
+    fn a_part_of_the_text_before_the_audio_is_noticed() {
+        for text in [
+            "次の文章には、句読点を付けます。",
+            "詳しくは、句読点を付けます。",
+            "文章は、句読点を付けます。",
+            "次の文章は、",
+        ] {
+            assert!(echoes(text, "ja"), "{text}");
+        }
+        for text in [
+            "",
+            "はい。",
+            "この文章には誤りがあります。",
+            "次の会議は三時からです。",
+        ] {
+            assert!(!echoes(text, "ja"), "{text}");
+        }
+        assert!(echoes("The next text has commas.", "en"));
+        assert!(!echoes("The next train is late.", "en"));
+        assert!(!echoes("Please text me the next time you are here.", "en"));
     }
 
     #[test]
