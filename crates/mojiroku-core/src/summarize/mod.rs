@@ -24,7 +24,7 @@ pub trait SummarizeProvider {
 }
 
 // Minutes have three sections for decisions, to-dos and discussion flow.
-const MINUTES_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、日本語で議事録を作成してください。次の3つの見出しをこの順で使い、簡潔にまとめてください。\n# 決まったこと\n決まったことの箇条書き。\n# やること\n「- 内容（担当: 名前、期限: 期限）」の形の箇条書き。担当と期限は分かるときだけ添えてください。\n# 話の流れ\n話題ごとに「- mm:ss 話題の要点」の形の箇条書き。mm:ss は、その話題が始まった文字起こしの行の先頭にある時刻です。\n書くことが無い見出しには「なし」とだけ書いてください。文字起こしに無い情報は創作しないでください。前置きや結びの挨拶（「承知しました」「以上です」等）は書かず、見出しと内容のみを出力してください。";
+const MINUTES_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、日本語で議事録を作成してください。次の3つの見出しをこの順で使い、簡潔にまとめてください。\n# 決まったこと\n決まったことの箇条書き。\n# やること\n誰かがこれからすること（「やります」「金曜までに終わらせます」など）を、1件ずつ全部書く箇条書き。決まったことと重なるものも書いてください。「- 内容（担当: 名前、期限: 期限）」の形で、例:「- パンフレットを印刷する（担当: ○○、期限: ○月○日）」。担当と期限は分かるときだけ添えてください。\n# 話の流れ\n話題ごとに「- mm:ss 話題の要点」の形の箇条書き。mm:ss は、その話題が始まった文字起こしの行の先頭にある時刻です。\n何も決まらなかったとき、または誰も何も引き受けなかったときだけ、その見出しに「なし」と書いてください。文字起こしに無い情報は創作しないでください。前置きや結びの挨拶（「承知しました」「以上です」等）は書かず、見出しと内容のみを出力してください。";
 const SUMMARY_INSTRUCTION_JA: &str = "以下の会議の文字起こしを、日本語で3〜6個の箇条書きに要約してください。重要な結論を優先し、相槌や言い淀みは省いてください。文字起こしに無い情報は創作しないでください。前置きは書かず、箇条書きのみを出力してください。";
 const ACTION_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、アクションアイテム（やるべきこと）だけを日本語の箇条書きで抽出してください。可能なら「担当者: 内容（期限）」の形式。該当が無ければ「なし」とだけ書いてください。文字起こしに無い情報は創作しないでください。前置きは書かず、箇条書き（または「なし」）のみを出力してください。";
 
@@ -32,7 +32,14 @@ const ACTION_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、�
 // to copy dates made the model invent dates, so avoid mentioning them.
 // 2026-12 (Issue #222): the minutes moved to Decisions / To-dos / Flow. The owner/due wording
 // is the one the spike above kept ("when they are mentioned"); no other date rule is added.
-const MINUTES_INSTRUCTION_EN: &str = "From the meeting transcript below, write meeting minutes in English. Use exactly these three headings in this order and keep it concise.\n# Decisions\nBullet points of what was decided.\n# To-dos\nBullet points in the form \"- task (owner: name, due: date)\"; include the owner and due date only when they are mentioned.\n# Flow\nOne bullet per topic in the form \"- mm:ss what was discussed\", where mm:ss is the time at the start of the transcript line where the topic begins.\nUnder a heading with nothing to report, write only \"None\". Do not invent information that is not in the transcript. Do not add any preamble or closing remarks - output only the headings and their content.";
+// The example line is what makes the models put the owner and the due date where
+// `minutes::parse_action_items` finds them (Issue #190, numbers in eval/summary/README.md). It must
+// not hold a name or a date that could be true: with 山田 in it, the 9B once made 山田 the owner of
+// three to-dos of a speaker whose name nobody said.
+// The Japanese text also gives examples of a promise and says when 「なし」 is right. Without that, the
+// 9B wrote 「なし」 for a meeting full of promises. The English text needs neither: asking for to-dos
+// that are also decisions made the 4B write None there.
+const MINUTES_INSTRUCTION_EN: &str = "From the meeting transcript below, write meeting minutes in English. Use exactly these three headings in this order and keep it concise.\n# Decisions\nBullet points of what was decided.\n# To-dos\nBullet points in the form \"- task (owner: name, due: date)\", for example \"- Print the brochures (owner: NAME, due: DATE)\"; include the owner and due date only when they are mentioned.\n# Flow\nOne bullet per topic in the form \"- mm:ss what was discussed\", where mm:ss is the time at the start of the transcript line where the topic begins.\nUnder a heading with nothing to report, write only \"None\". Do not invent information that is not in the transcript. Do not add any preamble or closing remarks - output only the headings and their content.";
 const SUMMARY_INSTRUCTION_EN: &str = "Summarize the meeting transcript below into 3-6 bullet points in English. Prioritize the important conclusions and leave out filler and back-channel remarks. Do not invent information that is not in the transcript. Output only the bullet points, with no preamble.";
 const ACTION_INSTRUCTION_EN: &str = "From the meeting transcript below, extract only the action items (things somebody has to do) as bullet points in English. Use the format \"Owner: task (due date)\" when possible. If there are none, write only \"None\". Do not invent information that is not in the transcript. Output only the bullet points (or \"None\"), with no preamble.";
 

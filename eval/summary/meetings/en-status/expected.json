@@ -1,0 +1,23 @@
+{
+  "quick": false,
+  "decisions": {},
+  "not_decided": {},
+  "todos": {
+    "sign-in page by January 19": ["(?i)sign-?in", "Speaker 2|Tanaka", "January 19\\b"],
+    "inventory screen by January 28": ["(?i)inventory", "Speaker 3|Sato", "January 28\\b"],
+    "invoice export by January 21": ["(?i)invoice", "Speaker 4|Suzuki", "January 21\\b"],
+    "notification emails by January 23": ["(?i)notification", "Speaker 5|Takahashi", "January 23\\b"],
+    "search by January 27": ["(?i)search", "Speaker 2|Tanaka", "January 27\\b"],
+    "access rights by January 20": ["(?i)access rights", "Speaker 6|Ito", "January 20\\b"],
+    "admin console by January 29": ["(?i)admin", "Speaker 3|Sato", "January 29\\b"],
+    "data migration by January 26": ["(?i)data migration", "Speaker 4|Suzuki", "January 26\\b"],
+    "user guide by January 15": ["(?i)user guide", "Speaker 5|Takahashi", "January 15\\b"],
+    "load test by January 14": ["(?i)load test", "Speaker 6|Ito", "January 14\\b"],
+    "translation by January 22": ["(?i)translation", "Speaker 2|Tanaka", "January 22\\b"],
+    "backup by January 16": ["(?i)backup", "Speaker 3|Sato", "January 16\\b"]
+  },
+  "questions": [
+    {"ask": "When will the admin console be done?", "answer": ["January 29"], "source": ["03:51"]},
+    {"ask": "What is the budget of the load test?", "found": false}
+  ]
+}

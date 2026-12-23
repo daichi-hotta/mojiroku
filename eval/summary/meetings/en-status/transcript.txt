@@ -1,0 +1,70 @@
+00:00 Speaker 1: Let's start the weekly status review. We go in order.
+00:10 Speaker 1: Next is the sign-in page. Tanaka, how is it going?
+00:15 Speaker 2: Yes, the sign-in page is at 80 percent. There are 8 tasks left.
+00:23 Speaker 1: Okay. When will it be done?
+00:26 Speaker 2: I will finish it by January 19.
+00:34 Speaker 1: To confirm, we ship the sign-in page as planned, right?
+00:41 Speaker 2: Yes, let's do that.
+00:43 Speaker 1: Got it, thank you.
+00:46 Speaker 1: Next is the inventory screen. Sato, how is it going?
+00:55 Speaker 3: Yes, the inventory screen is at 50 percent. There are 2 tasks left.
+01:06 Speaker 1: Okay. When will it be done?
+01:12 Speaker 3: I will finish it by January 28.
+01:16 Speaker 1: Got it, thank you.
+01:20 Speaker 1: Next is the invoice export. Suzuki, how is it going?
+01:27 Speaker 4: Yes, the invoice export is at 20 percent. There are 4 tasks left.
+01:37 Speaker 1: Okay. When will it be done?
+01:41 Speaker 4: I will finish it by January 21.
+01:49 Speaker 1: Got it, thank you.
+01:52 Speaker 1: Next is the notification emails. Takahashi, how is it going?
+01:57 Speaker 5: Yes, the notification emails is at 60 percent. There are 4 tasks left.
+02:08 Speaker 1: Okay. When will it be done?
+02:12 Speaker 5: I will finish it by January 23.
+02:18 Speaker 1: To confirm, we ship the notification emails as planned, right?
+02:22 Speaker 5: Yes, let's do that.
+02:24 Speaker 1: Got it, thank you.
+02:27 Speaker 1: Next is the search. Tanaka, how is it going?
+02:36 Speaker 2: Yes, the search is at 50 percent. There are 9 tasks left.
+02:46 Speaker 1: Okay. When will it be done?
+02:51 Speaker 2: I will finish it by January 27.
+02:58 Speaker 1: Got it, thank you.
+03:04 Speaker 1: Next is the access rights. Ito, how is it going?
+03:10 Speaker 6: Yes, the access rights is at 70 percent. There are 6 tasks left.
+03:18 Speaker 1: Okay. When will it be done?
+03:22 Speaker 6: I will finish it by January 20.
+03:26 Speaker 1: Got it, thank you.
+03:31 Speaker 1: Next is the admin console. Sato, how is it going?
+03:39 Speaker 3: Yes, the admin console is at 90 percent. There are 7 tasks left.
+03:48 Speaker 1: Okay. When will it be done?
+03:51 Speaker 3: I will finish it by January 29.
+03:55 Speaker 1: To confirm, we ship the admin console as planned, right?
+04:02 Speaker 3: Yes, let's do that.
+04:05 Speaker 1: Got it, thank you.
+04:10 Speaker 1: Next is the data migration. Suzuki, how is it going?
+04:18 Speaker 4: Yes, the data migration is at 40 percent. There are 9 tasks left.
+04:25 Speaker 1: Okay. When will it be done?
+04:28 Speaker 4: I will finish it by January 26.
+04:36 Speaker 1: Got it, thank you.
+04:41 Speaker 1: Next is the user guide. Takahashi, how is it going?
+04:50 Speaker 5: Yes, the user guide is at 70 percent. There are 7 tasks left.
+05:00 Speaker 1: Okay. When will it be done?
+05:06 Speaker 5: I will finish it by January 15.
+05:10 Speaker 1: Got it, thank you.
+05:13 Speaker 1: Next is the load test. Ito, how is it going?
+05:18 Speaker 6: Yes, the load test is at 60 percent. There are 9 tasks left.
+05:25 Speaker 1: Okay. When will it be done?
+05:30 Speaker 6: I will finish it by January 14.
+05:38 Speaker 1: To confirm, we ship the load test as planned, right?
+05:45 Speaker 6: Yes, let's do that.
+05:49 Speaker 1: Got it, thank you.
+05:55 Speaker 1: Next is the translation. Tanaka, how is it going?
+06:03 Speaker 2: Yes, the translation is at 70 percent. There are 2 tasks left.
+06:12 Speaker 1: Okay. When will it be done?
+06:16 Speaker 2: I will finish it by January 22.
+06:24 Speaker 1: Got it, thank you.
+06:27 Speaker 1: Next is the backup. Sato, how is it going?
+06:33 Speaker 3: Yes, the backup is at 90 percent. There are 2 tasks left.
+06:42 Speaker 1: Okay. When will it be done?
+06:46 Speaker 3: I will finish it by January 16.
+06:51 Speaker 1: Got it, thank you.
+06:57 Speaker 1: That is all. Same time next week, please.

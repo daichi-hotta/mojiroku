@@ -48,6 +48,7 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(len(score.score("1.2億人", "- 1.2万人")["findings"]), 1)
 
     def test_full_width_and_separators(self):
+        self.assertEqual(score.score("話者1: 三万円", "- 3 万円（担当: 話者 1）")["findings"], [])
         self.assertEqual(score.numbers(score.normalise("１，２００円")), [("1200", "1200")])
         self.assertEqual(score.score("12.50ドル、十.5倍、1万.5", "- 12.5ドル、十.5倍")["findings"], [])
 
@@ -97,6 +98,14 @@ class SpeakerTests(unittest.TestCase):
         result = score.score(self.TRANSCRIPT, "- 見積もり（担当: 話者3）\n- 担当: Speaker 4")
         self.assertEqual(result["findings"], [{"line": 1, "kind": "name", "text": "話者3"},
                                               {"line": 2, "kind": "name", "text": "Speaker 4"}])
+
+    def test_a_capital_that_only_starts_an_item_is_no_name(self):
+        def found(summary):
+            return [f["text"] for f in score.score("00:05 Speaker 1: Let's ship it.", summary)["findings"]]
+        self.assertEqual(found("- Defer it\n- 00:05 Shipping\n**Agreed** on shipping"), [])
+        self.assertEqual(found("- Sam: ship it\n- **Kim**: ship it\n- Ship it with Leo"), ["Sam", "Kim", "Leo"])
+        self.assertEqual(found("- Bob writes it\n- Kim (Speaker 1) ships it\n- Leo will ship it\n- **Ann** and Leo"),
+                         ["Bob", "Kim", "Leo", "Ann", "Leo"])
 
     def test_labels_in_the_transcript_are_never_reported(self):
         result = score.score(self.TRANSCRIPT, "- 見積もり（担当: 話者2）\n- 話者1が進行")

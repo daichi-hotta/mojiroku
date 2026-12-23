@@ -310,10 +310,12 @@ fn main() {
 
     let mut n_cur = prompt_len as i32;
     let n_max = n_cur + max_new;
-    // Follow common_sampler order with penalties, truncation, temperature and seeded sampling.
-    // Greedy decoding can loop on quantized Qwen even with repeat penalties. Keep frequency
-    // penalties at zero for common Japanese particles. Start from Qwen2.5 recommendations, raise
-    // repeat penalty to 1.1 and tighten nucleus sampling for stable headings.
+    // Low temperature and no repeat penalty (Issue #190). Minutes must repeat dates, times, names,
+    // `#` and `- `; a repeat penalty of 1.1 over the last 256 tokens at temperature 0.7 made the
+    // models write other dates and leave whole sections out (numbers: eval/summary/README.md).
+    // Loops are what the penalty was for. DRY stops them instead: it only acts on a token that
+    // would extend an exact repeat of 64 tokens or more, so lists of alike items stay untouched.
+    // The fixed seed keeps the output of one prompt the same.
     const SEED: u32 = 1234;
     let mut samplers = Vec::new();
     if lang != "en" {
@@ -327,11 +329,11 @@ fn main() {
         samplers.push(LlamaSampler::logit_bias(model.n_vocab(), &biases));
     }
     samplers.extend([
-        LlamaSampler::penalties(256, 1.1, 0.0, 0.0),
+        LlamaSampler::dry(&model, 0.8, 1.75, 64, 1024, ["\n\n\n"]),
         LlamaSampler::top_k(20),
         LlamaSampler::top_p(0.8, 1),
         LlamaSampler::min_p(0.05, 1),
-        LlamaSampler::temp(0.7),
+        LlamaSampler::temp(0.3),
         LlamaSampler::dist(SEED),
     ]);
     let mut sampler = LlamaSampler::chain_simple(samplers);

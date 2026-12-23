@@ -1,0 +1,43 @@
+{
+  "decisions": {
+    "the 25th": "25日",
+    "from 16:00": "16時|16:00",
+    "in the hall": "ホール",
+    "about security": "セキュリティ",
+    "no snacks": "菓子.*(無し|なし|出さ|見送)|水のみ|水だけ",
+    "recorded": "録画",
+    "sign-up until the 20th": "20日"
+  },
+  "not_decided": {
+    "streaming (left open)": "配信(を|は)?(する|行う|行い|実施)",
+    "the 18th (dropped)": "18日(の|に|で|（)"
+  },
+  "todos": {
+    "book the hall": ["ホール|予約", "話者2|田中"],
+    "draft of the slides by the 13th": ["下書き|資料", "話者3|鈴木", "13日"],
+    "check the draft by the 16th": ["確認", "話者1", "16日"],
+    "make the form": ["フォーム", "話者2|田中"],
+    "ask about the equipment": ["機材|システム部", "話者1"],
+    "announce it in the chat": ["案内|チャット", "話者1"]
+  },
+  "questions": [
+    {"quick": true, "ask": "勉強会はいつですか？", "answer": ["2月25日"], "source": ["00:36"]},
+    {"ask": "場所はどこになりましたか？", "answer": ["ホール"], "source": ["01:00"]},
+    {"ask": "テーマは何に決まりましたか？", "answer": ["セキュリティ"], "source": ["01:49"]},
+    {"ask": "資料の下書きは誰がいつまでに出しますか？", "answer": ["話者3|鈴木", "13日"], "source": ["02:11"]},
+    {"quick": true, "ask": "オンライン配信はしますか？", "answer": ["決ま[^り]*(りま|っていま)せん|決(め|定).*(ない|ません|おりません)|未定|未決定"], "source": ["02:53"]},
+    {"ask": "お菓子は出ますか？", "answer": ["無し|なし|出さ|出ません|出せ|ありません"], "source": ["03:17"]},
+    {"ask": "予算はいくらですか？", "answer": ["5万円|50000円"], "source": ["03:17"]},
+    {"ask": "話者2がやることを全部教えてください。", "answer": ["ホール|予約", "フォーム"], "source": ["01:08", "02:35"]},
+    {"quick": true, "ask": "講師への謝礼はいくらですか？", "found": false},
+    {"ask": "先月の売上はどうでしたか？", "found": false}
+  ],
+  "translation": {
+    "00:36": "25",
+    "01:00": "40",
+    "01:49": "(?i)security",
+    "02:11": "(?i)draft.*13|13.*draft",
+    "02:53": "(?i)(not|n't)\\b.{0,15}\\bdeci|undecided|leave .*open|hold off",
+    "03:17": "50000|50 ?thousand"
+  }
+}

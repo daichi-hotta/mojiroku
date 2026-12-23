@@ -48,6 +48,19 @@ const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "to
 /// Accept the older Japanese heading used before Issue #222.
 const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
 const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
+/// What the models write for an owner or a due date that nobody named, and the placeholders of the
+/// example in the minutes prompt. The field stays empty.
+const UNKNOWN: &[&str] = &[
+    "tbd",
+    "unknown",
+    "not specified",
+    "未定",
+    "不明",
+    "name",
+    "date",
+    "○○",
+    "○月○日",
+];
 const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
 const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
 
@@ -86,8 +99,8 @@ fn list_item(line: &str) -> Option<&str> {
 /// The `key: value` fields inside an item's trailing parenthesis, keyed by a lowercased
 /// owner/due key. A field starts only where a separator (or the start) is followed by a known
 /// key and a colon. Preserve punctuation within values, so a numeric date keeps its slash and
-/// `due: December 25, 2026` keeps the year.
-fn detail_fields(inner: &str) -> Vec<(String, &str)> {
+/// `due: December 25, 2026` keeps the year. The first value is what stands before the first field.
+fn detail_fields(inner: &str) -> (&str, Vec<(String, &str)>) {
     const SEPARATORS: &[char] = &['、', ',', '，', ';', '；', '/'];
     // (byte offset where the field's key starts, lowercased key, byte offset of its value)
     let mut starts: Vec<(usize, String, usize)> = Vec::new();
@@ -127,7 +140,9 @@ fn detail_fields(inner: &str) -> Vec<(String, &str)> {
         };
         fields.push((key.clone(), value));
     }
-    fields
+    let lead = &inner[..starts.first().map_or(inner.len(), |(start, _, _)| *start)];
+    let lead = lead.trim_matches(|c: char| c.is_whitespace() || SEPARATORS.contains(&c));
+    (lead, fields)
 }
 
 /// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
@@ -143,10 +158,13 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
         return (item.to_string(), None, None);
     };
     let inner = &item[start + open.len_utf8()..item.len() - close.len_utf8()];
+    let (lead, fields) = detail_fields(inner);
+    let known = !fields.is_empty();
     let (mut assignee, mut due) = (None, None);
-    for (key, value) in detail_fields(inner) {
+    for (key, value) in fields {
         let value = value.trim();
-        if value.is_empty() || NOTHING.contains(&value.to_lowercase().as_str()) {
+        let lower = value.to_lowercase();
+        if value.is_empty() || NOTHING.iter().chain(UNKNOWN).any(|n| *n == lower) {
             continue;
         }
         if OWNER_KEYS.contains(&key.as_str()) {
@@ -155,10 +173,16 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
             due = Some(value.to_string());
         }
     }
-    if assignee.is_none() && due.is_none() {
+    if !known {
         return (item.to_string(), None, None);
     }
-    (item[..start].trim().to_string(), assignee, due)
+    let mut text = item[..start].trim().to_string();
+    if !lead.is_empty() {
+        // The model named the owner in its own way: `(Leo: Speaker 3, due: May 6)`. Keep it readable.
+        let space = if open == '(' { " " } else { "" };
+        text = format!("{text}{space}{open}{lead}{close}");
+    }
+    (text, assignee, due)
 }
 
 /// Read Decisions in order, including the older Japanese heading (Issue #417). Return an empty list
@@ -222,6 +246,34 @@ mod tests {
             due: due.map(Into::into),
             done: false,
         }
+    }
+
+    #[test]
+    fn an_owner_or_a_due_date_that_nobody_named_stays_empty() {
+        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- 送る（担当: ○○、期限: ○月○日）";
+        assert_eq!(
+            parse_action_items(minutes),
+            vec![
+                item("Write the notes", Some("Sam"), None),
+                item("機材を確認する", None, None),
+                item("Ask", None, None),
+                item("Call", None, None),
+                item("送る", None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn other_words_before_the_due_date_stay_in_the_text() {
+        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)";
+        assert_eq!(
+            parse_action_items(minutes),
+            vec![
+                item("Set up redirects (Leo: Speaker 3)", None, Some("May 6")),
+                item("会場を予約する（話者2：田中）", None, Some("今日中")),
+                item("Send it (Sam)", Some("Kim"), None),
+            ]
+        );
     }
 
     #[test]
