@@ -23,6 +23,7 @@ TEMPLATES = ("minutes", "summary", "action_items")
 LINE = re.compile(r"(\d+:\d\d) [^:]+: (.*)")
 KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 # The to-do that the minutes prompt shows as an example. None of the meetings has these words.
+OWNER = re.compile(r"(?:担当者?|(?i:owner)) *[:：] *([^、,，）)]+)")
 EXAMPLE = re.compile(r"○+|パンフレット|\bNAME\b|\bDATE\b|brochure")
 ANSWER_TOKENS = "600"  # ASK_MAX_TOKENS in src-tauri/src/commands/ask.rs
 
@@ -34,15 +35,26 @@ def has(pattern, text):
     return re.search(pattern, text) is not None
 
 
+def owner_in(line):
+    """The owner in 「（担当: X、…」 or `(owner: X, …`, or None."""
+    field = OWNER.search(line)
+    return field and field[1]
+
+
 def missing_todos(expected, items):
-    """The expected to-dos whose task, owner and due date no item has together."""
-    return [k for k, ps in expected["todos"].items() if not any(all(has(p, i) for p in ps) for i in items)]
+    """The expected to-dos (task, owner, maybe due date) that no item has. An item is its text and its
+    owner. Another speaker named in the text does not count as the owner. Without an owner field, the
+    text has to name the owner."""
+    def fits(patterns, text, owner):
+        task, who, *due = patterns
+        return has(task, text) and has(who, owner or text) and all(has(p, text) for p in due)
+    return [k for k, ps in expected["todos"].items() if not any(fits(ps, *item) for item in items)]
 
 
 def check_minutes(expected, parsed):
     """What the minutes miss, and what they call decided although it was not."""
     decisions = "\n".join(parsed["decisions"])
-    todos = [" ".join(filter(None, (t["text"], t["assignee"], t["due"]))) for t in parsed["todos"]]
+    todos = [(" ".join(filter(None, (t["text"], t["assignee"], t["due"]))), t["assignee"]) for t in parsed["todos"]]
     return {
         "missing decision": [k for k, p in expected["decisions"].items() if not has(p, decisions)],
         "not decided": [k for k, p in expected["not_decided"].items() if has(p, decisions)],
@@ -124,7 +136,8 @@ def run_template(runner, model, folder, template, facts):
     if facts and template == "minutes":
         problems |= check_minutes(expected, parsed)
     if facts and template == "action_items":
-        problems["missing to-do"] = missing_todos(expected, parsed["text"].splitlines())
+        problems["missing to-do"] = missing_todos(
+            expected, [(line, owner_in(line)) for line in parsed["text"].splitlines()])
     return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
 
 

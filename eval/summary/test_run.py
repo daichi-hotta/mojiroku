@@ -42,6 +42,13 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(run.check_minutes(EXPECTED, parsed), {
             "missing decision": ["the 25th"], "not decided": ["the 18th"], "missing to-do": ["draft"]})
 
+    def test_a_speaker_in_the_text_is_not_the_owner(self):
+        for line, owner in (("- 話者3に確認してもらう（担当: 話者1、期限: 16日）", "話者1"), ("- Write it (Owner: Sam, due: Friday)", "Sam"),
+                            ("- 鈴木: 下書きを出す（13日）", None)):
+            self.assertEqual(run.owner_in(line), owner)
+        self.assertEqual(run.missing_todos(EXPECTED, [("鈴木に下書きをもらう 田中 13日", "田中")]), ["draft"])
+        self.assertEqual(run.missing_todos(EXPECTED, [("- 鈴木: 下書きを出す（13日）", None)]), [])
+
     def test_an_answer_needs_the_fact_and_the_line(self):
         question = {"ask": "?", "answer": ["25日"], "source": ["00:36"]}
         def check(text, *starts, found=True):

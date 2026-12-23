@@ -105,6 +105,13 @@ if [ -n "$private_hits" ]; then
   fail "Operational names in a public repository (above). Name the environment variable or secret to set instead, and keep where it lives out of the repository."
 fi
 
+# 5. LlamaSampler::sample() already accepts the token. A second accept() counts it twice, which broke
+#    the grammar of a translation once and halved the length at which DRY sees a loop in a summary.
+if accepts=$(git ls-files 'crates/mojiroku-llm/*.rs' | xargs grep -nE '\.accept\(' 2>/dev/null) && [ -n "$accepts" ]; then
+  echo "$accepts"
+  fail "accept() in crates/mojiroku-llm (above). sample() already accepts the token, so leave the call out."
+fi
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed. The rules are in AGENTS.md."
   exit 1

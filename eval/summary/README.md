@@ -54,16 +54,17 @@ transcript lacks before and one after. In 8 outputs of the 9B it found three bef
 `score.py` cannot see a task with the wrong owner. With the old Japanese action item prompt, the 4B gave
 many tasks to somebody else when each speaker takes a few (`ja-workshop`). It had to write 「担当者: 内容」,
 the owner before the task. The new prompt uses the words of the minutes, with the task first. Both
-columns have the new decoding.
+columns have the new decoding. Each run has another seed: six and three on the 4B, four and two on the 9B.
 
 | Japanese action items: missing, or a wrong owner or date | 4B before | 4B after | 9B before | 9B after |
 |---|---|---|---|---|
-| `ja-workshop` | 13 of 36 | 1 of 36 | 0 of 12 | 2 of 24 |
-| `ja-status` | 0 of 36 | 0 of 36 | 0 of 24 | 0 of 24 |
+| `ja-workshop` (6 to-dos) | 13 of 36 | 1 of 36 | 0 of 24 | 2 of 24 |
+| `ja-status` (12 to-dos) | 0 of 36 | 0 of 36 | 0 of 24 | 0 of 24 |
 
 The 9B's two are one task that it words in another way. The new prompt does worse with tasks that nobody
 took (`ja-no-owner`). One of the 9B's four lists says 「なし」, and one of the 4B's three lists names a
-speaker as their owner. The old prompt did neither.
+speaker as their owner. The old prompt did neither. The app removes fields such as 「担当: 未定」 and a
+copied 「担当: ○○」 from this list.
 
 English keeps the old prompt. The 4B had 2 of 45 wrong there and the 9B none. With an example of a to-do
 in it, the 9B wrote "None" for the twelve promises of `en-status`.
@@ -111,7 +112,7 @@ only on the contact page" starts with 「いいえ」. Each line is translated w
 ### Limits
 
 - The meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only two to
-  four times. The numbers compare two versions of the app. They do not say how good the minutes of a real
+  six times, with other seeds than the app's fixed one. The numbers compare two versions of the app. They do not say how good the minutes of a real
   meeting are.
 - The Japanese wording was picked from twelve by its result on two of these meetings, `ja-status` and
   `ja-workshop`, so the numbers for them are on the good side. Small changes of the wording moved the
