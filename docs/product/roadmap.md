@@ -62,7 +62,7 @@ Claude Design で全画面のリデザイン（**ダークテーマ / indigo ブ
 | 12 連携 | Google カレンダー / Notion / Slack / Obsidian 書き出し | Fireflies / tl;dv | Phase 6 候補（外向き・操作時送信） |
 | 13 メニューバー常駐 | 常駐 + グローバルショートカット録音（⌥⌘R） | 即録音体験 | Phase 11 候補（Tauri tray / global-shortcut。TCC・未署名注記） |
 | 14 多言語 / 翻訳字幕 | 言語自動検出・日本語訳・.srt | 多国籍チーム | Phase 10 候補 |
-| 15 トピック自動チャプター | 議事録の「話の流れ」を目次に使う | 長尺会議の閲覧性 | 🚧 着手（[ADR-0063](../decisions/ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md)、#392） |
+| 15 トピック自動チャプター | 議事録の「話の流れ」を目次に使う | 長尺会議の閲覧性 | 🚧 着手（[ADR-0063](../decisions/ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md)、#39） |
 | 16 横断ダイジェスト | 定例横断の決定事項/未完了アクション集計 | **独自価値**（ローカル RAG の応用） | Phase 9 候補（RAG 基盤を共有） |
 | 17 オフライン完全動作 / 比較 | 機内モード訴求・対クラウド比較 | 訴求（マーケ） | ランディング / オンボーディングに反映 |
 
@@ -101,7 +101,7 @@ Claude Design で全画面のリデザイン（**ダークテーマ / indigo ブ
 | **Phase 8** | 話者ライブラリ（端末内声紋識別） | ✅ **出荷済み（[ADR-0018](../decisions/ADR-0018_話者ライブラリの声紋照合.md)）**: ①声紋を `DiarizationResult` に露出（consolidation 既計算・再抽出なし）②store v4（speaker_embeddings/library/matches・cosine 1:N・leave-one-recording-out・最小エンロール尺ゲート）③Tauri コマンド＋3保存経路に声紋永続化④SpeakersView 実 CRUD＋詳細でサジェスト照合（τ 非自動確定＝サジェスト先行）。基盤=スパイク実証（TitaNet 0.926 vs 別人 ≤0.61・新規 DL 不要）。⚠️ **実機の UI クリック経路での確認は未実施**・τ/最小尺は実運用較正。 |
 | **話者訂正** | 発言単位で話者を付け直し、訂正を精度改善に還元する（Issue #19） | 🚧 **増分1 出荷（v0.5.2）**: 発言の話者チップを押して付け直せる。訂正は `segments.speaker_id` に入り、同値の選び直しは要約を stale にしない。再分離しても訂正は残る（[ADR-0060](../decisions/ADR-0060_Keep_hand-corrected_speakers_when_speakers_are_detected_again.md)、[docs/engineering/spec.md](../engineering/spec.md) §9.1）。増分2 は、訂正から誤帰属の割合を出すスクリプトまで（`eval/diarization/from_corrections.py`、#340）。訂正を使った精度の調整と増分3 は未着手。 |
 | **Phase 9** | ミーティングに質問（ローカル RAG）＋ 横断ダイジェスト | 🚧 RAG の要らない部分から着手: やることを済みにでき（#336、#337）、全録音の未完了のやることをホームに出す（#342、#343）。RAG と決定事項の集計は ⚠️ ADR + スパイク先行 |
-| **Phase 10** | 多言語 / 翻訳字幕 ・ トピック自動チャプター | ⬜ |
+| **Phase 10** | 多言語 / 翻訳字幕 ・ トピック自動チャプター | 🚧 着手: 保存した文字起こしの翻訳（[ADR-0062](../decisions/ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)、#40）と目次（[ADR-0063](../decisions/ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md)、#39）を実装した。どちらも実際の会議での確認が残る |
 | **Phase 11** | メニューバー常駐 + グローバルショートカット録音 | ⬜（TCC 挙動を確認。署名は導入済み・ADR-0022） |
 | **継続** | フィードバック→反復、その先で Windows | ⬜ |
 
