@@ -162,7 +162,7 @@ Corrections recorded before schema v11 have no history and are not preserved on 
 
 ## 10. Model storage
 
-Download models on first use into the OS app data directory. **Settings → AI models → Storage → Clean up** removes unused cached models (#225), while `mojiroku_core::models::storage` protects the following files.
+Download models on first use into the OS app data directory and offer model selection. Measure memory per model, total size, and first-run download time (initial estimates: 1 to 3 GB for Whisper, several GB for GGUF, and several hundred MB for `sherpa-onnx`). **Settings → AI models → Storage → Clean up** removes unused cached models (#225), while `mojiroku_core::models::storage` protects the following files.
 
 - Whisper turbo (for meetings), Silero VAD, and both diarization models
 - The active transcription model and any model referenced by queued or running jobs
