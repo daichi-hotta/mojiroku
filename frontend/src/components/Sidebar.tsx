@@ -29,7 +29,6 @@ interface NavItem {
   icon: (p: { size?: number; className?: string }) => React.ReactNode;
 }
 
-// 全項目が実機能（モック画面はナビ直下には無く、到達性は MOCK_PREVIEW が握る）。
 const NAV: NavItem[] = [
   // 「ホーム」は上の「新しい録音」と同じ行き先なので置かない（#115）。
   // 会議の入口はホームの「オンライン会議」だけ（記録中は下の MeetingNavItem が出る）。

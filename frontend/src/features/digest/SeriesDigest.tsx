@@ -41,7 +41,7 @@ export function SeriesDigest({ recordingId }: { recordingId: string }) {
           onClick={() => navigate({ view: "detail", id: recordingId })}
           className="text-[13px] text-sub transition-colors hover:text-ink"
         >
-<span aria-hidden>← </span>
+          <span aria-hidden>← </span>
           {t.digest.back}
         </button>
       </div>
@@ -86,7 +86,7 @@ export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTo
                 onClick={() => navigate({ view: "detail", id: s.recording_id })}
                 className="flex w-full items-baseline gap-3 px-4 py-2.5 text-left hover:bg-hover"
               >
-                <span className="w-[96px] shrink-0 text-[12px] text-muted tnum">{formatDateShort(s.created_at, lang)}</span>
+                <span className="w-[120px] shrink-0 text-[12px] text-muted tnum">{formatDateShort(s.created_at, lang)}</span>
                 <span className="min-w-0 truncate text-[14px] text-speech">{s.title}</span>
               </button>
             </li>

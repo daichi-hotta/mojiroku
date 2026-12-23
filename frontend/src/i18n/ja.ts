@@ -310,9 +310,6 @@ const ja = {
       free: { title: "基本無料", body: "ローカル推論で API 不要。維持費 $0。" },
       speakers: { title: "話者つき議事録", body: "誰が話したかつきで要約・議事録に。" },
     },
-    previewTag: "プレビュー",
-    previewTagTitle:
-      "この画面はデザインプレビュー（モックデータ）。バックエンドは未実装です。",
   },
 
   recording: {

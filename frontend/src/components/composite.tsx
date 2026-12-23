@@ -11,7 +11,6 @@ import {
   type SourceType,
   type Speaker,
 } from "@/lib/types";
-import { MOCK_PREVIEW } from "@/lib/mockData";
 import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, SpeakerIcon, VideoIcon } from "./icons";
 import { Button, IconButton, Spinner } from "./ui";
 
@@ -555,16 +554,6 @@ export function ValueProps({ className }: { className?: string }) {
   );
 }
 
-// ── 「送信なし」緑の安心バー ───────────────────────────────────────────────
-export function PrivacyBar({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 rounded-ctl border border-green/25 bg-green/10 px-3.5 py-2 text-[12px] text-green-light">
-      <span className="h-1.5 w-1.5 rounded-full bg-green" />
-      {children}
-    </div>
-  );
-}
-
 // ── 空状態 ─────────────────────────────────────────────────────────────────
 export function EmptyState({
   icon,
@@ -581,23 +570,5 @@ export function EmptyState({
       <div className="text-[14px] text-sub">{title}</div>
       {hint && <div className="max-w-sm text-[12px] text-muted">{hint}</div>}
     </div>
-  );
-}
-
-// ── プレビュー（モック）マーカー ───────────────────────────────────────────
-// ⚠️ 未実装機能のモック画面に付ける極小マーカー。配布前に判断（roadmap 参照）。
-export function PreviewTag({ className }: { className?: string }) {
-  const { t } = useI18n();
-  if (!MOCK_PREVIEW) return null;
-  return (
-    <span
-      className={cx(
-        "inline-flex items-center gap-1 rounded-md border border-amber/30 bg-amber/12 px-2 py-0.5 text-[11px] font-medium text-amber",
-        className,
-      )}
-      title={t.composite.previewTagTitle}
-    >
-      {t.composite.previewTag}
-    </span>
   );
 }
