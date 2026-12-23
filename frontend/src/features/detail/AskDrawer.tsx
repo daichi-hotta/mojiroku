@@ -121,8 +121,9 @@ export function AskDrawer({
             className="min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-dim"
           />
           {/* 送ると止めるは key の違う別の要素にする。同じ要素だと、押している間に入れ替わって
-              止めるつもりで送ったり、送るつもりで止めたりする。送るの二度押しで止めないよう、
-              止めるは二度目のクリック（detail が 2 以上）を無視する。 */}
+              止めるつもりで送ったり、送るつもりで止めたりする。二度押しの二度目が入れ替わった
+              ボタンに届くので、止めるも送るも二度目のクリック（detail が 2 以上）を無視する。
+              Enter での送信は detail が 0 なので通る。 */}
           {busy ? (
             <button
               key="stop"
@@ -141,6 +142,9 @@ export function AskDrawer({
             <button
               key="send"
               type="submit"
+              onClick={(e) => {
+                if (e.detail > 1) e.preventDefault();
+              }}
               aria-label={a.send}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand transition-[filter] hover:brightness-110"
             >

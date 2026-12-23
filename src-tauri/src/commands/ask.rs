@@ -61,6 +61,8 @@ pub(crate) async fn ask_recording(
     recording_id: String,
     question: String,
 ) -> Result<AskAnswer, String> {
+    // First, so that `cancel_ask` right after sending finds the question.
+    let ticket = cancels.0.begin(&recording_id);
     let detail = store
         .get_recording_detail(&recording_id)
         .map_err(|e| e.to_string())?
@@ -69,7 +71,6 @@ pub(crate) async fn ask_recording(
     let cfg = load_settings(&app)?;
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
 
-    let ticket = cancels.0.begin(&recording_id);
     let sidecar_running = std::sync::atomic::AtomicBool::new(false);
     let stop = SidecarStop {
         ticket: &ticket,

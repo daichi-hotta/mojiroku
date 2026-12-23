@@ -225,6 +225,28 @@
       ]
     },
     {
+      "id": "detail-ask-answered",
+      "view": "detail",
+      "url": "/?audio=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about this recording\"]", "value": "When do we ship?", "press": "Enter" },
+        { "called": "ask_recording" }
+      ]
+    },
+    {
+      "id": "detail-asking",
+      "view": "detail",
+      "url": "/?slowask=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about this recording\"]", "value": "When do we ship?", "press": "Enter" },
+        { "called": "ask_recording" }
+      ]
+    },
+    {
       "id": "speakers",
       "view": "speakers",
       "open": [
@@ -3079,6 +3101,50 @@
       "commands": [
         "set_settings"
       ]
+    },
+    {
+      "id": "detail.ask-question",
+      "screen": "detail",
+      "action": "Ask a question about a recording and see the answer with the lines behind it",
+      "steps": [
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about this recording\"]", "value": "When do we ship?", "press": "Enter" }
+      ],
+      "commands": ["ask_recording"],
+      "args": { "ask_recording": { "recordingId": "rec-1", "question": "When do we ship?" } },
+      "expect": [
+        "role=dialog >> text=QA runs the checklist on Thursday, and the beta ships on Friday.",
+        "role=dialog >> text=Lines behind this answer",
+        "role=dialog >> text=SPEAKER_01"
+      ]
+    },
+    {
+      "id": "detail.ask-play-source",
+      "screen": "detail-ask-answered",
+      "action": "Play the recording from a line behind an answer",
+      "steps": [{ "click": "role=dialog >> role=button[name=\"00:09 Alex Then we ship on Friday.\"]" }],
+      "commands": [],
+      "expect": [
+        "[role=slider][aria-label=\"Playback position\"] >> xpath=preceding-sibling::span[text()=\"0:09\" or text()=\"0:10\" or text()=\"0:11\"]"
+      ]
+    },
+    {
+      "id": "detail.ask-stop",
+      "screen": "detail-asking",
+      "action": "Stop a running question, which goes back into the input",
+      "steps": [{ "click": "role=dialog >> role=button[name=\"Stop\"s]" }],
+      "commands": ["cancel_ask"],
+      "args": { "cancel_ask": { "recordingId": "rec-1" } },
+      "expect": ["role=dialog >> input[value=\"When do we ship?\"]", "role=dialog >> role=button[name=\"Send\"s]"]
+    },
+    {
+      "id": "detail.ask-stop-double-click",
+      "screen": "detail-asking",
+      "action": "A double-click on stop does not send the stopped question again",
+      "steps": [{ "dblclick": "role=dialog >> role=button[name=\"Stop\"s]" }, { "settle": true }],
+      "commands": ["cancel_ask"],
+      "notCommands": ["ask_recording"],
+      "expect": ["role=dialog >> input[value=\"When do we ship?\"]", "role=dialog >> role=button[name=\"Send\"s]"]
     }
   ]
 }

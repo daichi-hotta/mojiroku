@@ -3,6 +3,8 @@ import raw from "./feature-map.json" with { type: "json" };
 
 export type Step =
   | { click: string }
+  /** Two clicks in a row, as a double-click (the second has `detail` 2). */
+  | { dblclick: string }
   | { fill: string; value: string; press?: string }
   | { select: string; value: string }
   | { emit: string; payload: unknown }
