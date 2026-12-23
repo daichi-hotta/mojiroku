@@ -91,7 +91,7 @@ def measure(work: Path, models: Path, sidecar: Path) -> None:
     try:
         subprocess.run(build, check=True)
         # `timeout` sends SIGTERM, so that run.py still writes the counts it has.
-        subprocess.run(["timeout", "25m", sys.executable, "eval/summary/run.py",
+        subprocess.run(["timeout", "35m", sys.executable, "eval/summary/run.py",
                         models, sidecar, cli, work, "--quick"], check=True)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"::warning::the check on invented meetings did not finish: {error}", flush=True)

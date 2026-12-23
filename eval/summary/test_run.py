@@ -75,7 +75,7 @@ class CheckTests(unittest.TestCase):
             calls = 0
 
             def app(self, command, *_, stdin=None):
-                return json.dumps({"text": "- 担当: 山田", "decisions": [], "todos": []}) if command == "minutes" else ""
+                return json.dumps({"text": "- 担当: ○○", "decisions": [], "todos": []}) if command == "minutes" else ""
 
             def model(self, *_):
                 self.calls += 1
@@ -85,14 +85,14 @@ class CheckTests(unittest.TestCase):
         steps = [(Path("m.gguf"), CASE, "minutes", run.run_template, ("minutes", False))] * 2
         first, second = run.evaluate(Fake(), steps)
         self.assertIn("TimeoutExpired", first["problems"][0])
-        self.assertEqual(second["problems"], ["copied from the prompt: 山田"])
+        self.assertEqual(second["problems"], ["copied from the prompt: ○○"])
 
     def test_no_meeting_has_the_words_of_the_example_in_the_prompt(self):
         for folder in [*MEETINGS, *(run.HERE / "cases").iterdir()]:
             self.assertIsNone(run.EXAMPLE.search((folder / "transcript.txt").read_text(encoding="utf-8")), folder.name)
         prompts = (run.HERE.parents[1] / "crates/mojiroku-core/src/summarize/mod.rs").read_text(encoding="utf-8")
-        self.assertIn("パンフレットを印刷する（担当: 山田、期限: 3月5日）", prompts)
-        self.assertIn("Print the brochures (owner: Kim, due: March 5)", prompts)
+        self.assertIn("パンフレットを印刷する（担当: ○○、期限: ○月○日）", prompts)
+        self.assertIn("Print the brochures (owner: NAME, due: DATE)", prompts)
 
     def test_table_counts_runs_and_problems(self):
         rows = run.table([{"model": "m", "kind": "answer", "problems": p} for p in ([], ["a", "b"])])

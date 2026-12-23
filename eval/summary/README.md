@@ -25,23 +25,12 @@ expressions.
 | Every summary | What `score.py` finds |
 
 The `pipeline` job runs `--quick` with both models when `eval/pipeline/production_summary.py` changes,
-every week and before a release. The counts are in the job summary. A bad count does not fail the job.
+every week and before a release. The quick selection has two meetings and translates only the lines with
+an expected fact. The counts are in the job summary. Neither a bad count nor an error fails the job.
 
 ### Results
 
-Qwen3.5-4B on all eight transcripts, several seeds each (the app always uses the same one):
-
-| | Before | After |
-|---|---|---|
-| Decisions missing in the minutes | 6 of 33 | 1 of 33 |
-| To-dos missing in the minutes | 29 of 75 | 0 of 99 |
-| To-dos with the owner in the owner field | 10 of 63 | 115 of 122 |
-| Minutes without one of the three sections | 1 of 22 | 0 of 24 |
-| Right answers to questions | 55 of 60 | 60 of 60 |
-| Names or loanwords the transcript lacks, in the minutes | 5 | 30 |
-
-The last row went up because of one word: 22 of the 30 are 「リリース」, which the model writes for 「出す」
-in the meeting with twelve topics. The results of Qwen3.5-9B follow.
+@@TABLE@@
 
 "Before" is v0.11.0: temperature 0.7 with a repeat penalty of 1.1 on the last 256 tokens. Minutes have
 to repeat dates, names, `#` and `- `, and the penalty made exactly that unlikely. The models wrote
@@ -51,16 +40,27 @@ other dates, forgot to-dos and sometimes left out a whole section. "After" has t
   were repeated word for word. A prompt that asks for endless repetition ends after about 160 characters
   with it and runs into the length limit without it.
 - The minutes prompt has one example of a to-do. The models now put the owner and the due date where
-  the app reads them.
-- The Japanese prompt asks for to-dos that are also decisions. Without that, the 4B wrote 「なし」 for a
-  meeting with twelve promises to finish something by a date. The same sentence in English made it
-  write "None" in 2 of 3 runs, so the English prompt does not have it.
+  the app reads them. The example has placeholders (「担当: ○○」, `owner: NAME`). With an invented name in
+  it, the 9B once wrote that name for a speaker whose name nobody said. `run.py` counts words copied from
+  the example.
+- The Japanese prompt asks for to-dos that are also decisions, quotes two promises (「やります」 and
+  「金曜までに終わらせます」) and allows 「なし」 only when nobody took anything on. Before, both models
+  wrote 「なし」 for a meeting with twelve promises to finish something by a date. Now the to-dos are
+  there in all four runs of each model. English did not need this. Asking for to-dos that
+  are also decisions made the 4B write "None" in 2 of 3 English runs.
 - An owner that the model wrote in its own way, as in `(Leo: Speaker 3, due: May 6)`, stays in the text
   of the to-do. The app used to drop it.
 
-Limits: the meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only
-two or three times. The numbers compare two versions of the app. They do not say how good the minutes of
-a real meeting are.
+### Limits
+
+- The meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only two to
+  four times. The numbers compare two versions of the app. They do not say how good the minutes of a real
+  meeting are.
+- The Japanese wording was picked from twelve by its result on two of these meetings, `ja-status` and
+  `ja-workshop`, so the numbers for them are on the good side. Small changes of the wording moved the
+  result a lot, and some helped one model and hurt the other. Run both models after every change.
+- A task that was agreed on but that nobody took stays under the decisions (`ja-no-owner`,
+  `en-no-owner`). It was the same before.
 
 ## score.py: numbers and names that are not in the transcript
 

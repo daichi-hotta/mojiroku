@@ -1,12 +1,8 @@
 {
   "quick": false,
-  "decisions": {},
+  "decisions": {"get rid of the desks": "(?i)desk", "have a key made": "(?i)key", "replace the labels": "(?i)label"},
   "not_decided": {},
-  "todos": {
-    "get rid of the desks": ["(?i)desk"],
-    "have a key made": ["(?i)key"],
-    "replace the labels": ["(?i)label"]
-  },
+  "todos": {},
   "questions": [
     {"ask": "Who has the new key made?", "answer": ["(?i)not|later|another|undecided"], "source": ["00:22"]},
     {"ask": "How much money do we get for the desks?", "found": false}

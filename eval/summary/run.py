@@ -3,8 +3,8 @@ what is wrong (Issues #190, #37, #39, #40). Report only: a bad score does not fa
 
 Usage: python3 eval/summary/run.py <models dir> <mojiroku-llm> <summary_eval_cli> <output dir> [--quick]
 
---quick (what CI runs): only the minutes, the questions marked "quick" and the translation, without
-the meetings that say `"quick": false` and without `cases/`.
+--quick (what CI runs): only the minutes, the questions marked "quick" and the translation of the lines
+with an expected fact, without the meetings that say `"quick": false` and without `cases/`.
 """
 import json
 import os
@@ -23,7 +23,7 @@ TEMPLATES = ("minutes", "summary", "action_items")
 LINE = re.compile(r"(\d+:\d\d) [^:]+: (.*)")
 KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 # The to-do that the minutes prompt shows as an example. None of the meetings has these words.
-EXAMPLE = re.compile(r"山田|パンフレット|3 ?月 ?5 ?日|\bKim\b|brochure|March 5\b")
+EXAMPLE = re.compile(r"○+|パンフレット|\bNAME\b|\bDATE\b|brochure")
 ANSWER_TOKENS = "600"  # ASK_MAX_TOKENS in src-tauri/src/commands/ask.rs
 
 
@@ -130,10 +130,12 @@ def run_question(runner, model, folder, question):
     return f"{question['ask']} → {parsed['text']} {shown}", check_answer(question, parsed, clock)
 
 
-def run_translation(runner, model, folder):
+def run_translation(runner, model, folder, quick):
     lang, path, expected = read(folder)
     target = "en" if lang == "ja" else "ja"
     lines = [LINE.fullmatch(line).groups() for line in path.read_text(encoding="utf-8").splitlines()]
+    if quick:  # 5 to 10 seconds a line in CI.
+        lines = [line for line in lines if line[0] in expected["translation"]]
     out = runner.translate(model, [text for _, text in lines], target)
     problems = check_translation(expected["translation"], [at for at, _ in lines], out, target)
     return ("\n".join(f"{at} {o.get('text', o)}" for (at, _), o in zip(lines, out)),
@@ -153,7 +155,7 @@ def plan(models, meetings, cases, quick=False):
                     yield model, folder, "answer", run_question, (question,)
     for folder in meetings:  # The app translates with the larger model only.
         if "translation" in read(folder)[2]:
-            yield models[-1], folder, "translation", run_translation, ()
+            yield models[-1], folder, "translation", run_translation, (quick,)
 
 
 def evaluate(runner, steps):

@@ -48,8 +48,19 @@ const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "to
 /// 決定事項 is the heading of the minutes saved before Issue #222.
 const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
 const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
-/// What the models write for an owner or a due date that nobody named. The field stays empty.
-const UNKNOWN: &[&str] = &["tbd", "unknown", "not specified", "未定", "不明"];
+/// What the models write for an owner or a due date that nobody named, and the placeholders of the
+/// example in the minutes prompt. The field stays empty.
+const UNKNOWN: &[&str] = &[
+    "tbd",
+    "unknown",
+    "not specified",
+    "未定",
+    "不明",
+    "name",
+    "date",
+    "○○",
+    "○月○日",
+];
 const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
 const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
 
@@ -240,13 +251,15 @@ mod tests {
 
     #[test]
     fn an_owner_or_a_due_date_that_nobody_named_stays_empty() {
-        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)";
+        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- 送る（担当: ○○、期限: ○月○日）";
         assert_eq!(
             parse_action_items(minutes),
             vec![
                 item("Write the notes", Some("Sam"), None),
                 item("機材を確認する", None, None),
                 item("Ask", None, None),
+                item("Call", None, None),
+                item("送る", None, None),
             ]
         );
     }
