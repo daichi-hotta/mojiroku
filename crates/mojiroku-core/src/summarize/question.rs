@@ -160,7 +160,7 @@ mod tests {
                 omitted_from_question(&t, &s, q, lang, 0, e),
                 Some((0, 70_000))
             );
-            // Only the line break after 「始めます」 and a whole line.
+            // Only the break after the opening phrase and one whole line.
             let (b, e) = cut(&p, "始めます", "話です\n");
             let b = b + "始めます".len();
             assert_eq!(

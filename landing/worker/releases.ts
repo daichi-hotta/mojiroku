@@ -1,18 +1,13 @@
-// mojiroku.com から配るリリースファイルと、その利用回数（ADR-0055, Issue #211 / #202）。
+// Release delivery and usage counts on mojiroku.com.
 //
-// - リリースファイルは R2 バケット `mojiroku-releases`（binding RELEASES）に置く。
-//   レイアウト: `v{VERSION}/mojiroku-macos-aarch64.dmg`・`v{VERSION}/mojiroku-macos-aarch64.app.tar.gz`
-//   （版ごとに上書きしない）と、バケット直下の `latest.json`（リリースのたびに最後に書き換える）。
-// - R2 に latest.json が無い間は、従来どおり GitHub Releases の latest へフォールバックする。
-//   これで「R2 の準備が済む前にデプロイしても壊れない」「CI が R2 へ上げ始めた版から切り替わる」。
-// - 更新確認とダウンロードの回数を Analytics Engine（binding USAGE、dataset `mojiroku_usage`）に数える。
-//   書くのはイベント名・アプリの版・OS ターゲット・アーキテクチャ・ボット判定の 0/1 だけ。
-//   IP アドレス・User-Agent・識別子は書かない。
+// Store immutable DMGs and updater archives in mojiroku-releases/v{VERSION}/. Replace latest.json
+// last. Use GitHub until CI publishes the first manifest. Count checks and downloads via USAGE in
+// mojiroku_usage with only event, version, OS, architecture and bot flag. Never write IP addresses,
+// user agents or identifiers.
 //
-// index.ts（Worker の入口）から使う。入口のモジュールから関数を named export すると Workers が
-// エントリポイントとして解釈しうるので、テスト用に export する関数はこのファイルに置く。
+// Keep delivery independent of the Worker entry point for testing.
 
-/** R2 の型のうち、この Worker が使う部分だけ（@cloudflare/workers-types は入れていない）。 */
+/** Minimal R2 interface. */
 export interface R2Object {
   size: number;
   httpEtag: string;
@@ -25,15 +20,15 @@ export interface R2Bucket {
   get(key: string): Promise<R2ObjectBody | null>;
   head(key: string): Promise<R2Object | null>;
 }
-/** Analytics Engine の書き込み口。writeDataPoint は非同期に送られ、await しない。 */
+/** Analytics Engine write interface. */
 export interface AnalyticsEngineDataset {
   writeDataPoint(point: { blobs?: string[]; doubles?: number[]; indexes?: string[] }): void;
 }
 
 export interface ReleaseEnv {
-  /** リリースファイルの R2 バケット。未設定（ローカル等）なら GitHub へフォールバックする。 */
+  /** Optional R2 binding with GitHub fallback. */
   RELEASES?: R2Bucket;
-  /** 利用回数の Analytics Engine データセット `mojiroku_usage`。未設定なら数えない。 */
+  /** Optional mojiroku_usage dataset. */
   USAGE?: AnalyticsEngineDataset;
 }
 
@@ -41,7 +36,7 @@ const GITHUB_LATEST = "https://github.com/daichi-hotta/mojiroku-releases/release
 const DMG = "mojiroku-macos-aarch64.dmg";
 const UPDATE_ARCHIVE = "mojiroku-macos-aarch64.app.tar.gz";
 
-/** /releases/v{VERSION}/{file}。返すのはこの 2 つのファイル名だけで、それ以外は 404（一覧も出さない）。 */
+/** Serve only allowed versioned release files. */
 export const RELEASE_FILE =
   /^\/releases\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\/(mojiroku-macos-aarch64\.(?:dmg|app\.tar\.gz))$/;
 
@@ -53,9 +48,7 @@ const CONTENT_TYPES: Record<string, string> = {
 type Event = "update_check" | "download" | "dmg_file" | "update_file";
 
 /**
- * 1 リクエストを 1 件数える。書くのは「何が・どの版で・どの OS 向けに」だけ。
- * IP アドレス・User-Agent・識別子は書かない（ADR-0055）。User-Agent はボット判定に使うだけで保存しない。
- * 書き込みの失敗で応答を壊さない（try で握り潰す）。
+ * Count requests without identifying users.
  *
  * blobs: [event, version, target, arch, bot]
  */
@@ -77,19 +70,18 @@ export function count(
       ],
     });
   } catch {
-    // 数えられなくても配信は続ける。
+    // Keep serving on analytics failures.
   }
 }
 
-/** クエリ由来の値は短い英数字だけ通す。任意の文字列（識別子の持ち込み）を保存しないため。 */
+/** Limit query fields to short safe values to avoid identifiers. */
 function label(value: string | null | undefined): string {
   if (!value) return "unknown";
   return /^[0-9A-Za-z._-]{1,32}$/.test(value) ? value : "other";
 }
 
 /**
- * deploy-landing.yml と release.yml が配信を確かめに来たときの `?v=`。アプリの起動ではないので数えない。
- * CI が起動するアプリのほうは、アプリ側が確認をやめる（MOJIROKU_NO_UPDATE_CHECK。ADR-0055）。
+ * Identify deployment and release probes.
  */
 const CI_CHECKS = ["deploy-check", "release-check"];
 
@@ -100,13 +92,13 @@ export function isCiCheck(version: string | null): boolean {
 const BOT_UA =
   /bot|crawl|spider|slurp|curl|wget|python|go-http|java\/|okhttp|headless|preview|facebookexternalhit|scan|monitor/i;
 
-/** ボットらしいかを User-Agent で雑に判定する（判定結果の 0/1 だけを保存し、UA 自体は保存しない）。 */
+/** Infer a bot flag from User-Agent and retain only the flag. */
 export function isBot(request: Request): boolean {
   const ua = request.headers.get("user-agent");
   return !ua || BOT_UA.test(ua);
 }
 
-/** R2 の latest.json を読む。無い・読めない・壊れているときは null（呼び出し側が GitHub へ倒す）。 */
+/** Validate latest.json from R2. */
 async function r2Manifest(env: ReleaseEnv): Promise<{ text: string; version: string } | null> {
   if (!env.RELEASES) return null;
   try {
@@ -124,12 +116,9 @@ async function r2Manifest(env: ReleaseEnv): Promise<{ text: string; version: str
 }
 
 /**
- * Tauri v2 updater のマニフェスト配信。R2 の latest.json を 200 で返す。R2 にまだ無いときは、
- * 公開 mojiroku-releases の latest リリースに添付された latest.json をプロキシする（R2 移行前と同じ動き）。
+ * Serve the Tauri v2 manifest from R2 or proxy GitHub latest.
  *
- * fail-closed: どちらからも取れないときは古い内容を返さず 503。アプリの checkForUpdate() は
- * 例外/取得失敗を握り潰して「更新なし」扱いにするため、503 は UI を壊さない。
- * 毎起動で叩かれるので 5 分キャッシュ（伝播は最大 5 分遅れるが無害）。
+ * Return 503 if both fail. The app treats errors as no update. Cache for five minutes to handle startup traffic.
  */
 export async function updaterManifest(env: ReleaseEnv): Promise<Response> {
   const headers = {
@@ -141,8 +130,7 @@ export async function updaterManifest(env: ReleaseEnv): Promise<Response> {
 
   let r: Response;
   try {
-    // cf.cacheTtl/cacheEverything は Cloudflare Workers のサブリクエストキャッシュ制御。
-    // @cloudflare/workers-types を入れていないため RequestInit には無い → 型だけ拡張する。
+    // Extend RequestInit locally for Worker subrequest caching.
     const init = {
       cf: { cacheTtl: 300, cacheEverything: true },
     } as RequestInit & { cf: { cacheTtl: number; cacheEverything: boolean } };
@@ -151,15 +139,14 @@ export async function updaterManifest(env: ReleaseEnv): Promise<Response> {
     return new Response("manifest fetch failed", { status: 503 });
   }
   if (!r.ok) {
-    // latest が無い/アセット未添付など。古い 200 を返さない（fail-closed）。
+    // Never serve stale success if the latest release or asset is missing.
     return new Response("manifest unavailable", { status: 503 });
   }
   return new Response(r.body, { status: 200, headers });
 }
 
 /**
- * /download: 最新版の .dmg へ 302。R2 の latest.json の版の .dmg が R2 にあればそこへ、
- * 無ければ従来どおり GitHub Releases の latest へ。
+ * Redirect to the latest DMG.
  */
 export async function download(url: URL, env: ReleaseEnv): Promise<Response> {
   const r2 = await r2Manifest(env);
@@ -170,13 +157,13 @@ export async function download(url: URL, env: ReleaseEnv): Promise<Response> {
         return redirect(new URL(`/releases/${key}`, url).toString());
       }
     } catch {
-      // R2 が読めなければ GitHub へ。
+      // Fall back to GitHub if R2 fails.
     }
   }
   return redirect(`${GITHUB_LATEST}/${DMG}`);
 }
 
-/** キャッシュさせない 302（最新版が変わったら即座に追従させる）。 */
+/** Disable redirect caching to reflect releases immediately. */
 function redirect(location: string): Response {
   return new Response(null, {
     status: 302,
@@ -185,9 +172,7 @@ function redirect(location: string): Response {
 }
 
 /**
- * /releases/v{VERSION}/{file}: R2 のファイルをそのまま流す。版ごとのファイルは上書きしないので
- * 1 年の immutable キャッシュ。HEAD は本文なし。Range（途中からの再開）には応じない（約 15 MB なので
- * 全体を取り直せば足りる。Tauri の updater も Range を使わない）。
+ * Serve versioned release assets.
  */
 export async function releaseFile(
   request: Request,

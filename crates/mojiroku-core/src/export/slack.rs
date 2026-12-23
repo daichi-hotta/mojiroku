@@ -1,12 +1,9 @@
-//! Slack へ要約を投稿（Incoming Webhook = BYOK, $0, OAuth 不要）。
+//! Post summaries through Slack incoming webhooks.
 //!
-//! ⚠️ 送信時に**要約**が Slack のサーバへ出る（プライバシーのトレードオフ）。Notion と違い
-//! **文字起こしは送らない**（Slack = ダイジェスト）。webhook URL 自体が秘密でキーチェーン管轄
-//! （src-tauri の `secrets`）。チャンネルは webhook 作成時に固定され、リクエストでは変えられない。
+//! Sending exports summary data to Slack servers.
 //!
-//! 裏取り済み（docs.slack.dev）: POST `https://hooks.slack.com/services/T.../B.../XXX`、
-//! body `{text, blocks}`、成功は 200 + 本文 `"ok"`、失敗は `no_service`/`channel_not_found`/
-//! `invalid_payload`。Block Kit は 50 ブロック/メッセージ、section(mrkdwn) ≤3000 字、header(plain_text) ≤150 字。
+//! Slack accepts text and blocks. Success is HTTP 200 with body "ok". Errors include no_service,
+//! channel_not_found and invalid_payload.
 
 use super::common::{cap_chars, meeting_title, parse_bullet, template_label};
 use crate::error::{CoreError, Result};
@@ -15,29 +12,29 @@ use crate::store::RecordingDetail;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// Incoming Webhook URL の必須プレフィックス（誤 URL で任意ホストへ要約を流さないため検証する）。
+/// Required incoming webhook URL prefix.
 const WEBHOOK_PREFIX: &str = "https://hooks.slack.com/services/";
-/// Slack: 1 メッセージ最大 50 ブロック。
+/// Slack allows 50 blocks per message.
 const MAX_BLOCKS: usize = 50;
-/// Slack: section の mrkdwn テキストは最大 3000 文字。
+/// Section mrkdwn character limit.
 const SECTION_TEXT_LIMIT: usize = 3000;
-/// Slack: header の plain_text は最大 150 文字。
+/// Plain header character limit.
 const HEADER_TEXT_LIMIT: usize = 150;
-/// HTTP 全体タイムアウト（秒）。応答ストールでスレッドが無期限ブロックしない保険。
+/// Bound the whole HTTP request so a stalled response cannot hold a thread.
 const HTTP_TIMEOUT_SECS: u64 = 30;
 
-/// Slack へ要約を投稿する BYOK エクスポータ（webhook URL = 秘密）。
+/// Export summaries through a user-supplied Slack webhook.
 pub struct SlackExporter {
-    /// Incoming Webhook URL（キーチェーン由来）。チャンネルはこの URL に内包。
+    /// Incoming webhook URL from Keychain.
     pub webhook_url: String,
-    /// ラベル・既定タイトルのコンテンツ言語（エクスポート実行時のアプリ設定に追従）。
+    /// Use the app language at export time for labels and default titles.
     pub lang: Lang,
-    /// 自分のテンプレートの id → 今の名前（要約の見出し用）。読めなければ空でよい（「カスタム」になる）。
+    /// Map custom template IDs to current names for headings.
     pub template_names: HashMap<String, String>,
 }
 
 impl SlackExporter {
-    /// 要約を Slack チャンネルへ投稿する。要約が無ければエラー（空メッセージを投げない）。
+    /// Post summaries to Slack. Fail if none exist.
     pub fn export(&self, detail: &RecordingDetail) -> Result<()> {
         let url = validate_webhook(&self.webhook_url)?;
         if detail.summaries.is_empty() {
@@ -53,7 +50,7 @@ impl SlackExporter {
             .timeout(std::time::Duration::from_secs(HTTP_TIMEOUT_SECS))
             .build();
 
-        // 50 ブロック制限 → 超えたら複数メッセージへ分割（無言の切り捨てはしない。通常は 1 通）。
+        // Split messages beyond 50 blocks to avoid silent truncation.
         for chunk in blocks.chunks(MAX_BLOCKS) {
             let body = json!({ "text": fallback, "blocks": chunk });
             post(&agent, &url, body)?;
@@ -62,7 +59,7 @@ impl SlackExporter {
     }
 }
 
-/// webhook へ POST し、200 + 本文 "ok" を成功とする。
+/// Require HTTP 200 and body "ok" from the webhook.
 fn post(agent: &ureq::Agent, url: &str, body: Value) -> Result<()> {
     let resp = agent.post(url).send_json(body).map_err(slack_err)?;
     let s = resp.into_string().unwrap_or_default();
@@ -75,8 +72,7 @@ fn post(agent: &ureq::Agent, url: &str, body: Value) -> Result<()> {
     Ok(())
 }
 
-/// webhook URL を検証して返す。`hooks.slack.com/services/` で始まらなければ拒否
-/// （タイプミス/誤 URL で要約を任意ホストへ送らないためのガード）。
+/// Validate the Slack webhook URL before use.
 fn validate_webhook(raw: &str) -> Result<String> {
     let s = raw.trim();
     if !s.starts_with(WEBHOOK_PREFIX) {
@@ -87,14 +83,10 @@ fn validate_webhook(raw: &str) -> Result<String> {
     Ok(s.to_string())
 }
 
-/// Slack エラーを `error.export.*` の安定キーに整形する（表示文言はフロントの i18n 辞書が持ち、
-/// `no_service`/`channel_not_found`＝webhook 無効系 を専用キーで区別する）。HTTP コード・応答ボディは
-/// キーの後ろに ": " で連結して詳細として届ける。
+/// Map Slack failures to stable error.export.* keys.
 ///
-/// ⚠️ Transport ブランチは `ureq::Error` の `Display`（`{e}`）を**使わない**。ureq 2.x の
-/// `Display for Transport` は失敗 URL を先頭に出すため、それを使うと**秘密の webhook URL**が
-/// エラー文字列→トースト→JS まで漏れる（webhook URL 自体がクレデンシャル）。URL を含まない
-/// `kind()` の分類（"Dns Failed"/"Network Error" 等）のみを出す。
+/// Never format ureq transport errors directly. In 2.x they include the secret webhook URL,
+/// exposing it to JS and toasts. Return only the error kind.
 fn slack_err(e: ureq::Error) -> CoreError {
     match e {
         ureq::Error::Status(code, resp) => {
@@ -110,20 +102,17 @@ fn slack_err(e: ureq::Error) -> CoreError {
             };
             CoreError::Model(format!("{key}: {code} {body}"))
         }
-        // {other} は使わない（URL 漏洩防止）。kind() は分類のみで URL を含まない。
+        // Use kind() alone to avoid leaking the URL.
         other => CoreError::Model(format!("error.export.slack_api: {}", other.kind())),
     }
 }
 
-/// blocks を表示できない通知に出すトップレベルの `text`。Slack はこの欄も mrkdwn として解釈するので、
-/// section と同じく `&`/`<`/`>` をエスケープする（タイトルの `<!channel>` 等をメンションにしない）。
-/// 太字変換（`inline_mrkdwn`）は通さない（`__init__` のようなタイトルを書き換えないため）。
+/// Fallback text for notifications without block support.
 fn fallback_text(title: &str) -> String {
     format!("📝 {}", escape_mrkdwn(title))
 }
 
-/// 要約だけを Slack ブロックへ組む（header + 各要約の *ラベル* + 本文 section）。
-/// 自分のテンプレートの名前は会議タイトルと同じくエスケープし、`*` は全角にして太字を閉じさせない。
+/// Build Slack blocks from summaries only.
 fn build_blocks(
     detail: &RecordingDetail,
     title: &str,
@@ -147,16 +136,13 @@ fn build_blocks(
     blocks
 }
 
-/// LLM Markdown を Slack mrkdwn へ変換（除去ではなく**変換**）。
-/// 見出し `#`/`##`… → `*太字*`、箇条書き `-`/`*`/`+` → `• `、`**bold**`/`__bold__` → `*bold*`。
-/// ⚠️ 厳密な変換ではない（インラインは素朴置換。MVP 制限。UI で開示）。
+/// Convert model Markdown into Slack mrkdwn.
 fn md_to_mrkdwn(md: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     for raw in md.lines() {
         let t = raw.trim();
         if t.is_empty() || is_thematic_break(t) {
-            // 空行と区切り線（`---`/`***`/`___`）は段落区切りに畳む。Slack mrkdwn は
-            // 水平線を持たず `---` がそのまま表示されるため、区切り線は落とす。
+            // Treat blank lines and horizontal rules as paragraph breaks.
             out.push(String::new());
             continue;
         }
@@ -172,40 +158,32 @@ fn md_to_mrkdwn(md: &str) -> String {
     out.join("\n")
 }
 
-/// インライン: section(mrkdwn) 用にテキストを整形する。
-/// Slack mrkdwn は `&`/`<`/`>` を制御文字（リンク/メンション markup）として扱うため、
-/// 先にエンティティへエスケープしないと `Vec<String>` や `<未定>` のような角括弧表記が
-/// 括弧ごと食われて本文が消える（開発者の議事録でジェネリクスが頻出するため現実的）。
-/// `&` を最初に置換する（順序を誤ると `&lt;` 自体が再エスケープされる）。エスケープ後に
-/// Markdown の太字 `**`/`__` を Slack の太字 `*` へ変換する。
-/// ⚠️ header（plain_text）はこの経路を通らない（plain_text はエンティティ不要）。
+/// Prepare inline text for mrkdwn sections.
 fn inline_mrkdwn(s: &str) -> String {
     escape_mrkdwn(s).replace("**", "*").replace("__", "*")
 }
 
-/// Slack mrkdwn の制御文字 `&`/`<`/`>` をエンティティへエスケープする（`&` が先）。
+/// Escape Slack control characters &, < and >.
 fn escape_mrkdwn(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
 }
 
-/// `# 見出し` の本文を返す（レベルは Slack では不要なので捨てる）。`#tag` は見出し扱いしない。
-/// LLM が見出しを二重マークするケース（例: `## # 議題`）に備え、先頭の `#` と空白の連なりを
-/// まとめて剥がす（残った `#` が太字内にリテラル表示されるのを防ぐ）。
+/// Extract heading text, ignoring heading depth.
 fn parse_heading(line: &str) -> Option<&str> {
     let hashes = line.chars().take_while(|c| *c == '#').count();
     if hashes == 0 {
         return None;
     }
-    // 直後に空白が無い `#foo`（ハッシュタグ等）は見出し扱いしない。
+    // Require whitespace after hashes to preserve hashtags.
     if !line[hashes..].starts_with(' ') {
         return None;
     }
     Some(line[hashes..].trim_start_matches(['#', ' ']))
 }
 
-/// 区切り線（`---`/`***`/`___` が 3 個以上、他の文字を含まない行）か。
+/// Recognize horizontal rules of at least three matching markers.
 fn is_thematic_break(line: &str) -> bool {
     let t = line.trim();
     t.len() >= 3
@@ -225,9 +203,7 @@ fn section_block(text: &str) -> Value {
     json!({ "type": "section", "text": { "type": "mrkdwn", "text": text } })
 }
 
-/// 文字列を limit 文字（char 単位、マルチバイト安全）ごとに分割。空文字は空配列。
-/// ⚠️ 既知の制限（low）: 単一要約が 3000 字超で `*bold*` マーカーが境界を跨ぐと、
-/// 前後 section で `*` が不均衡になり太字が崩れる（表示のみ・データ欠落なし）。MVP では許容。
+/// Limit by Unicode characters to preserve multibyte text.
 fn chunk_chars(s: &str, limit: usize) -> Vec<String> {
     if s.is_empty() {
         return Vec::new();
@@ -249,7 +225,7 @@ mod tests {
         let ok = "https://hooks.slack.com/services/T000/B000/xxxxxxxx";
         assert_eq!(validate_webhook(ok).unwrap(), ok);
         assert!(validate_webhook("https://evil.example.com/x").is_err());
-        assert!(validate_webhook("http://hooks.slack.com/services/a/b/c").is_err()); // http は不可
+        assert!(validate_webhook("http://hooks.slack.com/services/a/b/c").is_err()); // Require HTTPS
         assert!(validate_webhook("   ").is_err());
     }
 
@@ -262,7 +238,7 @@ mod tests {
 
     #[test]
     fn mrkdwn_strips_double_marked_heading_and_drops_rules() {
-        // LLM の `## # 議題`（見出し二重マーク）→ `*議題*`、`---` 区切り線は落とす。
+        // Collapse duplicate heading markers into one bold heading.
         let md = "# 議事録\n\n---\n\n## # 議題\n\n本文";
         let out = md_to_mrkdwn(md);
         assert_eq!(out, "*議事録*\n\n\n\n*議題*\n\n本文");
@@ -271,35 +247,35 @@ mod tests {
         assert!(is_thematic_break("___"));
         assert!(!is_thematic_break("--"));
         assert!(!is_thematic_break("**太字**"));
-        // 見出し本文に正規の `#` が含まれても先頭以外は残す（C# 等）。
+        // Preserve inner hashes such as C#.
         assert_eq!(md_to_mrkdwn("## C# の話"), "*C# の話*");
-        // 空白の無い `#tag` は見出しにしない。
+        // Keep #tag as plain text.
         assert_eq!(md_to_mrkdwn("#tag です"), "#tag です");
     }
 
     #[test]
     fn mrkdwn_escapes_slack_control_chars() {
-        // `<` `>` `&` をエンティティ化しないと Slack がリンク/メンション扱いして本文が消える。
+        // Escape angle brackets and ampersands to avoid Slack markup.
         assert_eq!(
             md_to_mrkdwn("戻り値: Vec<String>"),
             "戻り値: Vec&lt;String&gt;"
         );
         assert_eq!(md_to_mrkdwn("期日: <未定>"), "期日: &lt;未定&gt;");
         assert_eq!(md_to_mrkdwn("Q&A は来週"), "Q&amp;A は来週");
-        // `&` を先に置換するので `&lt;` が二重エスケープされない。
+        // Escape ampersands first to avoid double escaping.
         assert_eq!(md_to_mrkdwn("a < b & c"), "a &lt; b &amp; c");
-        // 太字変換とエスケープが両立する。
+        // Combine bold conversion with escaping.
         assert_eq!(md_to_mrkdwn("**A** <x>"), "*A* &lt;x&gt;");
     }
 
     #[test]
     fn fallback_text_escapes_title_without_bold_conversion() {
-        // トップレベルの text も mrkdwn なので、タイトルの `<!channel>` をメンションにしない。
+        // Escape titles in top-level mrkdwn text too.
         assert_eq!(
             fallback_text("定例 <!channel> & 共有"),
             "📝 定例 &lt;!channel&gt; &amp; 共有"
         );
-        // 太字変換はしない（`__init__` を `*init*` にしない）。
+        // Preserve identifiers like __init__ without bold conversion.
         assert_eq!(fallback_text("__init__ の件"), "📝 __init__ の件");
     }
 
@@ -319,7 +295,7 @@ mod tests {
             stale: false,
         }]);
         let blocks = build_blocks(&detail, "会議X", Lang::Ja, &HashMap::new());
-        // header + *議事録* + 本文 = 3 ブロック
+        // Three blocks for header, minutes heading and body
         assert_eq!(blocks.len(), 3);
         assert_eq!(blocks[0]["type"], "header");
         assert_eq!(blocks[0]["text"]["text"], "会議X");
@@ -328,7 +304,7 @@ mod tests {
         assert_eq!(blocks[2]["text"]["text"], "*決定事項*\n• A");
     }
 
-    /// en: ラベルが英語になる（frontend templates.ts と一致する template_label 経由）。
+    /// Use English labels matching frontend templates.
     #[test]
     fn build_blocks_english_label() {
         let detail = detail_with(vec![Summary {
@@ -341,7 +317,7 @@ mod tests {
         assert_eq!(blocks[1]["text"]["text"], "*Action Items*");
     }
 
-    /// 自分のテンプレートの名前は今の名前で、`&`/`<`/`>`/`*` で崩れない（Issue #329）。
+    /// Use current custom template names and escape special characters.
     #[test]
     fn build_blocks_custom_template_label_is_escaped() {
         let detail = detail_with(vec![Summary {
@@ -360,7 +336,7 @@ mod tests {
 
     #[test]
     fn export_errors_when_no_summaries() {
-        // 有効そうな webhook + 要約ゼロ → ネットワークに触れず Err（空投稿防止）。
+        // Reject empty summaries before network access even with a plausible URL.
         let detail = detail_with(vec![]);
         let exp = SlackExporter {
             webhook_url: "https://hooks.slack.com/services/T/B/X".into(),

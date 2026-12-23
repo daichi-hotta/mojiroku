@@ -1,35 +1,24 @@
 #!/usr/bin/env bash
-# 開発用の「安定したコード署名 identity（mojiroku-dev）」を login キーチェーンに一度だけ作る。
+# Create a stable local signing identity for development.
 #
-# なぜ: tauri dev の dev バイナリは未署名/アドホック署名で、再ビルド毎にバイナリ同一性が
-#       変わる。macOS の TCC 許可（会議モードのマイク/画面収録など）は署名同一性に紐づくため、
-#       再ビルドの度にリセットされ再許可ダイアログが出る。安定した自己署名 identity で署名すれば
-#       designated requirement が固定され、一度与えた TCC 許可が再ビルドをまたいで永続する。
-#       署名は scripts/dev-sign-run.sh が自動で行う。
-#       （dev のキーチェーン回避＝BYOK/OAuth は src-tauri/src/secrets.rs の平文ストアで対応済み）
+# A changing development signature can trigger repeated Keychain and TCC prompts after rebuilds.
 #
-# 使い方: bash scripts/dev-codesign-setup.sh   （冪等。一度だけでよい）
-# 削除  : security delete-identity -c "mojiroku-dev"
+# Run bash scripts/dev-codesign-setup.sh once.
 #
-# 注: Apple Development 証明書がある場合はそちらを推奨（ADR-0022）。repo ルートに
-#     .mojiroku-dev-sign.env（gitignore 済み）を置き
-#       MOJIROKU_DEV_SIGN_IDENTITY="Apple Development: <名前> (XXXXXXXXXX)"
-#     と書けば dev-sign-run.sh がそちらで署名する。本スクリプトの自己署名 mojiroku-dev は
-#     証明書の無いマシン向けフォールバックとして残る。identity を切り替えた直後と
-#     年次失効での証明書再作成時は TCC（マイク/画面収録）を一度だけ再許可すればよい。
+# Prefer Apple Development if available (ADR-0022). Set MOJIROKU_DEV_SIGN_IDENTITY in the ignored
+# .mojiroku-dev-sign.env at the root. Grant TCC permissions once after switching identities or
+# renewing the certificate. Otherwise use mojiroku-dev.
 set -euo pipefail
 
 IDENTITY="mojiroku-dev"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY"; then
-  echo "既に存在します: $IDENTITY（何もしません）"
+  echo "Identity already exists: $IDENTITY (no changes)"
   exit 0
 fi
 
-# macOS 同梱の /usr/bin/openssl は LibreSSL で -addext 非対応のことがある。
-# 拡張は config ファイルで付与し、OpenSSL / LibreSSL の両方で通るようにする。
-# brew の OpenSSL があれば優先。
+# Prefer Homebrew OpenSSL. Use config extensions for macOS LibreSSL compatibility.
 OPENSSL=/usr/bin/openssl
 [ -x /opt/homebrew/opt/openssl@3/bin/openssl ] && OPENSSL=/opt/homebrew/opt/openssl@3/bin/openssl
 
@@ -49,29 +38,26 @@ keyUsage           = critical,digitalSignature
 extendedKeyUsage   = critical,codeSigning
 CNF
 
-# 20 年有効の自己署名コード署名証明書（Apple Development 証明書のような年次失効で
-# ACL が再び壊れるのを避けるため、長期の自己署名を使う）。
+# Use a 20-year self-signed certificate to avoid annual ACL resets.
 "$OPENSSL" req -x509 -newkey rsa:2048 -sha256 -days 7300 -nodes \
   -keyout "$TMP/key.pem" -out "$TMP/cert.pem" \
   -config "$TMP/req.cnf" -extensions ext >/dev/null 2>&1
 
-# OpenSSL 3+ はデフォルトで新しい PKCS12 アルゴリズムを使い、macOS の security import
-# （旧 Security framework パーサ）が "MAC verification failed" で弾く。-legacy で
-# 旧アルゴリズム（3DES/SHA1）に切り替えると Apple 側が取り込める。LibreSSL は -legacy
-# 非対応かつ既定が旧形式なので付けない。
+# OpenSSL 3 needs legacy PKCS12 for macOS security import. LibreSSL uses it by default and lacks the
+# flag.
 LEGACY=""
 "$OPENSSL" version | grep -qE "^OpenSSL [3-9]" && LEGACY="-legacy"
 
 "$OPENSSL" pkcs12 -export $LEGACY -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \
   -out "$TMP/id.p12" -name "$IDENTITY" -passout pass:mojiroku >/dev/null 2>&1
 
-# login キーチェーンへ秘密鍵ごとインポートし、codesign からの利用を許可する。
+# Import the key into the login keychain and authorize codesign.
 security import "$TMP/id.p12" -k "$KEYCHAIN" -P mojiroku \
   -T /usr/bin/codesign -T /usr/bin/security >/dev/null
 
-echo "作成しました: $IDENTITY"
-# 自己署名（未信頼）証明書は find-identity には出ないため find-certificate で確認する。
+echo "Created: $IDENTITY"
+# Use find-certificate because find-identity omits untrusted self-signed certificates.
 security find-certificate -c "$IDENTITY" -Z 2>/dev/null | sed -n 's/^SHA-1 hash: /  SHA-1: /p' || true
 echo
-echo "次の dev 起動（just dev）から、初回のみキーチェーン許可ダイアログが出ます。"
-echo "「常に許可」を押せば、以降は再ビルドしてもパスワードを求められません。"
+echo "Keychain will ask for permission the next time you run just dev."
+echo "Choose Always Allow to avoid password prompts after rebuilding."

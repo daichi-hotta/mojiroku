@@ -1,45 +1,40 @@
-# 利用回数の読み方
+# Read usage counts
 
-mojiroku.com の Worker は、更新確認とダウンロードの回数を Workers Analytics Engine に数えている
-（[ADR-0055](../decisions/ADR-0055_Serve_releases_from_R2_through_mojiroku.com_and_count_downloads_and_update_checks.md)、Issue #202）。
-保存するのはイベント・アプリの版・OS ターゲット・アーキテクチャ・ボット判定の 0/1 だけで、
-IP アドレスや識別子は持たない。データは 3 か月で消える。
+The mojiroku.com Worker counts downloads and update checks in Workers Analytics
+Engine ([ADR-0055](../decisions/ADR-0055_Serve_releases_from_R2_through_mojiroku.com_and_count_downloads_and_update_checks.md), issue #202).
+It stores the event, app version, target OS, architecture and a bot flag (0 or 1)
+for three months. It stores no IP addresses or identifiers.
 
-## 出し方
+## Run a report
 
-1. Cloudflare の [API トークン](https://dash.cloudflare.com/profile/api-tokens)を
-   **Create Custom Token** で作る。権限は *Account / Account Analytics / Read* だけ。
-2. トークンを `CLOUDFLARE_ANALYTICS_TOKEN`、Cloudflare の account ID を `CLOUDFLARE_ACCOUNT_ID` に
-   入れて実行する。
+1. Create a [custom Cloudflare token](https://dash.cloudflare.com/profile/api-tokens)
+   with only **Account → Account Analytics → Read**.
+2. Set `CLOUDFLARE_ANALYTICS_TOKEN` to the token and `CLOUDFLARE_ACCOUNT_ID` to the account ID.
+3. Run one of these commands.
 
-   ```bash
-   scripts/usage-stats.sh        # 直近 30 日、ボットらしいものを除く
-   scripts/usage-stats.sh 7      # 直近 7 日
-   scripts/usage-stats.sh 30 --bots
-   ```
+```bash
+scripts/usage-stats.sh            # Last 30 days, excluding likely bots
+scripts/usage-stats.sh 7          # Last 7 days
+scripts/usage-stats.sh 30 --bots  # Include likely bots
+```
 
-   出力は TSV（`day` `event` `version` `count`）。`day` は日本時間の日付。
+The tab-separated columns are `day` (Japan time), `event`, `version` and `count`.
 
-## イベントの意味
+| Event | What it measures |
+|---|---|
+| `update_check` | Requests to `/updater/latest.json`, roughly one per launch. Versions through v0.9.0 omit the version query and appear as `unknown`. |
+| `download` | Visits to `mojiroku.com/download` from the download button or a direct link |
+| `dmg_file` | Requests for the disk image from R2. Direct file links and interrupted downloads can cause differences from `download`. |
+| `update_file` | Requests for the R2 `.app.tar.gz` during in-app updates |
 
-| event | 何の回数か | 読み方 |
-| --- | --- | --- |
-| `update_check` | アプリが `/updater/latest.json` を取った回数 | アプリは起動のたびに 1 回確かめるので、**ほぼ起動回数**。`version` で使われている版の分布が見える。`unknown` はクエリを送らない古い版（v0.9.0 以前） |
-| `download` | `mojiroku.com/download` が押された回数 | 新規ダウンロードの入口。サイトのボタンはここを指す |
-| `dmg_file` | R2 の `.dmg` が実際に取られた回数 | `download` の後に続く。差はリンク直打ちや途中で止まったもの |
-| `update_file` | R2 の `.app.tar.gz` が取られた回数 | アプリ内アップデートを実行した回数 |
+## Limits
 
-CI の分は数えない。app E2E（`eval/app/run.py`）と `signed.yml` は `MOJIROKU_NO_UPDATE_CHECK=1` を付けて
-アプリを起動し、アプリは更新を確かめない。`deploy-landing.yml` と `release.yml` が配信を確かめる要求
-（`?v=deploy-check` / `?v=release-check`）は、Worker が答えるだけで数えない。
+Two launches by one person count twice. Leaving the app open for days counts once.
+Counting individuals would require a separate decision about device IDs or accounts
+(ADR-0054). Bot detection relies only on User-Agent patterns and can be wrong.
+For older assets on GitHub Releases, use the cumulative `download_count`.
 
-この変更より前の `update_check` には CI の分が混ざっている。CI は配布中の版と同じ `version` で起動していたので、
-あとから分けることはできない（`deploy-check` / `release-check` だけは `version` で分かる）。
-
-## 注意
-
-- **人数ではない。** 1 人が 2 回起動すれば 2、開いたまま何日も使えば 1。人数を数えるには
-  端末ごとの ID かアカウント（ADR-0054）が要り、別の判断になる。
-- ボット判定は User-Agent の形だけで見ている。完全ではない。
-- R2 から配る前の版（GitHub Releases の asset）の回数は、これまでどおり GitHub の
-  `download_count`（累計のみ）で見る。
+The app tests in `eval/app/run.py` and `signed.yml` set `MOJIROKU_NO_UPDATE_CHECK=1`.
+The Worker serves probes from `deploy-landing.yml` and `release.yml` without
+counting `?v=deploy-check` or `?v=release-check`. Earlier counts include CI launches.
+Only those two probes can be identified retrospectively because CI used the released version.

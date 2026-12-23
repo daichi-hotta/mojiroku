@@ -1,11 +1,11 @@
-//! 文字起こし・要約コマンド（File 経路 / ローカル sidecar 要約 / クラウド BYOK 要約）。
+//! File transcription and local or cloud summary commands.
 
 use super::*;
 use crate::jobs::JobQueue;
 use crate::settings;
 use tauri::State;
 
-/// 土台の連結確認用コマンド。frontend の invoke('health') → ここ → mojiroku-core。
+/// Check the frontend invoke path.
 #[tauri::command]
 pub(crate) fn health() -> String {
     mojiroku_core::health()
@@ -145,11 +145,7 @@ pub(crate) fn summary_model_info(app: AppHandle) -> Result<SummaryModelInfo, Str
     })
 }
 
-/// 音声ファイル → 文字起こしジョブを投入（ADR-0024 非同期フリップ）。
-/// 原本を `recordings/<id>.<ext>` へ確定コピー（**ワーカーの STT 入力になる正本**）してから
-/// 録音行（transcript 無し）を作りジョブを積み、**即座に返す**。STT/話者分離はワーカーが 1 本ずつ回す。
-/// 呼び出し側は `recording_id` で DetailView へ遷移し、`job://update` で進捗を追う。
-/// `record_only=true`（増分5「音声だけ保存」）は録音行だけ作ってジョブは積まず、後で処理する。
+/// Queue transcription of an audio file (ADR-0024).
 #[tauri::command]
 pub(crate) async fn transcribe_file(
     app: AppHandle,
@@ -161,13 +157,10 @@ pub(crate) async fn transcribe_file(
 ) -> Result<StartJobResult, String> {
     let id = uuid::Uuid::new_v4().to_string();
 
-    // 原本を recordings/<id>.<ext> へ複製する。フリップ後はワーカーがこのコピーを STT で読むため、
-    // **成功は必須**（旧 best-effort から致命へ格上げ）。失敗したら録音行もジョブも作らず即エラー
-    // ＝ orphan（音声の無い doomed 録音）を残さない。再エンコードせず拡張子を保持
-    // （2h の m4a を WAV 化すると肥大するため）。
+    // Copy the original under recordings by ID and extension.
     copy_recording_original(&app, &id, &path).await?;
 
-    // duration は enqueue 時 0（暫定）。ジョブ完了の replace_transcript で最終 segment 末尾へ確定。
+    // Start at zero duration and fill it on completion.
     let title = std::path::Path::new(&path)
         .file_stem()
         .and_then(|s| s.to_str())
@@ -183,7 +176,7 @@ pub(crate) async fn transcribe_file(
     insert_recording_and_maybe_enqueue(&app, &store, &queue, &recording, diarize, record_only, None)
 }
 
-/// 保存した要約と、その行の id（「元に戻す」がこの版だけを消すため。Issue #287）。
+/// Return the saved summary and row ID so undo removes only this version.
 #[derive(serde::Serialize)]
 pub(crate) struct SavedSummary {
     #[serde(flatten)]
@@ -191,12 +184,9 @@ pub(crate) struct SavedSummary {
     summary_id: i64,
 }
 
-/// 文字起こし結果 → 要約/議事録（Phase 1b・ローカル既定）。
-/// ggml 衝突回避のため、ローカル要約は別バイナリ `mojiroku-llm`（sidecar）で実行する（ADR-0007）。
-/// 本体は LLM モデルを確保し、プロンプトを temp に書いて sidecar に渡し、stdout を受け取る。
+/// Generate a summary or minutes from a transcript.
 ///
-/// 作り直しは「やめる」（`cancel_summarize`・Issue #223）で止められる。止めると sidecar を止め、
-/// 保存しないので前の議事録が残る。結果は `summarize.cancelled`（エラー表示はしない）。
+/// Allow cancellation during regeneration.
 #[tauri::command]
 pub(crate) async fn summarize(
     app: AppHandle,
@@ -265,21 +255,20 @@ impl Drop for RunningFlag<'_> {
     }
 }
 
-/// `summarize` の結果（止めたとき）。キーではないので画面は何も出さない。
+/// Cancellation result. Show no error in the UI.
 pub(crate) const SUMMARIZE_CANCELLED: &str = "summarize.cancelled";
 
-/// 録音ごとの「やめる」フラグ（Issue #223）。
+/// Per-recording cancellation flags (Issue #223).
 #[derive(Default)]
 pub(crate) struct SummarizeCancels(pub(crate) mojiroku_core::cancel::Registry);
 
-/// 実行中の議事録・要約の作成をやめる。動いていなければ何もしない（false）。
+/// Cancel running minutes or summary generation if present.
 #[tauri::command]
 pub(crate) fn cancel_summarize(cancels: State<'_, SummarizeCancels>, recording_id: String) -> bool {
     cancels.0.cancel(&recording_id)
 }
 
-/// 作り直しを元に戻す（Issue #223）: 最新の版を消し、1 つ前の版を返す。前の版が無いとき、
-/// または最新の版が `summary_id`（その作り直しで保存した行）でないときは何もせず None（Issue #287）。
+/// Undo regeneration by removing the latest version (Issue #223).
 #[tauri::command]
 pub(crate) fn restore_previous_summary(
     store: State<'_, SqliteStore>,
@@ -292,8 +281,7 @@ pub(crate) fn restore_previous_summary(
         .map_err(|e| e.to_string())
 }
 
-/// 議事録のやることを済みにする / 戻す（Issue #337）。`index` の位置のやることが `text` でなければ
-/// （作り直された）何もせず `error.action_item.changed`。
+/// Toggle completion for a minutes action item (Issue #337).
 #[tauri::command]
 pub(crate) fn set_action_item_done(
     store: State<'_, SqliteStore>,
@@ -308,7 +296,7 @@ pub(crate) fn set_action_item_done(
         .map_err(core_err)
 }
 
-/// 全録音のまだ済みでないやること（各テンプレートの最新版だけ。新しい録音が先。Issue #342）。
+/// Open items across recordings from the latest version of each template.
 #[tauri::command]
 pub(crate) fn list_open_action_items(
     store: State<'_, SqliteStore>,
@@ -316,7 +304,7 @@ pub(crate) fn list_open_action_items(
     store.list_open_action_items().map_err(core_err)
 }
 
-/// 録音が属する定例の決まったことと未完了のやること（Issue #421）。定例でなければ `None`。
+/// Decisions and open items in this recording's series.
 #[tauri::command]
 pub(crate) fn series_digest(
     store: State<'_, SqliteStore>,
@@ -343,11 +331,9 @@ async fn summarize_until_saved(
             .check()
             .map_err(|_| SUMMARIZE_CANCELLED.to_string())
     };
-    // 要約エンジン設定を読む。cloud（BYOK）ならクラウド経路へ分岐する。
-    // 以降のローカル sidecar 経路は従来どおり（純加算ブランチ＝ローカル経路は不変）。
+    // Read the summary engine preference and route BYOK requests to the cloud.
     let cfg = load_settings(&app)?;
-    // 要約の出力言語（テンプレ instruction・プロンプトのマーカー・sidecar/BYOK の
-    // システムプロンプトに反映）。未設定の旧 settings.json は ja。
+    // Choose the output language for template instructions and prompts.
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
     // Resolved once, before any download or provider call, so a template edited meanwhile
     // cannot mix two texts and an unknown id never becomes the minutes (Issue #318).
@@ -389,7 +375,7 @@ async fn summarize_until_saved(
     }
     // The minutes' to-dos also become action items (Issue #222).
     let mut summary = mojiroku_core::summarize::finish_summary(&template, content);
-    // 同一 recording に要約を追加保存（同期メソッドで .await を跨がない）。
+    // Append a summary to this recording synchronously.
     not_cancelled()?;
     let (summary_id, stale) = store
         .save_summary_for_transcript(&recording_id, &summary, &source)
@@ -442,12 +428,10 @@ pub(crate) async fn run_summary_model(
     );
     let download_reservation = std::sync::Arc::clone(&model_reservation);
 
-    // 重い ML ジョブを直列化: ローカル要約 sidecar は 4.4GB モデルを積むため、
-    // 文字起こし/話者分離と同時に走らせない（メモリ枯渇によるクラッシュ/フリーズ予防）。
-    // permit は sidecar 完了まで保持する。
+    // Serialize the local summary sidecar with other heavy jobs.
     let _heavy_permit = acquire_heavy_job_for(app, run.event, Some(run.recording_id)).await;
 
-    // 1) LLM モデル確保（必要なら DL, blocking）
+    // 1. Download the LLM if missing. This can block.
     // The explicit switch from Settings; empty = automatic. Owned because the closure moves.
     let requested = cfg.requested_local_summary_model().map(str::to_owned);
     let app_dl = app.clone();
@@ -511,10 +495,10 @@ pub(crate) async fn run_summary_model(
     Ok((stdout, omitted_bytes(&stderr)))
 }
 
-/// タイトル生成で sidecar に許す最大トークン数。プロンプトの調整（Issue #4）はこの値で測った。
+/// Limit sidecar output tokens for titles.
 pub(crate) const TITLE_MAX_TOKENS: u32 = 48;
 
-/// 手元にある要約モデルのパス（設定の選択を尊重し、ダウンロードはしない）。無ければ `None`。
+/// Find the preferred local summary model without downloading.
 pub(crate) fn cached_summary_model_path(
     app: &AppHandle,
     models_dir: &std::path::Path,
@@ -528,11 +512,9 @@ pub(crate) fn cached_summary_model_path(
     .map(|m| models_dir.join(m.file)))
 }
 
-/// 詳細画面の「タイトルを生成」（Issue #4）。利用者の明示の操作なので、要約と同じエンジン設定に
-/// 従う（クラウド設定ならクラウドへ送る）。ローカルは手元の要約モデルを使い、無ければダウンロードを
-/// 始めずにエラーを返す。成功したら保存して新しいタイトルを返す。
+/// Generate a title at the user's request from the detail view (Issue #4).
 ///
-/// 自動生成（`jobs.rs` の title ジョブ）とは違い、既定名以外のタイトルも置き換える。
+/// An explicit request can replace a custom title. Automatic title jobs only replace defaults.
 #[tauri::command]
 pub(crate) async fn generate_title(
     app: AppHandle,
@@ -591,7 +573,7 @@ pub(crate) async fn generate_title(
 
     let title = mojiroku_core::summarize::sanitize_title(&raw, lang)
         .ok_or_else(|| "error.title.not_generated".to_string())?;
-    // 生成の間に別の画面で名前を変えていたら、そちらを残す。
+    // Preserve renames made elsewhere during generation.
     let current_title = store
         .get_recording_detail(&recording_id)
         .map_err(|e| e.to_string())?
@@ -605,26 +587,21 @@ pub(crate) async fn generate_title(
     Ok(title)
 }
 
-/// ローカル LLM sidecar 1 回の上限時間（要約・タイトル生成で共通）。測った値ではなく、固まった
-/// sidecar が重い処理の許可（HEAVY_ML_JOB）を持ち続けないための上限。プロンプトは最大
-/// N_CTX = 32,768 トークン・出力は既定 2,048 トークンで、メモリに余裕の無い Mac でも長い会議の要約が
-/// 打ち切られないよう、ライブ翻訳（1 行 30 秒）よりずっと長く取る。
+/// Limit each local summary or title run so a stalled sidecar cannot hold HEAVY_ML_JOB forever.
+/// Allow long meetings with up to 32,768 context tokens and 2,048 output tokens by default.
 const LOCAL_LLM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
-/// 上限時間で打ち切ったときの詳細キー（`error.summarize.sidecar_failed: <これ>` の形で返す）。
+/// Detail key for sidecar timeout errors.
 const LOCAL_LLM_TIMEOUT_DETAIL: &str = "error.summarize.timeout";
 
-/// sidecar の終了コードと出力（`Command::output` と同じ形）。
+/// Sidecar exit status and captured output.
 struct SidecarOutput {
     code: Option<i32>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
-/// 行単位のイベントを 1 行ぶん足す。tauri-plugin-shell の行には改行（`\n` か `\r`）が
-/// 付いたまま届くので、そのまま足す。改行で終わらない最後の行にだけ `\n` を補う。
-/// `\r\n` が読み込みの境目で `\r` と `\n` に分かれて届くこともあるので、`\r` で終わる行にも足さない。
-/// 以前は毎回 `\n` を足していたため、sidecar の出力の改行がすべて二重になっていた（Issue #167）。
+/// Append one line from a shell plugin event.
 fn push_line(buf: &mut Vec<u8>, line: &[u8]) {
     buf.extend_from_slice(line);
     if !matches!(line.last(), Some(b'\n' | b'\r')) {
@@ -632,9 +609,8 @@ fn push_line(buf: &mut Vec<u8>, line: &[u8]) {
     }
 }
 
-/// `Command::output` と同じように出力を集めるが、`timeout` を過ぎたら sidecar を止める。
-/// 止めたあともプロセスの終了（`Terminated`）を待ってから返すので、呼び出し側が持つ重い処理の
-/// 許可が、まだ動いているプロセスを残したまま返ることはない。
+/// Collect output like Command::output. On timeout, stop the child and wait for Terminated
+/// before returning so the caller retains the heavy job permit until the process exits.
 async fn run_sidecar_bounded(
     command: tauri_plugin_shell::process::Command,
     timeout: std::time::Duration,
@@ -679,7 +655,7 @@ async fn run_sidecar_bounded(
                     output.code = status.code;
                 }
                 Some(_) => {}
-                // 出力の読み取りと終了の通知がすべて済むとチャネルが閉じる。
+                // The channel closes after all output and termination events arrive.
                 None => break,
             },
         }
@@ -695,9 +671,7 @@ async fn run_sidecar_bounded(
     Ok(output)
 }
 
-/// ローカル要約 sidecar（`mojiroku-llm`, ADR-0007）を 1 回実行して標準出力を返す。要約とタイトル生成で共通。
-/// 呼び出し側が重い処理の許可（HEAVY_ML_JOB）を持っていること。`max_tokens` を省くと sidecar の既定。
-/// [`LOCAL_LLM_TIMEOUT`] を過ぎたら sidecar を止めてエラーを返す。
+/// Run the local mojiroku-llm summary sidecar.
 pub(crate) async fn run_local_llm(
     app: &AppHandle,
     model_path: &std::path::Path,
@@ -735,8 +709,7 @@ async fn run_local_llm_output(
 ) -> Result<(String, String), String> {
     use tauri_plugin_shell::ShellExt;
 
-    // プロンプトは temp ファイルで渡す（巨大な文字起こしを引数で渡さない）。呼び出しごとに別名で
-    // 新規作成し（0600）、この関数を抜けると消える。
+    // Pass prompts in a temporary file to avoid argument limits for long transcripts.
     let prompt_file = crate::live_translation::PromptFile::create(prompt)
         .map_err(|_| "error.summarize.sidecar_failed: prompt file".to_string())?;
 
@@ -749,13 +722,9 @@ async fn run_local_llm_output(
     }
     args.push("--lang".to_string());
     args.push(lang.code().to_string());
-    // 思考モデル（Qwen3 系）には `--no-think` が要る。渡さないと**英語の
-    // `<think>` ブロックがそのまま stdout に出て**、利用者には議事録の代わりに
-    // 思考トレースが見える（2026-08-30 に実測）。
+    // Pass --no-think for reasoning models such as Qwen3.
     //
-    // 無条件に渡してはいけない。このフラグはプロンプトに `<think></think>` を
-    // 足すので、思考しないモデルでは出力が変わる（Qwen2.5 で文言が変化した）。
-    // 渡すかどうかはモデルの属性（`SummaryModel::thinking`）が決める。
+    // Use SummaryModel::thinking. The flag adds prompt tags and changes output even on Qwen2.5.
     if mojiroku_core::models::needs_no_think(
         &model_path.file_name().unwrap_or_default().to_string_lossy(),
     ) {
@@ -781,8 +750,7 @@ async fn run_local_llm_output(
     ))
 }
 
-/// クラウド（BYOK）要約。鍵はキーチェーンから Rust 内で直接取得し、webview へ往復させない。
-/// ⚠️ BYOK 利用時はデータが端末外（各プロバイダ）へ送信される（プライバシーのトレードオフ）。
+/// Keep cloud summary API keys in Rust and read them from Keychain.
 async fn summarize_cloud(
     app: &AppHandle,
     recording_id: Option<&str>,
@@ -792,10 +760,10 @@ async fn summarize_cloud(
 ) -> Result<mojiroku_core::Summary, String> {
     use mojiroku_core::summarize::{AnthropicSummarizer, OpenAiSummarizer, SummarizeProvider};
 
-    let model = cfg.effective_model(); // 空文字を API に送らない（既定へ解決済み）
+    let model = cfg.effective_model(); // Resolve defaults before sending to avoid empty values
     let provider = cfg.provider.clone();
     let key_name = secrets::byok_key_name(&provider);
-    // 要約の出力言語（テンプレ instruction・システムプロンプトに反映）。
+    // Choose output language for instructions and the system prompt.
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
 
     emit_progress_for(
@@ -807,8 +775,7 @@ async fn summarize_cloud(
         None,
     );
 
-    // キーチェーン取得（許可ダイアログでブロックし得る）と ureq はどちらも blocking。
-    // tokio ワーカーをブロックしないよう spawn_blocking で一括して回す。
+    // Keychain dialogs and ureq can block.
     tauri::async_runtime::spawn_blocking(move || -> Result<mojiroku_core::Summary, String> {
         let api_key = get_secret_or_error(&key_name, "error.summarize.api_key_missing")?;
         let result = match provider.as_str() {
@@ -844,7 +811,7 @@ mod tests {
             .unwrap()
     }
 
-    /// push_line: 届いた改行はそのまま残し、改行の無い最後の行にだけ `\n` を補う（Issue #167）。
+    /// Preserve incoming newlines and handle a final line without one.
     #[test]
     fn push_line_keeps_line_endings_without_doubling() {
         let mut buf = Vec::new();
@@ -883,7 +850,7 @@ mod tests {
         }
     }
 
-    /// run_sidecar_bounded: 出力と終了コードは `Command::output` と同じ形で返し、上限時間を過ぎたら止める。
+    /// Verify bounded execution preserves output and exit status.
     #[tokio::test]
     async fn sidecar_output_is_collected_and_timeout_is_bounded() {
         let app = test_app();

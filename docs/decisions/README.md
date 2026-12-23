@@ -1,53 +1,47 @@
-# 意思決定
+# Architecture decision records
 
-このディレクトリは、ADR と採用判断、不採用判断を記録するための場所です。
+Keep final decisions here, including options we rejected. Explain the context,
+alternatives, reasoning and consequences. Include detailed comparisons and
+test results in the relevant record, as in [ADR-0009](ADR-0009_話者分離スパイク結果.md).
+For release and in-app update procedures, see [release operations](../operations/release-and-update.md).
 
-検証や設計の結果として最終判断が確定したものを配置し、背景と理由を後から追えるようにします。
+## Naming
 
-## 配置方針
+Use `ADR-NNNN_title.md` with a four-digit number. Append one entry to the list
+in numerical order using `- [ADR-NNNN](filename) Title — key point`.
 
-- 最終的な採用判断、不採用判断を置く
-- 背景、比較案、判断理由、影響が追える形で残す
-- 詳細な比較・検証の結果は該当 ADR（例: [`ADR-0009_話者分離スパイク結果.md`](ADR-0009_話者分離スパイク結果.md)）に併記する
-- リリースとアプリ内アップデートの運用手順は [`operations/release-and-update.md`](../operations/release-and-update.md)
+## Records
 
-## 命名の目安
-
-- `ADR-NNNN_タイトル.md`（番号は 4 桁。既存 ID 表記に揃える）
-- 追加したら下の一覧の末尾に番号順で 1 行足す（`- [ADR-NNNN](ファイル) タイトル — 要点`）
-
-## 現在の ADR
-
-- [ADR-0001](ADR-0001_アーキテクチャ決定記録を残す.md) アーキテクチャ決定記録（ADR）を残す — 重要な技術判断を ADR として時系列で記録する方針
-- [ADR-0002](ADR-0002_デスクトップ基盤にTauri-v2を採用.md) デスクトップアプリ基盤に Tauri v2 を採用 — ローカル ML・$0 維持費・ネイティブ高速化のため Tauri v2
-- [ADR-0003](ADR-0003_MLをRust単一ランタイムに集約.md) ML を Rust 単一ランタイムに集約（Python サイドカーを廃止） — PyInstaller/torch を避け全 ML を Rust in-process で実装（案B）
-- [ADR-0004](ADR-0004_話者分離はsherpa-onnxで実現.md) 話者分離は sherpa-onnx（pyannote seg-3.0 の ONNX 重みのみ）で実現 — pyannote seg-3.0 ONNX 重み + sherpa-onnx で torch なし話者分離
-- [ADR-0005](ADR-0005_STTエンジンにwhisper-cppを採用.md) STT エンジンに whisper.cpp（whisper-rs）を採用 — faster-whisper が Metal 非対応のため STT は whisper.cpp
-- [ADR-0006](ADR-0006_フロントはViteでNextは不採用.md) フロントは Vite + React（Next.js を使わない） — Tauri 静的出力向けに Next.js を外し Vite + React
-- [ADR-0007](ADR-0007_要約llamaを別バイナリsidecarに分離.md) ローカル要約 llama.cpp を別バイナリ sidecar に分離（whisper との ggml 衝突） — whisper.cpp と llama.cpp の ggml 衝突回避で要約を別バイナリ化
-- [ADR-0008](ADR-0008_VADはwhisper内蔵Sileroを独立適用.md) VAD は whisper.cpp 内蔵 Silero を独立適用（whisper-rs の `state.full()` は内蔵VADをバイパス） — `state.full()` が内蔵 VAD をバイパスするため独立適用
-- [ADR-0009](ADR-0009_話者分離スパイク結果.md) 話者分離スパイク結果 — sherpa-onnx で go（Phase 2b で consolidation 前提） — 日本語会議で分離可能・consolidation で purity 改善 → sherpa-onnx で go（PoC）
-- [ADR-0010](ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md) ローカル MCP サーバーを stdio 別バイナリで提供（履歴 DB を読み取り専用公開） — 履歴 DB を読み取り専用・stdio 別バイナリで Claude から検索参照
-- [ADR-0011](ADR-0011_配布は未署名dmgでCloudflareとReleases.md) 配布: 未署名 .dmg + Cloudflare ランディング + 公開 Releases repo — 未署名 .dmg + Cloudflare + GitHub Releases で $0 配布
-- [ADR-0012](ADR-0012_設定永続化とBYOKキーチェーンと要約分岐.md) 設定の永続化 + BYOK シークレットのキーチェーン保管 + 要約のローカル/クラウド分岐 — settings.json + OS キーチェーン + 要約のローカル/クラウド分岐
-- [ADR-0013](ADR-0013_Notion書き出し.md) Notion 書き出し（内部インテグレーション トークン = BYOK・ページ親・コア exporter） — 内部トークン BYOK + page 親で議事録作成（認証は 0019 で OAuth 化）
-- [ADR-0014](ADR-0014_Slack送信.md) Slack 送信（Incoming Webhook = BYOK・要約のみ・コア exporter） — Incoming Webhook で要約のみ投稿・mrkdwn 変換（認証は 0019 で OAuth 化）
-- [ADR-0015](ADR-0015_PDF書き出し.md) PDF 書き出し（ブラウザ印刷 = トップレベル window.print ＋ capability ＋ content-only CSS） — window.print + capability + @media print で選択可テキスト PDF
-- [ADR-0016](ADR-0016_カレンダー取り込み.md) カレンダー取り込み（限定公開 iCal URL = 秘密 URL を貼るだけ・読み取り専用） — 限定公開 iCal URL で次の予定取り込み（取得は 0019 で Google OAuth へ）
-- [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) 会議モード: システム音声キャプチャ方式（ScreenCaptureKit 先行スパイク） — ScreenCaptureKit でシステム音声キャプチャ（実機 26.5 で go）
-- [ADR-0018](ADR-0018_話者ライブラリの声紋照合.md) 話者ライブラリ: 端末内声紋でのクロス会議照合（埋め込みスパイク） — TitaNet 埋め込みでクロス会議照合（方向性 go・τ は実運用較正）
-- [ADR-0019](ADR-0019_連携のOAuthワンクリック化.md) 連携の OAuth ワンクリック化（Slack / Google / Notion・loopback + Worker ブローカー・$0 維持） — loopback PKCE + Worker ブローカーで連携をワンクリック化
-- [ADR-0020](ADR-0020_自動リリースパイプライン.md) 自動リリースパイプライン（GitHub Actions・Worker プロキシでマニフェスト動的化・$0 維持） — `version` バンプ→CI が .app/.dmg をビルド→署名検証→公開 Releases へ自動リリース
-- [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md) FFI 例外シールドと重い ML ジョブの直列化（クラッシュ/フリーズ対策） — C++ 例外を境界で Err 化（クラッシュ根絶）＋重い ML ジョブを 1 本に直列化（メモリ枯渇予防）
-- [ADR-0022](ADR-0022_AppleDeveloperID署名とnotarization.md) 配布に Apple Developer ID 署名 + notarization を導入 — 配布に Developer ID 署名+notarization（CI env 駆動・quarantine 付きでも警告なし起動）
-- [ADR-0023](ADR-0023_録音PCMのspool化.md) 録音 PCM の spool 化（キャプチャ中のディスク逐次書き出し） — キャプチャ中に WAV へ逐次書き出し（長時間会議のメモリを ~13MB/トラックで一定に）
-- [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) バックグラウンドジョブ基盤（永続キューでキャプチャと重い処理を分離） — 永続ジョブキュー（v5）でキャプチャと重い処理を分離（後付け話者分離/録音のみ→後処理/並行録音・MCP は v5 core から再ビルド） (amended by ADR-0060 and ADR-0062)
-- [ADR-0025](ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md) リモート MCP を OAuth 2.1 ゲートウェイ + Cloudflare Tunnel で公開 — claude.ai から議事録を引けるよう mojiroku-mcp に HTTP モードを足し、OAuth ゲートウェイ（Cloudflare Worker）+ Tunnel で $0 公開（読み取り専用・単一ユーザーのパスフレーズ同意）
-- [ADR-0026](ADR-0026_会議開始の自動録音プロンプト.md) 会議開始の自動録音プロンプト（カレンダー時刻トリガー＋メニューバー常駐＋通知→アプリ内確認） — 会議開始時に録音を促す。増分1=カレンダー開始時刻トリガー＋メニューバー常駐＋通知→アプリ内確認（macOS はアクションボタン非対応）。検知は増分2。prompt-only（自動録音しない）
-- [ADR-0027](ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) ライセンスを AGPL-3.0 + CLA に決定（オープンソース化） — オープンソース化。AGPL-3.0-or-later + 許諾型 CLA（ADR-0011 の独自 EULA を supersede）。v0.6.0 以降が AGPL・v0.5.1 以前は旧 EULA。source-available はデスクトップで空文化するため不採用
-- [ADR-0028](ADR-0028_話者分離segmentationをpyannoteに差し替え.md) 話者分離 segmentation を pyannote-segmentation-3.0 に差し替え（reverb-v1 のライセンス撤回） — segmentation の reverb-diarization-v1 が Rev Model Non-Production License（Outputs にも及ぶ）と判明 → pyannote-segmentation-3.0（MIT, CNRS）に差し替え。ADR-0009 の「被覆」指標は過剰検出を報奨していた（recall −3.4pt / precision +29pt）。出荷ゲートの purity 再スパイクは 2026-08-21 に実施し PASS（誤帰属は reverb の半分以下・製品粒度では同等以上。ただしフレーム単位では reverb が 5pt 上）。再現資材は `eval/diarization/`
-- [ADR-0029](ADR-0029_プロンプトはモデル自身のchatテンプレートで組む.md) プロンプトはモデル自身の chat テンプレートで組む — 要約 sidecar が Qwen2.5 の ChatML を直書きしていたのをやめ、GGUF に焼かれた chat テンプレートを使う。非 Qwen 系は `<|im_end|>` を特殊トークンとして持たないため文字列として出力し生成が止まらなかった（実測: 非 Qwen 5 本すべてで漏れ / Qwen 6 本は 0 件）。**Qwen2.5 では旧実装と出力が完全一致**（GGUF のテンプレートが手書き ChatML と同一）。BOS はテンプレート次第なので決め打ちしない
-- [ADR-0030](ADR-0030_要約モデルを端末のメモリで段分けする.md) 要約モデルを端末のメモリで段分けする — 要約モデルを搭載メモリで段分けする。1 行 1 モデルのカタログ（DL 元・ハッシュ・サイズ・段・採用可否）に集約。**2026-08-30 に中・大の段を Qwen3.5-9B へ差し替えた**（決め手は機械採点ではなく議事録の中身——現行は 27,947 字の会議でも 410 字しか出さない。ピーク RSS は +0.27GB のみ）。小の段は軽い候補が実会議のゲートで 2 件落ちたため現行を据え置き。見るのは搭載メモリ（空きは起動ごとに変わり判定が安定しない）、分からなければ小さい方へ倒す（重すぎ＝クラッシュしうる / 軽すぎ＝質が落ちるだけ）。手元にあるモデルは黙って置き換えない（キャッシュ優先をテストで固定）。境界の値と品質ゲートは未測定
+- [ADR-0001](ADR-0001_アーキテクチャ決定記録を残す.md) Keep architecture decision records (ADRs)
+- [ADR-0002](ADR-0002_デスクトップ基盤にTauri-v2を採用.md) Use Tauri v2 for the desktop app
+- [ADR-0003](ADR-0003_MLをRust単一ランタイムに集約.md) Consolidate ML in Rust and remove the Python sidecar (revised by ADR-0007)
+- [ADR-0004](ADR-0004_話者分離はsherpa-onnxで実現.md) Use sherpa-onnx with pyannote segmentation-3.0 ONNX weights for diarization (see ADR-0009 and ADR-0028)
+- [ADR-0005](ADR-0005_STTエンジンにwhisper-cppを採用.md) Use whisper.cpp through whisper-rs for speech recognition
+- [ADR-0006](ADR-0006_フロントはViteでNextは不採用.md) Choose Vite and React over Next.js
+- [ADR-0007](ADR-0007_要約llamaを別バイナリsidecarに分離.md) Isolate local llama.cpp summaries in a sidecar to avoid ggml collisions
+- [ADR-0008](ADR-0008_VADはwhisper内蔵Sileroを独立適用.md) Run whisper.cpp's Silero VAD separately because state.full() bypasses it
+- [ADR-0009](ADR-0009_話者分離スパイク結果.md) Diarization spike supports sherpa-onnx with consolidation in Phase 2b (segmentation replaced in ADR-0028)
+- [ADR-0010](ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md) Expose local meeting history through a separate read-only stdio MCP server
+- [ADR-0011](ADR-0011_配布は未署名dmgでCloudflareとReleases.md) Distribute an unsigned DMG through a Cloudflare site and public GitHub Releases (signing changed in ADR-0022 and licensing in ADR-0027)
+- [ADR-0012](ADR-0012_設定永続化とBYOKキーチェーンと要約分岐.md) Persist settings, store BYOK secrets in Keychain and route summary requests
+- [ADR-0013](ADR-0013_Notion書き出し.md) Export minutes to a Notion child page using a core exporter and internal token (OAuth added in ADR-0019)
+- [ADR-0014](ADR-0014_Slack送信.md) Send summaries to Slack through an incoming webhook and a core exporter (OAuth added in ADR-0019)
+- [ADR-0015](ADR-0015_PDF書き出し.md) Export PDF with top-level window.print, a Tauri permission and print styles
+- [ADR-0016](ADR-0016_カレンダー取り込み.md) Import calendar events from a private read-only iCal URL (Google OAuth added in ADR-0019)
+- [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) Capture system audio in meeting mode with ScreenCaptureKit
+- [ADR-0018](ADR-0018_話者ライブラリの声紋照合.md) Match speakers across meetings with local voice embeddings — TitaNet matching still needs threshold calibration
+- [ADR-0019](ADR-0019_連携のOAuthワンクリック化.md) Connect Slack, Google and Notion via OAuth with loopback and a free Worker
+- [ADR-0020](ADR-0020_自動リリースパイプライン.md) Automate releases with GitHub Actions and a dynamic Worker manifest
+- [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md) Catch native exceptions at the FFI boundary and serialize heavy ML jobs
+- [ADR-0022](ADR-0022_AppleDeveloperID署名とnotarization.md) Sign releases with Apple Developer ID and notarize them
+- [ADR-0023](ADR-0023_録音PCMのspool化.md) Spool PCM to disk while recording — about 13 MB per track
+- [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) Separate capture from heavy processing with a persistent job queue — schema v5 requires rebuilding MCP (amended by ADR-0060 and ADR-0062)
+- [ADR-0025](ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md) Expose remote MCP through an OAuth 2.1 gateway and Cloudflare Tunnel
+- [ADR-0026](ADR-0026_会議開始の自動録音プロンプト.md) Prompt users to record when a calendar meeting starts — users confirm before recording
+- [ADR-0027](ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) Open the source under AGPL-3.0-or-later with a contributor agreement — v0.5.1 and earlier keep the previous EULA
+- [ADR-0028](ADR-0028_話者分離segmentationをpyannoteに差し替え.md) Replace Reverb v1 with pyannote-segmentation-3.0 for diarization — fewer wrong speakers at the cost of more unassigned frames
+- [ADR-0029](ADR-0029_プロンプトはモデル自身のchatテンプレートで組む.md) Build prompts from each model's own chat template
+- [ADR-0030](ADR-0030_要約モデルを端末のメモリで段分けする.md) Choose a local summary model by installed memory — use 9B from 16 GB and keep cached models (small tier updated in ADR-0044)
 - [ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md) Separate VAD speech spans with silence before whisper; return an empty transcript when the VAD finds no speech — Issue #65, missing-text half. The Silero thresholds were not the cause: on a 257 s two-track meeting the VAD kept the quiet backchannels, but gluing the spans back to back made whisper merge utterances and drop short replies. Padded spans are now separated by 1 s of silence (segments 26→39 mic, 28→71 system, same content, ~20% more STT wall time), the time map snaps gap times to the neighbouring span, and a VAD result with no speech returns an empty transcript instead of feeding raw silence to whisper (60 s of silence used to come back as two hallucinated segments). Thresholds unchanged; chunked whisper calls and `no_context` rejected
 - [ADR-0032](ADR-0032_Disable_rolling_Whisper_text_history.md) Disable rolling Whisper text history — prevent decoded text from reinforcing repetition across audio windows (amended by ADR-0059).
 - [ADR-0033](ADR-0033_Evaluate_beam_search_before_changing_the_default.md) Evaluate beam search before changing the default — Keep greedy as the file and live default after the public FLEURS sample shows no aggregate accuracy gain from beam 5. Add an explicit offline decoder option and a reproducible CER/WER harness.
@@ -80,5 +74,5 @@
 - [ADR-0060](ADR-0060_Keep_hand-corrected_speakers_when_speakers_are_detected_again.md) Keep hand-corrected speakers when speakers are detected again — amends ADR-0024; a person who is not found again stays as a speaker made by hand
 - [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md) Transcribe each part of a meeting in the language chosen at that time — amends ADR-0051; the recording keeps the switches, cuts move back to the last pause, transcribing again follows them
 - [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md) Translate a saved transcript in the background and keep one translation per line — amends ADR-0024 and ADR-0046; the model of live translation, a job that gives way to all others and keeps its finished lines when stopped, translations matched by the exact text
-- [ADR-0063](ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md) Take the chapters of a recording from its minutes — the topics under 話の流れ with their times; no separate model run, nothing new stored
+- [ADR-0063](ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md) Take the chapters of a recording from its minutes — the topics under Flow with their times; no separate model run, nothing new stored
 - [ADR-0064](ADR-0064_Answer_questions_about_a_meeting_from_the_whole_transcript_and_show_the_real_lines.md) Answer questions about a meeting from the whole transcript and show the real lines — no embeddings in the first step; the app looks up every cited time and warns when there is none

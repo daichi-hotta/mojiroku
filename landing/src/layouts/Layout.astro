@@ -1,8 +1,5 @@
 ---
-// セルフホストフォント（Noto Sans JP 本文 / DM Mono 時刻）。Google CDN は使わない。
-// Mac では Hiragino が先に当たり、Noto Sans JP は Hiragino の無い環境の代わり（global.css の --font-sans）。
-// フルウェイト(.css)は 124 個の unicode-range サブセット定義を全部読み込み render-blocking CSS を肥大させるため、
-// 当ページで使う japanese + latin サブセットだけを import する（@font-face を大幅削減）。
+// Self-host Noto Sans JP and DM Mono.
 import "@fontsource/noto-sans-jp/japanese-400.css";
 import "@fontsource/noto-sans-jp/japanese-500.css";
 import "@fontsource/noto-sans-jp/japanese-700.css";
@@ -31,8 +28,7 @@ const {
 
 const canonical = new URL(Astro.url.pathname, Astro.site);
 
-// hreflang は**このページの**言語別 URL を指す必要がある。以前は `/` と `/en/` の
-// 決め打ちで、/privacy でも LP を自分の別言語版として宣言していた（2026-08-29 に修正）。
+// Use localized URLs for this page in hreflang.
 const altPaths = localePaths(Astro.url.pathname);
 const altJa = new URL(altPaths.ja, Astro.site).href;
 const altEn = new URL(altPaths.en, Astro.site).href;
@@ -40,7 +36,7 @@ const ogImageUrl = new URL(ogImage, Astro.site);
 const ogLocale = locale === "en" ? "en_US" : "ja_JP";
 const ogLocaleAlternate = locale === "en" ? "ja_JP" : "en_US";
 
-// 読み「もじろく」と漢字表記「文字録」は alternateName に入れ、どちらで検索しても mojiroku に結びつくようにする。
+// Include the Japanese reading and kanji as alternate names.
 const softwareApp = {
   "@type": "SoftwareApplication",
   name: "mojiroku",
@@ -54,7 +50,7 @@ const softwareApp = {
   image: ogImageUrl.href,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
 };
-// FAQ は本文の faq.items と同じ文言を FAQPage として出す（検索エンジン・AI 検索が Q&A として拾えるように）。
+// Reuse visible FAQ text for FAQPage.
 const faqPage = {
   "@type": "FAQPage",
   inLanguage: locale,
@@ -64,28 +60,19 @@ const faqPage = {
     acceptedAnswer: { "@type": "Answer", text: item.a },
   })),
 };
-// FAQPage は LP（FAQ を表示するページ）にだけ載せる。/privacy などには FAQ が無いため。
+// Include FAQPage only where the FAQ appears.
 const isLanding = altPaths.ja === "/";
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": isLanding ? [softwareApp, faqPage] : [softwareApp],
 };
 
-// Cloudflare Web Analytics（Cookieless・無料・$0 とプライバシー思想に一致）。
-// CF ダッシュボード → Web Analytics →「Add a site」で mojiroku.com を追加すると
-// beacon トークン（HTML に載る公開ID。秘匿不要）が発行される。それをここに貼ると計測が有効化。
-// 空文字のままなら beacon を一切読み込まない（リクエストゼロ）。
+// Cookieless Cloudflare Web Analytics.
 const cfAnalyticsToken = "d67065832e4544aca7b320b7d5158710";
 
-// 初回訪問の言語振り分け（ja ページ = `/` のみに注入）。優先順: 明示的な言語選択
-// （localStorage、スイッチャーで保存）→ ブラウザ言語（ja 系以外は /en/ へ）。
-// head 先頭の同期スクリプトなので描画前に replace され、ちらつきは出ない。
-// ボットは除外 = `/` は日本語として索引され続け、言語版の案内は hreflang に任せる
-// （JS リダイレクトを Googlebot が踏むと ja ページが索引から落ちるリスクがあるため）。
-// ⚠️ Astro は <script> 内の {式} を処理しない（波括弧ごと素通しになる）ため set:html で注入する。
-// リダイレクト先は**このページの英語版**。以前は "/en/" 決め打ちで、
-// /privacy を英語ブラウザで開くと英語 LP へ飛ばされ、日本語ポリシーに到達できなかった
-// （2026-08-29 のレビュー指摘。Google の審査担当者がまさにこの条件で開く）。
+// On Japanese pages, prefer saved language over browser locale and redirect before paint. Skip bots
+// so both locales stay indexed. Use set:html because Astro leaves expressions inside scripts
+// untouched. Preserve the current page, including /privacy, across languages.
 const langRedirectJs = `(function () {
   var EN_URL = ${JSON.stringify(altPaths.en)};
   try {
@@ -96,7 +83,7 @@ const langRedirectJs = `(function () {
     var isJa = first.toLowerCase().indexOf("ja") === 0;
     if (pref === "en" || !isJa) location.replace(EN_URL + location.hash);
   } catch (e) {
-    /* localStorage 不可などは日本語のまま表示 */
+    /* Keep Japanese if storage fails. */
   }
 })();`;
 ---
@@ -111,7 +98,7 @@ const langRedirectJs = `(function () {
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="canonical" href={canonical} />
 
-    {/* hreflang: このページの ja / en を指す（x-default は ja）。sitemap.xml.ts と同じ対応 */}
+    {/* Localized alternates and default for this page. */}
     <link rel="alternate" hreflang="ja" href={altJa} />
     <link rel="alternate" hreflang="en" href={altEn} />
     <link rel="alternate" hreflang="x-default" href={altJa} />
@@ -144,7 +131,7 @@ const langRedirectJs = `(function () {
       set:html={JSON.stringify(jsonLd)}
     />
 
-    {/* Cloudflare Web Analytics（Cookieless）。cfAnalyticsToken を入れた時だけ beacon を読み込む */}
+    {/* Cookieless Cloudflare Web Analytics. */}
     {
       cfAnalyticsToken && (
         <script

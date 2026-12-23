@@ -1,5 +1,5 @@
-// Settings › AI モデル › 保存容量 (Issue #225): models on this Mac, grouped into the rows the user
-// sees. Rust decides what is in use (`mojiroku_core::models::storage`); this file only groups.
+// Group models into rows for Settings › AI models › Storage (#225).
+// Rust determines which models are in use (`mojiroku_core::models::storage`).
 import { invoke } from "@tauri-apps/api/core";
 
 export type StoredModelKind = "transcription" | "voice_detection" | "diarization" | "summary" | "translation";

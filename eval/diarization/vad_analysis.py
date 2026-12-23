@@ -18,14 +18,14 @@ g = gt_frames()
 gt_mask = (g != "")
 print(f"VAD speech frames: {speech.sum()*FRAME:.0f}s / 600s")
 print(f"GT frames: {gt_mask.sum()*FRAME:.0f}s ; GT∩speech: {(gt_mask&speech).sum()*FRAME:.0f}s ; "
-      f"GT内の非発話: {(gt_mask&~speech).sum()*FRAME:.0f}s")
+      f"Silence within GT: {(gt_mask&~speech).sum()*FRAME:.0f}s")
 for spk in "ABC":
     m = g == spk
-    print(f"  {spk}: GT {m.sum()*FRAME:.0f}s / うち VAD発話 {(m&speech).sum()*FRAME:.0f}s "
+    print(f"  {spk}: GT {m.sum()*FRAME:.0f}s / including VAD speech {(m&speech).sum()*FRAME:.0f}s "
           f"({(m&speech).sum()/m.sum()*100:.0f}%)")
 
-print("\n=== seg モデルの recall/precision（Silero VAD 参照, 600s 全体）===")
-print(f"{'条件':<20}{'recall':>8}{'prec':>8}{'塗り秒':>8}")
+print("\n=== Segmentation recall and precision (Silero VAD reference, full 600 s)===")
+print(f"{'Setup':<20}{'recall':>8}{'prec':>8}{'Covered':>8}")
 rows_out = []
 for jf in sorted(glob.glob("/tmp/purity-ab/results/*.json")):
     d = json.load(open(jf))
@@ -36,8 +36,8 @@ for jf in sorted(glob.glob("/tmp/purity-ab/results/*.json")):
     prec = (pred & speech).sum() / max(pred.sum(), 1)
     print(f"{d['model']+' th=0.80':<20}{rec*100:>7.1f}%{prec*100:>7.1f}%{pred.sum()*FRAME:>8.0f}")
 
-print("\n=== purity（GT∩VAD発話 フレームのみを母数にした第3の規約）===")
-hdr = f"{'条件':<24}{'mode':<14}{'clus':>5}{'A':>7}{'B':>7}{'C':>7}{'分離':>6}{'oracle':>8}{'covA':>7}{'covB':>7}{'covC':>7}"
+print("\n=== Purity over GT ∩ VAD speech frames (third convention)===")
+hdr = f"{'Setup':<24}{'mode':<14}{'clus':>5}{'A':>7}{'B':>7}{'C':>7}{'Split':>6}{'oracle':>8}{'covA':>7}{'covB':>7}{'covC':>7}"
 print(hdr); print("-"*len(hdr))
 res = []
 for jf in sorted(glob.glob("/tmp/purity-ab/results/*.json")):
@@ -65,11 +65,11 @@ for jf in sorted(glob.glob("/tmp/purity-ab/results/*.json")):
               f"{pur['A']['cov']*100:>6.0f}%{pur['B']['cov']*100:>6.0f}%{pur['C']['cov']*100:>6.0f}%")
         res.append((d['model'], d['threshold'], mode, pur))
 
-print("\n=== leak 詳細（GT∩VAD発話 母数, consolidated のみ）===")
+print("\n=== Leakage (GT ∩ VAD speech, consolidated only)===")
 for model, th, mode, pur in res:
     if mode != "consolidated": continue
     print(f"[{model} th={th:.2f}]")
     for spk in "ABC":
         P = pur[spk]
-        s = "  ".join(f"{'未割当' if c==-1 else 'spk%02d'%c}={v*100:.0f}%" for c, v in list(P["dist"].items())[:5])
+        s = "  ".join(f"{'Unassigned' if c==-1 else 'spk%02d'%c}={v*100:.0f}%" for c, v in list(P["dist"].items())[:5])
         print(f"  {spk} ({P['tot']*FRAME:.0f}s) dom={P['dom']} purity={P['p']*100:.0f}% | {s}")

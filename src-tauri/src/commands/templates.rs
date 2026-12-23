@@ -1,5 +1,5 @@
-//! 設定の要約テンプレート（Issue #313、#189 の設定画面の裏側）。保存・検証はすべて
-//! `mojiroku_core::summarize::custom` にあり、ここはアプリのデータフォルダを渡すだけ。
+//! Summary template settings (Issues #313 and #189). Pass the app data directory to
+//! mojiroku_core::summarize::custom for validation and storage.
 
 use mojiroku_core::lang::Lang;
 use mojiroku_core::schemas::SummaryTemplate;
@@ -11,12 +11,12 @@ use super::{core_err, load_settings, resolve_app_data_dir};
 
 #[derive(Serialize)]
 pub(crate) struct SummaryTemplates {
-    /// 組み込みの 3 つ。instruction はアプリ言語、順序は `builtin_templates` のまま。
+    /// Return the three built-ins in their original order with localized instructions.
     builtin: Vec<SummaryTemplate>,
     custom: Vec<CustomTemplate>,
 }
 
-/// 読めないテンプレートファイルは空の一覧にせず `error.template.unreadable` で失敗する。
+/// Unreadable files must return error.template.unreadable instead of an empty list.
 #[tauri::command(async)]
 pub(crate) fn list_summary_templates(app: AppHandle) -> Result<SummaryTemplates, String> {
     let lang = Lang::from_code(load_settings(&app)?.effective_language());

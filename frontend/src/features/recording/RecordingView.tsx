@@ -1,7 +1,4 @@
-// マイク録音中（対面・ひとりで）。録音はホームで開始済みで、状態は App（useApp().mic）が持つ。
-// ほかの画面へ移っても録音は続き、サイドバーの「録音中」からここへ戻る。停止できるのはこの画面だけ。
-// 停止 → stop_mic_recording（音声確定＋ジョブ投入で即返す） → 詳細へ（進捗は DetailView が job://update で表示）。
-// 「音声だけ保存」は録音中にも切り替えられる（停止時に渡すだけなので、裏側の録音には影響しない）。
+// Mic capture for in-person or solo recordings starts on home.
 import { useEffect, useState } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
@@ -12,18 +9,16 @@ import { ConfirmDialog, Toggle } from "@/components/ui";
 import { LevelWave } from "@/components/composite";
 import { MicIcon, StopIcon } from "@/components/icons";
 
-// 表示中の録音画面の数。停止の確定は押した画面のインスタンスが待つが、離れて戻ると別のインスタンスが
-// 表示されている。確定したときに移動するかは、押した画面ではなく、いずれかの録音画面が見えているかで決める（#244）。
+// Count visible capture screens to handle pending stops.
 let visibleViews = 0;
 
 export function RecordingView() {
   const { navigate, toast, refreshRecents, mic, setMic } = useApp();
   const { t } = useI18n();
-  // 停止の確定待ちは App の mic.stoppedAt が持つ（画面を離れて戻っても、もう一度押せないように）。
-  // 手元の stopping は、確定して mic が空になったあと、ホームへ戻す処理が先に走らないためだけに使う。
+  // App tracks pending mic stops.
   const [settling, setSettling] = useState(false);
   const stopping = settling || mic?.stoppedAt != null;
-  // 確定したときに、録音画面にいるかどうか（離れていたら、移動せずトーストで知らせる）。
+  // Check screen visibility when stop completes.
   const onScreen = () => visibleViews > 0;
   useEffect(() => {
     visibleViews += 1;
@@ -32,17 +27,17 @@ export function RecordingView() {
     };
   }, []);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  // 実際のマイク入力（#113）。無音が続いたら、停止してから気づく前に知らせる。
+  // Warn about sustained mic silence (#113).
   const levels = useRecordingLevels(!!mic && !stopping);
   const silent = (levels.mic?.silentSec ?? 0) >= SILENCE_WARN_SEC;
-  // 経過時間は開始時刻からの差分で出す。setInterval は再描画のトリガにだけ使う（Issue #6）。
+  // Compute elapsed time from start to avoid interval drift.
   const [, forceTick] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => forceTick((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, []);
 
-  // 録音していないのにこの画面に来たとき（停止直後など）はホームへ。
+  // Handle navigation after stopping.
   useEffect(() => {
     if (!mic && !stopping) navigate({ view: "home" });
   }, [mic, stopping, navigate]);

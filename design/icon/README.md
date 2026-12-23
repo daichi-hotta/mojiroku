@@ -1,27 +1,27 @@
-# ロゴとアイコン
+# Logo and icons
 
-2026-12-21 に決めた mojiroku のマーク（Issue #247 の案K3）。手で書いた m の書き終わりに粘土色のペン先があり、会議の声をいま書き留めている途中を表す。色は glound のブランド色（苔緑 `#325A4C`、生成り `#F7F3ED`、粘土 `#CF7D4C`）で、テーマで変わらない。
+The mark shows a handwritten m ending in a clay-colored pen nib, as if someone were taking notes during a meeting. We chose design K3 from issue #247 on 2026-12-21. Both themes use the glound palette of moss green `#325A4C`, ivory `#F7F3ED` and clay `#CF7D4C`.
 
-| ファイル | 使う場所 |
+| File | Use |
 | --- | --- |
-| `mojiroku-icon-rounded.svg` | 33px 以上のマーク（OG 画像、資料） |
-| `mojiroku-icon-small.svg` | 32px 以下のマーク（favicon、サイトのヘッダーとフッター、アプリのサイドバー）。線を太く、ペン先を大きくして、ペン先の切れ込みを省いてある |
-| `mojiroku-icon.svg` | macOS のアプリアイコンの元。1024px の中に 824px のタイル（Apple のアイコングリッド） |
-| `mojiroku-icon-macos-small.svg` | 上と同じ枠で、icns の 16px と 32px 用 |
-| `mojiroku-tray-template.svg` | macOS のメニューバー用テンプレート画像（黒と透明だけ。macOS が明るさに合わせて塗る） |
-| `mojiroku-wordmark.svg` | ロゴの文字。Space Grotesk 700 を輪郭にしたもので、j の点だけ粘土色 |
-| `mojiroku-lockup.svg`、`mojiroku-lockup-dark.svg` | マークと文字の組み合わせ（ライト用とダーク用） |
+| `mojiroku-icon-rounded.svg` | 33 px and up, including social previews and documents |
+| `mojiroku-icon-small.svg` | Up to 32 px, including the favicon, website header and footer, and app sidebar. The stroke is thicker and the larger nib has no slit. |
+| `mojiroku-icon.svg` | macOS app icon. An 824 px tile on a 1024 px canvas follows Apple's icon grid. |
+| `mojiroku-icon-macos-small.svg` | Same canvas for the 16 and 32 px ICNS sizes |
+| `mojiroku-tray-template.svg` | Black and transparent menu bar template. macOS supplies the color. |
+| `mojiroku-wordmark.svg` | Space Grotesk 700 outlines with a clay dot over the j |
+| `mojiroku-lockup.svg`, `mojiroku-lockup-dark.svg` | Mark and wordmark for light and dark backgrounds |
 
-## 組み方
+## Layout
 
-- マークの右に文字を置く。間はマークの幅の 1/4、文字の x ハイトはマークの半分弱。
-- 文字の色はライトで `#1F1D1B`、ダークで `#EDE9E3`。j の点はどちらも粘土色。
-- しないこと：色を入れ替える、ペン先や j の点を別の色にする、傾ける、縦横比を変える、影や縁取りをつける。
+- Place the wordmark to the right. Leave a gap of one quarter of the mark's width. The lowercase letters are just under half the height of the mark.
+- Use `#1F1D1B` on light backgrounds and `#EDE9E3` on dark ones. Keep the dot over the j clay in both.
+- Keep the original colors, angle and proportions. Avoid shadows and outlines.
 
-## アイコンの作り直し
+## Rebuild the icons
 
-`src-tauri/icons/` は上の SVG から作った。SVG を PNG にしてから（ブラウザで描いた）、`npx tauri icon <1024px の PNG>` で一式を作り、次の3つは手で差し替えている。
+Render the SVG in a browser as a 1024 px PNG. Run `npx tauri icon <path-to-png>` to generate `src-tauri/icons/`. Then replace these assets by hand.
 
-- `icon.icns`：16px と 32px（と 2x）だけ `mojiroku-icon-macos-small.svg` から作る。
-- `icon.ico` と `32x32.png`：Windows と Linux 用なので枠なしの `mojiroku-icon-small.svg`（32px 以下）と `mojiroku-icon-rounded.svg`（48px 以上）から作る。
-- `tray-template.png`：`mojiroku-tray-template.svg` を高さ 88px で描く。tray-icon は 22pt を上限に 1px を 1pt として描くので、高さ 88px が 22pt に縮み、マークは約14pt になる。
+- For `icon.icns`, use `mojiroku-icon-macos-small.svg` only for 16 and 32 px and their 2x versions.
+- For Windows and Linux (`icon.ico` and `32x32.png`), use the borderless `mojiroku-icon-small.svg` up to 32 px and `mojiroku-icon-rounded.svg` from 48 px.
+- Render `mojiroku-tray-template.svg` at 88 px tall for `tray-template.png`. The tray library maps pixels to points and caps the height at 22 pt. This leaves the mark about 14 pt tall.

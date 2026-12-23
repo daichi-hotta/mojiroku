@@ -1,7 +1,5 @@
 ---
-// プライバシーポリシー全体（Layout 込み）。ja=/privacy と en=/en/privacy が
-// この 1 コンポーネントを共有し、文言は Astro.currentLocale → getPrivacyCopy で解決する
-// （LandingPage.astro と同じ形）。
+// Shared privacy policy layout for both locales.
 import Layout from "../layouts/Layout.astro";
 import Header from "./Header.astro";
 import Footer from "./Footer.astro";
@@ -10,7 +8,7 @@ import { inlineMarkup } from "../lib/inline-markup.js";
 
 const c = getPrivacyCopy(Astro.currentLocale);
 
-// 見出し + 段落 + 箇条書きの繰り返しをまとめて描くための並び
+// Group repeated headings, paragraphs and bullets.
 const sections = [
   c.stored,
   c.voiceprint,
@@ -41,7 +39,7 @@ const sections = [
       {c.lead.map((p) => <p class="text-[15px] leading-relaxed text-ink" set:html={inlineMarkup(p)} />)}
     </div>
 
-    {/* 先に要点 */}
+    {/* Key points */}
     <section class="mt-12 rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <h2 class="text-lg font-bold text-ink">{c.summary.heading}</h2>
       <ul class="mt-4 space-y-2.5">
@@ -56,7 +54,7 @@ const sections = [
       </ul>
     </section>
 
-    {/* 通信先の表。横に長いので小さい画面ではスクロールさせる */}
+    {/* Scroll the destination table on narrow screens. */}
     <section class="mt-14">
       <h2 class="text-xl font-bold text-ink">{c.egress.heading}</h2>
       {c.egress.body.map((p) => (

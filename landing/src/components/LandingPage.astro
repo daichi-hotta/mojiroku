@@ -1,8 +1,5 @@
 ---
-// LP 全体（Layout 込み）。ja=/ と en=/en/ の両ページがこの1コンポーネントを共有し、
-// 文言は Astro.currentLocale → getCopy で解決する。
-// 並びは 2026-12 のホームページ案（Claude Design「案5」）: ヒーロー → アプリ画面 → 例 →
-// できること → データの扱い → 作った人より → よくある質問 → ダウンロード。
+// Shared landing layout for / and /en/.
 import Layout from "../layouts/Layout.astro";
 import Header from "./Header.astro";
 import Hero from "./Hero.astro";

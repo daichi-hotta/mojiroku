@@ -1,4 +1,4 @@
-//! Models on this Mac and deleting the unused ones (Issue #225, Settings › AI モデル › 保存容量).
+//! Manage models on this Mac and remove unused ones (Issue #225, Settings > AI Models > Storage).
 //!
 //! Only files from the shipped catalog are listed or deleted. A file name from the webview is
 //! never joined to a path unless it matches a catalog entry, so `../x` cannot reach other files.

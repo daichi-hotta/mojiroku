@@ -1,5 +1,5 @@
-"""merge.rs 相当の粒度で評価: 発話単位(VADセグメント=STTセグメントの代理)に
-最大重なりのクラスタを割り当ててから purity を測る。"""
+"""Measure purity after assigning each utterance to its most overlapping cluster.
+Use VAD segments as proxies for the STT segments in merge.rs."""
 import json
 from collections import defaultdict
 import numpy as np
@@ -17,12 +17,12 @@ def load(model, th):
     d = json.load(open(jf)); z = np.load(jf[:-5]+".npz")
     return consolidate(d["segments"], z["embs"], z["ok"])[0]
 
-print(f"{'条件':<16}{'A':>8}{'B':>8}{'C':>8}{'加重':>8}{'話者無し発話':>12}")
+print(f"{'Setup':<16}{'A':>8}{'B':>8}{'C':>8}{'Weighted':>8}{'Unlabeled':>12}")
 for model in ("reverb", "pyannote"):
     for th in (0.70, 0.75, 0.80, 0.85, 0.90):
         segs = load(model, th)
         lab = np.full(NF, -1, int)
-        # 発話(VADセグメント)ごとに、重なり最大のクラスタを発話全体へ付与（merge.rs 相当）
+        # Assign the cluster with greatest overlap to the entire VAD segment, as in merge.rs.
         nolabel = 0.0
         for a, b in vad:
             ov = defaultdict(float)
@@ -45,4 +45,4 @@ for model in ("reverb", "pyannote"):
         w = sum(p*t for p, t in zip(ps, tots))/sum(tots)
         sep = len(set(dm.values())) == 3
         print(f"{model+' th='+format(th,'.2f'):<16}{ps[0]*100:>7.0f}%{ps[1]*100:>7.0f}%{ps[2]*100:>7.0f}%"
-              f"{w*100:>7.0f}%{nolabel:>11.1f}s   分離{'○' if sep else '×'}")
+              f"{w*100:>7.0f}%{nolabel:>11.1f}s   Split{'○' if sep else '×'}")

@@ -13,11 +13,11 @@ Source code: https://github.com/daichi-hotta/mojiroku
 THIRD-PARTY NOTICES
 ================================================================================
 
-このリポジトリは、以下の第三者ソフトウェアを同梱または依存として利用しています。
-各ライセンスの条件に従って帰属を表示します。
+This repository bundles or depends on the following third-party software.
+Attributions follow the terms of the respective licenses.
 
 --------------------------------------------------------------------------------
-1. whisper.cpp  (同梱・vendor/whisper-rs-sys/whisper.cpp/)
+1. whisper.cpp  (bundled in vendor/whisper-rs-sys/whisper.cpp/)
 --------------------------------------------------------------------------------
 
 Copyright (c) 2023-2024 The ggml authors
@@ -41,61 +41,61 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-2. whisper-rs-sys 0.15.0  (同梱・改変あり・vendor/whisper-rs-sys/)
+2. whisper-rs-sys 0.15.0  (modified and bundled in vendor/whisper-rs-sys/)
 --------------------------------------------------------------------------------
 
 License: Unlicense (public domain equivalent)
 
-**改変内容 / Modification**: `build.rs` の cmake 設定に
-`.define("CMAKE_OSX_DEPLOYMENT_TARGET", "11.0")` を追加しました。whisper.cpp(ggml)
-の `std::filesystem` が macOS 10.15+ 専用であるのに対し、cmake の既定値 10.13 では
-release ビルドが `ggml-backend-reg.cpp` で "introduced in macOS 10.15" エラーに
-なるためです。上流の公開版との**機能上の差分はこの 1 行**で、経緯を説明する
-コメント 5 行を含めても計 6 行です。
+Modification: In build.rs we added the following CMake setting.
+`.define("CMAKE_OSX_DEPLOYMENT_TARGET", "11.0")`
+whisper.cpp (ggml) uses std::filesystem, available since macOS 10.15.
+CMake's default target of 10.13 caused release builds to fail in
+ggml-backend-reg.cpp with "introduced in macOS 10.15". This is the only
+functional change from upstream, accompanied by five lines of explanation.
 
 Upstream: https://crates.io/crates/whisper-rs-sys
 
 --------------------------------------------------------------------------------
-3. Rust crate 依存（ビルド時に取得。このリポジトリには同梱されません）
+3. Rust dependencies (fetched at build time, excluded from this repository)
 --------------------------------------------------------------------------------
 
-主要な ML / メディアコンポーネント:
+Major ML and media components:
 
-  sherpa-onnx        Apache-2.0    話者分離（pyannote segmentation-3.0 ONNX）
-  whisper-rs         Unlicense     whisper.cpp の Rust バインディング
-  llama-cpp-2        MIT OR Apache-2.0   ローカル要約 sidecar
+  sherpa-onnx        Apache-2.0    Speaker diarization (pyannote segmentation-3.0 ONNX)
+  whisper-rs         Unlicense     Rust bindings for whisper.cpp
+  llama-cpp-2        MIT OR Apache-2.0   Local summary sidecar
   llama-cpp-sys-2    MIT OR Apache-2.0
-  rubato             MIT           リサンプリング
-  rusqlite           MIT           履歴 DB
-  rmcp               Apache-2.0    MCP サーバー
+  rubato             MIT           Resampling
+  rusqlite           MIT           History database
+  rmcp               Apache-2.0    MCP server
 
-Mozilla Public License 2.0 のコンポーネント（いずれも未改変で利用）:
+Unmodified Mozilla Public License 2.0 components:
 
   symphonia, symphonia-core, symphonia-bundle-flac, symphonia-bundle-mp3,
   symphonia-codec-aac, symphonia-codec-alac, symphonia-codec-pcm,
   symphonia-codec-vorbis, symphonia-format-isomp4, symphonia-format-ogg,
   symphonia-format-riff, symphonia-metadata, symphonia-utils-xiph
-      音声デコード。Source: https://github.com/pdeljanov/Symphonia
+      Audio decoding. Source: https://github.com/pdeljanov/Symphonia
 
   cssparser, cssparser-macros, selectors, dtoa-short, option-ext
-      Tauri (WRY) が間接的に依存。Source: https://github.com/servo/rust-cssparser
+      Indirect Tauri (WRY) dependency. Source: https://github.com/servo/rust-cssparser
                                           https://github.com/servo/servo
 
-MPL-2.0 はファイル単位のコピーレフトです。上記はいずれも未改変で利用しているため、
-本プロジェクトのコードには波及しません。改変した場合は当該ファイルのソース公開義務が
-生じます。各ライセンス全文は該当 crate のリポジトリを参照してください。
+MPL-2.0 copyleft applies at file level. We use these files unchanged, so it
+does not extend to our own code. Changes would require disclosure of the
+modified files' source. See each crate's repository for full license terms.
 
-依存全体の一覧は `Cargo.lock` を、機械可読な内訳は `cargo about` 等で生成できます。
+See Cargo.lock for all dependencies or use cargo about for a machine-readable list.
 
 --------------------------------------------------------------------------------
-4. 実行時にダウンロードされるモデル（配布物には含まれません）
+4. Models downloaded at runtime (excluded from the distribution)
 --------------------------------------------------------------------------------
 
-mojiroku は初回利用時にユーザーの端末へモデルを取得します。これらは本ソフトウェアの
-配布物に含まれず、mojiroku が再配布するものでもありません。**それぞれの提供元の
-ライセンスが適用されます。**利用前に各提供元の条件を確認してください。
+mojiroku downloads models to the user's device on first use. We do not bundle
+or redistribute them. Each provider's license applies.
+Check the provider's terms before using each model.
 
-  文字起こし   ggml-large-v3-turbo-q5_0.bin  (約 547MiB)
+  Transcription  ggml-large-v3-turbo-q5_0.bin  (~547 MiB)
                https://huggingface.co/ggerganov/whisper.cpp
 
   Optional transcription model: ggml-large-v3-q5_0.bin (1.08 GB, q5_0)
@@ -104,20 +104,20 @@ mojiroku は初回利用時にユーザーの端末へモデルを取得しま�
                https://github.com/openai/whisper/blob/main/LICENSE
                Converted to ggml and quantized by the model distributor; no retraining here.
 
-  要約         端末の搭載メモリに合わせて 1 本を取得します（ADR-0030）。
+  Summaries    One model selected by installed RAM (ADR-0030).
 
-               16GB 以上   Qwen3.5-9B-Q4_K_M.gguf  (約 5.7GB)
+               >= 16 GB    Qwen3.5-9B-Q4_K_M.gguf  (~5.7 GB)
                            https://huggingface.co/unsloth/Qwen3.5-9B-GGUF
 
-               それ未満    Qwen3.5-4B-Q4_K_M.gguf  (約 2.7GB)
+               < 16 GB     Qwen3.5-4B-Q4_K_M.gguf  (~2.7 GB)
                            https://huggingface.co/unsloth/Qwen3.5-4B-GGUF
 
-               設定から選べるモデル
-                           Qwen2.5-7B-Instruct-Q4_K_M.gguf  (約 4.7GB)
+               Optional in Settings
+                           Qwen2.5-7B-Instruct-Q4_K_M.gguf  (~4.7 GB)
                            https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF
 
-               既に取得済みのモデルがある場合は、それをそのまま使います
-               （黙って別のモデルに置き換えることはしません）。
+               If a model is already installed, mojiroku keeps using it
+               until the user chooses another one.
 
   Optional live translation: Qwen3.5-9B-Q4_K_M.gguf (5.68 GB)
                Copyright 2026 Alibaba Cloud. License: Apache-2.0.
@@ -129,16 +129,16 @@ mojiroku は初回利用時にユーザーの端末へモデルを取得しま�
   VAD          ggml-silero-v5.1.2.bin
                https://huggingface.co/ggml-org/whisper-vad
 
-  話者分離     sherpa-onnx-pyannote-segmentation-3-0  (segmentation, 約 6MB)
-  （2 段構成） nemo_en_titanet_large.onnx             (embedding, 約 101MB)
+  Diarization  sherpa-onnx-pyannote-segmentation-3-0  (segmentation, ~6 MB)
+  (two stages) nemo_en_titanet_large.onnx             (embedding, ~101 MB)
                https://github.com/k2-fsa/sherpa-onnx/releases
 
-    segmentation は `pyannote/segmentation-3.0`（CNRS）の ONNX 変換版です。ONNX への
-    変換は k2-fsa/sherpa-onnx が行っています。
+    k2-fsa/sherpa-onnx converted pyannote/segmentation-3.0 (CNRS)
+    to ONNX for segmentation.
 
       License: MIT License — Copyright (c) 2022 CNRS
 
-    pyannote/segmentation-3.0 のモデルカードは、以下の論文の引用を求めています。
+    The pyannote/segmentation-3.0 model card requests the following citation.
 
       Alexis Plaquet and Hervé Bredin,
       "Powerset multi-class cross entropy loss for neural speaker diarization",
@@ -148,34 +148,34 @@ mojiroku は初回利用時にユーザーの端末へモデルを取得しま�
       "pyannote.audio 2.1 speaker diarization pipeline: principle, benchmark,
       and recipe", Proc. INTERSPEECH 2023.
 
-    embedding は NVIDIA NeMo の TitaNet-Large の ONNX 変換版です。
+    The embedding model is an ONNX conversion of NVIDIA NeMo TitaNet-Large.
 
       License: CC-BY-4.0
 
-    NGC のモデルページは「NeMo Toolkit のライセンス（Apache-2.0）に従う」と記載し、
-    Hugging Face のモデルカードは CC-BY-4.0 と記載しています。いずれも商用利用可
-    ですが、本プロジェクトは**厳しい方の CC-BY-4.0** に合わせて帰属を表示します。
+    NGC specifies the NeMo Toolkit license (Apache-2.0). The Hugging Face
+    model card specifies CC-BY-4.0. Both allow commercial use. We follow
+    the stricter attribution requirements of CC-BY-4.0.
 
-    **改変内容 / Modification**（CC-BY-4.0 は改変の明示を要求します）:
-    元の NeMo チェックポイントから k2-fsa が ONNX 形式へ変換したものです。
-    **重みの再学習は行われていません。**
+    Modification disclosure required by CC-BY-4.0:
+    k2-fsa converted the original NeMo checkpoint to ONNX.
+    The weights were not retrained.
 
-取得元のリビジョンは SHA-256 とともに `crates/mojiroku-core/src/models/mod.rs` で固定
-しています。保存先は
-`~/Library/Application Support/com.daichi0812.mojiroku/models/` です。
+We pin source revisions and SHA-256 hashes in crates/mojiroku-core/src/models/mod.rs.
+Downloaded models are stored in
+~/Library/Application Support/com.daichi0812.mojiroku/models/
 
 --------------------------------------------------------------------------------
-5. npm 依存（ビルド済みフロントエンドとして `.app` に同梱されます）
+5. npm dependencies (bundled in the compiled frontend inside the .app)
 --------------------------------------------------------------------------------
 
-`frontend/` のビルド成果物は `.app` に含まれるため、そこに取り込まれる第三者パッケージの
-帰属を示します（バージョンは 2026-08-21 時点の `frontend/node_modules` 実測）。
-ビルド時にしか使わない devDependencies（Vite / TypeScript / Vitest 等）は配布物に
-含まれないため、ここには挙げていません。
+The .app includes the frontend build output. These attributions cover the
+packages it incorporates, with versions from frontend/node_modules on 2026-08-21.
+Build-only devDependencies such as Vite, TypeScript and Vitest are omitted
+because they are absent from the distribution.
 
   react              19.2.7   MIT                  Copyright (c) Meta Platforms, Inc. and affiliates
-  react-dom          19.2.7   MIT                  同上
-  scheduler          0.27.0   MIT                  同上（react-dom の依存）
+  react-dom          19.2.7   MIT                  Same copyright as React
+  scheduler          0.27.0   MIT                  Same copyright as React (react-dom dependency)
       Source: https://github.com/facebook/react
 
   @tauri-apps/api             2.11.1   Apache-2.0 OR MIT
@@ -188,42 +188,42 @@ mojiroku は初回利用時にユーザーの端末へモデルを取得しま�
       Source: https://github.com/tauri-apps/tauri / https://github.com/tauri-apps/plugins-workspace
 
   tailwindcss        4.3.1    MIT      Copyright (c) Tailwind Labs, Inc.
-      ユーティリティ CSS。生成された CSS が `.app` に入ります。
+      The .app includes the generated utility CSS.
       Source: https://github.com/tailwindlabs/tailwindcss
 
-フォント（SIL Open Font License 1.1）:
+Fonts (SIL Open Font License 1.1):
 
   @fontsource/dm-mono  5.2.7  OFL-1.1
-      DM Mono のフォントファイル（woff2 / woff）を同梱します
-      （`frontend/src/main.tsx` で `400.css` / `500.css` を import）。
+      We bundle DM Mono font files (woff2 / woff) via imports of
+      400.css and 500.css in frontend/src/main.tsx.
 
       Copyright 2020 The DM Mono Project Authors
       (https://www.github.com/googlefonts/dm-mono)
 
       This Font Software is licensed under the SIL Open Font License, Version 1.1.
-      ライセンス全文は `frontend/node_modules/@fontsource/dm-mono/LICENSE` および
-      http://scripts.sil.org/OFL を参照してください。
+      For the full license see frontend/node_modules/@fontsource/dm-mono/LICENSE
+      and http://scripts.sil.org/OFL
 
-依存全体の一覧は `frontend/package-lock.json` を参照してください。
+See frontend/package-lock.json for the complete dependency list.
 
 --------------------------------------------------------------------------------
-6. Space Grotesk  (ロゴの文字の元になったフォント)
+6. Space Grotesk (source font for the wordmark)
 --------------------------------------------------------------------------------
 
-ロゴの文字「mojiroku」は Space Grotesk 2.000 の Bold（700）を輪郭（パス）に
-変換し、j の点の色を変えたものです。フォントファイルそのものは同梱していません。
-この輪郭は次のファイルに入っています。
+The mojiroku wordmark uses outlines of Space Grotesk 2.000 Bold (700)
+with a recolored dot over the j. We do not bundle the font itself.
+The outlines appear in the following files.
 
   design/icon/mojiroku-wordmark.svg
   design/icon/mojiroku-lockup.svg
   design/icon/mojiroku-lockup-dark.svg
   landing/src/components/Wordmark.astro
-  landing/scripts/gen-og.mjs と、そこから作る landing/public/og.png・og.en.png
+  landing/scripts/gen-og.mjs and its outputs landing/public/og.png and og.en.png
 
   Copyright 2020 The Space Grotesk Project Authors
   (https://github.com/floriankarsten/space-grotesk)
 
   This Font Software is licensed under the SIL Open Font License, Version 1.1.
-  ライセンス全文は https://openfontlicense.org/open-font-license-official-text/
-  を参照してください。
+  For the full license see
+  https://openfontlicense.org/open-font-license-official-text/
 

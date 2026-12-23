@@ -1,10 +1,10 @@
-// The minutes since Issue #222: 決まったこと / やること / 話の流れ. Rust saves the to-dos also as
-// `action_items`, which the detail view shows as checkbox rows in place of the やること list.
+// Minutes since #222 contain decisions, tasks and flow. Rust also saves tasks as action_items to
+// render as checkboxes.
 // Minutes saved before that have other headings and no action items and render as before.
 
 const TODO_HEADINGS = new Set(["やること", "to-dos", "to-do", "todos", "todo", "to do"]);
 
-/** The heading text of a Markdown line (`# やること`, `## To-dos:`, `**やること**`), lower-cased. */
+/** Lowercase heading text after stripping Markdown. */
 function headingOf(line: string): string | null {
   const t = line.trim();
   let text: string;
@@ -15,7 +15,7 @@ function headingOf(line: string): string | null {
 }
 
 export interface TodoSplit {
-  /** Everything up to and including the やること heading line. */
+  /** Include the task heading. */
   before: string;
   /** Everything from the next heading on (empty when the to-dos are last). */
   after: string;
@@ -34,7 +34,7 @@ function isListItem(line: string): boolean {
   return t.startsWith("- ") || t.startsWith("* ") || t.startsWith("・") || /^\d+\. /.test(t);
 }
 
-/** Split the minutes around the list under the やること heading, or null when there is none. */
+/** Split around the task list or return null. */
 export function splitTodoSection(content: string): TodoSplit | null {
   const lines = content.split("\n");
   const isTodoHeading = (l: string) => {
@@ -68,7 +68,7 @@ export interface FlowTopic {
 }
 
 export interface FlowSplit {
-  /** Everything up to and including the 話の流れ heading line. */
+  /** Include the flow heading. */
   before: string;
   topics: FlowTopic[];
   /** Everything from the next heading on (empty when the flow is last). */
@@ -90,8 +90,7 @@ function topicOf(line: string): Omit<FlowTopic, "more"> | null {
 }
 
 /**
- * Split the minutes around the topic list under the 話の流れ (Flow) heading, or null when there is
- * none or its first line is no topic with a time (「なし」). Other lines stay with the topic above.
+ * Split around topics under Flow. Return null unless the first topic has a timestamp. Attach continuations to the preceding topic.
  */
 export function splitFlowSection(content: string): FlowSplit | null {
   const lines = content.replace(/\r\n?/g, "\n").split("\n");

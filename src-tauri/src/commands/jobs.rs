@@ -1,17 +1,13 @@
-//! バックグラウンドジョブ投入コマンド（ADR-0024）。
+//! Background job commands (ADR-0024).
 //!
-//! 既存録音を対象に「文字起こし」「後付け話者分離」を永続キューへ積み、即座に返す。
-//! 実処理はワーカー（`crate::jobs`）が `HEAVY_ML_JOB` を 1 本ずつ取って回す。
-//! **設定（言語・話者分離指定）は enqueue 時にスナップショット**して `JobParams` に固めるので、
-//! キュー待機中に設定を変えても各ジョブは投入時点の指定で走る（ワーカーは live 設定を読まない）。
+//! Queue transcription and diarization for existing recordings.
 
 use super::*;
 use crate::jobs::JobQueue;
 use mojiroku_core::store::JobParams;
 use tauri::State;
 
-/// 現在のコンテンツ言語・STT 言語ヒントを `JobParams` へスナップショットする。
-/// `super::insert_and_enqueue_transcribe`（録音停止・ファイル取り込みのフリップ）からも使う。
+/// Snapshot the current content language and STT hint in JobParams.
 pub(crate) fn snapshot_params(app: &AppHandle, diarize: bool) -> Result<JobParams, String> {
     let cfg = load_settings(app)?;
     Ok(params_from_settings(&cfg, diarize))
@@ -166,8 +162,7 @@ mod tests {
     }
 }
 
-/// 既存録音を（再）文字起こしするジョブを投入する。`diarize=true` なら STT に話者分離も含める。
-/// 録音のみ保存（音声だけ先に確定）した行を後から文字起こしする経路でもある（ADR-0024）。
+/// Queue transcription or retranscription with optional diarization.
 #[tauri::command]
 pub(crate) fn transcribe_recording(
     app: AppHandle,
@@ -188,10 +183,7 @@ pub(crate) fn transcribe_recording(
     })
 }
 
-/// 既存録音に**後から話者分離**を掛けるジョブを投入する（ベスト努力で表示名を引き継ぐ・ADR-0024）。
-/// 文字起こし済みが前提（本文が無ければワーカーがエラーにする）。話者が既に付いていても
-/// やり直せる（Issue #102）。会議（Live）は system（相手）トラックだけを分離し直し、自分（`self`）の
-/// セグメントには触れない。
+/// Queue diarization on an existing transcript.
 #[tauri::command]
 pub(crate) fn diarize_recording(
     app: AppHandle,
@@ -199,7 +191,7 @@ pub(crate) fn diarize_recording(
     queue: State<'_, JobQueue>,
     recording_id: String,
 ) -> Result<StartJobResult, String> {
-    // diarize ジョブに話者分離フラグは不要だが、params の形は共通なので false を入れる。
+    // Diarization jobs do not need a flag, but keep parameters consistent.
     let params = snapshot_params(&app, false)?;
     let job_id = uuid::Uuid::new_v4().to_string();
     store
@@ -317,9 +309,7 @@ pub(crate) fn get_segment_translations(
     })
 }
 
-/// 進行中・要注意なジョブ一覧（pending/running/failed、更新の新しい順）。
-/// UI のキュー表示・履歴行の処理中/失敗バッジ用。完了（done/canceled）は含めない。
-/// タイトル生成（Issue #4）と翻訳（ADR-0062）は裏方なので出さない。
+/// List pending, running and failed jobs.
 #[tauri::command]
 pub(crate) fn list_jobs(
     store: State<'_, SqliteStore>,
@@ -333,8 +323,7 @@ pub(crate) fn list_jobs(
         .collect())
 }
 
-/// ジョブをキャンセルする。pending はその場で canceled、running は中断を求め、ワーカーが
-/// 止まった時点で canceled として `job://update` を出す（Issue #114）。受け付けたら true。
+/// Cancel pending jobs immediately and signal running jobs.
 #[tauri::command]
 pub(crate) fn cancel_job(
     store: State<'_, SqliteStore>,

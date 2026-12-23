@@ -1,50 +1,46 @@
 #!/usr/bin/env bash
-# Phase 7 会議モード スパイクを ad-hoc 署名の .app バンドルにパッケージする。
-#   - 毎回 build_tag を更新 → バイナリ(cdhash)が変わる（再ビルド→TCC失効サイクルの計測用）
-#   - clean deep ad-hoc 署名（electron-builder 型の壊れた seal によるサイレント無効化を回避）
-#   - 出力: dist/MojirokuSpike.app
-# 使い方: bash package.sh
+# Package the Phase 7 experiment with an ad hoc signature.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 APP="dist/MojirokuSpike.app"
 BIN_NAME="MojirokuSpike"
 
-# 1) cdhash を毎回変えるためビルドタグを更新（include_str! 依存なので cargo が再コンパイル）。
+# 1. Change the build tag to vary the code directory hash.
 TAG="build-$(date +%Y%m%d-%H%M%S)"
 echo "$TAG" > src/build_tag.txt
 echo "[package] build_tag = $TAG"
 
-# 2) release ビルド
+# 2. Build in release mode.
 cargo build --release
 echo "[package] cargo build OK"
 
-# 3) .app 構造を組み立て
+# 3. Assemble the app bundle.
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp Info.plist "$APP/Contents/Info.plist"
 cp target/release/meeting-audio-spike "$APP/Contents/MacOS/$BIN_NAME"
 chmod +x "$APP/Contents/MacOS/$BIN_NAME"
 
-# 4) clean deep ad-hoc 署名（"-" = ad-hoc）。--force で既存 seal を作り直す。
+# 4. Apply a fresh deep ad hoc signature.
 codesign --remove-signature "$APP" 2>/dev/null || true
 codesign --force --deep --sign - "$APP"
-echo "[package] ad-hoc 署名 OK:"
+echo "[package] Ad hoc signature verified:"
 codesign -dvv "$APP" 2>&1 | grep -E "Identifier|Signature|CDHash|flags" || true
 
 echo ""
 echo "==================================================================="
-echo " 完成: $(pwd)/$APP"
+echo " Built: $(pwd)/$APP"
 echo "-------------------------------------------------------------------"
-echo " 権威ある TCC 計測は bundle ID で起動するため 'open' を使う:"
+echo " Launch via 'open' for TCC attribution to the bundle ID:"
 echo ""
 echo "   open '$(pwd)/$APP' --args 25"
 echo ""
-echo " → 25秒キャプチャ。何か音(音楽/通話)を鳴らしておく。"
-echo "   結果ログ: ~/Desktop/mojiroku-spike-log.txt"
-echo "   録音WAV : ~/Desktop/mojiroku-spike-capture.wav  (afplay で再生)"
+echo " Play music or join a call during the 25-second capture."
+echo "   Log: ~/Desktop/mojiroku-spike-log.txt"
+echo "   WAV : ~/Desktop/mojiroku-spike-capture.wav  (play with afplay)"
 echo ""
-echo " ※ ターミナル直起動(下記)は責任プロセスが Terminal 側になり得るので"
-echo "    TCC の帰属計測には使わない（コード動作の簡易確認用）:"
+echo " Direct launch may attribute permissions to Terminal."
+echo "    Use the following only for a smoke test:"
 echo "   ./$APP/Contents/MacOS/$BIN_NAME 15"
 echo "==================================================================="

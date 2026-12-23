@@ -1,8 +1,6 @@
-// 初回のモデル準備（#112）。文字起こしモデル（turbo）と無音検出（Silero VAD）が手元に無いとき、
-// その場で取得できるようにする。モデル名とサイズは設定 › AIモデル にだけ出す。
+// Initial transcription model setup (#112).
 //
-// 以前は最初の文字起こしが黙ってダウンロードを始め、会議モードはモデルが無いとライブ文字起こしを
-// 出さないまま「話し始めると表示されます」と言い続けていた（live_stt.rs はモデルが無いと静かに終わる）。
+// Explain downloads before the first transcription.
 import { useState } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
@@ -19,8 +17,7 @@ import { CpuIcon } from "@/components/icons";
 const SETUP_FILES = [LIVE_MODEL_FILE, VAD_MODEL_FILE] as const;
 
 /**
- * ライブ文字起こし（と既定の文字起こし）に要るモデルが揃っているか。
- * 一覧がまだ届いていない間は null（その間は何も出さない。準備済みの人に一瞬カードが見えないように）。
+ * Required live and default transcription models.
  */
 export function useLiveModels() {
   const { downloads } = useModelDownloads();
@@ -34,7 +31,7 @@ export function ModelSetupCard({
   variant,
   className,
 }: {
-  /** home: 初回の案内 / meeting: 会議を始める前 / live: 録音中にモデルが無いと分かったとき */
+  /** Use different prompts on home and in meetings. */
   variant: "home" | "meeting" | "live";
   className?: string;
 }) {
@@ -44,7 +41,7 @@ export function ModelSetupCard({
   const [error, setError] = useState<string | null>(null);
   if (ready !== false) return null;
   const copy = t.setup[variant];
-  // モデル名は出さない（2026-12 の UI 見直し）。足りないものをまとめて 1 つのボタンで取る。
+  // Omit model names.
   const missing = models.filter((m) => m.status !== "ready");
   const downloading = missing.some((m) => m.status === "downloading");
   const total = missing.reduce((n, m) => n + m.size_bytes, 0);
@@ -96,7 +93,7 @@ export function ModelSetupCard({
         </div>
         {variant !== "live" && button}
       </div>
-      {/* 会議中のカードは、取得ボタンを右下に置く（文を読んでから押す）。 */}
+      {/* Place the meeting download button at bottom right. */}
       {variant === "live" && <div className="mt-3 flex justify-end">{button}</div>}
     </div>
   );

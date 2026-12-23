@@ -1,5 +1,4 @@
-// 定例のまとめ（Issue #428、#38 の一部）。同じ名前の録音を新しい順に並べ、各回の決まったことと
-// 終わっていないやることを 1 ページに出す。集計は core の `series_digest`（#421）が行う。
+// Recurring meeting digest (#428, #38).
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
@@ -27,8 +26,7 @@ export function SeriesDigest({ recordingId }: { recordingId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recordingId]);
 
-  // やることは読み込み済みの open_items を出し、済みにして断られたときだけ core から読み直す。
-  // そのときはまとめごと差し替え、決まったこととやることを同じ 1 回の読み込みからにする（#431）。
+  // Use the loaded open_items for tasks.
   const loadTodos = () =>
     seriesDigest(recordingId).then((d) => {
       setDigest(d);
@@ -60,7 +58,7 @@ export function SeriesDigest({ recordingId }: { recordingId: string }) {
   );
 }
 
-/** 読み込んだまとめを出す部分。読み込みを持たないので、そのまま描画して試せる。 */
+/** Render an already loaded digest. */
 export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTodos: () => Promise<Digest["open_items"]> }) {
   const { navigate } = useApp();
   const { t, lang } = useI18n();

@@ -6,8 +6,7 @@ import Wordmark from "./Wordmark.astro";
 
 const { nav } = getCopy(Astro.currentLocale);
 
-// ナビはトップの節へのアンカー。トップ以外のページ（/privacy 等）では `#features` が
-// 何も指さないので、その言語のトップを基準にした絶対パスへ直す（2026-08-29 のレビュー指摘）。
+// Point navigation anchors back to the localized home page.
 const home = Astro.currentLocale === "en" ? "/en/" : "/";
 const toHome = (href: string) => (href.startsWith("#") ? `${home}${href}` : href);
 ---

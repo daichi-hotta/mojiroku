@@ -1,5 +1,5 @@
-// 左サイドバー。ナビ + 最近リスト + フィードバック + 更新のお知らせ。236px、畳むと 64px（アイコンだけ・#115）。
-// 会議の記録中は、ナビの先頭に「記録中の会議」が出る（会議画面へ戻る唯一の導線。2026-12 の UI 見直し）。
+// Sidebar with navigation, recents, feedback and updates. Collapses from 236 to 64 px (#115). The
+// active meeting link is the only way back.
 import { useState } from "react";
 import { useApp, type ViewKind } from "@/lib/app";
 import { getSidebarCollapsed, setSidebarCollapsed } from "@/lib/prefs";
@@ -21,7 +21,7 @@ import {
   VideoIcon,
 } from "./icons";
 
-// ナビの view はモジュールスコープで持ち、表示ラベルは描画時に t.sidebar.nav[view] で引く。
+// Keep view keys static and translate labels at render time.
 type NavView = Extract<ViewKind, "history" | "speakers" | "settings">;
 
 interface NavItem {
@@ -30,8 +30,7 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  // 「ホーム」は上の「新しい録音」と同じ行き先なので置かない（#115）。
-  // 会議の入口はホームの「オンライン会議」だけ（記録中は下の MeetingNavItem が出る）。
+  // New recording already leads home (#115). Start meetings there and return via MeetingNavItem.
   { view: "history", icon: CalendarIcon },
   { view: "speakers", icon: UsersIcon },
   { view: "settings", icon: SettingsIcon },
@@ -42,17 +41,16 @@ export function Sidebar({
   activeJobIds,
 }: {
   recents: RecordingRow[];
-  /** 進行中ジョブ（pending|running）を持つ録音 id。最近リストに処理中ドットを出す（ADR-0024）。 */
+  /** Show activity dots for pending or running jobs (ADR-0024). */
   activeJobIds?: Set<string>;
 }) {
   const { route, navigate, meeting, meetingStarting, mic } = useApp();
   const { t, lang } = useI18n();
   const active = route.view;
-  // 録音中（会議 / マイク）は「記録中の会議」「録音中」をナビ先頭に出し、新しい録音は押せなくする
-  // （二重録音を避ける）。録音の状態は画面の外（App）にあるので、ほかの画面へ移っても止まらない。
+  // Pin active capture and disable new recordings. App retains capture across views.
   const meetingRecording = meeting.status !== "idle";
   const busy = meetingRecording || !!mic;
-  // 最小幅（920px）でも詳細画面に幅を回せるよう畳める。選択は覚える。
+  // Remember collapse preference to free space at 920 px.
   const [collapsed, setCollapsedState] = useState(getSidebarCollapsed);
   const toggleCollapsed = () => {
     setCollapsedState((c) => {
@@ -68,7 +66,7 @@ export function Sidebar({
         collapsed ? "w-16" : "w-[236px]",
       )}
     >
-      {/* ロゴ + 畳む */}
+      {/* Logo and collapse control */}
       <div className={cx("flex items-center gap-2.5 pb-3 pt-4", collapsed ? "flex-col px-2" : "px-4")}>
         <BrandMark size={28} className="rounded-ctl" />
         {!collapsed && (
@@ -85,7 +83,7 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* 新しい録音。畳んだときはロゴ（同じ紫の四角）と見分けがつくよう、枠線つき + 「新規」の字にする。 */}
+      {/* Use an outlined label to distinguish New from the collapsed logo. */}
       {collapsed && <div className="mx-3 mb-2.5 border-t border-line" />}
       <div className="px-3 pb-2">
         <button
@@ -109,7 +107,7 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* ナビ */}
+      {/* Navigation */}
       <nav className="flex flex-col gap-0.5 px-3 py-2">
         {meetingRecording && (
           <RecordingNavItem
@@ -157,7 +155,7 @@ export function Sidebar({
         })}
       </nav>
 
-      {/* 最近（畳んでいる間は出さない） */}
+      {/* Hide recents when collapsed. */}
       {collapsed ? <div className="flex-1" /> : (
       <div className="mt-1 flex min-h-0 flex-1 flex-col px-3">
         <div className="px-2.5 pb-1.5 pt-2 text-[11px] font-medium uppercase tracking-[0.08em] text-dim">
@@ -186,7 +184,7 @@ export function Sidebar({
                       title={t.job.processing}
                     />
                   ) : recordingState({ recording: r, ...row }) === "failed" ? (
-                    // 失敗は再起動後も残す（#109）。以前は完了時のトーストだけだった。
+                    // Persist failures across restarts (#109).
                     <span
                       role="img"
                       aria-label={t.history.state.failed}
@@ -206,7 +204,7 @@ export function Sidebar({
 
       )}
 
-      {/* フィードバック（ベータの収集導線。外部ブラウザで開くだけなので録音中も無効化しない） */}
+      {/* Feedback opens externally and stays available while recording. */}
       <div className="px-3 pb-3 pt-2">
         <button
           onClick={() => void openFeedbackForm().catch(() => {})}
@@ -222,13 +220,13 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* 新しいバージョンのお知らせ（あるときだけ）。以前は画面上部に浮かべていてタイトルを隠していた。 */}
+      {/* Show available updates here so banners never obscure titles. */}
       <UpdateCard collapsed={collapsed} recording={busy} />
     </aside>
   );
 }
 
-/** 録音中だけナビ先頭に出す項目（会議 / マイク）。赤い枠で、押すと録音の画面へ戻る。経過時間つき。 */
+/** Red link back to active capture with elapsed time. */
 function RecordingNavItem({
   collapsed,
   icon,

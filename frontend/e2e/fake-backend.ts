@@ -154,7 +154,7 @@ const modelsReady = (): ModelDownload[] => [
     : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
 ];
 
-// Settings › 保存容量. 9B is the summary model in use; 4B is on disk but unused, so it can be deleted.
+// Settings › Storage. 9B is active and 4B is unused and removable.
 const storedModels = (): StoredModel[] => [
   { file: "ggml-large-v3-turbo-q5_0.bin", kind: "transcription", bytes: 574_041_195, complete: true, in_use: true },
   { file: "ggml-silero-v5.1.2.bin", kind: "voice_detection", bytes: 885_098, complete: true, in_use: true },
@@ -596,7 +596,7 @@ export function createHandlers(): Record<string, Handler> {
       const used = new Set<string>([...d.speakers.map((x) => x.id), ...d.transcript.segments.flatMap((x) => (x.speaker_id ? [x.speaker_id] : []))]);
       const labels = new Set(others.map((x) => x.label));
       // Like the core: the language follows the existing labels, then the self label
-      // (「あなた」/"You", which is not counted for the number), then the app language.
+      // ("You", excluded from numbering), then the app language.
       const self = d.speakers.find((x) => x.id === "self")?.label;
       const ja =
         others.some((x) => /^(話者|相手)/.test(x.label)) ||

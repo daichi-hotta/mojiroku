@@ -3,28 +3,27 @@ import { findSummary, templateLabel } from "./templates";
 import type { Summary } from "./types";
 
 describe("templateLabel", () => {
-  // ⚠️ この期待値は Rust 側 export/common.rs の template_label テストと突き合わせて固定する。
-  // ズレると Notion/Slack 追記との整合が壊れる（両言語とも一致必須）。
-  it("既知 id を出力ラベルへ（ja。Rust の export::template_label と一致）", () => {
+  // Match the Rust export tests.
+  it("matches Rust export labels for known IDs in Japanese", () => {
     expect(templateLabel("minutes", "ja")).toBe("議事録");
     expect(templateLabel("summary", "ja")).toBe("要約");
     expect(templateLabel("action_items", "ja")).toBe("アクションアイテム");
   });
 
-  it("既知 id を出力ラベルへ（en。Rust の export::template_label と一致）", () => {
+  it("matches Rust export labels for known IDs in English", () => {
     expect(templateLabel("minutes", "en")).toBe("Minutes");
     expect(templateLabel("summary", "en")).toBe("Summary");
     expect(templateLabel("action_items", "en")).toBe("Action Items");
   });
 
-  it("未知 id は「メモ」/ \"Notes\" へフォールバック", () => {
+  it("falls back to localized Notes for unknown IDs", () => {
     expect(templateLabel("unknown", "ja")).toBe("メモ");
     expect(templateLabel("", "ja")).toBe("メモ");
     expect(templateLabel("unknown", "en")).toBe("Notes");
   });
 
-  // ⚠️ Rust 側 template_label_uses_custom_names と同じ結果（Issue #329）。
-  it("自分のテンプレートは今の名前、消したものは「カスタム」/ \"Custom\"", () => {
+  // Keep Rust fallback label tests in sync.
+  it("uses current template names or Custom after deletion", () => {
     const custom = [{ id: "custom:a", name: "1on1" }];
     expect(templateLabel("custom:a", "ja", custom)).toBe("1on1");
     expect(templateLabel("custom:a", "en", custom)).toBe("1on1");
@@ -36,7 +35,7 @@ describe("templateLabel", () => {
     expect(templateLabel("minutes", "ja", custom)).toBe("議事録");
   });
 
-  it("minutes は『議事録』（DetailView の UI ラベル『AI議事録』とは別物）", () => {
+  it("keeps the minutes export label separate from the UI label", () => {
     expect(templateLabel("minutes", "ja")).toBe("議事録");
   });
 });
@@ -47,12 +46,12 @@ describe("findSummary", () => {
     { template_id: "minutes", content: "m", action_items: [] },
   ];
 
-  it("一致するテンプレの要約を返す", () => {
+  it("returns the summary for a matching template", () => {
     expect(findSummary(summaries, "minutes")?.content).toBe("m");
     expect(findSummary(summaries, "summary")?.content).toBe("s");
   });
 
-  it("無ければ undefined", () => {
+  it("returns undefined if there is no match", () => {
     expect(findSummary(summaries, "action_items")).toBeUndefined();
     expect(findSummary([], "minutes")).toBeUndefined();
   });

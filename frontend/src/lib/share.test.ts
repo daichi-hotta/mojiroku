@@ -34,17 +34,17 @@ function detail(): RecordingDetail {
   };
 }
 
-describe("発言単位の話者訂正が書き出しに反映される（Issue #19）", () => {
-  it("訂正した speaker_id の表示名で本文が書き出される", () => {
+describe("Exporting speaker corrections (#19)", () => {
+  it("exports the corrected speaker name", () => {
     const d = detail();
-    // 2 件目（idx=1）を S2 → S1 へ訂正した状態。
+    // Reassign the second turn from S2 to S1.
     d.transcript.segments[1] = { ...d.transcript.segments[1], speaker_id: "S1" };
     const md = transcriptMarkdown(d, "ja");
-    // S1 の display_name は「田中」。訂正した行もそちらで出る。
+    // S1 has a custom display name.
     expect(md).toContain("**田中**: やあ");
   });
 
-  it("話者不明に戻すと話者の接頭辞が消える", () => {
+  it("drops the speaker prefix for unknown speakers", () => {
     const d = detail();
     d.transcript.segments[0] = { ...d.transcript.segments[0], speaker_id: null };
     const md = transcriptMarkdown(d, "ja");
@@ -52,25 +52,22 @@ describe("発言単位の話者訂正が書き出しに反映される（Issue #
     expect(md).toContain("おはよう");
   });
 
-  // ⚠️ 下の 2 本は speakingSpeakerNames を通す。
-  // 当初は transcriptMarkdown の出力に "話者2" が無いことで代用していたが、
-  // それは S2 を参照する行が無いだけで**フィルタを丸ごと消しても通る**（実測で確認）。
-  // 発言ゼロの話者が残るのは frontmatter / 印刷ヘッダーなので、そこを直接見る。
-  it("frontmatter の話者一覧から、発言ゼロになった話者が消える", () => {
+  // Exercise speakingSpeakers with and without corrections.
+  it("omits speakers with no remaining turns from front matter", () => {
     const d = detail();
-    // idx=1 を S2 → S1 へ。これで S2 は発言ゼロだが speakers[] には残る（訂正を戻せるように）。
+    // Move the last S2 turn to S1.
     d.transcript.segments[1] = { ...d.transcript.segments[1], speaker_id: "S1" };
     expect(obsidianMarkdown(d, "ja")).toContain('speakers: ["田中"]');
   });
 
-  it("訂正していなければ、発言している話者は落とさない", () => {
-    // 過剰フィルタの回帰。上のテストだけだと「常に空になる」実装でも通ってしまう。
+  it("retains all active speakers before corrections", () => {
+    // Catch filters that always return an empty array.
     expect(obsidianMarkdown(detail(), "ja")).toContain('speakers: ["田中", "話者2"]');
   });
 });
 
 describe("summaryMarkdown", () => {
-  it("content を trim する", () => {
+  it("trims content", () => {
     expect(
       summaryMarkdown({ template_id: "x", content: "  hi \n", action_items: [] }),
     ).toBe("hi");
@@ -78,21 +75,21 @@ describe("summaryMarkdown", () => {
 });
 
 describe("transcriptMarkdown", () => {
-  it("既定は話者つき・時刻なし（display_name→label→既定）", () => {
+  it("includes speaker names without timestamps by default", () => {
     expect(transcriptMarkdown(detail(), "ja")).toBe(
       "**田中**: おはよう\n**話者2**: やあ\n（無名）",
     );
   });
 
-  it("話者なし・時刻つき", () => {
+  it("includes timestamps without speaker labels", () => {
     expect(
       transcriptMarkdown(detail(), "ja", { withSpeakers: false, withTimestamps: true }),
     ).toBe("`00:00` おはよう\n`00:01` やあ\n`00:02` （無名）");
   });
 
-  it("en: 話者表に無い id は Speaker N（表示名/label はそのまま）", () => {
+  it("uses Speaker N for missing English entries and preserves existing names", () => {
     const d = detail();
-    d.speakers = []; // 表なし → speakerLabelFromId の言語別既定ラベルに落ちる
+    d.speakers = []; // Use the localized default when speaker metadata is missing.
     expect(transcriptMarkdown(d, "en")).toBe(
       "**Speaker 1**: おはよう\n**Speaker 2**: やあ\n（無名）",
     );
@@ -100,28 +97,28 @@ describe("transcriptMarkdown", () => {
 });
 
 describe("obsidianMarkdown", () => {
-  it("要約見出しは templateLabel 由来（minutes → ## 議事録）", () => {
+  it("uses templateLabel for summary headings", () => {
     const md = obsidianMarkdown(detail(), "ja");
-    expect(md).toContain("## 議事録"); // C2 リファクタ後も出力ラベルは「議事録」のまま
+    expect(md).toContain("## 議事録"); // Preserve the original minutes heading after the C2 refactor.
     expect(md).toContain("# 週次");
     expect(md).toContain("## 文字起こし");
   });
 
-  it("en: 見出しが英語になる（Minutes / Transcript）", () => {
+  it("uses English Minutes and Transcript headings", () => {
     const md = obsidianMarkdown(detail(), "en");
     expect(md).toContain("## Minutes");
     expect(md).toContain("## Transcript");
     expect(md).not.toContain("## 文字起こし");
   });
 
-  it("en: title 未設定の既定は Meeting", () => {
+  it("defaults to Meeting for missing English titles", () => {
     const d = detail();
     d.recording.title = null;
     expect(obsidianMarkdown(d, "en")).toContain("# Meeting");
   });
 });
 
-describe("自分のテンプレートの見出し（Issue #329）", () => {
+describe("Custom template headings (#329)", () => {
   const d = () => ({
     ...detail(),
     summaries: [
@@ -131,7 +128,7 @@ describe("自分のテンプレートの見出し（Issue #329）", () => {
   });
   const custom = [{ id: "custom:a", name: "1on1", prompt: "p" }];
 
-  it("今の名前を見出しにし、消したものは「カスタム」/ Custom", () => {
+  it("uses the current name or localized Custom after deletion", () => {
     expect(notesPlain(d(), "ja", custom)).toContain("■ 1on1\nA\n\n■ カスタム\nB");
     expect(obsidianMarkdown(d(), "en", custom)).toContain("## 1on1\n\nA\n\n## Custom\n\nB");
     expect(meetingPrintBody(d(), "ja", [{ ...custom[0], name: "<b>&" }])).toContain("<h2>&lt;b&gt;&amp;</h2>");

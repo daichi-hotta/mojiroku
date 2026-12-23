@@ -1,18 +1,15 @@
-//! 履歴の全文検索（FTS5 trigram / LIKE フォールバック）。mod.rs から分割。
+//! Search history with FTS5 trigrams and a LIKE fallback.
 use super::*;
 
 impl SqliteStore {
-    /// 履歴の全文検索（title + 本文）。録音単位・重複なしで返す。
-    /// - 空/空白クエリ → 空 Vec
-    /// - 3 文字以上 → FTS5 trigram MATCH（snippet 付き）
-    /// - 1-2 文字 → LIKE フォールバック（trigram の最小トークン長は 3 のため）
+    /// Search titles and transcripts, returning each recording once.
     pub fn search_recordings(&self, query: &str) -> Result<Vec<SearchHit>> {
         let q = query.trim();
         if q.is_empty() {
             return Ok(Vec::new());
         }
         let conn = self.conn();
-        // trigram は「文字」単位。chars().count()（コードポイント数）で判定（バイト長は不可）。
+        // Count characters for trigrams with chars().count().
         if q.chars().count() >= 3 {
             search_fts(&conn, q)
         } else {
@@ -21,10 +18,9 @@ impl SqliteStore {
     }
 }
 
-/// FTS5 trigram 経路（3 文字以上）。MATCH をフレーズ化して演算子を無効化し、部分一致にする。
-/// 列 0-5 は recordings（row_to_recording と一致）、列 6 は body の snippet。
+/// Use FTS5 phrase matching for at least three characters.
 fn search_fts(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
-    // " で包み内部の " を "" にエスケープ → 全体を 1 フレーズ扱い（AND/OR/NEAR/*/: を無効化）。
+    // Quote the entire query and double internal quotes for literal phrase matching.
     let match_expr = format!("\"{}\"", q.replace('"', "\"\""));
     let mut stmt = conn.prepare(
         "SELECT r.id, r.source_type, r.title, r.duration_ms, r.sample_rate, r.created_at,
@@ -36,7 +32,7 @@ fn search_fts(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
     )?;
     let rows = stmt.query_map(params![match_expr], |r| {
         let mut snippet: String = r.get(6)?;
-        // タイトルのみマッチで body snippet が空のときは title を見せる。
+        // Use the title when a title-only hit has an empty body snippet.
         if snippet.is_empty() {
             snippet = r.get::<_, Option<String>>(2)?.unwrap_or_default();
         }
@@ -48,7 +44,7 @@ fn search_fts(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// LIKE フォールバック（1-2 文字、trigram の最小長 3 未満）。% _ \ をエスケープ。
+/// Fall back to LIKE for one or two characters.
 fn search_like(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
     let pat = format!(
         "%{}%",
@@ -71,7 +67,7 @@ fn search_like(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
         let snippet: Option<String> = r.get(6)?;
         let snippet = match snippet {
             Some(s) => s,
-            None => r.get::<_, Option<String>>(2)?.unwrap_or_default(), // title のみマッチ
+            None => r.get::<_, Option<String>>(2)?.unwrap_or_default(), // Title-only hit
         };
         Ok(SearchHit {
             recording: row_to_recording(r)?,

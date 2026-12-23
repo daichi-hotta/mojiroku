@@ -6,7 +6,7 @@
 
 ## Context
 
-Microphone recordings and meetings without a calendar event are saved as 「録音」/「会議」
+Microphone recordings and meetings without a calendar event are saved as “Recording” or “Meeting”
 (`Recording`/`Meeting`). A history list full of identical names is hard to scan. The
 prompt and output clean-up for titles (`summarize/title.rs`) were tuned against 19 real
 meetings earlier in Issue #4, but nothing called them.
@@ -28,7 +28,7 @@ meetings earlier in Issue #4, but nothing called them.
    separation. It is excluded from the recording's visible state: the history row, the
    detail view's in-progress panel, the job list and toasts ignore it. A failure leaves
    the default name and is only logged.
-4. **The detail view has an explicit 「タイトルを生成」 button.** Because the user asked
+4. **The detail view has an explicit “Generate a title from the transcript” button.** Because the user asked
    for it, it follows the summary engine setting, including cloud (with a confirmation
    before sending). The local path uses the cached model and reports
    `error.title.model_missing` rather than downloading one. Title editing is disabled while
@@ -43,7 +43,7 @@ Local run on 20 real meetings with Qwen3.5-4B (the small tier, ADR-0044), 48 tok
 simplified Chinese and no dates, in 4–59 s depending on transcript length. 4 of them
 contain a mis-heard proper noun and 1 lists participant names, the known limitation
 noted in `title.rs`. A wrong name in a title is easy to spot and rename, and is still
-more useful than a list of identical 「会議」 entries. The meeting content stays private;
+more useful than a list of identical “Meeting” entries. The meeting content stays private;
 only the counts are recorded here.
 
 The length cap is language-aware (40 characters for Japanese, 60 for English) to match

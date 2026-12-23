@@ -1,7 +1,5 @@
 ---
-// 言語スイッチャー。リンク先・表示名は copy が「もう一方の言語」を持つ。
-// クリックで選択を localStorage に保存し、Layout の初回振り分けより優先させる
-// （EN ブラウザで「日本語」を選んだ人が / に戻るたび /en/ へ跳ばされるのを防ぐ）。
+// Link to the corresponding page in the other language.
 import { getCopy } from "../copy";
 import { counterpartPath } from "../lib/locale-path.js";
 
@@ -9,8 +7,7 @@ const { nav } = getCopy(Astro.currentLocale);
 const { class: className = "" } = Astro.props;
 const targetLang = Astro.currentLocale === "en" ? "ja" : "en";
 
-// 「もう一方の言語の**同じページ**」へ飛ばす。copy の固定 href だとトップにしか行けず、
-// /privacy から押すと内容の違うページへ飛んでしまう（2026-08-29 のレビュー指摘）。
+// Resolve equivalent pages dynamically to preserve the current route.
 const target = counterpartPath(Astro.url.pathname, targetLang);
 ---
 

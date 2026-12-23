@@ -2,7 +2,7 @@
 # Fail when the code breaks a rule from AGENTS.md whose breakage is otherwise silent (Issue #168).
 #
 # Each rule here was enforced only by review before. A rule that a reviewer or agent has had to
-# correct more than once belongs in this script (see AGENTS.md "検証の心構え").
+# correct more than once belongs in this script (see AGENTS.md).
 #
 # Usage: bash scripts/ci/check-pitfalls.sh   (from the repository root; needs cargo)
 set -uo pipefail
@@ -93,7 +93,7 @@ for wf in "${workflows[@]}"; do
   done < <(grep -E '^[[:space:]-]*uses:' <<<"$code")
 done
 
-# 4. The repository is public: no operational names (AGENTS.md "最優先ルール"). A password
+# 4. Keep operational names out of the public repository (AGENTS.md). A password
 #    manager path (op://...), a home folder other than the placeholders below, or a daichi-hotta
 #    repository other than the public mojiroku ones says where things live, not what to set.
 #    vendor/ is third-party code and is not checked.

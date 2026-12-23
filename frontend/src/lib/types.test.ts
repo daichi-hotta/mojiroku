@@ -30,11 +30,11 @@ describe("normalizeSegmentText (#308)", () => {
 });
 
 describe("formatTimestamp", () => {
-  it("ms → ゼロ詰め mm:ss", () => {
+  it("formats milliseconds as zero-padded mm:ss", () => {
     expect(formatTimestamp(0)).toBe("00:00");
     expect(formatTimestamp(65_000)).toBe("01:05");
     expect(formatTimestamp(599_000)).toBe("09:59");
-    // mm:ss は時間繰り上げしない（60 分超でも分が伸びる）。
+    // Keep total minutes even past one hour.
     expect(formatTimestamp(3_600_000)).toBe("60:00");
   });
 });
@@ -42,7 +42,7 @@ describe("formatTimestamp", () => {
 describe("elapsedSeconds", () => {
   const t0 = 1_700_000_000_000;
 
-  it("開始からの差分を秒に切り捨てる", () => {
+  it("rounds elapsed time down to whole seconds", () => {
     expect(elapsedSeconds(t0, t0)).toBe(0);
     expect(elapsedSeconds(t0, t0 + 999)).toBe(0);
     expect(elapsedSeconds(t0, t0 + 1_000)).toBe(1);
@@ -50,39 +50,38 @@ describe("elapsedSeconds", () => {
     expect(elapsedSeconds(t0, t0 + 3_600_000)).toBe(3600);
   });
 
-  it("startedAt が null なら 0", () => {
+  it("returns zero for a null start", () => {
     expect(elapsedSeconds(null, t0 + 60_000)).toBe(0);
   });
 
-  it("システム時刻が巻き戻っても負にならない", () => {
+  it("stays nonnegative when the clock moves back", () => {
     expect(elapsedSeconds(t0, t0 - 5_000)).toBe(0);
   });
 
-  it("tick が間引かれても値が壊れない（累積方式との違い）", () => {
-    // setInterval が 30 分ぶん間引かれても、壁時計差分なら正しい値が出る。
-    // 累積方式（elapsed + 1）だと、この 1800 秒が丸ごと失われる。
+  it("keeps accurate time across skipped ticks", () => {
+    // Handle 30 minutes of skipped interval ticks.
     const thirtyMin = 30 * 60_000;
     expect(elapsedSeconds(t0, t0 + thirtyMin)).toBe(1800);
   });
 });
 
 describe("formatDuration", () => {
-  it("1 時間未満は m:ss", () => {
+  it("uses m:ss below one hour", () => {
     expect(formatDuration(0)).toBe("0:00");
     expect(formatDuration(65_000)).toBe("1:05");
   });
-  it("1 時間以上は h:mm:ss", () => {
+  it("uses h:mm:ss from one hour on", () => {
     expect(formatDuration(3_661_000)).toBe("1:01:01");
   });
 });
 
 describe("formatDurationHuman", () => {
-  it("ja: 分のみ / 時間＋分 / ちょうど時間", () => {
+  it("formats minutes, mixed durations and whole hours in Japanese", () => {
     expect(formatDurationHuman(24 * 60_000, "ja")).toBe("24分");
     expect(formatDurationHuman(72 * 60_000, "ja")).toBe("1時間12分");
     expect(formatDurationHuman(120 * 60_000, "ja")).toBe("2時間");
   });
-  it("en: min のみ / hr + min / ちょうど hr", () => {
+  it("formats minutes, mixed durations and whole hours in English", () => {
     expect(formatDurationHuman(24 * 60_000, "en")).toBe("24 min");
     expect(formatDurationHuman(72 * 60_000, "en")).toBe("1 hr 12 min");
     expect(formatDurationHuman(120 * 60_000, "en")).toBe("2 hr");
@@ -99,10 +98,10 @@ describe("formatDateShort (#431)", () => {
 });
 
 describe("formatEventTime", () => {
-  it("今日の予定は言語別の接頭辞（今日/Today）", () => {
+  it("localizes the Today prefix for calendar events", () => {
     const now = new Date();
     const pad = (n: number) => n.toString().padStart(2, "0");
-    // ローカル壁時計表記（オフセットなし）で「今日の 23:59」を作る
+    // Use today's local wall time without an offset.
     const start = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T23:59:00`;
     expect(formatEventTime(start, "ja")).toBe("今日 23:59");
     expect(formatEventTime(start, "en")).toBe("Today 23:59");
@@ -110,17 +109,17 @@ describe("formatEventTime", () => {
 });
 
 describe("speaker helpers", () => {
-  it("speakerIndex: S 番号は剰余で巡回し、必ず範囲内", () => {
+  it("wraps speakerIndex within the palette", () => {
     expect(speakerIndex("S1")).toBe(0);
     expect(speakerIndex("S2")).toBe(1);
     const len = SPEAKER_PALETTE.length;
-    expect(speakerIndex(`S${len + 1}`)).toBe(0); // 巡回して先頭へ
+    expect(speakerIndex(`S${len + 1}`)).toBe(0); // Wrap to the start.
     const anon = speakerIndex("anon");
     expect(anon).toBeGreaterThanOrEqual(0);
     expect(anon).toBeLessThan(len);
   });
 
-  it("speakerLabelFromId: S番号→話者N / Speaker N、その他はそのまま", () => {
+  it("localizes numeric speaker IDs and preserves other labels", () => {
     expect(speakerLabelFromId("S1", "ja")).toBe("話者1");
     expect(speakerLabelFromId("S12", "ja")).toBe("話者12");
     expect(speakerLabelFromId("S1", "en")).toBe("Speaker 1");
@@ -128,16 +127,16 @@ describe("speaker helpers", () => {
     expect(speakerLabelFromId("foo", "en")).toBe("foo");
   });
 
-  it("speakerName: 表示名 → ラベル → 既定ラベル の順でフォールバック", () => {
+  it("prefers display name, then label, then default", () => {
     const speakers: Speaker[] = [
       { id: "S1", label: "話者1", display_name: "田中" },
       { id: "S2", label: "話者2", display_name: null },
     ];
     expect(speakerName("S1", speakers, "ja")).toBe("田中"); // display_name
     expect(speakerName("S2", speakers, "ja")).toBe("話者2"); // display_name null → label
-    expect(speakerName("S3", speakers, "ja")).toBe("話者3"); // 表に無い → 既定ラベル
-    expect(speakerName("S1", undefined, "ja")).toBe("話者1"); // speakers 無し
-    expect(speakerName("S3", speakers, "en")).toBe("Speaker 3"); // en の既定ラベル
+    expect(speakerName("S3", speakers, "ja")).toBe("話者3"); // Fall back for missing entries.
+    expect(speakerName("S1", undefined, "ja")).toBe("話者1"); // No speaker table.
+    expect(speakerName("S3", speakers, "en")).toBe("Speaker 3"); // English fallback.
   });
 });
 

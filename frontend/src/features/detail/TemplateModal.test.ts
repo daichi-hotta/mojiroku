@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dicts } from "@/i18n";
 import { shouldAutoStart, templateLabelFor } from "./TemplateModal";
 
-// 生成を「開いただけで」始めてよいのはローカルで新規作成のときだけ（#107）。
-// クラウドは文字起こしを外部へ送るので、必ず利用者が送信ボタンを押す。
+// Only new local results can start automatically. Require a click for cloud uploads (#107).
 describe("shouldAutoStart", () => {
   it("starts local generation of a new summary at once", () => {
     expect(shouldAutoStart("local", false)).toBe(true);
@@ -20,7 +19,7 @@ describe("shouldAutoStart", () => {
   });
 });
 
-// 自分のテンプレートは「議事録」ではなく、その名前で送信を確かめる（Issue #324）。
+// Name the custom template in the confirmation (#324).
 describe("templateLabelFor", () => {
   const copy = dicts.en.detail.templateModal.templates;
   it("names a custom template", () => {

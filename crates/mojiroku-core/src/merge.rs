@@ -1,23 +1,19 @@
-//! 話者マージ: 話者分離の turn を STT セグメントへ**時間重なり**で割り当て、
-//! `Segment.speaker_id` を埋める（whisperX 流）。
+//! Map speaker turns onto transcription segments.
 //!
-//! 前提（ADR-0008/0009）: STT セグメントのタイムスタンプは VAD 無音除去後に**原時刻へ
-//! 再マップ済み**で、diarization は**原音声**に対して走らせている。よって両者は同じ
-//! 原音声時間軸にあり、重なり計算が成立する。
+//! Use original timestamps for both streams (ADR-0008/0009).
 
 use crate::diarization::DiarizationResult;
 use crate::lang::Lang;
 use crate::schemas::{Segment, Speaker, Transcript};
 
-/// `[a0,a1)` と `[b0,b1)` の重なり長（ms）。交差しなければ 0。
+/// Overlap duration of two half-open intervals.
 fn overlap_ms(a0: u64, a1: u64, b0: u64, b1: u64) -> u64 {
     let lo = a0.max(b0);
     let hi = a1.min(b1);
     hi.saturating_sub(lo)
 }
 
-/// 各 STT セグメントに、最も時間が重なる話者 turn の `speaker_id` を割り当てる。
-/// どの turn とも重ならないセグメントは `None` のまま（UI 側で未割当として扱う）。
+/// Assign the longest overlapping speaker turn to each segment.
 pub fn assign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) {
     if diar.turns.is_empty() {
         return;
@@ -38,7 +34,7 @@ pub fn reassign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) 
     }
 }
 
-/// `seg` と最も長く重なる turn の話者。turn は `shift_ms` だけ後ろへずらして比べる。
+/// Find the speaker with the longest overlap.
 fn best_turn<'a>(seg: &Segment, diar: &'a DiarizationResult, shift_ms: u64) -> Option<&'a str> {
     let mut best: Option<(&str, u64)> = None;
     for turn in &diar.turns {
@@ -65,7 +61,7 @@ fn best_turn<'a>(seg: &Segment, diar: &'a DiarizationResult, shift_ms: u64) -> O
 /// `system_shift_ms` is how far [`merge_tracks`] moved the system track when the meeting
 /// was saved (the magnitude of a negative `mic_offset_ms`, else 0). Returns the speaker
 /// list in the same shape as [`merge_tracks`]: `self_speaker` first if any mic segment
-/// exists, then the remote speakers labelled 相手N / Guest N.
+/// exists, followed by numbered remote guests.
 pub fn reassign_meeting_speakers(
     transcript: &mut Transcript,
     diar: &DiarizationResult,
@@ -115,21 +111,15 @@ pub(crate) fn guest_speaker(mut s: Speaker, i: usize, lang: Lang) -> Speaker {
     s
 }
 
-/// 会議モードのデュアルトラック合成で、マイク（自分）に割り当てる予約話者 id。
+/// Reserved microphone speaker ID for dual-track meetings.
 pub const SELF_SPEAKER_ID: &str = "self";
 
-/// デュアルトラック合成（会議モード・ADR-0017）: マイク（自分）と システム音声（相手）の
-/// Transcript を 1 つの時系列 Transcript ＋ 話者リストにまとめる。
+/// Combine dual meeting tracks (ADR-0017).
 ///
-/// ソース帰属が構造上保証されるため、マイク側は単一話者 `SELF_SPEAKER_ID`（「あなた」/ "You"）に
-/// 固定し、システム側は diarization の話者 id をそのまま保持する。セグメントは `start_ms` で安定
-/// ソートし、同時刻はマイク→システムの順を保つ。話者リストは（マイクに発話があれば）自分を先頭に、
-/// 続いてシステム側の話者を並べる。ラベルは DB に保存されるため生成時の `lang` で固定される
-/// （過去データは変えない）。
+/// The mic always belongs to one speaker, self.
 ///
-/// 時刻注意: 各 Transcript の時刻は各トラックの録音開始基準。開始タイミングのズレ（δ）と
-/// クロックドリフトは未補正。per-track STT なのでソース帰属は不変で、影響は近接する異トラック
-/// 発話の並び順がわずかに乱れる cosmetic な範囲に留まる（δ 補正は将来の精緻化）。
+/// Each track starts its own clock. Timing differences can reorder nearby turns across tracks but
+/// cannot change their source.
 ///
 /// Update (Issue #65): the start offset δ is now corrected. `mic_offset_ms` is how much
 /// later the mic track started than the system track (negative = earlier), measured at
@@ -151,14 +141,14 @@ pub fn merge_tracks(
     };
 
     let mut segments: Vec<Segment> = Vec::with_capacity(mic.segments.len() + system.segments.len());
-    // マイク = 自分（単一話者に固定）。
+    // Assign mic segments to self.
     for mut s in mic.segments {
         s.speaker_id = Some(SELF_SPEAKER_ID.to_string());
         segments.push(s);
     }
-    // システム = 相手（diarization の話者 id を保持）。
+    // Keep system speaker IDs from diarization.
     segments.extend(system.segments);
-    // 安定ソート（同 start_ms は push 順＝マイク→システムを保つ）。
+    // Stable sorting preserves mic-first order for equal starts.
     segments.sort_by_key(|s| s.start_ms);
 
     let language = mic.language.or(system.language);
@@ -167,11 +157,7 @@ pub fn merge_tracks(
     if mic_has_speech {
         speakers.push(self_speaker_for(lang));
     }
-    // システム側（相手）は会議文脈に合わせ既定ラベルを「相手N」/「Guest N」に再ラベルする
-    // （diarization の既定は「話者N」/「Speaker N」。en は "Speaker N" のままだと通常録音の
-    // 既定ラベルと区別が付かないため、会議の相手とわかる "Guest N" を使う）。id は不変
-    // （セグメント帰属に使う）。N は system_speakers の順（S1=最も喋った話者）。
-    // ユーザー改名（display_name）は別途尊重される。
+    // Use numbered guest labels for remote speakers.
     for (i, s) in system_speakers.into_iter().enumerate() {
         speakers.push(guest_speaker(s, i, lang));
     }
@@ -217,7 +203,7 @@ mod tests {
     fn assigns_dominant_overlap_speaker() {
         let mut t = Transcript {
             language: None,
-            // 0-1000ms はほぼ S1、1100-2000ms はほぼ S2
+            // S1 dominates the first second, then another speaker takes over.
             segments: vec![seg(0, 1000), seg(1100, 2000)],
         };
         let diar = DiarizationResult {
@@ -232,7 +218,7 @@ mod tests {
 
     #[test]
     fn picks_max_overlap_when_segment_straddles_boundary() {
-        // セグメント 800-1400 は S1 と 200ms、S2 と 350ms 重なる → S2。
+        // Compare overlaps for the segment from 800 to 1400 ms.
         let mut t = Transcript {
             language: None,
             segments: vec![seg(800, 1400)],
@@ -381,10 +367,10 @@ mod tests {
             segments: vec![seg_t(0, 400, "sys-a"), seg_t(1500, 2000, "sys-b")],
         };
         let (merged, speakers) = merge_tracks(mic, system, vec![spk("S1")], Lang::Ja, 0);
-        // 時系列順に並ぶ。
+        // Order by time.
         let texts: Vec<&str> = merged.segments.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(texts, vec!["sys-a", "mic-a", "sys-b", "mic-b"]);
-        // マイク由来は self。
+        // Mic segments use self.
         assert_eq!(
             merged.segments[1].speaker_id.as_deref(),
             Some(SELF_SPEAKER_ID)
@@ -393,7 +379,7 @@ mod tests {
             merged.segments[3].speaker_id.as_deref(),
             Some(SELF_SPEAKER_ID)
         ); // mic-b
-           // 話者は「あなた」先頭 + システム話者（id 不変・ラベルは「相手N」に再ラベル）。
+           // List self first, then remote speakers with unchanged IDs.
         assert_eq!(speakers.len(), 2);
         assert_eq!(speakers[0].id, SELF_SPEAKER_ID);
         assert_eq!(speakers[0].label, "あなた");
@@ -410,13 +396,13 @@ mod tests {
         let (merged, speakers) =
             merge_tracks(Transcript::default(), system, vec![spk("S1")], Lang::Ja, 0);
         assert_eq!(merged.segments.len(), 1);
-        // マイク無発話なら self 話者は足さない。システム話者は「相手N」に再ラベル。
+        // Omit self when the mic captured no speech.
         assert_eq!(speakers.len(), 1);
         assert_eq!(speakers[0].id, "S1");
         assert_eq!(speakers[0].label, "相手1");
     }
 
-    /// en の既定ラベルは「You」/「Guest N」（生成時の言語で DB に固定される）。
+    /// English labels use You and Guest N.
     #[test]
     fn merge_tracks_english_labels() {
         let mic = Transcript {
@@ -435,7 +421,7 @@ mod tests {
 
     #[test]
     fn merge_tracks_stable_order_same_start() {
-        // 同 start_ms はマイク → システムの順を保つ。
+        // Keep mic before system audio for identical start times.
         let mic = Transcript {
             language: None,
             segments: vec![seg_t(1000, 1200, "mic")],

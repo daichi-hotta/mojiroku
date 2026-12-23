@@ -1,7 +1,7 @@
 //! Keep simplified-Chinese-only characters out of Japanese output (ADR-0043).
 //!
 //! Qwen models occasionally write a simplified form in the middle of Japanese text
-//! (进 for 進, 报汇 for 報告). Prompting does not prevent it; on the 2026-09-23 gate,
+//! (进 for 進, 报汇 for 報告). Prompts alone cannot prevent this. On 2026-09-23,
 //! Qwen3.5-4B did it in 3 of 28 outputs. The sampler therefore removes every vocabulary
 //! token that contains such a character before sampling.
 

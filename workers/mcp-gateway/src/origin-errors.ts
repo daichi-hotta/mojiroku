@@ -1,15 +1,10 @@
-// origin（Mac 上の mojiroku-mcp）に届かなかったときの応答を、原因を名指しする MCP エラーに
-// 置き換える（Issue #198）。
+// Handle failures from the Mac's MCP origin.
 //
-// claude.ai は 502 も 530 もタイムアウトも同じ「接続できません」で見せるので、利用者には
-// 「待つのか・ネットワークを変えるのか・Mac を直すのか」が分からない。ここでは Cloudflare と
-// origin の応答の形から原因を 1 つに絞り、JSON-RPC エラーの message に書いて返す。
+// Explain gateway and tunnel failures that appear as timeouts to claude.ai.
 //
-// origin 自身が返す 400 / 404（未知の Mcp-Session-Id。クライアントはこれで再 initialize する）
-// などは素通しする。置き換えるのは「Mac まで届いていない」か「ゲートウェイの設定が Mac と
-// ずれている」と分かる応答だけ。
+// Preserve origin 400 and 404 responses for client recovery.
 
-/** 置き換える失敗の種類。Worker のログ（observability）にもこの名前で出す。 */
+/** Classify failures for Worker logs. */
 export type OriginFailure =
   | 'tunnel_down'
   | 'origin_down'
@@ -22,7 +17,7 @@ export type OriginFailure =
   | 'relay_error'
   | 'too_large';
 
-/** 原因ごとの説明。読むのは MCP クライアント（LLM）なので英語にする（ツール説明と同じ）。 */
+/** Write explanations in English for MCP clients. */
 export const FAILURE_MESSAGES: Record<OriginFailure, string> = {
   tunnel_down:
     "mojiroku cannot reach the user's Mac: the Cloudflare Tunnel from the Mac is not connected. " +
@@ -58,15 +53,9 @@ export const FAILURE_MESSAGES: Record<OriginFailure, string> = {
 };
 
 /**
- * origin からの応答を見て、置き換えるべき失敗なら種類を返す。素通ししてよい応答は null。
+ * Return null for responses that should pass through.
  *
- * - 530: Cloudflare が「Tunnel に接続している cloudflared が無い」と答えた（error 1033）。
- * - 502 / 503: cloudflared は居るが、その先の 127.0.0.1:8970 が応答しない。
- * - 504 / 524: 応答待ちで時間切れ。
- * - 401: origin の Bearer 検証で落ちた。claude.ai にそのまま返すと、自分の OAuth トークンが
- *   無効になったと受け取って再認可を始めてしまう。
- * - 403: Access のサービストークン拒否か、mojiroku-mcp の Host 検証。
- * - 3xx で Access のログイン画面へ: サービストークンが通っていない。
+ * 530 means no tunnel (1033). 502/503 indicate an unreachable local service. 504/524 mean timeout. Replace origin 401 so clients do not restart OAuth. 403 may indicate Access or Host validation. Access login redirects indicate rejected service credentials.
  */
 export function classifyOriginResponse(status: number, headers: Headers): OriginFailure | null {
   if (status === 530) return 'tunnel_down';
@@ -81,12 +70,12 @@ export function classifyOriginResponse(status: number, headers: Headers): Origin
   return null;
 }
 
-/** JSON-RPC の汎用サーバーエラー。MCP の仕様は -32000〜-32099 を実装側に任せている。 */
+/** Generic server error in the reserved JSON-RPC range. */
 const JSONRPC_SERVER_ERROR = -32000;
 
 type JsonRpcId = string | number;
 
-/** 本文が JSON-RPC 要求なら、その id を返す（通知や解釈できない本文は空）。 */
+/** Extract request IDs only from valid JSON-RPC requests. */
 function requestIds(body: string | undefined): JsonRpcId[] {
   if (!body) return [];
   let parsed: unknown;
@@ -103,11 +92,9 @@ function requestIds(body: string | undefined): JsonRpcId[] {
 }
 
 /**
- * 失敗を MCP クライアントに返す応答にする。
+ * Convert transport failures to MCP responses.
  *
- * id のある JSON-RPC 要求には、同じ id の JSON-RPC エラーを HTTP 200 で返す（Streamable HTTP では
- * これが「要求に対するエラー応答」で、クライアントは message をそのまま見せる）。通知・GET
- * （SSE の待ち受け）・DELETE には返す相手の id が無いので、同じ説明を 503 の本文で返す。
+ * Return HTTP 200 with a matching JSON-RPC error ID for requests. Use HTTP 503 with the same explanation for notifications, GET streams and DELETE.
  */
 export function failureResponse(failure: OriginFailure, requestBody: string | undefined): Response {
   const message = FAILURE_MESSAGES[failure];

@@ -1,10 +1,10 @@
 ---
-// 「話者分けと検索」の絵: 文字起こしを検索し、名前のない話者に名前をつけているところ（データは架空）。
+// Search the transcript and name an unknown speaker.
 import { getCopy } from "../../copy";
 import { ICON_SEARCH } from "./Icons";
 
 const { search: s } = getCopy(Astro.currentLocale).features;
-// 検索語を含む部分だけを強調する
+// Highlight matching substrings only.
 const parts = (text: string) => text.split(s.query);
 ---
 

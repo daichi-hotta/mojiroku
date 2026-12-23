@@ -1,5 +1,5 @@
-"""Script 0: 参照 VAD。Silero VAD で発話区間を出して /tmp/purity-ab/vad.json に落とす。
-表② / 区間別 / 表③ の 3 本がこの vad.json を読む。"""
+"""Write Silero speech intervals to /tmp/purity-ab/vad.json.
+Tables 2 and 3 and the per-interval analysis use this reference."""
 import sherpa_onnx as so, numpy as np, soundfile as sf, json
 pcm, sr = sf.read("/tmp/purity-ab/jp_3to13.wav", dtype="float32")
 cfg = so.VadModelConfig()

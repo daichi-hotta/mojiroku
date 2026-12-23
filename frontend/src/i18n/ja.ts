@@ -1,8 +1,4 @@
-// UI 文言辞書（日本語・形の単一情報源）。
-// en.ts は Dict 型（= typeof ja）に従うため、キーの欠落・構造ズレは tsc が検出する。
-// 命名: 名前空間 = feature 名（sidebar/home/detail/settings/...）。可変部は関数で持つ。
-// ⚠️ ここは UI 表示の言語。文字起こし・要約など「コンテンツの言語」は settings.language /
-// transcribe_language（Rust 側）が決める（P4 で配線）。
+// The Japanese dictionary defines the shape of all locales.
 
 const ja = {
   common: {
@@ -22,7 +18,7 @@ const ja = {
       saving: "保存中…",
       stopAndSave: "停止して保存",
     },
-    // 会議開始の自動録音プロンプト（ADR-0026）。
+    // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "会議が始まりました",
       body: (title: string) => `「${title}」を記録しますか？`,
@@ -131,7 +127,7 @@ const ja = {
       `『${title}』と、その文字起こし・要約をすべて削除します。元に戻せません。`,
   },
 
-  // 初回のモデル準備（#112）。
+  // Initial model setup (#112).
   setup: {
     readyNextMeeting: "モデルの準備ができました。この会議のライブ文字起こしは表示されませんが、停止して保存すると文字起こしされます。次の会議からはライブでも表示されます。",
     home: {
@@ -257,7 +253,7 @@ const ja = {
     keep: "残す",
   },
 
-  // バックグラウンドジョブ（ADR-0024）。詳細ビューの処理中表示・完了/失敗トースト。
+  // Background jobs (ADR-0024).
   job: {
     canceling: "中断しています…",
     canceledToast: "処理を中断しました",
@@ -275,7 +271,7 @@ const ja = {
     transcribeCompleted: "文字起こしが完了しました",
     diarizeCompleted: "話者分離が完了しました",
     failedToast: "処理に失敗しました",
-    // stage キー → 表示名（core の on_progress の stage 名と一致。未知キーは stageLabel でフォールバック）。
+    // Map core stage keys to display labels.
     stages: {
       queued: "順番待ち",
       download: "モデルをダウンロード",
@@ -288,14 +284,14 @@ const ja = {
   },
 
   ui: {
-    /** ConfirmDialog の既定の確認ボタン（削除など取り消し不可な操作）。 */
+    /** Default confirmation label. */
     confirmDelete: "削除する",
     more: "その他",
   },
 
   composite: {
     translated: "訳",
-    /** 発言単位の話者訂正（Issue #19）。 */
+    /** Per-turn speaker corrections (#19). */
     speakerUnknown: "?",
     clickToFixSpeaker: "クリックで話者を訂正",
     playFromHere: "ここから再生",
@@ -303,7 +299,7 @@ const ja = {
     fixSpeakerToNew: "別の人にする",
     speakerFixed: "話者を訂正しました",
     speakerUnchanged: "すでにその話者です",
-    /** 発言の本文を直す（Issue #308）。 */
+    /** Edit transcript text (#308). */
     editLine: "この行を直す",
     valueProps: {
       local: { title: "ローカル完結", body: "録音も推論も Mac の中だけ。送信なし。" },
@@ -341,7 +337,7 @@ const ja = {
   detail: {
     loadFailed: "録音を表示できませんでした",
     backToHistory: "履歴に戻る",
-    // 保存した文字起こしの翻訳（ADR-0062）。
+    // Translate saved transcripts (ADR-0062).
     transcriptTranslation: {
       menu: "翻訳",
       intoJapanese: "日本語へ",
@@ -359,7 +355,7 @@ const ja = {
       alreadyJapanese: "この文字起こしは、もう日本語です。",
       alreadyEnglish: "この文字起こしは、もう英語です。",
     },
-    // 詳細画面の新しい形（右の列なし・議事録／文字起こしタブ・下の再生バー）。
+    // Single-column recording details.
     page: {
       tabs: { minutes: "議事録", transcript: "文字起こし", translations: "翻訳" },
       redo: "作り直す",
@@ -405,14 +401,14 @@ const ja = {
       all: (n: number) => `話者（${n}人）`,
       more: (n: number) => `ほか ${n} 人`,
     },
-    // 詳細画面の UI ラベル（lib/templates.ts のエクスポート出力見出しとは別物）。
+    // Template labels in recording details.
     templateNames: {
       minutes: "議事録",
       summary: "要約",
       action_items: "やること",
     } as Record<string, string>,
     regenerate: "再生成",
-    // 会議と一緒に保存したライブ文字起こし（#154・ADR-0048）。
+    // Live captions saved with meetings (#154).
     liveTranscript: {
       unfinished: "停止時に未確定",
       failed: "保存されたライブ文字起こしを読み込めませんでした。",
@@ -420,15 +416,15 @@ const ja = {
     noTranscriptTitle: "まだ文字起こしされていません",
     needsTranscript: "文字起こしが終わると使えます",
     needsJobDone: "処理が終わると使えます",
-    // 後付け処理（ADR-0024）。
+    // Post-processing (ADR-0024).
     runDiarize: "話者分離を実行",
     runDiarizeDesc: "誰が話したかを後から解析して発話に割り当てます。",
     summaryStale: "内容が古い可能性",
     summaryStaleTitle: "文字起こしまたは話者が更新されました。作り直しをおすすめします。",
-    // 本文を直している間は要約・話者分離を始めない（Issue #320）。
+    // Block summaries and speaker separation during edits.
     finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
-    // 自分のテンプレートから作る（Issue #324）。消したテンプレートの要約は customTemplate の見出しで出す。
+    // Generate from a custom template (#324).
     createFromTemplate: "テンプレートから作成",
     customTemplate: "カスタム",
     find: {
@@ -463,7 +459,7 @@ const ja = {
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
     },
     templateModal: {
-      // custom: 自分のテンプレートの名前。英語ではこのとき小文字にしない（Issue #324）。
+      // Use the custom template name.
       titleFor: (what: string, _custom?: boolean) => `${what}を作成`,
       templates: {
         minutes: { title: "議事録", desc: "決定事項・宿題・論点つき" },
@@ -486,7 +482,7 @@ const ja = {
       created: "作成しました",
     },
     share: {
-      /** 詳細画面右上のボタン。コピー・AIに聞く・書き出し・送るをまとめたメニュー（#105）。 */
+      /** Share, copy, ask AI and export. */
       button: "共有",
       secCopy: "コピー",
       copySummary: "要約だけ",
@@ -707,7 +703,7 @@ const ja = {
     },
   },
 
-  // 定例のまとめ（Issue #421、#38 の一部）。
+  // Recurring meeting digest (#421, #38).
   digest: {
     open: "この定例のまとめ",
     back: "録音に戻る",
@@ -721,10 +717,9 @@ const ja = {
     none: "同じ名前の録音はまだありません。",
   },
 
-  // 非 React 純関数（lib/types・share・print・templates）が dicts[lang] 経由で参照する
-  // 汎用整形文言。UI コンポーネントは従来どおり useI18n() の t を使う。
+  // Labels for functions outside React.
   format: {
-    /** speaker_id "S1" → 既定ラベル。 */
+    /** Default label for speaker ID S1. */
     speakerLabel: (n: string) => `話者${n}`,
     durationMin: (m: number) => `${m}分`,
     durationHour: (h: number) => `${h}時間`,
@@ -732,18 +727,17 @@ const ja = {
     eventToday: (time: string) => `今日 ${time}`,
     eventTomorrow: (time: string) => `明日 ${time}`,
     weekdays: ["日", "月", "火", "水", "木", "金", "土"],
-    /** 話者一覧など列挙の区切り。 */
+    /** Separator for speaker lists and similar enumerations. */
     listSeparator: "、",
-    /** タイトル未設定の録音の表示名（#105）。種類と日時で見分けられるようにする。 */
+    /** Distinguish untitled recordings by type and date (#105). */
     untitledTitle: (kind: string, when: string) => `${kind}（${when}）`,
     sourceKind: { file: "音声ファイル", mic: "マイク録音", live: "会議", system: "Mac の音声" } as Record<"file" | "mic" | "live" | "system", string>,
   },
 
-  // ⚠️ エクスポート/印刷/AI プロンプトの**出力**文言（アプリ UI ラベルとは別物）。
-  // templateLabels は Rust の export::template_label と両言語とも一致必須
-  // （ズレると Notion/Slack 追記との整合が壊れる。両側のテストで固定）。
+  // Output text for exports, printing and AI prompts. Both locales must match Rust
+  // export::template_label so Notion and Slack append correctly. Tests cover both sides.
   output: {
-    /** title 未設定時の既定タイトル。 */
+    /** Default title. */
     fallbackTitle: "会議",
     transcriptHeading: "文字起こし",
     aiPromptHead: (title: string) =>
@@ -753,16 +747,13 @@ const ja = {
       summary: "要約",
       action_items: "アクションアイテム",
     },
-    /** 未知テンプレ id の出力見出し（Rust 側フォールバックと一致）。 */
+    /** Fallback heading for unknown templates. */
     templateFallback: "メモ",
-    /** 消した・読めなかった自分のテンプレートの出力見出し（Rust 側と一致）。 */
+    /** Heading for missing custom templates. */
     templateCustom: "カスタム",
   },
 
-  // Rust コマンドの Err キー（"error.<domain>.<cause>[: detail]"）→ 表示文言。
-  // translateError（i18n/index.tsx）が参照する。未知キーは原文フォールバックされるので、
-  // ここに無いキーを Rust 側が返しても壊れない（生キーがそのまま出るだけ）。
-  // ja/en のキー一致は translateError.test.ts が検証する（Record 型のため tsc では検出できない）。
+  // Rust command error keys.
   errors: {
     "error.mic.busy": "すでに録音中です",
     "error.meeting.not_running": "会議を記録していません",
@@ -806,7 +797,7 @@ const ja = {
     "error.template.unreadable": "保存したテンプレートを読めません。ファイルが壊れている可能性があります（summary_templates.json）",
     "error.template.save_failed": "テンプレートの変更を保存できませんでした（ディスクの空き容量を確認してください）",
     "error.model.download": "モデルのダウンロードに失敗しました（ネットワーク接続を確認してください）",
-    // 証明書の検証失敗。回線ではなく、通信を検査する中間装置が原因のことが多い（Issue #31）。
+    // Explain certificate verification failures on inspected connections.
     "error.model.download_tls":
       "モデルのダウンロード先の証明書を検証できませんでした。社内・学内ネットワークやセキュリティソフトが通信を検査していると起こります。別のネットワークでお試しください。",
     "error.model.download_incomplete":

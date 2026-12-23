@@ -1,5 +1,4 @@
-// 録音中の入力音量（#113）。バックエンドが前回以降の最大振幅（0〜1）を返すので、一定間隔で読み、
-// メーター表示と「音を拾えていない」警告に使う。以前の波形は飾りで、実際の入力とは無関係だった。
+// Read backend recording levels (#113).
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -10,34 +9,33 @@ export interface RecordingLevels {
 
 export const recordingLevels = () => invoke<RecordingLevels>("recording_levels");
 
-/** これを下回る振幅が続いたら「音を拾えていない」とみなす（約 -46 dBFS）。 */
+/** Amplitude threshold for silence. */
 export const SILENCE_PEAK = 0.005;
-/** 無音がこの秒数続いたら警告する。 */
+/** Seconds of silence before warning. */
 export const SILENCE_WARN_SEC = 5;
 const POLL_MS = 100;
 
-/** 最大振幅 → メーターの長さ（0〜1）。-60 dBFS を 0、0 dBFS を 1 とする対数目盛り。 */
+/** Map peak amplitude to a 0–1 meter. */
 export function peakToMeter(peak: number): number {
   if (!(peak > 0)) return 0;
   const db = 20 * Math.log10(Math.min(1, peak));
   return Math.max(0, Math.min(1, (db + 60) / 60));
 }
 
-/** 表示用のなめらかな値。上がるときは即座に、下がるときはゆっくり（針が暴れないように）。 */
+/** Rise immediately and decay smoothly. */
 export function smoothMeter(prev: number, next: number): number {
   return next >= prev ? next : Math.max(next, prev - 0.06);
 }
 
 export interface TrackLevel {
-  /** メーターの長さ 0〜1。 */
+  /** Normalized meter length. */
   meter: number;
-  /** 無音が続いている秒数。 */
+  /** Consecutive seconds of silence. */
   silentSec: number;
 }
 
 /**
- * 録音中だけ音量を読む。トラックが録音されていなければ null。
- * 呼び出しに失敗しても録音は止めない（メーターが動かないだけ）。
+ * Poll only during capture. Inactive tracks have no level.
  */
 export function useRecordingLevels(active: boolean): { mic: TrackLevel | null; system: TrackLevel | null } {
   const [state, setState] = useState<{ mic: TrackLevel | null; system: TrackLevel | null }>({

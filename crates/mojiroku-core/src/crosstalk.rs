@@ -3,7 +3,7 @@
 //!
 //! With speakers instead of headphones, the mic track also hears the remote side, far more
 //! quietly than the owner's own voice. VAD rightly keeps it (it is speech), and Whisper turns
-//! the faint copy into degraded text or a stock phrase such as 「ご視聴ありがとうございました」
+//! the faint copy into degraded text or a stock phrase such as "Thank you for watching"
 //! next to the clean system-track transcript of the same words. This is not echo
 //! cancellation: after transcription, each mic segment's level is compared with the system
 //! track at the same moment and with the owner's usual speaking level.

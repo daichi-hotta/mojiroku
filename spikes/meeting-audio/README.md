@@ -1,87 +1,88 @@
-# Phase 7 会議モード スパイク — システム音声キャプチャ × 未署名×TCC（macOS 26.5）
+# Phase 7 experiment on system audio and macOS permissions
 
-会議モード（Zoom/Meet/Teams の**相手側の音声**をローカル取得 → 文字起こし）の実現性を、
-**実装前に実機で裏取り**するための throwaway スパイク。北極星の "$0・送信なし・ローカル完結" を壊さないかを確認する。
+This experiment tested whether an ad hoc build could capture the other side of a
+Zoom, Google Meet or Teams call locally on macOS 26.5. It informed the timing of
+the $99 Developer ID decision in ADR-0011. ADR-0017 records the results.
 
-> 方針: ロードマップの「スパイク → ADR → 実装」ゲート。`docs/decisions/ADR-0011_配布は未署名dmgでCloudflareとReleases`（未署名配布）に関わる
-> **$99 署名判断を前倒しすべきか**をこの計測で決める。結果は ADR-0017 に記録する。
+The Rust v8 `screencapturekit` binding built and linked. The remaining questions
+were whether macOS would prompt for permission, whether callbacks would deliver
+audible PCM after approval, and what would happen when a rebuild changed the code
+directory hash. Silent failure after an update would rule out ad hoc distribution.
 
-## 何を測るのか（このスパイクが出すべき結論）
+The harness uses a Screen handler and a 2×2 video stream. Expect Screen Recording
+permission even though the app only keeps audio. If that permission is too broad
+for meeting notes, test a Core Audio process tap for `kTCCServiceAudioCapture`.
 
-「音を録れるか」ではなく **「未署名(ad-hoc) .app での TCC ストーリーが許容できるか」**。具体的に:
+## Files
 
-1. **API 動作**: `screencapturekit`(Rust v8) が macOS 26.5 でビルド・動作するか → ✅ **ビルド/リンク確認済み**（コンパイル時点）
-2. **TCC 発火**: ad-hoc `.app` で許可ダイアログが出て Allow でき、Privacy 一覧に載るか
-3. **キャプチャ成立**: 許可後にコールバックが発火し **非無音 PCM** が流れるか（相手の声が録れるか）
-4. **再ビルド→TCC失効（最重要 = 署名判断の分かれ目）**: 更新（cdhash 変化）後に
-   **クリーン再プロンプト**（許容可）か **サイレント拒否**（トグル ON のまま無音録音 = 会議アプリで致命的）か
+- `src/main.rs` logs callback counts, actual format and RMS to
+  `~/Desktop/mojiroku-spike-log.txt` and writes a mono WAV to
+  `~/Desktop/mojiroku-spike-capture.wav`.
+- `Info.plist` sets `NSScreenCaptureUsageDescription` and uses a separate bundle ID,
+  `com.daichi0812.mojiroku-spike`, so the experiment has its own permissions.
+- `package.sh` changes `build_tag` on every release build, packages the app and
+  applies a fresh deep ad hoc signature. Each build has a different hash.
+- An empty `[workspace]` in Cargo.toml keeps this project independent. Git ignores
+  `target/` and `dist/`.
 
-> **権限ペインについて（誤解しないために）**: このハーネスは SCK の既定パターンに合わせ Screen ハンドラ＋2x2 映像を
-> 引いている。つまり **構造上 "Screen Recording" 確定** で、軽い "System Audio" 単独ペインには載らない。
-> リサーチ上 SCK は音声専用でも Screen Recording を要求する（「画面は録らないのに画面収録許可が要る」）ので、
-> ここで問うべきは「**会議メモアプリに Screen Recording 許可は許容できるか**」だけ。許容できないなら
-> **軽いペイン（`kTCCServiceAudioCapture`）は Plan B = Core Audio process tap でしか得られない**。SCK でそこは追わない。
+## Round 1. Check the prompt and audio
 
-## 構成
-
-- `src/main.rs` — SCK でシステム音声を 25 秒キャプチャ。コールバック数・実フォーマット・RMS（非無音判定）を
-  `~/Desktop/mojiroku-spike-log.txt` に記録し、mono WAV を `~/Desktop/mojiroku-spike-capture.wav` に書く。
-- `Info.plist` — bundle id = `com.daichi0812.mojiroku-spike`（実アプリと TCC を混ぜない）、`NSScreenCaptureUsageDescription`。
-- `package.sh` — release ビルド → `.app` 組み立て → **clean deep ad-hoc 署名** → 実行手順表示。
-  毎回 `build_tag` を更新し、**バイナリ(cdhash)が必ず変わる**（再ビルドサイクル計測のため）。
-- 本体ワークスペースからは切り離し済み（`Cargo.toml` の空 `[workspace]`）。`target/` `dist/` は gitignore。
-
-## 計測手順（実機・要ユーザー操作）
-
-TCC ダイアログは人手が要る。`open`（LaunchServices）で起動すると **bundle ID で TCC 帰属**するので、
-ターミナル直起動ではなく必ず `open` を使う。
-
-### ラウンド1 — 発火 / ペイン / キャプチャ成立
+Run this on a Mac. Launch with `open` so LaunchServices attributes the permission
+request to the app bundle. Play music or start a call immediately after launch.
 
 ```bash
 cd spikes/meeting-audio
 bash package.sh
-open './dist/MojirokuSpike.app' --args 25     # 直後に音楽 or 通話で音を鳴らす
+open './dist/MojirokuSpike.app' --args 25
 ```
 
-- **初回は get() で許可ダイアログが出て、その回は失敗で終わるのが正常**（TCC の仕様）。
-  System Settings > Privacy & Security > **Screen & System Audio Recording** で **MojirokuSpike を ON** にして、**もう一度 `open ...` を実行**。
-- **ダイアログが出ず一覧にも MojirokuSpike が無い場合**（ad-hoc アプリで起こり得る・それ自体が計測データ）:
-  同ペインの **「＋」で `spikes/meeting-audio/dist/MojirokuSpike.app` を手動追加** → ON → 再 `open`。手動追加が要ったかを報告。
-- 確認: `cat ~/Desktop/mojiroku-spike-log.txt` で `audio callbacks > 0` と `peak RMS` 非無音、
-  `afplay ~/Desktop/mojiroku-spike-capture.wav` で相手音が録れているか。
-
-**報告してほしいこと:** ①ダイアログの正確な文言と、名指しされたアプリ名（MojirokuSpike か Terminal か）
-②どのペイン名で出て一覧に載ったか（"Screen Recording" / "Screen & System Audio Recording" 等）— 会議メモに許容できそうか所感
-③ログの callbacks 数・peak RMS・frames/elapsed ④WAV で相手音が聞こえたか（ピッチが速い/遅いなら別レートのサイン）
-
-### ラウンド2 — 再ビルド→TCC失効サイクル（署名判断の核心）
-
-ラウンド1で許可済みのまま:
+The first call to `get()` may prompt and then fail. In System Settings > Privacy &
+Security > Screen & System Audio Recording, enable MojirokuSpike and run the
+`open` command again. If neither the prompt nor the entry appears, use **+** to
+add `spikes/meeting-audio/dist/MojirokuSpike.app`, enable it and retry.
 
 ```bash
-bash package.sh                               # build_tag 更新 = 新 cdhash
-open './dist/MojirokuSpike.app' --args 25     # 音を鳴らす
+cat ~/Desktop/mojiroku-spike-log.txt
+afplay ~/Desktop/mojiroku-spike-capture.wav
+```
+
+Record the exact prompt, the named app (MojirokuSpike or Terminal), the settings
+pane, whether manual addition was necessary and whether the permission seems
+reasonable for meeting notes. Record the callback count, peak RMS and frames per
+elapsed second. Check for audible remote speech. A pitch change may indicate a
+sample rate mismatch.
+
+## Round 2. Check permissions after a rebuild
+
+Leave the permission enabled, rebuild and play audio again.
+
+```bash
+bash package.sh
+open './dist/MojirokuSpike.app' --args 25
 cat ~/Desktop/mojiroku-spike-log.txt
 ```
 
-**報告してほしいこと:** 次のどれか —
-(a) 何もせず録れた（許可が残った） / (b) 新しい許可ダイアログが出た（クリーン再プロンプト） /
-(c) トグルは ON のままなのに `peak RMS ≈ 0`（**サイレント拒否** = 致命的）。
-(c) の場合の復旧: `tccutil reset ScreenCapture com.daichi0812.mojiroku-spike`。
+Record which outcome occurred.
 
-### ラウンド3（任意）— 実会議互換 & dev-loop $0 緩和
+- Capture works without another prompt.
+- A new prompt appears and capture works after approval.
+- The switch stays on but peak RMS is near zero. To recover, run
+  `tccutil reset ScreenCapture com.daichi0812.mojiroku-spike`.
 
-- Zoom / Google Meet / Microsoft Teams の実通話で `open ... --args 30` し、相手の声が WAV に入るか（Teams が要注意）。
-- dev-loop 緩和: 無料 Apple Development（Personal Team）ID で署名すると再ビルドで許可が残るか
-  （`codesign --force --deep --sign "Apple Development: <you>" dist/MojirokuSpike.app` 後にラウンド2）。
+The first two outcomes allow an ad hoc beta under ADR-0011. The third means
+bringing Developer ID signing forward under ADR-0017.
 
-## 結果の解釈 → 次アクション
+## Round 3. Optional compatibility checks
 
-| ラウンド2の結果 | 意味 | 次 |
-|---|---|---|
-| (a)/(b) クリーン | 未署名のままベータ可（更新ごと再許可は xattr 同様の許容コスト） | 実装へ（$99 は ADR-0011 のまま据え置き） |
-| (c) サイレント拒否 | 未署名は会議アプリに不適 | **$99 Developer ID 署名を前倒し**（ADR-0017 で決定） |
+Try a real call in each supported client, especially Teams, with `--args 30`.
+Check the WAV for remote voices. To see whether a free Apple Development
+(Personal Team) identity preserves permissions, sign each build before repeating
+round 2.
 
-実装時は本体 `.app` 内インプロセス Rust（`src-tauri`、`mic.rs` の隣）で。bare sidecar は不可
-（Tahoe で Privacy 一覧に出ず、責任プロセス帰属が崩れる）。詳細は ADR-0017。
+```bash
+codesign --force --deep --sign "Apple Development: <you>" dist/MojirokuSpike.app
+```
+
+For production, keep capture in the main app's Rust process alongside `mic.rs`
+in `src-tauri`. A standalone sidecar can lose permission attribution and disappear
+from the privacy settings list on Tahoe. See ADR-0017.

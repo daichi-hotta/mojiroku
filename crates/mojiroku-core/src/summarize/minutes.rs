@@ -1,4 +1,4 @@
-//! The minutes as the detail view shows them (Issue #222): 決まったこと / やること / 話の流れ
+//! Parse the three sections shown in the detail view (Issue #222)
 //! (en: Decisions / To-dos / Flow).
 //!
 //! The content is saved as the model wrote it, so exports, search and MCP read the same text.
@@ -45,7 +45,7 @@ pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
 }
 
 const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "todo", "to do"];
-/// 決定事項 is the heading of the minutes saved before Issue #222.
+/// Accept the older Japanese heading used before Issue #222.
 const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
 const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
 /// What the models write for an owner or a due date that nobody named, and the placeholders of the
@@ -64,7 +64,7 @@ const UNKNOWN: &[&str] = &[
 const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
 const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
 
-/// The heading text of a line (`# やること`, `## To-dos:`, `**やること**`), or `None`.
+/// Return heading text from lines like # To-dos, ## To-dos: or **To-dos**, or None.
 fn heading(line: &str) -> Option<String> {
     let t = line.trim();
     let text = match t.strip_prefix('#') {
@@ -98,7 +98,7 @@ fn list_item(line: &str) -> Option<&str> {
 
 /// The `key: value` fields inside an item's trailing parenthesis, keyed by a lowercased
 /// owner/due key. A field starts only where a separator (or the start) is followed by a known
-/// key and a colon, so punctuation inside a value stays: `期限: 12/25` keeps `12/25` and
+/// key and a colon. Preserve punctuation within values, so a numeric date keeps its slash and
 /// `due: December 25, 2026` keeps the year. The first value is what stands before the first field.
 fn detail_fields(inner: &str) -> (&str, Vec<(String, &str)>) {
     const SEPARATORS: &[char] = &['、', ',', '，', ';', '；', '/'];
@@ -145,7 +145,7 @@ fn detail_fields(inner: &str) -> (&str, Vec<(String, &str)>) {
     (lead, fields)
 }
 
-/// Split a trailing `（担当: 田中、期限: 金曜）` / `(owner: Sam, due: Friday)` off an item.
+/// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
 fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     let (open, close) = if item.ends_with('）') {
         ('（', '）')
@@ -185,8 +185,8 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     (text, assignee, due)
 }
 
-/// The items under the 決まったこと / Decisions heading (決定事項 in older minutes), in their
-/// order (Issue #417). Empty when there is no such heading or it says なし / None.
+/// Read Decisions in order, including the older Japanese heading (Issue #417). Return an empty list
+/// when absent or explicitly empty.
 pub fn parse_decisions(content: &str) -> Vec<String> {
     let mut items = Vec::new();
     let mut inside = false;
@@ -202,8 +202,7 @@ pub fn parse_decisions(content: &str) -> Vec<String> {
     items
 }
 
-/// The items under the やること / To-dos heading. Empty when there is no such heading or it
-/// says なし / None.
+/// Read To-dos in order. Return an empty list when absent or explicitly empty.
 pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
     let mut items = Vec::new();
     let mut inside = false;
@@ -336,7 +335,7 @@ mod tests {
         )
         .is_empty());
         assert!(parse_action_items("**To-dos**\n- None").is_empty());
-        // Minutes saved before Issue #222 (議題 / 決定事項 / 議論の要点 / ToDo) are left alone
+        // Keep legacy minutes from before Issue #222 unchanged
         // except for their ToDo list, which has the same meaning.
         assert!(parse_action_items("# 議題\n- 進捗\n\n# 決定事項\n- 出す").is_empty());
     }

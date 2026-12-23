@@ -1,13 +1,13 @@
-// inline-markup の安全性テスト。set:html で出すので、エスケープが**先**であることが命綱。
+// Check escaping before inserting inline markup with set:html.
 import { inlineMarkup } from "../src/lib/inline-markup.js";
 
 const cases = [
-  ["<script>alert(1)</script>", (o) => !o.includes("<script"), "生タグを出さない"],
-  ["**強調**", (o) => o.includes("<strong>強調</strong>"), "強調が HTML になる"],
-  ["`code`", (o) => o.includes("<code"), "コードが HTML になる"],
-  ["a & b < c", (o) => o.includes("&amp;") && o.includes("&lt;"), "記号をエスケープする"],
-  ["**<b>x</b>**", (o) => o.includes("<strong>&lt;b&gt;") , "強調の中身もエスケープする"],
-  ['" onmouseover="x', (o) => !o.includes('"'), "属性を抜ける引用符を潰す"],
+  ["<script>alert(1)</script>", (o) => !o.includes("<script"), "escapes raw tags"],
+  ["**強調**", (o) => o.includes("<strong>強調</strong>"), "renders bold text"],
+  ["`code`", (o) => o.includes("<code"), "renders inline code"],
+  ["a & b < c", (o) => o.includes("&amp;") && o.includes("&lt;"), "escapes special characters"],
+  ["**<b>x</b>**", (o) => o.includes("<strong>&lt;b&gt;") , "escapes text inside bold markers"],
+  ['" onmouseover="x', (o) => !o.includes('"'), "escapes quotes that could break out of an attribute"],
 ];
 
 let bad = 0;

@@ -1,7 +1,4 @@
-// 設定 › 連携。カレンダー（取り込み）と書き出し先 Notion / Slack を 1 行ずつ並べる。
-// 以前は独立した「連携」画面だったが、2026-12 の UI 見直しで設定の中の 1 区分になった。
-// 外に送られる内容の説明は「設定 › プライバシー」に 1 か所だけ置く。
-// 最後の「Claude」区分は、同梱の mojiroku-mcp を Claude Desktop / Claude Code につなぐ（Issue #199）。
+// Calendar and export integrations.
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
@@ -36,9 +33,7 @@ import { Button } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 
 /**
- * 1 つの連携先の行。未連携なら「連携する」、連携済みなら「連携済み」（または注意の一言）と
- * 「連携し直す」「解除」。連携し直すのは、Notion のページやSlack のチャンネルを選び直すときと、
- * トークンが切れたとき。
+ * Connection actions for one integration.
  */
 function IntegrationRow({
   name,
@@ -56,18 +51,18 @@ function IntegrationRow({
 }: {
   name: string;
   desc: string;
-  /** null = 確認中。 */
+  /** Null while checking. */
   connected: boolean | null;
   busy: boolean;
-  /** 「連携する」ボタンの読み上げ名（"Connect Google" など）。 */
+  /** Accessible Connect button label. */
   connectLabel: string;
   onConnect: () => void;
   onDisconnect: () => void;
-  /** 連携済みだが使えない状態の一言（「ページ未選択」など）。あれば緑の「連携済み」の代わりに出す。 */
+  /** Explain why a connected integration is unavailable. */
   warning?: string | null;
-  /** 作業中のボタン表示。既定は OAuth 用の「ブラウザで許可を待っています…」。 */
+  /** Busy label defaults to OAuth browser flow. */
   busyLabel?: string;
-  /** false なら連携済みでも「連携し直す」を出さない（Claude Desktop を一時の場所から開いたとき）。 */
+  /** Optionally hide reconnect. */
   canReconnect?: boolean;
   children?: React.ReactNode;
   last?: boolean;
@@ -115,13 +110,7 @@ function IntegrationRow({
 }
 
 /**
- * 「Claude」区分。Claude Desktop は設定ファイルに同梱の mojiroku-mcp を登録・解除し、
- * Claude Code はコマンドを見せてコピーさせる（ターミナルの設定はアプリから触らない）。
- * 状態が取れないとき（同梱版が無い開発ビルドなど）は、行を出さずに理由だけを出す。
- * .dmg や一時フォルダから開いているとき（Issue #284）は、アプリケーションフォルダへ移すよう
- * 案内し、「接続」と Claude Code のコマンドを出さない。この一時のパスが登録されているときだけ
- * 「解除」を出す。別のパス（ふつうは /Applications の版）が登録されているなら、そちらが残すべき
- * 登録なので、「別の mojiroku-mcp」の警告も「解除」も出さない。
+ * Claude Desktop integration.
  */
 function ClaudeGroup() {
   const { toast } = useApp();
@@ -150,8 +139,7 @@ function ClaudeGroup() {
       toast(done, "success");
     } catch (e) {
       toast(fail(translateError(e, t)), "error");
-      // 断られたのは状態が古いからかもしれない（別の版があとから登録した。Issue #304）。読み直す。
-      // 読み直しも失敗したら、古い行を残さず、開いたときと同じく理由を出す。
+      // Refresh stale status after a rejected request.
       await claudeMcpStatus().then(setStatus, (e2) => setError(translateError(e2, t)));
     } finally {
       setBusy(false);
@@ -232,10 +220,10 @@ export function IntegrationsSection() {
   const { toast } = useApp();
   const { t } = useI18n();
 
-  // connected: null=確認中 / true=接続済み / false=未接続。URL やトークン自体は JS に読み戻さない。
+  // Connection status. Null while checking.
   const [calendar, setCalendar] = useState<boolean | null>(null);
   const [calendarBusy, setCalendarBusy] = useState(false);
-  // 連携済みなのに予定を読めない（トークン切れ・iCal URL の故障など）。
+  // Handle expired tokens or unreachable calendars.
   const [calendarBroken, setCalendarBroken] = useState(false);
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [notion, setNotion] = useState<boolean | null>(null);
@@ -244,13 +232,10 @@ export function IntegrationsSection() {
   const [slack, setSlack] = useState<boolean | null>(null);
   const [slackBusy, setSlackBusy] = useState(false);
 
-  // 設定の部分更新 + 永続化（read-modify-write）。他の区分と同じ settings.json を触るため、
-  // 古いスナップショットでの巻き戻しを防ぐよう useSettingsPatch に集約している。
+  // Persist partial settings changes.
   const patch = useSettingsPatch(cfg, setCfg);
 
-  // マウント時: 設定を読み、各連携の状態を確認する。1 つの確認が失敗しても、ほかの行は正しく出す
-  // （失敗した行は確認中のまま＝ボタンを出さない）。Notion 連携済みなら書き出し先候補を取得し、
-  // 候補が 1 件だけなら自動で選ぶ。カレンダー連携済みなら予定を 1 度読んで、使えるか確かめる。
+  // Load settings and check all connections on mount.
   useEffect(() => {
     let active = true;
     const has = (key: string) => hasSecret(key);
@@ -258,7 +243,7 @@ export function IntegrationsSection() {
       const [sR, googleR, icalR, notionR, slackR] = await Promise.allSettled([
         getSettings(),
         has(GOOGLE_OAUTH_REFRESH_KEY),
-        // OAuth（新方式）または iCal（旧方式・既存ユーザー）のどちらかで連携済みとみなす。
+        // Support OAuth and existing iCal connections.
         has(CALENDAR_ICAL_KEY),
         has(NOTION_TOKEN_KEY),
         has(SLACK_WEBHOOK_KEY),
@@ -288,13 +273,13 @@ export function IntegrationsSection() {
           setNotionPages(pages);
           if (s && !s.notion_parent_id.trim() && pages.length === 1) {
             setCfg({ ...s, notion_parent_id: pages[0].id });
-            // 読み直してから差し替え（言語設定など他の区分の変更を巻き戻さない）。
+            // Read before patching to preserve unrelated settings.
             void getSettings()
               .then((cur) => setSettings({ ...cur, notion_parent_id: pages[0].id }))
               .catch(() => {});
           }
         } catch {
-          /* ページ取得失敗は致命的でない（連携自体は保たれる） */
+          /* Page lookup failure leaves the connection intact. */
         }
       }
     })();
@@ -304,7 +289,7 @@ export function IntegrationsSection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 各 OAuth はブラウザで同意するまで解決しないので busy 表示を出す。
+  // Wait for browser consent during OAuth.
   const connectCalendar = async () => {
     if (calendarBusy) return;
     setCalendarBusy(true);
@@ -320,7 +305,7 @@ export function IntegrationsSection() {
     }
   };
 
-  // 連携解除（OAuth トークン・旧 iCal URL の両方を削除）。
+  // Clear OAuth credentials and legacy iCal URLs.
   const disconnectCalendar = async () => {
     if (calendarBusy) return;
     setCalendarBusy(true);
@@ -341,8 +326,7 @@ export function IntegrationsSection() {
     }
   };
 
-  // Notion と OAuth 連携（mojiroku.com の Worker ブローカー経由）。完了後、共有を許可した
-  // ページを取得し、書き出し先候補として出す。
+  // Connect Notion via OAuth.
   const connectNotion = async () => {
     if (notionBusy) return;
     setNotionBusy(true);
@@ -362,7 +346,7 @@ export function IntegrationsSection() {
     }
   };
 
-  // 連携解除（保存済みトークンを削除し、書き出し先も初期化）。
+  // Delete stored credentials and reset the destination.
   const disconnectNotion = async () => {
     if (notionBusy) return;
     setNotionBusy(true);
@@ -379,8 +363,7 @@ export function IntegrationsSection() {
     }
   };
 
-  // Slack と OAuth 連携（loopback + PKCE）。投稿先チャンネルは Slack の同意画面で選び、
-  // Webhook URL に含まれるので、こちらでは選ばない。
+  // Connect Slack via loopback OAuth.
   const connectSlack = async () => {
     if (slackBusy) return;
     setSlackBusy(true);
@@ -438,7 +421,7 @@ export function IntegrationsSection() {
           onDisconnect={() => void disconnectNotion()}
           warning={notion && cfg && !cfg.notion_parent_id.trim() ? t.integrations.notionNoPage : null}
         >
-          {/* 書き出し先ページ（連携後に共有を許可したページから選ぶ） */}
+          {/* Select a shared destination page. */}
           {notion && (
             <div className="mt-2.5 flex items-center gap-3">
               <span className="flex-1 text-[12px] text-sub">{t.integrations.notion.parentLabel}</span>

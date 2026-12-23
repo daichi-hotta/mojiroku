@@ -1,40 +1,22 @@
 {
-  // Cloudflare Worker + 静的アセット配信。
-  // - ⚠️ Static Assets の既定挙動: リクエストパスが ./dist の静的ファイルに**一致するとアセットが
-  //   優先**され Worker は呼ばれない（run_worker_first 未設定時）。一致しないパスのみ Worker が動く。
-  //   → /oauth/* は一致アセットが無いので Worker が捌く。逆に Worker で動的応答したいパスは、
-  //   同名の静的ファイルを dist に置かないこと（例: updater マニフェスト /updater/latest.json は
-  //   worker/index.ts のプロキシ route で配信するため、静的 public/updater/latest.json は置かない）。
-  // - 一致アセットが無いパスは worker/index.ts が捌き、未処理は env.ASSETS で ./dist へ委譲する。
-  // - npx wrangler deploy がこの設定を読み、Worker + dist をアップロードする。
-  // Secret は `npx wrangler secret put SLACK_CLIENT_ID` / `… SLACK_CLIENT_SECRET` で設定（コード非同梱）。
-  // account_id はここに書かず、環境変数 CLOUDFLARE_ACCOUNT_ID で渡す（2026-12-21。運用の固有名を
-  // public repo に置かないため）。CI の API トークンは account 一覧を読む権限を持たないので、
-  // 渡さないと wrangler が「Failed to automatically retrieve account IDs for the logged in user」で落ちる。
-  // CI はリポジトリ secret CLOUDFLARE_ACCOUNT_ID、手元のデプロイは同じ値を export してから実行する。
+  // Cloudflare Worker with static assets.
+  // Unmatched OAuth paths reach the Worker.
   "name": "mojiroku",
   "main": "./worker/index.ts",
   "compatibility_date": "2025-05-28",
-  // リリースファイル（ADR-0055, Issue #211）。公開 URL（r2.dev）を持たない非公開バケットで、
-  // 中身は worker/releases.ts の /releases/*・/download・/updater/latest.json からだけ見える。
-  // ⚠️ バケットが無いと wrangler deploy が失敗する。2026-12-21 に作成済み。
+  // Release assets (ADR-0055).
+  // See worker/releases.ts for the bucket layout.
   "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "mojiroku-releases" }],
-  // 更新確認とダウンロードの回数（Issue #202）。データセットは最初の書き込みで自動的にできる。
-  // 何を書くかは worker/releases.ts の count() と ADR-0055 を参照。
+  // Count update checks and downloads (#202).
   "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "mojiroku_usage" }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    // Worker を先に走らせるパス。既定は「静的アセットが一致すれば Worker を呼ばない」ため、
-    // Worker で動的に返したいパスはここに列挙する（パス単位で指定できる）。
-    // 2026-08-30: Search Console の所有権確認ファイルで必要になった。既定の html_handling は
-    // `/x.html` を `/x` へ 307 で飛ばすが、Google は `.html` のパスをそのまま見に来る。
-    // html_handling ごと変えるとサイト全体の URL 形（/privacy/ 等）が崩れるので、
-    // このパスだけ Worker 優先にする。
+    // Run the Worker before static asset resolution on these paths.
     "run_worker_first": [
       "/oauth/*",
       "/updater/latest.json",
-      // 配布（ADR-0055）。/download は以前 _redirects の静的 302 だったが、数えるため Worker へ移した。
+      // Route /download through the Worker for counts (ADR-0055).
       "/download",
       "/releases/*",
       "/google6705194712d0362d.html"

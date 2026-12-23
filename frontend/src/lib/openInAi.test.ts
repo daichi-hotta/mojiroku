@@ -1,9 +1,6 @@
-// 生成 AI へ渡す経路のテスト。
+// Test sending content to AI tools.
 //
-// 守りたい性質はひとつ: **会議の内容が URL に載らないこと**。
-// 2026-08-29 まで 1500 字以内のプロンプトを `?q=` で渡しており、文字起こしが
-// ブラウザの履歴・同期・拡張機能に残っていた。長さで挙動が変わる形だったので、
-// 「短い入力」でも載らないことをテストで固定する。
+// Keep meeting content out of URLs.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const opened: string[] = [];
@@ -15,7 +12,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   },
 }));
 
-// copyText は navigator.clipboard を使う（jsdom には無いので生やす）
+// Mock navigator.clipboard for copyText.
 Object.defineProperty(globalThis, "navigator", {
   value: { clipboard: { writeText: async (t: string) => void copied.push(t) } },
   configurable: true,
@@ -38,18 +35,18 @@ describe("openInAi", () => {
     expect(opened[0]).not.toContain("?");
   });
 
-  it("短いプロンプトでも本文を URL に載せない", async () => {
-    await openInAi("chatgpt", `${SECRET}`); // 1500 字より遥かに短い
+  it("keeps even short prompts out of the URL", async () => {
+    await openInAi("chatgpt", `${SECRET}`); // Well under 1,500 characters.
     expect(opened[0]).not.toContain(SECRET);
     expect(opened[0]).not.toContain(encodeURIComponent(SECRET));
   });
 
-  it("長いプロンプトでも同じ URL を開く（長さで挙動が変わらない）", async () => {
+  it("opens the same URL for long prompts", async () => {
     await openInAi("claude", "あ".repeat(5000));
     expect(opened).toEqual([AI_CHAT_URL.claude]);
   });
 
-  it("プロンプトは必ずクリップボードへコピーする", async () => {
+  it("always copies the prompt to the clipboard", async () => {
     await openInAi("chatgpt", SECRET);
     expect(copied).toEqual([SECRET]);
   });

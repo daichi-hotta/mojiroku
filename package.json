@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.11.0",
   "license": "AGPL-3.0-or-later",
-  "description": "文字起こし → 要約・議事録作成をローカル完結・基本無料で行うデスクトップアプリ",
+  "description": "A desktop app for free, on-device transcription, summaries and meeting minutes",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

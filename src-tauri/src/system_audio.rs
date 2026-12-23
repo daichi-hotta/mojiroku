@@ -1,15 +1,11 @@
-//! システム音声キャプチャ（ScreenCaptureKit）。会議モード（Phase 7 / ADR-0017）の中核で、
-//! 会議相手（Zoom/Meet/Teams のリモート参加者）の音声をローカルで取得する。
+//! Meeting system audio capture with ScreenCaptureKit (Phase 7, ADR-0017).
 //!
-//! `SCStream` とその周辺オブジェクトは専用スレッドに閉じ込め、managed state には停止シグナル・
-//! 蓄積バッファ・無音監視だけを持つ（`mic.rs` と対称）。OS/ScreenCaptureKit 依存なので
-//! UI 非依存の `mojiroku-core` ではなく `src-tauri` 側に置く。
+//! Keep SCStream and related objects on one thread. Managed state holds the stop signal, buffer and
+//! silence monitor. Keep OS dependencies in src-tauri.
 //!
-//! 重要（ADR-0017、スパイク `spikes/meeting-audio/` で実測済み）:
-//! - `SCShareableContent::get()` が TCC（画面とシステムオーディオ収録）の許可ゲート点。
-//! - **`get()` 成功 ≠ 録れている**。会期中の全ゼロ PCM（macOS 26.5 バグ / Sequoia 月次失効）は
-//!   `get()` では検出できず、コールバックも発火し続ける。よって RMS（peak/直近の非無音時刻）を
-//!   監視し、上位層が「N 秒 RMS≈0」を見て無音警告を出せるようにする。
+//! SCShareableContent::get checks TCC access (ADR-0017). Even after success, macOS 26.5 bugs or
+//! Sequoia permission expiry can produce zero PCM
+//!   while callbacks continue. Track peak RMS and the last audible block for silence warnings.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -22,31 +18,28 @@ use screencapturekit::prelude::*;
 
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
 
-/// spool への書き出し周期・末尾保持（mic.rs と同値。根拠はそちらのコメント参照）。
+/// Use the same spool interval and tail as mic.rs.
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 const KEEP_TAIL_SECS: usize = 30;
 
-/// 要求キャプチャ設定。SCK は要求どおりの形で来ないことがある（native 48k stereo f32 等）が、
-/// 蓄積後は要求レートとして扱う。スパイクの知見: 実測レート推定で WAV を書くとピッチがずれて
-/// 「壊れている」と誤読される。レートのズレは上位の診断（frames/elapsed）に委ねる。
+/// SCK may return native 48 kHz stereo. Use the requested rate for WAV output because estimated
+/// rates distorted pitch. Diagnose mismatches separately using frames and elapsed time.
 const CAPTURE_SAMPLE_RATE: u32 = 48_000;
 const CAPTURE_CHANNELS: i32 = 2;
 
-/// 非無音とみなす RMS 閾値（スパイクで実音声 0.36 / 完全無音 0.00000 を観測）。会議停止時の
-/// system トラック採否判定（`commands::recording`）も同じ無音フロアを共有するため crate 公開。
+/// Audible RMS threshold. The spike measured 0.36 for audio and zero for silence.
 pub(crate) const SILENCE_RMS_THRESHOLD: f32 = 1e-4;
 
-/// little-endian な生バイト列を f32 サンプル列へ再解釈する（端数バイトは捨てる）。
+/// Decode little-endian f32 samples and ignore trailing partial bytes.
 fn bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
     let (words, _rest) = bytes.as_chunks::<4>();
     words.iter().map(|w| f32::from_le_bytes(*w)).collect()
 }
 
-/// AudioBufferList 由来の (チャンネル数, f32データ) 群を mono へダウンミックスする。
-/// planar（buffer=channel）と interleaved の両対応。スパイクで実音声 RMS 0.36 を確認した経路。
+/// Downmix AudioBufferList channel counts and f32 buffers to mono.
 fn downmix_to_mono(bufs: &[(u32, Vec<f32>)]) -> Vec<f32> {
     if bufs.len() > 1 {
-        // planar: 各 buffer が 1ch。フレーム長は最小に合わせて平均。
+        // Planar mono buffers. Average frames up to the shortest buffer.
         let frames = bufs.iter().map(|(_, d)| d.len()).min().unwrap_or(0);
         (0..frames)
             .map(|i| bufs.iter().map(|(_, d)| d[i]).sum::<f32>() / bufs.len() as f32)
@@ -56,7 +49,7 @@ fn downmix_to_mono(bufs: &[(u32, Vec<f32>)]) -> Vec<f32> {
         if ch <= 1 {
             data.clone()
         } else {
-            // interleaved: ch 個ずつ平均
+            // Average channels per interleaved frame
             data.chunks_exact(ch)
                 .map(|fr| fr.iter().sum::<f32>() / ch as f32)
                 .collect()
@@ -66,7 +59,7 @@ fn downmix_to_mono(bufs: &[(u32, Vec<f32>)]) -> Vec<f32> {
     }
 }
 
-/// mono サンプル列の RMS（二乗平均平方根）。非無音判定に使う。
+/// Mono root mean square for silence detection.
 pub(crate) fn rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         0.0
@@ -75,7 +68,7 @@ pub(crate) fn rms(samples: &[f32]) -> f32 {
     }
 }
 
-/// interleaved な f32 PCM を mono へ落とす（再生用ミックスの前処理）。ch<=1 はそのまま。
+/// Downmix interleaved f32 PCM for playback.
 pub fn interleaved_to_mono(samples: &[f32], channels: u16) -> Vec<f32> {
     let ch = channels.max(1) as usize;
     if ch <= 1 {
@@ -87,8 +80,7 @@ pub fn interleaved_to_mono(samples: &[f32], channels: u16) -> Vec<f32> {
         .collect()
 }
 
-/// 簡易リニア補間リサンプル（mono）。**再生用のミックス整列にだけ使う**（高品質は不要）。
-/// 文字起こしは per-track の元 WAV を使うのでここの品質は会議の文字起こしに影響しない。
+/// Use linear interpolation only to align playback tracks.
 pub fn resample_linear_mono(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
     if input.is_empty() || from_rate == 0 || to_rate == 0 || from_rate == to_rate {
         return input.to_vec();
@@ -107,9 +99,7 @@ pub fn resample_linear_mono(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<
     out
 }
 
-/// 同レートの 2 つの mono トラックを加算ミックス（長さは max・クリップ防止にクランプ）。
-/// 再生用の粗いミックス。長尺ではδ（開始ズレ）/クロックドリフトで両者が徐々にズレるが
-/// 視聴用途では許容（ADR-0017。文字起こしは per-track で正確）。
+/// Sum equal-rate mono tracks to the longer length and clamp.
 pub fn mix_mono(a: &[f32], b: &[f32]) -> Vec<f32> {
     let n = a.len().max(b.len());
     (0..n)
@@ -120,22 +110,20 @@ pub fn mix_mono(a: &[f32], b: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-/// 再生用ミックスのため、**所有**の PCM を mono・指定レートへ変換する。既に mono かつ同レートなら
-/// 一切複製せず元 Vec をそのまま返し、中間複製を作らない（mic/system は実測 48k mono なので通常は
-/// 複製ゼロ）。長尺会議の停止時に生 Vec＋mono 化＋resample＋mixed が同時に乗るメモリピークを抑える。
+/// Convert owned PCM to mono at the playback rate.
 pub fn to_playback_mono(
     samples: Vec<f32>,
     channels: u16,
     from_rate: u32,
     to_rate: u32,
 ) -> Vec<f32> {
-    // mono 化（既に mono なら所有のまま素通し）。2ch 以上のときのみ新 Vec を作り、元 samples は drop。
+    // Reuse mono input and allocate only for multichannel data.
     let mono = if channels <= 1 {
         samples
     } else {
         interleaved_to_mono(&samples, channels)
     };
-    // レート変換（同レートなら所有のまま素通し）。
+    // Reuse the buffer when rates match.
     if from_rate == to_rate {
         mono
     } else {
@@ -143,14 +131,13 @@ pub fn to_playback_mono(
     }
 }
 
-/// 無音監視（RMS ウォッチドッグの土台）。音声コールバックから lock-free に更新し、上位層が
-/// ポーリングして「会期中の全ゼロ化（26.5 バグ / 月次失効）」を警告判断する（ADR-0017）。
+/// Lock-free silence statistics updated by the audio callback.
 pub struct SilenceMonitor {
-    /// 音声コールバックが一度でも発火したか。
+    /// Whether any audio callback fired.
     any_callback: AtomicBool,
-    /// 観測した最大 RMS（×1e6 した整数で lock-free 保持）。
+    /// Store peak RMS scaled by one million as an atomic integer.
     peak_rms_micro: AtomicU64,
-    /// 直近で「非無音」を観測したキャプチャ開始からの経過 ms（0 = まだ無い）。
+    /// Elapsed ms at last audible block, zero if none.
     last_nonsilent_ms: AtomicU64,
 }
 
@@ -163,7 +150,7 @@ impl SilenceMonitor {
         }
     }
 
-    /// 音声コールバックから 1 ブロック分の RMS・経過 ms を記録する。
+    /// Record RMS and elapsed time for one callback block.
     fn record(&self, rms: f32, elapsed_ms: u64) {
         self.any_callback.store(true, Ordering::Relaxed);
         let micro = (rms.max(0.0) * 1e6) as u64;
@@ -173,57 +160,55 @@ impl SilenceMonitor {
         }
     }
 
-    /// 観測した最大 RMS。
+    /// Peak observed RMS.
     pub fn peak_rms(&self) -> f32 {
         self.peak_rms_micro.load(Ordering::Relaxed) as f32 / 1e6
     }
 
-    /// 音声コールバックが発火したか。
+    /// Whether a callback fired.
     pub fn any_callback(&self) -> bool {
         self.any_callback.load(Ordering::Relaxed)
     }
 
-    /// 直近で非無音を観測した経過 ms（0 = 未観測）。上位の無音警告ロジック用。
-    // 後続増分の RMS ウォッチドッグ（監視スレッドが「経過 - last_nonsilent > N 秒」を検出して
-    // meeting://audio-silent を emit）で使う。現時点では未配線のため allow。
+    /// Elapsed ms at last audible block for silence warnings, zero if none.
+    // A watchdog can compare elapsed time with the last audible block.
     #[allow(dead_code)]
     pub fn last_nonsilent_ms(&self) -> u64 {
         self.last_nonsilent_ms.load(Ordering::Relaxed)
     }
 }
 
-/// キャプチャ中セッション。`SCStream` はワーカースレッド内のみに生き、ここには持たない。
+/// Active session. SCStream stays on the worker.
 pub struct CaptureSession {
     stop_tx: Sender<()>,
     samples: Arc<SharedPcm>,
-    /// ワーカーが finalize 後に (spool_path, samples_written) を返す。
+    /// Worker result after finalizing the spool.
     result_rx: Receiver<Result<(PathBuf, u64), String>>,
     handle: JoinHandle<()>,
     sample_rate: u32,
     silence: Arc<SilenceMonitor>,
-    /// flush 中の IO エラー（チャンク破棄で継続した印）。
+    /// Flush error indicating dropped chunks.
     spool_error: Arc<Mutex<Option<String>>>,
 }
 
-/// `stop()` の結果。PCM 本体は spool WAV にある（メモリで返さない）。
+/// Stop result. Audio stays in the spool WAV.
 pub struct SystemStopInfo {
     pub spool_path: PathBuf,
-    /// 書き込んだサンプル総数（mono）。0 = 無録音。
+    /// Mono samples written, zero for no recording.
     pub samples_written: u64,
     pub sample_rate: u32,
     pub peak_rms: f32,
-    /// 音声コールバックが一度でも発火したか。後続の RMS ウォッチドッグ（無音警告）用で
-    /// 現時点の呼び出し側は未参照（旧 stop() タプルでも同様に未使用だった）。
+    /// Whether callbacks fired, for silence warnings.
     #[allow(dead_code)]
     pub any_callback: bool,
-    /// flush 中の IO エラー（部分保存で継続した警告。None = 完全）。
+    /// Flush warning for partial audio. None means complete.
     pub spool_error: Option<String>,
     /// When the first audio callback delivered samples (Issue #65 start-offset measurement).
     /// `None` if the stream never delivered anything.
     pub first_sample_at: Option<std::time::Instant>,
 }
 
-/// キャプチャセッションの managed state（同時に 1 つ）。
+/// Manage one capture session at a time.
 pub struct SystemAudioState(pub Mutex<Option<CaptureSession>>);
 
 impl SystemAudioState {
@@ -232,9 +217,8 @@ impl SystemAudioState {
     }
 }
 
-/// TCC（画面とシステムオーディオ収録）の許可状態。`SCShareableContent::get()` が許可ゲート点で、
-/// 成功=許可、失敗=未許可とみなす（ADR-0017）。会議モードの起動時プリフライト・更新後の失効検出用。
-/// 注意: これは「許可がある」しか保証しない。録れているか（非無音）は別途 RMS で監視すること。
+/// Check screen and system audio access with SCShareableContent::get before meetings and after
+/// updates (ADR-0017). Monitor RMS separately to confirm audible capture.
 pub fn check_permission() -> bool {
     match SCShareableContent::get() {
         Ok(_) => true,
@@ -245,10 +229,7 @@ pub fn check_permission() -> bool {
     }
 }
 
-/// システム音声キャプチャ開始。TCC ゲート・stream 構築・start_capture はすべてワーカースレッド内で
-/// 完結させ（SCK オブジェクトの Send 制約を回避）、初期化結果だけを oneshot で呼び出し側へ返す。
-/// PCM は `spool_path` の WAV へ逐次書き出す。**初期化に失敗した場合は spool を削除**する
-/// （空 WAV を残さない）。
+/// Start capture. Check permissions and set up the stream on the worker.
 pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String> {
     let mut guard = state.0.lock().unwrap();
     if guard.is_some() {
@@ -263,7 +244,7 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
     let spool_error = Arc::new(Mutex::new(None));
     let spool_error_w = Arc::clone(&spool_error);
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
-    // 初期化（get / stream 構築 / start_capture）の成否をスレッドから返すための oneshot。
+    // Report initialization success or failure to the caller.
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
     let (result_tx, result_rx) = mpsc::channel::<Result<(PathBuf, u64), String>>();
     const KEEP_TAIL: usize = KEEP_TAIL_SECS * CAPTURE_SAMPLE_RATE as usize; // mono
@@ -275,11 +256,11 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
     let handle = std::thread::spawn(move || {
         let t0 = std::time::Instant::now();
 
-        // TCC ゲート点 + 共有コンテンツ取得。
+        // Check TCC and fetch shareable content.
         let content = match SCShareableContent::get() {
             Ok(c) => c,
             Err(e) => {
-                // 誘導文（システム設定 > … で許可）は i18n 辞書側（error.system_audio.permission）が持つ。
+                // The i18n dictionary supplies System Settings instructions.
                 let _ = ready_tx.send(Err(format!("error.system_audio.permission: {e:?}")));
                 return;
             }
@@ -293,14 +274,13 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
             }
         };
 
-        // 表示全体のシステム音声を取得するフィルタ（ウィンドウ除外なし）。
+        // Capture audio across the display without excluding windows.
         let filter = SCContentFilter::create()
             .with_display(display)
             .with_excluding_windows(&[])
             .build();
 
-        // 音声専用のつもりだが SCK は映像を完全には切れない → 2x2 ダミー映像にして捨てる。
-        // 自プロセス音声は除外（会議メモアプリ自身の音を録らない）。
+        // SCK requires video, so discard a dummy 2x2 image. Exclude this process's audio.
         let config = SCStreamConfiguration::new()
             .with_width(2)
             .with_height(2)
@@ -311,14 +291,13 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
 
         let mut stream = SCStream::new(&filter, &config);
 
-        // 映像（Screen）は no-op。known-good パターンに合わせ登録する
-        // （音声のみで start するとコールバックが来ない実装差異を避ける）。
+        // Register a no-op screen handler to match the tested configuration.
         stream.add_output_handler(
             |_sample: CMSampleBuffer, _of_type: SCStreamOutputType| {},
             SCStreamOutputType::Screen,
         );
 
-        // 音声（Audio）: AudioBufferList を mono にダウンミックスして蓄積、RMS を監視する。
+        // Downmix audio to mono, append it and track RMS.
         stream.add_output_handler(
             move |sample: CMSampleBuffer, of_type: SCStreamOutputType| {
                 if !matches!(of_type, SCStreamOutputType::Audio) {
@@ -344,8 +323,7 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
         }
         let _ = ready_tx.send(Ok(()));
 
-        // flush ループ: FLUSH_INTERVAL ごとに末尾 KEEP_TAIL を残して spool へ追記。
-        // IO エラー時はチャンクを破棄してキャプチャは継続する（部分保存 > 全損）。
+        // Flush to the spool every FLUSH_INTERVAL, retaining KEEP_TAIL.
         loop {
             match stop_rx.recv_timeout(FLUSH_INTERVAL) {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
@@ -359,10 +337,10 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
                 }
             }
         }
-        let _ = stream.stop_capture(); // 同期停止（以後 push は来ない）
+        let _ = stream.stop_capture(); // Stop synchronously before draining
         drop(stream);
 
-        // 最終 drain → finalize。
+        // Drain the remaining samples and finalize.
         let rest = shared.take_flush_chunk(0);
         if !rest.is_empty() {
             if let Err(e) = spool.append(&rest) {
@@ -387,7 +365,7 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
         }
         Ok(Err(e)) => {
             let _ = handle.join();
-            let _ = std::fs::remove_file(&spool_path); // 空 spool を残さない
+            let _ = std::fs::remove_file(&spool_path); // Remove empty spools
             Err(e)
         }
         Err(_) => {
@@ -398,9 +376,7 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
     }
 }
 
-/// ライブ文字起こし（増分C）用に、進行中キャプチャの mono 共有バッファ・sample_rate を返す。
-/// キャプチャ中でなければ None。バッファは spool flush で先頭が解放されるため、読者は
-/// `SharedPcm::snapshot_from` の絶対 index で追従する（`live_stt::take_new`）。
+/// Share the active mono buffer and rate with live transcription.
 pub fn live_handle(state: &SystemAudioState) -> Option<(Arc<SharedPcm>, u32)> {
     let guard = state.0.lock().unwrap();
     guard
@@ -408,8 +384,7 @@ pub fn live_handle(state: &SystemAudioState) -> Option<(Arc<SharedPcm>, u32)> {
         .map(|s| (Arc::clone(&s.samples), s.sample_rate))
 }
 
-/// キャプチャ停止。spool WAV を finalize し、パス・サンプル総数・sample_rate・
-/// peak RMS・コールバック有無を返す（rename・文字起こしは呼び出し側）。
+/// Stop and finalize the WAV, returning the path, sample count and rate.
 pub fn stop(state: &SystemAudioState) -> Result<SystemStopInfo, String> {
     let session = state
         .0
@@ -451,7 +426,7 @@ mod tests {
     fn bytes_to_f32_reinterprets_le() {
         let bytes = 1.0_f32.to_le_bytes();
         assert_eq!(bytes_to_f32(&bytes), vec![1.0]);
-        // 端数バイト（4 未満の余り）は捨てる。
+        // Discard fewer than four trailing bytes.
         let mut v = 0.5_f32.to_le_bytes().to_vec();
         v.push(0xAB);
         assert_eq!(bytes_to_f32(&v), vec![0.5]);
@@ -459,7 +434,7 @@ mod tests {
 
     #[test]
     fn downmix_interleaved_stereo() {
-        // 1 buffer / 2ch interleaved: [L0,R0, L1,R1] → 平均
+        // Average interleaved stereo frames.
         let data = vec![1.0, -1.0, 0.5, 0.5];
         let mono = downmix_to_mono(&[(2, data)]);
         assert_eq!(mono, vec![0.0, 0.5]);
@@ -467,7 +442,7 @@ mod tests {
 
     #[test]
     fn downmix_planar_stereo() {
-        // 2 buffers / 各1ch planar: L=[1,1] R=[-1,0] → 平均 [0, 0.5]
+        // Average the two planar channels.
         let mono = downmix_to_mono(&[(1, vec![1.0, 1.0]), (1, vec![-1.0, 0.0])]);
         assert_eq!(mono, vec![0.0, 0.5]);
     }
@@ -492,71 +467,71 @@ mod tests {
         assert_eq!(m.peak_rms(), 0.0);
         assert_eq!(m.last_nonsilent_ms(), 0);
 
-        m.record(0.0, 1000); // 全ゼロ: callback は立つが last_nonsilent は更新しない
+        m.record(0.0, 1000); // Zeros mark callback activity without updating last_nonsilent.
         assert!(m.any_callback());
         assert_eq!(m.last_nonsilent_ms(), 0);
 
-        m.record(0.36, 2000); // 非無音
+        m.record(0.36, 2000); // Audible input
         assert!((m.peak_rms() - 0.36).abs() < 1e-3);
         assert_eq!(m.last_nonsilent_ms(), 2000);
 
-        m.record(0.0, 3000); // 再び無音: peak と last_nonsilent は据え置き
+        m.record(0.0, 3000); // Silence preserves peak and last_nonsilent.
         assert!((m.peak_rms() - 0.36).abs() < 1e-3);
         assert_eq!(m.last_nonsilent_ms(), 2000);
     }
 
     #[test]
     fn interleaved_to_mono_averages_channels() {
-        // 2ch: [L0,R0, L1,R1] → 平均
+        // Average stereo frames
         assert_eq!(
             interleaved_to_mono(&[1.0, -1.0, 0.5, 0.5], 2),
             vec![0.0, 0.5]
         );
-        // mono はそのまま
+        // Mono passes through
         assert_eq!(interleaved_to_mono(&[0.1, 0.2], 1), vec![0.1, 0.2]);
     }
 
     #[test]
     fn resample_linear_mono_basics() {
-        // 同レートはそのまま。
+        // Equal rates preserve samples.
         assert_eq!(
             resample_linear_mono(&[0.1, 0.2, 0.3], 48_000, 48_000),
             vec![0.1, 0.2, 0.3]
         );
-        // 2 倍アップサンプルは概ね 2 倍の長さ。
+        // Doubling the rate roughly doubles length.
         let up = resample_linear_mono(&[0.0, 1.0], 1, 2);
         assert_eq!(up.len(), 4);
-        assert_eq!(up[0], 0.0); // 先頭は原点
-                                // 半分ダウンサンプルは概ね半分。
+        assert_eq!(up[0], 0.0); // Start at the origin
+                                // Halving the rate roughly halves length.
         assert_eq!(resample_linear_mono(&[0.0, 1.0, 0.0, 1.0], 2, 1).len(), 2);
-        // 空はそのまま空。
+        // Empty stays empty.
         assert!(resample_linear_mono(&[], 48_000, 16_000).is_empty());
     }
 
     #[test]
     fn mix_mono_sums_and_clamps() {
-        // 加算してクランプ。長さは max。
+        // Sum and clamp to the longer length.
         assert_eq!(
             mix_mono(&[0.5, 0.5], &[0.5, -0.5, 0.2]),
             vec![1.0, 0.0, 0.2]
         );
-        // 片側空は他方そのまま。
+        // An empty track leaves the other unchanged.
         assert_eq!(mix_mono(&[0.3, 0.4], &[]), vec![0.3, 0.4]);
     }
 
     #[test]
     fn to_playback_mono_passthrough_and_transform() {
-        // mono かつ同レート: 変換せず素通し（複製ゼロのパス＝値が一致）。
+        // Matching mono input passes through without copying.
         assert_eq!(
             to_playback_mono(vec![0.1, 0.2, 0.3], 1, 48_000, 48_000),
             vec![0.1, 0.2, 0.3]
         );
-        // 2ch は mono 化（平均）。同レートなので resample はしない。
+        // Average stereo without resampling.
         assert_eq!(
             to_playback_mono(vec![1.0, -1.0, 0.5, 0.5], 2, 48_000, 48_000),
             vec![0.0, 0.5]
         );
-        // 異レートは resample（mono 入力・長さが変わる）。
+        // A different rate changes mono length.
         assert_eq!(to_playback_mono(vec![0.0, 1.0], 1, 1, 2).len(), 4);
     }
 }

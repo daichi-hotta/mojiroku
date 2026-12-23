@@ -1,20 +1,19 @@
 # Contributor License Agreement (CLA)
 
-## 日本語での説明（参考）
+## Summary
 
-mojiroku へコードを提供するには、下記の英文 CLA への同意が必要です。要点は次の 3 つです。
+To contribute code, you must agree to the terms below. This summary is for reference.
 
-1. **著作権はあなたのものです。** この CLA は著作権の譲渡ではありません。あなたは自分の
-   貢献に対する一切の権利を保持し続けます（§4）。
-2. **プロジェクトに、再ライセンス可能な広い利用許諾を与えます**（§2）。これにより
-   mojiroku は将来ライセンスを変更でき、Mac App Store のような AGPL と両立しない配布経路も
-   選べるようになります。**この一点のために CLA を求めています。**
-3. **あなたが権利を持つものだけを提供してください**（§5）。勤務先に権利が帰属する成果物や、
-   他人のコードを含む場合は、事前に許諾を得てください。
+1. You keep your copyright and all rights you have not licensed (§4).
+2. You allow the project to use and relicense your work (§2). This lets mojiroku change
+   licenses or distribute through channels such as the Mac App Store that may require
+   terms incompatible with the AGPL. This flexibility is why we ask for a CLA.
+3. Only submit work you have the right to contribute (§5). Get permission first if
+   your employer owns the work or if it includes someone else's code.
 
-背景と、なぜ DCO ではなく CLA なのかは
-[ADR-0027](./docs/decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) §4 を参照して
-ください。以下の英文が正式な条文です。
+See [ADR-0027 §4](./docs/decisions/ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md)
+for why we chose a CLA over a Developer Certificate of Origin (DCO).
+The agreement below is the authoritative text.
 
 ---
 

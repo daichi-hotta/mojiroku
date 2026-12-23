@@ -202,7 +202,7 @@ fn job_reserved_model(jobs: &[mojiroku_core::store::Job]) -> Option<&'static str
         .then_some(models::TRANSLATION_MODEL_FILE)
 }
 
-/// Models on this Mac with their size and whether the app needs them (Settings › 保存容量).
+/// Installed models, sizes and whether the app needs them (Settings > Storage).
 #[tauri::command]
 pub(crate) fn list_stored_models(app: AppHandle) -> Result<Vec<models::StoredModel>, String> {
     let directory = crate::commands::resolve_models_dir(&app)?;

@@ -1,6 +1,5 @@
-//! 設定 › 連携 の「Claude」区分（Issue #199）。同梱の `mojiroku-mcp` を Claude Desktop に
-//! 登録・解除し、Claude Code 用のコマンドを出すためのパスを返す。設定ファイルの扱いは
-//! `mojiroku_core::claude_desktop`。
+//! Claude integration settings (Issue #199).
+//! Delegate configuration to `mojiroku_core::claude_desktop`.
 
 use std::path::{Path, PathBuf};
 
@@ -10,15 +9,13 @@ use serde::Serialize;
 #[derive(Serialize)]
 pub(crate) struct ClaudeMcpStatus {
     desktop: DesktopStatus,
-    /// 同梱の `mojiroku-mcp` の絶対パス。UI は Claude Code 用のコマンドに埋め込む。
+    /// Absolute path to the bundled mojiroku-mcp command for the UI.
     command: String,
-    /// .dmg や App Translocation から開いていて、`command` があとで消える（Issue #284）。
-    /// このときは登録させず、UI はアプリケーションフォルダへ移すよう案内する。
+    /// Detect temporary paths on disk images and under App Translocation.
     temporary: bool,
 }
 
-/// アプリ本体と同じフォルダ（.app なら Contents/MacOS）にある `mojiroku-mcp`。
-/// Tauri の externalBin は triple を外した名前でここに置かれる。
+/// Look beside the executable in Contents/MacOS for app bundles.
 fn bundled_mcp() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("error.mcp.binary_missing: {e}"))?;
     let mcp = exe.with_file_name("mojiroku-mcp");
@@ -52,7 +49,7 @@ fn map_err(e: ConfigError) -> String {
 pub(crate) fn claude_mcp_status() -> Result<ClaudeMcpStatus, String> {
     let command = bundled_mcp()?;
     let temporary = is_temporary(&command);
-    // 一時の場所からは、設定ファイルが読めなくてもまずアプリを移すよう案内する（Issue #304）。
+    // Prompt to move the app from a temporary location before checking the settings file.
     let desktop = claude_desktop::status(&config_path()?, &command).map_err(|e| {
         if temporary {
             format!("error.mcp.temporary_location: {command}")
@@ -67,8 +64,7 @@ pub(crate) fn claude_mcp_status() -> Result<ClaudeMcpStatus, String> {
     })
 }
 
-/// Claude Desktop の設定に `mojiroku` を足す（または同梱版に向け直す）。反映は Claude Desktop の再起動後。
-/// あとで消えるパスは登録しない（設定ファイルにも触らない）。
+/// Register mojiroku in Claude Desktop settings.
 #[tauri::command(async)]
 pub(crate) fn connect_claude_desktop() -> Result<(), String> {
     let command = bundled_mcp()?;
@@ -78,8 +74,7 @@ pub(crate) fn connect_claude_desktop() -> Result<(), String> {
     claude_desktop::connect(&config_path()?, &command).map_err(map_err)
 }
 
-/// 一時の場所からは、そのパスを指す項目だけを外す。設定画面の状態が古く、/Applications の版が
-/// あとから登録していても、その項目は残す（Issue #304）。
+/// From a temporary location, remove only an entry pointing there.
 #[tauri::command(async)]
 pub(crate) fn disconnect_claude_desktop() -> Result<(), String> {
     let command = bundled_mcp()?;

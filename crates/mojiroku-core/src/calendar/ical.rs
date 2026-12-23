@@ -1,11 +1,8 @@
-//! iCal (RFC5545) の解析と繰り返し予定（RRULE）の展開。
+//! Parse iCalendar (RFC 5545) and expand recurrence rules.
 //!
-//! `mod.rs`（fetch / 公開 API）から分離した**純粋層**: ネットワーク I/O を持たず、
-//! iCal 本文テキスト → 内部表現（`RawEvent`）→ 表示用 `CalendarEvent` への変換だけを担う。
-//! 壁時計展開・DAILY/WEEKLY 限定などの設計背景と MVP 制限は親モジュール `mod.rs` の doc を参照。
+//! Keep parsing separate from fetching and the public API in mod.rs.
 //!
-//! 内部表現（`DtValue` / `Freq` / `RRule` / `RawEvent`）はパース関数と展開関数の**両方**が共有する
-//! ため、両者を 1 ファイルに同居させる（パースだけ・展開だけへ切り出すと型を跨いで公開する必要が出る）。
+//! Keep date and recurrence types internal.
 
 use super::{CalendarEvent, WALL_FMT};
 use chrono::{
@@ -13,19 +10,19 @@ use chrono::{
 };
 use std::collections::{HashMap, HashSet};
 
-/// RRULE 展開の反復ハード上限（無限ループ・古い DAILY 予定への保険）。
+/// Bound expansion for infinite rules and old daily events.
 const MAX_RRULE_ITER: usize = 100_000;
 
-// ───────────────────────── パース（内部表現） ─────────────────────────
+// Internal parsing
 
-/// iCal の日時値（3 形態）。
+/// Three forms of iCalendar date and time.
 #[derive(Debug, Clone, PartialEq)]
 enum DtValue {
-    /// 全日（VALUE=DATE）。一覧からは除外する。
+    /// Exclude all-day events from the list.
     Date(NaiveDate),
-    /// 浮動 / TZID 付き（壁時計をそのままローカル扱い）。
+    /// Treat floating and TZID values as local wall time.
     Floating(NaiveDateTime),
-    /// UTC（末尾 `Z`）。注入オフセットでローカルへ変換する。
+    /// Convert UTC values ending in Z with the supplied offset.
     Utc(NaiveDateTime),
 }
 
@@ -33,7 +30,7 @@ enum DtValue {
 enum Freq {
     Daily,
     Weekly,
-    /// MONTHLY/YEARLY 等（MVP 未対応 → マスタ 1 回のみ）。
+    /// Show only the master for unsupported frequencies such as monthly or yearly.
     Other,
 }
 
@@ -43,7 +40,7 @@ struct RRule {
     interval: i64,
     count: Option<u32>,
     until: Option<DtValue>,
-    /// WEEKLY の BYDAY（曜日）。ordinal（`1MO` 等）は無視し曜日のみ。
+    /// Weekly BYDAY weekdays. Ignore ordinals.
     byday: Vec<Weekday>,
 }
 
@@ -56,12 +53,11 @@ struct RawEvent {
     end: Option<DtValue>,
     rrule: Option<RRule>,
     exdates: Vec<DtValue>,
-    /// 繰り返しの 1 発生を差し替える override（その UID のマスタ展開から当該時刻を除外する）。
+    /// Override one occurrence for this UID.
     recurrence_id: Option<DtValue>,
 }
 
-/// RFC5545 の行アンフォールド: 行頭が空白/タブの行は直前行の継続（先頭 1 文字を除いて連結）。
-/// CRLF/LF どちらも許容。
+/// Unfold lines starting with a space or tab per RFC 5545.
 fn unfold_lines(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in text.split('\n') {
@@ -77,8 +73,7 @@ fn unfold_lines(text: &str) -> Vec<String> {
     out
 }
 
-/// プロパティ行を (name, params, value) に分解する。
-/// 値内の `:` は最初の「クォート外の `:`」で区切る（`TZID="x:y":...` のような param を守る）。
+/// Split a property into name, parameters and value.
 fn split_property(line: &str) -> Option<(String, String, String)> {
     let mut in_quote = false;
     let mut colon = None;
@@ -94,7 +89,7 @@ fn split_property(line: &str) -> Option<(String, String, String)> {
     }
     let colon = colon?;
     let (head, value) = (&line[..colon], &line[colon + 1..]);
-    // name は最初の `;` まで。残りが params。
+    // Parameters follow the first semicolon.
     let (name, params) = match head.find(';') {
         Some(p) => (&head[..p], &head[p + 1..]),
         None => (head, ""),
@@ -106,7 +101,7 @@ fn split_property(line: &str) -> Option<(String, String, String)> {
     ))
 }
 
-/// TEXT 値のアンエスケープ（`\n`/`\N`→改行, `\,`→`,`, `\;`→`;`, `\\`→`\`）。
+/// Unescape iCalendar TEXT values.
 fn unescape_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -127,13 +122,13 @@ fn unescape_text(s: &str) -> String {
     out
 }
 
-/// 日時値 1 個をパース（`20260115T150000Z` / `20260115T150000` / `20260115`）。
+/// Parse one date or date-time value.
 fn parse_dt_value(value: &str) -> Option<DtValue> {
     let v = value.trim();
     if v.is_empty() {
         return None;
     }
-    // 全日（YYYYMMDD）。
+    // All-day date (YYYYMMDD).
     if v.len() == 8 && v.bytes().all(|b| b.is_ascii_digit()) {
         return NaiveDate::parse_from_str(v, "%Y%m%d")
             .ok()
@@ -149,13 +144,13 @@ fn parse_dt_value(value: &str) -> Option<DtValue> {
         .map(DtValue::Floating)
 }
 
-/// EXDATE 等のカンマ区切り日時を全て返す。
+/// Parse all comma-separated dates, including EXDATE lists.
 fn parse_dt_list(value: &str) -> Vec<DtValue> {
     value.split(',').filter_map(parse_dt_value).collect()
 }
 
 fn parse_weekday(code: &str) -> Option<Weekday> {
-    // 先頭の ordinal（`+1`/`-2` 等）を除いた末尾 2 文字が曜日コード。
+    // Use the final two letters after any signed ordinal.
     let c = code.trim();
     let day = c.get(c.len().saturating_sub(2)..)?;
     match day.to_ascii_uppercase().as_str() {
@@ -212,12 +207,11 @@ fn parse_rrule(value: &str) -> RRule {
     }
 }
 
-/// 本文 → VEVENT のリスト。
+/// Extract VEVENT records.
 fn parse_events(text: &str) -> Vec<RawEvent> {
     let mut events = Vec::new();
     let mut cur: Option<RawEvent> = None;
-    // VEVENT 内のネスト深さ（VALARM 等のサブコンポーネント）。>0 の間はプロパティを拾わない。
-    // ⚠️ これが無いと VALARM の SUMMARY/LOCATION（EMAIL リマインダ等）が VEVENT のものを上書きする。
+    // Track nested components such as VALARM.
     let mut sub_depth: u32 = 0;
     for line in unfold_lines(text) {
         let trimmed = line.trim();
@@ -235,10 +229,9 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
         }
         let ev = match cur.as_mut() {
             Some(ev) => ev,
-            None => continue, // VEVENT 外（VTIMEZONE 等）は無視
+            None => continue, // Skip components outside VEVENT
         };
-        // VEVENT 内のサブコンポーネント（BEGIN:VALARM … END:VALARM 等）はプロパティを拾わない。
-        // バイト列で比べる（`&str` を固定長で切ると、境界が多バイト文字の途中に来たとき panic する）。
+        // Ignore nested components within VEVENT.
         let bytes = trimmed.as_bytes();
         if bytes
             .get(..6)
@@ -276,9 +269,9 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
     events
 }
 
-// ───────────────────────── 展開（発生生成・窓フィルタ） ─────────────────────────
+// Occurrence expansion
 
-/// 日時値をローカル壁時計の NaiveDateTime へ。全日(Date)は `None`（一覧から除外する印）。
+/// Convert to local wall time. Skip all-day dates.
 fn to_local_naive(dt: &DtValue, offset: FixedOffset) -> Option<NaiveDateTime> {
     match dt {
         DtValue::Date(_) => None,
@@ -291,8 +284,7 @@ fn to_local_naive(dt: &DtValue, offset: FixedOffset) -> Option<NaiveDateTime> {
     }
 }
 
-/// DAILY/WEEKLY を窓内へ展開（壁時計）。COUNT は EXDATE 適用前の生成数に効く（RFC 準拠）。
-/// 返すのは窓終端までの全発生（過去含む）。「今より先か」は呼び出し側が end で判定する。
+/// Expand daily and weekly recurrences in local wall time.
 fn expand_recurrence(
     rr: &RRule,
     start: NaiveDateTime,
@@ -305,10 +297,10 @@ fn expand_recurrence(
     let mut iter = 0usize;
     let time = start.time();
 
-    // 1 発生を処理して「続行するか」を返すクロージャ。
+    // Process one occurrence and report whether to continue.
     let emit = |occ: NaiveDateTime, out: &mut Vec<NaiveDateTime>, produced: &mut u32| -> bool {
         if occ < start {
-            return true; // 初週で DTSTART より前の BYDAY は発生ではない（カウントもしない）
+            return true; // Days before DTSTART in week one do not count.
         }
         if let Some(c) = rr.count {
             if *produced >= c {
@@ -322,7 +314,7 @@ fn expand_recurrence(
         }
         *produced += 1;
         if occ > window_end {
-            return false; // 昇順生成なので以降は窓外
+            return false; // Later events also fall outside the window
         }
         if !excluded.contains(&occ) {
             out.push(occ);
@@ -356,7 +348,7 @@ fn expand_recurrence(
             };
             bydays.sort_by_key(|w| w.num_days_from_monday());
             bydays.dedup();
-            // 週の起点（月曜）。
+            // Weeks start on Monday.
             let week0 = match start
                 .date()
                 .checked_sub_days(Days::new(start.weekday().num_days_from_monday() as u64))
@@ -394,7 +386,7 @@ fn expand_recurrence(
     out
 }
 
-/// 本文 → 表示用イベント（展開・全日除外・窓フィルタ・昇順・件数上限）。
+/// Expand, filter, sort and limit events for display.
 pub(super) fn parse_and_expand(
     text: &str,
     now: DateTime<FixedOffset>,
@@ -406,7 +398,7 @@ pub(super) fn parse_and_expand(
     let window_end = now_naive + Duration::days(window_days);
     let raws = parse_events(text);
 
-    // override（RECURRENCE-ID）の時刻を UID 別に集約 → マスタ展開から除外する。
+    // Group overridden recurrence times by UID.
     let mut overrides: HashMap<String, HashSet<NaiveDateTime>> = HashMap::new();
     for r in &raws {
         if let (Some(rid), false) = (&r.recurrence_id, r.uid.is_empty()) {
@@ -424,7 +416,7 @@ pub(super) fn parse_and_expand(
             Some(s) => s,
             None => continue,
         };
-        // 全日（Date）は to_local_naive が None → 一覧から除外。
+        // Skip all-day dates through to_local_naive.
         let start_local = match to_local_naive(start_dt, offset) {
             Some(n) => n,
             None => continue,
@@ -435,7 +427,7 @@ pub(super) fn parse_and_expand(
             .filter(|d| *d > Duration::zero());
 
         let starts: Vec<NaiveDateTime> = if r.recurrence_id.is_some() {
-            // override 自体は単発（差し替え後の時刻）。
+            // Treat the override as a single event at its new time.
             vec![start_local]
         } else if let Some(rr) = &r.rrule {
             match rr.freq {
@@ -451,7 +443,7 @@ pub(super) fn parse_and_expand(
                     let until_local = rr.until.as_ref().and_then(|u| to_local_naive(u, offset));
                     expand_recurrence(rr, start_local, until_local, window_end, &exset)
                 }
-                // 未対応 FREQ はマスタ 1 回のみ（窓内なら出る・MVP の開示済み制限）。
+                // Show unsupported frequencies once if the master is in range.
                 Freq::Other => vec![start_local],
             }
         } else {
@@ -461,9 +453,9 @@ pub(super) fn parse_and_expand(
         for occ in starts {
             let occ_end = match dur {
                 Some(d) => occ + d,
-                None => occ + Duration::hours(1), // フィルタ用の既定（表示はしない）
+                None => occ + Duration::hours(1), // Default for filtering only
             };
-            // 進行中 or 未来、かつ窓内のみ。
+            // Keep ongoing and upcoming events in range.
             if occ_end < now_naive || occ > window_end {
                 continue;
             }
@@ -478,13 +470,13 @@ pub(super) fn parse_and_expand(
             let key = if r.uid.is_empty() { &title } else { &r.uid };
             let id = format!("{}#{}", key, occ.format("%Y%m%dT%H%M%S"));
             if !seen.insert(id.clone()) {
-                continue; // 同一 ID は 1 度だけ
+                continue; // Emit each ID once
             }
             out.push(CalendarEvent {
                 id,
                 title,
                 start: occ.format(WALL_FMT).to_string(),
-                // 元に DTEND があったときだけ終了を返す（無ければフロントは開始のみ表示）。
+                // Return an end only when DTEND was present.
                 end: end_local.map(|_| occ_end.format(WALL_FMT).to_string()),
                 location: r.location.clone().filter(|s| !s.trim().is_empty()),
             });
@@ -501,7 +493,7 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
 
-    /// JST 固定の now（テスト決定的）。
+    /// Fix the clock in JST for reproducible tests.
     fn jst(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<FixedOffset> {
         FixedOffset::east_opt(9 * 3600)
             .unwrap()
@@ -534,7 +526,7 @@ mod tests {
 
     #[test]
     fn utc_time_converts_to_local() {
-        // 06:00Z → JST 15:00。
+        // 06:00 UTC is 15:00 JST.
         let ics =
             wrap("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:朝会\r\nDTSTART:20260115T060000Z\r\nEND:VEVENT");
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
@@ -566,12 +558,12 @@ mod tests {
 
     #[test]
     fn weekly_rrule_expands_next_occurrences() {
-        // 毎週木 15:00（基準は過去）。now=木 2026-01-15 の朝 → 当日含む直近を出す。
+        // Past start with weekly meetings on Thursday at 15:00.
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例\r\nDTSTART;TZID=Asia/Tokyo:20250102T150000\r\nDTEND;TZID=Asia/Tokyo:20250102T160000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH\r\nEND:VEVENT",
         );
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 8, 0), 14, 20);
-        // 2026-01-15(木) と 2026-01-22(木) の 2 回が窓内。
+        // Expect January 15 and 22, 2026.
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].start, "2026-01-15T15:00:00");
         assert_eq!(ev[1].start, "2026-01-22T15:00:00");
@@ -583,7 +575,7 @@ mod tests {
             "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例\r\nDTSTART;TZID=Asia/Tokyo:20250102T150000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH\r\nEXDATE;TZID=Asia/Tokyo:20260115T150000\r\nEND:VEVENT",
         );
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 8, 0), 14, 20);
-        // 1/15 は EXDATE → 1/22 のみ。
+        // EXDATE removes January 15, leaving January 22.
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].start, "2026-01-22T15:00:00");
     }
@@ -594,7 +586,7 @@ mod tests {
             "BEGIN:VEVENT\r\nUID:d\r\nSUMMARY:毎日\r\nDTSTART;TZID=Asia/Tokyo:20260115T090000\r\nRRULE:FREQ=DAILY;UNTIL=20260116T235900Z\r\nEND:VEVENT",
         );
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
-        // 1/15, 1/16 のみ（UNTIL で打ち止め）。
+        // UNTIL limits results to January 15 and 16.
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].start, "2026-01-15T09:00:00");
         assert_eq!(ev[1].start, "2026-01-16T09:00:00");
@@ -612,7 +604,7 @@ mod tests {
 
     #[test]
     fn ongoing_event_is_included() {
-        // now=10:30、10:00-11:00 の進行中ミーティングは出す。
+        // At 10:30 include the ongoing 10:00–11:00 meeting.
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:o\r\nSUMMARY:進行中\r\nDTSTART;TZID=Asia/Tokyo:20260115T100000\r\nDTEND;TZID=Asia/Tokyo:20260115T110000\r\nEND:VEVENT",
         );
@@ -623,12 +615,12 @@ mod tests {
 
     #[test]
     fn recurrence_id_override_dedups_master() {
-        // マスタ（毎週木 15:00）の 1/15 を override で 16:00 に差し替え。
+        // Override the January 15 occurrence of a weekly Thursday meeting.
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例\r\nDTSTART;TZID=Asia/Tokyo:20250102T150000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例(変更)\r\nRECURRENCE-ID;TZID=Asia/Tokyo:20260115T150000\r\nDTSTART;TZID=Asia/Tokyo:20260115T160000\r\nEND:VEVENT",
         );
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 8, 0), 8, 20);
-        // 1/15 はマスタ 15:00 を除外し override 16:00 のみ。さらに 1/22 マスタ。
+        // Keep only the 16:00 replacement on January 15.
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].start, "2026-01-15T16:00:00");
         assert_eq!(ev[0].title, "週次定例(変更)");
@@ -641,13 +633,12 @@ mod tests {
             "BEGIN:VEVENT\r\nUID:d\r\nSUMMARY:毎日\r\nDTSTART;TZID=Asia/Tokyo:20260115T090000\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT",
         );
         let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 30, 3);
-        assert_eq!(ev.len(), 3); // 上限 3
+        assert_eq!(ev.len(), 3); // Limit to three
     }
 
     #[test]
     fn valarm_does_not_clobber_event_title() {
-        // VEVENT 内の VALARM（EMAIL リマインダで SUMMARY/LOCATION を持つ）が
-        // 予定本体のタイトル/場所を上書きしないこと。
+        // A nested email alarm's summary must not replace the event title.
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:本物の会議\r\nLOCATION:本物の場所\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nSUMMARY:リマインダ件名\r\nLOCATION:アラーム場所\r\nDESCRIPTION:通知\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VEVENT",
         );
@@ -659,7 +650,7 @@ mod tests {
 
     #[test]
     fn non_ascii_lines_do_not_panic() {
-        // `UID:日本語` は 4・6 バイト目が「日」の途中に来る。BEGIN:/END: の判定で panic しないこと。
+        // A multibyte UID can straddle byte offsets used for BEGIN checks.
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:日本語の予定\r\nSUMMARY:定例\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\nEND:VEVENT",
         );

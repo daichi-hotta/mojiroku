@@ -1,13 +1,11 @@
-// 新しいバージョンのお知らせ。起動時に更新の有無を確認し、あればサイドバーの一番下に小さなカードで出す。
-// 以前は画面上部に浮かべていて、各画面のタイトルを隠していた（2026-12 の UI 見直し）。
-// 「更新して再起動」で DL → インストール → relaunch。チェック失敗は何も出さない。
+// Check for updates at startup.
 import { useEffect, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { translateError, useI18n } from "@/i18n";
 import { checkForUpdate, downloadAndApply, type UpdateProgress } from "@/lib/updater";
 
-/** リリースノート（docs/release-notes/v<version>.md）。 */
+/** Release notes from docs/release-notes. */
 export const releaseNotesUrl = (version: string) =>
   `https://github.com/daichi-hotta/mojiroku/blob/main/docs/release-notes/v${version}.md`;
 
@@ -40,13 +38,13 @@ export function UpdateCard({ collapsed, recording }: { collapsed: boolean; recor
     openUrl(releaseNotesUrl(update.version)).catch(() => setOpenFailed(true));
   };
 
-  // 更新すると再起動し、録音中の音声は次の起動で消える。録音中は更新させない。
+  // Block restarts during recording to avoid losing audio.
   const onUpdate = async () => {
     if (recording) return;
     try {
       setProgress({ status: "downloading", downloaded: 0, total: null });
       await downloadAndApply(update, setProgress);
-      // 成功時は downloadAndApply 内で relaunch するため通常ここには戻らない。
+      // downloadAndApply handles successful restarts.
     } catch (e) {
       setProgress({ status: "error", message: translateError(e, t) });
     }
@@ -58,7 +56,7 @@ export function UpdateCard({ collapsed, recording }: { collapsed: boolean; recor
       : t.update.updating
     : t.update.updateNow;
 
-  // 畳んだサイドバーでは緑の点つきボタンだけ。押すと変更点を開く（更新は広げたカードから）。
+  // Use a green dot in the collapsed sidebar.
   if (collapsed) {
     return (
       <div className="flex justify-center px-3 pb-3">

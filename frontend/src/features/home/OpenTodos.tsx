@@ -1,5 +1,4 @@
-// ホームの「やること」（Issue #343）。全録音の未完了のやることを並べ、ここで済みにできる。
-// 済みにした行はホームを離れるまで打ち消し線で残す（押し間違いをその場で戻せるように）。
+// Home tasks across recordings (#343).
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
@@ -9,15 +8,13 @@ import { SectionLabel, TodoCheck } from "@/components/ui";
 import { CheckIcon } from "@/components/icons";
 import { cx } from "@/lib/cx";
 
-/** 最初に出す行数。古いやることが多くても、ページを押し下げないように。 */
+/** Limit initial rows to keep older tasks compact. */
 const FIRST_ROWS = 5;
 
 const keyOf = (a: OpenActionItem) => `${a.recording_id}\n${a.template_id}\n${a.index}`;
 
 /**
- * `load` は一覧の出どころ（既定は全録音）。ほかは定例のまとめ（#428）が渡す:
- * `initial` は読み込み済みの一覧で、あれば最初は読まず、断られたときだけ `load` で読み直す。
- * `heading` があれば見出しをまわりの `SectionLabel` にそろえ、`empty` があれば空でも節を残してそれを出す。
+ * Load from all recordings by default.
  */
 export function OpenTodos({
   load: source = listOpenActionItems,
@@ -38,7 +35,7 @@ export function OpenTodos({
       .catch((e) => setError(translateError(e, t)));
   useEffect(() => {
     if (!initial) void load();
-    // 読むのはホームを開いたときと、議事録が作り直されて保存を断られたときだけ。
+    // Reload on home entry or regeneration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -58,7 +55,7 @@ export function OpenTodos({
     } catch (e) {
       setDone((d) => edit(d, !value));
       toast(translateError(e, t), "error");
-      // 行の位置がほかのやることのものになっているかもしれないので、済みの印は捨てて読み直す。
+      // Refresh if a row may now refer to another task.
       if (String(e).startsWith("error.action_item.changed")) {
         setDone(new Set());
         void load();
