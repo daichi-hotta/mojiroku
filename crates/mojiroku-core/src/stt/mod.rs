@@ -806,16 +806,17 @@ fn padded_sample_ranges(segs_ms: &[(u64, u64)], total: usize) -> Vec<(usize, usi
 }
 
 /// The length of the speech in a recording of `total_ms` without the padding of its spans. A side where
-/// another span or the end of the recording may have cut the padding counts as speech.
+/// the padding touches another span or an end of the recording counts as speech, because it may be cut.
 fn without_padding(map: &[TimeSpan], total_ms: u64) -> u64 {
-    let mut prev_end = 0;
+    let end = |span: &TimeSpan| span.orig_start_ms + span.dur_ms;
+    // The times are rounded down.
+    let apart = |left: u64, right: u64| u64::from(right > left + 2);
     map.iter()
-        .map(|span| {
-            let start = span.orig_start_ms;
-            let end = start + span.dur_ms;
-            // The times are rounded down.
-            let whole_sides = u64::from(start > prev_end + 1) + u64::from(end + 2 < total_ms);
-            prev_end = end;
+        .enumerate()
+        .map(|(i, span)| {
+            let before = i.checked_sub(1).map_or(0, |last| end(&map[last]));
+            let after = map.get(i + 1).map_or(total_ms, |next| next.orig_start_ms);
+            let whole_sides = apart(before, span.orig_start_ms) + apart(end(span), after);
             span.dur_ms.saturating_sub(whole_sides * VAD_PAD_MS)
         })
         .sum()
@@ -1616,8 +1617,10 @@ mod tests {
         assert_eq!(speech(&[(500, 900)], 2000), 400);
         // Somebody who spoke from the press to the release: nothing is known to be padding.
         assert_eq!(speech(&[(100, 1200)], 1300), 1300);
-        // Between two spans only one side is whole.
-        assert_eq!(speech(&[(500, 900), (1200, 1500)], 2000), 400 + 400);
+        assert_eq!(speech(&[(500, 900), (1500, 1800)], 2300), 400 + 300);
+        // A short pause between two spans counts, because the padding there may be speech.
+        assert_eq!(speech(&[(500, 900), (1200, 1500)], 2000), 1000);
+        assert_eq!(speech(&[(500, 1050), (1110, 1660)], 2500), 1160);
     }
 
     #[test]

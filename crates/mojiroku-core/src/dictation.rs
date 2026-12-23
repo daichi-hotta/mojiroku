@@ -315,7 +315,11 @@ fn keeps_comma(spoken: &str, said: &[Token], before: usize, after: usize) -> boo
     // "Eggs, um, milk, and bread."
     let list = (after + 1..said.len())
         .take(LONGEST_ITEM)
-        .take_while(|&i| !ends_sentence(gap_before(spoken, said, i)))
+        .take_while(|&i| {
+            // After "..." a capital letter starts a sentence.
+            let starts = said[i].new_sentence && said[i].capital;
+            !starts && !ends_sentence(gap_before(spoken, said, i))
+        })
         .find(|&i| said[i].pause)
         .is_some_and(|i| is_in(i, &["and", "or"]));
     // "It is late, um, she left" and "it is late, you know, we should go".
@@ -1253,6 +1257,10 @@ mod tests {
                     "We need eggs, milk, and bread.",
                 ),
                 ("I want, um, coffee. And cake.", "I want coffee. And cake."),
+                (
+                    "I want, um, coffee... And cake.",
+                    "I want coffee... And cake.",
+                ),
                 (
                     "We need eggs, um, milk... and bread.",
                     "We need eggs, milk... and bread.",

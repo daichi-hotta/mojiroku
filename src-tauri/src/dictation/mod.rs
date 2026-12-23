@@ -261,10 +261,12 @@ fn press(app: &AppHandle, at: Instant) {
                 .unwrap_or(Err(Problem::Transcription));
         let content = match result {
             Ok(content) => content,
-            Err(problem) => Content::Message(problem.text(display_language(&app))),
+            Err(problem) => Some(Content::Message(problem.text(display_language(&app)))),
         };
         // Before the next dictation can start and show its own.
-        show(&app, content);
+        if let Some(content) = content {
+            show(&app, content);
+        }
         let state = app.state::<DictationState>();
         state.stop.lock().unwrap().take();
         state.busy.store(false, Ordering::SeqCst);
@@ -286,11 +288,13 @@ fn throw_away(app: &AppHandle) {
 /// Why a wait for the release ended without one.
 type NoRelease = mpsc::RecvTimeoutError;
 
+/// Returns what the display shows at the end, or `None` when the key was no dictation and the display
+/// of the last one may stay.
 fn dictate(
     app: &AppHandle,
     pressed: Instant,
     stopped: &mpsc::Receiver<Instant>,
-) -> Result<Content, Problem> {
+) -> Result<Option<Content>, Problem> {
     let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
     let held_alone = HeldKey::parse(&settings.dictation_shortcut).is_some();
     // Waits for the release until `time` after the press. In that time a key of its own may turn out
@@ -306,7 +310,7 @@ fn dictate(
         }
     };
     if held_alone && released_within(HOLD) != Err(NoRelease::Timeout) {
-        return Ok(Content::Nothing);
+        return Ok(None);
     }
     let (models_dir, permit) = match ready(app) {
         Ok(ready) => ready,
@@ -315,14 +319,14 @@ fn dictate(
             if held_alone
                 && released_within(held_key::SHORTCUT) == Err(NoRelease::Disconnected) =>
         {
-            return Ok(Content::Nothing);
+            return Ok(None);
         }
         Err(problem) => return Err(problem),
     };
     if mic::access() == mic::Access::NotAskedYet {
         // The dialog of macOS is in front now, and until the answer every recording is silent.
         mic::ask_for_access();
-        return Ok(Content::Nothing);
+        return Ok(None);
     }
     let lang = Lang::from_code(settings.effective_transcribe_language());
 
@@ -369,10 +373,10 @@ fn dictate(
     let released = match released {
         Ok(released) => Some(released),
         Err(NoRelease::Timeout) => None,
-        Err(NoRelease::Disconnected) => return Ok(Content::Nothing),
+        Err(NoRelease::Disconnected) => return Ok(Some(Content::Nothing)),
     };
     if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
-        return Ok(Content::Nothing);
+        return Ok(Some(Content::Nothing));
     }
     std::thread::sleep(TAIL);
     let pcm = microphone.finish(WHISPER_RATE);
@@ -398,7 +402,7 @@ fn dictate(
         return Err(Problem::NothingHeard);
     }
     if paste::paste(app, tidy_text(&spoken, lang), target) {
-        Ok(Content::Done)
+        Ok(Some(Content::Done))
     } else {
         Err(Problem::Copied)
     }
