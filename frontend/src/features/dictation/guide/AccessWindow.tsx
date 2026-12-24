@@ -2,7 +2,7 @@
 // moves it along with System Settings, and closes it once macOS allows mojiroku.
 import { useEffect, useState } from "react";
 import { detectLocale, dicts, resolveLocale, type Locale } from "@/i18n";
-import { closeAccessGuide, getSettings } from "@/lib/tauri";
+import { closeAccessGuide, getSettings, returnToSystemSettings } from "@/lib/tauri";
 import { cx } from "@/lib/cx";
 import { BrandMark, XIcon } from "@/components/icons";
 import { IconButton } from "@/components/ui";
@@ -17,7 +17,10 @@ export function AccessWindow() {
   const t = dicts[lang];
   const { texts, step, goTo, picture } = useGuide(t);
   return (
-    <main className="flex h-screen flex-col overflow-hidden bg-surface text-body">
+    <main
+      onPointerUp={() => void returnToSystemSettings()}
+      className="flex h-screen flex-col overflow-hidden bg-surface text-body"
+    >
       <header className="flex items-center gap-2 py-2 pl-4 pr-2.5">
         <BrandMark size={20} />
         <h1 className="flex-1 text-[13px] font-semibold text-ink">{t.dictation.access.windowTitle}</h1>

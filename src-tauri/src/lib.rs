@@ -167,6 +167,7 @@ pub fn run() {
             dictation::request_dictation_access,
             dictation::guide::access_guide,
             dictation::guide::close_access_guide,
+            dictation::guide::return_to_system_settings,
             dictation::history::list_dictations,
             dictation::history::count_dictations,
             dictation::history::correct_dictation,

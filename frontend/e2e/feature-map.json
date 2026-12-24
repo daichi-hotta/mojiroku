@@ -4971,7 +4971,7 @@
       "screen": "access-guide",
       "action": "Go to a step in the small window beside System Settings, with the words of a Japanese macOS",
       "steps": [{ "click": "role=button[name=/^Step 2/]" }],
-      "commands": [],
+      "commands": ["return_to_system_settings"],
       "expect": ["main >> p >> text=Click “システム保護を上書き” at the bottom left"]
     },
     {
@@ -4979,7 +4979,7 @@
       "screen": "access-guide",
       "action": "Close the small window beside System Settings",
       "steps": [{ "click": "role=button[name=\"Close\"]" }],
-      "commands": ["close_access_guide"]
+      "commands": ["return_to_system_settings", "close_access_guide"]
     },
     {
       "id": "settings.dictation-keys-refused",

@@ -78,8 +78,8 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   - The picture is our own drawing with the words of macOS, in the language of macOS. A film would need
     one for each language and appearance, and would show somebody's Mac.
   - macOS does not tell where the user is in the list. The window shows all steps again and again, moves
-    with System Settings, hides while another app is in front, and never takes the keyboard. It finds
-    System Settings in the list of windows, which needs no permission.
+    with System Settings, hides while another app is in front, and leaves the keyboard to System Settings,
+    also after a click. It finds System Settings in the list of windows, which needs no permission.
   - Five times a second mojiroku looks whether macOS allows it. Then the window closes and the page
     offers a first try.
 - **The text and the audio go into a history on this Mac,** which the user can turn off

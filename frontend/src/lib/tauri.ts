@@ -435,6 +435,8 @@ export interface AccessGuide {
 export const accessGuide = () => invoke<AccessGuide>("access_guide");
 /** Close the small window. */
 export const closeAccessGuide = () => invoke<void>("close_access_guide");
+/** A click in the small window takes the keyboard from System Settings. This gives it back. */
+export const returnToSystemSettings = () => invoke<void>("return_to_system_settings");
 
 /** Rust sends this many dictations at a time. */
 export const DICTATION_PAGE = 50;

@@ -842,6 +842,7 @@ export function createHandlers(): Record<string, Handler> {
     // The drawn System Settings: `macja=1` for a macOS in Japanese.
     access_guide: () => ({ app_name: "mojiroku.app", mac_language: urlFlag("macja") ? "ja" : "en" }),
     close_access_guide: () => null,
+    return_to_system_settings: () => null,
     // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=one` with one entry, `dictated=many` with more than one
     // page. The audio of the first entry is there, the older ones have none.
     // `nohistory=1`: the file is damaged. The test adds an entry by emitting `e2e://dictate`.

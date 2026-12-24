@@ -6,10 +6,12 @@
 use std::time::{Duration, Instant};
 
 use mojiroku_core::lang::Lang;
-use objc2::rc::autoreleasepool;
+use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
+use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSApplicationActivationPolicy, NSRunningApplication, NSWindow, NSWindowButton,
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy,
+    NSRunningApplication, NSWindow, NSWindowButton,
 };
 use objc2_core_graphics::{kCGNullWindowID, CGWindowListCopyWindowInfo, CGWindowListOption};
 use objc2_foundation::{
@@ -73,6 +75,19 @@ pub(crate) fn close_access_guide(window: WebviewWindow) {
     }
 }
 
+/// A click in the window brings mojiroku to the front. This gives System Settings the keyboard back.
+#[tauri::command]
+pub(crate) fn return_to_system_settings() {
+    // A command that is not async runs on the main thread.
+    if let (Some(main), Some(settings)) = (MainThreadMarker::new(), system_settings()) {
+        NSApplication::sharedApplication(main).yieldActivationToApplication(&settings);
+        settings.activateFromApplication_options(
+            &NSRunningApplication::currentApplication(),
+            NSApplicationActivationOptions::empty(),
+        );
+    }
+}
+
 fn mac_is_japanese() -> bool {
     // Not the languages of this app, which the user can choose for each app.
     let global = NSUserDefaults::standardUserDefaults()
@@ -115,6 +130,7 @@ fn guide(app: &AppHandle) -> tauri::Result<()> {
         .hidden_title(true)
         .visible(false)
         .focused(false)
+        .focusable(false)
         .build()?;
     on_window(&window, |window| {
         // The page has its own button to close it.
@@ -140,7 +156,7 @@ fn guide(app: &AppHandle) -> tauri::Result<()> {
             return Ok(());
         }
         let (is_open, settings) = autoreleasepool(|_| match system_settings() {
-            Some(pid) => (true, window_in_front(pid)),
+            Some(settings) => (true, window_in_front(settings.processIdentifier())),
             None => (false, None),
         });
         if !is_open && opened.elapsed() > TIME_TO_OPEN {
@@ -179,10 +195,9 @@ fn on_window(
     })
 }
 
-fn system_settings() -> Option<i32> {
+fn system_settings() -> Option<Retained<NSRunningApplication>> {
     let name = ns_string!("com.apple.systempreferences");
-    let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(name);
-    Some(apps.firstObject()?.processIdentifier())
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(name).firstObject()
 }
 
 /// The largest window of an app on the screen, or `None` while another app is in front of it.
