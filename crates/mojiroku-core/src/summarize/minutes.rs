@@ -180,11 +180,38 @@ fn is_nothing(item: &str) -> bool {
 }
 
 /// The value of an owner or due field, or None when it only says that nobody named one.
-fn known_value(value: &str) -> Option<&str> {
+/// A due date that is only a time of the recording counts as unknown too (Issue #495).
+fn known_value<'a>(key: &str, value: &'a str) -> Option<&'a str> {
     let value = value.trim();
-    let unknown =
-        value.is_empty() || is_nothing(value) || UNKNOWN.contains(&bare_words(value).as_str());
+    let unknown = value.is_empty()
+        || is_nothing(value)
+        || UNKNOWN.contains(&bare_words(value).as_str())
+        || (is_key(DUE_KEYS, key) && is_recording_time(&bare_words(value)));
     (!unknown).then_some(value)
+}
+
+/// Whether a value is one clock time nobody would name as a deadline: `10:18` (not on a 5-minute
+/// mark), `00:00`, `41:20` (no such hour) or `01:02:45`. Full-width digits and colons count too.
+fn is_recording_time(value: &str) -> bool {
+    let value: String = value
+        .chars()
+        .map(|c| match c {
+            '０'..='９' => char::from(b'0' + (c as u32 - '０' as u32) as u8),
+            '：' => ':',
+            c => c,
+        })
+        .collect();
+    let parts: Vec<&str> = value.split(':').collect();
+    let digits =
+        |p: &str, lens: &[usize]| lens.contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
+    if parts.len() < 2 || parts.len() > 3 || !digits(parts[0], &[1, 2]) {
+        return false;
+    }
+    if !parts[1..].iter().all(|p| digits(p, &[2])) {
+        return false;
+    }
+    let (hour, minute): (u32, u32) = (parts[0].parse().unwrap_or(0), parts[1].parse().unwrap_or(0));
+    parts.len() == 3 || hour > 23 || minute % 5 != 0 || (hour == 0 && minute == 0)
 }
 
 /// The trailing parenthesis of an item: where it starts, its brackets and what is between them.
@@ -208,7 +235,10 @@ fn without_unknown_details(line: &str) -> String {
         return line.to_string();
     };
     let (lead, fields) = detail_fields(inner);
-    if fields.iter().all(|(_, value)| known_value(value).is_some()) {
+    if fields
+        .iter()
+        .all(|(key, value)| known_value(key, value).is_some())
+    {
         return line.to_string();
     }
     let mut parts: Vec<String> = Vec::new();
@@ -216,7 +246,7 @@ fn without_unknown_details(line: &str) -> String {
         parts.push(lead.to_string());
     }
     for (key, value) in fields {
-        parts.extend(known_value(value).map(|value| format!("{key}: {value}")));
+        parts.extend(known_value(key, value).map(|value| format!("{key}: {value}")));
     }
     if parts.is_empty() {
         return line[..start].trim_end().to_string();
@@ -234,7 +264,7 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     let known = !fields.is_empty();
     let (mut assignee, mut due) = (None, None);
     for (key, value) in fields {
-        let Some(value) = known_value(value) else {
+        let Some(value) = known_value(key, value) else {
             continue;
         };
         if is_key(OWNER_KEYS, key) {
@@ -483,6 +513,61 @@ mod tests {
             let summary = finish_summary(&template_by_id("summary", Lang::Ja), written.into());
             assert_eq!(summary.content, written);
         }
+    }
+
+    #[test]
+    fn a_due_date_that_is_a_time_of_the_recording_counts_as_unknown() {
+        for (due, kept) in [
+            ("10:18", false),
+            ("9:07", false),
+            ("00:00", false),
+            ("41:20", false),
+            ("01:02:45", false),
+            ("１０：１８", false),
+            ("15:00", true),
+            ("9:30", true),
+            ("17:45", true),
+            ("１５：００", true),
+            ("Friday 10:18", true),
+            ("12/25 10:18", true),
+        ] {
+            let due_date = kept.then_some(due);
+            let en = format!("# To-dos\n- Send it (owner: Speaker 3, due: {due})");
+            let ja = format!("# To-dos\n- 送る（担当: 話者3、期限: {due}）");
+            assert_eq!(
+                parse_action_items(&en),
+                vec![item("Send it", Some("Speaker 3"), due_date)],
+                "{due}"
+            );
+            assert_eq!(
+                parse_action_items(&ja),
+                vec![item("送る", Some("話者3"), due_date)],
+                "{due}"
+            );
+
+            let (en, ja) = (en.replace("# To-dos\n", ""), ja.replace("# To-dos\n", ""));
+            let (en_kept, ja_kept) = if kept {
+                (en.clone(), ja.clone())
+            } else {
+                (
+                    "- Send it (owner: Speaker 3)".into(),
+                    "- 送る（担当: 話者3）".into(),
+                )
+            };
+            let list = |text: &str| {
+                finish_summary(&template_by_id("action_items", Lang::Ja), text.into()).content
+            };
+            assert_eq!(list(&en), en_kept, "{due}");
+            assert_eq!(list(&ja), ja_kept, "{due}");
+        }
+    }
+
+    #[test]
+    fn a_time_stays_in_the_owner_and_the_text() {
+        assert_eq!(
+            parse_action_items("# To-dos\n- Call at 10:18 (owner: 10:18, due: 10:18)"),
+            vec![item("Call at 10:18", Some("10:18"), None)]
+        );
     }
 
     #[test]
