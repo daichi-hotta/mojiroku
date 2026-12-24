@@ -222,7 +222,8 @@ def main() -> None:
     # Issue #363: one run answers every line in order. Quality and error count are not checked.
     lines = ["Good morning.", 'We review the "budget"\nand the schedule.', "", "本日の議題を確認します。"]
     lines_file = args.work / "lines.json"
-    lines_file.write_text(json.dumps(lines, ensure_ascii=False), encoding="utf-8")
+    lines_file.write_text(json.dumps([{"text": text, "before": [t for t in lines[:i] if t]}
+                                      for i, text in enumerate(lines)], ensure_ascii=False), encoding="utf-8")
     started = time.monotonic()
     with (args.work / "lines.log").open("wb") as log:
         result = subprocess.run([str(args.llm), "--translate-lines", str(args.models / args.llm_model),
