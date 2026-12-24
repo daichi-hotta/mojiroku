@@ -14,6 +14,8 @@ export const TRANSLATION_MODEL_FILE = "translation-Qwen3.5-9B-Q4_K_M.gguf";
 export const LIVE_MODEL_FILE = "ggml-large-v3-turbo-q5_0.bin";
 export const VAD_MODEL_FILE = "ggml-silero-v5.1.2.bin";
 export const NEMOTRON_MODEL_FILE = "Nemotron-3-Diarization-Q8_0.gguf";
+/** Chooses the way for more than eight speakers (ADR-0070). */
+export const SEGMENTATION_MODEL_FILE = "sherpa-pyannote-segmentation-3-0.onnx";
 export const startModelDownload = (file: string) => invoke<void>("start_model_download", { file });
 
 // The native task owns downloads. Each new view obtains an authoritative snapshot.

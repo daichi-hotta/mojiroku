@@ -35,7 +35,7 @@ with their own API key (BYOK).
 | Cloud requests | reqwest | OpenAI or Anthropic |
 | API keys | keyring | OS keychain |
 | Shared types | Consider ts-rs | Generate TypeScript from Rust |
-| Models | Whisper and Silero ggml, pyannote segmentation 3.0 ONNX, GGUF summaries | Track versions in the models module |
+| Models | Whisper and Silero ggml, Nemotron diarization GGUF, pyannote segmentation 3.0 and TitaNet ONNX, GGUF summaries | Track versions in the models module |
 
 The initial plan was to pin versions during project setup.
 
@@ -166,6 +166,9 @@ before choosing a default. Compare quality, download size and speed.
 
 ## 9. Speaker diarization (phase 2)
 
+Since [ADR-0070](../decisions/ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md) Nemotron tells up to
+eight speakers apart in the `mojiroku-stt` program. The way below stays for larger meetings.
+
 Run offline with sherpa-onnx. Combine the ONNX weights of pyannote
 segmentation-3.0 with speaker embeddings and clustering. This avoids PyTorch.
 Meetings rarely have a known speaker count, so use a clustering threshold.
@@ -257,7 +260,8 @@ Measure memory per model, total size and download time. Initial estimates were
 **Settings → AI models → Storage → Clean up** removes unused models (#225).
 `mojiroku_core::models::storage` protects the following files.
 
-- Turbo for meetings, VAD and both diarization models
+- Turbo for meetings, VAD, the segmentation model and the voiceprint model
+- Nemotron, unless Settings and every queued job choose the way for more than eight people
 - The selected transcription model and models captured by queued or running jobs
 - The model for the next summary and title
 - The translation model during a meeting and any active downloads

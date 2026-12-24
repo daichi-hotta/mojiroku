@@ -4,9 +4,9 @@
 //! never joined to a path unless it matches a catalog entry, so `../x` cannot reach other files.
 //!
 //! **A model in use is never deleted** (Daichi, 2026-12-19). In use means:
-//! - always: the live-caption model (turbo), voice activity detection, and both standard
-//!   diarization models. Meetings and every transcription job need them, so deleting one only
-//!   starts a re-download the next time.
+//! - always: the live-caption model (turbo), voice activity detection, and the
+//!   segmentation and voiceprint models. Meetings and every transcription job need them or fall
+//!   back on them (ADR-0070), so deleting one only starts a re-download the next time.
 //! - the transcription model chosen in Settings, and the model a pending or running job was
 //!   queued with (`JobParams::transcription_model`). The same for `diarization_model`.
 //! - the summary model the next summary would use, and the one title generation would use
@@ -124,6 +124,8 @@ pub fn models_in_use(use_: &ModelUse<'_>, models_dir: &Path) -> BTreeSet<&'stati
     for job_model in &use_.job_transcription_models {
         in_use.insert(select_whisper_model(Some(job_model)).file);
     }
+    // The segmentation model above stays in any case: it steps in when Nemotron cannot be
+    // downloaded (ADR-0070).
     if use_
         .diarization_models
         .iter()
@@ -266,18 +268,23 @@ mod tests {
     }
 
     #[test]
-    fn the_trial_model_for_speakers_is_in_use_only_when_chosen_or_queued() {
+    fn nemotron_is_in_use_unless_only_the_other_way_is_chosen_or_queued() {
         let dir = Dir::new();
         let in_use = |models: Vec<&str>| {
             let use_ = ModelUse {
                 diarization_models: models,
                 ..Default::default()
             };
-            models_in_use(&use_, &dir.0).contains(NEMOTRON_DIAR_MODEL)
+            let in_use = models_in_use(&use_, &dir.0);
+            assert!(in_use.contains(DEFAULT_DIAR_SEG_MODEL));
+            in_use.contains(NEMOTRON_DIAR_MODEL)
         };
-        assert!(!in_use(vec![]));
-        assert!(!in_use(vec!["", "unknown.gguf"]));
-        assert!(in_use(vec!["", NEMOTRON_DIAR_MODEL]));
+        // The empty value comes from settings and jobs that never made a choice.
+        assert!(in_use(vec![""]));
+        assert!(in_use(vec![NEMOTRON_DIAR_MODEL]));
+        assert!(!in_use(vec![DEFAULT_DIAR_SEG_MODEL]));
+        // Settings changed while a job with the earlier choice still waits.
+        assert!(in_use(vec!["", DEFAULT_DIAR_SEG_MODEL]));
     }
 
     #[test]

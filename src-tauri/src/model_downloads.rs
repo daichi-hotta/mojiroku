@@ -206,12 +206,9 @@ fn models_in_use(
             .collect(),
         diarization_models: jobs
             .iter()
-            // Other jobs carry the setting too, but they never load the model.
-            .filter(|job| match job.kind.as_str() {
-                "diarize" => true,
-                "transcribe" => job.params.diarize,
-                _ => false,
-            })
+            // Other jobs carry the setting too, but they never load the model. A transcription may
+            // load it even with `diarize` off, because a meeting always gets its speakers.
+            .filter(|job| matches!(job.kind.as_str(), "diarize" | "transcribe"))
             .map(|job| job.params.diarization_model.as_str())
             .chain([cfg.diarization_model.as_str()])
             .collect(),

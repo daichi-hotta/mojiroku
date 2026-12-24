@@ -132,26 +132,26 @@ pub const DEFAULT_DIAR_SEG_MODEL: &str = "sherpa-pyannote-segmentation-3-0.onnx"
 /// NeMo TitaNet-large ONNX embedding (101 MB) for Japanese speakers (ADR-0009).
 pub const DEFAULT_DIAR_EMB_MODEL: &str = "nemo_titanet_large.onnx";
 
-/// Nemotron 3 Diarization (OpenMDW-1.1), a choice on trial (ADR-0067). It replaces the
-/// segmentation model; TitaNet still makes the voiceprints.
+/// Nemotron 3 Diarization (OpenMDW-1.1), the default for up to eight speakers (ADR-0070). It
+/// replaces the segmentation model; TitaNet still makes the voiceprints (ADR-0067).
 pub const NEMOTRON_DIAR_MODEL: &str = "Nemotron-3-Diarization-Q8_0.gguf";
 pub const NEMOTRON_DIAR_MODEL_BYTES: u64 = 108_664_384;
 
 /// What tells the speakers apart.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiarizationEngine {
-    /// pyannote segmentation and TitaNet clusters inside this process.
-    #[default]
+    /// pyannote segmentation and TitaNet clusters inside this process, for any number of speakers.
     Pyannote,
-    /// The separate `mojiroku-stt` program (ADR-0067).
+    /// The separate `mojiroku-stt` program, for up to eight speakers (ADR-0067).
     Nemotron,
 }
 
-/// Only the exact file name of a trial model selects it; anything else is the standard way.
+/// Only the file name of the segmentation model selects the way for more than eight speakers.
+/// Anything else, also the empty value of older settings and jobs, is Nemotron (ADR-0070).
 pub fn select_diarization_engine(requested: &str) -> DiarizationEngine {
     match requested.trim() {
-        NEMOTRON_DIAR_MODEL => DiarizationEngine::Nemotron,
-        _ => DiarizationEngine::Pyannote,
+        DEFAULT_DIAR_SEG_MODEL => DiarizationEngine::Pyannote,
+        _ => DiarizationEngine::Nemotron,
     }
 }
 
