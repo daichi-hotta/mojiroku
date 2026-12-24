@@ -264,8 +264,8 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
                         for t in look.thumbs_up(prs[0]))):
         # No finding, but no 👍 either. A fix run cannot change what withholds it, and the merge
         # gate would wait for a 👍 that never comes, so a person is told.
-        return result("block", "The Claude review found nothing in the code but gave no 👍: it left "
-                      "writing notes, had blocked tool calls or a failed writing check (see its summary), "
+        return result("block", "The Claude review found nothing in the code but gave no 👍: it had "
+                      "blocked tool calls (see its summary) "
                       "or could not add the 👍, in which case remove agent:blocked and re-run the review", number)
     return result("merge", f"{name} ended {run.get('conclusion')} on the agent's PR", number)
 

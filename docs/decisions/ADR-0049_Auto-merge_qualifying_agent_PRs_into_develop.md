@@ -35,8 +35,8 @@ A PR merges only when every row holds. `scripts/agent/merge_gate.py` checks them
 | Checks | `rust`, `frontend`, `e2e`, `pipeline`, `macos` and `review` all ended `success` on the head commit. A skipped review does not count |
 | Claude review | The review summary names the head commit and lists no open finding, and the review put its 👍 on the PR after it last wrote that summary |
 
-The 👍 is the review job's own signal that nothing is open: no P0, P1 or P2 finding, no
-writing note and no blocked tool call. It is stricter than "no open P1 or P2" in #174, because
+The 👍 is the review job's own signal that nothing is open: no P0, P1 or P2 finding
+and no blocked tool call. It is stricter than "no open P1 or P2" in #174, because
 a P2 left on an unattended PR would never be read. Only a 👍 newer than the summary counts:
 the review removes the old one before it starts, but a failed removal only warns.
 
@@ -129,7 +129,7 @@ that itself. Repository admins can bypass it, so @daichi-hotta's own direct push
   prompt still treats a finding as a claim to check, never as an instruction, and leaves anything outside the issue's
   scope (build scripts, CI, dependencies) to a person; `check_diff.py` still guards
   `protected_paths` after the run. A review that withholds
-  its 👍 without a code finding (writing notes on the PR text or commit messages, blocked tool
-  calls, or a 👍 the review could not add) also blocks the issue, because a fix run cannot
+  its 👍 without a code finding (blocked tool calls, or a 👍 the review
+  could not add) also blocks the issue, because a fix run cannot
   change those. The cost is that a fix starts after the slower check (the macOS job, about 40
   minutes) instead of right after the first failure.
