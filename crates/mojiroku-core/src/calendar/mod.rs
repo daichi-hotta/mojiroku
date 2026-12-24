@@ -77,8 +77,20 @@ impl CalendarFeed {
         max: usize,
     ) -> Result<Vec<CalendarEvent>> {
         let text = fetch_ics(&self.ical_url)?;
-        Ok(ical::parse_and_expand(&text, now, window_days, max))
+        let owner = feed_owner(&self.ical_url);
+        Ok(ical::parse_and_expand(&text, &owner, now, window_days, max))
     }
+}
+
+/// The address in a private feed URL (`…/ical/me%40example.com/private-…/basic.ics`), which is how
+/// the feed names the user among the attendees.
+fn feed_owner(url: &str) -> String {
+    let path = url.trim().strip_prefix(ICAL_URL_PREFIX).unwrap_or_default();
+    let segment = path.split('/').next().unwrap_or_default();
+    segment
+        .to_ascii_lowercase()
+        .replace("%40", "@")
+        .replace("%2b", "+")
 }
 
 /// Fetch with OAuth via Calendar API v3.
@@ -246,6 +258,15 @@ mod tests {
     }
 
     #[test]
+    fn feed_owner_is_the_address_in_the_url() {
+        let url = |a: &str| format!("{ICAL_URL_PREFIX}{a}/private-abc/basic.ics");
+        assert_eq!(feed_owner(&url("Me%40x.com")), "me@x.com");
+        assert_eq!(feed_owner(&url("me%2Bwork%40x.com")), "me+work@x.com");
+        assert_eq!(feed_owner(&url("me@x.com")), "me@x.com");
+        assert_eq!(feed_owner("https://example.com/a.ics"), "");
+    }
+
+    #[test]
     fn api_items_get_kind_and_series() {
         // Each item carries the expected kind in "want", which the parser ignores.
         let cases = serde_json::json!([
@@ -261,7 +282,8 @@ mod tests {
             {"want": "in_person", "attendees": [{"self": true}, {"email": "a@x"}]},
             {"want": "in_person", "summary": "Team Meeting"},
             {"want": "in_person", "organizer": {"email": "a@x"}, "attendees": [{"self": true}]},
-            {"want": "in_person", "organizer": {"self": true}, "attendeesOmitted": true},            {"want": "none", "summary": "美容院",
+            {"want": "in_person", "organizer": {"self": true}, "attendeesOmitted": true},
+            {"want": "none", "summary": "美容院",
              "attendees": [{"self": true}, {"email": "room@x", "resource": true}]},
             {"want": "none", "summary": "講義", "location": "301 室"}
         ]);

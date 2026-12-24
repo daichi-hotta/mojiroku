@@ -54,8 +54,9 @@ struct RawEvent {
     description: Option<String>,
     /// X-GOOGLE-CONFERENCE is present.
     conference: bool,
-    /// Addresses of the organizer and the attendees that are not rooms, the user included.
-    people: HashSet<String>,
+    /// Addresses of the organizer and the attendees that are not rooms, the user included,
+    /// and whether each of them declined.
+    people: HashMap<String, bool>,
     start: Option<DtValue>,
     end: Option<DtValue>,
     rrule: Option<RRule>,
@@ -270,11 +271,12 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
             "ATTENDEE" => {
                 let p = params.to_ascii_uppercase().replace('"', "");
                 if !p.contains("CUTYPE=ROOM") && !p.contains("CUTYPE=RESOURCE") {
-                    ev.people.insert(value.trim().to_ascii_lowercase());
+                    ev.people
+                        .insert(address(&value), p.contains("PARTSTAT=DECLINED"));
                 }
             }
             "ORGANIZER" => {
-                ev.people.insert(value.trim().to_ascii_lowercase());
+                ev.people.entry(address(&value)).or_insert(false);
             }
             "DTSTART" => ev.start = parse_dt_value(&value),
             "DTEND" => ev.end = parse_dt_value(&value),
@@ -285,6 +287,12 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
         }
     }
     events
+}
+
+/// `mailto:Me@x` as `me@x`.
+fn address(value: &str) -> String {
+    let v = value.trim().to_ascii_lowercase();
+    v.strip_prefix("mailto:").unwrap_or(&v).to_string()
 }
 
 // Occurrence expansion
@@ -407,6 +415,7 @@ fn expand_recurrence(
 /// Expand, filter, sort and limit events for display.
 pub(super) fn parse_and_expand(
     text: &str,
+    owner: &str,
     now: DateTime<FixedOffset>,
     window_days: i64,
     max: usize,
@@ -446,6 +455,7 @@ pub(super) fn parse_and_expand(
 
         let kind = kind::classify(&Signals {
             title: &r.summary,
+            declined: r.people.get(owner) == Some(&true),
             video: r.conference,
             texts: [r.location.as_deref(), r.description.as_deref()]
                 .into_iter()
@@ -563,7 +573,7 @@ mod tests {
         // 06:00 UTC is 15:00 JST.
         let ics =
             wrap("BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:朝会\r\nDTSTART:20260115T060000Z\r\nEND:VEVENT");
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "朝会");
         assert_eq!(ev[0].start, "2026-01-15T15:00:00");
@@ -574,7 +584,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:休暇\r\nDTSTART;VALUE=DATE:20260116\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
         assert!(ev.is_empty());
     }
 
@@ -583,7 +593,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:面談\r\nDTSTART;TZID=Asia/Tokyo:20260116T110000\r\nDTEND;TZID=Asia/Tokyo:20260116T120000\r\nLOCATION:301 室\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].start, "2026-01-16T11:00:00");
         assert_eq!(ev[0].end.as_deref(), Some("2026-01-16T12:00:00"));
@@ -596,7 +606,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例\r\nDTSTART;TZID=Asia/Tokyo:20250102T150000\r\nDTEND;TZID=Asia/Tokyo:20250102T160000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 8, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 8, 0), 14, 20);
         // Expect January 15 and 22, 2026.
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].start, "2026-01-15T15:00:00");
@@ -608,7 +618,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例\r\nDTSTART;TZID=Asia/Tokyo:20250102T150000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH\r\nEXDATE;TZID=Asia/Tokyo:20260115T150000\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 8, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 8, 0), 14, 20);
         // EXDATE removes January 15, leaving January 22.
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].start, "2026-01-22T15:00:00");
@@ -619,7 +629,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:d\r\nSUMMARY:毎日\r\nDTSTART;TZID=Asia/Tokyo:20260115T090000\r\nRRULE:FREQ=DAILY;UNTIL=20260116T235900Z\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
         // UNTIL limits results to January 15 and 16.
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].start, "2026-01-15T09:00:00");
@@ -631,7 +641,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:p\r\nSUMMARY:過去\r\nDTSTART;TZID=Asia/Tokyo:20260101T100000\r\nDTEND;TZID=Asia/Tokyo:20260101T110000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:f\r\nSUMMARY:遠い未来\r\nDTSTART;TZID=Asia/Tokyo:20260301T100000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:n\r\nSUMMARY:窓内\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 12, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 12, 0), 14, 20);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "窓内");
     }
@@ -642,7 +652,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:o\r\nSUMMARY:進行中\r\nDTSTART;TZID=Asia/Tokyo:20260115T100000\r\nDTEND;TZID=Asia/Tokyo:20260115T110000\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 10, 30), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 10, 30), 14, 20);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "進行中");
     }
@@ -653,7 +663,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例\r\nDTSTART;TZID=Asia/Tokyo:20250102T150000\r\nRRULE:FREQ=WEEKLY;BYDAY=TH\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:w\r\nSUMMARY:週次定例(変更)\r\nRECURRENCE-ID;TZID=Asia/Tokyo:20260115T150000\r\nDTSTART;TZID=Asia/Tokyo:20260115T160000\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 8, 0), 8, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 8, 0), 8, 20);
         // Keep only the 16:00 replacement on January 15.
         assert_eq!(ev.len(), 2);
         assert_eq!(ev[0].start, "2026-01-15T16:00:00");
@@ -666,7 +676,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:d\r\nSUMMARY:毎日\r\nDTSTART;TZID=Asia/Tokyo:20260115T090000\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 30, 3);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 30, 3);
         assert_eq!(ev.len(), 3); // Limit to three
     }
 
@@ -676,7 +686,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:a\r\nSUMMARY:本物の会議\r\nLOCATION:本物の場所\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nSUMMARY:リマインダ件名\r\nLOCATION:アラーム場所\r\nDESCRIPTION:通知\r\nTRIGGER:-PT10M\r\nEND:VALARM\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "本物の会議");
         assert_eq!(ev[0].location.as_deref(), Some("本物の場所"));
@@ -688,7 +698,7 @@ mod tests {
         let ics = wrap(
             "BEGIN:VEVENT\r\nUID:日本語の予定\r\nSUMMARY:定例\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\nEND:VEVENT",
         );
-        let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "定例");
         assert!(ev[0].id.starts_with("日本語の予定#"));
@@ -703,6 +713,8 @@ mod tests {
         let meet = "X-GOOGLE-CONFERENCE:https://meet.google.com/abc";
         let weekly = "RRULE:FREQ=WEEKLY";
         let org = "ORGANIZER;CN=o:mailto:";
+        let no = "ATTENDEE;PARTSTAT=DECLINED;CN=me:mailto:Me@x";
+        let other_no = "ATTENDEE;PARTSTAT=DECLINED:mailto:a@x";
         for (extra, want, series) in [
             (meet, EventKind::Online, None),
             ("DESCRIPTION:https://zoom.us/j/1", EventKind::Online, None),
@@ -711,12 +723,19 @@ mod tests {
             (me, EventKind::None, None),
             (&format!("{me}\r\n{org}a@x"), EventKind::InPerson, None),
             (&format!("{me}\r\n{org}me@x"), EventKind::None, None),
+            (&format!("{no}\r\n{other}\r\n{meet}"), EventKind::None, None),
+            (&format!("{no}\r\n{org}me@x"), EventKind::None, None),
+            (
+                &format!("{me}\r\n{other_no}\r\n{meet}"),
+                EventKind::Online,
+                None,
+            ),
             (weekly, EventKind::None, Some("u")),
         ] {
             let ics = wrap(&format!(
                 "BEGIN:VEVENT\r\nUID:u\r\nSUMMARY:予定\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\n{extra}\r\nEND:VEVENT"
             ));
-            let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+            let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
             assert_eq!(ev[0].kind, want, "{extra}");
             assert_eq!(ev[0].series.as_deref(), series, "{extra}");
         }

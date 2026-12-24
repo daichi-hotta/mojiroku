@@ -3,6 +3,7 @@
 //! The first rule that fits decides. Callers read descriptions and attendees only to fill
 //! Signals and drop them afterwards.
 
+use icu_normalizer::ComposingNormalizerBorrowed;
 use serde::Serialize;
 
 /// Whether an event is a meeting, and how it is held.
@@ -23,12 +24,16 @@ const VIDEO_HOSTS: &[&str] = &[
     "webex.com",
 ];
 
-/// Words in a title that mark a meeting, compared in lowercase.
+/// Words in a title that mark a meeting, compared after NFKC and in lowercase.
 const MEETING_WORDS: &[&str] = &[
     "会議",
     "ミーティング",
     "打ち合わせ",
     "打合せ",
+    "打ち合せ",
+    "打合わせ",
+    "朝会",
+    "夕会",
     "定例",
     "面談",
     "面接",
@@ -36,11 +41,15 @@ const MEETING_WORDS: &[&str] = &[
     "mtg",
     "meeting",
     "1on1",
-    "1:1",
+    "1 on 1",
+    "1-on-1",
     "interview",
     "standup",
     "stand-up",
 ];
+
+/// Words that count only on their own: 11:15 holds "1:1", and "async" holds "sync".
+const WHOLE_WORDS: &[&str] = &["1:1", "sync"];
 
 /// What a calendar source knows about one event.
 #[derive(Debug, Default)]
@@ -76,20 +85,18 @@ pub(super) fn classify(s: &Signals) -> EventKind {
     EventKind::None
 }
 
-/// Whether a title holds a meeting word, after folding full-width ASCII as NFKC does.
+/// Whether a title holds a meeting word, in full-width, half-width or capital letters too.
 fn has_meeting_word(title: &str) -> bool {
-    let fold = |c: char| match c {
-        '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
-        _ => c,
-    };
-    let t = title.chars().map(fold).collect::<String>().to_lowercase();
-    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
-    // 1:1 must not be part of a clock time such as 11:15.
-    MEETING_WORDS.iter().any(|w| {
-        t.match_indices(w).any(|(i, _)| {
-            *w != "1:1" || !digit(t[..i].chars().last()) && !digit(t[i + 3..].chars().next())
+    let nfkc = ComposingNormalizerBorrowed::new_nfkc();
+    let title = nfkc.normalize(title).to_lowercase();
+    let in_word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    MEETING_WORDS.iter().any(|w| title.contains(w))
+        || WHOLE_WORDS.iter().any(|w| {
+            title.match_indices(w).any(|(i, _)| {
+                !in_word(title[..i].chars().next_back())
+                    && !in_word(title[i + w.len()..].chars().next())
+            })
         })
-    })
 }
 
 /// Classify one item of the Calendar API v3 events list.
@@ -139,6 +146,13 @@ mod tests {
             ("1:1 with manager", EventKind::InPerson),
             ("営業ＭＴＧ", EventKind::InPerson),
             ("１on１", EventKind::InPerson),
+            ("ﾐｰﾃｨﾝｸﾞ", EventKind::InPerson),
+            ("朝会", EventKind::InPerson),
+            ("お打合わせ", EventKind::InPerson),
+            ("佐藤さん 1 on 1", EventKind::InPerson),
+            ("佐藤さんと1:1", EventKind::InPerson),
+            ("Weekly sync", EventKind::InPerson),
+            ("Read about async", EventKind::None),
             ("歯医者 11:15", EventKind::None),
             ("美容院", EventKind::None),
             ("統計学 講義", EventKind::None),
