@@ -21,6 +21,13 @@ const NOT_EGRESS = new Set([
   "tauri.app", // Documentation URL in source comments
   "evil.example.com", // Fake URL validation host
   "relay.example.com", // Test host for --relay. Users supply the actual destination.
+  "example.com", // Test URL that is not a calendar feed
+  // Video call links in test events. The app only looks for them in an event and never opens them.
+  "meet.google.com",
+  "teams.live.com",
+  "webex.com",
+  "x.Zoom.us",
+  "zoom.us",
 ]);
 
 function die(msg) {
