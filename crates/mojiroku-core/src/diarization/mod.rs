@@ -1,10 +1,11 @@
-//! 話者分離。sherpa-onnx（pyannote segmentation-3.0 の ONNX + TitaNet 埋め込み +
-//! しきい値クラスタリング、torch なし）。会議は話者数未知のためしきい値ベースが肝
-//! （`docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md` / スパイク結果 `ADR-0009_話者分離スパイク結果.md`）。
+//! Speaker diarization with sherpa-onnx and pyannote segmentation-3.0.
 //!
-//! sherpa の素の出力は 3 人に 8–13 クラスタと過分割する（尾の小クラスタ）。そこで
-//! **consolidation**（turn 単位 TitaNet 埋め込み → 尺で anchor を選び、全 turn を最近接
-//! anchor へ再割当）で ~実話者数へ畳む。スパイクで A 75→94% 等の改善を実機確認済み（ADR-0009）。
+//! Sherpa split three people into 8–13 clusters. Embed each turn with TitaNet, select anchors by
+//! duration and reassign to the nearest anchor. Meeting A improved from 75% to 94% (ADR-0009).
+//!
+//! [`nemotron`] is the other way to find the speakers, a choice on trial (ADR-0067).
+
+pub mod nemotron;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -20,12 +21,10 @@ use crate::error::{CoreError, Result};
 use crate::lang::{default_speaker_label, Lang};
 use crate::schemas::Speaker;
 
-/// しきい値クラスタリングの既定（ADR-0009 のスイープで A/B/C 分離 + 被覆 98-99%）。
+/// Default clustering threshold from the ADR-0009 sweep.
 pub const DEFAULT_THRESHOLD: f32 = 0.80;
 
-/// consolidation の anchor 採用しきい値: 絶対秒と総発話尺の割合の大きい方。
-/// 「十分喋った話者」を実話者の anchor とみなす。短時間話者は anchor 未満で吸収される
-/// （既知の限界・ADR-0009）。
+/// Anchor duration must meet both absolute and relative thresholds.
 const ANCHOR_MIN_SECONDS: f32 = 15.0;
 const ANCHOR_MIN_FRACTION: f32 = 0.06;
 // Duration seeds stable groups; shorter distinct voices are retained below.
@@ -43,30 +42,25 @@ const SHORT_TURN_SECONDS: f32 = 2.0;
 const SHORT_TURN_MIN_SAMPLES: usize = 10;
 const SHORT_TURN_PERCENTILE: f32 = 0.05;
 
-/// 埋め込み抽出に必要な最小窓（これ未満の turn は窓を広げて抽出を試みる）。
+/// Expand shorter turns to this window before embedding.
 const EMBED_MIN_SECONDS: f32 = 0.3;
 
-/// 埋め込み抽出に渡す最大窓。TitaNet の ONNX は入力 12288 特徴フレーム（= 122.88 秒）を
-/// 超えると内部 mask の broadcast が壊れて C++ 例外を投げる（実音声で 122s OK / 123s FAIL、
-/// エラー "Attempting to broadcast ... 12288 by 17364" を実測）。長い独演 turn でも話者性は
-/// 数十秒あれば十分取れるため、turn の中央 120 秒へ切り詰めて回避する。
+/// TitaNet throws a C++ mask broadcast error above 12,288 feature frames (122.88 s). Tests passed
+/// at 122 s and failed at 123 s. Use the middle 120 s of long turns.
 const EMBED_MAX_SECONDS: f32 = 120.0;
 
-/// onnxruntime の intra-op スレッド数上限。sherpa-onnx の既定は 1（シングルコア）で、
-/// これが長尺会議の遅さの主因だった。実会議 6 分スライスの実測（4P+4E コア機）で
-/// 1→4 スレッドは 166s→69s（出力は bit 一致）、8 スレッドは 98s と逆に悪化
-/// （E コア競合）したため 4 で頭打ちにする。重い ML ジョブは acquire_heavy_job で
-/// アプリ全体 1 本に直列化済みなので、スレッド増がメモリピークを押し上げる心配はない。
+/// Cap ONNX intra-op threads. On a 4P+4E machine, six minutes took 166 s with one thread and 69 s
+/// with four, with identical output. Eight took 98 s. Heavy jobs already run serially.
 const ONNX_MAX_THREADS: usize = 4;
 
-/// このマシンで使う onnxruntime スレッド数（論理コア数と `ONNX_MAX_THREADS` の小さい方）。
+/// Limit threads to logical cores and ONNX_MAX_THREADS.
 fn onnx_num_threads() -> i32 {
     std::thread::available_parallelism()
         .map(|n| n.get().min(ONNX_MAX_THREADS))
         .unwrap_or(1) as i32
 }
 
-/// 話者ターン（時間区間と話者）。
+/// Speaker and time interval.
 #[derive(Debug, Clone)]
 pub struct SpeakerTurn {
     pub start_ms: u64,
@@ -74,35 +68,29 @@ pub struct SpeakerTurn {
     pub speaker_id: String,
 }
 
-/// 話者の声紋（重心埋め込み, L2 正規化済み）。クロス会議照合（話者ライブラリ・ADR-0018）用。
-/// consolidation で話者へ再割当した全 turn の TitaNet 埋め込みを尺重み平均したもの。
+/// L2-normalized centroid for matching across meetings (ADR-0018).
 #[derive(Debug, Clone)]
 pub struct SpeakerEmbedding {
     pub speaker_id: String,
     pub vector: Vec<f32>,
-    /// この話者の総発話尺（ms）。最小エンロール秒数ゲート（ADR-0018）の判定に使う
-    /// ── 短い音声では同一人物でも一致が崩れるため、照合/登録の対象可否を尺で見る。
+    /// Total speech in ms for the enrollment gate. Short clips give unstable matches.
     pub duration_ms: u64,
 }
 
-/// 話者分離の結果。
+/// Diarization result.
 #[derive(Debug, Clone, Default)]
 pub struct DiarizationResult {
     pub speakers: Vec<Speaker>,
     pub turns: Vec<SpeakerTurn>,
-    /// 話者ごとの声紋（`speakers` と同じ id 空間＝S1.. 。話者ライブラリ照合用・ADR-0018）。
-    /// 埋め込みが取れなかった話者は欠落しうる（短すぎ等）。
+    /// Library voiceprints keyed by speaker IDs (S1 onward, ADR-0018).
     pub embeddings: Vec<SpeakerEmbedding>,
 }
 
-/// 後付け話者分離で旧話者の表示名と手の訂正を新話者へ引き継ぐ声紋 cosine のしきい値。
-/// 同一音声の再分離なので同一人物の声紋は高く出るはず。**保守的に**高めへ置き、確度の低い
-/// 引き継ぎ（別人へ誤って名前が乗る）を避ける（ADR-0024。境界は実データで再調整しうる）。
+/// Use a conservative cosine threshold to transfer names and corrections on the same recording.
+/// Avoid assigning a name to another person (ADR-0024).
 pub const CARRY_DISPLAY_NAME_MIN_COS: f32 = 0.5;
 
-/// 後付け（再）話者分離で、旧話者の表示名（改名）を新話者へベスト努力で引き継ぐ（ADR-0024）。
-/// 旧新それぞれ `(Speaker, 声紋)` を渡し、[`match_voices`] で対応づける。戻り値は**各新話者**の
-/// `(新 speaker_id, 引き継ぐ display_name)`（対応なし or 旧側が未改名なら None）。
+/// Try to preserve display names after rerunning diarization (ADR-0024).
 pub fn carry_display_names(
     old: &[(Speaker, Vec<f32>)],
     new: &[(Speaker, Vec<f32>)],
@@ -118,16 +106,15 @@ pub fn carry_display_names(
         .collect()
 }
 
-/// 声紋 cosine の大きいペアから貪欲に 1 対 1 で対応づけ、`(old の添字, new の添字)` を返す。
-/// `min_cos` 未満のペアは別人とみなす。
+/// Greedily match by descending cosine and return old/new index pairs.
 ///
-/// 声紋は L2 正規化済み前提（内積＝cosine）。次元不一致（別モデル）ペアは対象外。
+/// Normalized vectors make dot products equal cosine. Skip mismatched dimensions.
 pub(crate) fn match_voices<O, N>(
     old: &[(O, Vec<f32>)],
     new: &[(N, Vec<f32>)],
     min_cos: f32,
 ) -> Vec<(usize, usize)> {
-    // 全ペアの cosine を作り、降順に貪欲マッチ（1 対 1）。
+    // Rank all pairs and match one to one.
     let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
     for (oi, (_, ov)) in old.iter().enumerate() {
         for (ni, (_, nv)) in new.iter().enumerate() {
@@ -156,26 +143,23 @@ pub(crate) fn match_voices<O, N>(
     matched
 }
 
-/// 話者分離の抽象。
+/// Speaker diarization interface.
 pub trait Diarizer {
-    /// `pcm` は **原音声 16kHz mono**（VAD で無音除去する前）を渡すこと。VAD 後の PCM を
-    /// 食わせると無音跨ぎの連結が偽の話者交替を生む（ADR-0008/0009 のトポロジ注意）。
+    /// Pass the original 16 kHz mono audio before VAD so timestamps stay aligned.
     fn diarize(&self, pcm: &[f32], sample_rate: u32) -> Result<DiarizationResult>;
 }
 
-/// sherpa-onnx による話者分離器。モデルパスと threshold を保持し、`diarize` のたびに
-/// 構成して推論する（sherpa の重い計算は prebuilt onnxruntime 側）。
+/// Sherpa diarizer holding model paths and a threshold.
 pub struct SherpaDiarizer {
     seg_model: PathBuf,
     emb_model: PathBuf,
     threshold: f32,
-    /// 既定話者ラベル（「話者N」/「Speaker N」）の言語。ラベルは DB に保存されるため
-    /// **生成時の言語で固定**される仕様（後から設定を変えても過去データは変えない）。
+    /// Language for default speaker labels saved in the database.
     lang: Lang,
 }
 
 impl SherpaDiarizer {
-    /// segmentation（pyannote seg-3.0）と embedding（TitaNet）の onnx パスから構成。
+    /// Paths for pyannote segmentation and TitaNet embeddings.
     pub fn new(
         seg_model: impl Into<PathBuf>,
         emb_model: impl Into<PathBuf>,
@@ -205,7 +189,7 @@ impl SherpaDiarizer {
                 ..Default::default()
             },
             clustering: FastClusteringConfig {
-                // 話者数未知 → しきい値ベース（固定数は潰れる。ADR-0009）。
+                // Use a threshold for unknown speaker counts (ADR-0009).
                 num_clusters: -1,
                 threshold: self.threshold,
             },
@@ -217,9 +201,7 @@ impl SherpaDiarizer {
 
 impl Diarizer for SherpaDiarizer {
     fn diarize(&self, pcm: &[f32], sample_rate: u32) -> Result<DiarizationResult> {
-        // FFI 例外シールド: onnxruntime の C++ 例外（メモリ枯渇の bad_alloc 等）を Err に変換。
-        // シールド無しだと例外が tokio の catch_unwind に達してプロセスごと abort する
-        // （ADR-0021 の実クラッシュ）。
+        // Catch ONNX C++ exceptions such as bad_alloc at the FFI boundary.
         crate::ffi_guard::guard("話者分離 (sherpa-onnx)", || {
             self.diarize_inner(pcm, sample_rate)
         })?
@@ -243,15 +225,14 @@ impl SherpaDiarizer {
             .ok_or_else(|| CoreError::Model("diarization 推論に失敗".into()))?;
         let raw = result.sort_by_start_time();
         let proc_s = t_proc.elapsed().as_secs_f32();
-        // segmentation + embedding の ONNX セッション 2 本をここで解放する。consolidate は
-        // 自前の SpeakerEmbeddingExtractor を作るため、解放しないとセッションが 3 本同時に
-        // 生存しメモリピークを押し上げる（16GB 機での bad_alloc 予防）。
+        // Release both ONNX sessions before consolidation creates another extractor. Three
+        // concurrent sessions risk bad_alloc on 16 GB machines.
         drop(result);
         drop(sd);
         if raw.is_empty() {
             return Ok(DiarizationResult::default());
         }
-        // Issue #65 の調査用: 畳み込み（consolidate）前の生の区切りも書き出す。
+        // Dump raw boundaries for Issue #65.
         if let Some(path) = std::env::var_os("MOJIROKU_DEBUG_TURNS") {
             let rows: Vec<_> = raw
                 .iter()
@@ -268,7 +249,7 @@ impl SherpaDiarizer {
         let t_cons = std::time::Instant::now();
         let (turns, centroids) = consolidate(&raw, pcm, sample_rate, &self.emb_model)?;
         let cons_s = t_cons.elapsed().as_secs_f32();
-        // 長尺スケーリング調査用の計時（MOJIROKU_DIAR_TIMING=1 で有効）。
+        // Set MOJIROKU_DIAR_TIMING=1 to profile long recordings.
         if std::env::var_os("MOJIROKU_DIAR_TIMING").is_some() {
             eprintln!(
                 "[diar-timing] audio={:.1}s raw_segments={} sherpa_process={:.1}s consolidate={:.1}s",
@@ -282,17 +263,17 @@ impl SherpaDiarizer {
     }
 }
 
-/// consolidation 後の 1 turn（秒, 再割当後のクラスタ id）。
+/// Consolidated turn in seconds with its reassigned cluster.
 struct Reassigned {
     start: f32,
     end: f32,
     label: i32,
 }
 
-/// クラスタ id → 声紋（L2 正規化済み埋め込みの重心）。
+/// Cluster ID to normalized voiceprint centroid.
 type ClusterEmbeddings = BTreeMap<i32, Vec<f32>>;
 
-/// 過分割クラスタを実話者数へ畳む（Strategy A: 尺 anchor + 最近接 centroid 再割当）。
+/// Combine fragments using duration anchors and nearest centroids (strategy A).
 fn consolidate(
     raw: &[OfflineSpeakerDiarizationSegment],
     pcm: &[f32],
@@ -307,13 +288,13 @@ fn consolidate(
     .ok_or_else(|| CoreError::Model("埋め込み抽出器の構成に失敗".into()))?;
     let dim = extractor.dim() as usize;
 
-    // turn 単位の埋め込み（短すぎ/失敗は None）。
+    // Per-turn embeddings. Short or failed turns may have none.
     let embs: Vec<Option<Vec<f32>>> = raw
         .iter()
         .map(|s| embed_segment(&extractor, pcm, sr, s.start, s.end))
         .collect();
 
-    // クラスタごとに尺重み centroid と総尺を集計。
+    // Accumulate duration-weighted centroids and total speech per cluster.
     let mut dur: BTreeMap<i32, f32> = BTreeMap::new();
     let mut acc: BTreeMap<i32, Vec<f32>> = BTreeMap::new();
     for (s, e) in raw.iter().zip(embs.iter()) {
@@ -334,30 +315,27 @@ fn consolidate(
         }
     }
 
-    // anchor: 尺 >= max(絶対, 相対) かつ centroid を持つクラスタ（尺降順）。
+    // Rank clusters with centroids that meet both duration thresholds.
     let evidence = ShortTurnEvidence::measure(raw, &embs, &centroid, &dur);
     let anchors = select_supported_anchors(&centroid, &dur, &evidence);
 
     if anchors.is_empty() {
-        // 全 turn の埋め込みに失敗し centroid が空 → anchor を採れない。ここで空へ graceful
-        // degrade する（`raw.is_empty()` の早期 return と同じ「話者未割当 transcript」経路に
-        // 合流し、merge は文字起こしを話者ラベル無しで保持する）。この guard が無いと直後の
-        // `anchors[0]` が index panic し、spawn_blocking の JoinError 経由でコマンドが Err に
-        // なって同一ジョブの文字起こしごと失われる（ADR-0021 の 16GB 機メモリ枯渇 / FFI 資源
-        // 枯渇で全 turn の埋め込みが None になる状況で現実に起こりうる severe な失敗モード）。
+        // If all embeddings fail under memory pressure, return no speakers. This preserves the
+        // transcript without labels. Indexing anchors[0] would panic and lose the whole job
+        // (ADR-0021).
         return Ok((Vec::new(), BTreeMap::new()));
     }
 
-    // 各 turn を最近接 anchor へ再割当。
+    // Reassign each turn to its nearest anchor.
 
     let out: Vec<Reassigned> = raw
         .iter()
         .zip(embs.iter())
         .map(|(s, e)| {
             let label = match e {
-                // 自前の埋め込みがあれば最近接 anchor centroid。
+                // Use the turn's own embedding when available.
                 Some(emb) => supported_assignment(emb, s.speaker, &anchors, &centroid),
-                // 短すぎて埋め込めない turn は元クラスタの centroid で代替、無ければ最大 anchor。
+                // Otherwise use its cluster centroid or the longest anchor.
                 None => centroid
                     .get(&s.speaker)
                     .map(|c| supported_assignment(c, s.speaker, &anchors, &centroid))
@@ -371,8 +349,7 @@ fn consolidate(
         })
         .collect();
 
-    // 話者（anchor）ごとの声紋（ADR-0018）: 再割当後の全 turn の埋め込みを尺重み平均 → L2。
-    // consolidation が既に持つ per-turn 埋め込み（embs）を再利用するだけ（再抽出なし）。
+    // Recompute duration-weighted voiceprints after reassignment (ADR-0018).
     let mut emb_acc: BTreeMap<i32, Vec<f32>> = BTreeMap::new();
     for (r, e) in out.iter().zip(embs.iter()) {
         if let Some(emb) = e {
@@ -393,10 +370,7 @@ fn consolidate(
     Ok((out, speaker_centroids))
 }
 
-/// centroid を持つクラスタから anchor（実話者とみなす「十分喋った」クラスタ）を尺降順で選ぶ。
-/// 尺 >= max(絶対 `ANCHOR_MIN_SECONDS`, 相対 `ANCHOR_MIN_FRACTION`) を採り、floor で 1 つも
-/// 残らなければ centroid 付きの最大尺クラスタ 1 つを採る。centroid が空（全 turn の埋め込みが
-/// 失敗）なら空を返す＝呼び出し側で graceful degrade する（`anchors[0]` の index panic 予防）。
+/// Select clusters with enough speech and a centroid, longest first.
 fn select_anchors(centroid: &BTreeMap<i32, Vec<f32>>, dur: &BTreeMap<i32, f32>) -> Vec<i32> {
     let total: f32 = dur.values().sum();
     let floor = (ANCHOR_MIN_FRACTION * total).max(ANCHOR_MIN_SECONDS);
@@ -406,7 +380,7 @@ fn select_anchors(centroid: &BTreeMap<i32, Vec<f32>>, dur: &BTreeMap<i32, f32>) 
         .filter(|c| dur.get(c).copied().unwrap_or(0.0) >= floor)
         .collect();
     if anchors.is_empty() {
-        // floor で 1 つも残らない（極端に短い会議等）→ centroid 付きの最大尺クラスタ 1 つ。
+        // For very short meetings, fall back to the longest cluster with a centroid.
         if let Some(&c) = centroid.keys().max_by(|a, b| cmp_f32(dur[a], dur[b])) {
             anchors.push(c);
         }
@@ -536,7 +510,7 @@ fn supported_assignment(
         .unwrap_or(original)
 }
 
-/// `emb`（L2 正規化済み）に最も近い anchor を cosine（= 内積）で選ぶ。
+/// Find the nearest anchor by cosine using normalized dot products.
 fn nearest_anchor(emb: &[f32], anchors: &[i32], centroid: &BTreeMap<i32, Vec<f32>>) -> Option<i32> {
     anchors
         .iter()
@@ -546,8 +520,7 @@ fn nearest_anchor(emb: &[f32], anchors: &[i32], centroid: &BTreeMap<i32, Vec<f32
         .map(|(c, _)| c)
 }
 
-/// turn 音声から TitaNet 埋め込み（L2 正規化）を取る。短い turn は窓を中心に広げ、
-/// 長い turn は `EMBED_MAX_SECONDS` へ中央で切り詰める（TitaNet の 122.88s 上限対策）。
+/// Extract a normalized TitaNet embedding, expanding short windows around the center.
 fn embed_segment(
     ext: &SpeakerEmbeddingExtractor,
     pcm: &[f32],
@@ -556,8 +529,7 @@ fn embed_segment(
     end_s: f32,
 ) -> Option<Vec<f32>> {
     let (a, b) = embed_window(start_s, end_s, sr, pcm.len())?;
-    // turn 単位の例外シールド: モデル起因の C++ 例外をこの turn の None に留め、
-    // 外側 guard の Err（＝話者分離ジョブ全体の失敗）へ波及させない。
+    // Confine C++ failures to this turn by returning None.
     let emb = crate::ffi_guard::guard("話者埋め込み (TitaNet)", || {
         let stream = ext.create_stream()?;
         stream.accept_waveform(sr as i32, &pcm[a..b]);
@@ -574,8 +546,7 @@ fn embed_segment(
     valid_embedding(&emb).then_some(emb)
 }
 
-/// 埋め込み用の PCM 窓 `[a, b)` を決める純関数。`EMBED_MIN_SECONDS` 未満は中心から広げ、
-/// `EMBED_MAX_SECONDS` 超は中心へ切り詰め、最後に `[0, n]` へクランプする。
+/// Compute a bounded PCM interval [a, b) for embedding.
 fn embed_window(start_s: f32, end_s: f32, sr: u32, n: usize) -> Option<(usize, usize)> {
     let n = n as isize;
     let srf = sr as f32;
@@ -614,20 +585,19 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
 }
 
-/// f32 の全順序比較（尺/類似度/時刻の整列に使う）。値は有限前提のため NaN は想定外＝panic。
+/// Compare finite durations, similarities and times. NaN is unexpected.
 fn cmp_f32(a: f32, b: f32) -> std::cmp::Ordering {
     a.partial_cmp(&b)
         .expect("finite f32 in diarization ordering")
 }
 
-/// 再割当後の turn を `DiarizationResult` へ。anchor を尺降順に S1.. へ採番し、隣接同話者を結合。
-/// 既定ラベルは `lang` に追従（ja「話者N」/ en「Speaker N」。フロント speakerLabelFromId と一致）。
+/// Build the result from reassigned turns, numbering anchors by duration.
 fn build_result(
     mut turns: Vec<Reassigned>,
     centroids: BTreeMap<i32, Vec<f32>>,
     lang: Lang,
 ) -> DiarizationResult {
-    // 再割当後の尺で anchor を採番（S1 = 最も喋った話者）。
+    // Assign S1 to the longest speaker after reassignment.
     let mut dur: BTreeMap<i32, f32> = BTreeMap::new();
     for t in &turns {
         *dur.entry(t.label).or_insert(0.0) += t.end - t.start;
@@ -650,8 +620,7 @@ fn build_result(
         })
         .collect();
 
-    // 話者ごとの声紋を S-id 空間へ写す（ADR-0018）。centroid を持たない話者は欠落。
-    // duration_ms は再割当後の尺（最小エンロールゲート用）。
+    // Map voiceprints to speaker IDs and skip missing centroids (ADR-0018).
     let embeddings: Vec<SpeakerEmbedding> = order
         .iter()
         .filter_map(|c| {
@@ -663,7 +632,7 @@ fn build_result(
         })
         .collect();
 
-    // 時間順に整列し、隣接する同話者ターンを結合してノイズを減らす。
+    // Sort by time and merge adjacent turns by the same speaker.
     turns.sort_by(|a, b| cmp_f32(a.start, b.start));
     let mut merged: Vec<SpeakerTurn> = Vec::new();
     for t in turns {
@@ -704,8 +673,7 @@ mod tests {
 
     #[test]
     fn carry_display_names_matches_by_voiceprint() {
-        // 旧: S1=[1,0]（田中）, S2=[0,1]（改名なし）。新: N1=[0,1], N2=[1,0]（順序入替）。
-        // 声紋一致で N2←S1（田中）、N1←S2（None）。
+        // Reverse the two voiceprints. Only S1 has a name (Tanaka).
         let old = vec![
             (spk("S1", Some("田中")), vec![1.0, 0.0]),
             (spk("S2", None), vec![0.0, 1.0]),
@@ -717,13 +685,13 @@ mod tests {
         let out = carry_display_names(&old, &new, 0.7);
         let n1 = out.iter().find(|(id, _)| id == "N1").unwrap();
         let n2 = out.iter().find(|(id, _)| id == "N2").unwrap();
-        assert_eq!(n2.1.as_deref(), Some("田中")); // 声紋一致で引き継ぎ
-        assert!(n1.1.is_none()); // 旧 S2 は未改名
+        assert_eq!(n2.1.as_deref(), Some("田中")); // Carry the name by voiceprint
+        assert!(n1.1.is_none()); // S2 was unnamed
     }
 
     #[test]
     fn carry_display_names_drops_below_threshold_and_handles_count_change() {
-        // 旧 1 人（田中）、新 2 人。片方だけ一致、もう片方は min_cos 未満で引き継がない。
+        // Only one of two new speakers meets Tanaka's cosine threshold.
         let old = vec![(spk("S1", Some("田中")), vec![1.0, 0.0])];
         let new = vec![
             (spk("N1", None), vec![0.99, 0.14]),
@@ -736,13 +704,13 @@ mod tests {
             Some("田中")
         );
         assert!(out.iter().find(|(id, _)| id == "N2").unwrap().1.is_none());
-        // 空入力は空を返す。
+        // Empty input yields empty output.
         assert!(carry_display_names(&[], &[], 0.5).is_empty());
     }
 
     #[test]
     fn build_result_exposes_per_speaker_embeddings() {
-        // anchor 0（尺大）と anchor 1。各 centroid を付与 → S-id へ正しく写るか。
+        // Map both anchor centroids to the correct speaker IDs.
         let turns = vec![
             Reassigned {
                 start: 0.0,
@@ -761,7 +729,7 @@ mod tests {
 
         let r = build_result(turns, centroids, Lang::Ja);
 
-        // S1 = 最も喋った anchor 0。
+        // Anchor 0 spoke longest and becomes S1.
         assert_eq!(r.speakers[0].id, "S1");
         assert_eq!(r.speakers[0].label, "話者1");
         assert_eq!(r.embeddings.len(), 2);
@@ -773,7 +741,7 @@ mod tests {
         assert_eq!(s2.duration_ms, 4_000); // anchor 1 = 4s
     }
 
-    /// en の既定ラベルは「Speaker N」（フロント speakerLabelFromId と一致）。
+    /// English Speaker N labels match speakerLabelFromId.
     #[test]
     fn build_result_labels_follow_lang() {
         let turns = vec![
@@ -793,28 +761,26 @@ mod tests {
         assert_eq!(r.speakers[1].label, "Speaker 2");
     }
 
-    /// 全 turn の埋め込みが失敗すると centroid は空になる。その時 anchor は 1 つも選べず、
-    /// consolidate は空へ graceful degrade する（この空判定が無いと `anchors[0]` が index
-    /// panic → 文字起こしごと喪失する severe な失敗モード）。
+    /// All embeddings failed, so no anchor is available.
     #[test]
     fn select_anchors_empty_when_no_centroids() {
         let centroid: BTreeMap<i32, Vec<f32>> = BTreeMap::new();
         let mut dur: BTreeMap<i32, f32> = BTreeMap::new();
-        dur.insert(0, 42.0); // 尺はあるが centroid が無い（＝全 turn 埋め込み失敗）
+        dur.insert(0, 42.0); // Duration but no centroid
         dur.insert(1, 8.0);
         assert!(select_anchors(&centroid, &dur).is_empty());
     }
 
-    /// floor 未満しか無くても centroid があれば最大尺 1 つを anchor に採る（挙動保存）。
+    /// Below the floor, use the longest cluster with a centroid.
     #[test]
     fn select_anchors_falls_back_to_largest_when_all_below_floor() {
         let mut centroid: BTreeMap<i32, Vec<f32>> = BTreeMap::new();
         centroid.insert(0, vec![1.0, 0.0]);
         centroid.insert(1, vec![0.0, 1.0]);
         let mut dur: BTreeMap<i32, f32> = BTreeMap::new();
-        dur.insert(0, 1.0); // 両方 ANCHOR_MIN_SECONDS(15s) 未満
+        dur.insert(0, 1.0); // Both under 15 seconds
         dur.insert(1, 3.0);
-        assert_eq!(select_anchors(&centroid, &dur), vec![1]); // 最大尺の 1 のみ
+        assert_eq!(select_anchors(&centroid, &dur), vec![1]); // Only cluster 1 survives
     }
 
     #[test]
@@ -950,14 +916,14 @@ mod tests {
         assert_eq!(supported_assignment(&[0.0, 1.0], 2, &anchors, &voices), 2);
     }
 
-    /// 普通の尺の turn は窓をそのまま使う。
+    /// Keep ordinary windows unchanged.
     #[test]
     fn embed_window_passthrough_for_normal_turn() {
-        let n = 16000 * 600; // 10 分の PCM
+        let n = 16000 * 600; // Ten minutes of PCM
         assert_eq!(embed_window(10.0, 40.0, 16000, n), Some((160_000, 640_000)));
     }
 
-    /// 短い turn は EMBED_MIN_SECONDS まで中心から広げる。
+    /// Expand short turns around the midpoint.
     #[test]
     fn embed_window_widens_short_turn() {
         let n = 16000 * 600;
@@ -965,26 +931,25 @@ mod tests {
         assert_eq!(b - a, (EMBED_MIN_SECONDS * 16000.0) as usize);
     }
 
-    /// 長い turn は EMBED_MAX_SECONDS へ中央で切り詰める（TitaNet の 122.88s 上限対策）。
-    /// 173.6s の独演 turn が実会議で onnxruntime の broadcast 例外を起こした。
+    /// Center-crop long turns to TitaNet's safe window.
     #[test]
     fn embed_window_caps_long_turn_at_max() {
         let n = 16000 * 600;
         let (a, b) = embed_window(10.0, 183.6, 16000, n).unwrap();
         assert_eq!(b - a, (EMBED_MAX_SECONDS * 16000.0) as usize);
-        // 中央 (10+183.6)/2 = 96.8s を挟んで前後 60s。
+        // Take 60 seconds on either side of 96.8 s.
         assert_eq!(a, ((96.8 - 60.0) * 16000.0) as usize);
     }
 
-    /// PCM 範囲外へはみ出す窓はクランプされ、空になれば None。
+    /// Clamp to PCM bounds and return None for empty windows.
     #[test]
     fn embed_window_clamps_and_rejects_empty() {
-        assert!(embed_window(5.0, 6.0, 16000, 0).is_none()); // 空 PCM
-        let (a, b) = embed_window(-1.0, 0.2, 16000, 16000).unwrap(); // 頭で min 広げ→クランプ
+        assert!(embed_window(5.0, 6.0, 16000, 0).is_none()); // Empty PCM
+        let (a, b) = embed_window(-1.0, 0.2, 16000, 16000).unwrap(); // Expand then clamp at the start
         assert!(a < b && b <= 16000);
     }
 
-    /// floor を越えるクラスタは尺降順で並ぶ（anchors[0] = 最も喋った話者）。
+    /// Rank eligible clusters by duration, longest first.
     #[test]
     fn select_anchors_sorted_by_duration_desc() {
         let mut centroid: BTreeMap<i32, Vec<f32>> = BTreeMap::new();
@@ -993,6 +958,6 @@ mod tests {
         let mut dur: BTreeMap<i32, f32> = BTreeMap::new();
         dur.insert(0, 20.0);
         dur.insert(1, 40.0);
-        assert_eq!(select_anchors(&centroid, &dur), vec![1, 0]); // 40s の 1 が先頭
+        assert_eq!(select_anchors(&centroid, &dur), vec![1, 0]); // Cluster 1 leads with 40 s
     }
 }

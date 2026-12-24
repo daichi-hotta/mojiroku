@@ -1,6 +1,6 @@
 [package]
 name = "mojiroku"
-version = "0.11.0"
+version = "0.12.0"
 description = "mojiroku — local transcription & meeting minutes"
 authors = ["daichi"]
 edition = "2021"
@@ -24,42 +24,41 @@ tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-shell = "2"
-# OS 情報（macOS バージョン / arch）。フィードバックフォームのプリフィルに使う（UI 起点のみ）。
+# OS version and architecture for feedback.
 tauri-plugin-os = "2"
-# 会議開始の自動録音プロンプト（増分1 / ADR-0026）: 予定開始時に OS 通知を出す。
-# ⚠️ macOS はアクションボタン非対応（Actions API はモバイル専用）→ 通知はプレーンで、
-# クリック→アプリ前面化→アプリ内「録音?」プロンプト（既存 prepare 流用）で確定させる。
+# Meeting start prompts (ADR-0026).
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# BYOK API キー等のシークレットを OS キーチェーンに保管（平文ファイルに置かない。docs/engineering/spec.md §8）。
-# macOS は apple-native バックエンド（security-framework 経由の login keychain）。
+# Store BYOK credentials and tokens in the OS Keychain.
 keyring = { version = "3", features = ["apple-native"] }
 mojiroku-core = { path = "../crates/mojiroku-core" }
-# 重い ML ジョブ（STT/話者分離/ローカル要約）の直列化セマフォ（commands::acquire_heavy_job）。
-# tauri が内包する tokio と同一系（1.x）。sync のみで十分。
+# Serialize Whisper, diarization and local summaries with a semaphore.
 tokio = { version = "1", features = ["sync", "time", "macros"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 uuid = { version = "1.23.3", features = ["v4"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-# OAuth 連携（Notion MCP / Slack / Google Calendar）。loopback + PKCE のトークン交換に使う。
-# blocking HTTP は core と同じ ureq 2.x（rustls + json）。PKCE の challenge は sha2、
-# verifier/challenge と redirect クエリの符号化は base64(url-safe) / url crate で扱う。
-# 乱数（verifier/state）は uuid v4 のバイト列を流用し getrandom を直接足さない。
+# OAuth for Notion, Slack and Google Calendar.
 ureq = { version = "2", features = ["json"] }
 sha2 = "0.10"
 base64 = "0.22"
 url = "2"
 cpal = "0.18.1"
 hound = "3.5.1"
-# 会議モード（Phase 7 / ADR-0017）: システム音声（会議相手）を ScreenCaptureKit でキャプチャ。
-# Swift ブリッジが libswift_Concurrency.dylib に依存 → 消費側 build.rs で rpath を再発行する。
+# Capture system audio for meetings (Phase 7, ADR-0017).
 screencapturekit = "8.0"
-# アプリ内アップデート（Tauri v2 updater）。詳細は docs/operations/release-and-update.md。
-# updater は Apple コード署名と独立した minisign 鍵で更新物を検証する → 未署名配布のままでも動く。
-# tauri-plugin-process は更新適用後の relaunch 用。
+# Tauri v2 verifies updates with minisign independently of Apple signing. Use tauri-plugin-process
+# to relaunch. See docs/operations/release-and-update.md.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Hold-to-talk dictation into other apps (ADR-0065): the shortcut, the clipboard and the ⌘V event.
+tauri-plugin-global-shortcut = "2"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "block2", "objc2-core-foundation", "NSAccessibility", "NSBezierPath", "NSBox", "NSColor", "NSControl", "NSEvent", "NSFont", "NSGraphics", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSProcessInfo", "NSString", "NSValue"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }

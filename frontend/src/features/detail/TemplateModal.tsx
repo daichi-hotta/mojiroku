@@ -1,6 +1,4 @@
-// 議事録・要約の生成モーダル（Studio 06・実機能）。
-// テンプレ選択 → summarize で生成。生成エンジン（ローカル/クラウド BYOK）は設定（settings.json）に従う。
-// ここでは実エンジンを読み取り専用で表示する（実際の送信先を正しく伝えるため）。
+// Minutes and summary generation modal.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getSettings, summarize, useSummarizeProgress } from "@/lib/tauri";
 import type { Progress, Settings, Summary, Transcript } from "@/lib/types";
@@ -21,14 +19,9 @@ const TEMPLATE_ICON: Record<string, ReactNode> = {
 };
 
 /**
- * 議事録・要約・アクションアイテムの生成ダイアログ（#107）。
+ * Generate minutes, summaries or action items.
  *
- * テンプレは開いた導線（右パネルのボタン / 空状態 / 再生成）が決める。以前はここでもう一度
- * 選ばせていたが、同じ選択を二度させるだけだった。
- * - ローカル: 設定を読み終えたらそのまま生成を始め、進捗を出す。
- * - クラウド（BYOK）: 文字起こしが外部へ送られるので、警告を見せてボタンを押すまで始めない。
- *   設定が読めなかったときも同じ扱い（どちらのエンジンか分からないまま送らない）。
- * - 既存の要約を置き換える（再生成）ときも、押し間違いで数分の生成が始まらないよう確認する。
+ * Use the template selected at the entry point.
  */
 export function TemplateModal({
   open,
@@ -46,28 +39,26 @@ export function TemplateModal({
   transcript: Transcript;
   onCreated: (summary: Summary) => void;
   presetTemplate?: string;
-  /** このテンプレの要約が既にある（生成すると置き換える）。 */
+  /** Generation will replace an existing result for this template. */
   replaces?: boolean;
-  /** 自分のテンプレートの名前（Issue #324）。あれば「議事録」の代わりに出す。 */
+  /** Custom template name (#324). */
   customName?: string;
 }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const tm = t.detail.templateModal;
   const templateId = presetTemplate;
-  // 生成エンジンは設定（settings.json）が唯一の真実。summarize コマンドが engine を見て
-  // ローカル/クラウドへ分岐する。ここでは実エンジンを読み取り専用で表示するだけ。
+  // Read the engine from settings.json.
   const [engine, setEngine] = useState<Settings["engine"] | null>(null);
   const [provider, setProvider] = useState<Settings["provider"]>("anthropic");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const startedRef = useRef(false);
-  // 今回開いたときの設定を読み終えたか。前回開いたときの engine が state に残っていても、
-  // 読み終えるまでは自動で始めない（設定がクラウドに変わっていたら送ってしまうため）。
+  // Wait for settings from this opening.
   const loadedRef = useRef(false);
 
-  // モーダルを開くたびに最新の設定を読む（設定画面で変更され得るため）。
+  // Reload settings whenever the dialog opens.
   useEffect(() => {
     if (!open) return;
     startedRef.current = false;
@@ -83,7 +74,7 @@ export function TemplateModal({
         setEngine(s.engine);
       })
       .catch(() => {
-        // 読めないときはクラウド扱い（自動では始めない）。
+        // Require confirmation if settings are unavailable.
         if (active) {
           loadedRef.current = true;
           setEngine("cloud");
@@ -99,7 +90,7 @@ export function TemplateModal({
   });
 
   const handleClose = () => {
-    if (busy) return; // 生成中は閉じない
+    if (busy) return; // Stay open during generation.
     setProgress(null);
     onClose();
   };
@@ -114,7 +105,7 @@ export function TemplateModal({
       onCreated(summary);
       toast(tm.created, "success");
       setProgress(null);
-      onClose(); // 成功時は busy ガードを通さず直接閉じる
+      onClose(); // Close directly on success.
     } catch (e) {
       setError(translateError(e, t));
     } finally {
@@ -122,7 +113,7 @@ export function TemplateModal({
     }
   };
 
-  // ローカルは開いたらすぐ始める（1 回だけ。失敗後の再試行はボタンで）。
+  // Start local generation once. Retry manually after errors.
   useEffect(() => {
     if (open && loadedRef.current && shouldAutoStart(engine, replaces) && !startedRef.current) {
       void generate();
@@ -214,8 +205,7 @@ export function TemplateModal({
 }
 
 /**
- * 開いただけで生成を始めてよいか。ローカルで、既存の要約を置き換えないときだけ。
- * クラウド（文字起こしを外部へ送る）と、エンジン未確定（null）は必ず押してもらう。
+ * Start automatically only for new local results. Unknown and cloud engines require explicit consent.
  */
 export function shouldAutoStart(engine: Settings["engine"] | null, replaces: boolean): boolean {
   return engine === "local" && !replaces;

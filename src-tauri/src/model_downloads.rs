@@ -63,6 +63,9 @@ fn catalog_size(file: &str) -> Option<u64> {
     if file == models::DEFAULT_VAD_MODEL {
         return Some(models::VAD_MODEL_BYTES);
     }
+    if file == models::NEMOTRON_DIAR_MODEL {
+        return Some(models::NEMOTRON_DIAR_MODEL_BYTES);
+    }
     models::WHISPER_MODELS
         .iter()
         .find(|m| m.file == file)
@@ -74,6 +77,18 @@ fn catalog_size(file: &str) -> Option<u64> {
                 .map(|m| m.size_bytes)
         })
 }
+/// Where a catalog file other than the translation model comes from.
+fn model_url(file: &str) -> String {
+    if file == models::DEFAULT_VAD_MODEL {
+        models::vad_model_url(file)
+    } else if file == models::NEMOTRON_DIAR_MODEL {
+        models::nemotron_diar_url()
+    } else if models::WHISPER_MODELS.iter().any(|m| m.file == file) {
+        models::whisper_model_url(file)
+    } else {
+        models::summary_model_url(file)
+    }
+}
 fn catalog() -> Vec<&'static str> {
     models::WHISPER_MODELS
         .iter()
@@ -84,10 +99,14 @@ fn catalog() -> Vec<&'static str> {
                 .filter(|m| m.adopted)
                 .map(|m| m.file),
         )
-        .chain([models::TRANSLATION_MODEL_FILE, models::DEFAULT_VAD_MODEL])
+        .chain([
+            models::TRANSLATION_MODEL_FILE,
+            models::DEFAULT_VAD_MODEL,
+            models::NEMOTRON_DIAR_MODEL,
+        ])
         .collect()
 }
-fn cached_snapshot(file: &str, models_dir: &std::path::Path) -> DownloadSnapshot {
+pub(crate) fn cached_snapshot(file: &str, models_dir: &std::path::Path) -> DownloadSnapshot {
     let size = catalog_size(file).unwrap_or(0);
     let ready =
         std::fs::metadata(models_dir.join(file)).is_ok_and(|m| m.is_file() && m.len() == size);
@@ -185,13 +204,32 @@ fn models_in_use(
             .iter()
             .map(|job| job.params.transcription_model.as_str())
             .collect(),
+        diarization_models: jobs
+            .iter()
+            // Other jobs carry the setting too, but they never load the model. A transcription may
+            // load it even with `diarize` off, because a meeting always gets its speakers.
+            .filter(|job| matches!(job.kind.as_str(), "diarize" | "transcribe"))
+            .map(|job| job.params.diarization_model.as_str())
+            .chain([cfg.diarization_model.as_str()])
+            .collect(),
         meeting_active,
-        reserved_models: reserved.iter().map(String::as_str).collect(),
+        reserved_models: reserved
+            .iter()
+            .map(String::as_str)
+            .chain(job_reserved_model(&jobs))
+            .collect(),
     };
     Ok(models::models_in_use(&model_use, directory))
 }
 
-/// Models on this Mac with their size and whether the app needs them (Settings › 保存容量).
+/// A translation that waits or runs keeps the translation model on disk (ADR-0062).
+fn job_reserved_model(jobs: &[mojiroku_core::store::Job]) -> Option<&'static str> {
+    jobs.iter()
+        .any(|job| job.kind == mojiroku_core::store::TRANSLATE_JOB_KIND)
+        .then_some(models::TRANSLATION_MODEL_FILE)
+}
+
+/// Installed models, sizes and whether the app needs them (Settings > Storage).
 #[tauri::command]
 pub(crate) fn list_stored_models(app: AppHandle) -> Result<Vec<models::StoredModel>, String> {
     let directory = crate::commands::resolve_models_dir(&app)?;
@@ -263,16 +301,7 @@ fn start(app: &AppHandle, file: &str) -> Result<watch::Receiver<DownloadResult>,
             if progress_file == models::TRANSLATION_MODEL_FILE {
                 models::ensure_translation_model(&directory, Some(&report), &|| false)
             } else {
-                let url = if progress_file == models::DEFAULT_VAD_MODEL {
-                    models::vad_model_url(&progress_file)
-                } else if models::WHISPER_MODELS
-                    .iter()
-                    .any(|m| m.file == progress_file)
-                {
-                    models::whisper_model_url(&progress_file)
-                } else {
-                    models::summary_model_url(&progress_file)
-                };
+                let url = model_url(&progress_file);
                 models::ensure_model(&progress_file, &url, &directory, Some(&report))
             }
             .map_err(crate::commands::core_err)
@@ -373,6 +402,48 @@ mod tests {
         );
     }
     #[test]
+    fn waiting_or_running_translation_keeps_its_model() {
+        use mojiroku_core::store::{SqliteStore, TRANSLATE_JOB_KIND};
+        let store = SqliteStore::open_in_memory().unwrap();
+        let rec = mojiroku_core::schemas::Recording {
+            id: "r".into(),
+            source_type: mojiroku_core::schemas::SourceType::File,
+            title: None,
+            duration_ms: 0,
+            sample_rate: 16000,
+            created_at: "2026-12-22T00:00:00Z".into(),
+        };
+        store.insert_recording_only(&rec).unwrap();
+        let params = mojiroku_core::store::JobParams {
+            diarize: false,
+            stt_lang: None,
+            transcription_model: String::new(),
+            lang: "en".into(),
+            diarization_model: String::new(),
+            auto_name: false,
+            terms: Vec::new(),
+        };
+        store
+            .enqueue_job("t", "r", TRANSLATE_JOB_KIND, &params)
+            .unwrap();
+        let in_use = |store: &SqliteStore| {
+            let jobs = store.list_jobs(&["pending", "running"]).unwrap();
+            let model_use = models::ModelUse {
+                reserved_models: job_reserved_model(&jobs).into_iter().collect(),
+                ..Default::default()
+            };
+            models::models_in_use(&model_use, std::path::Path::new("/nonexistent"))
+        };
+        let refused = models::delete_stored_model(
+            std::path::Path::new("/nonexistent"),
+            models::TRANSLATION_MODEL_FILE,
+            &in_use(&store),
+        );
+        assert!(crate::commands::core_err(refused.unwrap_err()).starts_with("error.model.in_use"));
+        assert!(store.cancel_job("t").unwrap());
+        assert!(!in_use(&store).contains(models::TRANSLATION_MODEL_FILE));
+    }
+    #[test]
     fn failed_transfer_can_be_retried_without_reusing_its_failed_result() {
         let state = ModelDownloadsState::default();
         let (_, first) = state.reserve(snapshot());
@@ -380,6 +451,18 @@ mod tests {
         let (retry, worker) = state.reserve(snapshot());
         assert!(worker.is_some());
         assert!(retry.borrow().is_none());
+    }
+    #[test]
+    fn only_summary_models_come_from_the_summary_repositories() {
+        for file in catalog() {
+            if file == models::TRANSLATION_MODEL_FILE {
+                continue; // It has its own download.
+            }
+            let url = model_url(file);
+            assert!(url.ends_with(&format!("/{file}")), "{url}");
+            let summary = models::SUMMARY_MODELS.iter().any(|m| m.file == file);
+            assert_eq!(url == models::summary_model_url(file), summary, "{url}");
+        }
     }
     #[test]
     fn download_requests_are_limited_to_the_shipped_catalog() {

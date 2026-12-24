@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 /* ──────────────────────────────────────────────────────────────
-   mojiroku ランディング — glound の配色（ライト）
-   2026-12 のホームページ案（Claude Design「案5」）を元にした見た目。
-   色は glound デザインシステムの役割トークン。地と灰色は黄みを抜いた「クリアB」（2026-12-21、アプリと同じ）。影・グラデーション・半透明は使わない。
-   押せるものは苔緑（accent）。粘土色（highlight）は「いま起きていること」（録音中の点など）だけ。
-   フォントは全セルフホスト（@fontsource）。Google CDN へのホットリンクはしない。
+   mojiroku landing page with the light glound palette
+   Based on Claude Design homepage draft 5 from December 2026.
+   Use glound tokens and the app's neutral Clear B backgrounds and grays. Avoid shadows, gradients and transparency.
+   Use moss green for actions and clay for live activity such as the recording dot.
+   Self-host fonts with @fontsource.
    ─────────────────────────────────────────────────────────────── */
 
 @theme {
@@ -34,11 +34,11 @@
     scroll-padding-top: 2rem;
   }
   body {
-    /* 日本語の詰め組み */
+    /* Japanese character spacing */
     font-feature-settings: "palt" 1;
     text-rendering: optimizeLegibility;
   }
-  /* 見出しは文節で折り返し、行の長さをそろえる。本文は文節で折り返し、最後の行に1文字だけ残さない */
+  /* Balance headings and wrap prose at phrase boundaries. */
   h1, h2, h3 {
     word-break: auto-phrase;
     text-wrap: balance;
@@ -57,7 +57,7 @@
 }
 
 @layer components {
-  /* glound のボタン（gl-btn）。ピル型、影なし */
+  /* Pill-shaped glound buttons without shadows */
   .btn {
     display: inline-flex;
     align-items: center;
@@ -117,7 +117,7 @@
     }
   }
 
-  /* 見出しを左、中身を右に置く2段組。見出しはスクロールしても左に残る */
+  /* Keep the left heading visible while the right column scrolls. */
   .sec {
     display: grid;
     grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
@@ -140,7 +140,7 @@
     }
   }
 
-  /* アプリ画面を切り取った絵の額。中の窓は右下にはみ出して切れる */
+  /* Crop the app window at bottom right. */
   .shot {
     background: var(--color-paper-subtle);
     border: 1px solid var(--color-line);
@@ -189,7 +189,7 @@
     }
   }
 
-  /* glound のタグ（gl-tag） */
+  /* glound tags */
   .tag {
     display: inline-flex;
     align-items: center;
@@ -206,7 +206,7 @@
     background: transparent;
     border: 1px solid var(--color-line);
   }
-  /* 名前のない話者は点線 */
+  /* Dotted outline for unnamed speakers */
   .tag-unnamed {
     background: transparent;
     border: 1px dashed var(--color-ink-muted);

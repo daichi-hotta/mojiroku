@@ -1,8 +1,4 @@
-// UI 文言辞書（日本語・形の単一情報源）。
-// en.ts は Dict 型（= typeof ja）に従うため、キーの欠落・構造ズレは tsc が検出する。
-// 命名: 名前空間 = feature 名（sidebar/home/detail/settings/...）。可変部は関数で持つ。
-// ⚠️ ここは UI 表示の言語。文字起こし・要約など「コンテンツの言語」は settings.language /
-// transcribe_language（Rust 側）が決める（P4 で配線）。
+// The Japanese dictionary defines the shape of all locales.
 
 const ja = {
   common: {
@@ -22,7 +18,7 @@ const ja = {
       saving: "保存中…",
       stopAndSave: "停止して保存",
     },
-    // 会議開始の自動録音プロンプト（ADR-0026）。
+    // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "会議が始まりました",
       body: (title: string) => `「${title}」を記録しますか？`,
@@ -131,7 +127,7 @@ const ja = {
       `『${title}』と、その文字起こし・要約をすべて削除します。元に戻せません。`,
   },
 
-  // 初回のモデル準備（#112）。
+  // Initial model setup (#112).
   setup: {
     readyNextMeeting: "モデルの準備ができました。この会議のライブ文字起こしは表示されませんが、停止して保存すると文字起こしされます。次の会議からはライブでも表示されます。",
     home: {
@@ -230,6 +226,10 @@ const ja = {
       hideTranslation: "翻訳を隠す",
       stopTranslation: "翻訳を止める",
       recordOnly: "音声だけ保存",
+      language: "文字起こしの言語",
+      languageChanged: (language: "ja" | "en") =>
+        `ここからは${language === "ja" ? "日本語" : "英語"}で文字起こしします`,
+      languageFailed: "文字起こしの言語を切り替えられませんでした",
       discard: "保存せずに終了",
     },
     discardConfirm: {
@@ -253,7 +253,7 @@ const ja = {
     keep: "残す",
   },
 
-  // バックグラウンドジョブ（ADR-0024）。詳細ビューの処理中表示・完了/失敗トースト。
+  // Background jobs (ADR-0024).
   job: {
     canceling: "中断しています…",
     canceledToast: "処理を中断しました",
@@ -271,7 +271,7 @@ const ja = {
     transcribeCompleted: "文字起こしが完了しました",
     diarizeCompleted: "話者分離が完了しました",
     failedToast: "処理に失敗しました",
-    // stage キー → 表示名（core の on_progress の stage 名と一致。未知キーは stageLabel でフォールバック）。
+    // Map core stage keys to display labels.
     stages: {
       queued: "順番待ち",
       download: "モデルをダウンロード",
@@ -284,14 +284,14 @@ const ja = {
   },
 
   ui: {
-    /** ConfirmDialog の既定の確認ボタン（削除など取り消し不可な操作）。 */
+    /** Default confirmation label. */
     confirmDelete: "削除する",
     more: "その他",
   },
 
   composite: {
     translated: "訳",
-    /** 発言単位の話者訂正（Issue #19）。 */
+    /** Per-turn speaker corrections (#19). */
     speakerUnknown: "?",
     clickToFixSpeaker: "クリックで話者を訂正",
     playFromHere: "ここから再生",
@@ -299,16 +299,13 @@ const ja = {
     fixSpeakerToNew: "別の人にする",
     speakerFixed: "話者を訂正しました",
     speakerUnchanged: "すでにその話者です",
-    /** 発言の本文を直す（Issue #308）。 */
+    /** Edit transcript text (#308). */
     editLine: "この行を直す",
     valueProps: {
       local: { title: "ローカル完結", body: "録音も推論も Mac の中だけ。送信なし。" },
       free: { title: "基本無料", body: "ローカル推論で API 不要。維持費 $0。" },
       speakers: { title: "話者つき議事録", body: "誰が話したかつきで要約・議事録に。" },
     },
-    previewTag: "プレビュー",
-    previewTagTitle:
-      "この画面はデザインプレビュー（モックデータ）。バックエンドは未実装です。",
   },
 
   recording: {
@@ -340,7 +337,25 @@ const ja = {
   detail: {
     loadFailed: "録音を表示できませんでした",
     backToHistory: "履歴に戻る",
-    // 詳細画面の新しい形（右の列なし・議事録／文字起こしタブ・下の再生バー）。
+    // Translate saved transcripts (ADR-0062).
+    transcriptTranslation: {
+      menu: "翻訳",
+      intoJapanese: "日本語へ",
+      intoEnglish: "英語へ",
+      original: "原文だけ",
+      unavailable: "この Mac では翻訳を使えません（メモリ 16GB 以上が必要）。",
+      modelMissing: (size: string) => `翻訳にはモデル（${size}）のダウンロードが必要です。`,
+      download: "ダウンロード",
+      downloading: "翻訳モデルをダウンロードしています…",
+      waiting: "ほかの処理が終わるのを待っています…",
+      running: (percent: number | null) => `翻訳しています…${percent === null ? "" : ` ${percent}%`}`,
+      stop: "停止",
+      incomplete: (missing: number) => `${missing} 行に翻訳がありません。`,
+      translateRest: "残りを翻訳",
+      alreadyJapanese: "この文字起こしは、もう日本語です。",
+      alreadyEnglish: "この文字起こしは、もう英語です。",
+    },
+    // Single-column recording details.
     page: {
       tabs: { minutes: "議事録", transcript: "文字起こし", translations: "翻訳" },
       redo: "作り直す",
@@ -386,14 +401,14 @@ const ja = {
       all: (n: number) => `話者（${n}人）`,
       more: (n: number) => `ほか ${n} 人`,
     },
-    // 詳細画面の UI ラベル（lib/templates.ts のエクスポート出力見出しとは別物）。
+    // Template labels in recording details.
     templateNames: {
       minutes: "議事録",
       summary: "要約",
       action_items: "やること",
     } as Record<string, string>,
     regenerate: "再生成",
-    // 会議と一緒に保存したライブ文字起こし（#154・ADR-0048）。
+    // Live captions saved with meetings (#154).
     liveTranscript: {
       unfinished: "停止時に未確定",
       failed: "保存されたライブ文字起こしを読み込めませんでした。",
@@ -401,15 +416,15 @@ const ja = {
     noTranscriptTitle: "まだ文字起こしされていません",
     needsTranscript: "文字起こしが終わると使えます",
     needsJobDone: "処理が終わると使えます",
-    // 後付け処理（ADR-0024）。
+    // Post-processing (ADR-0024).
     runDiarize: "話者分離を実行",
     runDiarizeDesc: "誰が話したかを後から解析して発話に割り当てます。",
     summaryStale: "内容が古い可能性",
     summaryStaleTitle: "文字起こしまたは話者が更新されました。作り直しをおすすめします。",
-    // 本文を直している間は要約・話者分離を始めない（Issue #320）。
+    // Block summaries and speaker separation during edits.
     finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
-    // 自分のテンプレートから作る（Issue #324）。消したテンプレートの要約は customTemplate の見出しで出す。
+    // Generate from a custom template (#324).
     createFromTemplate: "テンプレートから作成",
     customTemplate: "カスタム",
     find: {
@@ -418,6 +433,21 @@ const ja = {
       count: (i: number, n: number) => `${i} / ${n}`,
       prev: "前の一致",
       next: "次の一致",
+    },
+    ask: {
+      open: "質問する",
+      title: "この録音に質問",
+      note: "答えはこの Mac の中で作ります。質問ごとに、文字起こし全体を読み直します。",
+      download: (size: string) =>
+        `質問すると、先にモデル（${size}）をダウンロードします。「やめる」を押しても、ダウンロードは続きます。`,
+      placeholder: "この録音について質問する",
+      send: "送信",
+      stop: "やめる",
+      suggestions: ["決まったことは？", "期限のある話は？", "意見が分かれたところは？"],
+      working: "答えを作っています",
+      sources: "根拠の発言",
+      noSource: "根拠になる発言を示せませんでした。文字起こしで確かめてください。",
+      omitted: (start: string, end: string) => `録音が長いため、${start}〜${end} は読んでいません。`,
     },
     audio: {
       play: "再生",
@@ -429,7 +459,7 @@ const ja = {
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
     },
     templateModal: {
-      // custom: 自分のテンプレートの名前。英語ではこのとき小文字にしない（Issue #324）。
+      // Use the custom template name.
       titleFor: (what: string, _custom?: boolean) => `${what}を作成`,
       templates: {
         minutes: { title: "議事録", desc: "決定事項・宿題・論点つき" },
@@ -452,7 +482,7 @@ const ja = {
       created: "作成しました",
     },
     share: {
-      /** 詳細画面右上のボタン。コピー・AIに聞く・書き出し・送るをまとめたメニュー（#105）。 */
+      /** Share, copy, ask AI and export. */
       button: "共有",
       secCopy: "コピー",
       copySummary: "要約だけ",
@@ -467,15 +497,19 @@ const ja = {
       aiOpened: "プロンプトをコピーして開きました",
       aiOpenFailed: (e: string) => `AI で開けませんでした: ${e}`,
       secExport: "ファイルに書き出す",
+      secDocument: "文書",
       fmtMarkdown: "Markdown",
       fmtText: "テキスト",
       fmtSrt: "字幕",
       fmtPdf: "PDF（印刷）",
       pdfHint: "印刷画面で「PDF として保存」",
-      audioRecording: "音声",
-      audioMixed: "音声（両方を重ねる）",
-      audioMic: "音声（自分のマイク）",
-      audioSystem: "音声（相手の音）",
+      secAudio: "音声",
+      /** Heading of the menu of a recording that has only audio. */
+      secExportAudio: "音声を書き出す",
+      audioFile: "音声ファイル",
+      audioMixed: "全員の声",
+      audioMic: "自分の声だけ",
+      audioSystem: "相手の声だけ",
       audioMissing: "この録音の音声ファイルは残っていません",
       audioNotWav: "この録音の音声は WAV ではないため、ここからは書き出せません",
       audioLoading: "確認しています…",
@@ -572,7 +606,13 @@ const ja = {
       standardDesc: "速く仕上がります。",
       accurate: "高精度",
       accurateDesc: "時間はかかりますが、聞き取りが良くなることがあります。",
+      cohere: "Cohere（試用）",
+      cohereDesc: "聞き間違いの少ない新しいモデルです。「用語」と会議中の文字起こしには使われません。",
       liveMissing: "会議中の文字起こしに使うモデルがありません。",
+      speakersGroup: "話者を分ける",
+      speakersStandardDesc: "速く仕上がります。8人まで分けられます。",
+      speakersMany: "9人以上の会議",
+      speakersManyDesc: "人数に上限はありませんが、時間がかかります。",
       minutesGroup: "議事録",
       translationGroup: "翻訳",
       translation: "会議中の翻訳",
@@ -595,7 +635,9 @@ const ja = {
         labels: {
           transcriptionStandard: "文字起こし（標準）",
           transcriptionAccurate: "文字起こし（高精度）",
+          transcriptionCohere: "文字起こし（Cohere）",
           diarization: "話者を分ける",
+          diarizationNemotron: "話者を分ける（標準）",
           summary: "議事録",
           summaryLight: "議事録（軽いモデル）",
           summaryPrevious: "議事録（以前のモデル）",
@@ -665,6 +707,25 @@ const ja = {
         desc: "カレンダーの連携が必要です。",
       },
     },
+    dictation: {
+      group: "音声入力",
+      title: "ほかのアプリに声で入力する",
+      desc: "キーを押しながら話して離すと、使っているアプリのカーソル位置に文章が入ります。音声と文章は保存されません。",
+      shortcut: "押すキー",
+      rightCommand: "右 ⌘",
+      rightOption: "右 ⌥",
+      otherKeys: "ほかのキー…",
+      sounds: "開始と終了の音を鳴らす",
+      fnHint: "システム設定の「キーボード」で、fn（🌐）キーを押したときの動作を「何もしない」にしてください。そのままだと、入力ソースの切り替えなども一緒に動きます。",
+      pressKeys: "使いたいキーを押してください。⌃ か ⌥ を含む組み合わせ（例：⌃⌥ K）か、F1 などのキーを使えます。",
+      keysRefused: "このキーを使えないため、音声入力が動いていません。ほかのキーを選んでください。",
+      needsAccess: "ほかのアプリに入力するには、アクセシビリティの許可が必要です。",
+      addByHand:
+        "ほかのアプリに入力するには、macOS の許可が必要です。開いた一覧の「＋」で mojiroku を追加し、「システム保護を上書き」を選んでください。「アプリを選択」では入力できません。",
+      allow: "許可する",
+      needsMicrophone: "マイクを使う許可がありません。システム設定の「プライバシーとセキュリティ」の「マイク」で許可してください。",
+      needsSpeechModel: "文字起こしのモデルがありません。「AIモデル」で取得してください。",
+    },
     language: {
       uiLabel: "アプリの言語",
       transcribeLabel: "文字起こしの言語",
@@ -673,10 +734,23 @@ const ja = {
     },
   },
 
-  // 非 React 純関数（lib/types・share・print・templates）が dicts[lang] 経由で参照する
-  // 汎用整形文言。UI コンポーネントは従来どおり useI18n() の t を使う。
+  // Recurring meeting digest (#421, #38).
+  digest: {
+    open: "この定例のまとめ",
+    back: "録音に戻る",
+    note: (n: number) => `同じ名前の録音 ${n} 件から集めました。この Mac の中だけで集計します。`,
+    newest: (n: number) => `新しい ${n} 件から集めています。`,
+    sessions: "これまでの会議",
+    decisions: "決まったこと",
+    noDecisions: "議事録に決まったことはありません。",
+    todos: "終わっていないやること",
+    noTodos: "終わっていないやることはありません。",
+    none: "同じ名前の録音はまだありません。",
+  },
+
+  // Labels for functions outside React.
   format: {
-    /** speaker_id "S1" → 既定ラベル。 */
+    /** Default label for speaker ID S1. */
     speakerLabel: (n: string) => `話者${n}`,
     durationMin: (m: number) => `${m}分`,
     durationHour: (h: number) => `${h}時間`,
@@ -684,18 +758,17 @@ const ja = {
     eventToday: (time: string) => `今日 ${time}`,
     eventTomorrow: (time: string) => `明日 ${time}`,
     weekdays: ["日", "月", "火", "水", "木", "金", "土"],
-    /** 話者一覧など列挙の区切り。 */
+    /** Separator for speaker lists and similar enumerations. */
     listSeparator: "、",
-    /** タイトル未設定の録音の表示名（#105）。種類と日時で見分けられるようにする。 */
+    /** Distinguish untitled recordings by type and date (#105). */
     untitledTitle: (kind: string, when: string) => `${kind}（${when}）`,
     sourceKind: { file: "音声ファイル", mic: "マイク録音", live: "会議", system: "Mac の音声" } as Record<"file" | "mic" | "live" | "system", string>,
   },
 
-  // ⚠️ エクスポート/印刷/AI プロンプトの**出力**文言（アプリ UI ラベルとは別物）。
-  // templateLabels は Rust の export::template_label と両言語とも一致必須
-  // （ズレると Notion/Slack 追記との整合が壊れる。両側のテストで固定）。
+  // Output text for exports, printing and AI prompts. Both locales must match Rust
+  // export::template_label so Notion and Slack append correctly. Tests cover both sides.
   output: {
-    /** title 未設定時の既定タイトル。 */
+    /** Default title. */
     fallbackTitle: "会議",
     transcriptHeading: "文字起こし",
     aiPromptHead: (title: string) =>
@@ -705,18 +778,19 @@ const ja = {
       summary: "要約",
       action_items: "アクションアイテム",
     },
-    /** 未知テンプレ id の出力見出し（Rust 側フォールバックと一致）。 */
+    /** Fallback heading for unknown templates. */
     templateFallback: "メモ",
-    /** 消した・読めなかった自分のテンプレートの出力見出し（Rust 側と一致）。 */
+    /** Heading for missing custom templates. */
     templateCustom: "カスタム",
   },
 
-  // Rust コマンドの Err キー（"error.<domain>.<cause>[: detail]"）→ 表示文言。
-  // translateError（i18n/index.tsx）が参照する。未知キーは原文フォールバックされるので、
-  // ここに無いキーを Rust 側が返しても壊れない（生キーがそのまま出るだけ）。
-  // ja/en のキー一致は translateError.test.ts が検証する（Record 型のため tsc では検出できない）。
+  // Rust command error keys.
   errors: {
     "error.mic.busy": "すでに録音中です",
+    "error.meeting.not_running": "会議を記録していません",
+    "error.translation.failed": "翻訳できませんでした。もう一度お試しください",
+    "error.translation.memory": "翻訳にはメモリが 16GB 以上必要です",
+    "error.translation.model_missing": "翻訳モデルがありません。ダウンロードしてからお試しください",
     "error.mic.no_input_device": "マイク（入力デバイス）が見つかりません",
     "error.mic.input_config": "マイクの入力設定を取得できませんでした",
     "error.recording.empty": "録音データが空です",
@@ -734,10 +808,19 @@ const ja = {
     "error.system_audio.permission":
       "システム音声の権限を取得できませんでした（システム設定 > プライバシーとセキュリティ > 画面とシステムオーディオの収録 で mojiroku を許可してください）",
     "error.system_audio.no_display": "ディスプレイが見つかりません",
+    "error.diarize.helper_failed":
+      "話者を分けられませんでした。もう一度試すか、設定 › AIモデル で「9人以上の会議」を選んでください",
+    "error.transcribe.helper_failed":
+      "Cohere での文字起こしに失敗しました。もう一度試すか、設定 › AIモデル で「標準」を選んでください",
     "error.summarize.api_key_missing": "クラウド要約には API キーが必要です（設定 › AIモデル）",
     "error.summarize.sidecar_failed": "ローカル要約の実行に失敗しました",
     "error.summarize.timeout": "時間がかかりすぎたため中断しました",
     "error.title.sidecar_failed": "ローカルでのタイトル生成に失敗しました",
+    "error.ask.empty": "質問を入力してください",
+    "error.ask.too_long": "質問は 500 文字までです",
+    "error.ask.no_transcript": "先に文字起こしを実行してください。質問は文字起こしから答えます",
+    "error.ask.no_answer": "答えを作れませんでした。質問を変えてもう一度試してください",
+    "error.ask.sidecar_failed": "ローカルでの質問への回答に失敗しました",
     "error.title.changed": "生成中にタイトルが変更されたため、生成したタイトルは使いませんでした",
     "error.title.not_generated": "タイトルを作れませんでした。もう一度試すか、手で入力してください",
     "error.title.model_missing":
@@ -749,7 +832,7 @@ const ja = {
     "error.template.unreadable": "保存したテンプレートを読めません。ファイルが壊れている可能性があります（summary_templates.json）",
     "error.template.save_failed": "テンプレートの変更を保存できませんでした（ディスクの空き容量を確認してください）",
     "error.model.download": "モデルのダウンロードに失敗しました（ネットワーク接続を確認してください）",
-    // 証明書の検証失敗。回線ではなく、通信を検査する中間装置が原因のことが多い（Issue #31）。
+    // Explain certificate verification failures on inspected connections.
     "error.model.download_tls":
       "モデルのダウンロード先の証明書を検証できませんでした。社内・学内ネットワークやセキュリティソフトが通信を検査していると起こります。別のネットワークでお試しください。",
     "error.model.download_incomplete":
@@ -786,6 +869,8 @@ const ja = {
     "error.segment.empty_text": "発言の本文が空です",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
+    "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
+    "error.dictation.keys": "⌃、⌥、⇧⌘ のどれかを含む組み合わせか、F1 などのキーを選んでください",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.secret.unknown_key": "不明なシークレット名です",
     "error.mcp.binary_missing": "アプリに同梱の mojiroku-mcp が見つかりません",

@@ -102,8 +102,12 @@ function seed() {
     auto_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",
+    diarization_model: "",
     auto_name_speakers: true,
     dictionary: ["Mojiroku"],
+    dictation_enabled: urlFlag("dictation"),
+    dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
+    dictation_sounds: true,
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
@@ -118,6 +122,28 @@ function seed() {
     const items = [1, 2, 3, 4, 5, 6].map((n) => ({ text: `Follow-up ${n}`, assignee: null, due: null }));
     recordings[1].summaries.push({ ...structuredClone(SUMMARY), action_items: items });
   }
+  // `?series=1`: two earlier meetings of the weekly sync, with minutes, a decision and one open to-do each (#421).
+  // `?series=N` with N above 3 makes N meetings in all (#431).
+  if (urlFlag("series")) {
+    const earlier = Math.max(2, Number(new URLSearchParams(location.search).get("series")) - 1);
+    for (let n = earlier; n >= 1; n--) {
+      const ago = (earlier - n + 1) * 7 * DAY;
+      const minutes: Summary = {
+        template_id: "minutes",
+        content: `# Decisions\n- Decision of week ${n}.\n\n# To-dos\n- Follow up on week ${n}`,
+        action_items: [{ text: `Follow up on week ${n}`, assignee: null, due: null }],
+      };
+      recordings.push({
+        recording: recording(`rec-sync-${n}`, `Weekly product sync #${n}`, "live", ago, 30),
+        transcript: { language: "en", segments: [{ idx: 0, start_ms: 0, end_ms: 3000, text: `Week ${n} notes.`, speaker_id: null }] },
+        summaries: [minutes],
+        speakers: [],
+        active_job: null,
+      });
+    }
+  }
+  // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
+  if (urlFlag("sttja")) settings.transcribe_language = "ja";
   const secrets = new Set<string>();
   return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
 }
@@ -127,17 +153,19 @@ function seed() {
 const modelsReady = (): ModelDownload[] => [
   { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
+  { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 108_664_384, status: "ready", error: null },
   urlFlag("translation")
     ? { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 5_680_000_000, status: "ready", error: null }
     : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
 ];
 
-// Settings › 保存容量. 9B is the summary model in use; 4B is on disk but unused, so it can be deleted.
+// Settings › Storage. 9B is active and 4B is unused and removable.
 const storedModels = (): StoredModel[] => [
   { file: "ggml-large-v3-turbo-q5_0.bin", kind: "transcription", bytes: 574_041_195, complete: true, in_use: true },
   { file: "ggml-silero-v5.1.2.bin", kind: "voice_detection", bytes: 885_098, complete: true, in_use: true },
   { file: "sherpa-pyannote-segmentation-3-0.onnx", kind: "diarization", bytes: 5_900_000, complete: true, in_use: true },
   { file: "nemo_titanet_large.onnx", kind: "diarization", bytes: 101_000_000, complete: true, in_use: true },
+  { file: "Nemotron-3-Diarization-Q8_0.gguf", kind: "diarization", bytes: 108_664_384, complete: true, in_use: true },
   { file: "Qwen3.5-4B-Q4_K_M.gguf", kind: "summary", bytes: 2_740_937_888, complete: true, in_use: false },
   { file: "Qwen3.5-9B-Q4_K_M.gguf", kind: "summary", bytes: 5_680_522_464, complete: true, in_use: true },
 ];
@@ -154,8 +182,9 @@ const TRANSCRIPTION_MODELS: TranscriptionModelInfo = {
   default_file: "ggml-large-v3-turbo-q5_0.bin",
   live_ready: true,
   choices: [
-    { file: "ggml-large-v3-turbo-q5_0.bin", label: "Whisper large-v3 turbo", size: "547 MB", downloaded: true },
-    { file: "ggml-large-v3-q5_0.bin", label: "Whisper large-v3", size: "1.08 GB", downloaded: false },
+    { file: "ggml-large-v3-turbo-q5_0.bin", engine: "whisper", label: "Whisper large-v3 turbo", size: "547 MB", downloaded: true },
+    { file: "ggml-large-v3-q5_0.bin", engine: "whisper", label: "Whisper large-v3", size: "1.08 GB", downloaded: false },
+    { file: "cohere-transcribe-2.0-Q4_K_M.gguf", engine: "cohere", label: "Cohere Transcribe 2.0", size: "1.40 GB", downloaded: false },
   ],
 };
 
@@ -164,9 +193,13 @@ const CALENDAR: CalendarEvent[] = [
 ];
 
 /** A query flag of the page (false outside a browser, such as in unit tests). */
-/** One second of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E). */
+/**
+ * 20 seconds of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E), long
+ * enough to play the minutes from their 00:14 topic.
+ */
 function silentWav(): string {
-  const n = 8000;
+  const rate = 8000;
+  const n = rate * 20;
   const bytes = new Uint8Array(44 + n);
   const view = new DataView(bytes.buffer);
   const text = (at: number, v: string) => [...v].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
@@ -176,21 +209,21 @@ function silentWav(): string {
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
-  view.setUint32(24, n, true);
-  view.setUint32(28, n, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
   view.setUint16(32, 1, true);
   view.setUint16(34, 8, true);
   text(36, "data");
   view.setUint32(40, n, true);
   bytes.fill(128, 44);
-  return `data:audio/wav;base64,${btoa(String.fromCharCode(...bytes))}`;
+  return `data:audio/wav;base64,${btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))}`;
 }
 
 const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: false };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -213,21 +246,40 @@ export function createHandlers(): Record<string, Handler> {
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
   });
   const queued = new Set<string>();
+  let translation: "none" | "running" | "done" | "stopped" = "none";
   // Speakers made by set_segment_new_speaker (they stand in for "no voiceprint" in the core).
   const madeHere = new Set<object>();
   let stored = storedModels();
   const runningSummaries = new Map<string, () => void>();
+  const runningAsks = new Map<string, () => void>();
   // Saved versions per recording/template, oldest first, like the rows of `summaries` (Issue #287).
   const summaryVersions = new Map<string, { id: number; summary: Summary }[]>();
   let summarySeq = 0;
   let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
   let templateSeq = 1;
   const newJob = (recordingId: string) => ({ recording_id: recordingId, job_id: `job-${++db.seq}` });
+  const openItems = () =>
+    db.recordings.flatMap((d) =>
+      d.summaries.flatMap((s) =>
+        s.action_items.flatMap((x, index) =>
+          x.done
+            ? []
+            : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
+        ),
+      ),
+    );
 
   return {
     health: () => "ok",
     // Models
-    summary_model_info: () => SUMMARY_MODELS,
+    // With ?nosummarymodel=1, no summary model is on the disk (#423).
+    summary_model_info: () =>
+      urlFlag("nosummarymodel")
+        ? {
+            auto: { ...SUMMARY_MODELS.auto, downloaded: false },
+            choices: SUMMARY_MODELS.choices.map((c) => ({ ...c, downloaded: false })),
+          }
+        : SUMMARY_MODELS,
     transcription_model_info: () => TRANSCRIPTION_MODELS,
     download_live_transcription_models: () => null,
     list_model_downloads: () => modelsReady(),
@@ -246,14 +298,23 @@ export function createHandlers(): Record<string, Handler> {
       return model.bytes;
     },
     // Summary templates (Issue #315). Saving the name "Unsaveable" fails.
-    list_summary_templates: () => ({
-      builtin: [
-        { id: "minutes", name: "Minutes", kind: "minutes", prompt: "Write the minutes." },
-        { id: "summary", name: "Summary", kind: "summary", prompt: "Summarise the meeting." },
-        { id: "action_items", name: "Action items", kind: "action_items", prompt: "List the to-dos." },
-      ],
-      custom: templates,
-    }),
+    // Like the core, the built-in names follow the app language (Issue #359).
+    list_summary_templates: () => {
+      const ja = db.settings.language === "ja";
+      return {
+        builtin: [
+          { id: "minutes", name: ja ? "議事録" : "Minutes", kind: "minutes", prompt: "Write the minutes." },
+          { id: "summary", name: ja ? "要約" : "Summary", kind: "summary", prompt: "Summarise the meeting." },
+          {
+            id: "action_items",
+            name: ja ? "アクションアイテム" : "Action items",
+            kind: "action_items",
+            prompt: "List the to-dos.",
+          },
+        ],
+        custom: templates,
+      };
+    },
     add_summary_template: ({ name, prompt }) => {
       if (name === "Unsaveable") throw "error.template.save_failed: fake";
       const saved = { id: `tpl-${++templateSeq}`, name: String(name), prompt: String(prompt) };
@@ -299,13 +360,26 @@ export function createHandlers(): Record<string, Handler> {
         throw "error.meeting.start_failed: fake";
       }
       db.withoutMic = a.withoutMic === true;
+      db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
     },
-    cancel_meeting_recording: () => null,
+    cancel_meeting_recording: () => {
+      db.meetingLanguage = null;
+      return null;
+    },
+    set_meeting_language: (a) => {
+      if (!db.meetingLanguage) throw "error.meeting.not_running";
+      db.meetingLanguage = a.language as string;
+      return null;
+    },
+    // `?sttchanged=1`: English was saved in Settings while the meeting screen was closed, without
+    // the Settings screen telling App, so only the open-time read can show it (#357).
+    meeting_language: () => (db.meetingLanguage && urlFlag("sttchanged") ? "en" : db.meetingLanguage),
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
     stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
+      db.meetingLanguage = null;
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
     resolve_meeting_title: () => null,
@@ -319,6 +393,20 @@ export function createHandlers(): Record<string, Handler> {
     end_live_translation: () => null,
     cancel_live_translation_request: () => null,
     translate_live_line: (a) => ({ epoch: a.epoch, request_id: a.requestId, text: `[translated] ${String(a.text)}`, elapsed_ms: 5 }),
+    // Translation of a saved transcript (ADR-0062). It ends at once, or with ?slowtranslation=1
+    // it keeps running until Stop, which leaves every line untranslated.
+    translate_recording: (a) => {
+      translation = urlFlag("slowtranslation") ? "running" : "done";
+      return { recording_id: String(a.recordingId), job_id: "translate-1" };
+    },
+    get_segment_translations: (a) => {
+      const segments = find(a.recordingId)?.transcript.segments ?? [];
+      const job = translation === "running" ? { id: "translate-1", kind: "translate", status: "running", stage: "translate" } : null;
+      // ?sametranslation=1: every line comes back unchanged, as when the transcript is already in that language.
+      const text = (s: { text: string }) => (urlFlag("sametranslation") ? s.text : `[${String(a.target)}] ${s.text}`);
+      const translations = translation === "done" ? segments.map((s) => ({ source_text: s.text, translation: text(s) })) : [];
+      return { translations, untranslated: segments.length - translations.length, job };
+    },
     list_live_translations: (a) =>
       a.id === "rec-1"
         ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
@@ -339,16 +427,34 @@ export function createHandlers(): Record<string, Handler> {
         .map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" }));
     },
     // Like the core (Issue #342): the open to-dos of every summary, newest recording first.
-    list_open_action_items: () =>
-      db.recordings.flatMap((d) =>
-        d.summaries.flatMap((s) =>
-          s.action_items.flatMap((x, index) =>
-            x.done
-              ? []
-              : [{ recording_id: d.recording.id, recording_title: d.recording.title, recording_created_at: d.recording.created_at, recording_source_type: d.recording.source_type, template_id: s.template_id, index, text: x.text, assignee: x.assignee, due: x.due }],
-          ),
-        ),
-      ),
+    list_open_action_items: () => openItems(),
+    // Like the core (Issue #417): the recordings whose titles differ only by a trailing counter,
+    // or null when there is no other one or only a default title is left. Reads the newest 12 (#431).
+    series_digest: (a) => {
+      const defaults = ["録音", "recording", "会議", "meeting", "mac の音声", "mac audio"];
+      const key = (t: string | null) => {
+        const k = t?.toLowerCase().replace(/\s*#\d+$/, "").trim();
+        return k && !defaults.includes(k) ? k : null;
+      };
+      const own = key(find(a.recordingId)?.recording.title ?? null);
+      const all = db.recordings
+        .filter((d) => own !== null && key(d.recording.title) === own)
+        .sort((x, y) => y.recording.created_at.localeCompare(x.recording.created_at));
+      if (all.length < 2) return null;
+      const series = all.slice(0, 12);
+      const ids = series.map((d) => d.recording.id);
+      return {
+        title: series[0].recording.title,
+        total: all.length,
+        sessions: series.map((d) => ({ recording_id: d.recording.id, title: d.recording.title, created_at: d.recording.created_at })),
+        decisions: series.flatMap((d) => {
+          const content = d.summaries.find((s) => s.template_id === "minutes")?.content ?? "";
+          const section = content.split(/^# /m).find((s) => s.startsWith("Decisions")) ?? "";
+          return section.split("\n").filter((l) => l.startsWith("- ")).map((l) => ({ recording_id: d.recording.id, text: l.slice(2) }));
+        }),
+        open_items: openItems().filter((x) => ids.includes(x.recording_id)),
+      };
+    },
     get_recording: (a) => find(a.id),
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
@@ -367,7 +473,10 @@ export function createHandlers(): Record<string, Handler> {
     },
     diarize_recording: (a) => newJob(String(a.recordingId)),
     list_jobs: () => db.jobs,
-    cancel_job: () => true,
+    cancel_job: () => {
+      if (translation === "running") translation = "stopped";
+      return true;
+    },
     generate_title: () => "Generated title",
     // With ?slowsummary=1, a summary never finishes, so a test can send progress events meanwhile.
     // `cancel_summarize` rejects it like Rust (Issue #223).
@@ -397,6 +506,28 @@ export function createHandlers(): Record<string, Handler> {
     cancel_summarize: (a) => {
       const reject = runningSummaries.get(String(a.recordingId));
       runningSummaries.delete(String(a.recordingId));
+      reject?.();
+      return !!reject;
+    },
+    // With ?slowask=1, a question never finishes until `cancel_ask` rejects it like Rust (#37).
+    ask_recording: (a) => {
+      const id = String(a.recordingId);
+      if (urlFlag("slowask")) return new Promise((_, reject) => runningAsks.set(id, () => reject("ask.cancelled")));
+      if (id !== "rec-1") throw new Error(`fake backend: no answer for ${id}`);
+      // Two lines of rec-1, named like the core does: the display name, else the saved label.
+      return {
+        text: "QA runs the checklist on Thursday, and the beta ships on Friday.",
+        sources: [
+          { start_ms: 4_200, speaker: "SPEAKER_01", text: "QA can run the checklist on Thursday." },
+          { start_ms: 9_800, speaker: "Alex", text: "Then we ship on Friday." },
+        ],
+        found: true,
+        omitted: null,
+      };
+    },
+    cancel_ask: (a) => {
+      const reject = runningAsks.get(String(a.recordingId));
+      runningAsks.delete(String(a.recordingId));
       reject?.();
       return !!reject;
     },
@@ -472,7 +603,7 @@ export function createHandlers(): Record<string, Handler> {
       const used = new Set<string>([...d.speakers.map((x) => x.id), ...d.transcript.segments.flatMap((x) => (x.speaker_id ? [x.speaker_id] : []))]);
       const labels = new Set(others.map((x) => x.label));
       // Like the core: the language follows the existing labels, then the self label
-      // (「あなた」/"You", which is not counted for the number), then the app language.
+      // ("You", excluded from numbering), then the app language.
       const self = d.speakers.find((x) => x.id === "self")?.label;
       const ja =
         others.some((x) => /^(話者|相手)/.test(x.label)) ||
@@ -541,7 +672,35 @@ export function createHandlers(): Record<string, Handler> {
       const terms = (a.settings as Settings).dictionary ?? [];
       if (terms.length > 100 || terms.some((x) => Array.from(x).length > 50 || x === "Unsaveable"))
         throw "error.settings.dictionary_too_long";
+      // Stands in for keys that macOS does not give to the app.
+      const { dictation_enabled: dictates, dictation_shortcut: keys } = a.settings as Settings;
+      if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
+      // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
+      if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
+      const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
+      // As in Rust, only a changed transcription language saved during a meeting also changes the
+      // meeting (ADR-0061); saving another setting keeps the language the switch chose (#357).
+      const stt = db.settings.transcribe_language;
+      if (db.meetingLanguage && stt !== before && (stt === "ja" || stt === "en")) db.meetingLanguage = stt;
+      return null;
+    },
+    // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` instead of 1 also takes the
+    // model away. With `keystaken=1` the saved keys could not be registered at the start.
+    // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
+    // the user has forbidden the microphone.
+    dictation_status: () => {
+      const models = new URLSearchParams(location.search).get("dictation");
+      return {
+        shortcut: !(db.settings.dictation_shortcut === "Control+Shift+Space" && urlFlag("keystaken")),
+        accessibility: db.dictationAllowed,
+        access_by_hand: urlFlag("macos273"),
+        microphone: !urlFlag("nomic"),
+        speech_model: models !== "nospeech",
+      };
+    },
+    request_dictation_access: () => {
+      db.dictationAllowed = true;
       return null;
     },
     set_secret: (a) => {

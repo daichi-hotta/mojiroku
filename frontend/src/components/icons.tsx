@@ -1,4 +1,4 @@
-// インライン SVG アイコン（stroke 系・currentColor）。lucide 風の見た目。
+// Inline stroke SVG icons using currentColor.
 import type { SVGProps } from "react";
 
 export interface IconProps extends SVGProps<SVGSVGElement> {
@@ -220,9 +220,7 @@ export const RefreshIcon = (p: IconProps) => (
 );
 
 /**
- * ブランドマーク（アプリアイコン / favicon と同じ意匠、design/icon/mojiroku-icon-small.svg）。
- * 苔緑の角丸に、手で書いた m。書き終わりに粘土色のペン先があり、いま書き留めている途中を表す。
- * サイドバーの 28px 用に、線の太い小さいサイズ用の形を使う。色は glound のブランド色で、テーマで変わらない。
+ * Use the heavy 28 px sidebar variant of design/icon/mojiroku-icon-small.svg. The handwritten m and clay pen tip on moss green use fixed glound colors across themes.
  */
 export function BrandMark({ size = 28, ...props }: IconProps) {
   return (
@@ -238,7 +236,7 @@ export function BrandMark({ size = 28, ...props }: IconProps) {
   );
 }
 
-/** 「その他」（…）。行や画面の操作をまとめるメニューの入口。 */
+/** More actions menu. */
 export const MoreIcon = ({ size = 16, ...p }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...p}>
     <circle cx="5" cy="12" r="1.6" />
@@ -247,7 +245,7 @@ export const MoreIcon = ({ size = 16, ...p }: IconProps) => (
   </svg>
 );
 
-/** 円い矢印に「15」（再生バーの 15 秒戻る / 進む）。 */
+/** Circular 15-second seek arrows. */
 export const SkipBackIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -275,7 +273,7 @@ export const AlertIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** スピーカー（会議の相手の音）。 */
+/** Remote meeting audio. */
 export const SpeakerIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M11 5 6 9H3v6h3l5 4V5z" />
@@ -283,7 +281,7 @@ export const SpeakerIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** 翻訳（文と A）。 */
+/** Translation. */
 export const TranslateIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 5h8M8 3v2M10 5c-.6 3.6-3 6.6-6 8M6 9c1 1.8 2.6 3.2 4.5 4" />

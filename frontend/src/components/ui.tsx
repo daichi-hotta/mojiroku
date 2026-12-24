@@ -1,4 +1,4 @@
-// 共有 UI プリミティブ（ダーク Studio）。全ビューはここを組み合わせて作る。
+// Shared Studio UI primitives.
 import {
   Fragment,
   useEffect,
@@ -118,7 +118,7 @@ export function Badge({
   );
 }
 
-// ── StatusBadge（設定・連携の状態表示。枠付きの小バッジ） ──────────────────
+// Outlined status badge for settings and integrations
 type StatusBadgeTone = "green" | "amber" | "neutral";
 
 const STATUS_BADGE_TONE: Record<StatusBadgeTone, string> = {
@@ -146,7 +146,7 @@ export function StatusBadge({
   );
 }
 
-// ── Chip（選択可能なフィルタ等） ─────────────────────────────────────────
+// Selectable filter chip
 export function Chip({
   active = false,
   onClick,
@@ -174,7 +174,7 @@ export function Chip({
   );
 }
 
-// ── Toggle（スイッチ） ───────────────────────────────────────────────────
+// Toggle switch
 export function Toggle({
   checked,
   onChange,
@@ -321,7 +321,7 @@ export function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 
-// ── Modal（中央・backdrop blur） ─────────────────────────────────────────
+// Centered modal with blurred backdrop
 export function Modal({
   open,
   onClose,
@@ -378,8 +378,7 @@ export function ModalHeader({
   );
 }
 
-// ── ConfirmDialog（取り消し不可な操作の確認） ───────────────────────────────
-// 削除など一度きりの操作の前に一段挟む。busy 中は backdrop/Esc で閉じない。
+// Confirm irreversible actions. Ignore backdrop clicks and Escape while busy.
 export function ConfirmDialog({
   open,
   title,
@@ -397,13 +396,13 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   busy?: boolean;
-  /** 確定ボタンの色。取り消せない操作は danger（既定）、それ以外は primary。 */
+  /** Use danger by default for irreversible actions and primary otherwise. */
   tone?: "danger" | "primary";
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
-  // 既定文言は描画時に辞書から引く（destructuring 既定値ではフックを参照できない）。
+  // Read default labels at render time because destructuring defaults cannot use hooks.
   const confirmText = confirmLabel ?? t.ui.confirmDelete;
   const cancelText = cancelLabel ?? t.common.cancel;
   return (
@@ -433,7 +432,7 @@ export function ConfirmDialog({
   );
 }
 
-// ── Drawer（右からスライド） ─────────────────────────────────────────────
+// Drawer slides in from the right
 export function Drawer({
   open,
   onClose,
@@ -469,14 +468,14 @@ export function Drawer({
   );
 }
 
-// ── Popover（トリガーにアンカーするメニュー） ──────────────────────────────
+// Trigger-anchored menu
 export function Popover({
   trigger,
   children,
   align = "right",
   width = 312,
 }: {
-  /** 開閉状態を受け取って描画するトリガー。 */
+  /** Render the trigger with current visibility. */
   trigger: (args: { open: boolean; toggle: () => void }) => ReactNode;
   children: ReactNode | ((close: () => void) => ReactNode);
   align?: "left" | "right";
@@ -518,7 +517,7 @@ export function Popover({
   );
 }
 
-/** Popover 内の 1 行アクション。 */
+/** Single popover action. */
 export function MenuItem({
   icon,
   children,
@@ -546,25 +545,26 @@ export function DropdownCaret() {
   return <ChevronDownIcon size={15} className="text-sub" />;
 }
 
-// ── その他（…）メニュー ───────────────────────────────────────────────────
+// More actions menu
 export interface MoreMenuItem {
   label: string;
-  /** React の key。既定は label。同じ名前が並びうるときに渡す（Issue #324）。 */
+  /** React key defaults to label. Override for duplicate labels (#324). */
   key?: string;
   icon?: ReactNode;
   onSelect: () => void;
-  /** 赤字（削除など）。前に区切り線を入れる。 */
+  /** Separate destructive actions and color them red. */
   danger?: boolean;
   disabled?: boolean;
-  /** ツールチップ（押せない理由など）。 */
+  /** Tooltip, e.g. why an action is disabled. */
   title?: string;
-  /** オン/オフの項目（「音声だけ保存」など）。指定すると右に小さなスイッチを出し、menuitemcheckbox になる。 */
+  /** Show a small switch for toggles. */
   checked?: boolean;
+  /** Mark the selected option in single-choice menus. */
+  selected?: boolean;
 }
 
 /**
- * 「…」ボタンと、押すと開くメニュー（2026-12 の UI 見直しで、行や画面の操作をここにまとめた）。
- * 外を押す・Esc で閉じる。行全体がクリックできる場所に置いても、押したことが行へ伝わらない。
+ * Ellipsis trigger and menu.
  */
 export function MoreMenu({
   items,
@@ -576,12 +576,12 @@ export function MoreMenu({
   disabled,
 }: {
   items: MoreMenuItem[];
-  /** 「…」の代わりにボタンへ出す文字（「テンプレートから作成」など。Issue #324）。 */
+  /** Optional text in place of the ellipsis. */
   children?: ReactNode;
   disabled?: boolean;
-  /** 隣の「共有」などと並べるときの枠つきの形（32px）。 */
+  /** Outlined 32 px style for adjacent actions. */
   bordered?: boolean;
-  /** ボタンの読み上げ名。既定は「その他」。 */
+  /** Accessible label defaults to More. */
   label?: string;
   width?: number;
   className?: string;
@@ -631,7 +631,7 @@ export function MoreMenu({
         <div
           role="menu"
           style={{ width }}
-          // 長い一覧（自分のテンプレートは 50 件まで）は 320px でスクロールさせ、窓からはみ出さない（Issue #329）。
+          // Scroll long menus at 320 px.
           className="absolute right-0 top-[34px] z-30 max-h-[320px] overflow-y-auto rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
         >
           {items.map((it, i) => (
@@ -639,8 +639,8 @@ export function MoreMenu({
               {it.danger && i > 0 && <div className="mx-1 my-[5px] h-px bg-border-3" />}
               <button
                 type="button"
-                role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
-                aria-checked={it.checked}
+                role={it.selected !== undefined ? "menuitemradio" : it.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={it.selected ?? it.checked}
                 disabled={it.disabled}
                 title={it.title}
                 onClick={() => {
@@ -654,6 +654,7 @@ export function MoreMenu({
               >
                 {it.icon}
                 {it.label}
+                {it.selected && <CheckIcon size={14} className="ml-auto shrink-0 text-brand" />}
                 {it.checked !== undefined && (
                   <span
                     aria-hidden="true"
@@ -680,7 +681,7 @@ export function MoreMenu({
 }
 
 // ── TodoCheck ───────────────────────────────────────────────────────────
-/** やること 1 件のチェックボックスと本文。本文ごと押せる。議事録とホームで共有（Issue #336 / #343）。 */
+/** Clickable checkbox and text shared by minutes and home. */
 export function TodoCheck({
   text,
   done,

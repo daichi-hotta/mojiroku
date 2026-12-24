@@ -1,16 +1,27 @@
-//! E2E / 開発用 CLI: 音声ファイル → 話者分離（誰がいつ話したか）。
-//! 使い方: cargo run --release --example diarize_cli -- <audio> [models_dir]
+//! Development and E2E diarization CLI.
 //!
-//! consolidation 込みの話者ターンを出力する。実会議で「話者がそれらしく分かれるか」を
-//! 目視確認する検証ゲート（ADR-0009 の「動いた は実音声で確認」）。
+//! `cargo run --release --example diarize_cli -- AUDIO [models_dir] [--nemotron <mojiroku-stt>]`
+//!
+//! Print consolidated speaker turns for visual checks on real meetings (ADR-0009).
 
 fn main() {
-    let audio = std::env::args()
-        .nth(1)
-        .expect("usage: diarize_cli <audio> [models_dir]");
-    let models_dir = std::env::args()
-        .nth(2)
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // The path of the program that runs Nemotron (ADR-0067). Without it, pyannote.
+    let helper = args.iter().position(|a| a == "--nemotron").map(|i| {
+        args.remove(i);
+        std::path::PathBuf::from(args.remove(i))
+    });
+    let audio = args
+        .first()
+        .expect("usage: diarize_cli <audio> [models_dir] [--nemotron <mojiroku-stt>]");
+    let models_dir = args
+        .get(1)
+        .cloned()
         .unwrap_or_else(|| "/tmp/mojiroku-models".to_string());
+    let engine = match helper {
+        Some(_) => mojiroku_core::models::DiarizationEngine::Nemotron,
+        None => mojiroku_core::models::DiarizationEngine::Pyannote,
+    };
 
     let on_progress = |stage: &str, done: u64, total: Option<u64>| {
         eprintln!("[{stage}] done={done} total={total:?}");
@@ -18,8 +29,10 @@ fn main() {
 
     let t0 = std::time::Instant::now();
     let r = mojiroku_core::diarize_file(
-        std::path::Path::new(&audio),
+        std::path::Path::new(audio),
         std::path::Path::new(&models_dir),
+        engine,
+        helper.as_deref(),
         mojiroku_core::lang::Lang::Ja,
         Some(&on_progress),
     )
@@ -35,7 +48,7 @@ fn main() {
     for s in &r.speakers {
         println!("  speaker {} = {}", s.id, s.label);
     }
-    // 話者別の合計尺
+    // Total duration per speaker
     use std::collections::BTreeMap;
     let mut dur: BTreeMap<&str, u64> = BTreeMap::new();
     for t in &r.turns {

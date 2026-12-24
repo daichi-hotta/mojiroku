@@ -1,29 +1,24 @@
-//! 録音コマンド（再生用パス解決、マイク録音、会議モードのデュアルトラック録音）。
+//! Playback, microphone and dual-track meeting recording commands.
 //!
-//! spool 化（ADR-0023）: キャプチャ中の PCM は `recordings/.spool/<uuid>-{mic,system}.wav`
-//! へ逐次書き出され、停止時に正式名（`<id>.wav` / `<id>-mic.wav` / `<id>-system.wav`）へ
-//! rename して確定する。`.spool` を recordings/ 配下に置くのは **rename の同一ボリューム保証**
-//! のため（tmp に移すなら copy フォールバックが必要）。クラッシュ残骸は起動時に掃除（lib.rs）。
+//! Stream captured PCM to disk (ADR-0023).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::jobs::JobQueue;
+use crate::meeting_language::MeetingLanguageState;
 use crate::{live_stt, mic, system_audio};
 use tauri::State;
 
-/// spool ディレクトリ（recordings/.spool）を確保して返す。
+/// Temporary recording directory under recordings/.spool.
 fn resolve_spool_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = resolve_recordings_dir(app)?.join(".spool");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
 
-/// 録音 id に対応する再生可能な音声ファイルの絶対パスを返す（無ければ None）。
-/// File=<id>.<元拡張子> / Mic=<id>.wav / 会議=<id>.wav（結合ミックス）。recordings/ を走査し
-/// file_stem が id に一致する 1 本（`-mic`/`-system` 等の枝は file_stem が異なるので自然に除外）を
-/// 選ぶ。フロントは convertFileSrc でアセット URL 化して <audio> 再生する（assetProtocol scope 要）。
+/// Return the absolute playback path for a recording ID.
 #[tauri::command]
 pub(crate) fn recording_audio_src(app: AppHandle, id: String) -> Result<Option<String>, String> {
     let rec_dir = resolve_recordings_dir(&app)?;
@@ -212,7 +207,7 @@ fn write_export(
     result
 }
 
-/// マイク録音開始。PCM は spool WAV へ逐次書き出される（全量 RAM 蓄積をしない）。
+/// Start mic capture and stream PCM to a temporary WAV.
 #[tauri::command]
 pub(crate) fn start_mic_recording(
     app: AppHandle,
@@ -222,12 +217,11 @@ pub(crate) fn start_mic_recording(
     mic::start(&mic, spool)
 }
 
-/// マイク録音を破棄停止（保存しない・Issue #113）。spool WAV も消す。
+/// Stop and discard mic audio without saving (Issue #113).
 #[tauri::command]
 pub(crate) fn cancel_mic_recording(mic: State<'_, mic::MicState>) -> Result<(), String> {
     let info = mic::stop(&mic)?;
-    // 消せなかったら破棄できたと言わない（録音は止まっているが、音声が残っている）。
-    // 残った spool は次回起動時の掃除でも消える（lib.rs）。
+    // If deletion fails, report that capture stopped but audio may remain.
     match std::fs::remove_file(&info.spool_path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -235,9 +229,7 @@ pub(crate) fn cancel_mic_recording(mic: State<'_, mic::MicState>) -> Result<(), 
     }
 }
 
-/// 録音中の入力音量（前回の呼び出し以降の最大振幅 0.0〜1.0・Issue #113）。
-/// 録音していないトラックは None。録音画面が一定間隔で読み、実際の音量として表示する
-/// （以前の波形は飾りで、マイクが音を拾っているか分からなかった）。
+/// Peak input amplitude since the previous call, from zero to one.
 #[derive(serde::Serialize)]
 pub(crate) struct RecordingLevels {
     mic: Option<f32>,
@@ -255,8 +247,7 @@ pub(crate) fn recording_levels(
     }
 }
 
-/// マイク録音停止 → spool WAV を正式名へ rename → 文字起こしジョブを投入して**即座に返す**
-/// （ADR-0024 非同期フリップ）。音声確定（rename）は同期のまま、STT はワーカーへ委譲する。
+/// Stop mic capture and rename the finalized WAV.
 #[tauri::command]
 pub(crate) async fn stop_mic_recording(
     app: AppHandle,
@@ -264,12 +255,12 @@ pub(crate) async fn stop_mic_recording(
     mic: State<'_, mic::MicState>,
     queue: State<'_, JobQueue>,
     diarize: bool,
-    // 「記録を準備」（カレンダー連携）から渡される予定タイトル。未指定/空なら既定の「録音」。
+    // Optional title from calendar preparation.
     title: Option<String>,
-    // true（増分5「音声だけ保存」）なら録音行だけ作ってジョブは積まない（後で文字起こし）。
+    // Save audio only and skip enqueueing when true.
     record_only: bool,
 ) -> Result<StartJobResult, String> {
-    // 1) 停止（spool WAV が finalize される。join 後に受けるので競合なし）。
+    // 1. Stop and finalize the temporary WAV.
     let info = mic::stop(&mic)?;
     if info.samples_written == 0 {
         let _ = std::fs::remove_file(&info.spool_path);
@@ -285,17 +276,16 @@ pub(crate) async fn stop_mic_recording(
     );
     let sample_rate = info.sample_rate;
 
-    // 2) recordings/<id>.wav へ rename して確定（id は Recording.id と共用。同一ボリューム）。
-    //    音声を返答前にディスクへ確定させる（ADR-0023 の不変条件。ワーカーはこの WAV を STT で読む）。
+    // 2. Rename to recordings/<id>.wav.
+    //    Persist audio before responding (ADR-0023).
     let id = uuid::Uuid::new_v4().to_string();
     let rec_dir = resolve_recordings_dir(&app)?;
     std::fs::create_dir_all(&rec_dir).map_err(|e| e.to_string())?;
     let wav_path = rec_dir.join(format!("{id}.wav"));
     std::fs::rename(&info.spool_path, &wav_path).map_err(|e| e.to_string())?;
 
-    // 3) Mic 録音行（transcript 無し）を作り、文字起こしジョブを積む。予定タイトル（カレンダー連携）が
-    //    あれば使い、無ければ既定の「録音」/ "Recording"。タイトルにタイムスタンプは埋めない
-    //    （時刻は created_at + frontend のローカル整形）。言語は既定タイトルの言い分けにのみ使う。
+    // 3. Create the mic recording without a transcript and queue work as requested.
+    //    Use the supplied title or a localized Recording default.
     let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
     let rec_title = resolve_recording_title(
         title,
@@ -315,25 +305,22 @@ pub(crate) async fn stop_mic_recording(
     insert_recording_and_maybe_enqueue(&app, &store, &queue, &recording, diarize, record_only, None)
 }
 
-/// システム音声収録（画面とシステムオーディオ収録 TCC）の許可状態。会議モードの起動時プリフライト・
-/// 更新後の失効検出に使う。true=許可。注意: 許可があっても録れているかは別途 RMS で監視すること。
+/// Check screen and system audio access.
 #[tauri::command]
 pub(crate) fn check_system_audio_permission() -> bool {
     system_audio::check_permission()
 }
 
-/// 会議録音開始（マイク＝自分 ＋ システム音声＝相手 を同時にキャプチャ）。
-/// システム音声（TCC ゲートあり）を先に開始し、続いてマイク。マイク開始に失敗したら
-/// システム音声も止めて spool を消し、エラーを返す（片側だけの録音を残さない）。
+/// Capture self on the mic and remote participants through system audio.
 ///
-/// `without_mic` が true なら Mac の音声だけを録り、マイクは開かない（Issue #347。講義や
-/// ウェビナーで自分の声が文字起こしに入らない）。停止時はこのフラグで `SourceType::System` にする。
+/// Use without_mic to capture Mac audio alone.
 #[tauri::command]
 pub(crate) fn start_meeting_recording(
     app: AppHandle,
     mic: State<'_, mic::MicState>,
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
+    language: State<'_, MeetingLanguageState>,
     without_mic: Option<bool>,
 ) -> Result<(), String> {
     let without_mic = without_mic.unwrap_or(false);
@@ -342,23 +329,21 @@ pub(crate) fn start_meeting_recording(
     system_audio::start(&sys, spool_dir.join(format!("{session}-system.wav")))?;
     MEETING_WITHOUT_MIC.store(without_mic, Ordering::SeqCst);
     if without_mic {
-        // マイクは開かない。
+        // Leave the microphone closed.
     } else if let Err(e) = mic::start(&mic, spool_dir.join(format!("{session}-mic.wav"))) {
-        // ロールバック（破棄）: システム音声を止めて spool も消す。
+        // Roll back by stopping system capture and discarding temporary audio.
         if let Ok(info) = system_audio::stop(&sys) {
             let _ = std::fs::remove_file(&info.spool_path);
         }
-        // e 自体もキーのことがある（例 error.mic.busy）。フロントの translateError は
-        // 詳細部を再帰翻訳するので入れ子のまま連結してよい。
+        // The error may already be a key such as error.mic.busy.
         return Err(format!("error.recording.mic_start: {e}"));
     }
-    // 両トラック開始後、ライブ文字起こしワーカーを起動する（**best-effort・隔離**: 失敗しても
-    // 録音は継続。ライブ表示が出ないだけ）。最後に起動するのでロールバック経路は通らない。
+    // Start live transcription last. Preview failures must leave capture running.
+    // Start with the configured language (Japanese on read failure). The meeting can switch
+    // languages later via set_meeting_language (Issue #365).
+    let cfg = load_settings(&app).unwrap_or_default();
+    crate::meeting_language::begin(&language, cfg.effective_transcribe_language());
     if let Ok(models_dir) = resolve_models_dir(&app) {
-        // whisper への言語ヒントはセッション開始時の設定をスナップショット（best-effort に合わせ
-        // 読めなければ既定＝ja）。セッション中の設定変更は次セッションから反映される。
-        let cfg = load_settings(&app).unwrap_or_default();
-        let stt_lang = Some(cfg.effective_transcribe_language().to_string());
         live_stt::start(
             &live,
             app.clone(),
@@ -369,31 +354,47 @@ pub(crate) fn start_meeting_recording(
                 mic::live_handle(&mic)
             },
             system_audio::live_handle(&sys),
-            stt_lang,
+            std::sync::Arc::clone(&language.0),
             cfg.dictionary,
         );
     }
     Ok(())
 }
 
-/// 進行中の会議録音がマイクなしで始まったか（Issue #347）。停止時はマイクのファイルの有無ではなく
-/// これで `SourceType::System` を決める（マイクが無音だった普通の会議は `Live` のまま）。
+/// Change the language of the running meeting from now on, for the live captions and the
+/// final transcript (Issue #365). Settings stay as they are.
+#[tauri::command]
+pub(crate) fn set_meeting_language(
+    state: State<'_, MeetingLanguageState>,
+    language: String,
+) -> Result<(), String> {
+    crate::meeting_language::set(&state, &language)
+}
+
+/// The language of the running meeting, or `None` when no meeting runs.
+#[tauri::command]
+pub(crate) fn meeting_language(state: State<'_, MeetingLanguageState>) -> Option<String> {
+    crate::meeting_language::current(&state.0)
+}
+
+/// Whether the current meeting started without a mic (Issue #347).
 static MEETING_WITHOUT_MIC: AtomicBool = AtomicBool::new(false);
 
-/// 会議録音を破棄停止（文字起こし/保存しない）。会議画面からの離脱時の解放用。
-/// 両トラックを止め、spool WAV も削除する。
+/// Stop and discard a meeting without transcription or persistence.
 #[tauri::command]
 pub(crate) fn cancel_meeting_recording(
     mic: State<'_, mic::MicState>,
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
+    language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
-    live_stt::stop(&live); // 共有バッファを掴むワーカーを先に止めて join
+    live_stt::stop(&live); // Join the worker holding shared buffers first
+    crate::meeting_language::take(&language);
     let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
     if let Ok(info) = system_audio::stop(&sys) {
         let _ = std::fs::remove_file(&info.spool_path);
     }
-    // マイクなしの会議では、開いていないマイク（別の録音かもしれない）に触らない。
+    // Avoid touching a microphone that may belong to another recording.
     if without_mic {
         return Ok(());
     }
@@ -403,10 +404,7 @@ pub(crate) fn cancel_meeting_recording(
     Ok(())
 }
 
-/// 会議録音停止 → 両トラックを WAV 保存 → 結合ミックス生成 → 文字起こしジョブを投入して**即座に返す**
-/// （ADR-0024 非同期フリップ）。音声確定（rename・ミックス）は同期のまま、デュアルトラック STT は
-/// ワーカーへ委譲する。両トラックとも無音なら録音行を作る前に明示エラー（whisper の無音ハルシネーション
-/// 回避・orphan 防止）。system（相手）は STT＋話者分離、mic（自分）はソース帰属（mic=あなた・ADR-0017）。
+/// Stop capture, save both tracks and mix for playback.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn stop_meeting_recording(
@@ -416,19 +414,19 @@ pub(crate) async fn stop_meeting_recording(
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
     queue: State<'_, JobQueue>,
-    // 「記録を準備」（カレンダー連携）由来の予定タイトル。未指定/空なら既定の「会議」。
+    language: State<'_, MeetingLanguageState>,
+    // Optional calendar event title.
     title: Option<String>,
     translations: Option<Vec<mojiroku_core::store::SavedLiveTranslation>>,
-    // true（「音声だけ保存」・Issue #224）なら両トラックと録音行だけ保存してジョブは積まない。
-    // 後で詳細画面の文字起こしが per-track WAV と保存済み mic_offset_ms で処理する。
+    // Save audio without transcription when true (Issue #224).
     record_only: Option<bool>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     mojiroku_core::store::validate_live_translations(&translations)
         .map_err(|e| format!("translation.history_invalid: {e}"))?;
 
-    // 0) 両トラックを停止（spool WAV が finalize される）。片側が落ちても他方で続行する
-    //    （録音を丸ごと失わない）。両方とも録れていない場合は下の無音ガードで弾く。
+    // 0. Stop both tracks and finalize WAVs. Keep any surviving track
+    //    to avoid losing the meeting. Handle missing audio below.
     //    Stopped before the live worker is joined: the join waits for a live Whisper call that
     //    is already running, and the tracks kept recording during that wait (Issue #175 found
     //    minutes of extra audio after Stop on a slow CI runner).
@@ -439,11 +437,12 @@ pub(crate) async fn stop_meeting_recording(
     } else {
         mic::stop(&mic).ok()
     };
-    // 1) ライブワーカーを止めて join する（共有バッファを解放し、本番文字起こしが whisper を
-    //    ロードする前に Metal/メモリの競合を避ける。advisor）。The worker holds the shared
-    //    buffers through Arc, so it can finish its last tick after the tracks stopped.
+    // 1. Join the live worker to release shared buffers and avoid
+    //    Metal and memory contention when final transcription loads Whisper.
+    //    The worker holds buffers through Arc and can finish its last tick after capture stops.
     //    Its live transcript is saved with the recording below (ADR-0048).
     let mut captions = live_stt::stop_and_take(&live);
+    let switches = crate::meeting_language::take(&language);
     // The worker already keeps captions within the stored limits. If they still do not
     // validate, save the meeting without them rather than lose the recording.
     if let Err(e) = mojiroku_core::store::validate_live_captions(&captions) {
@@ -460,7 +459,7 @@ pub(crate) async fn stop_meeting_recording(
         eprintln!("会議録音の書き出しで一部エラー（部分保存で続行）: {e}");
     }
 
-    // 相手（system）は peak RMS で非無音判定、自分（mic）は空でなければ採用。
+    // Check system audio by peak RMS and mic audio separately.
     let sys_has = sys_info
         .as_ref()
         .map(|i| i.samples_written > 0 && i.peak_rms >= system_audio::SILENCE_RMS_THRESHOLD)
@@ -470,7 +469,7 @@ pub(crate) async fn stop_meeting_recording(
         .map(|i| i.samples_written > 0)
         .unwrap_or(false);
     if !sys_has && !mic_has {
-        // 破棄: spool を残さない。
+        // Discard temporary audio.
         if let Some(i) = &sys_info {
             let _ = std::fs::remove_file(&i.spool_path);
         }
@@ -480,8 +479,8 @@ pub(crate) async fn stop_meeting_recording(
         return Err("error.recording.meeting_silent".into());
     }
 
-    // 2) 採用トラックを正式名へ rename（権威データなので失敗は Err）、非採用は削除。
-    //    id は Recording.id と共用。削除は prefix <id> 一致なので -mic / -system も消える。
+    // 2. Rename retained tracks to their permanent paths.
+    //    Share the recording ID for prefix-based deletion.
     let id = uuid::Uuid::new_v4().to_string();
     let rec_dir = resolve_recordings_dir(&app)?;
     std::fs::create_dir_all(&rec_dir).map_err(|e| e.to_string())?;
@@ -502,7 +501,7 @@ pub(crate) async fn stop_meeting_recording(
         }
     }
 
-    // 録音長は両トラックの最大（会議の長さ）。代表 sample_rate は相手側を優先。
+    // Use the longer track for the meeting duration.
     let mic_rate = mic_info.as_ref().map(|i| i.sample_rate).unwrap_or(16_000);
     let sys_rate = sys_info.as_ref().map(|i| i.sample_rate).unwrap_or(48_000);
     let mic_dur = mic_info
@@ -534,18 +533,18 @@ pub(crate) async fn stop_meeting_recording(
     if let Some(d) = mic_offset_ms {
         eprintln!("meeting tracks: mic started {d} ms after system (stored as mic_offset_ms)");
     }
+    // Language switches count from the first sample of the system audio, or of the mic when
+    // no system audio was kept (Issue #365), as the transcription job reads them.
+    let origin = match sys_has {
+        true => sys_info.as_ref().and_then(|i| i.first_sample_at),
+        false => mic_info.as_ref().and_then(|i| i.first_sample_at),
+    };
 
-    // 2.5) 再生用の結合 <id>.wav（mono・48k）を別スレッドで生成する。per-track WAV を
-    //    チャンク読み → mono 化 → resample → 加算ミックスのストリーミング処理で、全量を
-    //    RAM に乗せない（ADR-0023。従来は数 GB 級の一時バッファだった）。詳細ビューの再生は
-    //    この 1 本に統一（File/Mic と同じ <id>.<ext> 規則）。粗いミックス（長尺はδ/ドリフトで
-    //    徐々にズレる）だが視聴用途では許容（ADR-0017。文字起こしは per-track の元 WAV で正確）。
+    // 2.5. Generate the 48 kHz mono playback WAV on a separate thread.
+    //    Read in chunks, downmix, resample and sum.
     //    Update (Issue #65): the start offset δ is applied as leading silence on the later
     //    track so seeking by transcript time lands on the right audio. Drift is still uncorrected.
-    //    best-effort・非致命（失敗しても文字起こしは per-track で成立する）。
-    //    **重い ML permit は取らない**（ミックスは resample/加算のみ）: 先行ジョブ実行中でも停止を
-    //    塞がず、新しい会議をすぐ始められる（シナリオ⑤）。ただし長尺会議はミックス生成分だけ
-    //    停止応答が延びる（STT をブロックしていた旧挙動より遥かに速い。ワーカーは per-track で STT）。
+    //    Mixing failure leaves individual tracks available for transcription.
     {
         let combined = rec_dir.join(format!("{id}.wav"));
         let mic_p = mic_has.then(|| mic_wav.clone());
@@ -566,11 +565,13 @@ pub(crate) async fn stop_meeting_recording(
         .await;
     }
 
-    // 3) Live（会議）録音行（transcript 無し）を作り、文字起こしジョブを積んで即返す。トラック構成
-    //    （dual/相手のみ/自分のみ）はワーカーが per-track WAV の存在（上で採用トラックだけ rename・
-    //    非採用は削除済み）から判定する。予定タイトルがあれば使い、無ければ既定の「会議」/ "Meeting"。
-    //    diarize フラグは会議では無視される（相手は常に話者分離・自分はソース帰属・ADR-0017）ので false。
-    let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
+    // 3. Create a meeting without a transcript, enqueue work and return.
+    //    The worker detects one or both tracks from the saved files.
+    let cfg = load_settings(&app)?;
+    let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
+    // Read after the mix, just before the job takes its language from the same settings.
+    let switches =
+        crate::meeting_language::to_millis(&switches, origin, cfg.effective_transcribe_language());
     let rec_title = resolve_recording_title(
         title,
         match (lang, without_mic) {
@@ -602,6 +603,7 @@ pub(crate) async fn stop_meeting_recording(
         mic_offset_ms,
         &translations,
         &captions,
+        &switches,
     )
 }
 

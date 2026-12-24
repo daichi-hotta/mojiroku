@@ -13,6 +13,7 @@ benchmark: the models are small, and quality on real meetings stays a manual che
 | The Japanese clips again, with a list of terms (ADR-0059) | The same, or the log has no `stt terms: using 4 of 4 terms` line, so Whisper did not get the terms |
 | 30 s of digital silence, without and with the terms | Any segment comes back |
 | English summary prompt from `summarize::build_prompt` | `mojiroku-llm` exits with an error or prints nothing |
+| 4 lines (quotes, a line break, an empty line, Japanese) for `--translate-lines` (Issue #363) | The exit code is not 0, or the answers are not one per line in input order. Translation quality and errors are not checked |
 
 The error-rate limits are the `--max-cer-ja` and `--max-wer-en` arguments in the workflow:
 CER 0.25 and WER 0.35. The first passing CI run measured CER 0.153 and WER 0.236
@@ -28,7 +29,10 @@ PRs to main, `fetch_summary_models` uses the app catalog
 to fetch both default model tiers. `production_summary.py` feeds each the same Japanese and
 English minutes prompts, checks for Japanese text (ja), leaked control tokens and truncation,
 checks that the minutes keep 決まったこと / やること / 話の流れ (Decisions / To-dos / Flow) in
-that order with every flow item starting with `mm:ss` (Issue #222), and records timings. Inspect the generated text in the pipeline artifact for factual quality.
+that order with every flow item starting with `mm:ss` (Issue #222), and records timings. Then it
+runs `eval/summary/run.py --quick`, which counts wrong and missing facts in minutes, answers and
+translations of invented meetings ([README](../summary/README.md)). Those counts are reported and never
+fail the job.
 
 ## Run locally
 

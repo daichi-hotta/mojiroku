@@ -1,0 +1,20 @@
+[package]
+name = "mojiroku-stt"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "Local transcription with Cohere Transcribe and speaker separation with Nemotron 3 Diarization through transcribe.cpp. Runs separately because its ggml symbols would collide with Whisper's (ADR-0066, ADR-0067)."
+
+[[bin]]
+name = "mojiroku-stt"
+path = "src/main.rs"
+
+[dependencies]
+# Brings its own ggml, so never link it into a binary with whisper.cpp or llama.cpp (ADR-0007).
+transcribe-cpp = { version = "0.6.0", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Metal only on macOS, so the sidecar also builds on Linux CI (Issue #169).
+[target.'cfg(target_os = "macos")'.dependencies]
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }

@@ -70,6 +70,9 @@ Optional arguments:
 - `run.py --comparison models`: compare turbo with full large-v3 q5_0, both using
   greedy decoding. The default `--comparison decoders` still compares greedy and
   beam 5 on turbo. Both model files must already be cached for the model comparison.
+- `run.py --comparison cohere --language-mode reference`: compare turbo with Cohere
+  Transcribe 2.0 ([ADR-0066](../../docs/decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)).
+  Build its program first with `cargo build --release -p mojiroku-stt`.
 
 To inspect one file:
 
@@ -308,3 +311,119 @@ Measured against `45dfae5` on Apple M4 Max, 128 GiB RAM, macOS 26.6.2:
 The switching recordings total 225.74 seconds and reuse six source clips. The
 2.39x measured cost is why the new mode is opt-in. Word-level switches without a
 clear pause remain outside what these fixtures establish.
+
+## Registered terms
+
+This measures what the **Terms** setting ([ADR-0059](../../docs/decisions/ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md))
+changes: how many of the spoken names and technical words are written right, and whether a term
+appears that nobody said.
+
+`terms.json` has two lists of 16 to 18 terms per language. They were chosen from the FLEURS
+sentences before any transcript was read. For each list, `terms.py` joins one clip of every sentence
+that has its terms into a recording of 2 to 4 minutes, with all clips equally loud. It transcribes
+the recording without terms, with its own list, and with the other list. No term of the other list
+is spoken, so each one that appears is an error. A term counts as right when it is written as in the
+list, apart from spaces, punctuation and capital letters.
+
+```bash
+python3 eval/stt/download.py --limit 647
+cargo build --release -p mojiroku-core --example transcribe_cli
+python3 eval/stt/terms.py ja --models /path/to/models --output eval/stt/results/terms-ja
+```
+
+`--audio quiet` lowers the recording by 40 dB and adds white noise 10 dB below the speech.
+`--audio voices` puts three other speakers over it, together 5 dB louder than the speech.
+
+Measured 2026-12-23 with the default large-v3-turbo q5_0 on a Linux CPU build:
+
+| Language | Terms given to Whisper | Spoken terms written right | Terms nobody said | Error rate |
+|---|---|---:|---:|---:|
+| Japanese | None | 22 of 32 | 0 | 8.5% |
+| Japanese | The list with the spoken terms | **30 of 32** | 0 | 7.6% |
+| Japanese | Only unrelated terms | 21 of 32 | 0 | 8.4% |
+| English | None | 17 of 36 | 0 | 9.5% |
+| English | The list with the spoken terms | **26 of 36** | 0 | 6.9% |
+| English | Only unrelated terms | 18 of 36 | 0 | 9.2% |
+
+On harder audio the list helps too, and still no unrelated term appeared:
+
+| Audio | Without terms | The spoken terms | Only unrelated terms | Terms nobody said |
+|---|---:|---:|---:|---:|
+| Japanese, `quiet` | 19 of 32 | **29 of 32** | 20 of 32 | 0 |
+| Japanese, `voices` | 4 of 32 | **10 of 32** | 6 of 32 | 0 |
+| English, `quiet` | 14 of 36 | **22 of 36** | 13 of 36 | 0 |
+
+These numbers are from before [ADR-0068](../../docs/decisions/ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md).
+The Japanese error rates include one sentence of 12 s that Whisper left out, with and without terms.
+
+Measured again on 2026-12-24 with ADR-0068 and
+[ADR-0069](../../docs/decisions/ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md),
+where a sentence that asks for punctuation follows the terms:
+
+| Terms given to Whisper, Japanese | Spoken terms written right | Terms nobody said | Error rate | Full stops (reference: 36) |
+|---|---:|---:|---:|---:|
+| None | 21 of 32 | 0 | 6.6% | 37 |
+| The list with the spoken terms | **31 of 32** | 0 | 4.5% | 36 |
+| Only unrelated terms | 21 of 32 | 0 | 5.7% | 36 |
+| None, `quiet` | 19 of 32 | 0 | 9.3% | 36 |
+| The list with the spoken terms, `quiet` | **29 of 32** | 0 | 7.6% | 36 |
+| Only unrelated terms, `quiet` | 20 of 32 | 0 | 9.2% | 36 |
+
+The list ends with a full stop, because Whisper copies the style of the text before the audio. While the
+list just stopped, no Japanese recording had a full stop:
+
+| Terms given to Whisper | Full stops, Japanese (reference: 36) | Full stops, English (reference: 40) |
+|---|---:|---:|
+| None | 24 | 44 |
+| The list with the spoken terms, open at the end | 0 | 33 |
+| The same list, closed by a full stop | 35 | 42 |
+
+Live captions keep the open list. Their audio ends in the middle of a sentence, and with the closed
+list Whisper made up the rest of one of five Japanese clips that were cut there.
+
+## Lost sentences
+
+Now and then Whisper leaves out a whole sentence of a long recording, and nothing in the transcript shows it
+([ADR-0068](../../docs/decisions/ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md)). `lost.py`
+joins the first clip of every FLEURS sentence into recordings of 20 sentences (3 to 5 minutes), as
+`terms.py` does. A sentence counts as lost when no part of the transcript matches it with an error
+rate of 50% or less.
+
+```bash
+python3 eval/stt/lost.py ja --models /path/to/models --output eval/stt/results/lost-ja
+```
+
+Measured 2026-12-24 with the default large-v3-turbo q5_0 on a Linux CPU build:
+
+| Language | Version | Lost sentences | Error rate |
+|---|---|---:|---:|
+| Japanese | Before ADR-0068 | 7 of 320 | 7.8% |
+| Japanese | With ADR-0068 | 0 of 320 | 5.6% |
+| Japanese | With ADR-0068 and ADR-0069 | 0 of 320 | 5.5% |
+| English, `--recordings 15` | Before and with ADR-0068 | 0 of 300 | 4.9% |
+| English, `--recordings 8` | With ADR-0068 | 0 of 160 | 5.3% |
+| English, `--recordings 8` | With ADR-0068 and ADR-0069 | 0 of 160 | 5.4% |
+
+A repeat costs one more audio window. The 129 minutes, for which Whisper needs at least 207 windows, had 13
+repeats. Six brought back the lost sentences. The other seven gained nothing and kept their first text.
+
+[ADR-0069](../../docs/decisions/ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md)
+keeps Whisper from skipping these sentences in the first place. The Japanese recordings then had six repeats, and
+none of them was needed.
+
+## Punctuation
+
+Many Japanese recordings came back without a single full stop. Since ADR-0069 Whisper gets a sentence with
+punctuation before every audio window. `lost.py` also counts the marks. On the 16 Japanese recordings:
+
+| Version | 「。」, reference: 380 | 「、」, reference: 555 | Lines |
+|---|---:|---:|---:|
+| Before | 156 | 262 | 564 |
+| With the sentence | **384** | 682 | 379 |
+
+Before, three recordings had none of their 22 or 23 full stops. The error rate does not count
+punctuation. Most lines are now one sentence: 332 of 379 have one full stop, at the end. Before, it was 140 of 564.
+
+A line must still not hold the words of two people. No line did at the 304 changes of speaker in these recordings, before
+or after. In two more recordings the next reader started 0.2 or 0.5 seconds after the last one. None of their
+38 sentences was lost or shared a line with another one. Short replies such as 「はい」 are not in FLEURS and were not measured.

@@ -1,0 +1,130 @@
+# ADR-0065: Dictate into other apps without a language model
+
+- Date: 2026-12-23
+- Status: Accepted
+- Related: [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md),
+  [ADR-0059](ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md)
+
+## Context
+
+Aqua Voice and Wispr Flow type what a user says into any app, without the "um" and with
+punctuation. Both send the speech to their servers. mojiroku already has a microphone, Whisper and the
+user's terms on the Mac, so it can do this offline.
+
+Two things are new. The text goes into an app that mojiroku does not control, and it goes there
+without anyone reading it first. A wrong word in the minutes can be corrected later. A wrong name
+or day in a chat message may already be sent.
+
+The first version cleaned the text up with the summary model. In a trial on an M3 with 16 GB, a phrase
+of a few words then took more than 8 seconds, because the 9B model was read from the disk each time
+(2 to 8 seconds). The model could also lose a name, so a check put back every word that it was not
+allowed to leave out. The check knew what may go, and the model only chose from that.
+
+## Decision
+
+- **Hold a key, speak, release.** The text is pasted at the cursor of the app in front. The default is
+  the right ⌘. Every Mac keyboard has it, and people usually type shortcuts with the left one. Settings
+  also offers the right ⌥, fn and three combinations. Users can press their own: a combination with
+  ⌃, ⌥ or ⇧⌘, or a function key. Others type a letter or belong to the app in front, so they are
+  refused with a message that says so.
+- **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
+  a second key. They need only the permission that pasting needs, and they see the modifier keys and no
+  others. The microphone opens after 0.2 seconds. Another key within the first second throws the
+  recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
+  pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
+- **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
+  that, so the settings screen says how to turn it off. fn is still offered, because users of Aqua
+  Voice and Wispr Flow know it as the key for dictation.
+- **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
+  apps. Nobody is asked for it before they turn dictation on.
+- **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog
+  any more, so "Allow" opens the list "System & App Protection Override" and the settings screen says
+  what to do there. The user can also limit the permission to some apps ("Choose Apps"). On a Mac with
+  27.3 every ⌘V was refused under that choice, without an error, although the older check said yes. So
+  dictation asks for the permission for all apps and does not start recording without it.
+- **Nothing is saved.** The audio stays in memory, and neither the audio nor the text goes to the
+  database, a file or the log.
+- Whisper turbo transcribes the recording with voice detection and the user's terms. It continues in
+  the style of the text before the audio, so for a dictation this text ends with a punctuated sentence.
+  On 40 FLEURS clips, 20 for each language, this lost nothing. Without the voice detection, though,
+  Whisper dropped everything that was said in one clip. So a transcript that is far too short for the
+  audio or repeats itself is made again without that text.
+- **A part of that text in the transcript also means "again".** For 3 of 20 Japanese clips of two seconds
+  Whisper wrote 「次の文章は、」 or 「詳しくは、句読点を付けます。」. Eight letters in a row count (18 in English),
+  or four (9) at the start if they are half of the segment. If nothing else came back for less than a
+  second of speech, it was a cough: without the text Whisper would make up a "Thank you." for it
+  ([ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)).
+- **Whisper encodes 10 seconds for a short text.** It always encodes 30 seconds, also for one word. For
+  up to 8 seconds of speech a window of 10 seconds takes 0.4 instead of 1.5 seconds on the M3, and lost
+  nothing in 29 recordings cut from FLEURS. A window that ends 2 or 5 seconds after the speech is
+  faster still, but Whisper then repeated whole sentences.
+- **A long text is transcribed while the user speaks.** As soon as 8 seconds are waiting, everything up
+  to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
+  such a pause the text waits for the release.
+- **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
+  three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
+  "no wait".
+- **A correction counts only between two words of the same kind:** two numbers with one unit, two
+  days, two names, or two Japanese nouns with the same last kanji, such as 「東京駅」 and 「品川駅」. The
+  A is one word, unless the B says the others again. So the "next" of "next Tuesday, no wait,
+  Wednesday" cannot get lost.
+- **A sentence that can also mean something else stays as it was spoken:**
+  - In Japanese a correction needs a pause after the A. 「本人じゃない人」 and 「メールではなく電話で」 have none.
+    「違う」 also needs one after it, because 「違う店」 is another shop.
+  - What follows the B has to fit the A. In 「火曜、すみません、水曜は無理です」 and "at 3, actually 2
+    people can't come" the B starts a statement of its own.
+  - With "too" or 「も」 the B is one more, as in "Monday is fine, actually Tuesday is fine too".
+  - "Sorry" or 「やっぱり」 count only between two numbers or two days of the week.
+  - A filler between two words of the same kind stays, because 「田中さん、えー、中田さんに」 may be a
+    correction. Without the 「えー」 it would read as a list.
+  - Whatever stands in quotation marks stays.
+  - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
+- **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
+  went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
+  not take the keyboard from the app that gets the text, and has to show over a full-screen app.
+- **The display draws the voice itself.** Dots form a landscape: time runs to the left, high tones lie
+  further back, loud ones are hills. What is transcribed already turns green. After the release the
+  landscape rolls up into one of six shapes that take turns, and closes into a text cursor when the text
+  is there. The hills stay on the shape, so every dictation looks different. They are measured against
+  the voice and the noise of the room, so a soft voice makes them too. The shape stays for a second after
+  the release even if the text was typed sooner. With "Reduce motion" it stands still.
+- **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
+  (`design/sounds/dictation.py`), and Settings can turn them off. The first comes 0.2 seconds after the
+  press, like the display, so a quick ⌘C stays silent. The second comes when the microphone closes, also
+  when the recording is thrown away, as after a slow ⌘C.
+- **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
+  in the meantime, the text stays on the clipboard and the display says so. A password from a
+  password manager is not put back, because the manager could no longer clear it.
+  The dictated text is written for this Mac only (`CurrentHostOnly`), so Universal Clipboard does not
+  offer it to the user's other devices.
+- Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
+  recording, a transcription or a summary it says why it cannot start.
+- Without the microphone permission macOS records silence and reports no error. So dictation asks for it
+  when it is turned on, and says so when it was refused.
+
+## Alternatives
+
+- **Type the text as key events:** it leaves the clipboard alone, but the input method of the app in
+  front can take the keys and convert them again.
+- **Write through the Accessibility API:** it needs no clipboard, but many apps, such as those built
+  on web technology, do not offer their text field for writing.
+- **Clean up with the summary model:** it was built and tried, see above. It also needs 6 GB of memory
+  and a second download.
+- **Show the text while the user speaks:** it would have to change under the cursor of another app.
+- **Keep the summary model in memory:** the text would come faster, but the memory would stay in use all
+  day for a feature that is needed for a few seconds.
+
+## Consequences
+
+- The app gets a new dependency, `tauri-plugin-global-shortcut`, and direct use of AppKit for the
+  clipboard, the display and the single key, and of Core Graphics for ⌘V.
+- The rules ran over 160,174 everyday sentences from two public collections, 73,004 Japanese and
+  87,170 English. They changed 6,347. Only 4 corrections were cut, and all 4 were right. Such sentences
+  hold few corrections, so this shows above all that the rules leave a normal sentence alone.
+- Corrections between other words stay in the text as they were spoken, such as "the red car, no wait,
+  the blue car". Lists of exceptions were tried first. Every new example needed another one, and each
+  gap lost a word without anyone seeing it.
+- No sentence is reworded, and a filler that the rules do not know stays.
+- Dictation uses one language, the one chosen for transcription.
+- On keyboard layouts that move the V key, such as Dvorak, pasting does not work, and the text is
+  lost. This has to be fixed before the public beta (#253).

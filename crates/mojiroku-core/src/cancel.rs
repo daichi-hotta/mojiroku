@@ -1,13 +1,10 @@
-//! 実行中の重い処理の中断（Issue #114）。
+//! Cancel heavy work in progress (Issue #114).
 //!
-//! ジョブワーカーは処理を 1 本のスレッド（`spawn_blocking`）で最後まで回す。そのスレッドに
-//! 中断フラグを結び付けておき（[`scope`]）、コアは次の 2 か所でフラグを見る。
-//! - 段階の境目（デコード → 文字起こし → 話者分離 → マージ）: [`check`]
-//! - whisper の推論中: whisper.cpp の abort コールバック（`stt` がフラグのポインタを渡す）
+//! The worker binds a flag to its spawn_blocking thread with scope. Check it between pipeline
+//! stages and in Whisper's abort callback.
 //!
-//! 話者分離（sherpa-onnx）は途中で止める手段が無いので、次の境目で止まる。
-//! フラグはスレッドローカルに置く。パイプラインは内部でスレッドを分けないので、
-//! 呼び出しの引数を増やさずに全段へ届く。
+//! Sherpa can only stop at the next boundary. Thread-local state reaches every stage because the
+//! pipeline stays on the worker thread.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,7 +16,7 @@ thread_local! {
     static CURRENT: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
 }
 
-/// このスレッドで動く処理に中断フラグを結び付ける。戻り値を落とすと外れる。
+/// Bind a flag to this thread until the guard drops.
 pub fn scope(flag: Arc<AtomicBool>) -> ScopeGuard {
     let prev = CURRENT.with(|c| c.replace(Some(flag)));
     ScopeGuard { prev }
@@ -36,12 +33,12 @@ impl Drop for ScopeGuard {
     }
 }
 
-/// このスレッドの中断フラグ（結び付いていなければ None）。
+/// This thread's cancellation flag, if any.
 pub fn current() -> Option<Arc<AtomicBool>> {
     CURRENT.with(|c| c.borrow().clone())
 }
 
-/// 中断が求められていれば `CoreError::Cancelled`。
+/// Return CoreError::Cancelled on request.
 pub fn check() -> Result<()> {
     if current().is_some_and(|f| f.load(Ordering::Relaxed)) {
         Err(CoreError::Cancelled)

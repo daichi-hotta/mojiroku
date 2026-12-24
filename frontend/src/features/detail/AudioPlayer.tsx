@@ -1,20 +1,20 @@
-// 録音の再生バー。文字起こしと連動させるため、親が位置を読んで（onTime）動かせる（ref の seek/toggle）。
+// The parent follows playback via onTime and controls seeking.
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/i18n";
 import { formatDuration } from "@/lib/types";
 import { PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon } from "@/components/icons";
 
-/** 親（詳細画面）から再生を操作するためのハンドル（#110）。 */
+/** Detail view playback controls (#110). */
 export interface AudioPlayerHandle {
-  /** ms へ移動する。play=true なら再生も始める。 */
+  /** Seek in milliseconds and optionally play. */
   seek: (ms: number, play?: boolean) => void;
   toggle: () => void;
   isPlaying: () => boolean;
-  /** 現在位置から deltaMs だけ進める（負で戻す・#111）。 */
+  /** Seek by signed milliseconds (#111). */
   skip: (deltaMs: number) => void;
 }
 
-/** 再生速度の候補（#111）。押すたびに次へ回る。 */
+/** Cycle through playback speeds (#111). */
 export const PLAYBACK_RATES = [1, 1.25, 1.5, 2] as const;
 export function nextRate(rate: number): number {
   const i = PLAYBACK_RATES.indexOf(rate as (typeof PLAYBACK_RATES)[number]);
@@ -30,7 +30,7 @@ export function AudioPlayer({
 }: {
   src: string;
   fallbackDurationMs: number;
-  /** 再生位置（ms）が変わるたびに呼ぶ。文字起こしの現在行の強調に使う。 */
+  /** Report position in milliseconds to highlight the current line. */
   onTime?: (ms: number) => void;
   onPlayingChange?: (playing: boolean) => void;
   ref?: Ref<AudioPlayerHandle>;
@@ -150,7 +150,7 @@ function SourceAudioPlayer({
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={(e) => {
-          // 表示だけでなく実際の再生位置も先頭へ戻す。戻さないと、次の再生や −5 が末尾から始まる。
+          // Reset actual playback as well as the display before replay or seeking.
           e.currentTarget.currentTime = 0;
           setPlaying(false);
           setCurrentMs(0);

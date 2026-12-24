@@ -1,10 +1,7 @@
-//! マイク録音（cpal）。`Stream` は `!Send` のため専用ワーカースレッドに閉じ込め、
-//! managed state には停止シグナルと共有バッファだけを持つ。録音は OS/CoreAudio 依存なので
-//! `mojiroku-core`（Tauri/UI 非依存）ではなく `src-tauri` 側に置く。
+//! Capture microphone audio with cpal. Stream is not Send, so keep it on a dedicated thread and
+//! share only the stop signal and buffer. Keep CoreAudio dependencies in src-tauri.
 //!
-//! spool 化（ADR-0023）: PCM は全量 RAM に貯めず、ワーカーが定期的に spool WAV へ
-//! 追記して共有バッファの先頭を解放する。停止時は WAV を finalize してパスを返し、
-//! 呼び出し側（commands/recording.rs）が正式名へ rename する。
+//! Stream PCM to disk instead of keeping the full recording in RAM (ADR-0023).
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -12,31 +9,32 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use block2::RcBlock;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
+use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
 
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
 
-/// spool への書き出し周期。クラッシュ時に失われるのは最大この間隔ぶん。
+/// Flush interval bounds potential loss on a crash.
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
-/// 共有バッファに残す末尾の長さ（秒）。live_stt の未確定 tail（最大 14s）+ tick +
-/// 重処理中の長い whisper 実行（数十秒）を吸収する余裕を持たせる。
+/// Retain enough seconds for the 14 s live tail, a tick and slow Whisper inference.
 const KEEP_TAIL_SECS: usize = 30;
 
-/// 録音中セッション。`Stream` はワーカースレッド内のみに生き、ここには持たない。
+/// Active session. Stream stays on the worker.
 pub struct RecordingSession {
     stop_tx: Sender<()>,
     samples: Arc<SharedPcm>,
-    /// ワーカーが finalize 後に (spool_path, samples_written) を返す。
+    /// Worker returns the path and sample count after finalization.
     result_rx: Receiver<Result<(PathBuf, u64), String>>,
     handle: JoinHandle<()>,
     sample_rate: u32,
     channels: u16,
-    /// flush 中の IO エラー（disk full 等）。チャンクは破棄して録音を継続した印。
+    /// Flush I/O errors such as a full disk.
     spool_error: Arc<Mutex<Option<String>>>,
 }
 
-/// 録音セッションの managed state（同時に 1 つ）。
+/// Manage one recording session at a time.
 pub struct MicState(pub Mutex<Option<RecordingSession>>);
 
 impl MicState {
@@ -45,14 +43,14 @@ impl MicState {
     }
 }
 
-/// `stop()` の結果。PCM 本体は spool WAV にある（メモリで返さない）。
+/// Stop result. PCM stays in the temporary WAV.
 pub struct MicStopInfo {
     pub spool_path: PathBuf,
-    /// 書き込んだサンプル総数（interleaved）。0 = 無録音。
+    /// Interleaved samples written, zero if empty.
     pub samples_written: u64,
     pub sample_rate: u32,
     pub channels: u16,
-    /// flush 中の IO エラー（部分保存で継続した警告。None = 完全）。
+    /// Flush warning for partial saves. None means complete.
     pub spool_error: Option<String>,
     /// When the first audio callback delivered samples (Issue #65 start-offset measurement).
     /// `None` if the stream never delivered anything.
@@ -67,9 +65,154 @@ fn normalize_u16(s: u16) -> f32 {
     (s as f32 - 32768.0) / 32768.0
 }
 
-/// 録音開始。default 入力デバイスで stream を build し、別スレッドで回しつつ
-/// `spool_path` の WAV へ逐次書き出す。`Stream` の build/play/drop はすべてスレッド内で
-/// 完結させる（`!Send` 回避）。spool WAV の作成失敗はここで即 Err。
+/// Build a stream that pushes the device's samples to `samples` as f32.
+fn input_stream(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    format: SampleFormat,
+    samples: Arc<SharedPcm>,
+) -> Result<cpal::Stream, String> {
+    let on_error = |err| eprintln!("cpal stream error: {err}");
+    match format {
+        SampleFormat::F32 => device.build_input_stream(
+            config,
+            move |data: &[f32], _: &_| samples.push(data),
+            on_error,
+            None,
+        ),
+        SampleFormat::I16 => device.build_input_stream(
+            config,
+            move |data: &[i16], _: &_| {
+                let f: Vec<f32> = data.iter().map(|&s| normalize_i16(s)).collect();
+                samples.push(&f);
+            },
+            on_error,
+            None,
+        ),
+        SampleFormat::U16 => device.build_input_stream(
+            config,
+            move |data: &[u16], _: &_| {
+                let f: Vec<f32> = data.iter().map(|&s| normalize_u16(s)).collect();
+                samples.push(&f);
+            },
+            on_error,
+            None,
+        ),
+        other => return Err(format!("未対応のサンプル形式: {other:?}")),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Whether macOS lets mojiroku use the microphone. Without the permission a recording is silent and
+/// no error says so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Allowed,
+    NotAskedYet,
+    Denied,
+}
+
+pub fn access() -> Access {
+    // SAFETY: a constant of AVFoundation, which every supported macOS has.
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+        return Access::Allowed;
+    };
+    // SAFETY: `audio` is a valid media type.
+    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
+        AVAuthorizationStatus::NotDetermined => Access::NotAskedYet,
+        AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => Access::Denied,
+        _ => Access::Allowed,
+    }
+}
+
+/// Shows the macOS dialog for the microphone, if the user has not answered it yet.
+pub fn ask_for_access() {
+    // SAFETY: as in `access`. The block takes the answer and does nothing with it.
+    unsafe {
+        if let Some(audio) = AVMediaTypeAudio {
+            let answered = RcBlock::new(|_| {});
+            AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &answered);
+        }
+    }
+}
+
+/// The default microphone, recording into memory only until it is dropped (dictation, ADR-0065).
+/// Not `Send`: keep it on the thread that opened it.
+pub struct MemoryRecording {
+    stream: cpal::Stream,
+    samples: Arc<SharedPcm>,
+    sample_rate: u32,
+    channels: u16,
+}
+
+impl MemoryRecording {
+    pub fn start() -> Result<Self, String> {
+        let device = cpal::default_host()
+            .default_input_device()
+            .ok_or("error.mic.no_input_device")?;
+        let supported = device
+            .default_input_config()
+            .map_err(|e| format!("error.mic.input_config: {e}"))?;
+        let (sample_rate, channels) = (supported.sample_rate(), supported.channels());
+        let samples = Arc::new(SharedPcm::new());
+        let format = supported.sample_format();
+        let stream = input_stream(&device, supported.into(), format, Arc::clone(&samples))?;
+        stream.play().map_err(|e| e.to_string())?;
+        Ok(Self {
+            stream,
+            samples,
+            sample_rate,
+            channels,
+        })
+    }
+
+    /// Reads the audio while the recording goes on.
+    pub fn reader(&self) -> MemoryReader {
+        MemoryReader {
+            samples: Arc::clone(&self.samples),
+            sample_rate: self.sample_rate,
+            channels: self.channels,
+        }
+    }
+
+    /// Stop and return the audio as mono at `rate`.
+    pub fn finish(self, rate: u32) -> Vec<f32> {
+        drop(self.stream); // Stop CoreAudio synchronously before draining.
+        let samples = self.samples.take_flush_chunk(0);
+        crate::system_audio::to_playback_mono(samples, self.channels, self.sample_rate, rate)
+    }
+}
+
+/// The audio of a [`MemoryRecording`] that still goes on.
+pub struct MemoryReader {
+    samples: Arc<SharedPcm>,
+    sample_rate: u32,
+    channels: u16,
+}
+
+impl MemoryReader {
+    /// The sound of the last moment as mono, and its sample rate.
+    pub fn latest(&self, time: std::time::Duration) -> (Vec<f32>, u32) {
+        let count = (time.as_secs_f64() * f64::from(self.sample_rate)) as u64;
+        let (end, _, _) = self.samples.snapshot_from(u64::MAX);
+        let start = end.saturating_sub(count * u64::from(self.channels));
+        let (_, samples, _) = self.samples.snapshot_from(start);
+        let (channels, rate) = (self.channels, self.sample_rate);
+        (
+            crate::system_audio::to_playback_mono(samples, channels, rate, rate),
+            rate,
+        )
+    }
+
+    /// What was recorded so far as mono at `rate`, without the first `heard` samples at that rate.
+    pub fn read_from(&self, heard: usize, rate: u32) -> Vec<f32> {
+        let frame = heard as u64 * u64::from(self.sample_rate) / u64::from(rate);
+        let (_, samples, _) = self.samples.snapshot_from(frame * u64::from(self.channels));
+        crate::system_audio::to_playback_mono(samples, self.channels, self.sample_rate, rate)
+    }
+}
+
+/// Start a stream on the default input device.
 pub fn start(state: &MicState, spool_path: PathBuf) -> Result<(), String> {
     let mut guard = state.0.lock().unwrap();
     if guard.is_some() {
@@ -100,44 +243,13 @@ pub fn start(state: &MicState, spool_path: PathBuf) -> Result<(), String> {
     let (result_tx, result_rx) = mpsc::channel::<Result<(PathBuf, u64), String>>();
     let keep_tail = KEEP_TAIL_SECS * sample_rate as usize * channels as usize;
 
-    // device/config/Stream は !Send を含むのでスレッドへ move して中で build する。
+    // Confine device, configuration and stream to the worker.
     let handle = std::thread::spawn(move || {
-        let stream = match sample_format {
-            SampleFormat::F32 => device.build_input_stream(
-                config,
-                move |data: &[f32], _: &_| samples_cb.push(data),
-                |err| eprintln!("cpal stream error: {err}"),
-                None,
-            ),
-            SampleFormat::I16 => device.build_input_stream(
-                config,
-                move |data: &[i16], _: &_| {
-                    let f: Vec<f32> = data.iter().map(|&s| normalize_i16(s)).collect();
-                    samples_cb.push(&f);
-                },
-                |err| eprintln!("cpal stream error: {err}"),
-                None,
-            ),
-            SampleFormat::U16 => device.build_input_stream(
-                config,
-                move |data: &[u16], _: &_| {
-                    let f: Vec<f32> = data.iter().map(|&s| normalize_u16(s)).collect();
-                    samples_cb.push(&f);
-                },
-                |err| eprintln!("cpal stream error: {err}"),
-                None,
-            ),
-            other => {
-                eprintln!("未対応のサンプル形式: {other:?}");
-                // 失敗しても空 spool を finalize して stop() に 0 サンプルを返す
-                //（従来の「空 PCM → error.recording.empty」挙動を保つ）。
-                let _ = result_tx.send(spool.finalize());
-                return;
-            }
-        };
-        let stream = match stream {
+        let stream = match input_stream(&device, config, sample_format, samples_cb) {
             Ok(s) => s,
             Err(e) => {
+                // Finalize even an empty spool on failure and return zero samples
+                // to preserve error.recording.empty behavior.
                 eprintln!("build_input_stream 失敗: {e}");
                 let _ = result_tx.send(spool.finalize());
                 return;
@@ -150,8 +262,7 @@ pub fn start(state: &MicState, spool_path: PathBuf) -> Result<(), String> {
             return;
         }
 
-        // flush ループ: FLUSH_INTERVAL ごとに末尾 KEEP_TAIL を残して spool へ追記。
-        // IO エラー時はチャンクを破棄して録音は継続する（部分保存 > 全損）。
+        // Flush at FLUSH_INTERVAL and retain the live tail.
         loop {
             match stop_rx.recv_timeout(FLUSH_INTERVAL) {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
@@ -165,9 +276,9 @@ pub fn start(state: &MicState, spool_path: PathBuf) -> Result<(), String> {
                 }
             }
         }
-        drop(stream); // CoreAudio capture を同期停止 → 以後 push は来ない
+        drop(stream); // Stop CoreAudio synchronously before draining.
 
-        // 最終 drain → finalize。
+        // Drain remaining samples and finalize.
         let rest = shared.take_flush_chunk(0);
         if !rest.is_empty() {
             if let Err(e) = spool.append(&rest) {
@@ -189,8 +300,7 @@ pub fn start(state: &MicState, spool_path: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-/// 録音停止。spool WAV を finalize し、パス・サンプル総数・native rate/channels を返す
-/// （rename・文字起こしは呼び出し側）。join 後に受けるのでコールバックとの競合なし。
+/// Finalize the temporary WAV and return recording metadata.
 pub fn stop(state: &MicState) -> Result<MicStopInfo, String> {
     let session = state.0.lock().unwrap().take().ok_or("録音していません")?;
     let RecordingSession {
@@ -218,9 +328,7 @@ pub fn stop(state: &MicState) -> Result<MicStopInfo, String> {
     })
 }
 
-/// ライブ文字起こし（増分C）用に、進行中録音の共有バッファ・native rate・channels を返す。
-/// 録音中でなければ None。バッファは spool flush で先頭が解放されるため、読者は
-/// `SharedPcm::snapshot_from` の絶対 index で追従する（`live_stt::take_new`）。
+/// Share the active capture buffer with live transcription.
 pub fn live_handle(state: &MicState) -> Option<(Arc<SharedPcm>, u32, u16)> {
     let guard = state.0.lock().unwrap();
     guard
@@ -228,7 +336,7 @@ pub fn live_handle(state: &MicState) -> Option<(Arc<SharedPcm>, u32, u16)> {
         .map(|s| (Arc::clone(&s.samples), s.sample_rate, s.channels))
 }
 
-/// インターリーブ済みサンプル数・チャンネル・レートから録音長(ms)。
+/// Compute duration from interleaved sample count, channels and rate.
 pub fn duration_ms(sample_count: usize, channels: u16, sample_rate: u32) -> u64 {
     if sample_rate == 0 || channels == 0 {
         return 0;

@@ -1,14 +1,10 @@
-//! Phase 7 会議モード スパイク — macOS のシステム音声を ScreenCaptureKit でキャプチャできるか、
-//! そして「未署名(ad-hoc) .app + TCC」で実機が成立するかを **計測** するための throwaway 実験。
+//! Phase 7 experiment measuring ScreenCaptureKit audio and TCC behavior in an ad hoc macOS app.
 //!
-//! 検証したいこと（ADR-0017 のための一次データ）:
-//!   1. `screencapturekit` (Rust binding v8) が macOS 26.5 でビルド・動作するか（音声経路の marshaling）
-//!   2. SCShareableContent::get() で TCC ダイアログが出るか／許可後にコールバックが発火するか
-//!   3. PCM が **非無音** で流れるか（RMS > 0）／実フォーマット（48k stereo か要望どおりか）
-//!   4. （.app バンドル化後）どの Privacy ペインに載るか・再ビルドで許可が失効/サイレント拒否するか
+//! For ADR-0017, test Rust binding v8 on macOS 26.5, permission prompts and callbacks, nonzero RMS,
+//! actual sample format and permission changes across rebuilds.
 //!
-//! 使い方: `meeting-audio-spike [秒数] [出力WAVパス]`（既定: 20秒 / ~/Desktop/mojiroku-spike-capture.wav）
-//! 期待動作: 何か音を鳴らしている状態（音楽/通話）で起動 → ログに非ゼロ RMS、WAV に相手音声が録れる。
+//! Run meeting-audio-spike [seconds] [output.wav] during playback. Defaults to 20 seconds and
+//! ~/Desktop/mojiroku-spike-capture.wav. Expect nonzero RMS and audible remote audio.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,11 +13,10 @@ use std::time::Instant;
 
 use screencapturekit::prelude::*;
 
-/// `package.sh` が毎回書き換えるビルドタグ。include_str! で cargo の rerun 依存になり、
-/// 値が変わると必ず再コンパイル → バイナリ(cdhash)が変わる。再ビルド→TCC失効サイクルの計測用。
+/// Build tag updated by package.sh.
 const BUILD_TAG: &str = include_str!("build_tag.txt");
 
-/// little-endian な生バイト列を f32 サンプル列へ再解釈（端数は捨てる）。
+/// Decode little-endian bytes as f32.
 fn bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
     bytes
         .chunks_exact(4)
@@ -29,8 +24,7 @@ fn bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-/// `open MojirokuSpike.app` で起動すると stdio が切り離されるため、計測ログは
-/// ファイルにも残す。stderr とログファイルの両方へ1行追記する。
+/// Log when launching through open MojirokuSpike.app.
 fn flog(path: &str, msg: &str) {
     eprintln!("{msg}");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -47,36 +41,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .cloned()
         .unwrap_or_else(|| format!("{home}/Desktop/mojiroku-spike-capture.wav"));
     let log_path = format!("{home}/Desktop/mojiroku-spike-log.txt");
-    // 毎回まっさらから（前回ログを残さない）。
+    // Start each run with a fresh log.
     let _ = std::fs::write(&log_path, "");
 
     flog(&log_path, "== mojiroku Phase 7 system-audio spike ==");
-    flog(&log_path, &format!("build_tag={} (cdhash 識別用)", BUILD_TAG.trim()));
+    flog(&log_path, &format!("build_tag={} (identifies cdhash)", BUILD_TAG.trim()));
     flog(&log_path, &format!("launched. capture={secs}s out={out_path}"));
-    flog(&log_path, "[1] SCShareableContent::get() を呼びます（ここで TCC『画面/システム音声』ダイアログが出るはず）...");
+    flog(&log_path, "[1] Calling SCShareableContent::get(). Expect a screen and system audio permission prompt.");
 
-    // ここが TCC のトリガ点。未署名/ad-hoc .app で許可ダイアログが出るか／許可が通るかを観察する。
+    // This request triggers TCC permission checks.
     let content = match SCShareableContent::get() {
         Ok(c) => c,
         Err(e) => {
-            flog(&log_path, &format!("[!] SCShareableContent::get() 失敗: {e:?}"));
-            flog(&log_path, "    → 権限未許可か未対応の可能性。System Settings > Privacy & Security >");
-            flog(&log_path, "      Screen & System Audio Recording を確認して再実行してください。");
+            flog(&log_path, &format!("[!] SCShareableContent::get() failed: {e:?}"));
+            flog(&log_path, "    Permission denied or capture unsupported. Check System Settings > Privacy & Security >");
+            flog(&log_path, "      Screen & System Audio Recording and try again.");
             return Err(Box::new(e));
         }
     };
     let displays = content.displays();
     let display = displays.first().ok_or("no display found")?;
-    flog(&log_path, &format!("[2] OK: displays={} 個。先頭ディスプレイのシステム音声をキャプチャします。", displays.len()));
+    flog(&log_path, &format!("[2] OK: displays={}. Capturing system audio from the first display.", displays.len()));
 
-    // 表示全体のシステム音声を取得するフィルタ（ウィンドウ除外なし）。
+    // Capture system audio for the whole display.
     let filter = SCContentFilter::create()
         .with_display(display)
         .with_excluding_windows(&[])
         .build();
 
-    // 音声専用のつもりだが SCK は映像を完全に切れない → 2x2 ダミー映像にして無視する。
-    // 16k/mono を要望しても native(48k/stereo f32) で来る可能性が高い（実測で確認する）。
+    // Minimize video overhead because SCK still requires video.
     let config = SCStreamConfiguration::new()
         .with_width(2)
         .with_height(2)
@@ -92,8 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut stream = SCStream::new(&filter, &config);
 
-    // 映像（Screen）は no-op だが、known-good パターンに合わせてハンドラを登録する
-    // （音声のみで start するとコールバックが来ない実装差異を避ける）。
+    // Register a no-op screen handler to avoid known warnings.
     {
         let video_cbs = Arc::clone(&video_cbs);
         stream.add_output_handler(
@@ -106,7 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    // 音声（Audio）: AudioBufferList を mono にダウンミックスして蓄積、RMS を計測。
+    // Read AudioBufferList in the audio callback.
     {
         let samples = Arc::clone(&samples);
         let audio_cbs = Arc::clone(&audio_cbs);
@@ -124,14 +116,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     return;
                 };
 
-                // 各 buffer を f32 化。planar(buffer=channel) と interleaved の両対応。
+                // Decode each buffer as f32 and distinguish planar from interleaved data.
                 let bufs: Vec<(u32, Vec<f32>)> = list
                     .iter()
                     .map(|b| (b.number_channels, bytes_to_f32(b.data())))
                     .collect();
 
                 let mono: Vec<f32> = if bufs.len() > 1 {
-                    // planar: 各 buffer が 1ch。フレーム長は最小に合わせて平均。
+                    // Average one channel per buffer for each frame.
                     let frames = bufs.iter().map(|(_, d)| d.len()).min().unwrap_or(0);
                     (0..frames)
                         .map(|i| {
@@ -144,7 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if ch <= 1 {
                         data.clone()
                     } else {
-                        // interleaved: ch 個ずつ平均
+                        // Average each interleaved channel group.
                         data.chunks_exact(ch)
                             .map(|fr| fr.iter().sum::<f32>() / ch as f32)
                             .collect()
@@ -153,7 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Vec::new()
                 };
 
-                // RMS（非無音判定）
+                // Check for nonzero RMS.
                 let rms = if mono.is_empty() {
                     0.0
                 } else {
@@ -183,7 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    flog(&log_path, &format!("[3] start_capture() — {secs} 秒キャプチャ。音楽/通話など音を鳴らしてください..."));
+    flog(&log_path, &format!("[3] start_capture() — {secs} seconds. Play music or join a call..."));
     let t0 = Instant::now();
     stream.start_capture()?;
     std::thread::sleep(std::time::Duration::from_secs(secs));
@@ -194,26 +186,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let audio_n = audio_cbs.load(Ordering::Relaxed);
     let video_n = video_cbs.load(Ordering::Relaxed);
     let pr = *peak_rms.lock().unwrap();
-    // WAV は「要求した 48000」で書く（実測レート推定で書くと latency/疎なコールバックで
-    // ピッチがずれ『壊れている』と誤読される）。実測比は診断としてのみログする。
+    // Write WAV at the requested 48 kHz.
     const REQUESTED_RATE: u32 = 48_000;
     let frames_per_sec = if elapsed > 0.0 { mono.len() as f64 / elapsed } else { 0.0 };
 
-    flog(&log_path, "\n== 計測結果 ==");
+    flog(&log_path, "\n== Results ==");
     flog(&log_path, &format!("audio callbacks : {audio_n}"));
     flog(&log_path, &format!("video callbacks : {video_n}"));
     flog(&log_path, &format!("mono frames     : {}", mono.len()));
     flog(&log_path, &format!("elapsed         : {elapsed:.2}s"));
-    flog(&log_path, &format!("requested rate  : {REQUESTED_RATE} Hz（WAV はこのレートで書く）"));
-    flog(&log_path, &format!("frames/elapsed  : {frames_per_sec:.0} /s（連続音なら ~48000 に近いはず。大きくズレるなら sound-gated か別レート）"));
-    flog(&log_path, &format!("peak RMS        : {pr:.5}  → {}", if pr > 1e-4 { "非無音 OK（音が録れている）" } else { "ほぼ無音 ⚠️（音を鳴らしていたか/権限を確認）" }));
+    flog(&log_path, &format!("requested rate  : {REQUESTED_RATE} Hz (WAV sample rate)"));
+    flog(&log_path, &format!("frames/elapsed  : {frames_per_sec:.0} /s (expect ~48000 for continuous audio. Large differences may indicate gating or a different rate)"));
+    flog(&log_path, &format!("peak RMS        : {pr:.5}  → {}", if pr > 1e-4 { "Audio detected" } else { "Near silence. Check playback and permissions." }));
 
     if mono.is_empty() {
-        flog(&log_path, "[!] サンプルが空。コールバック未発火＝TCC 拒否/未対応の可能性。WAV は書き出しません。");
+        flog(&log_path, "[!] No samples. TCC may have denied access or capture may be unsupported. Skipping WAV export.");
         return Ok(());
     }
 
-    // 要求レート(48000)で mono WAV を書き出し（耳で確認できる成果物）。
+    // Write mono WAV at 48 kHz.
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: REQUESTED_RATE,
@@ -226,7 +217,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         w.write_sample(v)?;
     }
     w.finalize()?;
-    flog(&log_path, &format!("[4] WAV 書き出し: {out_path}"));
-    flog(&log_path, &format!("    → afplay '{out_path}' で再生して、相手側の音が録れているか確認してください。"));
+    flog(&log_path, &format!("[4] Saved WAV: {out_path}"));
+    flog(&log_path, &format!("    Run afplay '{out_path}' to check the remote audio."));
     Ok(())
 }

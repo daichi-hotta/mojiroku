@@ -19,7 +19,7 @@ const en: Dict = {
       saving: "Saving…",
       stopAndSave: "Stop & save",
     },
-    // 会議開始の自動録音プロンプト（ADR-0026）。
+    // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "Meeting started",
       body: (title: string) => `Record “${title}”?`,
@@ -227,6 +227,10 @@ const en: Dict = {
       hideTranslation: "Hide translation",
       stopTranslation: "Stop translating",
       recordOnly: "Save audio only",
+      language: "Transcription language",
+      languageChanged: (language: "ja" | "en") =>
+        `The rest of the meeting is transcribed in ${language === "ja" ? "Japanese" : "English"}.`,
+      languageFailed: "Couldn't change the transcription language",
       discard: "Quit without saving",
     },
     discardConfirm: {
@@ -286,7 +290,7 @@ const en: Dict = {
 
   composite: {
     translated: "Translated",
-    /** 発言単位の話者訂正（Issue #19）。 */
+    /** Per-turn speaker corrections (#19). */
     speakerUnknown: "?",
     clickToFixSpeaker: "Click to fix the speaker",
     playFromHere: "Play from here",
@@ -307,9 +311,6 @@ const en: Dict = {
         body: "Summaries and minutes with who said what.",
       },
     },
-    previewTag: "Preview",
-    previewTagTitle:
-      "This screen is a design preview (mock data). The backend is not implemented yet.",
   },
 
   recording: {
@@ -341,6 +342,24 @@ const en: Dict = {
   detail: {
     loadFailed: "Couldn't load this recording",
     backToHistory: "Back to history",
+    // Translation of the saved transcript (ADR-0062).
+    transcriptTranslation: {
+      menu: "Translate",
+      intoJapanese: "Into Japanese",
+      intoEnglish: "Into English",
+      original: "Original only",
+      unavailable: "Translation needs a Mac with at least 16 GB of memory.",
+      modelMissing: (size: string) => `Translation needs a model download (${size}).`,
+      download: "Download",
+      downloading: "Downloading the translation model…",
+      waiting: "Waiting for other work to finish…",
+      running: (percent: number | null) => `Translating…${percent === null ? "" : ` ${percent}%`}`,
+      stop: "Stop",
+      incomplete: (missing: number) => `${missing} ${missing === 1 ? "line has" : "lines have"} no translation.`,
+      translateRest: "Translate the rest",
+      alreadyJapanese: "This transcript is already in Japanese.",
+      alreadyEnglish: "This transcript is already in English.",
+    },
     // The new detail layout (no right column, Minutes / Transcript tabs, player at the bottom).
     page: {
       tabs: { minutes: "Minutes", transcript: "Transcript", translations: "Translation" },
@@ -417,6 +436,21 @@ const en: Dict = {
       prev: "Previous match",
       next: "Next match",
     },
+    ask: {
+      open: "Ask",
+      title: "Ask about this recording",
+      note: "Answers are made on this Mac. Each question reads the whole transcript again.",
+      download: (size: string) =>
+        `A question first downloads the model (${size}). The download goes on even if you stop the question.`,
+      placeholder: "Ask about this recording",
+      send: "Send",
+      stop: "Stop",
+      suggestions: ["What was decided?", "What has a deadline?", "Where did opinions differ?"],
+      working: "Working on the answer",
+      sources: "Lines behind this answer",
+      noSource: "No line could be shown for this answer. Check it in the transcript.",
+      omitted: (start: string, end: string) => `This recording is long, so ${start}-${end} was not read.`,
+    },
     audio: {
       play: "Play",
       pause: "Pause",
@@ -464,15 +498,18 @@ const en: Dict = {
       aiOpened: "Prompt copied — opening in your browser",
       aiOpenFailed: (e: string) => `Couldn't open: ${e}`,
       secExport: "Export to a file",
+      secDocument: "Document",
       fmtMarkdown: "Markdown",
       fmtText: "Text",
       fmtSrt: "Subtitles",
       fmtPdf: "PDF (print)",
       pdfHint: "Choose \"Save as PDF\" in the print dialog",
-      audioRecording: "Audio",
-      audioMixed: "Audio (both mixed)",
-      audioMic: "Audio (my mic)",
-      audioSystem: "Audio (other side)",
+      secAudio: "Audio",
+      secExportAudio: "Export the audio",
+      audioFile: "Audio file",
+      audioMixed: "Everyone",
+      audioMic: "Only my voice",
+      audioSystem: "Only the other side",
       audioMissing: "This recording's audio file was not kept",
       audioNotWav: "This recording's audio is not a WAV file, so it can't be exported here",
       audioLoading: "Checking…",
@@ -569,7 +606,13 @@ const en: Dict = {
       standardDesc: "Finishes quickly. ",
       accurate: "High accuracy",
       accurateDesc: "Slower, and may hear speech better. ",
+      cohere: "Cohere (trial)",
+      cohereDesc: "A new model that mishears less. Terms and live transcription do not use it. ",
       liveMissing: "The model for live transcription in meetings is missing.",
+      speakersGroup: "Speaker separation",
+      speakersStandardDesc: "Fast. Separates up to 8 people. ",
+      speakersMany: "More than 8 people",
+      speakersManyDesc: "No limit on the number of people, but slower.",
       minutesGroup: "Minutes",
       translationGroup: "Translation",
       translation: "Live translation in meetings",
@@ -592,7 +635,9 @@ const en: Dict = {
         labels: {
           transcriptionStandard: "Transcription (standard)",
           transcriptionAccurate: "Transcription (high accuracy)",
+          transcriptionCohere: "Transcription (Cohere)",
           diarization: "Speaker separation",
+          diarizationNemotron: "Speaker separation (standard)",
           summary: "Minutes",
           summaryLight: "Minutes (light model)",
           summaryPrevious: "Minutes (previous model)",
@@ -662,12 +707,45 @@ const en: Dict = {
         desc: "Needs calendar integration.",
       },
     },
+    dictation: {
+      group: "Dictation",
+      title: "Type into other apps by voice",
+      desc: "Hold the keys while you speak. When you let go, the text appears at the cursor of the app you are using. The audio and the text are not saved.",
+      shortcut: "Keys to hold",
+      rightCommand: "Right ⌘",
+      rightOption: "Right ⌥",
+      otherKeys: "Other keys…",
+      sounds: "Play a sound at the start and the end",
+      fnHint: "In System Settings, under Keyboard, set the fn (🌐) key to Do Nothing. Otherwise it also changes the input source or opens the emoji.",
+      pressKeys: "Press the keys you want: a combination with ⌃ or ⌥, such as ⌃⌥ K, or a key such as F1.",
+      keysRefused: "Dictation is not working, because these keys could not be used. Choose others.",
+      needsAccess: "Typing into other apps needs the Accessibility permission.",
+      addByHand:
+        "Typing into other apps needs your permission in macOS. Add mojiroku with + in the list that opens and click Override System Protections. Choose Apps is not enough.",
+      allow: "Allow",
+      needsMicrophone: "mojiroku may not use the microphone. Allow it in System Settings, under Privacy & Security > Microphone.",
+      needsSpeechModel: "The transcription model is missing. Get it under AI models.",
+    },
     language: {
       uiLabel: "App language",
       transcribeLabel: "Transcription language",
       transcribeDesc: "Speech-recognition language. Speech in the other language may come out garbled. Match it to the meeting (live translation translates from this language)",
       names: { ja: "日本語", en: "English" },
     },
+  },
+
+  // The digest of a recurring meeting (Issue #421, part of #38).
+  digest: {
+    open: "Digest of this series",
+    back: "Back to the recording",
+    note: (n: number) => `Collected from ${n} recordings with the same name, on this Mac only.`,
+    newest: (n: number) => `Shows the newest ${n}.`,
+    sessions: "Meetings",
+    decisions: "Decisions",
+    noDecisions: "The minutes have no decisions.",
+    todos: "Open to-dos",
+    noTodos: "There are no open to-dos.",
+    none: "There is no other recording with this name yet.",
   },
 
   // Shared formatting strings referenced by pure functions in lib/ via dicts[lang].
@@ -706,6 +784,10 @@ const en: Dict = {
   // ja/en key parity is verified by translateError.test.ts (tsc can't check inside Record).
   errors: {
     "error.mic.busy": "Already recording",
+    "error.meeting.not_running": "No meeting is being recorded",
+    "error.translation.failed": "The translation failed. Please try again",
+    "error.translation.memory": "Translation needs at least 16 GB of memory",
+    "error.translation.model_missing": "The translation model is missing. Download it and try again",
     "error.mic.no_input_device": "No microphone (input device) found",
     "error.mic.input_config": "Couldn't read the microphone input configuration",
     "error.recording.empty": "The recording is empty",
@@ -723,10 +805,19 @@ const en: Dict = {
     "error.system_audio.permission":
       "Couldn't get system-audio permission (allow mojiroku in System Settings > Privacy & Security > Screen & System Audio Recording)",
     "error.system_audio.no_display": "No display found",
+    "error.diarize.helper_failed":
+      "Speaker separation failed. Try again, or choose More than 8 people in Settings › AI models",
+    "error.transcribe.helper_failed":
+      "Transcription with Cohere failed. Try again, or choose Standard in Settings › AI models",
     "error.summarize.api_key_missing": "Cloud summarization requires an API key (Settings › AI models)",
     "error.summarize.sidecar_failed": "Local summarization failed",
     "error.summarize.timeout": "stopped because it took too long",
     "error.title.sidecar_failed": "Local title generation failed",
+    "error.ask.empty": "Enter a question",
+    "error.ask.too_long": "A question can be up to 500 characters",
+    "error.ask.no_transcript": "Transcribe this recording first. Questions are answered from the transcript",
+    "error.ask.no_answer": "Couldn't create an answer. Rephrase the question and try again",
+    "error.ask.sidecar_failed": "Answering the question locally failed",
     "error.title.changed": "The title was changed while generating, so the generated one was not used",
     "error.title.not_generated": "Couldn't create a title. Try again or type one yourself",
     "error.title.model_missing":
@@ -775,6 +866,8 @@ const en: Dict = {
     "error.segment.empty_text": "The line is empty",
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
+    "error.dictation.shortcut": "These keys could not be used. Choose others",
+    "error.dictation.keys": "Choose a combination with ⌃, ⌥ or ⇧⌘, or a key such as F1",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",

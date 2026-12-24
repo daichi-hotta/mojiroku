@@ -6,30 +6,26 @@ license.workspace = true
 description = "mojiroku ML core: STT / diarization / summarization pipeline"
 
 [build-dependencies]
-# FFI 例外シールド（src/ffi_guard.cc）のコンパイル。build.rs 参照。
+# Compile the C++ exception guard in src/ffi_guard.cc.
 cc = "1"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 
-# STT: whisper.cpp（Core ML/Metal）。ADR-0005。
+# Speech recognition with whisper.cpp (Core ML/Metal, ADR-0005).
 whisper-rs = { version = "0.16", default-features = false }
-# 注: llama-cpp-2 はここに置けない。whisper.cpp と llama.cpp は ggml シンボルが衝突し、
-# 同一バイナリだと実行時に whisper が壊れる（既知問題）。ローカル要約は別バイナリ/別手段で行う。
+# Keep llama-cpp-2 in a separate binary. Its ggml symbols collide with Whisper at runtime.
 
-# 話者分離: sherpa-onnx（onnxruntime, ggml 非依存）。ADR-0004 / ADR-0009。
-# whisper(ggml) と同居安全（強シンボル衝突 0 を nm で実証済み）。static は build.rs が
-# prebuilt 静的ライブラリ（osx-arm64）を DL してリンク（ソースビルド不要）→ 初回ビルドは要ネット。
+# Sherpa uses ONNX Runtime without ggml. nm confirmed no strong symbol conflicts (ADR-0004/0009).
+# The first build needs network access for prebuilt static macOS arm64 libraries.
 # The link mode is chosen per target below.
 sherpa-onnx = { version = "1.13.3", default-features = false }
-# diarization segmentation モデル（pyannote seg-3.0）は k2-fsa の tar.bz2 配布のため展開に使う。
+# Extract the pyannote segmentation archive.
 tar = "0.4"
 bzip2 = "0.4"
 
-# 音声デコード（mp3/aac/alac/mp4/wav/aiff/flac/ogg vorbis/pcm）+ リサンプル。
-# 取り込みの拡張子（HomeView.tsx の AUDIO_EXT・commands/mod.rs の IMPORT_EXTENSIONS）は
-# ここで読める形式だけにする。ogg は Vorbis だけを読み、Opus は読まない。
+# Decode supported audio formats.
 symphonia = { version = "0.5", default-features = false, features = [
     "mp3",
     "aac",
@@ -44,25 +40,18 @@ symphonia = { version = "0.5", default-features = false, features = [
 ] }
 rubato = "0.16"
 
-# モデルDL + BYOK API + カレンダー iCal フィード取得（blocking + rustls、core は非 async）。
-# native-certs: **OS（macOS キーチェーン）のルート証明書を使う。**
-# 既定の `tls` feature は webpki-roots（Mozilla のルートをバイナリに焼き込んだもの）だけを
-# 見るため、TLS を検査する中間装置（社内・学内プロキシ / 一部の VPN / セキュリティソフト）が
-# ある環境では、その証明書が macOS に入っていても `UnknownIssuer` で全通信が落ちる（Issue #31）。
-# ureq を使う全経路（モデル DL / BYOK / カレンダー / Slack / Notion / OAuth）が同じ影響を受ける。
+# Download models, call cloud providers and fetch iCalendar feeds.
 ureq = { version = "2", features = ["json", "native-certs"] }
-# モデルDLの完全性検証（截断・改竄の検出。models/mod.rs の期待ハッシュと突き合わせ）。
+# Verify downloads against truncation and tampering.
 sha2 = "0.10"
 serde_json = "1"
 # Ids of custom summary templates (`custom:<uuid>`). Same version as src-tauri.
 uuid = { version = "1.23.3", features = ["v4"] }
 rusqlite = { version = "0.40.1", features = ["bundled"] }
-# カレンダー: iCal の日時パース / RRULE 展開（Naive 中心、now は呼び出し側が注入するので
-# clock は不要 = テスト決定的）。"std" で alloc(parse/format) を有効化。
+# Parse calendar times and expand recurrence rules.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 
-# 搭載メモリの取得（sysctl hw.memsize）。Issue #30 の段の判定に使う。
-# 必要なのはこの 1 つの数値だけなので sysinfo は足さない（libc は既に依存グラフに居る）。
+# Read installed RAM through sysctl hw.memsize (Issue #30).
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 # Metal only on macOS, so the crate also builds and tests on Linux CI (Issue #169).

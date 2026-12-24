@@ -601,7 +601,7 @@ mod tests {
 
     #[test]
     fn names_come_before_lines_and_another_name_is_never_taken() {
-        // By name: 田中 is S1 now, although the old line of 田中 went to S2.
+        // By name, Tanaka is now S1 although Tanaka's old line went to S2.
         let s = lines_with(&["S1", "S2"], &[speaker("S1"), named("S2", "田中")]);
         s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
         rerun(
@@ -611,7 +611,7 @@ mod tests {
             &[],
         );
         assert_eq!(lines(&s), ["S1", "S2"]);
-        // The lines of S2 went to a speaker who is now called 鈴木.
+        // The former S2 lines went to a speaker now called Suzuki.
         let s = lines_with(&["S1", "S2"], &[speaker("S1"), speaker("S2")]);
         s.set_segment_speaker("r1", 0, Some("S2")).unwrap();
         rerun(&s, &["S1", "S1"], &[named("S1", "鈴木")], &[]);
@@ -705,6 +705,7 @@ mod tests {
             diarize: true,
             stt_lang: None,
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
             lang: "ja".into(),

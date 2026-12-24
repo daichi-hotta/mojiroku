@@ -1,8 +1,7 @@
-//! 外部サービスへの書き出し（連携）。送信はユーザー操作起点のみ。
+//! Export to external services only at the user's request.
 //!
-//! 現状: Notion（内部インテグレーション トークン = BYOK, 要約+文字起こし）/
-//! Slack（Incoming Webhook = BYOK, 要約のみ）。将来: PDF 等。
-//! トークン/webhook URL 等のシークレットは平文に置かずキーチェーン管轄（src-tauri の `secrets`）。
+//! Send summaries and transcripts to Notion, or summaries only to Slack. Keep integration tokens
+//! and webhook URLs in Keychain through src-tauri's secrets module.
 
 mod common;
 pub mod notion;

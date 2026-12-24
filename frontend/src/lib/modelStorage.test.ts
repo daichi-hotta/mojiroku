@@ -23,6 +23,27 @@ describe("groupModelRows", () => {
     ]);
   });
 
+  it("names each transcription model", () => {
+    const rows = groupModelRows([
+      m("ggml-large-v3-turbo-q5_0.bin", "transcription", 1, true),
+      m("ggml-large-v3-q5_0.bin", "transcription", 1),
+      m("cohere-transcribe-2.0-Q4_K_M.gguf", "transcription", 1),
+    ]);
+    expect(rows.map((r) => r.label)).toEqual(["transcriptionStandard", "transcriptionAccurate", "transcriptionCohere"]);
+  });
+
+  it("lets Nemotron be deleted when only the way for more than eight speakers is chosen", () => {
+    const rows = groupModelRows([
+      m("sherpa-pyannote-segmentation-3-0.onnx", "diarization", 6_000_000, true),
+      m("nemo_titanet_large.onnx", "diarization", 101_000_000, true),
+      m("Nemotron-3-Diarization-Q8_0.gguf", "diarization", 109_000_000),
+    ]);
+    expect(rows.map((r) => [r.label, r.file])).toEqual([
+      ["diarization", null],
+      ["diarizationNemotron", "Nemotron-3-Diarization-Q8_0.gguf"],
+    ]);
+  });
+
   it("offers deletion only for an unused single file", () => {
     const rows = groupModelRows([
       m("Qwen3.5-9B-Q4_K_M.gguf", "summary", 5_680_000_000, true),

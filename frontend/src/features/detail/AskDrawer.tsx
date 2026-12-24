@@ -1,170 +1,115 @@
-// ミーティングに質問（Studio 11・モック / ローカル RAG の先取り）。
-// 実際の RAG はまだ無い。回答はキーワードベースの固定モック。PreviewTag で明示。
+// Ask about this recording using the local model (#37).
 import { useEffect, useRef, useState } from "react";
 import { Drawer } from "@/components/ui";
-import { PreviewTag } from "@/components/composite";
-import { SendIcon, SparklesIcon, XIcon } from "@/components/icons";
-
-interface Msg {
-  id: number;
-  role: "user" | "ai";
-  text: string;
-  cites?: string[];
-}
-
-const SUGGESTIONS = ["3行でまとめて", "決定事項は？", "アクションは？"];
-
-function mockAnswer(q: string): { text: string; cites: string[] } {
-  if (/決定|決まっ/.test(q)) {
-    return {
-      text: "決定事項は2点です。配布フローの確定と、オンボーディングの刷新方針。初回画面で「ローカル完結・基本無料」を主役に据えます。",
-      cites: ["01:02"],
-    };
-  }
-  if (/アクション|宿題|ネクスト|やること|todo/i.test(q)) {
-    return {
-      text: "ネクストアクション:\n・初回画面のデザイン案を作成 — 佐藤\n・モデルDL進捗UIを実装 — 鈴木\n次回までに共有します。",
-      cites: ["00:39", "01:20"],
-    };
-  }
-  if (/3行|まとめ|要約/.test(q)) {
-    return {
-      text: "・未署名ビルドの初回起動手順に画像を追加\n・オンボーディングを「ローカル完結・基本無料」中心に刷新\n・モデルDLを初回フローへ統合する方針で合意",
-      cites: ["00:14"],
-    };
-  }
-  return {
-    text: "この録音の文字起こしから、ご質問に近い箇所を引用してお答えします。「決定事項は？」「アクションは？」のように聞いてみてください。",
-    cites: ["00:00"],
-  };
-}
+import { editorKey } from "@/components/composite";
+import { SendIcon, SparklesIcon, StopIcon, XIcon } from "@/components/icons";
+import { useI18n } from "@/i18n";
+import { ask, clampQuestion, clearStoppedAsk, useAskProgress, useAsks, useStoppedAsk } from "@/lib/asks";
+import { shownSummaryModel } from "@/lib/summaryModel";
+import { cancelAsk, getSettings, summaryModelInfo } from "@/lib/tauri";
+import { AskThread } from "./AskThread";
 
 export function AskDrawer({
   open,
   onClose,
   title,
+  recordingId,
+  onSeek,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  recordingId: string;
+  /** Optional timestamp seek callback. */
+  onSeek: (ms: number) => (() => void) | undefined;
 }) {
-  const [messages, setMessages] = useState<Msg[]>([]);
+  const { t } = useI18n();
+  const a = t.detail.ask;
+  const entries = useAsks(recordingId);
   const [input, setInput] = useState("");
-  const seq = useRef(0);
+  const progress = useAskProgress(recordingId);
+  const stopped = useStoppedAsk(recordingId);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // 新着メッセージで最下部へスクロール。
+  const busy = entries.some((e) => e.state === "running");
+
+  // Download size if the configured model is missing.
+  const [downloadSize, setDownloadSize] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || busy) return;
+    let live = true;
+    Promise.all([summaryModelInfo(), getSettings()])
+      .then(([info, cfg]) => {
+        const model = shownSummaryModel(info, cfg.local_summary_model);
+        if (live) setDownloadSize(model && !model.downloaded ? model.size : null);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open, busy]);
+
+  // Restore canceled input unless the user has typed something else.
+  useEffect(() => {
+    if (stopped === null) return;
+    setInput((cur) => (cur.trim() ? cur : stopped));
+    clearStoppedAsk(recordingId);
+  }, [stopped, recordingId]);
+
+  // Scroll to new questions and answers.
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight });
-  }, [messages]);
+  }, [entries, open]);
 
   const send = (raw: string) => {
-    const text = raw.trim();
-    if (!text) return;
-    const a = mockAnswer(text);
-    setMessages((m) => [
-      ...m,
-      { id: ++seq.current, role: "user", text },
-      { id: ++seq.current, role: "ai", text: a.text, cites: a.cites },
-    ]);
+    if (busy || !raw.trim()) return;
+    void ask(recordingId, raw);
     setInput("");
   };
 
   return (
     <Drawer open={open} onClose={onClose} width={468}>
-      {/* ヘッダ */}
+      {/* Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand">
             <SparklesIcon size={15} />
           </span>
           <div className="min-w-0">
-            <div className="text-[14px] font-bold text-ink">ミーティングに質問</div>
+            <div className="text-[14px] font-bold text-ink">{a.title}</div>
             <div className="truncate text-[11px] text-faint">{title}</div>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {/* ローカル / BYOK は表示のみ */}
-          <div className="flex items-center gap-1 rounded-ctl border border-border-2 bg-surface-2 p-1">
-            <span className="rounded-md bg-brand px-2.5 py-1 text-[11px] font-semibold text-on-brand">
-              ローカル
-            </span>
-            <span className="px-2.5 py-1 text-[11px] text-muted">BYOK</span>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="閉じる"
-            className="flex h-7 w-7 items-center justify-center rounded-btn text-sub transition-colors hover:bg-hover hover:text-ink"
-          >
-            <XIcon size={16} />
-          </button>
-        </div>
+        <button
+          onClick={onClose}
+          aria-label={t.common.close}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-btn text-sub transition-colors hover:bg-hover hover:text-ink"
+        >
+          <XIcon size={16} />
+        </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-2">
-        <PreviewTag />
-        <span className="text-[11px] text-muted">
-          ローカル RAG は近日。回答はプレビュー（モック）です。
-        </span>
+      <div className="shrink-0 border-b border-line px-5 py-2 text-[11px] text-muted">
+        {a.note}
+        {downloadSize && <div className="mt-1">{a.download(downloadSize)}</div>}
       </div>
 
-      {/* チャット */}
-      <div
-        ref={scrollRef}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4"
-      >
-        {messages.length === 0 && (
-          <div className="mt-6 text-center text-[13px] leading-relaxed text-muted">
-            この録音について質問できます。
-            <br />
-            下のサジェストから試してみてください。
-          </div>
-        )}
-        {messages.map((m) =>
-          m.role === "user" ? (
-            <div
-              key={m.id}
-              className="max-w-[78%] self-end rounded-[14px_14px_4px_14px] bg-brand px-3.5 py-2.5 text-[14px] leading-relaxed text-on-brand"
-            >
-              {m.text}
-            </div>
-          ) : (
-            <div key={m.id} className="max-w-[86%] self-start">
-              <div className="mb-1.5 flex items-center gap-1.5">
-                <span className="flex h-5 w-5 items-center justify-center rounded-tag bg-brand/16 text-brand-lighter">
-                  <SparklesIcon size={11} />
-                </span>
-                <span className="text-[11px] text-faint">mojiroku · ローカル生成</span>
-              </div>
-              <div className="rounded-[4px_14px_14px_14px] border border-border-2 bg-surface-2 px-4 py-3 text-[14px] leading-relaxed text-speech">
-                <p className="whitespace-pre-wrap">{m.text}</p>
-                {m.cites && m.cites.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {m.cites.map((c) => (
-                      <span
-                        key={c}
-                        className="rounded-md bg-cyan/12 px-1.5 py-0.5 font-mono text-[11px] text-teal"
-                      >
-                        {c}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          ),
-        )}
+      {/* Questions and answers */}
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <AskThread entries={entries} progress={progress} onSeek={onSeek} />
       </div>
 
-      {/* 入力 */}
+      {/* Input */}
       <div className="shrink-0 border-t border-line px-5 pb-4 pt-3">
         <div className="mb-2.5 flex flex-wrap gap-1.5">
-          {SUGGESTIONS.map((s) => (
+          {a.suggestions.map((s) => (
             <button
               key={s}
+              type="button"
+              disabled={busy}
               onClick={() => send(s)}
-              className="rounded-full border border-border-2 bg-surface-2 px-3 py-1.5 text-[12px] text-body transition-colors hover:bg-hover"
+              className="rounded-full border border-border-2 bg-surface-2 px-3 py-1.5 text-[12px] text-body transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-surface-2"
             >
               {s}
             </button>
@@ -175,22 +120,56 @@ export function AskDrawer({
             e.preventDefault();
             send(input);
           }}
-          className="flex items-center gap-2.5 rounded-card border border-border-3 bg-surface-2 px-3 py-2"
+          // Put the focus ring on the rounded wrapper.
+          className="flex items-center gap-2.5 rounded-card border border-border-3 bg-surface-2 px-3 py-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-brand-light"
         >
           <input
+            autoFocus
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="この録音について質問する…"
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-dim"
+            onChange={(e) => setInput(clampQuestion(e.target.value))}
+            onKeyDown={(e) => {
+              const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+              // Ignore Enter during IME composition.
+              if (e.key === "Enter" && key !== "save") e.preventDefault();
+              // Keep IME Escape away from the drawer's window handler.
+              if (e.key === "Escape" && key !== "cancel") e.stopPropagation();
+            }}
+            placeholder={a.placeholder}
+            aria-label={a.placeholder}
+            style={{ outline: "none" }}
+            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink placeholder:text-dim"
           />
-          <span className="shrink-0 text-[11px] text-dim">引用つき</span>
-          <button
-            type="submit"
-            aria-label="送信"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand transition-[filter] hover:brightness-110"
-          >
-            <SendIcon size={14} />
-          </button>
+          {/* Key Send and Stop separately to avoid changing actions mid-click.
+              A second click may reach the replacement button.
+              Ignore clicks with detail >= 2 for both actions.
+              Enter still works because its detail is zero. */}
+          {busy ? (
+            <button
+              key="stop"
+              type="button"
+              onClick={(e) => {
+                if (e.detail > 1) return;
+                void cancelAsk(recordingId);
+              }}
+              aria-label={a.stop}
+              title={a.stop}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl border border-border-2 bg-surface text-sub transition-colors hover:bg-hover hover:text-ink"
+            >
+              <StopIcon size={14} />
+            </button>
+          ) : (
+            <button
+              key="send"
+              type="submit"
+              onClick={(e) => {
+                if (e.detail > 1) e.preventDefault();
+              }}
+              aria-label={a.send}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand text-on-brand transition-[filter] hover:brightness-110"
+            >
+              <SendIcon size={14} />
+            </button>
+          )}
         </form>
       </div>
     </Drawer>

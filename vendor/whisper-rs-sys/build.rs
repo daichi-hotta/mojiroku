@@ -187,11 +187,11 @@ fn main() {
 
     config
         .profile("Release")
-        // mojiroku patch: whisper.cpp(ggml) の std::filesystem は macOS 10.15+ 専用。
-        // Apple Silicon/Metal 前提なので deployment target を 11.0 に固定する。
-        // cmake デフォルトの 10.13 だと release ビルドで "introduced in macOS 10.15"
-        // 不可用エラーになる（ggml-backend-reg.cpp）。CXXFLAGS では cmake が後付けする
-        // 10.13 に負けるため、ここで -D で確実に上書きする。
+        // mojiroku patch: whisper.cpp (ggml) needs std::filesystem from macOS 10.15+.
+        // Target macOS 11 for Apple Silicon and Metal.
+        // CMake defaults to 10.13, so release builds fail in ggml-backend-reg.cpp
+        // with "introduced in macOS 10.15". CMake appends 10.13 after CXXFLAGS,
+        // so set the target directly with -D.
         .define("CMAKE_OSX_DEPLOYMENT_TARGET", "11.0")
         .define("BUILD_SHARED_LIBS", "OFF")
         .define("WHISPER_ALL_WARNINGS", "OFF")

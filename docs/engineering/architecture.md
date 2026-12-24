@@ -1,65 +1,49 @@
-# mojiroku アーキテクチャ
+# mojiroku architecture
 
-> 関連: [要件定義書](../product/requirements.md) ・ [仕様書](./spec.md) ・ [ADR](../decisions/)
+[Requirements](../product/requirements.md) · [Technical specification](./spec.md) · [Decisions](../decisions/)
 
-案B（Rust 単一ランタイム）。ML をすべて Rust から in-process で駆動し、Python・サイドカー・
-localhost HTTP を持たない。最大リスクだった「PyInstaller で torch を凍結する」配布が消える。
+The initial design ran all ML inference inside a single Rust process to avoid packaging Python and PyTorch with PyInstaller ([ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md)). Local summaries were later moved into a separate sidecar binary because llama.cpp and whisper.cpp export conflicting ggml symbols ([ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)).
 
-## 全体図
+## Components
 
-```
-┌──────────────────────────────────────────────────────────┐
-│  Tauri v2 デスクトップアプリ (mojiroku)                     │
-│  ┌───────────────┐   invoke / event   ┌─────────────────┐ │
-│  │ Vite + React  │◄──────────────────►│ Rust コア        │ │
-│  │ UI (静的出力)  │  (IPC, HTTP なし)   │ ・Tauri commands │ │
-│  └───────────────┘                    │ ・音声取り込み    │ │
-│                                       │ ・ML パイプライン │ │
-│   全 ML を in-process / Rust で実行 ──►│  whisper-rs      │ │
-│   (サイドカーなし・localhost なし)      │  sherpa-onnx-rs  │ │
-│                                       │  llama-cpp-2     │ │
-│                                       └────────┬─────────┘ │
-└────────────────────────────────────────────────┼──────────┘
-                                                 ▼ (BYOK 選択時のみ)
-                              OpenAI・Anthropic API (任意, reqwest)
+```text
+React UI  ← Tauri commands and events →  Rust desktop shell
+                                            │
+                                         Rust core ── SQLite
+                                            ├── whisper.cpp and sherpa-onnx
+                                            ├── local summary sidecar (llama.cpp)
+                                            └── optional OpenAI or Anthropic API
 ```
 
-## データフロー（処理パイプライン）
+| Component | Responsibility |
+|---|---|
+| `frontend` | Render views, manage UI state, and invoke core commands through Tauri. |
+| `src-tauri` | Manage windows, OS permissions, audio capture, packaging, and sidecar lifecycle. |
+| `crates/mojiroku-core` | Manage models, run the transcription and diarization pipeline, and persist recordings in SQLite. Independent of Tauri and UI code so CLI tools and tests can reuse it directly. |
+| `crates/mojiroku-llm` | Run local `llama.cpp` summaries and translations in a separate process. |
+| `crates/mojiroku-stt` | Run optional Cohere Transcribe via `transcribe.cpp` in a separate process ([ADR-0066](../decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)). |
+| `crates/mojiroku-mcp` | Expose read-only meeting history to MCP clients over stdio (or relay). |
 
-```
-音声取り込み(file/mic/live)
-   → VAD (Silero/ONNX, 無音除去)
-   → STT (whisper-rs, ggml/Metal)              … Segment[]{start,end,text}
-   → [Phase 2] 話者分離 (sherpa-onnx, ONNX)      … Speaker turns
-   → 話者マージ (Segment ↔ Speaker turn 整合)     … Segment{..,speaker_id}
-   → 要約/議事録 (llama-cpp-2 既定 / BYOK)        … Summary + ActionItem[]
-   → 永続化 (SQLite) + UI へ event で進捗/結果
-```
+## From audio to minutes
 
-- モデルは **load/unload** で切り替え、8GB Mac でも同時常駐を避ける。
-- 進捗は Tauri `event`（`job://progress`）で UI にストリーム。
+1. Capture audio from a file, microphone, or live meeting (system audio plus optional mic).
+2. Run Silero voice activity detection (VAD) to keep speech spans and drop silence.
+3. Transcribe speech with `whisper-rs` (ggml/Metal), producing timestamped segments.
+4. Detect speaker turns with `sherpa-onnx` and match them to transcript segments.
+5. Generate minutes, summaries, or action items with `mojiroku-llm` (llama.cpp) or an optional cloud provider using the user's API key.
+6. Save results in SQLite and emit progress updates to the UI through Tauri events.
 
-## コンポーネント責務
+Models are loaded and unloaded between stages to limit memory use on Macs with 8 GB of RAM.
 
-| コンポーネント | 責務 | 非責務 |
-|---|---|---|
-| `frontend` | 画面・状態・ユーザー操作 | ML・ファイル I/O（コア経由） |
-| `src-tauri` | ウィンドウ/権限/音声取り込み/UI↔コア橋渡し/配布 | ML ロジック本体（コアに委譲） |
-| `crates/mojiroku-core` | STT/話者分離/要約/パイプライン/永続化/モデル管理 | UI / Tauri 依存 |
+## Key design decisions
 
-`mojiroku-core` を UI 非依存に保つことで、単体テスト可能・将来 CLI 等へ再利用可能にする。
+| ADR | Topic |
+|---|---|
+| [ADR-0002](../decisions/ADR-0002_デスクトップ基盤にTauri-v2を採用.md) | Tauri v2 desktop shell |
+| [ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md) | Rust native ML runtime and Python fallback boundary |
+| [ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md) | Speaker diarization with sherpa-onnx and pyannote segmentation 3.0 ONNX weights |
+| [ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md) | whisper.cpp with Metal acceleration |
+| [ADR-0006](../decisions/ADR-0006_フロントはViteでNextは不採用.md) | Vite and React instead of Next.js |
+| [ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md) | Separate llama.cpp sidecar to avoid ggml symbol collisions |
 
-## 主要な決定（ADR へのリンク）
-
-- [0002 Tauri v2](../decisions/ADR-0002_デスクトップ基盤にTauri-v2を採用.md) — デスクトップ基盤
-- [0003 Rust 単一ランタイム](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md) — Python/サイドカー全廃・案C 梯子
-- [0004 sherpa-onnx 話者分離](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md) — pyannote seg-3.0 の ONNX 重みのみ
-- [0005 whisper.cpp](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md) — Metal 前提の修正・受容トレードオフ
-- [0006 Vite フロント](../decisions/ADR-0006_フロントはViteでNextは不採用.md) — Next.js 不採用
-
-## 未確定（次フェーズの宿題）
-
-1. **既定 GGUF モデルの選定** — 日本語議事録品質の実機検証（spec §8）。
-2. **話者分離のクラスタリングしきい値** — 話者数未知の会議での実用可否を決める（spec §9）。
-3. **モデルの同梱 vs 初回 DL** — 総フットプリントと初回体験のバランス（spec §10/§14）。
-4. **案B/案C の最終確定** — 日本語 DER スパイクの結果次第（[ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)）。
+See [docs/decisions/README.md](../decisions/README.md) for the full list of decisions.

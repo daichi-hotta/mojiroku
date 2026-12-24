@@ -1,14 +1,12 @@
-"""未割当（GT では発話、VAD でも発話、なのに話者が付かない）フレームの原因を分類する。
+"""Classify frames where GT and VAD indicate speech but no speaker was assigned.
 
-ADR-0028 の purity A/B で pyannote に「未割当 30.2s（8.0%）」が残った。Issue #5 は
-「しきい値ではなく、**未割当セグメントの原因を分類してから**手を打つ」としている。
-本スクリプトはその分類だけを行う（改善案は出さない）。
+The pyannote comparison in ADR-0028 left 30.2 seconds (8.0%) unassigned.
+Issue #5 calls for classifying these gaps before tuning thresholds.
 
-母数は **GT ∩ VAD**（`vad_analysis.py` の表②と同じ）。VAD が沈黙と言う区間は最初から
-除くので、「GT が大雑把に沈黙を含んでいた」ぶんは未割当に数えない。
+Use GT ∩ VAD as in table 2 of vad_analysis.py to exclude silence in coarse GT labels.
 
-**生セグメントと consolidate 後の両方**を出す。ADR-0028 の 8.0% は consolidate 後の値で、
-生では数字が違う。どちらか一方だけを見ると、統合が何を吸収しているかが分からない。
+Report both raw and consolidated segments so the effect of consolidation is visible.
+The 8.0% in ADR-0028 was measured after consolidation.
 
     RESULT=results/pyannote_th0.80.json ./venv/bin/python unassigned_analysis.py
 """
@@ -25,12 +23,12 @@ from metrics import FRAME, GT, NF, consolidate, frame_labels, gt_frames  # noqa:
 
 RESULT = os.environ.get("RESULT", "results/pyannote_th0.80.json")
 VAD = os.environ.get("VAD", "vad.json")
-SHORT_S = 0.5      # 「短い」の境目。短い発話ほど埋め込みが不安定になる
-NEAR_TURN_S = 0.3  # 話者交替の近傍とみなす距離。重なり・立ち上がりはここに集中するはず
+SHORT_S = 0.5      # Short-turn cutoff. Embeddings are less stable for shorter turns.
+NEAR_TURN_S = 0.3  # Window around speaker changes where overlap and onset errors should concentrate.
 
 
 def runs(flags):
-    """連続する True を (開始フレーム, 終了フレーム) の列にまとめる。"""
+    """Group runs of True into (start frame, end frame) pairs."""
     out, start = [], None
     for i, v in enumerate(flags):
         if v and start is None:
@@ -48,11 +46,11 @@ def report(name, labels, g, speech, turns, gt_edges):
     unassigned = denom & (labels == -1)
     n_d, n_u = int(denom.sum()), int(unassigned.sum())
     print(f"── {name} ──")
-    print(f"  母数（GT ∩ VAD）: {n_d * FRAME:.1f} s")
-    print(f"  未割当          : {n_u * FRAME:.1f} s（{100 * n_u / max(1, n_d):.1f}%）")
+    print(f"  Speech (GT ∩ VAD): {n_d * FRAME:.1f} s")
+    print(f"  Unassigned          : {n_u * FRAME:.1f} s ({100 * n_u / max(1, n_d):.1f}%)")
 
     rs = runs(unassigned.tolist())
-    print(f"  連続区間        : {len(rs)} 本")
+    print(f"  Continuous gaps        : {len(rs)}")
 
     by_len = defaultdict(lambda: [0, 0.0])
     near_turn, at_edge = [0, 0.0], [0, 0.0]
@@ -60,7 +58,7 @@ def report(name, labels, g, speech, turns, gt_edges):
     for a, b in rs:
         dur = (b - a) * FRAME
         k = (f"< {SHORT_S} s" if dur < SHORT_S else
-             "0.5–1 s" if dur < 1.0 else "1–3 s" if dur < 3.0 else "3 s 以上")
+             "0.5–1 s" if dur < 1.0 else "1–3 s" if dur < 3.0 else "≥ 3 s")
         by_len[k][0] += 1
         by_len[k][1] += dur
         if turns and min(abs(a - t) for t in turns) * FRAME <= NEAR_TURN_S:
@@ -71,21 +69,21 @@ def report(name, labels, g, speech, turns, gt_edges):
             at_edge[1] += dur
         by_spk[g[a]] += dur
 
-    print("  長さ別:", "  ".join(
-        f"{k}={by_len[k][0]}本/{by_len[k][1]:.1f}s" for k in
-        ["< 0.5 s", "0.5–1 s", "1–3 s", "3 s 以上"] if by_len[k][0]))
-    print(f"  話者交替の近傍（±{NEAR_TURN_S}s）: {near_turn[0]} 本 / {near_turn[1]:.1f} s")
-    print(f"  GT 区間の端に接する          : {at_edge[0]} 本 / {at_edge[1]:.1f} s")
-    print("  GT 話者別:", "  ".join(f"{s}={by_spk[s]:.1f}s" for s in sorted(by_spk) if s))
+    print("  By length:", "  ".join(
+        f"{k}={by_len[k][0]} gaps/{by_len[k][1]:.1f}s" for k in
+        ["< 0.5 s", "0.5–1 s", "1–3 s", "≥ 3 s"] if by_len[k][0]))
+    print(f"  Near speaker changes  (±{NEAR_TURN_S}s): {near_turn[0]} / {near_turn[1]:.1f} s")
+    print(f"  At a GT boundary          : {at_edge[0]} / {at_edge[1]:.1f} s")
+    print("  By GT speaker:", "  ".join(f"{s}={by_spk[s]:.1f}s" for s in sorted(by_spk) if s))
 
-    # 話者ごとの「自分の発話のうち何%が未割当か」。総量だけ見ると発話量の多い話者が
-    # 常に大きく見えるので、割合で正規化する。
-    print("  話者別の未割当率:", "  ".join(
+    # Normalize by each speaker's speech duration so frequent speakers do not dominate unassigned
+    # totals.
+    print("  Unassigned share by speaker:", "  ".join(
         f"{s}={100 * int((unassigned & (g == s)).sum()) / max(1, int((denom & (g == s)).sum())):.1f}%"
         for s in sorted({x for x in g if x})))
 
     longest = sorted(rs, key=lambda r: r[1] - r[0], reverse=True)[:5]
-    print("  長い順:", "  ".join(
+    print("  Longest first:", "  ".join(
         f"{a * FRAME:.1f}–{b * FRAME:.1f}s({(b - a) * FRAME:.1f}s,{g[a]})" for a, b in longest))
     print()
 
@@ -104,11 +102,11 @@ def main() -> int:
 
     d = json.load(open(RESULT))
     z = np.load(RESULT[:-5] + ".npz")
-    print(f"モデル {d['model']} / threshold {d['threshold']} / クラスタ {d['n_clusters']}\n")
+    print(f"Model {d['model']} / threshold {d['threshold']} / clusters {d['n_clusters']}\n")
 
-    report("生セグメント", frame_labels(d["segments"])[0], g, speech, turns, gt_edges)
+    report("Raw segments", frame_labels(d["segments"])[0], g, speech, turns, gt_edges)
     cons = consolidate(d["segments"], z["embs"], z["ok"])[0]
-    report("consolidate 後（ADR-0028 の表と同じ）", frame_labels(cons)[0], g, speech, turns, gt_edges)
+    report("After consolidation (as in ADR-0028)", frame_labels(cons)[0], g, speech, turns, gt_edges)
     return 0
 
 

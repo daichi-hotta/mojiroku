@@ -1,11 +1,12 @@
-//! The minutes as the detail view shows them (Issue #222): 決まったこと / やること / 話の流れ
+//! Parse the three sections shown in the detail view (Issue #222)
 //! (en: Decisions / To-dos / Flow).
 //!
-//! The content is saved as the model wrote it, so exports, search and MCP read the same text.
-//! The to-dos are also saved as `action_items` (text, assignee, due), which the detail view
+//! The content is saved as the model wrote it, so exports, search and MCP read the same text. Only the
+//! action item template loses its empty owner and due fields. The to-dos are also saved as `action_items` (text, assignee, due), which the detail view
 //! shows as checkbox rows. Minutes saved before this change have other headings and no
 //! action items, and still render as Markdown.
 
+use crate::lang::Lang;
 use crate::schemas::{ActionItem, Summary, SummaryTemplate, TemplateKind};
 
 /// `mm:ss` from milliseconds. Past an hour the minutes keep counting (`75:04`), so every
@@ -15,10 +16,27 @@ pub fn format_clock(ms: u64) -> String {
     format!("{:02}:{:02}", total / 60, total % 60)
 }
 
+/// Put a note in front of a summary that leaves out `start_ms..end_ms` of a long recording
+/// ([`super::omitted_time_range`]), followed by an empty line. `lang` is the summary's.
+pub fn with_omission_note(summary: &str, (start_ms, end_ms): (u64, u64), lang: Lang) -> String {
+    let (start, end) = (format_clock(start_ms), format_clock(end_ms));
+    let note = match lang {
+        Lang::Ja => format!("※ 録音が長いため、{start}〜{end} の内容は含まれていません。"),
+        Lang::En => format!("Note: this recording is long, so {start}-{end} is not covered."),
+    };
+    format!("{note}\n\n{summary}")
+}
+
 /// Wrap a model's output in a [`Summary`]: for the minutes, also pick out the to-dos.
 /// A custom template, even a copy of the minutes, gets no action items by decision
 /// (Issue #318): its to-dos stay in the text of the summary, so nothing is lost.
 pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
+    let content = if template.kind == TemplateKind::ActionItems {
+        let lines: Vec<String> = content.lines().map(without_unknown_details).collect();
+        lines.join("\n")
+    } else {
+        content
+    };
     let action_items = if template.kind == TemplateKind::Minutes {
         parse_action_items(&content)
     } else {
@@ -33,11 +51,39 @@ pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
 }
 
 const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "todo", "to do"];
-const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
+/// Accept the older Japanese heading used before Issue #222.
+const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
+const NOTHING: &[&str] = &[
+    "なし",
+    "特になし",
+    "やることなし",
+    "none",
+    "no decisions",
+    "no decisions were made",
+    "no to-dos",
+    "n/a",
+    "-",
+];
+/// What the models write for an owner or a due date that nobody named, and the placeholders of the
+/// format and the example in the prompts. The field stays empty.
+const UNKNOWN: &[&str] = &[
+    "tbd",
+    "unknown",
+    "not specified",
+    "not mentioned",
+    "未定",
+    "不明",
+    "name",
+    "date",
+    "名前",
+    "期限",
+    "○○",
+    "○月○日",
+];
 const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
 const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
 
-/// The heading text of a line (`# やること`, `## To-dos:`, `**やること**`), or `None`.
+/// Return heading text from lines like # To-dos, ## To-dos: or **To-dos**, or None.
 fn heading(line: &str) -> Option<String> {
     let t = line.trim();
     let text = match t.strip_prefix('#') {
@@ -69,21 +115,21 @@ fn list_item(line: &str) -> Option<&str> {
     Some(rest.trim())
 }
 
-/// The `key: value` fields inside an item's trailing parenthesis, keyed by a lowercased
-/// owner/due key. A field starts only where a separator (or the start) is followed by a known
-/// key and a colon, so punctuation inside a value stays: `期限: 12/25` keeps `12/25` and
-/// `due: December 25, 2026` keeps the year.
-fn detail_fields(inner: &str) -> Vec<(String, &str)> {
+/// The `key: value` fields inside an item's trailing parenthesis, keyed by an owner/due key
+/// in any case. A field starts only where a separator (or the start) is followed by a known
+/// key and a colon. Preserve punctuation within values, so a numeric date keeps its slash and
+/// `due: December 25, 2026` keeps the year. The first value is what stands before the first field.
+fn detail_fields(inner: &str) -> (&str, Vec<(&str, &str)>) {
     const SEPARATORS: &[char] = &['、', ',', '，', ';', '；', '/'];
-    // (byte offset where the field's key starts, lowercased key, byte offset of its value)
-    let mut starts: Vec<(usize, String, usize)> = Vec::new();
+    // (byte offset where the field's key starts, key, byte offset of its value)
+    let mut starts: Vec<(usize, &str, usize)> = Vec::new();
     let mut at_field_start = true;
     for (i, c) in inner.char_indices() {
         if at_field_start && !c.is_whitespace() {
             let rest = &inner[i..];
             if let Some(colon) = rest.find([':', '：']) {
-                let key = rest[..colon].trim().to_lowercase();
-                if OWNER_KEYS.contains(&key.as_str()) || DUE_KEYS.contains(&key.as_str()) {
+                let key = rest[..colon].trim();
+                if is_key(OWNER_KEYS, key) || is_key(DUE_KEYS, key) {
                     let colon_len = rest[colon..].chars().next().map_or(1, char::len_utf8);
                     starts.push((i, key, i + colon + colon_len));
                 }
@@ -111,44 +157,122 @@ fn detail_fields(inner: &str) -> Vec<(String, &str)> {
         } else {
             ""
         };
-        fields.push((key.clone(), value));
+        fields.push((*key, value));
     }
-    fields
+    let lead = &inner[..starts.first().map_or(inner.len(), |(start, _, _)| *start)];
+    let lead = lead.trim_matches(|c: char| c.is_whitespace() || SEPARATORS.contains(&c));
+    (lead, fields)
 }
 
-/// Split a trailing `（担当: 田中、期限: 金曜）` / `(owner: Sam, due: Friday)` off an item.
-fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
+fn is_key(keys: &[&str], key: &str) -> bool {
+    keys.contains(&key.to_lowercase().as_str())
+}
+
+/// The words of an item or a field in lower case, without `**`, a final period and spaces.
+fn bare_words(text: &str) -> String {
+    text.trim_matches(|c: char| matches!(c, '*' | '.' | '。') || c.is_whitespace())
+        .to_lowercase()
+}
+
+/// Whether an item only says that there is nothing to list, also as `**None**` or `No to-dos.`.
+fn is_nothing(item: &str) -> bool {
+    NOTHING.contains(&bare_words(item).as_str())
+}
+
+/// The value of an owner or due field, or None when it only says that nobody named one.
+fn known_value(value: &str) -> Option<&str> {
+    let value = value.trim();
+    let unknown =
+        value.is_empty() || is_nothing(value) || UNKNOWN.contains(&bare_words(value).as_str());
+    (!unknown).then_some(value)
+}
+
+/// The trailing parenthesis of an item: where it starts, its brackets and what is between them.
+fn trailing_parenthesis(item: &str) -> Option<(usize, char, char, &str)> {
     let (open, close) = if item.ends_with('）') {
         ('（', '）')
     } else if item.ends_with(')') {
         ('(', ')')
     } else {
-        return (item.to_string(), None, None);
+        return None;
     };
-    let Some(start) = item.rfind(open) else {
-        return (item.to_string(), None, None);
-    };
+    let start = item.rfind(open)?;
     let inner = &item[start + open.len_utf8()..item.len() - close.len_utf8()];
+    Some((start, open, close, inner))
+}
+
+/// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
+/// becomes 「（期限: 5月）」.
+fn without_unknown_details(line: &str) -> String {
+    let Some((start, open, close, inner)) = trailing_parenthesis(line.trim_end()) else {
+        return line.to_string();
+    };
+    let (lead, fields) = detail_fields(inner);
+    if fields.iter().all(|(_, value)| known_value(value).is_some()) {
+        return line.to_string();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if !lead.is_empty() {
+        parts.push(lead.to_string());
+    }
+    for (key, value) in fields {
+        parts.extend(known_value(value).map(|value| format!("{key}: {value}")));
+    }
+    if parts.is_empty() {
+        return line[..start].trim_end().to_string();
+    }
+    let parts = parts.join(if open == '(' { ", " } else { "、" });
+    format!("{}{open}{parts}{close}", &line[..start])
+}
+
+/// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
+fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
+    let Some((start, open, close, inner)) = trailing_parenthesis(item) else {
+        return (item.to_string(), None, None);
+    };
+    let (lead, fields) = detail_fields(inner);
+    let known = !fields.is_empty();
     let (mut assignee, mut due) = (None, None);
-    for (key, value) in detail_fields(inner) {
-        let value = value.trim();
-        if value.is_empty() || NOTHING.contains(&value.to_lowercase().as_str()) {
+    for (key, value) in fields {
+        let Some(value) = known_value(value) else {
             continue;
-        }
-        if OWNER_KEYS.contains(&key.as_str()) {
+        };
+        if is_key(OWNER_KEYS, key) {
             assignee = Some(value.to_string());
         } else {
             due = Some(value.to_string());
         }
     }
-    if assignee.is_none() && due.is_none() {
+    if !known {
         return (item.to_string(), None, None);
     }
-    (item[..start].trim().to_string(), assignee, due)
+    let mut text = item[..start].trim().to_string();
+    if !lead.is_empty() {
+        // The model named the owner in its own way: `(Leo: Speaker 3, due: May 6)`. Keep it readable.
+        let space = if open == '(' { " " } else { "" };
+        text = format!("{text}{space}{open}{lead}{close}");
+    }
+    (text, assignee, due)
 }
 
-/// The items under the やること / To-dos heading. Empty when there is no such heading or it
-/// says なし / None.
+/// Read Decisions in order, including the older Japanese heading (Issue #417). Return an empty list
+/// when absent or explicitly empty.
+pub fn parse_decisions(content: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut inside = false;
+    for line in content.lines() {
+        if let Some(h) = heading(line) {
+            inside = DECISION_HEADINGS.contains(&h.as_str());
+        } else if let Some(item) = list_item(line).filter(|i| inside && !i.is_empty()) {
+            if !is_nothing(item) {
+                items.push(item.to_string());
+            }
+        }
+    }
+    items
+}
+
+/// Read To-dos in order. Return an empty list when absent or explicitly empty.
 pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
     let mut items = Vec::new();
     let mut inside = false;
@@ -163,7 +287,7 @@ pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
         let Some(item) = list_item(line) else {
             continue;
         };
-        if item.is_empty() || NOTHING.contains(&item.to_lowercase().as_str()) {
+        if item.is_empty() || is_nothing(item) {
             continue;
         }
         let (text, assignee, due) = split_details(item);
@@ -183,7 +307,6 @@ pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lang::Lang;
     use crate::summarize::template_by_id;
 
     fn item(text: &str, assignee: Option<&str>, due: Option<&str>) -> ActionItem {
@@ -193,6 +316,35 @@ mod tests {
             due: due.map(Into::into),
             done: false,
         }
+    }
+
+    #[test]
+    fn an_owner_or_a_due_date_that_nobody_named_stays_empty() {
+        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- Print (owner: Not mentioned., due: **TBD**)\n- 送る（担当: ○○、期限: ○月○日）";
+        assert_eq!(
+            parse_action_items(minutes),
+            vec![
+                item("Write the notes", Some("Sam"), None),
+                item("機材を確認する", None, None),
+                item("Ask", None, None),
+                item("Call", None, None),
+                item("Print", None, None),
+                item("送る", None, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn other_words_before_the_due_date_stay_in_the_text() {
+        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)";
+        assert_eq!(
+            parse_action_items(minutes),
+            vec![
+                item("Set up redirects (Leo: Speaker 3)", None, Some("May 6")),
+                item("会場を予約する（話者2：田中）", None, Some("今日中")),
+                item("Send it (Sam)", Some("Kim"), None),
+            ]
+        );
     }
 
     #[test]
@@ -254,9 +406,43 @@ mod tests {
         )
         .is_empty());
         assert!(parse_action_items("**To-dos**\n- None").is_empty());
-        // Minutes saved before Issue #222 (議題 / 決定事項 / 議論の要点 / ToDo) are left alone
+        for nothing in [
+            "No to-dos",
+            "- No to-dos",
+            "- No to-dos.",
+            "- **None**",
+            "- やることなし。",
+        ] {
+            let minutes = format!("# To-dos\n{nothing}\n\n# Flow\n- 00:00 Chat");
+            assert!(parse_action_items(&minutes).is_empty(), "{nothing}");
+        }
+        // Keep legacy minutes from before Issue #222 unchanged
         // except for their ToDo list, which has the same meaning.
         assert!(parse_action_items("# 議題\n- 進捗\n\n# 決定事項\n- 出す").is_empty());
+    }
+
+    #[test]
+    fn decisions_come_from_their_heading_only() {
+        let minutes = "# 決まったこと\n- ベータ版は金曜に出す\n・告知は来週\n\n# やること\n- 資料を送る\n\n# 話の流れ\n- 00:00 計画";
+        assert_eq!(
+            parse_decisions(minutes),
+            ["ベータ版は金曜に出す", "告知は来週"]
+        );
+        let en = "## Decisions:\n1. Ship on Friday\n\n## To-dos\n- Draft";
+        assert_eq!(parse_decisions(en), ["Ship on Friday"]);
+        let old = "# 議題\n- 進捗\n\n# 決定事項\n- 出す";
+        assert_eq!(parse_decisions(old), ["出す"]);
+        assert!(parse_decisions("# 決まったこと\nなし\n- なし\n\n# やること\n- 送る").is_empty());
+        assert!(parse_decisions("**Decisions**\n- None").is_empty());
+        for nothing in [
+            "No decisions",
+            "- No decisions",
+            "- No decisions.",
+            "- No decisions were made.",
+        ] {
+            let minutes = format!("# Decisions\n{nothing}\n\n# To-dos\n- Send it");
+            assert!(parse_decisions(&minutes).is_empty(), "{nothing}");
+        }
     }
 
     #[test]
@@ -270,5 +456,58 @@ mod tests {
         );
         let summary = finish_summary(&template_by_id("summary", Lang::Ja), text);
         assert!(summary.action_items.is_empty());
+    }
+
+    #[test]
+    fn action_items_lose_owner_and_due_fields_that_name_nothing() {
+        for (written, kept) in [
+            ("- 資料を送る（担当: ○○、期限: 未定）", "- 資料を送る"),
+            ("- 資料を送る（担当: 名前、期限: 期限）", "- 資料を送る"),
+            (
+                "- 資料を送る（担当：不明、期限：5月1日）",
+                "- 資料を送る（期限: 5月1日）",
+            ),
+            ("* Send it (Owner: Sam, due: N/A)", "* Send it (Owner: Sam)"),
+            (
+                "- Send it (Leo, owner: TBD, due: May 6)",
+                "- Send it (Leo, due: May 6)",
+            ),
+            (
+                "- 水を買う（担当：佐藤）\n  - 冷やす（任意）",
+                "- 水を買う（担当：佐藤）\n  - 冷やす（任意）",
+            ),
+            ("なし", "なし"),
+        ] {
+            let list = finish_summary(&template_by_id("action_items", Lang::Ja), written.into());
+            assert_eq!(list.content, kept);
+            let summary = finish_summary(&template_by_id("summary", Lang::Ja), written.into());
+            assert_eq!(summary.content, written);
+        }
+    }
+
+    #[test]
+    fn omission_note_goes_in_front_in_the_summary_language() {
+        let range = (47 * 60_000 + 10_000, 72 * 60_000 + 30_000);
+        let ja = with_omission_note("# やること\n- 資料を送る（担当: 自分）", range, Lang::Ja);
+        assert_eq!(
+            ja,
+            "※ 録音が長いため、47:10〜72:30 の内容は含まれていません。\n\n# やること\n- 資料を送る（担当: 自分）"
+        );
+        let minutes = finish_summary(&template_by_id("minutes", Lang::Ja), ja);
+        assert_eq!(
+            minutes.action_items,
+            vec![item("資料を送る", Some("自分"), None)]
+        );
+
+        let en = with_omission_note("## To-dos\n- Send the deck (owner: Sam)", range, Lang::En);
+        assert_eq!(
+            en,
+            "Note: this recording is long, so 47:10-72:30 is not covered.\n\n## To-dos\n- Send the deck (owner: Sam)"
+        );
+        let minutes = finish_summary(&template_by_id("minutes", Lang::En), en);
+        assert_eq!(
+            minutes.action_items,
+            vec![item("Send the deck", Some("Sam"), None)]
+        );
     }
 }

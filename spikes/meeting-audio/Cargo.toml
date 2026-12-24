@@ -1,5 +1,4 @@
-# Phase 7 会議モード スパイク（throwaway de-risking 用・本体ワークスペースから切り離す）。
-# 空の [workspace] で親ワークスペース（/Cargo.toml）から detach し、本体ビルドへ影響させない。
+# Phase 7 disposable meeting capture experiment.
 [workspace]
 
 [package]

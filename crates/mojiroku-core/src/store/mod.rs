@@ -1,9 +1,7 @@
-//! 永続化（SQLite / rusqlite）。履歴・詳細（`docs/engineering/spec.md` §12）。
+//! SQLite history and detail storage (rusqlite, docs/engineering/spec.md §12).
 //!
-//! `mojiroku-core` は Tauri 非依存（`lib.rs` 冒頭の約束）。本 `SqliteStore` は
-//! rusqlite のみに依存し、`Mutex<Connection>` を内部に持つ。`app.manage` / `State`
-//! は `src-tauri` 側に置く。`schemas.rs` のメモリ型は変えず、エンティティ間の関連は
-//! DB 層と下記 DTO だけで持つ（`Transcript`/`Summary` に `recording_id` を足さない）。
+//! Keep core independent of Tauri. SqliteStore wraps a Mutex<Connection>, while src-tauri owns
+//! app.manage and State. Keep relationships in SQL and these DTOs, leaving schemas.rs unchanged.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,6 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
+use crate::schemas::LanguageSwitch;
 use crate::schemas::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 
 mod correction;
@@ -21,32 +20,35 @@ mod job;
 mod live_caption;
 mod recording;
 mod search;
+mod segment_translation;
+mod series;
 mod speaker;
 mod translation;
 pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
-pub use job::TITLE_JOB_KIND;
+pub use job::{BACKGROUND_JOB_KINDS, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
 pub use recording::SegmentSpeakerChange;
+pub use segment_translation::SegmentTranslation;
+pub use series::{series_key, SeriesDecision, SeriesDigest, SeriesSession};
 pub use translation::{validate_live_translations, SavedLiveTranslation};
 
-/// 履歴詳細。`Transcript`/`Summary` に `recording_id` を足さず集約だけ持つ DTO。
+/// History detail aggregates transcripts and summaries without adding recording_id to either.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordingDetail {
     pub recording: Recording,
     pub transcript: Transcript,
     pub summaries: Vec<Summary>,
-    /// 話者分離を行った録音の話者一覧（既定ラベル + 改名）。未分離なら空。
+    /// Default and renamed speakers, empty without diarization.
     #[serde(default)]
     pub speakers: Vec<Speaker>,
-    /// 進行中（pending|running）のジョブ（あれば）。詳細ビューを「処理中」で開くための同梱で、
-    /// フロントは 2 重 fetch せずここから初期状態を決める（ADR-0024）。未処理/完了のみなら None。
+    /// Pending or running job, if any. Initialize the processing view without a second fetch
+    /// (ADR-0024).
     #[serde(default)]
     pub active_job: Option<Job>,
 }
 
-/// 端末内に登録された話者（人物）。話者ライブラリ（ADR-0018）。
-/// `identified_count` は対応づけ済み（speaker_matches）の録音の数。
+/// Local speaker library entry. identified_count counts linked recordings (ADR-0018).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LibrarySpeaker {
     pub id: String,
@@ -54,37 +56,39 @@ pub struct LibrarySpeaker {
     pub identified_count: i64,
 }
 
-/// 録音話者を話者ライブラリへ照合した結果（サジェスト先行・ADR-0018）。
-/// τ で機械確定はせず confidence/margin を返し、UI/ユーザーが採否を決める。
+/// Library suggestion (ADR-0018). Return confidence and margin for user review.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpeakerMatchSuggestion {
     pub speaker_id: String,
-    /// 既に確定済みの対応づけ（あれば）。
+    /// Confirmed link, if any.
     pub linked_library_id: Option<String>,
-    /// 最近接のライブラリ人物（候補）。ライブラリ空なら None。
+    /// Nearest person, or None for an empty library.
     pub top_library_id: Option<String>,
     pub top_name: Option<String>,
-    /// 最近接の cosine（声紋一致度 0..1）。
+    /// Nearest cosine similarity (0..1).
     pub confidence: Option<f64>,
-    /// 2 位との差（大きいほど曖昧でない）。
+    /// Lead over the runner-up. Larger means less ambiguity.
     pub margin: Option<f64>,
-    /// 声が短すぎて照合対象外（最小エンロール尺ゲート）。
+    /// Insufficient speech for enrollment.
     pub below_enroll_gate: bool,
 }
 
-/// 重い処理ジョブの実行時パラメータ（enqueue 時にスナップショットして `jobs.params` に JSON 保存）。
-/// キュー待機中に設定が変わってもジョブは投入時の言語・話者分離指定で回る（ワーカーは live 設定を読まない）。
+/// Snapshot settings as JSON in jobs.params at enqueue time. Workers use the original language and
+/// diarization settings even if preferences change while queued.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobParams {
-    /// 文字起こしに話者分離を含めるか（kind='transcribe' のみ意味を持つ）。
+    /// Include diarization (transcription jobs only).
     #[serde(default)]
     pub diarize: bool,
-    /// whisper への言語ヒント（None=自動判定）。
+    /// Whisper language hint (None for automatic detection).
     #[serde(default)]
     pub stt_lang: Option<String>,
     /// Offline model captured at enqueue time. Old jobs default to turbo.
     #[serde(default)]
     pub transcription_model: String,
+    /// What tells speakers apart, captured at enqueue time. Empty = Nemotron (ADR-0070).
+    #[serde(default)]
+    pub diarization_model: String,
     /// After speaker separation, name speakers who clearly match a person in the speaker
     /// library (Issue #227, ADR-0058). Captured from Settings at enqueue time; jobs queued by
     /// older versions do not name anyone.
@@ -94,44 +98,43 @@ pub struct JobParams {
     /// Jobs queued by older versions have none.
     #[serde(default)]
     pub terms: Vec<String>,
-    /// 話者ラベル・既定タイトル等のコンテンツ言語（"ja"|"en"）。
+    /// Content language for speaker labels and default titles (ja or en).
     pub lang: String,
 }
 
-/// 重い処理ジョブ（文字起こし / 後付け話者分離）。永続キュー（ADR-0024）の 1 行。
-/// `recording_id` に紐づき、録音削除で FK CASCADE により消える。
+/// Persistent transcription or diarization job (ADR-0024). Deleting its recording cascades here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
     pub id: String,
     pub recording_id: String,
-    /// "transcribe" | "diarize" | "title"（[`TITLE_JOB_KIND`]）。
+    /// "transcribe" | "diarize" | "title" ([`TITLE_JOB_KIND`]) | "translate" ([`TRANSLATE_JOB_KIND`]).
     pub kind: String,
-    /// "pending" | "running" | "done" | "failed" | "canceled"。
+    /// "pending" | "running" | "done" | "failed" | "canceled".
     pub status: String,
     pub params: JobParams,
-    /// 直近の処理ステージ（decode/transcribe/diarization/merge・表示用）。
+    /// Last stage for display (decode, transcribe, diarization, merge).
     #[serde(default)]
     pub stage: Option<String>,
-    /// failed 時のキー化メッセージ。
+    /// Localized error key on failure.
     #[serde(default)]
     pub error: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
 
-/// 履歴一覧の 1 行（Issue #109）。一覧で状態と種類を出すための集計を Recording に添える。
+/// History row with counts for status and type (Issue #109).
 ///
-/// `Recording`（schemas）自体は広げない。MCP サーバーや保存処理も同じ型を使っているため。
+/// Leave Recording unchanged because MCP and persistence share it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordingRow {
     pub recording: Recording,
-    /// 文字起こしの発言数。0 なら未文字起こし。
+    /// Utterance count, zero before transcription.
     pub segment_count: u32,
-    /// 話者の数（会議の「自分」を含む）。0 なら話者分離していない。
+    /// Speaker count including self in meetings, zero without diarization.
     pub speaker_count: u32,
-    /// 保存済みの要約（議事録・要約・アクションアイテム）の数。
+    /// Saved minutes, summaries and action item lists.
     pub summary_count: u32,
-    /// 直近に投入したジョブ。一度も投入していなければ None。
+    /// Most recently queued job, if any.
     pub latest_job: Option<JobBrief>,
 }
 
@@ -151,7 +154,7 @@ pub struct OpenActionItem {
     pub due: Option<String>,
 }
 
-/// 一覧に出す分だけのジョブ情報。
+/// Job fields needed in the list.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct JobBrief {
     pub kind: String,
@@ -159,32 +162,32 @@ pub struct JobBrief {
     pub error: Option<String>,
 }
 
-/// 全文検索の 1 ヒット。Recording 本体 + マッチ箇所スニペット。
+/// Full-text hit with its recording and context.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchHit {
     pub recording: Recording,
-    /// FTS5 `snippet()`（trigram 経路）。LIKE フォールバック時はマッチした本文先頭。
+    /// FTS5 snippet for trigrams, or the start of the matching text for LIKE.
     pub snippet: String,
 }
 
-/// SQLite 永続化。接続を 1 本 `Mutex` で持つ（デスクトップ・低並行で十分）。
+/// One mutex-protected SQLite connection suffices for desktop concurrency.
 pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 14;
 
-/// 最小エンロール尺（ms）。これ未満の話者は声紋が不安定で照合/登録の対象外（ADR-0018, 暫定）。
-/// スパイクで「短い音声では同一人物でも一致が崩れる」ことを観測したため尺でゲートする。
+/// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
+/// voiceprints even for the same person, so exclude them from matching and enrollment.
 pub const MIN_ENROLL_MS: u64 = 20_000;
 
-/// 自動で名前を付ける声紋一致度（cosine）の下限（ADR-0058, 暫定）。ADR-0018 のスパイクで
-/// 同じ人は別の会議でも 0.926、別の人は最大 0.611（同じ録音の中、声が短いとき）だった間に置く。
+/// Provisional cosine threshold for automatic naming (ADR-0058). ADR-0018 measured 0.926 across
+/// meetings for one person and at most 0.611 for different speakers on short clips.
 pub const AUTO_NAME_MIN_COSINE: f64 = 0.75;
-/// 1 位と 2 位の人の一致度の差の下限（ADR-0058）。似た 2 人のどちらとも言えないときは付けない。
+/// Minimum lead over the runner-up to avoid ambiguous automatic names (ADR-0058).
 pub const AUTO_NAME_MIN_MARGIN: f64 = 0.15;
 
-/// 自動で名前を付けた話者（`auto_name_speakers` の結果）。
+/// Speaker named by auto_name_speakers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AutoNamedSpeaker {
     pub speaker_id: String,
@@ -235,9 +238,9 @@ CREATE TABLE IF NOT EXISTS action_items (
 );
 "#;
 
-// v2: 全文検索（FTS5）。1 録音 = 1 行（title + 全 segment.text を改行連結）の standalone FTS。
-// 日本語は空白で区切られないため tokenizer は trigram（3 文字以上で部分一致）。
-// recording_id は検索キーではなく結果引き当て用なので UNINDEXED。
+// v2 standalone FTS5 index. Store one title and newline-separated transcript per recording.
+// Trigrams support substring searches of at least three characters in unspaced Japanese. Keep
+// recording_id unindexed for lookup only.
 const DDL_FTS: &str = r#"
 CREATE VIRTUAL TABLE IF NOT EXISTS rec_fts USING fts5(
   title,
@@ -247,10 +250,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS rec_fts USING fts5(
 );
 "#;
 
-// v3: 話者表。話者分離の結果（話者ごとの既定ラベルと、ユーザーが付けた表示名）を保持。
-// speaker_id は segments.speaker_id（"S1" 等）と一致するキー。display_name のためだけに
-// 存在する（id→label は導出可能だが、行を自己記述的にするため label も保存する）。
-// 旧録音（v2 DB）は行が無い → 詳細取得で空 Vec を返し、フロントは既定ラベルにフォールバック。
+// v3 speakers. Match segments.speaker_id (e.g. S1) and keep both the derivable default label and
+// the user's display name. Older recordings return an empty list so the UI uses default labels.
 const DDL_SPEAKERS: &str = r#"
 CREATE TABLE IF NOT EXISTS speakers (
   recording_id TEXT NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
@@ -261,12 +262,11 @@ CREATE TABLE IF NOT EXISTS speakers (
 );
 "#;
 
-// v4: 話者ライブラリ（クロス会議の声紋照合・ADR-0018）。すべて additive・冪等（IF NOT EXISTS）。
-// - speaker_embeddings: 話者ごとの声紋（重心, f32 little-endian BLOB, L2 正規化済み）+ 元尺（最小エンロールゲート用）。
-//   1:1 で speakers と対応するが、FK は recordings(id) に張り CASCADE で録音削除に追従する。
-// - speaker_library: 端末内の登録話者（人物）。id はアプリ層が採番（UUID, recordings と同方針）。
-// - speaker_matches: 録音話者 → ライブラリ人物の対応づけ（ユーザー確認 or サジェスト採用）。
-// 旧録音は行ゼロのまま（フロントは既定動作にフォールバック）。
+// v4 additive, idempotent speaker library (ADR-0018). speaker_embeddings stores L2-normalized
+// centroids as little-endian f32 blobs plus speech duration for enrollment.
+//   One row per speaker, cascading from recordings(id).
+// speaker_library holds local people with app-generated UUIDs. speaker_matches links recording
+// speakers to confirmed people. Older recordings have no rows and use UI defaults.
 const DDL_SPEAKER_LIBRARY: &str = r#"
 CREATE TABLE IF NOT EXISTS speaker_embeddings (
   recording_id TEXT    NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS speaker_matches (
 CREATE INDEX IF NOT EXISTS idx_speaker_matches_library ON speaker_matches(library_id);
 "#;
 
-// v10: people the user said are not in a recording (「この人ではない」, Issue #227, ADR-0058).
+// v10 rejected matches (Issue #227, ADR-0058).
 // Keyed by recording and person, not by speaker id: a redo renumbers speakers, and the
 // rejection must outlive it so auto-naming does not put the same name back.
 const DDL_SPEAKER_REJECTIONS: &str = r#"
@@ -304,10 +304,9 @@ CREATE TABLE IF NOT EXISTS speaker_rejections (
 );
 "#;
 
-// v5: 重い処理の永続ジョブキュー（ADR-0024）。録音停止/ファイル取込は録音行だけ先に作り、
-// STT/話者分離をこのキューへ投入する（キャプチャと重い処理を分離）。ワーカーは同時 1 本で直列実行
-// （HEAVY_ML_JOB セマフォと同思想。16GB でのメモリ枯渇クラッシュ回避・ADR-0021）。
-// recording_id に FK CASCADE を張るので録音削除でジョブ行も消える（delete_recording 無変更）。
+// v5 persistent queue (ADR-0024). Save recordings on stop or import, then queue transcription and
+// diarization. A single worker avoids exhausting memory on 16 GB machines (ADR-0021). Recording
+// deletion cascades to jobs.
 const DDL_JOBS: &str = r#"
 CREATE TABLE IF NOT EXISTS jobs (
   id           TEXT PRIMARY KEY,
@@ -325,34 +324,29 @@ CREATE INDEX IF NOT EXISTS idx_jobs_recording ON jobs(recording_id);
 "#;
 
 impl SqliteStore {
-    /// ファイル DB を開き、PRAGMA とマイグレーションを適用する。
+    /// Open a database file, apply pragmas and migrate.
     pub fn open(db_path: &Path) -> Result<Self> {
         Self::init(Connection::open(db_path)?)
     }
 
-    /// テスト用のインメモリ DB。
+    /// In-memory database for tests.
     pub fn open_in_memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?)
     }
 
-    /// 読み取り専用に DB を開く（MCP サーバ等、アプリ外のリーダー向け）。
+    /// Open for external readers such as MCP.
     ///
-    /// **`open()` と違い `migrate()` も `journal_mode` 設定も行わない**。アプリ本体と
-    /// 外部リーダー（mojiroku-mcp）は別々に更新され得る（バージョン skew）ため、
-    /// リーダーがアプリ所有の DB を勝手に migrate するのは危険。スキーマは一切触らず、
-    /// `user_version` の互換性だけを検査する。
+    /// Only check user_version. Never migrate or set journal_mode here since the app and reader may
+    /// be updated independently and the app owns the schema.
     ///
-    /// OS レベルでは read-write ハンドルで開く（書き込みクエリは一切発行しない）。
-    /// **理由**: 厳格な `SQLITE_OPEN_READ_ONLY` は WAL の `-shm`/`-wal` を生成できず、
-    /// アプリ非起動時に DB を開けないことがあるため。
+    /// Use an OS read-write handle because SQLITE_OPEN_READ_ONLY cannot create WAL side files when
+    /// the app is closed. Issue no writes.
     ///
-    /// DB のスキーマがこのバイナリの理解する `SCHEMA_VERSION` より**新しい**場合は、
-    /// 誤読を避けるため明示的に `Err` を返す（古い分には読める範囲で許容）。
+    /// Reject schemas newer than SCHEMA_VERSION to avoid misreading data. Allow older schemas where
+    /// possible.
     pub fn open_readonly(db_path: &Path) -> Result<Self> {
         let conn = Connection::open(db_path)?;
-        // read-only 性を接続レベルで機械的に強制する（規約だけに依存しない）。
-        // query_only は SQL 文レベルの書き込み拒否なので、WAL の -shm/-wal 生成
-        // （SQLITE_OPEN_READ_ONLY で不可能だった点）はそのまま許される。
+        // Enforce read-only SQL with query_only while still allowing WAL side files.
         conn.pragma_update(None, "query_only", "ON")?;
         ensure_supported_schema(&conn)?;
         Ok(Self {
@@ -360,15 +354,14 @@ impl SqliteStore {
         })
     }
 
-    /// 開いたあとに、アプリが DB をこのバイナリより新しいスキーマへ進めていないか確かめる。
-    /// 常駐する読み手（`mojiroku-mcp --http`）が、古いコードのまま新しいスキーマを読まないため。
-    /// エラーは `open_readonly` と同じ文言。
+    /// Long-lived readers such as mojiroku-mcp --http must recheck for app upgrades after opening.
+    /// Use the same error as open_readonly.
     pub fn ensure_supported_schema(&self) -> Result<()> {
         ensure_supported_schema(&self.conn())
     }
 
     fn init(conn: Connection) -> Result<Self> {
-        // rusqlite は既定で FK 非強制。CASCADE を効かせるため接続ごとに ON にする（最重要）。
+        // Enable foreign keys on every connection for cascading deletes.
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         migrate(&conn)?;
@@ -377,15 +370,14 @@ impl SqliteStore {
         })
     }
 
-    /// 内部接続をロックして返す（各メソッドで重複していた lock().unwrap() 定型を集約）。
-    /// desktop 単一プロセスで poison は現実的でないため、poison 時はメッセージ付き panic
-    /// （従来の `.unwrap()` と挙動同値）。書き込みは `let mut conn = self.conn();` で使う。
+    /// Centralize locking. As with unwrap, panic on poisoning but include context. Use a mutable
+    /// guard for writes.
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().expect("db mutex poisoned")
     }
 }
 
-/// `user_version` がこのバイナリの `SCHEMA_VERSION` 以下か（古い分には読める範囲で許容）。
+/// Allow user_version up to SCHEMA_VERSION, including older readable schemas.
 fn ensure_supported_schema(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version > SCHEMA_VERSION {
@@ -400,13 +392,13 @@ fn ensure_supported_schema(conn: &Connection) -> Result<()> {
 fn migrate(conn: &Connection) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
 
-    // v1: 既存テーブル群（新規 DB・既存 v1 DB ともここを通す。IF NOT EXISTS で冪等）。
+    // v1 idempotent base tables for new and existing databases.
     if version < 1 {
         conn.execute_batch(DDL)?;
     }
 
-    // v2: FTS テーブル作成 + 既存データ backfill を 1 トランザクションで。
-    // migrate は `&Connection`（`transaction()` は &mut 必要）なので unchecked_transaction を使う。
+    // v2 create and backfill FTS atomically. Use unchecked_transaction because migrate has only a
+    // shared reference.
     if version < 2 {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(DDL_FTS)?;
@@ -414,21 +406,18 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.commit()?;
     }
 
-    // v3: 話者表（additive）。backfill 不要 — 旧録音は話者分離していないので行ゼロのまま。
+    // v3 add speakers. Older recordings lack diarization and need no backfill.
     if version < 3 {
         conn.execute_batch(DDL_SPEAKERS)?;
     }
 
-    // v4: 話者ライブラリ（声紋照合・ADR-0018, additive）。backfill 不要。
+    // v4 add the speaker library without backfill (ADR-0018).
     if version < 4 {
         conn.execute_batch(DDL_SPEAKER_LIBRARY)?;
     }
 
-    // v5: 永続ジョブキュー（jobs, additive）+ summaries.stale 列。
-    // ⚠️ この段は他と違い**非再入**（要注意）: summaries.stale は IF NOT EXISTS の効かない
-    // `ALTER TABLE ADD COLUMN` なので、失敗して version<5 のまま再実行されると二重 ADD で
-    // `duplicate column` になる。→ 列の存在を table_info で確認してから ADD する。jobs 側は
-    // IF NOT EXISTS で冪等。両者を 1 トランザクションにまとめ、部分適用を残さない。
+    // v5 add jobs and summaries.stale atomically. ALTER TABLE ADD COLUMN lacks IF NOT EXISTS, so
+    // check table_info before retrying a failed migration to avoid duplicate columns.
     if version < 5 {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(DDL_JOBS)?;
@@ -455,7 +444,7 @@ fn migrate(conn: &Connection) -> Result<()> {
         conn.execute_batch(live_caption::DDL)?;
     }
 
-    // v9: speakers.manual (Issue #260): 1 for a speaker made by 「別の人にする」
+    // v9 speakers.manual (Issue #260) marks speakers created by splitting a turn
     // (`set_segment_new_speaker`). Only those are deleted once they have no lines left; diarized
     // speakers without a voiceprint stay. ADD COLUMN is not idempotent, so check first (as v5).
     if version < 9 && !column_exists(conn, "speakers", "manual")? {
@@ -478,16 +467,26 @@ fn migrate(conn: &Connection) -> Result<()> {
         conn.execute_batch("ALTER TABLE action_items ADD COLUMN done_at TEXT")?;
     }
 
-    // 全段階の後ろで一括 bump。途中失敗時は version<2 のまま再実行され、
-    // backfill_fts 先頭の DELETE で二重投入を防ぐ。
+    // v13: recordings.language_switches (Issue #355): JSON list of LanguageSwitch, NULL when
+    // nobody switched. ADD COLUMN is not idempotent, so check first (as v6).
+    if version < 13 && !column_exists(conn, "recordings", "language_switches")? {
+        conn.execute_batch("ALTER TABLE recordings ADD COLUMN language_switches TEXT")?;
+    }
+
+    // v14: segment_translations (ADR-0062, additive). Older recordings have no translations.
+    if version < 14 {
+        conn.execute_batch(segment_translation::DDL)?;
+    }
+
+    // Bump once at the end. On retries from before v2, backfill_fts clears the table first.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
 
-/// テーブルに指定カラムが存在するか（非冪等な ALTER TABLE ADD COLUMN のガード用）。
+/// Guard non-idempotent ALTER TABLE ADD COLUMN.
 fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
-    // table_info の列 1 が name。
+    // Column 1 of table_info is the name.
     let exists = stmt
         .query_map([], |r| r.get::<_, String>(1))?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -496,8 +495,7 @@ fn column_exists(conn: &Connection, table: &str, column: &str) -> Result<bool> {
     Ok(exists)
 }
 
-/// テーブルが存在するか。open_readonly で未 migrate の旧 DB（v5 前・MCP リーダー）を読む際、
-/// v5 で追加した `jobs` を無条件に触ると "no such table" で壊れるため、参照前のガードに使う。
+/// Guard reads of tables such as jobs that pre-v5 databases opened by MCP may lack.
 fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     let n: i64 = conn.query_row(
         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -507,9 +505,8 @@ fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     Ok(n > 0)
 }
 
-/// 既存 recordings/segments から `rec_fts` を再構築する（マイグレーション用）。
-/// 冪等性のため先頭で全削除してから入れ直す（再実行時の重複防止）。
-/// body は save_recording と同じく segment.text を idx 昇順で改行連結する。
+/// Rebuild rec_fts from scratch for safe retries. As in save_recording, join segment text in idx
+/// order with newlines.
 fn backfill_fts(conn: &Connection) -> Result<()> {
     conn.execute("DELETE FROM rec_fts", [])?;
     let recs: Vec<(String, String)> = {
@@ -543,7 +540,7 @@ fn row_to_recording(r: &rusqlite::Row) -> rusqlite::Result<Recording> {
     })
 }
 
-/// serde の `rename_all = "snake_case"` と一致させる。
+/// Match serde's snake_case names.
 fn source_type_str(s: SourceType) -> &'static str {
     match s {
         SourceType::File => "file",
@@ -628,7 +625,7 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("A"), &transcript(), &[]).unwrap();
         s.save_recording(&rec("B"), &transcript(), &[]).unwrap();
-        // A: S1=[1,0] 60s, S2=[0,1] 60s。B: S1=[1,0] 60s（A/S1 と同一人物想定）, S2=[0,1] 10s（尺不足）。
+        // A has two orthogonal 60s speakers. B repeats S1 for 60s but S2 has only 10s.
         s.save_speaker_embeddings(
             "A",
             &[
@@ -647,13 +644,13 @@ mod tests {
             "titanet",
         )
         .unwrap();
-        // ライブラリ: P1=A/S1, P2=A/S2。
+        // Library P1=A/S1, P2=A/S2.
         s.add_library_speaker("P1", "Daichi").unwrap();
         s.add_library_speaker("P2", "Other").unwrap();
         s.link_speaker("A", "S1", "P1", 1.0).unwrap();
         s.link_speaker("A", "S2", "P2", 1.0).unwrap();
 
-        // B を照合 → S1 は P1 に当たる、S2 は尺ゲートで対象外。
+        // B/S1 matches P1. B/S2 fails the duration gate.
         let sug = s.identify_speakers("B").unwrap();
         let s1 = sug.iter().find(|x| x.speaker_id == "S1").unwrap();
         assert_eq!(s1.top_library_id.as_deref(), Some("P1"));
@@ -664,12 +661,12 @@ mod tests {
         assert!(s2.below_enroll_gate);
         assert!(s2.top_library_id.is_none());
 
-        // 一覧と対応づけ数。
+        // List and link counts.
         let lib = s.list_library_speakers().unwrap();
         assert_eq!(lib.len(), 2);
         assert!(lib.iter().all(|l| l.identified_count == 1));
 
-        // leave-one-out: A を照合すると library は A を除外 → 候補なし。ただし確定リンクは返す。
+        // Leave A out when matching A. Return confirmed links even without candidates.
         let sa = s.identify_speakers("A").unwrap();
         assert!(sa.iter().all(|x| x.top_library_id.is_none()));
         assert_eq!(
@@ -795,7 +792,7 @@ mod tests {
         s.link_speaker("A", "S1", "P1", 1.0).unwrap();
         assert_eq!(s.auto_name_speakers("B").unwrap().len(), 1);
 
-        // 「この人ではない」: unlinked, name cleared, and the next job does not name it again.
+        // Rejecting a match clears the link and name and prevents automatic renaming on retry.
         s.reject_speaker_match("B", "S1").unwrap();
         let d = s.get_recording_detail("B").unwrap().unwrap();
         assert_eq!(d.speakers[0].display_name, None);
@@ -835,7 +832,7 @@ mod tests {
         s.save_recording(&rec("A"), &transcript(), &[]).unwrap();
         s.save_recording(&rec("B"), &transcript(), &[]).unwrap();
         s.add_library_speaker("P1", "X").unwrap();
-        // 話者分離で 1 人が 2 人に分かれ、両方に同じ名前をつけた録音（A）と、もう 1 件（B）。
+        // A split one person into two speakers with the same name. Include another recording B.
         s.link_speaker("A", "S1", "P1", 1.0).unwrap();
         s.link_speaker("A", "S2", "P1", 1.0).unwrap();
         s.link_speaker("B", "S1", "P1", 1.0).unwrap();
@@ -851,7 +848,7 @@ mod tests {
             .unwrap();
         s.add_library_speaker("P1", "X").unwrap();
         s.link_speaker("A", "S1", "P1", 0.9).unwrap();
-        // 録音削除 → speaker_embeddings / speaker_matches も FK CASCADE で消える。
+        // Deletion cascades to speaker_embeddings and speaker_matches.
         s.delete_recording("A").unwrap();
         let lib = s.list_library_speakers().unwrap();
         assert_eq!(lib.len(), 1);
@@ -893,7 +890,7 @@ mod tests {
             .iter()
             .map(|x| x.text.as_str())
             .collect();
-        assert_eq!(texts, vec!["あ", "い", "う"]); // idx 昇順
+        assert_eq!(texts, vec!["あ", "い", "う"]); // Ascending idx
     }
 
     #[test]
@@ -928,24 +925,24 @@ mod tests {
 
     #[test]
     fn regenerated_summary_collapses_to_latest_per_template() {
-        // 同一 template_id を再生成すると DB 行は累積するが、get_recording_detail は
-        // template_id ごと最新 1 件（初出位置を保持）に畳む。エクスポートに旧要約が混ざらない。
+        // Keep regenerated rows in storage but show only the latest per template in first-seen
+        // order, so exports omit older versions.
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
-        s.save_summary("r1", &summary("minutes", vec![])).unwrap(); // 初版
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap(); // Original
         s.save_summary("r1", &summary("summary", vec![])).unwrap();
         s.save_summary(
             "r1",
             &Summary {
                 template_id: "minutes".into(),
-                content: "改訂版の議事録".into(), // 再生成（最新）
+                content: "改訂版の議事録".into(), // Regenerated
                 action_items: vec![],
                 stale: false,
             },
         )
         .unwrap();
         let d = s.get_recording_detail("r1").unwrap().unwrap();
-        // 2 件（minutes / summary）に畳まれ、minutes は初出位置のまま最新内容。
+        // Keep minutes first with updated content, followed by summary.
         assert_eq!(d.summaries.len(), 2);
         assert_eq!(d.summaries[0].template_id, "minutes");
         assert_eq!(d.summaries[0].content, "改訂版の議事録");
@@ -1271,7 +1268,7 @@ mod tests {
         s.delete_recording("r1").unwrap();
         assert!(s.get_recording_detail("r1").unwrap().is_none());
         assert_eq!(s.list_recordings().unwrap().len(), 0);
-        // CASCADE で子テーブルも 0 件（FK pragma が効いている証明）
+        // Empty child tables confirm cascading deletes.
         let conn = s.conn.lock().unwrap();
         let count = |t: &str| -> i64 {
             conn.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))
@@ -1289,7 +1286,7 @@ mod tests {
         assert!(s.get_recording_detail("nope").unwrap().is_none());
     }
 
-    // ---- 話者表（v3） ----
+    // Speaker table (v3)
 
     fn transcript_with_speakers() -> Transcript {
         Transcript {
@@ -1346,16 +1343,11 @@ mod tests {
         assert_eq!(d.speakers[0].id, "S1");
         assert_eq!(d.speakers[0].label, "話者1");
         assert!(d.speakers[0].display_name.is_none());
-        // 最重要: segment.speaker_id に、話者表に無い id が現れない（seg_ids ⊆ spk_ids）。
-        // 崩れると改名 UI に出ない話者が発言側だけに生まれる。
+        // Every segment speaker must exist in speakers so the rename UI can reach it.
         //
-        // 逆向き（spk_ids ⊆ seg_ids）は**一般には成り立たない**。
-        // merge::assign_speakers は各セグメントに「最も重なる turn」だけを割り当てるので、
-        // turn は持つが常に他話者に負けるクラスタは**保存直後から**発言ゼロになる。
-        // 発言単位の訂正（Issue #19）でも生じる — 最後の 1 件を移しても話者行は残す設計
-        // （行を消すと声紋とライブラリ紐づけまで失われ、訂正を戻せなくなる）。
-        // ここは全話者に発言があるフィクスチャを save_recording した直後なので、
-        // このテストに限り両向きの一致を確かめてよい。
+        // The reverse generally fails. Only the most overlapping turn wins, so clusters can start
+        // empty. Corrections can also empty a speaker, retained to preserve voiceprints and library
+        // links for undo (Issue #19). This fixture initially uses every speaker.
         let seg_ids: BTreeSet<_> = d
             .transcript
             .segments
@@ -1372,7 +1364,7 @@ mod tests {
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
 
-        // 2 番目（idx=1）を S2 → S1 へ訂正する。
+        // Move the second segment from S2 to S1.
         assert!(
             s.set_segment_speaker("r1", 1, Some("S1")).unwrap().changed,
             "変更したので true"
@@ -1391,17 +1383,17 @@ mod tests {
             "指定した 1 件だけが変わる"
         );
 
-        // idx が API に出ていて、配列の添字と一致する。
+        // API idx matches the array index.
         let idxs: Vec<u32> = d.transcript.segments.iter().map(|x| x.idx).collect();
         assert_eq!(idxs, vec![0, 1, 2]);
 
-        // 移動元（S2）の話者行は消さない。発言ゼロでも残す（訂正を戻せるように）。
+        // Keep empty S2 for undo.
         assert!(
             d.speakers.iter().any(|x| x.id == "S2"),
             "S2 の行が残っている"
         );
 
-        // 本文は変わらないので検索は壊れない。
+        // Unchanged text remains searchable.
         assert!(!s.search_recordings("はい").unwrap().is_empty());
     }
 
@@ -1415,15 +1407,14 @@ mod tests {
 
         assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
 
-        // 要約本文に話者名が出るため、話者を訂正したら作り直す価値がある。
+        // Speaker names appear in summaries, so corrections warrant regeneration.
         assert!(s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
     }
 
     #[test]
     fn set_segment_speaker_does_not_touch_other_recordings() {
-        // 話者 id は録音ごとに S1/S2 と採番されるので、r1 にも r2 にも "S1" が存在する。
-        // つまり話者の実在検証は別録音への誤書き込みを止められず、唯一の防御は
-        // UPDATE ... WHERE recording_id = ?1 のスコープだけ。ここを固定する。
+        // Both recordings have S1. Only the recording_id filter protects against cross-recording
+        // updates.
         let s = SqliteStore::open_in_memory().unwrap();
         for id in ["r1", "r2"] {
             s.save_recording(&rec(id), &transcript_with_speakers(), &speakers())
@@ -1451,13 +1442,13 @@ mod tests {
     #[test]
     fn set_segment_speaker_handles_speakerless_recording() {
         let s = SqliteStore::open_in_memory().unwrap();
-        // 話者ゼロの録音（話者分離をしていない）。
+        // Recording without diarization.
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
         s.save_summary("r1", &summary("minutes", vec![])).unwrap();
 
-        // 候補が居ないので、どの話者 id も拒否される。
+        // Reject every speaker ID when there are no candidates.
         assert!(s.set_segment_speaker("r1", 0, Some("S1")).is_err());
-        // 元から NULL なので「話者不明へ」は no-op。要約も stale にしない。
+        // Already NULL. Clearing it must leave summaries fresh.
         assert!(
             !s.set_segment_speaker("r1", 0, None).unwrap().changed,
             "None → None は no-op"
@@ -1472,8 +1463,8 @@ mod tests {
             .unwrap();
         s.save_summary("r1", &summary("minutes", vec![])).unwrap();
 
-        // idx=0 は元から S1。同じ話者を選び直しても要約を stale にしない
-        // （7B モデルでの作り直しが分単位で走るため、内容が変わっていないのに促すのは害）。
+        // Reselecting S1 at idx=0 must not prompt needless regeneration that takes minutes on a 7B
+        // model.
         assert!(
             !s.set_segment_speaker("r1", 0, Some("S1")).unwrap().changed,
             "同値なので false"
@@ -1490,14 +1481,12 @@ mod tests {
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
 
-        // 当該録音の speakers に無い id は拒否する。許すと speakers の id 集合と
-        // segments.speaker_id の集合がズレ、改名 UI に出ない話者が生まれる。
+        // Reject IDs absent from this recording to avoid speakers missing from the rename UI.
         assert!(s.set_segment_speaker("r1", 0, Some("S99")).is_err());
-        // 存在しない発言も拒否する（黙って何もしないと訂正が失われたことに気づけない）。
+        // Reject missing segments so corrections cannot silently disappear.
         assert!(s.set_segment_speaker("r1", 999, Some("S1")).is_err());
 
-        // メッセージは `error.` 始まりの i18n キー。コマンド層の core_err が Display 接頭辞を
-        // 外してフロントへ渡すので、キーが文字列の先頭に来ることが条件になる。
+        // The i18n key must start with error. after core_err strips the Display prefix.
         let e1 = s.set_segment_speaker("r1", 0, Some("S99")).unwrap_err();
         assert!(
             matches!(&e1, crate::error::CoreError::Db(m) if m == "error.speaker.unknown_for_recording")
@@ -1505,7 +1494,7 @@ mod tests {
         let e2 = s.set_segment_speaker("r1", 999, Some("S1")).unwrap_err();
         assert!(matches!(&e2, crate::error::CoreError::Db(m) if m == "error.segment.not_found"));
 
-        // 拒否されたので中身は無傷。
+        // Rejected edits leave data intact.
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.transcript.segments[0].speaker_id.as_deref(), Some("S1"));
     }
@@ -1554,8 +1543,8 @@ mod tests {
             .any(|x| x.id == "S3" && x.label == "話者3"));
         assert!(d.summaries[0].stale);
 
-        // 名前を付けられる。続けて作ると次の番号になる。ラベルはアプリの言語（ここでは en）
-        // ではなく、録音の既存ラベル（話者N）の言語に合わせる。
+        // Named speakers receive consecutive numbers and follow existing label language,
+        // independent of the English app setting.
         s.rename_speaker("r1", "S3", Some("佐藤")).unwrap();
         let sp2 = s
             .set_segment_new_speaker("r1", 0, crate::lang::Lang::En)
@@ -1580,7 +1569,7 @@ mod tests {
         assert!(d.speakers.is_empty());
         assert!(!d.summaries[0].stale);
 
-        // 話者ゼロの録音でも S1 から作れる。既存ラベルが無いのでアプリの言語で付ける。
+        // With no speakers, start at S1 using the app language.
         let sp = s
             .set_segment_new_speaker("r1", 0, crate::lang::Lang::En)
             .unwrap();
@@ -1595,16 +1584,16 @@ mod tests {
         s.save_speaker_embeddings("r1", &[emb("S3", vec![1.0, 0.0], 60_000)], "titanet")
             .unwrap();
         s.add_library_speaker("P1", "Daichi").unwrap();
-        // 声紋と紐づけに残る id は再利用しない（S3 の声紋、S4 の紐づけ）。
+        // Reserve IDs retained by voiceprints (S3) or matches (S4).
         s.link_speaker("r1", "S4", "P1", 1.0).unwrap();
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
-        // 要約は id から「話者N」と呼ぶので、ラベルも id と同じ番号にする。
+        // Match label and ID numbers because summaries derive labels from IDs.
         assert_eq!(sp.id, "S5");
         assert_eq!(sp.label, "話者5");
 
-        // 文字起こし直しでは声紋も紐づけも消える（番号が振り直されるため）。
+        // Retranscription renumbers speakers, clearing voiceprints and links.
         s.replace_transcript("r1", &transcript_with_speakers(), &speakers())
             .unwrap();
         let sp = s
@@ -1642,7 +1631,7 @@ mod tests {
             .set_segment_new_speaker("m1", 1, crate::lang::Lang::En)
             .unwrap();
         assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "Guest 3"));
-        // アプリを日本語に切り替えても、英語で文字起こしした会議のラベルは英語のまま並ぶ。
+        // English meeting labels survive a switch to Japanese.
         let sp = s
             .set_segment_new_speaker("m1", 0, crate::lang::Lang::Ja)
             .unwrap();
@@ -1669,7 +1658,7 @@ mod tests {
             },
         ];
         s.save_recording(&r, &t, &sps).unwrap();
-        // 自分（マイク）の発言は移さない。話者の再実行で相手の話者に組み込まれてしまう。
+        // Do not move mic turns into remote speakers on a diarization rerun.
         let e = s
             .set_segment_new_speaker("m1", 0, crate::lang::Lang::Ja)
             .unwrap_err();
@@ -1677,7 +1666,7 @@ mod tests {
         let d = s.get_recording_detail("m1").unwrap().unwrap();
         assert_eq!(d.speakers.len(), 2);
 
-        // システム音声だけで文字起こしした会議は「話者N」で並ぶので、新しい人も「話者N」にする。
+        // System-only meetings use generic numbered speaker labels for new people too.
         let mut r2 = rec("m2");
         r2.source_type = SourceType::Live;
         s.save_recording(&r2, &transcript_with_speakers(), &speakers())
@@ -1693,7 +1682,7 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
-        // 「別の人にする」のあと元の話者へ戻すと、作った話者は発言ゼロになるので消える（Issue #260）。
+        // Undoing a split removes the now-empty manual speaker (Issue #260).
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
@@ -1703,7 +1692,7 @@ mod tests {
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert!(!d.speakers.iter().any(|x| x.id == sp.id));
 
-        // 名前を付けた話者は発言ゼロでも残す。
+        // Keep named speakers even when empty.
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
@@ -1711,7 +1700,7 @@ mod tests {
         let ch = s.set_segment_speaker("r1", 1, Some("S2")).unwrap();
         assert!(ch.removed_speaker_id.is_none());
 
-        // 話者分離で見つけた S2 は、声紋が無くても最後の発言を移して残す（訂正を戻せるように）。
+        // Keep detected S2 for undo even without turns or a voiceprint.
         let ch = s.set_segment_speaker("r1", 1, Some("S1")).unwrap();
         assert!(ch.removed_speaker_id.is_none());
         let d = s.get_recording_detail("r1").unwrap().unwrap();
@@ -1733,8 +1722,8 @@ mod tests {
             display_name: None,
         }];
         s.save_recording(&r, &t, &sps).unwrap();
-        // 相手が見つからず自分の行だけの会議。アプリが英語でも「あなた」に合わせて「相手1」にする。
-        // 自分の行は番号に数えない。
+        // With only a Japanese self label, start remote labels at 1 in Japanese even in the English
+        // UI.
         let sp = s
             .set_segment_new_speaker("m1", 1, crate::lang::Lang::En)
             .unwrap();
@@ -1744,7 +1733,7 @@ mod tests {
     #[test]
     fn set_segment_new_speaker_skips_a_label_already_in_use() {
         let s = SqliteStore::open_in_memory().unwrap();
-        // 話者分離をやり直したあとなどで、番号が飛んだラベルが残っている録音。
+        // Labels may have gaps after rerunning diarization.
         let sps = vec![
             Speaker {
                 id: "S1".into(),
@@ -1763,7 +1752,7 @@ mod tests {
         let sp = s
             .set_segment_new_speaker("r1", 1, crate::lang::Lang::Ja)
             .unwrap();
-        // id はラベルと同じ番号（要約は id から「話者N」と呼ぶので、チップと呼び名が揃う）。
+        // Match ID and label numbers so summary names agree with chips.
         assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "話者4"));
     }
 
@@ -1776,7 +1765,7 @@ mod tests {
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         let s1 = d.speakers.iter().find(|x| x.id == "S1").unwrap();
         assert_eq!(s1.display_name.as_deref(), Some("田中"));
-        // None で既定ラベルへ戻す
+        // None restores the default label.
         s.rename_speaker("r1", "S1", None).unwrap();
         let d2 = s.get_recording_detail("r1").unwrap().unwrap();
         assert!(d2
@@ -1786,7 +1775,7 @@ mod tests {
             .unwrap()
             .display_name
             .is_none());
-        // 存在しない話者は 0 行更新で no-op（エラーにしない）
+        // Unknown speakers update zero rows without error.
         s.rename_speaker("r1", "S9", Some("x")).unwrap();
     }
 
@@ -1794,7 +1783,7 @@ mod tests {
     fn rename_recording_persists_and_syncs_fts() {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
-        // 改名 → 一覧/詳細に反映
+        // Renames appear in list and detail.
         s.rename_recording("r1", Some("週次定例ミーティング"))
             .unwrap();
         assert_eq!(
@@ -1806,10 +1795,10 @@ mod tests {
                 .as_deref(),
             Some("週次定例ミーティング"),
         );
-        // FTS も同期（新タイトルでヒットし、旧タイトルでは出ない）
+        // FTS finds only the new title.
         assert_eq!(s.search_recordings("週次定例").unwrap().len(), 1);
         assert_eq!(s.search_recordings("テスト録音").unwrap().len(), 0);
-        // 空白は NULL（既定の無題へ）。本文では引き続きヒットする
+        // Whitespace becomes NULL (untitled). The body remains searchable.
         s.rename_recording("r1", Some("   ")).unwrap();
         assert!(s
             .get_recording_detail("r1")
@@ -1819,7 +1808,7 @@ mod tests {
             .title
             .is_none());
         assert_eq!(s.search_recordings("週次定例").unwrap().len(), 0);
-        // 存在しない録音は no-op（エラーにしない）
+        // Missing recordings are a no-op.
         s.rename_recording("nope", Some("x")).unwrap();
     }
 
@@ -1833,13 +1822,13 @@ mod tests {
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM speakers", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 0); // CASCADE で speakers も消える
+        assert_eq!(n, 0); // Deletion cascades to speakers.
     }
 
     #[test]
     fn v2_database_migrates_and_loads_with_empty_speakers() {
-        // v1+v2 スキーマだけの「旧 DB」を手で用意し user_version=2 に固定 → init(=migrate) を通す。
-        // 既存ユーザーの v2 DB が壊れず開き、話者行ゼロで詳細が引けることの回帰テスト。
+        // Build a v2 database manually and migrate. Existing recordings must open with no speaker
+        // rows.
         let conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         conn.execute_batch(DDL).unwrap();
@@ -1869,6 +1858,38 @@ mod tests {
         // v6 adds recordings.mic_offset_ms; old rows read back as None.
         assert!(column_exists(&s.conn(), "recordings", "mic_offset_ms").unwrap());
         assert_eq!(s.get_mic_offset_ms("old").unwrap(), None);
+        // v13 adds recordings.language_switches; old rows read back as no switches.
+        assert!(column_exists(&s.conn(), "recordings", "language_switches").unwrap());
+        assert!(s.get_language_switches("old").unwrap().is_empty());
+    }
+
+    /// Switches round-trip; a malformed list is refused, an empty one stored as NULL (#355).
+    #[test]
+    fn language_switches_round_trip_and_are_validated() {
+        let sw = |at_ms, language: &str| LanguageSwitch {
+            at_ms,
+            language: language.into(),
+        };
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("m")).unwrap();
+        assert!(s.get_language_switches("m").unwrap().is_empty());
+        let two = [sw(0, "ja"), sw(61_200, "en")];
+        s.set_language_switches("m", &two).unwrap();
+        assert_eq!(s.get_language_switches("m").unwrap(), two);
+        for bad in [
+            vec![sw(5, "ja"), sw(10, "en")],
+            vec![sw(0, "ja"), sw(10, "en"), sw(10, "ja")],
+            vec![sw(0, "ja"), sw(10, "fr")],
+            (0..501).map(|i| sw(i, "ja")).collect(),
+        ] {
+            assert!(s.set_language_switches("m", &bad).is_err());
+        }
+        assert_eq!(s.get_language_switches("m").unwrap(), two);
+        // Switched before the first sample: one language, which can differ from Settings.
+        s.set_language_switches("m", &[sw(0, "en")]).unwrap();
+        assert_eq!(s.get_language_switches("m").unwrap(), [sw(0, "en")]);
+        s.set_language_switches("m", &[]).unwrap();
+        assert!(s.get_language_switches("m").unwrap().is_empty());
     }
 
     /// The meeting start offset round-trips, is None until set, and setting it for a
@@ -1886,36 +1907,37 @@ mod tests {
         assert_eq!(s.get_mic_offset_ms("missing").unwrap(), None);
     }
 
-    // ---- 録音のみ挿入 + 再処理（ADR-0024） ----
+    // Recording-only inserts and reprocessing (ADR-0024)
 
     #[test]
     fn insert_only_then_replace_transcript_fills_body_and_duration() {
         let s = SqliteStore::open_in_memory().unwrap();
-        // file 取込相当: duration=0 で録音行だけ作る。
+        // File import starts with a recording row and zero duration.
         let mut r = rec("r1");
         r.duration_ms = 0;
         s.insert_recording_only(&r).unwrap();
-        // 詳細は空 transcript で引ける。タイトル検索は可、本文は不可。
+        // Details include an empty transcript. Only the title is searchable.
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert!(d.transcript.segments.is_empty());
         assert!(d.transcript.language.is_none());
-        // タイトルは insert 時点で FTS に載る（本文はまだ空）。
+        // Index the title immediately with an empty body.
         assert_eq!(s.search_recordings("テスト録音").unwrap().len(), 1);
-        assert_eq!(s.search_recordings("会議の").unwrap().len(), 0); // 本文はまだ無い
-                                                                     // 文字起こしジョブ完了 → 差し替え。
+        assert_eq!(s.search_recordings("会議の").unwrap().len(), 0); // No body yet
+                                                                     // Replace on transcription
+                                                                     // completion.
         s.replace_transcript("r1", &transcript_jp(), &[]).unwrap();
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.transcript.segments.len(), 2);
         assert_eq!(d.transcript.language.as_deref(), Some("ja"));
-        // duration は最終 segment 末尾（2000ms）で埋まる（0 だったので）。
+        // Infer the missing duration from the last segment end (2000 ms).
         assert_eq!(d.recording.duration_ms, 2000);
-        // 本文検索がヒットするようになる。
+        // The body is now searchable.
         assert_eq!(s.search_recordings("会議の").unwrap().len(), 1);
     }
 
     #[test]
     fn replace_transcript_preserves_known_duration() {
-        // mic/会議相当: duration が既知（!=0）なら最終 segment で上書きしない。
+        // Preserve known mic or meeting duration regardless of the last segment.
         let s = SqliteStore::open_in_memory().unwrap();
         let mut r = rec("r1");
         r.duration_ms = 999_999;
@@ -1951,7 +1973,7 @@ mod tests {
         }
         let before = s.get_recording_detail("r1").unwrap().unwrap();
 
-        // 改行は空白 1 つに、前後の空白は落とす。
+        // Collapse line breaks to a space and trim.
         assert!(s
             .update_segment_text("r1", 1, "  承知しました\r\n 次の議題へ\n")
             .unwrap());
@@ -1988,13 +2010,13 @@ mod tests {
             .collect();
         assert_eq!(old, vec!["r2".to_string()], "旧本文は r1 では見つからない");
 
-        // 他の録音は無傷。
+        // Other recordings remain intact.
         let d2 = s.get_recording_detail("r2").unwrap().unwrap();
         assert_eq!(d2.transcript.segments[1].text, "はい");
         assert!(!d2.summaries[0].stale);
         assert_eq!(fts_row(&s, "r2").1, "おはよう\nはい\n了解");
 
-        // 読み戻した本文で再話者分離しても訂正は残る。
+        // Corrections survive diarization on the stored text.
         let t = d.transcript.clone();
         s.replace_speaker_assignments("r1", &t, &speakers(), &[], "titanet", &[])
             .unwrap();
@@ -2057,13 +2079,14 @@ mod tests {
             diarize: true,
             stt_lang: Some("ja".into()),
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
             lang: "ja".into(),
         };
         let busy = |e: crate::error::CoreError| matches!(&e, crate::error::CoreError::Db(m) if m == "error.segment.busy");
 
-        // 待機中のジョブがあれば拒否し、何も変えない。
+        // Reject edits while queued without changing data.
         s.enqueue_job("j1", "r1", "diarize", &p).unwrap();
         assert!(busy(
             s.update_segment_text("r1", 1, "新しい本文").unwrap_err()
@@ -2073,18 +2096,26 @@ mod tests {
         assert!(!d.summaries[0].stale);
         assert_eq!(fts_row(&s, "r1").1, "おはよう\nはい\n了解");
 
-        // 実行中も同じ。
+        // Likewise while running.
         s.set_job_running("j1").unwrap();
         assert!(busy(
             s.update_segment_text("r1", 1, "新しい本文").unwrap_err()
         ));
 
-        // 終わったジョブと title ジョブは数えない。
+        // Ignore finished jobs and title jobs.
         s.set_job_done("j1").unwrap();
         s.enqueue_job("j2", "r1", TITLE_JOB_KIND, &p).unwrap();
         assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert_eq!(d.transcript.segments[1].text, "新しい本文");
+
+        // Ignore running translations too (ADR-0062).
+        s.enqueue_job("j3", "r1", TRANSLATE_JOB_KIND, &p).unwrap();
+        s.set_job_running("j3").unwrap();
+        assert!(s.update_segment_text("r1", 1, "訳の最中の訂正").unwrap());
+        let d = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(d.transcript.segments[1].text, "訳の最中の訂正");
+        assert!(d.active_job.is_none());
     }
 
     #[test]
@@ -2095,7 +2126,7 @@ mod tests {
         let stored_stale =
             |s: &SqliteStore| s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale;
 
-        // 同じ本文 → 最新。
+        // Unchanged text is current.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
         let (_, stale) = s
             .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
@@ -2103,7 +2134,7 @@ mod tests {
         assert!(!stale);
         assert!(!stored_stale(&s));
 
-        // 読んだ後に 1 行訂正 → 古い。
+        // A subsequent line edit invalidates the snapshot.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
         assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
         let (_, stale) = s
@@ -2112,7 +2143,7 @@ mod tests {
         assert!(stale);
         assert!(stored_stale(&s));
 
-        // 読んだ後に 1 行を別の話者へ → 古い。
+        // A subsequent speaker correction invalidates the snapshot.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
         assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
         let (_, stale) = s
@@ -2142,7 +2173,7 @@ mod tests {
     #[test]
     fn replace_speaker_assignments_carries_names_and_marks_stale() {
         let s = SqliteStore::open_in_memory().unwrap();
-        // 初回: 話者 S1/S2 付きで保存 + 声紋 + 要約 + S1 を改名。
+        // Save S1/S2, voiceprints and a summary, then rename S1.
         s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
             .unwrap();
         s.save_speaker_embeddings(
@@ -2157,7 +2188,7 @@ mod tests {
         s.save_summary("r1", &summary("minutes", vec![])).unwrap();
         s.rename_speaker("r1", "S1", Some("田中")).unwrap();
 
-        // 再話者分離: 新話者 N1/N2（順序入替の声紋）。旧声紋を読んで引き継ぎを計算。
+        // Rerun with reversed voiceprints N1/N2 and compute carryover from stored voiceprints.
         let old = s.get_speaker_embeddings("r1").unwrap();
         assert_eq!(old.len(), 2);
         let new_speakers = vec![
@@ -2176,7 +2207,7 @@ mod tests {
             emb("N1", vec![0.0, 1.0], 50_000),
             emb("N2", vec![1.0, 0.0], 50_000),
         ];
-        // N2 の声紋は旧 S1（田中）と一致 → carry。
+        // N2 matches S1 (Tanaka).
         let old_pairs: Vec<_> = old
             .iter()
             .map(|(id, v)| {
@@ -2209,7 +2240,7 @@ mod tests {
             .collect();
         let remap = crate::diarization::carry_display_names(&old_pairs, &new_pairs, 0.7);
 
-        // segments に N1/N2 を割り当てた transcript（text 不変）。
+        // Reassign to N1/N2 without changing text.
         let mut t = transcript_with_speakers();
         for seg in t.segments.iter_mut() {
             seg.speaker_id = Some(if seg.speaker_id.as_deref() == Some("S1") {
@@ -2222,7 +2253,7 @@ mod tests {
             .unwrap();
 
         let d = s.get_recording_detail("r1").unwrap().unwrap();
-        // 話者は N1/N2、N2 が田中を引き継ぐ。
+        // N2 inherits Tanaka.
         let n2 = d.speakers.iter().find(|x| x.id == "N2").unwrap();
         assert_eq!(n2.display_name.as_deref(), Some("田中"));
         assert!(d
@@ -2232,7 +2263,7 @@ mod tests {
             .unwrap()
             .display_name
             .is_none());
-        // segment の speaker_id が更新されている。
+        // Segment speaker IDs changed.
         let ids: std::collections::BTreeSet<_> = d
             .transcript
             .segments
@@ -2243,9 +2274,9 @@ mod tests {
             ids,
             ["N1".to_string(), "N2".to_string()].into_iter().collect()
         );
-        // 既存要約は stale。
+        // Existing summaries are stale.
         assert!(d.summaries[0].stale);
-        // 声紋も差し替わっている（旧 S1/S2 は消え N1/N2 に）。
+        // N1/N2 voiceprints replace S1/S2.
         let embs: std::collections::BTreeSet<_> = s
             .get_speaker_embeddings("r1")
             .unwrap()
@@ -2297,7 +2328,7 @@ mod tests {
 
     #[test]
     fn migrate_v4_to_v5_adds_jobs_and_stale_idempotent() {
-        // v4 スキーマの「旧 DB」を用意し user_version=4 に固定 → migrate で v5 化。
+        // Migrate a v4 fixture through v5.
         let conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         conn.execute_batch(DDL).unwrap();
@@ -2322,9 +2353,9 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, SCHEMA_VERSION);
-        // jobs テーブルが存在。
+        // Jobs table exists.
         assert!(column_exists(&conn, "jobs", "status").unwrap());
-        // summaries.stale が追加され、既存要約は既定 0。
+        // Existing summaries default to stale=0.
         assert!(column_exists(&conn, "summaries", "stale").unwrap());
         let stale: i64 = conn
             .query_row(
@@ -2334,16 +2365,15 @@ mod tests {
             )
             .unwrap();
         assert_eq!(stale, 0);
-        // 非再入ガードの検証: user_version を 4 に戻して v5 ブロックを再走させても、
-        // column_exists ガードで ALTER TABLE ADD COLUMN が二重に走らず duplicate column で落ちない。
+        // Reset user_version to 4 and rerun. column_exists prevents a duplicate ALTER TABLE.
         conn.pragma_update(None, "user_version", 4i64).unwrap();
         migrate(&conn).unwrap();
         assert!(column_exists(&conn, "summaries", "stale").unwrap());
     }
 
-    // ---- 読み取り専用 open（MCP リーダー向け） ----
+    // Read-only access for MCP
 
-    /// 一時ファイル DB のパスを返し、既存の main/`-wal`/`-shm` を掃除する。
+    /// Return a temporary database path after clearing old database and WAL side files.
     fn tmp_db_path(name: &str) -> std::path::PathBuf {
         let p = std::env::temp_dir().join(format!("mojiroku_ro_test_{name}.db"));
         for suf in ["", "-wal", "-shm"] {
@@ -2359,8 +2389,8 @@ mod tests {
 
     #[test]
     fn open_readonly_reads_wal_db_written_by_open() {
-        // 通常 open（WAL・migrate 済み）で書いた DB を、別接続の open_readonly が読めること。
-        // read-only WAL の `-shm`/`-wal` 落とし穴（OS read-write ハンドルで回避）の回帰。
+        // Read a migrated WAL database from a separate connection. Guard against missing side files
+        // with a read-write OS handle.
         let path = tmp_db_path("roundtrip");
         {
             let s = SqliteStore::open(&path).unwrap();
@@ -2375,7 +2405,7 @@ mod tests {
 
     #[test]
     fn open_readonly_does_not_migrate_v2_db() {
-        // user_version=2 の「旧 DB」をファイルに用意（speakers 表なし）。
+        // On-disk v2 database without speakers.
         let path = tmp_db_path("v2_no_migrate");
         {
             let conn = Connection::open(&path).unwrap();
@@ -2396,11 +2426,11 @@ mod tests {
             conn.pragma_update(None, "user_version", 2i64).unwrap();
         }
         let s = SqliteStore::open_readonly(&path).unwrap();
-        // 読み取りは成功（話者表なし → 空 Vec フォールバック）。
+        // Read succeeds with an empty speaker list.
         let d = s.get_recording_detail("old").unwrap().unwrap();
         assert!(d.speakers.is_empty());
         assert_eq!(d.transcript.segments.len(), 1);
-        // 重要: open_readonly は migrate せず user_version を据え置く。
+        // open_readonly must preserve user_version.
         let v: i64 = s
             .conn
             .lock()
@@ -2413,8 +2443,7 @@ mod tests {
 
     #[test]
     fn open_readonly_rejects_writes() {
-        // read-only は規約でなく接続レベルで強制される（PRAGMA query_only）。
-        // 将来 MCP にツールを足すとき書き込みが誤って滑り込んでも Err になる。
+        // PRAGMA query_only rejects accidental writes from future MCP tools.
         let path = tmp_db_path("ro-write");
         {
             let s = SqliteStore::open(&path).unwrap();
@@ -2432,7 +2461,7 @@ mod tests {
 
     #[test]
     fn open_readonly_rejects_newer_schema() {
-        // 将来バージョンの DB は誤読を避けて Err。
+        // Reject future schemas to avoid misreads.
         let path = tmp_db_path("newer");
         {
             let conn = Connection::open(&path).unwrap();
@@ -2447,9 +2476,9 @@ mod tests {
         cleanup_db(&path);
     }
 
-    // ---- 全文検索（FTS5） ----
+    // Full-text search (FTS5)
 
-    /// 3 文字以上の日本語を含む transcript（trigram の最小長 3 を満たす）。
+    /// Japanese text long enough for a trigram.
     fn transcript_jp() -> Transcript {
         Transcript {
             language: Some("ja".into()),
@@ -2483,7 +2512,7 @@ mod tests {
         }
     }
 
-    /// 検証ファースト: bundled rusqlite に FTS5/trigram が含まれること自体をテストで担保する。
+    /// Verify bundled rusqlite includes FTS5 with trigram support.
     #[test]
     fn fts5_trigram_is_available() {
         let conn = Connection::open_in_memory().unwrap();
@@ -2496,17 +2525,17 @@ mod tests {
         let s = SqliteStore::open_in_memory().unwrap();
         s.save_recording(&rec_titled("r1", Some("定例会")), &transcript_jp(), &[])
             .unwrap();
-        // 3 文字（FTS 経路）
+        // Three characters use FTS
         let hits = s.search_recordings("会議の").unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].recording.id, "r1");
-        // snippet にマッチ語がハイライト区切り [..] 付きで含まれる。
+        // Snippet highlights the match in brackets.
         assert!(
             hits[0].snippet.contains("[会議の]"),
             "snippet = {:?}",
             hits[0].snippet
         );
-        // 2 文字（LIKE フォールバック）
+        // Two characters use LIKE
         let hits = s.search_recordings("会議").unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].recording.id, "r1");
@@ -2515,7 +2544,7 @@ mod tests {
     #[test]
     fn search_dedupes_per_recording() {
         let s = SqliteStore::open_in_memory().unwrap();
-        // "予算" を複数 segment にまたがって含む録音。
+        // Several segments contain the word for budget.
         let t = Transcript {
             language: Some("ja".into()),
             segments: vec![
@@ -2543,7 +2572,7 @@ mod tests {
     #[test]
     fn search_matches_title_only() {
         let s = SqliteStore::open_in_memory().unwrap();
-        // 本文には "営業" を含まず、タイトルにだけ含む。
+        // Only the title contains the word for sales.
         let t = Transcript {
             language: Some("ja".into()),
             segments: vec![Segment {
@@ -2591,7 +2620,7 @@ mod tests {
         assert_eq!(s.search_recordings("会議の").unwrap().len(), 1);
         s.delete_recording("r1").unwrap();
         assert_eq!(s.search_recordings("会議の").unwrap().len(), 0);
-        // rec_fts も 0 件（同期が効いている証明）。
+        // Empty rec_fts confirms synchronization.
         let conn = s.conn.lock().unwrap();
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM rec_fts", [], |r| r.get(0))
@@ -2622,21 +2651,20 @@ mod tests {
             }],
         };
         s.save_recording(&rec_titled("r1", None), &t, &[]).unwrap();
-        // 演算子/引用符を含むクエリでも構文エラーにならずフレーズ一致する。
+        // Operators and quotes should match literally without syntax errors.
         let hits = s.search_recordings(r#"AND "bar""#).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].recording.id, "r1");
     }
 
-    /// 既存ユーザー（user_version=1, データあり）の v1→v2 アップグレード経路。
-    /// backfill はこの遷移で 1 度だけ走る。ここが壊れると旧録音が検索から永久に欠落する
-    /// （新録音は save_recording で索引されるので破綻に見えにくい）。最重要の経路。
+    /// The one-time v1 to v2 backfill is critical. Missing it silently excludes old recordings
+    /// while new ones still appear through save_recording.
     #[test]
     fn migrate_v1_to_v2_backfills_existing_data() {
         let conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-        conn.execute_batch(DDL).unwrap(); // v1 スキーマ（rec_fts なし）
-        conn.pragma_update(None, "user_version", 1).unwrap(); // 既存ユーザーを模す
+        conn.execute_batch(DDL).unwrap(); // v1 without rec_fts
+        conn.pragma_update(None, "user_version", 1).unwrap(); // Simulate an existing user
         conn.execute(
             "INSERT INTO recordings (id, source_type, title, duration_ms, sample_rate, language, created_at)
              VALUES ('r1', 'file', '会議メモ', 1000, 16000, 'ja', '2026-06-24T10:00:00Z')",
@@ -2650,9 +2678,9 @@ mod tests {
         )
         .unwrap();
 
-        migrate(&conn).unwrap(); // 実アップグレード分岐
+        migrate(&conn).unwrap(); // Exercise the real upgrade path
 
-        // migrate は最終バージョンまで一気に上げる（v1→…→現行）。backfill が走ったかは下の MATCH で見る。
+        // Migrate all the way to current. MATCH below checks backfill.
         let v: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
@@ -2673,7 +2701,7 @@ mod tests {
         s.save_recording(&rec_titled("r1", Some("会議メモ")), &transcript_jp(), &[])
             .unwrap();
         let conn = s.conn.lock().unwrap();
-        // rec_fts を一旦空にしてから backfill で再構築 → 検索ヒット。
+        // Rebuild an emptied rec_fts and verify a hit.
         conn.execute("DELETE FROM rec_fts", []).unwrap();
         let n: i64 = conn
             .query_row("SELECT COUNT(*) FROM rec_fts", [], |r| r.get(0))
@@ -2693,16 +2721,16 @@ mod tests {
     #[test]
     fn recording_rows_carry_state_for_the_history_list() {
         let s = SqliteStore::open_in_memory().unwrap();
-        // 文字起こし済み + 要約 1 件
+        // Transcribed with one summary
         let mut done = rec("done");
         done.created_at = "2026-06-24T12:00:00Z".into();
         s.save_recording(&done, &transcript(), &[]).unwrap();
         s.save_summary("done", &summary("minutes", vec![])).unwrap();
-        // 音声だけ保存（ジョブなし）
+        // Audio only, no jobs
         let mut bare = rec("bare");
         bare.created_at = "2026-06-24T11:00:00Z".into();
         s.insert_recording_only(&bare).unwrap();
-        // 失敗したジョブのあとに再投入して処理中
+        // Retry running after failure
         let mut retry = rec("retry");
         retry.created_at = "2026-06-24T10:00:00Z".into();
         s.insert_recording_only(&retry).unwrap();
@@ -2710,6 +2738,7 @@ mod tests {
             diarize: false,
             stt_lang: None,
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
             lang: "ja".into(),
@@ -2717,14 +2746,14 @@ mod tests {
         s.enqueue_job("j1", "retry", "transcribe", &p).unwrap();
         s.set_job_failed("j1", "error.job.no_audio").unwrap();
         s.enqueue_job("j2", "retry", "transcribe", &p).unwrap();
-        // 失敗したまま
+        // Still failed
         let mut failed = rec("failed");
         failed.created_at = "2026-06-24T09:00:00Z".into();
         s.insert_recording_only(&failed).unwrap();
         s.enqueue_job("j3", "failed", "diarize", &p).unwrap();
         s.set_job_failed("j3", "error.job.no_speakers_found")
             .unwrap();
-        // タイトル生成（Issue #4）は録音の状態に数えない。
+        // Title generation does not affect recording status (Issue #4).
         s.enqueue_job("j4", "done", TITLE_JOB_KIND, &p).unwrap();
         s.enqueue_job("j5", "failed", TITLE_JOB_KIND, &p).unwrap();
 
@@ -2748,5 +2777,30 @@ mod tests {
             ("diarize", "failed")
         );
         assert_eq!(failed.error.as_deref(), Some("error.job.no_speakers_found"));
+    }
+
+    #[test]
+    fn list_recording_rows_ignores_a_failed_translation() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        let p = JobParams {
+            diarize: false,
+            stt_lang: None,
+            transcription_model: String::new(),
+            diarization_model: String::new(),
+            auto_name: false,
+            terms: Vec::new(),
+            lang: "en".into(),
+        };
+        s.enqueue_job("j1", "r1", "transcribe", &p).unwrap();
+        s.set_job_done("j1").unwrap();
+        s.enqueue_job("j2", "r1", TRANSLATE_JOB_KIND, &p).unwrap();
+        s.set_job_failed("j2", "error.job.boom").unwrap();
+        let rows = s.list_recording_rows().unwrap();
+        let latest = rows[0].latest_job.as_ref().unwrap();
+        assert_eq!(
+            (latest.kind.as_str(), latest.status.as_str()),
+            ("transcribe", "done")
+        );
     }
 }

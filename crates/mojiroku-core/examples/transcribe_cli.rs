@@ -1,7 +1,11 @@
-//! E2E / 開発用 CLI: 音声ファイル → 文字起こし。
-//! 使い方: cargo run --example transcribe_cli -- <audio> [models_dir] [lang]
-//!   lang: "ja"(既定) | "en" など whisper 言語コード | "auto"（言語自動判定）
-//! Optional trailing arguments: [default|greedy|beam5] [--json] [--model <catalog-file>].
+//! Development and E2E transcription CLI.
+//!
+//! `cargo run --example transcribe_cli -- AUDIO [models_dir] [lang]`
+//!
+//! Use ja by default, another Whisper code such as en, or auto for language detection.
+//! Optional trailing arguments are `[default|greedy|beam5] [--json] [--model <catalog-file>]
+//! [--terms <file>]`. The file holds one registered term per line (ADR-0059).
+//! The Cohere model also needs `--helper <path of mojiroku-stt>` (ADR-0066).
 //! Language `mixed` opts into language re-detection at speech pauses; `auto` keeps one call.
 //! JSON mode emits one object on stdout; diagnostics stay on stderr.
 
@@ -27,6 +31,8 @@ fn main() {
     };
     let mut json_output = false;
     let mut model = mojiroku_core::models::select_whisper_model(None);
+    let mut helper = None;
+    let mut terms: Vec<String> = Vec::new();
     let mut flags = std::env::args().skip(5);
     while let Some(flag) = flags.next() {
         match flag.as_str() {
@@ -36,7 +42,20 @@ fn main() {
                 model = mojiroku_core::models::WHISPER_MODELS
                     .iter()
                     .find(|model| model.file == file)
-                    .expect("unknown Whisper model; use a catalog file name");
+                    .expect("unknown model; use a catalog file name");
+            }
+            "--helper" => {
+                helper = Some(std::path::PathBuf::from(
+                    flags.next().expect("--helper needs a path"),
+                ))
+            }
+            "--terms" => {
+                let path = flags.next().expect("--terms needs a file");
+                terms = std::fs::read_to_string(&path)
+                    .expect("read the terms file")
+                    .lines()
+                    .map(str::to_string)
+                    .collect();
             }
             _ => panic!("unknown option: {flag}"),
         }
@@ -54,6 +73,8 @@ fn main() {
             language: language.as_deref(),
             model,
             decoding,
+            helper: helper.as_deref(),
+            terms: &terms,
             ..Default::default()
         },
         Some(&on_progress),
@@ -81,7 +102,7 @@ fn main() {
     for s in &t.segments {
         println!("[{:>6}ms-{:>6}ms] {}", s.start_ms, s.end_ms, s.text);
     }
-    // assert しやすいよう全文も 1 行で
+    // Print the full transcript on one line for assertions
     let full: String = t.segments.iter().map(|s| s.text.as_str()).collect();
     println!("FULLTEXT={full}");
 }

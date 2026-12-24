@@ -1,5 +1,4 @@
-// 設定 › AI モデルの「用語」（Issue #331）。文字起こしで正しく書いてほしい語を追加・編集・削除する。
-// 保存先は settings.json の dictionary。Rust が保存時に整え、ジョブは積んだ時点の一覧を使う（ADR-0059）。
+// Dictionary terms in AI model settings.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { editorKey } from "@/components/composite";
@@ -29,7 +28,7 @@ export function Terms({ visible }: { visible: boolean }) {
   const { t } = useI18n();
   const tt = t.settings.models.terms;
   const [saved, setSaved] = useState<Settings | null>(null);
-  // 行の key は語が変わっても変えない（編集中に Delete を押しても、行が作り直されてクリックが消えないように）。
+  // Keep row keys stable while editing.
   const nextId = useRef(0);
   const [rows, setRows] = useState<Row[]>([]);
   const terms = rows.map((r) => r.term);
@@ -40,13 +39,12 @@ export function Terms({ visible }: { visible: boolean }) {
   useEffect(() => {
     getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError);
   }, []);
-  // 区分は隠れても外れないので、開くたびに読み直す（一般で変えた文字起こしの言語で注記の区切りを数える）。
+  // Refresh on opening because sections stay mounted.
   useEffect(() => {
     if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});
   }, [visible]);
 
-  // 保存直前に読み直して dictionary だけ差し替える（他の設定を古い値で巻き戻さない）。
-  // 失敗したら、保存されている一覧に戻す。
+  // Read fresh settings and patch only dictionary.
   const save = async (next: Row[]) => {
     setRows(next);
     setError(null);
@@ -64,15 +62,15 @@ export function Terms({ visible }: { visible: boolean }) {
     }
   };
 
-  // 空の語と、すでにある語は足さない。
+  // Skip blank and duplicate terms.
   const usable = (term: string, except?: number) => !!term && !terms.some((x, i) => x === term && i !== except);
-  // 欄は保存できたときだけ空にする（断られた語を打ち直さなくて済むように）。
+  // Clear input only on successful save.
   const add = () => {
     const term = draft.trim();
     if (!usable(term)) return;
     void save([...rows, { id: nextId.current++, term }]).then((ok) => ok && setDraft((d) => (d.trim() === term ? "" : d)));
   };
-  // 空にした語・ほかと重なった語は、元の語に戻す。
+  // Revert empty or duplicate edits.
   const edit = (i: number, box: HTMLInputElement) => {
     const term = box.value.trim();
     if (term !== terms[i] && usable(term, i)) void save(rows.map((r, j) => (j === i ? { ...r, term } : r)));
@@ -81,7 +79,7 @@ export function Terms({ visible }: { visible: boolean }) {
 
   if (!saved && !error) return null;
   const alert = error !== null && <p role="alert" className="mt-2 ml-0.5 text-[12px] text-red">{translateError(error, t)}</p>;
-  // 読めなかった一覧に語を足すと、誰も見ていない一覧を置き換えてしまうので、欄は出さない。
+  // Prevent edits after a failed load to avoid overwriting unseen terms.
   if (!saved)
     return (
       <>
@@ -111,7 +109,7 @@ export function Terms({ visible }: { visible: boolean }) {
                 }}
               />
               <Button size="sm" variant="danger" aria-label={`${t.common.delete} ${term}`}
-                // 編集中の欄を blur させない（編集を保存せずに、その行を消す）。
+                // Preserve focus during editing.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => void save(rows.filter((r) => r.id !== id))}
               >

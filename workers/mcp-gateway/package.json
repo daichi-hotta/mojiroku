@@ -2,7 +2,7 @@
   "name": "mojiroku-mcp-gateway",
   "license": "AGPL-3.0-or-later",
   "private": true,
-  "description": "mojiroku リモート MCP の OAuth 2.1 ゲートウェイ（mcp.mojiroku.com）。ADR-0025",
+  "description": "OAuth 2.1 gateway for remote mojiroku MCP at mcp.mojiroku.com (ADR-0025)",
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",

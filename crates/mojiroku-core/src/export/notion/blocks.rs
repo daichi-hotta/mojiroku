@@ -1,9 +1,6 @@
-//! 議事録（`RecordingDetail`）を Notion のブロック JSON へ変換する純粋層。
+//! Render meeting details as Notion blocks.
 //!
-//! `mod.rs`（Notion HTTP/API クライアント）から分離。ネットワーク I/O を持たず、
-//! `RecordingDetail` → `Vec<Value>`（Notion ブロック配列）の変換だけを担う（単体テスト容易）。
-//! ⚠️ インライン装飾の除去・見出し内 `#` 保持などのプラットフォーム差は
-//! `crate::export::common` の doc（parse_heading を共有しない理由）も参照。
+//! Keep rendering separate from HTTP and API calls.
 
 use super::RICH_TEXT_LIMIT;
 use crate::export::common::{parse_bullet, template_label};
@@ -12,14 +9,10 @@ use crate::store::RecordingDetail;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// 段落 1 ブロックあたりの文字数上限（< 2000 にして rich_text を 1 要素に収める）。
-/// 話者分離なしの長尺文字起こしが 1 段落へ collapse して壁テキスト/巨大 rich_text 配列に
-/// なるのを防ぐ（Notion の rich_text 配列 100 要素・リクエストサイズ上限の保険も兼ねる）。
+/// Paragraph character limit below Notion's 2,000-character cap.
 const PARAGRAPH_CHAR_LIMIT: usize = 1800;
 
-/// 議事録ページの本文ブロックを組む（要約セクション → 区切り → 文字起こし）。
-/// 見出し・既定文言は `lang` に追従する（内容自体は保存時のまま）。
-/// `template_names` は自分のテンプレートの id → 今の名前（見出しに使う）。
+/// Build the minutes page with summaries followed by transcription.
 pub(super) fn build_blocks(
     detail: &RecordingDetail,
     lang: Lang,
@@ -27,17 +20,17 @@ pub(super) fn build_blocks(
 ) -> Vec<Value> {
     let mut blocks: Vec<Value> = Vec::new();
 
-    // 要約セクション（議事録 / 要約 / アクションアイテム / 自分のテンプレート）。各 content は LLM の Markdown。
+    // Render minutes, summaries and action items.
     for s in &detail.summaries {
         let label = template_label(&s.template_id, lang, template_names);
         blocks.push(heading_block(2, label));
         blocks.extend(md_to_blocks(&s.content));
     }
 
-    // 文字起こし（同一話者の連続セグメントをマージしてブロック数を抑える）。
+    // Merge adjacent turns by speaker to reduce block counts.
     if !detail.transcript.segments.is_empty() {
         let turns = merged_turns(detail);
-        // 中身のあるターンが 1 つでもあるときだけ見出し/区切りを出す（空ターンしか無ければ省く）。
+        // Add a divider and heading only when at least one turn contains text.
         if turns.iter().any(|(_, text)| !text.is_empty()) {
             blocks.push(divider_block());
             blocks.push(heading_block(
@@ -49,10 +42,9 @@ pub(super) fn build_blocks(
             ));
             for (speaker_id, text) in turns {
                 if text.is_empty() {
-                    continue; // 空テキストのターンは段落を作らない
+                    continue; // Skip empty turns
                 }
-                // 表示名はここ（描画時）で解決する。マージ判定は speaker_id で行うため、
-                // 別話者が同一表示名でも別ターンに保たれる。
+                // Resolve names at render time. Merge by speaker ID.
                 let line = match speaker_id {
                     Some(id) => format!("{}: {}", speaker_display(id, &detail.speakers), text),
                     None => text,
@@ -71,8 +63,7 @@ pub(super) fn build_blocks(
     blocks
 }
 
-/// 長い行を PARAGRAPH_CHAR_LIMIT ごとに分割して複数の段落ブロックへ。
-/// 話者分離なしで全文が 1 ターンへ collapse しても壁テキスト/巨大 rich_text にならないようにする。
+/// Split long lines at the paragraph character limit.
 fn push_paragraphs(blocks: &mut Vec<Value>, line: &str) {
     let chars: Vec<char> = line.chars().collect();
     for chunk in chars.chunks(PARAGRAPH_CHAR_LIMIT) {
@@ -81,9 +72,8 @@ fn push_paragraphs(blocks: &mut Vec<Value>, line: &str) {
     }
 }
 
-/// 連続する同一話者セグメントを 1 ターンへ結合（600 セグメント → ~数十ブロック）。
-/// 結合判定は **speaker_id** で行う（表示名ではない）。別話者を同じ表示名へ改名しても
-/// 別ターンに保つため。表示名の解決は呼び出し側（build_blocks）の描画時に行う。
+/// Merge consecutive segments by speaker ID so different people with the same display name stay
+/// separate. Resolve names later in build_blocks.
 fn merged_turns(detail: &RecordingDetail) -> Vec<(Option<&str>, String)> {
     let mut turns: Vec<(Option<&str>, String)> = Vec::new();
     for seg in &detail.transcript.segments {
@@ -104,7 +94,7 @@ fn merged_turns(detail: &RecordingDetail) -> Vec<(Option<&str>, String)> {
     turns
 }
 
-/// speaker_id → 表示名（display_name ?? label ?? id）。frontend speakerName と同等。
+/// Prefer display names over saved labels.
 fn speaker_display(id: &str, speakers: &[crate::schemas::Speaker]) -> String {
     speakers
         .iter()
@@ -113,9 +103,7 @@ fn speaker_display(id: &str, speakers: &[crate::schemas::Speaker]) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
-/// 要約 Markdown を Notion ブロックへ（ブロックレベルのみ変換）。
-/// 見出し `#`/`##`/`###`（`####`+ は heading_3 に丸め）、箇条書き `-`/`*`/`+`、他は段落。
-/// ⚠️ インライン装飾（`**太字**` 等）は除去してプレーン化する（MVP の制限。UI で開示）。
+/// Convert summary Markdown to Notion blocks.
 fn md_to_blocks(md: &str) -> Vec<Value> {
     let mut blocks = Vec::new();
     for raw in md.lines() {
@@ -134,7 +122,7 @@ fn md_to_blocks(md: &str) -> Vec<Value> {
     blocks
 }
 
-/// `# 見出し` を (level, text) に。`#tag`（後ろにスペースなし）は見出し扱いしない。`####`+ は 3 に丸め。
+/// Extract heading level and text.
 fn parse_heading(line: &str) -> Option<(u8, &str)> {
     let hashes = line.chars().take_while(|c| *c == '#').count();
     if hashes == 0 {
@@ -144,7 +132,7 @@ fn parse_heading(line: &str) -> Option<(u8, &str)> {
     Some((hashes.min(3) as u8, rest.trim()))
 }
 
-/// インライン Markdown 装飾の除去（太字 `**`/`__`、コード `` ` `` の記号を取り除きプレーン化）。
+/// Strip inline Markdown formatting.
 fn strip_inline(s: &str) -> String {
     s.replace("**", "").replace("__", "").replace('`', "")
 }
@@ -170,8 +158,7 @@ fn divider_block() -> Value {
     json!({ "object": "block", "type": "divider", "divider": {} })
 }
 
-/// テキストを Notion rich_text 配列へ。1 要素 2000 文字（char 単位、マルチバイト安全）でチャンクし、
-/// 長い段落でも 400（rich_text too long）を踏まないようにする。
+/// Build a Notion rich_text array.
 fn rich_text(text: &str) -> Vec<Value> {
     if text.is_empty() {
         return Vec::new();
@@ -194,11 +181,11 @@ mod tests {
     #[test]
     fn md_maps_headings_bullets_paragraph() {
         let blocks = md_to_blocks("# 見出し\n\n- 箇条\n本文\n#### 深い見出し");
-        assert_eq!(blocks.len(), 4); // 空行はスキップ
+        assert_eq!(blocks.len(), 4); // Skip blank lines
         assert_eq!(blocks[0]["type"], "heading_1");
         assert_eq!(blocks[1]["type"], "bulleted_list_item");
         assert_eq!(blocks[2]["type"], "paragraph");
-        assert_eq!(blocks[3]["type"], "heading_3"); // ####+ は heading_3 に丸め
+        assert_eq!(blocks[3]["type"], "heading_3"); // Cap deeper headings at heading_3
     }
 
     #[test]
@@ -206,9 +193,8 @@ mod tests {
         assert_eq!(strip_inline("**重要**な`点`"), "重要な点");
     }
 
-    /// characterization: notion の `parse_heading` は見出し内に残った `#` を**保持**する
-    /// （`## # 議題` → `(2, "# 議題")`。`strip_inline` は `#` を消さない）。slack は全 `#` を
-    /// 剥がす（→ `"議題"`）意図的なプラットフォーム差で、common 化で潰さないことを固定する。
+    /// Keep inner hashes in Notion headings even though Slack strips them. Preserve this
+    /// distinction in shared helpers.
     #[test]
     fn heading_keeps_inner_hash_unlike_slack() {
         assert_eq!(parse_heading("## # 議題"), Some((2, "# 議題")));
@@ -219,7 +205,7 @@ mod tests {
             blocks[0]["heading_2"]["rich_text"][0]["text"]["content"],
             "# 議題"
         );
-        // `#tag`（直後に空白なし）は見出し扱いしない。
+        // Require whitespace after heading markers to preserve hashtags.
         assert_eq!(parse_heading("#tag です"), None);
     }
 
@@ -269,17 +255,17 @@ mod tests {
             ],
             active_job: None,
         };
-        // 結合キーは speaker_id（表示名ではない）。
+        // Merge by speaker ID even when names match.
         let turns = merged_turns(&detail);
         assert_eq!(turns.len(), 2);
         assert_eq!(turns[0], (Some("s1"), "あ い".to_string()));
         assert_eq!(turns[1], (Some("s2"), "う".to_string()));
 
-        // build_blocks: 要約セクション(見出し2 + 本文 md の 見出し1 + 段落 = 3)
-        //              + divider + 文字起こし見出し + 2 ターン = 7 ブロック
+        // Check summary heading and body blocks,
+        //              then a divider, transcript heading and two turns.
         let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
         assert_eq!(blocks.len(), 7);
-        assert_eq!(blocks[0]["type"], "heading_2"); // "議事録"
+        assert_eq!(blocks[0]["type"], "heading_2"); // Minutes
         assert_eq!(
             blocks[0]["heading_2"]["rich_text"][0]["text"]["content"],
             "議事録"
@@ -288,8 +274,8 @@ mod tests {
             blocks[4]["heading_2"]["rich_text"][0]["text"]["content"],
             "文字起こし"
         );
-        assert_eq!(blocks[1]["type"], "heading_1"); // 本文 md の "# 見出し"
-                                                    // 表示名は描画時に解決される（s1 → "田中"）。
+        assert_eq!(blocks[1]["type"], "heading_1"); // Heading from Markdown
+                                                    // Resolve s1 to Tanaka when rendering.
         assert_eq!(
             blocks[6]["paragraph"]["rich_text"][0]["text"]["content"],
             "話者2: う"
@@ -300,7 +286,7 @@ mod tests {
         );
     }
 
-    /// #5: 別 speaker_id が同じ表示名（両方「田中」）でも、連続マージで 1 ターンに潰れない。
+    /// Different speaker IDs can share a display name (Issue #5).
     #[test]
     fn different_speakers_same_display_name_stay_separate() {
         let speakers = vec![
@@ -321,14 +307,14 @@ mod tests {
             vec![],
         );
         let turns = merged_turns(&detail);
-        assert_eq!(turns.len(), 2); // speaker_id が違うので別ターン
-                                    // 文字起こしブロックは 2 段落（同名でも分かれる）。
+        assert_eq!(turns.len(), 2); // Separate turns by speaker ID
+                                    // Expect two paragraphs despite equal names.
         let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
         let paras: Vec<_> = blocks.iter().filter(|b| b["type"] == "paragraph").collect();
         assert_eq!(paras.len(), 2);
     }
 
-    /// en: 見出し・既定文言が英語になる（見出しは frontend templates.ts と一致）。
+    /// English headings and defaults match frontend labels.
     #[test]
     fn build_blocks_english_headings_and_fallbacks() {
         let detail = detail_with(
@@ -351,7 +337,7 @@ mod tests {
             "Transcript"
         );
 
-        // 中身が何も無ければ "(empty)" 段落 1 つだけ。
+        // Empty input gets a single placeholder paragraph.
         let empty = build_blocks(
             &detail_with(vec![], vec![], vec![]),
             Lang::En,
@@ -364,7 +350,7 @@ mod tests {
         );
     }
 
-    /// 自分のテンプレートの要約は今の名前を見出しにする（Issue #329）。
+    /// Use the latest custom template name as its heading.
     #[test]
     fn build_blocks_custom_template_heading() {
         let summary = Summary {
@@ -380,7 +366,7 @@ mod tests {
         assert_eq!(heading, "1on1 <メモ>");
     }
 
-    /// #6: 空テキストのセグメントは段落を生まない。文字起こしが空ターンのみなら見出しも出さない。
+    /// Empty transcript segments produce no paragraphs (Issue #6).
     #[test]
     fn empty_text_segments_produce_no_blocks() {
         let detail = detail_with(
@@ -393,7 +379,7 @@ mod tests {
             vec![],
         );
         let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
-        // 要約も無いので「（内容なし）」段落 1 つだけ（divider/文字起こし見出しは出ない）。
+        // Without summaries, emit just the empty placeholder.
         assert_eq!(blocks.len(), 1);
         assert_eq!(
             blocks[0]["paragraph"]["rich_text"][0]["text"]["content"],
@@ -401,15 +387,15 @@ mod tests {
         );
     }
 
-    /// #4: 1 ターンが長大でも PARAGRAPH_CHAR_LIMIT ごとに複数段落へ分割される（壁テキスト回避）。
+    /// Split even one long turn at the paragraph limit (Issue #4).
     #[test]
     fn long_turn_splits_into_multiple_paragraphs() {
-        let long = "あ".repeat(PARAGRAPH_CHAR_LIMIT * 2 + 10); // 話者なし → 全文 1 ターン
+        let long = "あ".repeat(PARAGRAPH_CHAR_LIMIT * 2 + 10); // No speaker means one turn
         let detail = detail_with(vec![seg(&long, None)], vec![], vec![]);
         let blocks = build_blocks(&detail, Lang::Ja, &HashMap::new());
         let paras: Vec<_> = blocks.iter().filter(|b| b["type"] == "paragraph").collect();
         assert_eq!(paras.len(), 3); // 1800 + 1800 + 10
-                                    // 各段落の rich_text は 1 要素（PARAGRAPH_CHAR_LIMIT < 2000 のため）。
+                                    // Keep a single rich_text element per paragraph.
         for p in paras {
             assert_eq!(p["paragraph"]["rich_text"].as_array().unwrap().len(), 1);
         }

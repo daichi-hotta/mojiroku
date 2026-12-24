@@ -1,5 +1,5 @@
-// Settings › AI モデル › 保存容量 (Issue #225): models on this Mac, grouped into the rows the user
-// sees. Rust decides what is in use (`mojiroku_core::models::storage`); this file only groups.
+// Group models into rows for Settings › AI models › Storage (#225).
+// Rust determines which models are in use (`mojiroku_core::models::storage`).
 import { invoke } from "@tauri-apps/api/core";
 
 export type StoredModelKind = "transcription" | "voice_detection" | "diarization" | "summary" | "translation";
@@ -20,7 +20,9 @@ export const deleteStoredModel = (file: string) => invoke<number>("delete_stored
 export type ModelRowLabel =
   | "transcriptionStandard"
   | "transcriptionAccurate"
+  | "transcriptionCohere"
   | "diarization"
+  | "diarizationNemotron"
   | "summary"
   | "summaryLight"
   | "summaryPrevious"
@@ -44,12 +46,13 @@ const LIVE_FILE = "ggml-large-v3-turbo-q5_0.bin";
 function labelOf(m: StoredModel): ModelRowLabel {
   switch (m.kind) {
     case "transcription":
+      if (m.file.startsWith("cohere-transcribe")) return "transcriptionCohere";
       return m.file === LIVE_FILE ? "transcriptionStandard" : "transcriptionAccurate";
     case "voice_detection":
       // Live captions need it with the standard model, so it is shown inside that row.
       return "transcriptionStandard";
     case "diarization":
-      return "diarization";
+      return m.file.startsWith("Nemotron") ? "diarizationNemotron" : "diarization";
     case "translation":
       return "translation";
     case "summary":
@@ -60,7 +63,7 @@ function labelOf(m: StoredModel): ModelRowLabel {
   }
 }
 
-/** One row per label; rows made of several files (standard + voice detection, both diarization files) stay undeletable. */
+/** One row per label; rows made of several files (standard + voice detection, both standard diarization files) stay undeletable. */
 export function groupModelRows(models: StoredModel[]): ModelRow[] {
   const rows = new Map<string, ModelRow & { files: StoredModel[] }>();
   for (const m of models) {

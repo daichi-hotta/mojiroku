@@ -1,14 +1,14 @@
-//! Models on this Mac and deleting the unused ones (Issue #225, Settings › AI モデル › 保存容量).
+//! Manage models on this Mac and remove unused ones (Issue #225, Settings > AI Models > Storage).
 //!
 //! Only files from the shipped catalog are listed or deleted. A file name from the webview is
 //! never joined to a path unless it matches a catalog entry, so `../x` cannot reach other files.
 //!
 //! **A model in use is never deleted** (Daichi, 2026-12-19). In use means:
-//! - always: the live-caption model (turbo), voice activity detection, and both diarization
-//!   models. Meetings and every transcription job need them, so deleting one only starts a
-//!   re-download the next time.
+//! - always: the live-caption model (turbo), voice activity detection, and the
+//!   segmentation and voiceprint models. Meetings and every transcription job need them or fall
+//!   back on them (ADR-0070), so deleting one only starts a re-download the next time.
 //! - the transcription model chosen in Settings, and the model a pending or running job was
-//!   queued with (`JobParams::transcription_model`).
+//!   queued with (`JobParams::transcription_model`). The same for `diarization_model`.
 //! - the summary model the next summary would use, and the one title generation would use
 //!   (they differ when the chosen model is not downloaded yet).
 //! - the translation model while a meeting is recording (translation can start at any time).
@@ -21,8 +21,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{
-    cached_summary_model, model_download_lock, select_summary_model_with, select_whisper_model,
-    DEFAULT_DIAR_EMB_MODEL, DEFAULT_DIAR_SEG_MODEL, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL,
+    cached_summary_model, model_download_lock, select_diarization_engine,
+    select_summary_model_with, select_whisper_model, DiarizationEngine, DEFAULT_DIAR_EMB_MODEL,
+    DEFAULT_DIAR_SEG_MODEL, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL, NEMOTRON_DIAR_MODEL,
     SUMMARY_MODELS, TRANSLATION_MODEL_FILE, WHISPER_MODELS,
 };
 use crate::error::{CoreError, Result};
@@ -61,6 +62,8 @@ pub struct ModelUse<'a> {
     pub total_memory_bytes: Option<u64>,
     /// `transcription_model` of every pending or running job.
     pub job_transcription_models: Vec<&'a str>,
+    /// `Settings::diarization_model` and the one of every pending or running job.
+    pub diarization_models: Vec<&'a str>,
     /// A meeting is recording, so live translation may start.
     pub meeting_active: bool,
     /// Model files held by summaries and titles that are waiting or running. They keep the
@@ -77,6 +80,7 @@ fn catalog() -> Vec<(&'static str, ModelKind)> {
     all.push((DEFAULT_VAD_MODEL, ModelKind::VoiceDetection));
     all.push((DEFAULT_DIAR_SEG_MODEL, ModelKind::Diarization));
     all.push((DEFAULT_DIAR_EMB_MODEL, ModelKind::Diarization));
+    all.push((NEMOTRON_DIAR_MODEL, ModelKind::Diarization));
     all.extend(SUMMARY_MODELS.iter().map(|m| (m.file, ModelKind::Summary)));
     all.push((TRANSLATION_MODEL_FILE, ModelKind::Translation));
     all
@@ -87,10 +91,11 @@ fn catalog_file(file: &str) -> Option<&'static str> {
 }
 
 /// Partial download files of one model. `ensure_model` / `ensure_translation_model` write
-/// `<stem>.part`; the segmentation archive path writes `.tar.bz2.part` and `.onnx.part`.
+/// `<stem>.part`, and `<stem>.copy` when they copy a model; the segmentation archive path writes
+/// `.tar.bz2.part` and `.onnx.part`.
 fn partial_files(models_dir: &Path, file: &str) -> Vec<PathBuf> {
     let dest = models_dir.join(file);
-    let mut parts = vec![dest.with_extension("part")];
+    let mut parts = vec![dest.with_extension("part"), dest.with_extension("copy")];
     if file == DEFAULT_DIAR_SEG_MODEL {
         parts.push(dest.with_extension("tar.bz2.part"));
         parts.push(dest.with_extension("onnx.part"));
@@ -118,6 +123,15 @@ pub fn models_in_use(use_: &ModelUse<'_>, models_dir: &Path) -> BTreeSet<&'stati
     in_use.insert(select_whisper_model(Some(use_.transcription_model)).file);
     for job_model in &use_.job_transcription_models {
         in_use.insert(select_whisper_model(Some(job_model)).file);
+    }
+    // The segmentation model above stays in any case: it steps in when Nemotron cannot be
+    // downloaded (ADR-0070).
+    if use_
+        .diarization_models
+        .iter()
+        .any(|model| select_diarization_engine(model) == DiarizationEngine::Nemotron)
+    {
+        in_use.insert(NEMOTRON_DIAR_MODEL);
     }
     in_use.insert(
         select_summary_model_with(use_.summary_model, use_.total_memory_bytes, models_dir).file,
@@ -254,6 +268,26 @@ mod tests {
     }
 
     #[test]
+    fn nemotron_is_in_use_unless_only_the_other_way_is_chosen_or_queued() {
+        let dir = Dir::new();
+        let in_use = |models: Vec<&str>| {
+            let use_ = ModelUse {
+                diarization_models: models,
+                ..Default::default()
+            };
+            let in_use = models_in_use(&use_, &dir.0);
+            assert!(in_use.contains(DEFAULT_DIAR_SEG_MODEL));
+            in_use.contains(NEMOTRON_DIAR_MODEL)
+        };
+        // The empty value comes from settings and jobs that never made a choice.
+        assert!(in_use(vec![""]));
+        assert!(in_use(vec![NEMOTRON_DIAR_MODEL]));
+        assert!(!in_use(vec![DEFAULT_DIAR_SEG_MODEL]));
+        // Settings changed while a job with the earlier choice still waits.
+        assert!(in_use(vec!["", DEFAULT_DIAR_SEG_MODEL]));
+    }
+
+    #[test]
     fn summary_model_in_use_follows_settings_and_cache() {
         let dir = Dir::new();
         // 16 GB Mac with 7B and 4B on disk: automatic choice keeps the smaller cached one.
@@ -354,9 +388,11 @@ mod tests {
     fn deletes_a_partial_only_download() {
         let dir = Dir::new();
         dir.put("translation-Qwen3.5-9B-Q4_K_M.part", 5);
+        dir.put("translation-Qwen3.5-9B-Q4_K_M.copy", 5);
         let freed = delete_stored_model(&dir.0, TRANSLATION_MODEL_FILE, &BTreeSet::new()).unwrap();
-        assert_eq!(freed, 5);
+        assert_eq!(freed, 10);
         assert!(!dir.has("translation-Qwen3.5-9B-Q4_K_M.part"));
+        assert!(!dir.has("translation-Qwen3.5-9B-Q4_K_M.copy"));
     }
 
     #[test]

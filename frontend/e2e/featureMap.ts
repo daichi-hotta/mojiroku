@@ -3,8 +3,12 @@ import raw from "./feature-map.json" with { type: "json" };
 
 export type Step =
   | { click: string }
+  /** Two clicks in a row, as a double-click (the second has `detail` 2). */
+  | { dblclick: string }
   | { fill: string; value: string; press?: string }
   | { select: string; value: string }
+  /** Keys as Playwright names them, such as "Control+Alt+KeyK", without a field that has the focus. */
+  | { press: string }
   | { emit: string; payload: unknown }
   /** Wait until the IPC command has been called, e.g. so an `emit` reaches a run in flight. */
   | { called: string }

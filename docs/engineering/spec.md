@@ -1,81 +1,63 @@
-# mojiroku 仕様書（技術仕様）
+# mojiroku technical specification
 
-> ステータス: ドラフト（初版） / 最終更新: 2026-06-24
-> 関連: [要件定義書](../product/requirements.md) ・ [アーキテクチャ](./architecture.md) ・ [ADR](../decisions/)
-> アーキテクチャは **案B（Rust 単一ランタイム）**。Python / サイドカー / localhost HTTP は一切持たない。
+Initial design specification from June 24, 2026, with later implementation notes. Where the initial proposal changed, see `src-tauri/src/commands/` and the [decision records](../decisions/) for shipped behavior.
+[Requirements](../product/requirements.md) · [Architecture](architecture.md) · [Decisions](../decisions/)
 
----
+## 1. System overview
 
-## 1. システム構成図
+The initial design ran all ML models in one Rust process. [ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md) later moved `llama.cpp` into a separate sidecar binary (`crates/mojiroku-llm`) to avoid ggml symbol collisions with `whisper.cpp`.
 
-```
-┌──────────────────────────────────────────────────────────┐
-│  Tauri v2 デスクトップアプリ (mojiroku)                     │
-│  ┌───────────────┐   invoke / event   ┌─────────────────┐ │
-│  │ Vite + React  │◄──────────────────►│ Rust コア        │ │
-│  │ UI (静的出力)  │  (IPC, HTTP なし)   │ ・Tauri commands │ │
-│  └───────────────┘                    │ ・音声取り込み    │ │
-│                                       │ ・ML パイプライン │ │
-│   全 ML を in-process / Rust で実行 ──►│  whisper-rs      │ │
-│   (サイドカーなし・localhost なし)      │  sherpa-onnx-rs  │ │
-│                                       │  llama-cpp-2     │ │
-│                                       └────────┬─────────┘ │
-└────────────────────────────────────────────────┼──────────┘
-                                                 ▼ (BYOK 選択時のみ)
-                              OpenAI・Anthropic API (任意, reqwest)
+```text
+Vite + React  ← Tauri invoke / event →  Rust commands
+                                          ├── audio input
+                                          ├── transcription (whisper-rs)
+                                          ├── speaker detection (sherpa-onnx)
+                                          └── summaries (mojiroku-llm sidecar or cloud API)
 ```
 
-- UI（`frontend`）は Tauri の `invoke`（要求）/ `event`（進捗）でコアと通信。HTTP サーバーは存在しない。
-- ML（`crates/mojiroku-core`）はアプリプロセス内で実行。STT=ggml/Metal、diarization=ONNX/CoreML、要約=ggml/Metal。
-- 外部送信は BYOK 選択時のみ（`reqwest` で OpenAI/Anthropic）。
+The UI communicates with Rust via Tauri commands and events without a local HTTP server. Local inference uses ggml/Metal for speech and summaries, and ONNX Runtime for diarization. Users can optionally supply an OpenAI or Anthropic API key (BYOK) for cloud summaries.
 
-## 2. 技術スタック一覧
+## 2. Technology stack
 
-| 層 | 採用 | 備考 |
+| Layer | Choice | Notes |
 |---|---|---|
-| フロント | Vite, React, TypeScript, Tailwind CSS v4 | Next.js 不採用（[ADR-0006](../decisions/ADR-0006_フロントはViteでNextは不採用.md)）。shadcn/zustand は未導入（素の React state） |
-| シェル | Tauri v2（Rust） | ウィンドウ/権限/配布/音声取り込み |
-| ML コア | Rust: `whisper-rs`, `sherpa-onnx`(-rs), `llama-cpp-2` | すべて in-process |
-| VAD | whisper.cpp 内蔵 Silero VAD（ggml, `WhisperVadContext`） | 無音区間除去。whisper-rs の `state.full()` は内蔵VADをバイパスするため独立適用（[ADR-0008](../decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)） |
-| 永続化 | SQLite（`rusqlite` or `sqlx`） | 履歴・設定 |
-| BYOK 通信 | `reqwest` | OpenAI/Anthropic |
-| キー保管 | `keyring`（OS キーチェーン） | BYOK API キー |
-| 型共有 | `ts-rs` 等を検討 | Rust→TS の型生成 |
-| モデル | whisper ggml / silero VAD ggml / pyannote seg-3.0 ONNX / 要約 GGUF | バージョンは models で管理 |
+| Frontend | Vite, React, TypeScript, Tailwind CSS v4 | Plain React state (no shadcn or zustand). See [ADR-0006](../decisions/ADR-0006_フロントはViteでNextは不採用.md). |
+| Shell | Tauri v2 in Rust | Windows, permissions, packaging, and audio capture |
+| Inference | `whisper-rs`, `sherpa-onnx`, `llama-cpp-2` (`mojiroku-llm`), `transcribe.cpp` (`mojiroku-stt`) | `llama-cpp-2` ([ADR-0007](../decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)) and `transcribe.cpp` ([ADR-0066](../decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)) stay in separate sidecar binaries to avoid ggml symbol collisions |
+| Voice activity detection (VAD) | Silero from `whisper.cpp` via `WhisperVadContext` | Run separately because `state.full()` skips VAD ([ADR-0008](../decisions/ADR-0008_VADはwhisper内蔵Sileroを独立適用.md)) |
+| Storage | SQLite via `rusqlite` | History, jobs, and speakers (WAL + FTS5); user settings live in `settings.json`, not SQLite |
+| Cloud requests | `ureq` / HTTP client | Optional OpenAI or Anthropic API calls |
+| API keys | `keyring` | OS keychain |
+| Models | Whisper and Silero ggml, Nemotron diarization GGUF, pyannote segmentation 3.0 and TitaNet ONNX, GGUF summaries | Managed by the core models module |
 
-> バージョンは次フェーズの scaffold 時に固定し、本表に追記する。
+## 3. Process lifetime
 
-## 3. プロセス構成・ライフサイクル
+Keep long-running ML work off the UI thread using background workers and cooperative cancellation ([ADR-0046](../decisions/ADR-0046_Cancel_running_jobs_cooperatively.md)). Running `whisper-rs` and `sherpa-onnx` in-process avoids managing local HTTP ports.
 
-- **単一プロセス**。重い ML はワーカースレッド / 非同期タスクで実行し、UI スレッドをブロックしない。
-- ジョブは**キャンセル可能**。長時間処理（large-v3 の文字起こし等）は中断・再開を考慮。
-- 旧案のサイドカー spawn / 監視 / 再起動 / localhost ポート確保は**存在しない**（攻撃面・配管の削減）。
+## 4. UI and core communication
 
-## 4. UI ↔ コア IF（IPC）
+Use Tauri commands (`#[tauri::command]`) and events. The table below shows example interfaces from the initial design proposal; see `src-tauri/src/commands/` for current shipped command and event names (for example, `job://update`).
 
-Tauri コマンド（`#[tauri::command]`）と `event` で接続する。代表例：
-
-| 種別 | 名前 | 概要 |
+| Kind | Name | Purpose |
 |---|---|---|
-| command | `start_job(input, options)` | 文字起こし/要約ジョブを起動。`job_id` を返す |
-| command | `cancel_job(job_id)` | 実行中ジョブの中断 |
-| command | `get_history()` / `get_recording(id)` | 履歴一覧 / 詳細取得 |
-| command | `export(recording_id, format)` | md/txt/docx 出力 |
-| command | `set_provider(config)` / `set_api_key(provider, key)` | 要約プロバイダ・BYOK 設定 |
-| event | `job://progress` | `{job_id, stage, percent}` の進捗ストリーム |
-| event | `job://done` / `job://error` | 完了 / エラー通知 |
+| Command | `start_job(input, options)` | Start transcription or summarization and return `job_id` |
+| Command | `cancel_job(job_id)` | Stop a running job |
+| Command | `get_history()` / `get_recording(id)` | List history or load details |
+| Command | `export(recording_id, format)` | Export Markdown, TXT, SRT, or PDF |
+| Command | `set_provider(config)` / `set_api_key(provider, key)` | Configure the summary provider and key |
+| Event | `job://progress` | Stream `{job_id, stage, percent}` |
+| Event | `job://done` / `job://error` | Report completion or failure |
 
-- リクエスト/レスポンスの型は Rust 側を正とし、`ts-rs` 等で TS 型を生成して齟齬を防ぐ。
+## 5. Data model
 
-## 5. データモデル
+A recording ties together history, exports, speakers, and summaries.
 
-履歴・エクスポート・要約出力まで含めたルートエンティティを定義する（話者分離対応を**最初から**内包）。
-
-```
-Recording (=Session, ルート)
+```text
+Recording (=Session, root)
   ├─ id, source_type(file|mic|live|system), audio_meta(duration, sample_rate, ...), created_at
+  ├─ language_switches?  [{ at_ms, language(ja|en) }]   ← schema v13, NULL = no switch
   ├─ Transcript
-  │    └─ Segment[]  { start, end, text, speaker_id }   ← 話者分離対応の中核
+  │    └─ Segment[]  { start, end, text, speaker_id }   ← links speech to a speaker
   ├─ Speaker[]       { id, label, display_name }
   ├─ Summary (=Minutes)  { template_id, content, action_items[] }
   │    └─ ActionItem[]   { text, assignee?, due?, done }
@@ -84,145 +66,136 @@ Recording (=Session, ルート)
 SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 ```
 
-- `Segment.speaker_id` を Phase 1 から持たせることで、Phase 2 の話者分離導入時に**スキーマの retrofit が不要**。
-- Phase 1 では `speaker_id` を単一話者/未割当で埋め、Phase 2 で実値を付与する。
-- `ActionItem.done` は `action_items.done_at`（スキーマ v12、済みにした日時。NULL = 未済。Issue #337）から読む。詳細ビューに出る版（そのテンプレートの最新版）のやることだけを `set_action_item_done` で済みにする / 戻す。位置のやることの本文が違えば `error.action_item.changed` で何も変えない。済みにしても要約は「古い」にしない。議事録を作り直すと、1 つ前の版で済みだったやることと本文が完全に同じものは同じ `done_at` で済みから始まる。「元に戻す」は前の版をその版の状態のまま戻す。
-- `list_open_action_items`（引数なし）は全録音のまだ済みでないやることを 1 回の問い合わせで `OpenActionItem[]`（`recording_id`, `recording_title`, `recording_created_at`, `recording_source_type`, `template_id`, `index`, `text`, `assignee`, `due`）として返す。各テンプレートの最新版だけを数え、「元に戻す」のために残る古い版は数えない。並びは新しい録音が先、1 録音の中は詳細ビューと同じ順（要約、議事録、アクションアイテム、そのほかは最初の版を作った順）。`recording_id`・`template_id`・`index`・`text` をそのまま `set_action_item_done` に渡せる。`done_at` の無い v12 より前の DB をリーダーが開くと全部を未済として返す。`due` はモデルが書いた自由文なので並べ替えにも警告にも使わない（Issue #342）。
+### Action items
 
-## 6. 処理パイプライン
+Schema v12 (#337) derives `ActionItem.done` from `action_items.done_at` (null means open). Edits apply only to the latest version of each template shown in the detail view. If the text at the given index changed, `set_action_item_done` returns `error.action_item.changed` without writing. Toggling a task does not mark the summary stale.
 
-```
-音声取り込み → VAD(whisper.cpp 内蔵 Silero/ggml) → STT(whisper-rs) → [Phase2] diarization(sherpa-onnx)
-            → 話者マージ(セグメント↔話者ターンの整合) → 要約(llama-cpp-2 or BYOK)
-```
+When regenerating minutes, carry over `done_at` for exact text matches. Undo restores the previous version with its original completion state.
 
-- ジョブキューで逐次/並行を制御し、各段で `job://progress` を発行。
-- **モデル load/unload ライフサイクル**: STT 実行 → モデル解放 → 要約モデルをロード、と順に常駐を切り替え、8GB Mac でも同時常駐メモリを抑える（§10）。
-- **話者マージ**（受容したトレードオフ）: whisper のセグメント/word タイムスタンプと sherpa の話者ターンを時間軸で突き合わせる。境界ズレの扱いを実装で詰める（[ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)）。
+`list_open_action_items()` fetches open items across all recordings in one query (#342), returning `OpenActionItem[]` (`recording_id`, `recording_title`, `recording_created_at`, `recording_source_type`, `template_id`, `index`, `text`, `assignee`, `due`). Pass `recording_id`, `template_id`, `index`, and `text` directly to `set_action_item_done`.
 
-## 7. 音声取り込み設計
+- Exclude old versions kept for undo, and sort newest recordings first.
+- Within each recording, order by summary, minutes, action items, then custom templates by first creation.
+- Treat all tasks as open when reading databases older than v12.
+- `due` is model-generated free text; do not use it for sorting or alerts.
 
-- **ファイル**（Phase 1）: Tauri のファイルダイアログ→デコード（ffmpeg 同梱 or symphonia）。
-- **マイク**（Phase 3）: OS マイク権限、録音 UI、PCM 取得。
-- **ライブ取り込み**（Phase 4）: OS 別のシステム音声キャプチャ。macOS は ScreenCaptureKit / Core Audio（仮想オーディオデバイス不要の方向を優先）、Windows は WASAPI ループバック。**各 OS で単独の設計課題**として扱う。
-- **マイクなしの会議録音**（Issue #347）: `start_meeting_recording` に `withoutMic: true` を渡すと、Mac の音声とライブ字幕だけを始め、マイクは開かない（講義やウェビナーで自分の声が文字起こしに入らない）。停止時は始めたときのこの指定で `source_type` を `system`（`SourceType::System`）にする。マイクが無音だった普通の会議は `live` のまま。既定タイトルは `Mac の音声` / `Mac audio`。文字起こしと話者の再分離は相手だけの会議と同じく `-system.wav` で行う。`source_type` は自由文の列なのでスキーマは変えず、古いリーダーは `system` をファイルとして扱う。
+## 6. Processing pipeline
 
-## 8. 要約プロバイダ抽象化
+Capture audio, extract speech with Silero VAD, transcribe with Whisper, align speaker turns from `sherpa-onnx` to segment timestamps ([ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)), and summarize locally or via BYOK. The job queue serializes heavy ML stages and emits `job://update`. Unload the transcription model before loading the summary model to fit 8 GB Macs.
 
-- 既定 = 同梱 `llama-cpp-2`（GGUF, in-process, 完全ローカル）。
-- 共通トレイト `SummarizeProvider` で実装を切替: `Local(llama)`, `OpenAI(BYOK)`, `Anthropic(BYOK)`, `Ollama(検出時のみ)`。
-- BYOK キーは **OS キーチェーン（keyring）** に保管（平文設定ファイルに置かない）。
-- 📌 **宿題: 既定モデル選定**。小型ローカル GGUF の**日本語議事録品質**を実機検証して決定する。size ↔ quality ↔「ただ動く（DL サイズ/速度）」の三すくみ。これがプロダクト体験の下限を決める。
+### Language changes (ADR-0061)
 
-## 9. 話者分離設計（Phase 2）
+`recordings.language_switches` (schema v13) overrides settings. Store up to 500 entries containing `ja` or `en` and milliseconds from the first system sample (or first mic sample if there is no system track), starting at zero. Null means no switch; a single entry means the language differed from settings at the start or end. For a meeting's mic track, subtract `mic_offset_ms` and clamp at zero.
 
-- sherpa-onnx を使用し、**pyannote segmentation-3.0 の ONNX 重みのみ**を採用する（**full pyannote.audio パイプラインではない**）。これに話者埋め込みモデル＋クラスタリングを onnxruntime だけで組み合わせ、オフライン・torch なしで話者分離する。
-- 📌 **宿題（B/C 分岐の真の肝）: 会議は話者数が未知**。sherpa-onnx のオフライン diarization は「話者数既知」または「クラスタリングしきい値」を要求する → **しきい値ベースのクラスタリングが必須**で、**このしきい値が日本語会議での実用可否を決める**（生 DER の数字より重要）。実機チューニング項目として明記。
-- **案C フォールバックの切替点**: 日本語品質がしきい値調整でも不足する場合、torch pyannote(full pyannote.audio) を**薄い Python サイドカーで Phase 2 のみ遅延起動**する。whisper/llama は Rust ネイティブのまま、Phase 1 は Python ゼロを維持。切替は diarization トレイトの実装差し替えで吸収する（[ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)）。
+1. Look back up to 10 seconds from a switch, stopping at the previous switch.
+2. Find the last VAD silence longer than 0.4 seconds and split at the midpoint of the part inside that window.
+3. Fall back to the switch timestamp if it falls inside silence, no qualifying gap exists, or VAD is unavailable.
+4. Drop empty windows, merge adjacent same-language windows, transcribe each window with its fixed language, and restore timestamps to the full timeline. Set `Transcript.language` to the language covering the most audio.
 
-### 9.1 発言単位の話者訂正（Issue #19 増分1）
+### During a meeting (#365)
 
-話者を変える手段は 2 つあり、**粒度が違う**。
+Start in the configured language. Each live caption window reads the active language. `set_meeting_language(language)` accepts only `ja` or `en`, applies immediately without changing saved settings, and returns `error.meeting.not_running` if no meeting is active. `meeting_language()` returns the active language or `None`.
 
-| 操作 | 対象 | コマンド |
+Ignore repeated selections, and drop the previous switch if the user switches back within 5 seconds. Saving preferences counts as a switch if the effective language changes. On stop, convert timestamps to sample-relative milliseconds and persist them before queuing jobs (even for audio-only saves). Leave the list empty if the language never changed and still matches settings. Keep the recording even if saving switches fails.
+
+## 7. Audio input
+
+| Source | Behavior |
+|---|---|
+| Files | Open via Tauri file picker and decode with Symphonia (or bundled decoder). |
+| Microphone | Request macOS microphone permission and capture PCM directly to disk spool ([ADR-0023](../decisions/ADR-0023_録音PCMのspool化.md)). |
+| Live meeting | Capture system audio via ScreenCaptureKit on macOS ([ADR-0017](../decisions/ADR-0017_会議モードのシステム音声キャプチャ.md)) alongside optional mic capture. |
+
+For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on `-system.wav`. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.
+
+## 8. Summary providers
+
+Local summaries run the `mojiroku-llm` GGUF sidecar directly (spawned from `src-tauri/src/commands/transcription.rs`). Cloud providers (OpenAI and Anthropic) implement the `SummarizeProvider` trait (`crates/mojiroku-core/src/summarize/byok.rs`) using API keys stored in the OS keychain (`keyring`).
+
+## 9. Speaker diarization
+
+Since [ADR-0070](../decisions/ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md), Nemotron separates up to eight speakers in `mojiroku-stt` by default. The `sherpa-onnx` path below remains for meetings with more than eight speakers and as a fallback when Nemotron cannot be downloaded.
+
+Run offline with `sherpa-onnx` combining pyannote segmentation-3.0 ONNX weights with TitaNet embeddings and clustering, avoiding PyTorch ([ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md), [ADR-0028](../decisions/ADR-0028_話者分離segmentationをpyannoteに差し替え.md)). Because meetings rarely have a known speaker count, clustering uses a tuned threshold evaluated on real Japanese meetings. If `sherpa-onnx` ever proves insufficient, the diarization trait allows swapping in a separate Python `pyannote.audio` process while keeping Whisper and llama in Rust.
+
+### 9.1 Correct a speaker on one turn (#19, first increment)
+
+| Action | Scope | Command |
 |---|---|---|
-| 改名 | **クラスタ全体**（S1 の表示名を「田中」に） | `rename_speaker` |
-| **訂正** | **発言 1 件**（この発言だけ S2 → S1） | `set_segment_speaker` |
-| **別の人にする** | **発言 1 件**を新しい話者へ（S2 → 新規 S3。話者行の作成・移動・要約 stale を 1 トランザクション。ラベルは今いる人数の次の番号（id と同じ番号。声紋・紐づけに残る id や既にあるラベルの番号は飛ばす）で、自分の行（self）か「相手N」のラベルがある録音では「相手N」、それ以外は「話者N」。言語は既存ラベルに合わせ、無ければ自分の行のラベル（あなた/You。番号には数えない）に合わせる。会議の自分の発言は動かさない（`error.segment.self_speaker`）。その話者の発言が 1 行だけなら出さない） | `set_segment_new_speaker` |
+| Rename | Change the display name for every line of a speaker (e.g. S1 to Tanaka) | `rename_speaker` |
+| Reassign | Move one line from S2 to S1 | `set_segment_speaker` |
+| Split | Move one line from S2 to a new S3 | `set_segment_new_speaker` |
 
-訂正は `segments.speaker_id` を 1 行だけ更新する。対象は `(recording_id, idx)` で指す。
-`idx` は `insert_segments` が `enumerate()` で採番した連番で、`Segment.idx` として API 境界に出る。
+Each line is identified by `(recording_id, idx)`, where `idx` comes from `enumerate()` in `insert_segments` and is exposed as `Segment.idx`. Reassignment updates only that row's `segments.speaker_id`.
 
-**戻り値は `SegmentSpeakerChange { changed, removed_speaker_id }`**（`Result<SegmentSpeakerChange>` → コマンド → `invoke<{ changed; removed_speaker_id }>`）。
-`changed` は「実際に変えたか」で、同じ話者を選び直したときは `false` を返して何もしない。`removed_speaker_id` は下の例外で消した話者の id。UI はこれを見て「要約が古い」の表示を
-出し分ける — 真偽を知っているのはコアだけなので、**UI 側で現在値と比較させない**
-（UI の値が DB と一致している前提に依存してしまう）。
+A split creates the new speaker, moves the line, and marks summaries stale in one transaction. Hide split on a speaker's only line, and block moving the user's own (`self`) line with `error.segment.self_speaker`.
 
-制約:
+New speaker numbering starts after the current non-`self` speaker count, using the same number for ID and label while skipping numbers reserved by existing labels, voiceprints, or library links. Recordings with a `self` row or remote labels use the remote pattern (`相手N` in Japanese); others use the speaker pattern (`話者N`). Follow the language of existing labels, falling back to the `self` label ("You" or "あなた").
 
-- **当該録音の `speakers` に無い id は拒否する。** 許すと `speakers` の id 集合と
-  `segments.speaker_id` の集合がズレ、改名 UI に出ない話者が発言側だけに生まれる。
-- **移動元の話者行は、ふつうは消さない。** 最後の 1 発言を移して発言ゼロになっても、
-  `speakers` 行・声紋・ライブラリ紐づけを残す（訂正を戻せるようにするため）。
-  例外は「別の人にする」で作った話者（スキーマ v9 の `speakers.manual = 1`）で、表示名・声紋・
-  ライブラリ紐づけのどれも無いまま発言ゼロになったら同じトランザクションで消し、`removed_speaker_id` で UI にチップを外させる（Issue #260）。
-  書き出しヘッダーの話者一覧は `speakingSpeakerNames`（`frontend/src/lib/types.ts`）で
-  実際に発言している人だけに絞る。**訂正モーダルと SpeakerPanel は絞らない**
-  （発言ゼロになった話者を選び直せないと訂正が戻せない）。
-- **実際に変えたときだけ要約を stale にする。** 要約本文に話者名が出るため。
-  同値なら立てない — ローカル要約の作り直しは分単位かかるので、内容が
-  変わっていないのに促すのは害。
-- `rec_fts` は触らない。body は `segment.text` のみで話者を含まない。
-- **文字起こし・話者分離のジョブが待ちか実行中の録音では拒否する**（`error.segment.busy`）。ジョブは
-  開始時に発言を読んで終わりに書き戻すので、その間の訂正は失われる。
-- **エラーは `error.` 始まりのキーで返し、コマンド層の `core_err` が `CoreError` の
-  Display 接頭辞を外す。** キーをコア側の文字列に詰めただけでは `db error: ` が前置され、
-  フロントの `translateError`（最初の `": "` でキーを切り出す）に掛からず、
-  日本語 UI に英語がそのまま出る。
+Both commands return `SegmentSpeakerChange { changed, removed_speaker_id }`. Selecting the current speaker returns `changed: false` without writing, so the UI shows the stale-summary banner only on actual database changes.
 
-#### 訂正の記録（スキーマ v11 `speaker_corrections`、Issue #332）
+#### Rules for changes
 
-手で話者を変えた発言を `(recording_id, idx)` ごとに 1 行記録する（`store/correction.rs`）。
-`predicted` は最初の訂正の前の話者、`corrected` はユーザーが選んだ話者で、NULL は「話者なし」。
+- Reject speaker IDs absent from the recording's `speakers` table so transcripts cannot reference un-renamable speakers.
+- Keep a speaker's row, voiceprint, and library link even after its last line moves so the edit is reversible. Exception: delete a manual speaker (`speakers.manual = 1`, schema v9) in the same transaction and return `removed_speaker_id` if no lines, name, voiceprint, or link remain (#260).
+- Filter export headers with `speakingSpeakerNames` in `frontend/src/lib/types.ts`, while keeping zero-line speakers selectable in the correction dialog and `SpeakerPanel`.
+- Mark summaries stale only after an actual change; leave `rec_fts` untouched because it indexes text only.
+- Reject edits with `error.segment.busy` while transcription or diarization jobs are queued or running so background jobs do not overwrite user edits.
+- Return error keys prefixed with `error.`. The `core_err` helper strips the `CoreError` display prefix; otherwise `translateError` splits at `": "` and falls back to raw English in the Japanese UI.
 
-- `set_segment_speaker` と `set_segment_new_speaker` が、発言を変えるのと同じトランザクションで書く。
-- 同じ発言を再び訂正すると `corrected` だけが変わり、`predicted` は残る。`predicted` に戻すと行を消す。
-  今と同じ話者を選んだときは何も変えない。
-- `replace_transcript` は、同じトランザクションでその録音の行を消す（`idx` が別の本文を指すため）。
-  録音の削除では FK CASCADE で消える。
-- 読み出しは `SqliteStore::speaker_corrections(recording_id)`（`idx` 順）。v11 より前の訂正は記録されていない。
+#### Correction history (schema v11, #332)
 
-#### 再話者分離しても訂正は残る（ADR-0060）
+`store/correction.rs` stores one `speaker_corrections` row per `(recording_id, idx)` with `predicted` (original speaker, null if unassigned) and `corrected` (user choice, null if unassigned).
 
-「話者分離をやり直す」は `replace_speaker_assignments` で全発言の話者を入れ替える（ADR-0024）。
-訂正した発言は、同じトランザクションの `store::correction::carry` が、選んだ人の新しい id へ戻す。
+- Both reassignment commands persist the correction in the same transaction as the segment update.
+- Subsequent edits update `corrected`; reverting to `predicted` deletes the row; no-op edits do nothing.
+- `replace_transcript` clears corrections in the same transaction because segment indices may shift; deleting a recording cascades to its corrections.
+- Read corrections in index order with `SqliteStore::speaker_corrections(recording_id)`.
 
-- 同じ人かどうかは、`self`、表示名、訂正していない発言の多数、声紋の順で決める。
-- 見つからない人は、手で作った話者（`speakers.manual = 1`）として、同じ表示名で残す。
-- 「話者なし」にした発言は、話者なしのまま残す。
-- 記録の行は新しい id に書き換え、`predicted` は新しい分離の結果にする。
-  `self` へ、または `self` から移した発言だけは、元の `predicted` の人の新しい id（見つからなければ NULL）にする。
+#### Keep corrections when detecting speakers again (ADR-0060)
 
-v11 より前の訂正は記録が無いので、再分離すると消える。
+`replace_speaker_assignments` replaces all assignments (ADR-0024). In the same transaction, `store::correction::carry` remaps each correction to the new speaker IDs:
 
-## 10. モデル管理
+1. Match speakers by `self`, display name, majority of uncorrected lines, then voiceprint.
+2. Keep unmatched people as manual speakers with the same display name, and keep deliberately unassigned lines unassigned.
+3. Update stored IDs and set `predicted` to the new assignment. For moves to or from `self`, use the original predicted person's new ID (or null if absent).
 
-- 初回 DL・キャッシュ（ユーザーデータディレクトリ）・モデル選択 UI。
-- 各 OS 向け ONNX Runtime / ggml バイナリの同梱方針。
-- **メモリ予算**: モデルごとのフットプリントを把握し load/unload を制御。
-- **総フットプリントと初回 DL 体験**を数値で規定（whisper ≈1〜3GB / 要約 GGUF 数GB / sherpa ≈数百MB）。同梱 vs 初回 DL の選択は §14 と連動。
-- **削除**（Issue #225）: 設定 › AIモデル › 保存容量の「整理する」で、使っていないモデルを消せる。使用中は決して消さない。使用中とは、常に要るもの（会議の文字起こしの turbo・声の区間検出・話者分離の 2 つ）、設定で選んだ文字起こしモデルと待ち・実行中のジョブが投入時に固めたモデル、次の議事録とタイトル生成が使う要約モデル、会議の録音中の翻訳モデル、取得中のもの。判定は `mojiroku_core::models::storage`。消すときは取得途中の `.part` も消す。
+Corrections recorded before schema v11 have no history and are not preserved on re-diarization.
 
-## 11. フロントエンド設計
+## 10. Model storage
 
-- 画面: ホーム/取り込み → 処理中（進捗）→ 結果（文字起こし＋議事録の二面）→ 履歴 → 設定。
-- 状態管理は当面素の React state（zustand は未導入。必要になれば追加）。Tauri `invoke`/`event` クライアントを `lib/` に集約。
-- 型は Rust から生成（§4）。
+Download models on first use into the OS app data directory and offer model selection. Measure memory per model, total size, and first-run download time (initial estimates: 1 to 3 GB for Whisper, several GB for GGUF, and several hundred MB for `sherpa-onnx`). **Settings → AI models → Storage → Clean up** removes unused cached models (#225), while `mojiroku_core::models::storage` protects the following files.
 
-## 12. 永続化
+- Whisper turbo (for meetings), Silero VAD, the segmentation model, and the voiceprint model
+- Nemotron, unless Settings and every queued job select the pyannote path for more than eight speakers
+- The active transcription model and any model referenced by queued or running jobs
+- The model needed for the next summary and auto-title
+- The translation model during an active meeting, plus any active download
 
-- SQLite（`rusqlite` 想定）。`Recording` をルートに履歴・`Summary`・`Segment` を保存。
-- 保存先は OS のアプリデータディレクトリ。音声原本の保持/破棄はプライバシー設定で選択可能に。
+Deleting a model also deletes its partial `.part` file.
 
-## 13. セキュリティ・権限
+## 11. Frontend
 
-- Tauri v2 capabilities で最小権限を宣言（ファイル/録音/画面収録）。
-- BYOK キーは keyring。**localhost HTTP を持たないため、旧案のサイドカー認証（localhost 攻撃面）が不要**＝攻撃面が縮小。
+Home provides audio import, live recording, progress tracking, and transcript/minutes review alongside History and Settings. Group Tauri command calls and event listeners under `frontend/src/lib/`.
 
-## 14. ビルド・配布
+## 12. Persistence
 
-- 単一 Tauri バンドル（各 OS）＋モデルファイル。署名/公証（macOS notarization 等）。
-- **PyInstaller / torch なしで「凍結地獄」が消える**（[ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md)）。
-- 残課題: モデルを**同梱 vs 初回 DL** のどちらにするか、各 OS の ONNX/ggml バイナリ同梱。
+Persist recordings, transcripts, speakers, summaries, and jobs in SQLite (`rusqlite`) inside the OS app data directory.
 
-## 15. エラーハンドリング・ロギング
+## 13. Security and permissions
 
-- ジョブ失敗（モデル未 DL / メモリ不足 / 音声デコード失敗 / BYOK 認証失敗）をユーザーに分かる形で提示。
-- ローカルログ（回転）。クラッシュ時の安全な復帰（履歴は破損させない）。
+Grant only the file, microphone, and screen recording capabilities needed in Tauri v2. Store cloud provider keys in the OS keychain via `keyring`.
 
-## 16. テスト戦略
+## 14. Packaging
 
-- frontend: Vitest（純ロジック・ストア）。
-- `mojiroku-core`: `cargo test`。短いモック音声で STT/話者マージ/パイプラインを単体テスト。
-- `src-tauri`: コマンドの結合テスト。
-- diarization しきい値・既定 GGUF 品質は、テストとは別に**実機評価スパイク**で測る。
+Build a signed, notarized Tauri macOS bundle including platform ONNX Runtime and ggml sidecar binaries, without bundling Python or PyTorch ([ADR-0003](../decisions/ADR-0003_MLをRust単一ランタイムに集約.md), [ADR-0022](../decisions/ADR-0022_AppleDeveloperID署名とnotarization.md)).
+
+## 15. Errors and logs
+
+Surface actionable errors for missing models, insufficient memory, decoding failures, and provider auth errors. Rotate local logs and protect SQLite history during crash recovery.
+
+## 16. Testing
+
+- Run Vitest for frontend logic and state, plus Playwright E2E against the fake backend.
+- Run `cargo test --workspace` for `mojiroku-core` and Tauri command integration.
+- Evaluate speaker thresholds and default GGUF summary quality on real Apple Silicon hardware.

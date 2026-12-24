@@ -1,14 +1,11 @@
-// オンライン会議の記録（2026-12 の UI 見直し）。録音はホームの「オンライン会議」で始め、状態は
-// アプリ全体（App.tsx / useApp().meeting）が持つので、画面を移っても続く。
-// この画面が描くのは 2 つ。録音していないとき（idle）はシステム音声の許可の案内、録音中はライブ文字起こし。
-// 停止できるのはこの画面の「停止して保存」だけ。翻訳・「音声だけ保存」・「保存せずに終了」は「…」メニューに入れた。
+// Online meeting capture.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useApp } from "@/lib/app";
-import { checkSystemAudioPermission, liveTranslationSupported } from "@/lib/tauri";
+import { checkSystemAudioPermission, getMeetingLanguage, liveTranslationSupported, setMeetingLanguage } from "@/lib/tauri";
 import { cx } from "@/lib/cx";
-import { useI18n } from "@/i18n";
+import { translateError, useI18n } from "@/i18n";
 import { elapsedSeconds, formatTimestamp } from "@/lib/types";
 import { Button, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { LevelWave } from "@/components/composite";
@@ -30,13 +27,13 @@ import {
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
 import { ModelSetupCard, useLiveModels } from "@/features/setup/ModelSetup";
 
-// 両方のトラックがこの秒数以上無音なら「音を拾えていない」と知らせる。会議は沈黙もあるので長め。
+// Warn after both tracks stay silent this long.
 const MEETING_SILENCE_WARN_SEC = 20;
 
-// システム設定の「画面とシステムオーディオの収録」を直接開く。
+// Open screen and system audio privacy settings.
 const SCREEN_CAPTURE_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
-// 開始時にライブ文字起こしのモデルが無かった会議（開始時刻）。
+// Detect missing live models at meeting start.
 const unavailableMeetings = new Set<number>();
 
 export function MeetingView() {
@@ -50,16 +47,18 @@ export function MeetingView() {
     translationTarget,
     setTranslationTarget,
     meetingLanguage,
+    applyMeetingLanguage,
     navigate,
+    toast,
   } = useApp();
   const { t } = useI18n();
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
-  // 「音声だけ保存」（#224）。オンなら停止時に文字起こしを積まず、両トラックだけ保存する。
+  // Audio-only mode skips transcription on stop (#224).
   const recordOnly = meeting.recordOnly ?? false;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
-  // 翻訳パネルを隠すと文字起こしが全幅になる。翻訳の状態は App が持つので隠しても続く（#196）。
+  // Hide the panel for a full-width transcript.
   const [translationOpen, setTranslationOpen] = useState(getTranslationPanelOpen);
   const showTranslation = (open: boolean) => {
     setTranslationOpen(open);
@@ -68,12 +67,9 @@ export function MeetingView() {
   const { downloads } = useModelDownloads();
   const translationModel = downloads[TRANSLATION_MODEL_FILE];
   const translationModelReady = translationModel?.status === "ready";
-  // パネルを開いている間に翻訳を始めるか。開いたときに立て、「翻訳を止める」で下ろす。
-  // モデルを「取得」した直後にも始まるよう、パネルを開いたままの間は覚えておく。
-  // 前の会議で開いたまま終わったパネル（設定で覚えている）も、開いた時点で始める。
+  // Track whether opening the panel should start translation.
   const [wantTranslation, setWantTranslation] = useState(getTranslationPanelOpen);
-  // この Mac のメモリで翻訳が使えるか。使えなければモデルの取得を勧めない。
-  // null = 確かめ中。確かめられなかったときは使えない扱い（Rust もメモリ量が分からなければ断る）。
+  // Check memory before offering translation.
   const [translationSupported, setTranslationSupported] = useState<boolean | null>(null);
   useEffect(() => {
     let active = true;
@@ -84,9 +80,36 @@ export function MeetingView() {
       active = false;
     };
   }, []);
-  // 止めて保存が断られて記録に戻ったときの翻訳の再開は App が受け持つ（この画面を出していなくても戻る）。
-  // 確認を出している間に保存が始まったら（3 時間の自動停止など）確認は取り下げる。
-  // 保存が断られて記録に戻っても、確認がひとりでに出直さないようにする。
+  // A language saved in Settings during the meeting also changes the running meeting (Rust does it),
+  // so ask for it once when the screen opens (#357). null = no meeting runs.
+  // An answer that arrives after the user pressed the switch is ignored.
+  const switchPressed = useRef(false);
+  useEffect(() => {
+    let active = true;
+    getMeetingLanguage()
+      .then((language) => active && !switchPressed.current && language && applyMeetingLanguage(language))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [applyMeetingLanguage]);
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const changeLanguage = async (language: "ja" | "en") => {
+    if (changingLanguage || language === meetingLanguage) return;
+    switchPressed.current = true;
+    setChangingLanguage(true);
+    try {
+      await setMeetingLanguage(language);
+      applyMeetingLanguage(language);
+      toast(t.meeting.live.languageChanged(language), "info");
+    } catch (e) {
+      const message = translateError(e, t);
+      toast(message === String(e) ? t.meeting.live.languageFailed : message, "error");
+    } finally {
+      setChangingLanguage(false);
+    }
+  };
+  // App resumes translation if saving fails.
   useEffect(() => {
     if (!capturing) setConfirmDiscard(false);
   }, [capturing]);
@@ -97,17 +120,15 @@ export function MeetingView() {
     setWantTranslation(false);
   }, [wantTranslation, translationOpen, capturing, translationModelReady, translation, translationTarget]);
 
-  // ライブ文字起こし（増分C）。確定行＋未確定 tail の現在ビュー全体が毎 tick 届く。App が画面遷移をまたいで持つ。
+  // Live transcript with finalized lines and a provisional tail.
   const liveLines = liveSnapshot?.lines ?? [];
   const liveModels = useLiveModels();
-  // この会議が始まった時点でモデルが無かったか。live_stt は開始時にモデルが無いと終わり、
-  // 途中で取得しても始まらないので、取得後も「この会議では出ない」と言い続ける（#112 レビュー）。
-  // 画面を離れて戻っても保つため、会議の開始時刻をキーにモジュールで覚える。
+  // Check model availability at the start of this session.
   const startedAt = meeting.startedAt;
   if (capturing && startedAt !== null && liveModels.ready === false) unavailableMeetings.add(startedAt);
   const liveUnavailable = capturing && startedAt !== null && unavailableMeetings.has(startedAt);
   const levels = useRecordingLevels(capturing);
-  // マイクを録らない会議（#349）は、システム音声だけで無音を判断する。
+  // Monitor system audio only when the mic is excluded (#349).
   const withoutMic = meeting.withoutMic ?? false;
   const meetingSilent =
     capturing &&
@@ -115,7 +136,7 @@ export function MeetingView() {
     (levels.system?.silentSec ?? 0) >= MEETING_SILENCE_WARN_SEC;
   const liveScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // 経過時間は startedAt から算出（遷移して戻っても連続）。1 秒ごとに再描画。
+  // Use startedAt so elapsed time survives navigation.
   const [, forceTick] = useState(0);
   useEffect(() => {
     if (meeting.status === "idle") return;
@@ -124,7 +145,7 @@ export function MeetingView() {
   }, [meeting.status]);
   const elapsed = elapsedSeconds(meeting.startedAt, Date.now());
 
-  // 新しい行が来たら最下部へ自動スクロール。
+  // Scroll to the latest line.
   useEffect(() => {
     const el = liveScrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -150,7 +171,7 @@ export function MeetingView() {
             label: t.meeting.live.stopTranslation,
             icon: <XIcon size={14} />,
             onSelect: () => {
-              // 止めたらパネルも閉じる。開いたままだと、もう一度始める手段が画面に無いため。
+              // Close the panel on stop.
               setWantTranslation(false);
               showTranslation(false);
               translation.stop();
@@ -177,29 +198,51 @@ export function MeetingView() {
   return (
     <div className="flex h-full min-h-full flex-col bg-bg">
       <header className="flex items-center gap-3 border-b border-line px-5 py-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-light">
+        {/* In a narrow window the header keeps the controls and drops the icon and the title text (#357). */}
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-ctl bg-brand/15 text-brand-light max-xl:hidden">
           <VideoIcon size={16} />
         </span>
-        <h1 className="min-w-0 flex-1 truncate text-[15px] font-bold text-ink">{t.meeting.live.title}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-[15px] font-bold text-ink">
+          <span className="max-xl:sr-only">{t.meeting.live.title}</span>
+        </h1>
 
-        {/* 相手（システム音声）と自分（マイク）の音量。 */}
+        {/* The language of the rest of the meeting (#357). It also works with "Save audio only". */}
+        <div role="radiogroup" aria-label={t.meeting.live.language} className="flex shrink-0 rounded-ctl border border-border-2 bg-surface-2 p-0.5">
+          {(["ja", "en"] as const).map((l) => (
+            <button
+              key={l}
+              role="radio"
+              aria-checked={meetingLanguage === l}
+              disabled={!capturing || changingLanguage}
+              onClick={() => void changeLanguage(l)}
+              className={cx(
+                "rounded-tag px-2 py-1 text-[12px] transition-colors disabled:opacity-60",
+                meetingLanguage === l ? "bg-hover font-semibold text-ink" : "text-sub hover:text-body",
+              )}
+            >
+              {t.settings.language.names[l]}
+            </button>
+          ))}
+        </div>
+
+        {/* Remote system audio and local mic levels. */}
         <div className="flex h-8 shrink-0 items-center gap-2.5 rounded-full border border-border-2 bg-surface-2 px-3 text-[11px] text-sub">
           <span className="flex items-center gap-1.5 text-body">
             <SpeakerIcon size={13} />
-            <span className="text-sub">{t.meeting.live.other}</span>
-            <LevelWave value={levels.system?.meter ?? 0} label={t.meeting.live.systemLevel} bars={12} maxHeight={12} />
+            <span className="text-sub max-xl:sr-only">{t.meeting.live.other}</span>
+            <LevelWave value={levels.system?.meter ?? 0} label={t.meeting.live.systemLevel} bars={8} maxHeight={12} />
           </span>
           <span aria-hidden="true" className="h-4 w-px bg-border-3" />
           {withoutMic ? (
-            <span className="flex items-center gap-1.5 text-sub">
+            <span className="flex items-center gap-1.5 text-sub" title={t.meeting.live.micOff}>
               <MicIcon size={13} />
-              {t.meeting.live.micOff}
+              <span className="max-xl:sr-only">{t.meeting.live.micOff}</span>
             </span>
           ) : (
             <span className="flex items-center gap-1.5 text-green">
               <MicIcon size={13} />
-              <span className="text-sub">{t.meeting.live.self}</span>
-              <LevelWave value={levels.mic?.meter ?? 0} label={t.meeting.live.micLevel} bars={12} maxHeight={12} />
+              <span className="text-sub max-xl:sr-only">{t.meeting.live.self}</span>
+              <LevelWave value={levels.mic?.meter ?? 0} label={t.meeting.live.micLevel} bars={8} maxHeight={12} />
             </span>
           )}
         </div>
@@ -212,6 +255,7 @@ export function MeetingView() {
         <Button
           variant="destructive"
           size="sm"
+          className="shrink-0 whitespace-nowrap"
           icon={<StopIcon size={14} />}
           onClick={() => void stopMeeting()}
           disabled={stopping}
@@ -242,8 +286,7 @@ export function MeetingView() {
                 {t.meeting.live.transcriptLabel}
               </h2>
               {liveLines.length > 0 ? (
-                // ライブ文字起こしは使い捨ての下書き。保存時に話者分離つきの 2 トラックで作り直す。
-                // 会議には何人もいるので、行に「相手／自分」は付けず、発言ごとに細い線で区切る。
+                // Live text is provisional until the final transcript.
                 liveLines.map((l, i) => (
                   <p
                     key={l.id}
@@ -259,7 +302,7 @@ export function MeetingView() {
                   </p>
                 ))
               ) : liveUnavailable ? (
-                // モデルが無いとライブ文字起こしは出ない（#112）。待たせずにそう言う。
+                // Explain missing live models (#112).
                 <div className="pt-8">
                   {liveModels.ready === false ? (
                     <ModelSetupCard variant="live" />
@@ -301,7 +344,7 @@ export function MeetingView() {
       </div>
 
       <ConfirmDialog
-        // 確認中に保存が始まったら（3 時間の自動停止など）閉じる。
+        // Abort discard if saving begins during confirmation.
         open={confirmDiscard && capturing}
         title={t.meeting.discardConfirm.title}
         body={t.meeting.discardConfirm.body}
@@ -310,7 +353,7 @@ export function MeetingView() {
         onConfirm={() => {
           setConfirmDiscard(false);
           if (!capturing) return;
-          // 会議画面に残ると許可の画面が出て、そこから次の記録を始めかねないのでホームへ戻る。
+          // Leave after capture so the next session starts from home.
           void discardMeeting().then(() => navigate({ view: "home" }));
         }}
         onCancel={() => setConfirmDiscard(false)}
@@ -320,20 +363,18 @@ export function MeetingView() {
 }
 
 /**
- * 録音していないときの画面。ホームの「オンライン会議」で許可が無かったときにここへ来る。
- * mojiroku に戻ってきたら（ウィンドウが前に出たら）許可を確かめ直し、取れていればそのまま記録を始める。
- * システム設定を開いたのに許可が確かめられないときは、再起動を勧める（macOS は再起動まで反映しないことが多い）。
+ * Idle meeting screen.
  */
 function PermissionGate() {
   const { startMeeting, peekDeniedMeeting, mic, toast } = useApp();
   const { t } = useI18n();
   const copy = t.meeting.permission;
-  // null = 確かめ中。許可があるのにここへ来たとき（ほかの経路から）は、開始ボタンだけを出す。
+  // Null while checking permissions.
   const [granted, setGranted] = useState<boolean | null>(null);
   const [openedSettings, setOpenedSettings] = useState(false);
   const [notYet, setNotYet] = useState(false);
   const busy = useRef(false);
-  // 確かめている間に会議画面を離れたら、結果が出ても始めない（ほかの画面で録音が始まってしまう）。
+  // Discard permission results after navigation.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -341,26 +382,24 @@ function PermissionGate() {
       mounted.current = false;
     };
   }, []);
-  // 許可が無い画面を出したあとだけ、戻ってきたときに自動で始める（許可済みの画面では押すまで始めない）。
+  // Recheck on return only after showing missing permissions.
   const waitingForGrant = useRef(false);
   const start = useCallback(async () => {
-    // マイク録音中は会議を始めない（ホームのカードと同じ）。
+    // Block meeting starts during mic capture.
     if (mic) {
       toast(t.home.micBusy, "info");
       return;
     }
-    // ホームの予定カードから来たときは、その予定の題名で始める（許可が無いあいだに予定が終わっていることがある）。
-    // 「自分の声は録音しない」も引き継ぐ（#349）。
-    // 読むだけで消さない。始まったら startMeeting が消す（失敗したら次に押したときも同じ題名で始める）。
+    // Retain the calendar title from home.
     const denied = peekDeniedMeeting();
     const r = await startMeeting(denied.title, denied.withoutMic);
-    // 直前の確認では許可があったのに、始めるときの確認で断られた（取り消された等）。手順の画面に戻す。
+    // Handle permission changes between check and start.
     if (r === "denied" && mounted.current) {
       waitingForGrant.current = true;
       setGranted(false);
     }
   }, [mic, toast, t, startMeeting, peekDeniedMeeting]);
-  // 再起動するとマイク録音の途中のファイルは消える（次の起動で .spool を片づける）ので、録音中は再起動させない。
+  // Restarting would lose unfinished mic audio.
   const restart = useCallback(() => {
     if (mic) return;
     relaunch().catch(() => toast(copy.restartFailed, "error"));
@@ -375,7 +414,7 @@ function PermissionGate() {
         try {
           ok = await checkSystemAudioPermission();
         } catch {
-          /* 確かめられないときは未許可として扱う */
+          /* Treat unknown status as denied. */
         }
         if (!mounted.current) return ok;
         setGranted(ok);
@@ -396,7 +435,7 @@ function PermissionGate() {
 
   useEffect(() => {
     void check(false);
-    // 最初の 1 回だけ。以降はウィンドウが前に出たときに確かめ直す。
+    // Check once, then on focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {

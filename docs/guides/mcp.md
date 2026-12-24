@@ -1,72 +1,57 @@
-# mojiroku MCP サーバー（ローカル議事録を Claude から検索・参照）
+# Search meeting notes from Claude
 
-`mojiroku-mcp` は、mojiroku が保存したローカル議事録（録音→文字起こし→要約／話者分離）を
-**MCP（Model Context Protocol）** 経由で Claude Desktop / Claude Code に公開する stdio サーバーです。
-履歴 DB を**読み取り専用**で開くだけで、ローカル完結・$0・ネットワーク不要。設計は [ADR-0010](../decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)。
+Claude Desktop and Claude Code can read your local mojiroku history through the Model Context Protocol (MCP). The server opens the SQLite database read-only and works even when mojiroku is closed, using SQLite write-ahead logging (WAL) for concurrent reads.
 
-## 公開ツール
+The local server communicates over stdio without a network connection or subscription ([ADR-0010](../decisions/ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md)). Your Claude client can send tool results, including transcript text, to its provider.
 
-| ツール | 引数 | 返すもの |
-|---|---|---|
-| `search_meetings` | `query`（文字列） | 全文検索のヒット（タイトル / 日時 / スニペット / `recording_id`） |
-| `list_recent_meetings` | `limit`（省略時 20） | 最近の会議メタ（`recording_id` / タイトル / 日時 / 長さ） |
-| `get_meeting` | `recording_id`, `include_transcript`（省略時 false） | 要約・メタ・話者。やることには済みかどうか（`done`）も付く。`include_transcript=true` で逐語全文も |
-| `list_open_todos` | `limit`（省略時 50） | 全部の会議の、まだ済みにしていないやること（新しい会議が先）と、その総数（`total`） |
+## Connect on your Mac
 
-## 使うバイナリ
+Update to a version newer than v0.5.4 so the signed and notarized MCP binary is bundled at:
 
-**`mojiroku-mcp` は `.app` に同梱されている。**別途ビルドは要らない。
-
-```
+```text
 /Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp
 ```
 
-署名・公証はアプリ本体と同じ経路で済んでいるので、Gatekeeper の `xattr` 回避も不要。
-アプリを更新すればこのバイナリも一緒に更新される。パスは固定なので設定を書き直す必要はない。
+App updates preserve this path. Open **Settings → Integrations → Claude** ([ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)):
 
-⚠️ **v0.5.4 以前の `.app` には入っていない。**古い版を使っている場合はアプリを更新する。
+| Client | Setup |
+|---|---|
+| Claude Desktop | Click **Connect** and restart Claude Desktop. Confirm the five mojiroku tools appear. Disconnecting leaves other MCP servers untouched. |
+| Claude Code | Copy the command shown in Settings and run it once in Terminal. Run `/mcp` to verify the five tools are connected. |
 
-DB パスは既定で `~/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db` を見るため、
-通常は指定不要。別パスを使う場合だけ `--db <path>` 引数か環境変数 `MOJIROKU_DB` で渡す。
+## Example prompts
 
-### 開発者向け: ソースからビルドする
+- "What did we decide at last week's MVP meeting?" (`search_meetings`, then `get_meeting`)
+- "What work is still open?" (`list_open_todos`)
+- "What have we decided in our weekly meetings?" (`search_meetings`, then `get_series_digest`)
+- "What did Alex say?" (`get_meeting` with `include_transcript=true`)
 
-repo を clone して開発する場合は `scripts/build-sidecar.sh`（`just dev` / `just build` から自動で呼ばれる）が
-`target/release/mojiroku-mcp` を作る。同梱版の代わりにこちらを指定してもよい。
+## Tools
 
-```bash
-cargo build --release -p mojiroku-mcp
-echo "$(pwd)/target/release/mojiroku-mcp"
-```
+| Tool | Arguments | Result |
+|---|---|---|
+| `search_meetings` | `query` (string) | Full-text matches with title, date, time, excerpt, and `recording_id` |
+| `list_recent_meetings` | `limit` (default 20) | Recent recording IDs, titles, dates, times, and durations |
+| `get_meeting` | `recording_id`, `include_transcript` (default `false`) | Summary, metadata, speakers, task `done` states, and optional transcript |
+| `list_open_todos` | `limit` (default 50) | Open tasks ordered newest meeting first, plus total count (`total`) |
+| `get_series_digest` | `recording_id` from the series | Decisions and open tasks across the latest 12 meetings in the series, plus series size (`total`) |
 
-`mojiroku-mcp` は `mojiroku-core` に依存するため、ソースからのビルドには whisper.cpp の C++ ビルド環境
-（cmake / Xcode）と sherpa-onnx の prebuilt ライブラリ取得（初回は要ネット）が要る。
-**議事録を読むためだけに他のマシンでこれを揃えるのは重い**ので、同梱版を使うこと。
+A series groups recordings whose titles differ only by a date or sequence number. Single meetings, default titles like "Meeting", or app names like "Zoom" return `total: 0`. Create and edit notes inside mojiroku.
 
-## Claude Desktop・Claude Code につなぐ
+## Manual setup
 
-アプリの **設定 › 連携 › Claude** から、どちらも数クリックでつなげる（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)）。
-
-- **Claude Desktop**: 「連携する」を押すと、Claude Desktop の設定ファイルに同梱版の `mojiroku-mcp` が
-  登録される。Claude Desktop を再起動すると、ツール一覧に mojiroku の 4 ツールが現れる。「解除」で外れる。
-  ほかの MCP サーバーの設定はそのまま残る。
-- **Claude Code**: 表示されたコマンドを「コピー」してターミナルで 1 回実行する。登録後、`/mcp` で
-  サーバーが connected になり、4 ツールが見えれば成功。
-
-### 手で登録する場合
-
-Claude Code:
+Claude Code uses the default database path automatically. Override it with `--db <path>` or the `MOJIROKU_DB` environment variable.
 
 ```bash
-# 既定 DB パスを使う場合（推奨）
+# Default database (recommended)
 claude mcp add mojiroku /Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp
 
-# DB パスを明示する場合
+# Explicit database path
 claude mcp add mojiroku -- /Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp \
   --db "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db"
 ```
 
-Claude Desktop は `~/Library/Application Support/Claude/claude_desktop_config.json` に追記する:
+For Claude Desktop, add this entry to `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ```json
 {
@@ -78,25 +63,19 @@ Claude Desktop は `~/Library/Application Support/Claude/claude_desktop_config.j
 }
 ```
 
-DB パスを明示するなら `"args": ["--db", "/Users/<you>/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db"]`
-を足す（アプリの「連携し直す」は `args` を残す）。保存して Claude Desktop を再起動する。
+To point at a custom database, add `"args": ["--db", "/Users/<you>/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db"]` beside `command`. Reconnecting preserves `args`. Save the file and restart Claude Desktop.
 
-## 使い方の例
+## Web and mobile (in development)
 
-- 「先週の MVP ミーティングで決まったことは？」→ `search_meetings` で探し、`get_meeting` で要約・決定事項を引く。
-- 「まだ終わっていないやることは？」→ `list_open_todos` で全部の会議からまとめて引く。
-- 「あの会議の◯◯さんの発言を確認したい」→ `get_meeting` を `include_transcript=true` で全文取得。
+Public access from claude.ai is not shipped yet. We plan to offer a relay for users with optional mojiroku accounts ([ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)). The existing `mojiroku-mcp --http` and `workers/mcp-gateway/` setup is a single-developer setup ([ADR-0025](../decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)), and `--relay` tests the relay path for one Mac.
 
-## claude.ai（Web / モバイル）から使う
+## Build from source
 
-claude.ai からは、まだ一般の利用者は使えません。mojiroku のアカウントを持つ人向けに、
-mojiroku が運用する中継を用意する計画です（[ADR-0053](../decisions/ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md)）。
-いま `mojiroku-mcp --http` と `workers/mcp-gateway/` は、開発者 1 人向けの構成です
-（設計は [ADR-0025](../decisions/ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md)）。
-`mojiroku-mcp --relay` は、この中継を開発者 1 人で試すためのものです。
+`just dev` and `just build` run `scripts/build-sidecar.sh`. To build only the MCP server and point Claude at it:
 
-## 注意
+```bash
+cargo build --release -p mojiroku-mcp
+echo "$(pwd)/target/release/mojiroku-mcp"
+```
 
-- stdio では **stdout が JSON-RPC チャネル**。サーバーは診断・ログを **stderr** にのみ出す（stdout を汚さない）。
-- 読み取り専用。議事録の作成・編集はアプリ本体で行う（MCP からは書き込めない）。
-- アプリ起動の有無に関係なく動く（履歴 DB は永続。WAL で並行読み取り可）。
+Building `mojiroku-mcp` builds `mojiroku-core` (which needs CMake and Xcode for `whisper.cpp` and downloads prebuilt `sherpa-onnx` libraries on the first run). In stdio mode, stdout is reserved for JSON-RPC and all logs go to stderr.

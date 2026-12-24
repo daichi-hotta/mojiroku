@@ -3,17 +3,19 @@ name = "mojiroku-llm"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
-description = "mojiroku ローカル要約 sidecar（llama.cpp/Metal）。whisper との ggml 衝突回避のため別バイナリ。ADR-0007。"
+description = "Local mojiroku summaries with llama.cpp and Metal. Runs separately to avoid ggml symbol conflicts with Whisper (ADR-0007)."
 
 [[bin]]
 name = "mojiroku-llm"
 path = "src/main.rs"
 
 [dependencies]
-# llama.cpp（Metal）。whisper を含む本体とは別バイナリなので ggml 衝突しない。
+# Run llama.cpp with Metal separately from Whisper to avoid ggml symbol conflicts.
 llama-cpp-2 = { version = "0.1.150" }
 # Japanese character-set check for blocking simplified Chinese (ADR-0043).
 encoding_rs = "0.8"
+# `--translate-lines` input and output (Issue #363).
+serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

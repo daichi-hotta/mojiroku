@@ -1,10 +1,9 @@
-// 日本語 UI に英文が残っていないか（#105）。ja 辞書の文字列（関数はサンプル引数で呼ぶ）を走査し、
-// 日本語を 1 文字も含まない英単語 3 語以上の文を拾う。製品名・書式・出力見出しなど英語が正しいものは除外。
+// Catch leftover English in Japanese UI copy (#105).
 import { describe, expect, it } from "vitest";
 import ja from "./ja";
 import en from "./en";
 
-// 英語のままが正しいキー（パス前方一致）。追加するときは理由を添える。
+// Allow intentional English by key prefix.
 const ALLOW: string[] = [];
 
 function leaves(node: unknown, path: string, out: [string, string][]) {
@@ -14,7 +13,7 @@ function leaves(node: unknown, path: string, out: [string, string][]) {
       const v = (node as (...a: unknown[]) => unknown)("x", "y", 1);
       if (typeof v === "string") out.push([path, v]);
     } catch {
-      /* 引数の形が合わない関数は対象外 */
+      /* Skip incompatible function signatures. */
     }
   } else if (node && typeof node === "object") {
     for (const [k, v] of Object.entries(node)) leaves(v, path ? `${path}.${k}` : k, out);
@@ -36,7 +35,7 @@ describe("ja dictionary", () => {
 });
 
 describe("dictionaries", () => {
-  // 未実装の機能を「近日」「準備中」と見せて配らない（#108）。未実装なら UI ごと出さない。
+  // Avoid shipping placeholders for unfinished features.
   it("do not advertise unfinished features", () => {
     for (const dict of [ja, en]) {
       const all: [string, string][] = [];

@@ -120,7 +120,7 @@ def main():
         results.extend([base, cons])
     json.dump(results, open("/tmp/purity-ab/metrics.json", "w"), indent=1, default=lambda o: int(o) if hasattr(o,"item") else str(o))
 
-    hdr = f"{'条件':<26}{'mode':<14}{'clus':>5}{'A':>7}{'B':>7}{'C':>7}{'分離':>6}{'oracle':>8}{'covA':>7}{'covB':>7}{'covC':>7}{'塗り秒':>8}{'重複f':>6}"
+    hdr = f"{'Setup':<26}{'mode':<14}{'clus':>5}{'A':>7}{'B':>7}{'C':>7}{'Split':>6}{'oracle':>8}{'covA':>7}{'covB':>7}{'covC':>7}{'Covered':>8}{'Dup':>6}"
     print(hdr); print("-" * len(hdr))
     for r in results:
         R = r["rows"]
@@ -130,14 +130,14 @@ def main():
               f"{R['A']['coverage']*100:>6.0f}%{R['B']['coverage']*100:>6.0f}%{R['C']['coverage']*100:>6.0f}%"
               f"{r['painted_s']:>8.0f}{r['overlap_frames']:>6}")
 
-    print("\n=== leak 詳細 (GT フレーム比。-1 = 未割当) ===")
+    print("\n=== Leakage (GT frame share, -1 = Unassigned) ===")
     for r in results:
         print(f"\n[{r['model']} th={r['threshold']:.2f} {r['mode']}] clusters={r['n_clusters']}"
               + (f" anchor_floor={r['anchor_floor']:.1f}s" if r['mode'] == 'consolidated' else ""))
         for spk in "ABC":
             R = r["rows"][spk]
             items = [(c, v) for c, v in R["dist"].items()]
-            s = "  ".join(f"{'未割当' if c==-1 else 'spk%02d'%c}={v*100:.0f}%" for c, v in items[:6])
+            s = "  ".join(f"{'Unassigned' if c==-1 else 'spk%02d'%c}={v*100:.0f}%" for c, v in items[:6])
             print(f"  {spk} ({R['gt_s']:.0f}s) dom={R['dominant']} purity_all={R['purity_all']*100:.0f}% "
                   f"purity_assigned={R['purity_assigned']*100:.0f}% | {s}")
 

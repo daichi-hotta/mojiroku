@@ -10,12 +10,16 @@ const calls = (page: Page) => page.evaluate(() => window.__e2e!.calls.map((c) =>
 async function run(page: Page, step: Step) {
   if ("click" in step) {
     await page.locator(step.click).click();
+  } else if ("dblclick" in step) {
+    await page.locator(step.dblclick).dblclick();
   } else if ("fill" in step) {
     const box = page.locator(step.fill);
     await box.fill(step.value);
     if (step.press) await box.press(step.press);
   } else if ("select" in step) {
     await page.locator(step.select).selectOption(step.value);
+  } else if ("press" in step) {
+    await page.keyboard.press(step.press);
   } else if ("called" in step) {
     await expect.poll(() => calls(page), { message: `${step.called} was called` }).toContain(step.called);
   } else if ("settle" in step) {

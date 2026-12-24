@@ -1,4 +1,4 @@
-// 複数ビューで再利用する複合コンポーネント。
+// Shared composite components.
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
@@ -11,14 +11,12 @@ import {
   type SourceType,
   type Speaker,
 } from "@/lib/types";
-import { MOCK_PREVIEW } from "@/lib/mockData";
 import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, SpeakerIcon, VideoIcon } from "./icons";
 import { Button, IconButton, Spinner } from "./ui";
 
-// ── 入力音量メーター（#113） ─────────────────────────────────────────────
+// Input meter (#113)
 /**
- * 実際の入力音量（0〜1）をセグメントで描く。緑→黄→赤（大きすぎ）。
- * value が null（そのトラックを録っていない）なら全部消灯。
+ * Show levels from 0 to 1 in green, yellow and red. Null means inactive.
  */
 export function LevelMeter({
   value,
@@ -61,7 +59,7 @@ export function LevelMeter({
   );
 }
 
-// ── 録音の種類と状態（履歴・サイドバー・#109） ─────────────────────────────
+// Recording kind and state (#109)
 export function SourceIcon({ type, size = 14 }: { type: SourceType; size?: number }) {
   const { t } = useI18n();
   const label = t.format.sourceKind[type];
@@ -82,7 +80,7 @@ const STATE_TONE: Record<RecordingState, string> = {
   transcribed: "",
 };
 
-/** 状態バッジ。「文字起こし済み」は既定の状態なので何も出さない。 */
+/** Omit the default transcribed badge. */
 export function RecordingStateBadge({ state }: { state: RecordingState }) {
   const { t } = useI18n();
   if (state === "transcribed") return null;
@@ -99,7 +97,7 @@ export function RecordingStateBadge({ state }: { state: RecordingState }) {
   );
 }
 
-// ── 話者チップ / ドット ───────────────────────────────────────────────────
+// Speaker chips and dots
 export function SpeakerChip({
   id,
   name,
@@ -107,12 +105,12 @@ export function SpeakerChip({
   title,
   block,
 }: {
-  /** null は「話者不明」。色を割り当てず控えめな中間色で描く。 */
+  /** Neutral color for unknown speakers. */
   id: string | null;
   name: string;
   onClick?: () => void;
   title?: string;
-  /** 親幅まで縮めて名前を省略表示（狭い右ペイン等での横はみ出しを防ぐ）。 */
+  /** Truncate names to fit narrow panes. */
   block?: boolean;
 }) {
   const Tag = onClick ? "button" : "span";
@@ -132,7 +130,7 @@ export function SpeakerChip({
   );
 }
 
-/** 本文中の query（大文字小文字は区別しない）に印を付ける（#111）。 */
+/** Highlight case-insensitive matches (#111). */
 export function markMatches(text: string, query: string): ReactNode {
   const q = query.trim();
   if (!q) return text;
@@ -155,7 +153,7 @@ export function markMatches(text: string, query: string): ReactNode {
   return out;
 }
 
-// ── 話者つき文字起こしリスト ───────────────────────────────────────────────
+// Speaker-labeled transcript
 export function TranscriptList({
   segments,
   speakers,
@@ -172,29 +170,24 @@ export function TranscriptList({
   segments: Segment[];
   speakers?: Speaker[];
   showTimestamps?: boolean;
-  /** seg → 訳文（あれば原文の下に「訳」付きで表示）。翻訳プレビュー用。 */
+  /** Preview translations below their source segments. */
   translate?: (seg: Segment) => string | null;
   /**
-   * 話者チップを押せるようにする（発言単位の訂正・Issue #19）。
+   * Enable per-turn speaker corrections (#19).
    *
-   * 渡すと **話者が付いていない発言にも「?」チップを描く**（クリック対象を作るため。
-   * ついでに本文の左ずれも消える）。渡さないときの見た目は従来どおりで、
-   * 他の利用箇所には影響しない。
+   * When provided, add clickable question marks for unknown speakers to align text.
    */
   onSpeakerClick?: (seg: Segment) => void;
-  /** 再生中の発言（Segment.idx）。強調表示する（#110）。 */
+  /** Highlight the playing segment by index (#110). */
   activeIdx?: number | null;
-  /** 時刻を押したときにその位置から再生する（#110）。渡さなければ時刻はただの文字。 */
+  /** Optional seek on timestamp click (#110). */
   onSeek?: (seg: Segment) => void;
-  /** 文字起こし内検索の語（#111）。一致箇所に印を付ける。 */
+  /** Transcript search highlights (#111). */
   query?: string;
-  /** 検索で今選んでいる発言（Segment.idx）。 */
+  /** Current search result by segment index. */
   currentMatchIdx?: number | null;
   /**
-   * 本文を直せるようにする（Issue #308）。idx は開いている行（1 行だけ）、onEdit(null) で閉じる。
-   * 打った文字（draft）と保存中かどうかは呼び出し側が持つ。タブを移って入力欄が消えても残すため（Issue #320）。
-   * 行が開いている間は、ほかの行の編集ボタンを止める（lockedTitle はその理由）。
-   * 渡さないときの見た目・動きは従来どおり。
+   * Edit one row at a time (#308). onEdit(null) closes it. The parent preserves drafts and save state across tabs. Explain disabled edits with lockedTitle (#320).
    */
   edit?: {
     idx: number | null;
@@ -221,7 +214,7 @@ export function TranscriptList({
           active={activeIdx === seg.idx}
           query={query}
           currentMatch={currentMatchIdx === seg.idx}
-          // 開いている行にだけ渡す。ほかの行は打つたびに描き直さない。
+          // Pass only to the active row to avoid rerendering others per keystroke.
           editor={edit?.idx === seg.idx ? edit : undefined}
           editLockedTitle={edit && edit.idx !== null ? edit.lockedTitle : undefined}
           onEdit={edit?.onEdit}
@@ -232,8 +225,7 @@ export function TranscriptList({
 }
 
 /**
- * 入力欄のキー：Enter で保存、Esc で取り消し（Issue #308）。日本語 IME の変換を確定する Enter・候補を戻す Esc は除く。
- * WebKit は変換を終えたあとに keyCode 229 の Enter を送るので、isComposing だけでは足りない。
+ * Enter saves and Escape cancels outside IME composition (#308). WebKit also emits Enter with keyCode 229 after composition ends.
  */
 export const editorKey = (e: { key: string; isComposing: boolean; keyCode: number }) =>
   e.isComposing || e.keyCode === 229 ? null : e.key === "Enter" ? "save" : e.key === "Escape" ? "cancel" : null;
@@ -267,7 +259,7 @@ function LineEditor({
         onKeyDown={(e) => {
           const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
           if (key) e.preventDefault();
-          // 保存中に取り消すと、閉じたあとで保存が終わって取り消した文字が残る（Issue #320）。
+          // Prevent cancellation while saving so canceled text cannot reappear (#320).
           if (key === "cancel") {
             if (!saving) onCancel();
           } else if (key === "save") void save();
@@ -288,7 +280,7 @@ function LineEditor({
   );
 }
 
-// 行ごとに memo する。再生中は位置が 1 秒に数回変わるが、描き直すのは強調が移った 2 行だけで済む。
+// Memoize rows so only the previously and currently highlighted rows rerender during playback.
 const TranscriptRow = memo(function TranscriptRow({
   seg,
   speakers,
@@ -390,7 +382,7 @@ const TranscriptRow = memo(function TranscriptRow({
       {onEdit && !editor && (
         <IconButton
           label={t.composite.editLine}
-          // 別の行が開いている間（保存中も）は押せない。押すと打った文字が消える（Issue #320）。
+          // Lock other rows during edits and saves to protect drafts (#320).
           disabled={editLockedTitle !== undefined}
           title={editLockedTitle}
           onClick={() => onEdit(seg)}
@@ -403,10 +395,9 @@ const TranscriptRow = memo(function TranscriptRow({
   );
 });
 
-// ── ライブ波形（mjbar） ────────────────────────────────────────────────────
+// Live waveform (mjbar)
 /**
- * 入力音量を、右から流れる細い波形で見せる（2026-12 の UI 見直しで、マスのメーターから置き換えた）。
- * 音量が同じでも流れ続けるよう、一定間隔で最新の値を右から足す。色は文字色（currentColor）を使う。
+ * Append currentColor bars from the right at fixed intervals so steady input keeps moving.
  */
 export function LevelWave({
   value,
@@ -418,7 +409,7 @@ export function LevelWave({
   value: number;
   label: string;
   bars?: number;
-  /** 一番大きい棒の高さ（px）。 */
+  /** Maximum bar height in pixels. */
   maxHeight?: number;
   className?: string;
 }) {
@@ -473,7 +464,7 @@ export function Waveform({
       style={{ height }}
     >
       {Array.from({ length: bars }).map((_, i) => {
-        const base = 0.2 + ((i * 37) % 100) / 140; // 疑似ランダムな基準高さ
+        const base = 0.2 + ((i * 37) % 100) / 140; // Pseudorandom baseline height.
         return (
           <span
             key={i}
@@ -494,7 +485,7 @@ export function Waveform({
   );
 }
 
-// ── 処理パイプライン可視化 ─────────────────────────────────────────────────
+// Processing pipeline
 export type PipeState = "done" | "active" | "pending";
 export interface PipeStep {
   key: string;
@@ -535,7 +526,7 @@ export function Pipeline({ steps }: { steps: PipeStep[] }) {
   );
 }
 
-// ── 価値カード（ローカル / 無料 / プライバシー） ──────────────────────────────
+// Benefits (local, free, private)
 export function ValueProps({ className }: { className?: string }) {
   const { t } = useI18n();
   const items = [
@@ -555,17 +546,7 @@ export function ValueProps({ className }: { className?: string }) {
   );
 }
 
-// ── 「送信なし」緑の安心バー ───────────────────────────────────────────────
-export function PrivacyBar({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 rounded-ctl border border-green/25 bg-green/10 px-3.5 py-2 text-[12px] text-green-light">
-      <span className="h-1.5 w-1.5 rounded-full bg-green" />
-      {children}
-    </div>
-  );
-}
-
-// ── 空状態 ─────────────────────────────────────────────────────────────────
+// Empty state
 export function EmptyState({
   icon,
   title,
@@ -581,23 +562,5 @@ export function EmptyState({
       <div className="text-[14px] text-sub">{title}</div>
       {hint && <div className="max-w-sm text-[12px] text-muted">{hint}</div>}
     </div>
-  );
-}
-
-// ── プレビュー（モック）マーカー ───────────────────────────────────────────
-// ⚠️ 未実装機能のモック画面に付ける極小マーカー。配布前に判断（roadmap 参照）。
-export function PreviewTag({ className }: { className?: string }) {
-  const { t } = useI18n();
-  if (!MOCK_PREVIEW) return null;
-  return (
-    <span
-      className={cx(
-        "inline-flex items-center gap-1 rounded-md border border-amber/30 bg-amber/12 px-2 py-0.5 text-[11px] font-medium text-amber",
-        className,
-      )}
-      title={t.composite.previewTagTitle}
-    >
-      {t.composite.previewTag}
-    </span>
   );
 }

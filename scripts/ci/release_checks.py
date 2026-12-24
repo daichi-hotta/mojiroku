@@ -20,6 +20,16 @@ import os
 import subprocess
 import sys
 
+# Recordings and dictation both depend on these.
+TRANSCRIPTION = [
+    "crates/mojiroku-core/src/stt/*",
+    "crates/mojiroku-core/src/vad/*",
+    "crates/mojiroku-core/Cargo.toml",
+    "vendor/whisper-rs-sys/*",
+]
+WHISPER = {"whisper-rs", "whisper-rs-sys"}
+MICROPHONE = {"cpal", "coreaudio-rs", "coreaudio-sys"}
+
 # (check, what a person does, paths whose change needs it, Cargo.lock packages whose version
 # change needs it). fnmatch's * also matches /. Keep the steps in step with section 3.
 CHECKS = [
@@ -35,14 +45,14 @@ CHECKS = [
             "src-tauri/entitlements.plist",
             "frontend/src/features/meeting/MeetingView.tsx",  # PermissionGate
         ],
-        {"screencapturekit", "cpal", "coreaudio-rs", "coreaudio-sys"},
+        {"screencapturekit", *MICROPHONE},
     ),
     (
         "real-microphone",
         "Record from the Mac's own microphone for a minute and read the transcript. The runner's"
         " microphone is BlackHole.",
         ["src-tauri/src/mic.rs"],
-        {"cpal", "coreaudio-rs", "coreaudio-sys"},
+        MICROPHONE,
     ),
     (
         "metal-summary",
@@ -60,13 +70,37 @@ CHECKS = [
         "speed",
         "Record a meeting of a few minutes and add its transcription time to the table in section 3."
         " The runner is a 3-core virtual machine, so its times say nothing about a real Mac.",
+        [*TRANSCRIPTION, "crates/mojiroku-stt/*"],
+        {*WHISPER, "transcribe-cpp", "transcribe-cpp-sys"},
+    ),
+    (
+        "dictation",
+        "Turn on dictation in Settings and give the permission as the screen says. On macOS 27.3 or later,"
+        " first pick Choose Apps, where the screen must still ask, and then Override System Protections."
+        " Dictate a sentence with a correction into two other apps, one of them a browser and one in full"
+        " screen, once with the right ⌘ and once with a combination of keys. The display at the bottom"
+        " follows the voice, rolls up into another shape each time and closes into a text cursor. A sound"
+        " marks the start and the end, unless Settings turns it off. The text appears at the cursor and the"
+        " clipboard is as before. ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display"
+        " may appear for a moment, with its two sounds. The runner cannot give the permission.",
         [
-            "crates/mojiroku-core/src/stt/*",
-            "crates/mojiroku-core/src/vad/*",
-            "crates/mojiroku-core/Cargo.toml",
-            "vendor/whisper-rs-sys/*",
+            "src-tauri/src/dictation/*",
+            "src-tauri/sounds/*",
+            "src-tauri/src/commands/settings.rs",
+            "src-tauri/src/settings.rs",
+            "src-tauri/src/mic.rs",
+            "crates/mojiroku-core/src/dictation.rs",
+            *TRANSCRIPTION,
+            "frontend/src/features/settings/*ictation*",
         ],
-        {"whisper-rs", "whisper-rs-sys"},
+        {
+            "tauri-plugin-global-shortcut",
+            "global-hotkey",
+            "objc2-app-kit",
+            "objc2-core-graphics",
+            *MICROPHONE,
+            *WHISPER,
+        },
     ),
 ]
 
@@ -81,7 +115,7 @@ def needed(paths: list[str], packages: set[str], identity_changed: bool) -> list
     for name, steps, patterns, crates in CHECKS:
         reasons = [p for p in paths if any(fnmatch.fnmatchcase(p, pattern) for pattern in patterns)]
         reasons += [f"Cargo.lock: {c}" for c in sorted(packages & crates)]
-        if name == "permissions" and identity_changed:
+        if name in ("permissions", "dictation") and identity_changed:
             reasons.append("src-tauri/tauri.conf.json: bundle identifier or macOS settings")
         if reasons:
             out.append((name, steps, reasons))

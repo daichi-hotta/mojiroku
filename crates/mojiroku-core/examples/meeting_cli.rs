@@ -2,7 +2,7 @@
 //! filter (ADR-0050), then the product's track merge. Speaker separation is skipped: the text
 //! and the crosstalk decision do not depend on it, and it would double the run time.
 //! Usage: meeting_cli <mic.wav> <system.wav> <models_dir> <lang|auto|mixed> <mic_offset_ms>
-//!        [default|greedy|beam5] [--model <catalog-file>]
+//!        [default|greedy|beam5] [--model <catalog-file>] [--helper <path of mojiroku-stt>]
 //! Prints one JSON object on stdout with the filtered merge (`transcript`) and the same
 //! Whisper output merged without the filter (`unfiltered_transcript`), so one run scores
 //! both. Diagnostics stay on stderr.
@@ -35,6 +35,7 @@ fn main() {
         _ => panic!("decoder must be default, greedy, or beam5"),
     };
     let mut model = mojiroku_core::models::select_whisper_model(None);
+    let mut helper = None;
     let mut flags = args.iter().skip(7);
     while let Some(flag) = flags.next() {
         match flag.as_str() {
@@ -43,7 +44,12 @@ fn main() {
                 model = mojiroku_core::models::WHISPER_MODELS
                     .iter()
                     .find(|model| model.file == file)
-                    .expect("unknown Whisper model; use a catalog file name");
+                    .expect("unknown model; use a catalog file name");
+            }
+            "--helper" => {
+                helper = Some(std::path::PathBuf::from(
+                    flags.next().expect("--helper needs a path"),
+                ))
             }
             _ => panic!("unknown option: {flag}"),
         }
@@ -52,6 +58,7 @@ fn main() {
         language: language.as_deref(),
         model,
         decoding,
+        helper: helper.as_deref(),
         ..Default::default()
     };
     let on_progress = |stage: &str, done: u64, total: Option<u64>| {

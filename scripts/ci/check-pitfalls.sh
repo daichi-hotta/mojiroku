@@ -2,7 +2,7 @@
 # Fail when the code breaks a rule from AGENTS.md whose breakage is otherwise silent (Issue #168).
 #
 # Each rule here was enforced only by review before. A rule that a reviewer or agent has had to
-# correct more than once belongs in this script (see AGENTS.md "検証の心構え").
+# correct more than once belongs in this script (see AGENTS.md).
 #
 # Usage: bash scripts/ci/check-pitfalls.sh   (from the repository root; needs cargo)
 set -uo pipefail
@@ -13,20 +13,25 @@ fail() {
   failures=$((failures + 1))
 }
 
-# 1. whisper.cpp and llama.cpp must never link into one binary (ADR-0007). ggml symbols collide:
-#    the link succeeds and whisper then returns 0 segments at run time. Only the mojiroku-llm
-#    sidecar may depend on llama.cpp, so check every other workspace crate, dev-dependencies too
-#    (test and example binaries link mojiroku-core). --target all also covers macOS-only entries.
+# 1. whisper.cpp, llama.cpp and transcribe.cpp must never link into one binary (ADR-0007). ggml
+#    symbols collide: the link succeeds and whisper then returns 0 segments at run time. Only the
+#    mojiroku-llm sidecar may depend on llama.cpp and only mojiroku-stt on transcribe.cpp
+#    (ADR-0066), so check every workspace crate, dev-dependencies too (test and example binaries
+#    link mojiroku-core). --target all also covers macOS-only entries.
 if ! members=$(cargo metadata --locked --no-deps --format-version 1 |
   python3 -c 'import json, sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))'); then
   fail "cargo metadata failed"
 fi
 for member in $members; do
-  [ "$member" = mojiroku-llm ] && continue
+  case "$member" in
+    mojiroku-llm) others='^(whisper-rs|transcribe-cpp)' ;;
+    mojiroku-stt) others='^(whisper-rs|llama-cpp)' ;;
+    *) others='^(llama-cpp|transcribe-cpp)' ;;
+  esac
   if ! deps=$(cargo tree --locked -p "$member" --target all -e normal,build,dev --prefix none); then
     fail "cargo tree -p $member failed"
-  elif llama=$(grep -E '^llama-cpp' <<<"$deps" | sort -u) && [ -n "$llama" ]; then
-    fail "$member depends on llama.cpp ($(tr '\n' ' ' <<<"$llama")). Keep llama.cpp in the mojiroku-llm sidecar (ADR-0007)."
+  elif found=$(grep -E "$others" <<<"$deps" | sort -u) && [ -n "$found" ]; then
+    fail "$member depends on another copy of ggml ($(tr '\n' ' ' <<<"$found")). Keep llama.cpp in the mojiroku-llm sidecar and transcribe.cpp in mojiroku-stt (ADR-0007, ADR-0066)."
   fi
 done
 
@@ -37,6 +42,7 @@ done
 ffi_allowlist=(
   crates/mojiroku-core/src/stt/mod.rs
   crates/mojiroku-core/src/diarization/mod.rs
+  crates/mojiroku-core/src/diarization/nemotron.rs
   # Developer tools, not part of the app.
   crates/mojiroku-core/examples/vad_spans_cli.rs
 )
@@ -93,7 +99,7 @@ for wf in "${workflows[@]}"; do
   done < <(grep -E '^[[:space:]-]*uses:' <<<"$code")
 done
 
-# 4. The repository is public: no operational names (AGENTS.md "最優先ルール"). A password
+# 4. Keep operational names out of the public repository (AGENTS.md). A password
 #    manager path (op://...), a home folder other than the placeholders below, or a daichi-hotta
 #    repository other than the public mojiroku ones says where things live, not what to set.
 #    vendor/ is third-party code and is not checked.
@@ -104,6 +110,20 @@ if [ -n "$private_hits" ]; then
   echo "$private_hits"
   fail "Operational names in a public repository (above). Name the environment variable or secret to set instead, and keep where it lives out of the repository."
 fi
+
+# 5. LlamaSampler::sample() already accepts the token. A second accept() counts it twice, which broke
+#    the grammar of a translation once and halved the length at which DRY sees a loop in a summary.
+if accepts=$(git ls-files 'crates/mojiroku-llm/*.rs' | xargs grep -nE '\.accept\(' 2>/dev/null) && [ -n "$accepts" ]; then
+  echo "$accepts"
+  fail "accept() in crates/mojiroku-llm (above). sample() already accepts the token, so leave the call out."
+fi
+
+# 6. The vendored whisper.cpp has two changes that keep it from skipping speech (ADR-0069). An update would drop
+#    them without an error, and whole sentences would be missing from long recordings again.
+for change in 'single_timestamp_ending && seek + seek_delta + 100 < seek_end' 'decoder.seek_delta/2 + longest_pause'; do
+  grep -qF "$change" vendor/whisper-rs-sys/whisper.cpp/src/whisper.cpp ||
+    fail "The vendored whisper.cpp lost the change with '$change'. Put it back (ADR-0069)."
+done
 
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed. The rules are in AGENTS.md."

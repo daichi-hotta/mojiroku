@@ -42,7 +42,7 @@ uninterrupted 32.7 s; flag set at 4.0 s → `Cancelled` returned at 4.02 s.
 
 ## Consequences
 
-- The UI offers 中断 / Stop for running jobs (with a confirmation, since partial work
+- The UI offers Stop for running jobs (with a confirmation, since partial work
   is discarded) as well as pending ones.
 - New heavy stages must call `report_stage` (or `cancel::check`) at their boundaries,
   or cancellation waits until the next one.

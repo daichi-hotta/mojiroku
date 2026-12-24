@@ -1,20 +1,13 @@
-//! FFI 例外シールド。静的リンクした C++ 推論系（whisper.cpp / sherpa-onnx / onnxruntime）が
-//! 投げる C++ 例外（メモリ枯渇時の std::bad_alloc、onnxruntime の Ort::Exception 等）を
-//! `CoreError` に変換し、プロセス abort を防ぐ。
+//! Catch native exceptions from statically linked C++ inference engines.
 //!
-//! 背景: C++ 例外は Rust のフレームを unwind で素通りし、tokio（spawn_blocking 等）の
-//! catch_unwind に達した時点で "fatal runtime error: Rust cannot catch foreign exceptions"
-//! として **プロセスごと abort** する。v0.3.0 実機のクラッシュ 3 件（ADR-0021）は
-//! 全てこの経路だった。ここでは C++ 側（ffi_guard.cc）の try/catch で例外を境界内に
-//! 封じ、エラーコード＋メッセージとして Rust に返す。
+//! C++ exceptions crossing into Tokio's catch_unwind abort the process, as in three v0.3.0 crashes
+//! (ADR-0021). Catch them in ffi_guard.cc and return an error code and message to Rust.
 //!
-//! 設計上の要点:
-//! - トランポリンは `extern "C-unwind"`。Rust panic（例: 添字 panic）はシールドを
-//!   **素通り**して通常の Rust unwind として上へ抜ける（C++ 側は catch (...) を
-//!   持たないので Rust panic を握り潰さない）。挙動はシールド導入前と同一。
-//! - 捕捉するのは `std::exception` 派生のみ（whisper/sherpa/ORT の例外は全て派生）。
-//! - ggml の `GGML_ABORT`（abort() 直呼び）はこの仕組みでは防げない。それは例外ではなく
-//!   即死シグナルであり、防ぐには要 プロセス分離（mojiroku-llm と同じ构図）。
+//! Use a C-unwind trampoline so Rust panics can
+//!   propagate normally. Avoid a catch-all in C++.
+//! Catch only std::exception subclasses, including Whisper, Sherpa and ONNX errors. GGML_ABORT
+//! calls abort directly.
+//!   Only process isolation like mojiroku-llm can contain that signal.
 
 use std::ffi::c_void;
 use std::os::raw::c_char;
@@ -22,8 +15,7 @@ use std::os::raw::c_char;
 use crate::error::CoreError;
 
 extern "C-unwind" {
-    /// ffi_guard.cc の実体。`f(ctx)` を C++ の try/catch 内で実行する。
-    /// 戻り値 0=正常、1=std::exception を捕捉（err にメッセージ）。
+    /// The implementation in ffi_guard.cc wraps f(ctx) in a C++ exception handler.
     fn mojiroku_cpp_guard(
         f: extern "C-unwind" fn(*mut c_void),
         ctx: *mut c_void,
@@ -31,29 +23,27 @@ extern "C-unwind" {
         err_len: usize,
     ) -> i32;
 
-    /// テスト用: std::runtime_error を投げる（単体テストが変換経路を実証する用）。
+    /// Test hook throwing std::runtime_error.
     #[cfg(test)]
     fn mojiroku_cpp_guard_test_throw(ctx: *mut c_void);
 }
 
-/// トランポリンとクロージャの受け渡し。`out` は正常完了時のみ Some。
+/// Pass the closure through the trampoline. Set out only on success.
 struct CallCtx<F, T> {
     f: Option<F>,
     out: Option<T>,
 }
 
-/// C++ シールドから呼び戻されるトランポリン。
-/// `extern "C-unwind"`: C++ 例外（外向き）も Rust panic（内向き）も unwind を合法にする。
-/// ここで catch_unwind してはいけない（外来例外が catch_unwind に触れた時点で abort するため）。
+/// C-unwind lets both native exceptions and Rust panics cross the trampoline. Never use
+/// catch_unwind here because foreign exceptions would abort.
 extern "C-unwind" fn trampoline<F: FnOnce() -> T, T>(ctx: *mut c_void) {
     let ctx = unsafe { &mut *ctx.cast::<CallCtx<F, T>>() };
     let f = ctx.f.take().expect("ffi_guard: closure invoked twice");
     ctx.out = Some(f());
 }
 
-/// `f` を C++ 例外シールド内で実行する。C++ 例外は `Err(CoreError::Native)` に変換され、
-/// Rust panic はそのまま伝播する（従来挙動）。whisper / sherpa-onnx を呼ぶ経路は
-/// 必ずこれを経由すること。
+/// Run every Whisper and sherpa-onnx call inside this guard. Map C++ exceptions to
+/// CoreError::Native and propagate Rust panics.
 pub fn guard<T, F: FnOnce() -> T>(label: &str, f: F) -> Result<T, CoreError> {
     let mut err = [0u8; 512];
     let mut ctx = CallCtx::<F, T> {
@@ -95,7 +85,7 @@ mod tests {
 
     #[test]
     fn converts_cpp_exception_to_err() {
-        // C++ 側テストフックで std::runtime_error を投げ、Err に変換されることを実証。
+        // Trigger std::runtime_error through the C++ test hook.
         let r = guard("stt", || unsafe {
             mojiroku_cpp_guard_test_throw(std::ptr::null_mut())
         });
@@ -108,7 +98,7 @@ mod tests {
 
     #[test]
     fn rust_panic_passes_through_unchanged() {
-        // Rust panic はシールドを素通りし、通常の panic として catch_unwind で受けられる。
+        // Rust panics pass through unchanged.
         let r = std::panic::catch_unwind(|| {
             let _ = guard("test", || panic!("rust panic passthrough"));
         });

@@ -1,12 +1,11 @@
-//! BYOK 要約（OpenAI / Anthropic）。`ureq` で blocking POST（core は非 async）。
-//! ⚠️ BYOK 利用時はデータが端末外（各プロバイダ）へ送信される（プライバシーのトレードオフ）。
+//! Cloud summaries through OpenAI and Anthropic with user API keys and ureq.
 
 use super::{build_prompt, finish_summary, SummarizeProvider};
 use crate::error::{CoreError, Result};
 use crate::lang::Lang;
 use crate::schemas::{Summary, SummaryTemplate, Transcript};
 
-// システムプロンプトはコンテンツ言語に追従する（en はローカル sidecar mojiroku-llm と同文）。
+// Match system prompts to the content language.
 const SYSTEM_PROMPT_JA: &str = "あなたは正確で簡潔な日本語の議事録アシスタントです。";
 const SYSTEM_PROMPT_EN: &str = "You are a precise and concise meeting-minutes assistant.";
 
@@ -17,8 +16,7 @@ fn system_prompt(lang: Lang) -> &'static str {
     }
 }
 
-/// ureq エラーを人間可読に。Status(4xx/5xx) はレスポンスボディ（プロバイダの error.message。
-/// 例: invalid x-api-key / model not found）も含める。これが無いと 401/404 の原因が分からない。
+/// Make HTTP status and transport errors readable.
 fn ureq_err(label: &str, e: ureq::Error) -> CoreError {
     match e {
         ureq::Error::Status(code, resp) => {
@@ -34,8 +32,7 @@ fn ureq_err(label: &str, e: ureq::Error) -> CoreError {
     }
 }
 
-/// HTTP 200 でも content が取れない（想定外形/空）場合は成功扱いにせずエラーにする。
-/// 空要約を黙って保存する「静かな失敗」を防ぐ。
+/// Handle HTTP 200 responses with missing or empty content.
 fn require_content(label: &str, content: &str) -> Result<()> {
     if content.trim().is_empty() {
         return Err(CoreError::Model(format!(
@@ -45,11 +42,11 @@ fn require_content(label: &str, content: &str) -> Result<()> {
     Ok(())
 }
 
-/// OpenAI Chat Completions（gpt-4o-mini 等）。
+/// OpenAI Chat Completions
 pub struct OpenAiSummarizer {
     pub api_key: String,
     pub model: String,
-    /// 出力のコンテンツ言語（システムプロンプトと build_prompt のマーカーに反映）。
+    /// Use the same output language for the system prompt and build_prompt.
     pub lang: Lang,
 }
 
@@ -80,11 +77,11 @@ impl SummarizeProvider for OpenAiSummarizer {
     }
 }
 
-/// Anthropic Messages（claude-* 等）。
+/// Anthropic Messages
 pub struct AnthropicSummarizer {
     pub api_key: String,
     pub model: String,
-    /// 出力のコンテンツ言語（システムプロンプトと build_prompt のマーカーに反映）。
+    /// Use the same output language for the system prompt and build_prompt.
     pub lang: Lang,
 }
 
@@ -92,7 +89,7 @@ impl SummarizeProvider for AnthropicSummarizer {
     fn summarize(&self, transcript: &Transcript, template: &SummaryTemplate) -> Result<Summary> {
         let user = build_prompt(transcript, template, self.lang);
         let body = serde_json::json!({
-            // 議事録は長くなり得るため余裕を持たせる（1024 だと日本語議事録が途中で切れる）。
+            // Allow long minutes. A 1,024-token limit can truncate Japanese output.
             "model": self.model,
             "max_tokens": 4096,
             "system": system_prompt(self.lang),

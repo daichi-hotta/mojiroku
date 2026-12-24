@@ -1,7 +1,6 @@
-//! 音声デコード: 任意フォーマット → **16kHz / mono / f32[-1,1]**（whisper 入力仕様）。
+//! Decode audio files to 16 kHz mono f32.
 //!
-//! symphonia でデコード（planar/interleaved・i16/i32/f32 を `SampleBuffer<f32>` で正規化）→
-//! mono ダウンミックス → rubato で 16kHz にリサンプル。
+//! Use Symphonia for decoding, then downmix and resample.
 
 use std::fs::File;
 use std::path::Path;
@@ -19,16 +18,16 @@ use symphonia::core::probe::Hint;
 
 use crate::error::{CoreError, Result};
 
-/// whisper が要求するサンプルレート。
+/// Sample rate required by Whisper.
 pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
 
-/// 音声ファイルをデコードし、16kHz mono f32 PCM を返す。
+/// Decode an audio file to mono 16 kHz f32 PCM.
 pub fn decode_to_pcm16k_mono<P: AsRef<Path>>(path: P) -> Result<Vec<f32>> {
     let (mono, src_rate) = decode_to_mono_f32(path)?;
     Ok(resample_to_16k(&mono, src_rate))
 }
 
-/// デコード → mono f32（元のサンプルレートのまま）。
+/// Decode to mono f32 at the original sample rate.
 fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
     let file = File::open(path.as_ref()).map_err(|e| CoreError::Io(e.to_string()))?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
@@ -60,12 +59,12 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
     loop {
         let packet = match format.next_packet() {
             Ok(p) => p,
-            // ストリーム終端
+            // End of stream
             Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                 break
             }
-            // 連結した Ogg（チェーン）は、次のストリームの先頭でトラックが入れ替わる。
-            // デコーダを作り直して続きを読む。サンプルレートが変わる連結は扱わない。
+            // Rebuild the decoder when chained Ogg streams change tracks. Reject sample rate
+            // changes.
             Err(SymphoniaError::ResetRequired) => {
                 let track = default_track(format.as_ref())?;
                 if track.codec_params.sample_rate != Some(src_rate) {
@@ -86,7 +85,7 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
             Ok(decoded) => {
                 let spec = *decoded.spec();
                 let channels = spec.channels.count().max(1);
-                // 任意のサンプル形式を f32 interleaved [-1,1] に変換
+                // Convert any sample format to interleaved f32 in [-1,1].
                 let mut sbuf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
                 sbuf.copy_interleaved_ref(decoded);
                 for frame in sbuf.samples().chunks(channels) {
@@ -94,7 +93,7 @@ fn decode_to_mono_f32<P: AsRef<Path>>(path: P) -> Result<(Vec<f32>, u32)> {
                     mono.push(sum / channels as f32);
                 }
             }
-            // 破損パケットはスキップ
+            // Skip damaged packets
             Err(SymphoniaError::DecodeError(_)) => continue,
             Err(e) => return Err(CoreError::Audio(format!("decode: {e}"))),
         }
@@ -115,7 +114,7 @@ fn make_decoder(track: &Track) -> Result<Box<dyn Decoder>> {
         .map_err(|e| CoreError::Audio(format!("make decoder: {e}")))
 }
 
-/// mono f32 を 16kHz にリサンプル（rubato, 高品質 sinc）。すでに 16k ならそのまま返す。
+/// Resample mono f32 to 16 kHz with rubato.
 fn resample_to_16k(input: &[f32], src_rate: u32) -> Vec<f32> {
     if src_rate == WHISPER_SAMPLE_RATE || input.is_empty() {
         return input.to_vec();
@@ -150,7 +149,7 @@ fn resample_to_16k(input: &[f32], src_rate: u32) -> Vec<f32> {
         }
         pos += chunk;
     }
-    // 端数はゼロ詰めして最後に流す（末尾に僅かな無音が付くが MVP では許容）
+    // Zero-pad the final partial chunk to flush the tail.
     if pos < input.len() {
         let mut last = input[pos..].to_vec();
         last.resize(chunk, 0.0);
@@ -181,15 +180,15 @@ mod tests {
 
     #[test]
     fn resample_48k_to_16k_length_and_range() {
-        let input = sine(48_000, 1.0, 440.0); // 1 秒
+        let input = sine(48_000, 1.0, 440.0); // One second
         let out = resample_to_16k(&input, 48_000);
-        // 期待長 ≈ 16000（チャンク境界の誤差を許容）
+        // Expect about 16,000 samples, allowing for chunk boundaries
         assert!(
             (out.len() as i32 - 16_000).abs() < 2048,
             "resampled len = {}",
             out.len()
         );
-        // 値域 [-1,1]・有限
+        // Finite values in [-1,1]
         assert!(out.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
     }
 
@@ -201,12 +200,9 @@ mod tests {
         assert!(out.iter().all(|x| x.is_finite()));
     }
 
-    // ---- 取り込みで選べる形式のデコード（AUDIO_EXT / IMPORT_EXTENSIONS の aiff・flac・ogg） ----
+    // Decode formats accepted by the import picker
 
-    /// 振幅 0.5 の 440 Hz を 1 秒ぶん、16 kHz mono に直せているか。長さで 16 kHz と mono
-    /// （ステレオを並べたままなら 2 倍になる）を、ゼロ交差の数で元のサンプルレートの解釈を、
-    /// RMS で中身が無音や雑音でないことを確かめる。ゼロ交差と RMS は、リサンプラの立ち上がりと
-    /// 末尾のゼロ詰めを避けて 0.1〜0.9 秒の区間で数える（440 Hz なら 0.8 秒で 704 回）。
+    /// One second of 440 Hz at half amplitude and 16 kHz.
     fn assert_one_second_440hz_at_16k(pcm: &[f32]) {
         assert!(
             (pcm.len() as i32 - 16_000).abs() < 1024,
@@ -243,7 +239,7 @@ mod tests {
         pcm.unwrap()
     }
 
-    /// AIFF の COMM が持つ 80 ビット拡張精度浮動小数のサンプルレート。
+    /// AIFF COMM stores sample rates in 80-bit extended precision.
     fn ieee_extended(rate: u32) -> [u8; 10] {
         let msb = 31 - rate.leading_zeros();
         let mut out = [0u8; 10];
@@ -252,7 +248,7 @@ mod tests {
         out
     }
 
-    /// 非圧縮 AIFF（16 bit big-endian・ステレオ）を組み立てる。
+    /// Uncompressed big-endian 16-bit stereo AIFF.
     fn aiff_stereo(rate: u32, samples: &[i16]) -> Vec<u8> {
         let mut ssnd = vec![0u8; 8]; // offset, block size
         for s in samples {
@@ -277,7 +273,7 @@ mod tests {
         out
     }
 
-    /// FLAC のフレームヘッダの CRC-8（多項式 0x07）。
+    /// CRC-8 for FLAC frame headers.
     fn flac_crc8(bytes: &[u8]) -> u8 {
         let mut crc = 0u8;
         for &b in bytes {
@@ -293,7 +289,7 @@ mod tests {
         crc
     }
 
-    /// FLAC のフレーム全体の CRC-16（多項式 0x8005）。
+    /// CRC-16 over the full FLAC frame.
     fn flac_crc16(bytes: &[u8]) -> u16 {
         let mut crc = 0u16;
         for &b in bytes {
@@ -309,25 +305,26 @@ mod tests {
         crc
     }
 
-    /// 無圧縮（VERBATIM サブフレーム）の FLAC（16 bit・mono・48 kHz）を組み立てる。
+    /// FLAC with uncompressed VERBATIM subframes.
     fn flac_mono_48k(samples: &[i16]) -> Vec<u8> {
         const BLOCK: usize = 4096;
         let mut out = b"fLaC".to_vec();
-        out.extend_from_slice(&[0x80, 0, 0, 34]); // 最後のメタデータブロック・STREAMINFO・34 バイト
-        out.extend_from_slice(&(BLOCK as u16).to_be_bytes()); // 最小ブロック長
-        out.extend_from_slice(&(BLOCK as u16).to_be_bytes()); // 最大ブロック長
-        out.extend_from_slice(&[0; 6]); // 最小・最大フレーム長（不明）
-                                        // サンプルレート 20 bit・チャンネル数-1 3 bit・ビット深度-1 5 bit・総サンプル数 36 bit
+        out.extend_from_slice(&[0x80, 0, 0, 34]); // Final metadata block, 34-byte STREAMINFO
+        out.extend_from_slice(&(BLOCK as u16).to_be_bytes()); // Minimum block length
+        out.extend_from_slice(&(BLOCK as u16).to_be_bytes()); // Maximum block length
+        out.extend_from_slice(&[0; 6]); // Unknown frame size range
+                                        // Pack rate (20 bits), channels minus one (3), depth minus
+                                        // one (5) and sample count (36)
         let packed = (48_000u64 << 44) | (15 << 36) | samples.len() as u64;
         out.extend_from_slice(&packed.to_be_bytes());
-        out.extend_from_slice(&[0; 16]); // MD5（不明）
+        out.extend_from_slice(&[0; 16]); // Unknown MD5
 
         for (n, block) in samples.chunks(BLOCK).enumerate() {
-            // 同期符号・固定ブロック長／ブロック長は末尾に 16 bit・48 kHz／mono・16 bit／フレーム番号
+            // Sync, fixed blocks, 16-bit length, 48 kHz, mono, 16 bits and frame number
             let mut frame = vec![0xFF, 0xF8, 0x7A, 0x08, n as u8];
             frame.extend_from_slice(&(block.len() as u16 - 1).to_be_bytes());
             frame.push(flac_crc8(&frame));
-            frame.push(0x02); // VERBATIM サブフレーム
+            frame.push(0x02); // VERBATIM subframe
             for s in block {
                 frame.extend_from_slice(&s.to_be_bytes());
             }
@@ -350,7 +347,7 @@ mod tests {
         assert_one_second_440hz_at_16k(&decode_bytes("sine.flac", &flac));
     }
 
-    /// Vorbis は手で組み立てられないので小さな実ファイルを使う。作り方（FFmpeg 9.0.2）:
+    /// Use a small real Vorbis fixture because the format is hard to build by hand.
     /// `ffmpeg -f lavfi -i "aevalsrc=0.5*sin(2*PI*440*t):s=44100:d=1:c=stereo" -c:a vorbis
     /// -strict -2 -map_metadata -1 -fflags +bitexact -flags:a +bitexact sine_440hz_1s.ogg`
     #[test]
@@ -358,7 +355,7 @@ mod tests {
         assert_one_second_440hz_at_16k(&decode_to_pcm16k_mono(vorbis_fixture()).unwrap());
     }
 
-    /// 2 本を連結した Ogg（チェーン）は、1 本目で止めずに最後まで読む。
+    /// Decode both chained Ogg streams through the end.
     #[test]
     fn decodes_every_stream_of_a_chained_ogg() {
         let one = std::fs::read(vorbis_fixture()).unwrap();

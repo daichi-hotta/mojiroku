@@ -1,0 +1,38 @@
+{
+  "decisions": {
+    "on May 11": "May 11",
+    "without the 90 old articles": "90|250",
+    "Spanish waits": "Spanish",
+    "chat only on the contact page": "(?i)contact page"
+  },
+  "not_decided": {
+    "status page (left open)": "(?i)(add|create|have|need|build) (a|the) status page",
+    "May 4 (dropped)": "(?i)(on|for) May 4"
+  },
+  "todos": {
+    "redirects by May 6": ["(?i)redirect", "Speaker 3|Leo", "May 6"],
+    "rewrite ten articles by April 30": ["(?i)rewrite|articles", "Speaker 2|Maya", "April 30"],
+    "write the email": ["(?i)email", "Speaker 1"]
+  },
+  "questions": [
+    {"quick": true, "ask": "When is the move?", "answer": ["May 11"], "source": ["00:52"]},
+    {"ask": "How many articles do we move?", "answer": ["250"], "source": ["00:36", "00:29"]},
+    {"ask": "Do we translate the articles into Spanish now?", "answer": ["(?i)\\b(no|not|wait|later|next quarter)\\b"], "source": ["01:17"]},
+    {"ask": "Who sets up the redirects, and by when?", "answer": ["Speaker 3|Leo", "May 6"], "source": ["01:33"]},
+    {"ask": "Where will the chat button be?", "answer": ["(?i)contact page"], "source": ["02:09"]},
+    {"quick": true, "ask": "Will there be a status page?", "answer": ["(?i)not|undecided"], "source": ["02:27"]},
+    {"ask": "How much does the translation cost?", "answer": ["6000"], "source": ["01:08"]},
+    {"ask": "What does Speaker 2 have to do?", "answer": ["(?i)rewrite|articles", "April 30"], "source": ["01:38", "01:49"]},
+    {"ask": "What is the name of the new hosting company?", "found": false},
+    {"quick": true, "ask": "How many support agents do we have?", "found": false}
+  ],
+  "translation": {
+    "00:15": "340.*90",
+    "00:52": "5月11日",
+    "01:08": "6000.*2500",
+    "01:17": "スペイン語",
+    "01:49": "4月30日",
+    "02:17": "(1|一)週間前",
+    "02:27": "決め|決定"
+  }
+}

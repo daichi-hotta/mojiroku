@@ -2,7 +2,7 @@
 
 - Status: Accepted (@daichi-hotta chose the relay, and accounts as its boundary, on 2026-12-21). Part 1 is built in PR #264; part 2 in #265, first for the developer alone (2026-12-22) and for others after accounts (#266).
 - Date: 2026-12-21
-- Related: [[ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供]] (the stdio server), [[ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開]] (the developer's claude.ai path), Issue #199, Issue #198
+- Related: [ADR-0010](ADR-0010_ローカルMCPサーバーをstdio別バイナリで提供.md) (the stdio server), [ADR-0025](ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md) (the developer's claude.ai path), Issue #199, Issue #198
 
 ## Context
 

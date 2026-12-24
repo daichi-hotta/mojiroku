@@ -1,28 +1,22 @@
-# 0006. フロントは Vite + React（Next.js を使わない）
+# 0006. Choose Vite and React over Next.js
 
-- ステータス: 採用
-- 日付: 2026-06-24
+- Status: Accepted
+- Date: 2026-06-24
 
 ## Context
 
-作者のほかのプロダクトのフロント標準は Next.js だが、mojiroku は Tauri デスクトップアプリで、フロントは
-**静的書き出し（`output: 'export'`）**で配信される。この形態では Next.js の主要価値
-（SSR / RSC / サーバーアクション / API ルート）が**すべて無効**になり、ルーティングとビルドの
-重さだけが残る。
-
-Tauri フロントの事実上の標準は **Vite + React**。HMR が速く、静的出力がクリーンで、
-shadcn/ui・zustand・Tailwind CSS はそのまま動く。失うのは「作者のほかのプロダクトの標準が Next.js」という
-**一貫性のみ**だが、本アプリは元々作者のプロダクトで初の Rust・初デスクトップで既に外れ値であり、
-一貫性の利得は小さい。
+The author's other products use Next.js. Tauri serves static assets, so `output: 'export'`
+would lose SSR, server components, server actions and API routes while retaining routing
+and build overhead. Vite and React are common in Tauri apps, with fast hot module replacement,
+clean static output and support for the same UI stack. Consistency has limited value for
+the author's first Rust desktop app.
 
 ## Decision
 
-フロントエンドは **Vite + React + TypeScript** を採用する（Next.js 不採用）。
-UI ライブラリは shadcn/ui、状態管理は zustand、スタイルは Tailwind CSS。
+Use **Vite, React and TypeScript** with shadcn/ui components, zustand state and Tailwind CSS.
 
 ## Consequences
 
-- ✅ ビルドが軽く HMR が速い。静的出力が Tauri に素直に載る。
-- ✅ React/TS/Tailwind/shadcn/zustand の資産・知見はそのまま活かせる。
-- ⚠️ 作者のほかのプロダクトの「Next.js 標準」から外れる（本 ADR で根拠化）。
-- ルーティングは軽量ライブラリ（react-router 等）を次フェーズで選定。
+Keep existing frontend skills and assets with a lightweight build, fast refresh and simple
+Tauri packaging. This records the departure from Next.js. Choose a lightweight router such
+as react-router in the next phase.

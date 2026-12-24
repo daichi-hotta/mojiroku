@@ -49,7 +49,7 @@ That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not match
 - The values are provisional, as ADR-0018 said: the cross-recording same-person data is n=1
   on one Mac. They are constants in core so they can be tuned from real use.
 - Undo: in the speaker chip's name popover, a speaker whose name equals the linked person's
-  name shows 「この人ではない」 instead of 「外す」. It unlinks the speaker, clears the name, and
+  name shows “Not this person” instead of “Unlink”. It unlinks the speaker, clears the name, and
   saves a row in `speaker_rejections` (schema v10) keyed by recording and person. Auto-naming
   never picks a rejected person in that recording again, so a redo or re-transcribe does not
   undo the undo. The key leaves out the speaker id because a redo renumbers speakers; the cost
@@ -61,7 +61,7 @@ That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not match
   block auto-naming, and a stale voiceprint would be matched as if it were the new voice.
 - Auto-naming inserts a link only where the speaker still has none when its transaction runs,
   so a person the user picks while a job finishes is never replaced.
-- Setting: Settings › General › Recording 「話者に名前を自動でつける」, default ON
+- Setting: Settings › General › Recording “Name speakers automatically”, default ON
   (`Settings.auto_name_speakers`). Like every job option it is captured into `jobs.params`
   (`JobParams.auto_name`) at enqueue time. Jobs queued by older versions carry `false`.
 - Auto-naming is best effort. A failure is logged and the transcript stays saved.
@@ -71,6 +71,6 @@ That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not match
 - A known colleague's name appears on new recordings without a click.
 - Automatic links are added to the person's voiceprint average, like a hand-made link. A wrong
   automatic link that the user does not undo makes later matches for that person worse. The
-  high bar and the one-person rule keep this rare; 「この人ではない」 removes it.
+  high bar and the one-person rule keep this rare; “Not this person” removes it.
 - Speakers with less than 20 s of speech are never named automatically.
 - If real use shows misses or wrong names, change the two constants and record the data here.

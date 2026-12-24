@@ -3,7 +3,7 @@ name = "mojiroku-mcp"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
-description = "mojiroku ローカル MCP サーバー（stdio / streamable HTTP）。履歴 DB を読み取り専用で公開し、Claude 等から議事録を検索・参照できるようにする。ADR-0010 / ADR-0025。"
+description = "Local mojiroku MCP server for read-only search and retrieval of meeting notes over stdio or Streamable HTTP (ADR-0010 and ADR-0025)."
 
 [[bin]]
 name = "mojiroku-mcp"
@@ -33,10 +33,10 @@ tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 
 [dev-dependencies]
-# tests/smoke.rs: 実バイナリを stdio / HTTP で叩く。どちらも既に依存グラフに居る版。
-# DB の user_version を書き換えて「アプリが先に進んだ DB」を作る。core と同じ版。
+# Smoke tests launch the binary over stdio and HTTP and adjust user_version to simulate a newer app
+# database. Reuse dependency versions from core.
 rusqlite = "0.40.1"
 tempfile = "3"
-# src/relay.rs: 時計を進めて、送信の停滞と ping の扱いを確かめる。
+# Advance the relay test clock to check stalled sends and pings.
 tokio = { version = "1.52.3", features = ["test-util"] }
 ureq = { version = "2", default-features = false }

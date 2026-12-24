@@ -1,5 +1,4 @@
-// 設定 › AI モデルの末尾「要約テンプレート」（Issue #315）。標準の 3 つは複製だけ、
-// 自分のテンプレートは編集・複製・削除ができる。保存先はこの Mac（Rust 側 summary_templates.json）。
+// Custom summary templates in AI model settings.
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
@@ -14,7 +13,7 @@ const FIELD =
 
 type Draft = { id?: string; name: string; prompt: string };
 
-export function SummaryTemplates() {
+export function SummaryTemplates({ visible }: { visible: boolean }) {
   const { toast } = useApp();
   const { t } = useI18n();
   const tt = t.settings.models.templates;
@@ -23,18 +22,22 @@ export function SummaryTemplates() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [confirm, setConfirm] = useState<CustomTemplate | null>(null);
-  // 保存中・削除中。フォームと確認は同時に開かないので 1 つで足りる。
+  // Serialize saves and deletes. Keep form and confirmation separate.
   const [busy, setBusy] = useState(false);
 
   const reload = () => listSummaryTemplates().then((l) => (setList(l), setListError(null)), setListError);
   useEffect(() => void reload(), []);
-  // 別の画面などで消えていたテンプレートは、一覧からも外す（Issue #324）。
+  // Reload on each opening because hidden sections stay mounted.
+  useEffect(() => {
+    if (visible) listSummaryTemplates().then((l) => (setList(l), setListError(null)), () => {});
+  }, [visible]);
+  // Remove templates deleted elsewhere.
   const reloadIfGone = (e: unknown) => {
     if (String(e).startsWith("error.template.not_found")) void reload();
   };
 
   const open = (d: Draft) => (setSaveError(null), setDraft(d));
-  // 名前は文字（コードポイント）単位で 40 文字に収める。切るのは元の名前で、コピーの印は残す。
+  // Limit names to 40 Unicode code points.
   const duplicate = (src: { name: string; prompt: string }) => {
     const keep = NAME_MAX - Array.from(tt.copyName("")).length;
     open({ name: tt.copyName(Array.from(src.name).slice(0, keep).join("")), prompt: src.prompt });

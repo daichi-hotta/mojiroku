@@ -1,16 +1,11 @@
-// FFI 例外シールド（ffi_guard.rs と対）。
+// Native exception guard paired with ffi_guard.rs.
 //
-// 静的リンクした C++ 推論系（whisper.cpp / sherpa-onnx / onnxruntime）が投げる
-// C++ 例外（std::bad_alloc / Ort::Exception 等）は Rust を素通りして
-// tokio の catch_unwind に達し、"Rust cannot catch foreign exceptions" で
-// プロセスごと abort する（ADR-0021 の実クラッシュ 3 件の根本原因）。
-// この関数は Rust から渡されたコールバックを try/catch で実行し、
-// C++ 例外をエラーコード＋メッセージに変換して Rust に返す。
+// Whisper, Sherpa and ONNX exceptions such as std::bad_alloc can reach Tokio's catch_unwind and
+// abort the process (three crashes in ADR-0021). Wrap the Rust callback and return an error code
+// and message.
 //
-// ⚠️ catch (...) を書かないこと: Rust panic（外来例外）を C++ 側で握り潰すと
-// "Rust panics must be rethrown" で abort する。std::exception 派生のみ捕捉し、
-// Rust panic はこのフレームを素通りさせて Rust の通常の unwind に任せる
-// （whisper/sherpa/ORT の例外は全て std::exception 派生）。
+// Never catch all exceptions. Swallowing Rust panics aborts the process. Catch only std::exception
+// subclasses from the inference libraries and let Rust panics unwind normally.
 
 #include <cstddef>
 #include <cstring>
@@ -35,8 +30,7 @@ int mojiroku_cpp_guard(mojiroku_guarded_fn f, void *ctx, char *err,
   }
 }
 
-// テスト用フック: std::exception 派生（runtime_error）を投げる。
-// ffi_guard.rs の単体テストが「C++ 例外 → Err 変換」を実証するために使う。
+// Throw std::runtime_error so ffi_guard.rs tests can check conversion to Err.
 void mojiroku_cpp_guard_test_throw(void *) {
   throw std::runtime_error("test exception from C++");
 }

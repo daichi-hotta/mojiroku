@@ -1,26 +1,23 @@
-# src-tauri — mojiroku デスクトップシェル
+# mojiroku desktop shell
 
-**Tauri v2** アプリ（Rust バイナリクレート）。役割は**薄いシェル**に限定し、ML の重い処理は
-[`../crates/mojiroku-core`](../crates/mojiroku-core) に委譲する。
+This Tauri v2 app manages windows, permissions, audio capture and packaging.
+The frontend starts jobs through Tauri commands and receives progress events.
+[mojiroku-core](../crates/mojiroku-core/) handles the ML pipeline.
 
-- ウィンドウ・権限（capabilities）・配布パッケージング
-- 音声取り込み（ファイル / マイク / [Phase 4] システム音声）
-- UI ↔ コアの橋渡し（Tauri コマンドでジョブ起動、`event` で進捗を返す）
+[ADR-0003](../docs/decisions/ADR-0003_MLをRust単一ランタイムに集約.md) explains why the project
+moved away from a Python service over localhost HTTP.
+Local summaries use a separate Rust executable as described in
+[ADR-0007](../docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md).
 
-旧案（Python サイドカー + localhost HTTP）は廃止。理由は
-[`../docs/decisions/ADR-0003_MLをRust単一ランタイムに集約.md`](../docs/decisions/ADR-0003_MLをRust単一ランタイムに集約.md) を参照。
+## Source layout
 
-## ディレクトリ
+| Path | Responsibility |
+| --- | --- |
+| `src/main.rs`, `src/lib.rs` | Start the app and register commands. |
+| `src/commands/` | Handle requests for recording, imports, jobs, history, exports and settings. |
+| `src/mic.rs`, `src/system_audio.rs` | Record microphone and macOS system audio with cpal and ScreenCaptureKit. |
+| `src/audio/` | Stream audio to disk and mix tracks for playback. |
+| `capabilities/` | Define Tauri permissions. |
+| `icons/` | Store application icons. |
 
-```
-src/
-├── main.rs / lib.rs   # エントリ・アプリ初期化
-├── commands/          # Tauri コマンド（#[tauri::command]）。start_job / cancel_job / get_history / export / set_provider 等
-└── audio/             # 音声取り込み（OS 別）。Phase 4 で macOS ScreenCaptureKit 等のシステム音声
-capabilities/          # Tauri v2 権限定義
-icons/                 # アプリアイコン
-```
-
-## 次フェーズで scaffold
-
-`cargo` ワークスペースのメンバーとして `tauri init` 相当を整備（`Cargo.toml` / `tauri.conf.json` / `build.rs`）。本ディレクトリは骨格のみ。
+See the [repository README](../README.md) for build instructions.

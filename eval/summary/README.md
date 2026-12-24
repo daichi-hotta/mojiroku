@@ -1,7 +1,179 @@
-# eval/summary: numbers and names that are not in the transcript
+# eval/summary: what the summary models get wrong
 
-First step of #190 (Issue #299). `score.py` lists the numbers, names and `mm:ss` times in a
-summary that its transcript does not contain. Plain rules, standard library only, no model.
+Two checks for #190. `run.py` lets the app's own models work on invented meetings and counts what is
+missing or wrong. `score.py` lists numbers and names in one summary that its transcript does not
+contain. Both use the standard library only.
+
+## run.py: the shipped models on invented meetings
+
+```bash
+cargo build --release --locked -p mojiroku-llm
+cargo build --release --locked -p mojiroku-core --example summary_eval_cli
+python3 eval/summary/run.py <folder with the 4B and 9B .gguf> target/release/mojiroku-llm \
+  target/release/examples/summary_eval_cli <output folder> [--quick]
+```
+
+`summary_eval_cli` builds the prompts and reads the outputs with the app's own code, so the check sees
+what a user would see. Each folder in `meetings/` has a transcript and an `expected.json` with regular
+expressions.
+
+| Output | Counted as a problem |
+|---|---|
+| Minutes | A decision or a to-do that is missing. A to-do needs its task, owner and due date in one item. Also a decision that the meeting left open, and anything under a heading for which the meeting has nothing (`*-small-talk`, `*-all-done`) |
+| Answers to questions (#37) | The fact is missing, or none of the shown lines is the right one. For a question that the meeting does not answer: the answer shows a line |
+| Translation (#40, 9B only) | A line without a translation or in the wrong language, or a fact that got lost |
+| Every summary | What `score.py` finds |
+
+The `pipeline` job runs `--quick` with both models when `eval/pipeline/production_summary.py` changes,
+every week and before a release. The quick selection has two meetings and translates only the lines with
+an expected fact. The counts are in the job summary. Neither a bad count nor an error fails the job.
+
+### Results
+
+Both models on all transcripts, with the prompts that the app builds:
+
+| | 4B before | 4B after | 9B before | 9B after |
+|---|---|---|---|---|
+| Minutes written | 22 | 30 | 16 | 20 |
+| Decisions missing | 6 of 33 | 1 of 51 | 1 of 22 | 0 of 34 |
+| To-dos missing | 29 of 75 | 0 of 99 | 43 of 66 | 13 of 66 |
+| To-dos with the owner in the owner field | 10 of 63 | 105 of 125 | 26 of 31 | 66 of 70 |
+| Minutes without one of the three sections | 1 | 0 | 0 | 0 |
+| Right answers to questions | 55 of 60 | 60 of 60 | 36 of 40 | 38 of 40 |
+
+12 of the 13 to-dos that the 9B still misses are one run of `en-status`, where it wrote "None". Before,
+it did that in one of two runs too. A later change fixes it, see "Results for an empty section". The
+"after" runs include the two meetings where nobody took the tasks (`ja-no-owner`, `en-no-owner`). They
+were added later and have three decisions and no to-do. Their four questions are not in the table: the 4B
+was right in 9 of 12 answers and the 9B in 6 of 8. Most of the wrong ones say in other words that the
+meeting does not mention it, and the app then still shows lines.
+
+The other two templates have the same decoding now, and their numbers and names hardly changed. In 12
+outputs of the 4B for `ja-workshop` and `en-help-center`, `score.py` found four words or numbers that the
+transcript lacks before and one after. In 8 outputs of the 9B it found three before and two after.
+
+`score.py` cannot see a task with the wrong owner. With the old Japanese action item prompt, the 4B gave
+many tasks to somebody else when each speaker takes a few (`ja-workshop`). It had to write 「担当者: 内容」,
+the owner before the task. The new prompt uses the words of the minutes, with the task first. Both
+columns have the new decoding. Each run has another seed: six and three on the 4B, four and two on the 9B.
+
+| Japanese action items: missing, or a wrong owner or date | 4B before | 4B after | 9B before | 9B after |
+|---|---|---|---|---|
+| `ja-workshop` (6 to-dos) | 13 of 36 | 1 of 36 | 0 of 24 | 2 of 24 |
+| `ja-status` (12 to-dos) | 0 of 36 | 0 of 36 | 0 of 24 | 0 of 24 |
+
+The 9B's two are one task that it words in another way. The new prompt does worse with tasks that nobody
+took (`ja-no-owner`). One of the 9B's four lists says 「なし」, and one of the 4B's three lists names a
+speaker as their owner. The old prompt did neither. The app removes fields such as 「担当: 未定」 and a
+copied 「担当: ○○」 from this list.
+
+English keeps the old prompt. The 4B had 2 of 45 wrong there and the 9B none. With an example of a to-do
+in it, the 9B wrote "None" for the twelve promises of `en-status`.
+
+"Before" is v0.11.0: temperature 0.7 with a repeat penalty of 1.1 on the last 256 tokens. Minutes have
+to repeat dates, names, `#` and `- `, and the penalty made exactly that unlikely. The models wrote
+other dates, forgot to-dos and sometimes left out a whole section. "After" has these changes.
+
+- Temperature 0.3 and no repeat penalty. DRY stops loops instead. It acts only after 64 tokens in a row
+  were repeated word for word. In 199 measured outputs the longest repeat has 31 tokens. It is a right list
+  of alike to-dos, so a limit near 32 could change a date in such a list. A prompt that asks for one word a
+  thousand times ends after about 630 characters, and one that asks for the same three lines 200 times
+  after about 4,400. Without DRY, both run into the length limit.
+- The minutes prompt has one example of a to-do. The models now put the owner and the due date where
+  the app reads them. The example has placeholders (「担当: ○○」, `owner: NAME`). With an invented name in
+  it, the 9B once wrote that name for a speaker whose name nobody said. `run.py` counts words copied from
+  the example.
+- The Japanese prompt asks for to-dos that are also decisions, quotes two promises (「やります」 and
+  「金曜までに終わらせます」) and allows 「なし」 only when nobody took anything on. Before, both models
+  wrote 「なし」 for a meeting with twelve promises to finish something by a date. Now the to-dos are
+  there in all four runs of each model. English did not need this. Asking for to-dos that
+  are also decisions made the 4B write "None" in 2 of 3 English runs.
+- An owner that the model wrote in its own way, as in `(Leo: Speaker 3, due: May 6)`, stays in the text
+  of the to-do. The app used to drop it.
+
+### Results for an empty section
+
+A meeting without decisions can still have to-dos. The minutes prompt asked for "None" (「なし」) under every
+heading with nothing to report. After "None" under the decisions, the 9B mostly wrote "None" under the
+to-dos too. Now each heading has its own words: "No decisions" and "No to-dos" in English, 「なし」 and
+「やることなし」 in Japanese. The prompt also says that a meeting without decisions can still have to-dos.
+
+The table gives the probability that the to-dos start with the words for "nothing" when the decisions are
+empty. It is the model's own probability for the next token, so it needs no seeds. The app samples at
+temperature 0.3, which makes a likely word even more likely.
+
+A throwaway program on top of `llama-cpp-2` read these numbers. To repeat them, take the prompt from
+`summary_eval_cli prompt`, put it into the chat template as `render_prompt` in `crates/mojiroku-llm` does,
+and add the start of an answer, for example `# Decisions`, `No decisions`, an empty line and `# To-dos`,
+each on its own line. Decode that once and take the softmax of the last logits without any sampler. The
+table adds up the tokens that begin "nothing": `None` and `No`, or 「なし」 and 「やる」. The start of the
+answer uses the words of its own prompt, so it is "None" for "before".
+
+| Meeting with to-dos | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| `en-status` | 74% | 2% | 2% | 0% |
+| `en-help-center` | 81% | 0% | 7% | 0% |
+| `en-hiring` | 91% | 24% | 75% | 0% |
+| `ja-status` | 48% | 2% | 0% | 0% |
+| `ja-workshop` | 85% | 5% | 3% | 0% |
+
+In a meeting without to-dos, the same probability must stay high. The second table has it for two short
+meetings that end with "there is nothing left to do", after their two decisions.
+
+| Meeting without to-dos | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| `en-all-done` | 89% | 87% | 98% | 78% |
+| `ja-all-done` | 93% | 90% | 96% | 92% |
+
+Complete English minutes agree. The 9B wrote 14 for seven meetings, with 0 of 30 to-dos missing, and the
+4B wrote 21, with 0 of 45 missing. Some of those for `en-status` say "No decisions" and then list all
+twelve. With the old prompt, 3 of 12 runs of the 9B had "None" under both headings. Nothing is made up for
+`en-small-talk` and `en-all-done`. For `en-no-owner`, the 4B now lists the storage key in three of three
+runs instead of one, but twice with a speaker as the owner, although nobody took it.
+
+Other wordings did worse on at least one of these meetings.
+
+- Asking for "everything that somebody has to do" left the 74% of `en-status` at 78%.
+- With 「決定なし」 for the Japanese decisions, the 9B started a list of decisions for `ja-small-talk` with a
+  probability of 37% instead of 6%.
+- With the words 「決まったこと」 in the sentence about 「なし」, the 9B wrote 「なし」 under the decisions of
+  `ja-status` with 52% instead of 2%. That meeting confirms four times that something ships as planned.
+
+`en-hiring` is in `cases/`, the others are in `meetings/`.
+
+### Results for translation
+
+The app translates with the 9B only. It had a repeat penalty of 1.05 at temperature 0.2, and "one week
+before the move" became 「引っ越しの 1 ヶ月前」. Now it always takes the likeliest token, and DRY stops
+loops as in the summaries.
+
+| | Before | After |
+|---|---|---|
+| Lines with an expected fact that lost it | 2 of 13 | 1 of 13 |
+| All lines of `ja-workshop` and `en-help-center` with a translation in the right language | not run | 69 of 69 |
+
+Five test lines repeat a word or a sentence 20 to 80 times, as Whisper sometimes writes them. All five
+end with DRY. Two of them ran into the output limit without it.
+
+Reading all 69 lines shows three with a wrong meaning. 「今日は決めないでおきます」 became "I'll decide
+later today" (also before), "we leave the 90 old articles behind" became 「残して」, and "Okay, chat goes
+only on the contact page" starts with 「いいえ」. Each line is translated without the lines around it
+(ADR-0062), so the model cannot see what was agreed just before.
+
+### Limits
+
+- The meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only two to
+  six times, with other seeds than the app's fixed one. The numbers compare two versions of the app. They do not say how good the minutes of a real
+  meeting are.
+- The Japanese wording was picked from twelve by its result on two of these meetings, `ja-status` and
+  `ja-workshop`, so the numbers for them are on the good side. Small changes of the wording moved the
+  result a lot, and some helped one model and hurt the other. Run both models after every change.
+- A task that was agreed on but that nobody took stays under the decisions (`ja-no-owner`,
+  `en-no-owner`). It was the same before.
+
+## score.py: numbers and names that are not in the transcript
+
+First step of #190 (Issue #299). Plain rules, no model.
 
 ```bash
 python3 eval/summary/score.py <transcript.txt> <summary.md>   # prints JSON
@@ -11,7 +183,7 @@ python3 -m unittest discover -s eval/summary
 The transcript is in the minutes prompt's form, `mm:ss 話者1: text` per line (time and label
 optional). The output lists each unsupported item with its line, plus `checked`/`unsupported`.
 
-## Method
+### Method
 
 - **Numbers**: full-width digits, thousands separators and kanji numerals up to 億 are read as
   values (「三万円」 = 30000, 「千円」 = 1000, 「1.2万」 = 12000), supported when the transcript has the
@@ -22,17 +194,19 @@ optional). The output lists each unsupported item with its line, plus `checked`/
   (`0:27` = `00:27`). The end of a range is not looked up, because the last topic ends with the
   recording and no line starts there; it is reported only when it is not later than the start.
 - **Names**: katakana words of 3+ characters (substring, ignoring ー) and capitalised Latin words
-  (whole word, ignoring case). Fixed headings and None are ignored.
+  (whole word, ignoring case). Fixed headings and None are ignored, and so is a word that has its
+  capital only because it starts the item ("Shipping the app"). A first word is still checked before
+  a colon, a parenthesis or a verb ("Sam: ship it", "Bob writes", "Bob will").
 - **Speaker labels**: a 話者N / Speaker N must be a label the transcript has (by its number, so
   話者2 = Speaker 2); an invented one such as 「担当: 話者3」 is reported as a name. The number in a
   label is never checked as a number.
 - `cases/` holds invented meetings: a faithful summary and one with the errors in `expected.json`.
 
-## What it cannot find
+### What it cannot find
 
 - Reworded false claims, wrong decisions or polarity, number words ("three"), misattached numbers.
 - Kanji names (田中) and lowercase names; kanji words with numerals (千葉, 万一) count as numbers,
   and 一/十/百 in ordinary words (一緒, 十分, 百貨店) support 1, 10 and 100.
 - 「3.5千」 and a digit next to a kanji numeral (「第3四半期」 = 34) are read wrongly.
-- Any capitalised word or katakana loanword the transcript lacks (Agreed, ミーティング, or
-  "Finish" vs "finishes") is reported as a name, so a faithful summary can still have findings.
+- Any capitalised word or katakana loanword the transcript lacks (ミーティング, or
+  "Approved" in the middle of a line) is reported as a name, so a faithful summary can still have findings.

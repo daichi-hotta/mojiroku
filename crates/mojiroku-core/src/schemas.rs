@@ -1,11 +1,10 @@
-//! データモデル。話者分離対応（`Segment.speaker_id`）を最初から内包する（`docs/engineering/spec.md` §5）。
+//! Shared data models with optional speaker assignments.
 //!
-//! Phase 1 では `speaker_id` を未割当（`None`）で埋め、Phase 2 の話者分離導入時に実値を付与する。
-//! これによりスキーマの retrofit が不要になる。
+//! Phase 1 leaves speaker_id unset.
 
 use serde::{Deserialize, Serialize};
 
-/// 入力ソース種別
+/// Input source type
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceType {
@@ -17,7 +16,7 @@ pub enum SourceType {
     System,
 }
 
-/// 要約テンプレートの種別
+/// Summary template type
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TemplateKind {
@@ -29,7 +28,7 @@ pub enum TemplateKind {
     Custom,
 }
 
-/// 録音 / セッション（ルートエンティティ）。履歴・エクスポートはここに紐づく。
+/// Recording or session at the root of history and exports.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Recording {
     pub id: String,
@@ -37,26 +36,34 @@ pub struct Recording {
     pub title: Option<String>,
     pub duration_ms: u64,
     pub sample_rate: u32,
-    /// RFC3339 形式のタイムスタンプ
+    /// RFC 3339 timestamp
     pub created_at: String,
 }
 
-/// 文字起こし結果
+/// From `at_ms` on, the recording is transcribed in `language` (`"ja"` or `"en"`, Issue #355).
+/// `at_ms` counts from the first sample of the system audio, or of the microphone when the
+/// recording has no system audio. The first switch is at 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanguageSwitch {
+    pub at_ms: u64,
+    pub language: String,
+}
+
+/// Transcription result
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Transcript {
     pub language: Option<String>,
     pub segments: Vec<Segment>,
 }
 
-/// セグメント。`speaker_id` を Phase 1 から保持し、話者分離の retrofit を不要にする。
+/// Keep a speaker ID slot even before diarization.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Segment {
-    /// DB 上の並び順。**1 発言を指す識別子**として API 境界に出す
-    /// （発言単位の話者訂正がこれで対象を指す。Issue #19）。
+    /// Expose database order as the segment identifier for individual speaker corrections (Issue
+    /// #19).
     ///
-    /// ⚠️ 保存前は意味を持たない。`insert_segments` が `enumerate()` で採番し直すため、
-    /// 文字起こし直後などの構築時は 0 のままでよい。読み出し時は配列の添字と一致する
-    /// （`ORDER BY idx ASC` かつ採番が連番のため）。
+    /// Only meaningful after saving. insert_segments numbers rows by position, so new segments may
+    /// use zero. Reading by ascending idx restores array order.
     #[serde(default)]
     pub idx: u32,
     pub start_ms: u64,
@@ -65,7 +72,7 @@ pub struct Segment {
     pub speaker_id: Option<String>,
 }
 
-/// 話者
+/// Speaker
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Speaker {
     pub id: String,
@@ -73,21 +80,18 @@ pub struct Speaker {
     pub display_name: Option<String>,
 }
 
-/// 要約 / 議事録（生成された出力）
+/// Generated summary or minutes
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Summary {
     pub template_id: String,
     pub content: String,
     pub action_items: Vec<ActionItem>,
-    /// 元の文字起こし/話者が後から更新され、この要約が古くなったか（後付け話者分離で立つ・ADR-0024）。
-    /// 生成直後は、作成中に元の発言（本文・話者）が変わっていれば true（`save_summary_for_transcript`
-    /// の判定・Issue #309）。読み戻し（`get_recording_detail`）では DB の値が入る。旧クライアント/
-    /// 旧データとの互換のため serde default。
+    /// Whether subsequent transcript or speaker edits made this summary stale.
     #[serde(default)]
     pub stale: bool,
 }
 
-/// アクションアイテム
+/// Action item
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionItem {
     pub text: String,
@@ -98,7 +102,7 @@ pub struct ActionItem {
     pub done: bool,
 }
 
-/// 要約テンプレート
+/// Summary template
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SummaryTemplate {
     pub id: String,

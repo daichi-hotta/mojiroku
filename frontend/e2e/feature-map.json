@@ -16,6 +16,22 @@
       ]
     },
     {
+      "id": "meeting-japanese",
+      "view": "meeting",
+      "url": "/?sttja=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
+      "id": "meeting-language-changed",
+      "view": "meeting",
+      "url": "/?sttja=1&sttchanged=1",
+      "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }]
+    },
+    {
       "id": "meeting-translation-ready",
       "view": "meeting",
       "url": "/?translation=1",
@@ -154,6 +170,11 @@
         }
       ]
     },
+    { "id": "detail-translation-ready", "view": "detail", "url": "/?translation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-slow-translation", "view": "detail", "url": "/?translation=1&slowtranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
+    { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
       "view": "detail",
@@ -204,6 +225,36 @@
       ]
     },
     {
+      "id": "detail-ask-answered",
+      "view": "detail",
+      "url": "/?audio=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about this recording\"]", "value": "When do we ship?", "press": "Enter" },
+        { "called": "ask_recording" }
+      ]
+    },
+    {
+      "id": "detail-ask-no-model",
+      "view": "detail",
+      "url": "/?nosummarymodel=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" }
+      ]
+    },
+    {
+      "id": "detail-asking",
+      "view": "detail",
+      "url": "/?slowask=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about this recording\"]", "value": "When do we ship?", "press": "Enter" },
+        { "called": "ask_recording" }
+      ]
+    },
+    {
       "id": "speakers",
       "view": "speakers",
       "open": [
@@ -223,6 +274,42 @@
           "click": "main >> role=button[name=\"AI models\"]"
         }
       ]
+    },
+    {
+      "id": "settings-dictation",
+      "view": "settings",
+      "url": "/?dictation=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-macos273",
+      "view": "settings",
+      "url": "/?dictation=1&macos273=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-nomic",
+      "view": "settings",
+      "url": "/?dictation=1&nomic=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-nospeech",
+      "view": "settings",
+      "url": "/?dictation=nospeech",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-taken",
+      "view": "settings",
+      "url": "/?dictation=1&keystaken=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
+      "id": "settings-dictation-refused",
+      "view": "settings",
+      "url": "/?keystaken=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
     },
     {
       "id": "settings-models-unread",
@@ -342,10 +429,108 @@
     {
       "id": "digest",
       "view": "digest",
-      "unreachable": "Development preview only: the link is shown when MOCK_PREVIEW (import.meta.env.DEV) is true, so release builds cannot open it."
+      "url": "/?series=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Digest of this series\"]" }
+      ]
+    },
+    {
+      "id": "digest-changed-todo",
+      "view": "digest",
+      "url": "/?series=1&changedtodo=1",
+      "open": [
+        { "click": "role=button[name=\"Weekly product sync 32 min\"]" },
+        { "click": "main >> role=button[name=\"Digest of this series\"]" }
+      ]
     }
   ],
   "features": [
+    {
+      "id": "digest.other-meetings",
+      "screen": "digest",
+      "action": "See a decision and a to-do of another meeting of the series",
+      "steps": [],
+      "commands": ["series_digest"],
+      "expect": ["main >> text=Decision of week 2.", "main >> role=checkbox[name=\"Follow up on week 2\"]"]
+    },
+    {
+      "id": "digest.tick-todo",
+      "screen": "digest",
+      "action": "Tick a to-do of another meeting",
+      "steps": [{ "click": "main >> role=checkbox[name=\"Follow up on week 1\"]" }],
+      "commands": ["set_action_item_done"],
+      "args": { "set_action_item_done": { "recordingId": "rec-sync-1", "done": true } },
+      "expect": ["main >> role=checkbox[name=\"Follow up on week 1\"][checked=true]"]
+    },
+    {
+      "id": "digest.todo-changed",
+      "screen": "digest-changed-todo",
+      "action": "A refused tick reads the whole digest again",
+      "steps": [
+        { "click": "main >> role=checkbox[name=\"Follow up on week 1\"]" },
+        { "called": "set_action_item_done" },
+        { "settle": true }
+      ],
+      "commands": ["set_action_item_done", "series_digest"],
+      "expect": [
+        "main >> text=Decision of week 1.",
+        "main >> role=checkbox[name=\"Follow up on week 1\"][checked=false]"
+      ]
+    },
+    {
+      "id": "digest.open-meeting",
+      "screen": "digest",
+      "action": "Open another meeting of the series",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly product sync #2\"s]" }],
+      "commands": ["get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync #2\"]"]
+    },
+    {
+      "id": "digest.back",
+      "screen": "digest",
+      "action": "Go back to the recording the digest was opened from",
+      "steps": [{ "click": "main >> role=button[name=\"Back to the recording\"]" }],
+      "commands": ["get_recording", "series_digest"],
+      "args": { "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
+    {
+      "id": "detail.no-series-digest",
+      "screen": "detail",
+      "action": "A recording without a series has no link to a digest",
+      "steps": [{ "settle": true }],
+      "commands": [],
+      "absent": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
+    {
+      "id": "detail.rename-into-series",
+      "screen": "detail",
+      "action": "The link to the digest appears when the new title belongs to a series",
+      "steps": [
+        { "click": "main >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Rename\"]" },
+        { "fill": "main >> role=textbox[name=\"Rename\"]", "value": "Interview notes" },
+        { "click": "main >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["rename_recording", "series_digest"],
+      "expect": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
+    {
+      "id": "detail.rename-out-of-series",
+      "screen": "digest",
+      "action": "The link to the digest goes away when the new title belongs to no series",
+      "steps": [
+        { "click": "main >> role=button[name=\"Back to the recording\"]" },
+        { "click": "main >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Rename\"]" },
+        { "fill": "main >> role=textbox[name=\"Rename\"]", "value": "Renamed sync" },
+        { "click": "main >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["rename_recording", "series_digest"],
+      "expect": ["role=heading[name=\"Renamed sync\"]"],
+      "absent": ["main >> role=button[name=\"Digest of this series\"]"]
+    },
     {
       "id": "home.start-meeting",
       "screen": "home",
@@ -458,6 +643,65 @@
       "expect": [
         "main >> role=img[name=\"Mac audio\"]"
       ]
+    },
+    {
+      "id": "meeting.language-english",
+      "screen": "meeting-japanese",
+      "action": "Switch the transcription language of a running meeting from Japanese to English",
+      "steps": [
+        {
+          "click": "main >> header >> role=radio[name=\"English\"]"
+        }
+      ],
+      "commands": [
+        "set_meeting_language"
+      ],
+      "args": {
+        "set_meeting_language": {
+          "language": "en"
+        }
+      },
+      "expect": [
+        "main >> header >> role=radiogroup[name=\"Transcription language\"] >> role=radio[name=\"English\"][checked=true]",
+        "text=The rest of the meeting is transcribed in English."
+      ]
+    },
+    {
+      "id": "meeting.language-after-return",
+      "screen": "meeting-japanese",
+      "action": "The language switch shows English after it was changed in Settings during the meeting",
+      "steps": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "select": "main >> role=combobox[name=\"Transcription language\"]",
+          "value": "en"
+        },
+        {
+          "called": "set_settings"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Meeting in progress/]"
+        }
+      ],
+      "commands": [
+        "meeting_language"
+      ],
+      "expect": [
+        "main >> header >> role=radio[name=\"English\"][checked=true]"
+      ]
+    },
+    {
+      "id": "meeting.language-on-open",
+      "screen": "meeting-language-changed",
+      "action": "The language switch shows the language Rust reports after leaving for History and coming back",
+      "steps": [
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "role=navigation >> role=button[name=/^Meeting in progress/]" }
+      ],
+      "commands": ["meeting_language"],
+      "expect": ["main >> header >> role=radio[name=\"English\"][checked=true]"]
     },
     {
       "id": "sidebar.back-to-meeting",
@@ -1377,13 +1621,38 @@
           "click": "role=button[name=\"Export to a file\"]"
         },
         {
-          "click": "role=menu >> role=button[name=/^Audio \\(both mixed\\)/]"
+          "click": "role=menu >> role=button[name=/^Everyone/]"
         }
       ],
       "commands": [
         "recording_audio_exports",
         "export_recording_audio"
-      ]
+      ],
+      "args": {
+        "export_recording_audio": { "kind": "mixed" }
+      }
+    },
+    {
+      "id": "detail.export-audio-mic",
+      "screen": "detail",
+      "action": "Export only the user's own voice",
+      "steps": [
+        {
+          "click": "role=button[name=\"Share\"]"
+        },
+        {
+          "click": "role=button[name=\"Export to a file\"]"
+        },
+        {
+          "click": "role=menu >> role=button[name=/^Only my voice/]"
+        }
+      ],
+      "commands": [
+        "export_recording_audio"
+      ],
+      "args": {
+        "export_recording_audio": { "kind": "mic" }
+      }
     },
     {
       "id": "detail.open-in-ai",
@@ -2355,6 +2624,33 @@
       ]
     },
     {
+      "id": "detail.minutes-topic-seek",
+      "screen": "detail-audio",
+      "action": "Play the recording from the time of a topic in the minutes",
+      "steps": [
+        { "click": "role=button[name=\"Create minutes\"]" },
+        { "click": "main >> role=button[name=\"Play from here 00:14\"]" }
+      ],
+      "commands": ["summarize"],
+      "expect": [
+        "role=slider[name=\"Playback position\"] >> xpath=preceding-sibling::span[text()=\"0:14\" or text()=\"0:15\" or text()=\"0:16\"]"
+      ]
+    },
+    {
+      "id": "detail.minutes-topic-bar",
+      "screen": "detail-audio",
+      "action": "Play the recording from a piece of the topic bar in the minutes; the piece and the row of the playing topic are marked",
+      "steps": [
+        { "click": "role=button[name=\"Create minutes\"]" },
+        { "click": "main >> [data-topic-bar] >> [title=\"00:14 Who drafts the notice.\"]" }
+      ],
+      "commands": ["summarize"],
+      "expect": [
+        "main >> [data-topic-bar] >> [data-current][title^=\"00:14\"]",
+        "main >> li[aria-current=\"true\"] >> text=Who drafts the notice."
+      ]
+    },
+    {
       "id": "detail.player-play",
       "screen": "detail-audio",
       "action": "Play the recording from the bottom player",
@@ -2367,6 +2663,81 @@
       "expect": [
         "role=button[name=\"Pause\"s]"
       ]
+    },
+    {
+      "id": "detail.translate-transcript",
+      "screen": "detail-translation-ready",
+      "action": "Translate a transcript into Japanese and see each translation under its line",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" },
+        { "click": "role=menuitemradio[name=\"Into Japanese\"]" }
+      ],
+      "commands": ["get_segment_translations", "translate_recording"],
+      "args": { "translate_recording": { "target": "ja" } },
+      "expect": ["main >> text=[ja] Then we ship on Friday."]
+    },
+    {
+      "id": "detail.stop-transcript-translation",
+      "screen": "detail-slow-translation",
+      "action": "Stop a running transcript translation and see how many lines have none",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" },
+        { "click": "role=menuitemradio[name=\"Into English\"]" },
+        { "click": "main >> role=status[name=\"Translate\"] >> role=button[name=\"Stop\"]" }
+      ],
+      "commands": ["translate_recording", "cancel_job"],
+      "expect": ["main >> text=3 lines have no translation."]
+    },
+    {
+      "id": "detail.transcript-translation-model-missing",
+      "screen": "detail",
+      "action": "Without the translation model the bar offers its download",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" },
+        { "click": "role=menuitemradio[name=\"Into Japanese\"]" },
+        { "click": "main >> role=status[name=\"Translate\"] >> role=button[name=\"Download\"]" }
+      ],
+      "commands": ["get_segment_translations", "start_model_download"],
+      "expect": ["main >> text=Translation needs a model download (5.7 GB)."]
+    },
+    {
+      "id": "detail.transcript-translation-unavailable",
+      "screen": "detail-lowmem",
+      "action": "On a Mac with less than 16 GB the translate menu cannot choose a language and says why",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" }
+      ],
+      "commands": [],
+      "expect": ["role=menuitemradio[name=\"Into Japanese\"][disabled=true]", "role=menuitem[name=/at least 16 GB/]"]
+    },
+    {
+      "id": "detail.transcript-translation-same-choice",
+      "screen": "detail-translation-chosen",
+      "action": "Choosing the language that is already chosen only closes the translate menu",
+      "steps": [
+        { "click": "main >> role=button[name=\"Translate\"s]" },
+        { "click": "role=menuitemradio[name=\"Into Japanese\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" }
+      ],
+      "commands": [],
+      "notCommands": ["get_segment_translations", "translate_recording"],
+      "expect": ["role=menuitemradio[name=\"Into Japanese\"][checked=true]", "main >> text=Translation needs a model download (5.7 GB)."]
+    },
+    {
+      "id": "detail.transcript-already-in-language",
+      "screen": "detail-same-translation",
+      "action": "Translating a transcript into its own language says that it is already in that language",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> role=button[name=\"Translate\"s]" },
+        { "click": "role=menuitemradio[name=\"Into English\"]" }
+      ],
+      "commands": ["get_segment_translations", "translate_recording"],
+      "expect": ["main >> text=This transcript is already in English."]
     },
     {
       "id": "speakers.rename",
@@ -2560,6 +2931,24 @@
       "commands": [
         "set_settings"
       ]
+    },
+    {
+      "id": "settings.transcription-model-cohere",
+      "screen": "settings-models",
+      "action": "Choose the Cohere transcription model, which does not use the terms",
+      "steps": [{ "click": "role=radio[name=/^Cohere/]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "transcription_model": "cohere-transcribe-2.0-Q4_K_M.gguf" } } },
+      "expect": ["text=/Terms and live transcription do not use it/"]
+    },
+    {
+      "id": "settings.diarization-model-many",
+      "screen": "settings-models",
+      "action": "Choose how to tell more than eight speakers apart",
+      "steps": [{ "click": "role=radio[name=/^More than 8 people/]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "diarization_model": "sherpa-pyannote-segmentation-3-0.onnx" } } },
+      "expect": ["role=radio[name=/^More than 8 people/][checked=true]"]
     },
     {
       "id": "settings.term-add",
@@ -2763,7 +3152,7 @@
       },
       "expect": [
         "text=Deleted Minutes (light model)",
-        "text=Models 6.4 GB"
+        "text=Models 6.5 GB"
       ]
     },
     {
@@ -2848,6 +3237,17 @@
       ]
     },
     {
+      "id": "settings.app-language-templates",
+      "screen": "settings",
+      "action": "After switching the app language, AI models shows the built-in templates in the new language",
+      "steps": [
+        { "select": "role=combobox[name=\"App language\"]", "value": "ja" },
+        { "click": "main >> role=button[name=\"AIモデル\"]" }
+      ],
+      "commands": ["set_settings", "list_summary_templates"],
+      "expect": ["role=button[name=\"複製 議事録\"]"]
+    },
+    {
       "id": "settings.transcription-language",
       "screen": "settings",
       "action": "Choose the transcription language",
@@ -2875,6 +3275,182 @@
       ]
     },
     {
+      "id": "settings.dictation-on",
+      "screen": "settings",
+      "action": "Turn on typing into other apps by voice",
+      "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
+      "commands": ["set_settings", "dictation_status"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "MetaRight" } } },
+      "expect": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
+    },
+    {
+      "id": "settings.dictation-off",
+      "screen": "settings-dictation",
+      "action": "Turn off typing into other apps by voice",
+      "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": false } } },
+      "absent": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
+    },
+    {
+      "id": "settings.dictation-keys",
+      "screen": "settings-dictation",
+      "action": "Choose other keys to hold for dictation",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Alt+Space" } } }
+    },
+    {
+      "id": "settings.dictation-sounds",
+      "screen": "settings-dictation",
+      "action": "Turn off the sounds of dictation",
+      "steps": [{ "click": "role=switch[name=\"Play a sound at the start and the end\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_sounds": false } } },
+      "expect": ["css=[role=switch][aria-label=\"Play a sound at the start and the end\"][aria-checked=false]"]
+    },
+    {
+      "id": "settings.dictation-own-keys",
+      "screen": "settings-dictation",
+      "action": "Hold any combination of keys for dictation",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Control+Alt+KeyK" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Control+Alt+KeyK" } } },
+      "expect": ["css=select:has(option[value='Control+Alt+KeyK']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-own-key-alone",
+      "screen": "settings-dictation",
+      "action": "Hold one key such as the right ⌥ for dictation by pressing it",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "AltRight" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "AltRight" } } }
+    },
+    {
+      "id": "settings.dictation-own-keys-refused",
+      "screen": "settings-dictation",
+      "action": "Read which keys can be held after choosing one that types a letter",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Shift+KeyD" }
+      ],
+      "commands": ["set_settings"],
+      "expect": [
+        "role=alert >> text=/combination with ⌃, ⌥ or ⇧⌘/",
+        "css=select:has(option[value='MetaRight']:checked)"
+      ]
+    },
+    {
+      "id": "settings.dictation-own-keys-cancel",
+      "screen": "settings-dictation",
+      "action": "Keep the keys for dictation with Esc",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Escape" }
+      ],
+      "commands": [],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-own-keys-forgotten",
+      "screen": "settings-dictation",
+      "action": "Stop waiting for own keys when dictation is turned off",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-fn",
+      "screen": "settings-dictation",
+      "action": "Hold fn for dictation, with a hint about its action in macOS",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Fn" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Fn" } } },
+      "expect": ["text=/set the fn .* key to Do Nothing/"]
+    },
+    {
+      "id": "settings.dictation-allow",
+      "screen": "settings-dictation",
+      "action": "Ask macOS for the permission to type into other apps",
+      "steps": [{ "click": "role=button[name=\"Allow\"]" }],
+      "commands": ["request_dictation_access"]
+    },
+    {
+      "id": "settings.dictation-allow-by-hand",
+      "screen": "settings-dictation-macos273",
+      "action": "Open the list in System Settings where macOS shows no dialog",
+      "steps": [{ "click": "role=button[name=\"Allow\"]" }],
+      "commands": ["request_dictation_access"],
+      "expect": ["text=Add mojiroku with + in the list that opens"]
+    },
+    {
+      "id": "settings.dictation-keys-refused",
+      "screen": "settings-dictation-refused",
+      "action": "Keys that cannot be used leave dictation off and say so",
+      "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
+      "commands": ["set_settings"],
+      "expect": ["role=alert >> text=These keys could not be used. Choose others", "role=switch[name=\"Type into other apps by voice\"][checked=false]", "role=combobox[name=\"Keys to hold\"]"]
+    },
+    {
+      "id": "settings.dictation-other-keys",
+      "screen": "settings-dictation-refused",
+      "action": "Choosing other keys after a refusal turns dictation on",
+      "steps": [
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" },
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
+      "expect": ["role=switch[name=\"Type into other apps by voice\"][checked=true]"],
+      "absent": ["role=alert"]
+    },
+    {
+      "id": "settings.dictation-keys-taken",
+      "screen": "settings-dictation-taken",
+      "action": "Dictation says that its keys were refused when mojiroku started",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=Dictation is not working, because these keys could not be used. Choose others."]
+    },
+    {
+      "id": "settings.dictation-keys-replaced",
+      "screen": "settings-dictation-taken",
+      "action": "Choosing other keys makes dictation work again",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
+      "commands": ["set_settings", "dictation_status"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
+      "absent": ["text=/these keys could not be used/"]
+    },
+    {
+      "id": "settings.dictation-no-microphone",
+      "screen": "settings-dictation-nomic",
+      "action": "Dictation says that the microphone is not allowed",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=mojiroku may not use the microphone."]
+    },
+    {
+      "id": "settings.dictation-no-speech-model",
+      "screen": "settings-dictation-nospeech",
+      "action": "Dictation says that the transcription model is missing",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=The transcription model is missing. Get it under AI models."]
+    },
+    {
       "id": "settings.auto-record-prompt",
       "screen": "settings",
       "action": "Turn on the prompt to record when a meeting starts",
@@ -2886,6 +3462,67 @@
       "commands": [
         "set_settings"
       ]
+    },
+    {
+      "id": "detail.ask-question",
+      "screen": "detail",
+      "action": "Ask a question about a recording and see the answer with the lines behind it",
+      "steps": [
+        { "click": "main >> role=button[name=\"Ask\"s]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Ask about this recording\"]", "value": "When do we ship?", "press": "Enter" }
+      ],
+      "commands": ["ask_recording"],
+      "args": { "ask_recording": { "recordingId": "rec-1", "question": "When do we ship?" } },
+      "expect": [
+        "role=dialog >> text=QA runs the checklist on Thursday, and the beta ships on Friday.",
+        "role=dialog >> text=Lines behind this answer",
+        "role=dialog >> text=SPEAKER_01"
+      ]
+    },
+    {
+      "id": "detail.ask-play-source",
+      "screen": "detail-ask-answered",
+      "action": "Play the recording from a line behind an answer",
+      "steps": [{ "click": "role=dialog >> role=button[name=\"00:09 Alex Then we ship on Friday.\"]" }],
+      "commands": [],
+      "expect": [
+        "[role=slider][aria-label=\"Playback position\"] >> xpath=preceding-sibling::span[text()=\"0:09\" or text()=\"0:10\" or text()=\"0:11\"]"
+      ]
+    },
+    {
+      "id": "detail.ask-stop",
+      "screen": "detail-asking",
+      "action": "Stop a running question, which goes back into the input",
+      "steps": [{ "click": "role=dialog >> role=button[name=\"Stop\"s]" }],
+      "commands": ["cancel_ask"],
+      "args": { "cancel_ask": { "recordingId": "rec-1" } },
+      "expect": ["role=dialog >> input[value=\"When do we ship?\"]", "role=dialog >> role=button[name=\"Send\"s]"]
+    },
+    {
+      "id": "detail.ask-stop-double-click",
+      "screen": "detail-asking",
+      "action": "A double-click on stop does not send the stopped question again",
+      "steps": [{ "dblclick": "role=dialog >> role=button[name=\"Stop\"s]" }, { "settle": true }],
+      "commands": ["cancel_ask"],
+      "notCommands": ["ask_recording"],
+      "expect": ["role=dialog >> input[value=\"When do we ship?\"]", "role=dialog >> role=button[name=\"Send\"s]"]
+    },
+    {
+      "id": "detail.ask-download-note",
+      "screen": "detail-ask-no-model",
+      "action": "Before the first question, the drawer says that a question downloads the missing model",
+      "steps": [{ "click": "main >> role=button[name=\"Ask\"s]" }],
+      "commands": ["summary_model_info"],
+      "expect": ["role=dialog >> text=A question first downloads the model (5.7 GB)."]
+    },
+    {
+      "id": "detail.ask-no-download-note",
+      "screen": "detail",
+      "action": "With the model on the disk, the drawer has no download line",
+      "steps": [{ "click": "main >> role=button[name=\"Ask\"s]" }, { "called": "summary_model_info" }, { "settle": true }],
+      "commands": ["summary_model_info"],
+      "expect": ["role=dialog >> text=Answers are made on this Mac."],
+      "absent": ["role=dialog >> text=A question first downloads the model"]
     }
   ]
 }

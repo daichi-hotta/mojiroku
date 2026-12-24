@@ -28,7 +28,7 @@ expect '' "$app: no stapled notarization ticket" xcrun stapler validate "$app"
 expect 'Notarized Developer ID' "$app: Gatekeeper does not accept it as notarized" spctl -a -vv -t exec "$app"
 # The sidecars are spawned on their own (mojiroku-mcp by Claude Desktop and Claude Code), so
 # Gatekeeper stops them unless they carry the hardened runtime too.
-for exe in mojiroku-llm mojiroku-mcp; do
+for exe in mojiroku-llm mojiroku-mcp mojiroku-stt; do
   expect 'flags=.*\(.*runtime.*\)' "$exe: no hardened runtime" codesign -d --verbose "$app/Contents/MacOS/$exe"
 done
 

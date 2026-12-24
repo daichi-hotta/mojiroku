@@ -1,24 +1,18 @@
-//! 端末のスペック取得。いまは搭載メモリだけ（Issue #30）。
+//! Read installed memory for model selection (Issue #30).
 //!
-//! **なぜ「搭載」で「空き」ではないか。**
-//! 空きメモリは起動のたびに変わる。同じ端末が、ブラウザを開いているかどうかで違う段に落ちる。
-//! 落とし直しが数 GB のダウンロードである以上、判定は端末ごとに安定していないと使えない。
-//! 空きメモリを見るなら、それは「いま実行してよいか」の判断（ADR-0021 の直列化）であって、
-//! 「何を落とすか」の判断ではない。
+//! Installed memory is stable. Free memory changes between launches.
 //!
-//! **macOS 以外は未対応。** 配布対象が macOS だけなので（ADR-0011/0022）、他 OS では
-//! `None` を返す。呼び出し側は「分からない」を段の既定へ落とす（`models::tier_for_memory`）。
+//! Only macOS is supported for distribution.
 
-/// 搭載物理メモリ（バイト）。取得できなければ `None`。
+/// Installed physical memory in bytes, or None on failure.
 ///
-/// macOS の `sysctl hw.memsize` を読む。`sysinfo` クレートを足さないのは、必要なのが
-/// この 1 つの数値だけで、`libc` が既に依存グラフに居るため。
+/// Read hw.memsize with sysctl on macOS.
 #[cfg(target_os = "macos")]
 pub fn total_memory_bytes() -> Option<u64> {
     let mut value: u64 = 0;
     let mut len = std::mem::size_of::<u64>();
-    // SAFETY: name は NUL 終端の C 文字列リテラル。oldp は u64 一つ分の書き込み可能な領域を
-    // 指し、oldlenp はその長さ。newp は null（読み取り専用の呼び出し）。
+    // SAFETY: name is NUL-terminated. oldp points to writable u64 storage and oldlenp gives its
+    // size. A null newp makes this a read-only query.
     let rc = unsafe {
         libc::sysctlbyname(
             c"hw.memsize".as_ptr(),
@@ -28,14 +22,14 @@ pub fn total_memory_bytes() -> Option<u64> {
             0,
         )
     };
-    // rc != 0 は失敗。0 バイトは「取れた」とみなさない（後段の割り算・比較が壊れる）。
+    // Treat both syscall failures and zero bytes as unknown.
     if rc != 0 || value == 0 {
         return None;
     }
     Some(value)
 }
 
-/// 搭載物理メモリ（バイト）。macOS 以外では未対応のため常に `None`。
+/// Return None outside macOS.
 #[cfg(not(target_os = "macos"))]
 pub fn total_memory_bytes() -> Option<u64> {
     None
@@ -45,8 +39,7 @@ pub fn total_memory_bytes() -> Option<u64> {
 mod tests {
     use super::*;
 
-    /// 実機で値が取れること。**上限も下限も緩く見る** — 特定の機種に縛ると CI や
-    /// 将来の端末で落ちる。ここで見たいのは「単位を間違えていないか」だけ。
+    /// Check real hardware with broad limits to avoid assuming a specific machine.
     #[test]
     #[cfg(target_os = "macos")]
     fn reads_plausible_total_memory() {
@@ -58,7 +51,7 @@ mod tests {
         );
     }
 
-    /// macOS 以外は「分からない」を返し、呼び出し側が段の既定へ落とす（Linux CI で走る）。
+    /// Let callers choose a fallback tier on unsupported platforms.
     #[test]
     #[cfg(not(target_os = "macos"))]
     fn returns_none_off_macos() {
