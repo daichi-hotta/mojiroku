@@ -427,3 +427,30 @@ punctuation. Most lines are now one sentence: 332 of 379 have one full stop, at 
 A line must still not hold the words of two people. No line did at the 304 changes of speaker in these recordings, before
 or after. In two more recordings the next reader started 0.2 or 0.5 seconds after the last one. None of their
 38 sentences was lost or shared a line with another one. Short replies such as 「はい」 are not in FLEURS and were not measured.
+
+## Captions while recording
+
+`live.py` checks what the user reads during a meeting
+([ADR-0073](../../docs/decisions/ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
+`build` puts FLEURS clips on two tracks like a conversation: both sides take turns, and a quarter of the
+turns begin before the other side has finished. `--leak -22` lets the microphone hear the other side
+22 dB quieter, as without headphones. The test `replay_a_conversation` plays both tracks at normal
+speed into the real live worker. With a sidecar and a translation model, the captions are also
+translated, one at a time and in the same ML slot, as in the app.
+
+```bash
+python3 eval/stt/download.py --limit 20
+python3 eval/stt/live.py build ja eval/stt/results/live-ja
+MOJIROKU_LIVE_MIC=$PWD/eval/stt/results/live-ja/mic.wav \
+MOJIROKU_LIVE_SYSTEM=$PWD/eval/stt/results/live-ja/system.wav \
+MOJIROKU_LIVE_LANGUAGE=ja \
+MOJIROKU_LIVE_MODELS=/path/to/models \
+MOJIROKU_LIVE_SIDECAR=/path/to/mojiroku-llm \
+MOJIROKU_LIVE_TRANSLATION_MODEL=/path/to/models/translation-Qwen3.5-9B-Q4_K_M.gguf \
+MOJIROKU_LIVE_OUTPUT=$PWD/eval/stt/results/live-ja/run.json \
+cargo test --release -p mojiroku --lib replay_a_conversation -- --ignored
+python3 eval/stt/live.py score eval/stt/results/live-ja eval/stt/results/live-ja/run.json
+```
+
+The score has the error rate of each side, the sentences that never appeared (lost, as in
+[Lost sentences](#lost-sentences)), and how long after a word it was on the screen.
