@@ -18,15 +18,13 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use mojiroku_core::dictation::{spoken_text, tidy_text};
-use mojiroku_core::error::CoreError;
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use tokio::sync::SemaphorePermit;
 
-use crate::commands::{load_settings, resolve_models_dir, try_acquire_live_job};
+use crate::commands::{claim_for_dictation, load_settings, resolve_models_dir, DictationTurn};
 use crate::mic;
 use crate::settings::Settings;
 use display::{show, Content};
@@ -44,6 +42,8 @@ const MIN_SPEECH: Duration = Duration::from_millis(300);
 const HOLD: Duration = Duration::from_millis(200);
 /// People let go of the key while the last syllable is still sounding.
 const TAIL: Duration = Duration::from_millis(150);
+/// A translation gives way within about a second (ADR-0062).
+const TRANSLATION_GIVES_WAY: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(crate) struct DictationState {
@@ -58,7 +58,7 @@ pub(crate) struct DictationState {
 }
 
 /// Locked by the one listener that works, so that Whisper is never in the memory twice.
-type SharedPermit = Mutex<SemaphorePermit<'static>>;
+type SharedPermit = Mutex<DictationTurn>;
 
 /// Why no text was typed, or not where the user expected it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,11 +356,16 @@ fn dictate(
     let (audio, terms) = (microphone.reader(), settings.dictionary);
     let listener = std::thread::spawn(move || {
         // Waits for the listener of a recording that was thrown away. The microphone is open already.
-        let turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
-        let listener =
-            Listener::load(&models_dir, &terms, lang)?.listen(&audio, &spoke, &transcribed)?;
+        let mut turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
+        // Whisper loads only once a translation has let go of the permit.
+        if !turn.wait(TRANSLATION_GIVES_WAY) {
+            return Err(Problem::Working);
+        }
+        let listener = Listener::load(&models_dir, &terms, lang)
+            .and_then(|listener| listener.listen(&audio, &spoke, &transcribed))
+            .map_err(|_| Problem::Transcription)?;
         drop(turn);
-        Ok::<_, CoreError>((listener, permit))
+        Ok((listener, permit))
     });
     let released = match held_alone {
         true => released_within(held_key::SHORTCUT),
@@ -391,10 +396,7 @@ fn dictate(
     // Only now, so that the microphone does not hear it.
     drop(pen);
 
-    let (listener, _permit) = listener
-        .join()
-        .map_err(|_| Problem::Transcription)?
-        .map_err(|_| Problem::Transcription)?;
+    let (listener, _permit) = listener.join().map_err(|_| Problem::Transcription)??;
     // This also takes Whisper out of the memory.
     let transcript = listener.finish(&pcm).map_err(|_| Problem::Transcription)?;
     let spoken = spoken_text(&transcript, lang);
@@ -428,7 +430,8 @@ fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SharedPermit>), Problem> {
     let mut shared = state.permit.lock().unwrap();
     let permit = match shared.upgrade() {
         Some(permit) => permit,
-        None => Arc::new(Mutex::new(try_acquire_live_job().ok_or(Problem::Working)?)),
+        // A translation gives way while the user speaks (ADR-0062). Other work does not.
+        None => Arc::new(Mutex::new(claim_for_dictation().ok_or(Problem::Working)?)),
     };
     *shared = Arc::downgrade(&permit);
     Ok((models_dir, permit))

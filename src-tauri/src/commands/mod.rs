@@ -15,7 +15,7 @@ pub mod transcription;
 
 use crate::secrets;
 use mojiroku_core::store::SqliteStore;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Payload for transcription progress events.
@@ -103,23 +103,106 @@ pub(crate) fn heavy_job_waits() -> bool {
     HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
 }
 
+/// Counts one waiter in `HEAVY_JOB_WAITERS` until it is dropped.
+pub(crate) struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn new(waiters: &'a AtomicUsize) -> Self {
+        waiters.fetch_add(1, Ordering::SeqCst);
+        Self(waiters)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Count until acquisition or cancellation of the future.
 async fn acquire_counted(
     semaphore: &'static tokio::sync::Semaphore,
     waiters: &AtomicUsize,
 ) -> tokio::sync::SemaphorePermit<'static> {
-    struct Waiting<'a>(&'a AtomicUsize);
-    impl Drop for Waiting<'_> {
-        fn drop(&mut self) {
-            self.0.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-    waiters.fetch_add(1, Ordering::SeqCst);
-    let _waiting = Waiting(waiters);
+    let _waiting = Waiting::new(waiters);
     semaphore
         .acquire()
         .await
         .expect("HEAVY_ML_JOB semaphore は close しない")
+}
+
+/// Set while a transcript translation holds `HEAVY_ML_JOB`. Only such a holder gives way to a
+/// dictation (ADR-0062, Issue #458).
+static TRANSLATION_HOLDS: AtomicBool = AtomicBool::new(false);
+
+/// Tells dictation that a translation holds the permit, until it is dropped. Drop it before the
+/// permit.
+pub(crate) struct TranslationHolds(());
+
+pub(crate) fn translation_holds() -> TranslationHolds {
+    TRANSLATION_HOLDS.store(true, Ordering::SeqCst);
+    TranslationHolds(())
+}
+
+impl Drop for TranslationHolds {
+    fn drop(&mut self) {
+        TRANSLATION_HOLDS.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The permit of a dictation, or its wait for a translation that gives way.
+pub(crate) enum DictationTurn {
+    Held(tokio::sync::SemaphorePermit<'static>),
+    /// Counted in `HEAVY_JOB_WAITERS`, so that the translation stops.
+    Waiting {
+        semaphore: &'static tokio::sync::Semaphore,
+        _counted: Waiting<'static>,
+    },
+}
+
+/// The permit at once, the wait when a translation holds it, or `None` when other work does.
+pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
+    claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &TRANSLATION_HOLDS)
+}
+
+fn claim(
+    semaphore: &'static tokio::sync::Semaphore,
+    waiters: &'static AtomicUsize,
+    translation: &AtomicBool,
+) -> Option<DictationTurn> {
+    if let Ok(permit) = semaphore.try_acquire() {
+        return Some(DictationTurn::Held(permit));
+    }
+    if !translation.load(Ordering::SeqCst) {
+        // The holder may have let go in between.
+        return semaphore.try_acquire().ok().map(DictationTurn::Held);
+    }
+    Some(DictationTurn::Waiting {
+        semaphore,
+        _counted: Waiting::new(waiters),
+    })
+}
+
+impl DictationTurn {
+    /// Blocks the thread until the permit comes, at most `limit`. Whether it has the permit.
+    pub(crate) fn wait(&mut self, limit: std::time::Duration) -> bool {
+        let Self::Waiting { semaphore, .. } = self else {
+            return true;
+        };
+        let semaphore = *semaphore;
+        // The timer needs the runtime, so it is made inside.
+        let acquired = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(limit, semaphore.acquire()).await
+        });
+        match acquired {
+            // Replacing the wait also takes it out of the count.
+            Ok(permit) => {
+                *self = Self::Held(permit.expect("HEAVY_ML_JOB semaphore は close しない"));
+                true
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 /// Acquire silently for background workers that emit their own updates.
@@ -476,6 +559,72 @@ mod tests {
         let permit = first.await;
         assert_eq!(waiters.load(Ordering::SeqCst), 0);
         drop(permit);
+    }
+
+    fn dictation_waits(
+        semaphore: &'static tokio::sync::Semaphore,
+        waiters: &'static AtomicUsize,
+    ) -> DictationTurn {
+        let turn = claim(semaphore, waiters, &AtomicBool::new(true)).unwrap();
+        assert!(matches!(turn, DictationTurn::Waiting { .. }));
+        assert_eq!(waiters.load(Ordering::SeqCst), 1);
+        turn
+    }
+
+    /// A dictation waits for a translation that gives way, and counts only while it waits (#458).
+    #[test]
+    fn dictation_gets_the_permit_of_a_translation() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        let held = SEMAPHORE.try_acquire().unwrap();
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS);
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(held);
+        });
+        assert!(turn.wait(std::time::Duration::from_secs(5)));
+        holder.join().unwrap();
+        assert!(matches!(turn, DictationTurn::Held(_)));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+        assert!(SEMAPHORE.try_acquire().is_err());
+        drop(turn);
+        assert!(SEMAPHORE.try_acquire().is_ok());
+    }
+
+    #[test]
+    fn dictation_wait_ends_at_its_limit() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        let _held = SEMAPHORE.try_acquire().unwrap();
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS);
+        let start = std::time::Instant::now();
+        assert!(!turn.wait(std::time::Duration::from_millis(50)));
+        assert!(start.elapsed() >= std::time::Duration::from_millis(50));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 1);
+        drop(turn);
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+    }
+
+    /// Other work than a translation does not give way, so dictation is refused at once.
+    #[test]
+    fn dictation_is_refused_when_other_work_holds() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        let held = SEMAPHORE.try_acquire().unwrap();
+        assert!(claim(&SEMAPHORE, &WAITERS, &AtomicBool::new(false)).is_none());
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+        drop(held);
+        let free = claim(&SEMAPHORE, &WAITERS, &AtomicBool::new(false));
+        assert!(matches!(free, Some(DictationTurn::Held(_))));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn translation_flag_is_cleared_on_drop() {
+        let holds = translation_holds();
+        assert!(TRANSLATION_HOLDS.load(Ordering::SeqCst));
+        drop(holds);
+        assert!(!TRANSLATION_HOLDS.load(Ordering::SeqCst));
     }
 
     /// Audio-only meetings retain the recording and start offset (Issue #224).

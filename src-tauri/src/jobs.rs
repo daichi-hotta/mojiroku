@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
 use crate::commands::{
     acquire_heavy_job_permit, core_err, emit_job_update, heavy_job_busy, job_progress_callback,
-    resolve_models_dir, resolve_recordings_dir, try_acquire_live_job, JobUpdate,
+    resolve_models_dir, resolve_recordings_dir, translation_holds, try_acquire_live_job, JobUpdate,
 };
 
 /// Manage the worker wake channel as app state.
@@ -151,6 +151,8 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     } else {
         Some(acquire_heavy_job_permit().await)
     };
+    // A dictation waits only for a translation, which gives way to it (ADR-0062, Issue #458).
+    let translating = (translation && permit.is_some()).then(translation_holds);
 
     let mut result = if cancel.load(Ordering::Relaxed) {
         Err(JOB_CANCELED.to_string())
@@ -168,6 +170,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
             other => Err(format!("error.job.unknown_kind: {other}")),
         }
     };
+    drop(translating);
     drop(permit); // Release before lightweight checks and notifications
     let store = app.state::<SqliteStore>();
     {
