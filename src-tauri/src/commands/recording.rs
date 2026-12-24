@@ -273,13 +273,10 @@ pub(crate) async fn cancel_mic_recording(
     live: State<'_, live_stt::LiveSttState>,
     language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
-    // The microphone closes at once. The worker may still be in a run of Whisper, so the command is
-    // async: a synchronous one would hold up the window.
-    let worker = live_stt::detach(&live);
+    // The worker may still be in a run of Whisper. Nobody needs its captions, so it ends on its own.
+    drop(live_stt::detach(&live));
     crate::meeting_language::take(&language);
-    let info = mic::stop(&mic);
-    drop(worker.map(live_stt::LiveSttSession::finish));
-    let info = info?;
+    let info = mic::stop(&mic)?;
     // If deletion fails, report that capture stopped but audio may remain.
     match std::fs::remove_file(&info.spool_path) {
         Ok(()) => Ok(()),
@@ -488,14 +485,13 @@ pub(crate) async fn cancel_meeting_recording(
     live: State<'_, live_stt::LiveSttState>,
     language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
-    // In the order of cancel_mic_recording, for the same reasons.
-    let worker = live_stt::detach(&live);
+    // As in cancel_mic_recording.
+    drop(live_stt::detach(&live));
     crate::meeting_language::take(&language);
     let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
     // Avoid touching a microphone that may belong to another recording.
     let mic = (!without_mic).then(|| mic::stop(&mic));
     let system = system_audio::stop(&sys);
-    drop(worker.map(live_stt::LiveSttSession::finish));
     let mic = mic.and_then(Result::ok).map(|info| info.spool_path);
     let system = system.ok().map(|info| info.spool_path);
     for spool in [mic, system].into_iter().flatten() {

@@ -512,8 +512,10 @@ mod tests {
 
         let buffers = [Arc::new(SharedPcm::new()), Arc::new(SharedPcm::new())];
         let stop = Arc::new(AtomicBool::new(false));
+        let archive = Arc::new(Mutex::new(LiveCaptionArchive::new()));
         let worker = {
             let (app, stop) = (app.handle().clone(), Arc::clone(&stop));
+            let archive = Arc::clone(&archive);
             let [mic, system] = buffers.clone();
             std::thread::spawn(move || {
                 run_worker(
@@ -525,7 +527,7 @@ mod tests {
                     &spoken.0,
                     &[],
                     &stop,
-                    &Mutex::new(LiveCaptionArchive::new()),
+                    &archive,
                 )
             })
         };
@@ -545,6 +547,18 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         worker.join().unwrap();
         screen.lock().unwrap().closed = true;
+        // The run that was active at the end is saved but no longer sent to the screen.
+        let saved = std::mem::take(&mut *archive.lock().unwrap()).into_rows();
+        let lines = saved.into_iter().map(|line| {
+            serde_json::json!({
+                "id": line.caption_id, "text": line.text, "committed": line.committed,
+                "track": line.track, "start_ms": line.start_ms,
+            })
+        });
+        let last = serde_json::json!({
+            "ms": started.elapsed().as_millis() as u64, "lines": lines.collect::<Vec<_>>(),
+        });
+        snapshots.lock().unwrap().push(last);
         let translations = translator.map(|thread| thread.join().unwrap());
         let output = serde_json::json!({
             "snapshots": *snapshots.lock().unwrap(),

@@ -997,7 +997,7 @@
         {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}}
       ],
       "commands": ["start_meeting_recording"],
-      "expect": ["role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"][disabled=true]"],
+      "expect": ["main >> ul >> role=button[name=\"Record this meeting\"][disabled=true]", "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"][disabled=true]"],
       "notCommands": ["clear_pending_meeting"]
     },
     {
@@ -1724,9 +1724,9 @@
       ]
     },
     {
-      "id": "meeting.discard-while-transcribing",
+      "id": "meeting.discard-slowly",
       "screen": "meeting-slow-discard",
-      "action": "Quit a meeting without saving while Whisper is still busy; Home opens at once",
+      "action": "Quit a meeting without saving while the capture is slow to end; Home opens at once",
       "steps": [
         {
           "click": "main >> header >> role=button[name=\"More\"]"

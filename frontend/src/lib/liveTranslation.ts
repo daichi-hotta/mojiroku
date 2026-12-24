@@ -30,6 +30,7 @@ export interface TranslationView {
   historyFull: boolean;
 }
 interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; cancelledRequests: Set<number>; unlisten?: () => void }
+const bytes = (text: string) => new TextEncoder().encode(text).length;
 const emptyView = (): TranslationView => ({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, pending: 0, skipped: 0, historyFull: false });
 
 /** Owned by the app for the whole meeting; callbacks remain activity-scoped. */
@@ -114,6 +115,10 @@ export class LiveTranslationController {
   }
 
   update(sessionId: string, lines: readonly TranslationSource[]): void {
+    // A line that was not final can be taken back, for example as a leak of the other side.
+    const kept = new Set(lines.map((line) => line.id));
+    for (const line of this.source?.sessionId === sessionId ? this.source.lines : [])
+      if (!line.committed && !kept.has(line.id)) this.forget(line.id);
     this.source = { sessionId, lines };
     for (const line of lines) this.places.set(line.id, { track: line.track, startMs: line.start_ms });
     const active = this.activity;
@@ -126,6 +131,15 @@ export class LiveTranslationController {
     }
     this.publish();
     void this.pump(active);
+  }
+
+  private forget(sourceId: number): void {
+    for (const target of ["ja", "en"]) {
+      const row = this.archive.get(`${sourceId}:${target}`);
+      if (!row) continue;
+      this.archiveBytes -= bytes(row.source_text) + bytes(row.translation);
+      this.archive.delete(`${sourceId}:${target}`);
+    }
   }
 
   stop(): void {
@@ -200,7 +214,6 @@ export class LiveTranslationController {
             continue;
           }
           // The native transport enforces this too; keep persisted history valid at its boundary.
-          const bytes = (text: string) => new TextEncoder().encode(text).length;
           if (!result.text.trim() || bytes(result.text) > 16_384) {
             throw new Error("Invalid translation output");
           }

@@ -53,7 +53,7 @@ describe("live translation lifecycle", () => {
   it("pauses translation before its history would exceed the save budget", async () => {
     for (const limits of [{ maxRows: 1, maxBytes: 1000 }, { maxRows: 10, maxBytes: 4 }]) {
       const x = setup(limits);
-      x.controller.update("meeting-a", [line("a")]);
+      x.controller.update("meeting-a", [{ ...line("a"), committed: true }]);
       await x.controller.start("ja"); await flush();
       x.complete(0, "b"); await flush();
       x.controller.update("meeting-a", [{ id: 2, text: "cc", committed: true }]);
@@ -72,7 +72,7 @@ describe("live translation lifecycle", () => {
 
   it("retains completed captions after disable, target change, and queue eviction", async () => {
     const x = setup();
-    x.controller.update("meeting-a", [line()]);
+    x.controller.update("meeting-a", [{ ...line(), committed: true }]);
     await x.controller.start("ja");
     await flush();
     x.complete(0, "completed Japanese caption");
@@ -361,6 +361,21 @@ describe("live translation lifecycle", () => {
     await flush();
     expect(x.view().failed).toBe(true);
     expect(x.view().rows[0].translation).toBeNull();
+  });
+
+  it("forgets the translation of a line that is taken back, but keeps final lines", async () => {
+    const x = setup();
+    const final = { id: 1, text: "final", committed: true, track: "mic" as const, start_ms: 0 };
+    const open = { id: 3, text: "leak", committed: false, track: "mic" as const, start_ms: 900 };
+    x.controller.update("meeting-a", [final, open]);
+    await x.controller.start("ja"); await flush();
+    x.complete(0, "translated final"); await flush();
+    x.complete(1, "translated leak"); await flush();
+    expect(x.controller.completed()).toHaveLength(2);
+    // The screen shows only the last lines, so a final one may be missing too.
+    x.controller.update("meeting-a", []);
+    expect(x.view().rows.map((row) => row.sourceText)).toEqual(["final"]);
+    expect(x.controller.completed().map((row) => row.source_text)).toEqual(["final"]);
   });
 
   it("orders lines by when they were said and keeps their side", async () => {

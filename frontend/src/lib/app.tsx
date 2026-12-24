@@ -71,7 +71,8 @@ export interface MicOptions {
 }
 
 /** Meeting start result, including permission denial. */
-export type MeetingStartResult = "started" | "denied" | "error";
+/** "busy": another recording is about to start, so this one does not. */
+export type MeetingStartResult = "started" | "denied" | "error" | "busy";
 
 export interface AppApi {
   route: Route;

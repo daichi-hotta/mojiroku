@@ -100,5 +100,6 @@ finished, so words said at the same time were hardly measured.
 - In Japanese a translation takes longer than before (6.0 instead of 4.3 seconds), because the captions no
   longer give up their turn.
 - A leak that is as loud as the user's own voice still appears on the right, as in the final transcript.
+  Until the user has said three clear lines, so does one that is less than 10 dB quieter than the Mac.
 - Several people on the left are not told apart. The final transcript does that.
 - An older `mojiroku-mcp` refuses the database until it is rebuilt with schema v16.

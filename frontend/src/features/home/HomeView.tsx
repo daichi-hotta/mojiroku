@@ -75,7 +75,7 @@ export function HomeView() {
     }
     const r = await startMeeting(title, withoutMic);
     // Show capture or permission instructions as appropriate.
-    if (r !== "error") navigate({ view: "meeting" });
+    if (r === "started" || r === "denied") navigate({ view: "meeting" });
   }, [meeting.status, meeting.micOnly, startMeeting, navigate, toast, t, withoutMic]);
 
   const runFile = useCallback(
@@ -290,7 +290,7 @@ export function HomeView() {
                 <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{ev.title}</span>
                 <button
                   onClick={() => void beginMeeting(ev.title)}
-                  disabled={recording}
+                  disabled={recording || meetingStarting}
                   className="h-8 shrink-0 rounded-ctl border border-border-2 px-3 text-[12px] text-body transition-colors hover:bg-hover disabled:opacity-45"
                 >
                   {t.home.recordThisMeeting}

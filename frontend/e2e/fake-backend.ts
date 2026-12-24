@@ -417,7 +417,7 @@ export function createHandlers(): Record<string, Handler> {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
     },
-    // `?slowdiscard=1`: Whisper is still busy, so the command never ends during the test.
+    // `?slowdiscard=1`: the capture is not released during the test.
     cancel_meeting_recording: () => {
       db.meetingLanguage = null;
       if (urlFlag("slowdiscard")) return new Promise(() => {});

@@ -259,7 +259,8 @@ export function TranscriptList({
           key={seg.idx}
           seg={seg}
           sides={bubbles}
-          sameSpeaker={i > 0 && segments[i - 1].speaker_id === seg.speaker_id}
+          // Two unknown speakers in a row can be two people.
+          sameSpeaker={i > 0 && seg.speaker_id !== null && segments[i - 1].speaker_id === seg.speaker_id}
           speakers={speakers}
           showTimestamps={showTimestamps}
           translated={translate?.(seg) ?? null}

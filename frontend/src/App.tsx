@@ -293,6 +293,9 @@ function App() {
     setMeeting({ ...next, status: "capturing", startedAt: Date.now() });
   }, []);
 
+  // A discarded recording holds the microphone for a moment. The next one starts after it.
+  const discardingRef = useRef<Promise<void>>(Promise.resolve());
+
   const startMic = useCallback(async ({ diarize, title, recordOnly }: MicOptions): Promise<boolean> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return false;
     const prompt = pendingMeetingRef.current;
@@ -302,6 +305,7 @@ function App() {
       // Record even without a title.
       const resolved = title ?? (await resolveMeetingTitle().catch(() => null));
       const language = await transcribeLanguage();
+      await discardingRef.current;
       await startMicRecording();
       begin(language, { title: resolved, micOnly: { diarize }, recordOnly });
       // As in startMeeting: the prompt must not come back after stopping.
@@ -318,7 +322,8 @@ function App() {
   }, [begin, dismissPendingMeeting, navigate, toast, t]);
 
   const startMeeting = useCallback(async (requested?: string | null, withoutMic = false): Promise<MeetingStartResult> => {
-    if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
+    if (meetingRef.current.status !== "idle") return "started";
+    if (startingRef.current) return "busy";
     const title = requested ?? null;
     const prompt = pendingMeetingRef.current;
     startingRef.current = true;
@@ -345,6 +350,7 @@ function App() {
         }
       }
       const language = await transcribeLanguage();
+      await discardingRef.current;
       await startMeetingRecording(withoutMic);
       deniedRef.current = { title: null, withoutMic: false };
       begin(language, { title: resolved, withoutMic });
@@ -423,13 +429,12 @@ function App() {
     translation.reset();
     setLiveSnapshot(null);
     setMeeting({ status: "idle", startedAt: null, title: null });
-    try {
-      await (micOnly ? cancelMicRecording() : cancelMeetingRecording());
-      if (micOnly) toast(t.recording.discarded, "info");
-    } catch (e) {
+    if (micOnly) toast(t.recording.discarded, "info");
+    discardingRef.current = (micOnly ? cancelMicRecording() : cancelMeetingRecording()).catch((e) => {
       // Resources of a meeting may already be released.
       if (micOnly) toast(translateError(e, t), "error");
-    }
+    });
+    await discardingRef.current;
   }, [toast, t]);
 
   // Guard memory across screens. Warn once at 90 minutes and stop and save once at three hours, even
@@ -487,7 +492,7 @@ function App() {
       if (kind === "online") {
         const result = await startMeeting(event.title);
         // The error is on screen already, and the prompt stays for another try.
-        if (result === "error") return;
+        if (result === "error" || result === "busy") return;
         // Without the permission, that screen explains it and starts the meeting with the same title.
         navigate({ view: "meeting" });
       } else {
