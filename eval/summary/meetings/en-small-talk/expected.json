@@ -1,0 +1,10 @@
+{
+  "quick": false,
+  "decisions": {},
+  "not_decided": {},
+  "todos": {},
+  "nothing": ["decisions", "todos"],
+  "questions": [
+    {"ask": "What does the new system cost?", "found": false}
+  ]
+}

@@ -41,6 +41,11 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
   The time of whisper.cpp's tokenizer grows faster than the length of a Japanese text. A copy
   of it with a made-up vocabulary took 8 ms for 100 terms this way, and 421 ms when the
   joined text was tokenized again for each term.
+- In a file or a finished recording, a full stop closes the list (since 2026-12-23): 「。」 for
+  Japanese, `.` for English. Whisper copies the style of the text before the audio. After a list that
+  just stops, it wrote no full stop at all in Japanese recordings of four minutes. The full stop
+  counts towards the 223 tokens. Live captions keep the open list: their audio ends in the middle
+  of a sentence, and with the closed list Whisper once made up the rest of it.
 - The tokens go in through `FullParams::set_tokens`, and `n_max_text_ctx` is the number
   of tokens + 1. The budget left for decoded text is then `(n + 1) - n - 1 = 0`, so
   decoded text still cannot reach a later window, as ADR-0032 requires.
@@ -73,4 +78,6 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
   list written into `settings.json` by hand loses on load its empty terms, its repeats and any term
   over 50 characters, and then keeps its first 100 terms. A job keeps the terms
   from the moment it was queued, so a later change applies only to jobs queued after it.
-  How much more often terms are recognised is measured last, with the full model.
+- With the default model, more of the spoken terms are written right, and no unrelated term
+  appeared. The numbers and how to repeat them are in
+  [`eval/stt/README.md`](../../eval/stt/README.md#registered-terms).

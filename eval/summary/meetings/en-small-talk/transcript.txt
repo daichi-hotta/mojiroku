@@ -1,0 +1,10 @@
+00:00 Speaker 1: Thanks for the talk this morning. How does the cache work again?
+00:09 Speaker 2: It keeps the last results in memory, so the same question is not asked twice.
+00:18 Speaker 1: And when the data changes?
+00:22 Speaker 2: Then the entry is dropped, and the next request reads it from the database.
+00:31 Speaker 1: I see. That explains why the second page load was so quick.
+00:38 Speaker 2: Exactly. On the old system every load took about four seconds.
+00:46 Speaker 1: That was painful. It's much nicer now.
+00:52 Speaker 2: Yes, I like it too. Did you see the snow on the way in?
+00:59 Speaker 1: I did. The trains were still on time, luckily.
+01:05 Speaker 2: Good. See you at lunch.

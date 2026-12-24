@@ -107,6 +107,10 @@ class SpeakerTests(unittest.TestCase):
         self.assertEqual(found("- Bob writes it\n- Kim (Speaker 1) ships it\n- Leo will ship it\n- **Ann** and Leo"),
                          ["Bob", "Kim", "Leo", "Ann", "Leo"])
 
+    def test_the_words_for_an_empty_section_are_no_names(self):
+        for nothing in ("None", "No decisions", "- No to-dos"):
+            self.assertEqual(score.score("00:00 Speaker 1: Hello", nothing)["findings"], [])
+
     def test_labels_in_the_transcript_are_never_reported(self):
         result = score.score(self.TRANSCRIPT, "- 見積もり（担当: 話者2）\n- 話者1が進行")
         self.assertEqual(result["findings"], [])
