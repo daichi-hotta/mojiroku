@@ -476,7 +476,9 @@ pub(super) fn parse_and_expand(
             ..Default::default()
         });
         let recurring = r.rrule.is_some() || r.recurrence_id.is_some();
-        let series = (recurring && !r.uid.is_empty()).then(|| r.uid.clone());
+        // The Calendar API names a series by the UID without this ending.
+        let id = r.uid.strip_suffix("@google.com").unwrap_or(&r.uid);
+        let series = (recurring && !id.is_empty()).then(|| id.to_string());
 
         let starts: Vec<NaiveDateTime> = if r.recurrence_id.is_some() {
             // Treat the override as a single event at its new time.
@@ -751,7 +753,7 @@ mod tests {
             (weekly, EventKind::None, Some("u")),
         ] {
             let ics = wrap(&format!(
-                "BEGIN:VEVENT\r\nUID:u\r\nSUMMARY:予定\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\n{extra}\r\nEND:VEVENT"
+                "BEGIN:VEVENT\r\nUID:u@google.com\r\nSUMMARY:予定\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\n{extra}\r\nEND:VEVENT"
             ));
             let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
             assert_eq!(ev[0].kind, want, "{extra}");

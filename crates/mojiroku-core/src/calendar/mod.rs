@@ -58,7 +58,8 @@ pub struct CalendarEvent {
     pub location: Option<String>,
     /// Whether to prompt for recording, and how the meeting is held.
     pub kind: EventKind,
-    /// Recurring series ID, absent for an event that happens once.
+    /// Recurring series ID, absent for an event that happens once. An event made in Google
+    /// Calendar has the same ID from both sources, an invitation from another calendar does not.
     pub series: Option<String>,
 }
 
@@ -292,6 +293,8 @@ mod tests {
             {"want": "in_person", "organizer": {"self": true}, "attendeesOmitted": true},
             {"want": "none", "summary": "美容院",
              "attendees": [{"self": true}, {"email": "room@x", "resource": true}]},
+            {"want": "none", "summary": "歯医者",
+             "attendees": [{"self": true}, {"email": "team@group.calendar.google.com"}]},
             {"want": "none", "summary": "講義", "location": "301 室",
              "organizer": {"email": "a@x"}},
             {"want": "none", "summary": "講義", "attendees": [{"self": true}],

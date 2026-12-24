@@ -116,6 +116,7 @@ pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
     let attendees = list("/attendees").unwrap_or_default();
     let entries = list("/conferenceData/entryPoints").unwrap_or_default();
     let flag = |a: &serde_json::Value, k: &str| a.get(k).and_then(|v| v.as_bool()) == Some(true);
+    let person = |a: &serde_json::Value| a["email"].as_str().is_some_and(is_person);
     let signals = Signals {
         title: str_at("/summary").unwrap_or(""),
         other_type: str_at("/eventType").is_some_and(|t| t != "default"),
@@ -133,7 +134,7 @@ pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
         // An imported event can name an organizer although nobody is invited.
         guests: attendees
             .iter()
-            .any(|a| !flag(a, "self") && !flag(a, "resource"))
+            .any(|a| person(a) && !flag(a, "self") && !flag(a, "resource"))
             || (!attendees.is_empty()
                 && str_at("/organizer/email").is_some_and(is_person)
                 && !item.get("organizer").is_some_and(|o| flag(o, "self")))
