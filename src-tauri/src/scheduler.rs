@@ -8,7 +8,7 @@
 use crate::commands::{core_err, export::fetch_calendar_events, resolve_app_data_dir};
 use crate::settings;
 use chrono::{Duration as ChronoDuration, Local, NaiveDateTime};
-use mojiroku_core::calendar::{choices, EventKind};
+use mojiroku_core::calendar::{choices, CalendarEvent, EventKind};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -44,15 +44,18 @@ pub struct StartingMeeting {
     pub series: Option<String>,
 }
 
-/// Keep the latest triggered meeting for notification handling.
 pub struct SchedulerState {
+    /// The latest triggered meeting, until the user answers the prompt.
     pending: Mutex<Option<StartingMeeting>>,
+    /// The events of the last fetch, also those that never prompt.
+    events: Mutex<Vec<CalendarEvent>>,
 }
 
 impl SchedulerState {
     pub fn new() -> Self {
         Self {
             pending: Mutex::new(None),
+            events: Mutex::new(Vec::new()),
         }
     }
 }
@@ -71,27 +74,28 @@ pub(crate) fn clear_pending_meeting(state: tauri::State<'_, SchedulerState>) {
     *state.pending.lock().unwrap() = None;
 }
 
-/// Use the event title only while the meeting is in progress.
+/// The title of the calendar event in progress, for a recording that starts now.
 ///
 /// Keep time checks here to avoid duplicating them in the frontend.
-///
-/// Prompts can outlive meetings until the user responds.
 #[tauri::command]
 pub(crate) fn resolve_meeting_title(state: tauri::State<'_, SchedulerState>) -> Option<String> {
-    let pending = state.pending.lock().unwrap().clone()?;
-    let start = NaiveDateTime::parse_from_str(&pending.start, WALL_FMT).ok()?;
-    let end = pending
-        .end
-        .as_deref()
-        .and_then(|e| NaiveDateTime::parse_from_str(e, WALL_FMT).ok());
-    let now = Local::now().naive_local();
-    still_running(
-        now,
-        start,
-        end,
-        ChronoDuration::minutes(ASSUMED_MEETING_MIN),
-    )
-    .then_some(pending.title)
+    title_now(&state.events.lock().unwrap(), Local::now().naive_local())
+}
+
+/// Independent of the prompt: an event the user is not asked about, or whose prompt was closed,
+/// still names the recording. A meeting wins over another event, then the one that began last.
+fn title_now(events: &[CalendarEvent], now: NaiveDateTime) -> Option<String> {
+    let wall = |s: &str| NaiveDateTime::parse_from_str(s, WALL_FMT).ok();
+    let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN);
+    events
+        .iter()
+        .filter_map(|ev| Some((wall(&ev.start)?, ev)))
+        .filter(|(start, ev)| {
+            let end = ev.end.as_deref().and_then(wall);
+            still_running(now, *start, end, assumed)
+        })
+        .max_by_key(|(start, ev)| (ev.kind != EventKind::None, *start))
+        .map(|(_, ev)| ev.title.clone())
 }
 
 /// Save or replace the prompt choice for a recurring event (#500).
@@ -108,7 +112,7 @@ pub(crate) fn remember_event_choice(
 /// Recurring events the user chose not to be asked about, newest first.
 #[tauri::command]
 pub(crate) fn list_silent_events(app: AppHandle) -> Result<Vec<choices::SilentEvent>, String> {
-    Ok(choices::list_silent(&resolve_app_data_dir(&app)?))
+    choices::list_silent(&resolve_app_data_dir(&app)?).map_err(core_err)
 }
 
 /// Forget the choice so the rules decide again.
@@ -133,7 +137,12 @@ async fn run(app: AppHandle) {
     // Deduplicate notified event IDs within this process.
     let mut notified: HashSet<String> = HashSet::new();
     // Check cached events every tick.
-    let mut cached: Vec<mojiroku_core::calendar::CalendarEvent> = Vec::new();
+    let mut cached: Vec<CalendarEvent> = Vec::new();
+    let publish = |events: &[CalendarEvent]| {
+        if let Some(state) = app.try_state::<SchedulerState>() {
+            *state.events.lock().unwrap() = events.to_vec();
+        }
+    };
     let mut ticks: u64 = 0;
 
     loop {
@@ -145,6 +154,7 @@ async fn run(app: AppHandle) {
             // Clear cached events while disabled and refresh immediately on reactivation.
             ticks = 0;
             cached.clear();
+            publish(&cached);
             continue;
         }
         let lang = cfg.effective_language().to_string();
@@ -156,6 +166,7 @@ async fn run(app: AppHandle) {
                 tauri::async_runtime::spawn_blocking(move || fetch_calendar_events(now_fixed)).await
             {
                 cached = ev;
+                publish(&cached);
             }
         }
         ticks = ticks.wrapping_add(1);
@@ -163,7 +174,8 @@ async fn run(app: AppHandle) {
         let now = Local::now().naive_local();
         let grace = ChronoDuration::minutes(START_GRACE_MIN);
         // Read the choices each tick so a change counts without a restart (#500).
-        let saved = choices::load(&data_dir);
+        // An unreadable file must not silence the prompts.
+        let saved = choices::load(&data_dir).unwrap_or_default();
         for ev in &cached {
             let kind = choices::prompt_kind(ev.kind, ev.series.as_deref(), &saved);
             let Some(kind) = kind.filter(|_| !notified.contains(&ev.id)) else {
@@ -207,12 +219,11 @@ fn still_running(
 }
 
 /// Notify the user, update pending state and emit the frontend event.
-fn fire(app: &AppHandle, lang: &str, ev: &mojiroku_core::calendar::CalendarEvent, kind: EventKind) {
+fn fire(app: &AppHandle, lang: &str, ev: &CalendarEvent, kind: EventKind) {
     let meeting = StartingMeeting {
         id: ev.id.clone(),
         title: ev.title.clone(),
         start: ev.start.clone(),
-        // Use this event to resolve the meeting title.
         end: ev.end.clone(),
         kind,
         series: ev.series.clone(),
@@ -261,6 +272,33 @@ mod tests {
         assert!(!started_within(now, dt("2026-07-18T09:57:00"), grace));
         // Exclude exactly five minutes ago.
         assert!(!started_within(now, dt("2026-07-18T09:58:00"), grace));
+    }
+
+    #[test]
+    fn title_comes_from_the_event_in_progress() {
+        let event = |title: &str, start: &str, end: &str, kind| CalendarEvent {
+            id: title.into(),
+            title: title.into(),
+            start: format!("2026-07-18T{start}:00"),
+            end: Some(format!("2026-07-18T{end}:00")),
+            location: None,
+            kind,
+            series: None,
+        };
+        let events = [
+            event("Lecture", "09:00", "12:00", EventKind::None),
+            event("Weekly", "10:00", "11:00", EventKind::Online),
+            event("1on1", "10:30", "11:00", EventKind::InPerson),
+            event("Lunch", "10:45", "13:00", EventKind::None),
+        ];
+        let at = |time: &str| title_now(&events, dt(&format!("2026-07-18T{time}:00")));
+        assert_eq!(at("08:59"), None);
+        assert_eq!(at("09:30").as_deref(), Some("Lecture"));
+        // Six minutes late, after the prompt is gone.
+        assert_eq!(at("10:06").as_deref(), Some("Weekly"));
+        assert_eq!(at("10:50").as_deref(), Some("1on1"));
+        assert_eq!(at("11:00").as_deref(), Some("Lunch"));
+        assert_eq!(at("13:00"), None);
     }
 
     #[test]

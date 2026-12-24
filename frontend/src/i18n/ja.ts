@@ -867,6 +867,7 @@ const ja = {
     "error.calendar.not_connected": "カレンダーが未連携です（設定 › 連携 › Google カレンダー）",
     "error.calendar.unknown_choice": "この予定に対する選択肢が不明です",
     "error.calendar.empty_series": "この予定は繰り返しの予定ではありません",
+    "error.calendar.choices_unreadable": "予定ごとの選択を読み込めませんでした",
     "error.calendar.google_refresh":
       "Google トークンの更新に失敗しました（設定 › 連携 › Google カレンダー で連携し直してください）",
     "error.oauth.timeout": "連携がタイムアウトしました（ブラウザでの許可が完了しませんでした）",
