@@ -5,9 +5,10 @@
 //! macOS notifications bring the app forward. Confirm recording in the app using
 //! SchedulerState::pending so the prompt works without a click callback.
 
-use crate::{commands::export::fetch_calendar_events, settings};
+use crate::commands::{core_err, export::fetch_calendar_events, resolve_app_data_dir};
+use crate::settings;
 use chrono::{Duration as ChronoDuration, Local, NaiveDateTime};
-use mojiroku_core::calendar::EventKind;
+use mojiroku_core::calendar::{choices, EventKind};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -93,6 +94,29 @@ pub(crate) fn resolve_meeting_title(state: tauri::State<'_, SchedulerState>) -> 
     .then_some(pending.title)
 }
 
+/// Save or replace the prompt choice for a recurring event (#500).
+#[tauri::command]
+pub(crate) fn remember_event_choice(
+    app: AppHandle,
+    series: String,
+    title: String,
+    choice: String,
+) -> Result<(), String> {
+    choices::remember(&resolve_app_data_dir(&app)?, &series, &title, &choice).map_err(core_err)
+}
+
+/// Recurring events the user chose not to be asked about, newest first.
+#[tauri::command]
+pub(crate) fn list_silent_events(app: AppHandle) -> Result<Vec<choices::SilentEvent>, String> {
+    Ok(choices::list_silent(&resolve_app_data_dir(&app)?))
+}
+
+/// Forget the choice so the rules decide again.
+#[tauri::command]
+pub(crate) fn ask_about_event(app: AppHandle, series: String) -> Result<(), String> {
+    choices::forget(&resolve_app_data_dir(&app)?, &series).map_err(core_err)
+}
+
 /// Start the scheduler once from setup.
 pub fn spawn(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
@@ -138,18 +162,20 @@ async fn run(app: AppHandle) {
 
         let now = Local::now().naive_local();
         let grace = ChronoDuration::minutes(START_GRACE_MIN);
+        // Read the choices each tick so a change counts without a restart (#500).
+        let saved = choices::load(&data_dir);
         for ev in &cached {
-            // Prompt only for meetings (#486).
-            if ev.kind == EventKind::None || notified.contains(&ev.id) {
+            let kind = choices::prompt_kind(ev.kind, ev.series.as_deref(), &saved);
+            let Some(kind) = kind.filter(|_| !notified.contains(&ev.id)) else {
                 continue;
-            }
+            };
             let start = match NaiveDateTime::parse_from_str(&ev.start, WALL_FMT) {
                 Ok(s) => s,
                 Err(_) => continue,
             };
             if started_within(now, start, grace) {
                 notified.insert(ev.id.clone());
-                fire(&app, &lang, ev);
+                fire(&app, &lang, ev, kind);
             }
         }
     }
@@ -181,14 +207,14 @@ fn still_running(
 }
 
 /// Notify the user, update pending state and emit the frontend event.
-fn fire(app: &AppHandle, lang: &str, ev: &mojiroku_core::calendar::CalendarEvent) {
+fn fire(app: &AppHandle, lang: &str, ev: &mojiroku_core::calendar::CalendarEvent, kind: EventKind) {
     let meeting = StartingMeeting {
         id: ev.id.clone(),
         title: ev.title.clone(),
         start: ev.start.clone(),
         // Use this event to resolve the meeting title.
         end: ev.end.clone(),
-        kind: ev.kind,
+        kind,
         series: ev.series.clone(),
     };
 

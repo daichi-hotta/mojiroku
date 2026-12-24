@@ -225,6 +225,7 @@ const urlFlag = (name: string) =>
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed") };
   const participants = new Map<string, string[]>();
+  const eventChoices = new Map<string, { title: string; choice: string }>();
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -406,6 +407,22 @@ export function createHandlers(): Record<string, Handler> {
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
+    // Calendar choices (Issue #500), oldest first in the map as in Rust.
+    remember_event_choice: (a) => {
+      const series = String(a.series).trim();
+      if (series === "") throw "error.calendar.empty_series";
+      if (!["online", "in_person", "silent"].includes(String(a.choice))) throw "error.calendar.unknown_choice";
+      eventChoices.delete(series);
+      eventChoices.set(series, { title: String(a.title), choice: String(a.choice) });
+      if (eventChoices.size > 200) eventChoices.delete(eventChoices.keys().next().value!);
+      return null;
+    },
+    list_silent_events: () =>
+      [...eventChoices].filter(([, e]) => e.choice === "silent").map(([series, e]) => ({ series, title: e.title })).reverse(),
+    ask_about_event: (a) => {
+      eventChoices.delete(String(a.series).trim());
+      return null;
+    },
     // Live translation
     // Same shapes as the Rust commands, so the controller runs as it does in the app.
     begin_live_translation: () => ({ epoch: 1, session_id: "s1", model_bytes: 5_680_000_000 }),

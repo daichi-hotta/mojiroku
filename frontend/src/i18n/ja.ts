@@ -865,6 +865,8 @@ const ja = {
     "error.export.slack_no_summary":
       "Slack へ送る要約がありません（先に議事録・要約を作成してください）",
     "error.calendar.not_connected": "カレンダーが未連携です（設定 › 連携 › Google カレンダー）",
+    "error.calendar.unknown_choice": "この予定に対する選択肢が不明です",
+    "error.calendar.empty_series": "この予定は繰り返しの予定ではありません",
     "error.calendar.google_refresh":
       "Google トークンの更新に失敗しました（設定 › 連携 › Google カレンダー で連携し直してください）",
     "error.oauth.timeout": "連携がタイムアウトしました（ブラウザでの許可が完了しませんでした）",

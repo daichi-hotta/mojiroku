@@ -862,6 +862,8 @@ const en: Dict = {
     "error.export.slack_no_summary":
       "No summary to send to Slack (create minutes or a summary first)",
     "error.calendar.not_connected": "Calendar is not connected (Settings › Integrations › Google Calendar)",
+    "error.calendar.unknown_choice": "Unknown choice for this calendar event",
+    "error.calendar.empty_series": "This calendar event does not repeat",
     "error.calendar.google_refresh":
       "Couldn't refresh the Google token (reconnect in Settings › Integrations › Google Calendar)",
     "error.oauth.timeout": "The connection timed out (the browser authorization was not completed)",

@@ -22,6 +22,8 @@ use chrono::{DateTime, Duration, FixedOffset};
 use serde::Serialize;
 use std::io::Read;
 
+/// Saved prompt choices for recurring events.
+pub mod choices;
 /// Pure iCalendar parsing and recurrence expansion.
 mod ical;
 /// Pure rules that tell meetings from other events.
