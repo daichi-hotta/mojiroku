@@ -413,6 +413,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
 /// live history and start offset, then queues a transcription job only when `params` is
 /// given (None saves audio only). Returns the job ID. Kept apart from the AppHandle
 /// so it can be tested against an in-memory store.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn save_recording_and_maybe_enqueue(
     store: &SqliteStore,
     recording: &mojiroku_core::Recording,
