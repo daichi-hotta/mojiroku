@@ -468,7 +468,7 @@ impl WhisperStt {
 
     /// Now and then Whisper leaves out the first sentence of an audio window. Then there is a gap, or the
     /// segment of the second sentence lasts as long as both (Issue #448). Transcribe such a part
-    /// again on its own, and keep the new text if it is longer.
+    /// again on its own, and keep the new text if it is clearly longer.
     fn with_lost_sentences(
         &self,
         pcm: &[f32],
@@ -518,7 +518,8 @@ impl WhisperStt {
                 "stt: a part of {:.1}s had {before} letters, transcribed again {after}",
                 pcm_secs(part)
             );
-            if after <= before {
+            // A lost sentence is more than a few letters. Two tries at the same words differ by some too.
+            if after * 4 <= before * 5 {
                 segments.push(segment);
                 continue;
             }

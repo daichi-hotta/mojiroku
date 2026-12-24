@@ -23,8 +23,9 @@ seconds in a row. Repeating the same audio on its own brought back every one of 
 - Only time in which the voice detection found speech counts. With the pauses included, some normal
   segments came close to one that had lost a sentence. When the voice detection did not run,
   nothing is repeated, because Whisper makes up text for silence (ADR-0031).
-- Transcribe the audio of such a part again on its own, and use the new text when it is longer.
-  Otherwise the first text stays, also when the second call fails.
+- Transcribe the audio of such a part again on its own, and use the new text when it has more than a quarter
+  more letters. Otherwise the first text stays, also when the second call fails. Two tries at the
+  same words differ by a few letters, and the longer one was not the better one.
 - Live captions and dictation do not do this. Somebody waits for them, and a finished recording
   is transcribed again anyway.
 
