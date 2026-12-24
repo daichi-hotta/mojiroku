@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { getDiarizePref, getTranslationPanelOpen, setDiarizePref, setTranslationPanelOpen } from "./prefs";
+import {
+  getDiarizePref,
+  getPlayerVolume,
+  getTranslationPanelOpen,
+  setDiarizePref,
+  setPlayerVolume,
+  setTranslationPanelOpen,
+} from "./prefs";
 
 describe("diarize preference (#115)", () => {
   beforeEach(() => {
@@ -26,6 +33,17 @@ describe("diarize preference (#115)", () => {
   it("ignores the panel state saved by the old toggle, which did not start translation", () => {
     localStorage.setItem("mojiroku.translationPanelOpen", "1");
     expect(getTranslationPanelOpen()).toBe(false);
+  });
+  it("keeps the player volume and reads a missing or broken value as full volume (#470)", () => {
+    expect(getPlayerVolume()).toBe(1);
+    setPlayerVolume(0.35);
+    expect(getPlayerVolume()).toBe(0.35);
+    setPlayerVolume(0);
+    expect(getPlayerVolume()).toBe(0);
+    for (const broken of ["", " ", "abc", "-0.1", "1.5", "NaN", "Infinity"]) {
+      localStorage.setItem("mojiroku.playerVolume", broken);
+      expect(getPlayerVolume(), broken).toBe(1);
+    }
   });
   it("falls back to on when storage is unavailable", () => {
     (globalThis as { localStorage?: unknown }).localStorage = {

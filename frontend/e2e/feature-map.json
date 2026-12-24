@@ -2624,6 +2624,20 @@
       ]
     },
     {
+      "id": "detail.player-volume",
+      "screen": "detail-audio",
+      "action": "Lower the player volume and mute it; e2e/player.e2e.ts checks the audio element (#470)",
+      "steps": [
+        { "fill": "role=slider[name=\"Volume\"]", "value": "40" },
+        { "click": "role=button[name=\"Mute\"]" }
+      ],
+      "commands": [],
+      "expect": [
+        "role=button[name=\"Mute\"][pressed=true]",
+        "role=slider[name=\"Volume\"]"
+      ]
+    },
+    {
       "id": "detail.minutes-topic-seek",
       "screen": "detail-audio",
       "action": "Play the recording from the time of a topic in the minutes",

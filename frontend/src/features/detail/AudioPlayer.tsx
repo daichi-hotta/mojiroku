@@ -1,8 +1,16 @@
 // The parent follows playback via onTime and controls seeking.
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/i18n";
+import { getPlayerVolume, setPlayerVolume } from "@/lib/prefs";
 import { formatDuration } from "@/lib/types";
-import { PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon } from "@/components/icons";
+import {
+  PauseIcon,
+  PlayIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
+  SpeakerIcon,
+  SpeakerMutedIcon,
+} from "@/components/icons";
 
 /** Detail view playback controls (#110). */
 export interface AudioPlayerHandle {
@@ -66,6 +74,9 @@ function SourceAudioPlayer({
   const [currentMs, setCurrentMsState] = useState(0);
   const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
   const [rate, setRate] = useState<number>(1);
+  // The volume carries over to other recordings and restarts; muting does not (#470).
+  const [volume, setVolumeState] = useState(getPlayerVolume);
+  const [muted, setMuted] = useState(false);
   const fallback = Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0 ? fallbackDurationMs : 0;
   const durationMs = mediaDurationMs ?? fallback;
 
@@ -115,6 +126,19 @@ function SourceAudioPlayer({
     const next = nextRate(rate);
     setRate(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
+  };
+
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a) return;
+    a.volume = volume;
+    a.muted = muted;
+  }, [volume, muted]);
+
+  const changeVolume = (v: number) => {
+    setVolumeState(v);
+    setMuted(false);
+    setPlayerVolume(v);
   };
 
   useImperativeHandle(handleRef, () => ({
@@ -216,6 +240,28 @@ function SourceAudioPlayer({
       >
         {rate}x
       </button>
+      <button
+        onClick={() => setMuted((m) => !m)}
+        aria-label={t.detail.audio.mute}
+        aria-pressed={muted}
+        title={t.detail.audio.mute}
+        className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sub transition-colors hover:bg-hover hover:text-ink"
+      >
+        {muted || volume === 0 ? <SpeakerMutedIcon size={16} /> : <SpeakerIcon size={16} />}
+      </button>
+      {/* A focused range input keeps the arrow keys: DetailView skips them inside inputs. */}
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={5}
+        value={muted ? 0 : Math.round(volume * 100)}
+        onChange={(e) => changeVolume(Number(e.currentTarget.value) / 100)}
+        aria-label={t.detail.audio.volume}
+        aria-valuetext={`${muted ? 0 : Math.round(volume * 100)}%`}
+        title={t.detail.audio.volume}
+        className="h-1 w-16 shrink-0 cursor-pointer accent-brand"
+      />
     </div>
   );
 }

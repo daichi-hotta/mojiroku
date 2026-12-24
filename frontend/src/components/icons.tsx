@@ -281,6 +281,14 @@ export const SpeakerIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Muted player volume (#470). */
+export const SpeakerMutedIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M11 5 6 9H3v6h3l5 4V5z" />
+    <path d="m16 9 5 6M21 9l-5 6" />
+  </Svg>
+);
+
 /** Translation. */
 export const TranslateIcon = (p: IconProps) => (
   <Svg {...p}>

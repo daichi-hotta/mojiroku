@@ -1,0 +1,62 @@
+// Player volume (#470): it reaches the audio element, carries over to another recording,
+// and keeps the arrow keys while the slider has the focus.
+import { expect, test, type Page } from "@playwright/test";
+import { E2E_NOW } from "./clock";
+
+const audioVolume = (page: Page) =>
+  page.evaluate(() => {
+    const a = document.querySelector("audio");
+    return a ? { volume: a.volume, muted: a.muted } : null;
+  });
+const position = (page: Page) => page.evaluate(() => document.querySelector("audio")?.currentTime ?? -1);
+
+test("the player volume reaches the audio element and carries over to another recording", async ({ page }) => {
+  // The smallest window (tauri.conf.json minWidth/minHeight) with the sidebar open.
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.clock.setFixedTime(E2E_NOW);
+  await page.goto("/?audio=1&audio2=1");
+  await page.getByRole("main").locator("role=button[name=\"Weekly product sync\"]").click();
+
+  const volume = page.getByRole("slider", { name: "Volume" });
+  const mute = page.getByRole("button", { name: "Mute" });
+  await expect(volume).toHaveValue("100");
+  expect(await audioVolume(page)).toEqual({ volume: 1, muted: false });
+
+  // Nothing is cut off and the position bar stays usable.
+  const width = page.viewportSize()!.width;
+  for (const control of [volume, mute, page.getByRole("button", { name: /^Playback speed/ })]) {
+    const box = (await control.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+  expect((await page.getByRole("slider", { name: "Playback position" }).boundingBox())!.width).toBeGreaterThan(120);
+
+  await volume.fill("40");
+  await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.4, muted: false });
+
+  // Arrow keys on the focused slider change the volume, not the position.
+  await volume.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(volume).toHaveValue("35");
+  await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.35, muted: false });
+  expect(await position(page)).toBe(0);
+
+  await mute.click();
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  expect(await audioVolume(page)).toEqual({ volume: 0.35, muted: true });
+  await mute.click();
+  expect(await audioVolume(page)).toEqual({ volume: 0.35, muted: false });
+  // Moving the slider ends the muting.
+  await mute.click();
+  await volume.fill("50");
+  await expect(mute).toHaveAttribute("aria-pressed", "false");
+  expect(await audioVolume(page)).toEqual({ volume: 0.5, muted: false });
+  await mute.click();
+
+  // Another recording keeps the volume but not the muting.
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  await page.getByRole("main").locator("role=button[name=\"Interview notes\"]").click();
+  await expect(page.getByRole("heading", { name: "Interview notes" })).toBeVisible();
+  await expect(page.getByRole("slider", { name: "Volume" })).toHaveValue("50");
+  await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.5, muted: false });
+  await expect(page.getByRole("button", { name: "Mute" })).toHaveAttribute("aria-pressed", "false");
+});
