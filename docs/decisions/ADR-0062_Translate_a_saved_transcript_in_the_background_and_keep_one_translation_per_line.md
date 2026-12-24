@@ -51,6 +51,12 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
   - Anything waits for the permit for heavy work, such as a summary or a title. The semaphore does
     not show its waiters, so `acquire_heavy_job_for`, which all of them use, counts them. The count
     also goes down when a waiter gives up.
+  - A dictation (ADR-0065) starts. The microphone opens at once. Once the press is neither a
+    shortcut nor too short, the dictation counts as a waiter until it has the permit. Whisper loads
+    only then, after at most 5 seconds, or the dictation ends as busy. `run_one_job` sets a flag
+    while a translation holds the permit, so that dictation waits only for a translation. It is
+    refused at once when other work holds the permit, and its wait ends early when other work
+    takes the permit after the translation (Issue #458).
   - A meeting begins. Live captions skip their turn while the permit is taken.
 - **It does not start while a meeting is being recorded.** The worker checks this, not the store. It
   looks again every few seconds, because a discarded meeting puts no job into the queue that would
