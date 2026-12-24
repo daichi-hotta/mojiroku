@@ -458,6 +458,8 @@ const ja = {
       follow: "再生位置に戻る",
       forward15: "15 秒進む",
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
+      volume: "音量",
+      mute: "消音",
     },
     templateModal: {
       // Use the custom template name.

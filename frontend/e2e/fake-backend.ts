@@ -466,7 +466,9 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // With ?audio=1, the weekly sync has a short silent WAV so the bottom player renders.
-    recording_audio_src: (a) => (a.id === "rec-1" && urlFlag("audio") ? silentWav() : null),
+    // ?audio2=1 gives the interview one too, to carry the volume between recordings (#470).
+    recording_audio_src: (a) =>
+      (a.id === "rec-1" && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
