@@ -356,6 +356,16 @@ On harder audio the list helps too, and still no unrelated term appeared:
 These numbers are from before [ADR-0068](../../docs/decisions/ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md).
 The Japanese error rates include one sentence of 12 s that Whisper left out, with and without terms.
 
+Measured again on 2026-12-24 with ADR-0068 and
+[ADR-0069](../../docs/decisions/ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md),
+where a sentence that asks for punctuation follows the terms:
+
+| Terms given to Whisper, Japanese | Spoken terms written right | Terms nobody said | Error rate | Full stops (reference: 36) |
+|---|---:|---:|---:|---:|
+| None | 21 of 32 | 0 | 6.6% | 37 |
+| The list with the spoken terms | **31 of 32** | 0 | 4.5% | 36 |
+| Only unrelated terms | 21 of 32 | 0 | 5.7% | 36 |
+
 The list ends with a full stop, because Whisper copies the style of the text before the audio. While the
 list just stopped, no Japanese recording had a full stop:
 

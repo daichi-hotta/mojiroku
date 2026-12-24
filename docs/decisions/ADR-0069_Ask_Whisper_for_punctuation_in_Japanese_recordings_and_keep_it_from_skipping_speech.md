@@ -38,9 +38,8 @@ Neither can be right here, because the voice detection cuts the silence out befo
 - **Live captions do not get one.** Their audio ends in the middle of a sentence, and after a finished
   sentence Whisper made up the rest (ADR-0059).
 - **After an early end, go on from the last time,** or one second after the start of the window if that is
-  later. Without that step, noise could cost a window for every short sound. Only when less than 5 seconds of the
-  audio are left, the window counts as finished. whisper.cpp also drops the text before the audio for such a short rest, because the
-  decoder tends to repeat itself there.
+  later. Without that step, noise could cost a window for every short sound. Only when less than a second of the
+  audio is left, it counts as finished. In the measured recordings at most 0.6 seconds were left after the last word.
 - **The next segment starts at most 2 seconds after the last one ended.** Normal pauses between two joined
   sentences took up to 1.5 seconds in the audio that Whisper gets.
 - The last two are changes in the vendored `whisper.cpp`, because there is no setting for them. They hold for
