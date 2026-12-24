@@ -12,6 +12,7 @@
 // Serve releases via R2 RELEASES with GitHub fallback until latest.json exists (ADR-0055, #211).
 // Count downloads and checks via USAGE without identifiers or IPs (#202).
 
+import { FILM_FILE, filmFile } from "./films.ts";
 import {
   count,
   download,
@@ -70,6 +71,7 @@ export default {
     }
     const file = RELEASE_FILE.exec(url.pathname);
     if (file) return releaseFile(request, env, file[1], file[2]);
+    if (FILM_FILE.test(url.pathname)) return filmFile(request, env);
     // Serve Search Console verification.
     if (url.pathname === GSC_VERIFICATION_PATH) {
       return new Response(`google-site-verification: ${GSC_VERIFICATION_PATH.slice(1)}\n`, {

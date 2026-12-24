@@ -22,9 +22,15 @@ const en: Dict = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "Meeting started",
-      body: (title: string) => `Record “${title}”?`,
+      kind: "Kind of meeting",
+      kinds: {
+        online: { name: "Online", records: "Records the others (the sound of this Mac) and you" },
+        in_person: { name: "In person", records: "Records the room with the microphone" },
+      },
       record: "Record this meeting",
       dismiss: "Dismiss",
+      silence: "Do not ask for this event again",
+      choiceNotSaved: "Recording, but your choice for this event could not be saved",
     },
     longRecordingWarn:
       "Recording has passed 90 minutes — long meetings use more memory. Stopping to save periodically is safer",
@@ -338,6 +344,7 @@ const en: Dict = {
     remove: (name: string) => `Remove ${name}`,
     repeated: (name: string) => `${name} is already on the list`,
     notSaved: (names: string) => `Not saved as participants: ${names}`,
+    button: (count: number) => (count === 0 ? "Add participants" : count === 1 ? "1 participant" : `${count} participants`),
   },
   update: {
     newVersion: (version: string) => `New version ${version}`,
@@ -717,7 +724,12 @@ const en: Dict = {
       },
       autoRecordPrompt: {
         title: "Prompt to record when a meeting starts",
-        desc: "Needs calendar integration.",
+        desc: "Asks whether to record when a meeting in your calendar starts.",
+      },
+      silentEvents: {
+        title: "Events without a prompt",
+        askAgain: "Ask again",
+        askAgainFor: (title: string) => `Ask again for "${title}"`,
       },
     },
     dictation: {
@@ -867,6 +879,9 @@ const en: Dict = {
     "error.export.slack_no_summary":
       "No summary to send to Slack (create minutes or a summary first)",
     "error.calendar.not_connected": "Calendar is not connected (Settings › Integrations › Google Calendar)",
+    "error.calendar.unknown_choice": "Unknown choice for this calendar event",
+    "error.calendar.empty_series": "This calendar event does not repeat",
+    "error.calendar.choices_unreadable": "Couldn't read the saved choices for calendar events",
     "error.calendar.google_refresh":
       "Couldn't refresh the Google token (reconnect in Settings › Integrations › Google Calendar)",
     "error.oauth.timeout": "The connection timed out (the browser authorization was not completed)",

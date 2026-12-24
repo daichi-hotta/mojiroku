@@ -178,7 +178,10 @@ pub fn run() {
             commands::templates::delete_summary_template,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
-            scheduler::resolve_meeting_title
+            scheduler::resolve_meeting_title,
+            scheduler::remember_event_choice,
+            scheduler::list_silent_events,
+            scheduler::ask_about_event
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

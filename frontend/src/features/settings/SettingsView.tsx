@@ -24,6 +24,7 @@ import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, 
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
+import { SilentEvents } from "./components/SilentEvents";
 import { SummaryTemplates } from "./components/SummaryTemplates";
 import { Terms } from "./components/Terms";
 
@@ -91,7 +92,7 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
       <div className="min-w-0 flex-1 px-8 py-6">
         <div className="mx-auto max-w-[640px] pb-6">
           {/* Keep hidden sections mounted through OAuth. */}
-          <div hidden={active !== "general"}><GeneralSection /></div>
+          <div hidden={active !== "general"}><GeneralSection visible={active === "general"} /></div>
           <div hidden={active !== "models"}><ModelsSection visible={active === "models"} /></div>
           <div hidden={active !== "integrations"}><IntegrationsSection /></div>
           <div hidden={active !== "privacy"}><PrivacySection /></div>
@@ -125,7 +126,7 @@ function useSettings() {
 }
 
 // General
-function GeneralSection() {
+function GeneralSection({ visible }: { visible: boolean }) {
   const { t, lang, setLang } = useI18n();
   const { cfg, patch } = useSettings();
   const { applyMeetingLanguage, navigate } = useApp();
@@ -196,6 +197,7 @@ function GeneralSection() {
           onChange={(v) => patch({ auto_record_prompt: v })}
           last
         />
+        <SilentEvents visible={visible && (cfg?.auto_record_prompt ?? false)} />
       </SettingsCard>
 
       {/* The switch and the keys are on their own page (#485). */}

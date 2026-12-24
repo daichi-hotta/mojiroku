@@ -1,0 +1,54 @@
+---
+// A film of the app. The picture below the video is all there is without scripts.
+import { filmFiles, type FilmName } from "../lib/films";
+import PlayButton from "./PlayButton.astro";
+
+interface Props {
+  name: FilmName;
+  alt: string;
+  /** For the films in the hero, which share the tabs and the button above them. */
+  mode?: "voice" | "meeting";
+}
+
+const { name, alt, mode } = Astro.props;
+const { wide, tall } = filmFiles(name, Astro.currentLocale);
+const PHONE = "(max-width: 760px)";
+const STILL = "(prefers-reduced-motion: reduce)";
+// The films of dictation bring their own background and fill the frame.
+const isFull = name.startsWith("dictation");
+---
+
+<div
+  class:list={["film", mode === "voice" && "is-on"]}
+  data-film
+  data-mode={mode}
+  data-rise={mode ? undefined : "film"}
+>
+  <div class:list={["film-pad", isFull && "is-full"]}>
+    <div class="film-view">
+      <picture>
+        <source media={`${STILL} and ${PHONE}`} srcset={tall.still} />
+        <source media={STILL} srcset={wide.still} />
+        <source media={PHONE} srcset={tall.first} />
+        <img src={wide.first} alt={alt} loading={mode === "voice" ? "eager" : "lazy"} decoding="async" />
+      </picture>
+      <noscript>
+        <picture>
+          <source media={PHONE} srcset={tall.still} />
+          <img src={wide.still} alt="" />
+        </picture>
+      </noscript>
+      <video muted playsinline preload="none" aria-hidden="true" data-desktop={wide.video} data-phone={tall.video}></video>
+    </div>
+  </div>
+  {
+    !mode && (
+      <div class="film-bar">
+        <PlayButton />
+        <span class="film-line">
+          <span data-line />
+        </span>
+      </div>
+    )
+  }
+</div>

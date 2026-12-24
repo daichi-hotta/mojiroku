@@ -139,7 +139,7 @@ export function HomeView() {
       else toast(t.home.meetingBusy, "info");
       return;
     }
-    if (await startMic({ diarize: getDiarizePref(), recordOnly })) navigate({ view: "recording" });
+    await startMic({ diarize: getDiarizePref(), recordOnly });
   }, [navigate, toast, recordOnly, meeting.status, meeting.micOnly, startMic, t]);
 
   const micRunning = !!meeting.micOnly;

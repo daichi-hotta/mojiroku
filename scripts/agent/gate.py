@@ -147,10 +147,13 @@ def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None, 
     return started
 
 
-def fix_running(comments: list[dict], sha: str, live: Callable[[int], bool]) -> bool:
-    """A fix job that was handed this commit has not ended yet, so it may still push to the branch."""
+def fix_running(comments: list[dict], live: Callable[[int], bool]) -> bool:
+    """A fix job of this issue has not ended yet, so it may still push to the branch.
+
+    Whatever its commit: it reads the head only when it starts, and the branch may move after that.
+    """
     claims = (CLAIM_RE.match(c.get("body") or "") for c in comments if c["user"]["login"] == WORKFLOW_BOT)
-    return any(live(int(claim.group(2))) for claim in claims if claim and claim.group(1) == sha)
+    return any(live(int(claim.group(2))) for claim in claims if claim)
 
 
 def fix_attempts(comments: list[dict]) -> int:

@@ -19,6 +19,8 @@
       // Route /download through the Worker for counts (ADR-0055).
       "/download",
       "/releases/*",
+      // Static assets ignore Range, and Safari plays no video without it. See worker/films.ts.
+      "/_astro/*.mp4",
       "/google6705194712d0362d.html"
     ]
   }

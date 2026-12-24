@@ -394,6 +394,13 @@ export interface StartingMeeting {
   series: string | null;
 }
 
+/** The user's prompt choice for a recurring event (#500), and a series set to silent. */
+export type EventChoice = "online" | "in_person" | "silent";
+export interface SilentEvent {
+  series: string;
+  title: string;
+}
+
 // Speaker colors
 export interface SpeakerInk {
   text: string;

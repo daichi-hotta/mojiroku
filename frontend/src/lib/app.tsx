@@ -64,7 +64,7 @@ export interface MeetingState {
 export interface MicOptions {
   /** Separate speakers after stopping. */
   diarize: boolean;
-  /** Event title from a scheduled prompt. */
+  /** Title of the calendar event, from the prompt or in progress at the start. */
   title?: string;
   /** Defer transcription until later. */
   recordOnly?: boolean;
@@ -82,8 +82,13 @@ export interface AppApi {
   refreshRecents: () => void;
   /** The running recording. */
   meeting: MeetingState;
-  /** Record only the microphone. False if it did not start; the reason is shown. */
+  /**
+   * Record only the microphone and open the recording. Without a title, the calendar event in
+   * progress names it. False if it did not start; the reason is shown.
+   */
   startMic: (options: MicOptions) => Promise<boolean>;
+  /** Goes up when the prompt silences an event, so that an open list of them reads again. */
+  silencedCount: number;
   liveSnapshot: LiveSnapshot | null;
   translation: ReturnType<typeof useLiveTranslation>;
   translationTarget: TranslationTarget;

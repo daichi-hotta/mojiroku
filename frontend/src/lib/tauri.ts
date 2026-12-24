@@ -8,6 +8,7 @@ import type {
   CalendarEvent,
   ClaudeMcpStatus,
   CustomTemplate,
+  EventChoice,
   Job,
   JobUpdate,
   NotionPage,
@@ -21,6 +22,7 @@ import type {
   SearchHit,
   SeriesDigest,
   Settings,
+  SilentEvent,
   Speaker,
   StartJobResult,
   StartingMeeting,
@@ -362,8 +364,18 @@ export const listCalendarEvents = () => invoke<CalendarEvent[]>("list_calendar_e
 export const getPendingMeeting = () =>
   invoke<StartingMeeting | null>("get_pending_meeting");
 
-/** Clear prompts after recording or dismissal. */
-export const clearPendingMeeting = () => invoke<void>("clear_pending_meeting");
+/** Clear the prompt of an event after recording or dismissal. Another one that started since stays. */
+export const clearPendingMeeting = (id: string) => invoke<void>("clear_pending_meeting", { id });
+
+/** Save or replace the prompt choice for a recurring event. */
+export const rememberEventChoice = (series: string, title: string, choice: EventChoice) =>
+  invoke<void>("remember_event_choice", { series, title, choice });
+
+/** Recurring events the user chose not to be asked about, newest first. */
+export const listSilentEvents = () => invoke<SilentEvent[]>("list_silent_events");
+
+/** Forget the choice so the rules decide again. */
+export const askAboutEvent = (series: string) => invoke<void>("ask_about_event", { series });
 
 /**
  * Resolve a title from a current calendar event.

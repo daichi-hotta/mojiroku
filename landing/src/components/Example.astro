@@ -1,37 +1,60 @@
 ---
+// A transcript and the minutes made from it. motion/example.ts connects the two.
 import { getCopy } from "../copy";
 
 const { example: e } = getCopy(Astro.currentLocale);
+const groups = [
+  { heading: e.decidedLabel, points: e.decided },
+  { heading: e.todoLabel, points: e.todos },
+];
+// Number the entries of the minutes in the order they appear.
+let i = 0;
+const minutes = groups.map((g) => ({
+  heading: g.heading,
+  order: i++,
+  points: g.points.map((p) => ({ ...p, order: i++ })),
+}));
 ---
 
-<section class="wrap block" aria-labelledby="example-heading">
-  <div class="sec">
-    <h2 id="example-heading" class="text-[32px] leading-[44px] font-bold text-ink">{e.heading}</h2>
-    <div class="flex flex-col">
-      <div class="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-6">
-        <div class="text-xs tracking-[0.04em] text-ink-muted">{e.transcriptLabel}</div>
+<section class="block" aria-labelledby="example-heading">
+  <div class="wrap">
+    <h2 id="example-heading" class="sec-title font-bold text-ink" data-type>{e.heading}</h2>
+  </div>
+  <div class="wide is-example">
+    <div class="ex" data-example>
+      <svg class="ex-wire" data-wire aria-hidden="true"><path fill="none" pathLength="1"></path><circle r="5"></circle></svg>
+      <div class="ex-card">
+        <div class="ex-label text-ink-muted">{e.transcriptLabel}</div>
         {
-          e.lines.map((l) => (
-            <div class="grid grid-cols-[48px_minmax(0,1fr)] gap-x-3">
-              <span class="font-mono text-xs leading-6 text-ink-muted">{l.time}</span>
+          e.lines.map((line, n) => (
+            <div class="ex-line" data-line-of={n} style={`--i:${n}`}>
+              <span class="ex-time font-mono text-ink-muted">{line.time}</span>
               <div>
-                <div class="text-[13px] leading-5 font-bold text-ink">{l.speaker}</div>
-                <div class="text-sm leading-6 text-ink">{l.text}</div>
+                <div class="ex-who font-bold text-ink">{line.speaker}</div>
+                <div class="ex-text text-ink"><span class="ex-mark">{line.text}</span></div>
               </div>
             </div>
           ))
         }
       </div>
-      <div aria-hidden="true" class="flex items-center gap-2.5 py-3.5 pl-6 text-[13px] leading-[18px] font-medium text-accent">
-        <svg width="12" height="28" viewBox="0 0 12 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 0v26M2 22l4 4 4-4"></path></svg>
-        {e.connector}
+      <div class="ex-mid text-accent">
+        <span>{e.connector}</span>
+        <svg class="ex-arrow" data-arrow viewBox="0 0 56 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6h53M50 2l4 4-4 4"></path></svg>
       </div>
-      <div class="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-6 text-sm leading-6 text-ink">
-        <div class="text-xs tracking-[0.04em] text-ink-muted">{e.minutesLabel}</div>
-        <h3 class="text-base leading-6 font-bold">{e.decidedLabel}</h3>
-        {e.decided.map((d) => <p>{d}</p>)}
-        <h3 class="mt-2 text-base leading-6 font-bold">{e.todoLabel}</h3>
-        {e.todos.map((t) => <p>{t}</p>)}
+      <div class="ex-card">
+        <div class="ex-label text-ink-muted">{e.minutesLabel}</div>
+        {
+          minutes.map((group) => (
+            <div class="ex-group">
+              <h3 class="ex-item ex-head font-bold text-ink" style={`--i:${group.order}`}>{group.heading}</h3>
+              {group.points.map((point) => (
+                <p class="ex-item ex-text text-ink" data-from={point.line} style={`--i:${point.order}`}>
+                  <span class="ex-mark">{point.text}</span>
+                </p>
+              ))}
+            </div>
+          ))
+        }
       </div>
     </div>
   </div>
