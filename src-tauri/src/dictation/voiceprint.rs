@@ -261,14 +261,17 @@ impl Ear {
         }
     }
 
-    /// The height of each tone in `samples`, from 0 to 1.
-    pub(super) fn heights(&mut self, samples: &[f32], rate: u32) -> [f64; TONES] {
+    /// The height of each tone in `samples`, from 0 to 1, `now` seconds after the start.
+    pub(super) fn heights(&mut self, now: f64, samples: &[f32], rate: u32) -> [f64; TONES] {
         /// From the top to a flat landscape, in dB.
         const RANGE: f64 = 34.0;
         /// The top is at least this far above the floor, or the noise itself would make hills.
         const LEAST: f64 = 16.0;
         /// Noise goes up and down by itself.
         const ABOVE_NOISE: f64 = 9.0;
+        /// Until then the microphone may hear the sound of the start, which can be much louder than
+        /// the voice.
+        const SOUND: f64 = 0.5;
         // Before the microphone runs, there is no noise to learn from.
         if samples.iter().all(|&sample| sample == 0.0) {
             return [0.0; TONES];
@@ -281,6 +284,9 @@ impl Ear {
                 false => 0.1 + 0.006 * (level - *noise),
             };
             *noise = (*noise + step).clamp(-84.0, -44.0);
+        }
+        if now < SOUND {
+            self.loudest = Self::new().loudest;
         }
         let top = levels.into_iter().fold(f64::MIN, f64::max);
         self.loudest = top.max(self.loudest - 0.15);
@@ -363,14 +369,14 @@ mod tests {
     #[test]
     fn a_tone_is_a_hill_at_its_place() {
         let highest = |frequency| {
-            let heights = Ear::new().heights(&tone(frequency, 0.2), RATE);
+            let heights = Ear::new().heights(1.0, &tone(frequency, 0.2), RATE);
             (0..TONES).max_by(|&a, &b| heights[a].total_cmp(&heights[b]))
         };
         assert_eq!(highest(150.0), Some(0));
         assert_eq!(highest(4500.0), Some(TONES - 1));
         assert!(highest(400.0) < highest(1500.0));
         for silent in [tone(400.0, 0.0), Vec::new()] {
-            assert_eq!(Ear::new().heights(&silent, RATE), [0.0; TONES]);
+            assert_eq!(Ear::new().heights(1.0, &silent, RATE), [0.0; TONES]);
         }
     }
 
@@ -384,7 +390,7 @@ mod tests {
                     random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     sample + (noise * (f64::from(random) / f64::from(u32::MAX) - 0.5) * 2.0) as f32
                 });
-                let heights = ear.heights(&samples.collect::<Vec<_>>(), RATE);
+                let heights = ear.heights(1.0, &samples.collect::<Vec<_>>(), RATE);
                 heights.into_iter().fold(0.0, f64::max)
             };
             let highest = |heights: Vec<f64>| heights.into_iter().fold(0.0, f64::max);
@@ -394,6 +400,18 @@ mod tests {
             let spoken = hear(voice);
             assert!(spoken > 0.6, "{spoken} for a voice of {voice}");
         }
+    }
+
+    #[test]
+    fn the_sound_of_the_start_does_not_hide_a_soft_voice() {
+        let mut ear = Ear::new();
+        for frame in 0..10 {
+            ear.heights(f64::from(frame) * 0.033, &tone(4800.0, 0.3), RATE);
+        }
+        ear.heights(0.4, &tone(400.0, 0.0001), RATE);
+        let spoken = ear.heights(0.6, &tone(400.0, 0.004), RATE);
+        let highest = spoken.into_iter().fold(0.0, f64::max);
+        assert!(highest > 0.6, "{highest}");
     }
 
     #[test]

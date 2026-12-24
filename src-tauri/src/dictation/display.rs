@@ -72,7 +72,7 @@ pub(super) fn show(app: &AppHandle, content: Content) {
                     let (samples, rate) = microphone.latest(FRAME);
                     let voice = &mut last_voice().0;
                     let now = started.elapsed().as_secs_f64();
-                    voice.push(now, ear.heights(&samples, rate));
+                    voice.push(now, ear.heights(now, &samples, rate));
                     voice.transcribed =
                         transcribed.load(Ordering::Relaxed) as f64 / f64::from(WHISPER_RATE);
                     Frame::Picture(word, voice.landscape())
@@ -89,8 +89,9 @@ pub(super) fn show(app: &AppHandle, content: Content) {
                     let (voice, released) = &*last_voice();
                     let done = started.elapsed().as_secs_f64();
                     match voice.closing(since(*released), done) {
-                        Some(picture) if !calm => Frame::Picture("", picture),
-                        _ => return draw(None),
+                        Some(_) if calm => Frame::Picture("", voice.rolled_up(1.0)),
+                        Some(picture) => Frame::Picture("", picture),
+                        None => return draw(None),
                     }
                 }
                 Content::Message(text) if started.elapsed() < reading_time(text) => {
