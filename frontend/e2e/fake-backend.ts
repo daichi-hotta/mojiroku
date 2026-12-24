@@ -222,9 +222,35 @@ function silentWav(): string {
 const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
+/** As `clean_participants` in Rust (Issue #489), one name after the other. */
+function cleanParticipants(names: string[]): string[] {
+  const cleaned = new Map<string, string>();
+  for (const raw of names) {
+    const name = raw
+      .replace(/[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, "")
+      .replace(/\p{Cc}/gu, " ")
+      .trim();
+    if (name === "") continue;
+    const key = name.normalize("NFKC").toLowerCase();
+    if (key.includes("@")) throw "error.participant.email";
+    if ([...name].length > 50) throw "error.participant.too_long";
+    if (!cleaned.has(key)) cleaned.set(key, name);
+  }
+  if (cleaned.size > 30) throw "error.participant.too_many";
+  return [...cleaned.values()];
+}
+
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed") };
   const participants = new Map<string, string[]>();
+  // As in Rust, a refused list does not stop the save of the recording.
+  const saveParticipants = (id: string, names: unknown) => {
+    try {
+      participants.set(id, cleanParticipants((names ?? []) as string[]));
+    } catch {
+      participants.delete(id);
+    }
+  };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -340,10 +366,12 @@ export function createHandlers(): Record<string, Handler> {
     cancel_mic_recording: () => null,
     // `?slowstop=1` holds the save until the test emits `e2e://release-stop` (Issue #244), so the
     // user can leave the recording screen and come back while Stop is still saving.
-    stop_mic_recording: () =>
-      urlFlag("slowstop")
-        ? new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))))
-        : newJob("rec-new"),
+    stop_mic_recording: (a) => {
+      if (urlFlag("slowstop"))
+        return new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))));
+      saveParticipants("rec-new", a.participants);
+      return newJob("rec-new");
+    },
     // A meeting without the microphone (#349) has no mic level, as in Rust.
     recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
@@ -381,27 +409,16 @@ export function createHandlers(): Record<string, Handler> {
     stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
       db.meetingLanguage = null;
+      saveParticipants("rec-new", a.participants);
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
-    // Participants (Issue #489), cleaned as in Rust (`clean_participants`), one name after the other.
+    // Participants (Issue #489)
     get_participants: (a) => participants.get(String(a.recordingId)) ?? [],
     set_participants: (a) => {
-      const cleaned = new Map<string, string>();
-      for (const raw of a.names as string[]) {
-        const name = raw
-          .replace(/[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, "")
-          .replace(/\p{Cc}/gu, " ")
-          .trim();
-        if (name === "") continue;
-        const key = name.normalize("NFKC").toLowerCase();
-        if (key.includes("@")) throw "error.participant.email";
-        if ([...name].length > 50) throw "error.participant.too_long";
-        if (!cleaned.has(key)) cleaned.set(key, name);
-      }
-      if (cleaned.size > 30) throw "error.participant.too_many";
+      const names = cleanParticipants(a.names as string[]);
       if (!find(a.recordingId)) throw "error.recording.not_found";
-      participants.set(String(a.recordingId), [...cleaned.values()]);
-      return [...cleaned.values()];
+      participants.set(String(a.recordingId), names);
+      return names;
     },
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,

@@ -5,6 +5,7 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
+import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
   cancelMeetingRecording,
   checkSystemAudioPermission,
@@ -322,12 +323,15 @@ function App() {
     const translations = translation.completed();
     meetingRef.current = { ...meetingRef.current, status: "stopping" };
     setMeeting(meetingRef.current);
+    const participants = finishParticipants(meetingRef.current.participants);
     try {
       const res = await stopMeetingRecording(
         meetingRef.current.title,
         translations,
         meetingRef.current.recordOnly ?? false,
+        participants.names,
       );
+      if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
       navigate({ view: "detail", id: res.recording_id });
@@ -349,6 +353,12 @@ function App() {
   const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
     if (meetingRef.current.status !== "capturing") return;
     meetingRef.current = { ...meetingRef.current, recordOnly };
+    setMeeting(meetingRef.current);
+  }, []);
+
+  const setMeetingParticipants = useCallback((participants: ParticipantList) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, participants };
     setMeeting(meetingRef.current);
   }, []);
 
@@ -436,7 +446,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

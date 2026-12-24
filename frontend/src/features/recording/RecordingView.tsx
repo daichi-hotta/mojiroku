@@ -5,9 +5,11 @@ import { useApp } from "@/lib/app";
 import { cancelMicRecording, stopMicRecording } from "@/lib/tauri";
 import { elapsedSeconds, formatDuration } from "@/lib/types";
 import { SILENCE_WARN_SEC, useRecordingLevels } from "@/lib/levels";
+import { NO_PARTICIPANTS, finishParticipants } from "@/lib/participants";
 import { ConfirmDialog, Toggle } from "@/components/ui";
 import { LevelWave } from "@/components/composite";
-import { MicIcon, StopIcon } from "@/components/icons";
+import { MicIcon, StopIcon, UsersIcon } from "@/components/icons";
+import { ParticipantsField } from "@/components/ParticipantsField";
 
 // Count visible capture screens to handle pending stops.
 let visibleViews = 0;
@@ -49,8 +51,10 @@ export function RecordingView() {
     if (mic.stoppedAt != null) return;
     setSettling(true);
     setMic({ ...mic, stoppedAt: Date.now() });
+    const participants = finishParticipants(mic.participants);
     try {
-      const res = await stopMicRecording(mic.diarize, mic.title, mic.recordOnly);
+      const res = await stopMicRecording(mic.diarize, mic.title, mic.recordOnly, participants.names);
+      if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
       setMic(null);
       refreshRecents();
       const open = () => navigate({ view: "detail", id: res.recording_id });
@@ -128,6 +132,16 @@ export function RecordingView() {
         />
         {t.home.recordOnly.title}
       </label>
+
+      <div className="flex w-full max-w-[420px] items-start gap-2 rounded-card border border-border-2 bg-surface px-3 py-2">
+        <UsersIcon size={14} className="mt-[7px] shrink-0 text-muted" />
+        <ParticipantsField
+          list={mic.participants ?? NO_PARTICIPANTS}
+          onChange={(participants) => setMic({ ...mic, participants })}
+          placeholder={t.participants.add}
+          disabled={stopping}
+        />
+      </div>
 
       <ConfirmDialog
         open={confirmDiscard}

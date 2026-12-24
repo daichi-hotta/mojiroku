@@ -7,6 +7,7 @@
 mod away;
 mod display;
 mod held_key;
+mod layout;
 mod listener;
 mod paste;
 mod presses;

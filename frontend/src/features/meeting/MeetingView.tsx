@@ -11,6 +11,7 @@ import { Button, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { LevelWave } from "@/components/composite";
 import { useRecordingLevels } from "@/lib/levels";
 import { TRANSLATION_MODEL_FILE, startModelDownload, useModelDownloads } from "@/lib/modelDownloads";
+import { NO_PARTICIPANTS } from "@/lib/participants";
 import { getTranslationPanelOpen, setTranslationPanelOpen } from "@/lib/prefs";
 import {
   FileAudioIcon,
@@ -20,10 +21,12 @@ import {
   StopIcon,
   TranslateIcon,
   TrashIcon,
+  UsersIcon,
   VideoIcon,
   XIcon,
 } from "@/components/icons";
 
+import { ParticipantsField } from "@/components/ParticipantsField";
 import { Caption } from "./Caption";
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
 import { ModelSetupCard, useLiveModels } from "@/features/setup/ModelSetup";
@@ -42,6 +45,7 @@ export function MeetingView() {
     meeting,
     stopMeeting,
     setMeetingRecordOnly,
+    setMeetingParticipants,
     discardMeeting,
     liveSnapshot,
     translation,
@@ -269,6 +273,19 @@ export function MeetingView() {
         </Button>
         <MoreMenu bordered width={220} items={menuItems} />
       </header>
+
+      <div className="flex min-h-11 shrink-0 items-start gap-2.5 border-b border-line px-5 py-2">
+        <span aria-hidden="true" className="flex h-7 shrink-0 items-center gap-1.5 text-[12px] text-muted">
+          <UsersIcon size={14} />
+          {t.participants.label}
+        </span>
+        <ParticipantsField
+          list={meeting.participants ?? NO_PARTICIPANTS}
+          onChange={setMeetingParticipants}
+          placeholder={t.participants.name}
+          disabled={!capturing}
+        />
+      </div>
 
       {meetingSilent && (
         <p role="alert" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
