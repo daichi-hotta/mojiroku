@@ -278,3 +278,40 @@ html[lang="en"] .hero-line {
     transition: none;
   }
 }
+
+/* On paper everything is there, also what the reader has not scrolled to. */
+@media print {
+  .site-head {
+    position: static;
+  }
+  .hero-grid *,
+  .hero-tabs,
+  .hero-frame,
+  .row .film,
+  .row-text,
+  .film-pad,
+  .flow-item,
+  .ex :is(.ex-line, .ex-item, .ex-mid),
+  .typed .ch,
+  .is-read .ch,
+  .dl,
+  [data-rise] {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .ruled::after {
+    transform: none !important;
+  }
+  .ex-arrow path {
+    stroke-dashoffset: 0 !important;
+  }
+  .typed .ch::after {
+    display: none;
+  }
+  .ln {
+    white-space: normal;
+  }
+}

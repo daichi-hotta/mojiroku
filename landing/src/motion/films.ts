@@ -15,6 +15,8 @@ interface Film {
   /** Visible share of the film, 0 to 1. */
   seen: number;
   stopped: boolean;
+  /** When somebody pressed play, in ms. The latest one goes before films that play by themselves. */
+  asked: number;
 }
 
 export function startFilms() {
@@ -32,22 +34,26 @@ export function startFilms() {
     button: box.dataset.mode ? heroButton : one<HTMLButtonElement>("[data-toggle]", box),
     seen: 0,
     stopped: reducedMotion.matches,
+    asked: 0,
   }));
   const isShown = (film: Film) => !film.mode || film.mode === mode;
+  /** The films that a button belongs to. Those of the hero share one, and stop and start together. */
+  const sharing = (button: HTMLButtonElement) => films.filter((film) => film.button === button);
 
-  const label = (film: Film) => {
+  const label = (film: Film, isPlaying: boolean) => {
     if (!isShown(film)) return;
-    film.button.classList.toggle("is-paused", film.stopped);
-    film.button.setAttribute("aria-label", (film.stopped ? film.button.dataset.play : film.button.dataset.pause) ?? "");
+    film.button.classList.toggle("is-paused", !isPlaying);
+    film.button.setAttribute("aria-label", (isPlaying ? film.button.dataset.pause : film.button.dataset.play) ?? "");
   };
 
   const settle = () => {
     const playing = films
       .filter((film) => !film.stopped && film.seen > 0.3 && isShown(film))
-      .sort((a, b) => b.seen - a.seen)
+      .sort((a, b) => b.asked - a.asked || b.seen - a.seen)
       .slice(0, 2);
     for (const film of films) {
       const { video } = film;
+      label(film, playing.includes(film));
       if (!playing.includes(film)) {
         video.pause();
         continue;
@@ -56,8 +62,14 @@ export function startFilms() {
         video.src = (phone.matches ? video.dataset.phone : video.dataset.desktop) ?? "";
         video.currentTime = START;
       }
-      // Browsers may refuse to play, for example to save power. The picture stays then.
-      if (video.paused) video.play().catch(() => {});
+      if (!video.paused) continue;
+      video.play().catch((error: DOMException) => {
+        // Browsers may refuse to play, for example to save power. The picture stays, with a play button.
+        // Any other error comes from pausing or from a new source.
+        if (error.name !== "NotAllowedError") return;
+        for (const other of sharing(film.button)) other.stopped = true;
+        label(film, false);
+      });
     }
   };
 
@@ -77,9 +89,7 @@ export function startFilms() {
         film.line.style.transform = "scaleX(0)";
         continue;
       }
-      if (changed && film.video.src) film.video.currentTime = 0;
-      if (byHand) film.stopped = false;
-      label(film);
+      if (changed && film.video.src) film.video.currentTime = film.stopped ? START : 0;
     }
     settle();
   };
@@ -91,25 +101,18 @@ export function startFilms() {
       settle();
     });
     // Show the video only once it has a frame, so the picture never gives way to an empty box.
-    film.video.addEventListener("loadeddata", () => film.video.classList.add("is-ready"), { once: true });
-    if (!film.mode) {
-      film.button.addEventListener("click", () => {
-        film.stopped = !film.stopped;
-        label(film);
-        settle();
-      });
-    }
-    label(film);
+    film.video.addEventListener("loadeddata", () => film.video.classList.add("is-ready"));
   }
-  heroButton.addEventListener("click", () => {
-    const heroFilms = films.filter((film) => film.mode);
-    const stopped = !heroFilms.find(isShown)?.stopped;
-    for (const film of heroFilms) {
-      film.stopped = stopped;
-      label(film);
-    }
-    settle();
-  });
+  for (const button of new Set(films.map((film) => film.button))) {
+    button.addEventListener("click", () => {
+      const isPlaying = !button.classList.contains("is-paused");
+      for (const film of sharing(button)) {
+        film.stopped = isPlaying;
+        film.asked = isPlaying ? 0 : performance.now();
+      }
+      settle();
+    });
+  }
   for (const el of all("button[data-mode]", hero)) {
     el.addEventListener("click", () => show(el.dataset.mode ?? "voice", true));
   }
@@ -125,6 +128,18 @@ export function startFilms() {
     { threshold: Array.from({ length: 11 }, (_, i) => i / 10) },
   );
   films.forEach((film) => eye.observe(film.box));
+  // A turned phone needs the other cut of the films.
+  phone.addEventListener("change", () => {
+    for (const { video } of films.filter((film) => film.video.src)) {
+      video.classList.remove("is-ready");
+      video.removeAttribute("src");
+      video.load();
+    }
+    settle();
+  });
+  // The buttons are off in the page itself, because they need this script.
+  for (const el of all<HTMLButtonElement>("button[data-mode]", hero)) el.disabled = false;
+  show(mode);
   document.documentElement.dataset.films = "";
 
   eachFrame(() => {

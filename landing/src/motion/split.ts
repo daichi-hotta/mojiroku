@@ -4,7 +4,7 @@ import { all } from "./dom";
  * Wrap every character in a span, numbered by --n, so CSS can write the text one by one.
  *
  * Screen readers get the text in one piece. Spans change where Japanese text wraps, so the lines
- * found here stay together until the window is resized.
+ * found here stay together until the window gets another width.
  */
 export function split(el: HTMLElement) {
   const text = el.textContent ?? "";
@@ -44,7 +44,13 @@ export function split(el: HTMLElement) {
   el.style.setProperty("--len", String(characters.length));
 }
 
-/** Let split text wrap freely again after a resize. */
+/** Let split text wrap freely again when the window gets another width. */
 export function releaseLinesOnResize() {
-  window.addEventListener("resize", () => all(".ln").forEach((line) => line.classList.remove("ln")));
+  let width = window.innerWidth;
+  window.addEventListener("resize", () => {
+    // The address bar of a phone changes only the height.
+    if (window.innerWidth === width) return;
+    width = window.innerWidth;
+    all(".ln").forEach((line) => line.classList.remove("ln"));
+  });
 }

@@ -124,7 +124,8 @@ export function startExample(): Example {
         light(null);
       }, begin + points.length * NEXT_MS);
     },
-    { threshold: 0.35 },
+    // A share of the example would never be reached in a window that is much lower than it.
+    { rootMargin: "0px 0px -22% 0px" },
   ).observe(example);
 
   return {

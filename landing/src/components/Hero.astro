@@ -1,5 +1,6 @@
 ---
-// The two lines of the headline and the two tabs choose the film below them.
+// The two lines of the headline and the two tabs choose the film below them. They are off until
+// motion/films.ts turns them on.
 import { getCopy } from "../copy";
 import Film from "./Film.astro";
 import PlayButton from "./PlayButton.astro";
@@ -24,7 +25,7 @@ function numberedWords(text: string) {
             type="button"
             class:list={["hero-line", i === 0 && "is-on"]}
             data-mode={modes[i]}
-            aria-pressed={i === 0 ? "true" : "false"}
+            disabled
             aria-label={line}
             style={`--at:${i * 260}ms`}
           >
@@ -51,7 +52,7 @@ function numberedWords(text: string) {
           type="button"
           class:list={["hero-tab", i === 0 && "is-on"]}
           data-mode={mode}
-          aria-pressed={i === 0 ? "true" : "false"}
+          disabled
         >
           <span>{hero.tabs[i]}</span>
           <span class="film-line">

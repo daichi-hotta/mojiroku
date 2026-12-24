@@ -134,12 +134,16 @@ const en: Copy = {
         q: "Does it work without the internet?",
         a: "Yes. After the first download of the AI models (a few GB), it works offline.",
       },
+      {
+        q: "How do I start dictating?",
+        a: "Turn it on under “Dictation” in the app. You choose the key to hold, such as right\u00a0⌘ or fn.",
+      },
     ],
   },
 
   download: {
     heading: "Download mojiroku",
-    meta: [["Apple Silicon (M1 or later)", "macOS 11+", "about 12 MB"], ["Japanese and English"]],
+    meta: [["Apple Silicon (M1 or later)", "macOS 11+", "about 12 MB"], ["Japanese and English"], ["Translation needs 16 GB of memory"]],
     cta: { label: "Download for macOS", href: "/download" },
   },
 

@@ -29,6 +29,13 @@ main {
   transform: translateY(-101%);
 }
 
+/* Headings that stay in view stay below the header. */
+@media (min-width: 761px) {
+  .sec > :first-child {
+    top: 6rem;
+  }
+}
+
 .sec-title {
   font-size: 36px;
   line-height: 50px;
@@ -669,5 +676,34 @@ html:not([data-films]) :is(.film-btn, .film-line) {
   .dl-voice {
     height: 250px;
     margin-top: 1.5rem;
+  }
+}
+
+/* Without scripts the hero cannot change between its films, so it shows both pictures. */
+@media (scripting: none) {
+  .hero-line {
+    color: var(--color-ink);
+  }
+  .hero-tabs {
+    display: none;
+  }
+  .hero-frame {
+    aspect-ratio: auto;
+    display: grid;
+    gap: 1.5rem;
+    border-radius: 0;
+    background: none;
+  }
+  .hero-frame .film {
+    position: static;
+    aspect-ratio: 40/21;
+    border-radius: var(--round);
+    overflow: hidden;
+    opacity: 1;
+  }
+  @media (max-width: 760px) {
+    .hero-frame .film {
+      aspect-ratio: 4/5;
+    }
   }
 }
