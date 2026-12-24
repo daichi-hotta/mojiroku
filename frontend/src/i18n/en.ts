@@ -85,6 +85,11 @@ const en: Dict = {
     meetingBusy: "A meeting is being recorded. Stop it first, then try again",
     unsupportedFile: "Unsupported file type",
     audioFilterName: "Audio files",
+    dictationHint: {
+      text: "Type into other apps by voice. Hold a key and speak.",
+      open: "Have a look",
+      close: "Close this hint",
+    },
   },
 
 

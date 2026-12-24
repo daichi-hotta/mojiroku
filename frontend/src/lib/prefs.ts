@@ -3,6 +3,7 @@ const DIARIZE_KEY = "mojiroku.diarizeByDefault";
 const SIDEBAR_KEY = "mojiroku.sidebarCollapsed";
 // Opening the translation panel also starts translation.
 const TRANSLATION_PANEL_KEY = "mojiroku.liveTranslationPanel";
+const DICTATION_HINT_KEY = "mojiroku.dictationHintClosed";
 const PLAYER_VOLUME_KEY = "mojiroku.playerVolume";
 const PLAYER_AUDIBLE_VOLUME_KEY = "mojiroku.playerAudibleVolume";
 
@@ -34,6 +35,10 @@ export const setSidebarCollapsed = (on: boolean) => write(SIDEBAR_KEY, on ? "1" 
  */
 export const getTranslationPanelOpen = () => read(TRANSLATION_PANEL_KEY) === "1";
 export const setTranslationPanelOpen = (open: boolean) => write(TRANSLATION_PANEL_KEY, open ? "1" : "0");
+
+/** The hint on Home that leads to dictation, once closed, stays closed (#492). */
+export const getDictationHintClosed = () => read(DICTATION_HINT_KEY) === "1";
+export const closeDictationHint = () => write(DICTATION_HINT_KEY, "1");
 
 /**
  * Player volume from 0 to 1 (#470). Muting is not saved; a missing or broken value is full volume.

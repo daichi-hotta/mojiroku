@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  closeDictationHint,
   getDiarizePref,
+  getDictationHintClosed,
   getPlayerAudibleVolume,
   getPlayerVolume,
   getTranslationPanelOpen,
@@ -31,6 +33,11 @@ describe("diarize preference (#115)", () => {
     expect(getTranslationPanelOpen()).toBe(true);
     setTranslationPanelOpen(false);
     expect(getTranslationPanelOpen()).toBe(false);
+  });
+  it("shows the dictation hint until it is closed, then keeps it closed (#492)", () => {
+    expect(getDictationHintClosed()).toBe(false);
+    closeDictationHint();
+    expect(getDictationHintClosed()).toBe(true);
   });
   it("ignores the panel state saved by the old toggle, which did not start translation", () => {
     localStorage.setItem("mojiroku.translationPanelOpen", "1");
