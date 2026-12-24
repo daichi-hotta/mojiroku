@@ -577,11 +577,40 @@ export function formatDateWeekday(iso: string, lang: Lang): string {
   return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
 }
 
-/** Local recording time from UTC. */
-export function formatClockTime(iso: string, lang: Lang): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString(bcp47(lang), { hour: "numeric", minute: "2-digit" });
+/**
+ * Date and time of a recording for its header (Issue #469).
+ *
+ * created_at is the time of Stop, so a recording made in the app shows its start
+ * (created_at - duration_ms) and its end on the date of the start. An imported file keeps the
+ * one time it has. Meetings saved before #469 took created_at after mixing, so their span can be
+ * late by that processing time; nothing tells those rows apart without a new column, which #469
+ * leaves out. timeZone is for tests; the app uses the zone of the Mac.
+ */
+export function formatRecordingSpan(
+  rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">,
+  lang: Lang,
+  timeZone?: string,
+): string {
+  const end = new Date(rec.created_at);
+  if (Number.isNaN(end.getTime())) return rec.created_at;
+  const recorded = rec.source_type !== "file" && rec.duration_ms > 0;
+  const start = recorded ? new Date(end.getTime() - rec.duration_ms) : end;
+  const locale = bcp47(lang);
+  const time = (d: Date) =>
+    d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone }).replace(/ /g, " ");
+  let date: string;
+  if (lang === "ja") {
+    const part = (type: string) =>
+      new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", weekday: "short", timeZone })
+        .formatToParts(start)
+        .find((p) => p.type === type)?.value;
+    date = `${part("month")}月${part("day")}日（${part("weekday")}）`;
+  } else {
+    date = start.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", timeZone });
+  }
+  const from = time(start);
+  const to = time(end);
+  return from === to ? `${date} ${from}` : `${date} ${from} – ${to}`;
 }
 
 /** Include the year outside the current year. */
