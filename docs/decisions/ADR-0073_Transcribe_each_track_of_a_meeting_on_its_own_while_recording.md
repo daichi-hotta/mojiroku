@@ -29,8 +29,8 @@ The final transcript has always used the two tracks separately (ADR-0017).
   captions come right after the translation that is running. What is said during the wait is kept, up to
   28 seconds.
 - **A window with up to 8 seconds of speech uses the short encoder context** (`audio_ctx` 512) that
-  dictation uses since #445. It takes 0.4 instead of 1.5 seconds on an M3, so two short runs are faster
-  than one long one before.
+  dictation uses since #445. For dictation it took 0.4 instead of 1.5 seconds on an M3
+  ([ADR-0065](ADR-0065_Dictate_into_other_apps_without_a_language_model.md)).
 - **A caption knows its track and when it was said.** On the screen it is a bubble: the user's own voice
   on the right, all others on the left, in the order in which people began to speak. A screen reader
   hears "You" or "Others" before the text. Without the microphone everything is on the left.
@@ -65,8 +65,29 @@ recording never run at the same time, because they share the worker.
 | Tell speakers apart while recording | Also separates several people on the left, but needs another model all the time, and its groups change while it listens. |
 | One worker per track | The turn on the GPU is shared anyway, and Whisper would be in memory twice. |
 
+## Measured
+
+`eval/stt/live.py` on a MacBook Pro (M3, 16 GB) with other apps open, one run each: 16 FLEURS sentences on
+two sides, about one turn in five before the other side has finished, live translation on. "Before" is the
+mixed audio of v0.12.0.
+
+| | Wrong (ja: characters, en: words) | Sentences lost | On the screen after (mean / 90%) | Translation (mean) | GPU use |
+|---|---|---|---|---|---|
+| Japanese, before | 25.6% | 3 of 16 | 7.7 / 13.7 s | 4.3 s | 78% |
+| Japanese, now | 3.4% | 0 | 5.2 / 10.0 s | 6.0 s | 80% |
+| English, before | 31.0% | 4 of 16 | 9.3 / 16.2 s | 5.3 s | not recorded |
+| English, now | 6.1% | 0 | 3.8 / 7.0 s | 5.1 s | 83% |
+
+- Separate tracks alone lost 1 (Japanese) and 2 (English) sentences of 16. Waiting in line for the GPU
+  brought it to 0.
+- With the other side 22 dB quieter in the microphone and no translation, 2.5% of the characters were wrong,
+  no sentence was lost, and no words of the others appeared on the right.
+- Other apps used 40 to 57% of the GPU between the runs. Real meetings were not measured.
+
 ## Consequences
 
+- In Japanese a translation takes longer than before (6.0 instead of 4.3 seconds), because the captions no
+  longer give up their turn.
 - A leak that is as loud as the user's own voice still appears on the right, as in the final transcript.
 - Several people on the left are not told apart. The final transcript does that.
 - An older `mojiroku-mcp` refuses the database until it is rebuilt with schema v16.
