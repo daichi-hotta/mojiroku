@@ -253,6 +253,7 @@ fn is_copied_time(value: &str, line_starts: &[u64]) -> bool {
 }
 
 /// The trailing parenthesis of an item: where it starts, its brackets and what is between them.
+/// The opening bracket is the one that balances the last, so `(due: (10:18))` is one parenthesis.
 fn trailing_parenthesis(item: &str) -> Option<(usize, char, char, &str)> {
     let (open, close) = if item.ends_with('）') {
         ('（', '）')
@@ -261,7 +262,11 @@ fn trailing_parenthesis(item: &str) -> Option<(usize, char, char, &str)> {
     } else {
         return None;
     };
-    let start = item.rfind(open)?;
+    let mut depth = 0;
+    let (start, _) = item.char_indices().rev().find(|&(_, c)| {
+        depth += i32::from(c == close) - i32::from(c == open);
+        depth == 0
+    })?;
     let inner = &item[start + open.len_utf8()..item.len() - close.len_utf8()];
     Some((start, open, close, inner))
 }
@@ -592,6 +597,8 @@ mod tests {
             ("10:11 - 10:40", false),
             ("[10:18]", false),
             ("【10:18】", false),
+            ("(10:18)", false),
+            ("（10:18）", false),
             ("0:35", false),
             ("００：３５", false),
             ("00:00", false),
