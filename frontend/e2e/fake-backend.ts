@@ -383,17 +383,25 @@ export function createHandlers(): Record<string, Handler> {
       db.meetingLanguage = null;
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
-    // Participants (Issue #489), cleaned as in Rust.
+    // Participants (Issue #489), cleaned as in Rust (`clean_participants`), one name after the other.
     get_participants: (a) => participants.get(String(a.recordingId)) ?? [],
     set_participants: (a) => {
-      const names = (a.names as string[]).map((n) => n.trim()).filter((n) => n !== "");
-      if (names.some((n) => n.normalize("NFKC").includes("@"))) throw "error.participant.email";
-      if (names.some((n) => [...n].length > 50)) throw "error.participant.too_long";
-      const key = (n: string) => n.normalize("NFKC").toLowerCase();
-      const cleaned = names.filter((n, i) => names.findIndex((m) => key(m) === key(n)) === i);
-      if (cleaned.length > 30) throw "error.participant.too_many";
-      participants.set(String(a.recordingId), cleaned);
-      return cleaned;
+      const cleaned = new Map<string, string>();
+      for (const raw of a.names as string[]) {
+        const name = raw
+          .replace(/[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, "")
+          .replace(/\p{Cc}/gu, " ")
+          .trim();
+        if (name === "") continue;
+        const key = name.normalize("NFKC").toLowerCase();
+        if (key.includes("@")) throw "error.participant.email";
+        if ([...name].length > 50) throw "error.participant.too_long";
+        if (!cleaned.has(key)) cleaned.set(key, name);
+      }
+      if (cleaned.size > 30) throw "error.participant.too_many";
+      if (!find(a.recordingId)) throw "error.recording.not_found";
+      participants.set(String(a.recordingId), [...cleaned.values()]);
+      return [...cleaned.values()];
     },
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,

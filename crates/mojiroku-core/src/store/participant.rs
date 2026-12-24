@@ -20,6 +20,26 @@ const MAX_PARTICIPANTS: usize = 30;
 /// Most characters of one name.
 const MAX_PARTICIPANT_CHARS: usize = 50;
 
+/// Characters without a look that text copied from a chat or a calendar can hold: soft hyphen,
+/// zero-width space, word joiner, byte order mark, and the marks that set a direction.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+    )
+}
+
+/// A name without invisible characters, on one line and without spaces around it.
+fn clean_name(name: &str) -> String {
+    let visible: String = name
+        .chars()
+        .filter(|c| !is_invisible(*c))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    visible.trim().to_string()
+}
+
 /// Trims the names and drops empty ones and repeats (the same after NFKC and lower case; the
 /// first stays). More than 30 names, a name over 50 characters or a name with an `@` (so that a
 /// mail address never gets in) is an error; nothing is cut.
@@ -27,11 +47,11 @@ pub fn clean_participants(names: &[String]) -> Result<Vec<String>> {
     let nfkc = ComposingNormalizerBorrowed::new_nfkc();
     let mut seen = HashSet::new();
     let mut cleaned = Vec::new();
-    for name in names.iter().map(|name| name.trim()) {
+    for name in names.iter().map(|name| clean_name(name)) {
         if name.is_empty() {
             continue;
         }
-        let key = nfkc.normalize(name).to_lowercase();
+        let key = nfkc.normalize(&name).to_lowercase();
         if key.contains('@') {
             return Err(CoreError::Db("error.participant.email".into()));
         }
@@ -39,7 +59,7 @@ pub fn clean_participants(names: &[String]) -> Result<Vec<String>> {
             return Err(CoreError::Db("error.participant.too_long".into()));
         }
         if seen.insert(key) {
-            cleaned.push(name.to_string());
+            cleaned.push(name);
         }
     }
     if cleaned.len() > MAX_PARTICIPANTS {
@@ -50,10 +70,19 @@ pub fn clean_participants(names: &[String]) -> Result<Vec<String>> {
 
 impl SqliteStore {
     /// Replaces the whole list of `recording_id` in one transaction and returns the cleaned list.
+    /// A recording that is gone is an error, also for an empty list.
     pub fn set_participants(&self, recording_id: &str, names: &[String]) -> Result<Vec<String>> {
         let names = clean_participants(names)?;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM recordings WHERE id = ?1)",
+            params![recording_id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(CoreError::Db("error.recording.not_found".into()));
+        }
         tx.execute(
             "DELETE FROM recording_participants WHERE recording_id = ?1",
             params![recording_id],
@@ -117,6 +146,24 @@ mod tests {
     }
 
     #[test]
+    fn cleaning_removes_characters_that_nobody_sees() {
+        let copied = names(&[
+            "\u{200B}",
+            "\u{FEFF}Kim\u{200B}",
+            "Kim",
+            "\u{202A}Lee\u{202C}",
+            "A\nB\t",
+        ]);
+        assert_eq!(
+            clean_participants(&copied).unwrap(),
+            names(&["Kim", "Lee", "A B"])
+        );
+        // The space between a Japanese family name and given name stays as typed.
+        let wide = names(&["佐藤\u{3000}花子"]);
+        assert_eq!(clean_participants(&wide).unwrap(), wide);
+    }
+
+    #[test]
     fn cleaning_refuses_long_names_mail_addresses_and_long_lists() {
         let long = "あ".repeat(MAX_PARTICIPANT_CHARS);
         let fits = std::slice::from_ref(&long);
@@ -151,8 +198,13 @@ mod tests {
         // A bad list leaves the saved one as it was.
         assert!(s.set_participants("r", &names(&["a@b"])).is_err());
         assert_eq!(s.participants("r").unwrap(), names(&["B", "D"]));
-        // A new recording under the same ID finds no list left behind.
+        // A recording that is gone gets no list. A new one under the same ID starts without one.
         s.delete_recording("r").unwrap();
+        for list in [&["E"][..], &[]] {
+            assert!(
+                key(s.set_participants("r", &names(list))).ends_with("error.recording.not_found")
+            );
+        }
         save_recording(&s);
         assert!(s.participants("r").unwrap().is_empty());
     }
