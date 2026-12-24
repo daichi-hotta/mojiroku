@@ -276,40 +276,51 @@
       ]
     },
     {
+      "id": "dictation",
+      "view": "dictation",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
+      "id": "dictation-ready",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
       "id": "settings-dictation",
-      "view": "settings",
+      "view": "dictation",
       "url": "/?dictation=1",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
       "id": "settings-dictation-macos273",
-      "view": "settings",
+      "view": "dictation",
       "url": "/?dictation=1&macos273=1",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
       "id": "settings-dictation-nomic",
-      "view": "settings",
+      "view": "dictation",
       "url": "/?dictation=1&nomic=1",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
       "id": "settings-dictation-nospeech",
-      "view": "settings",
+      "view": "dictation",
       "url": "/?dictation=nospeech",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
       "id": "settings-dictation-taken",
-      "view": "settings",
+      "view": "dictation",
       "url": "/?dictation=1&keystaken=1",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
       "id": "settings-dictation-refused",
-      "view": "settings",
+      "view": "dictation",
       "url": "/?keystaken=1",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
       "id": "settings-models-unread",
@@ -3275,8 +3286,44 @@
       ]
     },
     {
-      "id": "settings.dictation-on",
+      "id": "dictation.sidebar",
+      "screen": "home",
+      "action": "Open dictation from the sidebar",
+      "steps": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }],
+      "commands": [],
+      "expect": ["main >> role=heading[name=\"Dictation\"]", "role=switch[name=\"Type into other apps by voice\"]"]
+    },
+    {
+      "id": "settings.dictation-open",
       "screen": "settings",
+      "action": "Open dictation from its row in Settings > General",
+      "steps": [{ "click": "main >> role=button[name=\"Open\"]" }],
+      "commands": [],
+      "expect": ["main >> role=heading[name=\"Dictation\"]", "role=switch[name=\"Type into other apps by voice\"]"]
+    },
+    {
+      "id": "dictation.ready",
+      "screen": "dictation-ready",
+      "action": "Read which keys to hold once dictation is ready",
+      "steps": [],
+      "commands": ["dictation_status"],
+      "expect": ["text=Hold Right ⌘ and speak. When you release it, the text goes to the cursor."]
+    },
+    {
+      "id": "dictation.ready-off",
+      "screen": "dictation-ready",
+      "action": "The line with the keys goes away when dictation is turned off",
+      "steps": [
+        { "called": "dictation_status" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": false } } },
+      "absent": ["text=/^Hold Right ⌘ and speak/"]
+    },
+    {
+      "id": "settings.dictation-on",
+      "screen": "dictation",
       "action": "Turn on typing into other apps by voice",
       "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
       "commands": ["set_settings", "dictation_status"],
@@ -3350,9 +3397,10 @@
     {
       "id": "settings.dictation-own-keys-leave",
       "screen": "settings-dictation",
-      "action": "A key typed in another section after asking for other dictation keys goes to its field",
+      "action": "A key typed in Settings after asking for other dictation keys goes to its field",
       "steps": [
         { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "click": "role=navigation >> role=button[name=\"Settings\"]" },
         { "click": "main >> role=button[name=\"AI models\"]" },
         { "fill": "role=textbox[name=\"New term\"]", "value": "", "press": "Shift+KeyE" }
       ],
@@ -3363,11 +3411,11 @@
     {
       "id": "settings.dictation-own-keys-back",
       "screen": "settings-dictation",
-      "action": "Back in General after leaving it, the keys for dictation show the saved ones",
+      "action": "Back on the dictation page after leaving it, the keys show the saved ones",
       "steps": [
         { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
-        { "click": "main >> role=button[name=\"AI models\"]" },
-        { "click": "main >> role=button[name=\"General\"]" }
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "role=navigation >> role=button[name=\"Dictation\"]" }
       ],
       "commands": [],
       "expect": ["css=select:has(option[value='MetaRight']:checked)"],
@@ -3474,7 +3522,7 @@
       "action": "Dictation says that the transcription model is missing",
       "steps": [],
       "commands": ["dictation_status"],
-      "expect": ["text=The transcription model is missing. Get it under AI models."]
+      "expect": ["text=The transcription model is missing. Get it under Settings > AI models."]
     },
     {
       "id": "settings.auto-record-prompt",
