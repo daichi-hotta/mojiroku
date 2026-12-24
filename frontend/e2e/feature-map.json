@@ -1621,13 +1621,38 @@
           "click": "role=button[name=\"Export to a file\"]"
         },
         {
-          "click": "role=menu >> role=button[name=/^Audio \\(both mixed\\)/]"
+          "click": "role=menu >> role=button[name=/^Everyone/]"
         }
       ],
       "commands": [
         "recording_audio_exports",
         "export_recording_audio"
-      ]
+      ],
+      "args": {
+        "export_recording_audio": { "kind": "mixed" }
+      }
+    },
+    {
+      "id": "detail.export-audio-mic",
+      "screen": "detail",
+      "action": "Export only the user's own voice",
+      "steps": [
+        {
+          "click": "role=button[name=\"Share\"]"
+        },
+        {
+          "click": "role=button[name=\"Export to a file\"]"
+        },
+        {
+          "click": "role=menu >> role=button[name=/^Only my voice/]"
+        }
+      ],
+      "commands": [
+        "export_recording_audio"
+      ],
+      "args": {
+        "export_recording_audio": { "kind": "mic" }
+      }
     },
     {
       "id": "detail.open-in-ai",
