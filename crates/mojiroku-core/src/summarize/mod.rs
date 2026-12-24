@@ -172,6 +172,15 @@ pub fn transcript_with_speaker_names(
     render_transcript(transcript, lang, false, speakers)
 }
 
+/// Each line's start time as the minutes prompt writes it, for [`finish_summary`] (Issue #506).
+pub fn line_starts(transcript: &Transcript) -> Vec<String> {
+    transcript
+        .segments
+        .iter()
+        .map(|seg| format_clock(seg.start_ms))
+        .collect()
+}
+
 /// `with_times` puts each line's start time (`mm:ss`, [`format_clock`]) in front of it. The
 /// minutes use it. Each Flow item starts with the timestamp of its first line.
 /// So does a custom template whose instruction asks for `mm:ss`, such as a copy of the minutes.

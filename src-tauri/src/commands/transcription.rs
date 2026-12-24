@@ -384,7 +384,8 @@ async fn summarize_until_saved(
         content = mojiroku_core::summarize::with_omission_note(&content, range, lang);
     }
     // The minutes' to-dos also become action items (Issue #222).
-    let mut summary = mojiroku_core::summarize::finish_summary(&template, content);
+    let starts = mojiroku_core::summarize::line_starts(&source);
+    let mut summary = mojiroku_core::summarize::finish_summary(&template, content, &starts);
     // Append a summary to this recording synchronously.
     not_cancelled()?;
     let (summary_id, stale) = store
