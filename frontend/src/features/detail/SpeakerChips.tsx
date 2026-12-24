@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { speakerChipStyle, speakerName, type Speaker } from "@/lib/types";
 import {
   addSpeakerToLibrary,
+  getParticipants,
   identifySpeakers,
   linkSpeaker,
   listSpeakerLibrary,
@@ -218,6 +219,7 @@ function NamePopover({
   const copy = t.detail.speakerName;
   const [draft, setDraft] = useState(speaker.display_name ?? "");
   const [library, setLibrary] = useState<LibrarySpeaker[]>([]);
+  const [participants, setParticipants] = useState<string[]>([]);
   const [suggestion, setSuggestion] = useState<SpeakerMatchSuggestion | null>(null);
   const [toLibrary, setToLibrary] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -241,27 +243,59 @@ function NamePopover({
     };
   }, [recordingId, speaker.id]);
 
+  // Read on each opening, so names just added in the header show too. Without them it works as before.
+  useEffect(() => {
+    let active = true;
+    getParticipants(recordingId)
+      .then((names) => {
+        if (active) setParticipants(names);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [recordingId]);
+
   const linkedId = suggestion?.linked_library_id ?? null;
   const linkedName = linkedId ? library.find((l) => l.id === linkedId)?.name : undefined;
-  const name = draft.trim() || null;
   // Handle speakers without voiceprints.
   const hasVoiceprint = suggestion !== null && !suggestion.below_enroll_gate;
-  // Track explicit edits separately from saving unchanged text.
-  const edited = draft.trim() !== (speaker.display_name ?? "").trim();
-  // Detect renaming or clearing a linked name.
-  const relinking = !!linkedId && edited && (!name || nameKey(name) !== nameKey(linkedName ?? ""));
-  const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
-  // Check for a matching library name.
-  const same = name && lookup === "ready" ? library.find((l) => nameKey(l.name) === nameKey(name)) : undefined;
+  // What saving this text does, typed or a participant's name clicked.
+  const plan = (text: string) => {
+    const name = text.trim() || null;
+    // Track explicit edits separately from saving unchanged text.
+    const edited = text.trim() !== (speaker.display_name ?? "").trim();
+    // Detect renaming or clearing a linked name.
+    const relinking = !!linkedId && edited && (!name || nameKey(name) !== nameKey(linkedName ?? ""));
+    const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
+    // Check for a matching library name.
+    const same = name && lookup === "ready" ? library.find((l) => nameKey(l.name) === nameKey(name)) : undefined;
+    return { name, edited, relinking, canRegister, same };
+  };
+  const { edited, canRegister, same } = plan(draft);
   // Reflect links inferred from the typed name in the switch.
   const showSwitch = (edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId));
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
   const q = nameKey(draft.trim());
   // Filter candidates by substring. Empty input shows everyone.
-  const candidates = library
-    .filter((l) => l.id !== linkedId && (!q || nameKey(l.name).includes(q)))
-    .sort((a, b) => (a.id === suggestedId ? -1 : b.id === suggestedId ? 1 : 0))
-    .slice(0, 5);
+  const matches = (n: string) => !q || nameKey(n).includes(q);
+  const similar = library.filter((l) => l.id === suggestedId && l.id !== linkedId && matches(l.name));
+  // Participants no speaker here is named after yet, each person once.
+  const taken = new Set([...speakers.map((s) => s.display_name ?? ""), ...similar.map((l) => l.name)].map(nameKey));
+  const invited = participants.filter((n) => matches(n) && !taken.has(nameKey(n)) && !!taken.add(nameKey(n)));
+  const invitedKeys = new Set(invited.map(nameKey));
+  const others = library.filter(
+    (l) => l.id !== linkedId && l.id !== suggestedId && matches(l.name) && !invitedKeys.has(nameKey(l.name)),
+  );
+  // At most five in all, in the order of the groups.
+  const candidates: { group: string; name: string; person: LibrarySpeaker | null }[] = [
+    ...similar.map((l) => ({ group: copy.similar, name: l.name, person: l })),
+    ...invited.map((n) => ({ group: copy.participants, name: n, person: null })),
+    ...others.map((l) => ({ group: copy.fromLibrary, name: l.name, person: l })),
+  ].slice(0, 5);
+  const groups = [copy.similar, copy.participants, copy.fromLibrary]
+    .map((label) => ({ label, items: candidates.filter((c) => c.group === label) }))
+    .filter((g) => g.items.length > 0);
 
   const rename = async (name: string | null) => {
     if (name === speaker.display_name) return;
@@ -287,8 +321,9 @@ function NamePopover({
   };
 
   // Save the typed name and link matching library entries.
-  const save = async () => {
+  const save = async (text = draft) => {
     if (busy || lookup === "loading") return;
+    const { name, edited, relinking, canRegister, same } = plan(text);
     if (linkedId && !edited) {
       onDone(speaker.display_name ?? null);
       return;
@@ -311,6 +346,12 @@ function NamePopover({
       toast(translateError(e, t), "error");
       setBusy(false);
     }
+  };
+
+  // A participant in the library is linked as when picked; any other is saved like a typed name.
+  const choose = (participant: string) => {
+    const person = library.find((l) => nameKey(l.name) === nameKey(participant));
+    return person ? pick(person) : save(participant);
   };
 
   // The name came from the linked person (picked by hand, or named automatically from the
@@ -396,20 +437,20 @@ function NamePopover({
         </div>
       )}
 
-      {candidates.length > 0 && (
-        <>
-          <div className="mt-2.5 px-0.5 text-[11px] font-medium text-muted">{copy.fromLibrary}</div>
+      {groups.map((g) => (
+        <div key={g.label} role="group" aria-label={g.label}>
+          <div className="mt-2.5 px-0.5 text-[11px] font-medium text-muted">{g.label}</div>
           <ul className="mt-1 flex flex-col">
-            {candidates.map((l) => (
-              <li key={l.id}>
+            {g.items.map((c) => (
+              <li key={c.person?.id ?? c.name}>
                 <button
                   type="button"
-                  onClick={() => void pick(l)}
-                  disabled={busy}
+                  onClick={() => void (c.person ? pick(c.person) : choose(c.name))}
+                  disabled={busy || lookup === "loading"}
                   className="flex w-full items-center gap-2 rounded-ctl px-1.5 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover disabled:opacity-50"
                 >
-                  <span className="min-w-0 flex-1 truncate">{l.name}</span>
-                  {l.id === suggestedId && suggestion?.confidence != null && (
+                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  {c.person?.id === suggestedId && suggestion?.confidence != null && (
                     <span className="shrink-0 rounded bg-green/15 px-1.5 py-0.5 font-mono text-[11px] text-green tnum">
                       {Math.round(suggestion.confidence * 100)}%
                     </span>
@@ -418,8 +459,8 @@ function NamePopover({
               </li>
             ))}
           </ul>
-        </>
-      )}
+        </div>
+      ))}
 
       {lookup === "failed" && (
         <p role="alert" className="mt-2 px-0.5 text-[11px] text-amber">

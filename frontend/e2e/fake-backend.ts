@@ -243,6 +243,12 @@ function cleanParticipants(names: string[]): string[] {
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed") };
   const participants = new Map<string, string[]>();
+  // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
+  // Jordan (Issue #517).
+  if (urlFlag("participants")) {
+    participants.set("rec-1", ["Alex", "Riley", "Jordan"]);
+    db.library.push({ id: "lib-riley", name: "Riley", identified_count: 1 });
+  }
   const eventChoices = new Map<string, { title: string; choice: string }>();
   // As in Rust, a refused list does not stop the save of the recording.
   const saveParticipants = (id: string, names: unknown) => {
