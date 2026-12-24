@@ -465,6 +465,8 @@ const en: Dict = {
       follow: "Back to playback position",
       forward15: "Forward 15 seconds",
       rate: (r: number) => `Playback speed ${r}× (click to change)`,
+      volume: "Volume",
+      mute: "Mute",
     },
     templateModal: {
       titleFor: (what: string, custom?: boolean) => `Create ${custom ? what : what.toLowerCase()}`,

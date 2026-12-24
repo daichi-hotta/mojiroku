@@ -250,7 +250,9 @@ export function DetailView({ id }: { id: string }) {
         return;
       }
       if (e.code !== "Space") return;
-      if (!onSeekButton && (typing || el?.closest("button, a"))) return;
+      // A range input such as the volume slider does nothing with Space, so it still plays and pauses.
+      const onRange = !!el?.closest("input[type=range]");
+      if (!onSeekButton && !onRange && (typing || el?.closest("button, a"))) return;
       e.preventDefault();
       playerRef.current?.toggle();
     };
