@@ -43,12 +43,13 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=CACHE / "fleurs-test-647.json")
     parser.add_argument("--binary", type=Path, default=ROOT / "target/release/examples/transcribe_cli")
     parser.add_argument("--models", type=Path, required=True, help="existing app model cache")
+    parser.add_argument("--recordings", type=int, help="stop after this many")
     parser.add_argument("--output", type=Path, required=True, help="new directory for the results")
     args = parser.parse_args()
     records = json.loads(args.manifest.read_text(encoding="utf-8"))["records"]
     args.output.mkdir(parents=True)
     rows = []
-    for i, group in enumerate(groups(records, args.language)):
+    for i, group in enumerate(groups(records, args.language)[:args.recordings]):
         audio = args.output / f"recording-{i:02}.wav"
         clips = [array("f", read_float_wav(args.manifest.parent / record["audio"])) for record in group]
         write_float_wav(audio, join(clips).tobytes())
