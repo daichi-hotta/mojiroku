@@ -366,6 +366,8 @@ export interface CalendarEvent {
   kind: EventKind;
   /** Recurring series ID, null for an event that happens once. */
   series: string | null;
+  /** Names of the invited people, as suggestions for the participants (#518). */
+  guests: string[];
 }
 
 export type EventKind = "online" | "in_person" | "none";
@@ -383,6 +385,7 @@ export interface StartingMeeting {
   end: string | null;
   kind: EventKind;
   series: string | null;
+  guests: string[];
 }
 
 /** The user's prompt choice for a recurring event (#500), and a series set to silent. */

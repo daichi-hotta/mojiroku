@@ -189,7 +189,7 @@ const TRANSCRIPTION_MODELS: TranscriptionModelInfo = {
 };
 
 const CALENDAR: CalendarEvent[] = [
-  { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null, kind: "online", series: null },
+  { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null, kind: "online", series: null, guests: [] },
 ];
 
 /** A query flag of the page (false outside a browser, such as in unit tests). */
