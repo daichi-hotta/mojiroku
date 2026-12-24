@@ -77,17 +77,22 @@ export function ParticipantsButton({ recordingId, locked = false }: { recordingI
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) closeRef.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      // The first Escape closes the suggestions of the field.
+      // The Escape that cancels a Japanese conversion keeps the popover open.
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      // The first Escape closes the suggestions of the field. Captured, so read before React hides them.
       const field = (e.target as Element | null)?.closest?.('[role="combobox"][aria-expanded="true"]');
-      if (e.key === "Escape" && !field) closeRef.current();
+      if (!field) closeRef.current();
     };
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
     };
   }, [open]);
+
+  // Leaving the recording with the popover open saves a typed name too.
+  useEffect(() => () => closeRef.current(), []);
 
   useEffect(() => {
     if (locked && open) closeRef.current();
