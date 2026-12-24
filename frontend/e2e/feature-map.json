@@ -1038,9 +1038,11 @@
             "session_id": "s1",
             "lines": [
               {
-                "id": 1,
+                "id": 2,
                 "text": "Hello from the meeting",
-                "committed": true
+                "committed": true,
+                "track": "system",
+                "start_ms": 1000
               }
             ]
           }
@@ -1049,6 +1051,40 @@
       "commands": [],
       "expect": [
         "text=Hello from the meeting"
+      ]
+    },
+    {
+      "id": "meeting.live-caption-sides",
+      "screen": "meeting",
+      "action": "Read live captions of both sides, each with the speaker for a screen reader",
+      "steps": [
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 2,
+                "text": "Shall we start?",
+                "committed": true,
+                "track": "system",
+                "start_ms": 1000
+              },
+              {
+                "id": 3,
+                "text": "Yes, let me share my screen",
+                "committed": false,
+                "track": "mic",
+                "start_ms": 2500
+              }
+            ]
+          }
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=paragraph >> text=Others: Shall we start?",
+        "role=paragraph >> text=You: Yes, let me share my screen"
       ]
     },
     {
@@ -1113,9 +1149,11 @@
             "session_id": "s1",
             "lines": [
               {
-                "id": 1,
+                "id": 2,
                 "text": "Hello from the meeting",
-                "committed": true
+                "committed": true,
+                "track": "system",
+                "start_ms": 1000
               }
             ]
           }

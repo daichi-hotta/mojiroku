@@ -24,6 +24,7 @@ import {
   XIcon,
 } from "@/components/icons";
 
+import { CaptionBubble } from "./CaptionBubble";
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
 import { ModelSetupCard, useLiveModels } from "@/features/setup/ModelSetup";
 
@@ -280,7 +281,7 @@ export function MeetingView() {
           <div ref={liveScrollRef} className="min-h-0 flex-1 overflow-auto">
             <div className="mx-auto w-full max-w-[720px] px-8 pb-6 pt-6">
               <h2
-                className="border-b border-line pb-2 text-[11px] font-medium text-muted"
+                className="mb-4 border-b border-line pb-2 text-[11px] font-medium text-muted"
                 style={{ letterSpacing: ".08em" }}
               >
                 {t.meeting.live.transcriptLabel}
@@ -288,18 +289,18 @@ export function MeetingView() {
               {liveLines.length > 0 ? (
                 // Live text is provisional until the final transcript.
                 liveLines.map((l, i) => (
-                  <p
+                  <CaptionBubble
                     key={l.id}
-                    className={cx(
-                      "border-b border-line py-3 text-[14px] leading-[1.7]",
-                      l.committed ? "text-speech" : "text-muted",
-                    )}
+                    track={l.track}
+                    previous={liveLines[i - 1]?.track}
+                    final={l.committed}
+                    className={translationOpen ? "max-w-[86%]" : "max-w-[76%] max-xl:max-w-[82%]"}
                   >
                     {l.text}
-                    {!l.committed && i === liveLines.length - 1 && (
+                    {!l.committed && (
                       <span className="ml-1 inline-block h-3.5 w-0.5 animate-mjpulse bg-brand align-middle" />
                     )}
-                  </p>
+                  </CaptionBubble>
                 ))
               ) : liveUnavailable ? (
                 // Explain missing live models (#112).

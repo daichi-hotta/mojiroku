@@ -436,7 +436,7 @@ export function createHandlers(): Record<string, Handler> {
     // detail screen shows them as a draft transcript.
     list_live_captions: (a) =>
       a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
-        ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true }]
+        ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true, track: "mic", start_ms: 0, end_ms: 2400 }]
         : [],
     // History
     list_recordings: () => db.recordings.map((d) => d.recording),

@@ -16,6 +16,7 @@ import type {
   Recording,
   RecordingDetail,
   RecordingRow,
+  CaptionTrack,
   SavedLiveCaption,
   SearchHit,
   SeriesDigest,
@@ -493,6 +494,10 @@ export interface LiveLine {
   committed: boolean;
   /** The language the line was decoded in. */
   language?: "ja" | "en" | null;
+  /** Whose voice it is: the microphone or the sound of the Mac. */
+  track: CaptionTrack;
+  /** When it was said, on one clock for both tracks. */
+  start_ms: number;
 }
 
 /**

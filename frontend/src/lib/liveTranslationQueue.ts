@@ -1,7 +1,11 @@
+import type { CaptionTrack } from "./types";
+
 export interface TranslationSource {
   id: number;
   text: string;
   committed: boolean;
+  track?: CaptionTrack;
+  start_ms?: number;
   /** The language the line was decoded in. */
   language?: "ja" | "en" | null;
 }
@@ -13,6 +17,7 @@ export interface TranslationRow {
   target?: "ja" | "en";
   sourceText: string;
   committed: boolean;
+  track?: CaptionTrack;
   status: TranslationRowStatus;
   translation: string | null;
   error: string | null;
@@ -41,7 +46,7 @@ export class LiveTranslationQueue {
       if (old && old.sourceText === line.text) return { ...old, committed: line.committed };
       const tooLong = new TextEncoder().encode(line.text).byteLength > MAX_TRANSLATION_INPUT_BYTES;
       return {
-        sourceId: line.id, sourceText: line.text, committed: line.committed,
+        sourceId: line.id, sourceText: line.text, committed: line.committed, track: line.track,
         status: tooLong ? "error" : "queued", translation: null,
         error: tooLong ? "input_too_long" : null,
       };
@@ -98,7 +103,7 @@ export class LiveTranslationQueue {
       }
     }
     // Reapply the same backlog bound after retrying failed work.
-    this.update(this.rows.map((row) => ({ id: row.sourceId, text: row.sourceText, committed: row.committed })));
+    this.update(this.rows.map((row) => ({ id: row.sourceId, text: row.sourceText, committed: row.committed, track: row.track })));
   }
 
   reset(): void {

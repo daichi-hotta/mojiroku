@@ -362,4 +362,22 @@ describe("live translation lifecycle", () => {
     expect(x.view().failed).toBe(true);
     expect(x.view().rows[0].translation).toBeNull();
   });
+
+  it("orders lines by when they were said and keeps their side", async () => {
+    const x = setup();
+    // The user began first, but the caption of the other track was numbered first.
+    const other = { id: 2, text: "other", committed: true, track: "system" as const, start_ms: 2000 };
+    const own = { id: 5, text: "own", committed: true, track: "mic" as const, start_ms: 500 };
+    x.controller.update("meeting-a", [other]);
+    await x.controller.start("ja"); await flush();
+    x.complete(0, "translated other"); await flush();
+    x.controller.update("meeting-a", [own, other]);
+    await flush(); x.complete(1, "translated own"); await flush();
+    const sides = () => x.view().rows.map((row) => [row.sourceId, row.track]);
+    expect(sides()).toEqual([[5, "mic"], [2, "system"]]);
+    // Also for the rows kept after translation is turned off, and for the saved ones.
+    x.controller.stop();
+    expect(sides()).toEqual([[5, "mic"], [2, "system"]]);
+    expect(x.controller.completed().map((row) => row.source_id)).toEqual([5, 2]);
+  });
 });
