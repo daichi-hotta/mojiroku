@@ -101,7 +101,7 @@
   }
 
   .wrap {
-    max-width: 70rem;
+    max-width: var(--wrap, 70rem);
     margin: 0 auto;
     padding: 0 2rem;
   }
@@ -138,85 +138,6 @@
     .sec > :first-child {
       position: static;
     }
-  }
-
-  /* Crop the app window at bottom right. */
-  .shot {
-    background: var(--color-paper-subtle);
-    border: 1px solid var(--color-line);
-    border-radius: 1rem;
-    padding: 2.5rem 0 0 2.5rem;
-    overflow: hidden;
-    height: 25rem;
-  }
-  .shot-window {
-    width: 100%;
-    min-width: 35rem;
-    height: 100%;
-    background: var(--color-surface);
-    border: 1px solid var(--color-line);
-    border-right: 0;
-    border-bottom: 0;
-    border-top-left-radius: 0.75rem;
-    overflow: hidden;
-    position: relative;
-  }
-  .shot.is-left {
-    padding: 2.5rem 2.5rem 0 0;
-    display: flex;
-    justify-content: flex-end;
-  }
-  .shot.is-left .shot-window {
-    border-left: 0;
-    border-right: 1px solid var(--color-line);
-    border-top-left-radius: 0;
-    border-top-right-radius: 0.75rem;
-  }
-  @media (max-width: 760px) {
-    .shot {
-      height: 20rem;
-      padding: 1.5rem 0 0 1.5rem;
-    }
-    .shot.is-left {
-      padding: 1.5rem 0 0 1.5rem;
-      justify-content: flex-start;
-    }
-    .shot.is-left .shot-window {
-      border-left: 1px solid var(--color-line);
-      border-right: 0;
-      border-top-left-radius: 0.75rem;
-      border-top-right-radius: 0;
-    }
-  }
-
-  /* glound tags */
-  .tag {
-    display: inline-flex;
-    align-items: center;
-    height: 1.5rem;
-    padding: 0 0.625rem;
-    border-radius: 9999px;
-    background: var(--color-selected);
-    font-size: 0.75rem;
-    line-height: 1rem;
-    color: var(--color-ink);
-    white-space: nowrap;
-  }
-  .tag-outline {
-    background: transparent;
-    border: 1px solid var(--color-line);
-  }
-  /* Dotted outline for unnamed speakers */
-  .tag-unnamed {
-    background: transparent;
-    border: 1px dashed var(--color-ink-muted);
-  }
-
-  .hit {
-    background: var(--color-accent-subtle);
-    color: var(--color-ink);
-    border-radius: 3px;
-    padding: 0 2px;
   }
 }
 
