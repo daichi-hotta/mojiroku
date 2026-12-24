@@ -136,7 +136,7 @@ const en: Dict = {
   },
 
   setup: {
-    readyNextMeeting: "The model is ready. This meeting has no live transcript, but it is transcribed when you stop and save. Live transcripts appear from your next meeting.",
+    readyNextMeeting: "The model is ready. This recording has no live transcript, but it is transcribed when you stop and save. Live transcripts appear from your next recording.",
     home: {
       title: "Set up the transcription model first",
       body: "Downloads the model used for transcription. You can record before it finishes.",
@@ -147,7 +147,7 @@ const en: Dict = {
     },
     live: {
       title: "Recording continues",
-      body: "The transcription model is not here yet, so no live text appears. Download it to see live text from the next meeting.",
+      body: "The transcription model is not here yet, so no live text appears. Download it to see live text from the next recording.",
     },
   },
 
@@ -193,7 +193,7 @@ const en: Dict = {
       rowSkipped: "Skipped to catch up.",
       rowQueued: "Waiting to translate…",
       sameLanguage: (language: string) =>
-        `This meeting is transcribed in ${language}, so translating into ${language} changes nothing. To translate a meeting in the other language, set the transcription language to it in Settings before the meeting starts.`,
+        `This recording is in ${language}, so translating into ${language} changes nothing. To translate the other language, set the transcription language to it in Settings before you record.`,
       show: "Show live translation",
       hide: "Hide live translation",
     },
@@ -208,7 +208,6 @@ const en: Dict = {
       notYetBody: "If nothing happens after you turn it on, restarting usually fixes it. After the restart, press “Online meeting” again.",
       restart: "Restart mojiroku",
       openSettingsFailed: "Couldn't open System Settings. Open it from Privacy & Security in System Settings.",
-      restartMicBusy: "Stop and save the mic recording before restarting.",
       restartFailed: "Couldn't restart. Quit mojiroku and open it again.",
     },
     idle: {
@@ -235,7 +234,7 @@ const en: Dict = {
       recordOnly: "Save audio only",
       language: "Transcription language",
       languageChanged: (language: "ja" | "en") =>
-        `The rest of the meeting is transcribed in ${language === "ja" ? "Japanese" : "English"}.`,
+        `The rest is transcribed in ${language === "ja" ? "Japanese" : "English"}.`,
       languageFailed: "Couldn't change the transcription language",
       discard: "Quit without saving",
     },
@@ -320,16 +319,12 @@ const en: Dict = {
   },
 
   recording: {
-    micLevel: "Microphone input",
+    title: "In-person recording",
+    mic: "Microphone",
+    draftFooter: "The live view is a draft. Saving rebuilds it.",
     silentWarning: "The microphone isn’t picking up any sound. Check that it isn’t muted and that the right input device is selected.",
-    discard: "Quit without saving",
     discarded: "Recording discarded",
     saved: "Recording saved",
-    discardConfirmTitle: "Quit without saving?",
-    discardConfirmBody: "The recording so far will be deleted. This can’t be undone.",
-    keepRecording: "Keep recording",
-    status: "Recording",
-    stopAndSave: "Stop & save",
     stopAndSaveOnly: "Stop & save audio only",
   },
 
@@ -803,7 +798,7 @@ const en: Dict = {
   // ja/en key parity is verified by translateError.test.ts (tsc can't check inside Record).
   errors: {
     "error.mic.busy": "Already recording",
-    "error.meeting.not_running": "No meeting is being recorded",
+    "error.meeting.not_running": "Nothing is being recorded",
     "error.translation.failed": "The translation failed. Please try again",
     "error.translation.memory": "Translation needs at least 16 GB of memory",
     "error.translation.model_missing": "The translation model is missing. Download it and try again",

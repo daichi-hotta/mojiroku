@@ -1,4 +1,4 @@
-//! Live meeting transcription (ADR-0017).
+//! Live transcription of a meeting (ADR-0017) or of a microphone recording (#473).
 //!
 //! Periodically transcribe mic and system audio with Whisper during capture. How the captions of
 //! the two tracks come about is in `mojiroku_core::live` (ADR-0073); this is the worker thread
@@ -9,9 +9,9 @@
 //!
 //! Since ADR-0035, a present VAD model handles quiet nonzero tails; without one a level decides.
 //!
-//! Since ADR-0048, the captions shown are also kept for the whole meeting (outside the
+//! Since ADR-0048, the captions shown are also kept for the whole recording (outside the
 //! 80-line display window) and saved with the recording at Stop as its live transcript.
-//! The final dual-track transcript stays the authoritative one.
+//! The final transcript stays the authoritative one.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

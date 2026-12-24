@@ -113,6 +113,26 @@
       ]
     },
     {
+      "id": "recording-translation-ready",
+      "view": "recording",
+      "url": "/?translation=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^In person or solo/]"
+        }
+      ]
+    },
+    {
+      "id": "recording-no-live-model",
+      "view": "recording",
+      "url": "/?nolivemodel=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^In person or solo/]"
+        }
+      ]
+    },
+    {
       "id": "history",
       "view": "history",
       "open": [
@@ -695,7 +715,7 @@
       },
       "expect": [
         "main >> header >> role=radiogroup[name=\"Transcription language\"] >> role=radio[name=\"English\"][checked=true]",
-        "text=The rest of the meeting is transcribed in English."
+        "text=The rest is transcribed in English."
       ]
     },
     {
@@ -1263,7 +1283,7 @@
         "role=complementary[name=\"Translation\"]"
       ],
       "absent": [
-        "role=status >> text=This meeting is transcribed in English"
+        "role=status >> text=This recording is in English"
       ]
     },
     {
@@ -1284,7 +1304,7 @@
       ],
       "commands": [],
       "expect": [
-        "role=status >> text=This meeting is transcribed in English"
+        "role=status >> text=This recording is in English"
       ]
     },
     {
@@ -1513,7 +1533,10 @@
       "action": "Quit a mic recording without saving",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Quit without saving\"]"
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Quit without saving\"]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Quit without saving\"]"
@@ -1524,6 +1547,183 @@
       ],
       "expect": [
         "role=heading[name=\"New recording\"]"
+      ]
+    },
+    {
+      "id": "recording.live-caption",
+      "screen": "recording",
+      "action": "See live captions in one column while only the microphone is recorded",
+      "steps": [
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 1,
+                "text": "Hello from the room",
+                "committed": true,
+                "track": "mic",
+                "start_ms": 1000
+              }
+            ]
+          }
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=heading[name=\"In-person recording\"]",
+        "role=paragraph >> text=/^Hello from the room$/"
+      ],
+      "absent": [
+        "role=meter[name=\"Others (system audio)\"]"
+      ]
+    },
+    {
+      "id": "recording.live-caption-after-return",
+      "screen": "recording",
+      "action": "Live captions of a microphone recording are still there after a visit to another screen",
+      "steps": [
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 1,
+                "text": "Hello from the room",
+                "committed": true,
+                "track": "mic",
+                "start_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Recording/]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "text=Hello from the room"
+      ]
+    },
+    {
+      "id": "recording.language",
+      "screen": "recording",
+      "action": "Switch the transcription language of a microphone recording",
+      "steps": [
+        {
+          "click": "main >> role=radio[name=\"日本語\"]"
+        }
+      ],
+      "commands": [
+        "set_meeting_language"
+      ],
+      "args": {
+        "set_meeting_language": {
+          "language": "ja"
+        }
+      },
+      "expect": [
+        "text=The rest is transcribed in Japanese."
+      ]
+    },
+    {
+      "id": "recording.translation-saved",
+      "screen": "recording-translation-ready",
+      "action": "Translate the live captions of a microphone recording and save the translations with it",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 1,
+                "text": "Hello from the room",
+                "committed": true,
+                "track": "mic",
+                "start_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "called": "translate_live_line"
+        },
+        {
+          "settle": true
+        },
+        {
+          "click": "main >> role=button[name=\"Stop & save\"]"
+        }
+      ],
+      "commands": [
+        "translate_live_line",
+        "stop_mic_recording"
+      ],
+      "args": {
+        "stop_mic_recording": {
+          "translations": [
+            {
+              "source_id": 1,
+              "source_text": "Hello from the room",
+              "target": "ja",
+              "translation": "[translated] Hello from the room"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "recording.no-live-model",
+      "screen": "recording-no-live-model",
+      "action": "Without the transcription model a microphone recording goes on and offers the download",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Download\"]"
+        }
+      ],
+      "commands": [
+        "start_model_download"
+      ],
+      "expect": [
+        "text=Recording continues",
+        "main >> role=button[name=\"Stop & save\"]"
+      ]
+    },
+    {
+      "id": "recording.leave-while-saving",
+      "screen": "recording-slow-stop",
+      "action": "Press Stop and leave: the screen stays and a message offers the saved recording",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Stop & save\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "emit": "e2e://release-stop",
+          "payload": null
+        }
+      ],
+      "commands": [
+        "stop_mic_recording"
+      ],
+      "expect": [
+        "text=Recording saved",
+        "main >> role=heading[name=\"History\"]"
       ]
     },
     {
@@ -1575,7 +1775,10 @@
       "action": "Switch to saving audio only while recording",
       "steps": [
         {
-          "click": "main >> role=switch[name=\"Save audio only\"]"
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitemcheckbox[name=\"Save audio only\"]"
         }
       ],
       "commands": [],

@@ -6,7 +6,7 @@ import { useApp } from "@/lib/app";
 import { ModelSetupCard } from "@/features/setup/ModelSetup";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
-import { getSettings, listCalendarEvents, startMicRecording, transcribeFile } from "@/lib/tauri";
+import { getSettings, listCalendarEvents, transcribeFile } from "@/lib/tauri";
 import { closeDictationHint, getDiarizePref, getDictationHintClosed } from "@/lib/prefs";
 import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
@@ -31,7 +31,7 @@ const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting, startMic, startMeeting } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -64,22 +64,19 @@ export function HomeView() {
   busyRef.current = busy;
   // Block imports during capture.
   const meetingActiveRef = useRef<false | "meeting" | "mic">(false);
-  meetingActiveRef.current = meeting.status !== "idle" ? "meeting" : mic ? "mic" : false;
+  meetingActiveRef.current = meeting.status !== "idle" && (meeting.micOnly ? "mic" : "meeting");
 
   // Start idle meetings and open the meeting screen.
   const beginMeeting = useCallback(async (title?: string) => {
-    if (mic) {
-      toast(t.home.micBusy, "info");
-      return;
-    }
     if (meeting.status !== "idle") {
-      navigate({ view: "meeting" });
+      if (meeting.micOnly) toast(t.home.micBusy, "info");
+      else navigate({ view: "meeting" });
       return;
     }
     const r = await startMeeting(title, withoutMic);
     // Show capture or permission instructions as appropriate.
     if (r !== "error") navigate({ view: "meeting" });
-  }, [meeting.status, mic, startMeeting, navigate, toast, t, withoutMic]);
+  }, [meeting.status, meeting.micOnly, startMeeting, navigate, toast, t, withoutMic]);
 
   const runFile = useCallback(
     async (path: string) => {
@@ -136,25 +133,17 @@ export function HomeView() {
     };
   }, [runFile, toast, t]);
 
-  const startMic = useCallback(async () => {
-    if (mic) {
-      navigate({ view: "recording" });
-      return;
-    }
+  const beginMic = useCallback(async () => {
     if (meeting.status !== "idle") {
-      toast(t.home.meetingBusy, "info");
+      if (meeting.micOnly) navigate({ view: "recording" });
+      else toast(t.home.meetingBusy, "info");
       return;
     }
-    try {
-      await startMicRecording();
-      setMic({ startedAt: Date.now(), diarize: getDiarizePref(), recordOnly });
-      navigate({ view: "recording" });
-    } catch (e) {
-      toast(translateError(e, t), "error");
-    }
-  }, [navigate, toast, recordOnly, meeting.status, mic, setMic, t]);
+    if (await startMic({ diarize: getDiarizePref(), recordOnly })) navigate({ view: "recording" });
+  }, [navigate, toast, recordOnly, meeting.status, meeting.micOnly, startMic, t]);
 
-  const recording = meeting.status !== "idle";
+  const micRunning = !!meeting.micOnly;
+  const recording = meeting.status !== "idle" && !micRunning;
   // Lock competing cards during meeting startup.
   const locked = busy || recording || meetingStarting;
   const elapsed = formatTimestamp(useElapsed(recording ? meeting.startedAt : null) * 1000);
@@ -201,7 +190,7 @@ export function HomeView() {
             )}
           </button>
           <button
-            onClick={() => void startMic()}
+            onClick={() => void beginMic()}
             disabled={locked}
             className={cx(card, "border-border-2 bg-surface-2 hover:bg-hover disabled:hover:bg-surface-2")}
           >
@@ -251,13 +240,13 @@ export function HomeView() {
             {t.home.recordOnly.title}
           </label>
           <label
-            className={cx("flex items-center gap-2", (recording || !!mic) && "opacity-45")}
+            className={cx("flex items-center gap-2", (recording || micRunning) && "opacity-45")}
             title={t.home.withoutMic.desc}
           >
             <Toggle
               checked={recording ? (meeting.withoutMic ?? false) : withoutMic}
               onChange={setWithoutMic}
-              disabled={recording || meetingStarting || !!mic}
+              disabled={recording || meetingStarting || micRunning}
               label={t.home.withoutMic.title}
             />
             {t.home.withoutMic.title}

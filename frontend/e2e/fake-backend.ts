@@ -150,8 +150,11 @@ function seed() {
 
 // The translation model is optional. It is missing by default, so the meeting panel offers
 // Download; `?translation=1` in the page URL makes it ready, so the panel starts translating.
+// With ?nolivemodel=1, the transcription model is not on the disk (#473).
 const modelsReady = (): ModelDownload[] => [
-  { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
+  urlFlag("nolivemodel")
+    ? { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 0, status: "missing", error: null }
+    : { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
   { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 108_664_384, status: "ready", error: null },
   urlFlag("translation")
@@ -362,11 +365,18 @@ export function createHandlers(): Record<string, Handler> {
     },
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),
-    start_mic_recording: () => null,
-    cancel_mic_recording: () => null,
+    start_mic_recording: () => {
+      db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
+      return null;
+    },
+    cancel_mic_recording: () => {
+      db.meetingLanguage = null;
+      return null;
+    },
     // `?slowstop=1` holds the save until the test emits `e2e://release-stop` (Issue #244), so the
     // user can leave the recording screen and come back while Stop is still saving.
     stop_mic_recording: (a) => {
+      db.meetingLanguage = null;
       if (urlFlag("slowstop"))
         return new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))));
       saveParticipants("rec-new", a.participants);

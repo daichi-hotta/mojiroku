@@ -6,7 +6,7 @@ import { CpuIcon, XIcon } from "@/components/icons";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 import type { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { ModelDownload } from "@/lib/modelDownloads";
-import { CaptionBubble } from "./CaptionBubble";
+import { Caption } from "./Caption";
 
 export function LiveTranslationPanel({
   translation,
@@ -18,6 +18,7 @@ export function LiveTranslationPanel({
   onClose,
   sourceLanguage = null,
   supported = true,
+  sides = true,
 }: {
   translation: ReturnType<typeof useLiveTranslation>;
   target: TranslationTarget;
@@ -31,6 +32,8 @@ export function LiveTranslationPanel({
   sourceLanguage?: TranslationTarget | null;
   /** False if this Mac lacks memory. */
   supported?: boolean | null;
+  /** The user's own voice on the right, as in the captions beside it. */
+  sides?: boolean;
 }) {
   const { t } = useI18n();
   const copy = t.meeting.translation;
@@ -163,10 +166,10 @@ export function LiveTranslationPanel({
           )}
           <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-4" aria-label={copy.results}>
             {translation.rows.map((row, i) => (
-              <CaptionBubble
+              <Caption
                 key={`${row.sourceId}:${row.target}`}
                 title={row.sourceText}
-                track={row.track}
+                track={sides ? row.track : undefined}
                 previous={translation.rows[i - 1]?.track}
                 final={!!row.translation && row.committed}
                 small
@@ -180,7 +183,7 @@ export function LiveTranslationPanel({
                     : row.status === "skipped"
                       ? copy.rowSkipped
                       : copy.translating)}
-              </CaptionBubble>
+              </Caption>
             ))}
           </div>
         </>

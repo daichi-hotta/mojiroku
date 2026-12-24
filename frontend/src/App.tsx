@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppCtx, type MeetingState, type MeetingStartResult, type MicSession, type Route, type ToastAction, type ToastKind } from "@/lib/app";
+import { AppCtx, type MeetingState, type MeetingStartResult, type MicOptions, type Route, type ToastAction, type ToastKind } from "@/lib/app";
 import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, useI18n, type Locale } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
@@ -8,6 +8,7 @@ import { longRecordingAction } from "@/lib/longRecording";
 import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
   cancelMeetingRecording,
+  cancelMicRecording,
   checkSystemAudioPermission,
   clearPendingMeeting,
   getPendingMeeting,
@@ -19,6 +20,7 @@ import {
   startMeetingRecording,
   startMicRecording,
   stopMeetingRecording,
+  stopMicRecording,
   useJobUpdate,
   useMeetingStarting,
   useMeetingLiveSnapshot,
@@ -37,7 +39,6 @@ import { Sidebar } from "@/components/Sidebar";
 import { CheckIcon, VideoIcon, XIcon } from "@/components/icons";
 
 import { HomeView } from "@/features/home/HomeView";
-import { RecordingView } from "@/features/recording/RecordingView";
 import { HistoryView } from "@/features/history/HistoryView";
 import { DetailView } from "@/features/detail/DetailView";
 import { SettingsView } from "@/features/settings/SettingsView";
@@ -55,8 +56,22 @@ interface ToastItem {
   action?: ToastAction;
 }
 
+/**
+ * The language of a new recording. Rust reads the same setting when it starts. Null when Settings
+ * cannot be read: then nothing warns that it equals the translation target (#195).
+ */
+async function transcribeLanguage(): Promise<TranslationTarget | null> {
+  try {
+    return effectiveTranscribeLanguage(await getSettings());
+  } catch {
+    return null;
+  }
+}
+
 function App() {
   const [route, setRoute] = useState<Route>({ view: "home" });
+  const routeRef = useRef(route);
+  routeRef.current = route;
   const [recents, setRecents] = useState<RecordingRow[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
@@ -64,10 +79,8 @@ function App() {
   const [lang, setLangState] = useState<Locale>(detectLocale);
   // App sits outside the provider and needs direct dictionary access for toasts.
   const t = dicts[lang];
-  // Backend meeting capture survives navigation.
+  // Backend capture survives navigation.
   const [meeting, setMeeting] = useState<MeetingState>({ status: "idle", startedAt: null, title: null });
-  // Keep mic state across screens.
-  const [mic, setMic] = useState<MicSession | null>(null);
   const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
   const [translationTarget, setTranslationTarget] = useState<TranslationTarget>(lang);
   const [meetingLanguage, setMeetingLanguage] = useState<TranslationTarget | null>(null);
@@ -258,6 +271,34 @@ function App() {
   useEffect(() => {
     if (route.view !== "meeting") deniedRef.current = { title: null, withoutMic: false };
   }, [route.view]);
+  /** The state of the captions and the translation for a recording that has just started. */
+  const begin = useCallback((language: TranslationTarget | null, next: Omit<MeetingState, "status" | "startedAt">) => {
+    setMeetingLanguage(language);
+    // Avoid translating into the source language.
+    if (language) setTranslationTarget((cur) => (cur === language ? (language === "ja" ? "en" : "ja") : cur));
+    translation.reset();
+    setLiveSnapshot(null);
+    setMeeting({ ...next, status: "capturing", startedAt: Date.now() });
+  }, []);
+
+  const startMic = useCallback(async ({ diarize, title, recordOnly }: MicOptions): Promise<boolean> => {
+    if (meetingRef.current.status !== "idle" || startingRef.current) return false;
+    startingRef.current = true;
+    setMeetingStarting(true);
+    try {
+      const language = await transcribeLanguage();
+      await startMicRecording();
+      begin(language, { title: title ?? null, micOnly: { diarize }, recordOnly });
+      return true;
+    } catch (e) {
+      toast(translateError(e, t), "error");
+      return false;
+    } finally {
+      startingRef.current = false;
+      setMeetingStarting(false);
+    }
+  }, [begin, toast, t]);
+
   const startMeeting = useCallback(async (requested?: string | null, withoutMic = false): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
     const title = requested ?? null;
@@ -284,22 +325,10 @@ function App() {
           /* Record even without a title. */
         }
       }
-      // start_meeting_recording snapshots the same setting for the live worker, so read it just
-      // before. Only used to warn when it equals the translation target (#195).
-      let language: TranslationTarget | null = null;
-      try {
-        language = effectiveTranscribeLanguage(await getSettings());
-      } catch {
-        /* no warning is shown; recording still starts */
-      }
+      const language = await transcribeLanguage();
       await startMeetingRecording(withoutMic);
       deniedRef.current = { title: null, withoutMic: false };
-      setMeetingLanguage(language);
-      // Avoid translating into the source language.
-      if (language) setTranslationTarget((cur) => (cur === language ? (language === "ja" ? "en" : "ja") : cur));
-      translation.reset();
-      setLiveSnapshot(null);
-      setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved, withoutMic });
+      begin(language, { title: resolved, withoutMic });
       if (resolved !== null) {
         // Dismiss consumed prompts to prevent repeats after stopping.
         setPendingMeeting(null);
@@ -313,40 +342,42 @@ function App() {
       startingRef.current = false;
       setMeetingStarting(false);
     }
-  }, [toast, t]);
+  }, [begin, toast, t]);
 
-  // Stop, save the dual-track transcript and open details.
+  // Stop, save and open details.
   const stopMeeting = useCallback(async () => {
     if (meetingRef.current.status !== "capturing") return;
     const wasTranslating = translationNow.current.enabled || translationNow.current.starting;
     translation.stop();
     const translations = translation.completed();
-    meetingRef.current = { ...meetingRef.current, status: "stopping" };
+    const { micOnly, title, recordOnly = false } = meetingRef.current;
+    meetingRef.current = { ...meetingRef.current, status: "stopping", stoppedAt: Date.now() };
     setMeeting(meetingRef.current);
     const participants = finishParticipants(meetingRef.current.participants);
+    // Somebody who left a microphone recording while it is saved stays where they are.
+    const stay = () => micOnly && routeRef.current.view !== "recording";
     try {
-      const res = await stopMeetingRecording(
-        meetingRef.current.title,
-        translations,
-        meetingRef.current.recordOnly ?? false,
-        participants.names,
-      );
+      const res = await (micOnly
+        ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names)
+        : stopMeetingRecording(title, translations, recordOnly, participants.names));
       if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
-      navigate({ view: "detail", id: res.recording_id });
+      const open = () => navigate({ view: "detail", id: res.recording_id });
+      if (stay()) toast(t.recording.saved, "success", { label: t.job.open, onClick: open });
+      else open();
     } catch (e) {
       if (String(e).startsWith("translation.history_invalid:")) {
-        meetingRef.current = { ...meetingRef.current, status: "capturing" };
+        meetingRef.current = { ...meetingRef.current, status: "capturing", stoppedAt: undefined };
         setMeeting(meetingRef.current);
         if (wasTranslating) setResumeTranslation(true);
         toast(t.meeting.translation.saveInvalid, "error");
-        navigate({ view: "meeting" });
+        navigate({ view: micOnly ? "recording" : "meeting" });
         return;
       }
       toast(translateError(e, t), "error");
       setMeeting({ status: "idle", startedAt: null, title: null });
-      navigate({ view: "home" });
+      if (!stay()) navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
 
@@ -368,26 +399,29 @@ function App() {
     translation.start(translationTarget);
   }, [resumeTranslation, meeting.status, translation, translationTarget]);
 
-  // Discard an accidental meeting without saving.
+  // Discard an accidental recording without saving.
   const discardMeeting = useCallback(async () => {
     // Never race discard against saving.
     if (meetingRef.current.status !== "capturing") return;
+    const { micOnly } = meetingRef.current;
     translation.reset();
     setLiveSnapshot(null);
     setMeeting({ status: "idle", startedAt: null, title: null });
     try {
-      await cancelMeetingRecording();
-    } catch {
-      /* Resources may already be released. */
+      await (micOnly ? cancelMicRecording() : cancelMeetingRecording());
+      if (micOnly) toast(t.recording.discarded, "info");
+    } catch (e) {
+      // Resources of a meeting may already be released.
+      if (micOnly) toast(translateError(e, t), "error");
     }
-  }, []);
+  }, [toast, t]);
 
   // Guard memory across screens. Warn once at 90 minutes and stop and save once at three hours, even
   // if saving fails (#228).
   const longWarnedRef = useRef(false);
   const autoStopTriedRef = useRef<number | null>(null);
   useEffect(() => {
-    if (meeting.status !== "capturing" || meeting.startedAt == null) {
+    if (meeting.status !== "capturing" || meeting.startedAt == null || meeting.micOnly) {
       // Retain guards through stopping in case capture resumes.
       if (meeting.status === "idle") {
         longWarnedRef.current = false;
@@ -414,39 +448,34 @@ function App() {
       }
     }, 5000);
     return () => clearInterval(timer);
-  }, [meeting.status, meeting.startedAt, toast, stopMeeting, t]);
+  }, [meeting.status, meeting.startedAt, meeting.micOnly, toast, stopMeeting, t]);
 
   // Record with the event title and speaker separation.
   const recordPendingMeeting = useCallback(async () => {
     if (promptBusyRef.current || !pendingMeeting) return;
     promptBusyRef.current = true;
-    const title = pendingMeeting.title;
     try {
-      await startMicRecording();
-      setMic({ startedAt: Date.now(), diarize: true, title, recordOnly: false });
+      if (!(await startMic({ diarize: true, title: pendingMeeting.title }))) return;
       navigate({ view: "recording" });
       setPendingMeeting(null);
       void clearPendingMeeting();
-    } catch (e) {
-      toast(translateError(e, t), "error");
     } finally {
       promptBusyRef.current = false;
     }
-  }, [pendingMeeting, navigate, toast, t]);
+  }, [pendingMeeting, navigate, startMic]);
 
   const dismissPendingMeeting = useCallback(() => {
     setPendingMeeting(null);
     void clearPendingMeeting();
   }, []);
 
-  // Suppress prompts while either capture mode is active.
-  const showMeetingPrompt =
-    !!pendingMeeting && meeting.status === "idle" && !mic;
+  // Suppress prompts while a recording runs.
+  const showMeetingPrompt = !!pendingMeeting && meeting.status === "idle";
 
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
@@ -552,8 +581,6 @@ function Router({ route }: { route: Route }) {
   switch (route.view) {
     case "home":
       return <HomeView />;
-    case "recording":
-      return <RecordingView />;
     case "history":
       return <HistoryView />;
     case "detail":
@@ -562,6 +589,7 @@ function Router({ route }: { route: Route }) {
     case "settings":
       return <SettingsView section={route.section} />;
     case "meeting":
+    case "recording":
       return <MeetingView />;
     case "speakers":
       return <SpeakersView />;

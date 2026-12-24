@@ -97,9 +97,9 @@ Capture audio, extract speech with Silero VAD, transcribe with Whisper, align sp
 3. Fall back to the switch timestamp if it falls inside silence, no qualifying gap exists, or VAD is unavailable.
 4. Drop empty windows, merge adjacent same-language windows, transcribe each window with its fixed language, and restore timestamps to the full timeline. Set `Transcript.language` to the language covering the most audio.
 
-### During a meeting (#365)
+### While recording (#365)
 
-Start in the configured language. Each live caption window reads the active language. `set_meeting_language(language)` accepts only `ja` or `en`, applies immediately without changing saved settings, and returns `error.meeting.not_running` if no meeting is active. `meeting_language()` returns the active language or `None`.
+This applies to meetings and to microphone recordings (#473). Start in the configured language. Each live caption window reads the active language. `set_meeting_language(language)` accepts only `ja` or `en`, applies immediately without changing saved settings, and returns `error.meeting.not_running` if nothing is recorded. `meeting_language()` returns the active language or `None`.
 
 Ignore repeated selections, and drop the previous switch if the user switches back within 5 seconds. Saving preferences counts as a switch if the effective language changes. On stop, convert timestamps to sample-relative milliseconds and persist them before queuing jobs (even for audio-only saves). Leave the list empty if the language never changed and still matches settings. Keep the recording even if saving switches fails.
 
@@ -108,7 +108,7 @@ Ignore repeated selections, and drop the previous switch if the user switches ba
 | Source | Behavior |
 |---|---|
 | Files | Open via Tauri file picker and decode with Symphonia (or bundled decoder). |
-| Microphone | Request macOS microphone permission and capture PCM directly to disk spool ([ADR-0023](../decisions/ADR-0023_録音PCMのspool化.md)). |
+| Microphone | Request macOS microphone permission and capture PCM directly to disk spool ([ADR-0023](../decisions/ADR-0023_録音PCMのspool化.md)). Live captions, their translation and the meeting screen work as in a meeting, in one column ([ADR-0073](../decisions/ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)). |
 | Live meeting | Capture system audio via ScreenCaptureKit on macOS ([ADR-0017](../decisions/ADR-0017_会議モードのシステム音声キャプチャ.md)) alongside optional mic capture. |
 
 For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on `-system.wav`. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.

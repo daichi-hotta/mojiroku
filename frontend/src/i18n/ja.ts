@@ -135,7 +135,7 @@ const ja = {
 
   // Initial model setup (#112).
   setup: {
-    readyNextMeeting: "モデルの準備ができました。この会議のライブ文字起こしは表示されませんが、停止して保存すると文字起こしされます。次の会議からはライブでも表示されます。",
+    readyNextMeeting: "モデルの準備ができました。この録音のライブ文字起こしは表示されませんが、停止して保存すると文字起こしされます。次の録音からはライブでも表示されます。",
     home: {
       title: "はじめに文字起こしモデルを用意します",
       body: "文字起こしに使うモデルをダウンロードします。録音はダウンロード前でもできます。",
@@ -146,7 +146,7 @@ const ja = {
     },
     live: {
       title: "録音は続いています",
-      body: "文字起こしモデルがまだないので、ライブの文字は出ません。取得すると次の会議から出ます。",
+      body: "文字起こしモデルがまだないので、ライブの文字は出ません。取得すると次の録音から出ます。",
     },
   },
 
@@ -192,7 +192,7 @@ const ja = {
       rowSkipped: "追いつくため飛ばしました。",
       rowQueued: "翻訳を待っています…",
       sameLanguage: (language: string) =>
-        `この会議は${language}で文字起こししているため、${language}への翻訳では内容が変わりません。別の言語の会議を訳すには、会議を始める前に設定で文字起こしの言語をその言語にしてください。`,
+        `この録音は${language}で文字起こししているため、${language}への翻訳では内容が変わりません。別の言語の録音を訳すには、録音を始める前に設定で文字起こしの言語をその言語にしてください。`,
       show: "ライブ翻訳を開く",
       hide: "ライブ翻訳を閉じる",
     },
@@ -207,7 +207,6 @@ const ja = {
       notYetBody: "オンにしても進まない場合は、再起動すると直ることがあります。再起動したら、もう一度「オンライン会議」を押してください。",
       restart: "mojiroku を再起動",
       openSettingsFailed: "システム設定を開けませんでした。システム設定の「プライバシーとセキュリティ」から開いてください。",
-      restartMicBusy: "マイク録音を止めて保存してから再起動してください。",
       restartFailed: "再起動できませんでした。mojiroku を終了して開き直してください。",
     },
     idle: {
@@ -315,16 +314,12 @@ const ja = {
   },
 
   recording: {
-    micLevel: "マイクの入力",
+    title: "対面の録音",
+    mic: "マイク",
+    draftFooter: "ライブ表示は下書きです。保存すると作り直します。",
     silentWarning: "マイクの音を拾えていません。マイクがミュートされていないか、入力装置が正しいか確認してください。",
-    discard: "保存せずに終了",
     discarded: "録音を破棄しました",
     saved: "録音を保存しました",
-    discardConfirmTitle: "保存せずに終了しますか？",
-    discardConfirmBody: "ここまでの録音は消えます。元に戻せません。",
-    keepRecording: "録音を続ける",
-    status: "録音中",
-    stopAndSave: "停止して保存",
     stopAndSaveOnly: "停止して音声だけ保存",
   },
 
@@ -806,7 +801,7 @@ const ja = {
   // Rust command error keys.
   errors: {
     "error.mic.busy": "すでに録音中です",
-    "error.meeting.not_running": "会議を記録していません",
+    "error.meeting.not_running": "録音していません",
     "error.translation.failed": "翻訳できませんでした。もう一度お試しください",
     "error.translation.memory": "翻訳にはメモリが 16GB 以上必要です",
     "error.translation.model_missing": "翻訳モデルがありません。ダウンロードしてからお試しください",

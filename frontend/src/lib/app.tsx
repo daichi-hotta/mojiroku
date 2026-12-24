@@ -36,14 +36,18 @@ export interface ToastAction {
 }
 
 /**
- * Shared meeting capture state.
+ * The running recording, a meeting or only the microphone. It survives navigation.
  */
 export type MeetingStatus = "idle" | "capturing" | "stopping";
 
 export interface MeetingState {
   status: MeetingStatus;
+  /** Set for a recording of only the microphone (#473): how it is transcribed after Stop. */
+  micOnly?: { diarize: boolean };
   /** Capture start in Date.now() units. */
   startedAt: number | null;
+  /** When Stop was pressed. */
+  stoppedAt?: number;
   /**
    * Recording title, such as a calendar event.
    */
@@ -56,24 +60,14 @@ export interface MeetingState {
   participants?: ParticipantList;
 }
 
-/**
- * Shared mic capture state survives navigation.
- */
-export interface MicSession {
-  /** Capture start time from Date.now(). */
-  startedAt: number;
+/** How to start a recording of only the microphone. */
+export interface MicOptions {
   /** Separate speakers after stopping. */
   diarize: boolean;
   /** Event title from a scheduled prompt. */
   title?: string;
   /** Defer transcription until later. */
-  recordOnly: boolean;
-  /** Who takes part, saved on stop (#481). */
-  participants?: ParticipantList;
-  /**
-   * Time of stop or discard request.
-   */
-  stoppedAt?: number;
+  recordOnly?: boolean;
 }
 
 /** Meeting start result, including permission denial. */
@@ -86,11 +80,10 @@ export interface AppApi {
   toast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
   /** Refresh recents after recording changes. */
   refreshRecents: () => void;
-  /** Meeting capture status. */
+  /** The running recording. */
   meeting: MeetingState;
-  /** Current mic session or null. */
-  mic: MicSession | null;
-  setMic: (mic: MicSession | null) => void;
+  /** Record only the microphone. False if it did not start; the reason is shown. */
+  startMic: (options: MicOptions) => Promise<boolean>;
   liveSnapshot: LiveSnapshot | null;
   translation: ReturnType<typeof useLiveTranslation>;
   translationTarget: TranslationTarget;

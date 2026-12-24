@@ -81,12 +81,14 @@ export const cancelMicRecording = () => invoke<void>("cancel_mic_recording");
 export const stopMicRecording = (
   diarize: boolean,
   title?: string | null,
+  translations: SavedLiveTranslation[] = [],
   recordOnly = false,
   participants: string[] = [],
 ) =>
   invoke<StartJobResult>("stop_mic_recording", {
     diarize,
     title: title ?? null,
+    translations,
     recordOnly,
     participants,
   });

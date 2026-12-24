@@ -262,7 +262,7 @@ export function DetailView({ id }: { id: string }) {
 
 
   const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
-  // Saved live meeting captions and translations (ADR-0048).
+  // Saved live captions and translations of a recording (ADR-0048).
   const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
   const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
   // Distinguish failed reads from missing captions.
@@ -719,8 +719,8 @@ export function DetailView({ id }: { id: string }) {
     };
   }, [id, navigate, reconcileActiveJob]);
 
-  // Load saved live data for meetings only, without blocking details.
-  const isLive = detail?.recording.id === id && isMeetingSource(detail.recording.source_type);
+  // Load saved live data without blocking details. An imported file has none.
+  const isLive = detail?.recording.id === id && detail.recording.source_type !== "file";
   useEffect(() => {
     setLiveRows(null);
     setTranslationRows(null);
