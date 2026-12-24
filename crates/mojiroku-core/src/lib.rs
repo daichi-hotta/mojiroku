@@ -25,7 +25,7 @@ pub mod stt;
 pub mod summarize;
 pub mod vad;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use error::{CoreError, Result};
 pub use schemas::*;
@@ -55,7 +55,8 @@ impl Default for TranscriptionOptions<'_> {
             decoding: stt::FILE_DECODING,
             terms: &[],
             language_switches: &[],
-            diarization: Default::default(),
+            // The only way that works without a `helper`. The app sets both.
+            diarization: models::DiarizationEngine::Pyannote,
             helper: None,
         }
     }
@@ -153,11 +154,13 @@ fn transcribe_pcm(
 }
 
 /// Get the models and tell the speakers of `pcm` apart. `pcm` is the original 16 kHz audio, before
-/// VAD, so that the times stay aligned (ADR-0009).
+/// VAD, so that the times stay aligned (ADR-0009). With `finish_anyway`, pyannote does the job when
+/// Nemotron cannot be downloaded.
 fn diarize_pcm(
     pcm: &[f32],
     models_dir: &Path,
     engine: models::DiarizationEngine,
+    finish_anyway: bool,
     helper: Option<&Path>,
     lang: lang::Lang,
     on_progress: Option<&models::ProgressFn<'_>>,
@@ -169,22 +172,37 @@ fn diarize_pcm(
         models_dir,
         on_progress,
     )?;
-    let diar = match engine {
-        models::DiarizationEngine::Pyannote => {
-            let seg = models::ensure_diar_seg_model(models_dir, on_progress)?;
-            diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang)
-                .diarize(pcm, 16_000)?
-        }
-        models::DiarizationEngine::Nemotron => diarization::nemotron::NemotronDiarizer {
-            exe: helper.ok_or_else(|| {
-                CoreError::Model("error.diarize.helper_failed: no program given".into())
-            })?,
-            model_path: &models::ensure_model(
+    let nemotron = match engine {
+        models::DiarizationEngine::Pyannote => None,
+        models::DiarizationEngine::Nemotron => {
+            let model = models::ensure_model(
                 models::NEMOTRON_DIAR_MODEL,
                 &models::nemotron_diar_url(),
                 models_dir,
                 on_progress,
-            )?,
+            );
+            // The download does not see a stop, and pyannote cannot stop midway.
+            cancel::check()?;
+            if finish_anyway {
+                nemotron_unless_missing(model, || {
+                    models::ensure_diar_seg_model(models_dir, on_progress)
+                })?
+            } else {
+                Some(model?)
+            }
+        }
+    };
+    let diar = match nemotron {
+        None => {
+            let seg = models::ensure_diar_seg_model(models_dir, on_progress)?;
+            diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang)
+                .diarize(pcm, 16_000)?
+        }
+        Some(model_path) => diarization::nemotron::NemotronDiarizer {
+            exe: helper.ok_or_else(|| {
+                CoreError::Model("error.diarize.helper_failed: no program given".into())
+            })?,
+            model_path: &model_path,
             emb_model: &emb,
             lang,
         }
@@ -194,6 +212,24 @@ fn diarize_pcm(
     cancel::check()?;
     debug_dump_turns(&diar.turns);
     Ok(diar)
+}
+
+/// The Nemotron model, or `None` when only the segmentation model is there or can be downloaded:
+/// after an update a Mac without a network must still finish its transcripts (ADR-0070).
+fn nemotron_unless_missing(
+    nemotron: Result<PathBuf>,
+    segmentation: impl FnOnce() -> Result<PathBuf>,
+) -> Result<Option<PathBuf>> {
+    match nemotron {
+        Ok(path) => Ok(Some(path)),
+        Err(error) => {
+            if segmentation().is_err() {
+                return Err(error);
+            }
+            eprintln!("diarization: Nemotron is missing ({error}), using pyannote");
+            Ok(None)
+        }
+    }
 }
 
 /// Prepare models and transcribe an audio file.
@@ -339,7 +375,7 @@ pub fn transcribe_and_diarize_file_with_options(
     // 3. Diarize the original PCM before VAD.
     report_stage(on_progress, "diarization")?;
     let (engine, helper) = (options.diarization, options.helper);
-    let diar = diarize_pcm(&pcm, models_dir, engine, helper, lang, Some(&dl_cb))?;
+    let diar = diarize_pcm(&pcm, models_dir, engine, true, helper, lang, Some(&dl_cb))?;
 
     // 4. Map speaker turns onto segments.
     report_stage(on_progress, "merge")?;
@@ -441,7 +477,8 @@ pub fn diarize_file(
     report_stage(on_progress, "decode")?;
     let pcm = audio::decode_to_pcm16k_mono(audio_path)?;
     report_stage(on_progress, "diarization")?;
-    diarize_pcm(&pcm, models_dir, engine, helper, lang, Some(&dl_cb))
+    // No stand-in here: the recording keeps the speakers it has when this fails.
+    diarize_pcm(&pcm, models_dir, engine, false, helper, lang, Some(&dl_cb))
 }
 
 // Tauri coordinates local llama.cpp summaries through a separate sidecar.
@@ -466,5 +503,17 @@ mod tests {
         assert_eq!(at(mic_language_switches(&list, 640)), [0, 0, 60_560]);
         assert_eq!(at(mic_language_switches(&list, -25)), [25, 325, 61_225]);
         assert_eq!(at(mic_language_switches(&list, 0)), [0, 300, 61_200]);
+    }
+
+    #[test]
+    fn a_missing_nemotron_model_does_not_stop_a_mac_that_has_the_other_one() {
+        let missing = || Err(CoreError::Model("error.model.download: offline".into()));
+        let nemotron = nemotron_unless_missing(Ok("nemotron".into()), || panic!("not needed"));
+        assert_eq!(nemotron.unwrap(), Some("nemotron".into()));
+        let other = nemotron_unless_missing(missing(), || Ok("pyannote".into()));
+        assert_eq!(other.unwrap(), None);
+        // With neither, the user reads why the model of the chosen way did not come.
+        let neither = nemotron_unless_missing(missing(), || Err(CoreError::Model("other".into())));
+        assert!(neither.unwrap_err().to_string().contains("offline"));
     }
 }

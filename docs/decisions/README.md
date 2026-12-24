@@ -38,7 +38,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0025](ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md) | Expose remote MCP through an OAuth 2.1 gateway and Cloudflare Tunnel | |
 | [ADR-0026](ADR-0026_会議開始の自動録音プロンプト.md) | Prompt users to record when a calendar meeting starts | User confirmation required |
 | [ADR-0027](ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) | Open the source under AGPL-3.0-or-later with a CLA | v0.5.1 and earlier remain under old EULA |
-| [ADR-0028](ADR-0028_話者分離segmentationをpyannoteに差し替え.md) | Replace Reverb v1 with pyannote-segmentation-3.0 for diarization | Fewer wrong speakers, more unassigned frames |
+| [ADR-0028](ADR-0028_話者分離segmentationをpyannoteに差し替え.md) | Replace Reverb v1 with pyannote-segmentation-3.0 for diarization | Fewer wrong speakers, more unassigned frames (for more than eight people since ADR-0070) |
 | [ADR-0029](ADR-0029_プロンプトはモデル自身のchatテンプレートで組む.md) | Build prompts from each model's own chat template | |
 | [ADR-0030](ADR-0030_要約モデルを端末のメモリで段分けする.md) | Select local summary model by installed RAM (9B at 16 GB+) | Small tier updated in ADR-0044 |
 | [ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md) | Insert 1 s silence between VAD spans and return empty transcript on no speech | Fixes missing short replies and silence hallucinations (#65) |
@@ -77,6 +77,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0064](ADR-0064_Answer_questions_about_a_meeting_from_the_whole_transcript_and_show_the_real_lines.md) | Answer single-meeting questions from the full transcript with verified line citations | No embeddings in v1 |
 | [ADR-0065](ADR-0065_Dictate_into_other_apps_without_a_language_model.md) | Dictate into other apps using rule-based cleanup without a language model | Hold shortcut, off by default, nothing saved |
 | [ADR-0066](ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md) | Offer Cohere Transcribe as a trial choice in its own process | `transcribe.cpp` in `mojiroku-stt` sidecar, up to 28 s windows, one line per sentence; Whisper turbo stays default and live |
-| [ADR-0067](ADR-0067_Offer_Nemotron_as_a_trial_choice_to_tell_speakers_apart.md) | Offer Nemotron as a trial choice to tell speakers apart | Runs in `mojiroku-stt` for up to eight speakers; TitaNet still makes voiceprints and pyannote with clustering stays default |
+| [ADR-0067](ADR-0067_Offer_Nemotron_as_a_trial_choice_to_tell_speakers_apart.md) | Offer Nemotron as a trial choice to tell speakers apart | Runs in `mojiroku-stt` for up to eight speakers; TitaNet still makes voiceprints (default since ADR-0070) |
 | [ADR-0068](ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md) | Transcribe a part again that lost a sentence | Triggered on files and finished recordings when speech is dense relative to text; keeps new text only if it adds at least half the missing letters |
 | [ADR-0069](ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md) | Ask Whisper for punctuation in Japanese recordings and keep it from skipping speech | Prepends a punctuated sentence before each audio window on files and finished recordings; vendored `whisper.cpp` continues after an early end and cannot jump more than 2 s ahead |
+| [ADR-0070](ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md) | Tell speakers apart with Nemotron by default | Up to eight people; pyannote with clustering stays for larger meetings and falls back when Nemotron cannot be downloaded |

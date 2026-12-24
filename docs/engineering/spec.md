@@ -28,7 +28,7 @@ The UI communicates with Rust via Tauri commands and events without a local HTTP
 | Storage | SQLite via `rusqlite` | History, jobs, and speakers (WAL + FTS5); user settings live in `settings.json`, not SQLite |
 | Cloud requests | `ureq` / HTTP client | Optional OpenAI or Anthropic API calls |
 | API keys | `keyring` | OS keychain |
-| Models | Whisper and Silero ggml, pyannote segmentation 3.0 ONNX, GGUF summaries | Managed by the core models module |
+| Models | Whisper and Silero ggml, Nemotron diarization GGUF, pyannote segmentation 3.0 and TitaNet ONNX, GGUF summaries | Managed by the core models module |
 
 ## 3. Process lifetime
 
@@ -114,6 +114,8 @@ Local summaries run the `mojiroku-llm` GGUF sidecar directly (spawned from `src-
 
 ## 9. Speaker diarization
 
+Since [ADR-0070](../decisions/ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md), Nemotron separates up to eight speakers in `mojiroku-stt` by default. The `sherpa-onnx` path below remains for meetings with more than eight speakers and as a fallback when Nemotron cannot be downloaded.
+
 Run offline with `sherpa-onnx` combining pyannote segmentation-3.0 ONNX weights with TitaNet embeddings and clustering, avoiding PyTorch ([ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md), [ADR-0028](../decisions/ADR-0028_話者分離segmentationをpyannoteに差し替え.md)). Because meetings rarely have a known speaker count, clustering uses a tuned threshold evaluated on real Japanese meetings. If `sherpa-onnx` ever proves insufficient, the diarization trait allows swapping in a separate Python `pyannote.audio` process while keeping Whisper and llama in Rust.
 
 ### 9.1 Correct a speaker on one turn (#19, first increment)
@@ -164,7 +166,8 @@ Corrections recorded before schema v11 have no history and are not preserved on 
 
 Download models on first use into the OS app data directory and offer model selection. Measure memory per model, total size, and first-run download time (initial estimates: 1 to 3 GB for Whisper, several GB for GGUF, and several hundred MB for `sherpa-onnx`). **Settings → AI models → Storage → Clean up** removes unused cached models (#225), while `mojiroku_core::models::storage` protects the following files.
 
-- Whisper turbo (for meetings), Silero VAD, and both diarization models
+- Whisper turbo (for meetings), Silero VAD, the segmentation model, and the voiceprint model
+- Nemotron, unless Settings and every queued job select the pyannote path for more than eight speakers
 - The active transcription model and any model referenced by queued or running jobs
 - The model needed for the next summary and auto-title
 - The translation model during an active meeting, plus any active download

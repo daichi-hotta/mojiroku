@@ -61,13 +61,13 @@ With [just](https://just.systems/) installed (`brew install just`), use `just de
   It communicates with [the Tauri v2 shell](./src-tauri/) through commands and events ([ADR-0002](./docs/decisions/ADR-0002_デスクトップ基盤にTauri-v2を採用.md)).
   The shell handles windows, permissions, audio capture and packaging.
 - [mojiroku-core](./crates/mojiroku-core/) runs the audio pipeline independently of the UI.
-  Rust bindings call whisper.cpp for transcription ([ADR-0005](./docs/decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)) and sherpa-onnx with
-  pyannote segmentation 3.0 for speaker diarization ([ADR-0004](./docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)).
+  Rust bindings call whisper.cpp for transcription ([ADR-0005](./docs/decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)) and sherpa-onnx for
+  voiceprints and for meetings of more than eight people ([ADR-0004](./docs/decisions/ADR-0004_話者分離はsherpa-onnxで実現.md)).
 - [mojiroku-llm](./crates/mojiroku-llm/) runs llama.cpp in a separate process to avoid
   conflicts with whisper.cpp. See the [original runtime design](./docs/decisions/ADR-0003_MLをRust単一ランタイムに集約.md) and [ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md).
-- [mojiroku-stt](./crates/mojiroku-stt/) runs two optional models in a separate process for the same
-  reason: Cohere Transcribe ([ADR-0066](./docs/decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)) and
-  Nemotron for speaker diarization ([ADR-0067](./docs/decisions/ADR-0067_Offer_Nemotron_as_a_trial_choice_to_tell_speakers_apart.md)).
+- [mojiroku-stt](./crates/mojiroku-stt/) runs two models in a separate process for the same reason:
+  Nemotron for speaker diarization ([ADR-0070](./docs/decisions/ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md)) and, as an
+  option, Cohere Transcribe ([ADR-0066](./docs/decisions/ADR-0066_Offer_Cohere_Transcribe_as_a_trial_choice_in_its_own_process.md)).
 - [mojiroku-mcp](./crates/mojiroku-mcp/) gives MCP clients read-only access to meeting history.
 - [landing](./landing/) contains the Astro website served as Cloudflare Workers static assets.
 

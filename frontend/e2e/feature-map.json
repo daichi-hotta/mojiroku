@@ -2942,13 +2942,13 @@
       "expect": ["text=/Terms and live transcription do not use it/"]
     },
     {
-      "id": "settings.diarization-model-nemotron",
+      "id": "settings.diarization-model-many",
       "screen": "settings-models",
-      "action": "Choose the Nemotron model to tell speakers apart",
-      "steps": [{ "click": "role=radio[name=/^Nemotron/]" }],
+      "action": "Choose how to tell more than eight speakers apart",
+      "steps": [{ "click": "role=radio[name=/^More than 8 people/]" }],
       "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "diarization_model": "Nemotron-3-Diarization-Q8_0.gguf" } } },
-      "expect": ["role=button[name=\"Download Nemotron-3-Diarization-Q8_0.gguf\"]"]
+      "args": { "set_settings": { "settings": { "diarization_model": "sherpa-pyannote-segmentation-3-0.onnx" } } },
+      "expect": ["role=radio[name=/^More than 8 people/][checked=true]"]
     },
     {
       "id": "settings.term-add",
@@ -3152,7 +3152,7 @@
       },
       "expect": [
         "text=Deleted Minutes (light model)",
-        "text=Models 6.4 GB"
+        "text=Models 6.5 GB"
       ]
     },
     {

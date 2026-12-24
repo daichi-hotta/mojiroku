@@ -64,7 +64,8 @@ pub struct Settings {
     /// Explicit offline Whisper model. Empty/unknown values resolve to turbo.
     #[serde(default)]
     pub transcription_model: String,
-    /// Explicit model to tell speakers apart (ADR-0067). Empty/unknown values are the standard way.
+    /// Explicit model to tell speakers apart. Empty/unknown values are Nemotron, the default
+    /// (ADR-0070).
     #[serde(default)]
     pub diarization_model: String,
     /// After speaker separation, name speakers whose voice clearly matches a person in the

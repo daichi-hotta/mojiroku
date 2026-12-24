@@ -32,7 +32,7 @@ describe("groupModelRows", () => {
     expect(rows.map((r) => r.label)).toEqual(["transcriptionStandard", "transcriptionAccurate", "transcriptionCohere"]);
   });
 
-  it("keeps the trial model for speakers apart from the standard ones, so it can be deleted", () => {
+  it("lets Nemotron be deleted when only the way for more than eight speakers is chosen", () => {
     const rows = groupModelRows([
       m("sherpa-pyannote-segmentation-3-0.onnx", "diarization", 6_000_000, true),
       m("nemo_titanet_large.onnx", "diarization", 101_000_000, true),

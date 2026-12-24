@@ -86,7 +86,7 @@ pub struct JobParams {
     /// Offline model captured at enqueue time. Old jobs default to turbo.
     #[serde(default)]
     pub transcription_model: String,
-    /// What tells speakers apart, captured at enqueue time (ADR-0067). Empty = the standard way.
+    /// What tells speakers apart, captured at enqueue time. Empty = Nemotron (ADR-0070).
     #[serde(default)]
     pub diarization_model: String,
     /// After speaker separation, name speakers who clearly match a person in the speaker
