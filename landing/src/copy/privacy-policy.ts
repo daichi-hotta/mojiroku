@@ -222,7 +222,7 @@ export const ja: PrivacyPolicyCopy = {
       "書き出しやクラウド要約を使うと、同席者の発言もその宛先へ渡ります。誰の情報を、どこへ出すのかを確認したうえで操作してください。AI アプリを MCP で接続すると、そのあとの会議も、アプリが調べたときに提供元へ渡ります。接続する前に、このことも確かめてください。",
     ],
     bullets: [
-      "同席者から削除を求められた場合、その録音をアプリの履歴から削除することで対応できます。同じ名前が付いた録音がほかにもあれば、その人が話している録音は同じように削除し、声が似ていただけの別の人なら名前だけを消してください。最後に、話者ライブラリに登録した名前も削除してください。当方が保持しているものはありません。",
+      "同席者から削除を求められた場合、その録音をアプリの履歴から削除してください。同じ名前が付いた録音がほかにもあれば、その人が話している録音は同じように削除し、声が似ていただけの別の人なら名前だけを消してください。最後に、話者ライブラリに登録した名前も削除してください。当方が保持しているものはありません。",
     ],
   },
   broker: {
@@ -505,7 +505,7 @@ export const en: PrivacyPolicyCopy = {
       "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act. If you connect an AI app through MCP, later meetings also go to its provider whenever the app looks them up. Consider this before you connect one.",
     ],
     bullets: [
-      "If someone asks you to delete their data, deleting that recording from the app's history is sufficient. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Then delete the name from the speaker library as well. We hold nothing of it.",
+      "If someone asks you to delete their data, delete that recording from the app's history. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Then delete the name from the speaker library as well. We hold nothing of it.",
     ],
   },
   broker: {
