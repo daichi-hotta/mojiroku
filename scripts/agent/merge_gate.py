@@ -121,7 +121,7 @@ def pr_rows(pr: dict, issue: dict, repo: str, fixing: bool) -> list[tuple[str, s
     # CI can pass on a re-run while the fix run for its first failure still works. A merge would
     # delete the branch, and the fix would then be pushed to a new branch without a PR.
     rows.append(("Fix run", WAIT if fixing else OK,
-                 "one is working on this commit" if fixing else "none on this commit"))
+                 "one is working on this branch" if fixing else "none at work"))
     return rows
 
 
@@ -166,8 +166,8 @@ def git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
 
-def is_fixing(look: Lookups, issue: int, sha: str) -> bool:
-    return gate.fix_running(look.comments(issue), sha, look.fix_job_live)
+def is_fixing(look: Lookups, issue: int) -> bool:
+    return gate.fix_running(look.comments(issue), look.fix_job_live)
 
 
 def recheck(look: Lookups, pr_number: int, sha: str, repo: str) -> str | None:
@@ -180,7 +180,7 @@ def recheck(look: Lookups, pr_number: int, sha: str, repo: str) -> str | None:
         return "the PR is not from an agent branch"
     number = int(match.group(1))
     failed = [f"{name}: {detail}" for name, state, detail in
-              pr_rows(pr, look.issue(number), repo, is_fixing(look, number, sha)) if state != OK]
+              pr_rows(pr, look.issue(number), repo, is_fixing(look, number)) if state != OK]
     return "; ".join(failed) or None
 
 
@@ -204,7 +204,7 @@ def check_one(look: Lookups, pr: dict, number: int, repo: str, out_dir: Path, le
         up_to_date = git("merge-base", "--is-ancestor", "origin/develop", sha).returncode == 0
         rows = evaluate(pr, look.issue(number), sha, look.check_runs(sha), comments,
                         look.thumbs_up(pr["number"]), numstat.stdout, repo, up_to_date,
-                        look.review_comments(pr["number"]), leave_p2, is_fixing(look, number, sha))
+                        look.review_comments(pr["number"]), leave_p2, is_fixing(look, number))
     except Exception as error:  # noqa: BLE001 - one PR's error must not stop the others
         rows = [("Read the PR", FAIL, f"could not read it: {str(error).splitlines()[0][:200]}")]
     verdict = decision(rows)

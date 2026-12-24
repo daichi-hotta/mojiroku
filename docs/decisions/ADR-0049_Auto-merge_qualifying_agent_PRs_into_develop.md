@@ -32,7 +32,7 @@ A PR merges only when every row holds. `scripts/agent/merge_gate.py` checks them
 | Issue | The issue is open, written by an OWNER, MEMBER or COLLABORATOR, and has neither `agent:blocked` nor `needs-device` |
 | PR labels | Neither `agent:blocked` nor `needs-device` |
 | Size and files | 300 changed lines or fewer, no binary file, and no file under the agent's `protected_paths` or under `docs/decisions/` or `vendor/`. Rules files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`) count at any depth and in any letter case, because every later agent run loads them from `develop` |
-| Fix run | None is working on the head commit. A merge deletes the branch, and the fix would be lost |
+| Fix run | None is working on the branch. A merge deletes the branch, and the fix would be lost |
 | Checks | `rust`, `frontend`, `e2e`, `pipeline`, `macos` and `review` all ended `success` on the head commit. A skipped review does not count |
 | Claude review | The review summary names the head commit, no tool call of the review was blocked, and every open finding is a P2. With no open finding, the review must also have put its 👍 on the PR after it last wrote that summary |
 
