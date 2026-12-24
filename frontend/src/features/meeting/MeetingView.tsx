@@ -24,7 +24,7 @@ import {
   XIcon,
 } from "@/components/icons";
 
-import { CaptionBubble } from "./CaptionBubble";
+import { Caption } from "./Caption";
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
 import { ModelSetupCard, useLiveModels } from "@/features/setup/ModelSetup";
 
@@ -289,7 +289,7 @@ export function MeetingView() {
               {liveLines.length > 0 ? (
                 // Live text is provisional until the final transcript.
                 liveLines.map((l, i) => (
-                  <CaptionBubble
+                  <Caption
                     key={l.id}
                     track={l.track}
                     previous={liveLines[i - 1]?.track}
@@ -300,7 +300,7 @@ export function MeetingView() {
                     {!l.committed && (
                       <span className="ml-1 inline-block h-3.5 w-0.5 animate-mjpulse bg-brand align-middle" />
                     )}
-                  </CaptionBubble>
+                  </Caption>
                 ))
               ) : liveUnavailable ? (
                 // Explain missing live models (#112).

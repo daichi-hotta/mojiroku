@@ -1,0 +1,62 @@
+# ADR-0073: Transcribe each track of a meeting on its own while recording
+
+- Date: 2026-12-24
+- Status: Accepted
+- Amends: [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) (live captions from mixed audio),
+  [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) (what a saved caption holds)
+- Related: [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md),
+  [#472](https://github.com/daichi-hotta/mojiroku/issues/472),
+  [#474](https://github.com/daichi-hotta/mojiroku/issues/474)
+
+## Context
+
+The live worker mixed the microphone and the sound of the Mac into one signal and gave it to Whisper.
+The captions could not tell the user's words from those of the others. When both talked at the same
+time, Whisper wrote one of them or a mixture. The captions also had no times, so nothing could compare
+them with the final transcript.
+
+The final transcript has always used the two tracks separately (ADR-0017).
+
+## Decision
+
+- **Each track is transcribed on its own, one after the other**, in the same turn on the GPU
+  (`HEAVY_ML_JOB`). The sound of the Mac comes first, because the user waits for the words of the others
+  and knows their own. Each track shows its captions as soon as they are there.
+- **A track where nobody talks costs no Whisper run.** The Silero VAD decides, in about 20 ms.
+- **A window with up to 8 seconds of speech uses the short encoder context** (`audio_ctx` 512) that
+  dictation uses since #445. It takes 0.4 instead of 1.5 seconds on an M3, so two short runs are faster
+  than one long one before.
+- **A caption knows its track and when it was said.** On the screen it is a bubble: the user's own voice
+  on the right, all others on the left, in the order in which people began to speak. A screen reader
+  hears "You" or "Others" before the text. Without the microphone everything is on the left.
+- **What the microphone hears of the others does not appear again on the right.** The rule is that of
+  ADR-0050. That rule needs three clear lines of the user first. Until then a part of the microphone
+  counts as a leak only if the sound of the Mac is active and louder, and the levels of both tracks rise
+  and fall together (correlation of at least 0.6 over the part and the second before and after it, with
+  up to 400 ms of delay). A leaked part is silenced before Whisper runs, because Whisper turns it into a
+  copy or a stock phrase.
+- **Talking without a pause no longer loses text.** Before, 14 seconds without a finished line were
+  dropped. Now their lines become final as they are.
+- **SQLite schema v16** adds `track`, `start_ms` and `end_ms` to `live_captions`. They are null in
+  recordings from before. The times are those of the recording: Stop shifts them by `mic_offset_ms`, as
+  in the final transcript, so #474 can compare the two.
+- Caption IDs stay unique in a meeting, and saved translations still find their caption by it. Even
+  numbers are the sound of the Mac and odd ones the microphone, so an ID no longer tells the order.
+  Captions and translations are sorted by time.
+
+The code is in `mojiroku_core::live`, without the worker thread and the screen, so that it can be tested
+with made-up speech and used again for other recordings.
+
+## Alternatives
+
+| Alternative | Reason not selected |
+|---|---|
+| Keep the mixed text and give each line to the louder side | One run per tick, but words said at the same time stay lost, and one line can hold both sides. It was the way back if two runs had been too slow. |
+| Tell speakers apart while recording | Also separates several people on the left, but needs another model all the time, and its groups change while it listens. |
+| One worker per track | The turn on the GPU is shared anyway, and Whisper would be in memory twice. |
+
+## Consequences
+
+- A leak that is as loud as the user's own voice still appears on the right, as in the final transcript.
+- Several people on the left are not told apart. The final transcript does that.
+- An older `mojiroku-mcp` refuses the database until it is rebuilt with schema v16.

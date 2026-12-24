@@ -4,7 +4,7 @@ import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import type { CaptionTrack } from "@/lib/types";
 
-export function CaptionBubble({
+export function Caption({
   track = "system",
   previous,
   final,

@@ -6,7 +6,7 @@ import { CpuIcon, XIcon } from "@/components/icons";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 import type { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { ModelDownload } from "@/lib/modelDownloads";
-import { CaptionBubble } from "./CaptionBubble";
+import { Caption } from "./Caption";
 
 export function LiveTranslationPanel({
   translation,
@@ -163,7 +163,7 @@ export function LiveTranslationPanel({
           )}
           <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-4" aria-label={copy.results}>
             {translation.rows.map((row, i) => (
-              <CaptionBubble
+              <Caption
                 key={`${row.sourceId}:${row.target}`}
                 title={row.sourceText}
                 track={row.track}
@@ -180,7 +180,7 @@ export function LiveTranslationPanel({
                     : row.status === "skipped"
                       ? copy.rowSkipped
                       : copy.translating)}
-              </CaptionBubble>
+              </Caption>
             ))}
           </div>
         </>
