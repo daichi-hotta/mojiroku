@@ -285,7 +285,8 @@ mod tests {
             {"want": "in_person", "organizer": {"self": true}, "attendeesOmitted": true},
             {"want": "none", "summary": "美容院",
              "attendees": [{"self": true}, {"email": "room@x", "resource": true}]},
-            {"want": "none", "summary": "講義", "location": "301 室"}
+            {"want": "none", "summary": "講義", "location": "301 室",
+             "organizer": {"email": "unknownorganizer@calendar.google.com"}}
         ]);
         let now = DateTime::parse_from_rfc3339("2026-01-15T00:00:00+09:00").unwrap();
         for (i, case) in cases.as_array().unwrap().iter().enumerate() {

@@ -57,6 +57,8 @@ struct RawEvent {
     /// Addresses of the organizer and the attendees that are not rooms, the user included,
     /// and whether each of them declined.
     people: HashMap<String, bool>,
+    /// Somebody other than a room is an attendee.
+    invited: bool,
     start: Option<DtValue>,
     end: Option<DtValue>,
     rrule: Option<RRule>,
@@ -271,6 +273,7 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
             "ATTENDEE" if !address(&value).is_empty() => {
                 let p = params.to_ascii_uppercase().replace('"', "");
                 if !p.contains("CUTYPE=ROOM") && !p.contains("CUTYPE=RESOURCE") {
+                    ev.invited = true;
                     ev.people
                         .insert(address(&value), p.contains("PARTSTAT=DECLINED"));
                 }
@@ -461,13 +464,15 @@ pub(super) fn parse_and_expand(
                 .into_iter()
                 .flatten()
                 .collect(),
-            // An organizer missing from the attendees, as with a hidden guest list, counts too.
+            // An organizer missing from the attendees, as with a hidden guest list, counts too,
+            // but not on an imported event, which invites nobody.
             // Without the owner's address, one of two people is the user.
-            guests: if owner.is_empty() {
-                r.people.len() >= 2
-            } else {
-                r.people.keys().any(|a| a != owner)
-            },
+            guests: r.invited
+                && if owner.is_empty() {
+                    r.people.len() >= 2
+                } else {
+                    r.people.keys().any(|a| a != owner)
+                },
             ..Default::default()
         });
         let recurring = r.rrule.is_some() || r.recurrence_id.is_some();
@@ -728,8 +733,12 @@ mod tests {
             (me, EventKind::None, None),
             (&format!("{me}\r\n{org}a@x"), EventKind::InPerson, None),
             (&format!("{me}\r\n{org}me@x"), EventKind::None, None),
-            (&format!("{org}a@x"), EventKind::InPerson, None),
-            (&format!("{org}me@x"), EventKind::None, None),
+            // Imported: an organizer and nobody invited.
+            (
+                &format!("{org}unknownorganizer@calendar.google.com"),
+                EventKind::None,
+                None,
+            ),
             (&format!("{me}\r\n{org}"), EventKind::None, None),
             (&format!("{no}\r\n{other}\r\n{meet}"), EventKind::None, None),
             (&format!("{no}\r\n{org}me@x"), EventKind::None, None),

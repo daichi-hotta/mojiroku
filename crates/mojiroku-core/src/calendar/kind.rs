@@ -124,10 +124,11 @@ pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
             .into_iter()
             .flatten()
             .collect(),
+        // An imported event names an organizer but nobody who is invited.
         guests: attendees
             .iter()
             .any(|a| !flag(a, "self") && !flag(a, "resource"))
-            || item.get("organizer").is_some_and(|o| !flag(o, "self"))
+            || (!attendees.is_empty() && item.get("organizer").is_some_and(|o| !flag(o, "self")))
             || flag(item, "attendeesOmitted"),
     };
     classify(&signals)
