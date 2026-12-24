@@ -83,14 +83,20 @@ impl CalendarFeed {
 }
 
 /// The address in a private feed URL (`…/ical/me%40example.com/private-…/basic.ics`), which is how
-/// the feed names the user among the attendees.
+/// the feed names the user among the attendees. Empty for the feed of a secondary or shared
+/// calendar, whose address is not the user's.
 fn feed_owner(url: &str) -> String {
     let path = url.trim().strip_prefix(ICAL_URL_PREFIX).unwrap_or_default();
     let segment = path.split('/').next().unwrap_or_default();
-    segment
+    let address = segment
         .to_ascii_lowercase()
         .replace("%40", "@")
-        .replace("%2b", "+")
+        .replace("%2b", "+");
+    if address.contains('@') && kind::is_person(&address) {
+        address
+    } else {
+        String::new()
+    }
 }
 
 /// Fetch with OAuth via Calendar API v3.
@@ -263,6 +269,7 @@ mod tests {
         assert_eq!(feed_owner(&url("Me%40x.com")), "me@x.com");
         assert_eq!(feed_owner(&url("me%2Bwork%40x.com")), "me+work@x.com");
         assert_eq!(feed_owner(&url("me@x.com")), "me@x.com");
+        assert_eq!(feed_owner(&url("c1%40group.calendar.google.com")), "");
         assert_eq!(feed_owner("https://example.com/a.ics"), "");
     }
 
@@ -286,6 +293,8 @@ mod tests {
             {"want": "none", "summary": "美容院",
              "attendees": [{"self": true}, {"email": "room@x", "resource": true}]},
             {"want": "none", "summary": "講義", "location": "301 室",
+             "organizer": {"email": "a@x"}},
+            {"want": "none", "summary": "講義", "attendees": [{"self": true}],
              "organizer": {"email": "unknownorganizer@calendar.google.com"}}
         ]);
         let now = DateTime::parse_from_rfc3339("2026-01-15T00:00:00+09:00").unwrap();

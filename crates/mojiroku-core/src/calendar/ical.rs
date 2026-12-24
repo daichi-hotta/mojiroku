@@ -270,7 +270,7 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
             "LOCATION" => ev.location = Some(unescape_text(&value)),
             "DESCRIPTION" => ev.description = Some(unescape_text(&value)),
             "X-GOOGLE-CONFERENCE" => ev.conference = true,
-            "ATTENDEE" if !address(&value).is_empty() => {
+            "ATTENDEE" if kind::is_person(&address(&value)) => {
                 let p = params.to_ascii_uppercase().replace('"', "");
                 if !p.contains("CUTYPE=ROOM") && !p.contains("CUTYPE=RESOURCE") {
                     ev.invited = true;
@@ -278,7 +278,7 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
                         .insert(address(&value), p.contains("PARTSTAT=DECLINED"));
                 }
             }
-            "ORGANIZER" if !address(&value).is_empty() => {
+            "ORGANIZER" if kind::is_person(&address(&value)) => {
                 ev.people.entry(address(&value)).or_insert(false);
             }
             "DTSTART" => ev.start = parse_dt_value(&value),
@@ -733,9 +733,10 @@ mod tests {
             (me, EventKind::None, None),
             (&format!("{me}\r\n{org}a@x"), EventKind::InPerson, None),
             (&format!("{me}\r\n{org}me@x"), EventKind::None, None),
-            // Imported: an organizer and nobody invited.
+            // Imported: an organizer and nobody else.
+            (&format!("{org}a@x"), EventKind::None, None),
             (
-                &format!("{org}unknownorganizer@calendar.google.com"),
+                &format!("{me}\r\n{org}unknownorganizer@calendar.google.com"),
                 EventKind::None,
                 None,
             ),
@@ -766,6 +767,11 @@ mod tests {
             (
                 "ORGANIZER:mailto:me@x\r\nATTENDEE:mailto:a@x",
                 EventKind::InPerson,
+            ),
+            // The calendar organizes it, and only the user is invited.
+            (
+                "ORGANIZER:mailto:c1@group.calendar.google.com\r\nATTENDEE:mailto:me@x",
+                EventKind::None,
             ),
         ] {
             let ics = wrap(&format!(

@@ -99,6 +99,12 @@ fn has_meeting_word(title: &str) -> bool {
         })
 }
 
+/// Whether an address can be a person. Google gives its own addresses to calendars, rooms and the
+/// unknown organizer of an imported event.
+pub(super) fn is_person(address: &str) -> bool {
+    !address.is_empty() && !address.ends_with("calendar.google.com")
+}
+
 /// Classify one item of the Calendar API v3 events list.
 pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
     let str_at = |p: &str| item.pointer(p).and_then(|v| v.as_str());
@@ -124,11 +130,13 @@ pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
             .into_iter()
             .flatten()
             .collect(),
-        // An imported event names an organizer but nobody who is invited.
+        // An imported event can name an organizer although nobody is invited.
         guests: attendees
             .iter()
             .any(|a| !flag(a, "self") && !flag(a, "resource"))
-            || (!attendees.is_empty() && item.get("organizer").is_some_and(|o| !flag(o, "self")))
+            || (!attendees.is_empty()
+                && str_at("/organizer/email").is_some_and(is_person)
+                && !item.get("organizer").is_some_and(|o| flag(o, "self")))
             || flag(item, "attendeesOmitted"),
     };
     classify(&signals)
