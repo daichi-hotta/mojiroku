@@ -82,10 +82,10 @@ impl Problem {
     fn text(self, lang: Lang) -> &'static str {
         match (self, lang) {
             (Self::NoAccess, Lang::Ja) => {
-                "ほかのアプリに入力する許可がありません。mojiroku の設定の「音声入力」で許可してください。"
+                "ほかのアプリに入力する許可がありません。mojiroku の「音声入力」のページで許可してください。"
             }
             (Self::NoAccess, Lang::En) => {
-                "mojiroku may not type into other apps yet. Allow it in its settings, under Dictation."
+                "mojiroku may not type into other apps yet. Allow it on the Dictation page of mojiroku."
             }
             (Self::NoModel, Lang::Ja) => {
                 "文字起こしのモデルがありません。設定の「AIモデル」で取得してください。"
@@ -96,10 +96,10 @@ impl Problem {
             (Self::Recording, Lang::Ja) => "録音中は音声入力を使えません。",
             (Self::Recording, Lang::En) => "Dictation is not available while recording.",
             (Self::Working, Lang::Ja) => {
-                "文字起こしや議事録の処理中です。終わってから、もう一度お試しください。"
+                "文字起こし、議事録、翻訳などの処理中です。終わってから、もう一度お試しください。"
             }
             (Self::Working, Lang::En) => {
-                "mojiroku is busy with a transcript or minutes. Try again when it is done."
+                "mojiroku is busy with a transcript, minutes or a translation. Try again when it is done."
             }
             (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
             (Self::Microphone, Lang::En) => "The microphone could not be used.",
