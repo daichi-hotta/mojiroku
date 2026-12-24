@@ -67,9 +67,16 @@ pub(super) struct Signals<'a> {
     pub guests: bool,
 }
 
+impl Signals<'_> {
+    /// Whether the user is not at an event, or it is none, as focus time.
+    pub fn absent(&self) -> bool {
+        self.other_type || self.declined
+    }
+}
+
 /// Apply the rules in order.
 pub(super) fn classify(s: &Signals) -> EventKind {
-    if s.other_type || s.declined {
+    if s.absent() {
         return EventKind::None;
     }
     let link = s.texts.iter().any(|t| {
@@ -105,8 +112,8 @@ pub(super) fn is_person(address: &str) -> bool {
     !address.is_empty() && !address.ends_with("calendar.google.com")
 }
 
-/// Classify one item of the Calendar API v3 events list.
-pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
+/// Read one item of the Calendar API v3 events list.
+pub(super) fn from_google(item: &serde_json::Value) -> Signals<'_> {
     let str_at = |p: &str| item.pointer(p).and_then(|v| v.as_str());
     let list = |p: &str| {
         item.pointer(p)
@@ -117,7 +124,7 @@ pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
     let entries = list("/conferenceData/entryPoints").unwrap_or_default();
     let flag = |a: &serde_json::Value, k: &str| a.get(k).and_then(|v| v.as_bool()) == Some(true);
     let person = |a: &serde_json::Value| a["email"].as_str().is_some_and(is_person);
-    let signals = Signals {
+    Signals {
         title: str_at("/summary").unwrap_or(""),
         other_type: str_at("/eventType").is_some_and(|t| t != "default"),
         declined: attendees.iter().any(|a| {
@@ -139,8 +146,7 @@ pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
                 && str_at("/organizer/email").is_some_and(is_person)
                 && !item.get("organizer").is_some_and(|o| flag(o, "self")))
             || flag(item, "attendeesOmitted"),
-    };
-    classify(&signals)
+    }
 }
 
 #[cfg(test)]

@@ -345,7 +345,7 @@ mod tests {
     }
 
     fn minutes(s: &SqliteStore, id: &str, content: &str) {
-        let summary = finish_summary(&template_by_id("minutes", Lang::Ja), content.into());
+        let summary = finish_summary(&template_by_id("minutes", Lang::Ja), content.into(), &[]);
         s.save_summary(id, &summary).unwrap();
     }
 

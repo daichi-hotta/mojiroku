@@ -22,6 +22,8 @@ use chrono::{DateTime, Duration, FixedOffset};
 use serde::Serialize;
 use std::io::Read;
 
+/// Saved prompt choices for recurring events.
+pub mod choices;
 /// Pure iCalendar parsing and recurrence expansion.
 mod ical;
 /// Pure rules that tell meetings from other events.
@@ -37,6 +39,9 @@ const HTTP_TIMEOUT_SECS: u64 = 30;
 const MAX_FEED_BYTES: u64 = 24 * 1024 * 1024;
 /// Local wall time without an offset for the frontend.
 const WALL_FMT: &str = "%Y-%m-%dT%H:%M:%S";
+
+/// Title of an event without one. It must not become the title of a recording.
+pub const UNTITLED: &str = "(無題)";
 
 /// Default lookahead in days from today.
 pub const DEFAULT_WINDOW_DAYS: i64 = 14;
@@ -58,6 +63,11 @@ pub struct CalendarEvent {
     pub location: Option<String>,
     /// Whether to prompt for recording, and how the meeting is held.
     pub kind: EventKind,
+    /// The user declined, or it is focus time or out of office. It must not name a recording. An
+    /// iCal feed does not tell focus time and out of office from other events, and a declined one
+    /// only in the feed of the user's own calendar.
+    #[serde(skip)]
+    pub absent: bool,
     /// Recurring series ID, absent for an event that happens once. An event made in Google
     /// Calendar has the same ID from both sources, an invitation from another calendar does not.
     pub series: Option<String>,
@@ -162,7 +172,7 @@ fn parse_api_items(
         let title = item
             .get("summary")
             .and_then(|v| v.as_str())
-            .unwrap_or("(無題)")
+            .unwrap_or(UNTITLED)
             .to_string();
         let location = item
             .get("location")
@@ -173,13 +183,15 @@ fn parse_api_items(
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
             .unwrap_or_else(|| start.clone());
+        let signals = kind::from_google(item);
         out.push(CalendarEvent {
             id,
             title,
             start,
             end,
             location,
-            kind: kind::from_google(item),
+            kind: kind::classify(&signals),
+            absent: signals.absent(),
             series: item
                 .get("recurringEventId")
                 .and_then(|v| v.as_str())
@@ -313,6 +325,8 @@ mod tests {
                 case["want"],
                 "{i}"
             );
+            // Focus time and the declined invitation, but not a lecture.
+            assert_eq!(ev[0].absent, i < 2, "{i}");
             assert_eq!(ev[0].series.as_deref(), (i == 0).then_some("s1"));
         }
     }

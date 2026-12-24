@@ -272,6 +272,7 @@ function dictations(): Dictation[] {
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
+  const eventChoices = new Map<string, { title: string; choice: string }>();
   // As in Rust, a refused list does not stop the save of the recording.
   const saveParticipants = (id: string, names: unknown) => {
     try {
@@ -412,7 +413,9 @@ export function createHandlers(): Record<string, Handler> {
       return false;
     },
     // `?failstart=1` fails the first start, so the meeting screen keeps its Start card.
+    // `?slowstart=1` never finishes it.
     start_meeting_recording: (a) => {
+      if (urlFlag("slowstart")) return new Promise(() => {});
       if (urlFlag("failstart") && !db.startFailed) {
         db.startFailed = true;
         throw "error.meeting.start_failed: fake";
@@ -442,16 +445,41 @@ export function createHandlers(): Record<string, Handler> {
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
     // Participants (Issue #489)
-    get_participants: (a) => participants.get(String(a.recordingId)) ?? [],
+    // `?refuseparticipants=1` starts rec-1 with Kim and refuses every later save (Issue #512).
+    get_participants: (a) =>
+      participants.get(String(a.recordingId)) ?? (urlFlag("refuseparticipants") && a.recordingId === "rec-1" ? ["Kim"] : []),
     set_participants: (a) => {
+      if (urlFlag("refuseparticipants")) throw "error.participant.too_many";
       const names = cleanParticipants(a.names as string[]);
       if (!find(a.recordingId)) throw "error.recording.not_found";
       participants.set(String(a.recordingId), names);
       return names;
     },
-    resolve_meeting_title: () => null,
+    // `?event=1`: a calendar event is in progress.
+    resolve_meeting_title: () => (urlFlag("event") ? "Statistics lecture" : null),
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
+    // Calendar choices (Issue #500), oldest first in the map as in Rust.
+    // `?slowsave=1` finishes a save only at the event e2e://saved, `?failsave=1` refuses it.
+    remember_event_choice: (a) => {
+      if (urlFlag("failsave")) throw "error.calendar.choices_unreadable: fake";
+      const series = String(a.series).trim();
+      if (series === "") throw "error.calendar.empty_series";
+      if (!["online", "in_person", "silent"].includes(String(a.choice))) throw "error.calendar.unknown_choice";
+      eventChoices.delete(series);
+      eventChoices.set(series, { title: String(a.title), choice: String(a.choice) });
+      if (eventChoices.size > 200) eventChoices.delete(eventChoices.keys().next().value!);
+      if (urlFlag("slowsave")) return new Promise((done) => void listen("e2e://saved", () => done(null)));
+      return null;
+    },
+    list_silent_events: () =>
+      [...eventChoices].filter(([, e]) => e.choice === "silent").map(([series, e]) => ({ series, title: e.title })).reverse(),
+    ask_about_event: (a) => {
+      const series = String(a.series).trim();
+      if (series === "") throw "error.calendar.empty_series";
+      eventChoices.delete(series);
+      return null;
+    },
     // Live translation
     // Same shapes as the Rust commands, so the controller runs as it does in the app.
     begin_live_translation: () => ({ epoch: 1, session_id: "s1", model_bytes: 5_680_000_000 }),

@@ -71,6 +71,19 @@
         }
       ]
     },
+    { "id": "meeting-prompt", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}}] },
+    { "id": "meeting-prompt-in-person", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "in_person", "series": "s1"}}] },
+    { "id": "home-failstart", "view": "home", "url": "/?failstart=1", "open": [] },
+    { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
+    { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
+    { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
+    { "id": "home-failsave", "view": "home", "url": "/?failsave=1", "open": [] },
+    { "id": "settings-silent-events", "view": "settings", "open": [
+      {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+      {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
+      {"click": "role=navigation >> role=button[name=\"Settings\"]"},
+      {"click": "main >> role=switch[name=\"Prompt to record when a meeting starts\"]"}
+    ] },
     {
       "id": "home-denied",
       "view": "home",
@@ -175,6 +188,7 @@
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
       "view": "detail",
@@ -910,6 +924,231 @@
       "expect": [
         "text=Design review"
       ]
+    },
+    {
+      "id": "prompt.online",
+      "screen": "home",
+      "action": "Record an online meeting from the prompt, with its title",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["start_meeting_recording", "clear_pending_meeting", "stop_meeting_recording"],
+      "args": {"stop_meeting_recording": {"title": "Design review"}},
+      "absent": ["role=region[name=\"Meeting started\"]"],
+      "notCommands": ["start_mic_recording", "remember_event_choice"]
+    },
+    {
+      "id": "prompt.in-person",
+      "screen": "meeting-prompt-in-person",
+      "action": "Record a meeting in person from the prompt with the microphone",
+      "steps": [
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["start_mic_recording", "clear_pending_meeting", "stop_mic_recording"],
+      "args": {"stop_mic_recording": {"title": "Design review"}},
+      "absent": ["role=region[name=\"Meeting started\"]"],
+      "notCommands": ["start_meeting_recording", "remember_event_choice"]
+    },
+    {
+      "id": "prompt.other-kind",
+      "screen": "meeting-prompt",
+      "action": "Select the other kind for a recurring event, which is remembered",
+      "steps": [
+        {"click": "role=region[name=\"Meeting started\"] >> role=radio[name=\"In person\"]"},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"}
+      ],
+      "commands": ["start_mic_recording", "remember_event_choice"],
+      "args": {"remember_event_choice": {"series": "s1", "title": "Design review", "choice": "in_person"}},
+      "notCommands": ["start_meeting_recording"]
+    },
+    {
+      "id": "prompt.other-kind-not-saved",
+      "screen": "home-failsave",
+      "action": "Record although the selected kind cannot be remembered, and say so",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=radio[name=\"In person\"]"},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"}
+      ],
+      "commands": ["start_mic_recording", "remember_event_choice"],
+      "expect": ["text=Recording, but your choice for this event could not be saved", "main >> role=button[name=\"Stop & save\"]"]
+    },
+    {
+      "id": "prompt.other-kind-once",
+      "screen": "home",
+      "action": "Select the other kind for an event that does not repeat",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "in_person", "series": null}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=radio[name=\"Online\"]"},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"}
+      ],
+      "commands": ["start_meeting_recording"],
+      "notCommands": ["remember_event_choice"]
+    },
+    {
+      "id": "prompt.once-has-no-silence",
+      "screen": "home",
+      "action": "See no \"do not ask again\" for an event that does not repeat",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": null}}
+      ],
+      "commands": [],
+      "expect": ["role=region[name=\"Meeting started\"] >> role=radio[name=\"Online\"][checked=true]", "text=Records the others (the sound of this Mac) and you"],
+      "absent": ["role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"]
+    },
+    {
+      "id": "prompt.permission-keeps-title",
+      "screen": "home-denied",
+      "action": "Keep the title of the event through the permission steps",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"},
+        {"emit": "e2e://grant", "payload": null},
+        {"click": "main >> role=button[name=\"Start\"]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["start_meeting_recording", "stop_meeting_recording"],
+      "args": {"stop_meeting_recording": {"title": "Design review"}},
+      "absent": ["role=region[name=\"Meeting started\"]"]
+    },
+    {
+      "id": "prompt.start-fails",
+      "screen": "home-failstart",
+      "action": "Keep the prompt when the recording does not start, and try again",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"},
+        {"called": "start_meeting_recording"},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"}
+      ],
+      "commands": ["start_meeting_recording"],
+      "expect": ["main >> role=button[name=\"Stop & save\"]"],
+      "absent": ["role=region[name=\"Meeting started\"]"]
+    },
+    {
+      "id": "prompt.other-start",
+      "screen": "home-slowstart",
+      "action": "Wait with the prompt while Home is starting a meeting",
+      "steps": [
+        {"click": "main >> role=button[name=/^Online meeting/]"},
+        {"called": "start_meeting_recording"},
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}}
+      ],
+      "commands": ["start_meeting_recording"],
+      "expect": ["role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"][disabled=true]"],
+      "notCommands": ["clear_pending_meeting"]
+    },
+    {
+      "id": "home.event-names-meeting",
+      "screen": "home-event",
+      "action": "Start an online meeting by hand during an event, which names it",
+      "steps": [
+        {"click": "main >> role=button[name=/^Online meeting/]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["stop_meeting_recording"],
+      "args": {"stop_meeting_recording": {"title": "Statistics lecture"}}
+    },
+    {
+      "id": "home.event-names-mic",
+      "screen": "home-event",
+      "action": "Start a mic recording by hand during an event, which names it and closes its prompt",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "main >> role=button[name=/^In person or solo/]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["start_mic_recording", "clear_pending_meeting", "stop_mic_recording"],
+      "args": {"stop_mic_recording": {"title": "Statistics lecture"}},
+      "absent": ["role=region[name=\"Meeting started\"]"]
+    },
+    {
+      "id": "prompt.silence",
+      "screen": "meeting-prompt",
+      "action": "Turn off the prompt for a recurring event",
+      "steps": [
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"}
+      ],
+      "commands": ["remember_event_choice", "clear_pending_meeting"],
+      "args": {"remember_event_choice": {"series": "s1", "title": "Design review", "choice": "silent"}},
+      "absent": ["role=region[name=\"Meeting started\"]"],
+      "notCommands": ["start_meeting_recording"]
+    },
+    {
+      "id": "prompt.next-event-stays",
+      "screen": "home-slowsave",
+      "action": "Keep the prompt of an event that starts while another one is being silenced",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
+        {"called": "remember_event_choice"},
+        {"emit": "meeting://starting", "payload": {"id": "e2", "title": "Lunch talk", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s2"}},
+        {"emit": "e2e://saved", "payload": null},
+        {"called": "clear_pending_meeting"},
+        {"settle": true}
+      ],
+      "commands": ["clear_pending_meeting"],
+      "args": {"clear_pending_meeting": {"id": "e1"}},
+      "expect": ["role=region[name=\"Meeting started\"] >> text=Lunch talk", "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"][disabled=false]"]
+    },
+    {
+      "id": "prompt.close",
+      "screen": "meeting-prompt",
+      "action": "Close the prompt without a recording",
+      "steps": [
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Dismiss\"]"}
+      ],
+      "commands": ["clear_pending_meeting"],
+      "absent": ["role=region[name=\"Meeting started\"]"],
+      "notCommands": ["start_meeting_recording", "start_mic_recording", "remember_event_choice"]
+    },
+    {
+      "id": "settings.silent-events",
+      "screen": "settings-silent-events",
+      "action": "Bring back the prompt for a recurring event",
+      "steps": [
+        {"click": "main >> role=button[name=\"Ask again for \\\"Design review\\\"\"]"}
+      ],
+      "commands": ["ask_about_event"],
+      "args": {"ask_about_event": {"series": "s1"}},
+      "absent": ["text=Events without a prompt"]
+    },
+    {
+      "id": "settings.silent-events-reread",
+      "screen": "settings-silent-events",
+      "action": "See an event silenced while another section is open",
+      "steps": [
+        {"click": "main >> role=button[name=\"AI models\"]"},
+        {"emit": "meeting://starting", "payload": {"id": "e2", "title": "Lunch talk", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s2"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
+        {"click": "main >> role=button[name=\"General\"]"}
+      ],
+      "commands": ["list_silent_events"],
+      "expect": ["main >> text=Lunch talk", "main >> text=Design review"]
+    },
+    {
+      "id": "settings.silent-events-open",
+      "screen": "settings-silent-events",
+      "action": "See an event silenced while the list is open",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e2", "title": "Lunch talk", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s2"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"}
+      ],
+      "commands": ["remember_event_choice", "list_silent_events"],
+      "expect": ["main >> text=Lunch talk", "main >> text=Design review"]
+    },
+    {
+      "id": "settings.silent-events-off",
+      "screen": "settings-silent-events",
+      "action": "See no list while the prompt is turned off",
+      "steps": [
+        {"click": "main >> role=switch[name=\"Prompt to record when a meeting starts\"]"}
+      ],
+      "commands": ["set_settings"],
+      "absent": ["text=Events without a prompt"]
     },
     {
       "id": "home.tick-todo",
@@ -1772,6 +2011,75 @@
       "expect": [
         "role=heading[name=\"Renamed sync\"]"
       ]
+    },
+    {
+      "id": "detail.participants-add",
+      "screen": "detail",
+      "action": "Add a participant after the meeting, saved at once",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim", "press": "Enter" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "recordingId": "rec-1", "names": ["Kim"] } },
+      "expect": ["main >> role=button[name=\"1 participant\"]"]
+    },
+    {
+      "id": "detail.participants-remove",
+      "screen": "detail",
+      "action": "Remove a participant after the meeting",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim, Lee," },
+        { "click": "main >> role=button[name=\"Remove Kim\"]" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "names": ["Lee"] } },
+      "expect": ["main >> role=button[name=\"1 participant\"]"],
+      "absent": ["main >> role=button[name=\"Remove Kim\"]"]
+    },
+    {
+      "id": "detail.participants-close",
+      "screen": "detail",
+      "action": "A name typed but not added is saved when the popover closes",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Park" },
+        { "click": "main >> role=heading[name=\"Weekly product sync\"]" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "names": ["Park"] } },
+      "expect": ["main >> role=button[name=\"1 participant\"]"],
+      "absent": ["role=dialog[name=\"Participants\"]"]
+    },
+    {
+      "id": "detail.participants-escape",
+      "screen": "detail",
+      "action": "The first Escape closes the suggestions and keeps the popover open",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "al", "press": "Escape" }
+      ],
+      "commands": [],
+      "notCommands": ["set_participants"],
+      "expect": ["role=dialog[name=\"Participants\"]", "main >> role=button[name=\"Add participants\"]"],
+      "absent": ["role=dialog[name=\"Participants\"] >> role=listbox"]
+    },
+    {
+      "id": "detail.participants-refused",
+      "screen": "detail-participants-refused",
+      "action": "A refused save brings the saved participants back",
+      "steps": [
+        { "click": "main >> role=button[name=\"1 participant\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Lee", "press": "Enter" }
+      ],
+      "commands": ["set_participants"],
+      "expect": [
+        "text=Add up to 30 participants",
+        "main >> role=button[name=\"Remove Kim\"]",
+        "main >> role=button[name=\"1 participant\"]"
+      ],
+      "absent": ["main >> role=button[name=\"Remove Lee\"]"]
     },
     {
       "id": "detail.generate-title",
