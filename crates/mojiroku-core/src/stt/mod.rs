@@ -284,6 +284,19 @@ fn has_a_sentence_more(new: &Transcript, old: &Transcript) -> bool {
     count_letters(&new.segments) * 5 >= count_letters(&old.segments) * 6
 }
 
+/// Whether a second transcript of a part that misses letters, or repeats itself, is better. Two tries at
+/// the same words differ by a few letters. For laughter or music Whisper makes up a short phrase, or
+/// repeats one.
+fn is_better(old: &Segment, missing: usize, new: &[Segment]) -> bool {
+    let old = std::slice::from_ref(old);
+    let enough = if repeats_itself(old) {
+        1
+    } else {
+        count_letters(old) + missing / 2
+    };
+    count_letters(new) >= enough && !repeats_itself(new)
+}
+
 /// The segments, with an empty one for each time between them that has no text.
 fn with_gaps(segments: Vec<Segment>, end_ms: u64) -> Vec<Segment> {
     let mut filled = Vec::with_capacity(segments.len());
@@ -564,6 +577,8 @@ impl WhisperStt {
     /// Now and then Whisper leaves out the first sentence of an audio window. Then there is a gap, or the
     /// segment of the second sentence lasts as long as both (Issue #448). Transcribe such a part
     /// again on its own, and keep the new text if it adds at least half of the missing letters.
+    /// Or Whisper writes a sentence twice that nobody said. Then keep the new text if it does not
+    /// repeat itself: otherwise the speaker did say it twice.
     fn with_lost_sentences(
         &self,
         pcm: &[f32],
@@ -578,7 +593,8 @@ impl WhisperStt {
         let lost = lost_letters(&parts, &decoded.speech_ms);
         let mut segments = Vec::with_capacity(parts.len());
         for (segment, missing) in parts.into_iter().zip(lost) {
-            let Some(missing) = missing else {
+            let twice = repeats_itself(std::slice::from_ref(&segment));
+            let Some(missing) = missing.or(twice.then_some(0)) else {
                 segments.push(segment);
                 continue;
             };
@@ -607,9 +623,7 @@ impl WhisperStt {
                 "stt: a part of {:.1}s had {before} letters and missed {missing}, now {after}",
                 pcm_secs(part)
             );
-            // Two tries at the same words differ by a few letters. For laughter or music Whisper makes up a
-            // short phrase, or repeats one.
-            if after < before + missing / 2 || repeats_itself(&again.segments) {
+            if !is_better(&segment, missing, &again.segments) {
                 segments.push(segment);
                 continue;
             }
@@ -864,13 +878,16 @@ impl WhisperStt {
         full.map_err(|e| CoreError::Model(format!("full: {e:?}")))?;
         if window.is_some() && is_unsure(&text_logprobs(&state, self.ctx.token_eot())) {
             params.set_audio_ctx(0);
-            // In a state of its own: if this fails, the first text is better than none.
-            let again = self.ctx.create_state().and_then(|mut again| {
-                again.full(params, &pcm)?;
-                Ok(again)
+            // In a state of its own, and an exception from C++ does not leave it either: if this fails, the
+            // first text is better than none.
+            let again = crate::ffi_guard::guard("文字起こし (whisper)", || {
+                let mut again = self.ctx.create_state()?;
+                again.full(params, &pcm).map(|_| again)
             });
             crate::cancel::check()?;
-            state = again.unwrap_or(state);
+            if let Ok(Ok(again)) = again {
+                state = again;
+            }
         }
         drop(cancel_flag);
 
@@ -1798,6 +1815,37 @@ mod tests {
         // A segment alone has no other one to compare it with.
         assert_eq!(lost_letters(&segments[2..3], &[(0, 50_000)]), [None]);
         assert_eq!(lost_letters(&[], &[]), []);
+    }
+
+    #[test]
+    fn a_second_transcript_must_be_better_than_the_first() {
+        let segment = |text: &str| Segment {
+            idx: 0,
+            start_ms: 0,
+            end_ms: 5_000,
+            text: text.into(),
+            speaker_id: None,
+        };
+        let better = |old: &str, missing: usize, new: &str| {
+            let new: Vec<_> = (!new.is_empty())
+                .then(|| segment(new))
+                .into_iter()
+                .collect();
+            is_better(&segment(old), missing, &new)
+        };
+        let whole = "昨日の会議で予定を決めました。来週の月曜日に始めます。";
+        assert!(better("来週の月曜日に始めます。", 14, whole));
+        assert!(!better(
+            "来週の月曜日に始めます。",
+            14,
+            "来週の月曜日から始めます。"
+        ));
+        // Made up, and written twice. What was really said can be shorter.
+        let twice = "日本語の文章は、日本語の文章を作成しています。".repeat(2);
+        assert!(better(&twice, 0, "残りの4日が日本史。"));
+        assert!(!better(&twice, 0, ""));
+        // Somebody did say it twice.
+        assert!(!better(&twice, 0, &twice));
     }
 
     #[test]

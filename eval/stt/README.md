@@ -458,3 +458,21 @@ the captions at the end: a line that was shown for a moment and then taken back 
 
 FLEURS has only sentences that somebody reads. A change of the live captions also needs a real conversation
 with short replies: ADR-0073 names two public ones, and what the short encoder context did to them.
+
+## Final transcript with the words of the captions
+
+[ADR-0077](../../docs/decisions/ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md)
+adds words to the final transcript that only the live captions have. FLEURS cannot show what this is worth:
+measure it on real conversations with a track for each side, such as the two public ones named there. Play a
+conversation to the live worker with `replay_a_conversation` as above, then give its output to `meeting_cli`:
+
+```bash
+cargo build --release -p mojiroku-core --example meeting_cli
+target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 > final.json
+target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 --live run.json > combined.json
+```
+
+Compare each track with its own reference text. Together, two people who talk at once are in a different order each
+time. Count once with all words and once without fillers and short replies, in Japanese by reading. In
+IngCrowd/japanese-themed-dialogue, check first which speaker is on which track: in some recordings the
+transcript has them the other way round. Keep the audio and all outputs out of Git.

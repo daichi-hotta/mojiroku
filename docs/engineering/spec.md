@@ -88,6 +88,8 @@ When regenerating minutes, carry over `done_at` for exact text matches. Undo res
 
 Capture audio, extract speech with Silero VAD, transcribe with Whisper, align speaker turns from `sherpa-onnx` to segment timestamps ([ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)), and summarize locally or via BYOK. The job queue serializes heavy ML stages and emits `job://update`. Unload the transcription model before loading the summary model to fit 8 GB Macs.
 
+A recording with live captions was transcribed twice. Words that only the captions have are added to the final transcript, for each track on its own and before speaker turns are aligned; nothing is removed or replaced ([ADR-0077](../decisions/ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md)).
+
 ### Language changes (ADR-0061)
 
 `recordings.language_switches` (schema v13) overrides settings. Store up to 500 entries containing `ja` or `en` and milliseconds from the first system sample (or first mic sample if there is no system track), starting at zero. Null means no switch; a single entry means the language differed from settings at the start or end. For a meeting's mic track, subtract `mic_offset_ms` and clamp at zero.

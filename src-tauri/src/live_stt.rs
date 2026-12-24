@@ -552,7 +552,7 @@ mod tests {
         let lines = saved.into_iter().map(|line| {
             serde_json::json!({
                 "id": line.caption_id, "text": line.text, "committed": line.committed,
-                "track": line.track, "start_ms": line.start_ms,
+                "track": line.track, "start_ms": line.start_ms, "end_ms": line.end_ms,
             })
         });
         let last = serde_json::json!({
