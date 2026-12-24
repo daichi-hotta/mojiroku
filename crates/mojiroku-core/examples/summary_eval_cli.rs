@@ -3,14 +3,15 @@
 //! ```text
 //! summary_eval_cli prompt   <ja|en> <transcript.txt> <template id>
 //! summary_eval_cli question <ja|en> <transcript.txt> <question>
-//! summary_eval_cli minutes  <ja|en>                   < model output   (JSON)
-//! summary_eval_cli answer   <ja|en> <transcript.txt>  < model output   (JSON)
+//! summary_eval_cli minutes  <ja|en> <transcript.txt> <template id> < model output (JSON)
+//! summary_eval_cli answer   <ja|en> <transcript.txt> < model output (JSON)
 //! ```
 //!
 //! A line of the transcript is `mm:ss 話者1: text` or `mm:ss Speaker 1: text`.
 use mojiroku_core::lang::Lang;
 use mojiroku_core::summarize::{
-    answer, build_prompt, minutes, question, template_by_id, tidy_local_output,
+    answer, build_prompt, finish_summary, line_starts, minutes, question, template_by_id,
+    tidy_local_output,
 };
 use mojiroku_core::{Segment, Transcript};
 
@@ -64,12 +65,14 @@ fn main() {
                 question::build_question_prompt(&transcript, &[], ask, lang)
             );
         }
-        ["minutes", _] => {
-            let text = model_output();
+        ["minutes", _, path, template] => {
+            // As the app saves it, without the due times copied from the transcript.
+            let starts = line_starts(&read_transcript(path), None);
+            let summary = finish_summary(&template_by_id(template, lang), model_output(), &starts);
             let parsed = serde_json::json!({
-                "decisions": minutes::parse_decisions(&text),
-                "todos": minutes::parse_action_items(&text),
-                "text": text,
+                "decisions": minutes::parse_decisions(&summary.content),
+                "todos": summary.action_items,
+                "text": summary.content,
             });
             println!("{parsed}");
         }

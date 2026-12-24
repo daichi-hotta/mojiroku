@@ -100,7 +100,14 @@ export function ParticipantsButton({ recordingId, locked = false }: { recordingI
 
   if (!list) return null;
   return (
-    <div ref={boxRef} className="relative shrink-0">
+    <div
+      ref={boxRef}
+      className="relative shrink-0"
+      // Tab out of the popover closes it, so a typed name is saved before the recording can be deleted.
+      onBlur={(e) => {
+        if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close();
+      }}
+    >
       <button
         type="button"
         onClick={() => (open ? close() : setOpen(true))}
