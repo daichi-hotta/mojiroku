@@ -385,8 +385,26 @@ Measured 2026-12-24 with the default large-v3-turbo q5_0 on a Linux CPU build:
 | Language | Version | Lost sentences | Error rate |
 |---|---|---:|---:|
 | Japanese | Before ADR-0068 | 7 of 320 | 7.8% |
-| Japanese | With ADR-0068 | **0 of 320** | 5.6% |
+| Japanese | With ADR-0068 | 0 of 320 | 5.6% |
+| Japanese | With ADR-0068 and ADR-0069 | 0 of 320 | 5.5% |
 | English, `--recordings 15` | Before and with ADR-0068 | 0 of 300 | 4.9% |
 
 A repeat costs one more audio window. The 129 minutes, for which Whisper needs at least 207 windows, had 13
 repeats. Six brought back the lost sentences. The other seven gained nothing and kept their first text.
+
+[ADR-0069](../../docs/decisions/ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md)
+keeps Whisper from skipping these sentences in the first place. The Japanese recordings then had six repeats, and
+none of them was needed.
+
+## Punctuation
+
+Many Japanese recordings came back without a single full stop. Since ADR-0069 Whisper gets a sentence with
+punctuation before every audio window. `lost.py` also counts the marks. On the 16 Japanese recordings:
+
+| Version | 「。」, reference: 380 | 「、」, reference: 555 | Lines |
+|---|---:|---:|---:|
+| Before | 156 | 262 | 564 |
+| With the sentence | **384** | 682 | 379 |
+
+Before, three recordings had none of their 22 or 23 full stops. The error rate does not count
+punctuation. A line is now mostly one sentence.
