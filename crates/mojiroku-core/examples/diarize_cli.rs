@@ -25,9 +25,13 @@ fn main() {
         helper.is_none() || num_speakers.is_none(),
         "--speakers works only with pyannote, not with --nemotron"
     );
-    let audio = args.first().expect(
-        "usage: diarize_cli <audio> [models_dir] [--nemotron <mojiroku-stt> | --speakers <number>]",
-    );
+    let usage =
+        "usage: diarize_cli <audio> [models_dir] [--nemotron <mojiroku-stt> | --speakers <number>]";
+    // A misspelled option must not measure the default way without a word.
+    if let Some(unknown) = args.iter().find(|a| a.starts_with("--")).or(args.get(2)) {
+        panic!("unknown argument {unknown}\n{usage}");
+    }
+    let audio = args.first().expect(usage);
     let models_dir = args
         .get(1)
         .cloned()
@@ -65,8 +69,13 @@ fn main() {
     .expect("diarize failed");
     let el = t0.elapsed().as_secs_f32();
 
+    let way = match (engine, num_speakers) {
+        (mojiroku_core::models::DiarizationEngine::Nemotron, _) => "Nemotron".to_string(),
+        (_, Some(n)) => format!("pyannote、{n} 人を指定"),
+        (_, None) => "pyannote、しきい値".to_string(),
+    };
     println!(
-        "--- DIARIZATION: 話者数 {} / ターン {} （処理 {:.0}s）---",
+        "--- DIARIZATION ({way}): 話者数 {} / ターン {} （処理 {:.0}s）---",
         r.speakers.len(),
         r.turns.len(),
         el
