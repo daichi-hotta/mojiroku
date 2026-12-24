@@ -39,6 +39,9 @@ static NEWEST: AtomicU64 = AtomicU64::new(0);
 /// The last recording, with the time of its release. It rolls up while Whisper works.
 static VOICE: Mutex<(Voice, Option<Instant>)> = Mutex::new((Voice::new(Shape::Globe), None));
 
+/// Until when the user reads the last message.
+static READ_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
 pub(super) enum Content {
     Nothing,
     /// The key is down, and the microphone does not listen yet.
@@ -127,8 +130,18 @@ pub(super) fn show(app: &AppHandle, content: Content) {
     });
 }
 
+/// Whether there is a message that the user still reads.
+pub(super) fn is_read() -> bool {
+    let until = READ_UNTIL.lock().unwrap_or_else(PoisonError::into_inner);
+    until.is_some_and(|until| Instant::now() < until)
+}
+
 /// A release is the start of the way into the next shape.
 fn begin(content: &Content) {
+    *READ_UNTIL.lock().unwrap_or_else(PoisonError::into_inner) = match content {
+        Content::Message(text) => Some(Instant::now() + reading_time(text)),
+        _ => None,
+    };
     let (voice, released) = &mut *last_voice();
     match content {
         Content::Opening => {

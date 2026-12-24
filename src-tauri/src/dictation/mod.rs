@@ -319,8 +319,10 @@ fn dictate(
     };
     // The first look at it waits until `HOLD` is over.
     let slip = LazyCell::new(|| held_alone && released_within(HOLD) != Err(NoRelease::Timeout));
-    // ⌘ and ⌥ are part of so many shortcuts that nothing may appear before that.
-    if matches!(key, Some(HeldKey::RightCommand | HeldKey::RightOption)) && *slip {
+    // ⌘ and ⌥ are part of so many shortcuts that nothing may appear before that. And no slip takes a
+    // message away that the user still reads.
+    let in_shortcuts = matches!(key, Some(HeldKey::RightCommand | HeldKey::RightOption));
+    if (in_shortcuts || display::is_read()) && *slip {
         return Ok(None);
     }
     let (models_dir, permit) = match ready(app) {
@@ -357,16 +359,12 @@ fn dictate(
             return Err(Problem::Microphone);
         }
     };
-    let opened = Instant::now();
-    while !microphone.hears() && opened.elapsed() < SILENT_START {
-        if stopped.recv_timeout(LOOK_AT_MICROPHONE) != Err(NoRelease::Timeout) {
-            // Nothing is recorded yet.
-            return Ok(Some(Content::Nothing));
-        }
-    }
     let started = Instant::now();
     if *slip {
         return Ok(Some(Content::Nothing));
+    }
+    while !microphone.hears() && started.elapsed() < SILENT_START {
+        std::thread::sleep(LOOK_AT_MICROPHONE);
     }
     let first_target = paste::app_in_front(app);
     let (listening, working) = match display_language(app) {

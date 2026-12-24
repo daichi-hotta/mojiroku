@@ -38,14 +38,15 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - **The display comes with the key press and does not wait for the microphone.** At first dictation
   waited 0.2 seconds, opened the microphone, and then faded the display in over 0.18 seconds. In 30
   recordings on a MacBook Pro with M3, the built-in microphone took 0.1 seconds to open, so the display
-  was fully there only after half a second. Now it is there within 0.1 seconds. Until sound arrives
-  from the microphone the landscape is flat and dark, and a light runs over it. Then it brightens, and
-  the word "Listening" and the sound follow. After one second of pure silence dictation goes on anyway,
-  because the microphone may be muted.
+  was fully there only after half a second. The aim for fn is 0.1 seconds, which still has to be
+  measured on a Mac. Until sound arrives from the microphone the landscape is flat and dark, and a
+  light runs over it. Then it brightens, and the word "Listening" and the sound follow. After one
+  second of pure silence dictation goes on anyway, because the microphone may be muted.
 - **How soon the microphone opens depends on the key.** With fn it opens at the press. A slip on fn, or
-  fn with an arrow key, shows the display for a moment and plays no sound. With the right ⌘ and ⌥
-  nothing happens for 0.2 seconds, because they belong to many shortcuts. A Bluetooth microphone also
-  waits for these 0.2 seconds with fn, because opening it changes the sound of the headphones.
+  fn with an arrow key, shows the display for a moment and plays no sound. While a message is on the
+  screen it changes nothing. With the right ⌘ and ⌥ nothing happens for 0.2 seconds, because they
+  belong to many shortcuts. A Bluetooth microphone also waits for these 0.2 seconds with fn, because
+  opening it changes the sound of the headphones.
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
 - **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog
