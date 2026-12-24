@@ -1,8 +1,17 @@
 // Names of the people in a recording, typed while it runs (Issue #481).
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
-import { addTyped, hasSeparator, nameKey, suggestPeople, type ParticipantList, type ParticipantProblem } from "@/lib/participants";
+import {
+  addName,
+  addTyped,
+  linesToCommas,
+  nameKey,
+  separators,
+  suggestPeople,
+  type ParticipantList,
+  type ParticipantProblem,
+} from "@/lib/participants";
 import { listSpeakerLibrary } from "@/lib/tauri";
 import { XIcon } from "@/components/icons";
 
@@ -25,12 +34,12 @@ export function ParticipantsField({
   // The row chosen with the arrow keys. -1 leaves Enter to the typed name.
   const [active, setActive] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
-  const [problem, setProblem] = useState<{ kind: ParticipantProblem; name: string } | null>(null);
+  const [problem, setProblem] = useState<ParticipantProblem | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const popupRef = useRef<HTMLUListElement>(null);
-  // A comma typed within a Japanese conversion adds the name only when the conversion ends.
-  const composing = useRef(false);
+  // The commas before a Japanese conversion. One typed within it adds the name when it ends.
+  const composing = useRef<number | null>(null);
 
   // Read again at every focus, because people are added on other screens.
   useEffect(() => {
@@ -58,29 +67,46 @@ export function ParticipantsField({
     if (open) popupRef.current?.scrollIntoView({ block: "nearest" });
   }, [open, rows.length]);
 
-  const add = (draft: string) => {
-    const { problem, ...next } = addTyped({ names: list.names, draft });
-    setProblem(problem && { kind: problem, name: next.draft.split(",")[0] });
-    setActive(-1);
-    onChange(next);
-  };
-  const type = (draft: string) => {
-    if (!composing.current && hasSeparator(draft)) return add(draft);
-    setProblem(null);
+  const show = (next: ParticipantList, problem: ParticipantProblem | null) => {
+    setProblem(problem);
     setActive(-1);
     setDismissed(false);
-    onChange({ ...list, draft });
+    onChange(next);
   };
+  const add = (draft: string) => {
+    const { problem, ...next } = addTyped({ names: list.names, draft });
+    show(next, problem);
+  };
+  // Only a new comma adds names. Those left after a refused name must not, while it is corrected.
+  const type = (draft: string, commasBefore: number) => {
+    if (separators(draft) > commasBefore) add(draft);
+    else show({ ...list, draft }, null);
+  };
+  /** Add a person of the library, or the typed text for `null`. */
   const take = (row: string | null) => {
     // The library knows how the name is written.
-    const known = people.find((name) => nameKey(name) === nameKey(typed));
-    add(row ?? known ?? list.draft);
+    const person = row ?? people.find((name) => nameKey(name) === nameKey(typed));
+    if (person === undefined) add(list.draft);
+    else {
+      const { names, problem } = addName(list.names, person);
+      show({ names, draft: problem ? list.draft : "" }, problem);
+    }
     inputRef.current?.focus();
   };
   const remove = (name: string) => {
     setProblem(null);
     onChange({ ...list, names: list.names.filter((n) => n !== name) });
     inputRef.current?.focus();
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData("text");
+    if (!/[\r\n]/.test(text)) return;
+    e.preventDefault();
+    const { value, selectionStart, selectionEnd } = e.currentTarget;
+    const before = value.slice(0, selectionStart ?? value.length);
+    const after = value.slice(selectionEnd ?? value.length);
+    type(before + linesToCommas(text) + after, separators(before + after));
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -139,14 +165,19 @@ export function ParticipantsField({
             disabled={disabled}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            onChange={(e) => type(e.target.value)}
+            onChange={(e) => {
+              if (composing.current === null) type(e.target.value, separators(list.draft));
+              else show({ ...list, draft: e.target.value }, null);
+            }}
             onCompositionStart={() => {
-              composing.current = true;
+              composing.current = separators(list.draft);
             }}
             onCompositionEnd={(e) => {
-              composing.current = false;
-              if (hasSeparator(e.currentTarget.value)) add(e.currentTarget.value);
+              const before = composing.current ?? 0;
+              composing.current = null;
+              type(e.currentTarget.value, before);
             }}
+            onPaste={onPaste}
             onKeyDown={onKeyDown}
             style={{ outline: "none" }}
             className="w-full min-w-0 bg-transparent text-[13px] text-ink placeholder:text-dim disabled:opacity-60"
@@ -165,7 +196,7 @@ export function ParticipantsField({
             >
               {rows.map((row, i) => (
                 <li
-                  key={row ?? "typed"}
+                  key={i}
                   id={`${listboxId}-${i}`}
                   role="option"
                   aria-selected={i === active}

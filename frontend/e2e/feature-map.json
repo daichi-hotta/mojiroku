@@ -1354,11 +1354,11 @@
       "screen": "meeting",
       "action": "An email address is refused, and Stop still saves the other names",
       "steps": [
-        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim, kim@example.com", "press": "Enter" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim, kim@example.com, Park", "press": "Enter" },
         { "click": "main >> role=button[name=\"Stop & save\"]" }
       ],
       "commands": ["stop_meeting_recording"],
-      "args": { "stop_meeting_recording": { "participants": ["Kim"] } }
+      "args": { "stop_meeting_recording": { "participants": ["Kim", "Park"] } }
     },
     {
       "id": "meeting.participants-repeated",
