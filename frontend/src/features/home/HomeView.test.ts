@@ -5,7 +5,7 @@ import { upcomingEvents } from "./HomeView";
 describe("upcomingEvents (#115)", () => {
   const now = new Date("2026-09-24T10:30:00").getTime();
   const ev = (id: string, start: string, end: string | null): CalendarEvent =>
-    ({ id, title: id, start, end, location: null, kind: "none", series: null });
+    ({ id, title: id, start, end, location: null, kind: "none", series: null, guests: [] });
   it("keeps future and ongoing events and drops finished ones", () => {
     const got = upcomingEvents(
       [

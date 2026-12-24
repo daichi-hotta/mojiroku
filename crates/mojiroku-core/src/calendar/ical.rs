@@ -59,6 +59,8 @@ struct RawEvent {
     people: HashMap<String, bool>,
     /// Somebody other than a room is an attendee.
     invited: bool,
+    /// Address and `CN` of each individual attendee who did not decline, in order.
+    guests: Vec<(String, String)>,
     start: Option<DtValue>,
     end: Option<DtValue>,
     rrule: Option<RRule>,
@@ -277,6 +279,14 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
                     ev.people
                         .insert(address(&value), p.contains("PARTSTAT=DECLINED"));
                 }
+                if param(&params, "CUTYPE").is_none_or(|v| v.eq_ignore_ascii_case("INDIVIDUAL"))
+                    && !param(&params, "PARTSTAT")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("DECLINED"))
+                {
+                    if let Some(name) = param(&params, "CN") {
+                        ev.guests.push((address(&value), name));
+                    }
+                }
             }
             "ORGANIZER" if kind::is_person(&address(&value)) => {
                 ev.people.entry(address(&value)).or_insert(false);
@@ -290,6 +300,47 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
         }
     }
     events
+}
+
+/// The value of one property parameter without its quotes, `^` (RFC 6868) and `\` escapes.
+fn param(params: &str, key: &str) -> Option<String> {
+    let mut in_quote = false;
+    let parts = params.split(|c| {
+        if c == '"' {
+            in_quote = !in_quote;
+        }
+        c == ';' && !in_quote
+    });
+    let raw = parts
+        .filter_map(|p| p.split_once('='))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))?
+        .1;
+    let raw = raw.trim();
+    let raw = raw
+        .strip_prefix('"')
+        .and_then(|r| r.strip_suffix('"'))
+        .unwrap_or(raw);
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c != '^' && c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match (c, chars.next()) {
+            ('^', Some('n')) | ('\\', Some('n' | 'N')) => out.push('\n'),
+            ('^', Some('\'')) => out.push('"'),
+            ('^', Some('^')) => out.push('^'),
+            // RFC 6868 keeps a caret before any other character.
+            ('^', next) => {
+                out.push('^');
+                out.extend(next);
+            }
+            (_, Some(other)) => out.push(other),
+            (_, None) => {}
+        }
+    }
+    Some(out)
 }
 
 /// `mailto:Me@x` as `me@x`.
@@ -476,6 +527,12 @@ pub(super) fn parse_and_expand(
             ..Default::default()
         };
         let kind = kind::classify(&signals);
+        let guests = super::guest_names(
+            r.guests
+                .iter()
+                .filter(|(a, _)| a != owner)
+                .map(|(_, name)| name.clone()),
+        );
         let recurring = r.rrule.is_some() || r.recurrence_id.is_some();
         // The Calendar API names a series by the UID without this ending.
         let id = r.uid.strip_suffix("@google.com").unwrap_or(&r.uid);
@@ -537,6 +594,7 @@ pub(super) fn parse_and_expand(
                 kind,
                 absent: signals.absent(),
                 series: series.clone(),
+                guests: guests.clone(),
             });
         }
     }
@@ -762,6 +820,46 @@ mod tests {
             assert_eq!(ev[0].absent, extra.starts_with(no), "{extra}");
             assert_eq!(ev[0].series.as_deref(), series, "{extra}");
         }
+    }
+
+    #[test]
+    fn guests_are_named_people_other_than_the_user() {
+        let ics = wrap(concat!(
+            "BEGIN:VEVENT\r\nUID:u\r\nSUMMARY:予定\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\n",
+            "ATTENDEE;CN=Me;PARTSTAT=ACCEPTED:mailto:Me@x\r\n",
+            "ATTENDEE;CUTYPE=INDIVIDUAL;CN=\"Sato, Taro: PM\";PARTSTAT=ACCEPTED:mailto:a@x\r\n",
+            "ATTENDEE;CUTYPE=ROOM;CN=3F:mailto:room@x\r\n",
+            "ATTENDEE;CUTYPE=GROUP;CN=Team:mailto:team@x\r\n",
+            "ATTENDEE;PARTSTAT=DECLINED;CN=No:mailto:no@x\r\n",
+            "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:b@x\r\n",
+            "ATTENDEE;CN=c@x:mailto:c@x\r\n",
+            // A repeat once the escape is gone.
+            "ATTENDEE;CN=\"sato\\, taro: pm\":mailto:d@x\r\n",
+            "ATTENDEE;CN=\"O^'Neil\";CUTYPE=INDIVIDUAL:mailto:e@x\r\n",
+            "ATTENDEE;CN=A^B ^^ X^Nguyen^:mailto:f@x\r\n",
+            "END:VEVENT"
+        ));
+        let names = |owner: &str| {
+            let ev = parse_and_expand(&ics, owner, jst(2026, 1, 15, 0, 0), 14, 20);
+            ev[0].guests.clone()
+        };
+        let caret = "A^B ^ X^Nguyen^";
+        assert_eq!(names("me@x"), ["Sato, Taro: PM", "O\"Neil", caret]);
+        // A secondary calendar does not know the user.
+        assert_eq!(names(""), ["Me", "Sato, Taro: PM", "O\"Neil", caret]);
+    }
+
+    #[test]
+    fn guests_stop_at_30() {
+        let attendees: String = (0..40)
+            .map(|i| format!("ATTENDEE;CN=Guest {i}:mailto:g{i}@x\r\n"))
+            .collect();
+        let ics = wrap(&format!(
+            "BEGIN:VEVENT\r\nUID:u\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\n{attendees}END:VEVENT"
+        ));
+        let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
+        assert_eq!(ev[0].guests.len(), 30);
+        assert_eq!(ev[0].guests[29], "Guest 29");
     }
 
     #[test]

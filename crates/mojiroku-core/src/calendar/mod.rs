@@ -47,6 +47,8 @@ pub const UNTITLED: &str = "(無題)";
 pub const DEFAULT_WINDOW_DAYS: i64 = 14;
 /// Default result limit.
 pub const DEFAULT_MAX_EVENTS: usize = 20;
+/// Most guest names an event passes on, as many as a recording keeps.
+const MAX_GUESTS: usize = 30;
 
 /// One event occurrence for the frontend.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -71,6 +73,11 @@ pub struct CalendarEvent {
     /// Recurring series ID, absent for an event that happens once. An event made in Google
     /// Calendar has the same ID from both sources, an invitation from another calendar does not.
     pub series: Option<String>,
+    /// Names of the invited people, as suggestions for the participants of a recording. Only in
+    /// memory: the user, rooms, groups, declined guests and mail addresses are left out. Two
+    /// limits: the feed of a secondary or shared calendar does not know the user, who stays in,
+    /// and a mailing group that Google returns like a person (`eng@company.com`) stays in too.
+    pub guests: Vec<String>,
 }
 
 /// Fetch events from a private calendar URL.
@@ -108,6 +115,41 @@ fn feed_owner(url: &str) -> String {
     } else {
         String::new()
     }
+}
+
+/// At most 30 names in order, keeping only those `clean_participants` accepts and dropping repeats.
+fn guest_names(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        if out.len() >= MAX_GUESTS {
+            break;
+        }
+        let mut next = out.clone();
+        next.push(name);
+        if let Ok(cleaned) = crate::store::clean_participants(&next) {
+            out = cleaned;
+        }
+    }
+    out
+}
+
+/// `displayName` of the Calendar API attendees other than the user, resources and declined ones.
+fn google_guests(item: &serde_json::Value) -> Vec<String> {
+    let attendees = item.get("attendees").and_then(|v| v.as_array());
+    let flag = |a: &serde_json::Value, k: &str| a.get(k).and_then(|v| v.as_bool()) == Some(true);
+    guest_names(
+        attendees
+            .into_iter()
+            .flatten()
+            .filter(|a| {
+                !flag(a, "self")
+                    && !flag(a, "resource")
+                    && a.get("responseStatus").and_then(|v| v.as_str()) != Some("declined")
+                    && a["email"].as_str().is_none_or(kind::is_person)
+            })
+            .filter_map(|a| a.get("displayName").and_then(|v| v.as_str()))
+            .map(str::to_string),
+    )
 }
 
 /// Fetch with OAuth via Calendar API v3.
@@ -196,6 +238,7 @@ fn parse_api_items(
                 .get("recurringEventId")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string()),
+            guests: google_guests(item),
         });
         if out.len() >= max {
             break;
@@ -329,5 +372,35 @@ mod tests {
             assert_eq!(ev[0].absent, i < 2, "{i}");
             assert_eq!(ev[0].series.as_deref(), (i == 0).then_some("s1"));
         }
+    }
+
+    #[test]
+    fn api_guests_are_named_people_other_than_the_user() {
+        let item = serde_json::json!({
+            "start": {"dateTime": "2026-01-15T10:00:00+09:00"},
+            "attendees": [
+                {"email": "me@x", "displayName": "Me", "self": true},
+                {"email": "b@x", "displayName": " 佐藤 "},
+                {"email": "room@x", "displayName": "3F", "resource": true},
+                {"email": "team@group.calendar.google.com", "displayName": "Team"},
+                {"email": "c@x", "displayName": "Declined", "responseStatus": "declined"},
+                {"email": "d@x"},
+                {"email": "e@x", "displayName": "e@x"},
+                {"email": "f@x", "displayName": "佐藤"},
+                {"email": "g@x", "displayName": "Alice", "responseStatus": "tentative"},
+                {"email": "h@x", "displayName": "長".repeat(51)}
+            ]
+        });
+        let now = DateTime::parse_from_rfc3339("2026-01-15T00:00:00+09:00").unwrap();
+        let ev = parse_api_items(&serde_json::json!({ "items": [item] }), now, 20).unwrap();
+        assert_eq!(ev[0].guests, ["佐藤", "Alice"]);
+        assert_eq!(ev[0].kind, EventKind::InPerson);
+    }
+
+    #[test]
+    fn guest_names_stop_at_30() {
+        let names = guest_names((0..40).map(|i| format!("Guest {i}")));
+        assert_eq!(names.len(), 30);
+        assert_eq!(names[29], "Guest 29");
     }
 }
