@@ -7,7 +7,8 @@ use std::time::Duration;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace,
+    NSPasteboard, NSPasteboardContentsOptions, NSPasteboardItem, NSPasteboardTypeString,
+    NSPasteboardWriting, NSWorkspace,
 };
 use objc2_core_graphics::{
     CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
@@ -204,10 +205,11 @@ fn write_clipboard(items: &Clipboard) {
     }
 }
 
-/// Returns the clipboard's change count after writing.
+/// Returns the clipboard's change count after writing. The text stays on this Mac: without the
+/// option, Universal Clipboard offers it to the user's other devices.
 fn write_text(text: &str, transient: bool) -> isize {
     let board = NSPasteboard::generalPasteboard();
-    board.clearContents();
+    board.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
     // SAFETY: a constant string exported by AppKit.
     let plain = unsafe { NSPasteboardTypeString };
     board.setString_forType(&NSString::from_str(text), plain);
