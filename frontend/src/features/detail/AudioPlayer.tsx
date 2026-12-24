@@ -77,6 +77,8 @@ function SourceAudioPlayer({
   // The volume carries over to other recordings and restarts; muting does not (#470).
   const [volume, setVolumeState] = useState(getPlayerVolume);
   const [muted, setMuted] = useState(false);
+  // The button brings back the last audible volume after the slider reached 0.
+  const lastAudible = useRef(volume > 0 ? volume : 1);
   const fallback = Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0 ? fallbackDurationMs : 0;
   const durationMs = mediaDurationMs ?? fallback;
 
@@ -139,6 +141,13 @@ function SourceAudioPlayer({
     setVolumeState(v);
     setMuted(false);
     setPlayerVolume(v);
+    if (v > 0) lastAudible.current = v;
+  };
+
+  const silent = muted || volume === 0;
+  const toggleMute = () => {
+    if (volume === 0) changeVolume(lastAudible.current);
+    else setMuted((m) => !m);
   };
 
   useImperativeHandle(handleRef, () => ({
@@ -241,24 +250,25 @@ function SourceAudioPlayer({
         {rate}x
       </button>
       <button
-        onClick={() => setMuted((m) => !m)}
+        onClick={toggleMute}
         aria-label={t.detail.audio.mute}
-        aria-pressed={muted}
+        aria-pressed={silent}
         title={t.detail.audio.mute}
         className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sub transition-colors hover:bg-hover hover:text-ink"
       >
-        {muted || volume === 0 ? <SpeakerMutedIcon size={16} /> : <SpeakerIcon size={16} />}
+        {silent ? <SpeakerMutedIcon size={16} /> : <SpeakerIcon size={16} />}
       </button>
-      {/* A focused range input keeps the arrow keys: DetailView skips them inside inputs. */}
+      {/* A focused range input keeps the arrow keys: DetailView skips them inside inputs.
+          It shows the real volume while muted so keys move from there; the icon shows the muting. */}
       <input
         type="range"
         min={0}
         max={100}
         step={5}
-        value={muted ? 0 : Math.round(volume * 100)}
+        value={Math.round(volume * 100)}
         onChange={(e) => changeVolume(Number(e.currentTarget.value) / 100)}
         aria-label={t.detail.audio.volume}
-        aria-valuetext={`${muted ? 0 : Math.round(volume * 100)}%`}
+        aria-valuetext={`${Math.round(volume * 100)}%`}
         title={t.detail.audio.volume}
         className="h-1 w-16 shrink-0 cursor-pointer accent-brand"
       />

@@ -34,20 +34,49 @@ test("the player volume reaches the audio element and carries over to another re
   await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.4, muted: false });
 
   // Arrow keys on the focused slider change the volume, not the position.
+  // ArrowRight would skip 15 seconds forward if the global handler also ran.
   await volume.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(volume).toHaveValue("45");
+  await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.45, muted: false });
+  expect(await position(page)).toBe(0);
+  await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowLeft");
   await expect(volume).toHaveValue("35");
   await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.35, muted: false });
   expect(await position(page)).toBe(0);
+
+  // Space on the focused slider still plays and pauses.
+  const paused = () => page.evaluate(() => document.querySelector("audio")?.paused);
+  await page.keyboard.press("Space");
+  await expect.poll(paused).toBe(false);
+  await page.keyboard.press("Space");
+  await expect.poll(paused).toBe(true);
+  await expect(volume).toHaveValue("35");
 
   await mute.click();
   await expect(mute).toHaveAttribute("aria-pressed", "true");
   expect(await audioVolume(page)).toEqual({ volume: 0.35, muted: true });
   await mute.click();
   expect(await audioVolume(page)).toEqual({ volume: 0.35, muted: false });
+  // While muted the slider keeps the real volume, so a key moves from there and ends the muting.
+  await mute.click();
+  await expect(volume).toHaveValue("35");
+  await volume.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(volume).toHaveValue("40");
+  await expect(mute).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.4, muted: false });
   // Moving the slider ends the muting.
   await mute.click();
   await volume.fill("50");
+  await expect(mute).toHaveAttribute("aria-pressed", "false");
+  expect(await audioVolume(page)).toEqual({ volume: 0.5, muted: false });
+  // At 0 the button shows silence and brings back the last audible volume.
+  await volume.fill("0");
+  await expect(mute).toHaveAttribute("aria-pressed", "true");
+  await mute.click();
+  await expect(volume).toHaveValue("50");
   await expect(mute).toHaveAttribute("aria-pressed", "false");
   expect(await audioVolume(page)).toEqual({ volume: 0.5, muted: false });
   await mute.click();
