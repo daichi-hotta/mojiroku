@@ -323,6 +323,16 @@ pub(crate) fn series_digest(
     store.series_digest(&recording_id).map_err(core_err)
 }
 
+/// The `idx` of the transcript line that a decision or a to-do of this recording comes from.
+#[tauri::command]
+pub(crate) fn source_line(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    item: String,
+) -> Result<Option<u32>, String> {
+    store.source_line(&recording_id, &item).map_err(core_err)
+}
+
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,

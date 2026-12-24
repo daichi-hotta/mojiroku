@@ -663,6 +663,32 @@
       "expect": ["role=heading[name=\"Weekly product sync #2\"]"]
     },
     {
+      "id": "digest.decision-source",
+      "screen": "digest",
+      "action": "Open the line that a decision comes from",
+      "steps": [{ "click": "main >> role=button[name=\"Decision of week 2.\"]" }],
+      "commands": ["source_line", "get_recording"],
+      "args": { "source_line": { "recordingId": "rec-sync-2", "item": "Decision of week 2." } },
+      "expect": ["role=heading[name=\"Weekly product sync #2\"]", "main >> css=[data-seg-idx=\"30\"].outline >> text=So that is decided for week 2."]
+    },
+    {
+      "id": "digest.decision-without-source",
+      "screen": "digest",
+      "action": "Open the minutes, with a message, when no line fits the decision",
+      "steps": [{ "click": "main >> role=button[name=\"Decision of week 1.\"]" }],
+      "commands": ["source_line", "get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync #1\"]", "main >> text=Decision of week 1.", "text=Could not find what was said."]
+    },
+    {
+      "id": "digest.todo-source",
+      "screen": "digest",
+      "action": "Open the line that a to-do comes from",
+      "steps": [{ "click": "main >> li:has(:text(\"Follow up on week 2\")) >> role=button[name=\"Weekly product sync #2\"]" }],
+      "commands": ["source_line"],
+      "args": { "source_line": { "recordingId": "rec-sync-2", "item": "Follow up on week 2" } },
+      "expect": ["main >> css=[data-seg-idx=\"30\"].outline"]
+    },
+    {
       "id": "digest.back",
       "screen": "digest",
       "action": "Go back to the recording the digest was opened from",

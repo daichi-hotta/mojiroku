@@ -114,7 +114,7 @@ function TabButton({
   );
 }
 
-export function DetailView({ id }: { id: string }) {
+export function DetailView({ id, line }: { id: string; line?: number }) {
   const { navigate, toast, refreshRecents } = useApp();
   const { t, lang } = useI18n();
   // Custom templates are undefined until loaded (#324).
@@ -264,6 +264,12 @@ export function DetailView({ id }: { id: string }) {
 
 
   const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
+  // Show the line that the recording was opened for (#38).
+  const lineShown = line !== undefined && !loading && tab === "transcript";
+  useEffect(() => {
+    if (!lineShown) return;
+    scrollRef.current?.querySelector(`[data-seg-idx="${line}"]`)?.scrollIntoView({ block: "center" });
+  }, [lineShown, line]);
   // Saved live captions and translations of a recording (ADR-0048).
   const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
   const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
@@ -703,7 +709,7 @@ export function DetailView({ id }: { id: string }) {
         }
         setDetail(d);
         // Prefer Minutes for existing or pending summaries. Otherwise show Transcript.
-        setTab(d.summaries.length > 0 || inflightSummary(id) ? "minutes" : "transcript");
+        setTab(line === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
         if (d.active_job) {
@@ -1602,7 +1608,7 @@ export function DetailView({ id }: { id: string }) {
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
-                currentMatchIdx={currentMatchIdx}
+                currentMatchIdx={currentMatchIdx ?? (searchOpen || playing ? null : line)}
                 // Lock text and speaker edits during processing or generation.
                 edit={
                   !processing && !generating && !starting

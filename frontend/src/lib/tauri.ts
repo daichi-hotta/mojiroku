@@ -234,6 +234,10 @@ export const listOpenActionItems = () => invoke<OpenActionItem[]>("list_open_act
 /** Decisions and open tasks for this recording's series. */
 export const seriesDigest = (recordingId: string) => invoke<SeriesDigest | null>("series_digest", { recordingId });
 
+/** The `idx` of the transcript line that a decision or a to-do comes from, null when none fits (#38). */
+export const sourceLine = (recordingId: string, item: string) =>
+  invoke<number | null>("source_line", { recordingId, item });
+
 /** Rename the cluster or pass null to reset. */
 export const renameSpeaker = (
   recordingId: string,

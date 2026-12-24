@@ -816,6 +816,8 @@ const ja = {
     todos: "終わっていないやること",
     noTodos: "終わっていないやることはありません。",
     none: "同じ名前の録音はまだありません。",
+    openSource: "元の発言を開く",
+    noSource: "元の発言は見つかりませんでした。録音を開きました。",
   },
 
   // Labels for functions outside React.

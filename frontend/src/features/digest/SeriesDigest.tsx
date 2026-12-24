@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { seriesDigest } from "@/lib/tauri";
+import { useOpenSource } from "@/lib/useOpenSource";
 import { formatDateShort, type SeriesDigest as Digest } from "@/lib/types";
 import { SectionLabel, Spinner } from "@/components/ui";
 import { OpenTodos } from "@/features/home/OpenTodos";
@@ -60,8 +61,12 @@ export function SeriesDigest({ recordingId }: { recordingId: string }) {
 
 /** Render an already loaded digest. */
 export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTodos: () => Promise<Digest["open_items"]> }) {
-  const { navigate } = useApp();
+  const { navigate, toast } = useApp();
   const { t, lang } = useI18n();
+  const openSource = useOpenSource();
+  const openDecision = async (recordingId: string, text: string) => {
+    if (!(await openSource(recordingId, text))) toast(t.digest.noSource, "info");
+  };
   const withDecisions = digest.sessions
     .map((s) => ({ session: s, items: digest.decisions.filter((d) => d.recording_id === s.recording_id) }))
     .filter((g) => g.items.length > 0);
@@ -105,7 +110,15 @@ export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTo
                 </div>
                 <ul className="mt-1 list-disc pl-5 text-[14px] text-speech">
                   {items.map((d, i) => (
-                    <li key={i}>{d.text}</li>
+                    <li key={i}>
+                      <button
+                        onClick={() => void openDecision(d.recording_id, d.text)}
+                        title={t.digest.openSource}
+                        className="text-left hover:text-ink hover:underline"
+                      >
+                        {d.text}
+                      </button>
+                    </li>
                   ))}
                 </ul>
               </div>
