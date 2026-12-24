@@ -147,6 +147,7 @@ fn transcribe_pcm(
     }
     let engine = stt::WhisperStt::load(model_path, vad_path)?
         .with_terms(options.terms)
+        .for_whole_recordings()
         .with_language_switches(options.language_switches);
     engine.transcribe_with_decoding(pcm, options.language, options.decoding, on_pct)
 }

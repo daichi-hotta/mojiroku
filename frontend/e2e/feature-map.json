@@ -3255,7 +3255,7 @@
       "action": "Turn on typing into other apps by voice",
       "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
       "commands": ["set_settings", "dictation_status"],
-      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Control+Shift+Space" } } },
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "MetaRight" } } },
       "expect": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
     },
     {
@@ -3274,6 +3274,78 @@
       "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_shortcut": "Alt+Space" } } }
+    },
+    {
+      "id": "settings.dictation-own-keys",
+      "screen": "settings-dictation",
+      "action": "Hold any combination of keys for dictation",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Control+Alt+KeyK" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Control+Alt+KeyK" } } },
+      "expect": ["css=select:has(option[value='Control+Alt+KeyK']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-own-key-alone",
+      "screen": "settings-dictation",
+      "action": "Hold one key such as the right ⌥ for dictation by pressing it",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "AltRight" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "AltRight" } } }
+    },
+    {
+      "id": "settings.dictation-own-keys-refused",
+      "screen": "settings-dictation",
+      "action": "Read which keys can be held after choosing one that types a letter",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Shift+KeyD" }
+      ],
+      "commands": ["set_settings"],
+      "expect": [
+        "role=alert >> text=/combination with ⌃, ⌥ or ⇧⌘/",
+        "css=select:has(option[value='MetaRight']:checked)"
+      ]
+    },
+    {
+      "id": "settings.dictation-own-keys-cancel",
+      "screen": "settings-dictation",
+      "action": "Keep the keys for dictation with Esc",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Escape" }
+      ],
+      "commands": [],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-own-keys-forgotten",
+      "screen": "settings-dictation",
+      "action": "Stop waiting for own keys when dictation is turned off",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-fn",
+      "screen": "settings-dictation",
+      "action": "Hold fn for dictation, with a hint about its action in macOS",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Fn" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Fn" } } },
+      "expect": ["text=/set the fn .* key to Do Nothing/"]
     },
     {
       "id": "settings.dictation-allow",

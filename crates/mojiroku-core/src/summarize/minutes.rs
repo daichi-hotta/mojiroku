@@ -53,17 +53,30 @@ pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
 const TODO_HEADINGS: &[&str] = &["やること", "to-dos", "to-do", "todos", "todo", "to do"];
 /// Accept the older Japanese heading used before Issue #222.
 const DECISION_HEADINGS: &[&str] = &["決まったこと", "決定事項", "decisions", "decision"];
-const NOTHING: &[&str] = &["なし", "特になし", "none", "n/a", "-"];
+const NOTHING: &[&str] = &[
+    "なし",
+    "特になし",
+    "やることなし",
+    "none",
+    "no decisions",
+    "no decisions were made",
+    "no to-dos",
+    "n/a",
+    "-",
+];
 /// What the models write for an owner or a due date that nobody named, and the placeholders of the
-/// example in the prompts. The field stays empty.
+/// format and the example in the prompts. The field stays empty.
 const UNKNOWN: &[&str] = &[
     "tbd",
     "unknown",
     "not specified",
+    "not mentioned",
     "未定",
     "不明",
     "name",
     "date",
+    "名前",
+    "期限",
     "○○",
     "○月○日",
 ];
@@ -155,11 +168,22 @@ fn is_key(keys: &[&str], key: &str) -> bool {
     keys.contains(&key.to_lowercase().as_str())
 }
 
+/// The words of an item or a field in lower case, without `**`, a final period and spaces.
+fn bare_words(text: &str) -> String {
+    text.trim_matches(|c: char| matches!(c, '*' | '.' | '。') || c.is_whitespace())
+        .to_lowercase()
+}
+
+/// Whether an item only says that there is nothing to list, also as `**None**` or `No to-dos.`.
+fn is_nothing(item: &str) -> bool {
+    NOTHING.contains(&bare_words(item).as_str())
+}
+
 /// The value of an owner or due field, or None when it only says that nobody named one.
 fn known_value(value: &str) -> Option<&str> {
     let value = value.trim();
-    let lower = value.to_lowercase();
-    let unknown = value.is_empty() || NOTHING.iter().chain(UNKNOWN).any(|n| *n == lower);
+    let unknown =
+        value.is_empty() || is_nothing(value) || UNKNOWN.contains(&bare_words(value).as_str());
     (!unknown).then_some(value)
 }
 
@@ -240,7 +264,7 @@ pub fn parse_decisions(content: &str) -> Vec<String> {
         if let Some(h) = heading(line) {
             inside = DECISION_HEADINGS.contains(&h.as_str());
         } else if let Some(item) = list_item(line).filter(|i| inside && !i.is_empty()) {
-            if !NOTHING.contains(&item.to_lowercase().as_str()) {
+            if !is_nothing(item) {
                 items.push(item.to_string());
             }
         }
@@ -263,7 +287,7 @@ pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
         let Some(item) = list_item(line) else {
             continue;
         };
-        if item.is_empty() || NOTHING.contains(&item.to_lowercase().as_str()) {
+        if item.is_empty() || is_nothing(item) {
             continue;
         }
         let (text, assignee, due) = split_details(item);
@@ -296,7 +320,7 @@ mod tests {
 
     #[test]
     fn an_owner_or_a_due_date_that_nobody_named_stays_empty() {
-        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- 送る（担当: ○○、期限: ○月○日）";
+        let minutes = "# To-dos\n- Write the notes (owner: Sam, due: TBD)\n- 機材を確認する（担当: 未定、期限: なし）\n- Ask (owner: N/A)\n- Call (owner: NAME, due: DATE)\n- Print (owner: Not mentioned., due: **TBD**)\n- 送る（担当: ○○、期限: ○月○日）";
         assert_eq!(
             parse_action_items(minutes),
             vec![
@@ -304,6 +328,7 @@ mod tests {
                 item("機材を確認する", None, None),
                 item("Ask", None, None),
                 item("Call", None, None),
+                item("Print", None, None),
                 item("送る", None, None),
             ]
         );
@@ -381,6 +406,16 @@ mod tests {
         )
         .is_empty());
         assert!(parse_action_items("**To-dos**\n- None").is_empty());
+        for nothing in [
+            "No to-dos",
+            "- No to-dos",
+            "- No to-dos.",
+            "- **None**",
+            "- やることなし。",
+        ] {
+            let minutes = format!("# To-dos\n{nothing}\n\n# Flow\n- 00:00 Chat");
+            assert!(parse_action_items(&minutes).is_empty(), "{nothing}");
+        }
         // Keep legacy minutes from before Issue #222 unchanged
         // except for their ToDo list, which has the same meaning.
         assert!(parse_action_items("# 議題\n- 進捗\n\n# 決定事項\n- 出す").is_empty());
@@ -399,6 +434,15 @@ mod tests {
         assert_eq!(parse_decisions(old), ["出す"]);
         assert!(parse_decisions("# 決まったこと\nなし\n- なし\n\n# やること\n- 送る").is_empty());
         assert!(parse_decisions("**Decisions**\n- None").is_empty());
+        for nothing in [
+            "No decisions",
+            "- No decisions",
+            "- No decisions.",
+            "- No decisions were made.",
+        ] {
+            let minutes = format!("# Decisions\n{nothing}\n\n# To-dos\n- Send it");
+            assert!(parse_decisions(&minutes).is_empty(), "{nothing}");
+        }
     }
 
     #[test]
@@ -418,6 +462,7 @@ mod tests {
     fn action_items_lose_owner_and_due_fields_that_name_nothing() {
         for (written, kept) in [
             ("- 資料を送る（担当: ○○、期限: 未定）", "- 資料を送る"),
+            ("- 資料を送る（担当: 名前、期限: 期限）", "- 資料を送る"),
             (
                 "- 資料を送る（担当：不明、期限：5月1日）",
                 "- 資料を送る（期限: 5月1日）",

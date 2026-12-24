@@ -1,0 +1,10 @@
+{
+  "quick": false,
+  "decisions": {"stay with Tuesday": "火曜", "the name of the report": "月次レビュー"},
+  "not_decided": {},
+  "todos": {},
+  "nothing": ["todos"],
+  "questions": [
+    {"ask": "定例は何分間ですか？", "found": false}
+  ]
+}
