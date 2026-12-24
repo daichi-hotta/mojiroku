@@ -363,8 +363,17 @@ fn dictate(
     if *slip {
         return Ok(Some(Content::Nothing));
     }
+    let too_short = |up: Instant| up.saturating_duration_since(started) < MIN_SPEECH;
     while !microphone.hears() && started.elapsed() < SILENT_START {
-        std::thread::sleep(LOOK_AT_MICROPHONE);
+        match stopped.recv_timeout(LOOK_AT_MICROPHONE) {
+            Err(NoRelease::Timeout) => {}
+            Ok(up)
+                if !too_short(up) && !(held_alone && held_key::used_in_shortcut(pressed, up)) =>
+            {
+                return Err(Problem::NothingHeard);
+            }
+            _ => return Ok(Some(Content::Nothing)),
+        }
     }
     let first_target = paste::app_in_front(app);
     let (listening, working) = match display_language(app) {
@@ -434,7 +443,7 @@ fn dictate(
         Err(NoRelease::Timeout) => None,
         Err(NoRelease::Disconnected) => return Ok(Some(Content::Nothing)),
     };
-    if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
+    if released.is_some_and(too_short) {
         return Ok(Some(Content::Nothing));
     }
     // Also when the release came before, or the join below would wait forever.
