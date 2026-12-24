@@ -20,10 +20,11 @@
 # gate.py counts the fix markers, so after 3 fix runs the issue gets agent:blocked whatever
 # Claude wrote.
 #
-# Tools. The action would start the triage and implement sessions in auto mode, which can run
-# commands outside --allowedTools, so every session here sets the default mode, which denies them.
-# Triage also turns Bash off: .claude/settings.json allows just, cargo and npm test for local
-# work, and the session loads that file.
+# Tools. The action would start the triage and implement sessions in auto mode, where a model
+# decides on commands that no allow rule covers. Every session here sets the default mode, which
+# denies them. Allow rules come from --allowedTools and from .claude/settings.json, which allows
+# just, cargo, npm test and some git commands for local work. Implement and fix accept those too:
+# they can already edit files and run cargo test. Triage only reads, so it turns Bash off.
 #
 # Limits that hold whatever Claude does: after each run, scripts/agent/check_diff.py compares the
 # branch with develop against the protected paths and the size limit in scripts/agent/policy.json,
