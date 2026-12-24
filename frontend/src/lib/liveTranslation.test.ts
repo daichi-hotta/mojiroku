@@ -367,11 +367,16 @@ describe("live translation lifecycle", () => {
     const x = setup();
     const final = { id: 1, text: "final", committed: true, track: "mic" as const, start_ms: 0 };
     const open = { id: 3, text: "leak", committed: false, track: "mic" as const, start_ms: 900 };
+    const own = { ...open, id: 5, text: "own words" };
     x.controller.update("meeting-a", [final, open]);
     await x.controller.start("ja"); await flush();
     x.complete(0, "translated final"); await flush();
     x.complete(1, "translated leak"); await flush();
     expect(x.controller.completed()).toHaveLength(2);
+    // The user's own words take the ID of the leak and are not translated yet.
+    x.controller.update("meeting-a", [final, open, own]);
+    x.controller.update("meeting-a", [final, { ...own, id: open.id }]);
+    expect(x.controller.completed().map((row) => row.source_text)).toEqual(["final"]);
     // The screen shows only the last lines, so a final one may be missing too.
     x.controller.update("meeting-a", []);
     expect(x.view().rows.map((row) => row.sourceText)).toEqual(["final"]);

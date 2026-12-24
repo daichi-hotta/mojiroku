@@ -429,11 +429,13 @@ function App() {
     translation.reset();
     setLiveSnapshot(null);
     setMeeting({ status: "idle", startedAt: null, title: null });
-    if (micOnly) toast(t.recording.discarded, "info");
-    discardingRef.current = (micOnly ? cancelMicRecording() : cancelMeetingRecording()).catch((e) => {
-      // Resources of a meeting may already be released.
-      if (micOnly) toast(translateError(e, t), "error");
-    });
+    // Resources of a meeting may already be released.
+    discardingRef.current = micOnly
+      ? cancelMicRecording().then(
+          () => toast(t.recording.discarded, "info"),
+          (e) => toast(translateError(e, t), "error"),
+        )
+      : cancelMeetingRecording().catch(() => {});
     await discardingRef.current;
   }, [toast, t]);
 

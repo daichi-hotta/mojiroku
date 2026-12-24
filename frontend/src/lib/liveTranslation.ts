@@ -115,10 +115,11 @@ export class LiveTranslationController {
   }
 
   update(sessionId: string, lines: readonly TranslationSource[]): void {
-    // A line that was not final can be taken back, for example as a leak of the other side.
-    const kept = new Set(lines.map((line) => line.id));
+    // A line that was not final can be taken back, for example as a leak of the other side. The next
+    // line of that side then gets its ID.
+    const texts = new Map(lines.map((line) => [line.id, line.text]));
     for (const line of this.source?.sessionId === sessionId ? this.source.lines : [])
-      if (!line.committed && !kept.has(line.id)) this.forget(line.id);
+      if (!line.committed && texts.get(line.id) !== line.text) this.forget(line.id);
     this.source = { sessionId, lines };
     for (const line of lines) this.places.set(line.id, { track: line.track, startMs: line.start_ms });
     const active = this.activity;

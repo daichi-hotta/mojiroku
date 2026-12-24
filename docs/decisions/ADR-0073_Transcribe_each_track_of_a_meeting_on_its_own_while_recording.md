@@ -6,7 +6,8 @@
   [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) (what a saved caption holds),
   [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) (leaks in live captions),
   [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md), [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md),
-  [ADR-0037](ADR-0037_Optional_local_live_translation.md) and
+  [ADR-0037](ADR-0037_Optional_local_live_translation.md),
+  [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md) and
   [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)
   (live captions wait for the permit instead of skipping a turn)
 - Related: [#472](https://github.com/daichi-hotta/mojiroku/issues/472),
@@ -92,7 +93,7 @@ finished, so words said at the same time were hardly measured.
 - Separate tracks alone lost 1 (Japanese) and 2 (English) sentences of 16. Waiting in line for the GPU
   brought it to 0.
 - With the other side 22 dB quieter in the microphone and no translation, 2.5% of the characters were wrong,
-  no sentence was lost, and no words of the others appeared on the right.
+  no sentence was lost, and no words of the others were on the right at the end.
 - Other apps used 40 to 57% of the GPU between the runs. Real meetings were not measured.
 
 ## Consequences

@@ -71,7 +71,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0058](ADR-0058_Name_speakers_automatically_when_the_voice_clearly_matches_the_speaker_library.md) | Auto-name speakers on high-confidence speaker-library matches | `τ = 0.75`, margin `0.15`, default on, undoable |
 | [ADR-0059](ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md) | Pass user terms to Whisper before every audio window via `carry_initial_prompt` | Amends ADR-0032; max 223 tokens, no decoded carryover |
 | [ADR-0060](ADR-0060_Keep_hand-corrected_speakers_when_speakers_are_detected_again.md) | Preserve hand-corrected speakers across re-diarization | Amends ADR-0024 |
-| [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md) | Transcribe each meeting segment in the language selected at that time | Amends ADR-0051; schema v13 |
+| [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md) | Transcribe each meeting segment in the language selected at that time | Amends ADR-0051; updated by ADR-0073; schema v13 |
 | [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md) | Translate saved transcripts in the background, one translation per line | Amends ADR-0024, ADR-0046; keeps completed lines on stop (amended by ADR-0071) |
 | [ADR-0063](ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md) | Derive recording chapters from minutes topics and timestamps | No extra model run or table |
 | [ADR-0064](ADR-0064_Answer_questions_about_a_meeting_from_the_whole_transcript_and_show_the_real_lines.md) | Answer single-meeting questions from the full transcript with verified line citations | No embeddings in v1 |
