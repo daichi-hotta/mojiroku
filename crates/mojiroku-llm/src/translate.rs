@@ -13,6 +13,7 @@ use llama_cpp_2::{
     llama_batch::LlamaBatch,
     model::{params::LlamaModelParams, LlamaChatMessage, LlamaModel},
     sampling::LlamaSampler,
+    token::logit_bias::LlamaLogitBias,
 };
 
 const N_CTX: u32 = 2048;
@@ -130,9 +131,14 @@ fn prompt(
 
 /// Always take the likeliest token. A repeat penalty of 1.05 made the 9B turn "one week before" into
 /// 「1 ヶ月前」. DRY stops loops instead: it acts only after an exact repeat of 64 tokens, which happens
-/// when a line repeats a word many times (numbers: eval/summary/README.md).
-fn make_sampler(model: &LlamaModel, header: bool) -> Result<LlamaSampler, String> {
-    let mut samplers = Vec::new();
+/// when a line repeats a word many times (numbers: eval/summary/README.md). `blocked` are the tokens
+/// that must not appear in the translation.
+fn make_sampler(
+    model: &LlamaModel,
+    blocked: &[LlamaLogitBias],
+    header: bool,
+) -> Result<LlamaSampler, String> {
+    let mut samplers = vec![LlamaSampler::logit_bias(model.n_vocab(), blocked)];
     if header {
         samplers
             .push(LlamaSampler::grammar(model, HEADER_GRAMMAR, "root").map_err(|e| e.to_string())?);
@@ -237,6 +243,14 @@ fn usable(before: &[String]) -> String {
     lines.join("\n")
 }
 
+/// The 9B wrote 「なぜ这么快だった」 for "why ... was so quick" (ADR-0043).
+fn blocked_tokens(model: &LlamaModel, target: &str) -> Vec<LlamaLogitBias> {
+    match target {
+        "ja" => super::japanese::non_japanese_token_biases(model),
+        _ => Vec::new(),
+    }
+}
+
 fn load_model(backend: &LlamaBackend, path: &str) -> Result<LlamaModel, String> {
     LlamaModel::load_from_file(
         backend,
@@ -262,9 +276,17 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
     let started = Instant::now();
     let backend = LlamaBackend::init().map_err(|e| e.to_string())?;
     let model = load_model(&backend, positional[0])?;
+    let blocked = blocked_tokens(&model, positional[2]);
     let loaded = started.elapsed();
-    let (text, input_tokens, generated) =
-        translate_one(&backend, &model, source, "", positional[2], no_think)?;
+    let (text, input_tokens, generated) = translate_one(
+        &backend,
+        &model,
+        &blocked,
+        source,
+        "",
+        positional[2],
+        no_think,
+    )?;
     eprintln!(
         "translation: load_ms={} total_ms={} input_tokens={} output_tokens={}",
         loaded.as_millis(),
@@ -281,6 +303,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
 fn translate_one(
     backend: &LlamaBackend,
     model: &LlamaModel,
+    blocked: &[LlamaLogitBias],
     source: &str,
     before: &str,
     target: &str,
@@ -312,7 +335,7 @@ fn translate_one(
             .map_err(|e| e.to_string())?;
     }
     ctx.decode(&mut batch).map_err(|e| e.to_string())?;
-    let mut sampler = make_sampler(model, true)?;
+    let mut sampler = make_sampler(model, blocked, true)?;
     let mut in_translation_body = false;
     let mut bytes = Vec::new();
     let mut complete = false;
@@ -332,7 +355,7 @@ fn translate_one(
         );
         if !in_translation_body && bytes == b"TRANSLATION\n" {
             // Once the header is complete, avoid grammar filtering on every body token.
-            sampler = make_sampler(model, false)?;
+            sampler = make_sampler(model, blocked, false)?;
             in_translation_body = true;
         }
         generated += 1;
@@ -397,14 +420,23 @@ pub(super) fn run_lines(args: &[String]) -> Result<(), String> {
     let started = Instant::now();
     let backend = LlamaBackend::init().map_err(|e| e.to_string())?;
     let model = load_model(&backend, positional[0])?;
+    let blocked = blocked_tokens(&model, positional[2]);
     let loaded = started.elapsed();
     let mut stdout = std::io::stdout().lock();
     let mut failed = 0;
     for (index, line) in lines.iter().enumerate() {
         let result = check_source(&line.text).and_then(|source| {
             let before = usable(&line.before);
-            translate_one(&backend, &model, source, &before, positional[2], no_think)
-                .map(|(text, ..)| text)
+            translate_one(
+                &backend,
+                &model,
+                &blocked,
+                source,
+                &before,
+                positional[2],
+                no_think,
+            )
+            .map(|(text, ..)| text)
         });
         failed += usize::from(result.is_err());
         writeln!(stdout, "{}", answer(index, &result))

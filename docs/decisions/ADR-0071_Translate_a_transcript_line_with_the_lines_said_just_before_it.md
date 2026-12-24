@@ -2,7 +2,8 @@
 
 - Date: 2026-12-24
 - Status: Accepted
-- Amends: [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)
+- Amends: [ADR-0043](ADR-0043_Block_simplified_Chinese_characters_in_Japanese_output.md),
+  [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)
 - Related: [#40](https://github.com/daichi-hotta/mojiroku/issues/40)
 
 ## Context
@@ -24,8 +25,11 @@ ADR-0069 makes this more common, because most lines are now a single sentence.
   stored once and shown under each of these lines (ADR-0062), so it must not depend on what was said
   before the first one.
 - Correcting a line does not translate the lines after it again, although it was part of their context.
-- Live translation (ADR-0037) does not change. Without lines before the caption, the prompt is the same
-  as before.
+- Live translation (ADR-0037) still translates a caption alone. Without lines before the caption, the
+  prompt is the same as before.
+- **Translations into Japanese use the filter of ADR-0043**, also the live ones. The 9B wrote
+  「なぜ这么快だった」 for "why the second page load was so quick", in one of 53 lines. ADR-0043 had left
+  translations out.
 
 ## Alternatives
 
@@ -38,4 +42,11 @@ ADR-0069 makes this more common, because most lines are now a single sentence.
 
 ## Consequences
 
-RESULTS
+- Measured with the 9B on invented meetings (`eval/summary/README.md`): 53 of 69 translations changed,
+  and most of these fit the meeting better. Six lines have a wrong meaning in one of the versions. Three
+  of them are right now, one can be read both ways, one has another mistake than before, and one is wrong
+  only now: "Who tells the customers?" became 「誰に顧客に伝えるのですか」.
+- Nothing from the earlier lines appeared in a translation, also not in 14 lines written to provoke it.
+- The longer prompt takes time. Five lines took 20 instead of 14 seconds each on a CPU with four cores.
+  On a Mac, where the GPU reads the prompt, this is not measured.
+- A meeting translated by an older version keeps its translations. Only lines without one are translated.

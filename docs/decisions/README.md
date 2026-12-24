@@ -53,7 +53,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0040](ADR-0040_Preserve_brief_speakers_during_cleanup.md) | Preserve brief speakers during diarization cleanup | |
 | [ADR-0041](ADR-0041_Control_speaker_fragmentation.md) | Control speaker fragmentation during diarization cleanup | |
 | [ADR-0042](ADR-0042_Judge_short_turn_speakers_against_the_anchors_own_short_turns.md) | Judge short-turn speakers against the anchor's own short turns | |
-| [ADR-0043](ADR-0043_Block_simplified_Chinese_characters_in_Japanese_output.md) | Block simplified Chinese characters in Japanese summary output via logit bias | |
+| [ADR-0043](ADR-0043_Block_simplified_Chinese_characters_in_Japanese_output.md) | Block simplified Chinese characters in Japanese summary output via logit bias | Amended by ADR-0071 (also translations) |
 | [ADR-0044](ADR-0044_Qwen3.5-4B_for_the_small_summary_tier.md) | Use Qwen3.5-4B for the sub-16 GB summary tier | Updates ADR-0030 |
 | [ADR-0045](ADR-0045_Follow_the_macOS_appearance_with_one_token_set.md) | Follow macOS light/dark appearance with one CSS token set | |
 | [ADR-0046](ADR-0046_Cancel_running_jobs_cooperatively.md) | Cancel running jobs cooperatively via per-job flag | Amended by ADR-0062 |
@@ -81,4 +81,4 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0068](ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md) | Transcribe a part again that lost a sentence | Triggered on files and finished recordings when speech is dense relative to text; keeps new text only if it adds at least half the missing letters |
 | [ADR-0069](ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md) | Ask Whisper for punctuation in Japanese recordings and keep it from skipping speech | Prepends a punctuated sentence before each audio window on files and finished recordings; vendored `whisper.cpp` continues after an early end and cannot jump more than 2 s ahead |
 | [ADR-0070](ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md) | Tell speakers apart with Nemotron by default | Up to eight people; pyannote with clustering stays for larger meetings and falls back when Nemotron cannot be downloaded |
-| [ADR-0071](ADR-0071_Translate_a_transcript_line_with_the_lines_said_just_before_it.md) | Translate a transcript line with the lines said just before it | Amends ADR-0062; up to three lines, none for a text that comes twice |
+| [ADR-0071](ADR-0071_Translate_a_transcript_line_with_the_lines_said_just_before_it.md) | Translate a transcript line with the lines said just before it | Amends ADR-0043, ADR-0062; up to three lines, none for a text that comes twice; no Chinese-only characters in Japanese |
