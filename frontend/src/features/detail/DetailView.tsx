@@ -78,6 +78,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { SpeakerChips } from "./SpeakerChips";
+import { ParticipantsButton } from "./ParticipantsButton";
 import { SharePopover } from "./SharePopover";
 import { TemplateModal } from "./TemplateModal";
 import { AskDrawer } from "./AskDrawer";
@@ -1213,6 +1214,7 @@ export function DetailView({ id }: { id: string }) {
                     </div>
                   </>
                 )}
+                <ParticipantsButton key={id} recordingId={id} locked={generating !== null} />
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}

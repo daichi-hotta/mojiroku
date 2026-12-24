@@ -349,6 +349,7 @@ const en: Dict = {
     remove: (name: string) => `Remove ${name}`,
     repeated: (name: string) => `${name} is already on the list`,
     notSaved: (names: string) => `Not saved as participants: ${names}`,
+    button: (count: number) => (count === 0 ? "Add participants" : count === 1 ? "1 participant" : `${count} participants`),
   },
   update: {
     newVersion: (version: string) => `New version ${version}`,
