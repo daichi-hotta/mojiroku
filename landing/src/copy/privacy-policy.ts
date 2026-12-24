@@ -165,7 +165,7 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "api.anthropic.com / api.openai.com",
         when: "クラウド要約（BYOK）を選んで、要約またはタイトルの生成を実行したとき",
-        what: "対象になる文字起こしの本文と話者の名前、要約テンプレートの指示（自分で書いたものを含む）",
+        what: "対象になる文字起こしの本文と、要約テンプレートの指示（自分で書いたものを含む）",
         trigger: "既定はオフ。自分の API キーを設定したときだけ",
       },
       {
@@ -240,7 +240,7 @@ export const ja: PrivacyPolicyCopy = {
       "用途は次の 4 つです。これからの予定をアプリの画面に出すこと、会議の開始時刻に「録音しますか」と通知を出すこと、録音のタイトルに予定名を補完すること、招待された人の名前を録音の「参加者」の候補として出すことです。場所・説明・リンクと、招待された人の名前以外の情報は、その予定が会議かどうか、オンラインか対面かを見分けることと、候補に出す人を選ぶことだけに使います。会議ではない予定では通知を出しません。",
       "取得した予定は、上の用途のためにメモリ上で使うだけで、次の 3 つの場合を除いて保存しません。録音を作ると、その録音のタイトルとして予定名があなたの Mac の中に残ることがあります。候補の中からあなたが選んだ人の名前は、その録音の参加者としてあなたの Mac の中に残ります。招待された人のメールアドレスは保存しません。繰り返しの予定で、録音のしかたや「今後聞かない」を選ぶと、次の回でも同じ扱いにするために、予定名・繰り返しを見分ける ID・選んだ内容があなたの Mac の中に残ります（最大 200 件。超えると古いものから消えます）。",
       "**Google から取得したデータを当方のサーバーへ送信することはありません。**認可も予定の取得も、あなたの端末が Google と直接行います（PKCE + loopback リダイレクト）。前節の Slack・Notion 用の中継サーバーは、Google のデータには一切関与しません。当方が mojiroku を通じてあなたの予定を閲覧することはできません。",
-      "⚠️ ただし、予定名が録音のタイトルとして補完された状態で議事録を Notion や Slack へ書き出すと、**そのタイトルは書き出し先へ渡ります**。候補から選んだ名前を話者の名前にした場合も、その名前は議事録や文字起こしの一部として渡ります。自動では起きず、あなたが書き出しを実行したときだけです。クラウド要約（BYOK）を選んでいるときは、話者の名前が文字起こしと一緒に要約先へ送られます。",
+      "⚠️ ただし、予定名が録音のタイトルとして補完された状態で議事録を Notion や Slack へ書き出すと、**そのタイトルは書き出し先へ渡ります**。候補から選んだ名前を話者の名前にした場合は、Notion への書き出しと「ChatGPT で開く」「Claude で開く」で渡る文字起こしに、その名前も入ります。どれも自動では起きず、あなたが操作したときだけです。",
     ],
     bullets: [
       "アクセストークンとリフレッシュトークンは macOS のキーチェーンに保管します。",
@@ -441,7 +441,7 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "api.anthropic.com / api.openai.com",
         when: "When you make a summary or generate a title with a cloud model (BYOK)",
-        what: "The transcript text with the names of the speakers, and the instruction of the summary template, including one you wrote yourself",
+        what: "The transcript text, and the instruction of the summary template, including one you wrote yourself",
         trigger: "Off by default; only after you set your own API key",
       },
       {
@@ -516,7 +516,7 @@ export const en: PrivacyPolicyCopy = {
       "There are four uses: showing your upcoming events in the app, showing a notification asking whether to start recording when a meeting begins, pre-filling the recording's title with the event name, and suggesting the names of the people invited as participants of the recording. The location, the description, the link and everything about the invited people other than their names are used only to tell whether an event is a meeting, whether it is online or in person, and whom to suggest. Events that are not meetings show no notification.",
       "Events are held in memory only, for the uses above, and are not saved, with three exceptions. If you start a recording, the event name may remain on your Mac as that recording's title. The names you choose from the suggestions remain on your Mac as participants of that recording. Email addresses of the people invited are not saved. If you choose how to record a repeating event, or choose not to be asked about it again, the event name, the ID of the series and your choice remain on your Mac so that the next occurrence is treated the same way (at most 200; beyond that, the oldest are removed).",
       "**We never transmit data obtained from Google to a server of ours.** Both the authorisation and the event fetch happen directly between your device and Google (PKCE with a loopback redirect). The Slack and Notion relay described above plays no part in handling Google data. We cannot read your events through mojiroku.",
-      "⚠️ However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, **that title goes to the export destination**. If you gave a speaker a name you chose from the suggestions, that name goes there too, as part of the minutes or the transcript. This never happens automatically — only when you run an export. If you chose cloud summaries (BYOK), the names of the speakers are sent to that provider together with the transcript.",
+      "⚠️ However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, **that title goes to the export destination**. If you gave a speaker a name you chose from the suggestions, that name is also part of the transcript that goes to Notion, or that you paste after pressing Open in ChatGPT or Open in Claude. None of this happens automatically — only when you act.",
     ],
     bullets: [
       "Access and refresh tokens are stored in the macOS Keychain.",
