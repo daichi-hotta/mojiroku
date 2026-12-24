@@ -24,6 +24,10 @@ use std::io::Read;
 
 /// Pure iCalendar parsing and recurrence expansion.
 mod ical;
+/// Pure rules that tell meetings from other events.
+mod kind;
+
+pub use kind::EventKind;
 
 /// Required private calendar URL prefix.
 const ICAL_URL_PREFIX: &str = "https://calendar.google.com/calendar/ical/";
@@ -52,6 +56,10 @@ pub struct CalendarEvent {
     pub end: Option<String>,
     /// Optional LOCATION.
     pub location: Option<String>,
+    /// Whether to prompt for recording, and how the meeting is held.
+    pub kind: EventKind,
+    /// Recurring series ID, absent for an event that happens once.
+    pub series: Option<String>,
 }
 
 /// Fetch events from a private calendar URL.
@@ -110,7 +118,15 @@ pub fn fetch_calendar_api(
     let json: serde_json::Value = resp
         .into_json()
         .map_err(|_| CoreError::Calendar("Calendar API 応答の解析に失敗しました".to_string()))?;
+    parse_api_items(&json, now, max)
+}
 
+/// Convert the items of a Calendar API v3 events list.
+fn parse_api_items(
+    json: &serde_json::Value,
+    now: DateTime<FixedOffset>,
+    max: usize,
+) -> Result<Vec<CalendarEvent>> {
     let mut out = Vec::new();
     let items = json.get("items").and_then(|v| v.as_array());
     for item in items.into_iter().flatten() {
@@ -144,6 +160,11 @@ pub fn fetch_calendar_api(
             start,
             end,
             location,
+            kind: kind::from_google(item),
+            series: item
+                .get("recurringEventId")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
         });
         if out.len() >= max {
             break;
@@ -222,5 +243,41 @@ mod tests {
             "https://calendar.google.com/calendar/ical/me%40x.com/private-abc/basic.ics"
         )
         .is_ok());
+    }
+
+    #[test]
+    fn api_items_get_kind_and_series() {
+        // Each item carries the expected kind in "want", which the parser ignores.
+        let cases = serde_json::json!([
+            {"want": "none", "summary": "集中", "eventType": "focusTime", "hangoutLink": "h"},
+            {"want": "none", "hangoutLink": "h",
+             "attendees": [{"self": true, "responseStatus": "declined"}, {"email": "a@x"}]},
+            {"want": "online", "conferenceData": {"entryPoints": [{"entryPointType": "video"}]}},
+            {"want": "online", "hangoutLink": "https://meet.google.com/a"},
+            {"want": "online", "location": "https://x.Zoom.us/j/1"},
+            {"want": "online", "description": "Join https://teams.live.com/meet/1"},
+            {"want": "online", "summary": "定例", "eventType": "default",
+             "attendees": [{"email": "a@x"}], "location": "https://webex.com/m"},
+            {"want": "in_person", "attendees": [{"self": true}, {"email": "a@x"}]},
+            {"want": "in_person", "summary": "Team Meeting"},
+            {"want": "none", "summary": "美容院",
+             "attendees": [{"self": true}, {"email": "room@x", "resource": true}]},
+            {"want": "none", "summary": "講義", "location": "301 室"}
+        ]);
+        let now = DateTime::parse_from_rfc3339("2026-01-15T00:00:00+09:00").unwrap();
+        for (i, case) in cases.as_array().unwrap().iter().enumerate() {
+            let mut item = case.clone();
+            item["start"] = serde_json::json!({"dateTime": "2026-01-15T10:00:00+09:00"});
+            if i == 0 {
+                item["recurringEventId"] = "s1".into();
+            }
+            let ev = parse_api_items(&serde_json::json!({ "items": [item] }), now, 20).unwrap();
+            assert_eq!(
+                serde_json::to_value(ev[0].kind).unwrap(),
+                case["want"],
+                "{i}"
+            );
+            assert_eq!(ev[0].series.as_deref(), (i == 0).then_some("s1"));
+        }
     }
 }

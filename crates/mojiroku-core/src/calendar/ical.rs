@@ -4,6 +4,7 @@
 //!
 //! Keep date and recurrence types internal.
 
+use super::kind::{self, Signals};
 use super::{CalendarEvent, WALL_FMT};
 use chrono::{
     DateTime, Datelike, Days, Duration, FixedOffset, NaiveDate, NaiveDateTime, Utc, Weekday,
@@ -49,6 +50,12 @@ struct RawEvent {
     uid: String,
     summary: String,
     location: Option<String>,
+    /// Read only to find the kind.
+    description: Option<String>,
+    /// X-GOOGLE-CONFERENCE is present.
+    conference: bool,
+    /// Attendees that are people rather than rooms, the user included.
+    people: usize,
     start: Option<DtValue>,
     end: Option<DtValue>,
     rrule: Option<RRule>,
@@ -250,7 +257,7 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
         if sub_depth > 0 {
             continue;
         }
-        let (name, _params, value) = match split_property(&line) {
+        let (name, params, value) = match split_property(&line) {
             Some(t) => t,
             None => continue,
         };
@@ -258,6 +265,14 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
             "UID" => ev.uid = value.trim().to_string(),
             "SUMMARY" => ev.summary = unescape_text(&value),
             "LOCATION" => ev.location = Some(unescape_text(&value)),
+            "DESCRIPTION" => ev.description = Some(unescape_text(&value)),
+            "X-GOOGLE-CONFERENCE" => ev.conference = true,
+            "ATTENDEE" => {
+                let p = params.to_ascii_uppercase().replace('"', "");
+                if !p.contains("CUTYPE=ROOM") && !p.contains("CUTYPE=RESOURCE") {
+                    ev.people += 1;
+                }
+            }
             "DTSTART" => ev.start = parse_dt_value(&value),
             "DTEND" => ev.end = parse_dt_value(&value),
             "RRULE" => ev.rrule = Some(parse_rrule(&value)),
@@ -426,6 +441,19 @@ pub(super) fn parse_and_expand(
             .map(|e| e - start_local)
             .filter(|d| *d > Duration::zero());
 
+        let kind = kind::classify(&Signals {
+            title: &r.summary,
+            video: r.conference,
+            texts: [r.location.as_deref(), r.description.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect(),
+            guests: r.people >= 2,
+            ..Default::default()
+        });
+        let recurring = r.rrule.is_some() || r.recurrence_id.is_some();
+        let series = (recurring && !r.uid.is_empty()).then(|| r.uid.clone());
+
         let starts: Vec<NaiveDateTime> = if r.recurrence_id.is_some() {
             // Treat the override as a single event at its new time.
             vec![start_local]
@@ -479,6 +507,8 @@ pub(super) fn parse_and_expand(
                 // Return an end only when DTEND was present.
                 end: end_local.map(|_| occ_end.format(WALL_FMT).to_string()),
                 location: r.location.clone().filter(|s| !s.trim().is_empty()),
+                kind,
+                series: series.clone(),
             });
         }
     }
@@ -658,5 +688,30 @@ mod tests {
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].title, "定例");
         assert!(ev[0].id.starts_with("日本語の予定#"));
+    }
+
+    #[test]
+    fn kind_and_series_from_feed() {
+        use crate::calendar::EventKind;
+        let me = "ATTENDEE;CN=me:mailto:me@x";
+        let other = "ATTENDEE;CUTYPE=INDIVIDUAL:mailto:a@x";
+        let room = "ATTENDEE;CUTYPE=ROOM;CN=\"3F\":mailto:room@x";
+        let meet = "X-GOOGLE-CONFERENCE:https://meet.google.com/abc";
+        let weekly = "RRULE:FREQ=WEEKLY";
+        for (extra, want, series) in [
+            (meet, EventKind::Online, None),
+            ("DESCRIPTION:https://zoom.us/j/1", EventKind::Online, None),
+            (&format!("{me}\r\n{other}"), EventKind::InPerson, None),
+            (&format!("{me}\r\n{room}"), EventKind::None, None),
+            (me, EventKind::None, None),
+            (weekly, EventKind::None, Some("u")),
+        ] {
+            let ics = wrap(&format!(
+                "BEGIN:VEVENT\r\nUID:u\r\nSUMMARY:予定\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\n{extra}\r\nEND:VEVENT"
+            ));
+            let ev = parse_and_expand(&ics, jst(2026, 1, 15, 0, 0), 14, 20);
+            assert_eq!(ev[0].kind, want, "{extra}");
+            assert_eq!(ev[0].series.as_deref(), series, "{extra}");
+        }
     }
 }
