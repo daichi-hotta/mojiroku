@@ -363,12 +363,13 @@ pub(crate) fn insert_recording_and_maybe_enqueue(
         &[],
         &[],
         &[],
+        &[],
     )
 }
 
 /// Meetings also save their live translations and live transcript in the same
 /// transaction as the recording row (ADR-0038, ADR-0048), and their language switches
-/// before the job is queued (Issue #365).
+/// before the job is queued (Issue #365). Participants are saved before the job too (#489).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     app: &AppHandle,
@@ -381,6 +382,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     translations: &[mojiroku_core::store::SavedLiveTranslation],
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
+    participants: &[String],
 ) -> Result<StartJobResult, String> {
     // Snapshot language and diarization when enqueueing.
     let params = if record_only {
@@ -396,6 +398,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
         translations,
         captions,
         switches,
+        participants,
     )?;
     if job_id.is_some() {
         queue.wake();
@@ -410,6 +413,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
 /// live history and start offset, then queues a transcription job only when `params` is
 /// given (None saves audio only). Returns the job ID. Kept apart from the AppHandle
 /// so it can be tested against an in-memory store.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn save_recording_and_maybe_enqueue(
     store: &SqliteStore,
     recording: &mojiroku_core::Recording,
@@ -418,6 +422,7 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     translations: &[mojiroku_core::store::SavedLiveTranslation],
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
+    participants: &[String],
 ) -> Result<Option<String>, String> {
     store
         .insert_recording_with_live_history(recording, translations, captions)
@@ -430,6 +435,13 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     // Without them the job uses the snapshot language; the recording is kept either way.
     if let Err(e) = store.set_language_switches(&recording.id, switches) {
         eprintln!("language switches not saved (recording is saved): {e}");
+    }
+    // A bad list never makes Stop fail (Issue #489). The names are not logged.
+    if let Err(e) = store.set_participants(&recording.id, participants) {
+        eprintln!(
+            "participants not saved (recording is saved): {}",
+            core_err(e)
+        );
     }
     let Some(params) = params else {
         return Ok(None);
@@ -698,10 +710,12 @@ mod tests {
             &translations,
             &captions,
             &switches,
+            &[" 佐藤 ".into(), "Lee".into()],
         )
         .unwrap();
 
         assert_eq!(job, None);
+        assert_eq!(store.participants("m1").unwrap(), ["佐藤", "Lee"]);
         assert_eq!(store.get_language_switches("m1").unwrap(), switches);
         assert!(store.get_recording_detail("m1").unwrap().is_some());
         assert_eq!(store.get_mic_offset_ms("m1").unwrap(), Some(-120));
@@ -738,10 +752,13 @@ mod tests {
             &[],
             &[],
             &refused,
+            // A refused participant list does not stop the save either (Issue #489).
+            &["sato@example.com".into()],
         )
         .unwrap()
         .expect("job id");
         assert!(store.get_language_switches("m2").unwrap().is_empty());
+        assert!(store.participants("m2").unwrap().is_empty());
 
         let jobs = store.list_jobs(&["pending"]).unwrap();
         assert_eq!(jobs.len(), 1);

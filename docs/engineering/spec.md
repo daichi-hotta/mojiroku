@@ -56,6 +56,7 @@ A recording ties together history, exports, speakers, and summaries.
 Recording (=Session, root)
   ├─ id, source_type(file|mic|live|system), audio_meta(duration, sample_rate, ...), created_at
   ├─ language_switches?  [{ at_ms, language(ja|en) }]   ← schema v13, NULL = no switch
+  ├─ participants?   [name]                          ← schema v15, in the order entered
   ├─ Transcript
   │    └─ Segment[]  { start, end, text, speaker_id }   ← links speech to a speaker
   ├─ Speaker[]       { id, label, display_name }
@@ -65,6 +66,10 @@ Recording (=Session, root)
 
 SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 ```
+
+### Participants
+
+`recording_participants` (schema v15, #489) keeps the names of the people who took part, up to 30 names of up to 50 characters. `set_participants` replaces the whole list. A name with an `@` is refused so that no mail address is stored. The names change neither the transcript nor the automatic speaker names.
 
 ### Action items
 

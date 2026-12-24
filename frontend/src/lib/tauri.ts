@@ -444,6 +444,14 @@ export const listLiveTranslations = (id: string) =>
 export const listLiveCaptions = (id: string) =>
   invoke<SavedLiveCaption[]>("list_live_captions", { id });
 
+/** The people who took part in a recording, in their order (Issue #489). */
+export const getParticipants = (recordingId: string) =>
+  invoke<string[]>("get_participants", { recordingId });
+
+/** Replace the whole list. Resolves with the cleaned names (trimmed, without repeats). */
+export const setParticipants = (recordingId: string, names: string[]) =>
+  invoke<string[]>("set_participants", { recordingId, names });
+
 // Events
 
 /**

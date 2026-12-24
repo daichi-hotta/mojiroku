@@ -18,6 +18,7 @@ mod correction;
 mod embedding;
 mod job;
 mod live_caption;
+mod participant;
 mod recording;
 mod search;
 mod segment_translation;
@@ -28,6 +29,7 @@ pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
 pub use job::{BACKGROUND_JOB_KINDS, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
+pub use participant::clean_participants;
 pub use recording::SegmentSpeakerChange;
 pub use segment_translation::{SegmentTranslation, UntranslatedLine};
 pub use series::{series_key, SeriesDecision, SeriesDigest, SeriesSession};
@@ -175,7 +177,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -476,6 +478,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v14: segment_translations (ADR-0062, additive). Older recordings have no translations.
     if version < 14 {
         conn.execute_batch(segment_translation::DDL)?;
+    }
+
+    // v15: recording_participants (Issue #489, additive). Older recordings have no list.
+    if version < 15 {
+        conn.execute_batch(participant::DDL)?;
     }
 
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.
