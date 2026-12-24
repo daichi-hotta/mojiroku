@@ -90,7 +90,7 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が扱うデータと、端末の外へ出る場面をすべて明記します。録音・文字起こし・要約は既定でこの Mac の中だけに保存されます。",
   },
   title: "プライバシーポリシー",
-  updated: "最終更新: 2026年12月24日",
+  updated: "最終更新: 2026年12月25日",
   lead: [
     "mojiroku は、録音・文字起こし・要約をあなたの Mac の中だけで完結させるデスクトップアプリです。開発・運営は個人が行っています（以下「当方」）。",
     "**アプリから、会議の音声・文字起こし・要約が当方へ自動的に送信されることはありません。**受け取る仕組みを作っていないためです。",
@@ -102,7 +102,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "アカウント登録もログイン機能もなく、アプリの利用に伴って氏名やメールアドレスを取得することはありません。",
       "録音・文字起こし・要約・話者情報・**声の特徴量**は、あなたの Mac の中にだけ保存されます。",
-      "利用状況として数えるのは、更新確認とダウンロードの回数だけです。更新確認では、1 回ごとに日時・アプリのバージョン・OS と CPU の種類を記録します。ダウンロードでは、1 回ごとに日時とバージョンを記録し、サイトからのダウンロードなら自動プログラム（ボット）らしいアクセスかどうかも記録します。IP アドレスや個人・端末を識別する情報は保存しません。クラッシュレポートの送信は行っていません。",
+      "利用状況として数えるのは、更新確認とダウンロードの回数と、`?ref=` の付いたリンクからこのサイトへ来た回数だけです。更新確認では、1 回ごとに日時・アプリのバージョン・OS と CPU の種類を記録します。ダウンロードでは、1 回ごとに日時とバージョンを記録し、サイトからのダウンロードなら自動プログラム（ボット）らしいアクセスかどうかも記録します。`?ref=` の付いたリンクについては、下の「このウェブサイトについて」で説明します。IP アドレスや個人・端末を識別する情報は保存しません。クラッシュレポートの送信は行っていません。",
       "会議の内容が端末の外へ出るのは、下の表にある場面だけです。ほとんどはあなたが操作したときだけ動きます。",
       "Slack・Notion 連携の認可だけは当方の中継サーバーを経由します。Google カレンダーは経由しません。",
       "会議には同席者の声も入ります。**録音してよいかの確認は、あなたの責任**です。",
@@ -265,6 +265,7 @@ export const ja: PrivacyPolicyCopy = {
       "**フィードバックフォームの回答**（Google フォーム）。用途・Mac の種別・macOS のバージョン・ターミナルの利用頻度と、自由記述です。フォームでは氏名もメールアドレスも取得しておらず、Google アカウントでのログインも求めていないため、**通常、当方は回答者を識別できません**（自由記述にご自身で書かれた場合を除きます）。利用目的は、不具合の切り分けと機能の優先順位づけです。",
       "**GitHub の Issue やコメント**。あなたが自分で書き込んだ内容です。利用目的は、不具合の対応と機能の検討です。GitHub 上での取り扱いは GitHub のプライバシーポリシーに従います。",
       "**このサイトの閲覧数**（Cloudflare Web Analytics）。当方が確認できるのは、個人を識別しない集計データです。利用目的は、どのページが読まれているかを把握することです。",
+      "**`?ref=` の付いたリンクからの訪問とダウンロードの回数**。個人を識別しない記録です。利用目的は、どこに載せたリンクが読まれ、ダウンロードにつながったかを知ることです。",
     ],
   },
   retention: {
@@ -283,7 +284,7 @@ export const ja: PrivacyPolicyCopy = {
     body: [],
     bullets: [
       "アカウント情報（登録もログインもありません）",
-      "行動ログや、個人・端末を識別できる利用状況（更新確認とダウンロードは、回数だけを数えています）",
+      "行動ログや、個人・端末を識別できる利用状況（更新確認、ダウンロード、`?ref=` の付いたリンクからの訪問は、回数だけを数えています）",
       "クラッシュレポートの自動送信",
       "位置情報、連絡先、広告 ID",
       "録音や文字起こしの内容（運営者が受け取る仕組みがありません）",
@@ -339,6 +340,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "広告は掲載していません。広告目的のトラッカーも入れていません。",
       "アプリのダウンロードと更新ファイルは mojiroku.com から配信します。回数を数えるために、1 回ごとに日時とバージョンを記録し、サイトからのダウンロードなら自動プログラム（ボット）らしいアクセスかどうかも記録します。IP アドレスや識別子は保存しません。一部の版は GitHub Releases から配信され、その際は GitHub のプライバシーポリシーが適用されます。",
+      "当方が記事や投稿に載せるリンクには、`?ref=zenn` のように、載せた場所の名前を付けることがあります。そのリンクからこのサイトへ来たときと、続けてダウンロードしたときに、1 回ごとに日時とその名前、自動プログラムらしいアクセスかどうかを記録します。名前は載せた場所や投稿ごとに付け、人ごとには分けません。Cookie は使わず、IP アドレスや識別子も保存しません。",
     ],
   },
   changes: {
@@ -373,7 +375,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything mojiroku stores, and every case where data leaves your Mac. Recordings, transcripts and summaries stay on your device by default.",
   },
   title: "Privacy Policy",
-  updated: "Last updated: 24 December 2026",
+  updated: "Last updated: 25 December 2026",
   lead: [
     "mojiroku is a desktop app that records, transcribes and summarises meetings entirely on your Mac. It is developed and operated by one individual (\"we\" below).",
     "**The app never automatically sends your meeting audio, transcripts or summaries to us.** We built no mechanism to receive them.",
@@ -385,7 +387,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "There is no account and no sign-in, and using the app never gives us your name or email address.",
       "Recordings, transcripts, summaries, speaker data and **voice embeddings** are stored only on your Mac.",
-      "The only usage we count is the number of update checks and downloads. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). We store no IP address and nothing that identifies a person or a device. No crash reports are sent.",
+      "The only usage we count is the number of update checks and downloads, and how often someone comes to this site through a link with `?ref=`. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). Links with `?ref=` are explained under \"About this website\" below. We store no IP address and nothing that identifies a person or a device. No crash reports are sent.",
       "Your meeting content leaves the device only in the cases listed in the table below, and most of them only when you act.",
       "Only the Slack and Notion authorisation passes through a relay we operate. Google Calendar does not.",
       "Meetings contain other people's voices. **Checking that recording is permitted is your responsibility.**",
@@ -548,6 +550,7 @@ export const en: PrivacyPolicyCopy = {
       "**Feedback form responses** (Google Forms): intended use, Mac type, macOS version, how often you use a terminal, plus free text. The form collects no name and no email address, and does not ask you to sign in with Google, so **we normally cannot identify who responded** (unless you write it in the free text yourself). We use them to diagnose bugs and to decide what to build next.",
       "**GitHub issues and comments** that you write yourself. We use them to fix bugs and consider features. What GitHub does with them is governed by GitHub's own privacy policy.",
       "**Page views on this site** (Cloudflare Web Analytics): what we can see is aggregate data that identifies no one. We use it to see which pages get read.",
+      "**Visits and downloads through a link with `?ref=`**: counts that identify no one. We use them to see which of the places we put a link in gets read and leads to downloads.",
     ],
   },
   retention: {
@@ -566,7 +569,7 @@ export const en: PrivacyPolicyCopy = {
     body: [],
     bullets: [
       "Account details (there is no sign-up and no sign-in)",
-      "Behavioural logs, or any usage data that identifies a person or a device (update checks and downloads are only counted)",
+      "Behavioural logs, or any usage data that identifies a person or a device (update checks, downloads and visits through a link with `?ref=` are only counted)",
       "Automatic crash reports",
       "Location, contacts or advertising identifiers",
       "The contents of your recordings or transcripts (no mechanism exists for us to receive them)",
@@ -622,6 +625,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "There is no advertising on this site, and no advertising trackers.",
       "App downloads and update files are served from mojiroku.com. To count them, we record the date and time and the version for each one, and for downloads from this site also whether the request looks automated (a bot). We store no IP address or identifier. Some versions are served from GitHub Releases, and GitHub's privacy policy applies to those requests.",
+      "The links we put in articles and posts can carry the name of the place, such as `?ref=zenn`. When someone comes to this site through such a link, and when they go on to download the app, we record the date and time, that name, and whether the request looks automated. A name stands for a place or a post, never for a person. We set no cookie and store no IP address or identifier.",
     ],
   },
   changes: {
