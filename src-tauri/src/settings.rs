@@ -64,6 +64,9 @@ pub struct Settings {
     /// Explicit offline Whisper model. Empty/unknown values resolve to turbo.
     #[serde(default)]
     pub transcription_model: String,
+    /// Explicit model to tell speakers apart (ADR-0067). Empty/unknown values are the standard way.
+    #[serde(default)]
+    pub diarization_model: String,
     /// After speaker separation, name speakers whose voice clearly matches a person in the
     /// speaker library (Issue #227, ADR-0058). Default ON; old settings files turn it on too.
     #[serde(default = "default_true")]
@@ -76,14 +79,18 @@ pub struct Settings {
     /// Type into other apps by voice while the shortcut is held (ADR-0065). Off by default.
     #[serde(default)]
     pub dictation_enabled: bool,
-    /// The keys to hold, in the notation of tauri-plugin-global-shortcut.
+    /// The keys to hold, in the notation of tauri-plugin-global-shortcut, or one key alone:
+    /// "MetaRight", "AltRight" or "Fn".
     #[serde(default = "default_dictation_shortcut")]
     pub dictation_shortcut: String,
+    /// Play a sound when dictation starts to listen and when it stops.
+    #[serde(default = "default_true")]
+    pub dictation_sounds: bool,
 }
 
-/// Not fn (Aqua Voice's default), ⌃Space or ⌃⌥Space (macOS switches the input source with them).
+/// The right ⌘: every Mac keyboard has it, and shortcuts are usually typed with the left one.
 fn default_dictation_shortcut() -> String {
-    "Control+Shift+Space".into()
+    "MetaRight".into()
 }
 
 /// The most terms, and characters per term, that Settings saves.
@@ -145,10 +152,12 @@ impl Default for Settings {
             auto_record_prompt: false,
             local_summary_model: String::new(),
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name_speakers: true,
             dictionary: Vec::new(),
             dictation_enabled: false,
             dictation_shortcut: default_dictation_shortcut(),
+            dictation_sounds: true,
         }
     }
 }
@@ -329,7 +338,7 @@ mod tests {
     fn old_settings_have_dictation_off_with_a_shortcut() {
         let s: Settings = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
         assert!(!s.dictation_enabled);
-        assert_eq!(s.dictation_shortcut, "Control+Shift+Space");
+        assert_eq!(s.dictation_shortcut, "MetaRight");
     }
 
     /// An old file has no terms, and a malformed list never stops the rest from loading.

@@ -22,6 +22,7 @@ export type ModelRowLabel =
   | "transcriptionAccurate"
   | "transcriptionCohere"
   | "diarization"
+  | "diarizationNemotron"
   | "summary"
   | "summaryLight"
   | "summaryPrevious"
@@ -51,7 +52,7 @@ function labelOf(m: StoredModel): ModelRowLabel {
       // Live captions need it with the standard model, so it is shown inside that row.
       return "transcriptionStandard";
     case "diarization":
-      return "diarization";
+      return m.file.startsWith("Nemotron") ? "diarizationNemotron" : "diarization";
     case "translation":
       return "translation";
     case "summary":
@@ -62,7 +63,7 @@ function labelOf(m: StoredModel): ModelRowLabel {
   }
 }
 
-/** One row per label; rows made of several files (standard + voice detection, both diarization files) stay undeletable. */
+/** One row per label; rows made of several files (standard + voice detection, both standard diarization files) stay undeletable. */
 export function groupModelRows(models: StoredModel[]): ModelRow[] {
   const rows = new Map<string, ModelRow & { files: StoredModel[] }>();
   for (const m of models) {

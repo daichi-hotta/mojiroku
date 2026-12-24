@@ -18,6 +18,8 @@ async function run(page: Page, step: Step) {
     if (step.press) await box.press(step.press);
   } else if ("select" in step) {
     await page.locator(step.select).selectOption(step.value);
+  } else if ("press" in step) {
+    await page.keyboard.press(step.press);
   } else if ("called" in step) {
     await expect.poll(() => calls(page), { message: `${step.called} was called` }).toContain(step.called);
   } else if ("settle" in step) {

@@ -518,6 +518,7 @@ mod tests {
             diarize: false,
             stt_lang: None,
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
             lang: "ja".into(),

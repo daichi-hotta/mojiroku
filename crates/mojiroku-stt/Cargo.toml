@@ -3,7 +3,7 @@ name = "mojiroku-stt"
 version = "0.1.0"
 edition = "2021"
 license.workspace = true
-description = "Local transcription with Cohere Transcribe through transcribe.cpp. Runs separately because its ggml symbols would collide with Whisper's (ADR-0066)."
+description = "Local transcription with Cohere Transcribe and speaker separation with Nemotron 3 Diarization through transcribe.cpp. Runs separately because its ggml symbols would collide with Whisper's (ADR-0066, ADR-0067)."
 
 [[bin]]
 name = "mojiroku-stt"

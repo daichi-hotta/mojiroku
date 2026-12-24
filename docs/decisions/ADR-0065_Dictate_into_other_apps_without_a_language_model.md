@@ -22,9 +22,19 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 
 ## Decision
 
-- **Hold a shortcut, speak, release.** The text is pasted at the cursor of the app in front. The
-  default is ⌃⇧Space, and Settings offers two others. ⌃Space and ⌃⌥Space switch the input source of
-  macOS, and fn belongs to macOS or to other dictation apps.
+- **Hold a key, speak, release.** The text is pasted at the cursor of the app in front. The default is
+  the right ⌘. Every Mac keyboard has it, and people usually type shortcuts with the left one. Settings
+  also offers the right ⌥, fn and three combinations. Users can press their own: a combination with
+  ⌃, ⌥ or ⇧⌘, or a function key. Others type a letter or belong to the app in front, so they are
+  refused with a message that says so.
+- **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
+  a second key. They need only the permission that pasting needs, and they see the modifier keys and no
+  others. The microphone opens after 0.2 seconds. Another key within the first second throws the
+  recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
+  pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
+- **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
+  that, so the settings screen says how to turn it off. fn is still offered, because users of Aqua
+  Voice and Wispr Flow know it as the key for dictation.
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
 - **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog
@@ -39,6 +49,18 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   On 40 FLEURS clips, 20 for each language, this lost nothing. Without the voice detection, though,
   Whisper dropped everything that was said in one clip. So a transcript that is far too short for the
   audio or repeats itself is made again without that text.
+- **A part of that text in the transcript also means "again".** For 3 of 20 Japanese clips of two seconds
+  Whisper wrote 「次の文章は、」 or 「詳しくは、句読点を付けます。」. Eight letters in a row count (18 in English),
+  or four (9) at the start if they are half of the segment. If nothing else came back for less than a
+  second of speech, it was a cough: without the text Whisper would make up a "Thank you." for it
+  ([ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)).
+- **Whisper encodes 10 seconds for a short text.** It always encodes 30 seconds, also for one word. For
+  up to 8 seconds of speech a window of 10 seconds takes 0.4 instead of 1.5 seconds on the M3, and lost
+  nothing in 29 recordings cut from FLEURS. A window that ends 2 or 5 seconds after the speech is
+  faster still, but Whisper then repeated whole sentences.
+- **A long text is transcribed while the user speaks.** As soon as 8 seconds are waiting, everything up
+  to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
+  such a pause the text waits for the release.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".
@@ -57,8 +79,21 @@ allowed to leave out. The check knew what may go, and the model only chose from 
     correction. Without the 「えー」 it would read as a list.
   - Whatever stands in quotation marks stays.
   - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
+- **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
+  went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
+  not take the keyboard from the app that gets the text, and has to show over a full-screen app.
+- **The display draws the voice itself.** Dots form a landscape: time runs to the left, high tones lie
+  further back, loud ones are hills. What is transcribed already turns green. After the release the
+  landscape rolls up into one of six shapes that take turns, and closes into a text cursor when the text
+  is there. The hills stay on the shape, so every dictation looks different. They are measured against
+  the voice and the noise of the room, so a soft voice makes them too. The shape stays for a second after
+  the release even if the text was typed sooner. With "Reduce motion" it stands still.
+- **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
+  (`design/sounds/dictation.py`), and Settings can turn them off. The first comes 0.2 seconds after the
+  press, like the display, so a quick ⌘C stays silent. The second comes when the microphone closes, also
+  when the recording is thrown away, as after a slow ⌘C.
 - **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
-  in the meantime, the text stays on the clipboard and a notification says so. A password from a
+  in the meantime, the text stays on the clipboard and the display says so. A password from a
   password manager is not put back, because the manager could no longer clear it.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
   recording, a transcription or a summary it says why it cannot start.
@@ -73,13 +108,14 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   on web technology, do not offer their text field for writing.
 - **Clean up with the summary model:** it was built and tried, see above. It also needs 6 GB of memory
   and a second download.
+- **Show the text while the user speaks:** it would have to change under the cursor of another app.
 - **Keep the summary model in memory:** the text would come faster, but the memory would stay in use all
   day for a feature that is needed for a few seconds.
 
 ## Consequences
 
 - The app gets a new dependency, `tauri-plugin-global-shortcut`, and direct use of AppKit for the
-  clipboard and Core Graphics for ⌘V.
+  clipboard, the display and the single key, and of Core Graphics for ⌘V.
 - The rules ran over 160,174 everyday sentences from two public collections, 73,004 Japanese and
   87,170 English. They changed 6,347. Only 4 corrections were cut, and all 4 were right. Such sentences
   hold few corrections, so this shows above all that the rules leave a normal sentence alone.

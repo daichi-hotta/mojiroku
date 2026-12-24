@@ -4,11 +4,11 @@
 //! never joined to a path unless it matches a catalog entry, so `../x` cannot reach other files.
 //!
 //! **A model in use is never deleted** (Daichi, 2026-12-19). In use means:
-//! - always: the live-caption model (turbo), voice activity detection, and both diarization
-//!   models. Meetings and every transcription job need them, so deleting one only starts a
-//!   re-download the next time.
+//! - always: the live-caption model (turbo), voice activity detection, and both standard
+//!   diarization models. Meetings and every transcription job need them, so deleting one only
+//!   starts a re-download the next time.
 //! - the transcription model chosen in Settings, and the model a pending or running job was
-//!   queued with (`JobParams::transcription_model`).
+//!   queued with (`JobParams::transcription_model`). The same for `diarization_model`.
 //! - the summary model the next summary would use, and the one title generation would use
 //!   (they differ when the chosen model is not downloaded yet).
 //! - the translation model while a meeting is recording (translation can start at any time).
@@ -21,8 +21,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::{
-    cached_summary_model, model_download_lock, select_summary_model_with, select_whisper_model,
-    DEFAULT_DIAR_EMB_MODEL, DEFAULT_DIAR_SEG_MODEL, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL,
+    cached_summary_model, model_download_lock, select_diarization_engine,
+    select_summary_model_with, select_whisper_model, DiarizationEngine, DEFAULT_DIAR_EMB_MODEL,
+    DEFAULT_DIAR_SEG_MODEL, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL, NEMOTRON_DIAR_MODEL,
     SUMMARY_MODELS, TRANSLATION_MODEL_FILE, WHISPER_MODELS,
 };
 use crate::error::{CoreError, Result};
@@ -61,6 +62,8 @@ pub struct ModelUse<'a> {
     pub total_memory_bytes: Option<u64>,
     /// `transcription_model` of every pending or running job.
     pub job_transcription_models: Vec<&'a str>,
+    /// `Settings::diarization_model` and the one of every pending or running job.
+    pub diarization_models: Vec<&'a str>,
     /// A meeting is recording, so live translation may start.
     pub meeting_active: bool,
     /// Model files held by summaries and titles that are waiting or running. They keep the
@@ -77,6 +80,7 @@ fn catalog() -> Vec<(&'static str, ModelKind)> {
     all.push((DEFAULT_VAD_MODEL, ModelKind::VoiceDetection));
     all.push((DEFAULT_DIAR_SEG_MODEL, ModelKind::Diarization));
     all.push((DEFAULT_DIAR_EMB_MODEL, ModelKind::Diarization));
+    all.push((NEMOTRON_DIAR_MODEL, ModelKind::Diarization));
     all.extend(SUMMARY_MODELS.iter().map(|m| (m.file, ModelKind::Summary)));
     all.push((TRANSLATION_MODEL_FILE, ModelKind::Translation));
     all
@@ -119,6 +123,13 @@ pub fn models_in_use(use_: &ModelUse<'_>, models_dir: &Path) -> BTreeSet<&'stati
     in_use.insert(select_whisper_model(Some(use_.transcription_model)).file);
     for job_model in &use_.job_transcription_models {
         in_use.insert(select_whisper_model(Some(job_model)).file);
+    }
+    if use_
+        .diarization_models
+        .iter()
+        .any(|model| select_diarization_engine(model) == DiarizationEngine::Nemotron)
+    {
+        in_use.insert(NEMOTRON_DIAR_MODEL);
     }
     in_use.insert(
         select_summary_model_with(use_.summary_model, use_.total_memory_bytes, models_dir).file,
@@ -252,6 +263,21 @@ mod tests {
             ..Default::default()
         };
         assert!(models_in_use(&queued, &dir.0).contains(FULL_WHISPER_MODEL));
+    }
+
+    #[test]
+    fn the_trial_model_for_speakers_is_in_use_only_when_chosen_or_queued() {
+        let dir = Dir::new();
+        let in_use = |models: Vec<&str>| {
+            let use_ = ModelUse {
+                diarization_models: models,
+                ..Default::default()
+            };
+            models_in_use(&use_, &dir.0).contains(NEMOTRON_DIAR_MODEL)
+        };
+        assert!(!in_use(vec![]));
+        assert!(!in_use(vec!["", "unknown.gguf"]));
+        assert!(in_use(vec!["", NEMOTRON_DIAR_MODEL]));
     }
 
     #[test]

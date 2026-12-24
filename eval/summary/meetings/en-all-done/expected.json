@@ -1,0 +1,10 @@
+{
+  "quick": false,
+  "decisions": {"stay with Tuesday": "Tuesday", "the name of the report": "Monthly Review"},
+  "not_decided": {},
+  "todos": {},
+  "nothing": ["todos"],
+  "questions": [
+    {"ask": "How long is the weekly meeting?", "found": false}
+  ]
+}

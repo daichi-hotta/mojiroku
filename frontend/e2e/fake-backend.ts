@@ -102,10 +102,12 @@ function seed() {
     auto_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",
+    diarization_model: "",
     auto_name_speakers: true,
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
-    dictation_shortcut: "Control+Shift+Space",
+    dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
+    dictation_sounds: true,
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
@@ -151,6 +153,7 @@ function seed() {
 const modelsReady = (): ModelDownload[] => [
   { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
+  { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 0, status: "missing", error: null },
   urlFlag("translation")
     ? { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 5_680_000_000, status: "ready", error: null }
     : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
@@ -671,6 +674,8 @@ export function createHandlers(): Record<string, Handler> {
       // Stands in for keys that macOS does not give to the app.
       const { dictation_enabled: dictates, dictation_shortcut: keys } = a.settings as Settings;
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
+      // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
+      if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
@@ -680,7 +685,7 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` instead of 1 also takes the
-    // model away. With `keystaken=1` the default keys could not be registered at the start.
+    // model away. With `keystaken=1` the saved keys could not be registered at the start.
     // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
     // the user has forbidden the microphone.
     dictation_status: () => {

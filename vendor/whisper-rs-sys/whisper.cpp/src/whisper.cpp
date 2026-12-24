@@ -6284,6 +6284,16 @@ static void whisper_process_logits(
             }
         }
 
+        // mojiroku: the app cuts silence out before, so the next segment starts right after the last one. Whisper
+        // now and then sets its start seconds later and leaves out what was said in between (ADR-0069).
+        if (decoder.has_ts && !tokens_cur.empty() && tokens_cur.back().id > vocab.token_beg) {
+            const int longest_pause = 100; // 2 seconds
+
+            for (int i = vocab.token_beg + decoder.seek_delta/2 + longest_pause + 1; i < n_logits; ++i) {
+                logits[i] = -INFINITY;
+            }
+        }
+
         // condition timestamp tokens to be increasing
         // ref: https://github.com/openai/whisper/pull/831#issuecomment-1385910556
         if (decoder.has_ts) {
@@ -7725,7 +7735,13 @@ int whisper_full_with_state(
             const bool single_timestamp_ending = tokens_cur.size() > 1 &&
                 tokens_cur[tokens_cur.size() - 2].id < whisper_token_beg(ctx) &&
                 tokens_cur[tokens_cur.size() - 1].id > whisper_token_beg(ctx);
-            if (single_timestamp_ending) {
+            // mojiroku: upstream takes the rest of the chunk for silence. The app cuts silence out before, and
+            // with a text before the audio Whisper often ends a chunk after its first sentence. Go on from
+            // there, unless less than a second of the audio is left (ADR-0069). The step is at least a second,
+            // so that noise cannot cost a chunk for every sound. A pause follows such a short reply.
+            if (single_timestamp_ending && seek + seek_delta + 100 < seek_end) {
+                seek_delta = std::max(seek_delta, 100);
+            } else if (single_timestamp_ending) {
                 WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
                 seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
             }

@@ -1621,13 +1621,38 @@
           "click": "role=button[name=\"Export to a file\"]"
         },
         {
-          "click": "role=menu >> role=button[name=/^Audio \\(both mixed\\)/]"
+          "click": "role=menu >> role=button[name=/^Everyone/]"
         }
       ],
       "commands": [
         "recording_audio_exports",
         "export_recording_audio"
-      ]
+      ],
+      "args": {
+        "export_recording_audio": { "kind": "mixed" }
+      }
+    },
+    {
+      "id": "detail.export-audio-mic",
+      "screen": "detail",
+      "action": "Export only the user's own voice",
+      "steps": [
+        {
+          "click": "role=button[name=\"Share\"]"
+        },
+        {
+          "click": "role=button[name=\"Export to a file\"]"
+        },
+        {
+          "click": "role=menu >> role=button[name=/^Only my voice/]"
+        }
+      ],
+      "commands": [
+        "export_recording_audio"
+      ],
+      "args": {
+        "export_recording_audio": { "kind": "mic" }
+      }
     },
     {
       "id": "detail.open-in-ai",
@@ -2917,6 +2942,15 @@
       "expect": ["text=/Terms and live transcription do not use it/"]
     },
     {
+      "id": "settings.diarization-model-nemotron",
+      "screen": "settings-models",
+      "action": "Choose the Nemotron model to tell speakers apart",
+      "steps": [{ "click": "role=radio[name=/^Nemotron/]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "diarization_model": "Nemotron-3-Diarization-Q8_0.gguf" } } },
+      "expect": ["role=button[name=\"Download Nemotron-3-Diarization-Q8_0.gguf\"]"]
+    },
+    {
       "id": "settings.term-add",
       "screen": "settings-models",
       "action": "Add a term for transcription with Enter; a repeat is not added",
@@ -3246,7 +3280,7 @@
       "action": "Turn on typing into other apps by voice",
       "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
       "commands": ["set_settings", "dictation_status"],
-      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Control+Shift+Space" } } },
+      "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "MetaRight" } } },
       "expect": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
     },
     {
@@ -3265,6 +3299,87 @@
       "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_shortcut": "Alt+Space" } } }
+    },
+    {
+      "id": "settings.dictation-sounds",
+      "screen": "settings-dictation",
+      "action": "Turn off the sounds of dictation",
+      "steps": [{ "click": "role=switch[name=\"Play a sound at the start and the end\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_sounds": false } } },
+      "expect": ["css=[role=switch][aria-label=\"Play a sound at the start and the end\"][aria-checked=false]"]
+    },
+    {
+      "id": "settings.dictation-own-keys",
+      "screen": "settings-dictation",
+      "action": "Hold any combination of keys for dictation",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Control+Alt+KeyK" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Control+Alt+KeyK" } } },
+      "expect": ["css=select:has(option[value='Control+Alt+KeyK']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-own-key-alone",
+      "screen": "settings-dictation",
+      "action": "Hold one key such as the right ⌥ for dictation by pressing it",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "AltRight" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "AltRight" } } }
+    },
+    {
+      "id": "settings.dictation-own-keys-refused",
+      "screen": "settings-dictation",
+      "action": "Read which keys can be held after choosing one that types a letter",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Shift+KeyD" }
+      ],
+      "commands": ["set_settings"],
+      "expect": [
+        "role=alert >> text=/combination with ⌃, ⌥ or ⇧⌘/",
+        "css=select:has(option[value='MetaRight']:checked)"
+      ]
+    },
+    {
+      "id": "settings.dictation-own-keys-cancel",
+      "screen": "settings-dictation",
+      "action": "Keep the keys for dictation with Esc",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "press": "Escape" }
+      ],
+      "commands": [],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-own-keys-forgotten",
+      "screen": "settings-dictation",
+      "action": "Stop waiting for own keys when dictation is turned off",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" },
+        { "click": "role=switch[name=\"Type into other apps by voice\"]" }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.dictation-fn",
+      "screen": "settings-dictation",
+      "action": "Hold fn for dictation, with a hint about its action in macOS",
+      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Fn" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_shortcut": "Fn" } } },
+      "expect": ["text=/set the fn .* key to Do Nothing/"]
     },
     {
       "id": "settings.dictation-allow",

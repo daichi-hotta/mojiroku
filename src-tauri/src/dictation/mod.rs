@@ -4,32 +4,44 @@
 //! Neither the audio nor the text is saved or logged. No language model reads the text: Whisper
 //! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
 
+mod display;
+mod held_key;
+mod listener;
 mod paste;
+mod shapes;
+mod sound;
+mod voiceprint;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use mojiroku_core::dictation::{spoken_text, tidy_text};
+use mojiroku_core::error::CoreError;
 use mojiroku_core::lang::Lang;
-use mojiroku_core::models::{
-    live_transcription_models_ready, DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL,
-};
-use mojiroku_core::stt::{SttEngine, WhisperStt};
+use mojiroku_core::models::live_transcription_models_ready;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tokio::sync::SemaphorePermit;
 
 use crate::commands::{load_settings, resolve_models_dir, try_acquire_live_job};
 use crate::mic;
 use crate::settings::Settings;
+use display::{show, Content};
+use held_key::{Change, HeldKey};
+use listener::Listener;
+use sound::Pen;
 
 const WHISPER_RATE: u32 = 16_000;
 /// A longer recording ends by itself and is pasted, also if the release never arrives.
 const MAX_SPEECH: Duration = Duration::from_secs(5 * 60);
 /// A shorter press is a slip of the finger.
 const MIN_SPEECH: Duration = Duration::from_millis(300);
+/// A key of its own is also part of shortcuts such as ⌘C. They must not turn on the microphone, which
+/// changes the sound of some headphones.
+const HOLD: Duration = Duration::from_millis(200);
 /// People let go of the key while the last syllable is still sounding.
 const TAIL: Duration = Duration::from_millis(150);
 
@@ -40,7 +52,13 @@ pub(crate) struct DictationState {
     stop: Mutex<Option<mpsc::Sender<Instant>>>,
     /// Set from the key press until the text is pasted: one dictation at a time.
     busy: AtomicBool,
+    /// Whisper may still be loading for a recording that was thrown away, such as a slow ⌘C. The
+    /// next dictation shares its permit and does not call the Mac busy.
+    permit: Mutex<Weak<SharedPermit>>,
 }
+
+/// Locked by the one listener that works, so that Whisper is never in the memory twice.
+type SharedPermit = Mutex<SemaphorePermit<'static>>;
 
 /// Why no text was typed, or not where the user expected it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,11 +67,11 @@ enum Problem {
     NoModel,
     Recording,
     Working,
-    /// The dictation before this one is not finished, or Whisper still loads for it.
-    NotReady,
     Microphone,
     NoMicrophoneAccess,
     Transcription,
+    /// The microphone is quiet, or nobody spoke.
+    NothingHeard,
     /// The app in front changed, so the text is on the clipboard instead.
     Copied,
 }
@@ -81,12 +99,6 @@ impl Problem {
             (Self::Working, Lang::En) => {
                 "mojiroku is busy with a transcript or minutes. Try again when it is done."
             }
-            (Self::NotReady, Lang::Ja) => {
-                "前の音声入力がまだ終わっていません。少し待ってから、もう一度お試しください。"
-            }
-            (Self::NotReady, Lang::En) => {
-                "The dictation before is not finished yet. Try again in a moment."
-            }
             (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
             (Self::Microphone, Lang::En) => "The microphone could not be used.",
             (Self::NoMicrophoneAccess, Lang::Ja) => {
@@ -97,6 +109,8 @@ impl Problem {
             }
             (Self::Transcription, Lang::Ja) => "文字起こしに失敗しました。",
             (Self::Transcription, Lang::En) => "The transcription failed.",
+            (Self::NothingHeard, Lang::Ja) => "声を聞き取れませんでした。",
+            (Self::NothingHeard, Lang::En) => "No speech was heard.",
             (Self::Copied, Lang::Ja) => {
                 "アプリが切り替わったため、文章をクリップボードにコピーしました。"
             }
@@ -144,8 +158,8 @@ pub(crate) fn request_dictation_access(app: AppHandle) {
 pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, _, event| match event.state {
-            ShortcutState::Pressed => press(app),
-            ShortcutState::Released => release(app),
+            ShortcutState::Pressed => press(app, Instant::now()),
+            ShortcutState::Released => release(app, Instant::now()),
         })
         .build()
 }
@@ -186,33 +200,55 @@ pub(crate) fn change_shortcut(
 }
 
 fn registered(app: &AppHandle, settings: &Settings) -> bool {
-    settings
-        .dictation_shortcut
-        .parse::<Shortcut>()
-        .is_ok_and(|keys| app.global_shortcut().is_registered(keys))
+    // Nobody can take a single key away.
+    HeldKey::parse(&settings.dictation_shortcut).is_some()
+        || key_combination(&settings.dictation_shortcut)
+            .is_some_and(|keys| app.global_shortcut().is_registered(keys))
+}
+
+/// Keys to hold together. Not those that type a letter, or that belong to the app in front: ⌘V alone
+/// would start the next dictation with every paste.
+fn key_combination(shortcut: &str) -> Option<Shortcut> {
+    let keys: Shortcut = shortcut.parse().ok()?;
+    let function_key = keys
+        .key
+        .to_string()
+        .strip_prefix('F')
+        .is_some_and(|number| number.parse::<u8>().is_ok());
+    let free = function_key
+        || keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
+        || keys.mods.contains(Modifiers::SUPER | Modifiers::SHIFT);
+    free.then_some(keys)
 }
 
 fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let refused = |_| "error.dictation.shortcut".to_string();
     // The release of the old keys will not arrive any more.
-    app.state::<DictationState>().stop.lock().unwrap().take();
+    throw_away(app);
+    held_key::stop_watching(app);
     // No shortcut other than this one is registered.
     app.global_shortcut().unregister_all().map_err(refused)?;
     if !settings.dictation_enabled {
         return Ok(());
     }
-    let shortcut: Shortcut = settings
-        .dictation_shortcut
-        .parse()
-        .map_err(|_| "error.dictation.shortcut".to_string())?;
+    if let Some(key) = HeldKey::parse(&settings.dictation_shortcut) {
+        let dictation = app.clone();
+        held_key::watch(app, key, move |change, at| match change {
+            Change::Pressed => press(&dictation, at),
+            Change::Released => release(&dictation, at),
+            Change::Shortcut => throw_away(&dictation),
+        });
+        return Ok(());
+    }
+    let shortcut = key_combination(&settings.dictation_shortcut)
+        .ok_or_else(|| "error.dictation.keys".to_string())?;
     app.global_shortcut().register(shortcut).map_err(refused)
 }
 
-fn press(app: &AppHandle) {
+fn press(app: &AppHandle, at: Instant) {
     let state = app.state::<DictationState>();
     if state.busy.swap(true, Ordering::SeqCst) {
-        // Without a word the user would speak for nothing.
-        notify(app, Problem::NotReady);
+        // The text before this one is not finished, and the display still says so.
         return;
     }
     let (stop, stopped) = mpsc::channel();
@@ -221,49 +257,77 @@ fn press(app: &AppHandle) {
     std::thread::spawn(move || {
         // A panic must not leave dictation switched off until the next start.
         let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dictate(&app, &stopped)))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dictate(&app, at, &stopped)))
                 .unwrap_or(Err(Problem::Transcription));
-        show_in_menu_bar(&app, None);
+        let content = match result {
+            Ok(content) => content,
+            Err(problem) => Some(Content::Message(problem.text(display_language(&app)))),
+        };
+        // Before the next dictation can start and show its own.
+        if let Some(content) = content {
+            show(&app, content);
+        }
         let state = app.state::<DictationState>();
         state.stop.lock().unwrap().take();
         state.busy.store(false, Ordering::SeqCst);
-        if let Err(problem) = result {
-            notify(&app, problem);
-        }
     });
 }
 
-fn release(app: &AppHandle) {
+fn release(app: &AppHandle, at: Instant) {
     let stop = app.state::<DictationState>().stop.lock().unwrap().take();
     if let Some(stop) = stop {
-        let _ = stop.send(Instant::now());
+        let _ = stop.send(at);
     }
 }
 
-fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Problem> {
-    if !paste::allowed() {
-        paste::ask_for_access();
-        return Err(Problem::NoAccess);
-    }
+/// Ends the recording without a text.
+fn throw_away(app: &AppHandle) {
+    app.state::<DictationState>().stop.lock().unwrap().take();
+}
+
+/// Why a wait for the release ended without one.
+type NoRelease = mpsc::RecvTimeoutError;
+
+/// Returns what the display shows at the end, or `None` when the key was no dictation and the display
+/// of the last one may stay.
+fn dictate(
+    app: &AppHandle,
+    pressed: Instant,
+    stopped: &mpsc::Receiver<Instant>,
+) -> Result<Option<Content>, Problem> {
     let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
-    let models_dir = resolve_models_dir(app).map_err(|_| Problem::NoModel)?;
-    if !live_transcription_models_ready(&models_dir) {
-        return Err(Problem::NoModel);
-    }
-    if recording(app) {
-        return Err(Problem::Recording);
-    }
-    match mic::access() {
-        mic::Access::Allowed => {}
-        mic::Access::Denied => return Err(Problem::NoMicrophoneAccess),
-        // The dialog of macOS is in front now, and until the answer every recording is silent.
-        mic::Access::NotAskedYet => {
-            mic::ask_for_access();
-            return Ok(());
+    let held_alone = HeldKey::parse(&settings.dictation_shortcut).is_some();
+    // Waits for the release until `time` after the press. In that time a key of its own may turn out
+    // to belong to a shortcut.
+    let released_within = |time: Duration| {
+        let released = stopped.recv_timeout(time.saturating_sub(pressed.elapsed()));
+        // The microphone may have taken longer to open than `time`, and a later key is a slip.
+        let up = *released.as_ref().unwrap_or(&Instant::now());
+        let up = up.min(pressed + time);
+        match held_key::used_in_shortcut(pressed, up) {
+            true => Err(NoRelease::Disconnected),
+            false => released,
         }
+    };
+    if held_alone && released_within(HOLD) != Err(NoRelease::Timeout) {
+        return Ok(None);
     }
-    // Held until Whisper has left the memory: declared first, dropped last.
-    let _permit = try_acquire_live_job().ok_or(Problem::Working)?;
+    let (models_dir, permit) = match ready(app) {
+        Ok(ready) => ready,
+        // A slow ⌘C is no dictation, so it needs no explanation.
+        Err(_)
+            if held_alone
+                && released_within(held_key::SHORTCUT) == Err(NoRelease::Disconnected) =>
+        {
+            return Ok(None);
+        }
+        Err(problem) => return Err(problem),
+    };
+    if mic::access() == mic::Access::NotAskedYet {
+        // The dialog of macOS is in front now, and until the answer every recording is silent.
+        mic::ask_for_access();
+        return Ok(None);
+    }
     let lang = Lang::from_code(settings.effective_transcribe_language());
 
     let microphone = mic::MemoryRecording::start().map_err(|e| {
@@ -272,58 +336,102 @@ fn dictate(app: &AppHandle, stopped: &mpsc::Receiver<Instant>) -> Result<(), Pro
     })?;
     let started = Instant::now();
     let first_target = paste::app_in_front(app);
-    show_in_menu_bar(app, Some("●"));
-
-    let recorded = std::thread::scope(|scope| {
-        // Load the model while the user speaks. On its own thread, so that the microphone closes at
-        // the release and not after the load.
-        let whisper = scope.spawn(|| {
-            WhisperStt::load(
-                models_dir.join(DEFAULT_WHISPER_MODEL),
-                Some(models_dir.join(DEFAULT_VAD_MODEL)),
-            )
-        });
-        let released = match stopped.recv_timeout(MAX_SPEECH) {
-            Ok(released) => Some(released),
-            Err(mpsc::RecvTimeoutError::Timeout) => None,
-            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
-        };
-        if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
-            return None;
-        }
-        std::thread::sleep(TAIL);
-        let pcm = microphone.finish(WHISPER_RATE);
-        // The text belongs to the app the user was looking at when they finished speaking. If the
-        // release never came, they may have left long ago, for example by locking the screen.
-        let target = match released {
-            Some(_) => paste::app_in_front(app),
-            None => first_target,
-        };
-        show_in_menu_bar(app, Some("…"));
-        Some((whisper.join(), pcm, target))
-    });
-    let Some((whisper, pcm, target)) = recorded else {
-        return Ok(());
+    let (listening, working) = match display_language(app) {
+        Lang::Ja => ("録音中", "処理中"),
+        Lang::En => ("Listening", "Working"),
     };
-    let whisper = whisper
+    let transcribed = Arc::new(AtomicUsize::new(0));
+    let progress = Arc::clone(&transcribed);
+    show(
+        app,
+        Content::Listening(listening, microphone.reader(), progress),
+    );
+    // Also leaves the paper at every return below, when the recording is thrown away.
+    let pen = settings.dictation_sounds.then(|| Pen::down(app));
+
+    // On its own thread, so that the microphone closes at the release and not after the work.
+    // Dropping `speaking` without a word throws the recording away. The permit goes with the listener,
+    // because it is needed until Whisper has left the memory.
+    let (speaking, spoke) = mpsc::channel::<()>();
+    let (audio, terms) = (microphone.reader(), settings.dictionary);
+    let listener = std::thread::spawn(move || {
+        // Waits for the listener of a recording that was thrown away. The microphone is open already.
+        let turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
+        let listener =
+            Listener::load(&models_dir, &terms, lang)?.listen(&audio, &spoke, &transcribed)?;
+        drop(turn);
+        Ok::<_, CoreError>((listener, permit))
+    });
+    let released = match held_alone {
+        true => released_within(held_key::SHORTCUT),
+        false => Err(NoRelease::Timeout),
+    };
+    let released = match released {
+        Err(NoRelease::Timeout) => stopped.recv_timeout(MAX_SPEECH),
+        released => released,
+    };
+    let released = match released {
+        Ok(released) => Some(released),
+        Err(NoRelease::Timeout) => None,
+        Err(NoRelease::Disconnected) => return Ok(Some(Content::Nothing)),
+    };
+    if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
+        return Ok(Some(Content::Nothing));
+    }
+    std::thread::sleep(TAIL);
+    let pcm = microphone.finish(WHISPER_RATE);
+    let _ = speaking.send(());
+    // The text belongs to the app the user was looking at when they finished speaking. If the
+    // release never came, they may have left long ago, for example by locking the screen.
+    let target = match released {
+        Some(_) => paste::app_in_front(app),
+        None => first_target,
+    };
+    show(app, Content::Working(working));
+    // Only now, so that the microphone does not hear it.
+    drop(pen);
+
+    let (listener, _permit) = listener
+        .join()
         .map_err(|_| Problem::Transcription)?
-        .map_err(|_| Problem::Transcription)?
-        .with_required_vad()
-        .with_terms(&settings.dictionary)
-        .for_dictation();
-    let transcript = whisper
-        .transcribe(&pcm, Some(lang.code()))
         .map_err(|_| Problem::Transcription)?;
-    drop(whisper);
+    // This also takes Whisper out of the memory.
+    let transcript = listener.finish(&pcm).map_err(|_| Problem::Transcription)?;
     let spoken = spoken_text(&transcript, lang);
     if spoken.is_empty() {
-        return Ok(());
+        return Err(Problem::NothingHeard);
     }
     if paste::paste(app, tidy_text(&spoken, lang), target) {
-        Ok(())
+        Ok(Some(Content::Done))
     } else {
         Err(Problem::Copied)
     }
+}
+
+/// The folder of the models and the permit for heavy work, if a dictation can start now.
+fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SharedPermit>), Problem> {
+    if !paste::allowed() {
+        paste::ask_for_access();
+        return Err(Problem::NoAccess);
+    }
+    let models_dir = resolve_models_dir(app).map_err(|_| Problem::NoModel)?;
+    if !live_transcription_models_ready(&models_dir) {
+        return Err(Problem::NoModel);
+    }
+    if recording(app) {
+        return Err(Problem::Recording);
+    }
+    if mic::access() == mic::Access::Denied {
+        return Err(Problem::NoMicrophoneAccess);
+    }
+    let state = app.state::<DictationState>();
+    let mut shared = state.permit.lock().unwrap();
+    let permit = match shared.upgrade() {
+        Some(permit) => permit,
+        None => Arc::new(Mutex::new(try_acquire_live_job().ok_or(Problem::Working)?)),
+    };
+    *shared = Arc::downgrade(&permit);
+    Ok((models_dir, permit))
 }
 
 /// A meeting or a microphone recording is running.
@@ -337,27 +445,10 @@ fn recording(app: &AppHandle) -> bool {
             .is_some()
 }
 
-/// Text beside the menu bar icon: recording or working.
-fn show_in_menu_bar(app: &AppHandle, text: Option<&str>) {
-    if let Some(tray) = app.tray_by_id("main-tray") {
-        let _ = tray.set_title(text);
-    }
-}
-
-fn notify(app: &AppHandle, problem: Problem) {
-    let lang = load_settings(app)
+fn display_language(app: &AppHandle) -> Lang {
+    load_settings(app)
         .map(|s| Lang::from_code(s.effective_language()))
-        .unwrap_or_default();
-    let title = match lang {
-        Lang::Ja => "音声入力",
-        Lang::En => "Dictation",
-    };
-    let _ = app
-        .notification()
-        .builder()
-        .title(title)
-        .body(problem.text(lang))
-        .show();
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -367,12 +458,21 @@ mod tests {
     /// The names in the settings screen and in settings.json have to parse, or the switch
     /// could never be turned on.
     #[test]
-    fn offered_shortcuts_parse() {
-        for keys in ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"] {
-            assert!(keys.parse::<Shortcut>().is_ok(), "{keys}");
-        }
+    fn offered_keys_parse() {
         let default = Settings::default().dictation_shortcut;
-        assert!(default.parse::<Shortcut>().is_ok(), "{default}");
-        assert!("".parse::<Shortcut>().is_err());
+        for key in [default.as_str(), "MetaRight", "AltRight", "Fn"] {
+            assert!(HeldKey::parse(key).is_some(), "{key}");
+        }
+        for keys in [
+            "Control+Shift+Space",
+            "Alt+Space",
+            "Shift+Super+Digit2",
+            "F6",
+        ] {
+            assert!(key_combination(keys).is_some(), "{keys}");
+        }
+        for keys in ["", "KeyD", "Shift+KeyD", "Super+KeyV", "MetaLeft"] {
+            assert!(key_combination(keys).is_none(), "{keys}");
+        }
     }
 }

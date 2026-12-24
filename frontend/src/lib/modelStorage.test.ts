@@ -32,6 +32,18 @@ describe("groupModelRows", () => {
     expect(rows.map((r) => r.label)).toEqual(["transcriptionStandard", "transcriptionAccurate", "transcriptionCohere"]);
   });
 
+  it("keeps the trial model for speakers apart from the standard ones, so it can be deleted", () => {
+    const rows = groupModelRows([
+      m("sherpa-pyannote-segmentation-3-0.onnx", "diarization", 6_000_000, true),
+      m("nemo_titanet_large.onnx", "diarization", 101_000_000, true),
+      m("Nemotron-3-Diarization-Q8_0.gguf", "diarization", 109_000_000),
+    ]);
+    expect(rows.map((r) => [r.label, r.file])).toEqual([
+      ["diarization", null],
+      ["diarizationNemotron", "Nemotron-3-Diarization-Q8_0.gguf"],
+    ]);
+  });
+
   it("offers deletion only for an unused single file", () => {
     const rows = groupModelRows([
       m("Qwen3.5-9B-Q4_K_M.gguf", "summary", 5_680_000_000, true),
