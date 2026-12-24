@@ -33,12 +33,13 @@ lines right. In a longer recording the clustering has more chances to go wrong.
 Nemotron is also much faster. Three recordings of 10 minutes took 14 seconds instead of 204 on a Mac
 (M3, 16 GB).
 
-**Japanese shows no gain so far.** The model card names English only, and there is no Japanese
-reference. We took five Japanese recordings (3 to 67 minutes) in which the user had given names to the
-speakers, and counted the lines that one label per person covers. That was 96% of 1,878 lines today
-and 71% with Nemotron. The count favours today's way, because the names were given to its labels. But
-Nemotron often had two of the named people under one label. Joining labels with similar voiceprints
-left it at 71%.
+**For Japanese, the count and the first trial disagree.** The model card names English only, and there
+is no Japanese reference. We took five Japanese recordings (3 to 67 minutes) in which the user had given
+names to the speakers, and counted the lines that one label per person covers. That was 96% of 1,878
+lines today and 71% with Nemotron. The count favours today's way, because the names were given to its
+labels. But Nemotron often had two of the named people under one label. Joining labels with similar
+voiceprints left it at 71%. The maintainer then tried Nemotron in the app (2026-12-24) and found it
+better than today's way. That weighs more than a count whose reference comes from one of the two ways.
 
 ## Decision
 
@@ -60,8 +61,8 @@ left it at 71%.
 
 ## Alternatives
 
-- **Replace pyannote now:** Nemotron separates at most eight people, and the Japanese count above
-  speaks against it.
+- **Replace pyannote now:** Nemotron separates at most eight people, because the model has eight fixed
+  outputs, and one trial is not enough to change everybody's meetings.
 - **Join labels by their voiceprints:** labels of one person were as similar (0.28 to 0.76) as labels
   of different people (0.13 to 0.67).
 - **Use Nemotron's turns and cluster the voiceprints as today:** the clustering is what gives one
@@ -72,6 +73,7 @@ left it at 71%.
 
 - With more than eight people, some share a label. Settings says so beside the choice.
 - `mojiroku-stt` is now needed for two models. If one trial ends, the program stays for the other.
-- Listening to Japanese meetings where the two ways disagree decides whether Nemotron stays or goes.
-  If it goes, `diarization/nemotron.rs` and one catalog entry can be deleted. Settings then falls back to
-  the standard way.
+- Using Nemotron on more Japanese meetings decides whether it becomes the default, stays a choice or
+  goes. The standard way has to stay for more than eight people. If Nemotron goes,
+  `diarization/nemotron.rs` and one catalog entry can be deleted. Settings then falls back to the
+  standard way.

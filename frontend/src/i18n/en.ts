@@ -609,7 +609,7 @@ const en: Dict = {
       speakersGroup: "Speaker separation",
       speakersStandardDesc: "No limit on the number of speakers.",
       nemotron: "Nemotron (trial)",
-      nemotronDesc: "A new, much faster model. Standard may suit Japanese meetings better. Separates up to 8 speakers. ",
+      nemotronDesc: "A new, much faster model. Separates up to 8 speakers. ",
       minutesGroup: "Minutes",
       translationGroup: "Translation",
       translation: "Live translation in meetings",
