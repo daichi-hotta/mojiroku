@@ -76,9 +76,10 @@ the final transcript is being made, its progress is a bar above the captions, so
 
 ## Measured
 
-`eval/stt/live.py` on a MacBook Pro (M3, 16 GB) with other apps open, one run each: 16 FLEURS sentences on
-two sides, about one turn in five before the other side has finished, live translation on. "Before" is the
-mixed audio of v0.12.0.
+`eval/stt/live.py` on a MacBook Pro (M3, 16 GB) with other apps open: 16 FLEURS sentences on
+two sides, live translation on, one run each. "Before" is the mixed audio of v0.12.0; in Japanese it ran
+twice, and the table has the better run. Only one turn in each conversation began before the other side had
+finished, so words said at the same time were hardly measured.
 
 | | Wrong (ja: characters, en: words) | Sentences lost | On the screen after (mean / 90%) | Translation (mean) | GPU use |
 |---|---|---|---|---|---|

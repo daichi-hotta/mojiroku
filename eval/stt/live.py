@@ -30,7 +30,7 @@ def speech(path: Path) -> array:
 
 
 def turns(lengths: list[float], rng: random.Random) -> list[tuple[str, float]]:
-    """Who begins when. About one turn in five begins before the other side has finished."""
+    """Who begins when. On average one turn in five begins before the other side has finished."""
     side, end, free, out = rng.choice(SIDES), 0.5, dict.fromkeys(SIDES, 0.0), []
     for length in lengths:
         gap = -rng.uniform(1, 2.5) if out and rng.random() < 0.25 else rng.uniform(0.3, 1.5)
@@ -89,10 +89,12 @@ def waits(spoken: list[tuple[str, float]], shown: list[tuple[float, list[str]]])
     """Seconds from a word (a letter in Japanese) to the first moment when it was on the screen."""
     first = {}
     for now, text in shown:
-        so_far = [word for word, at in spoken if at <= now]
-        for block in SequenceMatcher(None, so_far, text, autojunk=False).get_matching_blocks():
+        # Words of both sides are not in the order of their times when the sides overlap.
+        so_far = [i for i, (_, at) in enumerate(spoken) if at <= now]
+        words = [spoken[i][0] for i in so_far]
+        for block in SequenceMatcher(None, words, text, autojunk=False).get_matching_blocks():
             if block.size > 1:
-                for i in range(block.a, block.a + block.size):
+                for i in so_far[block.a:block.a + block.size]:
                     first.setdefault(i, now - spoken[i][1])
     return list(first.values())
 

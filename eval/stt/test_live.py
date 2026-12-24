@@ -69,6 +69,14 @@ class Live(unittest.TestCase):
         r = live.result(SAID, [shown(5000, (0, "Shall we start?", True, None, 0))])
         self.assertEqual((r["sides"], r["lost"]), ({"both": 0.5}, 1))
 
+    def test_the_wait_of_overlapping_turns_belongs_to_the_right_words(self):
+        # The turn that began first is still running, so its last words come after the other turn's.
+        spoken = [("a", 1.0), ("b", 10.0), ("c", 2.0), ("d", 3.0)]
+        self.assertEqual(live.waits(spoken, [(4.0, ["a", "c", "d"])]), [3.0, 2.0, 1.0])
+        # A word that appears later has its own wait, and none is negative.
+        later = [(4.0, ["a", "c", "d"]), (12.0, ["a", "b", "c", "d"])]
+        self.assertEqual(sorted(live.waits(spoken, later)), [1.0, 2.0, 2.0, 3.0])
+
     def test_lines_that_left_the_screen_still_count(self):
         run = [shown(4000, (2, "Shall we start?", True, "system", 1000), (3, "One", False, "mic", 2000)),
                shown(6000, (3, "One moment please.", True, "mic", 2000))]
