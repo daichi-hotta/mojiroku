@@ -2,7 +2,8 @@
 //! (en: Decisions / To-dos / Flow).
 //!
 //! The content is saved as the model wrote it, so exports, search and MCP read the same text. Only the
-//! action item template loses its empty owner and due fields. The to-dos are also saved as `action_items` (text, assignee, due), which the detail view
+//! action item template loses its empty owner and due fields, and the to-dos of the minutes lose a due
+//! date that is only a time of the recording (Issue #495). The to-dos are also saved as `action_items` (text, assignee, due), which the detail view
 //! shows as checkbox rows. Minutes saved before this change have other headings and no
 //! action items, and still render as Markdown.
 
@@ -31,11 +32,16 @@ pub fn with_omission_note(summary: &str, (start_ms, end_ms): (u64, u64), lang: L
 /// A custom template, even a copy of the minutes, gets no action items by decision
 /// (Issue #318): its to-dos stay in the text of the summary, so nothing is lost.
 pub fn finish_summary(template: &SummaryTemplate, content: String) -> Summary {
-    let content = if template.kind == TemplateKind::ActionItems {
-        let lines: Vec<String> = content.lines().map(without_unknown_details).collect();
-        lines.join("\n")
-    } else {
-        content
+    let content = match template.kind {
+        TemplateKind::ActionItems => {
+            let lines: Vec<String> = content
+                .lines()
+                .map(|line| without_unknown_details(line, false))
+                .collect();
+            lines.join("\n")
+        }
+        TemplateKind::Minutes => without_recording_times_in_todos(&content),
+        TemplateKind::Summary | TemplateKind::Custom => content,
     };
     let action_items = if template.kind == TemplateKind::Minutes {
         parse_action_items(&content)
@@ -180,11 +186,49 @@ fn is_nothing(item: &str) -> bool {
 }
 
 /// The value of an owner or due field, or None when it only says that nobody named one.
-fn known_value(value: &str) -> Option<&str> {
+/// A due date that is only a time of the recording counts as unknown too (Issue #495).
+fn known_value<'a>(key: &str, value: &'a str) -> Option<&'a str> {
     let value = value.trim();
-    let unknown =
-        value.is_empty() || is_nothing(value) || UNKNOWN.contains(&bare_words(value).as_str());
+    let unknown = value.is_empty()
+        || is_nothing(value)
+        || UNKNOWN.contains(&bare_words(value).as_str())
+        || (is_key(DUE_KEYS, key) && is_recording_time(&bare_words(value)));
     (!unknown).then_some(value)
+}
+
+/// Whether a value is one clock time nobody would name as a deadline: `10:18` (not on a 5-minute
+/// mark), `00:00`, `41:20` or `100:04` (no such hour) or `01:02:45`. Only `23:59` (also `23:59:59`)
+/// and `24:00` stay as ends of a day, and `:00` seconds leave it to the rest. Full-width digits and colons count too.
+fn is_recording_time(value: &str) -> bool {
+    let value: String = value
+        .chars()
+        .map(|c| match c {
+            '０'..='９' => char::from(b'0' + (c as u32 - '０' as u32) as u8),
+            '：' => ':',
+            c => c,
+        })
+        .collect();
+    let parts: Vec<&str> = value.split(':').collect();
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    if parts.len() < 2 || parts.len() > 3 || !parts.iter().all(|p| digits(p)) {
+        return false;
+    }
+    if parts[1..].iter().any(|p| p.len() != 2) {
+        return false;
+    }
+    let hour: u32 = parts[0].parse().unwrap_or(u32::MAX);
+    let minute: u32 = parts[1].parse().unwrap_or(0);
+    let second = parts.get(2).copied().unwrap_or("00");
+    if matches!(
+        (hour, minute, second),
+        (24, 0, "00") | (23, 59, "00" | "59")
+    ) {
+        return false;
+    }
+    if second != "00" {
+        return true;
+    }
+    hour > 23 || !minute.is_multiple_of(5) || (hour == 0 && minute == 0)
 }
 
 /// The trailing parenthesis of an item: where it starts, its brackets and what is between them.
@@ -201,14 +245,39 @@ fn trailing_parenthesis(item: &str) -> Option<(usize, char, char, &str)> {
     Some((start, open, close, inner))
 }
 
+/// The minutes without the due dates that are only a time of the recording in the items under the
+/// to-do heading. Every other line stays as the model wrote it.
+fn without_recording_times_in_todos(content: &str) -> String {
+    let mut inside = false;
+    let lines: Vec<String> = content
+        .lines()
+        .map(|line| {
+            if let Some(h) = heading(line) {
+                inside = TODO_HEADINGS.contains(&h.as_str());
+            } else if inside && list_item(line).is_some() {
+                return without_unknown_details(line, true);
+            }
+            line.to_string()
+        })
+        .collect();
+    lines.join("\n")
+}
+
 /// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
-/// becomes 「（期限: 5月）」.
-fn without_unknown_details(line: &str) -> String {
+/// becomes 「（期限: 5月）」. With `only_times`, only a due date that is a time of the recording goes.
+fn without_unknown_details(line: &str, only_times: bool) -> String {
     let Some((start, open, close, inner)) = trailing_parenthesis(line.trim_end()) else {
         return line.to_string();
     };
     let (lead, fields) = detail_fields(inner);
-    if fields.iter().all(|(_, value)| known_value(value).is_some()) {
+    let kept = |key: &str, value: &str| -> Option<String> {
+        if !only_times {
+            return known_value(key, value).map(str::to_string);
+        }
+        let time = is_key(DUE_KEYS, key) && is_recording_time(&bare_words(value));
+        (!time).then(|| value.trim().to_string())
+    };
+    if fields.iter().all(|(key, value)| kept(key, value).is_some()) {
         return line.to_string();
     }
     let mut parts: Vec<String> = Vec::new();
@@ -216,7 +285,7 @@ fn without_unknown_details(line: &str) -> String {
         parts.push(lead.to_string());
     }
     for (key, value) in fields {
-        parts.extend(known_value(value).map(|value| format!("{key}: {value}")));
+        parts.extend(kept(key, value).map(|value| format!("{key}: {value}")));
     }
     if parts.is_empty() {
         return line[..start].trim_end().to_string();
@@ -234,7 +303,7 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     let known = !fields.is_empty();
     let (mut assignee, mut due) = (None, None);
     for (key, value) in fields {
-        let Some(value) = known_value(value) else {
+        let Some(value) = known_value(key, value) else {
             continue;
         };
         if is_key(OWNER_KEYS, key) {
@@ -483,6 +552,90 @@ mod tests {
             let summary = finish_summary(&template_by_id("summary", Lang::Ja), written.into());
             assert_eq!(summary.content, written);
         }
+    }
+
+    #[test]
+    fn a_due_date_that_is_a_time_of_the_recording_counts_as_unknown() {
+        for (due, kept) in [
+            ("10:18", false),
+            ("9:07", false),
+            ("00:00", false),
+            ("41:20", false),
+            ("100:04", false),
+            ("105:20", false),
+            ("01:02:45", false),
+            ("00:00:00", false),
+            ("１０：１８", false),
+            ("15:00", true),
+            ("9:30", true),
+            ("17:45", true),
+            ("23:59", true),
+            ("24:00", true),
+            ("23:59:59", true),
+            ("23:59:00", true),
+            ("05:59", false),
+            ("10:59", false),
+            ("17:00:00", true),
+            ("１５：００", true),
+            ("Friday 10:18", true),
+            ("12/25 10:18", true),
+        ] {
+            let due_date = kept.then_some(due);
+            let en = format!("# To-dos\n- Send it (owner: Speaker 3, due: {due})");
+            let ja = format!("# To-dos\n- 送る（担当: 話者3、期限: {due}）");
+            assert_eq!(
+                parse_action_items(&en),
+                vec![item("Send it", Some("Speaker 3"), due_date)],
+                "{due}"
+            );
+            assert_eq!(
+                parse_action_items(&ja),
+                vec![item("送る", Some("話者3"), due_date)],
+                "{due}"
+            );
+
+            let (en, ja) = (en.replace("# To-dos\n", ""), ja.replace("# To-dos\n", ""));
+            let (en_kept, ja_kept) = if kept {
+                (en.clone(), ja.clone())
+            } else {
+                (
+                    "- Send it (owner: Speaker 3)".into(),
+                    "- 送る（担当: 話者3）".into(),
+                )
+            };
+            let list = |text: &str| {
+                finish_summary(&template_by_id("action_items", Lang::Ja), text.into()).content
+            };
+            assert_eq!(list(&en), en_kept, "{due}");
+            assert_eq!(list(&ja), ja_kept, "{due}");
+        }
+    }
+
+    #[test]
+    fn the_minutes_lose_a_recording_time_only_in_the_due_of_a_to_do() {
+        for (lang, written, kept) in [
+            (
+                Lang::En,
+                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD, due: 10:18)\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
+                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD)\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
+            ),
+            (
+                Lang::Ja,
+                "# 決まったこと\n- 出す（期限: 10:18）\n\n# やること\n- 送る（担当: 話者3、期限: 10:18）\n\n# 流れ\n- 10:18 話者3（期限: 10:18）",
+                "# 決まったこと\n- 出す（期限: 10:18）\n\n# やること\n- 送る（担当: 話者3）\n\n# 流れ\n- 10:18 話者3（期限: 10:18）",
+            ),
+        ] {
+            let minutes = finish_summary(&template_by_id("minutes", lang), written.into());
+            assert_eq!(minutes.content, kept);
+        }
+    }
+
+    #[test]
+    fn a_time_stays_in_the_owner_and_the_text() {
+        assert_eq!(
+            parse_action_items("# To-dos\n- Call at 10:18 (owner: 10:18, due: 10:18)"),
+            vec![item("Call at 10:18", Some("10:18"), None)]
+        );
     }
 
     #[test]
