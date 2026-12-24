@@ -87,6 +87,7 @@
     { "id": "meeting-guests-no-event", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }] },
     { "id": "home-failstart", "view": "home", "url": "/?failstart=1", "open": [] },
     { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
+    { "id": "home-busy", "view": "home", "url": "/?busy=1", "open": [] },
     { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
     { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
     { "id": "home-failsave", "view": "home", "url": "/?failsave=1", "open": [] },
@@ -1286,6 +1287,27 @@
       "commands": ["source_line"],
       "expect": ["main >> css=[data-seg-idx=\"1\"]"],
       "absent": ["main >> css=[data-seg-idx=\"1\"] .outline", "main >> role=textbox[name=/search/i]"]
+    },
+    {
+      "id": "home.todo-source-keeps-edit",
+      "screen": "home",
+      "action": "Click the open recording in the sidebar while editing its opened line; the typed text stays",
+      "steps": [
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" },
+        { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" },
+        { "fill": "main >> role=textbox[name=\"Edit this line\"]", "value": "QA runs the checklist on Friday." },
+        { "click": "aside >> role=button[name=/Weekly product sync/]" }
+      ],
+      "commands": ["source_line"],
+      "expect": ["main >> textarea:has-text(\"QA runs the checklist on Friday.\")"]
+    },
+    {
+      "id": "home.todo-source-busy",
+      "screen": "home-busy",
+      "action": "Open the line of a to-do while a job of its recording runs; the line is outlined",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly product sync\"]" }],
+      "commands": ["source_line", "list_jobs"],
+      "expect": ["main >> css=[data-seg-idx=\"1\"] .outline"]
     },
     {
       "id": "home.todos-more",

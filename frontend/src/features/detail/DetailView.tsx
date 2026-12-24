@@ -264,12 +264,14 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
 
 
   const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
-  // Show the line that the recording was opened for (#38), once.
+  // Show the line that the recording was opened for (#38), once. A click on the open recording in the
+  // sidebar comes without a line and changes nothing.
+  const [openedLine] = useState(line);
   const [outlinedIdx, setOutlinedIdx] = useState(line);
   useEffect(() => {
-    if (loading || line === undefined) return;
-    scrollRef.current?.querySelector(`[data-seg-idx="${line}"]`)?.scrollIntoView({ block: "center" });
-  }, [loading, line]);
+    if (loading || openedLine === undefined) return;
+    scrollRef.current?.querySelector(`[data-seg-idx="${openedLine}"]`)?.scrollIntoView({ block: "center" });
+  }, [loading, openedLine]);
   // Saved live captions and translations of a recording (ADR-0048).
   const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
   const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
@@ -329,10 +331,9 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [starting, setStarting] = useState(false);
   const processing = job?.status === "pending" || job?.status === "running";
-  // Another transcript has other lines.
   useEffect(() => {
-    if (searchOpen || playing || processing) setOutlinedIdx(undefined);
-  }, [searchOpen, playing, processing]);
+    if (searchOpen || playing) setOutlinedIdx(undefined);
+  }, [searchOpen, playing]);
   // Show failures here to avoid duplicate toasts.
   useEffect(() => {
     setShownJob(job?.id ?? null);
@@ -498,6 +499,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
       .then((d) => {
         if (d) {
           setDetail(d);
+          // Another transcript has other lines.
+          setOutlinedIdx(undefined);
           setJob(d.active_job ?? null);
         }
       })
@@ -713,7 +716,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
         }
         setDetail(d);
         // Prefer Minutes for existing or pending summaries. Otherwise show Transcript.
-        setTab(line === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
+        setTab(openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
         if (d.active_job) {
@@ -730,7 +733,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     return () => {
       cancelled = true;
     };
-  }, [id, line, navigate, reconcileActiveJob]);
+  }, [id, openedLine, navigate, reconcileActiveJob]);
 
   // Load saved live data without blocking details. An imported file has none.
   const isLive = detail?.recording.id === id && detail.recording.source_type !== "file";

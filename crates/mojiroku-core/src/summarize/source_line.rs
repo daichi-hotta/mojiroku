@@ -12,11 +12,12 @@ const LINE_COST: f64 = 0.06;
 /// Below this share of the item's words, no line is better than a wrong one.
 const MIN_SHARED: f64 = 0.2;
 
-/// English words that say nothing about the subject.
-const STOP_WORDS: [&str; 36] = [
+/// English words that say nothing about the subject, and `self`, which the model reads as the name of
+/// the microphone's speaker.
+const STOP_WORDS: [&str; 37] = [
     "the", "a", "an", "of", "to", "and", "or", "in", "on", "for", "is", "are", "be", "was", "with",
     "as", "at", "by", "it", "that", "this", "will", "we", "i", "you", "do", "not", "no", "from",
-    "into", "their", "its", "if", "so", "than", "then",
+    "into", "their", "its", "if", "so", "than", "then", "self",
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -38,64 +39,110 @@ fn script(c: char) -> Script {
     }
 }
 
-/// The text without `Speaker 3` and 「話者3」: the model reads these labels, but nobody says them.
+/// The text without `Speaker 3`, `Speakers 1 and 3` and 「話者1と2」: the model reads these labels,
+/// but nobody says them.
 fn without_labels(mut text: String) -> String {
-    for label in ["speaker", "話者"] {
+    let after_number = |text: &str| {
+        let rest = text.trim_start();
+        let end = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        (end.len() < rest.len()).then_some(end.len())
+    };
+    for (label, joins) in [
+        ("speakers", [",", "and", "&"].as_slice()),
+        ("speaker", &[]),
+        ("話者", &["、", ",", "と", "・"]),
+    ] {
         let mut from = 0;
-        while let Some(at) = text[from..].find(label).map(|at| from + at) {
-            let rest = text[at + label.len()..].trim_start();
-            let number = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-            from = at;
-            if number.len() < rest.len() {
-                text.replace_range(at..text.len() - number.len(), " ");
-            } else {
-                from += label.len();
+        while let Some(at) = text[from..].to_ascii_lowercase().find(label) {
+            let at = from + at;
+            from = at + label.len();
+            let Some(mut left) = after_number(&text[from..]) else {
+                continue;
+            };
+            // Also the numbers of 「1、2」 and `1, 2, and 3`.
+            let join = |rest: &str| {
+                let joined = |join: &&str| rest.trim_start().strip_prefix(*join).map(str::len);
+                joins.iter().find_map(joined)
+            };
+            while let Some(mut after) = join(&text[text.len() - left..]) {
+                while let Some(next) = join(&text[text.len() - after..]) {
+                    after = next;
+                }
+                let Some(next) = after_number(&text[text.len() - after..]) else {
+                    break;
+                };
+                left = next;
             }
+            text.replace_range(at..text.len() - left, " ");
+            from = at;
         }
     }
     text
 }
 
-/// The stem of an English word: `page` and `pages`, or `update` and `updating`, have the same one.
+/// The stem of an English word: `page` and `pages`, `plan` and `planned`, or `copy` and `copies`
+/// have the same one.
 fn stem(word: &str) -> String {
-    let cut = |word: &str, end: &str| {
-        let stem = word.strip_suffix(end)?;
-        (stem.chars().count() >= 3).then(|| stem.to_string())
+    let cut = |word: &mut String, end: &str| {
+        let long = word.chars().count() >= end.len() + 3;
+        let cut = long && word.ends_with(end);
+        if cut {
+            word.truncate(word.len() - end.len());
+        }
+        cut
     };
-    let mut endings = ["ing", "ed", "es", "s"].iter();
-    let stem = endings
-        .find_map(|end| cut(word, end))
-        .unwrap_or(word.into());
-    let stem = cut(&stem, "e").unwrap_or(stem);
-    stem.chars().take(6).collect()
+    let mut stem = word.to_string();
+    if !stem.ends_with("ss") {
+        cut(&mut stem, "s");
+    }
+    let _ = cut(&mut stem, "ing") || cut(&mut stem, "ed");
+    while cut(&mut stem, "e") {}
+    let mut chars: Vec<char> = stem.chars().collect();
+    if chars.len() > 3 && chars[chars.len() - 1] == chars[chars.len() - 2] {
+        chars.pop();
+    }
+    if let Some(last) = chars.last_mut().filter(|c| **c == 'y') {
+        *last = 'i';
+    }
+    chars.into_iter().take(6).collect()
+}
+
+/// Whether `word` is the end of a word such as `don't`, and not the start of a quote.
+fn ends_contraction(before: &[char], word: &str) -> bool {
+    matches!(before, [.., letter, '\'' | '’'] if script(*letter) == Script::Latin)
+        && ["s", "t", "ll", "re", "ve", "d", "m"].contains(&word)
+}
+
+/// Whether a single letter is a name, as in 「A案」, 「プランA」 and `option A`, and not the word `a`.
+fn is_name(before: &[char], run: &[char], after: Option<&char>) -> bool {
+    let japanese = |c: &char| matches!(script(*c), Script::Hiragana | Script::Other);
+    let inside = || before.iter().rfind(|c| !c.is_whitespace());
+    run.len() == 1
+        && (before.last().is_some_and(japanese)
+            || after.is_some_and(japanese)
+            || run[0] == 'A' && inside().is_some_and(|c| c.is_alphanumeric()))
 }
 
 /// The words that carry the subject: numbers, English words cut to their stem, and pairs of the
 /// other characters, because Japanese has no spaces. Hiragana is mostly grammar and is left out.
 fn words(text: &str) -> HashSet<String> {
-    let text = ComposingNormalizerBorrowed::new_nfkc()
-        .normalize(text)
-        .to_lowercase();
-    let chars: Vec<char> = without_labels(text).chars().collect();
+    let text = ComposingNormalizerBorrowed::new_nfkc().normalize(text);
+    let chars: Vec<char> = without_labels(text.into_owned()).chars().collect();
     let mut found = HashSet::new();
     let mut at = 0usize;
     // Kanji and katakana are separate words, as in 「議事録テンプレート」.
     let katakana = |c: char| ('ァ'..='ー').contains(&c);
     for run in chars.chunk_by(|&a, &b| script(a) == script(b) && katakana(a) == katakana(b)) {
-        let before = at.checked_sub(1).map(|i| chars[i]);
+        let before = &chars[..at];
         at += run.len();
-        let word: String = run.iter().collect();
+        let word = run.iter().collect::<String>().to_lowercase();
         match script(run[0]) {
             Script::Digit => {
                 found.insert(word);
             }
-            // The end of `don't` is no word.
-            Script::Latin if matches!(before, Some('\'' | '’')) => {}
+            Script::Latin if ends_contraction(before, &word) => {}
             Script::Latin => {
-                // 「A案」 has a name in it, "a plan" has not.
-                let named =
-                    run.len() == 1 && chars.get(at).is_some_and(|&c| script(c) == Script::Other);
-                if named || !STOP_WORDS.contains(&word.as_str()) {
+                if is_name(before, run, chars.get(at)) || !STOP_WORDS.contains(&word.as_str()) {
                     found.insert(stem(&word));
                 }
             }
@@ -197,9 +244,49 @@ mod tests {
         );
         assert_eq!(found("We moved the articles"), ["articl", "mov"]);
         assert_eq!(found("Update the pages"), found("I updated a page"));
-        assert_eq!(found("話者1とSpeaker 12がA案とB案"), ["a", "b", "案"]);
-        assert_eq!(found("Don’t buy a speaker"), ["buy", "don", "speake"]);
+        assert_eq!(found("Don’t buy a speaker"), ["bui", "don", "speake"]);
+        assert_eq!(
+            found("Rename it to 'Checkout'"),
+            found("checkout, renaming")
+        );
         assert!(found("はい、そうですね。").is_empty());
+    }
+
+    #[test]
+    fn forms_of_an_english_word_have_the_same_stem() {
+        for forms in [
+            ["page", "pages", "paged"],
+            ["meeting", "meetings", "meet"],
+            ["class", "classes", "classed"],
+            ["plan", "plans", "planning"],
+            ["agree", "agrees", "agreed"],
+            ["copy", "copies", "copied"],
+        ] {
+            assert_eq!(stem(forms[0]), stem(forms[1]), "{forms:?}");
+            assert_eq!(stem(forms[0]), stem(forms[2]), "{forms:?}");
+        }
+    }
+
+    #[test]
+    fn single_letters_are_names_and_speaker_labels_are_not() {
+        let has = |text: &str, word: &str| words(text).contains(word);
+        for text in ["A案", "案Aで進める", "プランAを採用", "Choose option A"] {
+            assert!(has(text, "a"), "{text}");
+        }
+        for text in ["A plan for May", "We need a plan. A short one"] {
+            assert!(!has(text, "a"), "{text}");
+        }
+        assert!(has("Choose option B", "b"));
+        for text in [
+            "話者1とSpeaker 12",
+            "話者1、2と3",
+            "Speakers 1, 2, and 3",
+            "self",
+        ] {
+            assert!(words(text).is_empty(), "{text}: {:?}", words(text));
+        }
+        assert!(has("Speaker 1 buys 3 speakers", "3"));
+        assert!(has("話者1 3日まで", "3"));
     }
 
     #[test]

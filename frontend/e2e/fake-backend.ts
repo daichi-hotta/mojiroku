@@ -169,7 +169,15 @@ function seed() {
   // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
   if (urlFlag("sttja")) settings.transcribe_language = "ja";
   const secrets = new Set<string>();
-  return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
+  // `?busy=1`: speakers of the meeting are being told apart (#38).
+  const jobs: Job[] = [];
+  if (urlFlag("busy")) {
+    const params = { diarize: false, stt_lang: null, transcription_model: "", lang: "en" };
+    const job: Job = { id: "job-busy", recording_id: "rec-1", kind: "diarize", status: "running", params, stage: "diarize", error: null, created_at: "", updated_at: "" };
+    recordings[0].active_job = job;
+    jobs.push(job);
+  }
+  return { recordings, settings, library, secrets, claudeDesktop: false, jobs, seq: 0 };
 }
 
 // The translation model is optional. It is missing by default, so the meeting panel offers
