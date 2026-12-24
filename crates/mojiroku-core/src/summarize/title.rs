@@ -88,7 +88,7 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     let line = strip_markdown(line);
     let line = strip_markdown(strip_label(line));
     let line = strip_wrappers(line).trim();
-    let sentence = is_sentence(line, lang);
+    let sentence = is_sentence(line);
     let line = line.trim_end_matches(['。', '.']).trim();
 
     let max = max_title_chars(lang);
@@ -106,16 +106,25 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     shorten_list(line, max).map(str::to_string)
 }
 
-/// Tell an explanation from a title: a 「。」 anywhere, a final "." in English, or a Japanese
-/// predicate at the end when the token budget cut off the 「。」.
-fn is_sentence(line: &str, lang: Lang) -> bool {
+/// Tell an explanation from a title: a 「。」 anywhere, a final "." (the reply may be English
+/// under either app language), or a Japanese predicate at the end when the token budget cut
+/// off the 「。」.
+fn is_sentence(line: &str) -> bool {
     line.contains('。')
-        || match lang {
-            Lang::En => line.ends_with('.'),
-            Lang::Ja => ["ます", "ました", "です", "でした", "ません"]
-                .iter()
-                .any(|p| line.ends_with(p)),
-        }
+        || line.ends_with('.')
+        || [
+            "ます",
+            "ました",
+            "です",
+            "でした",
+            "ません",
+            "した",
+            "する",
+            "している",
+            "である",
+        ]
+        .iter()
+        .any(|p| line.ends_with(p))
 }
 
 /// Keep the whole leading parts of a list of at least four parts that fit into `max`.
@@ -181,7 +190,8 @@ fn strip_markdown(line: &str) -> &str {
         .unwrap_or(s)
 }
 
-/// Remove matching outer quotation marks.
+/// Remove matching outer quotation marks, only when the opening mark's partner is the final
+/// character: `「A」、「B」` is a list of quoted parts, not one quoted title.
 fn strip_wrappers(line: &str) -> &str {
     let mut s = line;
     for (open, close) in [
@@ -192,15 +202,34 @@ fn strip_wrappers(line: &str) -> &str {
         ('\'', '\''),
         ('“', '”'),
     ] {
-        if s.starts_with(open) && s.ends_with(close) && s.chars().count() >= 2 {
-            s = s
-                .strip_prefix(open)
-                .and_then(|r| r.strip_suffix(close))
-                .unwrap_or(s)
-                .trim();
+        let Some(inner) = s.strip_prefix(open).and_then(|r| r.strip_suffix(close)) else {
+            continue;
+        };
+        if !closes_early(inner, open, close) {
+            s = inner.trim();
         }
     }
     s
+}
+
+/// Whether the opening mark is closed inside `inner`, before the final character.
+fn closes_early(inner: &str, open: char, close: char) -> bool {
+    if open == close {
+        // Apostrophes inside single quotes are common in English ('Bob's sync').
+        return open == '"' && inner.contains(close);
+    }
+    let mut depth = 0i32;
+    for c in inner.chars() {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth < 0 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -337,6 +366,21 @@ mod tests {
     }
 
     #[test]
+    fn shortens_lists_of_quoted_parts() {
+        // The outer 「」 belong to the first and last parts, not to the whole line.
+        assert_eq!(
+            ja("「コーヒーメーカー修理」、「出張ルール変更」、「インターン選考」、「サイト障害対応」、「アンケート」").as_deref(),
+            Some("「コーヒーメーカー修理」、「出張ルール変更」、「インターン選考」")
+        );
+        assert_eq!(
+            ja("「開発」、「定例」").as_deref(),
+            Some("「開発」、「定例」")
+        );
+        let quoted = r#""Sign-in", Inventory, Invoice, "Emails""#;
+        assert_eq!(sanitize_title(quoted, Lang::En).as_deref(), Some(quoted));
+    }
+
+    #[test]
     fn keeps_rejecting_overlong_lines_that_are_no_list_to_cut() {
         // fewer than four parts
         let three = format!(
@@ -378,7 +422,16 @@ mod tests {
             None
         );
         assert_eq!(
-            ja("「コーヒーメーカー修理」、「出張ルール変更」、「インターン選考」、「サイト障害対応」、「アンケート」"),
+            ja("議題「コーヒーメーカー修理、出張ルール変更、インターン選考、サイト障害対応、アンケート結果」の確認"),
+            None
+        );
+        // plain-form Japanese, and English sentences under either language
+        assert_eq!(
+            ja("本日はコーヒーメーカー修理、出張ルール変更、インターン選考、サイト障害対応について議論した"),
+            None
+        );
+        assert_eq!(
+            ja("We discussed login, cart, tax, email, and search."),
             None
         );
         // a list within the limit stays whole
