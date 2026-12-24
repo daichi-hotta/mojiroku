@@ -10,10 +10,12 @@
 // secret put. Register https://mojiroku.com/oauth/<service>/callback with each provider.
 //
 // Serve releases via R2 RELEASES with GitHub fallback until latest.json exists (ADR-0055, #211).
-// Count downloads and checks via USAGE without identifiers or IPs (#202).
+// Count downloads, checks and visits through ?ref= links via USAGE without identifiers or IPs (#202,
+// ADR-0075).
 
 import { FILM_FILE, filmFile } from "./films.ts";
 import {
+  arrival,
   count,
   download,
   isBot,
@@ -66,9 +68,10 @@ export default {
     }
     // Stable download link for the site and external references (ADR-0011).
     if (url.pathname === "/download") {
-      count(env, "download", { bot: isBot(request) });
+      count(env, "download", { bot: isBot(request), ref: url.searchParams.get("ref") });
       return download(url, env);
     }
+    if (url.pathname === "/arrival") return arrival(request, env, url.searchParams.get("ref"));
     const file = RELEASE_FILE.exec(url.pathname);
     if (file) return releaseFile(request, env, file[1], file[2]);
     if (FILM_FILE.test(url.pathname)) return filmFile(request, env);

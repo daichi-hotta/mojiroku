@@ -2,8 +2,9 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 
-// Static Astro site at mojiroku.com. Only the home page has a client script (src/motion), and it is
-// complete without one. The Worker handles downloads, updater routes and the films.
+// Static Astro site at mojiroku.com. Every page is complete without its client scripts: the films and
+// movement of the home page (src/motion) and the count of ?ref= links (src/lib/ref.ts). The Worker
+// handles downloads, updater routes, the films and the counts.
 export default defineConfig({
   site: 'https://mojiroku.com',
   i18n: {

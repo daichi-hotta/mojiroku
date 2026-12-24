@@ -74,8 +74,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   what to do there. The user can also limit the permission to some apps ("Choose Apps"). On a Mac with
   27.3 every ⌘V was refused under that choice, without an error, although the older check said yes. So
   dictation asks for the permission for all apps and does not start recording without it.
-- **Nothing is saved.** The audio stays in memory, and neither the audio nor the text goes to the
-  database, a file or the log.
+- **The text and the audio go into a history on this Mac,** which the user can turn off
+  ([ADR-0072](ADR-0072_Keep_a_history_of_dictations_in_a_database_of_its_own.md)). The first version saved
+  nothing. The log still holds neither.
 - Whisper turbo transcribes the recording with voice detection and the user's terms. It continues in
   the style of the text before the audio, so for a dictation this text ends with a punctuated sentence.
   On 40 FLEURS clips, 20 for each language, this lost nothing. Without the voice detection, though,
@@ -94,8 +95,8 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
   such a pause the text waits, but after a minute it is cut in the longest pause there was, or at the
   quietest moment if there was none, such as with music in the background. So no more than about a
-  minute is left at the end. The audio of what is transcribed leaves the memory. Whisper stays in it
-  until the end.
+  minute is left at the end. The audio of what is transcribed leaves the memory, unless the history
+  keeps it (ADR-0072). Whisper stays in it until the end.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".
@@ -119,14 +120,16 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   not take the keyboard from the app that gets the text, and has to show over a full-screen app.
 - **The display draws the voice itself.** The same dots draw it in one of six ways: a landscape, a
   stream, strings, a mirror, waves on a flat field, and growing rings. In the landscape, time runs to
-  the left, high tones lie further back, and loud ones are hills. What is transcribed already turns
-  green. After the release the dots roll up into one of six shapes, and close into a text cursor when
-  the text is there. Looks and shapes take turns without a setting, and all 36 pairs come before one
-  comes again. The hills stay on the shape, so every dictation looks different. They are measured against
+  the left, high tones lie further back, and loud ones are hills. The dots turn green from the
+  oldest on while the transcript follows the voice. This is a sign of progress and does not say which
+  sound is a text already, because most looks show only the last second or two. After the release the
+  dots roll up into one of six shapes, and close into a text cursor when the text is there. Looks and
+  shapes take turns without a setting, and all 36 pairs come before one comes again. The hills stay on
+  the shape, so every dictation looks different. They are measured against
   the voice and the noise of the room, so a soft voice makes them too. Half a second after the text is
   typed the display is gone. It used to show the shape for at least a second and blink as a cursor, and
-  with short texts that felt like waiting. With "Reduce motion" it is always the landscape, and the
-  shape stands still.
+  with short texts that felt like waiting. With "Reduce motion" it is always the flat field, whose
+  dots stay in their places, and the shape stands still.
 - **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
   (`design/sounds/dictation.py`), and Settings can turn them off. The first comes when the microphone
   is open, and 0.2 seconds after the press at the earliest, so a quick ⌘C stays silent. The second

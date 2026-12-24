@@ -184,12 +184,12 @@ test("each request writes one data point with no IP, user agent or ID", async ()
   assert.deepEqual(
     points.map((p) => p.blobs),
     [
-      ["update_check", "0.9.0", "darwin", "aarch64", "0"],
-      ["update_check", "unknown", "unknown", "unknown", "0"],
-      ["update_check", "other", "unknown", "unknown", "0"],
-      ["download", "unknown", "unknown", "unknown", "0"],
-      ["download", "unknown", "unknown", "unknown", "1"],
-      ["dmg_file", "0.9.0", "unknown", "unknown", "0"],
+      ["update_check", "0.9.0", "darwin", "aarch64", "0", ""],
+      ["update_check", "unknown", "unknown", "unknown", "0", ""],
+      ["update_check", "other", "unknown", "unknown", "0", ""],
+      ["download", "unknown", "unknown", "unknown", "0", ""],
+      ["download", "unknown", "unknown", "unknown", "1", ""],
+      ["dmg_file", "0.9.0", "unknown", "unknown", "0", ""],
     ],
   );
   const written = JSON.stringify(points);
@@ -197,6 +197,41 @@ test("each request writes one data point with no IP, user agent or ID", async ()
   assert.ok(!written.includes("Mozilla"));
   assert.ok(!written.includes("curl"));
   assert.ok(points.every((p) => p.doubles === undefined));
+});
+
+test("a visit and a download carry the name of the link, and nothing else", async () => {
+  const points: Point[] = [];
+  const e = env({}, points);
+  const visit = (query: string, headers = {}) =>
+    worker.fetch(req(`/arrival${query}`, { method: "POST", headers }), e);
+
+  const r = await visit("?ref=Zenn");
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get("set-cookie"), null);
+  await visit("?ref=x-0105", { "user-agent": "HeadlessChrome" });
+  await visit("?ref=" + encodeURIComponent("someone@example.com"));
+  await worker.fetch(req("/download?ref=zenn"), e);
+  await worker.fetch(req("/download?ref="), e);
+
+  assert.deepEqual(
+    points.map((p) => p.blobs),
+    [
+      ["visit", "unknown", "unknown", "unknown", "0", "zenn"],
+      ["visit", "unknown", "unknown", "unknown", "1", "x-0105"],
+      ["visit", "unknown", "unknown", "unknown", "0", "other"],
+      ["download", "unknown", "unknown", "unknown", "0", "zenn"],
+      ["download", "unknown", "unknown", "unknown", "0", ""],
+    ],
+  );
+  assert.ok(!JSON.stringify(points).includes("203.0.113.7"));
+});
+
+test("opening /arrival or leaving out the name counts nothing", async () => {
+  const points: Point[] = [];
+  const e = env({}, points);
+  assert.equal((await worker.fetch(req("/arrival?ref=zenn"), e)).status, 405);
+  assert.equal((await worker.fetch(req("/arrival", { method: "POST" }), e)).status, 400);
+  assert.deepEqual(points, []);
 });
 
 test("the workflows' own manifest checks are answered but not counted", async () => {
@@ -217,6 +252,8 @@ test("a failed write does not change any response", async () => {
   assert.equal(await manifest.text(), MANIFEST);
   const dl = await worker.fetch(req("/download"), env(files, [], true));
   assert.equal(dl.status, 302);
+  const visit = await worker.fetch(req("/arrival?ref=zenn", { method: "POST" }), env({}, [], true));
+  assert.equal(visit.status, 204);
   const file = await worker.fetch(
     req("/releases/v0.9.0/mojiroku-macos-aarch64.dmg"),
     env(files, [], true),

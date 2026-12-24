@@ -110,6 +110,11 @@ impl Ticket<'_> {
         self.flag.load(Ordering::Relaxed)
     }
 
+    /// For [`scope`] on the thread that does the work.
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.flag)
+    }
+
     /// `CoreError::Cancelled` once cancelled. Call before writing the result.
     pub fn check(&self) -> Result<()> {
         if self.is_cancelled() {
@@ -149,6 +154,7 @@ mod tests {
         assert!(registry.cancel("r1"));
         assert!(a.is_cancelled());
         assert!(matches!(a.check(), Err(CoreError::Cancelled)));
+        assert!(a.flag().load(Ordering::Relaxed));
         assert!(!b.is_cancelled());
         assert!(b.check().is_ok());
         drop(a);

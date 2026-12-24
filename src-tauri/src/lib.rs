@@ -88,6 +88,7 @@ pub fn run() {
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             app.manage(dictation::DictationState::default());
+            app.manage(dictation::history::AgainCancels::default());
             dictation::setup(app.handle());
             Ok(())
         })
@@ -164,6 +165,14 @@ pub fn run() {
             commands::settings::export_text_file,
             dictation::dictation_status,
             dictation::request_dictation_access,
+            dictation::history::list_dictations,
+            dictation::history::count_dictations,
+            dictation::history::correct_dictation,
+            dictation::history::delete_dictation,
+            dictation::history::delete_all_dictations,
+            dictation::history::dictation_audio_src,
+            dictation::history::transcribe_dictation_again,
+            dictation::history::cancel_dictation_again,
             commands::export::export_to_notion,
             commands::export::export_to_slack,
             commands::export::list_calendar_events,
@@ -178,7 +187,7 @@ pub fn run() {
             commands::templates::delete_summary_template,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
-            scheduler::resolve_meeting_title,
+            scheduler::resolve_current_event,
             scheduler::remember_event_choice,
             scheduler::list_silent_events,
             scheduler::ask_about_event

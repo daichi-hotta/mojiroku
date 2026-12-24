@@ -17,6 +17,7 @@ pub use title::{
 use crate::error::Result;
 use crate::lang::{default_speaker_label, Lang};
 use crate::schemas::{Speaker, Summary, SummaryTemplate, TemplateKind, Transcript};
+use std::ops::Range;
 
 /// Summary provider interface.
 pub trait SummarizeProvider {
@@ -173,11 +174,14 @@ pub fn transcript_with_speaker_names(
 }
 
 /// Each line's start time as the minutes prompt writes it, for [`finish_summary`] (Issue #506).
-pub fn line_starts(transcript: &Transcript) -> Vec<String> {
-    transcript
-        .segments
-        .iter()
-        .map(|seg| format_clock(seg.start_ms))
+/// `omitted` are the [`omitted_lines`]: the model cannot copy a time it never saw. The cut is often
+/// inside the first of them, so that line's time counts as seen.
+pub fn line_starts(transcript: &Transcript, omitted: Option<Range<usize>>) -> Vec<String> {
+    let unseen = omitted.map_or(0..0, |lines| lines.start + 1..lines.end);
+    let segments = transcript.segments.iter().enumerate();
+    segments
+        .filter(|(i, _)| !unseen.contains(i))
+        .map(|(_, seg)| format_clock(seg.start_ms))
         .collect()
 }
 
@@ -230,19 +234,18 @@ pub(crate) fn render_lines(
     lines
 }
 
-/// The part of the recording `mojiroku-llm` left out of a summary, as (start, end) in ms.
+/// The lines of the transcript that `mojiroku-llm` left out of a summary, also those it cut into.
 ///
 /// `start..end` are the byte offsets of its `omitted bytes` line, counted in the trimmed
-/// [`build_prompt`] of the same transcript, template and language. The range runs from the
-/// start of the first line not complete in the prompt to the latest end of those lines, which
-/// need not be the last one's when two people talk at once. `None` when the cut touches no line.
-pub fn omitted_time_range(
+/// [`build_prompt`] of the same transcript, template and language. `None` when the cut touches no
+/// line.
+pub fn omitted_lines(
     transcript: &Transcript,
     template: &SummaryTemplate,
     lang: Lang,
     start: usize,
     end: usize,
-) -> Option<(u64, u64)> {
+) -> Option<Range<usize>> {
     let prompt = build_prompt(transcript, template, lang);
     let lead = prompt.len() - prompt.trim_start().len();
     let lines = render_lines(transcript, lang, prompt_with_times(template), &[]);
@@ -250,32 +253,35 @@ pub fn omitted_time_range(
     // The transcript sits right before the closing marker, at the end of the prompt.
     let close_len = prompt.len() - prompt.rfind('\n')? - 1;
     let at = (prompt.len() - close_len - body_len).checked_sub(lead)?;
-    omitted_lines(transcript, &lines, at, start, end)
+    lines_in_cut(&lines, at, start, end)
 }
 
-/// The time range of the `lines` of `transcript` that `start..end` touches, where the first
-/// line begins at byte `at`. Shared by [`omitted_time_range`] and
-/// [`question::omitted_from_question`].
-pub(crate) fn omitted_lines(
-    transcript: &Transcript,
+/// The `lines` that `start..end` touches, where the first line begins at byte `at`. Shared by
+/// [`omitted_lines`] and [`question::omitted_from_question`].
+pub(crate) fn lines_in_cut(
     lines: &[String],
     mut at: usize,
     start: usize,
     end: usize,
-) -> Option<(u64, u64)> {
-    let mut range: Option<(u64, u64)> = None;
-    for (seg, line) in transcript.segments.iter().zip(lines) {
+) -> Option<Range<usize>> {
+    let mut cut: Option<Range<usize>> = None;
+    for (i, line) in lines.iter().enumerate() {
         // A line whose text is all there is complete, even if its line break is not.
         let (line_start, text_end) = (at, at + line.len() - 1);
         at += line.len();
         if line_start < end && text_end > start {
-            range = Some(match range {
-                Some((first, last)) => (first, last.max(seg.end_ms)),
-                None => (seg.start_ms, seg.end_ms),
-            });
+            cut = Some(cut.map_or(i, |lines| lines.start)..i + 1);
         }
     }
-    range
+    cut
+}
+
+/// The part of the recording with these lines, as (start, end) in ms: from the start of the first
+/// line to the latest end, which need not be the last one's when two people talk at once.
+pub fn omitted_time_range(transcript: &Transcript, lines: &Range<usize>) -> (u64, u64) {
+    let cut = &transcript.segments[lines.clone()];
+    let end = cut.iter().map(|seg| seg.end_ms).max();
+    (cut[0].start_ms, end.unwrap_or(cut[0].end_ms))
 }
 
 fn prompt_with_times(template: &SummaryTemplate) -> bool {
@@ -469,7 +475,7 @@ mod tests {
             // From inside the first line to inside the second line's second row.
             let (s, e) = cut(&p, "始めます", "途中の\n話");
             assert_eq!(
-                omitted_time_range(&t, &template, Lang::Ja, s + "始".len(), e),
+                omitted(&t, &template, Lang::Ja, s + "始".len(), e),
                 Some((0, 9_000)),
                 "{id}"
             );
@@ -477,11 +483,11 @@ mod tests {
             let (s, e) = cut(&p, "始めます", "続き\n");
             let s = s + "始めます".len();
             assert_eq!(
-                omitted_time_range(&t, &template, Lang::Ja, s, e),
+                omitted(&t, &template, Lang::Ja, s, e),
                 Some((5_000, 12_000)),
                 "{id}"
             );
-            assert_eq!(omitted_time_range(&t, &template, Lang::Ja, s, s), None);
+            assert_eq!(omitted(&t, &template, Lang::Ja, s, s), None);
         }
     }
 
@@ -501,9 +507,38 @@ mod tests {
         let p = build_prompt(&t, &template, Lang::Ja);
         let (s, e) = cut(&p, "長い説明", "はい");
         assert_eq!(
-            omitted_time_range(&t, &template, Lang::Ja, s, e),
+            omitted(&t, &template, Lang::Ja, s, e),
             Some((1_000, 20_000))
         );
+    }
+
+    /// The time range of the lines left out of the prompt.
+    fn omitted(
+        t: &Transcript,
+        template: &SummaryTemplate,
+        lang: Lang,
+        start: usize,
+        end: usize,
+    ) -> Option<(u64, u64)> {
+        let lines = omitted_lines(t, template, lang, start, end)?;
+        Some(omitted_time_range(t, &lines))
+    }
+
+    #[test]
+    fn line_starts_leave_out_the_lines_the_model_never_saw() {
+        let lines = [
+            (0, 5_000),
+            (5_000, 9_000),
+            (9_000, 12_000),
+            (12_000, 15_000),
+        ];
+        let t = Transcript {
+            language: None,
+            segments: lines.map(|(s, e)| timed(s, e, "話", None)).into(),
+        };
+        assert_eq!(line_starts(&t, None), ["00:00", "00:05", "00:09", "00:12"]);
+        assert_eq!(line_starts(&t, Some(1..3)), ["00:00", "00:05", "00:12"]);
+        assert_eq!(line_starts(&t, Some(1..2)).len(), 4);
     }
 
     #[test]
@@ -521,12 +556,12 @@ mod tests {
             let p = build_prompt(&t, &template, Lang::En);
             let (s, e) = cut(&p, "2: the middle", "the middle");
             assert_eq!(
-                omitted_time_range(&t, &template, Lang::En, s, e),
+                omitted(&t, &template, Lang::En, s, e),
                 Some((60_000, 120_000)),
                 "{id}"
             );
             // The instruction alone is no part of the recording.
-            assert_eq!(omitted_time_range(&t, &template, Lang::En, 0, 5), None);
+            assert_eq!(omitted(&t, &template, Lang::En, 0, 5), None);
         }
     }
 

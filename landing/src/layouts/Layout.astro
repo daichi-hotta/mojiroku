@@ -81,7 +81,11 @@ const langRedirectJs = `(function () {
     if (pref === "ja") return;
     var first = (navigator.languages && navigator.languages[0]) || navigator.language || "";
     var isJa = first.toLowerCase().indexOf("ja") === 0;
-    if (pref === "en" || !isJa) location.replace(EN_URL + location.hash);
+    if (pref === "en" || !isJa) {
+      // The English page counts the visit (lib/ref.ts), so this one must not.
+      window.mojirokuLeaving = true;
+      location.replace(EN_URL + location.search + location.hash);
+    }
   } catch (e) {
     /* Keep Japanese if storage fails. */
   }
@@ -152,6 +156,9 @@ const langRedirectJs = `(function () {
       {copy.layout.skipLink}
     </a>
     <slot />
-
+    <script>
+      import { countRef } from "../lib/ref";
+      countRef();
+    </script>
   </body>
 </html>

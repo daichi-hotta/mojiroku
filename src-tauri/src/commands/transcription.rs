@@ -378,13 +378,15 @@ async fn summarize_until_saved(
     let mut content = mojiroku_core::summarize::tidy_local_output(&stdout);
     // Say which part of a long recording the summary leaves out (Issue #399). The note is
     // part of the text, so the screen, exports and MCP show it as they are.
-    if let Some(range) = omitted.and_then(|(start, end)| {
-        mojiroku_core::summarize::omitted_time_range(&source, &template, lang, start, end)
-    }) {
+    let omitted = omitted.and_then(|(start, end)| {
+        mojiroku_core::summarize::omitted_lines(&source, &template, lang, start, end)
+    });
+    if let Some(lines) = &omitted {
+        let range = mojiroku_core::summarize::omitted_time_range(&source, lines);
         content = mojiroku_core::summarize::with_omission_note(&content, range, lang);
     }
     // The minutes' to-dos also become action items (Issue #222).
-    let starts = mojiroku_core::summarize::line_starts(&source);
+    let starts = mojiroku_core::summarize::line_starts(&source, omitted);
     let mut summary = mojiroku_core::summarize::finish_summary(&template, content, &starts);
     // Append a summary to this recording synchronously.
     not_cancelled()?;

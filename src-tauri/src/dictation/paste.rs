@@ -9,7 +9,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
     NSPasteboard, NSPasteboardContentsOptions, NSPasteboardItem, NSPasteboardTypeString,
-    NSPasteboardWriting, NSWorkspace,
+    NSPasteboardWriting, NSRunningApplication, NSWorkspace,
 };
 use objc2_core_graphics::{
     CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
@@ -115,6 +115,12 @@ fn constant(name: &CStr) -> Option<&'static NSString> {
 /// The process ID of the app in front.
 pub(super) fn app_in_front(app: &AppHandle) -> Option<i32> {
     on_main_thread(app, front_pid).flatten()
+}
+
+/// The name of an app as the user knows it.
+pub(super) fn app_name(pid: i32) -> Option<String> {
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+    Some(app.localizedName()?.to_string())
 }
 
 fn front_pid() -> Option<i32> {
