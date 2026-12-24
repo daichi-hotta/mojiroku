@@ -1,24 +1,18 @@
 //! Live meeting transcription (ADR-0017).
 //!
-//! Periodically transcribe mic and system audio with Whisper during capture.
+//! Periodically transcribe mic and system audio with Whisper during capture. How the captions of
+//! the two tracks come about is in `mojiroku_core::live` (ADR-0073); this is the worker thread
+//! around it.
 //!
 //! Isolate model loading failures, inference errors and panics.
 //!   Recording must continue even if preview stops.
-//! Mix mic and system audio into one 16 kHz mono input per tick.
-//!   Assign speakers only after recording stops.
-//! Drain committed audio and transcribe only the remaining tail
-//!   to bound memory and work per tick on long meetings.
-//! Filter silence with VAD and skip silent tails
-//!   to avoid Whisper hallucinations on raw silence.
 //!
-//! Since ADR-0035, a present VAD model handles quiet nonzero tails; the RMS gate
-//! below is only a fallback when VAD is unavailable. Digital silence is always skipped.
+//! Since ADR-0035, a present VAD model handles quiet nonzero tails; without one a level decides.
 //!
 //! Since ADR-0048, the captions shown are also kept for the whole meeting (outside the
 //! 80-line display window) and saved with the recording at Stop as its live transcript.
 //! The final dual-track transcript stays the authoritative one.
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -27,13 +21,14 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use mojiroku_core::live::LiveCaptions;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
-use mojiroku_core::store::{LiveCaptionArchive, SavedLiveCaption};
-use mojiroku_core::stt::{SttEngine, WhisperStt};
+use mojiroku_core::store::{CaptionTrack, LiveCaptionArchive, SavedLiveCaption};
+use mojiroku_core::stt::WhisperStt;
 
 use crate::audio::spool::SharedPcm;
 use crate::meeting_language::MeetingLanguageHandle;
-use crate::system_audio::{mix_mono, rms, to_playback_mono};
+use crate::system_audio::to_playback_mono;
 
 /// Shared live mic buffer and native format.
 pub type MicHandle = (Arc<SharedPcm>, u32, u16);
@@ -44,27 +39,8 @@ pub type SystemHandle = (Arc<SharedPcm>, u32);
 const TARGET_RATE: u32 = 16_000;
 /// Target interval. Slow inference can overrun it.
 const TICK: Duration = Duration::from_millis(3500);
-/// Minimum tail length for useful Whisper context.
-const MIN_TAIL_MS: u64 = 2000;
-/// Keep the end provisional for the next tick.
-const COMMIT_GUARD_MS: u64 = 1500;
-/// Limit growth when continuous speech prevents commits.
-const MAX_TAIL_MS: u64 = 14000;
-/// Drop older committed lines from display only. Archive every line.
-const MAX_LINES: usize = 80;
-/// RMS silence threshold for tails without VAD.
-const SILENCE_RMS: f32 = 1e-3;
 /// Check for stop requests at this interval.
 const SLEEP_STEP: Duration = Duration::from_millis(80);
-
-/// Let VAD classify quiet speech; retain the old noise guard without a VAD model.
-fn skip_silent_tail(tail: &[f32], vad_available: bool) -> bool {
-    if vad_available {
-        tail.iter().all(|sample| *sample == 0.0)
-    } else {
-        rms(tail) < SILENCE_RMS
-    }
-}
 
 /// Live UI line. Committed lines are final.
 #[derive(Clone, Serialize)]
@@ -75,10 +51,11 @@ pub struct LiveLine {
     /// The language its window was decoded in. A window that began before a language switch
     /// ends after it, so the UI cannot tell this from the moment of the switch (Issue #357).
     pub language: Option<String>,
+    /// Whose voice it is: the user's microphone or the sound of the Mac.
+    pub track: CaptionTrack,
+    /// When it was said, on one clock for both tracks.
+    pub start_ms: u64,
 }
-
-/// A committed caption and its language.
-type CommittedLine = (String, Option<String>);
 
 #[derive(Clone, Serialize)]
 struct LivePayload {
@@ -202,40 +179,51 @@ pub(crate) fn session_id(state: &LiveSttState) -> Option<String> {
         .map(|s| s.session_id.clone())
 }
 
-/// Copy only unread samples from the shared buffer.
-fn take_new(buf: &SharedPcm, consumed: &mut u64) -> (Vec<f32>, bool) {
-    let (new_consumed, samples, skipped) = buf.snapshot_from(*consumed);
-    *consumed = new_consumed;
-    (samples, skipped)
+/// A capture buffer and how far the worker has read it.
+struct Source {
+    track: CaptionTrack,
+    buffer: Arc<SharedPcm>,
+    rate: u32,
+    channels: u16,
+    consumed: u64,
 }
 
-/// Resynchronize by aligning the most recent samples of both buffers.
-fn tail_align(a: &mut Vec<f32>, b: &mut Vec<f32>) {
-    let n = a.len().min(b.len());
-    let da = a.len() - n;
-    let db = b.len() - n;
-    a.drain(..da);
-    b.drain(..db);
-}
-
-fn ms_to_samples(ms: u64) -> usize {
-    (ms * TARGET_RATE as u64 / 1000) as usize
-}
-
-/// Discard the first n samples from both 16 kHz buffers.
-fn drain_front(mic16k: &mut Vec<f32>, sys16k: &mut Vec<f32>, n: usize) {
-    let m = n.min(mic16k.len());
-    mic16k.drain(..m);
-    let s = n.min(sys16k.len());
-    sys16k.drain(..s);
-}
-
-/// Keep retry buffers bounded when inference cannot produce a drain point.
-fn bound_failed_tail(mic16k: &mut Vec<f32>, sys16k: &mut Vec<f32>, tail_ms: u64) {
-    let drop_ms = tail_ms.saturating_sub(MAX_TAIL_MS);
-    if drop_ms > 0 {
-        drain_front(mic16k, sys16k, ms_to_samples(drop_ms));
+impl Source {
+    fn new(track: CaptionTrack, buffer: Arc<SharedPcm>, rate: u32, channels: u16) -> Self {
+        Self {
+            track,
+            buffer,
+            rate,
+            channels,
+            consumed: 0,
+        }
     }
+
+    /// Only the unread audio, as 16 kHz mono, and when it begins in the track. When spool flushing
+    /// passed the worker, it begins later than the last audio ended.
+    fn take_new(&mut self) -> Option<(Vec<f32>, u64)> {
+        let (end, samples, _) = self.buffer.snapshot_from(self.consumed);
+        self.consumed = end;
+        if samples.is_empty() {
+            return None;
+        }
+        let frames = (end - samples.len() as u64) / u64::from(self.channels.max(1));
+        let start_ms = frames * 1000 / u64::from(self.rate.max(1));
+        let pcm = to_playback_mono(samples, self.channels, self.rate, TARGET_RATE);
+        Some((pcm, start_ms))
+    }
+}
+
+/// How much later the microphone started, measured as for the final transcript (Issue #65).
+fn mic_offset_ms(sources: &[Source]) -> Option<i64> {
+    let started = |track| {
+        let source = sources.iter().find(|source| source.track == track)?;
+        source.buffer.first_push_at()
+    };
+    let (mic, system) = (started(CaptionTrack::Mic)?, started(CaptionTrack::System)?);
+    let later = mic.saturating_duration_since(system).as_millis() as i64;
+    let earlier = system.saturating_duration_since(mic).as_millis() as i64;
+    Some(later - earlier)
 }
 
 /// Sleep in short intervals until the next tick or stop request.
@@ -248,66 +236,31 @@ fn sleep_remainder(t0: Instant, stop: &AtomicBool) {
     }
 }
 
-fn payload(
-    session: &str,
-    count: u64,
-    committed: &VecDeque<CommittedLine>,
-    live: &[String],
-    live_language: Option<&str>,
-) -> LivePayload {
-    let lines = committed
-        .iter()
-        .enumerate()
-        .map(|(index, (text, language))| LiveLine {
-            id: count - committed.len() as u64 + index as u64,
-            text: text.clone(),
-            committed: true,
-            language: language.clone(),
-        })
-        .chain(live.iter().enumerate().map(|(index, text)| LiveLine {
-            id: count + index as u64,
-            text: text.clone(),
-            committed: false,
-            language: live_language.map(str::to_owned),
-        }))
-        .collect();
+fn payload(session: &str, captions: &LiveCaptions) -> LivePayload {
+    let lines = captions.lines().into_iter().map(|line| LiveLine {
+        start_ms: captions.start_in_recording_ms(&line),
+        id: line.id,
+        text: line.text,
+        committed: line.committed,
+        language: line.language,
+        track: line.track,
+    });
     LivePayload {
         session_id: session.to_owned(),
-        lines,
+        lines: lines.collect(),
     }
 }
 
 fn emit<R: tauri::Runtime>(
     app: &AppHandle<R>,
     session: &str,
-    count: u64,
-    committed: &VecDeque<CommittedLine>,
-    live: &[String],
-    live_language: Option<&str>,
+    captions: &LiveCaptions,
     archive: &Mutex<LiveCaptionArchive>,
 ) {
     // Keep the saved tail equal to what the UI shows, under the same caption IDs.
-    lock_archive(archive).set_tail(count, live);
-    let _ = app.emit(
-        "meeting://live",
-        payload(session, count, committed, live, live_language),
-    );
-}
-
-/// Commit one line: the display window and the saved archive get it under the same ID.
-fn commit_line(
-    committed: &mut VecDeque<CommittedLine>,
-    count: &mut u64,
-    archive: &mut LiveCaptionArchive,
-    text: String,
-    language: Option<&str>,
-) {
-    archive.commit(*count, &text);
-    committed.push_back((text, language.map(str::to_owned)));
-    *count += 1;
-    if committed.len() > MAX_LINES {
-        committed.pop_front();
-    }
+    let tail = captions.provisional();
+    lock_archive(archive).set_tail(tail.iter().map(|line| line.to_saved()));
+    let _ = app.emit("meeting://live", payload(session, captions));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -344,8 +297,10 @@ fn run_worker<R: tauri::Runtime>(
         }
         std::thread::sleep(SLEEP_STEP);
     };
-    let engine = match WhisperStt::load(&whisper_path, vad).map(|e| e.with_terms(terms)) {
-        // The early gate may admit quiet tails only if a VAD failure cannot decode raw audio.
+    let engine = WhisperStt::load(&whisper_path, vad)
+        .map(|engine| engine.with_terms(terms).for_live_captions());
+    let engine = match engine {
+        // Quiet audio may go on only if a VAD failure cannot decode raw audio.
         Ok(e) if vad_available => e.with_required_vad(),
         Ok(e) => e,
         Err(_) => return,
@@ -353,170 +308,65 @@ fn run_worker<R: tauri::Runtime>(
 
     drop(load_permit);
 
-    // Uncommitted 16 kHz mono samples. Drain committed audio.
-    let mut mic16k: Vec<f32> = Vec::new();
-    let mut sys16k: Vec<f32> = Vec::new();
-    let mut mic_consumed: u64 = 0;
-    let mut sys_consumed: u64 = 0;
-    let mut committed: VecDeque<CommittedLine> = VecDeque::new();
-    let mut committed_count = 0;
-    emit(
-        app,
-        session,
-        committed_count,
-        &committed,
-        &[],
-        None,
-        archive,
-    );
+    let mut captions = LiveCaptions::new(mic.is_some(), system.is_some());
+    let mut sources = Vec::new();
+    if let Some((buffer, rate)) = system {
+        // System audio is already mono.
+        sources.push(Source::new(CaptionTrack::System, buffer, rate, 1));
+    }
+    if let Some((buffer, rate, channels)) = mic {
+        sources.push(Source::new(CaptionTrack::Mic, buffer, rate, channels));
+    }
+    emit(app, session, &captions, archive);
 
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
 
-        // 1. Read new samples. If spool flushing passed either reader,
-        //    discard local buffers and realign chunk ends. A long inference pause can cost a few
-        //    seconds of preview.
-        let (new_mic, mic_skipped) = match &mic {
-            Some((buf, _, _)) => take_new(buf, &mut mic_consumed),
-            None => (Vec::new(), false),
-        };
-        let (new_sys, sys_skipped) = match &system {
-            Some((buf, _)) => take_new(buf, &mut sys_consumed),
-            None => (Vec::new(), false),
-        };
-        if mic_skipped || sys_skipped {
-            mic16k.clear();
-            sys16k.clear();
-        }
-        if let Some((_, rate, ch)) = &mic {
-            if !new_mic.is_empty() {
-                mic16k.extend_from_slice(&to_playback_mono(new_mic, *ch, *rate, TARGET_RATE));
+        // 1. Read the new samples of both tracks, also when nothing can be transcribed now.
+        for source in &mut sources {
+            if let Some((pcm, start_ms)) = source.take_new() {
+                captions.push(source.track, &pcm, start_ms);
             }
         }
-        if let Some((_, rate)) = &system {
-            if !new_sys.is_empty() {
-                // System audio is already mono.
-                sys16k.extend_from_slice(&to_playback_mono(new_sys, 1, *rate, TARGET_RATE));
-            }
+        if let Some(offset) = mic_offset_ms(&sources) {
+            captions.set_mic_offset_ms(offset);
         }
-        if (mic_skipped || sys_skipped) && mic.is_some() && system.is_some() {
-            tail_align(&mut mic16k, &mut sys16k);
-        }
-
-        // 2. Use the shorter length so both tracks cover the tail.
-        let len = match (&mic, &system) {
-            (Some(_), Some(_)) => mic16k.len().min(sys16k.len()),
-            (Some(_), None) => mic16k.len(),
-            (None, Some(_)) => sys16k.len(),
-            (None, None) => 0,
-        };
-        let tail_ms = len as u64 * 1000 / TARGET_RATE as u64;
-        if tail_ms < MIN_TAIL_MS {
+        let waiting = captions.waiting();
+        if waiting.is_empty() {
             sleep_remainder(t0, stop);
             continue;
         }
 
-        // Yield to heavy jobs to avoid memory spikes on 16 GB machines. Discard excess preview
-        // audio during pauses.
+        // 2. Yield to heavy jobs to avoid memory spikes on 16 GB machines. Discard excess preview
+        //    audio during pauses.
         let Some(permit) = crate::commands::try_acquire_live_job() else {
-            if tail_ms > MAX_TAIL_MS {
-                drain_front(
-                    &mut mic16k,
-                    &mut sys16k,
-                    ms_to_samples(tail_ms - MAX_TAIL_MS),
-                );
-            }
+            captions.forget_old_audio();
             sleep_remainder(t0, stop);
             continue;
         };
-        let tail = mix_mono(
-            mic16k.get(..len).unwrap_or(&[]),
-            sys16k.get(..len).unwrap_or(&[]),
-        );
 
-        // 3. Skip silent tails to avoid hallucinations.
-        if skip_silent_tail(&tail, vad_available) {
-            if tail_ms > MAX_TAIL_MS {
-                drain_front(
-                    &mut mic16k,
-                    &mut sys16k,
-                    ms_to_samples(tail_ms - COMMIT_GUARD_MS),
-                );
+        // 3. Transcribe one track after the other and show each as soon as it is there.
+        for track in waiting {
+            if stop.load(Ordering::Relaxed) {
+                break;
             }
-            drop(permit);
-            emit(
-                app,
-                session,
-                committed_count,
-                &committed,
-                &[],
-                None,
-                archive,
-            );
-            sleep_remainder(t0, stop);
-            continue;
+            let language = crate::meeting_language::current(language);
+            match captions.advance(track, &engine, language.as_deref()) {
+                Ok(done) => {
+                    let mut archive = lock_archive(archive);
+                    for line in &done {
+                        archive.commit(line.to_saved());
+                    }
+                }
+                // Skip this preview. The audio stays for the next try.
+                Err(_) => {
+                    captions.forget_old_audio();
+                    continue;
+                }
+            }
+            emit(app, session, &captions, archive);
         }
-
-        // 4. Transcribe the tail. Skip this preview on error.
-        //    Keep committed lines. Transcribe the tail again in the current language.
-        let window_language = crate::meeting_language::current(language);
-        let transcript = match engine.transcribe(&tail, window_language.as_deref()) {
-            Ok(t) => t,
-            Err(_) => {
-                drop(permit);
-                bound_failed_tail(&mut mic16k, &mut sys16k, tail_ms);
-                sleep_remainder(t0, stop);
-                continue;
-            }
-        };
-
         drop(permit);
-
-        // 5. Commit segments ending before the guard interval.
-        let commit_ms = tail_ms.saturating_sub(COMMIT_GUARD_MS);
-        let mut live: Vec<String> = Vec::new();
-        let mut max_committed_end_ms: u64 = 0;
-        for seg in &transcript.segments {
-            let text = seg.text.trim().to_string();
-            if text.is_empty() {
-                continue;
-            }
-            if seg.end_ms <= commit_ms {
-                commit_line(
-                    &mut committed,
-                    &mut committed_count,
-                    &mut lock_archive(archive),
-                    text,
-                    window_language.as_deref(),
-                );
-                max_committed_end_ms = max_committed_end_ms.max(seg.end_ms);
-            } else {
-                live.push(text);
-            }
-        }
-
-        // 6. Drain committed samples to bound memory and work.
-        let drop_ms = if max_committed_end_ms > 0 {
-            max_committed_end_ms
-        } else if tail_ms > MAX_TAIL_MS {
-            tail_ms - COMMIT_GUARD_MS
-        } else {
-            0
-        };
-        if drop_ms > 0 {
-            drain_front(&mut mic16k, &mut sys16k, ms_to_samples(drop_ms));
-        }
-
-        // 7. Send committed and provisional lines.
-        emit(
-            app,
-            session,
-            committed_count,
-            &committed,
-            &live,
-            window_language.as_deref(),
-            archive,
-        );
 
         sleep_remainder(t0, stop);
     }
@@ -526,177 +376,206 @@ fn run_worker<R: tauri::Runtime>(
 mod tests {
     use super::*;
 
-    /// Replay real audio at capture speed while the actual sidecar shares the ML slot.
-    /// Output is intentionally local: source captions may contain personal data.
+    type Line = (u64, String);
+
+    /// What the screen does with the captions while translation is on (`liveTranslationQueue.ts`):
+    /// one line at a time, no more than four waiting, and none whose text has changed.
+    #[derive(Default)]
+    struct Screen {
+        lines: Vec<Line>,
+        handled: std::collections::HashSet<Line>,
+        running: Option<(Line, tokio_util::sync::CancellationToken)>,
+        skipped: usize,
+        closed: bool,
+    }
+
+    impl Screen {
+        fn show(&mut self, lines: Vec<Line>) {
+            self.lines = lines;
+            let waiting: Vec<_> = self.waiting().cloned().collect();
+            let skipped = waiting.len().saturating_sub(4);
+            self.skipped += skipped;
+            self.handled.extend(waiting.into_iter().take(skipped));
+            if let Some((line, cancel)) = &self.running {
+                if !self.lines.contains(line) {
+                    cancel.cancel();
+                }
+            }
+        }
+
+        fn waiting(&self) -> impl Iterator<Item = &Line> {
+            self.lines
+                .iter()
+                .filter(|line| !self.handled.contains(line))
+        }
+
+        fn next(&mut self) -> Option<(Line, tokio_util::sync::CancellationToken)> {
+            let line = self.waiting().next()?.clone();
+            self.handled.insert(line.clone());
+            self.running = Some((line, Default::default()));
+            self.running.clone()
+        }
+    }
+
+    /// Replay a two-track conversation at capture speed, with the real worker and, if a translation
+    /// model is given, the real sidecar in the same ML slot. `eval/stt/live.py` makes the
+    /// conversation and scores the output, which is local only.
     #[test]
-    #[ignore = "requires MOJIROKU_LIVE_AUDIO, MODELS, SIDECAR, TRANSLATION_MODEL, and OUTPUT"]
-    fn real_audio_live_worker_with_translation() {
+    #[ignore = "requires MOJIROKU_LIVE_MIC, SYSTEM, MODELS, LANGUAGE and OUTPUT; SIDECAR and TRANSLATION_MODEL are optional"]
+    fn replay_a_conversation() {
         use tauri::Listener;
         use tauri_plugin_shell::ShellExt;
-        let env_path = |suffix: &str| {
-            std::path::PathBuf::from(
-                std::env::var(format!("MOJIROKU_LIVE_{suffix}")).expect(suffix),
-            )
+        let env = |name: &str| std::env::var(format!("MOJIROKU_LIVE_{name}"));
+        let track = |name: &str| {
+            mojiroku_core::audio::decode_to_pcm16k_mono(env(name).expect(name)).unwrap()
         };
-        let audio = mojiroku_core::audio::decode_to_pcm16k_mono(env_path("AUDIO")).unwrap();
-        let models = env_path("MODELS");
-        let sidecar = env_path("SIDECAR");
-        let model = env_path("TRANSLATION_MODEL");
-        let output = env_path("OUTPUT");
+        let audio = [track("MIC"), track("SYSTEM")];
+        let models = std::path::PathBuf::from(env("MODELS").unwrap());
+        let language = env("LANGUAGE").unwrap();
+        let target = if language == "ja" { "en" } else { "ja" };
         let app = tauri::test::mock_builder()
             .plugin(tauri_plugin_shell::init())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        let (send, receive) = std::sync::mpsc::channel();
-        let listener = app.listen("meeting://live", move |event| {
-            let value: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
-            let _ = send.send(value);
+        let spoken = crate::meeting_language::MeetingLanguageState::default();
+        crate::meeting_language::begin(&spoken, &language);
+
+        let started = Instant::now();
+        let screen = Arc::new(Mutex::new(Screen::default()));
+        let snapshots = Arc::new(Mutex::new(Vec::new()));
+        let (shown, kept) = (Arc::clone(&screen), Arc::clone(&snapshots));
+        app.listen("meeting://live", move |event| {
+            let ms = started.elapsed().as_millis() as u64;
+            let mut value: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            let lines = value["lines"].take();
+            let texts = lines.as_array().unwrap().iter();
+            let texts = texts.map(|l| {
+                (
+                    l["id"].as_u64().unwrap(),
+                    l["text"].as_str().unwrap().into(),
+                )
+            });
+            shown.lock().unwrap().show(texts.collect());
+            let snapshot = serde_json::json!({"ms": ms, "lines": lines});
+            kept.lock().unwrap().push(snapshot);
         });
-        let buffer = Arc::new(SharedPcm::new());
-        let stop = Arc::new(AtomicBool::new(false));
-        let worker_app = app.handle().clone();
-        let worker_buffer = buffer.clone();
-        let worker_stop = stop.clone();
-        let worker = std::thread::spawn(move || {
-            run_worker(
-                &worker_app,
-                "real-audio-test",
-                &models,
-                Some((worker_buffer, TARGET_RATE, 1)),
-                None,
-                &MeetingLanguageHandle::default(),
-                &[],
-                &worker_stop,
-                &Mutex::new(LiveCaptionArchive::new()),
-            )
-        });
-        let translator_app = app.handle().clone();
-        let translator = std::thread::spawn(move || {
-            let mut seen = std::collections::HashSet::new();
-            let mut rows = Vec::new();
-            while let Ok(snapshot) = receive.recv() {
-                for line in snapshot["lines"].as_array().unwrap() {
-                    if line["committed"] != true || !seen.insert(line["id"].as_u64().unwrap()) {
+
+        let translator = env("TRANSLATION_MODEL").ok().map(|model| {
+            let sidecar = env("SIDECAR").unwrap();
+            let (app, screen) = (app.handle().clone(), Arc::clone(&screen));
+            std::thread::spawn(move || {
+                let mut results = Vec::new();
+                loop {
+                    let next = screen.lock().unwrap().next();
+                    let Some(((id, text), cancel)) = next else {
+                        if screen.lock().unwrap().closed {
+                            return results;
+                        }
+                        std::thread::sleep(Duration::from_millis(20));
                         continue;
-                    }
-                    let text = line["text"].as_str().unwrap();
-                    let target = if text
-                        .chars()
-                        .any(|ch| ('\u{3040}'..='\u{30ff}').contains(&ch))
-                    {
-                        "en"
-                    } else {
-                        "ja"
                     };
-                    let started = Instant::now();
-                    let permit =
-                        tauri::async_runtime::block_on(crate::commands::acquire_heavy_job_permit());
-                    let wait_ms = started.elapsed().as_millis();
-                    let prompt = crate::live_translation::test_prompt(text);
-                    let token = tokio_util::sync::CancellationToken::new();
-                    let command = translator_app.shell().command(&sidecar).args([
-                        "--translate",
-                        model.to_str().unwrap(),
-                        prompt.0.to_str().unwrap(),
-                        target,
-                        "--no-think",
-                    ]);
-                    let translated =
-                        tauri::async_runtime::block_on(crate::live_translation::run_child(
-                            command,
-                            &token,
-                            Duration::from_secs(30),
-                        ))
-                        .unwrap();
-                    drop(permit);
-                    rows.push(serde_json::json!({"source_id":line["id"], "source":text, "target":target,
-                        "translation":translated, "wait_ms":wait_ms, "total_ms":started.elapsed().as_millis()}));
+                    let asked = Instant::now();
+                    let prompt = crate::live_translation::test_prompt(&text);
+                    let prompt = prompt.0.to_str().unwrap();
+                    let command = app.shell().command(&sidecar);
+                    let command = command.args(["--translate", &model, prompt, target, "--no-think"]);
+                    let result = tauri::async_runtime::block_on(async {
+                        let permit = tokio::select! {
+                            _ = cancel.cancelled() => return None,
+                            permit = crate::commands::acquire_heavy_job_permit() => permit,
+                        };
+                        let limit = Duration::from_secs(30);
+                        let result = crate::live_translation::run_child(command, &cancel, limit).await;
+                        drop(permit);
+                        result.ok()
+                    });
+                    results.push(serde_json::json!({
+                        "id": id, "ms": asked.elapsed().as_millis() as u64, "done": result.is_some(),
+                    }));
                 }
-            }
-            rows
+            })
         });
-        let capture_started = Instant::now();
-        let mut max_capture_late_ms = 0;
-        for (index, chunk) in audio.chunks(ms_to_samples(100)).enumerate() {
-            let due = capture_started + Duration::from_millis(index as u64 * 100);
-            if let Some(wait) = due.checked_duration_since(Instant::now()) {
-                std::thread::sleep(wait);
+
+        let buffers = [Arc::new(SharedPcm::new()), Arc::new(SharedPcm::new())];
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = {
+            let (app, stop) = (app.handle().clone(), Arc::clone(&stop));
+            let [mic, system] = buffers.clone();
+            std::thread::spawn(move || {
+                run_worker(
+                    &app,
+                    "replay",
+                    &models,
+                    Some((mic, TARGET_RATE, 1)),
+                    Some((system, TARGET_RATE)),
+                    &spoken.0,
+                    &[],
+                    &stop,
+                    &Mutex::new(LiveCaptionArchive::new()),
+                )
+            })
+        };
+        const STEP: usize = TARGET_RATE as usize / 10;
+        let steps = audio[0].len().max(audio[1].len()).div_ceil(STEP);
+        for step in 0..steps {
+            // A sound arrives when it has been heard to its end.
+            let due = started + Duration::from_millis((step as u64 + 1) * 100);
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            for (pcm, buffer) in audio.iter().zip(&buffers) {
+                let end = pcm.len().min((step + 1) * STEP);
+                buffer.push(&pcm[(step * STEP).min(end)..end]);
+                // The same bounded memory as in a recording.
+                buffer.take_flush_chunk(30 * TARGET_RATE as usize);
             }
-            max_capture_late_ms = max_capture_late_ms.max(due.elapsed().as_millis());
-            buffer.push(chunk);
-            // Exercise the same bounded spool retention as capture workers.
-            buffer.take_flush_chunk(ms_to_samples(30000));
         }
-        // A padded fixture gives the worker time to commit the last utterance.
         stop.store(true, Ordering::Relaxed);
         worker.join().unwrap();
-        app.unlisten(listener);
-        let rows = translator.join().unwrap();
-        assert!(
-            rows.len() >= 2,
-            "real speech must yield multiple translated captions"
-        );
-        assert!(rows.iter().any(|r| r["target"] == "ja"));
-        assert!(rows.iter().any(|r| r["target"] == "en"));
-        std::fs::write(
-            output,
-            serde_json::to_vec_pretty(&serde_json::json!({
-            "audio_seconds":audio.len() as f64 / TARGET_RATE as f64,
-            "max_capture_late_ms":max_capture_late_ms, "rows":rows}))
-            .unwrap(),
-        )
-        .unwrap();
-        eprintln!("live replay: capture lateness maximum={max_capture_late_ms}ms");
+        screen.lock().unwrap().closed = true;
+        let translations = translator.map(|thread| thread.join().unwrap());
+        let output = serde_json::json!({
+            "snapshots": *snapshots.lock().unwrap(),
+            "translations": translations,
+            "skipped": screen.lock().unwrap().skipped,
+        });
+        std::fs::write(env("OUTPUT").unwrap(), output.to_string()).unwrap();
+        assert!(!screen.lock().unwrap().lines.is_empty(), "no captions");
     }
 
     #[test]
-    fn caption_ids_survive_commitment_and_window_eviction() {
-        let ja = Some("ja".to_owned());
-        let mut committed = VecDeque::from([("first".to_owned(), ja.clone())]);
-        let before = payload("one", 1, &committed, &["draft".into()], Some("ja"));
-        committed.push_back(("draft".into(), ja));
-        committed.pop_front();
-        let after = payload("one", 2, &committed, &["new".into()], Some("en"));
-        assert_eq!(before.lines[1].id, after.lines[0].id);
-        assert_eq!(before.lines[1].text, after.lines[0].text);
-        assert!(!before.lines[1].committed && after.lines[0].committed);
-        assert_ne!(after.lines[0].id, after.lines[1].id);
-        // Each line keeps the language of its own window after a switch.
-        assert_eq!(after.lines[0].language.as_deref(), Some("ja"));
-        assert_eq!(after.lines[1].language.as_deref(), Some("en"));
-        assert_ne!(
-            after.session_id,
-            payload("two", 0, &VecDeque::new(), &[], None).session_id
+    fn a_line_tells_the_screen_whose_voice_it_is_and_when() {
+        struct Fake;
+        impl mojiroku_core::live::LiveStt for Fake {
+            fn speech(&self, _: &[f32]) -> mojiroku_core::Result<Vec<(u64, u64)>> {
+                Ok(vec![(0, 1_000)])
+            }
+            fn transcribe(
+                &self,
+                _: &[f32],
+                _: Option<&str>,
+            ) -> mojiroku_core::Result<Vec<mojiroku_core::Segment>> {
+                Ok(vec![mojiroku_core::Segment {
+                    idx: 0,
+                    start_ms: 200,
+                    end_ms: 900,
+                    text: "Hello.".into(),
+                    speaker_id: None,
+                }])
+            }
+        }
+        let mut captions = LiveCaptions::new(true, true);
+        captions.set_mic_offset_ms(300);
+        captions.push(CaptionTrack::Mic, &vec![0.1; 4 * 16_000], 0);
+        captions
+            .advance(CaptionTrack::Mic, &Fake, Some("en"))
+            .unwrap();
+        let shown = serde_json::to_value(payload("one", &captions)).unwrap();
+        assert_eq!(
+            shown,
+            serde_json::json!({"session_id": "one", "lines": [{
+                "id": 1, "text": "Hello.", "committed": true, "language": "en",
+                "track": "mic", "start_ms": 500,
+            }]})
         );
-    }
-
-    #[test]
-    fn saved_captions_keep_every_line_under_the_ids_the_ui_saw() {
-        let mut committed = VecDeque::new();
-        let mut count = 0;
-        let mut archive = LiveCaptionArchive::new();
-        for index in 0..200 {
-            commit_line(
-                &mut committed,
-                &mut count,
-                &mut archive,
-                format!("line {index}"),
-                None,
-            );
-        }
-        let shown = payload("one", count, &committed, &["draft".into()], None);
-        assert_eq!(shown.lines.len(), MAX_LINES + 1);
-        archive.set_tail(count, &["draft".into()]);
-        let saved = archive.into_rows();
-        assert_eq!(saved.len(), 201);
-        for line in &shown.lines {
-            let row = saved
-                .iter()
-                .find(|row| row.caption_id == line.id as i64)
-                .expect("every shown line is saved");
-            assert_eq!(row.text, line.text);
-            assert_eq!(row.committed, line.committed);
-        }
     }
 
     #[test]
@@ -716,82 +595,39 @@ mod tests {
     }
 
     #[test]
-    fn repeated_inference_failures_keep_a_bounded_aligned_tail() {
-        let mut mic = Vec::new();
-        let mut system = Vec::new();
-        for tick in 0..20 {
-            mic.extend(vec![tick as f32; ms_to_samples(3500)]);
-            system.extend(vec![-(tick as f32); ms_to_samples(3500)]);
-            let tail_ms = mic.len() as u64 * 1000 / TARGET_RATE as u64;
-            bound_failed_tail(&mut mic, &mut system, tail_ms);
-            assert!(mic.len() <= ms_to_samples(MAX_TAIL_MS));
-            assert_eq!(mic.len(), system.len());
-            assert_eq!(mic.last(), Some(&(tick as f32)));
-        }
-        assert!(mic.iter().zip(&system).all(|(a, b)| *a == -*b));
+    fn new_audio_comes_once_and_keeps_its_time() {
+        // Stereo at 32 kHz: 64 samples are one millisecond.
+        let buffer = Arc::new(SharedPcm::new());
+        let mut source = Source::new(CaptionTrack::Mic, buffer.clone(), 32_000, 2);
+        assert!(source.take_new().is_none());
+        buffer.push(&[0.5; 640]);
+        let (pcm, start_ms) = source.take_new().unwrap();
+        assert_eq!((pcm.len(), start_ms), (160, 0));
+        // Flushing audio that was already read skips nothing.
+        buffer.take_flush_chunk(0);
+        buffer.push(&[0.5; 640]);
+        assert_eq!(source.take_new().unwrap().1, 10);
+        // Flushing passed the worker: 20 ms are missing.
+        buffer.push(&[0.5; 1280]);
+        buffer.take_flush_chunk(0);
+        buffer.push(&[0.5; 640]);
+        let (pcm, start_ms) = source.take_new().unwrap();
+        assert_eq!((pcm.len(), start_ms), (160, 40));
+        assert!(source.take_new().is_none());
     }
 
     #[test]
-    fn quiet_live_tail_reaches_vad_below_the_old_rms_gate() {
-        let tail: Vec<f32> = (0..ms_to_samples(3500))
-            .map(|i| (i as f32 * 0.1).sin() * 0.0003 * 2.0_f32.sqrt())
-            .collect();
-        assert!(rms(&tail) < SILENCE_RMS);
-        assert!(
-            !skip_silent_tail(&tail, true),
-            "quiet speech must reach VAD"
-        );
-        assert!(skip_silent_tail(&tail, false), "keep the guard without VAD");
-    }
-
-    #[test]
-    fn live_silence_is_skipped_with_or_without_vad() {
-        for vad_available in [false, true] {
-            assert!(skip_silent_tail(&[], vad_available));
-            assert!(skip_silent_tail(
-                &vec![0.0; ms_to_samples(14000)],
-                vad_available
-            ));
-            assert!(!skip_silent_tail(
-                &vec![0.02; ms_to_samples(3500)],
-                vad_available
-            ));
-        }
-    }
-
-    #[test]
-    fn tail_align_trims_heads_to_equal_len() {
-        // Trim the longer buffer at the front to align ends.
-        let mut a = vec![1.0, 2.0, 3.0, 4.0, 5.0];
-        let mut b = vec![10.0, 20.0, 30.0];
-        tail_align(&mut a, &mut b);
-        assert_eq!(a, vec![3.0, 4.0, 5.0]);
-        assert_eq!(b, vec![10.0, 20.0, 30.0]);
-        // Equal lengths stay unchanged. Empty buffers are safe.
-        let mut c = vec![1.0];
-        let mut d = Vec::new();
-        tail_align(&mut c, &mut d);
-        assert!(c.is_empty() && d.is_empty());
-    }
-
-    #[test]
-    fn take_new_tracks_absolute_index_and_skip() {
-        let buf = SharedPcm::new();
-        buf.push(&[1.0, 2.0, 3.0, 4.0]);
-        let mut consumed = 0u64;
-        let (s, skipped) = take_new(&buf, &mut consumed);
-        assert_eq!((s.len(), skipped, consumed), (4, false, 4));
-        // Flushing already consumed samples does not skip audio.
-        buf.take_flush_chunk(0);
-        buf.push(&[5.0, 6.0]);
-        let (s, skipped) = take_new(&buf, &mut consumed);
-        assert_eq!((s, skipped, consumed), (vec![5.0, 6.0], false, 6));
-        // Detect when flushing passes the reader.
-        buf.push(&[7.0, 8.0]);
-        buf.take_flush_chunk(0);
-        buf.push(&[9.0]);
-        let mut stale = 6u64; // Samples 7 and 8 were flushed before reading
-        let (s, skipped) = take_new(&buf, &mut stale);
-        assert_eq!((s, skipped, stale), (vec![9.0], true, 9));
+    fn the_offset_needs_both_tracks() {
+        let (mic, system) = (Arc::new(SharedPcm::new()), Arc::new(SharedPcm::new()));
+        let sources = [
+            Source::new(CaptionTrack::System, system.clone(), 48_000, 1),
+            Source::new(CaptionTrack::Mic, mic.clone(), 48_000, 1),
+        ];
+        system.push(&[0.0]);
+        assert_eq!(mic_offset_ms(&sources), None);
+        std::thread::sleep(Duration::from_millis(20));
+        mic.push(&[0.0]);
+        assert!(mic_offset_ms(&sources).unwrap() >= 20);
+        assert!(mic_offset_ms(&sources[..1]).is_none());
     }
 }

@@ -575,6 +575,7 @@ pub(crate) async fn stop_meeting_recording(
     if let Some(d) = mic_offset_ms {
         eprintln!("meeting tracks: mic started {d} ms after system (stored as mic_offset_ms)");
     }
+    mojiroku_core::store::place_in_recording(&mut captions, mic_offset_ms);
     // Language switches count from the first sample of the system audio, or of the mic when
     // no system audio was kept (Issue #365), as the transcription job reads them.
     let origin = match sys_has {

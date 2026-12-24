@@ -28,7 +28,9 @@ mod translation;
 pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
 pub use job::{BACKGROUND_JOB_KINDS, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
-pub use live_caption::{validate_live_captions, LiveCaptionArchive, SavedLiveCaption};
+pub use live_caption::{
+    place_in_recording, validate_live_captions, CaptionTrack, LiveCaptionArchive, SavedLiveCaption,
+};
 pub use participant::clean_participants;
 pub use recording::SegmentSpeakerChange;
 pub use segment_translation::{SegmentTranslation, UntranslatedLine};
@@ -177,7 +179,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 16;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -483,6 +485,14 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v15: recording_participants (Issue #489, additive). Older recordings have no list.
     if version < 15 {
         conn.execute_batch(participant::DDL)?;
+    }
+
+    // v16: the track and the times of live captions (Issue #472), NULL for older captions. In one
+    // transaction, because ADD COLUMN is not idempotent (as v5).
+    if version < 16 && !column_exists(conn, "live_captions", "track")? {
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(live_caption::ADD_TRACK_AND_TIMES)?;
+        tx.commit()?;
     }
 
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.

@@ -554,7 +554,7 @@ pub(crate) fn write_wav(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mojiroku_core::store::{JobParams, SavedLiveCaption, SavedLiveTranslation};
+    use mojiroku_core::store::{CaptionTrack, JobParams, SavedLiveCaption, SavedLiveTranslation};
 
     fn meeting_row(id: &str) -> mojiroku_core::Recording {
         mojiroku_core::Recording {
@@ -579,6 +579,9 @@ mod tests {
                 caption_id: 0,
                 text: "こんにちは".into(),
                 committed: true,
+                track: Some(CaptionTrack::System),
+                start_ms: Some(0),
+                end_ms: Some(1200),
             }],
         )
     }

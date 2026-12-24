@@ -322,6 +322,7 @@ pub struct WhisperStt {
     /// Where the user switched the language (Issue #355); empty = one language as asked.
     language_switches: Vec<LanguageSwitch>,
     dictation: bool,
+    live_captions: bool,
     whole_recordings: bool,
 }
 
@@ -348,6 +349,7 @@ impl WhisperStt {
             terms: Vec::new(),
             language_switches: Vec::new(),
             dictation: false,
+            live_captions: false,
             whole_recordings: false,
         })
     }
@@ -356,6 +358,12 @@ impl WhisperStt {
     /// one, because somebody waits for it (ADR-0065).
     pub fn for_dictation(mut self) -> Self {
         self.dictation = true;
+        self
+    }
+
+    /// Be quick with a few seconds of speech, because two tracks share the time (ADR-0073).
+    pub fn for_live_captions(mut self) -> Self {
+        self.live_captions = true;
         self
     }
 
@@ -379,6 +387,16 @@ impl WhisperStt {
     pub fn with_terms(mut self, terms: &[String]) -> Self {
         self.terms = clean_terms(terms);
         self
+    }
+
+    /// Where somebody talks, in ms, as Whisper will get it. `None` without a voice detection model.
+    pub fn speech_ms(&self, pcm16k_mono: &[f32]) -> Result<Option<Vec<(u64, u64)>>> {
+        let Some(vad) = &self.vad_model_path else {
+            return Ok(None);
+        };
+        let ranges = speech_ranges(vad, pcm16k_mono)?;
+        let in_ms = |(start, end): (usize, usize)| (start as u64 / 16, end as u64 / 16);
+        Ok(Some(ranges.into_iter().map(in_ms).collect()))
     }
 
     /// Transcribe each part in the language the user switched to there (Issue #355).
@@ -757,7 +775,9 @@ impl WhisperStt {
         }
         let mut params = FullParams::new(decoding.sampling());
         configure_decoder(&mut params, selected_language, &prompt);
-        if let Some(window) = short_window(pcm.len()).filter(|_| self.dictation && punctuated) {
+        if let Some(window) =
+            short_window(pcm.len()).filter(|_| self.live_captions || self.dictation && punctuated)
+        {
             params.set_audio_ctx(window);
         }
         params.set_translate(false);
