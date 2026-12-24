@@ -262,13 +262,15 @@ function dictations(): Dictation[] {
     entry("dic-4", DAY, "Safari", "Put the legend of the chart at the top right."),
     entry("dic-5", 3 * DAY, null, "Chapter three starts with the conditions of the experiment."),
   ];
-  if (new URLSearchParams(location.search).get("dictated") !== "many") return newest;
+  const dictated = new URLSearchParams(location.search).get("dictated");
+  if (dictated === "one") return newest.slice(0, 1);
+  if (dictated !== "many") return newest;
   const older = Array.from({ length: 60 }, (_, i) => entry(`old-${i}`, 5 * DAY + i * MINUTE, "Notes", `Older text ${i + 1}`));
   return [...newest, ...older];
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, stopAgain: () => {} };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   // As in Rust, a refused list does not stop the save of the recording.
   const saveParticipants = (id: string, names: unknown) => {
@@ -744,8 +746,9 @@ export function createHandlers(): Record<string, Handler> {
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
       // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
       if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
-      // `nosave=1`: the disk is full.
-      if (urlFlag("nosave")) throw "fake: no space left";
+      // `nosave=1`: the disk is full. `nosave=once`: there is space again after the first try.
+      const nosave = new URLSearchParams(location.search).get("nosave");
+      if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
@@ -772,10 +775,11 @@ export function createHandlers(): Record<string, Handler> {
       db.dictationAllowed = true;
       return null;
     },
-    // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=many` with more than one
+    // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=one` with one entry, `dictated=many` with more than one
     // page. The audio of the first entry is there, the older ones have none.
-    // The test adds an entry by emitting `e2e://dictate`.
+    // `nohistory=1`: the file is damaged. The test adds an entry by emitting `e2e://dictate`.
     list_dictations: (a) => {
+      if (urlFlag("nohistory")) throw "error.dictation.history";
       if (!db.dictates) {
         void listen("e2e://dictate", () => {
           db.dictations.unshift({ id: "dic-new", created_at: iso(0), app: "Mail", text: "See you at the station.", is_typed: true, has_audio: true });

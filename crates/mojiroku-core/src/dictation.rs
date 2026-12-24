@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use crate::lang::Lang;
 use crate::Transcript;
-pub use history::{Dictation, DictationHistory};
+pub use history::{remove_old_audio, Dictation, DictationHistory};
 
 /// Words that are always fillers. A Japanese one starts after a pause or one of [`BEFORE_FILLER_JA`],
 /// because 「へえーと」 has another 「えーと」 in it.

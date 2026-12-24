@@ -18,7 +18,8 @@ must be easy to see, to turn off and to delete, and no other part of mojiroku ma
 
 - **An entry has the text, its language, the time, the name of the app, and the audio.** The audio is a
   WAV file at 16 kHz, the sound that Whisper heard. It is deleted after 3 days: mojiroku looks at the
-  start and then every hour. The text stays until the user deletes it.
+  start and then every five minutes, by the time of the file, so also if the database cannot be opened.
+  The text stays until the user deletes it.
 - **The history has its own file, `dictations.db`.** The MCP server, "Ask" and the search over
   recordings open `mojiroku.db` and nothing else, so they cannot read a dictation by mistake. An older
   `mojiroku-mcp` also keeps working, because the schema of `mojiroku.db` does not change.
@@ -53,4 +54,7 @@ must be easy to see, to turn off and to delete, and no other part of mojiroku ma
 - The privacy policy says what is kept, for how long, and how to delete it.
 - Time Machine copies the history like all other data of the app.
 - A backup or a copy of `mojiroku.db` alone does not have the dictations.
+- The audio stays in memory until the end of a dictation, about 77 MB for the longest one of 20 minutes.
+- macOS reports a password field for the whole Mac, not for one app. While an app holds that state, for
+  example a terminal with "Secure Keyboard Entry", dictation types but saves nothing.
 - On a Mac that is off for more than 3 days, the audio stays until mojiroku starts again.

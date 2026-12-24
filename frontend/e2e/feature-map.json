@@ -353,6 +353,24 @@
       ]
     },
     {
+      "id": "dictation-history-one",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=one",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }, { "called": "list_dictations" }]
+    },
+    {
+      "id": "dictation-history-damaged",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&nohistory=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
+      "id": "dictation-history-saved-later",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=1&untold=1&nosave=once",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }, { "click": "text=fake: no space left" }]
+    },
+    {
       "id": "dictation-history-unsaved",
       "view": "dictation",
       "url": "/?dictation=1&allowed=1&dictated=1&untold=1&nosave=1",
@@ -3732,6 +3750,65 @@
       "absent": ["role=button[name=\"Stop the audio\"]"]
     },
     {
+      "id": "dictation.play-edit",
+      "screen": "dictation-history",
+      "action": "Stop the audio while a text is corrected",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Play the audio\"]" },
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" }
+      ],
+      "commands": ["dictation_audio_src"],
+      "expect": ["role=textbox[name=\"Edit this text\"]", "main >> role=button[name=\"Stop the audio\"]"]
+    },
+    {
+      "id": "dictation.search-edit",
+      "screen": "dictation-history",
+      "action": "A search keeps a correction that is not saved yet",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "A long correction" },
+        { "fill": "role=searchbox[name=\"Search your dictations\"]", "value": "batteries" }
+      ],
+      "commands": ["list_dictations"],
+      "args": { "list_dictations": { "search": "batteries" } },
+      "expect": ["main >> li:has-text(\"three batteries\")", "main >> li >> css=textarea:text-is(\"A long correction\")"],
+      "absent": ["main >> li:has-text(\"Tuesday afternoon\")"]
+    },
+    {
+      "id": "dictation.search-again",
+      "screen": "dictation-history-again",
+      "action": "A search does not stop a second transcript",
+      "steps": [{ "fill": "role=searchbox[name=\"Search your dictations\"]", "value": "batteries" }],
+      "commands": ["list_dictations"],
+      "args": { "list_dictations": { "search": "batteries" } },
+      "expect": ["main >> li:has-text(\"three batteries\")", "text=Transcribing again…"],
+      "absent": ["main >> li:has-text(\"Tuesday afternoon\")"],
+      "notCommands": ["cancel_dictation_again"]
+    },
+    {
+      "id": "dictation.search-last",
+      "screen": "dictation-history-one",
+      "action": "A search ends when its only entry is deleted",
+      "steps": [
+        { "fill": "role=searchbox[name=\"Search your dictations\"]", "value": "release" },
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Delete\"]" },
+        { "click": "role=dialog >> role=button[name=\"Delete\"]" },
+        { "click": "role=textbox[name=\"Click here, then try to speak\"]" },
+        { "emit": "e2e://dictate", "payload": null }
+      ],
+      "commands": ["delete_dictation"],
+      "expect": ["main >> li:has-text(\"See you at the station.\")"]
+    },
+    {
+      "id": "dictation.history-damaged",
+      "screen": "dictation-history-damaged",
+      "action": "See that the history cannot be opened",
+      "steps": [],
+      "commands": ["list_dictations"],
+      "expect": ["main >> role=alert >> text=/^The history could not be opened/"]
+    },
+    {
       "id": "dictation.audio-gone",
       "screen": "dictation-history",
       "action": "An entry without audio offers neither playing nor a second transcript",
@@ -3927,6 +4004,14 @@
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_history": true, "dictation_history_told": true } }},
       "expect": ["text=mojiroku now keeps a history of what you type by voice"]
+    },
+    {
+      "id": "dictation.notice-saved-later",
+      "screen": "dictation-history-saved-later",
+      "action": "Nothing is kept after a failed save until a later one works",
+      "steps": [{ "click": "main >> role=button[name=\"Settings\"]" }, { "click": "role=switch[name=\"Play a sound at the start and the end\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_sounds": false, "dictation_history_told": true } }}
     },
     {
       "id": "dictation.notice-unsaved",

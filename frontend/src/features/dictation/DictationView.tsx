@@ -15,7 +15,7 @@ import type { Dictation } from "@/lib/types";
 import { SearchIcon, SettingsIcon, XIcon } from "@/components/icons";
 import { Button, ConfirmDialog, Drawer, IconButton, Toggle } from "@/components/ui";
 import { DictationRow } from "./DictationRow";
-import { byDay, withFirstPage } from "./dictations";
+import { byDay, withFirstPage, withOpen } from "./dictations";
 import { DictationSettings, keyOptions } from "./DictationSettings";
 import { useDictation } from "./useDictation";
 import { usePlayback } from "./usePlayback";
@@ -45,6 +45,8 @@ export function DictationView() {
   // Null until the history is loaded.
   const [shown, setShown] = useState<Shown | null>(null);
   const [count, setCount] = useState(0);
+  // Why the history could not be read, until it can.
+  const [problem, setProblem] = useState<unknown>(null);
   const latest = useRef(0);
   const fail = useCallback((e: unknown) => toast(translateError(e, t), "error"), [toast, t]);
   const { playing, toggle, stop } = usePlayback(fail);
@@ -54,16 +56,19 @@ export function DictationView() {
     try {
       const [first, total] = await Promise.all([listDictations(query), countDictations()]);
       if (request !== latest.current) return;
+      setProblem(null);
       setCount(total);
+      // The box for the search goes with the last entry.
+      if (total === 0) setQuery("");
       setShown((before) => {
         const items = before?.query === query ? withFirstPage(first, before.items, DICTATION_PAGE) : first;
         const hasOlder = before && items.length > first.length ? before.hasOlder : first.length === DICTATION_PAGE;
         return { query, items, hasOlder };
       });
     } catch (e) {
-      if (request === latest.current) fail(e);
+      if (request === latest.current) setProblem(e);
     }
-  }, [fail]);
+  }, []);
 
   const search = query.trim();
   // The first load is at once, each search 250 ms after the last key.
@@ -90,18 +95,33 @@ export function DictationView() {
     }
   };
 
+  // The entries with a correction or a second transcript that is not finished.
+  const [open, setOpen] = useState<Dictation[]>([]);
+  const onOpen = useCallback(
+    (dictation: Dictation, isOpen: boolean) =>
+      setOpen((now) => {
+        const others = now.filter((d) => d.id !== dictation.id);
+        if (isOpen) return [...others, dictation];
+        return others.length === now.length ? now : others;
+      }),
+    [],
+  );
+  const items = shown && withOpen(shown.items, open);
+
   // The button that stops the audio is on its entry.
-  const isPlayingHidden = playing !== null && shown !== null && !shown.items.some((d) => d.id === playing);
+  const isPlayingHidden = playing !== null && items !== null && !items.some((d) => d.id === playing);
   useEffect(() => {
     if (isPlayingHidden) stop();
   }, [isPlayingHidden, stop]);
 
-  // The second transcript that waits for other work.
-  const [queued, setQueued] = useState<string | null>(null);
-  useDictationAgainProgress((p) => {
-    const id = p.recording_id ?? null;
-    setQueued((now) => (p.stage === "queued" ? id : now === id ? null : now));
-  });
+  // The second transcripts that wait for other work.
+  const [queued, setQueued] = useState<string[]>([]);
+  useDictationAgainProgress(({ stage, recording_id: id }) =>
+    setQueued((now) => {
+      const others = now.filter((other) => other !== id);
+      return stage === "queued" && id ? [...others, id] : others;
+    }),
+  );
 
   // Rust keeps no history until the news about it was on this page.
   const [showsNews, setShowsNews] = useState(false);
@@ -110,7 +130,8 @@ export function DictationView() {
     if (!isUntold) return;
     setShowsNews(true);
     void save({ dictation_history_told: true });
-  }, [isUntold, save]);
+    // `cfg`: if that failed, it is saved after the next change that works.
+  }, [isUntold, cfg, save]);
 
   const setText = (id: string, text: string) =>
     setShown((s) => s && { ...s, items: s.items.map((d) => (d.id === id ? { ...d, text } : d)) });
@@ -128,10 +149,12 @@ export function DictationView() {
         await deleteAllDictations();
         setQuery("");
         setShown({ query: "", items: [], hasOlder: false });
+        setOpen([]);
       } else {
         if (playing === question.id) stop();
         await deleteDictation(question.id);
         setShown((s) => s && { ...s, items: s.items.filter((d) => d.id !== question.id) });
+        setOpen((now) => now.filter((d) => d.id !== question.id));
       }
       toast(td.deleted, "success");
       setQuestion(null);
@@ -194,6 +217,8 @@ export function DictationView() {
         </div>
       )}
 
+      {problem !== null && <p role="alert" className="mt-5 text-[13px] text-red">{translateError(problem, t)}</p>}
+
       {shown && count === 0 && ready && (
         <textarea
           aria-label={td.tryIt}
@@ -202,7 +227,7 @@ export function DictationView() {
         />
       )}
 
-      {shown && count > 0 && (
+      {shown && items && count > 0 && (
         <>
           <label className="mt-5 flex items-center gap-2.5 rounded-ctl border border-border-3 bg-surface-2 px-3.5 py-2.5 text-dim">
             <SearchIcon size={15} />
@@ -215,8 +240,8 @@ export function DictationView() {
               className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-faint"
             />
           </label>
-          {shown.items.length === 0 && <p className="mt-6 text-[13px] text-muted">{td.noHits}</p>}
-          {byDay(shown.items, lang).map(({ day, items }) => (
+          {items.length === 0 && <p className="mt-6 text-[13px] text-muted">{td.noHits}</p>}
+          {byDay(items, lang).map(({ day, items }) => (
             <section key={day}>
               <h2 className="mb-1 mt-6 text-[12px] font-medium text-muted">{day}</h2>
               <ul>
@@ -226,9 +251,10 @@ export function DictationView() {
                     dictation={d}
                     query={shown.query}
                     isPlaying={playing === d.id}
-                    isQueued={queued === d.id}
+                    isQueued={queued.includes(d.id)}
                     onPlay={() => void toggle(d.id)}
                     onText={(text) => setText(d.id, text)}
+                    onOpen={onOpen}
                     onDelete={() => setQuestion(d)}
                   />
                 ))}

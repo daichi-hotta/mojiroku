@@ -2,21 +2,23 @@
 //!
 //! It has a database of its own, `dictations.db`, so that the MCP server, "Ask" and the search over
 //! recordings cannot reach it: they open `mojiroku.db` and nothing else. The audio lies beside it as
-//! one WAV file for each dictation and goes after [`AUDIO_DAYS`].
+//! one WAV file for each dictation and goes after [`AUDIO_AGE`].
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
 use crate::error::{CoreError, Result};
 use crate::lang::Lang;
 
-const AUDIO_DAYS: i64 = 3;
+const AUDIO_FOLDER: &str = "dictations";
+const AUDIO_AGE: Duration = Duration::from_secs(3 * 24 * 60 * 60);
 const AUDIO_RATE: u32 = 16_000;
 
 const DDL: &str = "
@@ -56,7 +58,7 @@ pub struct DictationHistory {
 impl DictationHistory {
     /// Opens the history in the folder of the app's data.
     pub fn open(data_dir: &Path) -> Result<Self> {
-        let audio = data_dir.join("dictations");
+        let audio = data_dir.join(AUDIO_FOLDER);
         fs::create_dir_all(&audio).map_err(io_error)?;
         let connection = Connection::open(data_dir.join("dictations.db"))?;
         // A deleted text must not stay in the free pages of the file.
@@ -163,7 +165,7 @@ impl DictationHistory {
 
     pub fn delete_all(&self) -> Result<()> {
         let _pair = self.pairs();
-        self.remove_audio(|_| Ok(true))?;
+        remove_audio(&self.audio, |_| Ok(true))?;
         self.connection().execute("DELETE FROM dictations", [])?;
         Ok(())
     }
@@ -174,24 +176,6 @@ impl DictationHistory {
             .get(id)?
             .filter(|dictation| dictation.has_audio)
             .map(|dictation| self.audio_path(&dictation.id)))
-    }
-
-    /// Removes the audio that is too old, and any without an entry.
-    pub fn remove_old_audio(&self, now: DateTime<Utc>) -> Result<()> {
-        let _pair = self.pairs();
-        let oldest = timestamp(now - Duration::days(AUDIO_DAYS));
-        self.remove_audio(|id| Ok(self.get(id)?.is_none_or(|entry| entry.created_at <= oldest)))
-    }
-
-    fn remove_audio(&self, is_old: impl Fn(&str) -> Result<bool>) -> Result<()> {
-        for file in fs::read_dir(&self.audio).map_err(io_error)? {
-            let path = file.map_err(io_error)?.path();
-            let id = path.file_stem().unwrap_or_default().to_string_lossy();
-            if is_old(&id)? {
-                remove(&path)?;
-            }
-        }
-        Ok(())
     }
 
     fn read(&self, row: &Row) -> rusqlite::Result<Dictation> {
@@ -219,6 +203,27 @@ impl DictationHistory {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Removes the audio that is too old. Goes by the time of the files, so it needs no database and works
+/// if that cannot be opened.
+pub fn remove_old_audio(data_dir: &Path, now: SystemTime) -> Result<()> {
+    remove_audio(&data_dir.join(AUDIO_FOLDER), |file| {
+        let written = file.metadata()?.modified()?;
+        Ok(now
+            .duration_since(written)
+            .is_ok_and(|age| age >= AUDIO_AGE))
+    })
+}
+
+fn remove_audio(folder: &Path, is_old: impl Fn(&Path) -> io::Result<bool>) -> Result<()> {
+    for file in fs::read_dir(folder).map_err(io_error)? {
+        let path = file.map_err(io_error)?.path();
+        if is_old(&path).map_err(io_error)? {
+            remove(&path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Always as long, so that the order of the texts is the order in time.
@@ -295,7 +300,7 @@ mod tests {
             (2, None, "Buy milk"),
             (3, Some("Mail"), "100% sure"),
         ] {
-            let now = at("2026-12-24T10:00:00Z") + Duration::minutes(minute);
+            let now = at("2026-12-24T10:00:00Z") + Duration::from_secs(minute * 60);
             history
                 .add(now, app, Lang::Ja, text, app.is_some(), &[0.5])
                 .unwrap();
@@ -341,16 +346,19 @@ mod tests {
         let old = history
             .add(now, None, Lang::En, "old", true, &samples)
             .unwrap();
-        let later = now + Duration::days(2);
+        let later = now + Duration::from_secs(1);
         let new = history
             .add(later, None, Lang::En, "new", true, &samples)
             .unwrap();
-        let lost = history.audio.join("lost.wav");
-        fs::write(&lost, "without an entry").unwrap();
+        let written = SystemTime::now();
+        fs::File::options()
+            .write(true)
+            .open(history.audio(&old).unwrap().unwrap())
+            .and_then(|file| file.set_modified(written - AUDIO_AGE))
+            .unwrap();
 
-        history.remove_old_audio(now + Duration::days(3)).unwrap();
+        remove_old_audio(&folder.0, written).unwrap();
         assert_eq!(history.audio(&old).unwrap(), None);
-        assert!(!lost.exists());
         assert_eq!(texts(history.list("", None, 9).unwrap()), ["new", "old"]);
 
         let mut audio = hound::WavReader::open(history.audio(&new).unwrap().unwrap()).unwrap();

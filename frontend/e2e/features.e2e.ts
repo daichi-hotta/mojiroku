@@ -62,8 +62,9 @@ test.describe("features", () => {
           .toContain(command);
       }
       for (const [command, args] of Object.entries(feature.args ?? {})) {
-        const sent = await argsOf(page, command);
-        expect(sent[sent.length - 1], `${command} arguments`).toMatchObject(args);
+        await expect
+          .poll(async () => (await argsOf(page, command)).pop(), { message: `${command} arguments` })
+          .toMatchObject(args);
       }
       for (const selector of feature.expect ?? []) {
         await expect(page.locator(selector).first()).toBeVisible();

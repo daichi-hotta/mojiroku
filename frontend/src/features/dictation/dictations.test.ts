@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Dictation } from "@/lib/types";
-import { byDay, markNewWords, withFirstPage } from "./dictations";
+import { byDay, markNewWords, withFirstPage, withOpen } from "./dictations";
 
 const entry = (id: string, created_at = "2026-12-10T01:00:00Z"): Dictation => ({
   id,
@@ -34,6 +34,16 @@ describe("withFirstPage", () => {
   it("drops them if entries in between are missing, or if everything fits on the first page", () => {
     expect(ids(withFirstPage(["x", "y", "z"].map((id) => entry(id)), loaded, 3))).toBe("xyz");
     expect(ids(withFirstPage(["a", "b"].map((id) => entry(id)), loaded, 3))).toBe("ab");
+  });
+});
+
+describe("withOpen", () => {
+  const at = (id: string, minute: number) => entry(id, `2026-12-10T01:0${minute}:00.000Z`);
+  it("puts an entry with unfinished work in its place among those found", () => {
+    const found = [at("a", 5), at("c", 1)];
+    expect(ids(withOpen(found, [at("b", 3), at("c", 1)]))).toBe("abc");
+    expect(withOpen(found, [at("a", 5)])).toBe(found);
+    expect(ids(withOpen([], [at("b", 3)]))).toBe("b");
   });
 });
 

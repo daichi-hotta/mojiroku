@@ -1,12 +1,14 @@
 //! Keeps what was dictated, and gives it to the dictation page (ADR-0065).
 
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use chrono::Utc;
 use mojiroku_core::audio::decode_to_pcm16k_mono;
 use mojiroku_core::cancel;
-use mojiroku_core::dictation::{spoken_text, tidy_text, Dictation, DictationHistory};
+use mojiroku_core::dictation::{
+    remove_old_audio, spoken_text, tidy_text, Dictation, DictationHistory,
+};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
 use mojiroku_core::stt::{SttEngine, WhisperStt};
@@ -19,11 +21,14 @@ use crate::commands::{
 };
 use crate::jobs::JOB_CANCELED;
 
+use super::away;
+
 /// Tells the dictation page to read the history again. Has no content.
 const CHANGED: &str = "dictations://changed";
 /// The progress of a second transcript: "queued", then "transcribe".
 const AGAIN: &str = "dictations://again";
-const LOOK_FOR_OLD_AUDIO: Duration = Duration::from_secs(60 * 60);
+/// Not longer, because the clock of a waiting thread stands still while the Mac sleeps.
+const LOOK_FOR_OLD_AUDIO: Duration = Duration::from_secs(5 * 60);
 /// As many entries as the page asks for at once.
 const PAGE: u32 = 50;
 
@@ -36,24 +41,26 @@ extern "C" {
     fn IsSecureEventInputEnabled() -> u8;
 }
 
-/// Whether the user types a password now, as far as macOS knows.
+/// Whether the user types a password now, as far as macOS knows. The one that unlocks the Mac does not
+/// count: nothing is dictated there.
 pub(super) fn is_password_field() -> bool {
     // SAFETY: takes nothing and only reads.
-    unsafe { IsSecureEventInputEnabled() != 0 }
+    unsafe { IsSecureEventInputEnabled() != 0 && !away::is_locked() }
 }
 
 /// Opens the history and removes old audio, now and as long as mojiroku runs. Dictation works without
-/// the history too.
+/// the history too, and the audio goes even if the history cannot be opened.
 pub(super) fn open(app: &AppHandle) {
-    let opened = resolve_app_data_dir(app)
-        .and_then(|folder| DictationHistory::open(&folder).map_err(core_err));
-    match opened {
-        Ok(history) => app.manage(history),
+    let folder = match resolve_app_data_dir(app) {
+        Ok(folder) => folder,
         Err(error) => return eprintln!("dictation history: {error}"),
     };
-    let app = app.clone();
+    match DictationHistory::open(&folder) {
+        Ok(history) => _ = app.manage(history),
+        Err(error) => eprintln!("dictation history: {error}"),
+    }
     std::thread::spawn(move || loop {
-        if let Err(error) = app.state::<DictationHistory>().remove_old_audio(Utc::now()) {
+        if let Err(error) = remove_old_audio(&folder, SystemTime::now()) {
             eprintln!("dictation history: {error}");
         }
         std::thread::sleep(LOOK_FOR_OLD_AUDIO);

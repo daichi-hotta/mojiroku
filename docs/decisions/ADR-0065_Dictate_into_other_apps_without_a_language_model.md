@@ -95,8 +95,8 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
   such a pause the text waits, but after a minute it is cut in the longest pause there was, or at the
   quietest moment if there was none, such as with music in the background. So no more than about a
-  minute is left at the end. The audio of what is transcribed leaves the memory. Whisper stays in it
-  until the end.
+  minute is left at the end. The audio of what is transcribed leaves the memory, unless the history
+  keeps it (ADR-0072). Whisper stays in it until the end.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".

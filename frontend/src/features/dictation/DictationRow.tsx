@@ -20,6 +20,7 @@ export function DictationRow({
   isQueued,
   onPlay,
   onText,
+  onOpen,
   onDelete,
 }: {
   dictation: Dictation;
@@ -31,6 +32,8 @@ export function DictationRow({
   onPlay: () => void;
   /** The entry has another text now. */
   onText: (text: string) => void;
+  /** Whether a correction or a second transcript is unfinished, which a search must not take away. */
+  onOpen: (dictation: Dictation, isOpen: boolean) => void;
   onDelete: () => void;
 }) {
   const { t } = useI18n();
@@ -41,6 +44,8 @@ export function DictationRow({
   const [saving, setSaving] = useState(false);
   // The second transcript: null until it is asked for, then "running" until its text is there.
   const [again, setAgain] = useState<"running" | { text: string } | null>(null);
+  const isOpen = draft !== null || again !== null;
+  useEffect(() => onOpen(dictation, isOpen), [onOpen, dictation, isOpen]);
   const second = again !== null && again !== "running" ? again.text : null;
   const pieces = useMemo(() => (second === null ? [] : markNewWords(text, second)), [text, second]);
 
@@ -201,26 +206,29 @@ export function DictationRow({
               <PencilIcon size={15} />
             </IconButton>
             <IconButton label={td.copy} className={ACTION} onClick={copy}><CopyIcon size={15} /></IconButton>
-            {dictation.has_audio && (
-              <IconButton label={isPlaying ? td.stop : td.play} className={ACTION} onClick={onPlay}>
-                {isPlaying ? <PauseIcon size={15} /> : <SpeakerIcon size={15} />}
-              </IconButton>
-            )}
-            <MoreMenu
-              width={230}
-              items={[
-                ...(dictation.has_audio
-                  ? [{
-                      label: td.again,
-                      icon: <RefreshIcon size={14} />,
-                      disabled: again !== null,
-                      onSelect: () => void transcribeAgain(),
-                    }]
-                  : []),
-                { label: t.common.delete, icon: <TrashIcon size={14} />, danger: true, onSelect: onDelete },
-              ]}
-            />
           </>
+        )}
+        {/* Also beside a correction, which often needs a second listen. */}
+        {dictation.has_audio && (
+          <IconButton label={isPlaying ? td.stop : td.play} className={ACTION} onClick={onPlay}>
+            {isPlaying ? <PauseIcon size={15} /> : <SpeakerIcon size={15} />}
+          </IconButton>
+        )}
+        {draft === null && (
+          <MoreMenu
+            width={230}
+            items={[
+              ...(dictation.has_audio
+                ? [{
+                    label: td.again,
+                    icon: <RefreshIcon size={14} />,
+                    disabled: again !== null,
+                    onSelect: () => void transcribeAgain(),
+                  }]
+                : []),
+              { label: t.common.delete, icon: <TrashIcon size={14} />, danger: true, onSelect: onDelete },
+            ]}
+          />
         )}
       </div>
     </li>

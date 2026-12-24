@@ -21,6 +21,14 @@ export function withFirstPage(first: Dictation[], loaded: Dictation[], pageSize:
   return joint < 0 ? first : [...first, ...loaded.slice(joint + 1)];
 }
 
+/** The entries that a search found, and those with unfinished work, each in its place. */
+export function withOpen(found: Dictation[], open: Dictation[]): Dictation[] {
+  const missing = open.filter((d) => !found.some((f) => f.id === d.id));
+  if (missing.length === 0) return found;
+  const place = (d: Dictation) => d.created_at + d.id;
+  return [...found, ...missing].sort((a, b) => (place(a) < place(b) ? 1 : -1));
+}
+
 const wordsOf = (text: string) =>
   Array.from(new Intl.Segmenter(undefined, { granularity: "word" }).segment(text), (s) => s.segment);
 
