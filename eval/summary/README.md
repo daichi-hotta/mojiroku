@@ -143,7 +143,7 @@ Other wordings did worse on at least one of these meetings.
 
 ### Results for a passage of a real meeting
 
-People in a real meeting agree without saying that something is decided. `en-materials` is eight such
+People in a real meeting agree without saying that something is decided. `en-materials` is seven such
 minutes ("Okay. So wood."). `ja-materials` is the same passage in Japanese. The other meetings are written
 by hand and say "let's do that", so they did not show the problem: with "If nothing was decided, write only
 "No decisions" under Decisions", the 4B wrote just that here. In the whole meeting ES2011b of 29 minutes, 2
@@ -175,8 +175,8 @@ Japanese keeps its sentence. The 4B wrote 「なし」 for `ja-materials` with 0
 sentence like the English one made the 4B start a list of decisions for `ja-small-talk` with 92% instead of
 40%.
 
-ES2011b and the two passages (from IS1003c) are from the AMI Meeting Corpus (CC BY 4.0), taken from QMSum
-(MIT). The times of the passages start at 00:00, and the Japanese one is our translation.
+ES2011b and the two passages (from IS1003c) are from the AMI Meeting Corpus, taken from QMSum. `NOTICE` has
+the licenses and what we changed.
 
 ### Results for translation
 
@@ -222,9 +222,9 @@ sidecar now blocks such characters here as in the summaries (ADR-0043).
 
 ### Limits
 
-- The meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only two to
-  six times, with other seeds than the app's fixed one. The numbers compare two versions of the app. They do not say how good the minutes of a real
-  meeting are.
+- All meetings but the two `*-materials` are clean and written by hand, and all are short (1 to 7 minutes).
+  Each prompt ran only two to six times, with other seeds than the app's fixed one. The numbers compare two
+  versions of the app. They do not say how good the minutes of a real meeting are.
 - The Japanese wording was picked from twelve by its result on two of these meetings, `ja-status` and
   `ja-workshop`, so the numbers for them are on the good side. Small changes of the wording moved the
   result a lot, and some helped one model and hurt the other. Run both models after every change.

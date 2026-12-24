@@ -1,4 +1,4 @@
-"""Let the shipped models write minutes, answers and translations for invented meetings, and count
+"""Let the shipped models write minutes, answers and translations for short meetings, and count
 what is wrong (Issues #190, #37, #39, #40). Report only: a bad score does not fail the run.
 
 Usage: python3 eval/summary/run.py <models dir> <mojiroku-llm> <summary_eval_cli> <output dir> [--quick]
