@@ -1,0 +1,82 @@
+00:00 Speaker 2: and so. So I in fact the the f something I want to discuss is which kind of material are we going to use,
+00:09 Speaker 1: Mm-hmm.
+00:10 Speaker 2: so will it will be wooden wooden di wooden remote control or a a plastic remote control like this one. So and in which which which kind will be the the different bu button,
+00:22 Speaker 1: Mm-hmm.
+00:23 Speaker 2: so it can be some, you know, classic pushbutton like this one, or you have also some button like L_C_D_ where you know, the button the buttons are unlighted during the night,
+00:35 Speaker 1: Mm-hmm.
+00:36 Speaker 4: Mm-hmm.
+00:37 Speaker 2: or, you know, you can see them in the darkness.
+00:41 Speaker 1: Okay.
+00:42 Speaker 4: Okay.
+00:43 Speaker 2: And the other thing I want to discuss also is which kind of alimentation, electric alimentation do you want to have, so will it be for example uh d uh solar energy alimentation
+00:55 Speaker 4: Uh-huh.
+00:56 Speaker 2: or will it be a battery like the classical battery so. And I think that for example for the alimentation it would be good to have uh both of them, so so for example in some country where you are in the the countryside and you are far from, you know, the cities uh for example in some place in in S Senegal, so if you have electric if you have solar alimentation, you just, when you want to have recharger or remote control power you just put it on the sun and after one hour you can come
+01:33 Speaker 4: Mm-hmm. Mm-hmm.
+01:34 Speaker 2: and so it can be interesting for people to have this kind of remote con It can be something interesting to make people buy it, for example.
+01:44 Speaker 1: Yeah, I think it's an added value to the remote control
+01:48 Speaker 2: Yeah. Yeah, yeah mm.
+01:49 Speaker 1: and maybe it can attract all the ecological k yeah consumers
+01:53 Speaker 2: Ecologists, yeah, yeah, yeah, yeah, yeah.
+01:56 Speaker 3: Yeah. Yeah.
+01:57 Speaker 1: and but about the the price of adding this solar battery, would it be something really that will increase the price of production more,
+02:07 Speaker 1: no?
+02:08 Speaker 2: Alrigh In fact, having them both will if we want to have battery, regular battery and and the solar energy battery it could be it'll it will add a little bit of the price,
+02:20 Speaker 1: So.
+02:21 Speaker 2: but it will be an added value also that will be compensated,
+02:26 Speaker 3: Yeah.
+02:27 Speaker 1: Okay.
+02:28 Speaker 2: so hmm.
+02:29 Speaker 1: And what tha what about the uh materials?
+02:32 Speaker 2: And the materials, it depends for example you if you have a wooden material it can be more the plastic material is more common
+02:40 Speaker 1: Impersonal, mm-hmm.
+02:41 Speaker 2: it's very resistant but, you know, something wooden will be like, I don't know high cl so a special high class,
+02:49 Speaker 1: Yeah.
+02:50 Speaker 3: Special for
+02:51 Speaker 2: or you know, you can have some
+02:54 Speaker 1: Yeah, and i if you we want to put fashion in electronics maybe we can try to do something with wood.
+03:02 Speaker 3: Mm-hmm.
+03:03 Speaker 2: Yeah, even if it is not completely wood, but just a part of the, you know, will be wooden, in wood
+03:10 Speaker 4: Mm-hmm.
+03:11 Speaker 3: Yeah.
+03:12 Speaker 1: Mm-hmm. Mm.
+03:13 Speaker 2: and it can be interesting.
+03:15 Speaker 1: Mm okay, seems to be interesting, mm.
+03:18 Speaker 2: And so the last point is y also would do you want to have some very cheap integrated cir circuits, chips, or do you have low level or or very very expensive, it depends, but I think that low level will be, you know, it is an interim module.
+03:36 Speaker 1: Yeah, we want something easy to use and so I think maybe something very low level wou would be enough.
+03:43 Speaker 2: Yeah. Yeah. Yeah, yeah.
+03:45 Speaker 1: And you think that we will be
+03:47 Speaker 2: Yeah, I think it will fit on the price we want, twel twelve Euros,
+03:53 Speaker 1: Okay.
+03:54 Speaker 2: so.
+03:55 Speaker 1: So wood.
+03:57 Speaker 1: And what about the buttons?
+03:58 Speaker 2: I think the buttons I pr I prefer, you know, the L_C_D_ you know lighted buttons because, you know, it's I don't know um yeah, in the dark, it's fashion
+04:10 Speaker 1: No it's fashion, yeah.
+04:11 Speaker 2: and it's related to how beautiful it is or uh if you want to watch T_V_ in the darkness or if you want to lo find your find your your remote control that is lost, you know in the darkness it's very easy so, right.
+04:28 Speaker 3: What about the touch scr touch screen? For example. It's it's expensive I I guess.
+04:33 Speaker 2: I think a touch screen will be t as expensive as the L_C_D_ buttons so.
+04:39 Speaker 3: Mm.
+04:40 Speaker 2: But And it is a kind of other design, I mean. It can also be interesting to have this kind of
+04:48 Speaker 3: Yeah.
+04:50 Speaker 4: So you got email?
+04:51 Speaker 1: I dunno. I think we have only uh five minutes left.
+04:55 Speaker 3: Okay.
+04:56 Speaker 1: Participant four? Functional requirements?
+04:58 Speaker 3: Uh no, trend watching. The other one.
+05:00 Speaker 1: This one?
+05:01 Speaker 3: Yeah. Uh, I think so, just Yeah, so just to meet the user requirements I would just do a s short anal analysis of the remote control market and to kind of um have a better overview of what's the fashion in general I've checked more than only the remote control market, so next.
+05:22 Speaker 3: So again, it's pretty much similar to what I've said in the previous meeting. Um user really really want a fancy look and feel. They're not so so interested in uh functional look and feel, okay. Like the one you've shown, David, with all the buttons and I mean i i it sounds good technically
+05:43 Speaker 4: Mm.
+05:44 Speaker 2: Mm.
+05:45 Speaker 3: but it's it's not what they want and uh So, second point is they still want it it to be technologically innovative, so maybe it's sort of related to what you've said with the speech recognition and so on.
+05:59 Speaker 1: Okay.
+06:00 Speaker 3: At the same time, it's important that it's easy to use. So that were the three first points from the remote control uh analysis.
+06:10 Speaker 3: Now i if we look at fashion in general um Okay. Wha what we really see this year is that uh everything from clothes to shoes and furniture is is inspired by fruits and vegetables,
+06:23 Speaker 2: Ah yes.
+06:24 Speaker 3: okay, so I think we really have to take this into account for the design of the the thing.
+06:31 Speaker 2: Yeah, yeah. Okay, yeah.
+06:32 Speaker 3: 'Cause it's it's really what people want. Even if it's in general fashion, we want it to be in the remote control. And then uh if if we take the ordering or the ranking of all the points, fancy look and feel has, on a score of seven would have six as importance. Uh the remote control has to be technologically innovative, it's three. Then easy to use uh it's not so important actually with respect to other y other ones.
+07:02 Speaker 2: Okay.
+07:03 Speaker 3: So we see fancy look an look and feel is the most important one, and then if we combine this with the fashion uh from Milan and Paris
+07:14 Speaker 2: And fruit and vegetables yeah.
+07:16 Speaker 3: we go to the fruits and vede vegetables. And the other point I haven't mention is people wan want to have a spongy touch,
