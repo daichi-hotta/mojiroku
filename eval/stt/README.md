@@ -345,8 +345,16 @@ Measured 2026-12-23 with the default large-v3-turbo q5_0 on a Linux CPU build:
 | English | The list with the spoken terms | **26 of 36** | 0 | 6.9% |
 | English | Only unrelated terms | 18 of 36 | 0 | 9.2% |
 
-The Japanese error rates include one sentence of 12 s that is missing with and without terms
-([#448](https://github.com/daichi-hotta/mojiroku/issues/448)).
+On harder audio the list helps too, and still no unrelated term appeared:
+
+| Audio | Without terms | The spoken terms | Only unrelated terms | Terms nobody said |
+|---|---:|---:|---:|---:|
+| Japanese, `quiet` | 19 of 32 | **29 of 32** | 20 of 32 | 0 |
+| Japanese, `voices` | 4 of 32 | **10 of 32** | 6 of 32 | 0 |
+| English, `quiet` | 14 of 36 | **22 of 36** | 13 of 36 | 0 |
+
+These numbers are from before [ADR-0068](../../docs/decisions/ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md).
+The Japanese error rates include one sentence of 12 s that Whisper left out, with and without terms.
 
 The list ends with a full stop, because Whisper copies the style of the text before the audio. While the
 list just stopped, no Japanese recording had a full stop:
@@ -359,3 +367,26 @@ list just stopped, no Japanese recording had a full stop:
 
 Live captions keep the open list. Their audio ends in the middle of a sentence, and with the closed
 list Whisper made up the rest of one of five Japanese clips that were cut there.
+
+## Lost sentences
+
+Now and then Whisper leaves out a whole sentence of a long recording, and nothing in the transcript shows it
+([ADR-0068](../../docs/decisions/ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md)). `lost.py`
+joins the first clip of every FLEURS sentence into recordings of 20 sentences (3 to 5 minutes), as
+`terms.py` does. A sentence counts as lost when no part of the transcript matches it with an error
+rate of 50% or less.
+
+```bash
+python3 eval/stt/lost.py ja --models /path/to/models --output eval/stt/results/lost-ja
+```
+
+Measured 2026-12-24 with the default large-v3-turbo q5_0 on a Linux CPU build:
+
+| Language | Version | Lost sentences | Error rate |
+|---|---|---:|---:|
+| Japanese | Before ADR-0068 | 7 of 320 | 7.8% |
+| Japanese | With ADR-0068 | **0 of 320** | 5.6% |
+| English, `--recordings 15` | Before and with ADR-0068 | 0 of 300 | 4.9% |
+
+A repeat costs one more audio window. The 129 minutes, for which Whisper needs at least 207 windows, had 13
+repeats. Six brought back the lost sentences. The other seven gained nothing and kept their first text.
