@@ -83,6 +83,11 @@ const ja = {
     meetingBusy: "会議を記録中です。停止してからお試しください",
     unsupportedFile: "対応していないファイル形式です",
     audioFilterName: "音声ファイル",
+    dictationHint: {
+      text: "声でほかのアプリに入力できます。キーを押しながら話すだけです。",
+      open: "見てみる",
+      close: "この案内を閉じる",
+    },
   },
 
 

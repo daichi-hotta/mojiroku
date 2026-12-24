@@ -6,12 +6,12 @@ import { useApp } from "@/lib/app";
 import { ModelSetupCard } from "@/features/setup/ModelSetup";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
-import { listCalendarEvents, startMicRecording, transcribeFile } from "@/lib/tauri";
-import { getDiarizePref } from "@/lib/prefs";
+import { getSettings, listCalendarEvents, startMicRecording, transcribeFile } from "@/lib/tauri";
+import { closeDictationHint, getDiarizePref, getDictationHintClosed } from "@/lib/prefs";
 import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
-import { Toggle } from "@/components/ui";
-import { CalendarIcon, FileAudioIcon, MicIcon, VideoIcon } from "@/components/icons";
+import { Button, IconButton, Toggle } from "@/components/ui";
+import { CalendarIcon, DictationIcon, FileAudioIcon, MicIcon, VideoIcon, XIcon } from "@/components/icons";
 import { OpenTodos } from "./OpenTodos";
 
 /** Treat events with no end time as active for this duration. */
@@ -39,6 +39,16 @@ export function HomeView() {
     listCalendarEvents()
       .then((evs) => setEvents(upcomingEvents(evs, Date.now()).slice(0, 3)))
       .catch(() => setEvents([]));
+  }, []);
+  // Show the dictation hint only once the settings say dictation is off, so it never flashes (#492).
+  const [dictationHint, setDictationHint] = useState(false);
+  useEffect(() => {
+    if (getDictationHintClosed()) return;
+    let active = true;
+    getSettings().then((s) => active && setDictationHint(!s.dictation_enabled), () => {});
+    return () => {
+      active = false;
+    };
   }, []);
   // Save audio now and transcribe later (ADR-0024).
   const [recordOnly, setRecordOnly] = useState(false);
@@ -254,6 +264,23 @@ export function HomeView() {
           </label>
         </div>
       </section>
+
+      {dictationHint && (
+        <div className="flex items-center gap-3 rounded-card border border-border bg-surface-2 py-2 pl-4 pr-2 text-[13px] text-body">
+          <DictationIcon size={16} className="shrink-0 text-brand-light" />
+          <span className="min-w-0 flex-1">{t.home.dictationHint.text}</span>
+          <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.home.dictationHint.open}</Button>
+          <IconButton
+            label={t.home.dictationHint.close}
+            onClick={() => {
+              closeDictationHint();
+              setDictationHint(false);
+            }}
+          >
+            <XIcon size={14} />
+          </IconButton>
+        </div>
+      )}
 
       {/* Start meetings using titles from connected calendars. */}
       {events.length > 0 && (

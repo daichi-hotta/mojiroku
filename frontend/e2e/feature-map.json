@@ -276,6 +276,11 @@
       ]
     },
     {
+      "id": "home-dictating",
+      "view": "home",
+      "url": "/?dictation=1"
+    },
+    {
       "id": "dictation",
       "view": "dictation",
       "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
@@ -3308,6 +3313,38 @@
       "steps": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }],
       "commands": [],
       "expect": ["main >> role=heading[name=\"Dictation\"]", "role=switch[name=\"Type into other apps by voice\"]"]
+    },
+    {
+      "id": "home.dictation-hint-open",
+      "screen": "home",
+      "action": "Open dictation from the hint on Home",
+      "steps": [{ "click": "main >> role=button[name=\"Have a look\"]" }],
+      "commands": [],
+      "expect": ["main >> role=heading[name=\"Dictation\"]", "role=switch[name=\"Type into other apps by voice\"]"]
+    },
+    {
+      "id": "home.dictation-hint-close",
+      "screen": "home",
+      "action": "Close the dictation hint on Home for good",
+      "steps": [
+        { "click": "main >> role=button[name=\"Close this hint\"]" },
+        { "click": "role=navigation >> role=button[name=\"Dictation\"]" },
+        { "click": "role=button[name=\"New recording\"]" },
+        { "called": "get_settings" },
+        { "settle": true }
+      ],
+      "commands": [],
+      "expect": ["main >> role=heading[name=\"New recording\"]"],
+      "absent": ["text=Type into other apps by voice. Hold a key and speak."]
+    },
+    {
+      "id": "home.dictation-hint-dictating",
+      "screen": "home-dictating",
+      "action": "No dictation hint on Home while dictation is on",
+      "steps": [{ "called": "get_settings" }, { "settle": true }],
+      "commands": [],
+      "expect": ["main >> role=heading[name=\"New recording\"]"],
+      "absent": ["text=Type into other apps by voice. Hold a key and speak."]
     },
     {
       "id": "settings.dictation-open",
