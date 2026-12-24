@@ -344,7 +344,7 @@ function NamePopover({
     }
     // An unchanged name is linked or registered only when the switch is on screen, and never linked
     // to one of several people with it. Those have a row each.
-    const useLibrary = toLibrary && (edited || (showSwitch && namesakes(text) < 2));
+    const useLibrary = toLibrary && (edited || (showSwitch && namesakes(name ?? "") < 2));
     if (same && same.id !== linkedId && useLibrary) {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);
       return pick(same);

@@ -3224,7 +3224,7 @@
         { "click": "role=dialog >> role=switch" },
         { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Riley", "press": "Enter" },
         { "click": "main >> header >> role=button[name=\"Riley\"]" },
-        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Riley ", "press": "Enter" }
       ],
       "commands": ["rename_speaker"],
       "expect": ["main >> header >> role=button[name=\"Riley\"]"],

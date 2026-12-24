@@ -27,6 +27,9 @@ const SEPARATOR = /[,，、]/;
 /** Compare names ignoring case and character width. */
 export const nameKey = (name: string) => name.normalize("NFKC").toLowerCase();
 
+/** Whether the name, or a word of it, begins with the text, which is a [nameKey]. */
+const beginsWord = (name: string, text: string) => ` ${nameKey(name)}`.includes(` ${text}`);
+
 const clean = (name: string) => name.replace(INVISIBLE, "").replace(/\p{Cc}/gu, " ").trim();
 
 /** How many commas the text has. A new one ends a name, so that it is added without Enter. */
@@ -97,7 +100,7 @@ export function addGuests(list: ParticipantList, guests: string[]): ParticipantL
     if (next.problem) return { ...list, names, problem: next.problem };
     names = next.names;
   }
-  const searched = guests.length === 1 && ` ${nameKey(guests[0])}`.includes(` ${nameKey(clean(list.draft))}`);
+  const searched = guests.length === 1 && beginsWord(guests[0], nameKey(clean(list.draft)));
   const draft = searched ? "" : list.draft;
   return { ...list, names, draft, problem: draft === "" ? null : list.problem };
 }
@@ -113,7 +116,7 @@ export function suggestPeople(list: ParticipantList): string[] {
   if (query === "") return [];
   // Two people of the library can have the same name, and only the name is saved.
   const seen = new Set(list.names.map(nameKey));
-  const rank = (name: string) => (nameKey(name) === query ? 0 : nameKey(name).startsWith(query) ? 1 : 2);
+  const rank = (name: string) => (nameKey(name) === query ? 0 : beginsWord(name, query) ? 1 : 2);
   return list.library
     .filter((name) => {
       const key = nameKey(name);
