@@ -40,8 +40,8 @@ decisions and to-dos have no time. Only the topics under "Flow" have one, and a 
 
 - 69 of 79 decisions and to-dos of real model outputs open an accepted line. They come from four short
   meetings and two real ones (AMI corpus). `summary_eval_cli sources` prints the line of each item.
-- On a larger set, the public QMSum test meetings, 464 of 606 sentences about 35 real meetings lead into the
-  passage that people had marked. 122 lead to another place and 20 to none. A random line would be right
+- On a larger set, the public QMSum test meetings, 465 of 606 sentences about 35 real meetings lead into the
+  passage that people had marked. 122 lead to another place and 19 to none. A random line would be right
   for 8 of 100 sentences.
 - **A wrong line is possible**, most often the place where a topic comes up first instead of the one where
   it was decided. The line is outlined, so the user sees at once whether it fits.

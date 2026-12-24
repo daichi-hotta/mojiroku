@@ -50,7 +50,7 @@ fn without_labels(mut text: String) -> String {
     for (label, joins) in [
         ("speakers", [",", "and", "&"].as_slice()),
         ("speaker", &[]),
-        ("話者", &["、", ",", "と", "・"]),
+        ("話者", &["、", "と", "・"]),
     ] {
         let mut from = 0;
         while let Some(at) = text[from..].to_ascii_lowercase().find(label) {
@@ -71,6 +71,11 @@ fn without_labels(mut text: String) -> String {
                 let Some(next) = after_number(&text[text.len() - after..]) else {
                     break;
                 };
+                // The 2 of 「話者1、2月までに」 is a date.
+                let unit = text[text.len() - next..].chars().next();
+                if unit.is_some_and(|c| script(c) == Script::Other) {
+                    break;
+                }
                 left = next;
             }
             text.replace_range(at..text.len() - left, " ");
@@ -81,10 +86,10 @@ fn without_labels(mut text: String) -> String {
 }
 
 /// The stem of an English word: `page` and `pages`, `plan` and `planned`, or `copy` and `copies`
-/// have the same one.
+/// have the same one. It need not be a word, so `focus` and `focused` may both lose their `s`.
 fn stem(word: &str) -> String {
     let cut = |word: &mut String, end: &str| {
-        let long = word.chars().count() >= end.len() + 3;
+        let long = word.chars().count() >= end.len() + 2;
         let cut = long && word.ends_with(end);
         if cut {
             word.truncate(word.len() - end.len());
@@ -97,14 +102,16 @@ fn stem(word: &str) -> String {
     }
     let _ = cut(&mut stem, "ing") || cut(&mut stem, "ed");
     while cut(&mut stem, "e") {}
-    let mut chars: Vec<char> = stem.chars().collect();
-    if chars.len() > 3 && chars[chars.len() - 1] == chars[chars.len() - 2] {
-        chars.pop();
+    let mut last = stem.chars().rev();
+    if stem.chars().count() > 3 && last.next() == last.next() {
+        stem.pop();
     }
-    if let Some(last) = chars.last_mut().filter(|c| **c == 'y') {
-        *last = 'i';
+    cut(&mut stem, "s");
+    if stem.ends_with('y') {
+        stem.pop();
+        stem.push('i');
     }
-    chars.into_iter().take(6).collect()
+    stem.chars().take(6).collect()
 }
 
 /// Whether `word` is the end of a word such as `don't`, and not the start of a quote.
@@ -113,14 +120,19 @@ fn ends_contraction(before: &[char], word: &str) -> bool {
         && ["s", "t", "ll", "re", "ve", "d", "m"].contains(&word)
 }
 
-/// Whether a single letter is a name, as in 「A案」, 「プランA」 and `option A`, and not the word `a`.
-fn is_name(before: &[char], run: &[char], after: Option<&char>) -> bool {
+/// Whether a stop word is a name, as in 「A案」, 「プランA」, `option A` and `ask IT`.
+fn is_name(before: &[char], run: &[char], after: &[char]) -> bool {
     let japanese = |c: &char| matches!(script(*c), Script::Hiragana | Script::Other);
-    let inside = || before.iter().rfind(|c| !c.is_whitespace());
-    run.len() == 1
-        && (before.last().is_some_and(japanese)
-            || after.is_some_and(japanese)
-            || run[0] == 'A' && inside().is_some_and(|c| c.is_alphanumeric()))
+    let text = |c: &&char| !c.is_whitespace() && !"「」『』()\"'“”‘’".contains(**c);
+    let before = before.iter().rfind(text);
+    match run {
+        [letter] => {
+            before.is_some_and(japanese)
+                || after.iter().find(text).is_some_and(japanese)
+                || *letter == 'A' && before.is_some_and(|c| c.is_alphanumeric())
+        }
+        _ => run.iter().all(|c| c.is_uppercase()),
+    }
 }
 
 /// The words that carry the subject: numbers, English words cut to their stem, and pairs of the
@@ -142,7 +154,7 @@ fn words(text: &str) -> HashSet<String> {
             }
             Script::Latin if ends_contraction(before, &word) => {}
             Script::Latin => {
-                if is_name(before, run, chars.get(at)) || !STOP_WORDS.contains(&word.as_str()) {
+                if is_name(before, run, &chars[at..]) || !STOP_WORDS.contains(&word.as_str()) {
                     found.insert(stem(&word));
                 }
             }
@@ -261,6 +273,9 @@ mod tests {
             ["plan", "plans", "planning"],
             ["agree", "agrees", "agreed"],
             ["copy", "copies", "copied"],
+            ["focus", "focused", "focusing"],
+            ["process", "processes", "processed"],
+            ["use", "uses", "using"],
         ] {
             assert_eq!(stem(forms[0]), stem(forms[1]), "{forms:?}");
             assert_eq!(stem(forms[0]), stem(forms[2]), "{forms:?}");
@@ -270,9 +285,16 @@ mod tests {
     #[test]
     fn single_letters_are_names_and_speaker_labels_are_not() {
         let has = |text: &str, word: &str| words(text).contains(word);
-        for text in ["A案", "案Aで進める", "プランAを採用", "Choose option A"] {
+        for text in [
+            "A案",
+            "「A」を採用",
+            "案Aで進める",
+            "プランAを採用",
+            "Choose option \"A\"",
+        ] {
             assert!(has(text, "a"), "{text}");
         }
+        assert!(has("Ask IT about it", "it") && !has("Ask about it", "it"));
         for text in ["A plan for May", "We need a plan. A short one"] {
             assert!(!has(text, "a"), "{text}");
         }
@@ -286,7 +308,7 @@ mod tests {
             assert!(words(text).is_empty(), "{text}: {:?}", words(text));
         }
         assert!(has("Speaker 1 buys 3 speakers", "3"));
-        assert!(has("話者1 3日まで", "3"));
+        assert!(has("話者1、3日までに送る", "3"));
     }
 
     #[test]
