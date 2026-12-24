@@ -74,7 +74,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
     """No open finding from the Claude review of the head commit.
 
     The review job writes its summary and then, only when this commit was reviewed in full and
-    nothing is open (no P0, P1 or P2 finding, no writing note, no blocked tool call), puts a 👍 on
+    nothing is open (no P0, P1 or P2 finding, no blocked tool call), puts a 👍 on
     the PR. A 👍 from an earlier commit stays if removing it failed, so only a 👍 added after the
     summary was last written counts, and a summary that lists findings fails whatever the 👍.
     """
@@ -89,7 +89,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
     if not review_is_clean(summary["body"], sha):
         return ("Claude review", FAIL, "findings are open")
     if not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"] for t in thumbs):
-        return ("Claude review", FAIL, "no 👍 from the review of this commit (notes or blocked tools)")
+        return ("Claude review", FAIL, "no 👍 from the review of this commit (blocked tools)")
     return ("Claude review", OK, "nothing open")
 
 
