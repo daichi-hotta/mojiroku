@@ -24,7 +24,6 @@ import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, 
 import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
-import { Dictation } from "./components/Dictation";
 import { SummaryTemplates } from "./components/SummaryTemplates";
 import { Terms } from "./components/Terms";
 
@@ -92,7 +91,7 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
       <div className="min-w-0 flex-1 px-8 py-6">
         <div className="mx-auto max-w-[640px] pb-6">
           {/* Keep hidden sections mounted through OAuth. */}
-          <div hidden={active !== "general"}><GeneralSection visible={active === "general"} /></div>
+          <div hidden={active !== "general"}><GeneralSection /></div>
           <div hidden={active !== "models"}><ModelsSection visible={active === "models"} /></div>
           <div hidden={active !== "integrations"}><IntegrationsSection /></div>
           <div hidden={active !== "privacy"}><PrivacySection /></div>
@@ -126,10 +125,10 @@ function useSettings() {
 }
 
 // General
-function GeneralSection({ visible }: { visible: boolean }) {
+function GeneralSection() {
   const { t, lang, setLang } = useI18n();
   const { cfg, patch } = useSettings();
-  const { applyMeetingLanguage } = useApp();
+  const { applyMeetingLanguage, navigate } = useApp();
   const [diarize, setDiarize] = useState(getDiarizePref);
   const [appVersion, setAppVersion] = useState("");
   useEffect(() => {
@@ -199,7 +198,15 @@ function GeneralSection({ visible }: { visible: boolean }) {
         />
       </SettingsCard>
 
-      <Dictation visible={visible} />
+      {/* The switch and the keys are on their own page (#485). */}
+      <div className="mt-6">
+        <SettingsCard>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{t.settings.dictation.group}</div>
+            <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.common.open}</Button>
+          </div>
+        </SettingsCard>
+      </div>
 
       <GroupLabel>{t.settings.general.aboutGroup}</GroupLabel>
       <SettingsCard>

@@ -12,6 +12,7 @@ export type ViewKind =
   | "settings"
   | "meeting"
   | "speakers"
+  | "dictation"
   | "digest";
 
 /** Settings sections. */

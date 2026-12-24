@@ -13,6 +13,7 @@ import {
   BrandMark,
   CalendarIcon,
   ChevronDownIcon,
+  DictationIcon,
   MessageIcon,
   MicIcon,
   PlusIcon,
@@ -22,7 +23,7 @@ import {
 } from "./icons";
 
 // Keep view keys static and translate labels at render time.
-type NavView = Extract<ViewKind, "history" | "speakers" | "settings">;
+type NavView = Extract<ViewKind, "history" | "dictation" | "speakers" | "settings">;
 
 interface NavItem {
   view: NavView;
@@ -32,6 +33,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   // New recording already leads home (#115). Start meetings there and return via MeetingNavItem.
   { view: "history", icon: CalendarIcon },
+  { view: "dictation", icon: DictationIcon },
   { view: "speakers", icon: UsersIcon },
   { view: "settings", icon: SettingsIcon },
 ];
