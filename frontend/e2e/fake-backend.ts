@@ -153,7 +153,7 @@ function seed() {
 const modelsReady = (): ModelDownload[] => [
   { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
-  { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 0, status: "missing", error: null },
+  { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 108_664_384, status: "ready", error: null },
   urlFlag("translation")
     ? { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 5_680_000_000, status: "ready", error: null }
     : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },
@@ -165,6 +165,7 @@ const storedModels = (): StoredModel[] => [
   { file: "ggml-silero-v5.1.2.bin", kind: "voice_detection", bytes: 885_098, complete: true, in_use: true },
   { file: "sherpa-pyannote-segmentation-3-0.onnx", kind: "diarization", bytes: 5_900_000, complete: true, in_use: true },
   { file: "nemo_titanet_large.onnx", kind: "diarization", bytes: 101_000_000, complete: true, in_use: true },
+  { file: "Nemotron-3-Diarization-Q8_0.gguf", kind: "diarization", bytes: 108_664_384, complete: true, in_use: true },
   { file: "Qwen3.5-4B-Q4_K_M.gguf", kind: "summary", bytes: 2_740_937_888, complete: true, in_use: false },
   { file: "Qwen3.5-9B-Q4_K_M.gguf", kind: "summary", bytes: 5_680_522_464, complete: true, in_use: true },
 ];

@@ -1,7 +1,8 @@
 # ADR-0067: Offer Nemotron as a trial choice to tell speakers apart
 
 - Date: 2026-12-23
-- Status: Accepted
+- Status: Accepted. Nemotron is the default since
+  [ADR-0070](ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md).
 - Related: [ADR-0018](ADR-0018_話者ライブラリの声紋照合.md),
   [ADR-0028](ADR-0028_話者分離segmentationをpyannoteに差し替え.md),
   [ADR-0058](ADR-0058_Name_speakers_automatically_when_the_voice_clearly_matches_the_speaker_library.md),

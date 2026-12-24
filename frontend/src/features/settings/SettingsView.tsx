@@ -17,7 +17,7 @@ import {
   type SummaryModelInfo,
   type TranscriptionModelInfo,
 } from "@/lib/tauri";
-import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, NEMOTRON_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
+import { useModelDownloads, startModelDownload, TRANSLATION_MODEL_FILE, LIVE_MODEL_FILE, VAD_MODEL_FILE, NEMOTRON_MODEL_FILE, SEGMENTATION_MODEL_FILE, type ModelDownload } from "@/lib/modelDownloads";
 import { shownSummaryModel } from "@/lib/summaryModel";
 import { useSettingsPatch } from "@/lib/useSettingsPatch";
 import { deleteStoredModel, formatModelBytes, groupModelRows, listStoredModels, type ModelRow, type StoredModel } from "@/lib/modelStorage";
@@ -334,18 +334,18 @@ function ModelsSection({ visible }: { visible: boolean }) {
       <SettingsCard>
         <RadioRow
           name="diarization-model"
-          checked={cfg?.diarization_model !== NEMOTRON_MODEL_FILE}
+          checked={cfg?.diarization_model !== SEGMENTATION_MODEL_FILE}
           onSelect={() => patch({ diarization_model: "" })}
           title={t.settings.models.standard}
-          desc={t.settings.models.speakersStandardDesc}
+          desc={`${t.settings.models.speakersStandardDesc}${nemotron ? formatModelBytes(nemotron.size_bytes) : ""}`}
+          right={<DownloadControl model={nemotron} />}
         />
         <RadioRow
           name="diarization-model"
-          checked={cfg?.diarization_model === NEMOTRON_MODEL_FILE}
-          onSelect={() => patch({ diarization_model: NEMOTRON_MODEL_FILE })}
-          title={t.settings.models.nemotron}
-          desc={`${t.settings.models.nemotronDesc}${nemotron ? formatModelBytes(nemotron.size_bytes) : ""}`}
-          right={<DownloadControl model={nemotron} />}
+          checked={cfg?.diarization_model === SEGMENTATION_MODEL_FILE}
+          onSelect={() => patch({ diarization_model: SEGMENTATION_MODEL_FILE })}
+          title={t.settings.models.speakersMany}
+          desc={t.settings.models.speakersManyDesc}
           last
         />
       </SettingsCard>

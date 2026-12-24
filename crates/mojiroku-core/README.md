@@ -8,7 +8,7 @@ It has no UI or Tauri dependency. Tests, command-line tools and the desktop app 
 | Path under `src/` | Responsibility |
 | --- | --- |
 | `stt/` | Run Whisper through whisper-rs and use Silero to skip silence. |
-| `diarization/` | Use sherpa-onnx for pyannote segmentation, speaker embeddings and clustering. |
+| `diarization/` | Tell speakers apart with Nemotron in `mojiroku-stt`, or with pyannote segmentation and clustering in sherpa-onnx, which also makes the speaker embeddings. |
 | `vad/` | Define speech intervals and the voice activity detector interface. |
 | `summarize/` | Build prompts and support OpenAI and Anthropic with the user's own key. |
 | `models/` | Select, download, verify and cache models. |

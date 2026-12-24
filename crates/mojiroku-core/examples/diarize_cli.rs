@@ -6,7 +6,7 @@
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    // The path of the program that runs Nemotron (ADR-0067). Without it, the standard way.
+    // The path of the program that runs Nemotron (ADR-0067). Without it, pyannote.
     let helper = args.iter().position(|a| a == "--nemotron").map(|i| {
         args.remove(i);
         std::path::PathBuf::from(args.remove(i))

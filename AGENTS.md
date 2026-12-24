@@ -40,15 +40,16 @@ See the [documentation index](./docs/README.md) when unsure.
 - `src-tauri/` houses the Tauri v2 shell, commands, permissions, windows and audio capture.
 - `crates/mojiroku-core/` is independent of the UI. Symphonia and rubato decode
   to 16 kHz mono f32. whisper-rs uses whisper.cpp with Metal. Silero detects
-  speech. sherpa-onnx uses pyannote segmentation 3.0 ONNX without PyTorch
-  (ADR-0004/0009). Optional OpenAI and Anthropic summaries use ureq and user keys.
+  speech. sherpa-onnx makes the voiceprints and, for more than eight speakers, uses
+  pyannote segmentation 3.0 ONNX without PyTorch (ADR-0004/0009/0070). Optional OpenAI
+  and Anthropic summaries use ureq and user keys.
   `SqliteStore` uses rusqlite, WAL and FTS5 trigram search for recordings,
   transcripts, summaries, speakers and jobs (v5, ADR-0024). Schema v6 added
   `recordings.mic_offset_ms` for the timing difference between tracks (#65).
 - `crates/mojiroku-llm/` runs llama.cpp with Metal as a separate executable.
   It reads the prompt and writes the summary to stdout.
 - `crates/mojiroku-stt/` runs Cohere Transcribe (ADR-0066) and Nemotron diarization
-  (ADR-0067) through transcribe.cpp as a separate executable. `helper.rs` in the core
+  (ADR-0067/0070) through transcribe.cpp as a separate executable. `helper.rs` in the core
   starts it and sends the audio.
 - `crates/mojiroku-mcp/` exposes read-only meeting history over rmcp stdio (ADR-0010).
   **Since 2026-09-03 it is registered as a Tauri `externalBin` and shipped inside the .app as `Contents/MacOS/mojiroku-mcp`** (Issue #63, PR #64), purely so it gets the same hardened-runtime signing and notarization as the LLM sidecar. The app itself never spawns it: the launcher is the MCP client (Claude Desktop / Claude Code), and the webview holds no shell permission at all (`src-tauri/capabilities/default.json`): only Rust code spawns `mojiroku-llm`, through `ShellExt::sidecar`, which the capability ACL does not gate. Do not remove the `binaries/mojiroku-mcp` entry from `tauri.conf.json`; `docs/guides/mcp.md` points users at the bundled path. `--relay` (ADR-0053 part 2, one Mac only for now) dials out to `workers/mcp-gateway` over a WebSocket. `src/relay.rs` and the gateway's `relay-protocol.ts` are two ends of one protocol: change them together, run the gateway tests with `MOJIROKU_MCP_BIN` set, and never store or log a request or response body on either end.
@@ -74,7 +75,7 @@ See the [documentation index](./docs/README.md) when unsure.
   and existing installations can keep it.
   Full Whisper large-v3 q5_0 (1.08 GB) is an explicit offline option in Settings (ADR-0034). Turbo remains the default and is always used by live transcription. `jobs.params.transcription_model` captures the choice at enqueue time; pass it through every offline route, including both meeting tracks. Old settings/jobs default to turbo without a schema migration.
   Cohere Transcribe 2.0 (1.40 GB) is a third offline choice on trial. It cannot use the list of terms (ADR-0066).
-  Nemotron 3 Diarization (109 MB) is a trial choice to tell up to eight speakers apart. `jobs.params.diarization_model` captures it like the transcription model; TitaNet still makes the voiceprints (ADR-0067).
+  Nemotron 3 Diarization (109 MB) tells up to eight speakers apart and is the default (ADR-0070). `jobs.params.diarization_model` captures the choice like the transcription model: empty is Nemotron, the segmentation model's file name is pyannote with clustering for larger meetings, which also steps in when Nemotron cannot be downloaded. TitaNet still makes the voiceprints (ADR-0067).
 - VAD prevents repeated phrases such as “ご視聴ありがとうございました” (“Thanks for watching”) during silence.
   Since 2026-09-05 the padded VAD spans are separated by 1 s of silence before whisper sees them (gap-free concatenation made whisper merge utterances and drop short replies), and a VAD result with no speech returns an empty transcript instead of falling back to the raw PCM ([ADR-0031](./docs/decisions/ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)). Do not lower the Silero thresholds without re-running the silence fixtures in that ADR.
 - Very quiet audio receives bounded gain (up to 16x) for **VAD analysis only**; Whisper and diarization still use the original samples. Keep the no-speech result empty. The level estimate ignores digital-silence blocks and resists isolated loud sounds (ADR-0035); `vad_spans_cli` defaults to this preparation and accepts a final `raw` argument for baseline comparisons.
@@ -82,7 +83,7 @@ See the [documentation index](./docs/README.md) when unsure.
   A configured live VAD is mandatory for each inference call (`with_required_vad`): a failed or removed model skips that preview attempt instead of decoding raw audio. Recording continues.
 - The transcription language is always `"ja"` or `"en"` (ADR-0051): `effective_transcribe_language` maps an unset, `"auto"` or `"mixed"` value to the app language, and every route snapshots it (`stt_lang` for offline jobs). A meeting starts with it, and `set_meeting_language` or a change in Settings switches the rest of the meeting (ADR-0061). The final transcription follows the saved switches. Settings no longer offers Auto or mixed. Turbo and greedy remain defaults.
   Core still runs jobs queued by older versions with `stt_lang: None` (Auto) or `"mixed"` exactly as queued. `"mixed"` (ADR-0036) is consumed by the core before Whisper parameters are built; never send this marker directly to Whisper. Mixed mode requires successful VAD and offsets both timestamps and progress across windows. Auto and mixed windows choose between Japanese and English probabilities before decoding (ADR-0039).
-- Speaker cleanup uses duration to seed anchor groups, then requires at least one second
+- Speaker cleanup, which only the way with pyannote and clustering needs, uses duration to seed anchor groups, then requires at least one second
   of speech and clear voice separation to retain additional brief speakers (ADR-0041).
   Weak individual turns inherit their aggregate cluster's anchor rather than resurrecting
   raw labels. Check both within-speaker consistency and the public brief-speaker suite;
