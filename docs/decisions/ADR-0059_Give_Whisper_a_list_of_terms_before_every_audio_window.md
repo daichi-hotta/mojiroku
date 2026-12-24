@@ -1,7 +1,7 @@
 # ADR-0059: Give Whisper a list of terms before every audio window
 
 - Date: 2026-12-22
-- Status: Accepted
+- Status: Accepted (in Japanese recordings a punctuated sentence follows the list since [ADR-0069](ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md))
 - Amends: [ADR-0032](ADR-0032_Disable_rolling_Whisper_text_history.md)
 
 ## Context

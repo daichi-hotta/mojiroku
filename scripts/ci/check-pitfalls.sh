@@ -118,6 +118,13 @@ if accepts=$(git ls-files 'crates/mojiroku-llm/*.rs' | xargs grep -nE '\.accept\
   fail "accept() in crates/mojiroku-llm (above). sample() already accepts the token, so leave the call out."
 fi
 
+# 6. The vendored whisper.cpp has two changes that keep it from skipping speech (ADR-0069). An update would drop
+#    them without an error, and whole sentences would be missing from long recordings again.
+for change in 'single_timestamp_ending && seek + seek_delta + 100 < seek_end' 'decoder.seek_delta/2 + longest_pause'; do
+  grep -qF "$change" vendor/whisper-rs-sys/whisper.cpp/src/whisper.cpp ||
+    fail "The vendored whisper.cpp lost the change with '$change'. Put it back (ADR-0069)."
+done
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed. The rules are in AGENTS.md."
   exit 1

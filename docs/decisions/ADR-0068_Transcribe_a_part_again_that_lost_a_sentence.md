@@ -1,7 +1,7 @@
 # ADR-0068: Transcribe a part again that lost a sentence
 
 - Date: 2026-12-24
-- Status: Accepted
+- Status: Accepted (a safety net since [ADR-0069](ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md), which keeps Whisper from skipping the sentences)
 - Related: [Issue #448](https://github.com/daichi-hotta/mojiroku/issues/448), [ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)
 
 ## Context
