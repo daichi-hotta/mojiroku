@@ -404,7 +404,7 @@ fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
 }
 
 /// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
-fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
+pub(super) fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
     let Some((text, fields)) = split_fields(item) else {
         return (item.to_string(), None, None);
     };

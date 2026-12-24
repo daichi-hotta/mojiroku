@@ -7,6 +7,7 @@ import { recordingTitle, type OpenActionItem } from "@/lib/types";
 import { SectionLabel, TodoCheck } from "@/components/ui";
 import { CheckIcon } from "@/components/icons";
 import { cx } from "@/lib/cx";
+import { useOpenSource } from "@/lib/useOpenSource";
 
 /** Limit initial rows to keep older tasks compact. */
 const FIRST_ROWS = 5;
@@ -22,7 +23,8 @@ export function OpenTodos({
   heading,
   empty,
 }: { load?: () => Promise<OpenActionItem[]>; initial?: OpenActionItem[]; heading?: string; empty?: string } = {}) {
-  const { navigate, toast } = useApp();
+  const { toast } = useApp();
+  const openSource = useOpenSource();
   const { t, lang } = useI18n();
   const [items, setItems] = useState<OpenActionItem[]>(initial ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +105,8 @@ export function OpenTodos({
                 <span className="shrink-0 pt-0.5 text-[12px] text-muted">{[a.assignee, a.due].filter(Boolean).join(" · ")}</span>
               )}
               <button
-                onClick={() => navigate({ view: "detail", id: a.recording_id })}
+                onClick={() => void openSource(a.recording_id, a.text)}
+                title={t.digest.openSource}
                 className="max-w-[180px] shrink-0 truncate pt-0.5 text-[12px] text-sub hover:text-ink hover:underline"
               >
                 {recordingTitle(

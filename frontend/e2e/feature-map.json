@@ -87,6 +87,7 @@
     { "id": "meeting-guests-no-event", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }] },
     { "id": "home-failstart", "view": "home", "url": "/?failstart=1", "open": [] },
     { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
+    { "id": "home-busy", "view": "home", "url": "/?busy=1", "open": [] },
     { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
     { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
     { "id": "home-failsave", "view": "home", "url": "/?failsave=1", "open": [] },
@@ -661,6 +662,32 @@
       "steps": [{ "click": "main >> role=button[name=\"Weekly product sync #2\"s]" }],
       "commands": ["get_recording"],
       "expect": ["role=heading[name=\"Weekly product sync #2\"]"]
+    },
+    {
+      "id": "digest.decision-source",
+      "screen": "digest",
+      "action": "Open the line that a decision comes from",
+      "steps": [{ "click": "main >> role=button[name=\"Decision of week 2.\"]" }],
+      "commands": ["source_line", "get_recording"],
+      "args": { "source_line": { "recordingId": "rec-sync-2", "item": "Decision of week 2." } },
+      "expect": ["role=heading[name=\"Weekly product sync #2\"]", "main >> css=[data-seg-idx=\"30\"].outline >> text=So that is decided for week 2."]
+    },
+    {
+      "id": "digest.decision-without-source",
+      "screen": "digest",
+      "action": "Open the minutes, with a message, when no line fits the decision",
+      "steps": [{ "click": "main >> role=button[name=\"Decision of week 1.\"]" }],
+      "commands": ["source_line", "get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync #1\"]", "main >> text=Decision of week 1.", "text=Could not find what was said"]
+    },
+    {
+      "id": "digest.todo-source",
+      "screen": "digest",
+      "action": "Open the line that a to-do comes from",
+      "steps": [{ "click": "main >> li:has(:text(\"Follow up on week 2\")) >> role=button[name=\"Weekly product sync #2\"]" }],
+      "commands": ["source_line"],
+      "args": { "source_line": { "recordingId": "rec-sync-2", "item": "Follow up on week 2" } },
+      "expect": ["main >> css=[data-seg-idx=\"30\"].outline"]
     },
     {
       "id": "digest.back",
@@ -1242,11 +1269,45 @@
     {
       "id": "home.todo-open-recording",
       "screen": "home",
-      "action": "Open the recording of a to-do from its title on Home",
+      "action": "Open the line that a to-do on Home comes from",
       "steps": [{ "click": "main >> role=button[name=\"Weekly product sync\"]" }],
-      "commands": ["get_recording"],
-      "args": { "get_recording": { "id": "rec-1" } },
-      "expect": ["main >> role=button[name=\"Minutes\"]"]
+      "commands": ["source_line", "get_recording"],
+      "args": { "source_line": { "recordingId": "rec-1", "item": "Run the release checklist" }, "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> css=[data-seg-idx=\"1\"] .outline >> text=QA can run the checklist on Thursday."]
+    },
+    {
+      "id": "home.todo-source-outline-used",
+      "screen": "home",
+      "action": "The outline of the opened line goes away with a search and does not come back",
+      "steps": [
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" },
+        { "press": "Meta+f" },
+        { "press": "Escape" }
+      ],
+      "commands": ["source_line"],
+      "expect": ["main >> css=[data-seg-idx=\"1\"]"],
+      "absent": ["main >> css=[data-seg-idx=\"1\"] .outline", "main >> role=textbox[name=/search/i]"]
+    },
+    {
+      "id": "home.todo-source-keeps-edit",
+      "screen": "home",
+      "action": "Click the open recording in the sidebar while editing its opened line; the typed text stays",
+      "steps": [
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" },
+        { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" },
+        { "fill": "main >> role=textbox[name=\"Edit this line\"]", "value": "QA runs the checklist on Friday." },
+        { "click": "aside >> role=button[name=/Weekly product sync/]" }
+      ],
+      "commands": ["source_line"],
+      "expect": ["main >> textarea:has-text(\"QA runs the checklist on Friday.\")"]
+    },
+    {
+      "id": "home.todo-source-busy",
+      "screen": "home-busy",
+      "action": "Open the line of a to-do while a job of its recording runs; the line is outlined",
+      "steps": [{ "click": "main >> role=button[name=\"Weekly product sync\"]" }],
+      "commands": ["source_line", "list_jobs"],
+      "expect": ["main >> css=[data-seg-idx=\"1\"] .outline"]
     },
     {
       "id": "home.todos-more",
@@ -3198,7 +3259,7 @@
         { "click": "role=dialog >> role=switch" },
         { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Riley", "press": "Enter" },
         { "click": "main >> header >> role=button[name=\"Riley\"]" },
-        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Riley ", "press": "Enter" }
       ],
       "commands": ["rename_speaker"],
       "expect": ["main >> header >> role=button[name=\"Riley\"]"],

@@ -814,6 +814,8 @@ const en: Dict = {
     todos: "Open to-dos",
     noTodos: "There are no open to-dos.",
     none: "There is no other recording with this name yet.",
+    openSource: "Open what was said",
+    noSource: "Could not find what was said",
   },
 
   // Shared formatting strings referenced by pure functions in lib/ via dicts[lang].

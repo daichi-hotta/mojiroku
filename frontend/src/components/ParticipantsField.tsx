@@ -63,7 +63,7 @@ export function ParticipantsField({
   const list = { ...saved, library: withGuests(library, guests) };
   const { problem } = list;
   const typed = list.draft.trim();
-  const people = suggestPeople(list);
+  const people = suggestPeople(list, guests?.length);
   const exact = people.some((name) => nameKey(name) === nameKey(typed));
   // The last row adds the text as it is typed.
   const rows = typed === "" ? [] : exact ? people : [...people, null];
