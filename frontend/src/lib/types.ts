@@ -574,7 +574,9 @@ export function formatDateWeekday(iso: string, lang: Lang): string {
  *
  * created_at is the time of Stop, so a recording made in the app shows its start
  * (created_at - duration_ms) and its end on the date of the start. An imported file keeps the
- * one time it has. timeZone is for tests; the app uses the zone of the Mac.
+ * one time it has. Meetings saved before #469 took created_at after mixing, so their span can be
+ * late by that processing time; nothing tells those rows apart without a new column, which #469
+ * leaves out. timeZone is for tests; the app uses the zone of the Mac.
  */
 export function formatRecordingSpan(
   rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">,
