@@ -27,13 +27,32 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   also offers the right ⌥, fn and three combinations. Users can press their own: a combination with
   ⌃, ⌥ or ⇧⌘, or a function key. Others type a letter or belong to the app in front, so they are
   refused with a message that says so.
+- **Two taps keep recording without the key.** Holding a key is good for a sentence and tiring for a
+  long text. Two taps within half a second start a recording that goes on until the next tap. If the
+  second press is held, it is a normal dictation. A third tap within half a second throws the recording
+  away. The text goes into the app that is in front at the last tap, so the user can change apps, type
+  and click while they speak. A press together with another key, such as ⌘C with the right ⌘, is no
+  tap. Wispr Flow works the same way. There is no setting for it, and Esc does not cancel, because for
+  that mojiroku would have to follow one more key in all apps.
+- **A tap takes up to 0.35 seconds.** In a trial on a Mac, 5 of 19 short presses on fn took longer
+  than the 0.2 seconds after which a held key starts to record. So a press that looks held may still
+  turn out to be a tap, and the display then says "Listening" for a moment.
+- **Such a recording ends by itself after 20 minutes,** and the display says so a minute before. A held
+  key still has 5 minutes. A recording also ends when the screen is locked, after the Mac slept, and
+  when a meeting or microphone recording starts. Its text then goes to the clipboard, never into the
+  lock screen. macOS has no public way to ask whether the screen is locked, so this relies on the entry
+  `CGSSessionScreenIsLocked` of the session, which has no documentation. While the recording goes on
+  without the key, the screen stays on, because otherwise it would go dark and lock while the user only
+  speaks.
 - **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
   a second key. They need only the permission that pasting needs, and they see the modifier keys and no
-  others. A press of less than 0.2 seconds is a slip. Another key within the first second throws the
+  others. Nothing is typed after a press of less than 0.35 seconds. Another key within the first second throws the
   recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
   pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
 - **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
-  that, so the settings screen says how to turn it off. fn is still offered, because users of Aqua
+  that, so the settings screen says how to turn it off. Two settings matter: what the key does, and the
+  shortcut of macOS's own dictation. In a trial the key was set to do nothing, and a double press still
+  started both dictations at the same time. fn is still offered, because users of Aqua
   Voice and Wispr Flow know it as the key for dictation.
 - **The display comes with the key press and does not wait for the microphone.** At first dictation
   waited 0.2 seconds, opened the microphone, and then faded the display in over 0.18 seconds. In 30
@@ -73,7 +92,10 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   faster still, but Whisper then repeated whole sentences.
 - **A long text is transcribed while the user speaks.** As soon as 8 seconds are waiting, everything up
   to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
-  such a pause the text waits for the release.
+  such a pause the text waits, but after a minute it is cut in the longest pause there was, or at the
+  quietest moment if there was none, such as with music in the background. So no more than about a
+  minute is left at the end. The audio of what is transcribed leaves the memory. Whisper stays in it
+  until the end.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".

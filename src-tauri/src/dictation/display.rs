@@ -19,7 +19,7 @@ use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::AppHandle;
 
 use super::shapes::Shape;
-use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, WIDTH, WORD_LEFT};
+use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, LONGER, WIDTH, WORD_LEFT};
 use super::WHISPER_RATE;
 use crate::mic::MemoryReader;
 
@@ -46,8 +46,16 @@ pub(super) enum Content {
     Nothing,
     /// The key is down, and the microphone does not listen yet.
     Opening,
-    /// The landscape follows the voice. The number says how many samples are transcribed already.
-    Listening(&'static str, MemoryReader, Arc<AtomicUsize>),
+    /// The landscape follows the voice.
+    Listening {
+        word: &'static str,
+        /// Another word after this time. Only for a recording that goes on without the key, which has
+        /// longer words.
+        last_minute: Option<(Duration, &'static str)>,
+        microphone: MemoryReader,
+        /// How many samples are transcribed already.
+        transcribed: Arc<AtomicUsize>,
+    },
     Working(&'static str),
     /// The text was typed. Goes away by itself.
     Done,
@@ -87,14 +95,20 @@ pub(super) fn show(app: &AppHandle, content: Content) {
                     };
                     Frame::Picture("", last_voice().0.opening(secs))
                 }
-                Content::Listening(word, microphone, transcribed) => {
+                Content::Listening {
+                    word,
+                    last_minute,
+                    microphone,
+                    transcribed,
+                } => {
                     let (samples, rate) = microphone.latest(FRAME);
                     let voice = &mut last_voice().0;
                     let now = started.elapsed().as_secs_f64();
                     voice.push(now, ear.heights(now, &samples, rate));
                     voice.transcribed =
                         transcribed.load(Ordering::Relaxed) as f64 / f64::from(WHISPER_RATE);
-                    Frame::Picture(word, voice.landscape())
+                    let last = last_minute.filter(|(after, _)| started.elapsed() >= *after);
+                    Frame::Picture(last.map_or(word, |(_, last)| last), voice.landscape())
                 }
                 Content::Working(word) => {
                     let (voice, released) = &*last_voice();
@@ -148,6 +162,7 @@ fn begin(content: &Content) {
             *voice = Voice::new(voice.shape);
             *released = None;
         }
+        Content::Listening { last_minute, .. } => voice.long_word = last_minute.is_some(),
         // Not sooner, because a key press without a dictation shows no shape.
         Content::Working(_) => {
             let last = Shape::ALL.iter().position(|&shape| shape == voice.shape);
@@ -288,18 +303,20 @@ impl Panel {
                     Some(Shown::Picture(last)) => last,
                     _ => {
                         self.dots.setHidden(false);
-                        self.dots.setFrame(rect(0.0, 0.0, WIDTH, HEIGHT));
-                        self.place(WIDTH, HEIGHT, main);
+                        self.dots.setFrame(rect(0.0, 0.0, WIDTH + LONGER, HEIGHT));
+                        self.place(WIDTH + LONGER, HEIGHT, main);
                         ""
                     }
                 };
                 if !word.is_empty() && word != last {
                     self.set_label(word, 11.0, 0.7);
                     let size = self.label.sizeThatFits(NSSize::new(TEXT_WIDTH, f64::MAX));
-                    let (width, height) = (size.width.ceil(), size.height.ceil());
-                    let bottom = (HEIGHT - height) / 2.0;
-                    self.label.setFrame(rect(WORD_LEFT, bottom, width, height));
+                    let size = NSSize::new(size.width.ceil(), size.height.ceil());
+                    self.label.setFrameSize(size);
                 }
+                let left = WORD_LEFT + LONGER / 2.0 + picture.word_x;
+                let bottom = (HEIGHT - self.label.frame().size.height) / 2.0;
+                self.label.setFrameOrigin(NSPoint::new(left, bottom));
                 let word = if word.is_empty() { last } else { word };
                 self.shown = Some(Shown::Picture(word));
                 self.label.setAlphaValue(picture.word_alpha);
@@ -384,15 +401,17 @@ impl DotsView {
 }
 
 fn fill(picture: &Picture) {
+    let middle = (WIDTH + LONGER) / 2.0;
+    let left = middle - WIDTH / 2.0;
     for dot in picture.dots.iter().filter(|dot| dot.alpha > 0.02) {
         color(dot.ink, dot.alpha).setFill();
-        let (left, top) = (dot.x - dot.radius, dot.y - dot.radius);
-        let square = rect(left, top, 2.0 * dot.radius, 2.0 * dot.radius);
+        let (x, y) = (left + dot.x - dot.radius, dot.y - dot.radius);
+        let square = rect(x, y, 2.0 * dot.radius, 2.0 * dot.radius);
         NSBezierPath::bezierPathWithOvalInRect(square).fill();
     }
     if let Some(height) = picture.cursor {
         color(Ink::Clay, 1.0).setFill();
-        let bar = rect(WIDTH / 2.0 - 1.1, (HEIGHT - height) / 2.0, 2.2, height);
+        let bar = rect(middle - 1.1, (HEIGHT - height) / 2.0, 2.2, height);
         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bar, 1.1, 1.1).fill();
     }
 }

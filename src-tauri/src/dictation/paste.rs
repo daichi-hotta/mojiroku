@@ -20,6 +20,8 @@ use objc2_foundation::{
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
+use super::away::is_locked;
+
 /// The V key by position. Layouts that move V, such as Dvorak, are not supported yet.
 const KEY_V: u16 = 9;
 /// The app in front reads the clipboard after it gets ⌘V. Nothing tells us when it is done.
@@ -133,7 +135,8 @@ pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool 
         let _ = last.join();
     }
     let pasted = on_main_thread(app, move || {
-        let same_app = target.is_some() && front_pid() == target;
+        // Behind the lock screen the app may still count as in front.
+        let same_app = target.is_some() && front_pid() == target && !is_locked();
         let old = same_app.then(read_clipboard);
         let change = write_text(&text, same_app);
         if same_app && press_command_v() {
