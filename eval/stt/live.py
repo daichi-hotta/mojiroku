@@ -110,7 +110,7 @@ def result(conversation: dict, snapshots: list[dict]) -> dict:
         shown = [(now, tokens(" ".join(line["text"] for line in lines if line.get("track") == side), language))
                  for now, lines in history]
         late += waits(words, shown)
-        text = shown[-1][1]
+        text = shown[-1][1] if shown else []
         lost += sum(closest(tokens(clip["text"], language), text) > LOST for clip in clips)
         by_side[side or "both"] = (edit_distance([word for word, _ in words], text), len(words))
     late.sort()
@@ -118,7 +118,8 @@ def result(conversation: dict, snapshots: list[dict]) -> dict:
     return {
         "error_rate": errors / units, "sides": {side: e / max(1, n) for side, (e, n) in by_side.items()},
         "lost": lost, "clips": len(said),
-        "wait_mean": sum(late) / len(late), "wait_p90": late[len(late) * 9 // 10], "wait_max": late[-1],
+        # None when no word that was said ever appeared.
+        "wait": (sum(late) / len(late), late[len(late) * 9 // 10], late[-1]) if late else None,
     }
 
 
@@ -128,8 +129,10 @@ def score(args: argparse.Namespace) -> None:
         conversation = json.loads((args.conversation / "said.json").read_text(encoding="utf-8"))
         r = result(conversation, run["snapshots"])
         sides = ", ".join(f"{side} {rate:.1%}" for side, rate in r["sides"].items())
-        print(f"{path.stem}: error rate {r['error_rate']:.1%} ({sides}), {r['lost']} of {r['clips']} sentences lost, "
-              f"on the screen after {r['wait_mean']:.1f} s (90% within {r['wait_p90']:.1f} s, at most {r['wait_max']:.1f} s)")
+        wait = "never on the screen"
+        if r["wait"]:
+            wait = "on the screen after {:.1f} s (90% within {:.1f} s, at most {:.1f} s)".format(*r["wait"])
+        print(f"{path.stem}: error rate {r['error_rate']:.1%} ({sides}), {r['lost']} of {r['clips']} sentences lost, {wait}")
         if run.get("translations") is not None:
             done = [t["ms"] / 1000 for t in run["translations"] if t["done"]]
             print(f"  translations: {len(done)} done in {sum(done) / max(1, len(done)):.1f} s on average, "

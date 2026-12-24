@@ -60,7 +60,7 @@ class Live(unittest.TestCase):
                shown(6000, (2, "Shall we start?", True, "system", 1000), (3, "One moment please.", False, "mic", 2000))]
         r = live.result(SAID, run)
         self.assertEqual((r["error_rate"], r["lost"], r["clips"]), (0, 0, 2))
-        self.assertAlmostEqual(r["wait_max"], 6 - (2 + 2 / 3))
+        self.assertAlmostEqual(r["wait"][2], 6 - (2 + 2 / 3))
         # The words of the others on the right are errors, although the text is right.
         run[1]["lines"].append({"id": 5, "text": "shall we start", "committed": True, "track": "mic", "start_ms": 900})
         self.assertEqual(live.result(SAID, run)["sides"], {"mic": 1, "system": 0})
@@ -73,6 +73,11 @@ class Live(unittest.TestCase):
         run = [shown(4000, (2, "Shall we start?", True, "system", 1000), (3, "One", False, "mic", 2000)),
                shown(6000, (3, "One moment please.", True, "mic", 2000))]
         self.assertEqual(live.result(SAID, run)["error_rate"], 0)
+
+    def test_a_run_without_captions_is_still_scored(self):
+        for run in ([], [shown(1000)], [shown(4000, (2, "Something else", True, "system", 1000))]):
+            r = live.result(SAID, run)
+            self.assertEqual((r["error_rate"] >= 1, r["lost"], r["wait"]), (True, 2, None))
 
 
 if __name__ == "__main__":
