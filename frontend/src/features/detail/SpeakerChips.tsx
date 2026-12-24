@@ -22,6 +22,9 @@ import { CheckIcon, PlayIcon } from "@/components/icons";
 
 const VISIBLE = 4;
 
+/** From here on a match counts as a similar voice. On average two people score 0.27 and one person 0.6 (ADR-0018). */
+const SIMILAR_MIN = 0.5;
+
 /** Dismiss on outside click or Escape. */
 function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
   useEffect(() => {
@@ -273,26 +276,34 @@ function NamePopover({
     return { name, edited, relinking, canRegister, same };
   };
   const { edited, canRegister, same } = plan(draft);
-  // Reflect links inferred from the typed name in the switch.
-  const showSwitch = (edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId));
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
   const q = nameKey(draft.trim());
   // Filter candidates by substring. Empty input shows everyone.
   const matches = (n: string) => !q || nameKey(n).includes(q);
-  const similar = library.filter((l) => l.id === suggestedId && l.id !== linkedId && matches(l.name));
+  const isSimilar = (suggestion?.confidence ?? 0) >= SIMILAR_MIN;
+  const similar = library.filter((l) => isSimilar && l.id === suggestedId && matches(l.name));
   // Participants no speaker here is named after yet, each person once.
   const taken = new Set([...speakers.map((s) => s.display_name ?? ""), ...similar.map((l) => l.name)].map(nameKey));
   const invited = participants.filter((n) => matches(n) && !taken.has(nameKey(n)) && !!taken.add(nameKey(n)));
-  const invitedKeys = new Set(invited.map(nameKey));
-  const others = library.filter(
-    (l) => l.id !== linkedId && l.id !== suggestedId && matches(l.name) && !invitedKeys.has(nameKey(l.name)),
-  );
+  // A participant in the library is that person. Two people with one name stay two rows.
+  const participantRows = invited.flatMap((n): { name: string; person: LibrarySpeaker | null }[] => {
+    const people = library.filter((l) => nameKey(l.name) === nameKey(n));
+    return people.length > 0 ? people.map((person) => ({ name: person.name, person })) : [{ name: n, person: null }];
+  });
+  const listed = new Set([...similar.map((l) => l.id), ...participantRows.map((r) => r.person?.id)]);
+  const others = library
+    .filter((l) => l.id !== linkedId && matches(l.name) && !listed.has(l.id))
+    .sort((a, b) => Number(b.id === suggestedId) - Number(a.id === suggestedId));
   // At most five in all, in the order of the groups.
   const candidates: { group: string; name: string; person: LibrarySpeaker | null }[] = [
     ...similar.map((l) => ({ group: copy.similar, name: l.name, person: l })),
-    ...invited.map((n) => ({ group: copy.participants, name: n, person: null })),
+    ...participantRows.map((r) => ({ group: copy.participants, ...r })),
     ...others.map((l) => ({ group: copy.fromLibrary, name: l.name, person: l })),
   ].slice(0, 5);
+  // Reflect links inferred from the typed name in the switch. A click on a participant can register a name too.
+  const showSwitch =
+    ((edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId))) ||
+    candidates.some((c) => !c.person && plan(c.name).canRegister);
   const groups = [copy.similar, copy.participants, copy.fromLibrary]
     .map((label) => ({ label, items: candidates.filter((c) => c.group === label) }))
     .filter((g) => g.items.length > 0);
@@ -346,12 +357,6 @@ function NamePopover({
       toast(translateError(e, t), "error");
       setBusy(false);
     }
-  };
-
-  // A participant in the library is linked as when picked; any other is saved like a typed name.
-  const choose = (participant: string) => {
-    const person = library.find((l) => nameKey(l.name) === nameKey(participant));
-    return person ? pick(person) : save(participant);
   };
 
   // The name came from the linked person (picked by hand, or named automatically from the
@@ -445,7 +450,7 @@ function NamePopover({
               <li key={c.person?.id ?? c.name}>
                 <button
                   type="button"
-                  onClick={() => void (c.person ? pick(c.person) : choose(c.name))}
+                  onClick={() => void (c.person ? pick(c.person) : save(c.name))}
                   disabled={busy || lookup === "loading"}
                   className="flex w-full items-center gap-2 rounded-ctl px-1.5 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover disabled:opacity-50"
                 >

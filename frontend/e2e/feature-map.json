@@ -220,6 +220,7 @@
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants", "view": "detail", "url": "/?participants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-participants-unsure", "view": "detail", "url": "/?participants=1&unsure=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
       "view": "detail",
@@ -2256,6 +2257,19 @@
       "absent": ["role=dialog[name=\"Participants\"]"]
     },
     {
+      "id": "detail.participants-tab-away",
+      "screen": "detail",
+      "action": "A name typed but not added is saved when the focus leaves the popover",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Park", "press": "Tab" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "names": ["Park"] } },
+      "expect": ["main >> role=button[name=\"1 participant\"]"],
+      "absent": ["role=dialog[name=\"Participants\"]"]
+    },
+    {
       "id": "detail.participants-escape",
       "screen": "detail",
       "action": "The first Escape closes the suggestions and keeps the popover open",
@@ -2924,6 +2938,34 @@
       "absent": [
         "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Alex\"]",
         "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Riley\"]"
+      ]
+    },
+    {
+      "id": "detail.participant-same-name-twice",
+      "screen": "detail-participants-unsure",
+      "action": "Offer both people of one name, and a voice that is only a little alike under the library",
+      "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }],
+      "commands": ["identify_speakers"],
+      "expect": [
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Riley\"] >> nth=1",
+        "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Alex 31%\"]"
+      ],
+      "absent": ["role=dialog >> role=group[name=\"Similar voice\"]"]
+    },
+    {
+      "id": "detail.participant-library-switch",
+      "screen": "detail-participants",
+      "action": "Show the library switch whenever a click on a participant can add the name to the library",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=switch" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "J", "press": "Enter" },
+        { "click": "main >> header >> role=button[name=\"J\"]" }
+      ],
+      "commands": ["rename_speaker"],
+      "expect": [
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Jordan\"]",
+        "role=dialog >> role=switch"
       ]
     },
     {
