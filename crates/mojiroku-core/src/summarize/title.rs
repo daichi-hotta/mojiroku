@@ -108,10 +108,10 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
 
 /// Tell an explanation from a title: a 「。」 anywhere, a final "." (the reply may be English
 /// under either app language), or a Japanese predicate at the end when the token budget cut
-/// off the 「。」. The 9B also ends a title with a ".", and then every topic has a capital letter.
+/// off the 「。」.
 fn is_sentence(line: &str) -> bool {
     line.contains('。')
-        || line.ends_with('.') && !has_capitalized_topics(line)
+        || line.ends_with('.')
         || [
             "ます",
             "ました",
@@ -125,12 +125,6 @@ fn is_sentence(line: &str) -> bool {
         ]
         .iter()
         .any(|p| line.ends_with(p))
-}
-
-fn has_capitalized_topics(line: &str) -> bool {
-    line.split(", ")
-        .map(|part| part.strip_prefix("and ").unwrap_or(part))
-        .all(|part| !part.starts_with(char::is_lowercase))
 }
 
 /// Keep the whole leading parts of a list of at least four parts that fit into `max`.
@@ -384,18 +378,6 @@ mod tests {
         );
         let quoted = r#""Sign-in", Inventory, Invoice, "Emails""#;
         assert_eq!(sanitize_title(quoted, Lang::En).as_deref(), Some(quoted));
-    }
-
-    #[test]
-    fn shortens_a_title_that_ends_with_a_full_stop() {
-        assert_eq!(
-            sanitize_title(
-                "Weekly Status Review for Sign-in, Inventory, Invoice Export, Notification Emails, Search, and Backup.",
-                Lang::En
-            )
-            .as_deref(),
-            Some("Weekly Status Review for Sign-in, Inventory, Invoice Export")
-        );
     }
 
     #[test]
