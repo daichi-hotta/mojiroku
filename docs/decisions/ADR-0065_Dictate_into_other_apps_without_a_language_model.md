@@ -50,7 +50,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
   pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
 - **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
-  that, so the settings screen says how to turn it off. fn is still offered, because users of Aqua
+  that, so the settings screen says how to turn it off. Two settings matter: what the key does, and the
+  shortcut of macOS's own dictation. In a trial the key was set to do nothing, and a double press still
+  started both dictations at the same time. fn is still offered, because users of Aqua
   Voice and Wispr Flow know it as the key for dictation.
 - **The display comes with the key press and does not wait for the microphone.** At first dictation
   waited 0.2 seconds, opened the microphone, and then faded the display in over 0.18 seconds. In 30

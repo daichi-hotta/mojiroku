@@ -720,7 +720,7 @@ const en: Dict = {
       rightOption: "Right ⌥",
       otherKeys: "Other keys…",
       sounds: "Play a sound at the start and the end",
-      fnHint: "In System Settings, under Keyboard, set the fn (🌐) key to Do Nothing. Otherwise it also changes the input source, opens the emoji or starts the dictation of macOS.",
+      fnHint: "In System Settings, under Keyboard, set the fn (🌐) key to Do Nothing, and give Dictation a shortcut other than pressing fn twice. Otherwise fn also changes the input source, opens the emoji or starts the dictation of macOS.",
       pressKeys: "Press the keys you want: a combination with ⌃ or ⌥, such as ⌃⌥ K, or a key such as F1.",
       keysRefused: "Dictation is not working, because these keys could not be used. Choose others.",
       needsAccess: "Typing into other apps needs the Accessibility permission.",
