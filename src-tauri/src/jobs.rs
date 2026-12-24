@@ -15,7 +15,8 @@ use tauri::{AppHandle, Manager};
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
 use crate::commands::{
     acquire_heavy_job_permit, core_err, emit_job_update, heavy_job_busy, job_progress_callback,
-    resolve_models_dir, resolve_recordings_dir, translation_holds, try_acquire_live_job, JobUpdate,
+    resolve_models_dir, resolve_recordings_dir, translation_holds, try_acquire_heavy_job,
+    JobUpdate,
 };
 
 /// Manage the worker wake channel as app state.
@@ -147,7 +148,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
 
     // Serialize heavy ML jobs with the shared semaphore.
     let permit = if translation {
-        try_acquire_live_job()
+        try_acquire_heavy_job()
     } else {
         Some(acquire_heavy_job_permit().await)
     };

@@ -294,7 +294,7 @@ class Run:
             recording_id = self.wait_for_row(earlier)
             with self.db() as db:
                 live = [row[0] for row in db.execute(
-                    "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
+                    "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY start_ms, caption_id", (recording_id,))]
             if not "".join(text.strip() for text in live):
                 self.fail("no live transcript was saved with a meeting started after the minutes")
             self.step("Live transcript after the minutes", f"{len(live)} lines")
@@ -325,7 +325,7 @@ class Run:
             offset = db.execute("SELECT mic_offset_ms, duration_ms FROM recordings WHERE id = ?",
                                 (recording_id,)).fetchone()
             live = [row[0] for row in db.execute(
-                "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY caption_id", (recording_id,))]
+                "SELECT text FROM live_captions WHERE recording_id = ? ORDER BY start_ms, caption_id", (recording_id,))]
         if offset is None or offset[0] is None:
             self.fail("the meeting was saved without its microphone track")
         self.step("Microphone track", f"kept (mic_offset_ms {offset[0]})")

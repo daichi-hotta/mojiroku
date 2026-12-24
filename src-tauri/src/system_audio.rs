@@ -99,7 +99,8 @@ pub fn resample_linear_mono(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<
     out
 }
 
-/// Sum equal-rate mono tracks to the longer length and clamp.
+/// Sum equal-rate mono tracks to the longer length and clamp. The reference for the playback mix.
+#[cfg(test)]
 pub fn mix_mono(a: &[f32], b: &[f32]) -> Vec<f32> {
     let n = a.len().max(b.len());
     (0..n)

@@ -65,9 +65,28 @@ pub(crate) fn emit_job_update(app: &AppHandle, update: &JobUpdate) {
 /// Concurrent Metal and ONNX workloads can exhaust memory on 16 GB machines.
 static HEAVY_ML_JOB: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
-/// Whether live transcription should skip this tick.
-pub(crate) fn try_acquire_live_job() -> Option<tokio::sync::SemaphorePermit<'static>> {
+/// The permit only if nobody has it or waits for it.
+pub(crate) fn try_acquire_heavy_job() -> Option<tokio::sync::SemaphorePermit<'static>> {
     HEAVY_ML_JOB.try_acquire().ok()
+}
+
+/// The turn of the live captions, or `None` once `stop` is set. Waiters get the permit in the order
+/// in which they came, so the translations of captions, one right after the other, cannot keep the
+/// captions out. Blocks the thread.
+pub(crate) fn wait_for_live_job(
+    stop: &AtomicBool,
+) -> Option<tokio::sync::SemaphorePermit<'static>> {
+    tauri::async_runtime::block_on(async {
+        let turn = acquire_heavy_job_permit();
+        tokio::pin!(turn);
+        while !stop.load(Ordering::Relaxed) {
+            tokio::select! {
+                permit = &mut turn => return Some(permit),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(80)) => {}
+            }
+        }
+        None
+    })
 }
 
 pub(crate) fn heavy_job_busy() -> bool {
@@ -554,7 +573,7 @@ pub(crate) fn write_wav(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mojiroku_core::store::{JobParams, SavedLiveCaption, SavedLiveTranslation};
+    use mojiroku_core::store::{CaptionTrack, JobParams, SavedLiveCaption, SavedLiveTranslation};
 
     #[test]
     fn only_a_real_title_replaces_the_default() {
@@ -591,6 +610,9 @@ mod tests {
                 caption_id: 0,
                 text: "こんにちは".into(),
                 committed: true,
+                track: Some(CaptionTrack::System),
+                start_ms: Some(0),
+                end_ms: Some(1200),
             }],
         )
     }

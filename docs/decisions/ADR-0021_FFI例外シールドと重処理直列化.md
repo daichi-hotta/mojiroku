@@ -70,3 +70,9 @@ Users can retry after a native exception. Queuing trades concurrency for stabili
 on 16 GB machines. One C++ source and a build script have little build impact.
 Three `ffi_guard` tests cover C++ errors, passing Rust panics through and normal
 values. Real audio passed `transcribe_diarize_cli` with both guarded libraries.
+
+## Update: live captions wait in line (2026-12-24, #472)
+
+Live captions no longer skip a turn while other heavy work holds the permit. They wait for it and keep up
+to 28 seconds of audio meanwhile
+([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).

@@ -109,6 +109,17 @@ versus full (ADR-0034).
   decision; the measurement was per segment, and a segment decision is simple to test.
 - **Lower VAD sensitivity.** The leaked audio is speech, so VAD is right to keep it.
 
+## Update: live captions (2026-12-24, #472)
+
+Live captions follow this rule too since [ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md),
+with two differences. The final transcript stays as decided here.
+
+- A recording has no three own-voice lines at its start, and a final line on the screen is not taken
+  back. Until then, a part that rises and falls with the system track and is 10 dB quieter is dropped.
+- A leaked part is silenced before Whisper. The reason against it was the change of Whisper's windows. Live
+  captions have short windows that change all the time, and leaving the leak in costs a run of Whisper and
+  can end in a stock phrase.
+
 ## Consequences
 
 - A quiet remark made while someone else talks, more than 10 dB below the owner's usual

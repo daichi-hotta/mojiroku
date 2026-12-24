@@ -1,3 +1,4 @@
+import type { CaptionTrack } from "./types";
 import { LiveTranslationQueue, type TranslationRow, type TranslationSource } from "./liveTranslationQueue";
 
 export type TranslationTarget = "ja" | "en";
@@ -29,6 +30,7 @@ export interface TranslationView {
   historyFull: boolean;
 }
 interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; cancelledRequests: Set<number>; unlisten?: () => void }
+const bytes = (text: string) => new TextEncoder().encode(text).length;
 const emptyView = (): TranslationView => ({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, pending: 0, skipped: 0, historyFull: false });
 
 /** Owned by the app for the whole meeting; callbacks remain activity-scoped. */
@@ -37,6 +39,8 @@ export class LiveTranslationController {
   private archiveBytes = 0;
   private historyFull = false;
   private archive = new Map<string, SavedLiveTranslation>();
+  /** Who said each line and when. Its ID does not tell: two people talk at the same time (#472). */
+  private places = new Map<number, { track?: CaptionTrack; startMs?: number }>();
   private activity: Activity | null = null;
   private source: { sessionId: string; lines: readonly TranslationSource[] } | null = null;
   /** The language since the last switch of the meeting language; null before the first one (#357). */
@@ -52,13 +56,19 @@ export class LiveTranslationController {
     const retained = [...this.archive.values()].filter((row) => !visibleKeys.has(`${row.source_id}:${row.target}`));
     this.view.rows = [
       ...retained.map((row) => ({ sourceId: row.source_id, sourceText: row.source_text, target: row.target,
-        translation: row.translation, status: "ready" as const, committed: true, error: null })),
+        track: this.places.get(row.source_id)?.track, translation: row.translation, status: "ready" as const,
+        committed: true, error: null })),
       ...activeRows.map((row) => ({ ...row, target })),
-    ].sort((a, b) => a.sourceId - b.sourceId);
+    ].sort((a, b) => this.inOrder(a.sourceId, b.sourceId));
     this.view.pending = this.activity?.queue.pendingCount() ?? 0;
     this.view.skipped = this.activity?.queue.skippedCount() ?? 0;
     this.view.historyFull = this.historyFull;
     this.changed({ ...this.view });
+  }
+
+  /** The order in which the lines were said. */
+  private inOrder(a: number, b: number): number {
+    return (this.places.get(a)?.startMs ?? 0) - (this.places.get(b)?.startMs ?? 0) || a - b;
   }
 
   /**
@@ -105,7 +115,13 @@ export class LiveTranslationController {
   }
 
   update(sessionId: string, lines: readonly TranslationSource[]): void {
+    // A line that was not final can be taken back, for example as a leak of the other side. The next
+    // line of that side then gets its ID.
+    const texts = new Map(lines.map((line) => [line.id, line.text]));
+    for (const line of this.source?.sessionId === sessionId ? this.source.lines : [])
+      if (!line.committed && texts.get(line.id) !== line.text) this.forget(line.id);
     this.source = { sessionId, lines };
+    for (const line of lines) this.places.set(line.id, { track: line.track, startMs: line.start_ms });
     const active = this.activity;
     if (!active || active.session.session_id !== sessionId) return;
     active.queue.update(this.linesFor(active.target));
@@ -116,6 +132,15 @@ export class LiveTranslationController {
     }
     this.publish();
     void this.pump(active);
+  }
+
+  private forget(sourceId: number): void {
+    for (const target of ["ja", "en"]) {
+      const row = this.archive.get(`${sourceId}:${target}`);
+      if (!row) continue;
+      this.archiveBytes -= bytes(row.source_text) + bytes(row.translation);
+      this.archive.delete(`${sourceId}:${target}`);
+    }
   }
 
   stop(): void {
@@ -130,11 +155,14 @@ export class LiveTranslationController {
     this.publish();
   }
 
-  completed(): SavedLiveTranslation[] { return [...this.archive.values()].map((row) => ({ ...row })); }
+  completed(): SavedLiveTranslation[] {
+    return [...this.archive.values()].map((row) => ({ ...row })).sort((a, b) => this.inOrder(a.source_id, b.source_id));
+  }
 
   reset(): void {
     this.stop();
     this.archive.clear();
+    this.places.clear();
     this.archiveBytes = 0;
     this.historyFull = false;
     this.source = null;
@@ -187,7 +215,6 @@ export class LiveTranslationController {
             continue;
           }
           // The native transport enforces this too; keep persisted history valid at its boundary.
-          const bytes = (text: string) => new TextEncoder().encode(text).length;
           if (!result.text.trim() || bytes(result.text) > 16_384) {
             throw new Error("Invalid translation output");
           }

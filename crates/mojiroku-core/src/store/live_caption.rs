@@ -12,12 +12,44 @@ CREATE TABLE IF NOT EXISTS live_captions (
 );
 "#;
 
+/// v16 (Issue #472). NULL for captions from before, when both tracks were mixed.
+pub(super) const ADD_TRACK_AND_TIMES: &str = r#"
+ALTER TABLE live_captions ADD COLUMN track TEXT CHECK (track IN ('mic', 'system'));
+ALTER TABLE live_captions ADD COLUMN start_ms INTEGER;
+ALTER TABLE live_captions ADD COLUMN end_ms INTEGER;
+"#;
+
 /// Stored rows per recording. A line about every 3.5 s fills this after about 19 hours.
 pub const MAX_LIVE_CAPTION_ROWS: usize = 20_000;
 /// Total caption text per recording.
 pub const MAX_LIVE_CAPTION_BYTES: usize = 16 * 1024 * 1024;
 /// One caption. Whisper segments are far shorter; longer text is cut at a char boundary.
 pub const MAX_LIVE_CAPTION_TEXT_BYTES: usize = 4096;
+
+/// Where a caption comes from: the user's microphone, or the sound of the Mac.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptionTrack {
+    Mic,
+    System,
+}
+
+impl CaptionTrack {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Mic => "mic",
+            Self::System => "system",
+        }
+    }
+
+    fn from_column(value: Option<String>) -> Option<Self> {
+        match value.as_deref() {
+            Some("mic") => Some(Self::Mic),
+            Some("system") => Some(Self::System),
+            _ => None,
+        }
+    }
+}
 
 /// One live caption exactly as it was shown. `caption_id` is the `meeting://live` line ID,
 /// which `live_translations.source_id` also uses. `committed=false` marks the unfinished
@@ -27,6 +59,26 @@ pub struct SavedLiveCaption {
     pub caption_id: i64,
     pub text: String,
     pub committed: bool,
+    /// `None` when both tracks were mixed (before schema v16).
+    pub track: Option<CaptionTrack>,
+    /// When it was said in the recording, with the track.
+    pub start_ms: Option<u64>,
+    pub end_ms: Option<u64>,
+}
+
+/// Change the times from those of each track to those of the recording, as
+/// [`crate::merge::merge_tracks`] does. `None` when only one track was kept.
+pub fn place_in_recording(captions: &mut [SavedLiveCaption], mic_offset_ms: Option<i64>) {
+    let (mic, system) = crate::merge::track_shifts_ms(mic_offset_ms.unwrap_or(0));
+    for caption in captions {
+        let shift = match caption.track {
+            Some(CaptionTrack::Mic) => mic,
+            Some(CaptionTrack::System) => system,
+            None => continue,
+        };
+        caption.start_ms = caption.start_ms.map(|ms| ms + shift);
+        caption.end_ms = caption.end_ms.map(|ms| ms + shift);
+    }
 }
 
 pub fn validate_live_captions(rows: &[SavedLiveCaption]) -> Result<()> {
@@ -66,38 +118,24 @@ impl LiveCaptionArchive {
 
     /// Add a line that will no longer change. Blank lines are ignored; once the limits are
     /// reached, later lines are dropped (the display and the recording continue).
-    pub fn commit(&mut self, caption_id: u64, text: &str) {
-        let Some(text) = clean(text) else {
+    pub fn commit(&mut self, caption: SavedLiveCaption) {
+        let Some(caption) = clean(caption) else {
             return;
         };
         if self.full
             || self.committed.len() >= MAX_LIVE_CAPTION_ROWS
-            || self.committed_bytes + text.len() > MAX_LIVE_CAPTION_BYTES
+            || self.committed_bytes + caption.text.len() > MAX_LIVE_CAPTION_BYTES
         {
             self.full = true;
             return;
         }
-        self.committed_bytes += text.len();
-        self.committed.push(SavedLiveCaption {
-            caption_id: caption_id as i64,
-            text,
-            committed: true,
-        });
+        self.committed_bytes += caption.text.len();
+        self.committed.push(caption);
     }
 
-    /// Replace the unfinished tail with the lines now on screen (IDs from `first_id`).
-    pub fn set_tail(&mut self, first_id: u64, texts: &[String]) {
-        self.tail = texts
-            .iter()
-            .enumerate()
-            .filter_map(|(index, text)| {
-                clean(text).map(|text| SavedLiveCaption {
-                    caption_id: (first_id + index as u64) as i64,
-                    text,
-                    committed: false,
-                })
-            })
-            .collect();
+    /// Replace the unfinished tail with the lines now on screen.
+    pub fn set_tail(&mut self, captions: impl IntoIterator<Item = SavedLiveCaption>) {
+        self.tail = captions.into_iter().filter_map(clean).collect();
     }
 
     /// True once a committed line was dropped because of the limits.
@@ -124,8 +162,8 @@ impl LiveCaptionArchive {
     }
 }
 
-fn clean(text: &str) -> Option<String> {
-    let text = text.trim();
+fn clean(caption: SavedLiveCaption) -> Option<SavedLiveCaption> {
+    let text = caption.text.trim();
     if text.is_empty() {
         return None;
     }
@@ -133,7 +171,8 @@ fn clean(text: &str) -> Option<String> {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    Some(text[..end].to_owned())
+    let text = text[..end].to_owned();
+    Some(SavedLiveCaption { text, ..caption })
 }
 
 pub(super) fn insert_rows(
@@ -142,32 +181,40 @@ pub(super) fn insert_rows(
     rows: &[SavedLiveCaption],
 ) -> Result<()> {
     let mut statement = tx.prepare(
-        "INSERT INTO live_captions (recording_id, caption_id, text, committed)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO live_captions
+         (recording_id, caption_id, text, committed, track, start_ms, end_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     for row in rows {
         statement.execute(params![
             recording_id,
             row.caption_id,
             row.text,
-            row.committed
+            row.committed,
+            row.track.map(CaptionTrack::as_str),
+            row.start_ms.map(|ms| ms as i64),
+            row.end_ms.map(|ms| ms as i64),
         ])?;
     }
     Ok(())
 }
 
 impl SqliteStore {
+    /// In the order in which people began to speak, or as they were shown for captions without times.
     pub fn list_live_captions(&self, recording_id: &str) -> Result<Vec<SavedLiveCaption>> {
         let conn = self.conn();
         let mut statement = conn.prepare(
-            "SELECT caption_id, text, committed FROM live_captions
-             WHERE recording_id = ?1 ORDER BY caption_id",
+            "SELECT caption_id, text, committed, track, start_ms, end_ms FROM live_captions
+             WHERE recording_id = ?1 ORDER BY start_ms, caption_id",
         )?;
         let rows = statement.query_map([recording_id], |r| {
             Ok(SavedLiveCaption {
                 caption_id: r.get(0)?,
                 text: r.get(1)?,
                 committed: r.get(2)?,
+                track: CaptionTrack::from_column(r.get(3)?),
+                start_ms: r.get::<_, Option<i64>>(4)?.map(|ms| ms.max(0) as u64),
+                end_ms: r.get::<_, Option<i64>>(5)?.map(|ms| ms.max(0) as u64),
             })
         })?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
@@ -195,6 +242,25 @@ mod tests {
             caption_id,
             text: text.into(),
             committed: true,
+            track: None,
+            start_ms: None,
+            end_ms: None,
+        }
+    }
+
+    fn unfinished(caption_id: i64, text: &str) -> SavedLiveCaption {
+        SavedLiveCaption {
+            committed: false,
+            ..caption(caption_id, text)
+        }
+    }
+
+    fn said(caption_id: i64, track: CaptionTrack, start_ms: u64) -> SavedLiveCaption {
+        SavedLiveCaption {
+            track: Some(track),
+            start_ms: Some(start_ms),
+            end_ms: Some(start_ms + 1_000),
+            ..caption(caption_id, "Said.")
         }
     }
 
@@ -218,23 +284,16 @@ mod tests {
     fn archive_keeps_every_committed_line_and_the_last_tail() {
         let mut archive = LiveCaptionArchive::new();
         for id in 0..200 {
-            archive.commit(id, &format!("line {id}"));
+            archive.commit(caption(id, &format!("line {id}")));
         }
-        archive.set_tail(200, &["old draft".into()]);
-        archive.set_tail(200, &["  ".into(), "new draft".into()]);
+        archive.set_tail([unfinished(200, "old draft")]);
+        archive.set_tail([unfinished(200, "  "), unfinished(201, "new draft")]);
         let rows = archive.into_rows();
         // The live worker shows only 80 lines; the archive keeps all of them.
         assert_eq!(rows.len(), 201);
         assert_eq!(rows[0], caption(0, "line 0"));
         assert_eq!(rows[199], caption(199, "line 199"));
-        assert_eq!(
-            rows[200],
-            SavedLiveCaption {
-                caption_id: 201,
-                text: "new draft".into(),
-                committed: false,
-            }
-        );
+        assert_eq!(rows[200], unfinished(201, "new draft"));
         validate_live_captions(&rows).unwrap();
     }
 
@@ -244,10 +303,10 @@ mod tests {
         let line = "あ".repeat(MAX_LIVE_CAPTION_TEXT_BYTES); // 3 bytes per char: cut at a boundary
         let mut id = 0;
         while !archive.is_full() {
-            archive.commit(id, &line);
+            archive.commit(caption(id, &line));
             id += 1;
         }
-        archive.set_tail(id, &["tail".into()]);
+        archive.set_tail([unfinished(id, "tail")]);
         let rows = archive.into_rows();
         assert!(rows
             .iter()
@@ -256,8 +315,8 @@ mod tests {
         validate_live_captions(&rows).unwrap();
 
         let mut archive = LiveCaptionArchive::new();
-        for id in 0..MAX_LIVE_CAPTION_ROWS as u64 + 5 {
-            archive.commit(id, "x");
+        for id in 0..MAX_LIVE_CAPTION_ROWS as i64 + 5 {
+            archive.commit(caption(id, "x"));
         }
         assert!(archive.is_full());
         assert_eq!(archive.into_rows().len(), MAX_LIVE_CAPTION_ROWS);
@@ -303,6 +362,47 @@ mod tests {
     }
 
     #[test]
+    fn captions_come_back_in_the_order_in_which_people_began_to_speak() {
+        use CaptionTrack::{Mic, System};
+        let store = SqliteStore::open_in_memory().unwrap();
+        // The other side began while the user was still talking, and its line was final first.
+        let mut rows = vec![
+            said(0, System, 6_000),
+            said(1, Mic, 4_000),
+            said(2, System, 9_000),
+        ];
+        // The microphone started 500 ms later than the system audio.
+        place_in_recording(&mut rows, Some(500));
+        store
+            .insert_recording_with_live_history(&record(), &[], &rows)
+            .unwrap();
+        let saved = store.list_live_captions("meeting").unwrap();
+        let order: Vec<_> = saved.iter().map(|c| (c.track, c.start_ms)).collect();
+        assert_eq!(
+            order,
+            [
+                (Some(Mic), Some(4_500)),
+                (Some(System), Some(6_000)),
+                (Some(System), Some(9_000))
+            ]
+        );
+        assert_eq!(saved[0].end_ms, Some(5_500));
+    }
+
+    #[test]
+    fn times_are_placed_as_in_the_final_transcript() {
+        let start = |track, offset| {
+            let mut rows = [said(0, track, 1_000)];
+            place_in_recording(&mut rows, offset);
+            rows[0].start_ms.unwrap()
+        };
+        let both = |offset| [CaptionTrack::Mic, CaptionTrack::System].map(|t| start(t, offset));
+        assert_eq!(both(Some(300)), [1_300, 1_000]);
+        assert_eq!(both(Some(-300)), [1_000, 1_300]);
+        assert_eq!(both(None), [1_000, 1_000]);
+    }
+
+    #[test]
     fn invalid_captions_do_not_insert_the_recording() {
         let store = SqliteStore::open_in_memory().unwrap();
         assert!(store
@@ -326,6 +426,26 @@ mod tests {
         ] {
             assert_eq!(count(&store, table), 0, "{table}");
         }
+    }
+
+    #[test]
+    fn captions_from_before_v16_keep_their_order_and_have_no_track() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(super::super::DDL).unwrap();
+        conn.execute_batch(DDL).unwrap();
+        conn.execute_batch(
+            "INSERT INTO recordings (id, source_type, title, duration_ms, sample_rate, created_at)
+             VALUES ('meeting', 'live', 'Meeting', 1000, 16000, '2026-10-29T00:00:00Z');
+             INSERT INTO live_captions VALUES ('meeting', 1, 'Second line.', 1),
+                                              ('meeting', 0, 'First line.', 1);
+             PRAGMA user_version=1;",
+        )
+        .unwrap();
+        let store = SqliteStore::init(conn).unwrap();
+        assert_eq!(
+            store.list_live_captions("meeting").unwrap(),
+            [caption(0, "First line."), caption(1, "Second line.")]
+        );
     }
 
     #[test]

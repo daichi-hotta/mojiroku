@@ -31,7 +31,7 @@ const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, meetingStarting, mic, startMic, startMeeting } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting, startMic, startMeeting } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -64,22 +64,19 @@ export function HomeView() {
   busyRef.current = busy;
   // Block imports during capture.
   const meetingActiveRef = useRef<false | "meeting" | "mic">(false);
-  meetingActiveRef.current = meeting.status !== "idle" ? "meeting" : mic ? "mic" : false;
+  meetingActiveRef.current = meeting.status !== "idle" && (meeting.micOnly ? "mic" : "meeting");
 
   // Start idle meetings and open the meeting screen.
   const beginMeeting = useCallback(async (title?: string) => {
-    if (mic) {
-      toast(t.home.micBusy, "info");
-      return;
-    }
     if (meeting.status !== "idle") {
-      navigate({ view: "meeting" });
+      if (meeting.micOnly) toast(t.home.micBusy, "info");
+      else navigate({ view: "meeting" });
       return;
     }
     const r = await startMeeting(title, withoutMic);
     // Show capture or permission instructions as appropriate.
-    if (r !== "error") navigate({ view: "meeting" });
-  }, [meeting.status, mic, startMeeting, navigate, toast, t, withoutMic]);
+    if (r === "started" || r === "denied") navigate({ view: "meeting" });
+  }, [meeting.status, meeting.micOnly, startMeeting, navigate, toast, t, withoutMic]);
 
   const runFile = useCallback(
     async (path: string) => {
@@ -137,22 +134,16 @@ export function HomeView() {
   }, [runFile, toast, t]);
 
   const beginMic = useCallback(async () => {
-    if (mic) {
-      navigate({ view: "recording" });
-      return;
-    }
     if (meeting.status !== "idle") {
-      toast(t.home.meetingBusy, "info");
+      if (meeting.micOnly) navigate({ view: "recording" });
+      else toast(t.home.meetingBusy, "info");
       return;
     }
-    try {
-      await startMic({ diarize: getDiarizePref(), recordOnly });
-    } catch (e) {
-      toast(translateError(e, t), "error");
-    }
-  }, [navigate, toast, recordOnly, meeting.status, mic, startMic, t]);
+    await startMic({ diarize: getDiarizePref(), recordOnly });
+  }, [navigate, toast, recordOnly, meeting.status, meeting.micOnly, startMic, t]);
 
-  const recording = meeting.status !== "idle";
+  const micRunning = !!meeting.micOnly;
+  const recording = meeting.status !== "idle" && !micRunning;
   // Lock competing cards during meeting startup.
   const locked = busy || recording || meetingStarting;
   const elapsed = formatTimestamp(useElapsed(recording ? meeting.startedAt : null) * 1000);
@@ -249,13 +240,13 @@ export function HomeView() {
             {t.home.recordOnly.title}
           </label>
           <label
-            className={cx("flex items-center gap-2", (recording || !!mic) && "opacity-45")}
+            className={cx("flex items-center gap-2", (recording || micRunning) && "opacity-45")}
             title={t.home.withoutMic.desc}
           >
             <Toggle
               checked={recording ? (meeting.withoutMic ?? false) : withoutMic}
               onChange={setWithoutMic}
-              disabled={recording || meetingStarting || !!mic}
+              disabled={recording || meetingStarting || micRunning}
               label={t.home.withoutMic.title}
             />
             {t.home.withoutMic.title}
@@ -299,7 +290,7 @@ export function HomeView() {
                 <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{ev.title}</span>
                 <button
                   onClick={() => void beginMeeting(ev.title)}
-                  disabled={recording}
+                  disabled={recording || meetingStarting}
                   className="h-8 shrink-0 rounded-ctl border border-border-2 px-3 text-[12px] text-body transition-colors hover:bg-hover disabled:opacity-45"
                 >
                   {t.home.recordThisMeeting}
