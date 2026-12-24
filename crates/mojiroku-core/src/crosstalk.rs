@@ -225,7 +225,7 @@ impl LiveCrosstalk {
             Some(own) => is_leak(mic, system, own),
             None => {
                 system > SYSTEM_ACTIVE_DBFS
-                    && mic < system
+                    && mic < system - BELOW_SYSTEM_DB
                     && self.follows_system(start, end, mic_offset_ms)
             }
         }
@@ -251,6 +251,9 @@ impl LiveCrosstalk {
     }
 }
 
+/// Two people who greet each other at the same time also rise and fall together, but about equally
+/// loud. A leak is far quieter than its source.
+const BELOW_SYSTEM_DB: f32 = 10.0;
 /// Audio before and after a short phrase that also decides whether it follows the system track.
 const AROUND_MS: i64 = 1_000;
 /// 400 ms: the way from the system track through the speakers into the microphone.
@@ -482,6 +485,17 @@ mod tests {
             0,
         );
         assert_eq!(ignored_offset.segments.len(), 4);
+    }
+
+    #[test]
+    fn a_greeting_said_together_with_the_others_is_no_leak() {
+        // The user is 6 dB quieter than the others; a leak is 26 dB quieter.
+        for (level, leak) in [(0.05, false), (0.005, true)] {
+            let mut live = LiveCrosstalk::default();
+            live.push_system(&pcm(4_000, &[(1_000, 1_800, 0.1)]), 0);
+            live.push_mic(&pcm(4_000, &[(1_100, 1_900, level)]), 0);
+            assert_eq!(live.is_leak(1_100, 1_900, 0), leak, "{level}");
+        }
     }
 
     #[test]

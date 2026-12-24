@@ -55,7 +55,12 @@ def leak(system: array, level_db: float) -> array:
 def build(args: argparse.Namespace) -> None:
     rng = random.Random(args.seed)
     records = json.loads(args.manifest.read_text(encoding="utf-8"))["records"]
-    chosen = rng.sample([r for r in records if r["language"] == args.language], args.turns)
+    # A sentence read by two people would hide that one of them was lost.
+    sentences = {}
+    for record in records:
+        if record["language"] == args.language:
+            sentences.setdefault(record["sentence_id"], record)
+    chosen = rng.sample(list(sentences.values()), args.turns)
     clips = [speech(args.manifest.parent / record["audio"]) for record in chosen]
     said = [{"side": side, "start": start, "end": start + len(clip) / RATE, "text": record["reference"]}
             for record, clip, (side, start) in zip(chosen, clips, turns([len(c) / RATE for c in clips], rng))]

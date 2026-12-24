@@ -175,7 +175,7 @@ Download models on first use into the OS app data directory and offer model sele
 - Nemotron, unless Settings and every queued job select the pyannote path for more than eight speakers
 - The active transcription model and any model referenced by queued or running jobs
 - The model needed for the next summary and auto-title
-- The translation model during an active meeting, plus any active download
+- The translation model during an active meeting or microphone recording, plus any active download
 
 Deleting a model also deletes its partial `.part` file.
 

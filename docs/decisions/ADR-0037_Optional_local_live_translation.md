@@ -155,3 +155,9 @@ Four synthetic delimiter cases retained the trailing sentence in real-model chec
 literal closing-tag text in a markup explanation. The 24 copy and 16 cross-language checks
 above were rerun with this framing. Delimiters are a prompt boundary, not a guarantee that
 the model cannot follow an instruction embedded in speech.
+
+## Update: live captions wait in line (2026-12-24, #472)
+
+Live captions no longer skip a turn while a translation holds the permit. They wait for it and keep up to
+28 seconds of audio meanwhile, so preview speech is left out only after a longer wait
+([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).

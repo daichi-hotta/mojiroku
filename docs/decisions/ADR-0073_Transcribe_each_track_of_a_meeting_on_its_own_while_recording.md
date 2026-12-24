@@ -5,7 +5,8 @@
 - Amends: [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) (live captions from mixed audio),
   [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) (what a saved caption holds),
   [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) (leaks in live captions),
-  [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md), [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) and
+  [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md), [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md),
+  [ADR-0037](ADR-0037_Optional_local_live_translation.md) and
   [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)
   (live captions wait for the permit instead of skipping a turn)
 - Related: [#472](https://github.com/daichi-hotta/mojiroku/issues/472),
@@ -39,7 +40,7 @@ The final transcript has always used the two tracks separately (ADR-0017).
   hears "You" or "Others" before the text. Without the microphone everything is on the left.
 - **What the microphone hears of the others does not appear again on the right.** The rule is that of
   ADR-0050. That rule needs three clear lines of the user first. Until then a part of the microphone
-  counts as a leak only if the sound of the Mac is active and louder, and the levels of both tracks rise
+  counts as a leak only if the sound of the Mac is active and 10 dB louder, and the levels of both tracks rise
   and fall together (correlation of at least 0.6 over the part and the second before and after it, with
   up to 400 ms of delay). A leaked part is silenced before Whisper runs, because Whisper turns it into a
   copy or a stock phrase.

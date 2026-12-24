@@ -38,14 +38,17 @@ class Live(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             write_float_wav(folder / "clip.wav", live.array("f", CLIP).tobytes())
-            record = {"language": "en", "audio": "clip.wav", "reference": "hello"}
-            (folder / "manifest.json").write_text(json.dumps({"records": [record] * 4}))
+            # The second recording of a sentence is left out.
+            records = [{"language": "en", "audio": "clip.wav", "sentence_id": str(i // 2), "reference": f"hello {i}"}
+                       for i in range(8)]
+            (folder / "manifest.json").write_text(json.dumps({"records": records}))
             quiet = {}
             for leak in (None, -20.0):
                 output = folder / str(leak)
                 live.build(argparse.Namespace(
                     language="en", output=output, manifest=folder / "manifest.json", turns=4, seed=1, leak=leak))
                 said = json.loads((output / "said.json").read_text())["said"]
+                self.assertEqual({s["text"] for s in said}, {"hello 0", "hello 2", "hello 4", "hello 6"})
                 mic = live.array("f", read_float_wav(output / "mic.wav"))
                 own = [s for s in said if s["side"] == "mic"]
                 other = next(s for s in said if s["side"] == "system"

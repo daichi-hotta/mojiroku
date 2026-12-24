@@ -396,7 +396,8 @@ const TranscriptRow = memo(function TranscriptRow({
         {formatTimestamp(seg.start_ms)}
       </span>
     ));
-  const chip = (seg.speaker_id || onSpeakerClick) && (
+  // In bubbles a missing name would read as the speaker above.
+  const chip = (seg.speaker_id || onSpeakerClick || sides) && (
     <span data-speaker className={cx("shrink-0", !sides && "self-start")}>
       <SpeakerChip
         id={seg.speaker_id}

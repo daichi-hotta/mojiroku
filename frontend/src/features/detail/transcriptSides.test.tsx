@@ -35,6 +35,11 @@ describe("TranscriptList of a meeting (#472)", () => {
     );
     expect(named).toEqual([true, false, true, true]);
   });
+  it("marks an unknown speaker between known ones, also while nothing can be corrected", () => {
+    const [, unknown] = rows([seg(0, "S1"), seg(1, null), seg(2, "S1")], true);
+    expect(unknown).toContain(dicts.en.composite.speakerUnknown);
+    expect(unknown).not.toContain("<button");
+  });
   it("keeps plain rows when no speaker is known, as nobody can tell the sides", () => {
     const plain = rows([seg(0, null), seg(1, null)], true);
     expect(plain.every((li) => !li.includes("rounded-card") && !li.includes("sr-only"))).toBe(true);

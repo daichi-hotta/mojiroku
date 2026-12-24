@@ -103,3 +103,7 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
 Live captions no longer skip a turn while other heavy work holds the permit. They wait for it and keep up
 to 28 seconds of audio meanwhile
 ([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
+
+A recording of only the microphone has live captions too (#473). For this translation it counts as a
+meeting: the translation stops when the recording begins, goes back into the queue and does not start
+while it runs.
