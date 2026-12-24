@@ -51,7 +51,7 @@ function KeyRecorder({ onKeys, onCancel }: { onKeys: (keys: string) => void; onC
   );
 }
 
-export function Dictation() {
+export function Dictation({ visible }: { visible: boolean }) {
   const { t } = useI18n();
   const td = t.settings.dictation;
   const [cfg, setCfg] = useState<Settings | null>(null);
@@ -85,6 +85,10 @@ export function Dictation() {
     }
   }, []);
   const stopRecording = useCallback(() => setRecordsKeys(false), []);
+  // Hidden sections stay mounted, so leaving General ends the wait for keys (#459).
+  useEffect(() => {
+    if (!visible) setRecordsKeys(false);
+  }, [visible]);
   const chooseKeys = useCallback((keys: string) => {
     setRecordsKeys(false);
     void save({ dictation_shortcut: keys, dictation_enabled: true });
@@ -126,7 +130,7 @@ export function Dictation() {
             last={!enabled}
           />
         )}
-        {choosesKeys && recordsKeys && <KeyRecorder onKeys={chooseKeys} onCancel={stopRecording} />}
+        {visible && choosesKeys && recordsKeys && <KeyRecorder onKeys={chooseKeys} onCancel={stopRecording} />}
         {enabled && (
           <ToggleRow
             title={td.sounds}

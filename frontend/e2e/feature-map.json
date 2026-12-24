@@ -3348,6 +3348,32 @@
       ]
     },
     {
+      "id": "settings.dictation-own-keys-leave",
+      "screen": "settings-dictation",
+      "action": "A key typed in another section after asking for other dictation keys goes to its field",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "click": "main >> role=button[name=\"AI models\"]" },
+        { "fill": "role=textbox[name=\"New term\"]", "value": "", "press": "Shift+KeyE" }
+      ],
+      "commands": [],
+      "notCommands": ["set_settings"],
+      "expect": ["css=main button:text-is(\"Add\"):not([disabled])"]
+    },
+    {
+      "id": "settings.dictation-own-keys-back",
+      "screen": "settings-dictation",
+      "action": "Back in General after leaving it, the keys for dictation show the saved ones",
+      "steps": [
+        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "click": "main >> role=button[name=\"AI models\"]" },
+        { "click": "main >> role=button[name=\"General\"]" }
+      ],
+      "commands": [],
+      "expect": ["css=select:has(option[value='MetaRight']:checked)"],
+      "absent": ["text=/Press the keys you want/"]
+    },
+    {
       "id": "settings.dictation-own-keys-cancel",
       "screen": "settings-dictation",
       "action": "Keep the keys for dictation with Esc",

@@ -92,7 +92,7 @@ export function SettingsView({ section = "general" }: { section?: SettingsSectio
       <div className="min-w-0 flex-1 px-8 py-6">
         <div className="mx-auto max-w-[640px] pb-6">
           {/* Keep hidden sections mounted through OAuth. */}
-          <div hidden={active !== "general"}><GeneralSection /></div>
+          <div hidden={active !== "general"}><GeneralSection visible={active === "general"} /></div>
           <div hidden={active !== "models"}><ModelsSection visible={active === "models"} /></div>
           <div hidden={active !== "integrations"}><IntegrationsSection /></div>
           <div hidden={active !== "privacy"}><PrivacySection /></div>
@@ -126,7 +126,7 @@ function useSettings() {
 }
 
 // General
-function GeneralSection() {
+function GeneralSection({ visible }: { visible: boolean }) {
   const { t, lang, setLang } = useI18n();
   const { cfg, patch } = useSettings();
   const { applyMeetingLanguage } = useApp();
@@ -199,7 +199,7 @@ function GeneralSection() {
         />
       </SettingsCard>
 
-      <Dictation />
+      <Dictation visible={visible} />
 
       <GroupLabel>{t.settings.general.aboutGroup}</GroupLabel>
       <SettingsCard>
