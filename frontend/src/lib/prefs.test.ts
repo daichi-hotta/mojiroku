@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   getDiarizePref,
+  getPlayerAudibleVolume,
   getPlayerVolume,
   getTranslationPanelOpen,
   setDiarizePref,
+  setPlayerAudibleVolume,
   setPlayerVolume,
   setTranslationPanelOpen,
 } from "./prefs";
@@ -43,6 +45,17 @@ describe("diarize preference (#115)", () => {
     for (const broken of ["", " ", "abc", "-0.1", "1.5", "NaN", "Infinity"]) {
       localStorage.setItem("mojiroku.playerVolume", broken);
       expect(getPlayerVolume(), broken).toBe(1);
+    }
+  });
+  it("keeps the last audible player volume and never reads it as 0 (#470)", () => {
+    expect(getPlayerAudibleVolume()).toBe(1);
+    setPlayerAudibleVolume(0.2);
+    expect(getPlayerAudibleVolume()).toBe(0.2);
+    setPlayerAudibleVolume(0);
+    expect(getPlayerAudibleVolume()).toBe(0.2);
+    for (const broken of ["", "0", "abc", "-0.1", "1.5", "NaN"]) {
+      localStorage.setItem("mojiroku.playerAudibleVolume", broken);
+      expect(getPlayerAudibleVolume(), broken).toBe(1);
     }
   });
   it("falls back to on when storage is unavailable", () => {

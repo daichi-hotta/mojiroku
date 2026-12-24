@@ -1,7 +1,7 @@
 // The parent follows playback via onTime and controls seeking.
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/i18n";
-import { getPlayerVolume, setPlayerVolume } from "@/lib/prefs";
+import { getPlayerAudibleVolume, getPlayerVolume, setPlayerAudibleVolume, setPlayerVolume } from "@/lib/prefs";
 import { formatDuration } from "@/lib/types";
 import {
   PauseIcon,
@@ -77,8 +77,8 @@ function SourceAudioPlayer({
   // The volume carries over to other recordings and restarts; muting does not (#470).
   const [volume, setVolumeState] = useState(getPlayerVolume);
   const [muted, setMuted] = useState(false);
-  // The button brings back the last audible volume after the slider reached 0.
-  const lastAudible = useRef(volume > 0 ? volume : 1);
+  // The button brings back the last audible volume after the slider reached 0, also after a remount.
+  const lastAudible = useRef(volume > 0 ? volume : getPlayerAudibleVolume());
   const fallback = Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0 ? fallbackDurationMs : 0;
   const durationMs = mediaDurationMs ?? fallback;
 
@@ -138,14 +138,18 @@ function SourceAudioPlayer({
   }, [volume, muted]);
 
   // Steps on the way down to 0 are not saved, so the button does not bring back 5%.
+  const setLastAudible = (v: number) => {
+    lastAudible.current = v;
+    setPlayerAudibleVolume(v);
+  };
   const rememberAudible = () => {
-    if (volume > 0) lastAudible.current = volume;
+    if (volume > 0) setLastAudible(volume);
   };
   const changeVolume = (v: number) => {
     setVolumeState(v);
     setMuted(false);
     setPlayerVolume(v);
-    if (v > volume) lastAudible.current = v;
+    if (v > volume) setLastAudible(v);
   };
 
   const silent = muted || volume === 0;

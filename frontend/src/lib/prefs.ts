@@ -4,6 +4,7 @@ const SIDEBAR_KEY = "mojiroku.sidebarCollapsed";
 // Opening the translation panel also starts translation.
 const TRANSLATION_PANEL_KEY = "mojiroku.liveTranslationPanel";
 const PLAYER_VOLUME_KEY = "mojiroku.playerVolume";
+const PLAYER_AUDIBLE_VOLUME_KEY = "mojiroku.playerAudibleVolume";
 
 function read(key: string): string | null {
   try {
@@ -38,8 +39,25 @@ export const setTranslationPanelOpen = (open: boolean) => write(TRANSLATION_PANE
  * Player volume from 0 to 1 (#470). Muting is not saved; a missing or broken value is full volume.
  */
 export function getPlayerVolume(): number {
-  const raw = read(PLAYER_VOLUME_KEY);
-  const v = raw === null || raw.trim() === "" ? NaN : Number(raw);
-  return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1;
+  const v = readVolume(PLAYER_VOLUME_KEY);
+  return v !== null && v >= 0 ? v : 1;
 }
 export const setPlayerVolume = (v: number) => write(PLAYER_VOLUME_KEY, String(v));
+
+/**
+ * Last audible player volume, which the mute button brings back when the saved volume is 0.
+ * A missing, broken or zero value is full volume.
+ */
+export function getPlayerAudibleVolume(): number {
+  const v = readVolume(PLAYER_AUDIBLE_VOLUME_KEY);
+  return v !== null && v > 0 ? v : 1;
+}
+export const setPlayerAudibleVolume = (v: number) => {
+  if (v > 0 && v <= 1) write(PLAYER_AUDIBLE_VOLUME_KEY, String(v));
+};
+
+function readVolume(key: string): number | null {
+  const raw = read(key);
+  const v = raw === null || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isFinite(v) && v <= 1 ? v : null;
+}

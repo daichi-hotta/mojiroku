@@ -95,4 +95,13 @@ test("the player volume reaches the audio element and carries over to another re
   await expect(page.getByRole("slider", { name: "Volume" })).toHaveValue("50");
   await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.5, muted: false });
   await expect(page.getByRole("button", { name: "Mute" })).toHaveAttribute("aria-pressed", "false");
+
+  // A volume saved at 0 still lets the button bring back the earlier level in another recording.
+  await page.getByRole("slider", { name: "Volume" }).fill("0");
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  await page.getByRole("main").locator("role=button[name=\"Weekly product sync\"]").click();
+  await expect(page.getByRole("slider", { name: "Volume" })).toHaveValue("0");
+  await page.getByRole("button", { name: "Mute" }).click();
+  await expect(page.getByRole("slider", { name: "Volume" })).toHaveValue("50");
+  await expect.poll(() => audioVolume(page)).toEqual({ volume: 0.5, muted: false });
 });
