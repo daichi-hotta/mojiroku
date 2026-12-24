@@ -268,14 +268,14 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
             "LOCATION" => ev.location = Some(unescape_text(&value)),
             "DESCRIPTION" => ev.description = Some(unescape_text(&value)),
             "X-GOOGLE-CONFERENCE" => ev.conference = true,
-            "ATTENDEE" => {
+            "ATTENDEE" if !address(&value).is_empty() => {
                 let p = params.to_ascii_uppercase().replace('"', "");
                 if !p.contains("CUTYPE=ROOM") && !p.contains("CUTYPE=RESOURCE") {
                     ev.people
                         .insert(address(&value), p.contains("PARTSTAT=DECLINED"));
                 }
             }
-            "ORGANIZER" => {
+            "ORGANIZER" if !address(&value).is_empty() => {
                 ev.people.entry(address(&value)).or_insert(false);
             }
             "DTSTART" => ev.start = parse_dt_value(&value),
@@ -462,7 +462,12 @@ pub(super) fn parse_and_expand(
                 .flatten()
                 .collect(),
             // An organizer missing from the attendees, as with a hidden guest list, counts too.
-            guests: r.people.len() >= 2,
+            // Without the owner's address, one of two people is the user.
+            guests: if owner.is_empty() {
+                r.people.len() >= 2
+            } else {
+                r.people.keys().any(|a| a != owner)
+            },
             ..Default::default()
         });
         let recurring = r.rrule.is_some() || r.recurrence_id.is_some();
@@ -723,6 +728,9 @@ mod tests {
             (me, EventKind::None, None),
             (&format!("{me}\r\n{org}a@x"), EventKind::InPerson, None),
             (&format!("{me}\r\n{org}me@x"), EventKind::None, None),
+            (&format!("{org}a@x"), EventKind::InPerson, None),
+            (&format!("{org}me@x"), EventKind::None, None),
+            (&format!("{me}\r\n{org}"), EventKind::None, None),
             (&format!("{no}\r\n{other}\r\n{meet}"), EventKind::None, None),
             (&format!("{no}\r\n{org}me@x"), EventKind::None, None),
             (
@@ -738,6 +746,24 @@ mod tests {
             let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
             assert_eq!(ev[0].kind, want, "{extra}");
             assert_eq!(ev[0].series.as_deref(), series, "{extra}");
+        }
+    }
+
+    #[test]
+    fn guests_without_the_owners_address_need_two_people() {
+        use crate::calendar::EventKind;
+        for (extra, want) in [
+            ("ORGANIZER:mailto:me@x", EventKind::None),
+            (
+                "ORGANIZER:mailto:me@x\r\nATTENDEE:mailto:a@x",
+                EventKind::InPerson,
+            ),
+        ] {
+            let ics = wrap(&format!(
+                "BEGIN:VEVENT\r\nUID:u\r\nSUMMARY:予定\r\nDTSTART;TZID=Asia/Tokyo:20260116T100000\r\n{extra}\r\nEND:VEVENT"
+            ));
+            let ev = parse_and_expand(&ics, "", jst(2026, 1, 15, 0, 0), 14, 20);
+            assert_eq!(ev[0].kind, want, "{extra}");
         }
     }
 }
