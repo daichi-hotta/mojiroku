@@ -79,6 +79,13 @@ test("the player volume reaches the audio element and carries over to another re
   await expect(volume).toHaveValue("50");
   await expect(mute).toHaveAttribute("aria-pressed", "false");
   expect(await audioVolume(page)).toEqual({ volume: 0.5, muted: false });
+  // Stepping down to 0 with the keys does not save the steps on the way.
+  await volume.focus();
+  for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowLeft");
+  await expect(volume).toHaveValue("0");
+  await mute.click();
+  await expect(volume).toHaveValue("50");
+  expect(await audioVolume(page)).toEqual({ volume: 0.5, muted: false });
   await mute.click();
 
   // Another recording keeps the volume but not the muting.

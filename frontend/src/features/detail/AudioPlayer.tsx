@@ -137,11 +137,15 @@ function SourceAudioPlayer({
     a.muted = muted;
   }, [volume, muted]);
 
+  // Steps on the way down to 0 are not saved, so the button does not bring back 5%.
+  const rememberAudible = () => {
+    if (volume > 0) lastAudible.current = volume;
+  };
   const changeVolume = (v: number) => {
     setVolumeState(v);
     setMuted(false);
     setPlayerVolume(v);
-    if (v > 0) lastAudible.current = v;
+    if (v > volume) lastAudible.current = v;
   };
 
   const silent = muted || volume === 0;
@@ -266,6 +270,8 @@ function SourceAudioPlayer({
         max={100}
         step={5}
         value={Math.round(volume * 100)}
+        onFocus={rememberAudible}
+        onPointerDown={rememberAudible}
         onChange={(e) => changeVolume(Number(e.currentTarget.value) / 100)}
         aria-label={t.detail.audio.volume}
         aria-valuetext={`${Math.round(volume * 100)}%`}
