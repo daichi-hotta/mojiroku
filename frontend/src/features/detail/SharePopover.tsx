@@ -1,5 +1,5 @@
 // Share via clipboard, AI or file.
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   aiPrompt,
@@ -45,7 +45,7 @@ function Sec({ children }: { children: ReactNode }) {
   return <div className="px-2 pb-1 pt-2 text-[11px] font-medium text-muted">{children}</div>;
 }
 
-/** Menu row with a hint or arrow on the right. */
+/** Menu row with a hint or arrow on the right. Long labels wrap: a cut label hides what it does. */
 function Row({
   icon,
   label,
@@ -83,11 +83,11 @@ function Row({
       {icon && <span className="flex w-4 shrink-0 justify-center text-muted">{icon}</span>}
       {sub ? (
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">{label}</span>
+          <span>{label}</span>
           <span className="text-[11px] leading-snug text-dim">{sub}</span>
         </span>
       ) : (
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="min-w-0 flex-1">{label}</span>
       )}
       {hint && <span className="shrink-0 font-mono text-[11px] text-dim">{hint}</span>}
       {trailing}
@@ -96,6 +96,39 @@ function Row({
 }
 
 const Divider = () => <div className="mx-1 my-1.5 h-px bg-border-3" />;
+
+/** Menu to the left of its row. It moves up when the window is too short to show all of it. */
+function SideMenu({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  useLayoutEffect(() => {
+    const menu = ref.current;
+    const row = menu?.parentElement;
+    if (!menu || !row) return;
+    const place = () =>
+      setTop(Math.min(0, window.innerHeight - 8 - menu.offsetHeight - row.getBoundingClientRect().top));
+    place();
+    // The audio rows arrive later and change the height.
+    const resized = new ResizeObserver(place);
+    resized.observe(menu);
+    window.addEventListener("resize", place);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={label}
+      style={{ top }}
+      className="absolute right-full mr-2 w-[220px] rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
+    >
+      {children}
+    </div>
+  );
+}
 
 /**
  * `textless`: no transcript and no summary yet. The menu then offers only the audio export
@@ -143,7 +176,7 @@ export function SharePopover({
     setAudio(au.status === "fulfilled" ? au.value : "error");
   };
   const audioLabel: Record<AudioExportKind, string> = {
-    recording: t.detail.share.audioRecording,
+    recording: t.detail.share.audioFile,
     mixed: t.detail.share.audioMixed,
     mic: t.detail.share.audioMic,
     system: t.detail.share.audioSystem,
@@ -264,7 +297,7 @@ export function SharePopover({
             : audio.notWav
               ? t.detail.share.audioNotWav
               : t.detail.share.audioMissing;
-      return <Row label={t.detail.share.audioRecording} hint=".wav" sub={reason} disabled onClick={() => {}} />;
+      return <Row label={t.detail.share.audioFile} hint=".wav" sub={reason} disabled onClick={() => {}} />;
     }
     return audio.kinds.map((kind) => (
       <Row key={kind} label={audioLabel[kind]} hint=".wav" onClick={() => doExportAudio(close, kind)} />
@@ -272,8 +305,8 @@ export function SharePopover({
   };
   // Allow audio export before transcription or summarization.
   const textlessMenu = (close: () => void) => (
-    <div role="menu" aria-label={t.detail.share.secExport}>
-      <Sec>{t.detail.share.secExport}</Sec>
+    <div role="menu" aria-label={t.detail.share.secExportAudio}>
+      <Sec>{t.detail.share.secExportAudio}</Sec>
       {audioRows(close)}
     </div>
   );
@@ -345,12 +378,8 @@ export function SharePopover({
               trailing={<ChevronDownIcon size={13} className="-rotate-90 text-dim" />}
             />
             {exportOpen && (
-              // Show formats in a side menu.
-              <div
-                role="menu"
-                aria-label={t.detail.share.secExport}
-                className="absolute right-full top-0 mr-2 w-[180px] rounded-card border border-border-3 bg-popover p-1.5 shadow-pop"
-              >
+              <SideMenu label={t.detail.share.secExport}>
+                <Sec>{t.detail.share.secDocument}</Sec>
                 <Row
                   label={t.detail.share.fmtMarkdown}
                   hint=".md"
@@ -378,8 +407,10 @@ export function SharePopover({
                     close();
                   }}
                 />
+                <Divider />
+                <Sec>{t.detail.share.secAudio}</Sec>
                 {audioRows(close)}
-              </div>
+              </SideMenu>
             )}
           </div>
 
