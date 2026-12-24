@@ -4,8 +4,7 @@ An agent PR may merge with open P2 findings (ADR-0049). They stay as comments on
 this list, read once before each release (docs/operations/release-and-update.md), is where a person
 or Claude decides which ones to fix. Only reads. Needs `gh` with a login, Python 3.10+.
 
-Usage: git fetch origin main develop
-       python3 scripts/agent/open_findings.py [<branch or commit to release>]   (default origin/develop)
+Usage: python3 scripts/agent/open_findings.py [<branch to release>]   (default develop; fetches it and main)
 
 The last release is the newest commit on main that changed the app version. main itself is not the
 start, because it also gets merges that release nothing, and their findings would drop off unread.
@@ -51,16 +50,23 @@ def git(*args: str) -> str:
 
 def last_release() -> tuple[str, str]:
     """The commit on main that released the current version, and that version."""
+    # Git shows the oldest commit of a shallow clone as if it had added every file, version included.
+    if git("rev-parse", "--is-shallow-repository") == "true":
+        sys.exit("The clone is shallow, so the last release cannot be found. Run git fetch --unshallow.")
     config = "src-tauri/tauri.conf.json"
     sha = git("log", "-1", "--no-patch", "--first-parent", "--diff-merges=first-parent", '-G^  "version":', "--format=%H",
               "origin/main", "--", config)
     if not sha:
-        sys.exit("No commit on origin/main changes the app version. Is the clone shallow?")
+        sys.exit("No commit on origin/main changes the app version.")
     return sha, json.loads(git("show", f"{sha}:{config}"))["version"]
 
 
 def main() -> None:
-    head = sys.argv[1] if len(sys.argv) > 1 else "origin/develop"
+    branch = sys.argv[1] if len(sys.argv) > 1 else "develop"
+    # Fetched here, so that a second look does not read the branch as it was at the first one.
+    git("fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main",
+        f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    head = f"origin/{branch}"
     released, version = last_release()
     log = git("log", "--merges", "--format=%s%x1f%b%x1e", f"{released}..{head}")
     look = gate.Lookups(os.environ.get("GITHUB_REPOSITORY", "daichi-hotta/mojiroku"))

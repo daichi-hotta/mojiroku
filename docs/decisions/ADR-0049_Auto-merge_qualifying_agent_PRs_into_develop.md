@@ -76,7 +76,7 @@ successful run of either on an agent branch starts the `merge` job. The job chec
 `develop`, so the agent branch cannot change the rules, and posts the table as one PR comment
 that later runs edit. Rows that are still running show as waiting; the second of CI and the
 review to finish does the merge. A review that fails or times out also runs the job, so its
-row turns into a fail instead of waiting forever; a CI failure updates the table the same way. Only one merge job runs at a time in the
+row turns into a fail instead of waiting forever; a CI failure updates the table the same way, once its fix run has ended. Only one merge job runs at a time in the
 repository, and just before each merge it fetches `develop` again and re-reads the PR and the
 issue (base, draft, labels), so two agent PRs cannot both merge onto a `develop` that neither
 was tested with, and a label added during the run still stops the merge. GitHub keeps one waiting run per
