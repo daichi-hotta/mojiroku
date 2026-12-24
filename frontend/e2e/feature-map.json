@@ -3267,6 +3267,15 @@
       "args": { "set_settings": { "settings": { "dictation_shortcut": "Alt+Space" } } }
     },
     {
+      "id": "settings.dictation-sounds",
+      "screen": "settings-dictation",
+      "action": "Turn off the sounds of dictation",
+      "steps": [{ "click": "role=switch[name=\"Play a sound at the start and the end\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_sounds": false } } },
+      "expect": ["css=[role=switch][aria-label=\"Play a sound at the start and the end\"][aria-checked=false]"]
+    },
+    {
       "id": "settings.dictation-own-keys",
       "screen": "settings-dictation",
       "action": "Hold any combination of keys for dictation",

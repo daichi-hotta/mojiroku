@@ -8,9 +8,12 @@ mod display;
 mod held_key;
 mod listener;
 mod paste;
+mod shapes;
+mod sound;
+mod voiceprint;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -29,6 +32,7 @@ use crate::settings::Settings;
 use display::{show, Content};
 use held_key::{Change, HeldKey};
 use listener::Listener;
+use sound::Pen;
 
 const WHISPER_RATE: u32 = 16_000;
 /// A longer recording ends by itself and is pasted, also if the release never arrives.
@@ -256,11 +260,13 @@ fn press(app: &AppHandle, at: Instant) {
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dictate(&app, at, &stopped)))
                 .unwrap_or(Err(Problem::Transcription));
         let content = match result {
-            Ok(()) => Content::Nothing,
-            Err(problem) => Content::Message(problem.text(display_language(&app))),
+            Ok(content) => content,
+            Err(problem) => Some(Content::Message(problem.text(display_language(&app)))),
         };
         // Before the next dictation can start and show its own.
-        show(&app, content);
+        if let Some(content) = content {
+            show(&app, content);
+        }
         let state = app.state::<DictationState>();
         state.stop.lock().unwrap().take();
         state.busy.store(false, Ordering::SeqCst);
@@ -282,25 +288,29 @@ fn throw_away(app: &AppHandle) {
 /// Why a wait for the release ended without one.
 type NoRelease = mpsc::RecvTimeoutError;
 
+/// Returns what the display shows at the end, or `None` when the key was no dictation and the display
+/// of the last one may stay.
 fn dictate(
     app: &AppHandle,
     pressed: Instant,
     stopped: &mpsc::Receiver<Instant>,
-) -> Result<(), Problem> {
+) -> Result<Option<Content>, Problem> {
     let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
     let held_alone = HeldKey::parse(&settings.dictation_shortcut).is_some();
     // Waits for the release until `time` after the press. In that time a key of its own may turn out
     // to belong to a shortcut.
     let released_within = |time: Duration| {
         let released = stopped.recv_timeout(time.saturating_sub(pressed.elapsed()));
+        // The microphone may have taken longer to open than `time`, and a later key is a slip.
         let up = *released.as_ref().unwrap_or(&Instant::now());
+        let up = up.min(pressed + time);
         match held_key::used_in_shortcut(pressed, up) {
             true => Err(NoRelease::Disconnected),
             false => released,
         }
     };
     if held_alone && released_within(HOLD) != Err(NoRelease::Timeout) {
-        return Ok(());
+        return Ok(None);
     }
     let (models_dir, permit) = match ready(app) {
         Ok(ready) => ready,
@@ -309,14 +319,14 @@ fn dictate(
             if held_alone
                 && released_within(held_key::SHORTCUT) == Err(NoRelease::Disconnected) =>
         {
-            return Ok(());
+            return Ok(None);
         }
         Err(problem) => return Err(problem),
     };
     if mic::access() == mic::Access::NotAskedYet {
         // The dialog of macOS is in front now, and until the answer every recording is silent.
         mic::ask_for_access();
-        return Ok(());
+        return Ok(None);
     }
     let lang = Lang::from_code(settings.effective_transcribe_language());
 
@@ -330,7 +340,14 @@ fn dictate(
         Lang::Ja => ("録音中", "処理中"),
         Lang::En => ("Listening", "Working"),
     };
-    show(app, Content::Listening(listening, microphone.reader()));
+    let transcribed = Arc::new(AtomicUsize::new(0));
+    let progress = Arc::clone(&transcribed);
+    show(
+        app,
+        Content::Listening(listening, microphone.reader(), progress),
+    );
+    // Also leaves the paper at every return below, when the recording is thrown away.
+    let pen = settings.dictation_sounds.then(|| Pen::down(app));
 
     // On its own thread, so that the microphone closes at the release and not after the work.
     // Dropping `speaking` without a word throws the recording away. The permit goes with the listener,
@@ -340,7 +357,8 @@ fn dictate(
     let listener = std::thread::spawn(move || {
         // Waits for the listener of a recording that was thrown away. The microphone is open already.
         let turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
-        let listener = Listener::load(&models_dir, &terms, lang)?.listen(&audio, &spoke)?;
+        let listener =
+            Listener::load(&models_dir, &terms, lang)?.listen(&audio, &spoke, &transcribed)?;
         drop(turn);
         Ok::<_, CoreError>((listener, permit))
     });
@@ -355,10 +373,10 @@ fn dictate(
     let released = match released {
         Ok(released) => Some(released),
         Err(NoRelease::Timeout) => None,
-        Err(NoRelease::Disconnected) => return Ok(()),
+        Err(NoRelease::Disconnected) => return Ok(Some(Content::Nothing)),
     };
     if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
-        return Ok(());
+        return Ok(Some(Content::Nothing));
     }
     std::thread::sleep(TAIL);
     let pcm = microphone.finish(WHISPER_RATE);
@@ -370,6 +388,8 @@ fn dictate(
         None => first_target,
     };
     show(app, Content::Working(working));
+    // Only now, so that the microphone does not hear it.
+    drop(pen);
 
     let (listener, _permit) = listener
         .join()
@@ -382,7 +402,7 @@ fn dictate(
         return Err(Problem::NothingHeard);
     }
     if paste::paste(app, tidy_text(&spoken, lang), target) {
-        Ok(())
+        Ok(Some(Content::Done))
     } else {
         Err(Problem::Copied)
     }

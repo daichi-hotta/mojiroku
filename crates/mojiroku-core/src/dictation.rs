@@ -251,7 +251,7 @@ pub fn tidy_text(spoken: &str, lang: Lang) -> String {
             Some((start, fillers)) => {
                 let before = gap_before(spoken, &said, start);
                 text.push_str(match fillers && start > 0 {
-                    true => joint(before, gap, lang, keeps_comma(&said, start - 1, i)),
+                    true => joint(before, gap, lang, keeps_comma(spoken, &said, start - 1, i)),
                     false => before,
                 });
                 let starts_sentence = start == 0 || said[start].new_sentence;
@@ -309,13 +309,20 @@ fn joint<'a>(before: &'a str, after: &'a str, lang: Lang, keeps_comma: bool) -> 
 
 /// Whether a comma belongs between two English words that had a filler between them. Without a sign for
 /// one there is none: in 800,000 places of public sentences without fillers, only 5% had a comma.
-fn keeps_comma(said: &[Token], before: usize, after: usize) -> bool {
+fn keeps_comma(spoken: &str, said: &[Token], before: usize, after: usize) -> bool {
     let is_in = |i: usize, words: &[&str]| words.contains(&said[i].text.as_str());
     let starts_sentence = before == 0 || said[before].new_sentence;
     // "Eggs, um, milk, and bread."
-    let list = (said.iter().skip(after + 1).take(LONGEST_ITEM))
-        .find(|word| word.pause)
-        .is_some_and(|word| matches!(word.text.as_str(), "and" | "or"));
+    let list = (after + 1..said.len())
+        .take(LONGEST_ITEM)
+        .take_while(|&i| {
+            // After "..." a capital letter starts a sentence.
+            let gap = gap_before(spoken, said, i);
+            let starts = said[i].capital && gap.contains(['.', '…']);
+            !starts && !ends_sentence(gap)
+        })
+        .find(|&i| said[i].pause)
+        .is_some_and(|i| is_in(i, &["and", "or"]));
     // "It is late, um, she left" and "it is late, you know, we should go".
     let word = &said[before].text;
     let goes_on = [STUTTERS_EN, CLAUSE_STUTTERS_EN, GOES_ON_EN]
@@ -1249,6 +1256,16 @@ mod tests {
                 (
                     "We need eggs, uh, milk, and bread.",
                     "We need eggs, milk, and bread.",
+                ),
+                ("I want, um, coffee. And cake.", "I want coffee. And cake."),
+                (
+                    "I want, um, coffee... And cake.",
+                    "I want coffee... And cake.",
+                ),
+                ("I want, um, coffee… And cake.", "I want coffee… And cake."),
+                (
+                    "We need eggs, um, milk... and bread.",
+                    "We need eggs, milk... and bread.",
                 ),
                 ("Um, iPhone sales are up.", "iPhone sales are up."),
             ],

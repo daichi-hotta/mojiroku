@@ -2,6 +2,7 @@
 //! last part is left at the release.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -49,10 +50,12 @@ impl Listener {
 
     /// Transcribes up to the last pause, again and again, until a message comes from `spoke`. If its
     /// other end is gone instead, nobody wants the text, and Whisper leaves the memory here.
+    /// `transcribed` tells the display how far it is.
     pub(super) fn listen(
         mut self,
         audio: &MemoryReader,
         spoke: &mpsc::Receiver<()>,
+        transcribed: &AtomicUsize,
     ) -> Result<Self> {
         let mut wait = LOOK_AGAIN;
         let mut enough = SHORTEST_PART;
@@ -74,6 +77,7 @@ impl Listener {
                         new.len() / 4 * 5
                     }
                 };
+                transcribed.store(self.heard, Ordering::Relaxed);
             }
             let missing = enough.saturating_sub(new.len()) as f64 / f64::from(WHISPER_RATE);
             wait = Duration::from_secs_f64(missing).max(LOOK_AGAIN);

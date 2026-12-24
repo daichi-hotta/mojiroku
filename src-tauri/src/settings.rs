@@ -80,6 +80,9 @@ pub struct Settings {
     /// "MetaRight", "AltRight" or "Fn".
     #[serde(default = "default_dictation_shortcut")]
     pub dictation_shortcut: String,
+    /// Play a sound when dictation starts to listen and when it stops.
+    #[serde(default = "default_true")]
+    pub dictation_sounds: bool,
 }
 
 /// The right ⌘: every Mac keyboard has it, and shortcuts are usually typed with the left one.
@@ -150,6 +153,7 @@ impl Default for Settings {
             dictionary: Vec::new(),
             dictation_enabled: false,
             dictation_shortcut: default_dictation_shortcut(),
+            dictation_sounds: true,
         }
     }
 }

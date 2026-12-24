@@ -191,9 +191,17 @@ pub struct MemoryReader {
 }
 
 impl MemoryReader {
-    /// The loudest sample since the last call, from 0 to 1.
-    pub fn take_peak(&self) -> f32 {
-        self.samples.take_peak()
+    /// The sound of the last moment as mono, and its sample rate.
+    pub fn latest(&self, time: std::time::Duration) -> (Vec<f32>, u32) {
+        let count = (time.as_secs_f64() * f64::from(self.sample_rate)) as u64;
+        let (end, _, _) = self.samples.snapshot_from(u64::MAX);
+        let start = end.saturating_sub(count * u64::from(self.channels));
+        let (_, samples, _) = self.samples.snapshot_from(start);
+        let (channels, rate) = (self.channels, self.sample_rate);
+        (
+            crate::system_audio::to_playback_mono(samples, channels, rate, rate),
+            rate,
+        )
     }
 
     /// What was recorded so far as mono at `rate`, without the first `heard` samples at that rate.

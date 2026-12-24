@@ -11,7 +11,7 @@ const COMBINATIONS = ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"];
 /** The entry of the list that waits for the user's own keys. */
 const OTHER = "other";
 
-type Patch = Partial<Pick<Settings, "dictation_enabled" | "dictation_shortcut">>;
+type Patch = Partial<Pick<Settings, "dictation_enabled" | "dictation_shortcut" | "dictation_sounds">>;
 
 const Note = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
   <div className="flex items-center gap-3 border-t border-line px-4 py-3">
@@ -123,10 +123,18 @@ export function Dictation() {
             value={recordsKeys ? OTHER : shortcut}
             onChange={(v) => (v === OTHER ? setRecordsKeys(true) : chooseKeys(v))}
             options={options}
-            last
+            last={!enabled}
           />
         )}
         {choosesKeys && recordsKeys && <KeyRecorder onKeys={chooseKeys} onCancel={stopRecording} />}
+        {enabled && (
+          <ToggleRow
+            title={td.sounds}
+            checked={cfg.dictation_sounds}
+            onChange={(v) => void save({ dictation_sounds: v })}
+            last
+          />
+        )}
         {enabled && status && !status.shortcut && <Note>{td.keysRefused}</Note>}
         {enabled && status && !status.accessibility && (
           <Note action={<Button size="sm" onClick={() => void requestDictationAccess()}>{td.allow}</Button>}>

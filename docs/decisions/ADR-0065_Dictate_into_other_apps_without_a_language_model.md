@@ -79,10 +79,19 @@ allowed to leave out. The check knew what may go, and the model only chose from 
     correction. Without the 「えー」 it would read as a list.
   - Whatever stands in quotation marks stays.
   - A word that is a filler only sometimes, such as 「なんか」 or "like", needs a pause on both sides.
-- **A small display at the bottom of the screen** shows bars that follow the voice, then that mojiroku
-  works, and what went wrong. It replaces notifications, which many users turn off. It is a native panel,
-  because it must not take the keyboard from the app that gets the text, and has to show over a
-  full-screen app.
+- **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
+  went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
+  not take the keyboard from the app that gets the text, and has to show over a full-screen app.
+- **The display draws the voice itself.** Dots form a landscape: time runs to the left, high tones lie
+  further back, loud ones are hills. What is transcribed already turns green. After the release the
+  landscape rolls up into one of six shapes that take turns, and closes into a text cursor when the text
+  is there. The hills stay on the shape, so every dictation looks different. They are measured against
+  the voice and the noise of the room, so a soft voice makes them too. The shape stays for a second after
+  the release even if the text was typed sooner. With "Reduce motion" it stands still.
+- **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
+  (`design/sounds/dictation.py`), and Settings can turn them off. The first comes 0.2 seconds after the
+  press, like the display, so a quick ⌘C stays silent. The second comes when the microphone closes, also
+  when the recording is thrown away, as after a slow ⌘C.
 - **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
   in the meantime, the text stays on the clipboard and the display says so. A password from a
   password manager is not put back, because the manager could no longer clear it.

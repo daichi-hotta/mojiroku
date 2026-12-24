@@ -4,25 +4,26 @@
 //! because it has to show over a full-screen app too. A window of Tauri does neither.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
-use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSBackingStoreType, NSBox, NSBoxType, NSColor, NSFont, NSPanel, NSScreen, NSStatusWindowLevel,
-    NSTextField, NSTitlePosition, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSBackingStoreType, NSBezierPath, NSBox, NSBoxType, NSColor, NSFont, NSPanel, NSScreen,
+    NSStatusWindowLevel, NSTextField, NSTitlePosition, NSView, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::AppHandle;
 
+use super::shapes::Shape;
+use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, WIDTH, WORD_LEFT};
+use super::WHISPER_RATE;
 use crate::mic::MemoryReader;
 
-const FRAME: Duration = Duration::from_millis(60);
-const BARS: usize = 7;
-const BAR_WIDTH: f64 = 3.0;
-const BAR_GAP: f64 = 3.0;
-const BAR_HEIGHT: f64 = 18.0;
+const FRAME: Duration = Duration::from_millis(33);
 const MARGIN: f64 = 14.0;
 /// A longer message continues on the next line.
 const TEXT_WIDTH: f64 = 380.0;
@@ -31,11 +32,16 @@ const ABOVE_THE_EDGE: f64 = 28.0;
 /// Goes up with every new content, so that the thread of an older one ends without a trace.
 static NEWEST: AtomicU64 = AtomicU64::new(0);
 
+/// The last recording, with the time of its release. It rolls up while Whisper works.
+static VOICE: Mutex<(Voice, Option<Instant>)> = Mutex::new((Voice::new(Shape::Globe), None));
+
 pub(super) enum Content {
     Nothing,
-    /// The bars follow the voice.
-    Listening(&'static str, MemoryReader),
+    /// The landscape follows the voice. The number says how many samples are transcribed already.
+    Listening(&'static str, MemoryReader, Arc<AtomicUsize>),
     Working(&'static str),
+    /// The text was typed. Goes away by itself.
+    Done,
     /// Goes away by itself.
     Message(&'static str),
 }
@@ -43,6 +49,8 @@ pub(super) enum Content {
 /// Shows this instead of what is there now.
 pub(super) fn show(app: &AppHandle, content: Content) {
     let turn = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
+    // Not on the thread below: one that starts late would undo what a newer content has begun.
+    begin(&content);
     let is_newest = move || NEWEST.load(Ordering::SeqCst) == turn;
     let app = app.clone();
     let draw = move |frame: Option<Frame>| {
@@ -54,49 +62,76 @@ pub(super) fn show(app: &AppHandle, content: Content) {
     };
     std::thread::spawn(move || {
         let started = Instant::now();
-        let mut levels = [0.0; BARS];
-        let mut step = 0;
+        // A person who turned motion off sees the shape stand still, and it does not close.
+        let calm = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        let mut ear = Ear::new();
         while is_newest() {
             let frame = match &content {
                 Content::Nothing => return draw(None),
-                Content::Listening(text, microphone) => {
-                    levels.rotate_left(1);
-                    levels[BARS - 1] = height(microphone.take_peak());
-                    Frame {
-                        text,
-                        bars: Some((levels, true)),
+                Content::Listening(word, microphone, transcribed) => {
+                    let (samples, rate) = microphone.latest(FRAME);
+                    let voice = &mut last_voice().0;
+                    let now = started.elapsed().as_secs_f64();
+                    voice.push(now, ear.heights(now, &samples, rate));
+                    voice.transcribed =
+                        transcribed.load(Ordering::Relaxed) as f64 / f64::from(WHISPER_RATE);
+                    Frame::Picture(word, voice.landscape())
+                }
+                Content::Working(word) => {
+                    let (voice, released) = &*last_voice();
+                    let secs = match calm {
+                        true => 1.0,
+                        false => since(*released),
+                    };
+                    Frame::Picture(word, voice.rolled_up(secs))
+                }
+                Content::Done => {
+                    let (voice, released) = &*last_voice();
+                    let done = started.elapsed().as_secs_f64();
+                    match voice.closing(since(*released), done) {
+                        Some(_) if calm => Frame::Picture("", voice.rolled_up(1.0)),
+                        Some(picture) => Frame::Picture("", picture),
+                        None => return draw(None),
                     }
                 }
-                Content::Working(text) => Frame {
-                    text,
-                    bars: Some((wave(step), false)),
-                },
                 Content::Message(text) if started.elapsed() < reading_time(text) => {
-                    Frame { text, bars: None }
+                    Frame::Message(text)
                 }
                 Content::Message(_) => return draw(None),
             };
             draw(Some(frame));
-            step += 1;
             std::thread::sleep(FRAME);
         }
     });
 }
 
-struct Frame {
-    text: &'static str,
-    /// Heights from 0 to 1, and whether the microphone is on.
-    bars: Option<([f64; BARS], bool)>,
+/// A new recording gets the next shape. A release is the start of its way there.
+fn begin(content: &Content) {
+    let (voice, released) = &mut *last_voice();
+    match content {
+        Content::Listening(..) => {
+            let last = Shape::ALL.iter().position(|&shape| shape == voice.shape);
+            let next = last.map_or(0, |last| (last + 1) % Shape::ALL.len());
+            *voice = Voice::new(Shape::ALL[next]);
+            *released = None;
+        }
+        Content::Working(_) => *released = Some(Instant::now()),
+        _ => {}
+    }
 }
 
-/// From a whisper at -50 dB to a loud voice at -8 dB.
-fn height(peak: f32) -> f64 {
-    let db = 20.0 * f64::from(peak).max(1e-6).log10();
-    ((db + 50.0) / 42.0).clamp(0.0, 1.0)
+fn last_voice() -> MutexGuard<'static, (Voice, Option<Instant>)> {
+    VOICE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn wave(step: usize) -> [f64; BARS] {
-    std::array::from_fn(|bar| 0.3 + 0.3 * (step as f64 * 0.35 - bar as f64 * 0.8).sin())
+fn since(released: Option<Instant>) -> f64 {
+    released.map_or(0.0, |released| released.elapsed().as_secs_f64())
+}
+
+enum Frame {
+    /// With the word beside it.
+    Picture(&'static str, Picture),
+    Message(&'static str),
 }
 
 fn reading_time(text: &str) -> Duration {
@@ -107,8 +142,9 @@ struct Panel {
     window: Retained<NSPanel>,
     background: Retained<NSBox>,
     label: Retained<NSTextField>,
-    bars: Vec<Retained<NSBox>>,
-    text: &'static str,
+    dots: Retained<DotsView>,
+    /// `None` when nothing is shown, and an empty text beside a picture that closes.
+    text: Option<&'static str>,
 }
 
 thread_local! {
@@ -127,7 +163,7 @@ fn draw(frame: Option<Frame>) {
         None => {
             if let Some(panel) = panel {
                 panel.window.orderOut(None);
-                panel.text = "";
+                panel.text = None;
             }
         }
     });
@@ -156,119 +192,165 @@ impl Panel {
         window.setCanHide(false);
         window.setOpaque(false);
         window.setBackgroundColor(Some(&NSColor::clearColor()));
-        window.setHasShadow(true);
+        // Its shape changes with every frame when it closes, and a shadow would lag behind.
+        window.setHasShadow(false);
 
         // The same dark colors on a light and on a dark screen: it lies over a foreign app.
-        let background = filled_box(&NSColor::colorWithWhite_alpha(0.1, 0.92), main);
+        let background = NSBox::initWithFrame(NSBox::alloc(main), NSRect::ZERO);
+        background.setBoxType(NSBoxType::Custom);
+        background.setTitlePosition(NSTitlePosition::NoTitle);
+        background.setFillColor(&NSColor::colorWithWhite_alpha(0.1, 0.94));
+        background.setBorderColor(&NSColor::colorWithWhite_alpha(0.23, 1.0));
+        background.setBorderWidth(1.0);
         let label = NSTextField::wrappingLabelWithString(&NSString::new(), main);
         label.setSelectable(false);
-        label.setFont(Some(&NSFont::systemFontOfSize(13.0)));
-        label.setTextColor(Some(&NSColor::whiteColor()));
-        let bars: Vec<_> = (0..BARS)
-            .map(|_| {
-                let bar = filled_box(&NSColor::whiteColor(), main);
-                bar.setCornerRadius(BAR_WIDTH / 2.0);
-                bar
-            })
-            .collect();
+        let dots = DotsView::new(main);
         let content = NSView::initWithFrame(NSView::alloc(main), NSRect::ZERO);
         content.addSubview(&background);
         content.addSubview(&label);
-        for bar in &bars {
-            content.addSubview(bar);
-        }
+        content.addSubview(&dots);
         window.setContentView(Some(&content));
         Self {
             window,
             background,
             label,
-            bars,
-            text: "",
+            dots,
+            text: None,
         }
     }
 
     fn draw(&mut self, frame: Frame, main: MainThreadMarker) {
-        let left = match frame.bars {
-            Some(_) => MARGIN + BARS as f64 * (BAR_WIDTH + BAR_GAP) + 6.0,
-            None => MARGIN,
+        let text = match frame {
+            Frame::Message(text) | Frame::Picture(text, _) => text,
         };
-        if frame.text != self.text {
-            self.text = frame.text;
-            self.lay_out(left, main);
-            self.window.orderFrontRegardless();
-        }
-        let middle = self.window.frame().size.height / 2.0;
-        for (i, bar) in self.bars.iter().enumerate() {
-            bar.setHidden(frame.bars.is_none());
-            let Some((heights, microphone)) = frame.bars else {
-                continue;
-            };
-            let height = BAR_WIDTH + heights[i] * (BAR_HEIGHT - BAR_WIDTH);
-            let color = match microphone {
-                true => NSColor::systemRedColor(),
-                false => NSColor::colorWithWhite_alpha(1.0, 0.7),
-            };
-            bar.setFillColor(&color);
-            bar.setFrame(rect(
-                MARGIN + i as f64 * (BAR_WIDTH + BAR_GAP),
-                middle - height / 2.0,
-                BAR_WIDTH,
-                height,
-            ));
+        let is_new = self.text.replace(text) != Some(text);
+        match frame {
+            Frame::Message(text) if is_new => {
+                self.set_label(text, 13.0, 1.0);
+                let size = self.label.sizeThatFits(NSSize::new(TEXT_WIDTH, f64::MAX));
+                let (width, height) = (size.width.ceil(), size.height.ceil());
+                self.label.setFrame(rect(MARGIN, 9.0, width, height));
+                self.dots.setHidden(true);
+                self.window.setAlphaValue(1.0);
+                self.label.setAlphaValue(1.0);
+                self.place(width + 2.0 * MARGIN, height + 18.0, main);
+                self.set_background(width + 2.0 * MARGIN);
+                self.window.orderFrontRegardless();
+            }
+            Frame::Message(_) => {}
+            Frame::Picture(word, picture) => {
+                // The last word stays while the picture closes, and fades.
+                if is_new && !word.is_empty() {
+                    self.set_label(word, 11.0, 0.7);
+                    let size = self.label.sizeThatFits(NSSize::new(TEXT_WIDTH, f64::MAX));
+                    let (width, height) = (size.width.ceil(), size.height.ceil());
+                    let bottom = (HEIGHT - height) / 2.0;
+                    self.label.setFrame(rect(WORD_LEFT, bottom, width, height));
+                    self.dots.setHidden(false);
+                    self.dots.setFrame(rect(0.0, 0.0, WIDTH, HEIGHT));
+                    self.place(WIDTH, HEIGHT, main);
+                }
+                self.label.setAlphaValue(picture.word_alpha);
+                self.set_background(picture.width);
+                self.window.setAlphaValue(picture.alpha);
+                self.dots.show(picture);
+                self.window.orderFrontRegardless();
+            }
         }
     }
 
-    /// Fits the window around the text, in the middle of the screen with the keyboard.
-    fn lay_out(&self, left: f64, main: MainThreadMarker) {
-        self.label.setStringValue(&NSString::from_str(self.text));
-        let text = self.label.sizeThatFits(NSSize::new(TEXT_WIDTH, f64::MAX));
-        let (text_width, text_height) = (text.width.ceil(), text.height.ceil());
-        let width = left + text_width + MARGIN;
-        let height = text_height.max(BAR_HEIGHT) + 18.0;
-        self.label.setFrame(rect(
-            left,
-            (height - text_height) / 2.0,
-            text_width,
-            text_height,
-        ));
-        self.background.setFrame(rect(0.0, 0.0, width, height));
-        // Round ends on one line, round corners on more.
-        self.background.setCornerRadius((height / 2.0).min(18.0));
-        let Some(screen) = NSScreen::mainScreen(main) else {
-            return;
+    fn set_label(&self, text: &str, size: f64, white: f64) {
+        self.label.setStringValue(&NSString::from_str(text));
+        self.label.setFont(Some(&NSFont::systemFontOfSize(size)));
+        let color = NSColor::colorWithWhite_alpha(white, 1.0);
+        self.label.setTextColor(Some(&color));
+    }
+
+    /// In the middle of the window, with round ends on one line and round corners on more.
+    fn set_background(&self, width: f64) {
+        let size = self.window.frame().size;
+        let left = (size.width - width) / 2.0;
+        self.background
+            .setFrame(rect(left, 0.0, width, size.height));
+        let round = (size.height / 2.0).min(width / 2.0).min(22.0);
+        self.background.setCornerRadius(round);
+    }
+
+    /// Puts the window in the middle of the screen with the keyboard.
+    fn place(&self, width: f64, height: f64, main: MainThreadMarker) {
+        let free = match NSScreen::mainScreen(main) {
+            Some(screen) => screen.visibleFrame(),
+            None => return,
         };
-        let free = screen.visibleFrame();
         let x = free.origin.x + (free.size.width - width) / 2.0;
         self.window.setFrame_display(
             rect(x.round(), free.origin.y + ABOVE_THE_EDGE, width, height),
             true,
         );
-        self.window.invalidateShadow();
     }
 }
 
-fn filled_box(color: &NSColor, main: MainThreadMarker) -> Retained<NSBox> {
-    let filled = NSBox::initWithFrame(NSBox::alloc(main), NSRect::ZERO);
-    filled.setBoxType(NSBoxType::Custom);
-    filled.setTitlePosition(NSTitlePosition::NoTitle);
-    filled.setBorderWidth(0.0);
-    filled.setFillColor(color);
-    filled
+define_class!(
+    // SAFETY: NSView may be subclassed, and `DotsView` does not implement Drop.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MojirokuDotsView"]
+    #[ivars = RefCell<Option<Picture>>]
+    struct DotsView;
+
+    impl DotsView {
+        /// `Picture` counts from the top.
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _: NSRect) {
+            if let Some(picture) = &*self.ivars().borrow() {
+                fill(picture);
+            }
+        }
+    }
+);
+
+impl DotsView {
+    fn new(main: MainThreadMarker) -> Retained<Self> {
+        let view = Self::alloc(main).set_ivars(RefCell::new(None));
+        // SAFETY: the designated initializer of NSView.
+        unsafe { msg_send![super(view), initWithFrame: NSRect::ZERO] }
+    }
+
+    fn show(&self, picture: Picture) {
+        self.ivars().replace(Some(picture));
+        self.setNeedsDisplay(true);
+    }
+}
+
+fn fill(picture: &Picture) {
+    for dot in picture.dots.iter().filter(|dot| dot.alpha > 0.02) {
+        color(dot.ink, dot.alpha).setFill();
+        let (left, top) = (dot.x - dot.radius, dot.y - dot.radius);
+        let square = rect(left, top, 2.0 * dot.radius, 2.0 * dot.radius);
+        NSBezierPath::bezierPathWithOvalInRect(square).fill();
+    }
+    if let Some((height, ink)) = picture.cursor {
+        color(ink, 1.0).setFill();
+        let bar = rect(WIDTH / 2.0 - 1.1, (HEIGHT - height) / 2.0, 2.2, height);
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bar, 1.1, 1.1).fill();
+    }
+}
+
+/// The colors of the app: clay is live, moss is finished.
+fn color(ink: Ink, alpha: f64) -> Retained<NSColor> {
+    let (red, green, blue) = match ink {
+        Ink::Paper => (247.0, 243.0, 237.0),
+        Ink::Moss => (143.0, 184.0, 168.0),
+        Ink::Clay => (207.0, 125.0, 76.0),
+    };
+    NSColor::colorWithSRGBRed_green_blue_alpha(red / 255.0, green / 255.0, blue / 255.0, alpha)
 }
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bars_follow_the_voice() {
-        assert_eq!(height(0.0), 0.0);
-        assert_eq!(height(1.0), 1.0);
-        assert!(height(0.02) < height(0.1));
-        assert!((0..100).flat_map(wave).all(|h| (0.0..=1.0).contains(&h)));
-    }
 }
