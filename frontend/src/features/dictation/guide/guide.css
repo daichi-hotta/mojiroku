@@ -1,0 +1,533 @@
+/* The drawing of System Settings (MacSettings.tsx) in the colors of macOS, not of mojiroku. Its sizes
+ * are those of the real window, and the camera of GuidePicture.tsx relies on them. */
+.guide-picture {
+  --mac-window: #f5f5f4;
+  --mac-sidebar: #ececeb;
+  --mac-line: rgba(0, 0, 0, 0.1);
+  --mac-text: #1d1d1f;
+  --mac-muted: #6e6e73;
+  --mac-card: #ffffff;
+  --mac-button: #e6e6e5;
+  --mac-foot: #f3f3f2;
+  --mac-bar: #dcdcda;
+  --mac-red: #e0352b;
+  --mac-lock: #8e8e93;
+  --mac-blue: #0a7aff;
+  --mac-veil: rgba(0, 0, 0, 0.24);
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  background: #dfe9e3;
+  font-family: -apple-system, "SF Pro Text", "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .guide-picture {
+    --mac-window: #262524;
+    --mac-sidebar: #2c2b29;
+    --mac-line: rgba(255, 255, 255, 0.11);
+    --mac-text: #e9e8e6;
+    --mac-muted: #a19f9c;
+    --mac-card: #302f2d;
+    --mac-button: #403f3d;
+    --mac-foot: #383735;
+    --mac-bar: #4a4947;
+    --mac-red: #ff5a50;
+    --mac-lock: #a19f9c;
+    --mac-blue: #3478f6;
+    --mac-veil: rgba(0, 0, 0, 0.45);
+
+    background: #26352f;
+  }
+}
+.guide-camera {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.guide-pointer {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.mac-window {
+  position: relative;
+  width: 738px;
+  height: 625px;
+  color: var(--mac-text);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: left;
+}
+.mac-window [data-target] {
+  outline: 3px solid transparent;
+  outline-offset: 4px;
+}
+/* The target that the pointer is on. */
+.mac-window [data-aimed] {
+  outline-color: var(--color-live);
+}
+.mac-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--mac-window);
+  box-shadow: 0 0 0 1px var(--mac-line);
+}
+.mac-card {
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--mac-card);
+  box-shadow: 0 0 0 1px var(--mac-line);
+}
+.mac-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.mac-stop {
+  flex: none;
+  fill: #e5433a;
+}
+.mac-stop-mark {
+  stroke: #ffffff;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.mac-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.mac-bars i {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--mac-bar);
+}
+.mac-bars-centred {
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 16px;
+}
+.mac-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: var(--mac-button);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mac-button-blue {
+  background: var(--mac-blue);
+  color: #ffffff;
+}
+.mac-button-red {
+  color: var(--mac-red);
+}
+.mac-button-off {
+  color: var(--mac-muted);
+  opacity: 0.55;
+}
+
+/* The window behind */
+.mac-sidebar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 231px;
+  padding: 61px 9px 0;
+  border-right: 1px solid var(--mac-line);
+  background: var(--mac-sidebar);
+}
+.mac-lights {
+  position: absolute;
+  left: 18px;
+  top: 19px;
+  display: flex;
+  gap: 9px;
+}
+.mac-lights i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ec6a5e;
+}
+.mac-lights i:nth-child(2) {
+  background: #f4bf4f;
+}
+.mac-lights i:nth-child(3) {
+  background: #61c554;
+}
+.mac-search {
+  height: 28px;
+  margin-bottom: 7px;
+  padding: 6px 14px;
+  border-radius: 14px;
+  background: var(--mac-button);
+  color: var(--mac-muted);
+}
+.mac-gap {
+  height: 13px;
+}
+.mac-nav {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.mac-nav b {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 5px;
+  background: var(--mac-lock);
+}
+.mac-nav-on {
+  background: var(--mac-blue);
+  color: #ffffff;
+  font-weight: 600;
+}
+.mac-nav-on b {
+  background: var(--mac-blue);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.mac-main {
+  position: absolute;
+  left: 251px;
+  right: 19px;
+  top: 0;
+  bottom: 0;
+}
+.mac-title {
+  position: absolute;
+  top: 18px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.mac-intro {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 64px;
+  display: flex;
+  gap: 11px;
+  min-height: 66px;
+  padding: 11px;
+}
+.mac-intro i {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--mac-blue);
+  color: #ffffff;
+}
+.mac-intro small,
+.mac-app small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mac-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+.mac-apps {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 146px;
+}
+.mac-no-apps,
+.mac-app {
+  display: flex;
+  align-items: center;
+  height: 49px;
+  padding: 0 11px;
+}
+.mac-no-apps {
+  justify-content: center;
+  color: var(--mac-muted);
+  font-size: 11.5px;
+}
+.mac-app {
+  gap: 10px;
+}
+.mac-app small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.mac-plus-minus {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  border-top: 1px solid var(--mac-line);
+  background: var(--mac-foot);
+  font-size: 17px;
+  line-height: 23px;
+  text-align: center;
+}
+.mac-plus-minus span {
+  width: 24px;
+  height: 23px;
+}
+/* The card cuts off what stands out of it. */
+.mac-plus-minus [data-target] {
+  outline-offset: -3px;
+}
+.mac-plus-minus span + span {
+  color: var(--mac-muted);
+}
+.mac-menu {
+  position: absolute;
+  left: 4px;
+  top: 224px;
+  width: 210px;
+  padding: 5px;
+  border-radius: 11px;
+  background: var(--mac-card);
+  box-shadow: 0 0 0 1px var(--mac-line), 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+.mac-menu em {
+  display: block;
+  padding: 4px 9px;
+  color: var(--mac-muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+}
+.mac-menu span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 9px;
+  overflow: hidden;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.mac-menu .mac-icon {
+  width: 16px;
+  height: 16px;
+}
+/* The word above it is close. */
+.mac-menu [data-target] {
+  outline-offset: 0;
+}
+.mac-menu .mac-menu-hot {
+  background: var(--mac-blue);
+  color: #ffffff;
+}
+.mac-menu hr {
+  margin: 5px 9px;
+  border: 0;
+  border-top: 1px solid var(--mac-line);
+}
+
+/* The windows in front of it */
+.mac-veil {
+  position: absolute;
+  inset: 0;
+  border-radius: 15px;
+  background: var(--mac-veil);
+}
+.mac-front {
+  position: absolute;
+  left: 50%;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--mac-window);
+  box-shadow: 0 0 0 1px var(--mac-line), 0 18px 50px rgba(0, 0, 0, 0.3);
+  text-align: center;
+  transform: translateX(-50%);
+}
+.mac-front h4,
+.mac-front p {
+  margin: 0;
+}
+.mac-front h4 {
+  font-weight: 700;
+}
+.mac-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 20px;
+  border-top: 1px solid var(--mac-line);
+}
+.mac-button-first {
+  margin-right: auto;
+}
+.mac-dialog {
+  top: 143px;
+  width: 540px;
+  height: 337px;
+  padding-top: 29px;
+}
+.mac-dialog > .mac-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 21px;
+}
+.mac-dialog h4 {
+  margin-bottom: 14px;
+  font-size: 16px;
+  line-height: 20px;
+}
+/* The real one hangs out of its window too. */
+.mac-sheet {
+  top: 52px;
+  width: 540px;
+  height: 711px;
+  padding-top: 39px;
+}
+.mac-sheet > .mac-stop {
+  margin: 0 auto;
+}
+.mac-sheet h4 {
+  width: 360px;
+  margin: 26px auto 7px;
+  font-size: 18px;
+  line-height: 22px;
+  text-wrap: balance;
+}
+.mac-sheet p {
+  color: var(--mac-muted);
+}
+.mac-risks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 208px;
+  bottom: 64px;
+  overflow: hidden;
+  padding: 1px 20px 21px;
+  text-align: left;
+}
+.mac-risk {
+  position: relative;
+  min-height: 52px;
+  padding: 9px 74px 11px 46px;
+  font-weight: 600;
+}
+.mac-risk + .mac-risk {
+  margin-top: 16px;
+}
+.mac-risk > svg {
+  position: absolute;
+  left: 12px;
+  top: calc(50% - 13px);
+  color: var(--mac-lock);
+}
+.mac-risk-done > svg {
+  color: var(--mac-red);
+}
+.mac-risk > .mac-button {
+  position: absolute;
+  right: 10px;
+  top: calc(50% - 11px);
+  min-width: 53px;
+  height: 22px;
+  padding: 0 9px;
+}
+.mac-risk:first-child {
+  height: 308px;
+}
+.mac-risk:first-child > svg,
+.mac-risk:first-child > .mac-button {
+  top: 27px;
+}
+.mac-data {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 76px;
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mac-line);
+}
+.mac-data i {
+  height: 30px;
+  border-radius: 2px;
+  background: var(--mac-bar);
+}
+/* The first three rows are photos, the last twelve apps. */
+.mac-data i:nth-child(3n) {
+  opacity: 0.6;
+}
+.mac-data i:nth-child(n + 46) {
+  grid-column: span 5;
+  width: 90px;
+  height: 12px;
+  margin-top: 14px;
+  border-radius: 6px;
+}
+.mac-confirm {
+  top: 144px;
+  width: 259px;
+  padding: 24px 16px 16px;
+  border-radius: 20px;
+  text-align: left;
+}
+.mac-touch {
+  position: relative;
+  width: 52px;
+  margin: 0 7px 16px;
+}
+.mac-touch i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 23px;
+  height: 23px;
+  border-radius: 6px;
+  background: var(--mac-blue);
+  color: #ffffff;
+}
+.mac-finger circle {
+  fill: #f1f1f1;
+}
+.mac-finger g {
+  fill: none;
+  stroke: #ff3b5c;
+  stroke-dasharray: 60;
+  stroke-dashoffset: calc(60px - 60px * var(--finger, 0));
+  stroke-linecap: round;
+  stroke-width: 1.7;
+}
+.mac-confirm h4 {
+  margin: 0 7px 5px;
+  line-height: 17px;
+}
+.mac-confirm p {
+  margin: 0 7px 22px;
+  line-height: 17px;
+}
+.mac-confirm > .mac-button {
+  display: flex;
+  height: 28px;
+  border-radius: 14px;
+}
+.mac-confirm > .mac-button + .mac-button {
+  margin-top: 8px;
+}

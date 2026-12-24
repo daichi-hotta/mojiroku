@@ -12,11 +12,14 @@ import {
   useDictationsChanged,
 } from "@/lib/tauri";
 import type { Dictation } from "@/lib/types";
+import { cx } from "@/lib/cx";
 import { SearchIcon, SettingsIcon, XIcon } from "@/components/icons";
 import { Button, ConfirmDialog, Drawer, IconButton, Toggle } from "@/components/ui";
 import { DictationRow } from "./DictationRow";
 import { byDay, withFirstPage, withOpen } from "./dictations";
 import { DictationSettings, keyOptions } from "./DictationSettings";
+import { AccessSteps } from "./guide/AccessSteps";
+import { TryDictation } from "./guide/TryDictation";
 import { useDictation } from "./useDictation";
 import { usePlayback } from "./usePlayback";
 
@@ -36,7 +39,7 @@ export function DictationView() {
   const td = t.dictation;
   const ts = t.settings.dictation;
   const dictation = useDictation();
-  const { cfg, enabled, error, needsSetup, ready, save } = dictation;
+  const { cfg, enabled, error, needsSetup, needsAccessByHand, ready, justAllowed, forgetJustAllowed, save } = dictation;
   const [showsSettings, setShowsSettings] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -167,7 +170,7 @@ export function DictationView() {
   };
 
   if (!cfg) return null;
-  const keys = keyOptions(cfg.dictation_shortcut, ts).find((o) => o.value === cfg.dictation_shortcut)?.label;
+  const keys = keyOptions(cfg.dictation_shortcut, ts).find((o) => o.value === cfg.dictation_shortcut)!.label;
   const settings = (
     <DictationSettings
       dictation={dictation}
@@ -175,11 +178,19 @@ export function DictationView() {
       onDeleteAll={count > 0 ? () => setQuestion("all") : undefined}
     />
   );
+  if (ready && justAllowed) {
+    return (
+      <div className="mx-auto w-full max-w-[720px] px-8 py-8">
+        <h1 className="text-[18px] font-bold text-ink">{ts.group}</h1>
+        <TryDictation keys={keys} onDone={forgetJustAllowed} />
+      </div>
+    );
+  }
   return (
-    <div className="mx-auto w-full max-w-[720px] px-8 py-8">
+    <div className={cx("mx-auto w-full px-8 py-8", needsAccessByHand ? "max-w-[880px]" : "max-w-[720px]")}>
       <div className="flex min-h-8 items-center justify-between gap-4">
         <h1 className="text-[18px] font-bold text-ink">{ts.group}</h1>
-        {!needsSetup && (
+        {(!needsSetup || needsAccessByHand) && (
           <Button size="sm" icon={<SettingsIcon size={14} />} onClick={() => setShowsSettings(true)}>{td.settings}</Button>
         )}
       </div>
@@ -193,7 +204,7 @@ export function DictationView() {
         </p>
       )}
       {/* What is missing before dictation works belongs on the page, not behind a button. */}
-      {needsSetup && !showsSettings && <div className="mt-5">{settings}</div>}
+      {needsAccessByHand ? <AccessSteps /> : needsSetup && !showsSettings && <div className="mt-5">{settings}</div>}
 
       {showsNews && (
         <div className="mt-5 flex items-center gap-4 rounded-card border border-brand/60 bg-brand/8 px-4 py-3">
@@ -201,7 +212,7 @@ export function DictationView() {
             <div className="text-[13px] font-semibold text-ink">{td.notice}</div>
             <div className="mt-0.5 text-[12px] text-muted">{td.noticeDesc}</div>
             {/* The settings show it as well, where they are open. */}
-            {error !== null && !needsSetup && !showsSettings && (
+            {error !== null && (needsAccessByHand || !needsSetup) && !showsSettings && (
               <p role="alert" className="mt-1 text-[12px] text-red">{translateError(error, t)}</p>
             )}
           </div>

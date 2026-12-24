@@ -165,6 +165,8 @@ pub fn run() {
             commands::settings::export_text_file,
             dictation::dictation_status,
             dictation::request_dictation_access,
+            dictation::guide::access_guide,
+            dictation::guide::close_access_guide,
             dictation::history::list_dictations,
             dictation::history::count_dictations,
             dictation::history::correct_dictation,

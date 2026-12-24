@@ -460,6 +460,20 @@
       "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
+      "id": "settings-dictation-allowed",
+      "view": "dictation",
+      "url": "/?dictation=1&macos273=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Dictation\"]" },
+        { "click": "main >> role=button[name=\"Open Settings\"]" }
+      ]
+    },
+    {
+      "id": "access-guide",
+      "view": "dictation",
+      "url": "/?macja=1#access-guide"
+    },
+    {
       "id": "settings-dictation-nomic",
       "view": "dictation",
       "url": "/?dictation=1&nomic=1",
@@ -4890,12 +4904,82 @@
       "commands": ["request_dictation_access"]
     },
     {
-      "id": "settings.dictation-allow-by-hand",
+      "id": "dictation.allow-by-hand",
       "screen": "settings-dictation-macos273",
-      "action": "Open the list in System Settings where macOS shows no dialog",
-      "steps": [{ "click": "role=button[name=\"Allow\"]" }],
+      "action": "Open the list in System Settings where macOS shows no dialog, and try dictation once macOS allows it",
+      "steps": [
+        { "click": "main >> role=button[name=\"Open Settings\"]" },
+        { "fill": "role=textbox[name=\"Try it\"]", "value": "Hello" }
+      ],
       "commands": ["request_dictation_access"],
-      "expect": ["text=Add mojiroku with + in the list that opens"]
+      "expect": ["text=mojiroku is allowed", "role=button[name=\"Start dictating\"]"],
+      "absent": ["role=button[name=\"Open Settings\"]"]
+    },
+    {
+      "id": "dictation.allow-by-hand-step",
+      "screen": "settings-dictation-macos273",
+      "action": "Go to a step of the moving picture, which quotes the buttons of macOS",
+      "steps": [{ "click": "role=button[name=/Click “Override System Protections” at the bottom left/]" }],
+      "commands": [],
+      "expect": ["role=button[name=/Override System Protections/] >> visible=true", "[aria-current=step] >> text=Override System Protections"]
+    },
+    {
+      "id": "dictation.allow-by-hand-pause",
+      "screen": "settings-dictation-macos273",
+      "action": "Stop the moving picture",
+      "steps": [{ "click": "role=button[name=\"Pause\"]" }],
+      "commands": [],
+      "expect": ["role=button[name=\"Play\"]"]
+    },
+    {
+      "id": "dictation.allow-by-hand-settings",
+      "screen": "settings-dictation-macos273",
+      "action": "Turn dictation off before macOS allows it",
+      "steps": [
+        { "click": "main >> role=button[name=\"Settings\"]" },
+        { "click": "role=dialog >> role=switch[name=\"Type into other apps by voice\"]" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_enabled": false } } }
+    },
+    {
+      "id": "dictation.first-try-key",
+      "screen": "settings-dictation-allowed",
+      "action": "The key lights up while it is held",
+      "steps": [
+        { "click": "role=textbox[name=\"Try it\"]" },
+        { "settle": true },
+        { "emit": "dictation://key", "payload": true }
+      ],
+      "commands": [],
+      "expect": ["kbd.bg-live:has-text(\"Right ⌘\")"]
+    },
+    {
+      "id": "dictation.first-try-done",
+      "screen": "settings-dictation-allowed",
+      "action": "Go on to the page after the first dictation",
+      "steps": [
+        { "fill": "role=textbox[name=\"Try it\"]", "value": "Hello" },
+        { "click": "role=button[name=\"Start dictating\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Settings\"]"],
+      "absent": ["text=mojiroku is allowed"]
+    },
+    {
+      "id": "access-guide.step",
+      "screen": "access-guide",
+      "action": "Go to a step in the small window beside System Settings, with the words of a Japanese macOS",
+      "steps": [{ "click": "role=button[name=/^Step 2/]" }],
+      "commands": [],
+      "expect": ["main >> p >> text=Click “システム保護を上書き” at the bottom left"]
+    },
+    {
+      "id": "access-guide.close",
+      "screen": "access-guide",
+      "action": "Close the small window beside System Settings",
+      "steps": [{ "click": "role=button[name=\"Close\"]" }],
+      "commands": ["close_access_guide"]
     },
     {
       "id": "settings.dictation-keys-refused",

@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { AccessWindow } from "./features/dictation/guide/AccessWindow";
 // Bundle DM Mono locally for numbers and timestamps.
 import "@fontsource/dm-mono/400.css";
 import "@fontsource/dm-mono/500.css";
@@ -9,7 +10,8 @@ import "./index.css";
 function render() {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App />
+      {/* Rust opens the second window with this address (dictation/guide.rs). */}
+      {location.hash === "#access-guide" ? <AccessWindow /> : <App />}
     </React.StrictMode>,
   );
 }

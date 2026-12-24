@@ -1,5 +1,5 @@
 // The settings of dictation and whether it works (ADR-0065), shared by the page and its drawer.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { dictationStatus, getSettings, setSettings, type DictationStatus } from "@/lib/tauri";
 import type { Settings } from "@/lib/types";
 
@@ -16,7 +16,19 @@ export function useDictation() {
   const [error, setError] = useState<unknown>(null);
   const enabled = cfg?.dictation_enabled ?? false;
 
-  const check = useCallback(() => dictationStatus().then(setStatus, () => {}), []);
+  // The user allowed mojiroku in System Settings while this was on the screen.
+  const [justAllowed, setJustAllowed] = useState(false);
+  const wasForbidden = useRef(false);
+
+  const check = useCallback(
+    () =>
+      dictationStatus().then((next) => {
+        if (wasForbidden.current && next.accessibility) setJustAllowed(true);
+        wasForbidden.current = !next.accessibility;
+        setStatus(next);
+      }, () => {}),
+    [],
+  );
   useEffect(() => {
     getSettings().then(setCfg, () => {});
   }, []);
@@ -56,6 +68,10 @@ export function useDictation() {
     /** Something is left to do before dictation works. Unknown counts as no, so nothing flashes. */
     needsSetup: cfg !== null && (!enabled || (status !== null && !works)),
     ready: enabled && works,
+    /** The user has to add mojiroku to a list of macOS by hand. */
+    needsAccessByHand: enabled && status !== null && !status.accessibility && status.access_by_hand,
+    justAllowed,
+    forgetJustAllowed: () => setJustAllowed(false),
   };
 }
 

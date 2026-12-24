@@ -835,8 +835,13 @@ export function createHandlers(): Record<string, Handler> {
     },
     request_dictation_access: () => {
       db.dictationAllowed = true;
+      // Without a dialog, Rust brings the window to the front once macOS allows mojiroku.
+      if (urlFlag("macos273")) setTimeout(() => window.dispatchEvent(new Event("focus")));
       return null;
     },
+    // The drawn System Settings: `macja=1` for a macOS in Japanese.
+    access_guide: () => ({ app_name: "mojiroku.app", mac_language: urlFlag("macja") ? "ja" : "en" }),
+    close_access_guide: () => null,
     // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=one` with one entry, `dictated=many` with more than one
     // page. The audio of the first entry is there, the older ones have none.
     // `nohistory=1`: the file is damaged. The test adds an entry by emitting `e2e://dictate`.
