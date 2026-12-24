@@ -49,7 +49,7 @@ fn without_labels(mut text: String) -> String {
     };
     for (label, joins) in [
         ("speakers", [",", "and", "&"].as_slice()),
-        ("speaker", &[]),
+        ("speaker", &["and", "&"]),
         ("話者", &["、", "と", "・"]),
     ] {
         let mut from = 0;
@@ -303,6 +303,7 @@ mod tests {
             "話者1とSpeaker 12",
             "話者1、2と3",
             "Speakers 1, 2, and 3",
+            "Speaker 4 and 1",
             "self",
         ] {
             assert!(words(text).is_empty(), "{text}: {:?}", words(text));
