@@ -4947,6 +4947,30 @@
       "expect": ["text=mojiroku is allowed", "role=textbox[name=\"Try it\"]"]
     },
     {
+      "id": "dictation.first-try-again",
+      "screen": "settings-dictation-allowed",
+      "action": "The first try is still there after a look at another page",
+      "steps": [
+        { "click": "nav >> role=button[name=\"History\"]" },
+        { "click": "nav >> role=button[name=\"Dictation\"]" }
+      ],
+      "commands": [],
+      "expect": ["text=mojiroku is allowed", "role=textbox[name=\"Try it\"]"]
+    },
+    {
+      "id": "dictation.first-try-settings",
+      "screen": "settings-dictation-allowed",
+      "action": "The settings stay open during the first try when dictation is turned off and on",
+      "steps": [
+        { "click": "main >> role=button[name=\"Settings\"]" },
+        { "click": "role=dialog >> role=switch[name=\"Type into other apps by voice\"]" },
+        { "click": "role=dialog >> role=switch[name=\"Type into other apps by voice\"][checked=false]" },
+        { "settle": true }
+      ],
+      "commands": ["set_settings"],
+      "expect": ["role=dialog >> role=switch[name=\"Type into other apps by voice\"][checked=true]"]
+    },
+    {
       "id": "dictation.first-try-skip",
       "screen": "settings-dictation-allowed",
       "action": "Go on without a first dictation",

@@ -129,8 +129,8 @@ export function DictationView() {
   // In place of the guide, so that nothing below it is lost.
   const isFirstTry = ready && justAllowed;
   useEffect(() => {
-    if (isFirstTry) setShowsSettings(false);
-  }, [isFirstTry]);
+    if (justAllowed) setShowsSettings(false);
+  }, [justAllowed]);
 
   // Rust keeps no history until the news about it was on this page.
   const [showsNews, setShowsNews] = useState(false);

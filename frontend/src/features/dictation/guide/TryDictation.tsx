@@ -33,7 +33,7 @@ export function TryDictation({ keys, onDone }: { keys: string; onDone: () => voi
         <kbd
           className={cx(
             "flex h-19 min-w-19 items-center justify-center rounded-card border px-4 font-sans text-[18px] transition-[background-color,transform] duration-100",
-            isDown ? "translate-y-0.5 border-live bg-live text-ink" : "border-border-3 bg-surface text-ink",
+            isDown ? "translate-y-0.5 border-live bg-live text-on-live" : "border-border-3 bg-surface text-ink",
           )}
         >
           {keys}

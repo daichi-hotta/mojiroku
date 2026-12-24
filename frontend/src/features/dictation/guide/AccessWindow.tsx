@@ -29,7 +29,7 @@ export function AccessWindow() {
       <div className="relative h-[236px] shrink-0">{picture && <GuidePicture {...picture} closeUp />}</div>
       <div className="flex flex-1 flex-col justify-between px-4 pb-3 pt-3.5">
         <p className="flex gap-2.5 text-[14px] font-medium leading-[22px] text-ink">
-          <span className="font-mono text-[13px] text-live">{step + 1}</span>
+          <span className="font-mono text-[13px] text-muted">{step + 1}</span>
           <span className="text-balance">{texts[step]}</span>
         </p>
         <div className="flex gap-1.5">
