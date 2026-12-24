@@ -82,13 +82,14 @@ pub(crate) fn resolve_meeting_title(state: tauri::State<'_, SchedulerState>) -> 
     title_now(&state.events.lock().unwrap(), Local::now().naive_local())
 }
 
-/// Independent of the prompt: an event the user is not asked about, or whose prompt was closed,
-/// still names the recording. A meeting wins over another event, then the one that began last.
+/// An event the user is not asked about, or whose prompt was closed, still names the recording.
+/// One the user declined does not. A meeting wins over another event, then the one that began last.
 fn title_now(events: &[CalendarEvent], now: NaiveDateTime) -> Option<String> {
     let wall = |s: &str| NaiveDateTime::parse_from_str(s, WALL_FMT).ok();
     let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN);
     events
         .iter()
+        .filter(|ev| !ev.absent)
         .filter_map(|ev| Some((wall(&ev.start)?, ev)))
         .filter(|(start, ev)| {
             let end = ev.end.as_deref().and_then(wall);
@@ -162,11 +163,20 @@ async fn run(app: AppHandle) {
         // Fetch calendars every few minutes. Keep blocking calls off the async thread.
         if ticks.is_multiple_of(FETCH_EVERY_TICKS) {
             let now_fixed = Local::now().fixed_offset();
-            if let Ok(Ok(ev)) =
-                tauri::async_runtime::spawn_blocking(move || fetch_calendar_events(now_fixed)).await
+            match tauri::async_runtime::spawn_blocking(move || fetch_calendar_events(now_fixed))
+                .await
             {
-                cached = ev;
-                publish(&cached);
+                Ok(Ok(ev)) => {
+                    cached = ev;
+                    publish(&cached);
+                }
+                // Disconnected: its events must neither prompt nor name a recording.
+                Ok(Err(e)) if e == "error.calendar.not_connected" => {
+                    cached.clear();
+                    publish(&cached);
+                }
+                // A network error passes. Keep the last events until then.
+                _ => {}
             }
         }
         ticks = ticks.wrapping_add(1);
@@ -283,9 +293,15 @@ mod tests {
             end: Some(format!("2026-07-18T{end}:00")),
             location: None,
             kind,
+            absent: false,
             series: None,
         };
+        let declined = CalendarEvent {
+            absent: true,
+            ..event("Declined", "08:00", "14:00", EventKind::None)
+        };
         let events = [
+            declined,
             event("Lecture", "09:00", "12:00", EventKind::None),
             event("Weekly", "10:00", "11:00", EventKind::Online),
             event("1on1", "10:30", "11:00", EventKind::InPerson),

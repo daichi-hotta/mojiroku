@@ -60,6 +60,9 @@ pub struct CalendarEvent {
     pub location: Option<String>,
     /// Whether to prompt for recording, and how the meeting is held.
     pub kind: EventKind,
+    /// The user declined, or it is focus time or out of office. It must not name a recording.
+    #[serde(skip)]
+    pub absent: bool,
     /// Recurring series ID, absent for an event that happens once. An event made in Google
     /// Calendar has the same ID from both sources, an invitation from another calendar does not.
     pub series: Option<String>,
@@ -175,13 +178,15 @@ fn parse_api_items(
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
             .unwrap_or_else(|| start.clone());
+        let signals = kind::from_google(item);
         out.push(CalendarEvent {
             id,
             title,
             start,
             end,
             location,
-            kind: kind::from_google(item),
+            kind: kind::classify(&signals),
+            absent: signals.absent(),
             series: item
                 .get("recurringEventId")
                 .and_then(|v| v.as_str())
@@ -315,6 +320,8 @@ mod tests {
                 case["want"],
                 "{i}"
             );
+            // Focus time and the declined invitation, but not a lecture.
+            assert_eq!(ev[0].absent, i < 2, "{i}");
             assert_eq!(ev[0].series.as_deref(), (i == 0).then_some("s1"));
         }
     }

@@ -6,9 +6,9 @@ import { askAboutEvent, listSilentEvents } from "@/lib/tauri";
 import type { SilentEvent } from "@/lib/types";
 import { Button } from "@/components/ui";
 
-/** Reads the list each time it becomes `visible`, because the prompt can add to it at any time. */
+/** Reads the list each time it becomes `visible`, and when the prompt adds to it. */
 export function SilentEvents({ visible }: { visible: boolean }) {
-  const { toast } = useApp();
+  const { toast, silencedCount } = useApp();
   const { t } = useI18n();
   const copy = t.settings.general.silentEvents;
   const [events, setEvents] = useState<SilentEvent[]>([]);
@@ -23,7 +23,7 @@ export function SilentEvents({ visible }: { visible: boolean }) {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  }, [visible, silencedCount]);
 
   const ask = async (series: string) => {
     setBusy(true);

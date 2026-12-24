@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppCtx, type MeetingState, type MeetingStartResult, type MicSession, type Route, type ToastAction, type ToastKind } from "@/lib/app";
+import { AppCtx, type AppApi, type MeetingState, type MeetingStartResult, type MicSession, type Route, type ToastAction, type ToastKind } from "@/lib/app";
 import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, type Locale } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
@@ -113,6 +113,7 @@ function App() {
   const [pendingMeeting, setPendingMeeting] = useState<StartingMeeting | null>(null);
   const promptBusyRef = useRef(false);
   const [promptBusy, setPromptBusy] = useState(false);
+  const [silencedCount, setSilencedCount] = useState(0);
   useMeetingStarting((m) => setPendingMeeting(m));
   useEffect(() => {
     // Catch notifications sent before subscription.
@@ -424,6 +425,16 @@ function App() {
     void clearPendingMeeting();
   }, []);
 
+  const startMic = useCallback<AppApi["startMic"]>(async ({ title, ...options }) => {
+    // Record even without a title.
+    const resolved = title ?? (await resolveMeetingTitle().catch(() => null)) ?? undefined;
+    await startMicRecording();
+    setMic({ ...options, startedAt: Date.now(), title: resolved });
+    // As in startMeeting: the prompt must not come back after stopping.
+    if (resolved !== undefined) dismissPendingMeeting();
+    navigate({ view: "recording" });
+  }, [dismissPendingMeeting, navigate]);
+
   // One action of the prompt at a time.
   const actOnPrompt = useCallback(async (action: () => Promise<void>) => {
     if (promptBusyRef.current) return;
@@ -449,9 +460,7 @@ function App() {
         // Without the permission, that screen explains it and starts the meeting with the same title.
         navigate({ view: "meeting" });
       } else {
-        await startMicRecording();
-        setMic({ startedAt: Date.now(), diarize: true, title: event.title, recordOnly: false });
-        navigate({ view: "recording" });
+        await startMic({ diarize: true, title: event.title, recordOnly: false });
       }
       dismissPendingMeeting();
       // A selection other than the suggested one counts for the next times too. A failure to save it
@@ -464,6 +473,7 @@ function App() {
   const silencePendingMeeting = (event: StartingMeeting) =>
     actOnPrompt(async () => {
       if (event.series) await rememberEventChoice(event.series, event.title, "silent");
+      setSilencedCount((n) => n + 1);
       dismissPendingMeeting();
     });
 
@@ -474,7 +484,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMic, silencedCount, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
@@ -489,7 +499,7 @@ function App() {
         <MeetingStartPrompt
           key={pendingMeeting.id}
           meeting={pendingMeeting}
-          busy={promptBusy}
+          busy={promptBusy || meetingStarting}
           onRecord={(kind) => void recordPendingMeeting(pendingMeeting, kind)}
           onSilence={() => void silencePendingMeeting(pendingMeeting)}
           onDismiss={dismissPendingMeeting}

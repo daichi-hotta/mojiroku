@@ -384,7 +384,9 @@ export function createHandlers(): Record<string, Handler> {
       return false;
     },
     // `?failstart=1` fails the first start, so the meeting screen keeps its Start card.
+    // `?slowstart=1` never finishes it.
     start_meeting_recording: (a) => {
+      if (urlFlag("slowstart")) return new Promise(() => {});
       if (urlFlag("failstart") && !db.startFailed) {
         db.startFailed = true;
         throw "error.meeting.start_failed: fake";
@@ -421,7 +423,8 @@ export function createHandlers(): Record<string, Handler> {
       participants.set(String(a.recordingId), names);
       return names;
     },
-    resolve_meeting_title: () => null,
+    // `?event=1`: a calendar event is in progress.
+    resolve_meeting_title: () => (urlFlag("event") ? "Statistics lecture" : null),
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
     // Calendar choices (Issue #500), oldest first in the map as in Rust.

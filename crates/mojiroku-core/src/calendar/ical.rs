@@ -456,7 +456,7 @@ pub(super) fn parse_and_expand(
             .map(|e| e - start_local)
             .filter(|d| *d > Duration::zero());
 
-        let kind = kind::classify(&Signals {
+        let signals = Signals {
             title: &r.summary,
             declined: r.people.get(owner) == Some(&true),
             video: r.conference,
@@ -474,7 +474,8 @@ pub(super) fn parse_and_expand(
                     r.people.keys().any(|a| a != owner)
                 },
             ..Default::default()
-        });
+        };
+        let kind = kind::classify(&signals);
         let recurring = r.rrule.is_some() || r.recurrence_id.is_some();
         // The Calendar API names a series by the UID without this ending.
         let id = r.uid.strip_suffix("@google.com").unwrap_or(&r.uid);
@@ -534,6 +535,7 @@ pub(super) fn parse_and_expand(
                 end: end_local.map(|_| occ_end.format(WALL_FMT).to_string()),
                 location: r.location.clone().filter(|s| !s.trim().is_empty()),
                 kind,
+                absent: signals.absent(),
                 series: series.clone(),
             });
         }
@@ -757,6 +759,7 @@ mod tests {
             ));
             let ev = parse_and_expand(&ics, "me@x", jst(2026, 1, 15, 0, 0), 14, 20);
             assert_eq!(ev[0].kind, want, "{extra}");
+            assert_eq!(ev[0].absent, extra.starts_with(no), "{extra}");
             assert_eq!(ev[0].series.as_deref(), series, "{extra}");
         }
     }
