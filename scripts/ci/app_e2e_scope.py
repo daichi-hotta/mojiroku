@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Decide whether a CI run needs the app E2E (eval/app/run.py).
 
-Pull requests to develop may take a shorter path, and so does a merge into
-develop (MERGED=true), whose recordings the Signed build makes. Unknown paths and
-an empty diff keep the full suite. The workflow always reports its required checks.
+Only pull requests to develop may take a shorter path. Unknown paths and an
+empty diff keep the full suite. The workflow always reports its required checks.
 
 Reads changed paths, one per line, unquoted and with both sides of a rename
 (`git -c core.quotePath=false diff --no-renames --name-only`), on stdin. Writes `scope=<value>` to the file named by GITHUB_OUTPUT when
@@ -114,9 +113,7 @@ def matches(path: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
 
 
-def decide(event: str, paths: list[str], merged: bool = False) -> tuple[str, str]:
-    if merged:
-        return "build", "merged into develop, the Signed build makes the recordings"
+def decide(event: str, paths: list[str]) -> tuple[str, str]:
     if event != "pull_request":
         return "full", f"{event or 'unknown'} event"
     paths = [p for p in paths if p.strip()]
@@ -139,11 +136,7 @@ def decide(event: str, paths: list[str], merged: bool = False) -> tuple[str, str
 
 
 def main() -> int:
-    scope, reason = decide(
-        os.environ.get("EVENT", ""),
-        sys.stdin.read().splitlines(),
-        os.environ.get("MERGED") == "true",
-    )
+    scope, reason = decide(os.environ.get("EVENT", ""), sys.stdin.read().splitlines())
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:

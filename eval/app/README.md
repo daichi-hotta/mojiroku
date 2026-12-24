@@ -37,8 +37,7 @@ Screenshots of each step, the app's log, the transcript and the minutes are uplo
 ## Which PRs run it
 
 The scope job checks both paths of every rename against `scripts/ci/app_e2e_scope.py`.
-An empty diff, an unknown path, a PR to main, or a manual or weekly run selects full coverage.
-A merge into develop selects `build`: the Signed build records with the merged app.
+An empty diff, an unknown path, a PR to main, or a run outside a PR selects full coverage.
 
 | Mode | Example | Checks |
 |---|---|---|
@@ -50,11 +49,10 @@ A merge into develop selects `build`: the Signed build records with the merged a
 The Signed build (`signed.yml`, job `app-e2e`) runs the microphone part, the meeting part and the
 crosstalk check one after another on one runner, on the notarized app installed from the .dmg.
 
-For PRs to develop the ad-hoc bundle enables `ci-small-models`. The app then downloads Whisper
-small, under the file name of the default model, for live and offline transcription. The mic test
-also downloads the pipeline's hash-pinned 0.5B fixture and sets `MOJIROKU_CI_SMALL_SUMMARY=1`. The
+For PRs to develop the ad-hoc bundle enables `ci-small-summary`. The mic test downloads
+the pipeline's hash-pinned 0.5B fixture and sets `MOJIROKU_CI_SMALL_SUMMARY=1`. The
 minutes prompt, sidecar, database and subsequent live transcription run as usual.
-The Signed build, manual runs, the weekly run and PRs to main use the product models.
+Pushes, manual runs and PRs to main exercise the product model selection and download.
 The full pipeline also checks both production tiers before release and weekly.
 See [ADR-0052](../../docs/decisions/ADR-0052_CI_scope_and_recording_checks.md).
 

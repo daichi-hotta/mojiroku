@@ -17,10 +17,6 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(self.scope("docs/README.md", event="push"), "full")
         self.assertEqual(self.scope(event="workflow_dispatch"), "full")
 
-    def test_merges_into_develop_leave_the_recordings_to_the_signed_build(self):
-        for event in ("push", "workflow_dispatch"):
-            self.assertEqual(decide(event, [], merged=True)[0], "build")
-
     def test_mixed_changes_take_the_strongest_check(self):
         ui = "frontend/src/features/history/HistoryView.tsx"
         export = "crates/mojiroku-core/src/export/mod.rs"

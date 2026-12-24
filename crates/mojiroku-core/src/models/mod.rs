@@ -16,23 +16,6 @@ pub use storage::{
 /// Default transcription model (large-v3-turbo q5_0, ~547 MiB).
 pub const DEFAULT_WHISPER_MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 
-/// Size and SHA-256 of the default model.
-#[cfg(not(feature = "ci-small-models"))]
-const DEFAULT_WHISPER_WEIGHTS: (u64, &str) = (
-    574041195,
-    "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-);
-
-/// The PR bundle downloads Whisper small under the default model's name, which the screens look
-/// for. Turbo needs about 6 minutes for 46 s of speech on a hosted Mac (ADR-0052).
-#[cfg(feature = "ci-small-models")]
-const CI_WHISPER_FILE: &str = "ggml-small-q5_1.bin";
-#[cfg(feature = "ci-small-models")]
-const DEFAULT_WHISPER_WEIGHTS: (u64, &str) = (
-    190085487,
-    "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
-);
-
 pub const FULL_WHISPER_MODEL: &str = "ggml-large-v3-q5_0.bin";
 
 /// Cohere Transcribe 2.0 (2B, Apache-2.0), an offline choice on trial (ADR-0066).
@@ -81,8 +64,8 @@ pub const WHISPER_MODELS: &[WhisperModel] = &[
         label: "Whisper large-v3-turbo q5_0",
         engine: TranscriptionEngine::Whisper,
         base_url: WHISPER_BASE,
-        size_bytes: DEFAULT_WHISPER_WEIGHTS.0,
-        sha256: DEFAULT_WHISPER_WEIGHTS.1,
+        size_bytes: 574041195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
     WhisperModel {
         file: FULL_WHISPER_MODEL,
@@ -422,10 +405,6 @@ pub fn cached_summary_model(
 
 /// Transcription download URL.
 pub fn whisper_model_url(file: &str) -> String {
-    #[cfg(feature = "ci-small-models")]
-    if file == DEFAULT_WHISPER_MODEL {
-        return format!("{WHISPER_BASE}{CI_WHISPER_FILE}");
-    }
     let model = WHISPER_MODELS.iter().find(|model| model.file == file);
     format!("{}{file}", model.map_or(WHISPER_BASE, |m| m.base_url))
 }
@@ -1741,14 +1720,7 @@ mod tests {
                 TranscriptionEngine::Cohere => "c5ee570b152bafdede71a08da15a10526d889209",
             };
             let url = whisper_model_url(model.file);
-            #[cfg(not(feature = "ci-small-models"))]
-            let file = model.file;
-            #[cfg(feature = "ci-small-models")]
-            let file = match model.file {
-                DEFAULT_WHISPER_MODEL => CI_WHISPER_FILE,
-                other => other,
-            };
-            assert!(url.contains(revision) && url.ends_with(file), "{url}");
+            assert!(url.contains(revision) && url.ends_with(model.file), "{url}");
         }
     }
 

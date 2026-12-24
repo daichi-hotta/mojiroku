@@ -455,7 +455,7 @@ pub(crate) async fn run_summary_model(
             let _reserved = download_reservation;
             // The PR harness prefetches and verifies this fixture. Keep the real
             // template, sidecar, SQLite write and live-worker handoff under test.
-            #[cfg(feature = "ci-small-models")]
+            #[cfg(feature = "ci-small-summary")]
             if std::env::var("MOJIROKU_CI_SMALL_SUMMARY").as_deref() == Ok("1") {
                 return Ok(models_dir.join("qwen2.5-0.5b-instruct-q4_k_m.gguf"));
             }

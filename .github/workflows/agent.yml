@@ -697,20 +697,6 @@ jobs:
           # Everything after a successful merge only warns on error, so the report and the CI run
           # on develop are not lost to one failed call.
           warn() { echo "::warning::$1"; }
-          # The signed build makes the only recordings after a merge (ADR-0052), so a failed call
-          # is tried again, and the job fails at its end if the build still did not start.
-          start_signed_build() {
-            local pause
-            for pause in 0 10 30; do
-              sleep "$pause"
-              if gh api -X POST "repos/$REPO/actions/workflows/signed.yml/dispatches" -f ref=develop > /dev/null; then
-                return 0
-              fi
-            done
-            echo "::error::Could not start the signed build on develop. Run it by hand: nothing else records this merge."
-            return 1
-          }
-          signed_failed=
           merge_failed=
           # Any spelling of off stops merging: Off, OFF, false, 0, no, with or without spaces.
           kill_switch=$(printf '%s' "$SWITCH" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
@@ -736,7 +722,8 @@ jobs:
                 printf '\n**Merged into develop.**\n' >> "$report"
                 gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" -f ref=develop > /dev/null \
                   || warn "Could not start CI on develop"
-                start_signed_build || signed_failed=1
+                gh api -X POST "repos/$REPO/actions/workflows/signed.yml/dispatches" -f ref=develop > /dev/null \
+                  || warn "Could not start the signed build on develop"
                 gh api -X POST "repos/$REPO/issues/$issue/comments" \
                   -f body="**Agent:** #$pr passed every rule of ADR-0049 and was merged into develop. The issue stays open until a person checks the acceptance criteria." > /dev/null \
                   || warn "Could not comment on #$issue"
@@ -754,4 +741,4 @@ jobs:
               gh api -X PATCH "repos/$REPO/issues/comments/$comment" -f body="$(cat "$report")" > /dev/null || warn "Could not update the report on #$pr"
             fi
           done <<<"$out"
-          [ -z "$merge_failed$signed_failed" ]
+          [ -z "$merge_failed" ]
