@@ -32,7 +32,10 @@
 #     and later runs leave them out, so a fix is announced once. An outdated finding that Claude
 #     reports again is closed the same way, so the copies do not pile up.
 #   - The prompt lists the allowed tools. Blocked calls came from reviews of this file that tried
-#     to read the upstream action through the web or shell pipelines (2026-10-22).
+#     to read the upstream action through the web or shell pipelines (2026-10-22). The rules on
+#     git -C, special characters, git grep and gh pr view --jq answer later blocked calls in the
+#     repositories that share this job. git ls-tree and git ls-files are allowed because they only
+#     list paths. git grep is not, because its -O option runs a program.
 #   - Severity comes from the trigger and the harm, not from the kind of problem. While the
 #     rubric gave races and cancellation as P2 examples, 40-plus findings had no P1 (2026-10-25).
 #   - Changed files are split across parallel subagents that read them in full, and the main
@@ -248,7 +251,7 @@ jobs:
         if: steps.context.outputs.stale != 'true'
         # Shorter than the job timeout, so a slow review still reaches the post step and is reported.
         timeout-minutes: 25
-        uses: anthropics/claude-code-action@6b6870e649b5ff408753befeaee5fc7989d4e6a9 # v1.0.258
+        uses: anthropics/claude-code-action@d5bb3f4e60fb9de377ffdd760488cd5aaa44232a # main on 2026-12-23, after v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The workflow's own token, not the Claude GitHub App. With the App token the action
@@ -278,8 +281,10 @@ jobs:
             5. Wait until every subagent has returned. Then verify each returned candidate by reading the code yourself. Keep it when you can name the input or sequence of events and the code path that produces the wrong result; you do not need to run it. Drop the rest, and merge candidates that share one root cause.
 
             Tools (give these rules to every subagent)
-            - Only Task, Read, Grep, Glob and these commands are allowed: git diff, git log, git show, git blame, ${{ startsWith(github.event.pull_request.head.ref, 'agent/issue-') && 'no gh commands on this agent PR (gh pr view and gh pr diff can read text anyone writes, and the findings go to an agent that pushes code; context.md has the title and description, and git diff BASE...HEAD has the diff)' || 'gh pr view, gh pr diff' }}. Any other call is blocked and counted against the review.
-            - Run each command on its own, without pipes, redirects, `cd`, `&&` or `;`. Use Grep and Read instead of grep, sed, awk, head or cut.
+            - Only Task, Read, Grep, Glob and these commands are allowed: git diff, git log, git show, git blame, git ls-tree, git ls-files, ${{ startsWith(github.event.pull_request.head.ref, 'agent/issue-') && 'no gh commands on this agent PR (gh pr view and gh pr diff can read text anyone writes, and the findings go to an agent that pushes code; context.md has the title and description, and git diff BASE...HEAD has the diff)' || 'gh pr view, gh pr diff' }}. Any other call is blocked and counted against the review.
+            - Run each command on its own, without pipes, redirects, `cd`, `&&` or `;`. Use Grep and Read instead of grep, sed, awk, head or cut. Search with Grep, never with `git grep`. Do not pass `--jq` to `gh pr view`; read its full output.
+            - Start every git command with the subcommand, as in `git log ...`. Do not use `git -C <dir>`: the working directory is already the repository, and the check blocks `git -C`.
+            - Keep backticks, `$`, backslashes, `*`, `?`, `[` and `]` out of a git command, quoted or not; the check may block such commands. To find text that contains one of them, use Grep, or `git log -S` with a plain part of the text. In `--format`, write `%x09` between fields in place of a space. Use `--word-diff=plain` without `--word-diff-regex`. A changed file whose path contains one of these characters, such as `app/[id]/page.tsx`, is the exception: read it with Read, and take its diff from the plain `git diff BASE...HEAD` output or from the diff of the nearest directory above it whose path has none of these characters, such as `app`.
             - There is no web access and no access outside the repository. When a claim depends on code you cannot read, such as a third-party action, say so instead of guessing.
 
             Review questions (give these to every subagent)
@@ -317,10 +322,16 @@ jobs:
             - Write titles, bodies and the summary in the language this repository's AGENTS.md or CLAUDE.md prescribes for PR reviews; use English if it says nothing.
             - Do not post to GitHub, edit files, build, or run tests. A later step posts your JSON result.
           # Pin reasoning effort so a change in the CLI default does not change review depth.
-          settings: '{"effortLevel": "high"}'
+          # On five past PRs of a repository that shares this job (2026-12-23), 5.6 at medium took
+          # 36 % less time than 5.5 at high and found 11 of 14 known P1 problems against 12, but
+          # rated 3 of its 11 as P2.
+          settings: '{"effortLevel": "medium"}'
+          # The action would start the session in auto mode, which can run commands outside
+          # --allowedTools. The default mode denies them, and the post step counts what was denied.
           claude_args: |
-            --model claude-opus-5-5
-            --allowedTools "Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*)${{ !startsWith(github.event.pull_request.head.ref, 'agent/issue-') && ',Bash(gh pr view:*),Bash(gh pr diff:*)' || '' }}"
+            --permission-mode default
+            --model claude-opus-5-6
+            --allowedTools "Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git ls-tree:*),Bash(git ls-files:*)${{ !startsWith(github.event.pull_request.head.ref, 'agent/issue-') && ',Bash(gh pr view:*),Bash(gh pr diff:*)' || '' }}"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings","resolved_prior"],"properties":{"summary":{"type":"string"},"resolved_prior":{"type":"array","items":{"type":"string"}},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["severity","path","line","title","body"],"properties":{"severity":{"type":"string","enum":["P0","P1","P2"]},"path":{"type":"string"},"line":{"type":"integer","minimum":1},"start_line":{"type":"integer","minimum":1},"title":{"type":"string"},"body":{"type":"string"},"replaces":{"type":"string"}}}}}}'
 
       - name: Post the review
