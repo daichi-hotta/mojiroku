@@ -154,11 +154,13 @@ fn transcribe_pcm(
 }
 
 /// Get the models and tell the speakers of `pcm` apart. `pcm` is the original 16 kHz audio, before
-/// VAD, so that the times stay aligned (ADR-0009).
+/// VAD, so that the times stay aligned (ADR-0009). With `finish_anyway`, pyannote does the job when
+/// Nemotron cannot be downloaded.
 fn diarize_pcm(
     pcm: &[f32],
     models_dir: &Path,
     engine: models::DiarizationEngine,
+    finish_anyway: bool,
     helper: Option<&Path>,
     lang: lang::Lang,
     on_progress: Option<&models::ProgressFn<'_>>,
@@ -172,15 +174,23 @@ fn diarize_pcm(
     )?;
     let nemotron = match engine {
         models::DiarizationEngine::Pyannote => None,
-        models::DiarizationEngine::Nemotron => nemotron_unless_missing(
-            models::ensure_model(
+        models::DiarizationEngine::Nemotron => {
+            let model = models::ensure_model(
                 models::NEMOTRON_DIAR_MODEL,
                 &models::nemotron_diar_url(),
                 models_dir,
                 on_progress,
-            ),
-            || models::ensure_diar_seg_model(models_dir, on_progress),
-        )?,
+            );
+            // The download does not see a stop, and pyannote cannot stop midway.
+            cancel::check()?;
+            if finish_anyway {
+                nemotron_unless_missing(model, || {
+                    models::ensure_diar_seg_model(models_dir, on_progress)
+                })?
+            } else {
+                Some(model?)
+            }
+        }
     };
     let diar = match nemotron {
         None => {
@@ -204,15 +214,14 @@ fn diarize_pcm(
     Ok(diar)
 }
 
-/// The Nemotron model, or `None` when it cannot be downloaded now but the segmentation model is
-/// there: after an update a Mac without a network must still finish its transcripts (ADR-0070).
+/// The Nemotron model, or `None` when only the segmentation model is there or can be downloaded:
+/// after an update a Mac without a network must still finish its transcripts (ADR-0070).
 fn nemotron_unless_missing(
     nemotron: Result<PathBuf>,
     segmentation: impl FnOnce() -> Result<PathBuf>,
 ) -> Result<Option<PathBuf>> {
     match nemotron {
         Ok(path) => Ok(Some(path)),
-        Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
         Err(error) => {
             if segmentation().is_err() {
                 return Err(error);
@@ -366,7 +375,7 @@ pub fn transcribe_and_diarize_file_with_options(
     // 3. Diarize the original PCM before VAD.
     report_stage(on_progress, "diarization")?;
     let (engine, helper) = (options.diarization, options.helper);
-    let diar = diarize_pcm(&pcm, models_dir, engine, helper, lang, Some(&dl_cb))?;
+    let diar = diarize_pcm(&pcm, models_dir, engine, true, helper, lang, Some(&dl_cb))?;
 
     // 4. Map speaker turns onto segments.
     report_stage(on_progress, "merge")?;
@@ -468,7 +477,8 @@ pub fn diarize_file(
     report_stage(on_progress, "decode")?;
     let pcm = audio::decode_to_pcm16k_mono(audio_path)?;
     report_stage(on_progress, "diarization")?;
-    diarize_pcm(&pcm, models_dir, engine, helper, lang, Some(&dl_cb))
+    // No stand-in here: the recording keeps the speakers it has when this fails.
+    diarize_pcm(&pcm, models_dir, engine, false, helper, lang, Some(&dl_cb))
 }
 
 // Tauri coordinates local llama.cpp summaries through a separate sidecar.
@@ -505,7 +515,5 @@ mod tests {
         // With neither, the user reads why the model of the chosen way did not come.
         let neither = nemotron_unless_missing(missing(), || Err(CoreError::Model("other".into())));
         assert!(neither.unwrap_err().to_string().contains("offline"));
-        let cancelled = nemotron_unless_missing(Err(CoreError::Cancelled), || panic!("not after"));
-        assert!(matches!(cancelled, Err(CoreError::Cancelled)));
     }
 }

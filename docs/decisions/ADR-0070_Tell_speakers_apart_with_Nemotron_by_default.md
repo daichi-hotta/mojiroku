@@ -25,10 +25,13 @@ record meetings of more than eight.
   the update. Nobody could store another value before, because no release had the choice.
 - **Settings keeps pyannote with clustering as "More than 8 people".** The choice stores the file name
   of the segmentation model. The user makes it, because the app cannot count the people beforehand.
-- **When Nemotron cannot be downloaded, pyannote does the job.** A Mac without a network that has the
-  earlier models must still finish its transcripts after the update. The app writes this to its log,
-  and the next job tries the download again. The two models of the earlier way therefore stay
-  protected from deletion.
+- **When Nemotron cannot be downloaded, pyannote separates the speakers of a new transcript.** A Mac
+  without a network that has the earlier models must still finish its transcripts after the update.
+  Any reason counts, because an error here would throw away the finished text. The user is not told;
+  one line goes to standard error. The next job tries the download again. The two models of the
+  earlier way therefore stay protected from deletion.
+- **Separating the speakers again does not fall back.** It shows the download error, and the recording
+  keeps the speakers it has. Whoever starts it wants the result of the chosen way.
 - **When Nemotron is there and fails, the job still fails with a message,** as in ADR-0067. Changing
   silently would hide a broken program from us and from the tests.
 - `TranscriptionOptions::default()` in the core uses pyannote, because Nemotron needs the path of the

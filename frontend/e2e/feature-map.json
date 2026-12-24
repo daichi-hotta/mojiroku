@@ -3127,7 +3127,7 @@
       },
       "expect": [
         "text=Deleted Minutes (light model)",
-        "text=Models 6.4 GB"
+        "text=Models 6.5 GB"
       ]
     },
     {
