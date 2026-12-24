@@ -183,13 +183,13 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "chatgpt.com / claude.ai",
         when: "「ChatGPT で開く」「Claude で開く」を押したとき",
-        what: "**タイトル・文字起こし・要約を含むプロンプト**。クリップボードへコピーし、あなたが貼り付けて渡します。**URL には載せません**",
+        what: "**タイトルと、話者の名前が入った文字起こしのプロンプト**。クリップボードへコピーし、あなたが貼り付けて渡します。**URL には載せません**",
         trigger: "操作するたび",
       },
       {
         host: "接続した AI アプリの提供元（Claude なら Anthropic）",
         when: "Claude Desktop などを MCP で接続し、そのアプリが会議を調べたとき",
-        what: "そのアプリが読み取った内容（会議のタイトル、話者の名前、要約、文字起こし）。mojiroku はこの Mac の中でアプリに渡すだけで、そこから先はそのアプリが送ります",
+        what: "そのアプリが読み取った内容（会議のタイトル・日時・長さ、話者の名前、要約、決まったこと、やることとその担当者・期限、文字起こし）。mojiroku はこの Mac の中でアプリに渡すだけで、そこから先はそのアプリが送ります",
         trigger: "設定で接続したとき。そのあとは mojiroku で操作しなくても渡ります",
       },
       {
@@ -210,7 +210,7 @@ export const ja: PrivacyPolicyCopy = {
     ],
     bullets: [
       "録音を削除すると、その録音の特徴量と照合結果も一緒に削除されます（データベースの外部キー制約による連鎖削除）。",
-      "話者ライブラリに登録した名前も、あなたの Mac の中にだけ残ります。",
+      "話者ライブラリも、あなたの Mac の中にだけ保存されます。ただし話者に付いた名前は、上の表にある場面で、文字起こしなどと一緒に端末の外へ出ることがあります。",
       "話者分離を使わなければ、特徴量は作られません。",
     ],
   },
@@ -222,7 +222,7 @@ export const ja: PrivacyPolicyCopy = {
       "書き出しやクラウド要約を使うと、同席者の発言もその宛先へ渡ります。誰の情報を、どこへ出すのかを確認したうえで操作してください。",
     ],
     bullets: [
-      "同席者から削除を求められた場合、その録音をアプリの履歴から削除することで対応できます。その人の名前を話者ライブラリに登録していれば、そこからも削除してください。当方が保持しているものはありません。",
+      "同席者から削除を求められた場合、その録音をアプリの履歴から削除することで対応できます。その人の名前を話者ライブラリに登録していれば、そこからも削除してください。声が似ていたために同じ名前が自動で付いた録音がほかにあれば、その話者の名前も消してください。当方が保持しているものはありません。",
     ],
   },
   broker: {
@@ -244,9 +244,9 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が Google に求める権限は `calendar.events.readonly`（予定の閲覧）ひとつだけです。予定の作成・変更・削除はできません。",
       "使うのは、直近の予定のタイトル・開始と終了の時刻・種類（通常の予定か、不在や集中時間など）・場所・説明・ビデオ会議のリンク・繰り返しの予定かどうかと、主催者と招待された人の情報（名前、あなた以外の人がいるか、辞退したか）です。",
       "用途は次の 4 つです。これからの予定をアプリの画面に出すこと、会議の開始時刻に「録音しますか」と通知を出すこと、録音のタイトルに予定名を補完すること、招待された人の名前を録音の「参加者」の候補として出すことです。場所・説明・リンクと、招待された人の名前以外の情報は、その予定が会議かどうか、オンラインか対面かを見分けることと、候補に出す人を選ぶことだけに使います。会議ではない予定では通知を出しません。",
-      "取得した予定は、上の用途のためにメモリ上で使うだけで、次の 3 つの場合を除いて保存しません。録音を作ると、その録音のタイトルとして予定名があなたの Mac の中に残ることがあります。候補の中からあなたが選んだ人の名前は、その録音の参加者としてあなたの Mac の中に残ります。その名前を話者に付けると、話者の名前としても残ります。同時に話者ライブラリにも登録した場合は、録音を削除しても、話者ライブラリから削除するまで残ります。招待された人のメールアドレスは保存しません。繰り返しの予定で、録音のしかたや「今後聞かない」を選ぶと、次の回でも同じ扱いにするために、予定名・繰り返しを見分ける ID・選んだ内容があなたの Mac の中に残ります（最大 200 件。超えると古いものから消えます）。",
+      "取得した予定は、上の用途のためにメモリ上で使うだけで、次の 3 つの場合を除いて保存しません。録音を作ると、その録音のタイトルとして予定名があなたの Mac の中に残ることがあります。候補の中からあなたが選んだ人の名前は、その録音の参加者としてあなたの Mac の中に残ります。その名前を話者に付けると、話者の名前としても残ります。同時に話者ライブラリにも登録した場合は、録音を削除しても、話者ライブラリから削除するまで残ります。声がはっきり似た話者には、ほかの録音でもその名前が自動で付くことがあり（設定でオフにできます）、付いた名前はその録音に残ります。招待された人のメールアドレスは保存しません。繰り返しの予定で、録音のしかたや「今後聞かない」を選ぶと、次の回でも同じ扱いにするために、予定名・繰り返しを見分ける ID・選んだ内容があなたの Mac の中に残ります（最大 200 件。超えると古いものから消えます）。",
       "**Google から取得したデータを当方のサーバーへ送信することはありません。**認可も予定の取得も、あなたの端末が Google と直接行います（PKCE + loopback リダイレクト）。前節の Slack・Notion 用の中継サーバーは、Google のデータには一切関与しません。当方が mojiroku を通じてあなたの予定を閲覧することはできません。",
-      "⚠️ ただし、予定名が録音のタイトルになった議事録を Notion や Slack へ書き出したり、「ChatGPT で開く」「Claude で開く」で渡したりすると、**そのタイトルも相手に渡ります**。候補から選んだ名前を話者の名前にした場合は、Notion への書き出しと「ChatGPT で開く」「Claude で開く」で渡る文字起こしに、その名前も入ります。ここまでは、あなたが操作したときだけ起きます。",
+      "⚠️ ただし、予定名が録音のタイトルになった議事録を Notion や Slack へ書き出したり、「ChatGPT で開く」「Claude で開く」で渡したりすると、**そのタイトルも相手に渡ります**。候補から選んだ名前が話者の名前になっている場合は、Notion への書き出しと「ChatGPT で開く」「Claude で開く」で渡る文字起こしに、その名前も入ります。ここまでは、あなたが操作したときだけ起きます。",
       "Claude Desktop などの AI アプリを MCP で接続すると、そのアプリが会議を調べるたびに、タイトルと話者の名前もそのアプリの提供元（Claude なら Anthropic）へ渡ることがあります。接続するかどうかはあなたが決め、いつでも解除できます。",
     ],
     bullets: [
@@ -466,13 +466,13 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "chatgpt.com / claude.ai",
         when: "When you press Open in ChatGPT / Open in Claude",
-        what: "**A prompt containing the title, the transcript and the summary.** It is copied to your clipboard for you to paste. **It is never placed in the URL**",
+        what: "**A prompt containing the title and the transcript with the speaker names.** It is copied to your clipboard for you to paste. **It is never placed in the URL**",
         trigger: "Every time you act",
       },
       {
         host: "The provider of an AI app you connect (Anthropic for Claude)",
         when: "When you connect Claude Desktop or another app through MCP and that app looks up a meeting",
-        what: "What that app reads: meeting titles, speaker names, summaries and transcripts. mojiroku only hands it to the app on your Mac; the app sends it on",
+        what: "What that app reads: the title, date and length of meetings, speaker names, summaries, decisions, to-dos with their owners and due dates, and transcripts. mojiroku only hands it to the app on your Mac; the app sends it on",
         trigger: "Once you connect the app; from then on without any action in mojiroku",
       },
       {
@@ -493,7 +493,7 @@ export const en: PrivacyPolicyCopy = {
     ],
     bullets: [
       "Deleting a recording also deletes its embeddings and match results (cascading foreign keys in the database).",
-      "Names you add to the speaker library also stay only on your Mac.",
+      "The speaker library is also stored only on your Mac. A name shown on a speaker, however, can leave your device together with the transcript, in the cases listed in the table above.",
       "If you do not use speaker diarization, no embedding is created.",
     ],
   },
@@ -505,7 +505,7 @@ export const en: PrivacyPolicyCopy = {
       "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act.",
     ],
     bullets: [
-      "If someone asks you to delete their data, deleting that recording from the app's history is sufficient. If you added their name to the speaker library, delete it there too. We hold nothing of it.",
+      "If someone asks you to delete their data, deleting that recording from the app's history is sufficient. If you added their name to the speaker library, delete it there too. If other recordings got the same name automatically because the voice was alike, clear that speaker's name there as well. We hold nothing of it.",
     ],
   },
   broker: {
@@ -527,9 +527,9 @@ export const en: PrivacyPolicyCopy = {
       "mojiroku requests a single Google permission: `calendar.events.readonly` (view events). It cannot create, modify or delete anything.",
       "For your upcoming events it uses the title, the start and end time, the type (a normal event, or for example out of office or focus time), the location, the description, the video call link, whether the event repeats, and information about the organiser and the people invited (their names, whether anyone other than you takes part, and who declined).",
       "There are four uses: showing your upcoming events in the app, showing a notification asking whether to start recording when a meeting begins, pre-filling the recording's title with the event name, and suggesting the names of the people invited as participants of the recording. The location, the description, the link and everything about the invited people other than their names are used only to tell whether an event is a meeting, whether it is online or in person, and whom to suggest. Events that are not meetings show no notification.",
-      "Events are held in memory only, for the uses above, and are not saved, with three exceptions. If you start a recording, the event name may remain on your Mac as that recording's title. The names you choose from the suggestions remain on your Mac as participants of that recording. If you give such a name to a speaker, it also remains as that speaker's name. If you add it to the speaker library at the same time, it remains there after the recording is deleted, until you delete it from the library. Email addresses of the people invited are not saved. If you choose how to record a repeating event, or choose not to be asked about it again, the event name, the ID of the series and your choice remain on your Mac so that the next occurrence is treated the same way (at most 200; beyond that, the oldest are removed).",
+      "Events are held in memory only, for the uses above, and are not saved, with three exceptions. If you start a recording, the event name may remain on your Mac as that recording's title. The names you choose from the suggestions remain on your Mac as participants of that recording. If you give such a name to a speaker, it also remains as that speaker's name. If you add it to the speaker library at the same time, it remains there after the recording is deleted, until you delete it from the library. A speaker in another recording whose voice clearly matches can then get that name automatically (you can turn this off in settings), and the name remains in that recording. Email addresses of the people invited are not saved. If you choose how to record a repeating event, or choose not to be asked about it again, the event name, the ID of the series and your choice remain on your Mac so that the next occurrence is treated the same way (at most 200; beyond that, the oldest are removed).",
       "**We never transmit data obtained from Google to a server of ours.** Both the authorisation and the event fetch happen directly between your device and Google (PKCE with a loopback redirect). The Slack and Notion relay described above plays no part in handling Google data. We cannot read your events through mojiroku.",
-      "⚠️ However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, or pass them on with Open in ChatGPT or Open in Claude, **that title goes to that service too**. If you gave a speaker a name you chose from the suggestions, that name is also part of the transcript that goes to Notion, or that you paste after pressing Open in ChatGPT or Open in Claude. All of this happens only when you act.",
+      "⚠️ However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, or pass them on with Open in ChatGPT or Open in Claude, **that title goes to that service too**. If a name you chose from the suggestions is the name of a speaker, that name is also part of the transcript that goes to Notion, or that you paste after pressing Open in ChatGPT or Open in Claude. All of this happens only when you act.",
       "If you connect Claude Desktop or another AI app through MCP, the title and the speaker names can also go to that app's provider (Anthropic for Claude) whenever the app looks up a meeting. You decide whether to connect an app, and you can disconnect it at any time.",
     ],
     bullets: [
