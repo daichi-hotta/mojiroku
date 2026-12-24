@@ -16,22 +16,28 @@ must be easy to see, to turn off and to delete, and no other part of mojiroku ma
 
 ## Decision
 
-- **An entry has the text, the time, the name of the app, and the audio.** The audio is a WAV file at
-  16 kHz, the sound that Whisper heard. It is deleted after 3 days: mojiroku looks at the start and
-  then every hour. The text stays until the user deletes it.
+- **An entry has the text, its language, the time, the name of the app, and the audio.** The audio is a
+  WAV file at 16 kHz, the sound that Whisper heard. It is deleted after 3 days: mojiroku looks at the
+  start and then every hour. The text stays until the user deletes it.
 - **The history has its own file, `dictations.db`.** The MCP server, "Ask" and the search over
   recordings open `mojiroku.db` and nothing else, so they cannot read a dictation by mistake. An older
   `mojiroku-mcp` also keeps working, because the schema of `mojiroku.db` does not change.
 - **A deleted text is overwritten.** SQLite otherwise leaves it in the free pages of the file
   (`secure_delete`).
-- **Nothing is saved while macOS reports a password field,** at the press or at the end, nor for a
-  recording that was thrown away. The log holds neither text nor audio.
+- **Nothing is saved if macOS reports a password field** at the press, at any time while the user
+  speaks, or when the text is typed, nor for a recording that was thrown away. The log holds neither
+  text nor audio.
+- **An entry and its audio come and go under one lock.** Otherwise a dictation that is saved while the
+  history is deleted would leave its audio behind.
 - **Saving comes after the typing and on another thread.** If it fails, the text is in the app all the
   same. A text that could not be typed is saved too, with a note that it was not.
 - **The history is on by default, and a switch turns it off.** Then nothing new is saved, and mojiroku
-  asks whether to delete what is there. Whoever used dictation before sees a notice once.
-- **A second transcript takes the slower, more careful path for recordings.** It changes the entry only
-  if the user chooses it. A correction by hand changes the entry and nothing in the other app.
+  asks whether to delete what is there. Whoever used dictation before sees a notice once on its page,
+  and nothing is saved until then, because mojiroku had promised to save nothing.
+- **A second transcript takes the slower, more careful path for recordings,** in the language of the
+  first. It waits its turn like other heavy work, and it stops when the user says so or leaves the page,
+  because no dictation can start meanwhile. It changes the entry only if the user chooses it. A
+  correction by hand changes the entry and nothing in the other app.
 
 ## Alternatives
 

@@ -1,10 +1,10 @@
 // One entry of the dictation history (ADR-0072).
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import { copyText } from "@/lib/share";
-import { correctDictation, transcribeDictationAgain } from "@/lib/tauri";
+import { cancelDictationAgain, correctDictation, transcribeDictationAgain } from "@/lib/tauri";
 import { formatClock, type Dictation } from "@/lib/types";
 import { editorKey, markMatches } from "@/components/composite";
 import { CopyIcon, PauseIcon, PencilIcon, RefreshIcon, SpeakerIcon, TrashIcon } from "@/components/icons";
@@ -17,6 +17,7 @@ export function DictationRow({
   dictation,
   query,
   isPlaying,
+  isQueued,
   onPlay,
   onText,
   onDelete,
@@ -24,6 +25,8 @@ export function DictationRow({
   dictation: Dictation;
   query: string;
   isPlaying: boolean;
+  /** The second transcript waits for other work. */
+  isQueued: boolean;
   /** Plays the audio, or stops it while it plays. */
   onPlay: () => void;
   /** The entry has another text now. */
@@ -64,16 +67,32 @@ export function DictationRow({
     }
   };
 
+  // The run whose text is still wanted. Whisper stops with it, or it would keep a new dictation waiting.
+  const run = useRef<object | null>(null);
+  const cancelRun = useCallback(() => {
+    if (run.current) cancelDictationAgain(id).catch(() => {});
+    run.current = null;
+  }, [id]);
+  useEffect(() => cancelRun, [cancelRun]);
+
   const transcribeAgain = async () => {
+    const mine = {};
+    run.current = mine;
     setAgain("running");
+    let next = "";
+    let error: unknown = null;
     try {
-      const next = await transcribeDictationAgain(id);
-      if (next && next !== text) return setAgain({ text: next });
-      toast(td.againSame, "success");
+      next = await transcribeDictationAgain(id);
     } catch (e) {
-      toast(translateError(e, t), "error");
+      error = e;
     }
+    if (run.current !== mine) return;
+    run.current = null;
+    if (error === null && next && next !== text) return setAgain({ text: next });
     setAgain(null);
+    if (error !== null) toast(translateError(error, t), "error");
+    else if (next) toast(td.againSame, "success");
+    else toast(td.againEmpty);
   };
 
   return (
@@ -132,10 +151,20 @@ export function DictationRow({
           </Button>
         )}
         {again === "running" && (
-          <p role="status" className="mt-3 flex items-center gap-2 text-[12px] text-muted">
+          <div className="mt-3 flex items-center gap-2 text-[12px] text-muted">
             <Spinner size={13} />
-            {td.againRunning}
-          </p>
+            <span role="status">{isQueued ? t.job.queued : td.againRunning}</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                cancelRun();
+                setAgain(null);
+              }}
+            >
+              {t.job.cancel}
+            </Button>
+          </div>
         )}
         {second !== null && (
           <div className="mt-3 rounded-card border border-border-3 bg-surface p-3.5">
@@ -167,7 +196,10 @@ export function DictationRow({
       >
         {draft === null && (
           <>
-            <IconButton label={td.edit} className={ACTION} onClick={() => setDraft(text)}><PencilIcon size={15} /></IconButton>
+            {/* The second transcript is compared with the text as it is. */}
+            <IconButton label={td.edit} className={ACTION} disabled={again !== null} onClick={() => setDraft(text)}>
+              <PencilIcon size={15} />
+            </IconButton>
             <IconButton label={td.copy} className={ACTION} onClick={copy}><CopyIcon size={15} /></IconButton>
             {dictation.has_audio && (
               <IconButton label={isPlaying ? td.stop : td.play} className={ACTION} onClick={onPlay}>
@@ -181,7 +213,7 @@ export function DictationRow({
                   ? [{
                       label: td.again,
                       icon: <RefreshIcon size={14} />,
-                      disabled: again === "running",
+                      disabled: again !== null,
                       onSelect: () => void transcribeAgain(),
                     }]
                   : []),

@@ -1,24 +1,35 @@
 //! Keeps what was dictated, and gives it to the dictation page (ADR-0065).
 
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use chrono::Utc;
 use mojiroku_core::audio::decode_to_pcm16k_mono;
+use mojiroku_core::cancel;
 use mojiroku_core::dictation::{spoken_text, tidy_text, Dictation, DictationHistory};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::{DEFAULT_VAD_MODEL, DEFAULT_WHISPER_MODEL};
 use mojiroku_core::stt::{SttEngine, WhisperStt};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::commands::transcription::{until_cancelled, SidecarStop};
 use crate::commands::{
-    core_err, load_settings, resolve_app_data_dir, resolve_models_dir, try_acquire_live_job,
+    acquire_heavy_job_for, core_err, emit_progress_for, load_settings, resolve_app_data_dir,
+    resolve_models_dir,
 };
+use crate::jobs::JOB_CANCELED;
 
 /// Tells the dictation page to read the history again. Has no content.
 const CHANGED: &str = "dictations://changed";
+/// The progress of a second transcript: "queued", then "transcribe".
+const AGAIN: &str = "dictations://again";
 const LOOK_FOR_OLD_AUDIO: Duration = Duration::from_secs(60 * 60);
 /// As many entries as the page asks for at once.
 const PAGE: u32 = 50;
+
+/// One stop flag for each second transcript.
+#[derive(Default)]
+pub(crate) struct AgainCancels(cancel::Registry);
 
 #[link(name = "Carbon", kind = "framework")]
 extern "C" {
@@ -53,6 +64,7 @@ pub(super) fn open(app: &AppHandle) {
 pub(super) fn save(
     app: &AppHandle,
     front_app: Option<String>,
+    lang: Lang,
     text: String,
     is_typed: bool,
     samples: Vec<f32>,
@@ -62,8 +74,8 @@ pub(super) fn save(
         let Some(history) = app.try_state::<DictationHistory>() else {
             return;
         };
-        let saved = history.add(Utc::now(), front_app.as_deref(), &text, is_typed, &samples);
-        if let Err(error) = saved {
+        let front_app = front_app.as_deref();
+        if let Err(error) = history.add(Utc::now(), front_app, lang, &text, is_typed, &samples) {
             eprintln!("dictation history: {error}");
         }
         let _ = app.emit(CHANGED, ());
@@ -124,25 +136,49 @@ pub(crate) fn dictation_audio_src(app: AppHandle, id: String) -> Result<Option<S
 #[tauri::command]
 pub(crate) async fn transcribe_dictation_again(
     app: AppHandle,
+    cancels: State<'_, AgainCancels>,
     id: String,
 ) -> Result<String, String> {
+    // First, so that a stop right after the start finds it.
+    let ticket = cancels.0.begin(&id);
     let audio = history(&app)?.audio(&id).map_err(core_err)?;
     let audio = audio.ok_or("error.dictation.audio_gone")?;
+    let lang = history(&app)?.lang(&id).map_err(core_err)?;
+    let lang = lang.ok_or("error.dictation.gone")?;
     let models = resolve_models_dir(&app)?;
-    let settings = load_settings(&app)?;
-    let lang = Lang::from_code(settings.effective_transcribe_language());
-    let permit = try_acquire_live_job().ok_or("error.dictation.busy")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _permit = permit;
-        let samples = decode_to_pcm16k_mono(&audio)?;
-        let vad_model = models.join(DEFAULT_VAD_MODEL);
-        let transcript = WhisperStt::load(models.join(DEFAULT_WHISPER_MODEL), Some(vad_model))?
-            .with_required_vad()
-            .with_terms(&settings.dictionary)
-            .transcribe(&samples, Some(lang.code()))?;
-        Ok(tidy_text(&spoken_text(&transcript, lang), lang))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(core_err)
+    let terms = load_settings(&app)?.dictionary;
+    let stop = SidecarStop {
+        ticket: &ticket,
+        // There is no sidecar to wait for. Whisper stops by itself through the flag, and lets go of
+        // the permit then.
+        running: &AtomicBool::new(false),
+    };
+    let flag = ticket.flag();
+    let work = async {
+        let permit = acquire_heavy_job_for(&app, AGAIN, Some(&id)).await;
+        emit_progress_for(&app, AGAIN, Some(&id), "transcribe", 0, None);
+        tauri::async_runtime::spawn_blocking(move || {
+            let _permit = permit;
+            let _cancel = cancel::scope(flag);
+            let samples = decode_to_pcm16k_mono(&audio)?;
+            let vad_model = models.join(DEFAULT_VAD_MODEL);
+            cancel::check()?;
+            let transcript = WhisperStt::load(models.join(DEFAULT_WHISPER_MODEL), Some(vad_model))?
+                .for_whole_recordings()
+                .with_required_vad()
+                .with_terms(&terms)
+                .transcribe(&samples, Some(lang.code()))?;
+            Ok(tidy_text(&spoken_text(&transcript, lang), lang))
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(core_err)
+    };
+    until_cancelled(&stop, JOB_CANCELED, work).await
+}
+
+/// Stops a second transcript, if there is one.
+#[tauri::command]
+pub(crate) fn cancel_dictation_again(cancels: State<'_, AgainCancels>, id: String) {
+    cancels.0.cancel(&id);
 }

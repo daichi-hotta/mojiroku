@@ -418,6 +418,7 @@ export const deleteDictation = (id: string) => invoke<void>("delete_dictation", 
 export const deleteAllDictations = () => invoke<void>("delete_all_dictations");
 /** A second transcript of the audio. The entry keeps its text until `correctDictation`. */
 export const transcribeDictationAgain = (id: string) => invoke<string>("transcribe_dictation_again", { id });
+export const cancelDictationAgain = (id: string) => invoke<void>("cancel_dictation_again", { id });
 /** Null once the audio is deleted. */
 export const dictationAudioSrc = async (id: string): Promise<string | null> => {
   const path = await invoke<string | null>("dictation_audio_src", { id });
@@ -500,6 +501,10 @@ export const useSummarizeProgress = (handler: (p: Progress) => void) =>
 /** Question progress */
 export const onAskProgress = (handler: (p: Progress) => void) =>
   listen<Progress>("ask://progress", (e) => handler(e.payload));
+
+/** The progress of a second transcript. `recording_id` is the id of the dictation. */
+export const useDictationAgainProgress = (handler: (p: Progress) => void) =>
+  useTauriEvent<Progress>("dictations://again", handler);
 
 /** A dictation was added. The event carries no text. */
 export const useDictationsChanged = (handler: () => void) => useTauriEvent<null>("dictations://changed", handler);

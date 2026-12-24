@@ -88,6 +88,7 @@ pub fn run() {
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             app.manage(dictation::DictationState::default());
+            app.manage(dictation::history::AgainCancels::default());
             dictation::setup(app.handle());
             Ok(())
         })
@@ -171,6 +172,7 @@ pub fn run() {
             dictation::history::delete_all_dictations,
             dictation::history::dictation_audio_src,
             dictation::history::transcribe_dictation_again,
+            dictation::history::cancel_dictation_again,
             commands::export::export_to_notion,
             commands::export::export_to_slack,
             commands::export::list_calendar_events,

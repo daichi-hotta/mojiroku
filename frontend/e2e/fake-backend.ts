@@ -268,7 +268,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations() };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   // As in Rust, a refused list does not stop the save of the recording.
   const saveParticipants = (id: string, names: unknown) => {
@@ -744,6 +744,8 @@ export function createHandlers(): Record<string, Handler> {
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
       // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
       if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
+      // `nosave=1`: the disk is full.
+      if (urlFlag("nosave")) throw "fake: no space left";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
@@ -772,7 +774,15 @@ export function createHandlers(): Record<string, Handler> {
     },
     // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=many` with more than one
     // page. The audio of the first entry is there, the older ones have none.
+    // The test adds an entry by emitting `e2e://dictate`.
     list_dictations: (a) => {
+      if (!db.dictates) {
+        void listen("e2e://dictate", () => {
+          db.dictations.unshift({ id: "dic-new", created_at: iso(0), app: "Mail", text: "See you at the station.", is_typed: true, has_audio: true });
+          void emit("dictations://changed", null);
+        });
+      }
+      db.dictates = true;
       const search = String(a.search).toLowerCase();
       const found = db.dictations.filter((d) => `${d.text}\n${d.app ?? ""}`.toLowerCase().includes(search));
       const from = a.before ? found.findIndex((d) => d.id === a.before) + 1 : 0;
@@ -794,11 +804,17 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     dictation_audio_src: (a) => (db.dictations.find((d) => d.id === a.id)?.has_audio ? silentWav() : null),
-    // `sametext=1` gives the first text once more, `busy=1` stands for a transcription that is running.
+    // `again=same` gives the first text once more, `again=empty` none, and `again=slow` waits for the stop.
     transcribe_dictation_again: (a) => {
-      if (urlFlag("busy")) throw "error.dictation.busy";
+      const again = new URLSearchParams(location.search).get("again");
+      if (again === "slow") return new Promise((_, reject) => (db.stopAgain = () => reject("error.job.canceled")));
+      if (again === "empty") return "";
       const text = db.dictations.find((d) => d.id === a.id)?.text ?? "";
-      return urlFlag("sametext") ? text : text.replace("this evening", "five this evening");
+      return again === "same" ? text : text.replace("this evening", "five this evening");
+    },
+    cancel_dictation_again: () => {
+      db.stopAgain();
+      return null;
     },
     set_secret: (a) => {
       db.secrets.add(String(a.name));

@@ -8,6 +8,7 @@ import {
   deleteDictation,
   DICTATION_PAGE,
   listDictations,
+  useDictationAgainProgress,
   useDictationsChanged,
 } from "@/lib/tauri";
 import type { Dictation } from "@/lib/types";
@@ -35,7 +36,7 @@ export function DictationView() {
   const td = t.dictation;
   const ts = t.settings.dictation;
   const dictation = useDictation();
-  const { cfg, enabled, needsSetup, ready, save } = dictation;
+  const { cfg, enabled, error, needsSetup, ready, save } = dictation;
   const [showsSettings, setShowsSettings] = useState(false);
   const [question, setQuestion] = useState<Question | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -76,15 +77,40 @@ export function DictationView() {
 
   const loadOlder = async () => {
     if (!shown) return;
-    const request = ++latest.current;
+    const last = shown.items[shown.items.length - 1].id;
     try {
-      const older = await listDictations(shown.query, shown.items[shown.items.length - 1].id);
-      if (request !== latest.current) return;
-      setShown({ ...shown, items: [...shown.items, ...older], hasOlder: older.length === DICTATION_PAGE });
+      const older = await listDictations(shown.query, last);
+      setShown((now) => {
+        // Another search came meanwhile, or the same entries by a second click.
+        if (now?.query !== shown.query || now.items[now.items.length - 1]?.id !== last) return now;
+        return { ...now, items: [...now.items, ...older], hasOlder: older.length === DICTATION_PAGE };
+      });
     } catch (e) {
       fail(e);
     }
   };
+
+  // The button that stops the audio is on its entry.
+  const isPlayingHidden = playing !== null && shown !== null && !shown.items.some((d) => d.id === playing);
+  useEffect(() => {
+    if (isPlayingHidden) stop();
+  }, [isPlayingHidden, stop]);
+
+  // The second transcript that waits for other work.
+  const [queued, setQueued] = useState<string | null>(null);
+  useDictationAgainProgress((p) => {
+    const id = p.recording_id ?? null;
+    setQueued((now) => (p.stage === "queued" ? id : now === id ? null : now));
+  });
+
+  // Rust keeps no history until the news about it was on this page.
+  const [showsNews, setShowsNews] = useState(false);
+  const isUntold = enabled && cfg?.dictation_history_told === false;
+  useEffect(() => {
+    if (!isUntold) return;
+    setShowsNews(true);
+    void save({ dictation_history_told: true });
+  }, [isUntold, save]);
 
   const setText = (id: string, text: string) =>
     setShown((s) => s && { ...s, items: s.items.map((d) => (d.id === id ? { ...d, text } : d)) });
@@ -146,11 +172,15 @@ export function DictationView() {
       {/* What is missing before dictation works belongs on the page, not behind a button. */}
       {needsSetup && !showsSettings && <div className="mt-5">{settings}</div>}
 
-      {enabled && !cfg.dictation_history_told && (
+      {showsNews && (
         <div className="mt-5 flex items-center gap-4 rounded-card border border-brand/60 bg-brand/8 px-4 py-3">
           <div className="min-w-0 flex-1">
             <div className="text-[13px] font-semibold text-ink">{td.notice}</div>
             <div className="mt-0.5 text-[12px] text-muted">{td.noticeDesc}</div>
+            {/* The settings show it as well, where they are open. */}
+            {error !== null && !needsSetup && !showsSettings && (
+              <p role="alert" className="mt-1 text-[12px] text-red">{translateError(error, t)}</p>
+            )}
           </div>
           {!needsSetup && (
             <span className="flex items-center gap-2 text-[12px] text-body">
@@ -158,7 +188,7 @@ export function DictationView() {
               <Toggle checked={cfg.dictation_history} onChange={(v) => void keepHistory(v)} label={ts.history} />
             </span>
           )}
-          <IconButton label={t.common.close} onClick={() => void save({ dictation_history_told: true })}>
+          <IconButton label={t.common.close} onClick={() => setShowsNews(false)}>
             <XIcon size={16} />
           </IconButton>
         </div>
@@ -196,6 +226,7 @@ export function DictationView() {
                     dictation={d}
                     query={shown.query}
                     isPlaying={playing === d.id}
+                    isQueued={queued === d.id}
                     onPlay={() => void toggle(d.id)}
                     onText={(text) => setText(d.id, text)}
                     onDelete={() => setQuestion(d)}

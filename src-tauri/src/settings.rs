@@ -90,7 +90,8 @@ pub struct Settings {
     /// Keep what was dictated on this Mac.
     #[serde(default = "default_true")]
     pub dictation_history: bool,
-    /// Whether the user knows about the history. Not so after an update from a version without it.
+    /// Whether the user knows about the history. Not so after an update from a version without it, and
+    /// nothing is kept until then.
     #[serde(default)]
     pub dictation_history_told: bool,
 }

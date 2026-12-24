@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
 use crate::error::{CoreError, Result};
+use crate::lang::Lang;
 
 const AUDIO_DAYS: i64 = 3;
 const AUDIO_RATE: u32 = 16_000;
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS dictations (
   id         TEXT    PRIMARY KEY,
   created_at TEXT    NOT NULL,
   app        TEXT,
+  lang       TEXT    NOT NULL,
   text       TEXT    NOT NULL,
   is_typed   INTEGER NOT NULL
 );
@@ -46,6 +48,9 @@ pub struct Dictation {
 pub struct DictationHistory {
     connection: Mutex<Connection>,
     audio: PathBuf,
+    /// Held while an entry and its file come or go, so that no file stays without its entry. Always
+    /// taken before `connection`.
+    pairs: Mutex<()>,
 }
 
 impl DictationHistory {
@@ -60,22 +65,27 @@ impl DictationHistory {
         Ok(Self {
             connection: Mutex::new(connection),
             audio,
+            pairs: Mutex::new(()),
         })
     }
 
-    /// `samples` is mono at 16 kHz. The text is kept even if the audio cannot be written.
+    /// `lang` is the language that Whisper listened for, and `samples` is mono at 16 kHz. The text is
+    /// kept even if the audio cannot be written.
     pub fn add(
         &self,
         now: DateTime<Utc>,
         app: Option<&str>,
+        lang: Lang,
         text: &str,
         is_typed: bool,
         samples: &[f32],
     ) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
+        let _pair = self.pairs();
         self.connection().execute(
-            "INSERT INTO dictations (id, created_at, app, text, is_typed) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, timestamp(now), app, text, is_typed],
+            "INSERT INTO dictations (id, created_at, app, lang, text, is_typed)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, timestamp(now), app, lang.code(), text, is_typed],
         )?;
         write_audio(&self.audio_path(&id), samples)?;
         Ok(id)
@@ -110,6 +120,17 @@ impl DictationHistory {
         Ok(found)
     }
 
+    /// The language that Whisper listened for.
+    pub fn lang(&self, id: &str) -> Result<Option<Lang>> {
+        let code: Option<String> = self
+            .connection()
+            .query_row("SELECT lang FROM dictations WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(code.map(|code| Lang::from_code(&code)))
+    }
+
     pub fn count(&self) -> Result<u32> {
         let count = self
             .connection()
@@ -130,6 +151,7 @@ impl DictationHistory {
     }
 
     pub fn delete(&self, id: &str) -> Result<()> {
+        let _pair = self.pairs();
         // First the audio: if that fails, the entry is still there to try again.
         if self.get(id)?.is_some() {
             remove(&self.audio_path(id))?;
@@ -140,6 +162,7 @@ impl DictationHistory {
     }
 
     pub fn delete_all(&self) -> Result<()> {
+        let _pair = self.pairs();
         self.remove_audio(|_| Ok(true))?;
         self.connection().execute("DELETE FROM dictations", [])?;
         Ok(())
@@ -153,9 +176,9 @@ impl DictationHistory {
             .map(|dictation| self.audio_path(&dictation.id)))
     }
 
-    /// Removes the audio that is too old, and any without an entry. A new entry is there before its
-    /// file, so a dictation that is saved meanwhile keeps its audio.
+    /// Removes the audio that is too old, and any without an entry.
     pub fn remove_old_audio(&self, now: DateTime<Utc>) -> Result<()> {
+        let _pair = self.pairs();
         let oldest = timestamp(now - Duration::days(AUDIO_DAYS));
         self.remove_audio(|id| Ok(self.get(id)?.is_none_or(|entry| entry.created_at <= oldest)))
     }
@@ -185,6 +208,10 @@ impl DictationHistory {
 
     fn audio_path(&self, id: &str) -> PathBuf {
         self.audio.join(id).with_extension("wav")
+    }
+
+    fn pairs(&self) -> MutexGuard<'_, ()> {
+        self.pairs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn connection(&self) -> MutexGuard<'_, Connection> {
@@ -269,7 +296,9 @@ mod tests {
             (3, Some("Mail"), "100% sure"),
         ] {
             let now = at("2026-12-24T10:00:00Z") + Duration::minutes(minute);
-            history.add(now, app, text, app.is_some(), &[0.5]).unwrap();
+            history
+                .add(now, app, Lang::Ja, text, app.is_some(), &[0.5])
+                .unwrap();
         }
         let list = |search| texts(history.list(search, None, 10).unwrap());
         assert_eq!(list(""), ["100% sure", "Buy milk", "お疲れさまです"]);
@@ -291,7 +320,7 @@ mod tests {
         let history = DictationHistory::open(&folder.0).unwrap();
         for text in ["a", "b", "c"] {
             let now = at("2026-12-24T10:00:00Z");
-            history.add(now, None, text, true, &[]).unwrap();
+            history.add(now, None, Lang::En, text, true, &[]).unwrap();
         }
         let mut found = Vec::new();
         let mut before = None;
@@ -309,9 +338,13 @@ mod tests {
         let history = DictationHistory::open(&folder.0).unwrap();
         let samples: Vec<f32> = (0..160).map(|n| (n as f32 / 9.0).sin()).collect();
         let now = at("2026-12-24T10:00:00Z");
-        let old = history.add(now, None, "old", true, &samples).unwrap();
+        let old = history
+            .add(now, None, Lang::En, "old", true, &samples)
+            .unwrap();
         let later = now + Duration::days(2);
-        let new = history.add(later, None, "new", true, &samples).unwrap();
+        let new = history
+            .add(later, None, Lang::En, "new", true, &samples)
+            .unwrap();
         let lost = history.audio.join("lost.wav");
         fs::write(&lost, "without an entry").unwrap();
 
@@ -336,11 +369,15 @@ mod tests {
         let folder = Folder::new();
         let history = DictationHistory::open(&folder.0).unwrap();
         let now = at("2026-12-24T10:00:00Z");
-        let id = history.add(now, None, "recieve", true, &[]).unwrap();
+        let id = history
+            .add(now, None, Lang::En, "recieve", true, &[])
+            .unwrap();
+        assert_eq!(history.lang(&id).unwrap(), Some(Lang::En));
         history.set_text(&id, "receive").unwrap();
         assert_eq!(history.get(&id).unwrap().unwrap().text, "receive");
         history.delete(&id).unwrap();
         assert!(history.set_text(&id, "gone").is_err());
+        assert_eq!(history.lang(&id).unwrap(), None);
     }
 
     #[test]
@@ -349,10 +386,10 @@ mod tests {
         let history = DictationHistory::open(&folder.0).unwrap();
         let now = at("2026-12-24T10:00:00Z");
         let id = history
-            .add(now, None, "first secret", true, &[0.1])
+            .add(now, None, Lang::En, "first secret", true, &[0.1])
             .unwrap();
         history
-            .add(now, None, "second secret", true, &[0.1])
+            .add(now, None, Lang::En, "second secret", true, &[0.1])
             .unwrap();
         assert_eq!(history.count().unwrap(), 2);
 
@@ -369,5 +406,26 @@ mod tests {
         drop(history);
         let file = fs::read(folder.0.join("dictations.db")).unwrap();
         assert!(!file.windows(6).any(|part| part == b"secret"));
+    }
+    #[test]
+    fn deleting_while_a_dictation_is_saved_leaves_no_audio_without_its_entry() {
+        let folder = Folder::new();
+        let history = DictationHistory::open(&folder.0).unwrap();
+        let now = at("2026-12-24T10:00:00Z");
+        let samples = vec![0.1; 16_000];
+        std::thread::scope(|scope| {
+            let saving = scope.spawn(|| {
+                for _ in 0..40 {
+                    history
+                        .add(now, None, Lang::Ja, "text", true, &samples)
+                        .unwrap();
+                }
+            });
+            while !saving.is_finished() {
+                history.delete_all().unwrap();
+            }
+        });
+        let files = fs::read_dir(&history.audio).unwrap().count();
+        assert_eq!(files as u32, history.count().unwrap());
     }
 }

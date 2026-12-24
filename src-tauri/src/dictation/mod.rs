@@ -375,6 +375,8 @@ fn dictate(
     pressed: Instant,
     changes: &mpsc::Receiver<(Change, Instant)>,
 ) -> Result<Option<Content>, Problem> {
+    // Whether the user typed a password at any time between the press and the end.
+    let mut has_password = history::is_password_field();
     let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
     let held_key = HeldKey::parse(&settings.dictation_shortcut);
     let used: fn(Instant, Instant) -> bool = match held_key {
@@ -467,7 +469,9 @@ fn dictate(
     // translation. Dropping `dictating` without a word means it was neither.
     let (dictating, dictation) = mpsc::channel::<()>();
     let (audio, terms) = (microphone.reader(), settings.dictionary);
-    let keeps_history = settings.dictation_history && !history::is_password_field();
+    // Until the user has heard about the history, there is none.
+    let keeps_history =
+        settings.dictation_history && settings.dictation_history_told && !has_password;
     let listener = std::thread::spawn(move || {
         // Waits for the listener of a recording that was thrown away. The microphone is open already.
         let mut turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
@@ -488,7 +492,9 @@ fn dictate(
     let presence = Presence::new();
     let mut told = false;
     let end = loop {
-        match key.follow(LOOK_AROUND) {
+        let meaning = key.follow(LOOK_AROUND);
+        has_password |= history::is_password_field();
+        match meaning {
             Meaning::Finished(at) => break End::Key(at),
             Meaning::Nothing => return Ok(Some(Content::Nothing)),
             // After slow taps, which looked held.
@@ -552,14 +558,15 @@ fn dictate(
         return Err(Problem::NothingHeard);
     }
     let text = tidy_text(&spoken, lang);
-    // The user may have gone on to a password meanwhile, or turned the history off.
-    let samples = samples.filter(|_| {
-        !history::is_password_field() && load_settings(app).is_ok_and(|now| now.dictation_history)
-    });
+    // The text goes where the user is now, which may be a password too. And they may have turned the
+    // history off.
+    has_password |= history::is_password_field();
+    let samples = samples
+        .filter(|_| !has_password && load_settings(app).is_ok_and(|now| now.dictation_history));
     let is_typed = paste::paste(app, text.clone(), target);
     if let Some(samples) = samples {
         let front_app = target.or(first_target).and_then(paste::app_name);
-        history::save(app, front_app, text, is_typed, samples);
+        history::save(app, front_app, lang, text, is_typed, samples);
     }
     if is_typed {
         return Ok(Some(Content::Done));
