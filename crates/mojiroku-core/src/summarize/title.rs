@@ -87,13 +87,44 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     // Cloud prompts for minutes can yield Markdown headings or bold text.
     let line = strip_markdown(line);
     let line = strip_markdown(strip_label(line));
-    let line = strip_wrappers(line);
-    let line = line.trim().trim_end_matches(['。', '.']).trim();
+    let line = strip_wrappers(line).trim();
+    let sentence = line.ends_with('。');
+    let line = line.trim_end_matches(['。', '.']).trim();
 
-    if line.is_empty() || line.chars().count() > max_title_chars(lang) {
+    let max = max_title_chars(lang);
+    if line.is_empty() {
         return None;
     }
-    Some(line.to_string())
+    if line.chars().count() <= max {
+        return Some(line.to_string());
+    }
+    // Models list every topic of a long meeting (Issue #462). The start of such a list is a
+    // good title. A sentence is an explanation, and a piece of one can say something else.
+    if sentence {
+        return None;
+    }
+    shorten_list(line, max).map(str::to_string)
+}
+
+/// Keep the whole leading parts of a list of at least four parts that fit into `max`.
+/// Return None when fewer than two parts fit.
+fn shorten_list(line: &str, max: usize) -> Option<&str> {
+    let cuts: Vec<usize> = line
+        .char_indices()
+        .filter(|&(i, c)| c == '、' || (c == ',' && line[i + 1..].starts_with(' ')))
+        .map(|(i, _)| i)
+        .collect();
+    if cuts.len() + 1 < 4 {
+        return None;
+    }
+    let fit = cuts
+        .iter()
+        .take_while(|&&i| line[..i].chars().count() <= max)
+        .count();
+    if fit < 2 {
+        return None;
+    }
+    Some(line[..cuts[fit - 1]].trim_end())
 }
 
 /// Strip reasoning blocks. A missing closing tag means reasoning was cut short.
@@ -245,10 +276,62 @@ mod tests {
         assert_eq!(ja(""), None);
         assert_eq!(ja("   \n  "), None);
         assert_eq!(ja("「」"), None);
-        // Accept exactly 40 characters and reject 41. Truncation could change meaning.
+        // Accept exactly 40 characters and reject 41. A line that is no list has no place
+        // to cut, and cutting it anywhere else could change its meaning.
         let forty = "あ".repeat(40);
         assert_eq!(ja(&forty), Some(forty.clone()));
         assert_eq!(ja(&"あ".repeat(41)), None);
+    }
+
+    // Recorded outputs from Issue #462
+
+    #[test]
+    fn shortens_overlong_topic_lists() {
+        assert_eq!(
+            sanitize_title(
+                "Weekly Status Review: Sign-in, Inventory, Invoice, Emails, Search, Access, Admin, Migration, Guide, Load Test, Translation, Backup",
+                Lang::En
+            )
+            .as_deref(),
+            Some("Weekly Status Review: Sign-in, Inventory, Invoice, Emails")
+        );
+        assert_eq!(
+            sanitize_title(
+                "Office Updates: Coffee, Travel Policy, Internships, Website, Surveys, Fire Drill",
+                Lang::En
+            )
+            .as_deref(),
+            Some("Office Updates: Coffee, Travel Policy, Internships, Website")
+        );
+        assert_eq!(
+            ja("コーヒーメーカー修理、出張ルール変更、インターン選考、サイト障害対応、アンケート結果、避難訓練、植木水やり").as_deref(),
+            Some("コーヒーメーカー修理、出張ルール変更、インターン選考、サイト障害対応")
+        );
+    }
+
+    #[test]
+    fn keeps_rejecting_overlong_lines_that_are_no_list_to_cut() {
+        // fewer than four parts
+        let three = format!(
+            "{}、{}、{}",
+            "あ".repeat(20),
+            "い".repeat(15),
+            "う".repeat(15)
+        );
+        assert_eq!(ja(&three), None);
+        // fewer than two parts fit
+        let one = format!("{}、い、う、え", "あ".repeat(39));
+        assert_eq!(ja(&one), None);
+        // a sentence, even when it is a list
+        assert_eq!(
+            ja("コーヒーメーカー修理、出張ルール変更、インターン選考、サイト障害対応、アンケート結果について話しました。"),
+            None
+        );
+        // a list within the limit stays whole
+        assert_eq!(
+            ja("修理、出張、選考、障害"),
+            Some("修理、出張、選考、障害".to_string())
+        );
     }
 
     #[test]
