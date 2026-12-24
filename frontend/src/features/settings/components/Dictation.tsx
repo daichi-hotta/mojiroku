@@ -5,7 +5,7 @@ import { dictationStatus, getSettings, requestDictationAccess, setSettings, type
 import type { Settings } from "@/lib/types";
 import { Button } from "@/components/ui";
 import { HELD_ALONE, keysLabel, pressedKeys } from "../dictationKeys";
-import { GroupLabel, SelectRow, SettingsCard, ToggleRow } from "../SettingsView";
+import { SelectRow, SettingsCard, ToggleRow } from "../SettingsView";
 
 const COMBINATIONS = ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"];
 /** The entry of the list that waits for the user's own keys. */
@@ -51,7 +51,7 @@ function KeyRecorder({ onKeys, onCancel }: { onKeys: (keys: string) => void; onC
   );
 }
 
-export function Dictation({ visible }: { visible: boolean }) {
+export function Dictation() {
   const { t } = useI18n();
   const td = t.settings.dictation;
   const [cfg, setCfg] = useState<Settings | null>(null);
@@ -84,11 +84,8 @@ export function Dictation({ visible }: { visible: boolean }) {
       setError(e);
     }
   }, []);
+  // Leaving the page unmounts it, which ends the wait for keys (#459).
   const stopRecording = useCallback(() => setRecordsKeys(false), []);
-  // Hidden sections stay mounted, so leaving General ends the wait for keys (#459).
-  useEffect(() => {
-    if (!visible) setRecordsKeys(false);
-  }, [visible]);
   const chooseKeys = useCallback((keys: string) => {
     setRecordsKeys(false);
     void save({ dictation_shortcut: keys, dictation_enabled: true });
@@ -106,10 +103,11 @@ export function Dictation({ visible }: { visible: boolean }) {
   options.push({ value: OTHER, label: td.otherKeys });
   // Keys that another app holds keep dictation off. Choosing others then turns it on.
   const choosesKeys = enabled || error !== null;
+  const ready = enabled && status?.shortcut && status.accessibility && status.microphone && status.speech_model;
   return (
     <>
-      <GroupLabel>{td.group}</GroupLabel>
-      <SettingsCard>
+      {ready && <p className="mt-2 text-[13px] text-body">{td.ready(options.find((o) => o.value === shortcut)?.label ?? "")}</p>}
+      <div className="mt-5"><SettingsCard>
         <ToggleRow
           title={td.title}
           desc={td.desc}
@@ -130,7 +128,7 @@ export function Dictation({ visible }: { visible: boolean }) {
             last={!enabled}
           />
         )}
-        {visible && choosesKeys && recordsKeys && <KeyRecorder onKeys={chooseKeys} onCancel={stopRecording} />}
+        {choosesKeys && recordsKeys && <KeyRecorder onKeys={chooseKeys} onCancel={stopRecording} />}
         {enabled && (
           <ToggleRow
             title={td.sounds}
@@ -147,7 +145,7 @@ export function Dictation({ visible }: { visible: boolean }) {
         )}
         {enabled && status && !status.microphone && <Note>{td.needsMicrophone}</Note>}
         {enabled && status && !status.speech_model && <Note>{td.needsSpeechModel}</Note>}
-      </SettingsCard>
+      </SettingsCard></div>
       {error !== null && <p role="alert" className="mt-2 ml-0.5 text-[12px] text-red">{translateError(error, t)}</p>}
     </>
   );

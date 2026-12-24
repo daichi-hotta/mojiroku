@@ -223,7 +223,7 @@ const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: false };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed") };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -466,7 +466,9 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // With ?audio=1, the weekly sync has a short silent WAV so the bottom player renders.
-    recording_audio_src: (a) => (a.id === "rec-1" && urlFlag("audio") ? silentWav() : null),
+    // ?audio2=1 gives the interview one too, to carry the volume between recordings (#470).
+    recording_audio_src: (a) =>
+      (a.id === "rec-1" && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
@@ -688,7 +690,7 @@ export function createHandlers(): Record<string, Handler> {
     // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` instead of 1 also takes the
     // model away. With `keystaken=1` the saved keys could not be registered at the start.
     // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
-    // the user has forbidden the microphone.
+    // the user has forbidden the microphone, `allowed=1` for one where mojiroku may already type.
     dictation_status: () => {
       const models = new URLSearchParams(location.search).get("dictation");
       return {

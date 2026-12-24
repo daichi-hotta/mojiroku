@@ -42,6 +42,7 @@ import { DetailView } from "@/features/detail/DetailView";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { MeetingView } from "@/features/meeting/MeetingView";
 import { SpeakersView } from "@/features/speakers/SpeakersView";
+import { DictationView } from "@/features/dictation/DictationView";
 import { SeriesDigest } from "@/features/digest/SeriesDigest";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
@@ -554,6 +555,8 @@ function Router({ route }: { route: Route }) {
       return <MeetingView />;
     case "speakers":
       return <SpeakersView />;
+    case "dictation":
+      return <DictationView />;
     case "digest":
       // Series digest with the recording ID as return target (#431).
       return route.id ? <SeriesDigest key={route.id} recordingId={route.id} /> : <HomeView />;
