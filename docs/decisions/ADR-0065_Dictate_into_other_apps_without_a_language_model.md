@@ -91,7 +91,7 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   up to 8 seconds of speech a window of 10 seconds takes 0.4 instead of 1.5 seconds on the M3, and lost
   nothing in 29 recordings cut from FLEURS. A window that ends 2 or 5 seconds after the speech is
   faster still, but Whisper then repeated whole sentences. If Whisper does not believe its own text (mean
-  log probability below -1), the dictation is transcribed again with 30 seconds. That happened to 10 of
+  log probability below -1), the dictation is transcribed again with 30 seconds. That happened to 7 of
   120 clips from conversations ([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
   "At the呀elgame price point" became "At the budget that we're looking at, and at the price point".
 - **A long text is transcribed while the user speaks.** As soon as 8 seconds are waiting, everything up

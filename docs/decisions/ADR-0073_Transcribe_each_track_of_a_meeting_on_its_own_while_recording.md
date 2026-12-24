@@ -106,15 +106,16 @@ finished, so words said at the same time were hardly measured.
 FLEURS has only sentences that somebody reads, so it did not show what the short encoder context does to
 replies. These numbers come from public conversations with one track for each person and a transcript
 written by hand: ten in Japanese (`IngCrowd/japanese-themed-dialogue`) and eight meetings in English (AMI).
-Japanese is counted in kana, so that spelling does not count.
+Japanese is counted in kana, so that spelling does not count. In the Japanese recordings 05, 06 and 08 the
+transcript names the two tracks the wrong way round, so they were swapped back.
 
 120 clips, 10 for each language and each of six lengths:
 
 | Wrong letters (ja) or words (en) | Short context up to 8 s | Always the whole context | This rule |
 |---|---|---|---|
-| Japanese, up to 2 s of speech | 86 of 87 | 44 | 44 |
-| Japanese, 2 to 8 s | 357 of 1,045 | 365 | 358 |
-| English, up to 8 s | 154 of 620 | 156 | 156 |
+| Japanese, up to 2 s of speech | 70 of 92 | 32 | 32 |
+| Japanese, 2 to 8 s | 165 of 1,066 | 219 | 164 |
+| English, up to 8 s | 154 of 620 | 156 | 154 |
 
 The windows with up to 8 seconds of speech that the worker would have in the first minute or so of two of the
 Japanese conversations, both sides, 65 windows with 788 letters. Each window ran in both contexts, and the
@@ -142,8 +143,8 @@ With the rule, the last sentence before the end of the audio was not on the scre
 seconds before the end. The final transcript has it. One run each of the Japanese FLEURS conversation had
 2.5% wrong characters before and 3.2% with the rule, and the words came after 3.2 and 3.4 seconds.
 
-If the short context gives no text at all, there is no second try. That happened to 2 of the 120 clips as a
-dictation. The whole context wrote something for them, but nothing that had been said.
+If the short context gives no text at all, there is no second try. As a dictation, 4 of the 120 clips gave no
+text. The whole context gave none for 3 of them either, and wrote 「さようなら。」 for a 「うん」.
 
 A context in between (`audio_ctx` 768) was not better than the short one for replies. A dictation keeps the short
 context for them, because somebody waits for it and rarely says only 「うんうん」.
