@@ -157,8 +157,12 @@ pub(crate) enum DictationTurn {
     Waiting {
         semaphore: &'static tokio::sync::Semaphore,
         waiters: &'static AtomicUsize,
+        translation: &'static AtomicBool,
     },
 }
+
+/// How often a waiting dictation looks whether a translation still holds the permit.
+const LOOK_AT_HOLDER: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// The permit at once, the wait when a translation holds it, or `None` when other work does.
 pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
@@ -168,7 +172,7 @@ pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
 fn claim(
     semaphore: &'static tokio::sync::Semaphore,
     waiters: &'static AtomicUsize,
-    translation: &AtomicBool,
+    translation: &'static AtomicBool,
 ) -> Option<DictationTurn> {
     if let Ok(permit) = semaphore.try_acquire() {
         return Some(DictationTurn::Held(permit));
@@ -177,28 +181,55 @@ fn claim(
         // The holder may have let go in between.
         return semaphore.try_acquire().ok().map(DictationTurn::Held);
     }
-    Some(DictationTurn::Waiting { semaphore, waiters })
+    Some(DictationTurn::Waiting {
+        semaphore,
+        waiters,
+        translation,
+    })
 }
 
 impl DictationTurn {
     /// Blocks the thread until the permit comes, at most `limit`, and counts in `HEAVY_JOB_WAITERS`
-    /// meanwhile, so that the translation stops. Whether it has the permit.
+    /// meanwhile, so that the translation stops. Ends early once no translation holds the permit
+    /// and it did not come, because other work does not give way. Whether it has the permit.
     pub(crate) fn wait(&mut self, limit: std::time::Duration) -> bool {
-        let Self::Waiting { semaphore, waiters } = self else {
+        let Self::Waiting {
+            semaphore,
+            waiters,
+            translation,
+        } = self
+        else {
             return true;
         };
-        let (semaphore, waiters) = (*semaphore, *waiters);
+        let (semaphore, waiters, translation) = (*semaphore, *waiters, *translation);
         // The timer needs the runtime, so it is made inside.
         let acquired = tauri::async_runtime::block_on(async {
             let _counted = Waiting::new(waiters);
-            tokio::time::timeout(limit, semaphore.acquire()).await
+            let deadline = tokio::time::Instant::now() + limit;
+            let acquire = semaphore.acquire();
+            tokio::pin!(acquire);
+            // The translation clears its flag just before it lets go, so the permit gets one more
+            // look to arrive.
+            let mut other_holder = false;
+            loop {
+                let look = (tokio::time::Instant::now() + LOOK_AT_HOLDER).min(deadline);
+                tokio::select! {
+                    permit = &mut acquire => return Some(permit),
+                    _ = tokio::time::sleep_until(look) => {}
+                }
+                let holds = translation.load(Ordering::SeqCst);
+                if look >= deadline || (!holds && other_holder) {
+                    return None;
+                }
+                other_holder = !holds;
+            }
         });
         match acquired {
-            Ok(permit) => {
+            Some(permit) => {
                 *self = Self::Held(permit.expect("HEAVY_ML_JOB semaphore は close しない"));
                 true
             }
-            Err(_) => false,
+            None => false,
         }
     }
 }
@@ -562,8 +593,9 @@ mod tests {
     fn dictation_waits(
         semaphore: &'static tokio::sync::Semaphore,
         waiters: &'static AtomicUsize,
+        translation: &'static AtomicBool,
     ) -> DictationTurn {
-        let turn = claim(semaphore, waiters, &AtomicBool::new(true)).unwrap();
+        let turn = claim(semaphore, waiters, translation).unwrap();
         assert!(matches!(turn, DictationTurn::Waiting { .. }));
         // Not before the wait, so that a shortcut does not stop the translation.
         assert_eq!(waiters.load(Ordering::SeqCst), 0);
@@ -575,11 +607,14 @@ mod tests {
     fn dictation_gets_the_permit_of_a_translation() {
         static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
         static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(true);
         let held = SEMAPHORE.try_acquire().unwrap();
-        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS);
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS, &TRANSLATION);
         let holder = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
             assert_eq!(WAITERS.load(Ordering::SeqCst), 1);
+            // As `run_one_job` does: the flag goes just before the permit.
+            TRANSLATION.store(false, Ordering::SeqCst);
             drop(held);
         });
         assert!(turn.wait(std::time::Duration::from_secs(5)));
@@ -595,11 +630,28 @@ mod tests {
     fn dictation_wait_ends_at_its_limit() {
         static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
         static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(true);
         let _held = SEMAPHORE.try_acquire().unwrap();
-        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS);
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS, &TRANSLATION);
         let start = std::time::Instant::now();
-        assert!(!turn.wait(std::time::Duration::from_millis(50)));
-        assert!(start.elapsed() >= std::time::Duration::from_millis(50));
+        assert!(!turn.wait(std::time::Duration::from_millis(120)));
+        assert!(start.elapsed() >= std::time::Duration::from_millis(120));
+        assert!(matches!(turn, DictationTurn::Waiting { .. }));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+    }
+
+    /// When the translation ends and other work takes the permit, the wait ends without its limit.
+    #[test]
+    fn dictation_wait_ends_when_other_work_takes_over() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(true);
+        let _held = SEMAPHORE.try_acquire().unwrap();
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS, &TRANSLATION);
+        TRANSLATION.store(false, Ordering::SeqCst);
+        let start = std::time::Instant::now();
+        assert!(!turn.wait(std::time::Duration::from_secs(5)));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
         assert!(matches!(turn, DictationTurn::Waiting { .. }));
         assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
     }
@@ -609,11 +661,12 @@ mod tests {
     fn dictation_is_refused_when_other_work_holds() {
         static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
         static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(false);
         let held = SEMAPHORE.try_acquire().unwrap();
-        assert!(claim(&SEMAPHORE, &WAITERS, &AtomicBool::new(false)).is_none());
+        assert!(claim(&SEMAPHORE, &WAITERS, &TRANSLATION).is_none());
         assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
         drop(held);
-        let free = claim(&SEMAPHORE, &WAITERS, &AtomicBool::new(false));
+        let free = claim(&SEMAPHORE, &WAITERS, &TRANSLATION);
         assert!(matches!(free, Some(DictationTurn::Held(_))));
         assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
     }
