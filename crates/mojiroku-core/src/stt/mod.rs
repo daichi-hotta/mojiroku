@@ -276,7 +276,7 @@ struct Decoded {
     transcript: Transcript,
     /// For a dictation, whether the text cannot be what was said.
     astray: bool,
-    /// Where somebody talks, from start to end.
+    /// Where somebody talks, from start to end. Empty when the voice detection did not run.
     speech_ms: Vec<(u64, u64)>,
 }
 
@@ -497,7 +497,8 @@ impl WhisperStt {
                     transcript.language.as_deref(),
                     decoding,
                     None,
-                    self.require_vad,
+                    // Whisper makes up text for silence, and longer text wins here.
+                    true,
                     false,
                 )
             });
@@ -831,7 +832,7 @@ impl WhisperStt {
                     .map(|span| (span.orig_start_ms, span.orig_start_ms + span.dur_ms))
                     .collect()
             }
-            None => vec![(0, pcm.len() as u64 / 16)],
+            None => Vec::new(),
         };
         Ok(Decoded {
             transcript,
@@ -1575,6 +1576,8 @@ mod tests {
         // Nobody talks in the rest of the third segment.
         let speech_ms = [(0, 21_500), (29_500, 50_000)];
         assert_eq!(lost(&speech_ms), [false; 4]);
+        // Without the voice detection a pause could pass for speech.
+        assert_eq!(lost(&[]), [false; 4]);
         // A segment alone has no other one to compare it with.
         assert_eq!(lost_sentences(&segments[2..3], &[(0, 50_000)]), [false]);
         assert_eq!(lost_sentences(&[], &[]), [false; 0]);

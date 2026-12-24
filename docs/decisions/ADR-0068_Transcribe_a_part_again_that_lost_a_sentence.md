@@ -21,7 +21,8 @@ seconds in a row. Repeating the same audio on its own brought back every one of 
   number of letters per second of speech. A part lost a sentence when more than 5 seconds of
   its speech have no letters at that rate (`LOST_SENTENCE`).
 - Only time in which the voice detection found speech counts. With the pauses included, some normal
-  segments came close to one that had lost a sentence.
+  segments came close to one that had lost a sentence. When the voice detection did not run,
+  nothing is repeated, because Whisper makes up text for silence (ADR-0031).
 - Transcribe the audio of such a part again on its own, and use the new text when it is longer.
   Otherwise the first text stays, also when the second call fails.
 - Live captions and dictation do not do this. Somebody waits for them, and a finished recording
