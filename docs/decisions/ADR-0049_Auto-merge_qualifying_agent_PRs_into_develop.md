@@ -32,6 +32,7 @@ A PR merges only when every row holds. `scripts/agent/merge_gate.py` checks them
 | Issue | The issue is open, written by an OWNER, MEMBER or COLLABORATOR, and has neither `agent:blocked` nor `needs-device` |
 | PR labels | Neither `agent:blocked` nor `needs-device` |
 | Size and files | 300 changed lines or fewer, no binary file, and no file under the agent's `protected_paths` or under `docs/decisions/` or `vendor/`. Rules files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`) count at any depth and in any letter case, because every later agent run loads them from `develop` |
+| Fix run | None is working on the head commit. A merge deletes the branch, and the fix would be lost |
 | Checks | `rust`, `frontend`, `e2e`, `pipeline`, `macos` and `review` all ended `success` on the head commit. A skipped review does not count |
 | Claude review | The review summary names the head commit, no tool call of the review was blocked, and every open finding is a P2. With no open finding, the review must also have put its 👍 on the PR after it last wrote that summary |
 
@@ -50,10 +51,13 @@ needed a person to merge them, and each fix run for a P2 costs another round of 
   P0, a P1 or a CI failure, it gets the P2 findings too and may fix the small ones.
 - The findings stay as comments on the merged PR. No issue is filed for them, because one issue per
   leftover would bury the real ones. `scripts/agent/open_findings.py` lists those of every agent PR
-  that is in `develop` but not in `main`. Before a release they are read once, the ones worth fixing
-  go into one PR, and the rest is dropped (`docs/operations/release-and-update.md`, section 3).
+  merged since the last release, also when `main` has the PR already. Before a release they are read
+  once, the ones worth fixing go into one PR, and the rest is dropped
+  (`docs/operations/release-and-update.md`, section 3).
 - `gate.only_p2_open` reads the severities from what the review job itself writes. A severity or
-  count it cannot read, or fewer findings than the summary counts, is treated like a P1.
+  count it cannot read, or fewer findings than the summary counts, is treated like a P1. When the
+  review had blocked tool calls, parts of it may be missing, so P2 findings alone then block the
+  issue: a fix run cannot change what blocked the calls.
 - `merge_gate.py` runs from `develop`, but `gate.py` and `agent.yml` run from `main`. `agent.yml`
   therefore passes `--leave-p2`. Without that flag the old rule holds, so while `main` still has
   the older copy, a PR is not merged under a fix run that has just started for its P2.

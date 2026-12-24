@@ -82,7 +82,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
     nothing is open (no P0, P1 or P2 finding, no blocked tool call), puts a 👍 on
     the PR. A 👍 from an earlier commit stays if removing it failed, so only a 👍 added after the
     summary was last written counts. A summary that lists findings passes only when all of them
-    are P2 and no tool call was blocked (gate.only_p2_open), whatever the 👍.
+    are P2 and no tool call was blocked, whatever the 👍.
     """
     review = latest_runs(runs).get("review")
     if review is None or review.get("status") != "completed":
@@ -94,6 +94,8 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
         return ("Claude review", WAIT, f"no review of {sha[:7]} yet")
     if not review_is_clean(summary["body"], sha):
         if leave_p2 and gate.only_p2_open(review_comments, summary, sha):
+            if not gate.review_is_complete(summary):
+                return ("Claude review", FAIL, "only P2 findings are open, but the review had blocked tool calls")
             left = len(gate.open_findings(review_comments, summary))
             return ("Claude review", OK, f"{left} open, all P2; they stay on this PR for the check before the next release")
         return ("Claude review", FAIL, "findings are open")
@@ -102,8 +104,8 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
     return ("Claude review", OK, "nothing open")
 
 
-def pr_rows(pr: dict, issue: dict, repo: str) -> list[tuple[str, str, str]]:
-    """The rows a person can change at any moment; the workflow checks them again before merging."""
+def pr_rows(pr: dict, issue: dict, repo: str, fixing: bool) -> list[tuple[str, str, str]]:
+    """The rows that can change at any moment; the workflow checks them again before merging."""
     rows = []
     base = pr["base"]["ref"]
     rows.append(("Base branch", OK if base == MERGE["base"] else FAIL, base))
@@ -116,13 +118,18 @@ def pr_rows(pr: dict, issue: dict, repo: str) -> list[tuple[str, str, str]]:
     rows.append((f"Issue #{issue['number']}", FAIL if problem else OK, problem or "open, from a collaborator"))
     stop = {gate.LABELS["needs_device"], gate.LABELS["blocked"]} & {l["name"] for l in pr.get("labels", [])}
     rows.append(("PR labels", FAIL if stop else OK, ", ".join(sorted(stop)) or "none that stop a merge"))
+    # CI can pass on a re-run while the fix run for its first failure still works. A merge would
+    # delete the branch, and the fix would then be pushed to a new branch without a PR.
+    rows.append(("Fix run", WAIT if fixing else OK,
+                 "one is working on this commit; if it ends without a push, re-run CI or the review"
+                 if fixing else "none on this commit"))
     return rows
 
 
 def evaluate(pr: dict, issue: dict, sha: str, runs: list[dict], comments: list[dict],
              thumbs: list[dict], numstat: str, repo: str, up_to_date: bool,
-             review_comments: list[dict], leave_p2: bool) -> list[tuple[str, str, str]]:
-    rows = pr_rows(pr, issue, repo)
+             review_comments: list[dict], leave_p2: bool, fixing: bool) -> list[tuple[str, str, str]]:
+    rows = pr_rows(pr, issue, repo, fixing)
     # CI tests the PR merged with develop as it was then. A branch that contains the current develop
     # merges to exactly what CI tested; otherwise the merge would combine untested commits.
     rows.append(("Up to date with develop", OK if up_to_date else FAIL,
@@ -160,16 +167,21 @@ def git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
 
-def recheck(look: Lookups, number: int, sha: str, repo: str) -> str | None:
+def is_fixing(look: Lookups, issue: int, sha: str) -> bool:
+    return gate.fix_running(look.comments(issue), sha, look.fix_job_live)
+
+
+def recheck(look: Lookups, pr_number: int, sha: str, repo: str) -> str | None:
     """Read the PR and its issue again just before the merge; why not to merge, or None."""
-    pr = look._api(f"repos/{repo}/pulls/{number}")
+    pr = look._api(f"repos/{repo}/pulls/{pr_number}")
     if pr.get("state") != "open" or pr["head"]["sha"] != sha:
         return f"the PR changed since the check (head {pr['head']['sha'][:7]}, {pr.get('state')})"
     match = gate.BRANCH.match(pr["head"]["ref"])
     if not match:
         return "the PR is not from an agent branch"
+    number = int(match.group(1))
     failed = [f"{name}: {detail}" for name, state, detail in
-              pr_rows(pr, look.issue(int(match.group(1))), repo) if state != OK]
+              pr_rows(pr, look.issue(number), repo, is_fixing(look, number, sha)) if state != OK]
     return "; ".join(failed) or None
 
 
@@ -193,7 +205,7 @@ def check_one(look: Lookups, pr: dict, number: int, repo: str, out_dir: Path, le
         up_to_date = git("merge-base", "--is-ancestor", "origin/develop", sha).returncode == 0
         rows = evaluate(pr, look.issue(number), sha, look.check_runs(sha), comments,
                         look.thumbs_up(pr["number"]), numstat.stdout, repo, up_to_date,
-                        look.review_comments(pr["number"]), leave_p2)
+                        look.review_comments(pr["number"]), leave_p2, is_fixing(look, number, sha))
     except Exception as error:  # noqa: BLE001 - one PR's error must not stop the others
         rows = [("Read the PR", FAIL, f"could not read it: {str(error).splitlines()[0][:200]}")]
     verdict = decision(rows)
