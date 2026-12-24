@@ -14,6 +14,7 @@ import {
 } from "@/lib/tauri";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
+import { nameKey } from "@/lib/participants";
 import { translateError, useI18n } from "@/i18n";
 import { Toggle } from "@/components/ui";
 import { CheckIcon, PlayIcon } from "@/components/icons";
@@ -197,9 +198,6 @@ function SpeakerLabel({ sp, speakers }: { sp: Speaker; speakers: Speaker[] }) {
   );
 }
 
-/** Compare names ignoring case and character width. */
-const norm = (s: string) => s.normalize("NFKC").toLowerCase();
-
 /** Rename one speaker. */
 function NamePopover({
   speaker,
@@ -251,17 +249,17 @@ function NamePopover({
   // Track explicit edits separately from saving unchanged text.
   const edited = draft.trim() !== (speaker.display_name ?? "").trim();
   // Detect renaming or clearing a linked name.
-  const relinking = !!linkedId && edited && (!name || norm(name) !== norm(linkedName ?? ""));
+  const relinking = !!linkedId && edited && (!name || nameKey(name) !== nameKey(linkedName ?? ""));
   const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
   // Check for a matching library name.
-  const same = name && lookup === "ready" ? library.find((l) => norm(l.name) === norm(name)) : undefined;
+  const same = name && lookup === "ready" ? library.find((l) => nameKey(l.name) === nameKey(name)) : undefined;
   // Reflect links inferred from the typed name in the switch.
   const showSwitch = (edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId));
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
-  const q = norm(draft.trim());
+  const q = nameKey(draft.trim());
   // Filter candidates by substring. Empty input shows everyone.
   const candidates = library
-    .filter((l) => l.id !== linkedId && (!q || norm(l.name).includes(q)))
+    .filter((l) => l.id !== linkedId && (!q || nameKey(l.name).includes(q)))
     .sort((a, b) => (a.id === suggestedId ? -1 : b.id === suggestedId ? 1 : 0))
     .slice(0, 5);
 
@@ -317,7 +315,7 @@ function NamePopover({
 
   // The name came from the linked person (picked by hand, or named automatically from the
   // speaker library, #227). Rejecting the match removes both the link and the name.
-  const namedByLink = !!linkedName && !!speaker.display_name && norm(speaker.display_name) === norm(linkedName);
+  const namedByLink = !!linkedName && !!speaker.display_name && nameKey(speaker.display_name) === nameKey(linkedName);
   const unlink = async () => {
     if (busy) return;
     setBusy(true);

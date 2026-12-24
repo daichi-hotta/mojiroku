@@ -5,6 +5,7 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
+import { namesToSave, type ParticipantList } from "@/lib/participants";
 import {
   cancelMeetingRecording,
   checkSystemAudioPermission,
@@ -327,6 +328,7 @@ function App() {
         meetingRef.current.title,
         translations,
         meetingRef.current.recordOnly ?? false,
+        namesToSave(meetingRef.current.participants),
       );
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
@@ -349,6 +351,12 @@ function App() {
   const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
     if (meetingRef.current.status !== "capturing") return;
     meetingRef.current = { ...meetingRef.current, recordOnly };
+    setMeeting(meetingRef.current);
+  }, []);
+
+  const setMeetingParticipants = useCallback((participants: ParticipantList) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, participants };
     setMeeting(meetingRef.current);
   }, []);
 
@@ -436,7 +444,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />

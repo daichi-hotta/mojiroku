@@ -1292,6 +1292,91 @@
       }
     },
     {
+      "id": "meeting.participants-save",
+      "screen": "meeting",
+      "action": "Type names during a meeting and save them on stop, with the one not added yet",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim, Lee" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Park" },
+        { "click": "main >> role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["stop_meeting_recording"],
+      "args": { "stop_meeting_recording": { "participants": ["Kim", "Lee", "Park"] } }
+    },
+    {
+      "id": "meeting.participants-suggestion",
+      "screen": "meeting",
+      "action": "Take a person of the speaker library with the arrow key",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "al", "press": "ArrowDown" },
+        { "press": "Enter" },
+        { "click": "main >> role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["list_speaker_library", "stop_meeting_recording"],
+      "args": { "stop_meeting_recording": { "participants": ["Alex"] } }
+    },
+    {
+      "id": "meeting.participants-typed-row",
+      "screen": "meeting",
+      "action": "Add the typed name although the library has a similar one",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Al" },
+        { "click": "role=option[name=/^Add .Al/]" }
+      ],
+      "commands": ["list_speaker_library"],
+      "expect": [
+        "main >> role=button[name=\"Remove Al\"]"
+      ],
+      "absent": [
+        "role=option[name=\"Alex\"]"
+      ]
+    },
+    {
+      "id": "meeting.participants-remove",
+      "screen": "meeting",
+      "action": "Remove names with the button and with Backspace",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim, Lee, Park," },
+        { "click": "main >> role=button[name=\"Remove Kim\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "", "press": "Backspace" }
+      ],
+      "commands": [],
+      "expect": [
+        "main >> role=button[name=\"Remove Lee\"]"
+      ],
+      "absent": [
+        "main >> role=button[name=\"Remove Kim\"]",
+        "main >> role=button[name=\"Remove Park\"]"
+      ]
+    },
+    {
+      "id": "meeting.participants-refused",
+      "screen": "meeting",
+      "action": "An email address is refused, and Stop still saves the other names",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim, kim@example.com", "press": "Enter" },
+        { "click": "main >> role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["stop_meeting_recording"],
+      "args": { "stop_meeting_recording": { "participants": ["Kim"] } }
+    },
+    {
+      "id": "meeting.participants-repeated",
+      "screen": "meeting",
+      "action": "A name that is on the list is not added again",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim," },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "ＫＩＭ", "press": "Enter" }
+      ],
+      "commands": [],
+      "expect": [
+        "role=alert >> text=already on the list"
+      ],
+      "absent": [
+        "main >> role=button[name=\"Remove ＫＩＭ\"]"
+      ]
+    },
+    {
       "id": "meeting.discard",
       "screen": "meeting",
       "action": "Discard a meeting recording",
@@ -1370,6 +1455,18 @@
       "commands": [
         "stop_mic_recording"
       ]
+    },
+    {
+      "id": "recording.participants-save",
+      "screen": "recording",
+      "action": "Name the participants of a mic recording",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim", "press": "Enter" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Lee" },
+        { "click": "main >> role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["stop_mic_recording"],
+      "args": { "stop_mic_recording": { "participants": ["Kim", "Lee"] } }
     },
     {
       "id": "recording.discard",

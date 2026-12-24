@@ -334,6 +334,15 @@ const en: Dict = {
   },
 
 
+  participants: {
+    label: "Participants",
+    add: "Add a participant",
+    name: "Add a name",
+    suggestions: "Suggested names",
+    addTyped: (name: string) => `Add "${name}"`,
+    remove: (name: string) => `Remove ${name}`,
+    repeated: (name: string) => `${name} is already on the list`,
+  },
   update: {
     newVersion: (version: string) => `New version ${version}`,
     whatsNew: "See what's new",
