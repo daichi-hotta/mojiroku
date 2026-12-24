@@ -189,6 +189,7 @@
     { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-participants", "view": "detail", "url": "/?participants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
       "view": "detail",
@@ -2592,6 +2593,44 @@
         "rename_speaker",
         "add_speaker_to_library",
         "link_speaker"
+      ]
+    },
+    {
+      "id": "detail.name-speaker-participant",
+      "screen": "detail-participants",
+      "action": "Name a speaker with one click on a participant who is not in the speaker library",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Jordan\"]" }
+      ],
+      "commands": ["rename_speaker", "add_speaker_to_library", "link_speaker"],
+      "expect": ["main >> header >> role=button[name=\"Jordan\"]"]
+    },
+    {
+      "id": "detail.link-speaker-participant",
+      "screen": "detail-participants",
+      "action": "Link a speaker to the library person of a participant with one click, without offering a name a speaker has",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Riley\"]" }
+      ],
+      "commands": ["link_speaker", "rename_speaker"],
+      "expect": ["main >> header >> role=button[name=\"Riley\"]"],
+      "notCommands": ["add_speaker_to_library"]
+    },
+    {
+      "id": "detail.participant-name-taken",
+      "screen": "detail-participants",
+      "action": "Offer only participants whom no speaker is named after, each once",
+      "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }],
+      "commands": ["get_participants"],
+      "expect": [
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Jordan\"]",
+        "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Alex\"]"
+      ],
+      "absent": [
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Alex\"]",
+        "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Riley\"]"
       ]
     },
     {
