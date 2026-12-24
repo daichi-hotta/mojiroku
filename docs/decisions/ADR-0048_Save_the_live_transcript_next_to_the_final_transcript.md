@@ -105,3 +105,13 @@ the database, so nothing is lost and a later screen can bring it back.
 
 This was decided in the UI review of 2026-12-19: the tab mostly served debugging, and the
 final transcript is the one summaries, search and export use.
+
+## Update: track and times (2026-12-24, #472)
+
+Since schema v16 a caption also has its track (`mic` or `system`) and its start and end in the
+recording, because the two tracks are no longer mixed
+([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)). Captions from
+before have none of them and keep the order of their IDs. The draft view shows the lines in the order
+in which people began to speak.
+
+Recordings of only the microphone save their captions and translations in the same way since #473.

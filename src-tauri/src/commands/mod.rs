@@ -627,7 +627,11 @@ mod tests {
         let held = SEMAPHORE.try_acquire().unwrap();
         let mut turn = dictation_waits(&SEMAPHORE, &WAITERS, &TRANSLATION);
         let holder = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            // On a busy machine the wait below can begin late, so look until it counts.
+            let start = std::time::Instant::now();
+            while WAITERS.load(Ordering::SeqCst) == 0 && start.elapsed().as_secs() < 5 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             assert_eq!(WAITERS.load(Ordering::SeqCst), 1);
             // As `run_one_job` does: the flag goes just before the permit.
             TRANSLATION.store(false, Ordering::SeqCst);

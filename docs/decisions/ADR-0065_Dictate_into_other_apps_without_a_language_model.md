@@ -133,6 +133,10 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   display says so. A password from a password manager is not put back, because the manager could no
   longer clear it. The dictated text is written for this Mac only (`CurrentHostOnly`), so Universal
   Clipboard does not offer it to the user's other devices.
+- **The key for ⌘V comes from the keyboard layout.** An event names a key by its place on the keyboard,
+  and on Dvorak another key types the V. The first version always pressed the V of QWERTY, so there the
+  text was lost. Now mojiroku asks the layout which key types "v" while ⌘ is held, at each paste. If no
+  key does, it is the one of QWERTY.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
   recording, a transcription or a summary it says why it cannot start.
 - Without the microphone permission macOS records silence and reports no error. So dictation asks for it
@@ -162,5 +166,3 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   gap lost a word without anyone seeing it.
 - No sentence is reworded, and a filler that the rules do not know stays.
 - Dictation uses one language, the one chosen for transcription.
-- On keyboard layouts that move the V key, such as Dvorak, pasting does not work, and the text is
-  lost. This has to be fixed before the public beta (#253).

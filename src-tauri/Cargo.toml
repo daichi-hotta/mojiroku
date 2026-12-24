@@ -61,5 +61,9 @@ objc2-core-audio = { version = "0.3", default-features = false, features = ["std
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "CGSession"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSProcessInfo", "NSString", "NSValue"] }
 
+[[test]]
+name = "keyboard_layouts"
+harness = false
+
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
