@@ -34,8 +34,7 @@ import {
 } from "@/lib/tauri";
 import { dicts, translateError, useI18n } from "@/i18n";
 import {
-  formatClockTime,
-  formatDateWeekday,
+  formatRecordingSpan,
   isMeetingSource,
   formatDurationHuman,
   recordingTitle,
@@ -1192,9 +1191,7 @@ export function DetailView({ id }: { id: string }) {
                 </h1>
               )}
               <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 text-[12px] text-sub">
-                <span className="shrink-0">
-                  {formatDateWeekday(rec.created_at, lang)} {formatClockTime(rec.created_at, lang)}
-                </span>
+                <span className="shrink-0">{formatRecordingSpan(rec, lang)}</span>
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border-2 bg-surface-2 px-2 py-0.5 text-[11px] text-sub tnum">
                   <ClockIcon size={11} />
                   {formatDurationHuman(rec.duration_ms, lang)}

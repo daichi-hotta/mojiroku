@@ -504,6 +504,22 @@
       "absent": ["main >> role=button[name=\"Digest of this series\"]"]
     },
     {
+      "id": "detail.header-start-end",
+      "screen": "detail",
+      "action": "The header of a meeting shows when it started and ended",
+      "steps": [],
+      "commands": [],
+      "expect": ["main >> text=\"Thu, Dec 10 7:28 AM – 8:00 AM\""]
+    },
+    {
+      "id": "detail.header-imported-time",
+      "screen": "detail-untranscribed",
+      "action": "The header of an imported file keeps its one time",
+      "steps": [],
+      "commands": [],
+      "expect": ["main >> text=\"Mon, Dec 7 10:00 AM\""]
+    },
+    {
       "id": "detail.rename-into-series",
       "screen": "detail",
       "action": "The link to the digest appears when the new title belongs to a series",

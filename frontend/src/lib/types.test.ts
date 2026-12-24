@@ -11,6 +11,7 @@ import {
   recordingTitle,
   segmentAt,
   formatDurationHuman,
+  formatRecordingSpan,
   formatEventTime,
   formatTimestamp,
   isMeetingSource,
@@ -85,6 +86,34 @@ describe("formatDurationHuman", () => {
     expect(formatDurationHuman(24 * 60_000, "en")).toBe("24 min");
     expect(formatDurationHuman(72 * 60_000, "en")).toBe("1 hr 12 min");
     expect(formatDurationHuman(120 * 60_000, "en")).toBe("2 hr");
+  });
+});
+
+describe("formatRecordingSpan (#469)", () => {
+  const TZ = "Asia/Tokyo";
+  // Stopped at 15:04 JST on Thursday, December 24, 2026, after 62 minutes.
+  const meeting = { created_at: "2026-12-24T06:04:00Z", duration_ms: 62 * 60_000, source_type: "live" as const };
+  it("shows the date, the start and the end of a recording made in the app", () => {
+    expect(formatRecordingSpan(meeting, "ja", TZ)).toBe("12月24日（木） 14:02 – 15:04");
+    expect(formatRecordingSpan(meeting, "en", TZ)).toBe("Thu, Dec 24 2:02 PM – 3:04 PM");
+    for (const source_type of ["mic", "system"] as const) {
+      expect(formatRecordingSpan({ ...meeting, source_type }, "en", TZ)).toBe("Thu, Dec 24 2:02 PM – 3:04 PM");
+    }
+  });
+  it("uses the date of the start over midnight", () => {
+    const late = { created_at: "2026-12-24T15:20:00Z", duration_ms: 40 * 60_000, source_type: "mic" as const };
+    expect(formatRecordingSpan(late, "ja", TZ)).toBe("12月24日（木） 23:40 – 0:20");
+    expect(formatRecordingSpan(late, "en", TZ)).toBe("Thu, Dec 24 11:40 PM – 12:20 AM");
+  });
+  it("shows one time within the same minute or for no length", () => {
+    const short = { ...meeting, created_at: "2026-12-24T06:04:50Z", duration_ms: 30_000 };
+    expect(formatRecordingSpan(short, "ja", TZ)).toBe("12月24日（木） 15:04");
+    expect(formatRecordingSpan({ ...meeting, duration_ms: 0 }, "en", TZ)).toBe("Thu, Dec 24 3:04 PM");
+  });
+  it("keeps the one time of an imported file", () => {
+    const file = { ...meeting, source_type: "file" as const };
+    expect(formatRecordingSpan(file, "ja", TZ)).toBe("12月24日（木） 15:04");
+    expect(formatRecordingSpan(file, "en", TZ)).toBe("Thu, Dec 24 3:04 PM");
   });
 });
 
