@@ -226,15 +226,13 @@ impl MemoryRecording {
         }
     }
 
-    /// Stop and return the audio as mono at `rate`.
-    pub fn finish(self, rate: u32) -> Vec<f32> {
-        drop(self.stream); // Stop CoreAudio synchronously before draining.
-        let samples = self.samples.take_flush_chunk(0);
-        crate::system_audio::to_playback_mono(samples, self.channels, self.sample_rate, rate)
+    /// Closes the microphone. Its readers still have the audio.
+    pub fn finish(self) {
+        drop(self.stream); // Stop CoreAudio synchronously.
     }
 }
 
-/// The audio of a [`MemoryRecording`] that still goes on.
+/// The audio of a [`MemoryRecording`].
 pub struct MemoryReader {
     samples: Arc<SharedPcm>,
     sample_rate: u32,
@@ -255,10 +253,13 @@ impl MemoryReader {
         )
     }
 
-    /// What was recorded so far as mono at `rate`, without the first `heard` samples at that rate.
+    /// What was recorded so far as mono at `rate`, without the first `heard` samples at that rate. They
+    /// leave the memory.
     pub fn read_from(&self, heard: usize, rate: u32) -> Vec<f32> {
         let frame = heard as u64 * u64::from(self.sample_rate) / u64::from(rate);
-        let (_, samples, _) = self.samples.snapshot_from(frame * u64::from(self.channels));
+        let start = frame * u64::from(self.channels);
+        self.samples.forget_before(start);
+        let (_, samples, _) = self.samples.snapshot_from(start);
         crate::system_audio::to_playback_mono(samples, self.channels, self.sample_rate, rate)
     }
 }

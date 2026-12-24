@@ -13,6 +13,8 @@ pub(super) const WIDTH: f64 = 300.0;
 pub(super) const HEIGHT: f64 = 54.0;
 /// Where the word beside the landscape begins.
 pub(super) const WORD_LEFT: f64 = 234.0;
+/// How much wider the display is for a longer word, half of it on each side.
+pub(super) const LONGER: f64 = 64.0;
 /// The display around the cursor.
 const CLOSED_WIDTH: f64 = 36.0;
 
@@ -57,7 +59,10 @@ pub(super) struct Picture {
     pub(super) dots: Vec<Dot>,
     /// How tall the text cursor in the middle is.
     pub(super) cursor: Option<f64>,
+    /// Around the same middle.
     pub(super) width: f64,
+    /// How far the word is from `WORD_LEFT`.
+    pub(super) word_x: f64,
     pub(super) word_alpha: f64,
     pub(super) alpha: f64,
 }
@@ -71,6 +76,8 @@ pub(super) struct Voice {
     /// The first seconds that are a text already.
     pub(super) transcribed: f64,
     pub(super) shape: Shape,
+    /// The word beside the landscape needs more room.
+    pub(super) long_word: bool,
 }
 
 impl Voice {
@@ -80,6 +87,7 @@ impl Voice {
             now: 0.0,
             transcribed: 0.0,
             shape,
+            long_word: false,
         }
     }
 
@@ -105,6 +113,7 @@ impl Voice {
             dots: dots.collect(),
             cursor: None,
             width: WIDTH,
+            word_x: 0.0,
             word_alpha: 0.0,
             // The first picture is seen already.
             alpha: ease(0.3 + secs / FADE_IN),
@@ -120,7 +129,8 @@ impl Voice {
         Picture {
             dots: dots.collect(),
             cursor: None,
-            width: WIDTH,
+            width: WIDTH + 2.0 * self.moved(),
+            word_x: -self.moved(),
             word_alpha: light,
             alpha: 1.0,
         }
@@ -131,7 +141,8 @@ impl Voice {
         Picture {
             dots: self.rolling(secs).map(|(_, dot)| dot).collect(),
             cursor: None,
-            width: WIDTH,
+            width: self.rolling_width(secs),
+            word_x: 0.0,
             word_alpha: 1.0,
             alpha: 1.0,
         }
@@ -160,10 +171,28 @@ impl Voice {
                 false => dots.collect(),
             },
             cursor: (typed > CURSOR).then(|| 22.0 * ease((typed - CURSOR) / 0.1)),
-            width: mix(WIDTH, CLOSED_WIDTH, ease((typed - 0.05) / 0.25)),
+            width: mix(
+                self.rolling_width(secs),
+                CLOSED_WIDTH,
+                ease((typed - 0.05) / 0.25),
+            ),
+            word_x: 0.0,
             word_alpha: 1.0 - (typed / 0.1).min(1.0),
             alpha: 1.0 - ease(faded),
         })
+    }
+
+    /// How far the landscape is to the left of its place, to make room for a long word.
+    fn moved(&self) -> f64 {
+        match self.long_word {
+            true => LONGER / 2.0 * ease(self.now / LIGHT_UP),
+            false => 0.0,
+        }
+    }
+
+    /// The room for a long word goes away after the release.
+    fn rolling_width(&self, secs: f64) -> f64 {
+        WIDTH + 2.0 * self.moved() * (1.0 - ease(secs / (ROLL + ROLL_DELAY)))
     }
 
     /// The dots of the landscape, from the back to the front.
@@ -200,7 +229,8 @@ impl Voice {
                 };
                 let middle = (LEFT + RIGHT) / 2.0;
                 let dot = Dot {
-                    x: middle + (x - middle) * (1.0 - 0.2 * far) + wind.sin() * loose * 1.5,
+                    x: middle + (x - middle) * (1.0 - 0.2 * far) + wind.sin() * loose * 1.5
+                        - self.moved(),
                     y: HEIGHT - 8.0 - far * 21.0 - height * (19.0 - 7.0 * far) - flies
                         + (wind * 1.3).cos() * loose * 0.9,
                     radius: (0.66 + 0.62 * height) * (1.0 - 0.3 * far),
@@ -494,15 +524,22 @@ mod tests {
                     && (0.0..=1.0).contains(&dot.alpha)
             })
         };
-        for shape in Shape::ALL {
-            let voice = voice(shape);
-            assert!(inside(&voice.landscape()));
+        for (shape, long_word) in Shape::ALL.into_iter().flat_map(|s| [(s, false), (s, true)]) {
+            let mut voice = voice(shape);
+            voice.long_word = long_word;
+            let landscape = voice.landscape();
+            assert!(inside(&landscape));
+            let before_word = |dot: &Dot, picture: &Picture| dot.x < WORD_LEFT + picture.word_x;
+            assert!(landscape
+                .dots
+                .iter()
+                .all(|dot| before_word(dot, &landscape)));
             for hundredths in 0..1000 {
                 let secs = f64::from(hundredths) / 100.0;
                 assert!(inside(&Voice::new(shape).opening(secs)), "{shape:?} {secs}");
                 let picture = voice.rolled_up(secs);
                 assert!(inside(&picture), "{shape:?} {secs}");
-                assert!(picture.dots.iter().all(|dot| dot.x < WORD_LEFT));
+                assert!(picture.dots.iter().all(|dot| before_word(dot, &picture)));
                 for after in TYPED_AFTER {
                     let picture = voice.closing(after + secs, secs);
                     assert!(

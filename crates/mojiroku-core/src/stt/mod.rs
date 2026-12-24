@@ -1139,15 +1139,35 @@ fn pcm_secs(pcm: &[f32]) -> f32 {
 
 /// A pause between two sentences, or the breath before the next one.
 const LONG_PAUSE_MS: u64 = 700;
+/// Somebody who speaks this long without one is cut in a shorter pause, or the whole text would still
+/// be to do at the end.
+const NO_LONG_PAUSE_MS: u64 = 60_000;
+/// The voice detection finds no shorter pause.
+const SHORTEST_PAUSE_MS: u64 = 100;
 
 /// Where a recording that still goes on can be cut, as a sample index: in its last long pause, if
 /// that comes after `min` samples. The part before it can be transcribed while the user speaks. If
-/// nobody has spoken at all, that is nearly the end.
+/// nobody has spoken at all, that is nearly the end. After a minute without a long pause it is the
+/// longest one, and without any pause the quietest moment.
 pub fn last_pause(vad_model: &Path, pcm: &[f32], min: usize) -> Result<Option<usize>> {
     let speech = crate::ffi_guard::guard("音声検出 (silero)", || {
         vad_sample_ranges(&vad_model.to_string_lossy(), pcm)
     })??;
-    Ok(cut_in_last_pause(&speech, pcm.len(), min))
+    Ok(cut_in_last_pause(&speech, pcm.len(), min).or_else(|| quietest_moment(pcm, min)))
+}
+
+/// Music or a television in the background can look like speech without a pause.
+fn quietest_moment(pcm: &[f32], min: usize) -> Option<usize> {
+    if pcm.len() < NO_LONG_PAUSE_MS as usize * 16 {
+        return None;
+    }
+    let block = SHORTEST_PAUSE_MS as usize * 16;
+    let loudness = |block: &[f32]| block.iter().map(|sample| sample * sample).sum::<f32>();
+    pcm.chunks_exact(block)
+        .enumerate()
+        .skip(min.div_ceil(block))
+        .min_by(|(_, a), (_, b)| loudness(a).total_cmp(&loudness(b)))
+        .map(|(number, _)| number * block + block / 2)
 }
 
 fn cut_in_last_pause(speech: &[(usize, usize)], total: usize, min: usize) -> Option<usize> {
@@ -1161,14 +1181,26 @@ fn cut_in_last_pause(speech: &[(usize, usize)], total: usize, min: usize) -> Opt
         .iter()
         .skip(1)
         .map(|next| next.0 + samples(VAD_PAD_MS));
-    speech
+    let pauses = speech
         .iter()
         .zip(next_starts.chain([total]))
-        .map(|(range, next)| (range.1.saturating_sub(samples(VAD_PAD_MS)), next))
+        .map(|(range, next)| (range.1.saturating_sub(samples(VAD_PAD_MS)), next));
+    let last_long = pauses
+        .clone()
         .filter(|(end, next)| next.saturating_sub(*end) >= samples(LONG_PAUSE_MS))
         .map(|(end, next)| (end + next) / 2)
         .filter(|cut| *cut >= min)
-        .last()
+        .last();
+    if last_long.is_some() || total < samples(NO_LONG_PAUSE_MS) {
+        return last_long;
+    }
+    // The padding hides how short a short pause is, so the cut is close to its start. The user may
+    // still speak at the end.
+    pauses
+        .take(speech.len() - 1)
+        .filter(|(end, _)| *end >= min)
+        .max_by_key(|(end, next)| next.saturating_sub(*end))
+        .map(|(end, _)| end + samples(SHORTEST_PAUSE_MS / 2))
 }
 
 /// Convert filtered milliseconds back to original time.
@@ -1756,6 +1788,33 @@ mod tests {
         let silent = cut_in_last_pause(&[], 10 * second, 8 * second);
         assert_eq!(silent, Some(10 * second - 350 * 16));
         assert_eq!(cut_in_last_pause(&[], 8 * second, 8 * second), None);
+    }
+
+    #[test]
+    fn a_minute_without_a_long_pause_is_cut_in_the_longest_one() {
+        let second = 16_000;
+        let pad = VAD_PAD_MS as usize * 16;
+        // Pauses of 0.1 s at 5 s, 0.6 s at 30 s and 0.5 s at 50 s. The padding fills the first one.
+        let speech = [
+            (0, 5 * second + pad),
+            (5 * second + pad, 30 * second + pad),
+            (30 * second + 9600 - pad, 50 * second + pad),
+            (50 * second + 8000 - pad, 61 * second),
+        ];
+        let cut =
+            |total: usize, min: usize| cut_in_last_pause(&speech, total * second, min * second);
+        assert_eq!(cut(59, 8), None);
+        assert_eq!(cut(61, 8), Some(30 * second + 800));
+        assert_eq!(cut(61, 40), Some(50 * second + 800));
+        assert_eq!(cut(61, 55), None);
+        // Without any pause the quietest moment has to do.
+        assert_eq!(cut_in_last_pause(&[(0, 90 * second)], 90 * second, 0), None);
+        let mut music = vec![0.5; 61 * second];
+        for (quiet, volume) in [(5, 0.0), (20, -0.1), (40, 0.2)] {
+            music[quiet * second..][..1600].fill(volume);
+        }
+        assert_eq!(quietest_moment(&music, 8 * second), Some(20 * second + 800));
+        assert_eq!(quietest_moment(&music[..59 * second], 8 * second), None);
     }
 
     #[test]
