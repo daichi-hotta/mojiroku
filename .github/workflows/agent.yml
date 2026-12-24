@@ -466,9 +466,10 @@ jobs:
               block)
                 ;;
               fix)
-                # The gate still sees a failure or a finding, but none is left to read (the
-                # findings were resolved by hand, say). Ending green would leave the PR stuck.
-                problem="$REASON on \`$BRANCH\`, but the fix run found no failed CI job log or open review finding for ${SHA:0:7} to work from"
+                # The gate still sees a failure or a finding, but none is left to work on (the
+                # findings were resolved by hand, or CI failed without a failed job and the review
+                # left only P2 findings, say). Ending green would leave the PR stuck.
+                problem="$REASON on \`$BRANCH\`, but the fix run found no failed CI job log and no open P0 or P1 finding for ${SHA:0:7} to work from"
                 ;;
               *)
                 echo "Nothing to fix on $SHA: $problem." >> "$GITHUB_STEP_SUMMARY"
@@ -651,9 +652,10 @@ jobs:
             -f body="**Agent: blocked.** $REASON ([checks of the commit]($CHECKS_URL)). A person needs to look." > /dev/null
 
   merge:
-    # After the fix job when there is one: a PR waits while a fix run works on its commit, and a fix
+    # After the fix job when there is one: a PR waits while a fix run works on its branch, and a fix
     # run that found nothing to fix (CI passed on a re-run, say) starts no other check afterwards.
-    needs: [gate, fix]
+    # After fix-ended-early too, so its agent:blocked is on the issue before the PR is checked.
+    needs: [gate, fix, fix-ended-early]
     # Also after a CI failure (fix, block), so the PR's table shows the failed check instead of
     # still waiting. A failing PR never merges.
     if: >-
