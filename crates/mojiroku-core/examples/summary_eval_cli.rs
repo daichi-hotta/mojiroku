@@ -5,13 +5,14 @@
 //! summary_eval_cli question <ja|en> <transcript.txt> <question>
 //! summary_eval_cli minutes  <ja|en> <transcript.txt> <template id> < model output (JSON)
 //! summary_eval_cli answer   <ja|en> <transcript.txt> < model output (JSON)
+//! summary_eval_cli sources  <ja|en> <transcript.txt> < minutes (the line of each decision and to-do)
 //! ```
 //!
 //! A line of the transcript is `mm:ss 話者1: text` or `mm:ss Speaker 1: text`.
 use mojiroku_core::lang::Lang;
 use mojiroku_core::summarize::{
-    answer, build_prompt, finish_summary, line_starts, minutes, question, template_by_id,
-    tidy_local_output,
+    answer, build_prompt, finish_summary, format_clock, line_starts, minutes, question,
+    source_line::source_line, template_by_id, tidy_local_output,
 };
 use mojiroku_core::{Segment, Transcript};
 
@@ -79,6 +80,16 @@ fn main() {
         ["answer", _, path] => {
             let parsed = answer::parse_answer(&model_output(), &read_transcript(path), &[], lang);
             println!("{}", serde_json::to_string(&parsed).expect("json"));
+        }
+        ["sources", _, path] => {
+            let (minutes, segments) = (model_output(), read_transcript(path).segments);
+            let todos = minutes::parse_action_items(&minutes);
+            let items = minutes::parse_decisions(&minutes).into_iter();
+            for item in items.chain(todos.into_iter().map(|todo| todo.text)) {
+                let line = source_line(&item, &segments).map(|i| &segments[i]);
+                let time = line.map_or("--:--".into(), |line| format_clock(line.start_ms));
+                println!("{time} {item} | {}", line.map_or("", |line| &line.text));
+            }
         }
         _ => panic!("usage: see the top of this file"),
     }

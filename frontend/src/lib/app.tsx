@@ -23,6 +23,8 @@ export interface Route {
   view: ViewKind;
   /** Recording ID for details and digest. */
   id?: string;
+  /** The `idx` of the transcript line to show in the details (#38). */
+  line?: number;
   /** Initial settings section. */
   section?: SettingsSection;
 }

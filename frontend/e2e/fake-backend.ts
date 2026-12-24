@@ -150,7 +150,16 @@ function seed() {
       };
       recordings.push({
         recording: recording(`rec-sync-${n}`, `Weekly product sync #${n}`, "live", ago, 30),
-        transcript: { language: "en", segments: [{ idx: 0, start_ms: 0, end_ms: 3000, text: `Week ${n} notes.`, speaker_id: null }] },
+        transcript: {
+          language: "en",
+          segments: Array.from({ length: 40 }, (_, i) => ({
+            idx: i,
+            start_ms: i * 5000,
+            end_ms: i * 5000 + 4000,
+            text: i === 30 ? `So that is decided for week ${n}.` : `Week ${n} notes, part ${i + 1}.`,
+            speaker_id: null,
+          })),
+        },
         summaries: [minutes],
         speakers: [],
         active_job: null,
@@ -160,7 +169,15 @@ function seed() {
   // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
   if (urlFlag("sttja")) settings.transcribe_language = "ja";
   const secrets = new Set<string>();
-  return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
+  // `?busy=1`: speakers of the meeting are being told apart (#38).
+  const jobs: Job[] = [];
+  if (urlFlag("busy")) {
+    const params = { diarize: false, stt_lang: null, transcription_model: "", lang: "en" };
+    const job: Job = { id: "job-busy", recording_id: "rec-1", kind: "diarize", status: "running", params, stage: "diarize", error: null, created_at: "", updated_at: "" };
+    recordings[0].active_job = job;
+    jobs.push(job);
+  }
+  return { recordings, settings, library, secrets, claudeDesktop: false, jobs, seq: 0 };
 }
 
 // The translation model is optional. It is missing by default, so the meeting panel offers
@@ -593,6 +610,9 @@ export function createHandlers(): Record<string, Handler> {
         open_items: openItems().filter((x) => ids.includes(x.recording_id)),
       };
     },
+    // Nothing in the transcript fits the decision of week 1.
+    source_line: (a) =>
+      a.item === "Run the release checklist" ? 1 : /^(Decision of|Follow up on) week (?!1\b)/.test(String(a.item)) ? 30 : null,
     get_recording: (a) => find(a.id),
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);

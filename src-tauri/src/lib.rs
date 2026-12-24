@@ -112,6 +112,7 @@ pub fn run() {
             commands::transcription::set_action_item_done,
             commands::transcription::list_open_action_items,
             commands::transcription::series_digest,
+            commands::transcription::source_line,
             commands::transcription::generate_title,
             commands::ask::ask_recording,
             commands::ask::cancel_ask,

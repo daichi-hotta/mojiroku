@@ -5,6 +5,7 @@ pub mod byok;
 pub mod custom;
 pub mod minutes;
 pub mod question;
+pub mod source_line;
 pub mod title;
 
 pub use byok::{AnthropicSummarizer, OpenAiSummarizer};
