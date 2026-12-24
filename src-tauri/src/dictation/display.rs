@@ -20,12 +20,12 @@ use tauri::AppHandle;
 
 use super::looks::Look;
 use super::shapes::Shape;
-use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, LONGER, WIDTH, WORD_LEFT};
+use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, LONGER, ROLLED_UP, WIDTH, WORD_LEFT};
 use super::WHISPER_RATE;
 use crate::mic::MemoryReader;
 
 const FRAME: Duration = Duration::from_millis(33);
-/// While the display comes and goes, which takes only a moment.
+/// While the display comes, rolls up and goes, which takes only a moment.
 const SHORT_FRAME: Duration = Duration::from_millis(16);
 /// Without a text it goes away in this time.
 const FADE: f64 = 0.12;
@@ -141,6 +141,7 @@ pub(super) fn show(app: &AppHandle, content: Content) {
             draw(Some(frame));
             std::thread::sleep(match content {
                 Content::Nothing | Content::Opening | Content::Done => SHORT_FRAME,
+                Content::Working(_) if started.elapsed().as_secs_f64() < ROLLED_UP => SHORT_FRAME,
                 _ => FRAME,
             });
         }
@@ -171,9 +172,9 @@ fn begin(content: &Content) {
             let before = usize::from(released.take().is_some());
             let before = before + RECORDINGS.fetch_add(before, Ordering::Relaxed);
             *voice = Voice::after(before);
-            // The landscape moves the least.
+            // Its dots stay in their places, so it moves the least.
             if is_calm() {
-                voice.look = Look::Landscape;
+                voice.look = Look::Ripple;
             }
         }
         Content::Listening { last_minute, .. } => voice.long_word = last_minute.is_some(),

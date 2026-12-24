@@ -80,17 +80,25 @@ pub(crate) fn clear_pending_meeting(state: tauri::State<'_, SchedulerState>, id:
     }
 }
 
-/// The title of the calendar event in progress, for a recording that starts now.
+/// What a recording takes from the calendar event in progress.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct EventNow {
+    title: String,
+    /// Suggestions for the participants. The recording saves only those the user selects.
+    guests: Vec<String>,
+}
+
+/// The calendar event in progress, for a recording that starts now.
 ///
 /// Keep time checks here to avoid duplicating them in the frontend.
 #[tauri::command]
-pub(crate) fn resolve_meeting_title(state: tauri::State<'_, SchedulerState>) -> Option<String> {
-    title_now(&state.events.lock().unwrap(), Local::now().naive_local())
+pub(crate) fn resolve_current_event(state: tauri::State<'_, SchedulerState>) -> Option<EventNow> {
+    event_now(&state.events.lock().unwrap(), Local::now().naive_local())
 }
 
 /// An event the user is not asked about, or whose prompt was closed, still names the recording.
 /// One the user declined does not. A meeting wins over another event, then the one that began last.
-fn title_now(events: &[CalendarEvent], now: NaiveDateTime) -> Option<String> {
+fn event_now(events: &[CalendarEvent], now: NaiveDateTime) -> Option<EventNow> {
     let wall = |s: &str| NaiveDateTime::parse_from_str(s, WALL_FMT).ok();
     let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN);
     events
@@ -102,7 +110,10 @@ fn title_now(events: &[CalendarEvent], now: NaiveDateTime) -> Option<String> {
             still_running(now, *start, end, assumed)
         })
         .max_by_key(|(start, ev)| (ev.kind != EventKind::None, *start))
-        .map(|(_, ev)| ev.title.clone())
+        .map(|(_, ev)| EventNow {
+            title: ev.title.clone(),
+            guests: ev.guests.clone(),
+        })
 }
 
 /// Save or replace the prompt choice for a recurring event (#500).
@@ -303,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn title_comes_from_the_event_in_progress() {
+    fn title_and_guests_come_from_the_event_in_progress() {
         let event = |title: &str, start: &str, end: &str, kind| CalendarEvent {
             id: title.into(),
             title: title.into(),
@@ -313,7 +324,7 @@ mod tests {
             kind,
             absent: false,
             series: None,
-            guests: Vec::new(),
+            guests: vec![format!("Guest of {title}")],
         };
         let declined = CalendarEvent {
             absent: true,
@@ -327,12 +338,14 @@ mod tests {
             event("1on1", "10:30", "11:00", EventKind::InPerson),
             event("Lunch", "10:45", "13:00", EventKind::None),
         ];
-        let at = |time: &str| title_now(&events, dt(&format!("2026-07-18T{time}:00")));
+        let now = |time: &str| event_now(&events, dt(&format!("2026-07-18T{time}:00")));
+        let at = |time: &str| now(time).map(|ev| ev.title);
         assert_eq!(at("08:59"), None);
         assert_eq!(at("09:30").as_deref(), Some("Lecture"));
         // Six minutes late, after the prompt is gone.
         assert_eq!(at("10:06").as_deref(), Some("Weekly"));
         assert_eq!(at("10:50").as_deref(), Some("1on1"));
+        assert_eq!(now("10:50").unwrap().guests, ["Guest of 1on1"]);
         assert_eq!(at("11:00").as_deref(), Some("Lunch"));
         assert_eq!(at("13:00"), None);
     }

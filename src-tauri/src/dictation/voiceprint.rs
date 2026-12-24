@@ -29,6 +29,7 @@ pub(super) const STEP: f64 = 0.075;
 /// Seconds for the dots to roll up, with the oldest sound last.
 const ROLL: f64 = 0.36;
 const ROLL_DELAY: f64 = 0.2;
+pub(super) const ROLLED_UP: f64 = ROLL + ROLL_DELAY;
 /// Seconds after the text was typed: the dots fall into the cursor, and it fades. Nobody waits for the
 /// display, so it is quick.
 const CURSOR: f64 = 0.2;
@@ -41,7 +42,7 @@ const DARK: f64 = 0.6;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Ink {
     Paper,
-    /// Transcribed already.
+    /// The transcript follows the voice. A sign of progress: it does not say which sound is a text already.
     Moss,
     /// Live: the newest sound, and the place where the work goes on.
     Clay,
@@ -238,7 +239,7 @@ impl Voice {
 
     /// The room for a long word goes away after the release.
     fn rolling_width(&self, secs: f64) -> f64 {
-        WIDTH + 2.0 * self.moved() * (1.0 - ease(secs / (ROLL + ROLL_DELAY)))
+        WIDTH + 2.0 * self.moved() * (1.0 - ease(secs / ROLLED_UP))
     }
 
     /// From the back to the front.
@@ -250,7 +251,8 @@ impl Voice {
             .flat_map(|row| (0..COLUMNS).map(move |column| (row, column)))
             .map(move |(row, column)| {
                 let spot = self.look.spot(self, row, column);
-                // Every look turns green from its oldest dots on, on the scale of the landscape.
+                // Every look turns green from its oldest dots on, as fast as the landscape. Most looks
+                // show only the last second or two, which are hardly ever transcribed yet.
                 let said = newest - (spot.age * COLUMNS as f64).round();
                 let ink = match spot.is_live {
                     true => Ink::Clay,

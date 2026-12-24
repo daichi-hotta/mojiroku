@@ -130,7 +130,7 @@ def read(folder):
 
 def run_template(runner, model, folder, template, facts):
     lang, path, expected = read(folder)
-    parsed = json.loads(runner.app("minutes", lang, stdin=runner.model(
+    parsed = json.loads(runner.app("minutes", lang, path, template, stdin=runner.model(
         model, lang, runner.app("prompt", lang, path, template))))
     findings = score.score(path.read_text(encoding="utf-8"), parsed["text"])["findings"]
     problems = {"not in the transcript": [f"{f['text']} (line {f['line']})" for f in findings]}

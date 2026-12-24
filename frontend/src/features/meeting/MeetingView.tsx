@@ -302,6 +302,7 @@ export function MeetingView() {
         <ParticipantsField
           list={meeting.participants ?? NO_PARTICIPANTS}
           onChange={setMeetingParticipants}
+          guests={meeting.guests}
           placeholder={t.participants.name}
           disabled={!capturing}
         />
@@ -437,7 +438,7 @@ function PermissionGate() {
   const start = useCallback(async () => {
     // Retain the calendar title from home.
     const denied = peekDeniedMeeting();
-    const r = await startMeeting(denied.title, denied.withoutMic);
+    const r = await startMeeting(denied.title, denied.withoutMic, denied.guests);
     // Handle permission changes between check and start.
     if (r === "denied" && mounted.current) {
       waitingForGrant.current = true;

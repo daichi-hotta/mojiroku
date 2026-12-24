@@ -67,13 +67,13 @@ export function HomeView() {
   meetingActiveRef.current = meeting.status !== "idle" && (meeting.micOnly ? "mic" : "meeting");
 
   // Start idle meetings and open the meeting screen.
-  const beginMeeting = useCallback(async (title?: string) => {
+  const beginMeeting = useCallback(async (event?: CalendarEvent) => {
     if (meeting.status !== "idle") {
       if (meeting.micOnly) toast(t.home.micBusy, "info");
       else navigate({ view: "meeting" });
       return;
     }
-    const r = await startMeeting(title, withoutMic);
+    const r = await startMeeting(event?.title, withoutMic, event?.guests);
     // Show capture or permission instructions as appropriate.
     if (r === "started" || r === "denied") navigate({ view: "meeting" });
   }, [meeting.status, meeting.micOnly, startMeeting, navigate, toast, t, withoutMic]);
@@ -289,7 +289,7 @@ export function HomeView() {
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{ev.title}</span>
                 <button
-                  onClick={() => void beginMeeting(ev.title)}
+                  onClick={() => void beginMeeting(ev)}
                   disabled={recording || meetingStarting}
                   className="h-8 shrink-0 rounded-ctl border border-border-2 px-3 text-[12px] text-body transition-colors hover:bg-hover disabled:opacity-45"
                 >

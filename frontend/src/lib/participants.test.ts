@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   NO_PARTICIPANTS,
+  addGuests,
   addName,
   addTyped,
   finishParticipants,
+  guestsToAdd,
   linesToCommas,
   separators,
   suggestPeople,
+  withGuests,
 } from "./participants";
 
 const list = (draft: string, names: string[] = [], library: string[] = []) => ({ ...NO_PARTICIPANTS, draft, names, library });
@@ -78,6 +81,14 @@ describe("pasted text", () => {
   });
 });
 
+describe("withGuests", () => {
+  it("suggests a guest before equally good people of the library, and keeps the library's spelling", () => {
+    const library = ["Kai", "Kate", "Ken", "Kevin", "Kyle", "Lee"];
+    expect(suggestPeople(list("k", [], withGuests(library, ["Kim", "KEN"])))).toEqual(["Kim", "Ken", "Kai", "Kate", "Kevin"]);
+    expect(withGuests(library)).toEqual(library);
+  });
+});
+
 describe("suggestPeople", () => {
   const suggest = (draft: string, library: string[], names?: string[]) => suggestPeople(list(draft, names, library));
 
@@ -90,5 +101,31 @@ describe("suggestPeople", () => {
   it("puts the same name first, then names that begin with the text", () => {
     const library = ["Ali", "Alice", "Charlie", "Elin", "Julia", "Li", "Lisa"];
     expect(suggest("li", library)).toEqual(["Li", "Lisa", "Ali", "Alice", "Charlie"]);
+  });
+});
+
+describe("guests (#523)", () => {
+  it("offers the guests that are not on the list, compared as names are", () => {
+    expect(guestsToAdd(["ｋｉｍ"], ["Kim", "Lee", " lee ", "", "x@example.com", "Park"])).toEqual(["Lee", "Park"]);
+    expect(guestsToAdd([], undefined)).toEqual([]);
+  });
+
+  it("adds all guests, but stops at the limit and says so", () => {
+    expect(addGuests(list("", ["Kim"]), ["Lee", "Park"])).toMatchObject({ names: ["Kim", "Lee", "Park"], problem: null });
+    const got = addGuests(list("", full.slice(0, 29)), ["Lee", "Park"]);
+    expect(got.names).toEqual([...full.slice(0, 29), "Lee"]);
+    expect(got.problem).toEqual({ kind: "too_many", name: "Park" });
+  });
+
+  it("clears typed text that begins the name or a word of it, and keeps other text with its problem", () => {
+    expect(addGuests(list("ｋｉ"), ["Kim"])).toMatchObject({ names: ["Kim"], draft: "" });
+    expect(addGuests(list("ki"), ["Ann Kim"])).toMatchObject({ names: ["Ann Kim"], draft: "" });
+    expect(addGuests(list("林"), ["小林"])).toMatchObject({ names: ["小林"], draft: "林" });
+    expect(addGuests(list("Ken"), ["Kenji", "Lee"])).toMatchObject({ names: ["Kenji", "Lee"], draft: "Ken" });
+    expect(addGuests(list("Pa"), ["Kim"])).toMatchObject({ names: ["Kim"], draft: "Pa", problem: null });
+    const refused = addTyped(list("lee@example.com"));
+    expect(addGuests(refused, ["Kim"])).toEqual({ ...refused, names: ["Kim"] });
+    const repeated = addTyped(list("Lee", ["Lee"]));
+    expect(addGuests(repeated, ["Kim"])).toMatchObject({ names: ["Lee", "Kim"], draft: "", problem: null });
   });
 });

@@ -52,6 +52,8 @@ serde_json = "1"
 # Ids of custom summary templates (`custom:<uuid>`). Same version as src-tauri.
 uuid = { version = "1.23.3", features = ["v4"] }
 rusqlite = { version = "0.40.1", features = ["bundled"] }
+# The audio of a dictation. Same version as src-tauri.
+hound = "3.5.1"
 # Parse calendar times and expand recurrence rules.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 # NFKC for repeated participant names and for meeting words in event titles. Already in Cargo.lock through url/idna.
