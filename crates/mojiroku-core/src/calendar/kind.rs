@@ -70,27 +70,39 @@ pub(super) fn classify(s: &Signals) -> EventKind {
     if s.video || link {
         return EventKind::Online;
     }
-    let title = s.title.to_lowercase();
-    if s.guests || MEETING_WORDS.iter().any(|w| title.contains(w)) {
+    if s.guests || has_meeting_word(s.title) {
         return EventKind::InPerson;
     }
     EventKind::None
 }
 
+/// Whether a title holds a meeting word, after folding full-width ASCII as NFKC does.
+fn has_meeting_word(title: &str) -> bool {
+    let fold = |c: char| match c {
+        '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+        _ => c,
+    };
+    let t = title.chars().map(fold).collect::<String>().to_lowercase();
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    // 1:1 must not be part of a clock time such as 11:15.
+    MEETING_WORDS.iter().any(|w| {
+        t.match_indices(w).any(|(i, _)| {
+            *w != "1:1" || !digit(t[..i].chars().last()) && !digit(t[i + 3..].chars().next())
+        })
+    })
+}
+
 /// Classify one item of the Calendar API v3 events list.
 pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
     let str_at = |p: &str| item.pointer(p).and_then(|v| v.as_str());
-    let attendees = item
-        .get("attendees")
-        .and_then(|v| v.as_array())
-        .map(|a| a.as_slice())
-        .unwrap_or_default();
+    let list = |p: &str| {
+        item.pointer(p)
+            .and_then(|v| v.as_array())
+            .map(|a| a.as_slice())
+    };
+    let attendees = list("/attendees").unwrap_or_default();
+    let entries = list("/conferenceData/entryPoints").unwrap_or_default();
     let flag = |a: &serde_json::Value, k: &str| a.get(k).and_then(|v| v.as_bool()) == Some(true);
-    let entries = item
-        .pointer("/conferenceData/entryPoints")
-        .and_then(|v| v.as_array())
-        .map(|a| a.as_slice())
-        .unwrap_or_default();
     let signals = Signals {
         title: str_at("/summary").unwrap_or(""),
         other_type: str_at("/eventType").is_some_and(|t| t != "default"),
@@ -107,7 +119,9 @@ pub(super) fn from_google(item: &serde_json::Value) -> EventKind {
             .collect(),
         guests: attendees
             .iter()
-            .any(|a| !flag(a, "self") && !flag(a, "resource")),
+            .any(|a| !flag(a, "self") && !flag(a, "resource"))
+            || item.get("organizer").is_some_and(|o| !flag(o, "self"))
+            || flag(item, "attendeesOmitted"),
     };
     classify(&signals)
 }
@@ -123,6 +137,9 @@ mod tests {
             ("Team MTG", EventKind::InPerson),
             ("Daily Stand-up", EventKind::InPerson),
             ("1:1 with manager", EventKind::InPerson),
+            ("営業ＭＴＧ", EventKind::InPerson),
+            ("１on１", EventKind::InPerson),
+            ("歯医者 11:15", EventKind::None),
             ("美容院", EventKind::None),
             ("統計学 講義", EventKind::None),
         ] {

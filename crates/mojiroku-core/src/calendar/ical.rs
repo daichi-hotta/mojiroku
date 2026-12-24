@@ -54,8 +54,8 @@ struct RawEvent {
     description: Option<String>,
     /// X-GOOGLE-CONFERENCE is present.
     conference: bool,
-    /// Attendees that are people rather than rooms, the user included.
-    people: usize,
+    /// Addresses of the organizer and the attendees that are not rooms, the user included.
+    people: HashSet<String>,
     start: Option<DtValue>,
     end: Option<DtValue>,
     rrule: Option<RRule>,
@@ -270,8 +270,11 @@ fn parse_events(text: &str) -> Vec<RawEvent> {
             "ATTENDEE" => {
                 let p = params.to_ascii_uppercase().replace('"', "");
                 if !p.contains("CUTYPE=ROOM") && !p.contains("CUTYPE=RESOURCE") {
-                    ev.people += 1;
+                    ev.people.insert(value.trim().to_ascii_lowercase());
                 }
+            }
+            "ORGANIZER" => {
+                ev.people.insert(value.trim().to_ascii_lowercase());
             }
             "DTSTART" => ev.start = parse_dt_value(&value),
             "DTEND" => ev.end = parse_dt_value(&value),
@@ -448,7 +451,8 @@ pub(super) fn parse_and_expand(
                 .into_iter()
                 .flatten()
                 .collect(),
-            guests: r.people >= 2,
+            // An organizer missing from the attendees, as with a hidden guest list, counts too.
+            guests: r.people.len() >= 2,
             ..Default::default()
         });
         let recurring = r.rrule.is_some() || r.recurrence_id.is_some();
@@ -698,12 +702,15 @@ mod tests {
         let room = "ATTENDEE;CUTYPE=ROOM;CN=\"3F\":mailto:room@x";
         let meet = "X-GOOGLE-CONFERENCE:https://meet.google.com/abc";
         let weekly = "RRULE:FREQ=WEEKLY";
+        let org = "ORGANIZER;CN=o:mailto:";
         for (extra, want, series) in [
             (meet, EventKind::Online, None),
             ("DESCRIPTION:https://zoom.us/j/1", EventKind::Online, None),
             (&format!("{me}\r\n{other}"), EventKind::InPerson, None),
             (&format!("{me}\r\n{room}"), EventKind::None, None),
             (me, EventKind::None, None),
+            (&format!("{me}\r\n{org}a@x"), EventKind::InPerson, None),
+            (&format!("{me}\r\n{org}me@x"), EventKind::None, None),
             (weekly, EventKind::None, Some("u")),
         ] {
             let ics = wrap(&format!(

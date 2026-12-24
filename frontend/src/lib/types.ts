@@ -362,13 +362,9 @@ export interface CalendarEvent {
   start: string;
   end: string | null;
   location: string | null;
-  /**
-   * Whether the event is a meeting, and how it is held.
-   */
+  /** Whether the event is a meeting, and how it is held. */
   kind: EventKind;
-  /**
-   * Recurring series ID, null for an event that happens once.
-   */
+  /** Recurring series ID, null for an event that happens once. */
   series: string | null;
 }
 

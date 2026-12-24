@@ -260,7 +260,8 @@ mod tests {
              "attendees": [{"email": "a@x"}], "location": "https://webex.com/m"},
             {"want": "in_person", "attendees": [{"self": true}, {"email": "a@x"}]},
             {"want": "in_person", "summary": "Team Meeting"},
-            {"want": "none", "summary": "美容院",
+            {"want": "in_person", "organizer": {"email": "a@x"}, "attendees": [{"self": true}]},
+            {"want": "in_person", "organizer": {"self": true}, "attendeesOmitted": true},            {"want": "none", "summary": "美容院",
              "attendees": [{"self": true}, {"email": "room@x", "resource": true}]},
             {"want": "none", "summary": "講義", "location": "301 室"}
         ]);
