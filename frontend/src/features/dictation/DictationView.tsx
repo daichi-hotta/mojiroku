@@ -126,6 +126,12 @@ export function DictationView() {
     }),
   );
 
+  // In place of the guide, so that nothing below it is lost.
+  const isFirstTry = ready && justAllowed;
+  useEffect(() => {
+    if (isFirstTry) setShowsSettings(false);
+  }, [isFirstTry]);
+
   // Rust keeps no history until the news about it was on this page.
   const [showsNews, setShowsNews] = useState(false);
   const isUntold = enabled && cfg?.dictation_history_told === false;
@@ -178,14 +184,6 @@ export function DictationView() {
       onDeleteAll={count > 0 ? () => setQuestion("all") : undefined}
     />
   );
-  if (ready && justAllowed) {
-    return (
-      <div className="mx-auto w-full max-w-[720px] px-8 py-8">
-        <h1 className="text-[18px] font-bold text-ink">{ts.group}</h1>
-        <TryDictation keys={keys} onDone={forgetJustAllowed} />
-      </div>
-    );
-  }
   return (
     <div className={cx("mx-auto w-full px-8 py-8", needsAccessByHand ? "max-w-[880px]" : "max-w-[720px]")}>
       <div className="flex min-h-8 items-center justify-between gap-4">
@@ -194,7 +192,7 @@ export function DictationView() {
           <Button size="sm" icon={<SettingsIcon size={14} />} onClick={() => setShowsSettings(true)}>{td.settings}</Button>
         )}
       </div>
-      {ready && (
+      {ready && !isFirstTry && (
         <p className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-body">
           {td.hold.before}{" "}
           <kbd className="inline-flex h-7 min-w-9 items-center justify-center rounded-lg border border-b-2 border-border-3 bg-surface px-2 font-sans text-[13px] text-ink">
@@ -204,6 +202,7 @@ export function DictationView() {
         </p>
       )}
       {/* What is missing before dictation works belongs on the page, not behind a button. */}
+      {isFirstTry && <TryDictation keys={keys} onDone={forgetJustAllowed} />}
       {needsAccessByHand ? <AccessSteps /> : needsSetup && !showsSettings && <div className="mt-5">{settings}</div>}
 
       {showsNews && (
@@ -230,7 +229,7 @@ export function DictationView() {
 
       {problem !== null && <p role="alert" className="mt-5 text-[13px] text-red">{translateError(problem, t)}</p>}
 
-      {shown && count === 0 && ready && (
+      {shown && count === 0 && ready && !isFirstTry && (
         <textarea
           aria-label={td.tryIt}
           placeholder={td.tryIt}

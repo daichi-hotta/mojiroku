@@ -268,6 +268,7 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     // No shortcut other than this one is registered.
     app.global_shortcut().unregister_all().map_err(refused)?;
     if !settings.dictation_enabled {
+        guide::close(app);
         return Ok(());
     }
     if let Some(key) = HeldKey::parse(&settings.dictation_shortcut) {

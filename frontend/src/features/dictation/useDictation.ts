@@ -1,5 +1,5 @@
 // The settings of dictation and whether it works (ADR-0065), shared by the page and its drawer.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { dictationStatus, getSettings, setSettings, type DictationStatus } from "@/lib/tauri";
 import type { Settings } from "@/lib/types";
 
@@ -10,21 +10,23 @@ export type DictationPatch = Partial<
   >
 >;
 
+/** What macOS said last. Kept outside, so that the first try also waits for a user who left the page. */
+let wasForbidden = false;
+
 export function useDictation() {
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [status, setStatus] = useState<DictationStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
   const enabled = cfg?.dictation_enabled ?? false;
 
-  // The user allowed mojiroku in System Settings while this was on the screen.
+  // The user allowed mojiroku in System Settings since this page was last on the screen.
   const [justAllowed, setJustAllowed] = useState(false);
-  const wasForbidden = useRef(false);
 
   const check = useCallback(
     () =>
       dictationStatus().then((next) => {
-        if (wasForbidden.current && next.accessibility) setJustAllowed(true);
-        wasForbidden.current = !next.accessibility;
+        if (wasForbidden && next.accessibility) setJustAllowed(true);
+        wasForbidden = !next.accessibility;
         setStatus(next);
       }, () => {}),
     [],

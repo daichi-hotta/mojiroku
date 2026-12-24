@@ -460,6 +460,12 @@
       "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
+      "id": "settings-dictation-macos273-history",
+      "view": "dictation",
+      "url": "/?dictation=1&macos273=1&dictated=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
       "id": "settings-dictation-allowed",
       "view": "dictation",
       "url": "/?dictation=1&macos273=1",
@@ -4916,10 +4922,44 @@
       "absent": ["role=button[name=\"Open Settings\"]"]
     },
     {
+      "id": "dictation.allow-by-hand-correction",
+      "screen": "settings-dictation-macos273-history",
+      "action": "A correction that is not finished stays when macOS allows mojiroku",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Half a correction" },
+        { "click": "main >> role=button[name=\"Open Settings\"]" }
+      ],
+      "commands": ["request_dictation_access"],
+      "expect": ["text=mojiroku is allowed", "role=textbox[name=\"Edit this text\"]"],
+      "notCommands": ["correct_dictation"]
+    },
+    {
+      "id": "dictation.allow-and-leave",
+      "screen": "settings-dictation",
+      "action": "The first try waits for a user who was on another page when macOS allowed mojiroku",
+      "steps": [
+        { "click": "role=button[name=\"Allow\"]" },
+        { "click": "nav >> role=button[name=\"History\"]" },
+        { "click": "nav >> role=button[name=\"Dictation\"]" }
+      ],
+      "commands": ["request_dictation_access"],
+      "expect": ["text=mojiroku is allowed", "role=textbox[name=\"Try it\"]"]
+    },
+    {
+      "id": "dictation.first-try-skip",
+      "screen": "settings-dictation-allowed",
+      "action": "Go on without a first dictation",
+      "steps": [{ "click": "role=button[name=\"Try it later\"]" }],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Settings\"]"],
+      "absent": ["text=mojiroku is allowed"]
+    },
+    {
       "id": "dictation.allow-by-hand-step",
       "screen": "settings-dictation-macos273",
       "action": "Go to a step of the moving picture, which quotes the buttons of macOS",
-      "steps": [{ "click": "role=button[name=/Click “Override System Protections” at the bottom left/]" }],
+      "steps": [{ "click": "role=button[name=/Click “Override System Protections” at the bottom left, not “Choose Apps”/]" }],
       "commands": [],
       "expect": ["role=button[name=/Override System Protections/] >> visible=true", "[aria-current=step] >> text=Override System Protections"]
     },
@@ -4972,7 +5012,7 @@
       "action": "Go to a step in the small window beside System Settings, with the words of a Japanese macOS",
       "steps": [{ "click": "role=button[name=/^Step 2/]" }],
       "commands": ["return_to_system_settings"],
-      "expect": ["main >> p >> text=Click “システム保護を上書き” at the bottom left"]
+      "expect": ["main >> p >> text=Click “システム保護を上書き” at the bottom left, not “アプリを選択”"]
     },
     {
       "id": "access-guide.close",

@@ -99,7 +99,8 @@ function seed() {
     save_recordings: true,
     send_usage: false,
     notion_parent_id: "",
-    language: "en",
+    // `ja=1` is mojiroku in Japanese.
+    language: urlFlag("ja") ? "ja" : "en",
     transcribe_language: "en",
     auto_record_prompt: false,
     local_summary_model: "",

@@ -804,9 +804,9 @@ const en: Dict = {
       open: "Open Settings",
       play: "Play",
       pause: "Pause",
-      steps: (override: string, ok: string, allow: string) => [
+      steps: (override: string, choose: string, ok: string, allow: string) => [
         "Click “+” and choose mojiroku",
-        `Click “${override}” at the bottom left`,
+        `Click “${override}” at the bottom left, not “${choose}”`,
         `Scroll down and click all five “${ok}” buttons`,
         `Click “${allow}” and confirm with Touch ID or your password`,
       ],
@@ -816,6 +816,7 @@ const en: Dict = {
       tryTitle: "Try it",
       tryHow: "Hold the key, speak, and let go.",
       begin: "Start dictating",
+      skip: "Try it later",
     },
   },
 

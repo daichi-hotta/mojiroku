@@ -38,7 +38,11 @@ export function TryDictation({ keys, onDone }: { keys: string; onDone: () => voi
         >
           {keys}
         </kbd>
-        {text.trim() && <Button variant="primary" onClick={onDone}>{ta.begin}</Button>}
+        {text.trim() ? (
+          <Button variant="primary" onClick={onDone}>{ta.begin}</Button>
+        ) : (
+          <Button onClick={onDone}>{ta.skip}</Button>
+        )}
       </div>
     </section>
   );

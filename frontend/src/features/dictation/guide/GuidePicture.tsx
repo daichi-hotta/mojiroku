@@ -1,5 +1,5 @@
 // The moving picture of how to allow mojiroku in System Settings (ADR-0065).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { between, viewOf } from "./camera";
 import { MacSettings } from "./MacSettings";
 import { MAC_TEXTS } from "./macos";
@@ -15,7 +15,12 @@ const ease = (share: number) => {
   return s < 0.5 ? 4 * s ** 3 : 1 - (2 - 2 * s) ** 3 / 2;
 };
 
-const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)");
+const isStill = () => REDUCED_MOTION.matches;
+const onStillChange = (changed: () => void) => {
+  REDUCED_MOTION.addEventListener("change", changed);
+  return () => REDUCED_MOTION.removeEventListener("change", changed);
+};
 
 /** A step to go to. A new object goes there again. */
 export interface Jump {
@@ -48,6 +53,7 @@ export function GuidePicture({
   const at = useRef(POINTER_START);
   const way = useRef({ start: -1, from: POINTER_START });
   const [shown, setShown] = useState(() => momentAt(0).action);
+  const still = useSyncExternalStore(onStillChange, isStill);
 
   const draw = useCallback(() => {
     const [stage, drawing, arrow] = [box.current, camera.current, pointer.current];
@@ -115,7 +121,12 @@ export function GuidePicture({
     // The size of the box and the fonts change what is where.
     const resized = new ResizeObserver(draw);
     if (box.current) resized.observe(box.current);
-    if (paused || isStill()) return () => resized.disconnect();
+    if (still) {
+      // The user may turn motion off in the middle of a step.
+      time.current = stepStill(momentAt(time.current).action.step);
+      draw();
+    }
+    if (paused || still) return () => resized.disconnect();
     let last = performance.now();
     let frame = requestAnimationFrame(function next(now) {
       // A window that was hidden goes on where it was, and the first frame may have begun before `last`.
@@ -132,7 +143,7 @@ export function GuidePicture({
       resized.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [paused, draw]);
+  }, [paused, still, draw]);
 
   return (
     <div ref={box} className="guide-picture" aria-hidden="true">

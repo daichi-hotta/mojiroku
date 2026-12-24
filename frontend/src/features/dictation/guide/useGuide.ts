@@ -18,7 +18,7 @@ export function useGuide(t: Dict) {
   }, []);
   const mac = MAC_TEXTS[guide?.mac_language ?? "en"];
   return {
-    texts: t.dictation.access.steps(mac.override, mac.ok, mac.allowShort),
+    texts: t.dictation.access.steps(mac.override, mac.chooseApps, mac.ok, mac.allowShort),
     step,
     goTo: (step: number) => setJump({ step }),
     steps,

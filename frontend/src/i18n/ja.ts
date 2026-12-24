@@ -806,9 +806,9 @@ const ja = {
       open: "設定を開く",
       play: "動かす",
       pause: "止める",
-      steps: (override: string, ok: string, allow: string) => [
+      steps: (override: string, choose: string, ok: string, allow: string) => [
         "「＋」から mojiroku を選ぶ",
-        `左下の「${override}」を押す`,
+        `「${choose}」ではなく、左下の「${override}」を押す`,
         `下へスクロールして、5つの「${ok}」を押す`,
         `「${allow}」を押して、Touch ID かパスワードで確認する`,
       ],
@@ -818,6 +818,7 @@ const ja = {
       tryTitle: "試してみる",
       tryHow: "キーを押しながら話して、離します。",
       begin: "音声入力をはじめる",
+      skip: "あとで試す",
     },
   },
 

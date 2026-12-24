@@ -75,8 +75,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   can also limit the permission to some apps ("Choose Apps"). On a Mac with 27.3 every ⌘V was refused
   under that choice, without an error, although the older check said yes. So dictation asks for the
   permission for all apps and does not start recording without it.
-  - The picture is our own drawing with the words of macOS, in the language of macOS. A film would need
-    one for each language and appearance, and would show somebody's Mac.
+  - The picture is our own drawing with the words of macOS, in the language of macOS if that is Japanese
+    or English, and otherwise in English. A film would need one for each language and appearance, and
+    would show somebody's Mac.
   - macOS does not tell where the user is in the list. The window shows all steps again and again, moves
     with System Settings, hides while another app is in front, and leaves the keyboard to System Settings,
     also after a click. It finds System Settings in the list of windows, which needs no permission.

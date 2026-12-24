@@ -61,3 +61,36 @@ test("with reduced motion the guide shows a still picture of each step", async (
   await page.getByRole("button", { name: /^Step 4/ }).click();
   await expect(page.locator(".mac-sheet [data-aimed]")).toHaveText("Allow System & App Protection Override");
 });
+
+test("the guide follows reduced motion while it plays", async ({ page }) => {
+  await page.goto("/#access-guide");
+  const camera = () => page.locator(".guide-camera").getAttribute("style");
+  const start = await camera();
+  await expect.poll(camera).not.toBe(start);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  // Playing, the picture would aim at something else by then.
+  const aimed = page.locator("[data-aimed]");
+  await expect(aimed).toBeVisible();
+  const still = await camera();
+  await page.waitForTimeout(700);
+  await expect(aimed).toBeVisible();
+  expect(await camera()).toBe(still);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(camera).not.toBe(still);
+});
+
+for (const [name, url] of [["Japanese", "/?ja=1&macja=1#access-guide"], ["English", "/#access-guide"]]) {
+  test(`every step in ${name} has room in the small window`, async ({ page }) => {
+    await page.setViewportSize({ width: 316, height: 388 });
+    await page.goto(url);
+    const steps = page.locator("main > div:last-child button");
+    await expect(steps.first()).toHaveAccessibleName(name === "Japanese" ? /^手順 1/ : /^Step 1/);
+    for (let step = 0; step < 4; step++) {
+      await steps.nth(step).click();
+      await expect(steps.nth(step)).toHaveAttribute("aria-current", "step");
+      const [text, dots] = [await page.locator("main > div > p").boundingBox(), await steps.first().boundingBox()];
+      expect(text!.y + text!.height, `step ${step + 1}`).toBeLessThanOrEqual(dots!.y);
+      expect(dots!.y + dots!.height).toBeLessThanOrEqual(388);
+    }
+  });
+}
