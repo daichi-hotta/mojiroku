@@ -1,10 +1,10 @@
 # eval/summary: what the summary models get wrong
 
-Two checks for #190. `run.py` lets the app's own models work on invented meetings and counts what is
-missing or wrong. `score.py` lists numbers and names in one summary that its transcript does not
-contain. Both use the standard library only.
+Two checks for #190. `run.py` lets the app's own models work on short meetings and counts what is missing
+or wrong. The meetings are invented, except for the two `*-materials`. `score.py` lists numbers and names in
+one summary that its transcript does not contain. Both use the standard library only.
 
-## run.py: the shipped models on invented meetings
+## run.py: the shipped models on short meetings
 
 ```bash
 cargo build --release --locked -p mojiroku-llm
@@ -140,6 +140,43 @@ Other wordings did worse on at least one of these meetings.
   `ja-status` with 52% instead of 2%. That meeting confirms four times that something ships as planned.
 
 `en-hiring` is in `cases/`, the others are in `meetings/`.
+
+### Results for a passage of a real meeting
+
+People in a real meeting agree without saying that something is decided. `en-materials` is eight such
+minutes ("Okay. So wood."). `ja-materials` is the same passage in Japanese. The other meetings are written
+by hand and say "let's do that", so they did not show the problem: with "If nothing was decided, write only
+"No decisions" under Decisions", the 4B wrote just that here. In the whole meeting ES2011b of 29 minutes, 2
+of 3 runs did, although the group had settled the buttons, the finder and the target group.
+
+Now the prompt asks for "what was decided, including what the group agreed on without calling it a
+decision", and for "No decisions" only "if the group agreed on nothing at all".
+
+The table gives the probability that the decisions start with "No decisions", with or without a "-", read as
+in the section before. It must be low for the first five and high for the last one.
+
+| Meeting | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| `en-materials` | 20% | 1% | 41% | 0% |
+| ES2011b, 12:14 to 20:20 | 40% | 1% | 23% | 3% |
+| `en-status` | 24% | 2% | | |
+| `en-no-owner` | 2% | 0% | 0% | 0% |
+| `en-hiring` | 0% | 0% | | |
+| `en-small-talk` | 99% | 93% | 99% | 79% |
+
+With the new prompt, the 4B wrote the whole of ES2011b four times and listed 6 to 8 decisions each time. They
+name the target group, the finder and the features that were dropped, as the reference of QMSum does.
+
+Only one of the two changes was not enough. With the new "No decisions" sentence alone, the 4B stayed at 11%
+for ES2011b, which is 42% at the temperature of the app. With "leave Decisions empty" in its place, the 4B
+started a list of decisions for the small talk with 37%.
+
+Japanese keeps its sentence. The 4B wrote 「なし」 for `ja-materials` with 0% and the 9B with 0%, and a
+sentence like the English one made the 4B start a list of decisions for `ja-small-talk` with 92% instead of
+40%.
+
+ES2011b and the two passages (from IS1003c) are from the AMI Meeting Corpus (CC BY 4.0), taken from QMSum
+(MIT). The times of the passages start at 00:00, and the Japanese one is our translation.
 
 ### Results for translation
 
