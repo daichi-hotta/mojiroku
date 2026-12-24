@@ -337,6 +337,7 @@ const ja = {
     addTyped: (name: string) => `「${name}」を追加`,
     remove: (name: string) => `${name} を外す`,
     repeated: (name: string) => `${name} はもう入っています`,
+    notSaved: (names: string) => `参加者に入れませんでした: ${names}`,
   },
   update: {
     newVersion: (version: string) => `新しいバージョン ${version}`,

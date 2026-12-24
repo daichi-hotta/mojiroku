@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { addName, addTyped, linesToCommas, namesToSave, separators, suggestPeople } from "./participants";
+import {
+  NO_PARTICIPANTS,
+  addName,
+  addTyped,
+  finishParticipants,
+  linesToCommas,
+  separators,
+  suggestPeople,
+} from "./participants";
 
-const typed = (draft: string, names: string[] = []) => addTyped({ names, draft });
+const list = (draft: string, names: string[] = [], library: string[] = []) => ({ ...NO_PARTICIPANTS, draft, names, library });
+const typed = (draft: string, names?: string[], library?: string[]) => {
+  const { names: added, draft: left, problem } = addTyped(list(draft, names, library));
+  return { names: added, draft: left, problem };
+};
 const full = Array.from({ length: 30 }, (_, i) => `P${i}`);
 
 describe("addTyped", () => {
@@ -36,6 +48,10 @@ describe("addTyped", () => {
     });
     expect(typed("p3", full).problem?.kind).toBe("repeated");
   });
+
+  it("writes a name as the library does", () => {
+    expect(typed("ａｌｅｘ, kim", [], ["Alex", "Sam"]).names).toEqual(["Alex", "kim"]);
+  });
 });
 
 describe("addName", () => {
@@ -44,11 +60,14 @@ describe("addName", () => {
   });
 });
 
-describe("namesToSave", () => {
+describe("finishParticipants", () => {
   it("counts the typed names, without those that Rust would refuse the whole list for", () => {
-    expect(namesToSave({ names: ["Lee"], draft: "Kim" })).toEqual(["Lee", "Kim"]);
-    expect(namesToSave({ names: ["Lee"], draft: "lee, kim@example.com, Park" })).toEqual(["Lee", "Park"]);
-    expect(namesToSave(undefined)).toEqual([]);
+    expect(finishParticipants(list("alex", ["Lee"], ["Alex"]))).toEqual({ names: ["Lee", "Alex"], refused: "" });
+    expect(finishParticipants(list("lee, kim@example.com, Park", ["Lee"]))).toEqual({
+      names: ["Lee", "Park"],
+      refused: "kim@example.com",
+    });
+    expect(finishParticipants(undefined)).toEqual({ names: [], refused: "" });
   });
 });
 
@@ -60,14 +79,16 @@ describe("pasted text", () => {
 });
 
 describe("suggestPeople", () => {
-  it("offers people that match and are not on the list", () => {
-    expect(suggestPeople({ names: [], draft: "佐" }, ["佐藤", "佐々木", "佐藤", "Alex"])).toEqual(["佐藤", "佐々木"]);
-    expect(suggestPeople({ names: ["alex"], draft: "ＡＬ" }, ["Alex", "Alexa"])).toEqual(["Alexa"]);
-    expect(suggestPeople({ names: [], draft: " " }, ["Alex"])).toEqual([]);
+  const suggest = (draft: string, library: string[], names?: string[]) => suggestPeople(list(draft, names, library));
+
+  it("offers people that match and can be added", () => {
+    expect(suggest("佐", ["佐藤", "佐々木", "佐藤", "Alex"])).toEqual(["佐藤", "佐々木"]);
+    expect(suggest("ＡＬ", ["Alex", "Alexa", "Al @ Acme"], ["alex"])).toEqual(["Alexa"]);
+    expect(suggest(" ", ["Alex"])).toEqual([]);
   });
 
   it("puts the same name first, then names that begin with the text", () => {
     const library = ["Ali", "Alice", "Charlie", "Elin", "Julia", "Li", "Lisa"];
-    expect(suggestPeople({ names: [], draft: "li" }, library)).toEqual(["Li", "Lisa", "Ali", "Alice", "Charlie"]);
+    expect(suggest("li", library)).toEqual(["Li", "Lisa", "Ali", "Alice", "Charlie"]);
   });
 });

@@ -1358,7 +1358,8 @@
         { "click": "main >> role=button[name=\"Stop & save\"]" }
       ],
       "commands": ["stop_meeting_recording"],
-      "args": { "stop_meeting_recording": { "participants": ["Kim", "Park"] } }
+      "args": { "stop_meeting_recording": { "participants": ["Kim", "Park"] } },
+      "expect": ["text=Not saved as participants: kim@example.com"]
     },
     {
       "id": "meeting.participants-repeated",

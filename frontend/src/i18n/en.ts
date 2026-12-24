@@ -342,6 +342,7 @@ const en: Dict = {
     addTyped: (name: string) => `Add "${name}"`,
     remove: (name: string) => `Remove ${name}`,
     repeated: (name: string) => `${name} is already on the list`,
+    notSaved: (names: string) => `Not saved as participants: ${names}`,
   },
   update: {
     newVersion: (version: string) => `New version ${version}`,

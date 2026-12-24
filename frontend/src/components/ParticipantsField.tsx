@@ -10,13 +10,12 @@ import {
   separators,
   suggestPeople,
   type ParticipantList,
-  type ParticipantProblem,
 } from "@/lib/participants";
 import { listSpeakerLibrary } from "@/lib/tauri";
 import { XIcon } from "@/components/icons";
 
 export function ParticipantsField({
-  list,
+  list: saved,
   onChange,
   placeholder,
   disabled = false,
@@ -34,7 +33,6 @@ export function ParticipantsField({
   // The row chosen with the arrow keys. -1 leaves Enter to the typed name.
   const [active, setActive] = useState(-1);
   const [dismissed, setDismissed] = useState(false);
-  const [problem, setProblem] = useState<ParticipantProblem | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const popupRef = useRef<HTMLUListElement>(null);
@@ -55,8 +53,10 @@ export function ParticipantsField({
     };
   }, [focused]);
 
+  const list = { ...saved, library };
+  const { problem } = list;
   const typed = list.draft.trim();
-  const people = suggestPeople(list, library);
+  const people = suggestPeople(list);
   const exact = people.some((name) => nameKey(name) === nameKey(typed));
   // The last row adds the text as it is typed.
   const rows = typed === "" ? [] : exact ? people : [...people, null];
@@ -67,41 +67,33 @@ export function ParticipantsField({
     if (open) popupRef.current?.scrollIntoView({ block: "nearest" });
   }, [open, rows.length]);
 
-  const show = (next: ParticipantList, problem: ParticipantProblem | null) => {
-    setProblem(problem);
+  const show = (next: ParticipantList) => {
     setActive(-1);
     setDismissed(false);
     onChange(next);
   };
-  const add = (draft: string) => {
-    const { problem, ...next } = addTyped({ names: list.names, draft });
-    show(next, problem);
-  };
   // Only a new comma adds names. Those left after a refused name must not, while it is corrected.
   const type = (draft: string, commasBefore: number) => {
-    if (separators(draft) > commasBefore) add(draft);
-    else show({ ...list, draft }, null);
+    const next = { ...list, draft, problem: null };
+    show(separators(draft) > commasBefore ? addTyped(next) : next);
   };
   /** Add a person of the library, or the typed text for `null`. */
   const take = (row: string | null) => {
-    // The library knows how the name is written.
-    const person = row ?? people.find((name) => nameKey(name) === nameKey(typed));
-    if (person === undefined) add(list.draft);
+    if (row === null) show(addTyped(list));
     else {
-      const { names, problem } = addName(list.names, person);
-      show({ names, draft: problem ? list.draft : "" }, problem);
+      const { names, problem } = addName(list.names, row);
+      show({ ...list, names, draft: problem ? list.draft : "", problem });
     }
     inputRef.current?.focus();
   };
   const remove = (name: string) => {
-    setProblem(null);
-    onChange({ ...list, names: list.names.filter((n) => n !== name) });
+    show({ ...list, names: list.names.filter((n) => n !== name), problem: null });
     inputRef.current?.focus();
   };
 
   const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData("text");
-    if (!/[\r\n]/.test(text)) return;
+    if (!/[\r\n]/.test(text) && separators(text) === 0) return;
     e.preventDefault();
     const { value, selectionStart, selectionEnd } = e.currentTarget;
     const before = value.slice(0, selectionStart ?? value.length);
@@ -121,7 +113,8 @@ export function ParticipantsField({
       setActive((cur) => (cur < 0 && step < 0 ? rows.length - 1 : (cur + step + rows.length) % rows.length));
     } else if (e.key === "Escape" && open) {
       setDismissed(true);
-    } else if (e.key === "Backspace" && list.draft === "" && list.names.length > 0) {
+    } else if (e.key === "Backspace" && !e.repeat && list.draft === "" && list.names.length > 0) {
+      // Not while the key is held to clear the text.
       remove(list.names[list.names.length - 1]);
     }
   };
@@ -167,7 +160,7 @@ export function ParticipantsField({
             onBlur={() => setFocused(false)}
             onChange={(e) => {
               if (composing.current === null) type(e.target.value, separators(list.draft));
-              else show({ ...list, draft: e.target.value }, null);
+              else show({ ...list, draft: e.target.value, problem: null });
             }}
             onCompositionStart={() => {
               composing.current = separators(list.draft);

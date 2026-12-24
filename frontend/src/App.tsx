@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
-import { namesToSave, type ParticipantList } from "@/lib/participants";
+import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
   cancelMeetingRecording,
   checkSystemAudioPermission,
@@ -323,13 +323,15 @@ function App() {
     const translations = translation.completed();
     meetingRef.current = { ...meetingRef.current, status: "stopping" };
     setMeeting(meetingRef.current);
+    const participants = finishParticipants(meetingRef.current.participants);
     try {
       const res = await stopMeetingRecording(
         meetingRef.current.title,
         translations,
         meetingRef.current.recordOnly ?? false,
-        namesToSave(meetingRef.current.participants),
+        participants.names,
       );
+      if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
       navigate({ view: "detail", id: res.recording_id });
