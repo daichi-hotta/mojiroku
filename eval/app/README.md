@@ -118,6 +118,10 @@ the CPU only, and with Metal the minutes did not finish in 20 minutes. The job t
 `MOJIROKU_LLM_GPU_LAYERS=0`, which the summary sidecar reads to keep every layer on the CPU.
 The CI app step sets `MOJIROKU_WHISPER_CPU_ONLY=1` for live and offline Whisper.
 With virtual Metal the 46 s microphone sample took about 6 minutes to transcribe.
+Those numbers were taken while the voice detection and the summary sidecar each ran four CPU
+threads. On 3 cores such threads block one another: the voice detection alone took over four
+minutes for 46 s of audio. They now use one thread and at most one per core, so measure Metal
+again before relying on the comparison.
 Compare the step times in the job summary using the same clips and CER threshold.
 Local runs default to Metal. The meeting test selects BlackHole 16ch before recording
 starts and restores the microphone loopback output after the test, including on failure.
