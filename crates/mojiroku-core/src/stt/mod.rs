@@ -244,6 +244,12 @@ fn count_letters(segments: &[Segment]) -> usize {
     text.filter(|c| c.is_alphanumeric()).count()
 }
 
+/// Whether the first of two transcripts of a short recording has a sentence that the second one left out.
+/// Two tries at the same words differ by a few letters.
+fn has_a_sentence_more(new: &Transcript, old: &Transcript) -> bool {
+    count_letters(&new.segments) * 5 >= count_letters(&old.segments) * 6
+}
+
 /// The segments, with an empty one for each time between them that has no text.
 fn with_gaps(segments: Vec<Segment>, end_ms: u64) -> Vec<Segment> {
     let mut filled = Vec::with_capacity(segments.len());
@@ -299,6 +305,8 @@ struct Decoded {
     punctuated: bool,
     /// For a dictation or a short recording, whether the text cannot be what was said.
     astray: bool,
+    /// For a short recording, whether a sentence can be missing.
+    sparse: bool,
     /// Where somebody talks, from start to end. Empty when the voice detection did not run.
     speech_ms: Vec<(u64, u64)>,
 }
@@ -490,17 +498,15 @@ impl WhisperStt {
             self.transcribe_single_inner(pcm, language, decoding, on_pct, require_vad, punctuate)
         };
         let decoded = transcribe(true)?;
-        if !decoded.punctuated || !decoded.astray {
+        if !decoded.punctuated || !(decoded.astray || decoded.sparse) {
             return Ok(decoded);
         }
         let plain = transcribe(false)?;
         // Otherwise the speaker did say it twice, or talks that slowly.
         let nothing = self.whole_recordings && decoded.transcript.segments.is_empty();
-        Ok(if nothing || !plain.astray {
-            plain
-        } else {
-            decoded
-        })
+        let better = !plain.astray
+            && (decoded.astray || has_a_sentence_more(&plain.transcript, &decoded.transcript));
+        Ok(if nothing || better { plain } else { decoded })
     }
 
     /// Now and then Whisper leaves out the first sentence of an audio window. Then there is a gap, or the
@@ -666,6 +672,7 @@ impl WhisperStt {
                         transcript: silence,
                         punctuated: false,
                         astray: false,
+                        sparse: false,
                         speech_ms: Vec::new(),
                     });
                 }
@@ -843,6 +850,10 @@ impl WhisperStt {
         let cough = echo && segments.is_empty() && sound_secs < SHORTEST_ECHO;
         let astray =
             short && !cough && (echo || went_astray(&segments, speech_secs, selected_language));
+        let sparse = short
+            && !self.dictation
+            && speech_secs > LOST_SENTENCE
+            && (count_letters(&segments) as f32) < speech_secs * SLOW_JAPANESE;
         let transcript = Transcript {
             language: Some(selected_language.to_string()),
             segments,
@@ -860,6 +871,7 @@ impl WhisperStt {
             transcript,
             punctuated,
             astray,
+            sparse,
             speech_ms,
         })
     }
@@ -884,6 +896,11 @@ const SHORTEST_ECHO: f32 = 1.0;
 /// Seconds of speech in two audio windows. In a longer recording the other windows show how much text to
 /// expect, so that a lost part is found (ADR-0068).
 const SHORT_RECORDING: f32 = 60.0;
+
+/// Letters for a second of Japanese speech below which a sentence can be missing from a short recording. Of 135
+/// recordings with one to three sentences, 17 are read more slowly. With one sentence left out, 128 of
+/// 129 are below it (ADR-0069).
+const SLOW_JAPANESE: f32 = 4.5;
 
 /// Seconds of speech without text from which a sentence must be missing (Issue #448).
 const LOST_SENTENCE: f32 = 5.0;
@@ -1580,6 +1597,27 @@ mod tests {
         assert!(!astray("So it feared nothing except", 2.0, "en"));
         // A cough. Without the text before the audio, Whisper would write "Thank you." for it.
         assert!(!astray("", 1.0, "en"));
+    }
+
+    #[test]
+    fn a_second_try_wins_only_with_a_sentence_more() {
+        let transcript = |text: &str| Transcript {
+            language: Some("ja".into()),
+            segments: vec![Segment {
+                idx: 0,
+                start_ms: 0,
+                end_ms: 0,
+                text: text.into(),
+                speaker_id: None,
+            }],
+        };
+        let one = transcript("一方、多くの国では、交通は一年中続いています。");
+        let same = transcript("一方多くの国では交通は1年中ほぼ続いています");
+        let two =
+            transcript("厳しい目が向けられていました一方多くの国では交通は一年中続いています");
+        assert!(has_a_sentence_more(&two, &one));
+        assert!(!has_a_sentence_more(&same, &one));
+        assert!(!has_a_sentence_more(&one, &two));
     }
 
     #[test]

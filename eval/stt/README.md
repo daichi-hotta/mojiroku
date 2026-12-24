@@ -407,4 +407,4 @@ punctuation before every audio window. `lost.py` also counts the marks. On the 1
 | With the sentence | **384** | 682 | 379 |
 
 Before, three recordings had none of their 22 or 23 full stops. The error rate does not count
-punctuation. A line is now mostly one sentence.
+punctuation. Most lines are now one sentence: 332 of 379 have one full stop, at the end. Before, it was 140 of 564.

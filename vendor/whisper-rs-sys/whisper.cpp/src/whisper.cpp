@@ -7737,9 +7737,11 @@ int whisper_full_with_state(
                 tokens_cur[tokens_cur.size() - 1].id > whisper_token_beg(ctx);
             // mojiroku: upstream takes the rest of the chunk for silence. The app cuts silence out before, and
             // with a text before the audio Whisper often ends a chunk after its first sentence. Go on from
-            // there, unless only a short rest of the audio is left (ADR-0069).
-            const bool goes_on = seek_delta >= 100 && seek + seek_delta + 500 < seek_end;
-            if (single_timestamp_ending && !goes_on) {
+            // there, unless only a short rest of the audio is left (ADR-0069). The step is at least a second,
+            // so that noise cannot cost a chunk for every sound. A pause follows such a short reply.
+            if (single_timestamp_ending && seek + seek_delta + 500 < seek_end) {
+                seek_delta = std::max(seek_delta, 100);
+            } else if (single_timestamp_ending) {
                 WHISPER_LOG_DEBUG("single timestamp ending - skip entire chunk\n");
                 seek_delta = std::min(seek_end - seek, WHISPER_CHUNK_SIZE * 100);
             }

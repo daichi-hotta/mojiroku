@@ -37,8 +37,9 @@ Neither can be right here, because the voice detection cuts the silence out befo
 - **English recordings do not get a sentence.** They come with punctuation anyway.
 - **Live captions do not get one.** Their audio ends in the middle of a sentence, and after a finished
   sentence Whisper made up the rest (ADR-0059).
-- **After an early end, go on from the last time.** Only when less than 5 seconds of the audio are left, the
-  window counts as finished. whisper.cpp also drops the text before the audio for such a short rest, because the
+- **After an early end, go on from the last time,** or one second after the start of the window if that is
+  later. Without that step, noise could cost a window for every short sound. Only when less than 5 seconds of the
+  audio are left, the window counts as finished. whisper.cpp also drops the text before the audio for such a short rest, because the
   decoder tends to repeat itself there.
 - **The next segment starts at most 2 seconds after the last one ended.** Normal pauses between two joined
   sentences took up to 1.5 seconds in the audio that Whisper gets.
@@ -48,6 +49,10 @@ Neither can be right here, because the voice detection cuts the silence out befo
   (ADR-0065): when Whisper wrote the sentence itself, far too little text, or the same words twice. With less than
   60 seconds of speech nothing else shows how much text to expect. In a longer recording nothing is dropped,
   because somebody may really have said such words.
+- **A short recording with fewer than 4.5 letters for a second of speech is transcribed again too.** One sentence
+  of two can be missing there, and ADR-0068 cannot see that without other lines to compare. The text without
+  the sentence wins only if it has a fifth more letters. Of 135 short recordings 17 are read more slowly than that and
+  cost a second run. With one sentence left out, 128 of 129 are below the limit.
 - **Without the voice detection a recording does not get the sentence.** Both changes to whisper.cpp count on audio
   without silence, and all the numbers below were measured that way.
 
@@ -74,12 +79,14 @@ reference:
 - The 16 Japanese recordings now have 384 full stops for the 380 of the reference, and 682 commas for 555. The
   character error rate, which does not count punctuation, went from 5.6% to 5.5%. No sentence was lost,
   and the repeats of ADR-0068 were not needed.
-- A line is now mostly one sentence. 564 lines became 379, and 208 instead of 230 of them hold words of two
-  speakers.
+- Most lines are now one sentence: 332 of 379 lines have one full stop, at the end. Before, it was 140 of 564.
 - Sound that passes for speech gets text more often, because Whisper can no longer skip it. Three clips played
   backwards, between normal ones, all came back as senseless syllables. Before, one of them did. In a
   transcript such a line can be seen and played again, and a missing one cannot.
 - A whisper.cpp update must keep both changes. `scripts/ci/check-pitfalls.sh` fails without them.
-- When the voice detection did not run, a segment after a long silence can get a start time that is too early.
+- When the voice detection did not run, both changes still act, because whisper-rs has no way to turn them off for
+  one transcription. A segment after a long silence can then get a start time that is too early, and Whisper gets to
+  hear silence that it skipped before, for which it can write a stock phrase (ADR-0031). The app downloads the voice
+  detection before it transcribes a file, so this takes a failed download or a broken model.
 - The numbers come from joined clips of read sentences ([eval/stt/README.md](../../eval/stt/README.md#punctuation)).
   Free speech in a real meeting is not measured.
