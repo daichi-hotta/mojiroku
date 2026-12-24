@@ -1,16 +1,27 @@
 //! Development and E2E diarization CLI.
 //!
-//! `cargo run --release --example diarize_cli -- AUDIO [models_dir]`
+//! `cargo run --release --example diarize_cli -- AUDIO [models_dir] [--nemotron <mojiroku-stt>]`
 //!
 //! Print consolidated speaker turns for visual checks on real meetings (ADR-0009).
 
 fn main() {
-    let audio = std::env::args()
-        .nth(1)
-        .expect("usage: diarize_cli <audio> [models_dir]");
-    let models_dir = std::env::args()
-        .nth(2)
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // The path of the program that runs Nemotron (ADR-0067). Without it, the standard way.
+    let helper = args.iter().position(|a| a == "--nemotron").map(|i| {
+        args.remove(i);
+        std::path::PathBuf::from(args.remove(i))
+    });
+    let audio = args
+        .first()
+        .expect("usage: diarize_cli <audio> [models_dir] [--nemotron <mojiroku-stt>]");
+    let models_dir = args
+        .get(1)
+        .cloned()
         .unwrap_or_else(|| "/tmp/mojiroku-models".to_string());
+    let engine = match helper {
+        Some(_) => mojiroku_core::models::DiarizationEngine::Nemotron,
+        None => mojiroku_core::models::DiarizationEngine::Pyannote,
+    };
 
     let on_progress = |stage: &str, done: u64, total: Option<u64>| {
         eprintln!("[{stage}] done={done} total={total:?}");
@@ -18,8 +29,10 @@ fn main() {
 
     let t0 = std::time::Instant::now();
     let r = mojiroku_core::diarize_file(
-        std::path::Path::new(&audio),
+        std::path::Path::new(audio),
         std::path::Path::new(&models_dir),
+        engine,
+        helper.as_deref(),
         mojiroku_core::lang::Lang::Ja,
         Some(&on_progress),
     )

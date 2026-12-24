@@ -606,6 +606,10 @@ const en: Dict = {
       cohere: "Cohere (trial)",
       cohereDesc: "A new model that mishears less. Terms and live transcription do not use it. ",
       liveMissing: "The model for live transcription in meetings is missing.",
+      speakersGroup: "Speaker separation",
+      speakersStandardDesc: "No limit on the number of speakers.",
+      nemotron: "Nemotron (trial)",
+      nemotronDesc: "A new, much faster model. Separates up to 8 speakers. ",
       minutesGroup: "Minutes",
       translationGroup: "Translation",
       translation: "Live translation in meetings",
@@ -630,6 +634,7 @@ const en: Dict = {
           transcriptionAccurate: "Transcription (high accuracy)",
           transcriptionCohere: "Transcription (Cohere)",
           diarization: "Speaker separation",
+          diarizationNemotron: "Speaker separation (Nemotron)",
           summary: "Minutes",
           summaryLight: "Minutes (light model)",
           summaryPrevious: "Minutes (previous model)",
@@ -797,6 +802,8 @@ const en: Dict = {
     "error.system_audio.permission":
       "Couldn't get system-audio permission (allow mojiroku in System Settings > Privacy & Security > Screen & System Audio Recording)",
     "error.system_audio.no_display": "No display found",
+    "error.diarize.helper_failed":
+      "Speaker separation with Nemotron failed. Try again, or choose Standard in Settings › AI models",
     "error.transcribe.helper_failed":
       "Transcription with Cohere failed. Try again, or choose Standard in Settings › AI models",
     "error.summarize.api_key_missing": "Cloud summarization requires an API key (Settings › AI models)",

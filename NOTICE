@@ -65,7 +65,7 @@ Major ML and media components:
   whisper-rs         Unlicense     Rust bindings for whisper.cpp
   llama-cpp-2        MIT OR Apache-2.0   Local summary sidecar
   llama-cpp-sys-2    MIT OR Apache-2.0
-  transcribe-cpp     MIT           Cohere transcription sidecar (transcribe.cpp with ggml)
+  transcribe-cpp     MIT           Sidecar for Cohere and Nemotron (transcribe.cpp with ggml)
   transcribe-cpp-sys MIT
   rubato             MIT           Resampling
   rusqlite           MIT           History database
@@ -167,6 +167,12 @@ Check the provider's terms before using each model.
     Modification disclosure required by CC-BY-4.0:
     k2-fsa converted the original NeMo checkpoint to ONNX.
     The weights were not retrained.
+
+  Optional diarization model: Nemotron-3-Diarization-Q8_0.gguf (109 MB, ADR-0067)
+               By NVIDIA. License: OpenMDW-1.1 (https://openmdw.ai/license/1-1/).
+               https://huggingface.co/nvidia/Nemotron-3-Diarization
+               https://huggingface.co/handy-computer/Nemotron-3-Diarization-gguf
+               Converted and quantized by the model distributor; no retraining here.
 
 We pin source revisions and SHA-256 hashes in crates/mojiroku-core/src/models/mod.rs.
 Downloaded models are stored in

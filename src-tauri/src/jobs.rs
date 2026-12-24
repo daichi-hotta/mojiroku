@@ -286,6 +286,8 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
     let stt_lang = job.params.stt_lang.clone();
     let terms = job.params.terms.clone();
     let model = mojiroku_core::models::select_whisper_model(Some(&job.params.transcription_model));
+    let diarization =
+        mojiroku_core::models::select_diarization_engine(&job.params.diarization_model);
     let helper = crate::commands::transcription::transcription_helper()?;
     let lang = mojiroku_core::lang::Lang::from_code(&job.params.lang);
     let progress = job_progress_callback(app.clone(), job.id.clone(), id.clone(), job.kind.clone());
@@ -307,6 +309,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
             model,
             terms: &terms,
             language_switches: &language_switches,
+            diarization,
             helper: Some(&helper),
             ..Default::default()
         };
@@ -508,6 +511,8 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         }
     };
 
+    let engine = mojiroku_core::models::select_diarization_engine(&job.params.diarization_model);
+    let helper = crate::commands::transcription::transcription_helper()?;
     let lang = mojiroku_core::lang::Lang::from_code(&job.params.lang);
     let progress = job_progress_callback(app.clone(), job.id.clone(), id.clone(), job.kind.clone());
 
@@ -516,7 +521,8 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         move || -> Result<mojiroku_core::diarization::DiarizationResult, String> {
             let _cancel = mojiroku_core::cancel::scope(cancel_for_worker);
             let cb = progress;
-            mojiroku_core::diarize_file(&audio, &models_dir, lang, Some(&cb)).map_err(core_err)
+            mojiroku_core::diarize_file(&audio, &models_dir, engine, Some(&helper), lang, Some(&cb))
+                .map_err(core_err)
         },
     );
     let diar = match handle.await {
@@ -688,6 +694,7 @@ mod tests {
             stt_lang: None,
             transcription_model: String::new(),
             lang: "en".into(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
         };

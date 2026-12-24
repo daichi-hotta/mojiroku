@@ -2917,6 +2917,15 @@
       "expect": ["text=/Terms and live transcription do not use it/"]
     },
     {
+      "id": "settings.diarization-model-nemotron",
+      "screen": "settings-models",
+      "action": "Choose the Nemotron model to tell speakers apart",
+      "steps": [{ "click": "role=radio[name=/^Nemotron/]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "diarization_model": "Nemotron-3-Diarization-Q8_0.gguf" } } },
+      "expect": ["role=button[name=\"Download Nemotron-3-Diarization-Q8_0.gguf\"]"]
+    },
+    {
       "id": "settings.term-add",
       "screen": "settings-models",
       "action": "Add a term for transcription with Enter; a repeat is not added",

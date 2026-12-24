@@ -22,6 +22,7 @@ fn params_from_settings(cfg: &crate::settings::Settings, diarize: bool) -> JobPa
         ))
         .file
         .to_string(),
+        diarization_model: cfg.diarization_model.clone(),
         lang: cfg.effective_language().to_string(),
         auto_name: cfg.auto_name_speakers,
         terms: cfg.dictionary.clone(),

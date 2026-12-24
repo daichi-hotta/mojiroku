@@ -102,6 +102,7 @@ function seed() {
     auto_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",
+    diarization_model: "",
     auto_name_speakers: true,
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
@@ -152,6 +153,7 @@ function seed() {
 const modelsReady = (): ModelDownload[] => [
   { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
+  { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 0, status: "missing", error: null },
   urlFlag("translation")
     ? { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 5_680_000_000, status: "ready", error: null }
     : { file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 5_680_000_000, downloaded_bytes: 0, status: "missing", error: null },

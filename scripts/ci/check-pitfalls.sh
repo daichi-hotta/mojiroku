@@ -42,6 +42,7 @@ done
 ffi_allowlist=(
   crates/mojiroku-core/src/stt/mod.rs
   crates/mojiroku-core/src/diarization/mod.rs
+  crates/mojiroku-core/src/diarization/nemotron.rs
   # Developer tools, not part of the app.
   crates/mojiroku-core/examples/vad_spans_cli.rs
 )

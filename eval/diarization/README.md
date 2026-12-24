@@ -178,6 +178,24 @@ python3 eval/diarization/check_brief_speakers.py \
   --baseline /path/to/previous/diarize_cli --output /tmp/brief-speaker-results
 ```
 
+## Lines with the right speaker (ADR-0067)
+
+`diarize_cli` runs Nemotron when it gets the path of the `mojiroku-stt` program. `score_lines.py`
+then counts the transcript lines that get the right person. ADR-0067 used the AMI meetings IS1009a,
+TS3003a and EN2002b (single distant microphone, CC BY 4.0). Its lines are the reference utterances of a
+second or more, so the numbers do not depend on a transcription model.
+
+```sh
+cargo build --release -p mojiroku-core --example diarize_cli && cargo build --release -p mojiroku-stt
+MOJIROKU_DEBUG_TURNS=/tmp/turns.json target/release/examples/diarize_cli \
+  /path/to/audio.wav /path/to/models --nemotron target/release/mojiroku-stt
+python3 eval/diarization/score_lines.py --reference /tmp/reference.json --lines /tmp/lines.json \
+  --turns /tmp/turns.json
+```
+
+Without `--nemotron` the same command measures the standard way. The script's own help describes the
+two JSON files. Keep them outside the repository for private recordings.
+
 ## Speaker consistency regression
 
 Use `check_consistency.py` for annotated recordings so a correct total speaker count

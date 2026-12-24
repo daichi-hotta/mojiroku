@@ -132,6 +132,29 @@ pub const DEFAULT_DIAR_SEG_MODEL: &str = "sherpa-pyannote-segmentation-3-0.onnx"
 /// NeMo TitaNet-large ONNX embedding (101 MB) for Japanese speakers (ADR-0009).
 pub const DEFAULT_DIAR_EMB_MODEL: &str = "nemo_titanet_large.onnx";
 
+/// Nemotron 3 Diarization (OpenMDW-1.1), a choice on trial (ADR-0067). It replaces the
+/// segmentation model; TitaNet still makes the voiceprints.
+pub const NEMOTRON_DIAR_MODEL: &str = "Nemotron-3-Diarization-Q8_0.gguf";
+pub const NEMOTRON_DIAR_MODEL_BYTES: u64 = 108_664_384;
+
+/// What tells the speakers apart.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DiarizationEngine {
+    /// pyannote segmentation and TitaNet clusters inside this process.
+    #[default]
+    Pyannote,
+    /// The separate `mojiroku-stt` program (ADR-0067).
+    Nemotron,
+}
+
+/// Only the exact file name of a trial model selects it; anything else is the standard way.
+pub fn select_diarization_engine(requested: &str) -> DiarizationEngine {
+    match requested.trim() {
+        NEMOTRON_DIAR_MODEL => DiarizationEngine::Nemotron,
+        _ => DiarizationEngine::Pyannote,
+    }
+}
+
 // Pin downloads to commits. An upstream replacement on main breaks checksums permanently. Update
 // revisions together with expected_sha256.
 const WHISPER_BASE: &str =
@@ -145,6 +168,13 @@ const VAD_BASE: &str =
 /// k2-fsa release with tar.bz2 segmentation and standalone ONNX embeddings.
 const DIAR_SEG_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
 const DIAR_EMB_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_large.onnx";
+
+const NEMOTRON_DIAR_BASE: &str =
+    "https://huggingface.co/handy-computer/Nemotron-3-Diarization-gguf/resolve/dfb4385f5adcd8a108821404b787dbf3835b4590/";
+
+pub fn nemotron_diar_url() -> String {
+    format!("{NEMOTRON_DIAR_BASE}{NEMOTRON_DIAR_MODEL}")
+}
 
 /// Standalone TitaNet ONNX URL for ensure_model.
 pub fn diar_emb_url() -> &'static str {
@@ -405,6 +435,9 @@ fn expected_sha256(model_file: &str) -> Option<&'static str> {
         }
         DEFAULT_DIAR_EMB_MODEL => {
             Some("d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77")
+        }
+        NEMOTRON_DIAR_MODEL => {
+            Some("8bb6dbb3de10c94f2b413e83e0219f6a7c4a86e3a9be3074e2b46e17b9770028")
         }
         // Keep summary hashes in the catalog.
         f => SUMMARY_MODELS
@@ -850,7 +883,8 @@ pub fn ensure_model(
         .find(|model| model.file == model_file)
         .map(|model| model.size_bytes)
         .or_else(|| summary_model(model_file).map(|model| model.size_bytes))
-        .or_else(|| (model_file == DEFAULT_VAD_MODEL).then_some(VAD_MODEL_BYTES));
+        .or_else(|| (model_file == DEFAULT_VAD_MODEL).then_some(VAD_MODEL_BYTES))
+        .or_else(|| (model_file == NEMOTRON_DIAR_MODEL).then_some(NEMOTRON_DIAR_MODEL_BYTES));
     let downloaded = catalog_bytes
         .map(|size| fs::metadata(&dest).is_ok_and(|m| m.is_file() && m.len() == size))
         .unwrap_or_else(|| cached(&dest));

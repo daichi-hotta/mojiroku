@@ -11,8 +11,9 @@ pub(crate) fn health() -> String {
     mojiroku_core::health()
 }
 
-/// The bundled `mojiroku-stt` program that runs the Cohere model (ADR-0066). Tauri puts it beside
-/// the app's own executable. The core starts it, so the shell plugin does not take part.
+/// The bundled `mojiroku-stt` program that runs the Cohere model (ADR-0066) and the Nemotron one
+/// (ADR-0067). Tauri puts it beside the app's own executable. The core starts it, so the shell
+/// plugin does not take part.
 pub(crate) fn transcription_helper() -> Result<std::path::PathBuf, String> {
     let app = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(app.with_file_name("mojiroku-stt"))

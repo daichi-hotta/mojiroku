@@ -16,6 +16,7 @@ pub mod dictation;
 pub mod export;
 pub mod ffi_guard;
 pub mod hardware;
+mod helper;
 pub mod lang;
 pub mod merge;
 pub mod models;
@@ -24,7 +25,7 @@ pub mod stt;
 pub mod summarize;
 pub mod vad;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub use error::{CoreError, Result};
 pub use schemas::*;
@@ -40,7 +41,9 @@ pub struct TranscriptionOptions<'a> {
     /// Language switches in system-track time, or in mic-track time when there is no system track.
     /// When present they replace `language` (#355).
     pub language_switches: &'a [LanguageSwitch],
-    /// The `mojiroku-stt` program, for a model that does not run on Whisper (ADR-0066).
+    /// How to tell speakers apart when that is asked for (ADR-0067).
+    pub diarization: models::DiarizationEngine,
+    /// The `mojiroku-stt` program, for the models that need it (ADR-0066, ADR-0067).
     pub helper: Option<&'a Path>,
 }
 
@@ -52,6 +55,7 @@ impl Default for TranscriptionOptions<'_> {
             decoding: stt::FILE_DECODING,
             terms: &[],
             language_switches: &[],
+            diarization: Default::default(),
             helper: None,
         }
     }
@@ -148,19 +152,48 @@ fn transcribe_pcm(
     engine.transcribe_with_decoding(pcm, options.language, options.decoding, on_pct)
 }
 
-/// Get segmentation and embedding models for diarization.
-fn ensure_diar_models(
+/// Get the models and tell the speakers of `pcm` apart. `pcm` is the original 16 kHz audio, before
+/// VAD, so that the times stay aligned (ADR-0009).
+fn diarize_pcm(
+    pcm: &[f32],
     models_dir: &Path,
+    engine: models::DiarizationEngine,
+    helper: Option<&Path>,
+    lang: lang::Lang,
     on_progress: Option<&models::ProgressFn<'_>>,
-) -> Result<(PathBuf, PathBuf)> {
-    let seg = models::ensure_diar_seg_model(models_dir, on_progress)?;
+) -> Result<diarization::DiarizationResult> {
+    use diarization::Diarizer;
     let emb = models::ensure_model(
         models::DEFAULT_DIAR_EMB_MODEL,
         models::diar_emb_url(),
         models_dir,
         on_progress,
     )?;
-    Ok((seg, emb))
+    let diar = match engine {
+        models::DiarizationEngine::Pyannote => {
+            let seg = models::ensure_diar_seg_model(models_dir, on_progress)?;
+            diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang)
+                .diarize(pcm, 16_000)?
+        }
+        models::DiarizationEngine::Nemotron => diarization::nemotron::NemotronDiarizer {
+            exe: helper.ok_or_else(|| {
+                CoreError::Model("error.diarize.helper_failed: no program given".into())
+            })?,
+            model_path: &models::ensure_model(
+                models::NEMOTRON_DIAR_MODEL,
+                &models::nemotron_diar_url(),
+                models_dir,
+                on_progress,
+            )?,
+            emb_model: &emb,
+            lang,
+        }
+        .diarize(pcm, 16_000)?,
+    };
+    // Check cancellation as soon as sherpa-onnx finishes because it cannot stop midway.
+    cancel::check()?;
+    debug_dump_turns(&diar.turns);
+    Ok(diar)
 }
 
 /// Prepare models and transcribe an audio file.
@@ -305,14 +338,8 @@ pub fn transcribe_and_diarize_file_with_options(
 
     // 3. Diarize the original PCM before VAD.
     report_stage(on_progress, "diarization")?;
-    let (seg, emb) = ensure_diar_models(models_dir, Some(&dl_cb))?;
-    let diarizer = diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang);
-    use diarization::Diarizer;
-    let diar = diarizer.diarize(&pcm, 16_000)?;
-    // Check cancellation as soon as sherpa-onnx finishes because it cannot stop midway.
-    cancel::check()?;
-
-    debug_dump_turns(&diar.turns);
+    let (engine, helper) = (options.diarization, options.helper);
+    let diar = diarize_pcm(&pcm, models_dir, engine, helper, lang, Some(&dl_cb))?;
 
     // 4. Map speaker turns onto segments.
     report_stage(on_progress, "merge")?;
@@ -399,28 +426,22 @@ pub fn transcribe_meeting_dual_track_with_options(
 /// Find speaker turns in an audio file.
 ///
 /// Always diarize original audio to preserve timing (ADR-0009).
+///
+/// `helper` is the `mojiroku-stt` program, which only Nemotron needs (ADR-0067).
 pub fn diarize_file(
     audio_path: &Path,
     models_dir: &Path,
+    engine: models::DiarizationEngine,
+    helper: Option<&Path>,
     lang: lang::Lang,
     on_progress: Option<&StageProgressFn<'_>>,
 ) -> Result<diarization::DiarizationResult> {
-    // 1. Fetch models and extract the segmentation archive.
     let dl_cb = download_progress(on_progress);
-    let (seg, emb) = ensure_diar_models(models_dir, Some(&dl_cb))?;
-
-    // 2. Decode original audio to mono 16 kHz without VAD.
+    // Decode original audio to mono 16 kHz without VAD.
     report_stage(on_progress, "decode")?;
     let pcm = audio::decode_to_pcm16k_mono(audio_path)?;
-
-    // 3. Run diarization.
     report_stage(on_progress, "diarization")?;
-    let diarizer = diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang);
-    use diarization::Diarizer;
-    let diar = diarizer.diarize(&pcm, 16_000)?;
-    cancel::check()?;
-    debug_dump_turns(&diar.turns);
-    Ok(diar)
+    diarize_pcm(&pcm, models_dir, engine, helper, lang, Some(&dl_cb))
 }
 
 // Tauri coordinates local llama.cpp summaries through a separate sidecar.

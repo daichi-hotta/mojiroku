@@ -86,6 +86,9 @@ pub struct JobParams {
     /// Offline model captured at enqueue time. Old jobs default to turbo.
     #[serde(default)]
     pub transcription_model: String,
+    /// What tells speakers apart, captured at enqueue time (ADR-0067). Empty = the standard way.
+    #[serde(default)]
+    pub diarization_model: String,
     /// After speaker separation, name speakers who clearly match a person in the speaker
     /// library (Issue #227, ADR-0058). Captured from Settings at enqueue time; jobs queued by
     /// older versions do not name anyone.
@@ -2076,6 +2079,7 @@ mod tests {
             diarize: true,
             stt_lang: Some("ja".into()),
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
             lang: "ja".into(),
@@ -2734,6 +2738,7 @@ mod tests {
             diarize: false,
             stt_lang: None,
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
             lang: "ja".into(),
@@ -2782,6 +2787,7 @@ mod tests {
             diarize: false,
             stt_lang: None,
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name: false,
             terms: Vec::new(),
             lang: "en".into(),

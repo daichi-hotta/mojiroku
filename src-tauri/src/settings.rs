@@ -64,6 +64,9 @@ pub struct Settings {
     /// Explicit offline Whisper model. Empty/unknown values resolve to turbo.
     #[serde(default)]
     pub transcription_model: String,
+    /// Explicit model to tell speakers apart (ADR-0067). Empty/unknown values are the standard way.
+    #[serde(default)]
+    pub diarization_model: String,
     /// After speaker separation, name speakers whose voice clearly matches a person in the
     /// speaker library (Issue #227, ADR-0058). Default ON; old settings files turn it on too.
     #[serde(default = "default_true")]
@@ -149,6 +152,7 @@ impl Default for Settings {
             auto_record_prompt: false,
             local_summary_model: String::new(),
             transcription_model: String::new(),
+            diarization_model: String::new(),
             auto_name_speakers: true,
             dictionary: Vec::new(),
             dictation_enabled: false,
