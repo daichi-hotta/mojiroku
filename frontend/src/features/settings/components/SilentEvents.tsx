@@ -1,0 +1,56 @@
+// Recurring events the user chose not to be asked about (#471).
+import { useEffect, useState } from "react";
+import { useApp } from "@/lib/app";
+import { translateError, useI18n } from "@/i18n";
+import { askAboutEvent, listSilentEvents } from "@/lib/tauri";
+import type { SilentEvent } from "@/lib/types";
+import { Button } from "@/components/ui";
+
+/** Reads the list each time it becomes `visible`, because the prompt can add to it at any time. */
+export function SilentEvents({ visible }: { visible: boolean }) {
+  const { toast } = useApp();
+  const { t } = useI18n();
+  const copy = t.settings.general.silentEvents;
+  const [events, setEvents] = useState<SilentEvent[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    listSilentEvents()
+      .then((list) => active && setEvents(list))
+      .catch((e) => active && toast(translateError(e, t), "error"));
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  const ask = async (series: string) => {
+    setBusy(true);
+    try {
+      await askAboutEvent(series);
+      setEvents((list) => list.filter((e) => e.series !== series));
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!visible || events.length === 0) return null;
+  return (
+    <div className="border-t border-line px-4 py-3">
+      <h4 className="text-[12px] font-medium text-muted">{copy.title}</h4>
+      <ul aria-label={copy.title}>
+        {events.map((e) => (
+          <li key={e.series} className="mt-2 flex items-center justify-between gap-3">
+            <span className="min-w-0 truncate text-[13px] text-ink" title={e.title}>{e.title}</span>
+            <Button size="sm" className="shrink-0" disabled={busy} aria-label={copy.askAgainFor(e.title)} onClick={() => void ask(e.series)}>
+              {copy.askAgain}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -21,9 +21,14 @@ const ja = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "会議が始まりました",
-      body: (title: string) => `「${title}」を記録しますか？`,
+      kind: "会議の種類",
+      kinds: {
+        online: { name: "オンライン", records: "相手の声（Mac の音）と自分の声を録音します" },
+        in_person: { name: "対面", records: "マイクで部屋の声を録音します" },
+      },
       record: "この会議を記録",
       dismiss: "閉じる",
+      silence: "この予定では今後聞かない",
     },
     longRecordingWarn:
       "録音 90 分超 — 長時間会議はメモリ使用が増えます。区切って保存すると安全です",
@@ -722,7 +727,12 @@ const ja = {
       },
       autoRecordPrompt: {
         title: "会議が始まるときに知らせる",
-        desc: "カレンダーの連携が必要です。",
+        desc: "カレンダーの会議が始まると、録音するか聞きます。",
+      },
+      silentEvents: {
+        title: "聞かない予定",
+        askAgain: "また聞く",
+        askAgainFor: (title: string) => `「${title}」でまた聞く`,
       },
     },
     dictation: {

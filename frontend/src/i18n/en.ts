@@ -22,9 +22,14 @@ const en: Dict = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "Meeting started",
-      body: (title: string) => `Record “${title}”?`,
+      kind: "Kind of meeting",
+      kinds: {
+        online: { name: "Online", records: "Records the others (the sound of this Mac) and you" },
+        in_person: { name: "In person", records: "Records the room with the microphone" },
+      },
       record: "Record this meeting",
       dismiss: "Dismiss",
+      silence: "Do not ask for this event again",
     },
     longRecordingWarn:
       "Recording has passed 90 minutes — long meetings use more memory. Stopping to save periodically is safer",
@@ -722,7 +727,12 @@ const en: Dict = {
       },
       autoRecordPrompt: {
         title: "Prompt to record when a meeting starts",
-        desc: "Needs calendar integration.",
+        desc: "Asks whether to record when a meeting in your calendar starts.",
+      },
+      silentEvents: {
+        title: "Events without a prompt",
+        askAgain: "Ask again",
+        askAgainFor: (title: string) => `Ask again for "${title}"`,
       },
     },
     dictation: {
