@@ -36,11 +36,10 @@ The final transcript has always used the two tracks separately (ADR-0017).
 - **A window with up to 8 seconds of speech uses the short encoder context** (`audio_ctx` 512) that
   dictation uses since #445. For dictation it took 0.4 instead of 1.5 seconds on an M3
   ([ADR-0065](ADR-0065_Dictate_into_other_apps_without_a_language_model.md)).
-- **Two kinds of window get the whole encoder context of 30 seconds.** One has at most 3.5 seconds of audio
-  after the voice detection. There the short context turned replies into sentences that nobody said:
-  「うんうん」 became 「おわり。おわり。」 or "I know you're crying". The other is a window in the short context
-  whose text Whisper does not believe itself (mean log probability of the text below -1). It is
-  transcribed again.
+- **Two kinds of window get the whole encoder context of 30 seconds.** One has at most 3.5 seconds of
+  speech. There the short context turned replies into sentences that nobody said: 「うんうん」 became
+  「おわり。おわり。」 or "I know you're crying". The other is a window in the short context whose text Whisper
+  does not believe itself (mean log probability of the text below -1). It is transcribed again.
 - **A caption knows its track and when it was said.** On the screen it is a bubble: the user's own voice
   on the right, all others on the left, in the order in which people began to speak. A screen reader
   hears "You" or "Others" before the text. Without the microphone everything is on the left.
@@ -85,7 +84,8 @@ the final transcript is being made, its progress is a bar above the captions, so
 
 `eval/stt/live.py` on a MacBook Pro (M3, 16 GB) with other apps open: 16 FLEURS sentences on
 two sides, live translation on, one run each. "Before" is the mixed audio of v0.12.0; in Japanese it ran
-twice, and the table has the better run. Only one turn in each conversation began before the other side had
+twice, and the table has the better run. "Now" is before the rule for replies (see [Replies](#replies)).
+Only one turn in each conversation began before the other side had
 finished, so words said at the same time were hardly measured.
 
 | | Wrong (ja: characters, en: words) | Sentences lost | On the screen after (mean / 90%) | Translation (mean) | GPU use |
@@ -117,7 +117,8 @@ Japanese is counted in kana, so that spelling does not count.
 | English, up to 8 s | 154 of 620 | 156 | 156 |
 
 The windows with up to 8 seconds of speech that the worker would have in the first minute or so of two of the
-Japanese conversations, both sides, 65 windows with 788 letters:
+Japanese conversations, both sides, 65 windows with 788 letters. Each window ran in both contexts, and the
+last column takes the text that the rule would choose:
 
 | | Short context up to 8 s | Always the whole context | This rule |
 |---|---|---|---|
@@ -126,13 +127,31 @@ Japanese conversations, both sides, 65 windows with 788 letters:
 | Windows with mostly made-up text | 11 | 2 | 2 |
 | Whisper per window, with the times of the M3 above | 0.4 s | 1.5 s | 1.0 s |
 
+On the M3 with live translation, the real worker played three minutes of one of these conversations, three
+times before the rule and twice with it:
+
+| | Before | With the rule |
+|---|---|---|
+| Wrong letters, one run each | 215 of 1,178 (18%) | 177 (15%) |
+| On the screen after (mean of each run) | 5.7 to 6.2 s | 5.5 and 6.7 s |
+| Translation (mean of each run) | 4.2 to 4.6 s | 4.2 and 4.8 s |
+| Captions without a translation, because newer ones waited | 31 to 40 | 39 and 52 |
+| GPU use | 87 to 90% | 90 and 91% |
+
+With the rule, the last sentence before the end of the audio was not on the screen in either run. It began three
+seconds before the end. The final transcript has it. One run each of the Japanese FLEURS conversation had
+2.5% wrong characters before and 3.2% with the rule, and the words came after 3.2 and 3.4 seconds.
+
+If the short context gives no text at all, there is no second try. That happened to 2 of the 120 clips as a
+dictation. The whole context wrote something for them, but nothing that had been said.
+
 A context in between (`audio_ctx` 768) was not better than the short one for replies. A dictation keeps the short
 context for them, because somebody waits for it and rarely says only 「うんうん」.
 
 ## Consequences
 
-- In Japanese a translation takes longer than before (6.0 instead of 4.3 seconds), because the captions no
-  longer give up their turn.
+- In Japanese a translation takes longer than before (6.0 instead of 4.3 seconds, measured before the rule for
+  replies), because the captions no longer give up their turn.
 - A leak that is as loud as the user's own voice still appears on the right, as in the final transcript.
   Until the user has said three clear lines, so does one that is less than 10 dB quieter than the Mac.
 - Several people on the left are not told apart. The final transcript does that.

@@ -201,11 +201,16 @@ fn echoes(text: &str, language: &str) -> bool {
 ///
 /// In the short window Whisper makes up a sentence for a reply such as 「うんうん」 (ADR-0073). Live
 /// captions are full of them, and nobody waits for a single one. Somebody who dictates does wait, and
-/// rarely says so little.
-fn short_window(samples: usize, live_captions: bool) -> Option<std::os::raw::c_int> {
-    const REPLY: usize = 7 * 16_000 / 2;
+/// rarely says so little. `speech_secs` is without the pauses, because several replies often follow
+/// each other.
+fn short_window(
+    samples: usize,
+    speech_secs: f32,
+    live_captions: bool,
+) -> Option<std::os::raw::c_int> {
+    const REPLY: f32 = 3.5;
     const LONGEST: usize = 8 * 16_000;
-    let reply = live_captions && samples <= REPLY;
+    let reply = live_captions && speech_secs <= REPLY;
     (samples <= LONGEST && !reply).then_some(512)
 }
 
@@ -226,7 +231,7 @@ fn text_logprobs(state: &WhisperState, end: std::os::raw::c_int) -> Vec<f32> {
 
 /// Whether Whisper itself does not believe what it wrote. In the short window that was nonsense, such
 /// as Chinese characters in an English sentence. Whisper uses the same limit to try again, but it does
-/// so in the same window.
+/// so in the same window. No text at all is not unsure: a second try only made something up.
 fn is_unsure(logprobs: &[f32]) -> bool {
     const LIMIT: f32 = -1.0;
     !logprobs.is_empty() && logprobs.iter().sum::<f32>() / (logprobs.len() as f32) < LIMIT
@@ -804,7 +809,12 @@ impl WhisperStt {
         }
         let mut params = FullParams::new(decoding.sampling());
         configure_decoder(&mut params, selected_language, &prompt);
-        let window = short_window(pcm.len(), self.live_captions)
+        // Without the pauses that the voice detection leaves between two phrases.
+        let speech_secs = match &time_map {
+            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
+            None => pcm_secs(&pcm),
+        };
+        let window = short_window(pcm.len(), speech_secs, self.live_captions)
             .filter(|_| self.live_captions || self.dictation && punctuated);
         if let Some(window) = window {
             params.set_audio_ctx(window);
@@ -846,24 +856,24 @@ impl WhisperStt {
         }
 
         // Keep progress_ctx alive as a named local.
-        let mut full = state.full(params.clone(), &pcm);
-        let unsure = |state: &WhisperState| is_unsure(&text_logprobs(state, self.ctx.token_eot()));
-        if window.is_some() && full.is_ok() && unsure(&state) {
-            params.set_audio_ctx(0);
-            full = state.full(params, &pcm);
-        }
+        let full = state.full(params.clone(), &pcm);
         if full.is_err() {
             // Treat Whisper errors after an abort as cancellation.
             crate::cancel::check()?;
         }
         full.map_err(|e| CoreError::Model(format!("full: {e:?}")))?;
+        if window.is_some() && is_unsure(&text_logprobs(&state, self.ctx.token_eot())) {
+            params.set_audio_ctx(0);
+            // In a state of its own: if this fails, the first text is better than none.
+            let again = self.ctx.create_state().and_then(|mut again| {
+                again.full(params, &pcm)?;
+                Ok(again)
+            });
+            crate::cancel::check()?;
+            state = again.unwrap_or(state);
+        }
         drop(cancel_flag);
 
-        // Without the pauses that the voice detection leaves between two phrases.
-        let speech_secs = match &time_map {
-            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
-            None => pcm_secs(&pcm),
-        };
         // In a longer recording nothing is dropped or checked here: a line that was really said would be lost, and
         // one bad audio window would not show.
         let short = self.dictation || self.whole_recordings && speech_secs < SHORT_RECORDING;
@@ -1706,15 +1716,19 @@ mod tests {
 
     #[test]
     fn a_reply_in_a_live_caption_gets_the_whole_window() {
-        let secs = |secs: f32| (secs * SAMPLE_RATE_F) as usize;
+        let window = |secs: f32, speech_secs: f32, live_captions: bool| {
+            short_window((secs * SAMPLE_RATE_F) as usize, speech_secs, live_captions)
+        };
         for live_captions in [true, false] {
-            assert_eq!(short_window(secs(4.0), live_captions), Some(512));
-            assert_eq!(short_window(secs(8.0), live_captions), Some(512));
-            assert_eq!(short_window(secs(8.1), live_captions), None);
+            assert_eq!(window(4.0, 4.0, live_captions), Some(512));
+            assert_eq!(window(8.0, 7.0, live_captions), Some(512));
+            assert_eq!(window(8.1, 7.1, live_captions), None);
         }
-        assert_eq!(short_window(secs(1.0), true), None);
+        assert_eq!(window(1.0, 1.0, true), None);
+        // Three replies with a pause after each.
+        assert_eq!(window(4.7, 2.7, true), None);
         // Somebody waits for a dictation.
-        assert_eq!(short_window(secs(1.0), false), Some(512));
+        assert_eq!(window(1.0, 1.0, false), Some(512));
     }
 
     #[test]
