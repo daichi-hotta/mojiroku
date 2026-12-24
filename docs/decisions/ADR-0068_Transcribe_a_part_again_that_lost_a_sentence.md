@@ -23,9 +23,10 @@ seconds in a row. Repeating the same audio on its own brought back every one of 
 - Only time in which the voice detection found speech counts. With the pauses included, some normal
   segments came close to one that had lost a sentence. When the voice detection did not run,
   nothing is repeated, because Whisper makes up text for silence (ADR-0031).
-- Transcribe the audio of such a part again on its own, and use the new text when it has more than a quarter
-  more letters. Otherwise the first text stays, also when the second call fails. Two tries at the
-  same words differ by a few letters, and the longer one was not the better one.
+- Transcribe the audio of such a part again on its own. Use the new text when it has at least half of the
+  letters that were missing. Otherwise the first text stays, also when the second call fails. Two
+  tries at the same words differ by a few letters, and for laughter or music Whisper makes up a
+  short phrase. Neither may replace the first text.
 - Live captions and dictation do not do this. Somebody waits for them, and a finished recording
   is transcribed again anyway.
 
@@ -42,6 +43,8 @@ seconds in a row. Repeating the same audio on its own brought back every one of 
 - With the fix none of the 320 sentences was lost, and the character error rate fell from 7.8% to 5.6%.
 - These 76 minutes, for which Whisper needs at least 112 audio windows, had 9 parts to repeat. Three of them
   gained nothing and kept their first text.
+- Six clips played backwards, between normal ones, stood in for sound that passes for speech. They led to four
+  repeats, and none of them brought in new text.
 - A lost sentence of less than about 5 seconds is not found.
 - The numbers come from joined clips of read sentences ([eval/stt/README.md](../../eval/stt/README.md#lost-sentences)).
   How often it happens in a real meeting is not measured.

@@ -248,9 +248,9 @@ fn with_gaps(segments: Vec<Segment>, end_ms: u64) -> Vec<Segment> {
     filled
 }
 
-/// For each segment, whether so much was said without any text for it that a sentence must be missing.
-/// How fast people talk comes from the segments with text.
-fn lost_sentences(segments: &[Segment], speech_ms: &[(u64, u64)]) -> Vec<bool> {
+/// For each segment, how many letters are missing if so much was said without any text for it that a
+/// sentence must be lost. How fast people talk comes from the segments with text.
+fn lost_letters(segments: &[Segment], speech_ms: &[(u64, u64)]) -> Vec<Option<usize>> {
     let secs = |segment: &Segment| {
         let shared = speech_ms.iter().map(|&(start, end)| {
             let end = end.min(segment.end_ms);
@@ -264,11 +264,12 @@ fn lost_sentences(segments: &[Segment], speech_ms: &[(u64, u64)]) -> Vec<bool> {
         .map(secs)
         .sum();
     let letters_per_sec = count_letters(segments) as f32 / written_secs;
-    let is_lost = |segment| {
+    let missing = |segment| {
         let written = count_letters(std::slice::from_ref(segment)) as f32 / letters_per_sec;
-        secs(segment) - written > LOST_SENTENCE
+        let missing_secs = secs(segment) - written;
+        (missing_secs > LOST_SENTENCE).then_some((missing_secs * letters_per_sec) as usize)
     };
-    segments.iter().map(is_lost).collect()
+    segments.iter().map(missing).collect()
 }
 
 /// What one Whisper call wrote.
@@ -468,7 +469,7 @@ impl WhisperStt {
 
     /// Now and then Whisper leaves out the first sentence of an audio window. Then there is a gap, or the
     /// segment of the second sentence lasts as long as both (Issue #448). Transcribe such a part
-    /// again on its own, and keep the new text if it is clearly longer.
+    /// again on its own, and keep the new text if it has the missing letters.
     fn with_lost_sentences(
         &self,
         pcm: &[f32],
@@ -480,13 +481,13 @@ impl WhisperStt {
             return Ok(transcript);
         }
         let parts = with_gaps(transcript.segments, pcm.len() as u64 / 16);
-        let lost = lost_sentences(&parts, &decoded.speech_ms);
+        let lost = lost_letters(&parts, &decoded.speech_ms);
         let mut segments = Vec::with_capacity(parts.len());
-        for (segment, lost) in parts.into_iter().zip(lost) {
-            if !lost {
+        for (segment, missing) in parts.into_iter().zip(lost) {
+            let Some(missing) = missing else {
                 segments.push(segment);
                 continue;
-            }
+            };
             let end = (segment.end_ms as usize * 16).min(pcm.len());
             let part = &pcm[(segment.start_ms as usize * 16).min(end)..end];
             // The rest of the recording is worth more than this one part, so an exception from C++ must
@@ -515,11 +516,12 @@ impl WhisperStt {
             let after = count_letters(&again.segments);
             // Counts only: the text can be private.
             eprintln!(
-                "stt: a part of {:.1}s had {before} letters, transcribed again {after}",
+                "stt: a part of {:.1}s had {before} letters and missed {missing}, now {after}",
                 pcm_secs(part)
             );
-            // A lost sentence is more than a few letters. Two tries at the same words differ by some too.
-            if after * 4 <= before * 5 {
+            // Two tries at the same words differ by a few letters. For laughter or music Whisper makes up a
+            // short phrase.
+            if after < before + missing / 2 {
                 segments.push(segment);
                 continue;
             }
@@ -1565,23 +1567,23 @@ mod tests {
             text: "あ".repeat(letters) + "。",
             speaker_id: None,
         };
-        // Five letters a second, apart from the third segment.
+        // Four letters a second on average, and in the third segment less than two.
         let segments = [
-            segment(0, 10_000, 50),
+            segment(0, 10_000, 45),
             segment(10_000, 16_000, 30),
             segment(16_000, 30_000, 25),
             segment(30_000, 50_000, 100),
         ];
-        let lost = |speech_ms: &[(u64, u64)]| lost_sentences(&segments, speech_ms);
-        assert_eq!(lost(&[(0, 50_000)]), [false, false, true, false]);
+        let lost = |speech_ms: &[(u64, u64)]| lost_letters(&segments, speech_ms);
+        assert_eq!(lost(&[(0, 50_000)]), [None, None, Some(31), None]);
         // Nobody talks in the rest of the third segment.
         let speech_ms = [(0, 21_500), (29_500, 50_000)];
-        assert_eq!(lost(&speech_ms), [false; 4]);
+        assert_eq!(lost(&speech_ms), [None; 4]);
         // Without the voice detection a pause could pass for speech.
-        assert_eq!(lost(&[]), [false; 4]);
+        assert_eq!(lost(&[]), [None; 4]);
         // A segment alone has no other one to compare it with.
-        assert_eq!(lost_sentences(&segments[2..3], &[(0, 50_000)]), [false]);
-        assert_eq!(lost_sentences(&[], &[]), [false; 0]);
+        assert_eq!(lost_letters(&segments[2..3], &[(0, 50_000)]), [None]);
+        assert_eq!(lost_letters(&[], &[]), []);
     }
 
     #[test]
@@ -1594,10 +1596,7 @@ mod tests {
             speaker_id: None,
         };
         let parts = with_gaps(vec![segment(500, 2_000), segment(9_000, 10_500)], 20_000);
-        let times: Vec<_> = parts
-            .iter()
-            .map(|part| (part.start_ms, part.end_ms))
-            .collect();
+        let times: Vec<_> = parts.iter().map(|p| (p.start_ms, p.end_ms)).collect();
         assert_eq!(
             times,
             [
@@ -1609,11 +1608,11 @@ mod tests {
             ]
         );
         // After the last segment there is only silence.
-        let lost = lost_sentences(&parts, &[(500, 10_500)]);
-        assert_eq!(lost, [false, false, true, false, false]);
+        let lost = lost_letters(&parts, &[(500, 10_500)]);
+        assert_eq!(lost, [None, None, Some(28), None, None]);
         // Without any text nothing tells speech from noise.
         let nothing = with_gaps(Vec::new(), 20_000);
-        assert_eq!(lost_sentences(&nothing, &[(0, 20_000)]), [false]);
+        assert_eq!(lost_letters(&nothing, &[(0, 20_000)]), [None]);
     }
 
     #[test]
