@@ -44,6 +44,37 @@ record meetings of more than eight.
 - **Change to clustering by itself when all eight outputs are used:** eight labels do not say whether a
   ninth person spoke, and a meeting of exactly eight would run twice.
 - **Remove pyannote:** nothing would be left for larger meetings.
+- **Ask how many people speak and give the number to pyannote:** measured on 2026-12-24 (#482), see
+  below. Even with the right number it stays behind Nemotron, which takes none.
+
+## Does the number of people help?
+
+Measured after the decision on 11 whole recordings, almost 6 hours, with `diarize_cli --speakers`. The
+lines are counted as in ADR-0067, so the first row repeats its numbers. pyannote takes the number as
+`num_clusters`, and the consolidation follows as usual.
+
+| Lines with the right person | Lines | pyannote, threshold | right number | one too many | one too few | Nemotron |
+|---|---:|---:|---:|---:|---:|---:|
+| English, the 3 meetings of ADR-0067 (4 people) | 525 | 52% | 68% | 61% | 61% | **80%** |
+| English, 5 more meetings (3, 3, 4, 4 and 5 people) | 1,493 | 74% | 69% | 77% | 63% | **83%** |
+| Japanese, 3 conversations (2 people) | 1,368 | 68% | 74% | 74% | 54% | **93%** |
+| All | 3,386 | 68% | 71% | 73% | 59% | **87%** |
+
+- **The right number makes pyannote better in 6 recordings and worse in 5.** The clustering often gives
+  one of its clusters to a small part of the speech and then puts two people into another one.
+- **Nemotron is ahead of pyannote with the right number in all 11,** and it found the right number of
+  people by itself in 10. In the other one it found 4 instead of 3. Joining the extra label to the
+  right person would gain 5 lines of 409.
+- **Other uses of the number do not change this.** We also kept the clusters of the threshold and
+  reduced them to the right number by speaking time or by voice. The best of five ways, chosen for each
+  recording afterwards, reaches 79%.
+- **So the app does not ask for a number.**
+
+The English meetings are from the AMI corpus with one distant microphone (IS1009a, TS3003a, EN2002b;
+ES2004a, IS1009d, EN2001d, EN2002c, EN2003a). The Japanese ones are phone conversations of half an hour
+from Magic Data, with both sides mixed into one track, so they are cleaner than a meeting in a room. We
+found no public Japanese recording of three or more people with speaker times. Meetings of more than
+eight people were not measured.
 
 ## Consequences
 

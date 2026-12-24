@@ -1,19 +1,33 @@
 //! Development and E2E diarization CLI.
 //!
 //! `cargo run --release --example diarize_cli -- AUDIO [models_dir] [--nemotron <mojiroku-stt>]`
+//! `cargo run --release --example diarize_cli -- AUDIO [models_dir] --speakers <number>`
 //!
 //! Print consolidated speaker turns for visual checks on real meetings (ADR-0009).
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut option = |name: &str| {
+        args.iter().position(|a| a == name).map(|i| {
+            args.remove(i);
+            assert!(i < args.len(), "{name} needs a value");
+            args.remove(i)
+        })
+    };
     // The path of the program that runs Nemotron (ADR-0067). Without it, pyannote.
-    let helper = args.iter().position(|a| a == "--nemotron").map(|i| {
-        args.remove(i);
-        std::path::PathBuf::from(args.remove(i))
+    let helper = option("--nemotron").map(std::path::PathBuf::from);
+    // How many people speak. Only pyannote takes a number (#482).
+    let num_speakers = option("--speakers").map(|n| match n.parse::<u16>() {
+        Ok(n) if n > 0 => n,
+        _ => panic!("--speakers needs a number from 1, got {n}"),
     });
-    let audio = args
-        .first()
-        .expect("usage: diarize_cli <audio> [models_dir] [--nemotron <mojiroku-stt>]");
+    assert!(
+        helper.is_none() || num_speakers.is_none(),
+        "--speakers works only with pyannote, not with --nemotron"
+    );
+    let audio = args.first().expect(
+        "usage: diarize_cli <audio> [models_dir] [--nemotron <mojiroku-stt> | --speakers <number>]",
+    );
     let models_dir = args
         .get(1)
         .cloned()
@@ -28,14 +42,26 @@ fn main() {
     };
 
     let t0 = std::time::Instant::now();
-    let r = mojiroku_core::diarize_file(
-        std::path::Path::new(audio),
-        std::path::Path::new(&models_dir),
-        engine,
-        helper.as_deref(),
-        mojiroku_core::lang::Lang::Ja,
-        Some(&on_progress),
-    )
+    let audio = std::path::Path::new(audio);
+    let models_dir = std::path::Path::new(&models_dir);
+    let lang = mojiroku_core::lang::Lang::Ja;
+    let r = match num_speakers {
+        Some(n) => mojiroku_core::diarize_file_with_num_speakers(
+            audio,
+            models_dir,
+            n,
+            lang,
+            Some(&on_progress),
+        ),
+        None => mojiroku_core::diarize_file(
+            audio,
+            models_dir,
+            engine,
+            helper.as_deref(),
+            lang,
+            Some(&on_progress),
+        ),
+    }
     .expect("diarize failed");
     let el = t0.elapsed().as_secs_f32();
 

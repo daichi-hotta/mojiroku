@@ -482,6 +482,34 @@ pub fn diarize_file(
     diarize_pcm(&pcm, models_dir, engine, false, helper, lang, Some(&dl_cb))
 }
 
+/// Tell the speakers of a file apart with pyannote and a known number of people. The app does not
+/// use this: it is for measuring whether the number helps (#482).
+pub fn diarize_file_with_num_speakers(
+    audio_path: &Path,
+    models_dir: &Path,
+    num_speakers: u16,
+    lang: lang::Lang,
+    on_progress: Option<&StageProgressFn<'_>>,
+) -> Result<diarization::DiarizationResult> {
+    use diarization::Diarizer;
+    let dl_cb = download_progress(on_progress);
+    report_stage(on_progress, "decode")?;
+    let pcm = audio::decode_to_pcm16k_mono(audio_path)?;
+    let seg = models::ensure_diar_seg_model(models_dir, Some(&dl_cb))?;
+    let emb = models::ensure_model(
+        models::DEFAULT_DIAR_EMB_MODEL,
+        models::diar_emb_url(),
+        models_dir,
+        Some(&dl_cb),
+    )?;
+    report_stage(on_progress, "diarization")?;
+    let result = diarization::SherpaDiarizer::new(seg, emb, diarization::DEFAULT_THRESHOLD, lang)
+        .with_num_speakers(Some(num_speakers))
+        .diarize(&pcm, 16_000)?;
+    debug_dump_turns(&result.turns);
+    Ok(result)
+}
+
 // Tauri coordinates local llama.cpp summaries through a separate sidecar.
 
 #[cfg(test)]
