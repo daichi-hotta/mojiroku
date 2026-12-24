@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppCtx, type MeetingState, type MeetingStartResult, type MicSession, type Route, type ToastAction, type ToastKind } from "@/lib/app";
-import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, useI18n, type Locale } from "@/i18n";
+import { AppCtx, type AppApi, type MeetingState, type MeetingStartResult, type MicSession, type Route, type ToastAction, type ToastKind } from "@/lib/app";
+import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, type Locale } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
@@ -14,6 +14,7 @@ import {
   getSettings,
   listJobs,
   listRecordingRows,
+  rememberEventChoice,
   resolveMeetingTitle,
   setSettings,
   startMeetingRecording,
@@ -34,13 +35,14 @@ import {
   type StartingMeeting,
 } from "@/lib/types";
 import { Sidebar } from "@/components/Sidebar";
-import { CheckIcon, VideoIcon, XIcon } from "@/components/icons";
+import { CheckIcon, XIcon } from "@/components/icons";
 
 import { HomeView } from "@/features/home/HomeView";
 import { RecordingView } from "@/features/recording/RecordingView";
 import { HistoryView } from "@/features/history/HistoryView";
 import { DetailView } from "@/features/detail/DetailView";
 import { SettingsView } from "@/features/settings/SettingsView";
+import { MeetingStartPrompt, type MeetingKind } from "@/features/meeting/MeetingStartPrompt";
 import { MeetingView } from "@/features/meeting/MeetingView";
 import { SpeakersView } from "@/features/speakers/SpeakersView";
 import { DictationView } from "@/features/dictation/DictationView";
@@ -110,6 +112,10 @@ function App() {
   // Watch scheduler events and recover missed prompts on startup (ADR-0026).
   const [pendingMeeting, setPendingMeeting] = useState<StartingMeeting | null>(null);
   const promptBusyRef = useRef(false);
+  const [promptBusy, setPromptBusy] = useState(false);
+  const [silencedCount, setSilencedCount] = useState(0);
+  const pendingMeetingRef = useRef(pendingMeeting);
+  pendingMeetingRef.current = pendingMeeting;
   useMeetingStarting((m) => setPendingMeeting(m));
   useEffect(() => {
     // Catch notifications sent before subscription.
@@ -251,6 +257,12 @@ function App() {
     }
   });
 
+  // The prompt of another event that started meanwhile stays.
+  const dismissPendingMeeting = useCallback((id: string) => {
+    setPendingMeeting((cur) => (cur?.id === id ? null : cur));
+    void clearPendingMeeting(id);
+  }, []);
+
   // Check permissions before capture. The caller navigates. Carry the title and mic opt-out through
   // a permission retry only, then clear on exit (#349).
   const deniedRef = useRef<{ title: string | null; withoutMic: boolean }>({ title: null, withoutMic: false });
@@ -261,6 +273,7 @@ function App() {
   const startMeeting = useCallback(async (requested?: string | null, withoutMic = false): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
     const title = requested ?? null;
+    const prompt = pendingMeetingRef.current;
     startingRef.current = true;
     setMeetingStarting(true);
     try {
@@ -300,11 +313,8 @@ function App() {
       translation.reset();
       setLiveSnapshot(null);
       setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved, withoutMic });
-      if (resolved !== null) {
-        // Dismiss consumed prompts to prevent repeats after stopping.
-        setPendingMeeting(null);
-        void clearPendingMeeting();
-      }
+      // Dismiss the consumed prompt to prevent a repeat after stopping.
+      if (resolved !== null && prompt) dismissPendingMeeting(prompt.id);
       return "started";
     } catch (e) {
       toast(translateError(e, t), "error");
@@ -313,7 +323,7 @@ function App() {
       startingRef.current = false;
       setMeetingStarting(false);
     }
-  }, [toast, t]);
+  }, [dismissPendingMeeting, toast, t]);
 
   // Stop, save the dual-track transcript and open details.
   const stopMeeting = useCallback(async () => {
@@ -416,28 +426,60 @@ function App() {
     return () => clearInterval(timer);
   }, [meeting.status, meeting.startedAt, toast, stopMeeting, t]);
 
-  // Record with the event title and speaker separation.
-  const recordPendingMeeting = useCallback(async () => {
-    if (promptBusyRef.current || !pendingMeeting) return;
+  const startMic = useCallback<AppApi["startMic"]>(async ({ title, ...options }) => {
+    const prompt = pendingMeetingRef.current;
+    // Record even without a title.
+    const resolved = title ?? (await resolveMeetingTitle().catch(() => null)) ?? undefined;
+    await startMicRecording();
+    setMic({ ...options, startedAt: Date.now(), title: resolved });
+    // As in startMeeting: the prompt must not come back after stopping.
+    if (resolved !== undefined && prompt) dismissPendingMeeting(prompt.id);
+    navigate({ view: "recording" });
+  }, [dismissPendingMeeting, navigate]);
+
+  // One action of the prompt at a time.
+  const actOnPrompt = useCallback(async (action: () => Promise<void>) => {
+    if (promptBusyRef.current) return;
     promptBusyRef.current = true;
-    const title = pendingMeeting.title;
+    setPromptBusy(true);
     try {
-      await startMicRecording();
-      setMic({ startedAt: Date.now(), diarize: true, title, recordOnly: false });
-      navigate({ view: "recording" });
-      setPendingMeeting(null);
-      void clearPendingMeeting();
+      await action();
     } catch (e) {
       toast(translateError(e, t), "error");
     } finally {
       promptBusyRef.current = false;
+      setPromptBusy(false);
     }
-  }, [pendingMeeting, navigate, toast, t]);
+  }, [toast, t]);
 
-  const dismissPendingMeeting = useCallback(() => {
-    setPendingMeeting(null);
-    void clearPendingMeeting();
-  }, []);
+  // Record with the event title: both sides of an online meeting, or the room with speaker separation.
+  const recordPendingMeeting = (event: StartingMeeting, kind: MeetingKind) =>
+    actOnPrompt(async () => {
+      if (kind === "online") {
+        const result = await startMeeting(event.title);
+        // The error is on screen already, and the prompt stays for another try.
+        if (result === "error") return;
+        // Without the permission, that screen explains it and starts the meeting with the same title.
+        navigate({ view: "meeting" });
+      } else {
+        await startMic({ diarize: true, title: event.title, recordOnly: false });
+      }
+      dismissPendingMeeting(event.id);
+      // A selection other than the suggested one counts for the next times too. The recording runs,
+      // so a failure to save it needs its own text.
+      if (event.series && kind !== event.kind) {
+        rememberEventChoice(event.series, event.title, kind).catch(() =>
+          toast(t.app.meetingStartPrompt.choiceNotSaved, "error"),
+        );
+      }
+    });
+
+  const silencePendingMeeting = (event: StartingMeeting) =>
+    actOnPrompt(async () => {
+      if (event.series) await rememberEventChoice(event.series, event.title, "silent");
+      setSilencedCount((n) => n + 1);
+      dismissPendingMeeting(event.id);
+    });
 
   // Suppress prompts while either capture mode is active.
   const showMeetingPrompt =
@@ -446,7 +488,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMic, silencedCount, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
@@ -459,9 +501,12 @@ function App() {
       {/* Click to record a scheduled meeting (ADR-0026). */}
       {showMeetingPrompt && pendingMeeting && (
         <MeetingStartPrompt
-          title={pendingMeeting.title}
-          onRecord={() => void recordPendingMeeting()}
-          onDismiss={dismissPendingMeeting}
+          key={pendingMeeting.id}
+          meeting={pendingMeeting}
+          busy={promptBusy || meetingStarting}
+          onRecord={(kind) => void recordPendingMeeting(pendingMeeting, kind)}
+          onSilence={() => void silencePendingMeeting(pendingMeeting)}
+          onDismiss={() => dismissPendingMeeting(pendingMeeting.id)}
         />
       )}
 
@@ -498,53 +543,6 @@ function App() {
       </div>
     </AppCtx.Provider>
     </I18nCtx.Provider>
-  );
-}
-
-/**
- * Mirror the scheduled notification with a floating prompt that uses the event title (ADR-0026).
- */
-function MeetingStartPrompt({
-  title,
-  onRecord,
-  onDismiss,
-}: {
-  title: string;
-  onRecord: () => void;
-  onDismiss: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div className="fixed bottom-5 right-5 z-[58] w-[320px] max-w-[calc(100vw-2.5rem)]">
-      <div className="rounded-win border border-border-3 bg-surface p-4 shadow-pop">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand-light">
-            <VideoIcon size={16} />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-ink">{t.app.meetingStartPrompt.heading}</p>
-            <p className="mt-0.5 truncate text-[13px] text-body">
-              {t.app.meetingStartPrompt.body(title)}
-            </p>
-          </div>
-        </div>
-        <div className="mt-3.5 flex justify-end gap-2">
-          <button
-            onClick={onDismiss}
-            className="rounded-btn border border-border-2 bg-surface-2 px-3 py-1.5 text-[12px] text-body transition-colors hover:bg-hover"
-          >
-            {t.app.meetingStartPrompt.dismiss}
-          </button>
-          <button
-            onClick={onRecord}
-            className="bg-brand-gradient inline-flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-[12px] font-medium text-on-brand transition-[filter] hover:brightness-110"
-          >
-            <VideoIcon size={13} />
-            {t.app.meetingStartPrompt.record}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }
 

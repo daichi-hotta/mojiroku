@@ -64,7 +64,7 @@ export interface MicSession {
   startedAt: number;
   /** Separate speakers after stopping. */
   diarize: boolean;
-  /** Event title from a scheduled prompt. */
+  /** Title of the calendar event, from the prompt or in progress at the start. */
   title?: string;
   /** Defer transcription until later. */
   recordOnly: boolean;
@@ -91,6 +91,10 @@ export interface AppApi {
   /** Current mic session or null. */
   mic: MicSession | null;
   setMic: (mic: MicSession | null) => void;
+  /** Start a mic recording and open it. Without a title, the calendar event in progress names it. */
+  startMic: (options: Pick<MicSession, "diarize" | "recordOnly" | "title">) => Promise<void>;
+  /** Goes up when the prompt silences an event, so that an open list of them reads again. */
+  silencedCount: number;
   liveSnapshot: LiveSnapshot | null;
   translation: ReturnType<typeof useLiveTranslation>;
   translationTarget: TranslationTarget;

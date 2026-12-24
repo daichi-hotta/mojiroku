@@ -21,9 +21,15 @@ const ja = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "会議が始まりました",
-      body: (title: string) => `「${title}」を記録しますか？`,
+      kind: "会議の種類",
+      kinds: {
+        online: { name: "オンライン", records: "相手の声（Mac の音）と自分の声を録音します" },
+        in_person: { name: "対面", records: "マイクで部屋の声を録音します" },
+      },
       record: "この会議を記録",
       dismiss: "閉じる",
+      silence: "この予定では今後聞かない",
+      choiceNotSaved: "録音は始まりましたが、この予定の選択は保存できませんでした",
     },
     longRecordingWarn:
       "録音 90 分超 — 長時間会議はメモリ使用が増えます。区切って保存すると安全です",
@@ -722,7 +728,12 @@ const ja = {
       },
       autoRecordPrompt: {
         title: "会議が始まるときに知らせる",
-        desc: "カレンダーの連携が必要です。",
+        desc: "カレンダーの会議が始まると、録音するか聞きます。",
+      },
+      silentEvents: {
+        title: "聞かない予定",
+        askAgain: "また聞く",
+        askAgainFor: (title: string) => `「${title}」でまた聞く`,
       },
     },
     dictation: {
@@ -875,6 +886,9 @@ const ja = {
     "error.export.slack_no_summary":
       "Slack へ送る要約がありません（先に議事録・要約を作成してください）",
     "error.calendar.not_connected": "カレンダーが未連携です（設定 › 連携 › Google カレンダー）",
+    "error.calendar.unknown_choice": "この予定に対する選択肢が不明です",
+    "error.calendar.empty_series": "この予定は繰り返しの予定ではありません",
+    "error.calendar.choices_unreadable": "予定ごとの選択を読み込めませんでした",
     "error.calendar.google_refresh":
       "Google トークンの更新に失敗しました（設定 › 連携 › Google カレンダー で連携し直してください）",
     "error.oauth.timeout": "連携がタイムアウトしました（ブラウザでの許可が完了しませんでした）",

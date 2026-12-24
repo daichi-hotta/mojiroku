@@ -6,7 +6,7 @@ import { useApp } from "@/lib/app";
 import { ModelSetupCard } from "@/features/setup/ModelSetup";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
-import { getSettings, listCalendarEvents, startMicRecording, transcribeFile } from "@/lib/tauri";
+import { getSettings, listCalendarEvents, transcribeFile } from "@/lib/tauri";
 import { closeDictationHint, getDiarizePref, getDictationHintClosed } from "@/lib/prefs";
 import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
@@ -31,7 +31,7 @@ const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, meetingStarting, mic, setMic, startMeeting } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting, mic, startMic, startMeeting } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -136,7 +136,7 @@ export function HomeView() {
     };
   }, [runFile, toast, t]);
 
-  const startMic = useCallback(async () => {
+  const beginMic = useCallback(async () => {
     if (mic) {
       navigate({ view: "recording" });
       return;
@@ -146,13 +146,11 @@ export function HomeView() {
       return;
     }
     try {
-      await startMicRecording();
-      setMic({ startedAt: Date.now(), diarize: getDiarizePref(), recordOnly });
-      navigate({ view: "recording" });
+      await startMic({ diarize: getDiarizePref(), recordOnly });
     } catch (e) {
       toast(translateError(e, t), "error");
     }
-  }, [navigate, toast, recordOnly, meeting.status, mic, setMic, t]);
+  }, [navigate, toast, recordOnly, meeting.status, mic, startMic, t]);
 
   const recording = meeting.status !== "idle";
   // Lock competing cards during meeting startup.
@@ -201,7 +199,7 @@ export function HomeView() {
             )}
           </button>
           <button
-            onClick={() => void startMic()}
+            onClick={() => void beginMic()}
             disabled={locked}
             className={cx(card, "border-border-2 bg-surface-2 hover:bg-hover disabled:hover:bg-surface-2")}
           >

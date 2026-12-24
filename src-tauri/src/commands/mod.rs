@@ -294,11 +294,11 @@ pub(crate) fn resolve_recording_detail(
         .ok_or_else(|| "error.recording.not_found".to_string())
 }
 
-/// Trim titles and fall back to the default if empty.
+/// Trim titles and fall back to the default if empty or taken from an event without a title.
 pub(crate) fn resolve_recording_title(title: Option<String>, default: &str) -> String {
     title
         .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
+        .filter(|t| !t.is_empty() && t != mojiroku_core::calendar::UNTITLED)
         .unwrap_or_else(|| default.to_string())
 }
 
@@ -555,6 +555,18 @@ pub(crate) fn write_wav(
 mod tests {
     use super::*;
     use mojiroku_core::store::{JobParams, SavedLiveCaption, SavedLiveTranslation};
+
+    #[test]
+    fn only_a_real_title_replaces_the_default() {
+        for (title, want) in [
+            (Some(" 定例 "), "定例"),
+            (Some(" "), "録音"),
+            (Some("(無題)"), "録音"),
+            (None, "録音"),
+        ] {
+            assert_eq!(resolve_recording_title(title.map(Into::into), "録音"), want);
+        }
+    }
 
     fn meeting_row(id: &str) -> mojiroku_core::Recording {
         mojiroku_core::Recording {
