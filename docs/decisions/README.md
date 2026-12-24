@@ -31,10 +31,10 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0018](ADR-0018_話者ライブラリの声紋照合.md) | Match speakers across meetings with local TitaNet voice embeddings | Threshold needs field calibration |
 | [ADR-0019](ADR-0019_連携のOAuthワンクリック化.md) | Connect Slack, Google, and Notion via OAuth with loopback and a free Worker | |
 | [ADR-0020](ADR-0020_自動リリースパイプライン.md) | Automate releases with GitHub Actions and a dynamic Worker manifest | |
-| [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md) | Catch native C++ exceptions at the FFI boundary and serialize heavy ML jobs | |
+| [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md) | Catch native C++ exceptions at the FFI boundary and serialize heavy ML jobs | Amended by ADR-0073 |
 | [ADR-0022](ADR-0022_AppleDeveloperID署名とnotarization.md) | Sign releases with Apple Developer ID and notarize them | |
 | [ADR-0023](ADR-0023_録音PCMのspool化.md) | Spool PCM to disk while recording (about 13 MB per track) | |
-| [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) | Separate capture from heavy processing with a persistent job queue | Schema v5; amended by ADR-0060, ADR-0062 |
+| [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) | Separate capture from heavy processing with a persistent job queue | Schema v5; amended by ADR-0060, ADR-0062, ADR-0073 |
 | [ADR-0025](ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md) | Expose remote MCP through an OAuth 2.1 gateway and Cloudflare Tunnel | |
 | [ADR-0026](ADR-0026_会議開始の自動録音プロンプト.md) | Prompt users to record when a calendar meeting starts | User confirmation required |
 | [ADR-0027](ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) | Open the source under AGPL-3.0-or-later with a CLA | v0.5.1 and earlier remain under old EULA |

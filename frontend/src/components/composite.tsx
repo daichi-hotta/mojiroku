@@ -214,7 +214,10 @@ export function TranscriptList({
   className,
 }: {
   segments: Segment[];
-  /** Show a meeting as bubbles, the user's own voice on the right. */
+  /**
+   * Show a meeting as bubbles, the user's own voice on the right. Without any known speaker, as when
+   * only the microphone had sound, nobody can tell the sides and the rows stay plain.
+   */
   sides?: boolean;
   speakers?: Speaker[];
   showTimestamps?: boolean;
@@ -248,13 +251,14 @@ export function TranscriptList({
   };
   className?: string;
 }) {
+  const bubbles = sides && segments.some((seg) => seg.speaker_id);
   return (
-    <ol className={cx(!sides && "divide-y divide-line", className)}>
+    <ol className={cx(!bubbles && "divide-y divide-line", className)}>
       {segments.map((seg, i) => (
         <TranscriptRow
           key={seg.idx}
           seg={seg}
-          sides={sides}
+          sides={bubbles}
           sameSpeaker={i > 0 && segments[i - 1].speaker_id === seg.speaker_id}
           speakers={speakers}
           showTimestamps={showTimestamps}
@@ -393,7 +397,7 @@ const TranscriptRow = memo(function TranscriptRow({
       </span>
     ));
   const chip = (seg.speaker_id || onSpeakerClick) && (
-    <span className={cx("shrink-0", !sides && "self-start")}>
+    <span data-speaker className={cx("shrink-0", !sides && "self-start")}>
       <SpeakerChip
         id={seg.speaker_id}
         name={name}
@@ -458,6 +462,7 @@ const TranscriptRow = memo(function TranscriptRow({
               {time}
               {sameSpeaker && onSpeakerClick && (
                 <IconButton
+                  data-speaker
                   label={t.composite.clickToFixSpeaker}
                   onClick={() => onSpeakerClick(seg)}
                   className={action}

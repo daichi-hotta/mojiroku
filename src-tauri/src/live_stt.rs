@@ -273,16 +273,31 @@ fn payload(session: &str, captions: &LiveCaptions) -> LivePayload {
     }
 }
 
+/// Keep the saved lines equal to what the screen shows, under the same caption IDs. `done` are the
+/// lines that became final in this turn.
+fn save(
+    archive: &Mutex<LiveCaptionArchive>,
+    done: &[mojiroku_core::live::LiveLine],
+    captions: &LiveCaptions,
+) {
+    let mut archive = lock_archive(archive);
+    for line in done {
+        archive.commit(line.to_saved());
+    }
+    let tail = captions.provisional();
+    archive.set_tail(tail.iter().map(|line| line.to_saved()));
+}
+
+/// After a stop the screen may already show the next recording, so nothing is sent any more.
 fn emit<R: tauri::Runtime>(
     app: &AppHandle<R>,
     session: &str,
     captions: &LiveCaptions,
-    archive: &Mutex<LiveCaptionArchive>,
+    stop: &AtomicBool,
 ) {
-    // Keep the saved tail equal to what the UI shows, under the same caption IDs.
-    let tail = captions.provisional();
-    lock_archive(archive).set_tail(tail.iter().map(|line| line.to_saved()));
-    let _ = app.emit("meeting://live", payload(session, captions));
+    if !stop.load(Ordering::Relaxed) {
+        let _ = app.emit("meeting://live", payload(session, captions));
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -333,7 +348,7 @@ fn run_worker<R: tauri::Runtime>(
     if let Some((buffer, rate, channels)) = mic {
         sources.push(Source::new(CaptionTrack::Mic, buffer, rate, channels));
     }
-    emit(app, session, &captions, archive);
+    emit(app, session, &captions, stop);
 
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
@@ -359,16 +374,11 @@ fn run_worker<R: tauri::Runtime>(
             }
             let language = crate::meeting_language::current(language);
             match captions.advance(track, &engine, language.as_deref()) {
-                Ok(done) => {
-                    let mut archive = lock_archive(archive);
-                    for line in &done {
-                        archive.commit(line.to_saved());
-                    }
-                }
+                Ok(done) => save(archive, &done, &captions),
                 // Skip this preview. The audio stays for the next try.
                 Err(_) => continue,
             }
-            emit(app, session, &captions, archive);
+            emit(app, session, &captions, stop);
         }
         drop(permit);
 
@@ -580,6 +590,67 @@ mod tests {
                 "track": "mic", "start_ms": 500,
             }]})
         );
+    }
+
+    #[test]
+    fn saved_captions_keep_every_line_under_the_ids_the_screen_saw() {
+        /// The first half of what it hears is final, the second can still change.
+        struct Fake(std::cell::Cell<usize>);
+        impl mojiroku_core::live::LiveStt for Fake {
+            fn speech(&self, pcm: &[f32]) -> mojiroku_core::Result<Vec<(u64, u64)>> {
+                let heard = pcm.iter().any(|sample| *sample != 0.0);
+                Ok(heard
+                    .then_some((0, pcm.len() as u64 / 16))
+                    .into_iter()
+                    .collect())
+            }
+            fn transcribe(
+                &self,
+                pcm: &[f32],
+                _: Option<&str>,
+            ) -> mojiroku_core::Result<Vec<mojiroku_core::Segment>> {
+                let run = self.0.replace(self.0.get() + 1);
+                let half = pcm.len() as u64 / 32;
+                let line = |n: u64| mojiroku_core::Segment {
+                    idx: 0,
+                    start_ms: n * half,
+                    end_ms: (n + 1) * half,
+                    text: format!("run {run}, line {n}"),
+                    speaker_id: None,
+                };
+                Ok(vec![line(0), line(1)])
+            }
+        }
+        const TURN: usize = 3_500 * 16;
+        let stt = Fake(Default::default());
+        let archive = Mutex::new(LiveCaptionArchive::new());
+        let mut captions = LiveCaptions::new(true, true);
+        let mut seen = std::collections::BTreeMap::new();
+        for turn in 0..200 {
+            // The two sides take turns, two at a time.
+            for (track, talks) in [
+                (CaptionTrack::System, turn % 4 < 2),
+                (CaptionTrack::Mic, turn % 4 >= 2),
+            ] {
+                let level = if talks { 0.1 } else { 0.0 };
+                captions.push(track, &vec![level; TURN], turn * 3_500);
+            }
+            for track in captions.waiting() {
+                let done = captions.advance(track, &stt, None).unwrap();
+                save(&archive, &done, &captions);
+                // An open line can still go away. At the end only those on the screen count.
+                seen.retain(|_, (_, committed)| *committed);
+                for line in payload("one", &captions).lines {
+                    seen.insert(line.id, (line.text, line.committed));
+                }
+            }
+        }
+        // More than the screen shows at once.
+        assert!(seen.len() > 100, "{}", seen.len());
+        assert!(seen.values().any(|(_, committed)| !committed));
+        let rows = archive.into_inner().unwrap().into_rows().into_iter();
+        let saved = rows.map(|row| (row.caption_id as u64, (row.text, row.committed)));
+        assert_eq!(saved.collect::<std::collections::BTreeMap<_, _>>(), seen);
     }
 
     #[test]

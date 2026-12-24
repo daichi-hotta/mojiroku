@@ -401,8 +401,10 @@ export function MeetingView() {
         onConfirm={() => {
           setConfirmDiscard(false);
           if (!capturing) return;
-          // Leave after capture so the next session starts from home.
-          void discardMeeting().then(() => navigate({ view: "home" }));
+          // Leave at once: the worker may still be in a run of Whisper, and until it ends the user
+          // can be on any other screen.
+          void discardMeeting();
+          navigate({ view: "home" });
         }}
         onCancel={() => setConfirmDiscard(false)}
       />

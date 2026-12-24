@@ -35,6 +35,10 @@ describe("TranscriptList of a meeting (#472)", () => {
     );
     expect(named).toEqual([true, false, true, true]);
   });
+  it("keeps plain rows when no speaker is known, as nobody can tell the sides", () => {
+    const plain = rows([seg(0, null), seg(1, null)], true);
+    expect(plain.every((li) => !li.includes("rounded-card") && !li.includes("sr-only"))).toBe(true);
+  });
   it("keeps plain rows with a speaker each without sides", () => {
     const plain = rows([seg(0, "self"), seg(1, "self")], false);
     expect(plain.every((li) => li.includes("You") && !li.includes("rounded-card"))).toBe(true);

@@ -456,7 +456,7 @@ export function DetailView({ id }: { id: string }) {
     const box = contentRef.current;
     const chip = box
       ?.querySelector<HTMLElement>(`[data-seg-idx="${seg.idx}"]`)
-      ?.querySelector<HTMLElement>("button:not([data-seek])");
+      ?.querySelector<HTMLElement>("[data-speaker]");
     if (!box || !chip) return;
     const b = box.getBoundingClientRect();
     const c = chip.getBoundingClientRect();

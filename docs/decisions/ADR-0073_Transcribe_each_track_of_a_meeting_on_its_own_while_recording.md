@@ -4,7 +4,10 @@
 - Status: Accepted
 - Amends: [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) (live captions from mixed audio),
   [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) (what a saved caption holds),
-  [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) (leaks in live captions)
+  [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) (leaks in live captions),
+  [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md), [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) and
+  [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md)
+  (live captions wait for the permit instead of skipping a turn)
 - Related: [#472](https://github.com/daichi-hotta/mojiroku/issues/472),
   [#473](https://github.com/daichi-hotta/mojiroku/issues/473),
   [#474](https://github.com/daichi-hotta/mojiroku/issues/474)
@@ -59,7 +62,8 @@ recording never run at the same time, because they share the worker.
 
 **A saved meeting keeps the sides.** Both the captions shown until the final transcript exists and the final
 transcript are bubbles. There the lines of the speaker `self` are on the right, and a speaker is named once
-for lines in a row. Captions from before schema v16, microphone recordings and files stay plain rows. While
+for lines in a row. Captions from before schema v16, microphone recordings, files and a final transcript
+without any known speaker (a meeting in which only the microphone had sound) stay plain rows. While
 the final transcript is being made, its progress is a bar above the captions, so they can be read at once.
 
 ## Alternatives
