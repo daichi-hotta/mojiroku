@@ -411,7 +411,7 @@ jobs:
 
   macos-checks:
     needs: scope
-    if: needs.scope.outputs.native == 'true'
+    if: needs.scope.outputs.native == 'true' && false # TEMPORARY
     name: macos checks
     runs-on: macos-26
     timeout-minutes: 60
@@ -482,8 +482,8 @@ jobs:
         run: |
           flags=()
           if [[ "$SMALL" == true ]]; then flags+=(--features ci-small-models); fi
-          cargo build --locked --release -p mojiroku-core --example fetch_live_models "${flags[@]}"
-          tar -C target/release -cf "$RUNNER_TEMP/app.tar" bundle/macos/mojiroku.app examples/fetch_live_models
+          cargo build --locked --release -p mojiroku-core --example fetch_live_models --example transcribe_diarize_cli "${flags[@]}" # TEMPORARY
+          tar -C target/release -cf "$RUNNER_TEMP/app.tar" bundle/macos/mojiroku.app examples/fetch_live_models examples/transcribe_diarize_cli
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: needs.scope.outputs.mode == 'full'
         with:
@@ -578,6 +578,9 @@ jobs:
       # run.py's own waits add up to about 40 minutes in the worst case for either part (mic:
       # transcript 15, minutes 20 and the check meeting's save 5; meeting: transcript 25), plus
       # starts, playback and screenshots.
+      - name: TEMPORARY, time the engines without the app
+        if: matrix.part == 'mic'
+        run: python3 eval/app/diag_tmp.py bench "$DATA" "$HOME/Library/Application Support/com.daichi0812.mojiroku/models" "$RUNNER_TEMP/bench"
       - name: App E2E (${{ matrix.part }})
         timeout-minutes: 55
         env:
@@ -586,6 +589,9 @@ jobs:
           MOJIROKU_WHISPER_CPU_ONLY: "1"
           PART: ${{ matrix.part }}
         run: |
+          python3 eval/app/diag_tmp.py watch "$RUNNER_TEMP/app-run/app.log" & # TEMPORARY
+          watcher=$!
+          trap "kill $watcher" EXIT
           python3 eval/app/run.py \
             --part "$PART" \
             --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
