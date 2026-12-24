@@ -150,9 +150,9 @@ Serialize transcription, speaker detection, and local summaries with `HEAVY_ML_J
 
 ### Issue agent (#173)
 
-`.github/workflows/agent.yml` lets Claude handle issues by owners, members, or collaborators labeled `agent:auto` (writers and the triage job can apply the label; device-dependent work gets `needs-device` and stays out of automation). It opens a PR from `agent/issue-<number>` into `develop`, waits for both CI and review before retrying (up to three repairs total), and marks remaining problems `agent:blocked` for human review. Tests cover author checks in `scripts/agent/gate.py` and `context.py`; `scripts/agent/check_diff.py` enforces `protected_paths` and diff size limits from `scripts/agent/policy.json`. Issue events run the workflow from `main`, so changes take effect after merging there.
+`.github/workflows/agent.yml` lets Claude handle issues by owners, members, or collaborators labeled `agent:auto` (writers and the triage job can apply the label; device-dependent work gets `needs-device` and stays out of automation). It opens a PR from `agent/issue-<number>` into `develop`, waits for both CI and review, repairs failed CI and P0 or P1 findings (up to three repairs total), and marks remaining problems `agent:blocked` for human review. Tests cover author checks in `scripts/agent/gate.py` and `context.py`; `scripts/agent/check_diff.py` enforces `protected_paths` and diff size limits from `scripts/agent/policy.json`. Issue events run the workflow from `main`, so changes take effect after merging there.
 
-`scripts/agent/merge_gate.py` enforces ADR-0049 auto-merge rules (target `develop` only, at most 300 changed lines, no protected paths or `needs-device`, green CI, thumbs-up review, issue kept open). Set `AGENT_AUTO_MERGE=off` to pause auto-merges.
+`scripts/agent/merge_gate.py` enforces ADR-0049 auto-merge rules (target `develop` only, at most 300 changed lines, no protected paths or `needs-device`, green CI, complete review with no open P0 or P1, issue kept open). Open P2 findings stay on the merged PR; `scripts/agent/open_findings.py` lists them before a release. Set `AGENT_AUTO_MERGE=off` to pause auto-merges.
 
 ## License
 

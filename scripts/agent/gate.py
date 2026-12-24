@@ -36,6 +36,13 @@ FIX_MARK = "<!-- agent:fix -->"
 # for every commit it reviews.
 REVIEW_BOT = WORKFLOW_BOT
 SUMMARY_MARK = "<!-- claude-review:summary -->"
+# What the review job itself writes around Claude's text. It escapes "<!--" in that text.
+FINDING_MARK = "<!-- claude-review:finding -->"
+RESOLVED_MARK = "<!-- claude-review:resolved"
+UNPLACED_MARK = "<!-- claude-review:unplaced "
+FINDING_TITLE = re.compile(r"^\*\*\S+ (P[0-2]) · (.*)\*\*$")
+NEW_FINDINGS = re.compile(r"^Commit `[0-9a-f]{7}`: (\d+) new finding\(s\) \(P0 (\d+) · P1 (\d+) · P2 \d+\)\.$")
+STILL_OPEN = re.compile(r"^Earlier findings still open on this PR: (\d+)\.$")
 
 
 class Lookups:
@@ -84,8 +91,10 @@ class Lookups:
         run id), so it is not live. Otherwise the run's fix job decides; while that job is not
         listed yet, the run's own status stands in.
         """
-        if str(run_id) == os.environ.get("GITHUB_RUN_ID"):
-            return False
+        return str(run_id) != os.environ.get("GITHUB_RUN_ID") and self.fix_job_live(run_id)
+
+    def fix_job_live(self, run_id: int) -> bool:
+        """The same for any run, the current one included."""
         jobs = self._api(f"repos/{self.repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
         fix = [j for j in jobs.get("jobs", []) if j.get("name") == "fix"]
         if fix:
@@ -138,6 +147,12 @@ def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None, 
     return started
 
 
+def fix_running(comments: list[dict], sha: str, live: Callable[[int], bool]) -> bool:
+    """A fix job that was handed this commit has not ended yet, so it may still push to the branch."""
+    claims = (CLAIM_RE.match(c.get("body") or "") for c in comments if c["user"]["login"] == WORKFLOW_BOT)
+    return any(live(int(claim.group(2))) for claim in claims if claim and claim.group(1) == sha)
+
+
 def fix_attempts(comments: list[dict]) -> int:
     """Fix runs started since the last implement run, counted from the workflow's own markers."""
     count = 0
@@ -167,6 +182,64 @@ def review_is_clean(body: str, sha: str) -> bool:
     if following.startswith("Earlier findings still open on this PR:"):
         return False
     return "<!-- claude-review:unplaced " not in body
+
+
+def open_findings(review_comments: list[dict], summary: dict | None) -> list[dict]:
+    """Every finding of the Claude review that is still open on a PR.
+
+    Most are review comments, which the review job marks once they are fixed. Those it could not
+    place on the diff are JSON in the summary. A severity that cannot be read becomes "?", so it
+    never passes as a P2.
+    """
+    found = []
+    for comment in review_comments:
+        body = comment.get("body") or ""
+        if comment["user"]["login"] != REVIEW_BOT or FINDING_MARK not in body or RESOLVED_MARK in body:
+            continue
+        title = FINDING_TITLE.match(body.splitlines()[0])
+        found.append({"id": comment.get("id"), "severity": title.group(1) if title else "?",
+                      "title": title.group(2) if title else body.splitlines()[0],
+                      "path": comment.get("path"), "url": comment.get("html_url"),
+                      "line": comment.get("line") or comment.get("original_line")})
+    body = (summary or {}).get("body") or ""
+    if UNPLACED_MARK in body:
+        try:
+            unplaced = json.loads(body.rsplit(UNPLACED_MARK, 1)[1].split(" -->", 1)[0])
+        except ValueError:
+            unplaced = [{"title": "findings in the summary that could not be read"}]
+        found += [{"id": None, "severity": f.get("severity", "?"), "title": f.get("title"),
+                   "path": f.get("path"), "url": summary.get("html_url"), "line": f.get("line")}
+                  for f in unplaced]
+    return found
+
+
+def only_p2_open(review_comments: list[dict], summary: dict, sha: str) -> bool:
+    """True when the review of this commit leaves P2 findings and nothing above them.
+
+    A P2 does not stop an agent PR (ADR-0049), provided that review_is_complete. Anything unclear
+    returns False, so it is treated like a P0 or P1: a severity or count this cannot read, or
+    fewer findings than the summary counts.
+    """
+    lines = summary["body"].splitlines()
+    first = next((i for i, line in enumerate(lines) if line.startswith("Commit `")), None)
+    if first is None or not lines[first].startswith(f"Commit `{sha[:7]}`: "):
+        return False
+    counted = 0
+    if new := NEW_FINDINGS.match(lines[first]):
+        if new.group(2) != "0" or new.group(3) != "0":
+            return False
+        counted = int(new.group(1))
+    elif lines[first] != f"Commit `{sha[:7]}`: no new findings.":
+        return False
+    if earlier := STILL_OPEN.match(next((line for line in lines[first + 1:] if line.strip()), "")):
+        counted += int(earlier.group(1))
+    found = open_findings(review_comments, summary)
+    return bool(found) and len(found) >= counted and all(f["severity"] == "P2" for f in found)
+
+
+def review_is_complete(summary: dict) -> bool:
+    """No tool call was blocked, by the job's own last line; otherwise parts may be missing."""
+    return bool(re.search(r"· blocked tool calls: 0\b", summary["body"].splitlines()[-1]))
 
 
 def review_summary(comments: list[dict]) -> dict | None:
@@ -231,10 +304,15 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         prs = [p["number"] for p in look.open_prs(run.get("head_branch") or "")
                if (p.get("base") or {}).get("ref") == "develop" and (p.get("head") or {}).get("sha") == sha]
     comments = look.comments(prs[0]) if prs else []
+    summary = review_summary(comments)
+    findings = review.get("conclusion") == "success" and review_findings_open(comments, sha)
+    # A P2 stays on the PR and does not cost another round of CI (ADR-0049). When CI failed too,
+    # the fix run still gets it along with the logs.
+    p2_only = findings and only_p2_open(look.review_comments(prs[0]), summary, sha)
     causes = []
     if ci.get("conclusion") == "failure":
         causes.append("CI failed")
-    if review.get("conclusion") == "success" and review_findings_open(comments, sha):
+    if findings and not p2_only:
         causes.append("the Claude review left findings")
     if causes:
         why = " and ".join(causes)
@@ -257,7 +335,13 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         # nothing else starts the gate again. A person re-runs the review.
         return result("block", f"The Claude review ended {review.get('conclusion')} on {sha[:7]}; "
                       "re-run it after removing agent:blocked", number)
-    summary = review_summary(comments)
+    if p2_only and not review_is_complete(summary):
+        # A fix run cannot change what blocked the calls, and it may leave every P2 as it is.
+        return result("block", "The Claude review left only P2 findings, but it had blocked tool calls "
+                      "(see its summary), so parts of it may be missing. Remove agent:blocked and "
+                      "re-run the review", number)
+    if p2_only:
+        return result("merge", f"the Claude review left only P2 findings on {sha[:7]}", number)
     if (ci.get("conclusion") == "success" and review.get("conclusion") == "success" and prs
             and summary is not None and f"Commit `{sha[:7]}`" in summary["body"]
             and not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"]

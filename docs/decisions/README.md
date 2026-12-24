@@ -59,7 +59,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0046](ADR-0046_Cancel_running_jobs_cooperatively.md) | Cancel running jobs cooperatively via per-job flag | Amended by ADR-0062 |
 | [ADR-0047](ADR-0047_Auto-title_recordings_locally_after_transcription.md) | Auto-title recordings locally after transcription when a local model is cached | |
 | [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) | Save live transcript alongside the final transcript | Schema v8 |
-| [ADR-0049](ADR-0049_Auto-merge_qualifying_agent_PRs_into_develop.md) | Auto-merge qualifying agent PRs into `develop` | |
+| [ADR-0049](ADR-0049_Auto-merge_qualifying_agent_PRs_into_develop.md) | Auto-merge qualifying agent PRs into `develop` | Amended on 2026-12-24: open P2 findings do not stop a merge |
 | [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) | Drop meeting mic segments caused by leaked remote audio | |
 | [ADR-0051](ADR-0051_Offer_only_Japanese_or_English_as_the_transcription_language.md) | Offer only Japanese or English as the transcription language | Amended by ADR-0061 |
 | [ADR-0052](ADR-0052_CI_scope_and_recording_checks.md) | Scope CI checks and share the macOS recording bundle across jobs | |
