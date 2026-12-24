@@ -191,6 +191,14 @@ fn short_window(samples: usize) -> Option<std::os::raw::c_int> {
 /// written what was said. With a text before the audio this happens now and then: it wrote one line
 /// about subtitles for 15 seconds of speech, or a sentence twice.
 fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
+    let slowest = if language == "ja" { 2.0 } else { 4.0 };
+    // A single word can take a second.
+    let too_short = speech_secs > 4.0 && (count_letters(segments) as f32) < speech_secs * slowest;
+    too_short || repeats_itself(segments)
+}
+
+/// Whether the same words come again and again, more often than people say them.
+fn repeats_itself(segments: &[Segment]) -> bool {
     // People say "Thank you. Thank you." too.
     const SAID_TWICE: usize = 20;
     const SAID_THREE_TIMES: usize = 8;
@@ -199,18 +207,14 @@ fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
         .flat_map(|segment| segment.text.chars())
         .filter(|c| c.is_alphanumeric())
         .collect();
-    let slowest = if language == "ja" { 2.0 } else { 4.0 };
-    // A single word can take a second.
-    let too_short = speech_secs > 4.0 && (text.len() as f32) < speech_secs * slowest;
-    too_short
-        || (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
-            let enough = if len < SAID_TWICE { 2 * len } else { len };
-            let mut same = 0;
-            text.iter().zip(&text[len..]).any(|(a, b)| {
-                same = if a == b { same + 1 } else { 0 };
-                same == enough
-            })
+    (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
+        let enough = if len < SAID_TWICE { 2 * len } else { len };
+        let mut same = 0;
+        text.iter().zip(&text[len..]).any(|(a, b)| {
+            same = if a == b { same + 1 } else { 0 };
+            same == enough
         })
+    })
 }
 
 /// Transcription engine interface.
@@ -520,8 +524,8 @@ impl WhisperStt {
                 pcm_secs(part)
             );
             // Two tries at the same words differ by a few letters. For laughter or music Whisper makes up a
-            // short phrase.
-            if after < before + missing / 2 {
+            // short phrase, or repeats one.
+            if after < before + missing / 2 || repeats_itself(&again.segments) {
                 segments.push(segment);
                 continue;
             }

@@ -12,7 +12,8 @@ sentence lasts as long as all of them, so nothing in the transcript shows that s
 one case the lost time had no segment at all.
 
 In 16 joined FLEURS recordings with 320 Japanese sentences, 7 sentences were lost this way, up to 26
-seconds in a row. Repeating the same audio on its own brought back every one of them.
+seconds in a row. Repeating the same audio on its own brought back every one of them. In 15 recordings with
+300 English sentences none was lost.
 
 ## Decision
 
@@ -26,7 +27,7 @@ seconds in a row. Repeating the same audio on its own brought back every one of 
 - Transcribe the audio of such a part again on its own. Use the new text when it has at least half of the
   letters that were missing. Otherwise the first text stays, also when the second call fails. Two
   tries at the same words differ by a few letters, and for laughter or music Whisper makes up a
-  short phrase. Neither may replace the first text.
+  short phrase. Neither may replace the first text, and nor may a text that repeats itself.
 - Live captions and dictation do not do this. Somebody waits for them, and a finished recording
   is transcribed again anyway.
 
@@ -40,9 +41,9 @@ seconds in a row. Repeating the same audio on its own brought back every one of 
 
 ## Consequences
 
-- With the fix none of the 320 sentences was lost, and the character error rate fell from 7.8% to 5.6%.
-- These 76 minutes, for which Whisper needs at least 112 audio windows, had 9 parts to repeat. Three of them
-  gained nothing and kept their first text.
+- With the fix none of the 320 Japanese sentences was lost, and the character error rate fell from 7.8% to 5.6%.
+- A repeat costs one more audio window. In both languages together seven repeats gained nothing, next to at least
+  207 normal windows. The English text stayed the same.
 - Six clips played backwards, between normal ones, stood in for sound that passes for speech. They led to four
   repeats, and none of them brought in new text.
 - A lost sentence of less than about 5 seconds is not found.

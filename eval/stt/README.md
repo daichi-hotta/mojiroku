@@ -386,6 +386,7 @@ Measured 2026-12-24 with the default large-v3-turbo q5_0 on a Linux CPU build:
 |---|---|---:|---:|
 | Japanese | Before ADR-0068 | 7 of 320 | 7.8% |
 | Japanese | With ADR-0068 | **0 of 320** | 5.6% |
+| English, first 15 recordings | Before and with ADR-0068 | 0 of 300 | 4.9% |
 
-The app transcribed 9 parts of these 76 minutes again. Three of them gained nothing and kept their first
-text.
+A repeat costs one more audio window. The 129 minutes, for which Whisper needs at least 207 windows, had 13
+repeats. Six brought back the lost sentences. The other seven gained nothing and kept their first text.
