@@ -18,6 +18,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::AppHandle;
 
+use super::looks::Look;
 use super::shapes::Shape;
 use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, LONGER, WIDTH, WORD_LEFT};
 use super::WHISPER_RATE;
@@ -37,7 +38,10 @@ const ABOVE_THE_EDGE: f64 = 28.0;
 static NEWEST: AtomicU64 = AtomicU64::new(0);
 
 /// The last recording, with the time of its release. It rolls up while Whisper works.
-static VOICE: Mutex<(Voice, Option<Instant>)> = Mutex::new((Voice::new(Shape::Globe), None));
+static VOICE: Mutex<(Voice, Option<Instant>)> =
+    Mutex::new((Voice::new(Look::Landscape, Shape::Globe), None));
+/// How many recordings there were before this one.
+static RECORDINGS: AtomicUsize = AtomicUsize::new(0);
 
 /// Until when the user reads the last message.
 static READ_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
@@ -46,7 +50,7 @@ pub(super) enum Content {
     Nothing,
     /// The key is down, and the microphone does not listen yet.
     Opening,
-    /// The landscape follows the voice.
+    /// The picture follows the voice.
     Listening {
         word: &'static str,
         /// Another word after this time. Only for a recording that goes on without the key, which has
@@ -79,8 +83,7 @@ pub(super) fn show(app: &AppHandle, content: Content) {
     };
     std::thread::spawn(move || {
         let started = Instant::now();
-        // A person who turned motion off sees the picture stand still, and it does not close.
-        let calm = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        let calm = is_calm();
         let mut ear = Ear::new();
         while is_newest() {
             let frame = match &content {
@@ -108,7 +111,7 @@ pub(super) fn show(app: &AppHandle, content: Content) {
                     voice.transcribed =
                         transcribed.load(Ordering::Relaxed) as f64 / f64::from(WHISPER_RATE);
                     let last = last_minute.filter(|(after, _)| started.elapsed() >= *after);
-                    Frame::Picture(last.map_or(word, |(_, last)| last), voice.landscape())
+                    Frame::Picture(last.map_or(word, |(_, last)| last), voice.speaking())
                 }
                 Content::Working(word) => {
                     let (voice, released) = &*last_voice();
@@ -144,6 +147,11 @@ pub(super) fn show(app: &AppHandle, content: Content) {
     });
 }
 
+/// A person who turned motion off sees the picture stand still, and it does not close.
+fn is_calm() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
 /// Whether there is a message that the user still reads.
 pub(super) fn is_read() -> bool {
     let until = READ_UNTIL.lock().unwrap_or_else(PoisonError::into_inner);
@@ -159,17 +167,17 @@ fn begin(content: &Content) {
     let (voice, released) = &mut *last_voice();
     match content {
         Content::Opening => {
-            *voice = Voice::new(voice.shape);
-            *released = None;
+            // A key press without a dictation shows no shape, so the next one gets the same.
+            let before = usize::from(released.take().is_some());
+            let before = before + RECORDINGS.fetch_add(before, Ordering::Relaxed);
+            *voice = Voice::after(before);
+            // The landscape moves the least.
+            if is_calm() {
+                voice.look = Look::Landscape;
+            }
         }
         Content::Listening { last_minute, .. } => voice.long_word = last_minute.is_some(),
-        // Not sooner, because a key press without a dictation shows no shape.
-        Content::Working(_) => {
-            let last = Shape::ALL.iter().position(|&shape| shape == voice.shape);
-            let next = last.map_or(0, |last| (last + 1) % Shape::ALL.len());
-            voice.shape = Shape::ALL[next];
-            *released = Some(Instant::now());
-        }
+        Content::Working(_) => *released = Some(Instant::now()),
         _ => {}
     }
 }

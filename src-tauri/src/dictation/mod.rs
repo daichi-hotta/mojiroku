@@ -9,6 +9,7 @@ mod display;
 mod held_key;
 mod layout;
 mod listener;
+mod looks;
 mod paste;
 mod presses;
 mod shapes;
