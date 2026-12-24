@@ -191,7 +191,8 @@ fn known_value<'a>(key: &str, value: &'a str) -> Option<&'a str> {
 }
 
 /// Whether a value is one clock time nobody would name as a deadline: `10:18` (not on a 5-minute
-/// mark), `00:00`, `41:20` (no such hour) or `01:02:45`. Full-width digits and colons count too.
+/// mark), `00:00`, `41:20` or `100:04` (no such hour) or `01:02:45`. `23:59` and `24:00` stay as
+/// ends of a day, and `:00` seconds leave it to the rest. Full-width digits and colons count too.
 fn is_recording_time(value: &str) -> bool {
     let value: String = value
         .chars()
@@ -202,16 +203,22 @@ fn is_recording_time(value: &str) -> bool {
         })
         .collect();
     let parts: Vec<&str> = value.split(':').collect();
-    let digits =
-        |p: &str, lens: &[usize]| lens.contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
-    if parts.len() < 2 || parts.len() > 3 || !digits(parts[0], &[1, 2]) {
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    if parts.len() < 2 || parts.len() > 3 || !parts.iter().all(|p| digits(p)) {
         return false;
     }
-    if !parts[1..].iter().all(|p| digits(p, &[2])) {
+    if parts[1..].iter().any(|p| p.len() != 2) {
         return false;
     }
-    let (hour, minute): (u32, u32) = (parts[0].parse().unwrap_or(0), parts[1].parse().unwrap_or(0));
-    parts.len() == 3 || hour > 23 || minute % 5 != 0 || (hour == 0 && minute == 0)
+    if parts.len() == 3 && parts[2] != "00" {
+        return true;
+    }
+    let hour: u32 = parts[0].parse().unwrap_or(u32::MAX);
+    let minute: u32 = parts[1].parse().unwrap_or(0);
+    if (hour, minute) == (24, 0) || (hour <= 23 && minute == 59) {
+        return false;
+    }
+    hour > 23 || !minute.is_multiple_of(5) || (hour == 0 && minute == 0)
 }
 
 /// The trailing parenthesis of an item: where it starts, its brackets and what is between them.
@@ -522,11 +529,17 @@ mod tests {
             ("9:07", false),
             ("00:00", false),
             ("41:20", false),
+            ("100:04", false),
+            ("105:20", false),
             ("01:02:45", false),
+            ("00:00:00", false),
             ("１０：１８", false),
             ("15:00", true),
             ("9:30", true),
             ("17:45", true),
+            ("23:59", true),
+            ("24:00", true),
+            ("17:00:00", true),
             ("１５：００", true),
             ("Friday 10:18", true),
             ("12/25 10:18", true),
