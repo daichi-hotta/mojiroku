@@ -121,8 +121,7 @@ def pr_rows(pr: dict, issue: dict, repo: str, fixing: bool) -> list[tuple[str, s
     # CI can pass on a re-run while the fix run for its first failure still works. A merge would
     # delete the branch, and the fix would then be pushed to a new branch without a PR.
     rows.append(("Fix run", WAIT if fixing else OK,
-                 "one is working on this commit; if it ends without a push, re-run CI or the review"
-                 if fixing else "none on this commit"))
+                 "one is working on this commit" if fixing else "none on this commit"))
     return rows
 
 
