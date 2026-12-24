@@ -252,7 +252,7 @@ fn is_copied_time(value: &str, line_starts: &[u64]) -> bool {
         })
 }
 
-/// The parenthesis at the end of an item.
+/// The parenthesis with owner and due fields at the end of an item.
 struct Parenthesis<'a> {
     start: usize,
     open: char,
@@ -262,9 +262,10 @@ struct Parenthesis<'a> {
     tail: &'a str,
 }
 
-/// The last bracket opened is the one with the owner and due fields, as in
-/// `(see the ticket (due: Friday))` and, with a bracket too many, `(owner: Sam, due: Friday))`.
-/// Without fields there, it is the bracket that balances the last one, as in `(due: (10:18))`.
+/// Of the brackets that close at the end, the outermost one with owner and due fields of its own:
+/// the inner one in `(see the ticket (due: Friday))`, the outer one in `(owner: Sam (due: Friday))`.
+/// A closing bracket without an opening one is left out, as the last one in
+/// `(owner: Sam, due: Friday))`.
 fn trailing_parenthesis(item: &str) -> Option<Parenthesis<'_>> {
     let (open, close) = if item.ends_with('）') {
         ('（', '）')
@@ -273,29 +274,42 @@ fn trailing_parenthesis(item: &str) -> Option<Parenthesis<'_>> {
     } else {
         return None;
     };
-    let from = |start: usize, end: usize, tail| Parenthesis {
-        start,
-        open,
-        close,
-        inner: &item[start + open.len_utf8()..end],
-        tail,
-    };
-    let mut depth = 0;
-    let balanced = item.char_indices().rev().find(|&(_, c)| {
-        depth += i32::from(c == close) - i32::from(c == open);
-        depth == 0
-    });
-    let balanced = balanced.map(|(start, _)| from(start, item.len() - close.len_utf8(), ""));
     let end = item.trim_end_matches(close).len();
-    let tail = match balanced {
-        Some(_) => &item[end + close.len_utf8()..],
-        None => "",
-    };
-    let last = from(item[..end].rfind(open)?, end, tail);
-    if !last.inner.contains(close) && !detail_fields(last.inner).1.is_empty() {
-        return Some(last);
+    let closing = &item[end..];
+    // The brackets still open before the closing ones, the innermost last.
+    let mut opened = Vec::new();
+    for (at, c) in item[..end].char_indices() {
+        if c == open {
+            opened.push(at);
+        } else if c == close {
+            opened.pop();
+        }
     }
-    balanced
+    let count = closing.chars().count().min(opened.len());
+    let width = close.len_utf8();
+    // `n` closing brackets stand before the one of this parenthesis.
+    let nth = |n: usize| {
+        let start = opened[opened.len() - 1 - n];
+        Parenthesis {
+            start,
+            open,
+            close,
+            inner: &item[start + open.len_utf8()..end + n * width],
+            tail: &closing[(n + 1) * width..count * width],
+        }
+    };
+    // A bracket that opens in one part and closes in another shows that a field is further inside.
+    let whole = |text: &str| text.matches(open).count() == text.matches(close).count();
+    let mut found = (0..count).rev().map(nth).find(|p| {
+        let (lead, fields) = detail_fields(p.inner);
+        !fields.is_empty() && whole(lead) && fields.iter().all(|(_, value)| whole(value))
+    })?;
+    // `((due: Friday))` must not leave an empty pair.
+    while !found.tail.is_empty() && item[..found.start].ends_with(open) {
+        found.start -= open.len_utf8();
+        found.tail = &found.tail[width..];
+    }
+    Some(found)
 }
 
 /// The minutes without the due times copied from the transcript in the items under the to-do
@@ -367,7 +381,6 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
         return (item.to_string(), None, None);
     };
     let (lead, fields) = detail_fields(inner);
-    let known = !fields.is_empty();
     let (mut assignee, mut due) = (None, None);
     for (key, value) in fields {
         let Some(value) = known_value(value) else {
@@ -378,9 +391,6 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
         } else {
             due = Some(value.to_string());
         }
-    }
-    if !known {
-        return (item.to_string(), None, None);
     }
     let mut text = item[..start].trim().to_string();
     if !lead.is_empty() {
@@ -473,7 +483,7 @@ mod tests {
 
     #[test]
     fn other_words_before_the_due_date_stay_in_the_text() {
-        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)\n- Fix it (see the ticket (due: Friday))\n- Call (owner: Sam, due: Friday))";
+        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)\n- Fix it (see the ticket (due: Friday))\n- Call (owner: Sam, due: Friday))\n- Ask (owner: Sam (Sales), due: Friday))\n- Fix it (see the ticket (due: Friday)))\n- Fix it (see the ticket, by mail (Leo, due: Friday))\n- 送る（担当: 佐藤（期限: 金曜））\n- 見る（（期限: 金曜））\n- Read it (see the ticket))";
         assert_eq!(
             parse_action_items(minutes),
             vec![
@@ -482,6 +492,16 @@ mod tests {
                 item("Send it (Sam)", Some("Kim"), None),
                 item("Fix it (see the ticket)", None, Some("Friday")),
                 item("Call", Some("Sam"), Some("Friday")),
+                item("Ask", Some("Sam (Sales)"), Some("Friday")),
+                item("Fix it (see the ticket)", None, Some("Friday")),
+                item(
+                    "Fix it (see the ticket, by mail (Leo))",
+                    None,
+                    Some("Friday")
+                ),
+                item("送る", Some("佐藤（期限: 金曜）"), None),
+                item("見る", None, Some("金曜")),
+                item("Read it (see the ticket))", None, None),
             ]
         );
     }
@@ -632,6 +652,11 @@ mod tests {
                 "- 直す（チケット参照（期限: 未定））",
                 "- 直す（チケット参照）",
             ),
+            (
+                "- Fix it (see the ticket (due: TBD)))",
+                "- Fix it (see the ticket)",
+            ),
+            ("- Send it ((due: TBD))", "- Send it"),
             ("- Send it (later))", "- Send it (later))"),
             ("なし", "なし"),
         ] {

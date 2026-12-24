@@ -174,13 +174,20 @@ pub fn transcript_with_speaker_names(
 
 /// Each line's start time as the minutes prompt writes it, for [`finish_summary`] (Issue #506).
 /// `omitted` is the range of [`omitted_time_range`]: the model cannot copy a time it never saw.
-/// The cut is often inside the first line of the range, so that line's time counts as seen.
+/// The cut is often inside the first line of the range, so that line's time counts as seen. So do
+/// the lines after the one that ends the range, also when they begin before its end.
 pub fn line_starts(transcript: &Transcript, omitted: Option<(u64, u64)>) -> Vec<String> {
-    transcript
-        .segments
+    let segments = &transcript.segments;
+    let unseen = omitted.and_then(|(from, to)| {
+        let first = segments.iter().position(|seg| seg.start_ms == from)?;
+        let last = segments[first..].iter().position(|seg| seg.end_ms == to)?;
+        Some(first + 1..=first + last)
+    });
+    segments
         .iter()
-        .filter(|seg| omitted.is_none_or(|(a, b)| seg.start_ms <= a || seg.start_ms >= b))
-        .map(|seg| format_clock(seg.start_ms))
+        .enumerate()
+        .filter(|(i, _)| unseen.as_ref().is_none_or(|lines| !lines.contains(i)))
+        .map(|(_, seg)| format_clock(seg.start_ms))
         .collect()
 }
 
@@ -525,6 +532,22 @@ mod tests {
         assert_eq!(
             line_starts(&t, Some((5_000, 12_000))),
             ["00:00", "00:05", "00:12"]
+        );
+
+        // The third line was cut. The fourth, spoken during it, was not.
+        let lines = [
+            (0, 5_000),
+            (5_000, 9_000),
+            (9_000, 40_000),
+            (18_000, 20_000),
+        ];
+        let t = Transcript {
+            language: None,
+            segments: lines.map(|(s, e)| timed(s, e, "話", None)).into(),
+        };
+        assert_eq!(
+            line_starts(&t, Some((5_000, 40_000))),
+            ["00:00", "00:05", "00:18"]
         );
     }
 

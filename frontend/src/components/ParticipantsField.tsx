@@ -119,6 +119,9 @@ export function ParticipantsField({
     if (e.key === "Enter") {
       e.preventDefault();
       if (typed !== "") take(open && active >= 0 ? rows[active] : null);
+    } else if (e.key === "Tab" && !e.shiftKey && open && active >= 0) {
+      // The focus still moves on, with the chosen row on the list.
+      take(rows[active]);
     } else if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;

@@ -2468,6 +2468,21 @@
       "absent": ["role=dialog[name=\"Participants\"]"]
     },
     {
+      "id": "detail.participants-tab-suggestion",
+      "screen": "detail",
+      "action": "Tab saves the suggestion chosen with the arrow keys, not the typed letters",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "al" },
+        { "called": "list_speaker_library" },
+        { "settle": true },
+        { "press": "ArrowDown" },
+        { "press": "Tab" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "names": ["Alex"] } }
+    },
+    {
       "id": "detail.participants-escape",
       "screen": "detail",
       "action": "The first Escape closes the suggestions and keeps the popover open",
@@ -3141,11 +3156,12 @@
     {
       "id": "detail.participant-same-name-twice",
       "screen": "detail-participants-unsure",
-      "action": "Offer both people of one name, and a voice that is only a little alike under the library",
+      "action": "Offer both people of one name, told apart by their recordings, and keep a place for a voice that is only a little alike",
       "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }],
       "commands": ["identify_speakers"],
       "expect": [
-        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Riley\"] >> nth=1",
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Riley 1 recording\"]",
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Riley 2 recordings\"]",
         "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Alex 31%\"]"
       ],
       "absent": ["role=dialog >> role=group[name=\"Similar voice\"]"]
@@ -3165,6 +3181,20 @@
         "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Jordan\"]",
         "role=dialog >> role=switch"
       ]
+    },
+    {
+      "id": "detail.speaker-library-unchanged-name",
+      "screen": "detail-participants",
+      "action": "Saving an unchanged name adds it to the library while the switch says so",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=switch" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "J", "press": "Enter" },
+        { "click": "main >> header >> role=button[name=\"J\"]" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["add_speaker_to_library", "link_speaker"],
+      "args": { "add_speaker_to_library": { "name": "J" } }
     },
     {
       "id": "detail.rename-speaker-same-name",

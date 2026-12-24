@@ -292,8 +292,12 @@ export function createHandlers(): Record<string, Handler> {
   if (urlFlag("participants")) {
     participants.set("rec-1", ["Alex", "Riley", "Jordan"]);
     db.library.push({ id: "lib-riley", name: "Riley", identified_count: 1 });
-    // `&unsure=1`: the library has a second Riley, and SPEAKER_01 sounds a little like Alex.
-    if (urlFlag("unsure")) db.library.push({ id: "lib-riley-2", name: "Riley", identified_count: 2 });
+    // `&unsure=1`: the library has a second Riley, two more people take part, and SPEAKER_01 sounds
+    // a little like Alex.
+    if (urlFlag("unsure")) {
+      db.library.push({ id: "lib-riley-2", name: "Riley", identified_count: 2 });
+      participants.set("rec-1", ["Alex", "Riley", "Jordan", "Kim", "Lee"]);
+    }
   }
   const eventChoices = new Map<string, { title: string; choice: string }>();
   // As in Rust, a refused list does not stop the save of the recording.
