@@ -152,7 +152,8 @@ impl Drop for TranslationHolds {
 
 /// The permit of a dictation, or its wait for a translation that gives way.
 pub(crate) enum DictationTurn {
-    Held(tokio::sync::SemaphorePermit<'static>),
+    /// Never read: dropping it gives the permit back.
+    Held(#[allow(dead_code)] tokio::sync::SemaphorePermit<'static>),
     /// Counted only in `wait`, so that a shortcut or a short press does not stop the translation.
     Waiting {
         semaphore: &'static tokio::sync::Semaphore,
