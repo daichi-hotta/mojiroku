@@ -88,7 +88,7 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     let line = strip_markdown(line);
     let line = strip_markdown(strip_label(line));
     let line = strip_wrappers(line).trim();
-    let sentence = line.ends_with('。');
+    let sentence = is_sentence(line, lang);
     let line = line.trim_end_matches(['。', '.']).trim();
 
     let max = max_title_chars(lang);
@@ -106,14 +106,41 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     shorten_list(line, max).map(str::to_string)
 }
 
+/// Tell an explanation from a title: a 「。」 anywhere, a final "." in English, or a Japanese
+/// predicate at the end when the token budget cut off the 「。」.
+fn is_sentence(line: &str, lang: Lang) -> bool {
+    line.contains('。')
+        || match lang {
+            Lang::En => line.ends_with('.'),
+            Lang::Ja => ["ます", "ました", "です", "でした", "ません"]
+                .iter()
+                .any(|p| line.ends_with(p)),
+        }
+}
+
 /// Keep the whole leading parts of a list of at least four parts that fit into `max`.
-/// Return None when fewer than two parts fit.
+/// Return None when fewer than two parts fit. Separators inside brackets or quotes do not
+/// count, and a line whose brackets do not match is left alone.
 fn shorten_list(line: &str, max: usize) -> Option<&str> {
-    let cuts: Vec<usize> = line
-        .char_indices()
-        .filter(|&(i, c)| c == '、' || (c == ',' && line[i + 1..].starts_with(' ')))
-        .map(|(i, _)| i)
-        .collect();
+    let mut cuts = Vec::new();
+    let mut depth = 0i32;
+    let mut in_quote = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            '「' | '『' | '【' | '(' | '（' | '“' => depth += 1,
+            '」' | '』' | '】' | ')' | '）' | '”' => depth -= 1,
+            '"' => in_quote = !in_quote,
+            '、' if depth == 0 && !in_quote => cuts.push(i),
+            ',' if depth == 0 && !in_quote && line[i + 1..].starts_with(' ') => cuts.push(i),
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    if depth != 0 || in_quote {
+        return None;
+    }
     if cuts.len() + 1 < 4 {
         return None;
     }
@@ -325,6 +352,33 @@ mod tests {
         // a sentence, even when it is a list
         assert_eq!(
             ja("コーヒーメーカー修理、出張ルール変更、インターン選考、サイト障害対応、アンケート結果について話しました。"),
+            None
+        );
+        assert_eq!(
+            sanitize_title(
+                "The team discussed the sign-in flow, inventory, invoices, emails, and search.",
+                Lang::En
+            ),
+            None
+        );
+        assert_eq!(
+            ja("本日はコーヒーメーカー修理、出張ルール変更、インターン選考、サイト障害対応について議論しました"),
+            None
+        );
+        assert_eq!(
+            ja("コーヒーメーカー修理について確認。出張ルール変更、インターン選考、サイト障害対応、アンケート結果"),
+            None
+        );
+        // separators inside brackets or quotes
+        assert_eq!(
+            sanitize_title(
+                "Review of Q3 roadmap (sign-in, inventory, invoices, emails, search) and next steps",
+                Lang::En
+            ),
+            None
+        );
+        assert_eq!(
+            ja("「コーヒーメーカー修理」、「出張ルール変更」、「インターン選考」、「サイト障害対応」、「アンケート」"),
             None
         );
         // a list within the limit stays whole
