@@ -262,6 +262,8 @@ pub(crate) async fn stop_mic_recording(
 ) -> Result<StartJobResult, String> {
     // 1. Stop and finalize the temporary WAV.
     let info = mic::stop(&mic)?;
+    // The time of Stop; the header derives the start as created_at - duration_ms (Issue #469).
+    let stopped_at = chrono::Utc::now().to_rfc3339();
     if info.samples_written == 0 {
         let _ = std::fs::remove_file(&info.spool_path);
         return Err("error.recording.empty".into());
@@ -300,7 +302,7 @@ pub(crate) async fn stop_mic_recording(
         title: Some(rec_title),
         duration_ms,
         sample_rate,
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: stopped_at,
     };
     insert_recording_and_maybe_enqueue(&app, &store, &queue, &recording, diarize, record_only, None)
 }
@@ -437,6 +439,8 @@ pub(crate) async fn stop_meeting_recording(
     } else {
         mic::stop(&mic).ok()
     };
+    // The time of Stop, taken before mixing and saving (Issue #469).
+    let stopped_at = chrono::Utc::now().to_rfc3339();
     // 1. Join the live worker to release shared buffers and avoid
     //    Metal and memory contention when final transcription loads Whisper.
     //    The worker holds buffers through Arc and can finish its last tick after capture stops.
@@ -591,7 +595,7 @@ pub(crate) async fn stop_meeting_recording(
         title: Some(rec_title),
         duration_ms,
         sample_rate,
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: stopped_at,
     };
     insert_recording_and_maybe_enqueue_with_live_history(
         &app,
