@@ -20,7 +20,8 @@ const N_CTX: u32 = 2048;
 const MAX_NEW: usize = 512;
 const MAX_INPUT_BYTES: u64 = 4096;
 const MAX_LINES: usize = 20_000;
-const MAX_LINES_BYTES: u64 = 8 * 1024 * 1024;
+// A line is in the file up to four times: as itself and before the next three lines.
+const MAX_LINES_BYTES: u64 = 4 * 8 * 1024 * 1024;
 // Constrain only the control header; normal sampling handles the translation body.
 const HEADER_GRAMMAR: &str = r#"root ::= "UNCHANGED" | "TRANSLATION\n""#;
 

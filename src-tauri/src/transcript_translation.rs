@@ -162,7 +162,7 @@ pub(crate) async fn translate(
             let Ok(translation) = answer else {
                 return Ok(());
             };
-            match store.save_segment_translation(id, target, &lines[index].text, &translation) {
+            match store.save_segment_translation(id, target, &lines[index], &translation) {
                 Ok(true) => {
                     done += 1;
                     progress(done, total);

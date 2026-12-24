@@ -16,11 +16,11 @@
 //!
 //! `--translate MODEL SOURCE ja|en [--no-think]` writes only translated text to stdout.
 //! `--translate-lines MODEL LINES.json ja|en [--no-think]` takes a JSON array of up to 20,000
-//! objects and 8 MiB for saved transcripts (Issue #363): `text`, the line to translate, and
+//! objects and 32 MiB for saved transcripts (Issue #363): `text`, the line to translate, and
 //! `before`, an array with the lines that were said just before it. Load the model once, reset
-//! context per line and reuse the sampler and, for an empty `before`, the single-line prompt. Flush one JSON result per input in order
-//! with index and text or a fixed error without source content. Line failures leave exit status
-//! zero. Exit if the parent app disappears.
+//! context per line and reuse the sampler and, for an empty `before`, the single-line prompt.
+//! Flush one JSON result per input in order with index and text or a fixed error without source
+//! content. Line failures leave exit status zero. Exit if the parent app disappears.
 //!
 //! Tauri bundles this executable as an external binary.
 

@@ -23,7 +23,8 @@ ADR-0069 makes this more common, because most lines are now a single sentence.
   caption does not fit into the 2048 tokens with them, it is translated without them.
 - **A text that the transcript has more than once is translated without them.** Its translation is
   stored once and shown under each of these lines (ADR-0062), so it must not depend on what was said
-  before the first one.
+  before the first one. When a correction or a new transcript makes a text a repeated one, its
+  translation is deleted, and the next run makes it alone.
 - Correcting a line does not translate the lines after it again, although it was part of their context.
 - Live translation (ADR-0037) still translates a caption alone. Without lines before the caption, the
   prompt is the same as before.
