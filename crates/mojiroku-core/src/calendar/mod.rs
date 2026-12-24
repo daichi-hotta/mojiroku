@@ -40,6 +40,9 @@ const MAX_FEED_BYTES: u64 = 24 * 1024 * 1024;
 /// Local wall time without an offset for the frontend.
 const WALL_FMT: &str = "%Y-%m-%dT%H:%M:%S";
 
+/// Title of an event without one. It must not become the title of a recording.
+pub const UNTITLED: &str = "(無題)";
+
 /// Default lookahead in days from today.
 pub const DEFAULT_WINDOW_DAYS: i64 = 14;
 /// Default result limit.
@@ -60,7 +63,9 @@ pub struct CalendarEvent {
     pub location: Option<String>,
     /// Whether to prompt for recording, and how the meeting is held.
     pub kind: EventKind,
-    /// The user declined, or it is focus time or out of office. It must not name a recording.
+    /// The user declined, or it is focus time or out of office. It must not name a recording. An
+    /// iCal feed does not tell focus time and out of office from other events, and a declined one
+    /// only in the feed of the user's own calendar.
     #[serde(skip)]
     pub absent: bool,
     /// Recurring series ID, absent for an event that happens once. An event made in Google
@@ -167,7 +172,7 @@ fn parse_api_items(
         let title = item
             .get("summary")
             .and_then(|v| v.as_str())
-            .unwrap_or("(無題)")
+            .unwrap_or(UNTITLED)
             .to_string();
         let location = item
             .get("location")

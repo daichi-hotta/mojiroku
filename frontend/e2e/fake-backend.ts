@@ -428,6 +428,7 @@ export function createHandlers(): Record<string, Handler> {
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
     // Calendar choices (Issue #500), oldest first in the map as in Rust.
+    // `?slowsave=1` finishes a save only at the event e2e://saved.
     remember_event_choice: (a) => {
       const series = String(a.series).trim();
       if (series === "") throw "error.calendar.empty_series";
@@ -435,6 +436,7 @@ export function createHandlers(): Record<string, Handler> {
       eventChoices.delete(series);
       eventChoices.set(series, { title: String(a.title), choice: String(a.choice) });
       if (eventChoices.size > 200) eventChoices.delete(eventChoices.keys().next().value!);
+      if (urlFlag("slowsave")) return new Promise((done) => void listen("e2e://saved", () => done(null)));
       return null;
     },
     list_silent_events: () =>

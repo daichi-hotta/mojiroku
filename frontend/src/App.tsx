@@ -420,9 +420,10 @@ function App() {
     return () => clearInterval(timer);
   }, [meeting.status, meeting.startedAt, toast, stopMeeting, t]);
 
-  const dismissPendingMeeting = useCallback(() => {
-    setPendingMeeting(null);
-    void clearPendingMeeting();
+  // With an ID, the prompt of another event that started meanwhile stays.
+  const dismissPendingMeeting = useCallback((id?: string) => {
+    setPendingMeeting((cur) => (id && cur?.id !== id ? cur : null));
+    void clearPendingMeeting(id);
   }, []);
 
   const startMic = useCallback<AppApi["startMic"]>(async ({ title, ...options }) => {
@@ -462,7 +463,7 @@ function App() {
       } else {
         await startMic({ diarize: true, title: event.title, recordOnly: false });
       }
-      dismissPendingMeeting();
+      dismissPendingMeeting(event.id);
       // A selection other than the suggested one counts for the next times too. A failure to save it
       // is not shown, because it would look like a failed recording.
       if (event.series && kind !== event.kind) {
@@ -474,7 +475,7 @@ function App() {
     actOnPrompt(async () => {
       if (event.series) await rememberEventChoice(event.series, event.title, "silent");
       setSilencedCount((n) => n + 1);
-      dismissPendingMeeting();
+      dismissPendingMeeting(event.id);
     });
 
   // Suppress prompts while either capture mode is active.
@@ -502,7 +503,7 @@ function App() {
           busy={promptBusy || meetingStarting}
           onRecord={(kind) => void recordPendingMeeting(pendingMeeting, kind)}
           onSilence={() => void silencePendingMeeting(pendingMeeting)}
-          onDismiss={dismissPendingMeeting}
+          onDismiss={() => dismissPendingMeeting(pendingMeeting.id)}
         />
       )}
 

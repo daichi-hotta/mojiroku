@@ -5,7 +5,7 @@
 //! Keep date and recurrence types internal.
 
 use super::kind::{self, Signals};
-use super::{CalendarEvent, WALL_FMT};
+use super::{CalendarEvent, UNTITLED, WALL_FMT};
 use chrono::{
     DateTime, Datelike, Days, Duration, FixedOffset, NaiveDate, NaiveDateTime, Utc, Weekday,
 };
@@ -517,7 +517,7 @@ pub(super) fn parse_and_expand(
             let title = {
                 let t = r.summary.trim();
                 if t.is_empty() {
-                    "(無題)".to_string()
+                    UNTITLED.to_string()
                 } else {
                     t.to_string()
                 }

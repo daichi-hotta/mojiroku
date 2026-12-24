@@ -361,8 +361,9 @@ export const listCalendarEvents = () => invoke<CalendarEvent[]>("list_calendar_e
 export const getPendingMeeting = () =>
   invoke<StartingMeeting | null>("get_pending_meeting");
 
-/** Clear prompts after recording or dismissal. */
-export const clearPendingMeeting = () => invoke<void>("clear_pending_meeting");
+/** Clear the prompt after recording or dismissal, with an ID only if it is still the one of that event. */
+export const clearPendingMeeting = (id?: string) =>
+  invoke<void>("clear_pending_meeting", { id: id ?? null });
 
 /** Save or replace the prompt choice for a recurring event. */
 export const rememberEventChoice = (series: string, title: string, choice: EventChoice) =>

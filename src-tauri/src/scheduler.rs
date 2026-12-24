@@ -68,10 +68,14 @@ pub(crate) fn get_pending_meeting(
     state.pending.lock().unwrap().clone()
 }
 
-/// Clear the prompt after recording starts or the user dismisses it.
+/// Clear the prompt after recording starts or the user dismisses it. With an ID, another event that
+/// started meanwhile keeps its prompt.
 #[tauri::command]
-pub(crate) fn clear_pending_meeting(state: tauri::State<'_, SchedulerState>) {
-    *state.pending.lock().unwrap() = None;
+pub(crate) fn clear_pending_meeting(state: tauri::State<'_, SchedulerState>, id: Option<String>) {
+    let mut pending = state.pending.lock().unwrap();
+    if id.is_none() || pending.as_ref().map(|m| &m.id) == id.as_ref() {
+        *pending = None;
+    }
 }
 
 /// The title of the calendar event in progress, for a recording that starts now.
@@ -145,9 +149,13 @@ async fn run(app: AppHandle) {
         }
     };
     let mut ticks: u64 = 0;
+    // The first tick comes at once: the user may have just restarted the app to give a permission,
+    // and the event in progress must name the recording.
+    let mut timer = tokio::time::interval(CHECK_INTERVAL);
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
-        tokio::time::sleep(CHECK_INTERVAL).await;
+        timer.tick().await;
 
         // Read settings each tick to react promptly to toggles.
         let cfg = settings::load(&data_dir);

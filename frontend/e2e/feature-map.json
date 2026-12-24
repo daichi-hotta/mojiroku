@@ -76,6 +76,7 @@
     { "id": "home-failstart", "view": "home", "url": "/?failstart=1", "open": [] },
     { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
     { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
+    { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
     { "id": "settings-silent-events", "view": "settings", "open": [
       {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
       {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
@@ -970,6 +971,23 @@
       "args": {"remember_event_choice": {"series": "s1", "title": "Design review", "choice": "silent"}},
       "absent": ["role=region[name=\"Meeting started\"]"],
       "notCommands": ["start_meeting_recording"]
+    },
+    {
+      "id": "prompt.next-event-stays",
+      "screen": "home-slowsave",
+      "action": "Keep the prompt of an event that starts while another one is being silenced",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
+        {"called": "remember_event_choice"},
+        {"emit": "meeting://starting", "payload": {"id": "e2", "title": "Lunch talk", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s2"}},
+        {"emit": "e2e://saved", "payload": null},
+        {"called": "clear_pending_meeting"},
+        {"settle": true}
+      ],
+      "commands": ["clear_pending_meeting"],
+      "args": {"clear_pending_meeting": {"id": "e1"}},
+      "expect": ["role=region[name=\"Meeting started\"] >> text=Lunch talk", "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"][disabled=false]"]
     },
     {
       "id": "prompt.close",
