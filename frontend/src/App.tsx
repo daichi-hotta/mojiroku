@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppCtx, type MeetingState, type MeetingStartResult, type MicOptions, type Route, type ToastAction, type ToastKind } from "@/lib/app";
+import { AppCtx, type DeniedMeeting, type MeetingState, type MeetingStartResult, type MicOptions, type Route, type ToastAction, type ToastKind } from "@/lib/app";
 import { I18nCtx, detectLocale, dicts, resolveLocale, translateError, type Locale } from "@/i18n";
 import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
@@ -276,12 +276,12 @@ function App() {
     void clearPendingMeeting(id);
   }, []);
 
-  // Check permissions before capture. The caller navigates. Carry the title and mic opt-out through
-  // a permission retry only, then clear on exit (#349).
-  const deniedRef = useRef<{ title: string | null; withoutMic: boolean }>({ title: null, withoutMic: false });
+  // Check permissions before capture. The caller navigates. Carry the title, mic opt-out and guests
+  // through a permission retry only, then clear on exit (#349, #523).
+  const deniedRef = useRef<DeniedMeeting>({ title: null, withoutMic: false, guests: [] });
   const peekDeniedMeeting = useCallback(() => deniedRef.current, []);
   useEffect(() => {
-    if (route.view !== "meeting") deniedRef.current = { title: null, withoutMic: false };
+    if (route.view !== "meeting") deniedRef.current = { title: null, withoutMic: false, guests: [] };
   }, [route.view]);
   /** The state of the captions and the translation for a recording that has just started. */
   const begin = useCallback((language: TranslationTarget | null, next: Omit<MeetingState, "status" | "startedAt">) => {
@@ -296,7 +296,7 @@ function App() {
   // A discarded recording holds the microphone for a moment. The next one starts after it.
   const discardingRef = useRef<Promise<void>>(Promise.resolve());
 
-  const startMic = useCallback(async ({ diarize, title, recordOnly }: MicOptions): Promise<boolean> => {
+  const startMic = useCallback(async ({ diarize, title, guests, recordOnly }: MicOptions): Promise<boolean> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return false;
     const prompt = pendingMeetingRef.current;
     startingRef.current = true;
@@ -307,7 +307,7 @@ function App() {
       const language = await transcribeLanguage();
       await discardingRef.current;
       await startMicRecording();
-      begin(language, { title: resolved, micOnly: { diarize }, recordOnly });
+      begin(language, { title: resolved, micOnly: { diarize }, recordOnly, guests });
       // As in startMeeting: the prompt must not come back after stopping.
       if (resolved !== null && prompt) dismissPendingMeeting(prompt.id);
       navigate({ view: "recording" });
@@ -321,7 +321,7 @@ function App() {
     }
   }, [begin, dismissPendingMeeting, navigate, toast, t]);
 
-  const startMeeting = useCallback(async (requested?: string | null, withoutMic = false): Promise<MeetingStartResult> => {
+  const startMeeting = useCallback(async (requested?: string | null, withoutMic = false, guests: string[] = []): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle") return "started";
     if (startingRef.current) return "busy";
     const title = requested ?? null;
@@ -337,7 +337,7 @@ function App() {
       }
       // Show instructions in the meeting view without a toast.
       if (!granted) {
-        deniedRef.current = { title, withoutMic };
+        deniedRef.current = { title, withoutMic, guests };
         return "denied";
       }
       // Let Rust resolve active events using the scheduler window. Default to Meeting on failure.
@@ -352,8 +352,8 @@ function App() {
       const language = await transcribeLanguage();
       await discardingRef.current;
       await startMeetingRecording(withoutMic);
-      deniedRef.current = { title: null, withoutMic: false };
-      begin(language, { title: resolved, withoutMic });
+      deniedRef.current = { title: null, withoutMic: false, guests: [] };
+      begin(language, { title: resolved, withoutMic, guests });
       // Dismiss the consumed prompt to prevent a repeat after stopping.
       if (resolved !== null && prompt) dismissPendingMeeting(prompt.id);
       return "started";
@@ -492,14 +492,14 @@ function App() {
   const recordPendingMeeting = (event: StartingMeeting, kind: MeetingKind) =>
     actOnPrompt(async () => {
       if (kind === "online") {
-        const result = await startMeeting(event.title);
+        const result = await startMeeting(event.title, false, event.guests);
         // The error is on screen already, and the prompt stays for another try.
         if (result === "error" || result === "busy") return;
         // Without the permission, that screen explains it and starts the meeting with the same title.
         navigate({ view: "meeting" });
       } else {
         // As above: the prompt stays when it did not start.
-        if (!(await startMic({ diarize: true, title: event.title, recordOnly: false }))) return;
+        if (!(await startMic({ diarize: true, title: event.title, guests: event.guests, recordOnly: false }))) return;
       }
       dismissPendingMeeting(event.id);
       // A selection other than the suggested one counts for the next times too. The recording runs,

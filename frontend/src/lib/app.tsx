@@ -58,6 +58,8 @@ export interface MeetingState {
   withoutMic?: boolean;
   /** Who takes part, saved on stop (#481). */
   participants?: ParticipantList;
+  /** The guests of the calendar event it was started from, offered as participants (#523). */
+  guests?: string[];
 }
 
 /** How to start a recording of only the microphone. */
@@ -66,8 +68,17 @@ export interface MicOptions {
   diarize: boolean;
   /** Title of the calendar event, from the prompt or in progress at the start. */
   title?: string;
+  /** Guests of that event, from the prompt. */
+  guests?: string[];
   /** Defer transcription until later. */
   recordOnly?: boolean;
+}
+
+/** A meeting waiting for the permission, started again with the same values. */
+export interface DeniedMeeting {
+  title: string | null;
+  withoutMic: boolean;
+  guests: string[];
 }
 
 /** Meeting start result, including permission denial. */
@@ -105,9 +116,10 @@ export interface AppApi {
   /** Check permissions before capturing system and mic audio. */
   /** Use the supplied title when saving. */
   /** Only home sets withoutMic for system audio alone. */
-  startMeeting: (title?: string | null, withoutMic?: boolean) => Promise<MeetingStartResult>;
-  /** Retain title and mic choice through permission retries until start or exit. */
-  peekDeniedMeeting: () => { title: string | null; withoutMic: boolean };
+  /** `guests` come from the calendar event the title is from. */
+  startMeeting: (title?: string | null, withoutMic?: boolean, guests?: string[]) => Promise<MeetingStartResult>;
+  /** Retain title, mic choice and guests through permission retries until start or exit. */
+  peekDeniedMeeting: () => DeniedMeeting;
   /** Block competing starts while checking permissions and starting. */
   meetingStarting: boolean;
   /** Stop, save transcript and open details. */

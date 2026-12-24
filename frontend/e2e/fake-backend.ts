@@ -906,7 +906,8 @@ export function createHandlers(): Record<string, Handler> {
     export_to_notion: () => "https://www.notion.so/example",
     notion_accessible_pages: () => [{ id: "page-1", title: "Meeting notes" }],
     export_to_slack: () => null,
-    list_calendar_events: () => CALENDAR,
+    // `?guests=1`: the event has guests (#523).
+    list_calendar_events: () => (urlFlag("guests") ? CALENDAR.map((ev) => ({ ...ev, guests: ["Kim", "Lee", "Park"] })) : CALENDAR),
     oauth_connect: () => null,
     // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
     // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).
