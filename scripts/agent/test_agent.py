@@ -214,28 +214,39 @@ class GateTest(unittest.TestCase):
             look.runs = [other_run("CI", conclusion=conclusion)]
             self.assertEqual(gate.decide("workflow_run", review, look)["action"], action, conclusion)
 
-    def test_only_p2_open_needs_a_complete_review_and_every_severity(self):
+    def test_p2_findings_of_a_review_with_blocked_tool_calls_block(self):
+        review = ci_run(name="Claude Code Review", conclusion="success", prs=(9,))
+        for blocked in ("2", "unknown"):
+            comment = review_summary_comment(text=new_findings(p2=1), blocked=blocked)
+            look = FakeLookups(issues={7: issue()}, thumbs=[], pr_comments={9: [comment]})
+            look.pr_review_comments = {9: [finding("P2")]}
+            got = gate.decide("workflow_run", review, look)
+            self.assertEqual(got["action"], "block", blocked)
+            self.assertIn("blocked tool calls", got["reason"])
+            # A P1 gets its fix run all the same, as before.
+            look.pr_review_comments = {9: [finding("P2"), finding("P1", 2)]}
+            self.assertEqual(gate.decide("workflow_run", review, look)["action"], "fix", blocked)
+
+    def test_only_p2_open_reads_every_severity(self):
         sha = "abcdef0123456789"
         earlier = "no new findings.\n\nEarlier findings still open on this PR: 1."
-        for case, want, text, blocked, found in [
-            ("new P2s", True, new_findings(p2=2), "0", [finding(number=1), finding(number=2)]),
-            ("an earlier P2", True, earlier, "0", [finding()]),
-            ("a P2 outside the diff", True, "no new findings.\n\n" + unplaced("P2"), "0", []),
-            ("a fixed P1 beside it", True, new_findings(p2=1), "0", [finding(), finding("P1", 2, resolved=True)]),
-            ("someone else's P1", True, new_findings(p2=1), "0", [finding(), {**finding("P1", 2), "user": {"login": "x"}}]),
-            ("a new P1", False, new_findings(p1=1, p2=1), "0", [finding("P1"), finding(number=2)]),
-            ("a count above P2 without its comment", False, new_findings(p1=1), "0", [finding()]),
-            ("an earlier P0", False, earlier, "0", [finding("P0")]),
-            ("a P1 outside the diff", False, new_findings(p2=1) + "\n\n" + unplaced("P1"), "0", [finding()]),
-            ("an unknown severity", False, new_findings(p2=1), "0", [finding("P3")]),
-            ("a summary JSON that cannot be read", False, "no new findings.\n\n" + gate.UNPLACED_MARK + "[{ -->", "0", []),
-            ("fewer findings than counted", False, new_findings(p2=2), "0", [finding()]),
-            ("an older format of the count", False, "1 new finding(s).", "0", [finding()]),
-            ("blocked tool calls", False, new_findings(p2=1), "2", [finding()]),
-            ("an unknown number of blocked calls", False, new_findings(p2=1), "unknown", [finding()]),
-            ("nothing open", False, "no new findings.", "0", []),
+        for case, want, text, found in [
+            ("new P2s", True, new_findings(p2=2), [finding(number=1), finding(number=2)]),
+            ("an earlier P2", True, earlier, [finding()]),
+            ("a P2 outside the diff", True, "no new findings.\n\n" + unplaced("P2"), []),
+            ("a fixed P1 beside it", True, new_findings(p2=1), [finding(), finding("P1", 2, resolved=True)]),
+            ("someone else's P1", True, new_findings(p2=1), [finding(), {**finding("P1", 2), "user": {"login": "x"}}]),
+            ("a new P1", False, new_findings(p1=1, p2=1), [finding("P1"), finding(number=2)]),
+            ("a count above P2 without its comment", False, new_findings(p1=1), [finding()]),
+            ("an earlier P0", False, earlier, [finding("P0")]),
+            ("a P1 outside the diff", False, new_findings(p2=1) + "\n\n" + unplaced("P1"), [finding()]),
+            ("an unknown severity", False, new_findings(p2=1), [finding("P3")]),
+            ("a summary JSON that cannot be read", False, "no new findings.\n\n" + gate.UNPLACED_MARK + "[{ -->", []),
+            ("fewer findings than counted", False, new_findings(p2=2), [finding()]),
+            ("an older format of the count", False, "1 new finding(s).", [finding()]),
+            ("nothing open", False, "no new findings.", []),
         ]:
-            summary_comment = review_summary_comment(text=text, blocked=blocked)
+            summary_comment = review_summary_comment(text=text)
             self.assertEqual(gate.only_p2_open(found, summary_comment, sha), want, case)
         self.assertFalse(gate.only_p2_open([finding()], review_summary_comment(text=new_findings(p2=1)), "1234567aaaa"))
 
@@ -532,12 +543,12 @@ def thumb(at="2026-12-14T07:00:01Z", login="github-actions[bot]"):
 
 
 def evaluate(pr=None, iss=None, checks=None, comments=None, thumbs=None, numstat="3\t1\tsrc/a.rs\0",
-             up_to_date=True, review_comments=(), leave_p2=True):
+             up_to_date=True, review_comments=(), leave_p2=True, fixing=False):
     return merge_gate.evaluate(
         pr or agent_pr(), iss or issue(), SHA, runs() if checks is None else checks,
         [summary()] if comments is None else comments,
         [thumb()] if thumbs is None else thumbs, numstat, REPO["full_name"], up_to_date,
-        list(review_comments), leave_p2)
+        list(review_comments), leave_p2, fixing)
 
 
 def failed(rows):
@@ -604,6 +615,8 @@ class MergeGateTest(unittest.TestCase):
         self.assertIn("1 open, all P2", rows[-1][2])
         # An agent.yml that does not pass --leave-p2 still sends the P2 to a fix run.
         self.assertEqual(failed(evaluate(**p2, leave_p2=False)), ["Claude review"])
+        blocked = {**p2, "comments": [review_summary_comment(text=new_findings(p2=1), blocked="1")]}
+        self.assertEqual(failed(evaluate(**blocked)), ["Claude review"])
         # Every other rule still holds.
         self.assertEqual(failed(evaluate(**p2, numstat="301\t0\tsrc/a.rs\0")), ["Size and files"])
         for severity in ("P0", "P1"):
@@ -623,10 +636,25 @@ class MergeGateTest(unittest.TestCase):
     def test_a_branch_behind_develop_does_not_merge(self):
         self.assertEqual(failed(evaluate(up_to_date=False)), ["Up to date with develop"])
 
+    def test_a_fix_run_at_work_on_the_commit_holds_the_merge(self):
+        rows = evaluate(fixing=True)
+        self.assertEqual((merge_gate.decision(rows), failed(rows)), ("wait", []))
+        claims = [bot(gate.claim_mark(SHA, 41)), bot(gate.claim_mark(SHA, 42))]
+        self.assertTrue(gate.fix_running(claims, SHA, lambda run: run == 42))
+        self.assertFalse(gate.fix_running(claims, SHA, lambda run: False))
+        self.assertFalse(gate.fix_running(claims, "1234567aaaa", lambda run: True))
+        self.assertFalse(gate.fix_running([bot(gate.claim_mark(SHA, 42), "someone")], SHA, lambda run: True))
+
     def test_recheck_reads_base_draft_labels_and_issue_again(self):
         class Look:
-            def __init__(self, pr, iss):
-                self.pr, self.iss = pr, iss
+            def __init__(self, pr, iss, claims=()):
+                self.pr, self.iss, self.claims = pr, iss, list(claims)
+
+            def comments(self, number):
+                return self.claims
+
+            def fix_job_live(self, run_id):
+                return True
 
             def _api(self, path):
                 return self.pr
@@ -637,6 +665,7 @@ class MergeGateTest(unittest.TestCase):
         ok = {**agent_pr(), "state": "open"}
         repo = REPO["full_name"]
         self.assertIsNone(merge_gate.recheck(Look(ok, issue()), 9, SHA, repo))
+        self.assertIn("Fix run", merge_gate.recheck(Look(ok, issue(), [bot(gate.claim_mark(SHA, 42))]), 9, SHA, repo))
         for pr, iss in [({**ok, "base": {"ref": "main"}}, issue()), ({**ok, "draft": True}, issue()),
                         ({**ok, "labels": [{"name": "needs-device"}]}, issue()),
                         (ok, issue(labels=["agent:blocked"])), ({**ok, "state": "closed"}, issue()),

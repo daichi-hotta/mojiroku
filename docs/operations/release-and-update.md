@@ -113,20 +113,25 @@ disk image using the release process. The Mac checks take about 90 minutes.
 
 ### Read the review findings left on agent PRs
 
-Agent PRs merge with open P2 findings (ADR-0049), and nobody has read those yet. List the ones this
-release would ship.
+Agent PRs merge with open P2 findings (ADR-0049), and nobody has read those yet. List the ones that
+came in since the last release.
 
 ```bash
 git fetch origin main develop
 python3 scripts/agent/open_findings.py
 ```
 
+The list starts at the commit that released the current version, so a merge into `main` without a
+release does not empty it. Before merging the release PR, run it once more with that PR's head as
+the argument (`open_findings.py origin/<branch>`): agent PRs that merged after the first look are
+new on it. The next list starts after this release.
+
 - [ ] Check each finding against the current `develop`. A later PR may have fixed it, and a reply
       on the comment may already settle it.
 - [ ] Fix the ones worth fixing together in one PR into `develop`, before the release PR. Pay most
       attention to findings that a user would run into in normal use: the review sometimes rates a
       P1 as a P2.
-- [ ] Drop the rest. No issue is needed, and the list starts empty after the release.
+- [ ] Drop the rest. No issue is needed.
 
 ### Test audio leakage
 

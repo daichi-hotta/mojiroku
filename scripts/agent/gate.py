@@ -91,8 +91,10 @@ class Lookups:
         run id), so it is not live. Otherwise the run's fix job decides; while that job is not
         listed yet, the run's own status stands in.
         """
-        if str(run_id) == os.environ.get("GITHUB_RUN_ID"):
-            return False
+        return str(run_id) != os.environ.get("GITHUB_RUN_ID") and self.fix_job_live(run_id)
+
+    def fix_job_live(self, run_id: int) -> bool:
+        """The same for any run, the current one included."""
         jobs = self._api(f"repos/{self.repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")
         fix = [j for j in jobs.get("jobs", []) if j.get("name") == "fix"]
         if fix:
@@ -143,6 +145,12 @@ def fix_started(comments: list[dict], sha: str, claims: bool = True, live=None, 
         elif claims and claim and claim.group(1) == sha and (live is None or live(int(claim.group(2)))):
             started = True
     return started
+
+
+def fix_running(comments: list[dict], sha: str, live: Callable[[int], bool]) -> bool:
+    """A fix job that was handed this commit has not ended yet, so it may still push to the branch."""
+    claims = (CLAIM_RE.match(c.get("body") or "") for c in comments if c["user"]["login"] == WORKFLOW_BOT)
+    return any(live(int(claim.group(2))) for claim in claims if claim and claim.group(1) == sha)
 
 
 def fix_attempts(comments: list[dict]) -> int:
@@ -206,18 +214,15 @@ def open_findings(review_comments: list[dict], summary: dict | None) -> list[dic
 
 
 def only_p2_open(review_comments: list[dict], summary: dict, sha: str) -> bool:
-    """True when a complete review of this commit leaves P2 findings and nothing above them.
+    """True when the review of this commit leaves P2 findings and nothing above them.
 
-    A P2 does not stop an agent PR (ADR-0049). Anything unclear returns False, so it is treated
-    like a P0 or P1: a blocked tool call, a count this cannot read, or fewer findings than the
-    summary counts.
+    A P2 does not stop an agent PR (ADR-0049), provided that review_is_complete. Anything unclear
+    returns False, so it is treated like a P0 or P1: a severity or count this cannot read, or
+    fewer findings than the summary counts.
     """
     lines = summary["body"].splitlines()
     first = next((i for i, line in enumerate(lines) if line.startswith("Commit `")), None)
     if first is None or not lines[first].startswith(f"Commit `{sha[:7]}`: "):
-        return False
-    # The job's own last line; without a zero there, parts of the review may be missing.
-    if not re.search(r"· blocked tool calls: 0\b", lines[-1]):
         return False
     counted = 0
     if new := NEW_FINDINGS.match(lines[first]):
@@ -230,6 +235,11 @@ def only_p2_open(review_comments: list[dict], summary: dict, sha: str) -> bool:
         counted += int(earlier.group(1))
     found = open_findings(review_comments, summary)
     return bool(found) and len(found) >= counted and all(f["severity"] == "P2" for f in found)
+
+
+def review_is_complete(summary: dict) -> bool:
+    """No tool call was blocked, by the job's own last line; otherwise parts may be missing."""
+    return bool(re.search(r"· blocked tool calls: 0\b", summary["body"].splitlines()[-1]))
 
 
 def review_summary(comments: list[dict]) -> dict | None:
@@ -325,6 +335,11 @@ def after_ci_and_review(look: Lookups, number: int, run: dict) -> dict:
         # nothing else starts the gate again. A person re-runs the review.
         return result("block", f"The Claude review ended {review.get('conclusion')} on {sha[:7]}; "
                       "re-run it after removing agent:blocked", number)
+    if p2_only and not review_is_complete(summary):
+        # A fix run cannot change what blocked the calls, and it may leave every P2 as it is.
+        return result("block", "The Claude review left only P2 findings, but it had blocked tool calls "
+                      "(see its summary), so parts of it may be missing. Remove agent:blocked and "
+                      "re-run the review", number)
     if p2_only:
         return result("merge", f"the Claude review left only P2 findings on {sha[:7]}", number)
     if (ci.get("conclusion") == "success" and review.get("conclusion") == "success" and prs
