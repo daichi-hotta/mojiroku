@@ -18,6 +18,7 @@ pub mod ffi_guard;
 pub mod hardware;
 mod helper;
 pub mod lang;
+pub mod live;
 pub mod merge;
 pub mod models;
 pub mod store;

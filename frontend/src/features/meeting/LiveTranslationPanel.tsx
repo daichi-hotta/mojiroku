@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { Button, ProgressBar } from "@/components/ui";
 import { CpuIcon, XIcon } from "@/components/icons";
-import { cx } from "@/lib/cx";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 import type { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { ModelDownload } from "@/lib/modelDownloads";
+import { Caption } from "./Caption";
 
 export function LiveTranslationPanel({
   translation,
@@ -18,6 +18,7 @@ export function LiveTranslationPanel({
   onClose,
   sourceLanguage = null,
   supported = true,
+  sides = true,
 }: {
   translation: ReturnType<typeof useLiveTranslation>;
   target: TranslationTarget;
@@ -31,6 +32,8 @@ export function LiveTranslationPanel({
   sourceLanguage?: TranslationTarget | null;
   /** False if this Mac lacks memory. */
   supported?: boolean | null;
+  /** The user's own voice on the right, as in the captions beside it. */
+  sides?: boolean;
 }) {
   const { t } = useI18n();
   const copy = t.meeting.translation;
@@ -161,15 +164,16 @@ export function LiveTranslationPanel({
               {copy.skipped}
             </p>
           )}
-          <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4" aria-label={copy.results}>
-            {translation.rows.map((row) => (
-              <p
+          <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-4" aria-label={copy.results}>
+            {translation.rows.map((row, i) => (
+              <Caption
                 key={`${row.sourceId}:${row.target}`}
                 title={row.sourceText}
-                className={cx(
-                  "border-b border-line py-3 text-[14px] leading-[1.7]",
-                  row.translation && row.committed ? "text-speech" : "text-muted",
-                )}
+                track={sides ? row.track : undefined}
+                previous={translation.rows[i - 1]?.track}
+                final={!!row.translation && row.committed}
+                small
+                className="max-w-[88%]"
               >
                 {row.translation ??
                   (row.status === "error"
@@ -179,7 +183,7 @@ export function LiveTranslationPanel({
                     : row.status === "skipped"
                       ? copy.rowSkipped
                       : copy.translating)}
-              </p>
+              </Caption>
             ))}
           </div>
         </>

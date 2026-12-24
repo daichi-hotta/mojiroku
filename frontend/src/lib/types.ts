@@ -197,6 +197,11 @@ export interface RecordingDetail {
 }
 
 /**
+ * The audio track of a live caption: the user's microphone or the sound of the Mac (#472).
+ */
+export type CaptionTrack = "mic" | "system";
+
+/**
  * One saved live caption of a meeting, exactly as shown during recording (ADR-0048).
  * Mirrors Rust's store::SavedLiveCaption. Saved translations use `caption_id` as
  * `source_id`. The unfinished line at Stop has `committed=false`.
@@ -205,6 +210,10 @@ export interface SavedLiveCaption {
   caption_id: number;
   text: string;
   committed: boolean;
+  /** Null for captions saved before the tracks were transcribed separately (#472). */
+  track: CaptionTrack | null;
+  start_ms: number | null;
+  end_ms: number | null;
 }
 
 /** History row (#109). */
@@ -383,6 +392,8 @@ export interface CalendarEvent {
   kind: EventKind;
   /** Recurring series ID, null for an event that happens once. */
   series: string | null;
+  /** Names of the invited people, as suggestions for the participants (#518). */
+  guests: string[];
 }
 
 export type EventKind = "online" | "in_person" | "none";
@@ -400,6 +411,7 @@ export interface StartingMeeting {
   end: string | null;
   kind: EventKind;
   series: string | null;
+  guests: string[];
 }
 
 /** The user's prompt choice for a recurring event (#500), and a series set to silent. */

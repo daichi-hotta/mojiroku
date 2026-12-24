@@ -31,10 +31,10 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0018](ADR-0018_話者ライブラリの声紋照合.md) | Match speakers across meetings with local TitaNet voice embeddings | Threshold needs field calibration |
 | [ADR-0019](ADR-0019_連携のOAuthワンクリック化.md) | Connect Slack, Google, and Notion via OAuth with loopback and a free Worker | |
 | [ADR-0020](ADR-0020_自動リリースパイプライン.md) | Automate releases with GitHub Actions and a dynamic Worker manifest | |
-| [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md) | Catch native C++ exceptions at the FFI boundary and serialize heavy ML jobs | |
+| [ADR-0021](ADR-0021_FFI例外シールドと重処理直列化.md) | Catch native C++ exceptions at the FFI boundary and serialize heavy ML jobs | Amended by ADR-0073 |
 | [ADR-0022](ADR-0022_AppleDeveloperID署名とnotarization.md) | Sign releases with Apple Developer ID and notarize them | |
 | [ADR-0023](ADR-0023_録音PCMのspool化.md) | Spool PCM to disk while recording (about 13 MB per track) | |
-| [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) | Separate capture from heavy processing with a persistent job queue | Schema v5; amended by ADR-0060, ADR-0062 |
+| [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md) | Separate capture from heavy processing with a persistent job queue | Schema v5; amended by ADR-0060, ADR-0062, ADR-0073 |
 | [ADR-0025](ADR-0025_リモートMCPをOAuthゲートウェイとTunnelで公開.md) | Expose remote MCP through an OAuth 2.1 gateway and Cloudflare Tunnel | |
 | [ADR-0026](ADR-0026_会議開始の自動録音プロンプト.md) | Prompt users to record when a calendar meeting starts | User confirmation required |
 | [ADR-0027](ADR-0027_ライセンスをAGPL-3.0とCLAに決定.md) | Open the source under AGPL-3.0-or-later with a CLA | v0.5.1 and earlier remain under old EULA |
@@ -47,7 +47,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0034](ADR-0034_Offer_full_Whisper_large_v3_for_offline_transcription.md) | Offer full Whisper large-v3 q5_0 as an explicit offline option | Turbo stays default and live model |
 | [ADR-0035](ADR-0035_Bounded_level_adjustment_for_quiet_VAD_input.md) | Apply bounded gain (up to 16x) to very quiet audio for VAD analysis only | Whisper input stays raw |
 | [ADR-0036](ADR-0036_Opt_in_language_switching_at_speech_pauses.md) | Opt-in language re-detection at speech pauses | Mixed mode no longer offered in Settings (ADR-0051); legacy queued jobs still run |
-| [ADR-0037](ADR-0037_Optional_local_live_translation.md) | Optional local live ja/en translation with an isolated 9B sidecar | Requires 16 GB+ RAM; updated by ADR-0038 |
+| [ADR-0037](ADR-0037_Optional_local_live_translation.md) | Optional local live ja/en translation with an isolated 9B sidecar | Requires 16 GB+ RAM; updated by ADR-0038, ADR-0073 |
 | [ADR-0038](ADR-0038_Background_model_downloads_and_saved_live_translations.md) | Background model downloads and persisted live translations | Schema v7 |
 | [ADR-0039](ADR-0039_Restrict_automatic_recognition_to_Japanese_and_English.md) | Restrict automatic language detection to Japanese and English | |
 | [ADR-0040](ADR-0040_Preserve_brief_speakers_during_cleanup.md) | Preserve brief speakers during diarization cleanup | |
@@ -71,7 +71,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0058](ADR-0058_Name_speakers_automatically_when_the_voice_clearly_matches_the_speaker_library.md) | Auto-name speakers on high-confidence speaker-library matches | `τ = 0.75`, margin `0.15`, default on, undoable |
 | [ADR-0059](ADR-0059_Give_Whisper_a_list_of_terms_before_every_audio_window.md) | Pass user terms to Whisper before every audio window via `carry_initial_prompt` | Amends ADR-0032; max 223 tokens, no decoded carryover |
 | [ADR-0060](ADR-0060_Keep_hand-corrected_speakers_when_speakers_are_detected_again.md) | Preserve hand-corrected speakers across re-diarization | Amends ADR-0024 |
-| [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md) | Transcribe each meeting segment in the language selected at that time | Amends ADR-0051; schema v13 |
+| [ADR-0061](ADR-0061_Transcribe_each_part_of_a_meeting_in_the_language_chosen_at_that_time.md) | Transcribe each meeting segment in the language selected at that time | Amends ADR-0051; updated by ADR-0073; schema v13 |
 | [ADR-0062](ADR-0062_Translate_a_saved_transcript_in_the_background_and_keep_one_translation_per_line.md) | Translate saved transcripts in the background, one translation per line | Amends ADR-0024, ADR-0046; keeps completed lines on stop (amended by ADR-0071) |
 | [ADR-0063](ADR-0063_Take_the_chapters_of_a_recording_from_its_minutes.md) | Derive recording chapters from minutes topics and timestamps | No extra model run or table |
 | [ADR-0064](ADR-0064_Answer_questions_about_a_meeting_from_the_whole_transcript_and_show_the_real_lines.md) | Answer single-meeting questions from the full transcript with verified line citations | No embeddings in v1 |
@@ -83,4 +83,5 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0070](ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md) | Tell speakers apart with Nemotron by default | Up to eight people; pyannote with clustering stays for larger meetings and falls back when Nemotron cannot be downloaded |
 | [ADR-0071](ADR-0071_Translate_a_transcript_line_with_the_lines_said_just_before_it.md) | Translate a transcript line with the lines said just before it | Amends ADR-0043, ADR-0062; up to three lines, none for a text that comes twice; no Chinese-only characters in Japanese |
 | [ADR-0072](ADR-0072_Keep_a_history_of_dictations_in_a_database_of_its_own.md) | Keep a history of dictations in a database of its own | Amends ADR-0065; text until the user deletes it, audio for 3 days; MCP, "Ask" and the search cannot read it |
+| [ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md) | Transcribe each track of a meeting on its own while recording | Amends ADR-0017, ADR-0048; captions know their side and time (schema v16); the leak rule of ADR-0050 also works live |
 | [ADR-0074](ADR-0074_Keep_the_home_page_films_in_Git_and_serve_them_through_the_Worker.md) | Keep the home page films in Git and serve them through the Worker | About 16 MB in `landing/src/films/`; the Worker answers byte ranges, because static assets ignore them and Safari needs them |

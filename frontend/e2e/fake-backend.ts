@@ -82,9 +82,10 @@ function seed() {
       active_job: null,
     },
     {
-      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead).
+      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead);
+      // with &mic a recording of only the microphone (#473).
       // ?lecture: a meeting recorded without the microphone (#349).
-      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? (urlFlag("mic") ? "mic" : "live") : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
@@ -117,6 +118,17 @@ function seed() {
   if (urlFlag("autonamed")) {
     library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
     recordings[0].speakers[1].display_name = "Sam";
+  }
+  // `?ownvoice=1`: the user speaks in the meeting too, so it has a right side (#472).
+  if (urlFlag("ownvoice")) {
+    const { transcript, speakers } = recordings[0];
+    speakers.unshift({ id: "self", label: "You", display_name: null });
+    transcript.segments[1].speaker_id = "self";
+    transcript.segments.push(
+      { idx: 3, start_ms: 14000, end_ms: 17500, text: "I'll write the release notes tomorrow.", speaker_id: "self" },
+      { idx: 4, start_ms: 17500, end_ms: 23000, text: "You can review them before the build goes out.", speaker_id: "self" },
+      { idx: 5, start_ms: 23000, end_ms: 26000, text: "Send me the draft, please.", speaker_id: "s2" },
+    );
   }
   // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
   if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
@@ -153,8 +165,11 @@ function seed() {
 
 // The translation model is optional. It is missing by default, so the meeting panel offers
 // Download; `?translation=1` in the page URL makes it ready, so the panel starts translating.
+// With ?nolivemodel=1, the transcription model is not on the disk (#473).
 const modelsReady = (): ModelDownload[] => [
-  { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
+  urlFlag("nolivemodel")
+    ? { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 0, status: "missing", error: null }
+    : { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
   { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 108_664_384, status: "ready", error: null },
   urlFlag("translation")
@@ -192,7 +207,7 @@ const TRANSCRIPTION_MODELS: TranscriptionModelInfo = {
 };
 
 const CALENDAR: CalendarEvent[] = [
-  { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null, kind: "online", series: null },
+  { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null, kind: "online", series: null, guests: [] },
 ];
 
 /** A query flag of the page (false outside a browser, such as in unit tests). */
@@ -272,6 +287,12 @@ function dictations(): Dictation[] {
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
+  // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
+  // Jordan (Issue #517).
+  if (urlFlag("participants")) {
+    participants.set("rec-1", ["Alex", "Riley", "Jordan"]);
+    db.library.push({ id: "lib-riley", name: "Riley", identified_count: 1 });
+  }
   const eventChoices = new Map<string, { title: string; choice: string }>();
   // As in Rust, a refused list does not stop the save of the recording.
   const saveParticipants = (id: string, names: unknown) => {
@@ -392,11 +413,18 @@ export function createHandlers(): Record<string, Handler> {
     },
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),
-    start_mic_recording: () => null,
-    cancel_mic_recording: () => null,
+    start_mic_recording: () => {
+      db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
+      return null;
+    },
+    cancel_mic_recording: () => {
+      db.meetingLanguage = null;
+      return null;
+    },
     // `?slowstop=1` holds the save until the test emits `e2e://release-stop` (Issue #244), so the
     // user can leave the recording screen and come back while Stop is still saving.
     stop_mic_recording: (a) => {
+      db.meetingLanguage = null;
       if (urlFlag("slowstop"))
         return new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))));
       saveParticipants("rec-new", a.participants);
@@ -424,8 +452,10 @@ export function createHandlers(): Record<string, Handler> {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
     },
+    // `?slowdiscard=1`: the capture is not released during the test.
     cancel_meeting_recording: () => {
       db.meetingLanguage = null;
+      if (urlFlag("slowdiscard")) return new Promise(() => {});
       return null;
     },
     set_meeting_language: (a) => {
@@ -510,7 +540,11 @@ export function createHandlers(): Record<string, Handler> {
     // detail screen shows them as a draft transcript.
     list_live_captions: (a) =>
       a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
-        ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true }]
+        ? [
+            { caption_id: 1, text: "Let's start with the beta release plan.", committed: true, track: "mic", start_ms: 0, end_ms: 2400 },
+            // A recording of one microphone has no other track.
+            ...(urlFlag("mic") ? [] : [{ caption_id: 2, text: "The checklist runs on Thursday.", committed: true, track: "system", start_ms: 2600, end_ms: 4800 }]),
+          ]
         : [],
     // History
     list_recordings: () => db.recordings.map((d) => d.recording),

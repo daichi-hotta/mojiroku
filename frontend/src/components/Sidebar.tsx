@@ -46,12 +46,11 @@ export function Sidebar({
   /** Show activity dots for pending or running jobs (ADR-0024). */
   activeJobIds?: Set<string>;
 }) {
-  const { route, navigate, meeting, meetingStarting, mic } = useApp();
+  const { route, navigate, meeting, meetingStarting } = useApp();
   const { t, lang } = useI18n();
   const active = route.view;
   // Pin active capture and disable new recordings. App retains capture across views.
-  const meetingRecording = meeting.status !== "idle";
-  const busy = meetingRecording || !!mic;
+  const busy = meeting.status !== "idle";
   // Remember collapse preference to free space at 920 px.
   const [collapsed, setCollapsedState] = useState(getSidebarCollapsed);
   const toggleCollapsed = () => {
@@ -111,25 +110,15 @@ export function Sidebar({
 
       {/* Navigation */}
       <nav className="flex flex-col gap-0.5 px-3 py-2">
-        {meetingRecording && (
+        {busy && (
           <RecordingNavItem
             collapsed={collapsed}
-            icon={<VideoIcon size={17} />}
-            label={t.sidebar.meetingRecording}
+            icon={meeting.micOnly ? <MicIcon size={17} /> : <VideoIcon size={17} />}
+            label={meeting.micOnly ? t.sidebar.micRecording : t.sidebar.meetingRecording}
             startedAt={meeting.startedAt}
-            active={active === "meeting"}
-            onClick={() => navigate({ view: "meeting" })}
-          />
-        )}
-        {mic && (
-          <RecordingNavItem
-            collapsed={collapsed}
-            icon={<MicIcon size={17} />}
-            label={t.sidebar.micRecording}
-            startedAt={mic.startedAt}
-            stoppedAt={mic.stoppedAt ?? null}
-            active={active === "recording"}
-            onClick={() => navigate({ view: "recording" })}
+            stoppedAt={meeting.stoppedAt ?? null}
+            active={active === "meeting" || active === "recording"}
+            onClick={() => navigate({ view: meeting.micOnly ? "recording" : "meeting" })}
           />
         )}
         {NAV.map((item) => {

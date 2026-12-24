@@ -42,6 +42,8 @@ pub struct StartingMeeting {
     pub kind: EventKind,
     /// Recurring series ID, absent for an event that happens once.
     pub series: Option<String>,
+    /// Names of the invited people, suggested as participants and saved only when chosen.
+    pub guests: Vec<String>,
 }
 
 pub struct SchedulerState {
@@ -252,6 +254,7 @@ fn fire(app: &AppHandle, lang: &str, ev: &CalendarEvent, kind: EventKind) {
         end: ev.end.clone(),
         kind,
         series: ev.series.clone(),
+        guests: ev.guests.clone(),
     };
 
     let (title, body) = if lang == "en" {
@@ -310,6 +313,7 @@ mod tests {
             kind,
             absent: false,
             series: None,
+            guests: Vec::new(),
         };
         let declined = CalendarEvent {
             absent: true,

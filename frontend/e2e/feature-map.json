@@ -16,6 +16,16 @@
       ]
     },
     {
+      "id": "meeting-slow-discard",
+      "view": "meeting",
+      "url": "/?slowdiscard=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^Online meeting/]"
+        }
+      ]
+    },
+    {
       "id": "meeting-japanese",
       "view": "meeting",
       "url": "/?sttja=1",
@@ -126,6 +136,26 @@
       ]
     },
     {
+      "id": "recording-translation-ready",
+      "view": "recording",
+      "url": "/?translation=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^In person or solo/]"
+        }
+      ]
+    },
+    {
+      "id": "recording-no-live-model",
+      "view": "recording",
+      "url": "/?nolivemodel=1",
+      "open": [
+        {
+          "click": "main >> role=button[name=/^In person or solo/]"
+        }
+      ]
+    },
+    {
       "id": "history",
       "view": "history",
       "open": [
@@ -189,6 +219,7 @@
     { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-participants", "view": "detail", "url": "/?participants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
       "view": "detail",
@@ -229,9 +260,29 @@
       ]
     },
     {
+      "id": "detail-draft-mic",
+      "view": "detail",
+      "url": "/?draft=1&mic=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Lecture audio 48 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-audio",
       "view": "detail",
       "url": "/?audio=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
+      "id": "detail-ownvoice",
+      "view": "detail",
+      "url": "/?ownvoice=1",
       "open": [
         {
           "click": "role=button[name=\"Weekly product sync 32 min\"]"
@@ -800,7 +851,7 @@
       },
       "expect": [
         "main >> header >> role=radiogroup[name=\"Transcription language\"] >> role=radio[name=\"English\"][checked=true]",
-        "text=The rest of the meeting is transcribed in English."
+        "text=The rest is transcribed in English."
       ]
     },
     {
@@ -1038,7 +1089,7 @@
         {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}}
       ],
       "commands": ["start_meeting_recording"],
-      "expect": ["role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"][disabled=true]"],
+      "expect": ["main >> ul >> role=button[name=\"Record this meeting\"][disabled=true]", "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"][disabled=true]"],
       "notCommands": ["clear_pending_meeting"]
     },
     {
@@ -1368,9 +1419,11 @@
             "session_id": "s1",
             "lines": [
               {
-                "id": 1,
+                "id": 2,
                 "text": "Hello from the meeting",
-                "committed": true
+                "committed": true,
+                "track": "system",
+                "start_ms": 1000
               }
             ]
           }
@@ -1379,6 +1432,40 @@
       "commands": [],
       "expect": [
         "text=Hello from the meeting"
+      ]
+    },
+    {
+      "id": "meeting.live-caption-sides",
+      "screen": "meeting",
+      "action": "Read live captions of both sides, each with the speaker for a screen reader",
+      "steps": [
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 2,
+                "text": "Shall we start?",
+                "committed": true,
+                "track": "system",
+                "start_ms": 1000
+              },
+              {
+                "id": 3,
+                "text": "Yes, let me share my screen",
+                "committed": false,
+                "track": "mic",
+                "start_ms": 2500
+              }
+            ]
+          }
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=paragraph >> text=Others: Shall we start?",
+        "role=paragraph >> text=You: Yes, let me share my screen"
       ]
     },
     {
@@ -1443,9 +1530,11 @@
             "session_id": "s1",
             "lines": [
               {
-                "id": 1,
+                "id": 2,
                 "text": "Hello from the meeting",
-                "committed": true
+                "committed": true,
+                "track": "system",
+                "start_ms": 1000
               }
             ]
           }
@@ -1555,7 +1644,7 @@
         "role=complementary[name=\"Translation\"]"
       ],
       "absent": [
-        "role=status >> text=This meeting is transcribed in English"
+        "role=status >> text=This recording is in English"
       ]
     },
     {
@@ -1576,7 +1665,7 @@
       ],
       "commands": [],
       "expect": [
-        "role=status >> text=This meeting is transcribed in English"
+        "role=status >> text=This recording is in English"
       ]
     },
     {
@@ -1727,6 +1816,28 @@
       ]
     },
     {
+      "id": "meeting.discard-slowly",
+      "screen": "meeting-slow-discard",
+      "action": "Quit a meeting without saving while the capture is slow to end; Home opens at once",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Quit without saving\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Quit without saving\"]"
+        }
+      ],
+      "commands": [
+        "cancel_meeting_recording"
+      ],
+      "expect": [
+        "role=heading[name=\"New recording\"]"
+      ]
+    },
+    {
       "id": "meeting.permission-gate",
       "screen": "meeting-permission",
       "action": "See the system audio permission steps and open System Settings",
@@ -1805,7 +1916,10 @@
       "action": "Quit a mic recording without saving",
       "steps": [
         {
-          "click": "main >> role=button[name=\"Quit without saving\"]"
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Quit without saving\"]"
         },
         {
           "click": "role=dialog >> role=button[name=\"Quit without saving\"]"
@@ -1816,6 +1930,183 @@
       ],
       "expect": [
         "role=heading[name=\"New recording\"]"
+      ]
+    },
+    {
+      "id": "recording.live-caption",
+      "screen": "recording",
+      "action": "See live captions in one column while only the microphone is recorded",
+      "steps": [
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 1,
+                "text": "Hello from the room",
+                "committed": true,
+                "track": "mic",
+                "start_ms": 1000
+              }
+            ]
+          }
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "role=heading[name=\"In-person recording\"]",
+        "role=paragraph >> text=/^Hello from the room$/"
+      ],
+      "absent": [
+        "role=meter[name=\"Others (system audio)\"]"
+      ]
+    },
+    {
+      "id": "recording.live-caption-after-return",
+      "screen": "recording",
+      "action": "Live captions of a microphone recording are still there after a visit to another screen",
+      "steps": [
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 1,
+                "text": "Hello from the room",
+                "committed": true,
+                "track": "mic",
+                "start_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=/^Recording/]"
+        }
+      ],
+      "commands": [],
+      "expect": [
+        "text=Hello from the room"
+      ]
+    },
+    {
+      "id": "recording.language",
+      "screen": "recording",
+      "action": "Switch the transcription language of a microphone recording",
+      "steps": [
+        {
+          "click": "main >> role=radio[name=\"日本語\"]"
+        }
+      ],
+      "commands": [
+        "set_meeting_language"
+      ],
+      "args": {
+        "set_meeting_language": {
+          "language": "ja"
+        }
+      },
+      "expect": [
+        "text=The rest is transcribed in Japanese."
+      ]
+    },
+    {
+      "id": "recording.translation-saved",
+      "screen": "recording-translation-ready",
+      "action": "Translate the live captions of a microphone recording and save the translations with it",
+      "steps": [
+        {
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitem[name=\"Show translation\"]"
+        },
+        {
+          "emit": "meeting://live",
+          "payload": {
+            "session_id": "s1",
+            "lines": [
+              {
+                "id": 1,
+                "text": "Hello from the room",
+                "committed": true,
+                "track": "mic",
+                "start_ms": 1000
+              }
+            ]
+          }
+        },
+        {
+          "called": "translate_live_line"
+        },
+        {
+          "settle": true
+        },
+        {
+          "click": "main >> role=button[name=\"Stop & save\"]"
+        }
+      ],
+      "commands": [
+        "translate_live_line",
+        "stop_mic_recording"
+      ],
+      "args": {
+        "stop_mic_recording": {
+          "translations": [
+            {
+              "source_id": 1,
+              "source_text": "Hello from the room",
+              "target": "ja",
+              "translation": "[translated] Hello from the room"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "recording.no-live-model",
+      "screen": "recording-no-live-model",
+      "action": "Without the transcription model a microphone recording goes on and offers the download",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Download\"]"
+        }
+      ],
+      "commands": [
+        "start_model_download"
+      ],
+      "expect": [
+        "text=Recording continues",
+        "main >> role=button[name=\"Stop & save\"]"
+      ]
+    },
+    {
+      "id": "recording.leave-while-saving",
+      "screen": "recording-slow-stop",
+      "action": "Press Stop and leave: the screen stays and a message offers the saved recording",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Stop & save\"]"
+        },
+        {
+          "click": "role=navigation >> role=button[name=\"History\"]"
+        },
+        {
+          "emit": "e2e://release-stop",
+          "payload": null
+        }
+      ],
+      "commands": [
+        "stop_mic_recording"
+      ],
+      "expect": [
+        "text=Recording saved",
+        "main >> role=heading[name=\"History\"]"
       ]
     },
     {
@@ -1867,7 +2158,10 @@
       "action": "Switch to saving audio only while recording",
       "steps": [
         {
-          "click": "main >> role=switch[name=\"Save audio only\"]"
+          "click": "main >> header >> role=button[name=\"More\"]"
+        },
+        {
+          "click": "role=menuitemcheckbox[name=\"Save audio only\"]"
         }
       ],
       "commands": [],
@@ -2686,6 +2980,44 @@
       ]
     },
     {
+      "id": "detail.name-speaker-participant",
+      "screen": "detail-participants",
+      "action": "Name a speaker with one click on a participant who is not in the speaker library",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Jordan\"]" }
+      ],
+      "commands": ["rename_speaker", "add_speaker_to_library", "link_speaker"],
+      "expect": ["main >> header >> role=button[name=\"Jordan\"]"]
+    },
+    {
+      "id": "detail.link-speaker-participant",
+      "screen": "detail-participants",
+      "action": "Link a speaker to the library person of a participant with one click, without offering a name a speaker has",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Riley\"]" }
+      ],
+      "commands": ["link_speaker", "rename_speaker"],
+      "expect": ["main >> header >> role=button[name=\"Riley\"]"],
+      "notCommands": ["add_speaker_to_library"]
+    },
+    {
+      "id": "detail.participant-name-taken",
+      "screen": "detail-participants",
+      "action": "Offer only participants whom no speaker is named after, each once",
+      "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }],
+      "commands": ["get_participants"],
+      "expect": [
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Jordan\"]",
+        "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Alex\"]"
+      ],
+      "absent": [
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=button[name=\"Alex\"]",
+        "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Riley\"]"
+      ]
+    },
+    {
       "id": "detail.rename-speaker-same-name",
       "screen": "detail",
       "action": "Type a library person's name with the library switch off without linking",
@@ -2808,6 +3140,34 @@
       ],
       "commands": [
         "set_segment_speaker"
+      ]
+    },
+    {
+      "id": "detail.own-line-speaker",
+      "screen": "detail-ownvoice",
+      "action": "Give a second line in a row of the user's own voice to another speaker; it moves to that speaker",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"You can review them\") >> role=button[name=\"Click to fix the speaker\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Alex\"]"
+        }
+      ],
+      "commands": [
+        "set_segment_speaker"
+      ],
+      "args": {
+        "set_segment_speaker": {
+          "segmentIdx": 4,
+          "speakerId": "s1"
+        }
+      },
+      "expect": [
+        "main >> li:has-text(\"You can review them\") >> role=button[name=\"Alex\"]"
       ]
     },
     {
@@ -3118,8 +3478,50 @@
       "commands": [],
       "expect": [
         "main >> text=This is a draft transcript",
-        "main >> text=Let's start with the beta release plan."
+        "main >> li:has-text(\"You\") >> text=Let's start with the beta release plan.",
+        "main >> li:has-text(\"Others\") >> text=The checklist runs on Thursday."
+      ],
+      "absent": [
+        "main >> role=switch[name=\"Separate speakers too\"]"
       ]
+    },
+    {
+      "id": "detail.draft-while-transcribing",
+      "screen": "detail-draft",
+      "action": "Read the captions of a meeting while its final transcript is being made",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Transcribe/] >> nth=0"
+        }
+      ],
+      "commands": [
+        "transcribe_recording"
+      ],
+      "expect": [
+        "main >> role=status >> role=button[name=\"Stop\"]",
+        "main >> li:has-text(\"You\") >> text=Let's start with the beta release plan."
+      ]
+    },
+    {
+      "id": "detail.draft-transcript-mic",
+      "screen": "detail-draft-mic",
+      "action": "Choose the speaker separation of a microphone recording whose live captions are shown, and transcribe it",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Separate speakers too\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Transcribe/] >> nth=0"
+        }
+      ],
+      "commands": [
+        "transcribe_recording"
+      ],
+      "args": {
+        "transcribe_recording": {
+          "diarize": false
+        }
+      }
     },
     {
       "id": "detail.player-skip",

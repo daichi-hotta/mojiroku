@@ -33,17 +33,38 @@ const OWN_VOICE_MIN_SEGMENTS: usize = 3;
 
 /// Mean-square energy per 100 ms frame of 16 kHz mono PCM, so the PCM itself can be
 /// released before segments are compared.
+#[derive(Default)]
 pub struct Envelope {
     frames: Vec<f32>,
+    /// Audio after the last whole frame, only while a recording runs ([`Envelope::push`]).
+    rest: Vec<f32>,
+}
+
+fn mean_square(frame: &[f32]) -> f32 {
+    frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32
 }
 
 impl Envelope {
     pub fn from_pcm(pcm: &[f32]) -> Self {
-        let frames = pcm
-            .chunks(FRAME_SAMPLES)
-            .map(|frame| frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32)
-            .collect();
-        Self { frames }
+        Self {
+            frames: pcm.chunks(FRAME_SAMPLES).map(mean_square).collect(),
+            rest: Vec::new(),
+        }
+    }
+
+    /// Add audio of a running recording that begins at `start_ms`. Audio that was never read
+    /// counts as silence, so that the frames keep their time.
+    pub fn push(&mut self, pcm: &[f32], start_ms: u64) {
+        let start = (start_ms as i64 / FRAME_MS) as usize;
+        if start > self.frames.len() + 1 {
+            self.rest.clear();
+            self.frames.resize(start, 0.0);
+        }
+        self.rest.extend_from_slice(pcm);
+        let whole = self.rest.len() / FRAME_SAMPLES * FRAME_SAMPLES;
+        let frames = self.rest[..whole].chunks(FRAME_SAMPLES).map(mean_square);
+        self.frames.extend(frames);
+        self.rest.drain(..whole);
     }
 
     /// Level in dBFS of the loudest 300 ms in `[start_ms, end_ms)` (all of it when shorter),
@@ -157,6 +178,109 @@ pub fn filter_mic_track(
 
 fn is_leak(mic_db: f32, system_db: f32, own_db: f32) -> bool {
     system_db > SYSTEM_ACTIVE_DBFS && mic_db < system_db && mic_db < own_db - BELOW_OWN_VOICE_DB
+}
+
+/// The decision of [`drop_mic_crosstalk`] while the recording runs, for the live captions
+/// (Issue #472). The owner's level is learned from the lines so far. Until it is known, only audio
+/// that rises and falls with the system track counts as a leak.
+#[derive(Default)]
+pub struct LiveCrosstalk {
+    mic: Envelope,
+    system: Envelope,
+    own_voice: Vec<Option<(f32, f32)>>,
+}
+
+impl LiveCrosstalk {
+    pub fn push_mic(&mut self, pcm: &[f32], start_ms: u64) {
+        self.mic.push(pcm, start_ms);
+    }
+
+    pub fn push_system(&mut self, pcm: &[f32], start_ms: u64) {
+        self.system.push(pcm, start_ms);
+    }
+
+    fn levels(&self, start_ms: i64, end_ms: i64, mic_offset_ms: i64) -> Option<(f32, f32)> {
+        let mic = self.mic.dbfs(start_ms, end_ms)?;
+        let system = self
+            .system
+            .dbfs(start_ms + mic_offset_ms, end_ms + mic_offset_ms)?;
+        Some((mic, system))
+    }
+
+    /// Remember how loud a final line of the microphone was, if it was clearly the owner.
+    pub fn learn(&mut self, start_ms: u64, end_ms: u64, mic_offset_ms: i64) {
+        let levels = self.levels(start_ms as i64, end_ms as i64, mic_offset_ms);
+        if levels.is_some_and(|(mic, system)| mic - system >= OWN_VOICE_LEAD_DB) {
+            self.own_voice.push(levels);
+        }
+    }
+
+    /// Whether this part of the microphone only holds the others. Times are mic-track times.
+    pub fn is_leak(&self, start_ms: u64, end_ms: u64, mic_offset_ms: i64) -> bool {
+        let (start, end) = (start_ms as i64, end_ms as i64);
+        let Some((mic, system)) = self.levels(start, end, mic_offset_ms) else {
+            return false;
+        };
+        match own_voice_dbfs(&self.own_voice) {
+            Some(own) => is_leak(mic, system, own),
+            None => {
+                system > SYSTEM_ACTIVE_DBFS
+                    && mic < system - BELOW_SYSTEM_DB
+                    && self.follows_system(start, end, mic_offset_ms)
+            }
+        }
+    }
+
+    /// Whether the microphone rises and falls with the system track in this part and the second
+    /// before and after it.
+    fn follows_system(&self, start_ms: i64, end_ms: i64, mic_offset_ms: i64) -> bool {
+        let (mic, system) = (&self.mic.frames, &self.system.frames);
+        // The sound needs a moment from the speakers to the microphone.
+        (0..=LONGEST_DELAY_FRAMES).any(|delay| {
+            // The same moment in the system track. It can lie before its start or after its end.
+            let shift = mic_offset_ms / FRAME_MS - delay;
+            let first = ((start_ms - AROUND_MS) / FRAME_MS).max(0).max(-shift);
+            let last = ((end_ms + AROUND_MS) / FRAME_MS)
+                .min(mic.len() as i64)
+                .min(system.len() as i64 - shift);
+            last - first >= FEWEST_FRAMES && {
+                let part = |shift| (first + shift) as usize..(last + shift) as usize;
+                correlation(&mic[part(0)], &system[part(shift)]) >= FOLLOWS
+            }
+        })
+    }
+}
+
+/// Two people who greet each other at the same time also rise and fall together, but about equally
+/// loud. A leak is far quieter than its source.
+const BELOW_SYSTEM_DB: f32 = 10.0;
+/// Audio before and after a short phrase that also decides whether it follows the system track.
+const AROUND_MS: i64 = 1_000;
+/// 400 ms: the way from the system track through the speakers into the microphone.
+const LONGEST_DELAY_FRAMES: i64 = 4;
+/// In less than 1.5 seconds two voices can rise and fall together by chance.
+const FEWEST_FRAMES: i64 = 15;
+/// Two voices that talk at the same time reach about 0.3.
+const FOLLOWS: f32 = 0.6;
+
+/// How much two tracks rise and fall together, from -1 to 1, by their levels in dB. Anything 30 dB
+/// below the loudest frame counts as silence.
+fn correlation(a: &[f32], b: &[f32]) -> f32 {
+    let levels = |frames: &[f32]| -> Vec<f32> {
+        let db = frames.iter().map(|e| 10.0 * e.max(1e-12).log10());
+        let db: Vec<f32> = db.collect();
+        let floor = db.iter().copied().fold(f32::MIN, f32::max) - 30.0;
+        let mean = db.iter().map(|x| x.max(floor)).sum::<f32>() / db.len() as f32;
+        db.iter().map(|x| x.max(floor) - mean).collect()
+    };
+    let (a, b) = (levels(a), levels(b));
+    let product = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+    let size = (product(&a, &a) * product(&b, &b)).sqrt();
+    if size > 0.0 {
+        product(&a, &b) / size
+    } else {
+        0.0
+    }
 }
 
 /// Median mic level of the segments where the system track is clearly quieter.
@@ -361,5 +485,35 @@ mod tests {
             0,
         );
         assert_eq!(ignored_offset.segments.len(), 4);
+    }
+
+    #[test]
+    fn a_greeting_said_together_with_the_others_is_no_leak() {
+        // The user is 6 dB quieter than the others; a leak is 26 dB quieter.
+        for (level, leak) in [(0.05, false), (0.005, true)] {
+            let mut live = LiveCrosstalk::default();
+            live.push_system(&pcm(4_000, &[(1_000, 1_800, 0.1)]), 0);
+            live.push_mic(&pcm(4_000, &[(1_100, 1_900, level)]), 0);
+            assert_eq!(live.is_leak(1_100, 1_900, 0), leak, "{level}");
+        }
+    }
+
+    #[test]
+    fn a_delayed_leak_is_found_at_the_very_start_of_a_recording() {
+        let said = [(0, 700), (1_000, 1_600), (2_000, 3_500)];
+        // The sound needs 300 ms to the microphone, which started `earlier` ms before the system.
+        for earlier in [0, 100, 300] {
+            let system = pcm(6_000, &said.map(|(from, to)| (from, to, 0.1)));
+            let heard = said.map(|(from, to)| (from + 300 + earlier, to + 300 + earlier, 0.003));
+            let own = [(300, 1_400), (1_700, 2_100), (2_900, 3_300)]
+                .map(|(from, to)| (from + earlier, to + earlier, 0.003));
+            for (mic, leak) in [(heard, true), (own, false)] {
+                let mut live = LiveCrosstalk::default();
+                live.push_mic(&pcm(6_000, &mic), 0);
+                live.push_system(&system, 0);
+                let (from, to) = (300 + earlier as u64, 1_900 + earlier as u64);
+                assert_eq!(live.is_leak(from, to, -(earlier as i64)), leak, "{earlier}");
+            }
+        }
     }
 }
