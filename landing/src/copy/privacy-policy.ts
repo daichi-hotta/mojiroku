@@ -258,20 +258,21 @@ export const ja: PrivacyPolicyCopy = {
   purposes: {
     heading: "当方が取得・保存する情報と、その利用目的",
     body: [
-      "アプリは端末内で完結するので、あなたの会議データが当方に届くことはありません。当方の手元に届くのは、あなたが自分から送ったものだけです。",
+      "アプリは端末内で完結するので、あなたの会議データが当方に届くことはありません。当方の手元に届くのは、あなたが自分から送ったものと、個人を識別しない回数の記録だけです。",
     ],
     bullets: [
       "**問い合わせのメール**。送信元のメールアドレスと本文、およびあなたが任意で書いた情報です。利用目的は、問い合わせへの回答と不具合の調査です。",
       "**フィードバックフォームの回答**（Google フォーム）。用途・Mac の種別・macOS のバージョン・ターミナルの利用頻度と、自由記述です。フォームでは氏名もメールアドレスも取得しておらず、Google アカウントでのログインも求めていないため、**通常、当方は回答者を識別できません**（自由記述にご自身で書かれた場合を除きます）。利用目的は、不具合の切り分けと機能の優先順位づけです。",
       "**GitHub の Issue やコメント**。あなたが自分で書き込んだ内容です。利用目的は、不具合の対応と機能の検討です。GitHub 上での取り扱いは GitHub のプライバシーポリシーに従います。",
       "**このサイトの閲覧数**（Cloudflare Web Analytics）。当方が確認できるのは、個人を識別しない集計データです。利用目的は、どのページが読まれているかを把握することです。",
-      "**`?ref=` の付いたリンクからの訪問とダウンロードの回数**。個人を識別しない記録です。利用目的は、どこに載せたリンクが読まれ、ダウンロードにつながったかを知ることです。",
+      "**更新確認とダウンロードの回数、`?ref=` の付いたリンクからの訪問の回数**。個人を識別しない記録です。利用目的は、どのくらい使われているかと、どこに載せたリンクが読まれ、ダウンロードにつながったかを知ることです。",
     ],
   },
   retention: {
     heading: "保存期間と、当方が行わないこと",
     body: [
       "問い合わせのメールとフィードバックの回答は、対応と改善に必要な期間だけ保持し、必要がなくなった時点で削除します。GitHub の Issue は公開の記録として残ります。",
+      "更新確認・ダウンロード・`?ref=` の付いたリンクからの訪問の記録は、3 か月で自動的に消えます。",
       "このほかに、Slack・Notion の連携では認可コードとトークンが当方の中継サーバーを**経由**しますが、そこには保存しません（前の節を参照）。",
     ],
     bullets: [
@@ -543,20 +544,21 @@ export const en: PrivacyPolicyCopy = {
   purposes: {
     heading: "What we collect, and why",
     body: [
-      "The app runs entirely on your device, so your meeting data never reaches us. What arrives on our side is only what you send us yourself.",
+      "The app runs entirely on your device, so your meeting data never reaches us. What arrives on our side is only what you send us yourself, and counts that identify no one.",
     ],
     bullets: [
       "**Emails you send us**: your sending address, the body, and anything you choose to include. We use them to answer you and to investigate bugs.",
       "**Feedback form responses** (Google Forms): intended use, Mac type, macOS version, how often you use a terminal, plus free text. The form collects no name and no email address, and does not ask you to sign in with Google, so **we normally cannot identify who responded** (unless you write it in the free text yourself). We use them to diagnose bugs and to decide what to build next.",
       "**GitHub issues and comments** that you write yourself. We use them to fix bugs and consider features. What GitHub does with them is governed by GitHub's own privacy policy.",
       "**Page views on this site** (Cloudflare Web Analytics): what we can see is aggregate data that identifies no one. We use it to see which pages get read.",
-      "**Visits and downloads through a link with `?ref=`**: counts that identify no one. We use them to see which of the places we put a link in gets read and leads to downloads.",
+      "**The number of update checks and downloads, and of visits through a link with `?ref=`**: counts that identify no one. We use them to see how much mojiroku is used, and which of the places we put a link in gets read and leads to downloads.",
     ],
   },
   retention: {
     heading: "Retention, and what we never do",
     body: [
       "Emails and feedback responses are kept only as long as needed to respond and improve, and deleted once they are no longer needed. GitHub issues remain as a public record.",
+      "The records of update checks, downloads and visits through a link with `?ref=` are deleted automatically after three months.",
       "Separately, the Slack and Notion authorisation codes and tokens **pass through** our relay, but nothing is retained there (see above).",
     ],
     bullets: [

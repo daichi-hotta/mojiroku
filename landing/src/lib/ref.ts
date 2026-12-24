@@ -10,8 +10,7 @@ declare global {
 }
 
 export function countRef() {
-  const url = new URL(location.href);
-  const ref = url.searchParams.get("ref");
+  const ref = new URLSearchParams(location.search).get("ref");
   if (!ref || window.mojirokuLeaving) return;
 
   const query = new URLSearchParams({ ref });
@@ -20,7 +19,7 @@ export function countRef() {
     link.href = `/download?${query}`;
   }
 
-  // Take the name out of the address, so that a reload or a copied address does not count again.
-  url.searchParams.delete("ref");
-  history.replaceState(history.state, "", url);
+  // Clear the query, so that a reload or a copied address does not count again. Names that other sites
+  // add (fbclid) go too: with them, the header's link to /#download would load the page anew.
+  history.replaceState(history.state, "", location.pathname + location.hash);
 }

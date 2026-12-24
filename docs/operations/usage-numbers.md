@@ -41,7 +41,7 @@ Put a name at the end of every link you post
 | A post on X | `https://mojiroku.com/?ref=x-0112` (one name per post, here by date) |
 | r/macapps | `https://mojiroku.com/en/?ref=reddit-macapps` |
 | Show HN | `https://mojiroku.com/en/?ref=hn` |
-| Straight to the download | `https://mojiroku.com/download?ref=zenn` |
+| Straight to the download | `https://mojiroku.com/download?ref=zenn-dl` (a name of its own) |
 
 - A new name needs no change in the code. Use up to 32 letters, digits, `.`, `_` or `-`. Capital
   letters are stored as small ones, and any other name is stored as `other`.
@@ -49,9 +49,11 @@ Put a name at the end of every link you post
   promises this.
 - `--links` prints the columns `link`, `visits` and `downloads`. The row `-` holds the downloads
   without a name.
-- The downloads of a link are a lower limit. Someone who reads a post on a phone and downloads later
+- The downloads of a link to the site are a lower limit. Someone who reads a post on a phone and downloads later
   on a Mac, or who reloads or changes the page first, is in the row `-`. A browser that blocks
   scripts is not counted as a visit.
+- A link straight to the download has no visits, and its downloads can be too high: programs that
+  fetch a preview of the link count as well, unless they look like a bot.
 
 ## Limits
 

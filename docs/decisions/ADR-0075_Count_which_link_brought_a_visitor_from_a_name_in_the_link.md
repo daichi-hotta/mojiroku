@@ -1,14 +1,14 @@
 # ADR-0075: Count which link brought a visitor from a name in the link
 
 - Date: 2026-12-25
-- Status: Accepted (@daichi-hotta asked for this before the launch posts of January 2027)
-- Related: Issue #249 (weekly posts), #251 (launch),
+- Status: Accepted (@daichi-hotta asked for this on 2026-12-25)
+- Related: Issue #249 (weekly posts), #251 (developer launch),
   [ADR-0055](ADR-0055_Serve_releases_from_R2_through_mojiroku.com_and_count_downloads_and_update_checks.md)
   (counts in Analytics Engine)
 
 ## Context
 
-The launch posts go to several places, and nothing tells which of them brings downloads. The counts of
+Posts about mojiroku go to several places, and nothing tells which of them brings downloads. The counts of
 ADR-0055 hold only the event and the version. Cloudflare Web Analytics
 [drops query strings](https://developers.cloudflare.com/web-analytics/faq/) and has no custom events. It
 does show the referring host, but not the single post, and nothing for a link opened from an app that
@@ -21,7 +21,7 @@ The privacy policy promises no cookies, no identifier and no IP address, and thi
 - **A posted link carries a name:** `https://mojiroku.com/?ref=zenn`. The names are free, so a new post
   needs no deploy.
 - **The page reports the visit.** `landing/src/lib/ref.ts` sends one `POST /arrival?ref=zenn`, adds the
-  name to the download links of the page, and takes it out of the address. A reload or a copied address
+  name to the download links of the page, and clears the query of the address. A reload or a copied address
   is therefore not counted under the name again.
 - **The Worker counts.** `/arrival` writes the new event `visit`, and `/download` writes the name with
   its event. Both use the new field `blob6`, which is empty without a name. A name that is not 1-32
@@ -47,9 +47,11 @@ reports the visit.
 
 ## Consequences
 
-- The privacy policy (Japanese and English) names the new count.
-- The downloads per name are a lower limit. Someone who sees a post on a phone and downloads on a Mac
-  later has no name.
+- The privacy policy (Japanese and English) names the new count and says that the records are kept for
+  three months.
+- The downloads per name are a lower limit for links to the site. Someone who sees a post on a phone and
+  downloads on a Mac later has no name. For a link straight to `/download` they can be too high, because
+  the Worker counts every request there, link previews included. Such a link gets a name of its own.
 - Anyone can send a made-up name or a false visit, as with the other counts. The numbers show the
   direction and are no proof.
 - Because the names are free, only a rule keeps them from standing for one person. It is written in the
