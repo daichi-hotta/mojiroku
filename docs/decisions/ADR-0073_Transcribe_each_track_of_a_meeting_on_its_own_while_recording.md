@@ -57,6 +57,11 @@ microphone hears everybody in the room, so there are no sides: the captions are 
 Captions, translations and language switches are saved as in a meeting. A meeting and a microphone
 recording never run at the same time, because they share the worker.
 
+**A saved meeting keeps the sides.** Both the captions shown until the final transcript exists and the final
+transcript are bubbles. There the lines of the speaker `self` are on the right, and a speaker is named once
+for lines in a row. Captions from before schema v16, microphone recordings and files stay plain rows. While
+the final transcript is being made, its progress is a bar above the captions, so they can be read at once.
+
 ## Alternatives
 
 | Alternative | Reason not selected |

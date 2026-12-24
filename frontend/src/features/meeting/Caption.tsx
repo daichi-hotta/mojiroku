@@ -1,6 +1,7 @@
 // One live caption. In a meeting the user's own voice is on the right and everyone else on the left
 // (#472). A recording of one microphone has no sides (#473).
 import type { ReactNode } from "react";
+import { bubbleClass } from "@/components/composite";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import type { CaptionTrack } from "@/lib/types";
@@ -40,9 +41,8 @@ export function Caption({
       <p
         title={title}
         className={cx(
-          "rounded-card px-3.5 py-2",
+          bubbleClass(own),
           small ? "text-[13px] leading-[1.6]" : "text-[14px] leading-[1.7]",
-          own ? "rounded-br-tag bg-brand/16" : "rounded-bl-tag bg-hover",
           color,
           className,
         )}

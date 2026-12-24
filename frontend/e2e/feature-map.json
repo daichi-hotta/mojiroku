@@ -255,6 +255,16 @@
       ]
     },
     {
+      "id": "detail-ownvoice",
+      "view": "detail",
+      "url": "/?ownvoice=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Weekly product sync 32 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-ask-answered",
       "view": "detail",
       "url": "/?audio=1",
@@ -2663,6 +2673,34 @@
       ]
     },
     {
+      "id": "detail.own-line-speaker",
+      "screen": "detail-ownvoice",
+      "action": "Give a second line in a row of the user's own voice to another speaker; it moves to that speaker",
+      "steps": [
+        {
+          "click": "main >> role=button[name=\"Transcript\"]"
+        },
+        {
+          "click": "main >> li:has-text(\"You can review them\") >> role=button[name=\"Click to fix the speaker\"]"
+        },
+        {
+          "click": "role=dialog >> role=button[name=\"Alex\"]"
+        }
+      ],
+      "commands": [
+        "set_segment_speaker"
+      ],
+      "args": {
+        "set_segment_speaker": {
+          "segmentIdx": 4,
+          "speakerId": "s1"
+        }
+      },
+      "expect": [
+        "main >> li:has-text(\"You can review them\") >> role=button[name=\"Alex\"]"
+      ]
+    },
+    {
       "id": "detail.edit-line",
       "screen": "detail",
       "action": "Edit the text of one transcript line; the summaries may be out of date",
@@ -2970,10 +3008,28 @@
       "commands": [],
       "expect": [
         "main >> text=This is a draft transcript",
-        "main >> text=Let's start with the beta release plan."
+        "main >> li:has-text(\"You\") >> text=Let's start with the beta release plan.",
+        "main >> li:has-text(\"Others\") >> text=The checklist runs on Thursday."
       ],
       "absent": [
         "main >> role=switch[name=\"Separate speakers too\"]"
+      ]
+    },
+    {
+      "id": "detail.draft-while-transcribing",
+      "screen": "detail-draft",
+      "action": "Read the captions of a meeting while its final transcript is being made",
+      "steps": [
+        {
+          "click": "main >> role=button[name=/^Transcribe/] >> nth=0"
+        }
+      ],
+      "commands": [
+        "transcribe_recording"
+      ],
+      "expect": [
+        "main >> role=status >> role=button[name=\"Stop\"]",
+        "main >> li:has-text(\"You\") >> text=Let's start with the beta release plan."
       ]
     },
     {

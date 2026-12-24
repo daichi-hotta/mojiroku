@@ -11,7 +11,7 @@ import {
   type SourceType,
   type Speaker,
 } from "@/lib/types";
-import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, SpeakerIcon, VideoIcon } from "./icons";
+import { CheckIcon, FileAudioIcon, MicIcon, PencilIcon, SpeakerIcon, UsersIcon, VideoIcon } from "./icons";
 import { Button, IconButton, Spinner } from "./ui";
 
 // Input meter (#113)
@@ -153,9 +153,55 @@ export function markMatches(text: string, query: string): ReactNode {
   return out;
 }
 
+// Speech bubbles of a meeting: the user's own voice right, everyone else left (#472).
+export const bubbleClass = (own: boolean) =>
+  cx("rounded-card px-3.5 py-2", own ? "rounded-br-tag bg-brand/16" : "rounded-bl-tag bg-hover");
+
+/** One saved bubble with its time and actions beside it. The live screen uses only `bubbleClass`. */
+export function SpeechBubble({
+  own,
+  header,
+  aside,
+  wide = false,
+  className,
+  children,
+}: {
+  own: boolean;
+  /** Above the bubble, e.g. the speaker. */
+  header?: ReactNode;
+  aside?: ReactNode;
+  /** Take the full bubble width, whatever the text. */
+  wide?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cx("flex flex-col gap-1", own ? "items-end" : "items-start")}>
+      {header}
+      <div className={cx("flex w-full items-start gap-1.5", own && "flex-row-reverse")}>
+        <div
+          className={cx(
+            "min-w-0 text-[14px] leading-[1.7] transition-colors",
+            wide ? "w-[78%]" : "max-w-[78%]",
+            bubbleClass(own),
+            className,
+          )}
+        >
+          {children}
+        </div>
+        {aside}
+      </div>
+    </div>
+  );
+}
+
+/** The speaker of the user's own microphone in a meeting; `SELF_SPEAKER_ID` in the core. */
+const SELF_SPEAKER_ID = "self";
+
 // Speaker-labeled transcript
 export function TranscriptList({
   segments,
+  sides = false,
   speakers,
   showTimestamps = true,
   translate,
@@ -168,6 +214,8 @@ export function TranscriptList({
   className,
 }: {
   segments: Segment[];
+  /** Show a meeting as bubbles, the user's own voice on the right. */
+  sides?: boolean;
   speakers?: Speaker[];
   showTimestamps?: boolean;
   /** Preview translations below their source segments. */
@@ -201,11 +249,13 @@ export function TranscriptList({
   className?: string;
 }) {
   return (
-    <ol className={cx("divide-y divide-line", className)}>
-      {segments.map((seg) => (
+    <ol className={cx(!sides && "divide-y divide-line", className)}>
+      {segments.map((seg, i) => (
         <TranscriptRow
           key={seg.idx}
           seg={seg}
+          sides={sides}
+          sameSpeaker={i > 0 && segments[i - 1].speaker_id === seg.speaker_id}
           speakers={speakers}
           showTimestamps={showTimestamps}
           translated={translate?.(seg) ?? null}
@@ -283,6 +333,8 @@ function LineEditor({
 // Memoize rows so only the previously and currently highlighted rows rerender during playback.
 const TranscriptRow = memo(function TranscriptRow({
   seg,
+  sides,
+  sameSpeaker,
   speakers,
   showTimestamps,
   translated: ja,
@@ -296,6 +348,9 @@ const TranscriptRow = memo(function TranscriptRow({
   onEdit,
 }: {
   seg: Segment;
+  sides: boolean;
+  /** The line above is from the same speaker. */
+  sameSpeaker: boolean;
   speakers?: Speaker[];
   showTimestamps: boolean;
   translated: string | null;
@@ -314,6 +369,111 @@ const TranscriptRow = memo(function TranscriptRow({
   onEdit?: (seg: Segment | null) => void;
 }) {
   const { t, lang } = useI18n();
+  const own = seg.speaker_id === SELF_SPEAKER_ID;
+  const name = seg.speaker_id ? speakerName(seg.speaker_id, speakers, lang) : t.composite.speakerUnknown;
+  const time =
+    showTimestamps &&
+    (onSeek ? (
+      <button
+        data-seek
+        onClick={() => onSeek(seg)}
+        title={t.composite.playFromHere}
+        aria-label={`${t.composite.playFromHere} ${formatTimestamp(seg.start_ms)}`}
+        className={cx(
+          "h-fit shrink-0 rounded-tag px-1 font-mono text-[11px] tnum transition-colors hover:bg-hover hover:text-brand-light",
+          sides ? "py-1" : "pt-1",
+          active ? "text-brand-light" : "text-dim",
+        )}
+      >
+        {formatTimestamp(seg.start_ms)}
+      </button>
+    ) : (
+      <span className={cx("shrink-0 font-mono text-[11px] text-dim tnum", sides ? "px-1 py-1" : "pt-1")}>
+        {formatTimestamp(seg.start_ms)}
+      </span>
+    ));
+  const chip = (seg.speaker_id || onSpeakerClick) && (
+    <span className={cx("shrink-0", !sides && "self-start")}>
+      <SpeakerChip
+        id={seg.speaker_id}
+        name={name}
+        onClick={onSpeakerClick ? () => onSpeakerClick(seg) : undefined}
+        title={onSpeakerClick ? t.composite.clickToFixSpeaker : undefined}
+      />
+    </span>
+  );
+  const body = (
+    <>
+      {editor && onEdit ? (
+        <LineEditor
+          seg={seg}
+          draft={editor.draft}
+          saving={editor.saving}
+          onDraft={editor.onDraft}
+          onSave={editor.onSave}
+          onCancel={() => onEdit(null)}
+        />
+      ) : (
+        <p className="text-speech break-words">{markMatches(seg.text, query)}</p>
+      )}
+      {ja && (
+        <p className="mt-1 flex gap-1.5 text-[13px] text-sub">
+          <span className="mt-px h-fit shrink-0 rounded bg-cyan/13 px-1 text-[11px] font-medium text-cyan">
+            {t.composite.translated}
+          </span>
+          <span>{ja}</span>
+        </p>
+      )}
+    </>
+  );
+  // Shown on hover and focus.
+  const action = "h-6 w-6 shrink-0 self-start opacity-0 group-focus-within:opacity-100 group-hover:opacity-100";
+  const pencil = onEdit && !editor && (
+    <IconButton
+      label={t.composite.editLine}
+      // Lock other rows during edits and saves to protect drafts (#320).
+      disabled={editLockedTitle !== undefined}
+      title={editLockedTitle}
+      onClick={() => onEdit(seg)}
+      className={action}
+    >
+      <PencilIcon size={13} />
+    </IconButton>
+  );
+  if (sides) {
+    return (
+      <li
+        data-seg-idx={seg.idx}
+        aria-current={active ? "true" : undefined}
+        className={cx("group", sameSpeaker ? "mt-1" : "mt-4 first:mt-0")}
+      >
+        <SpeechBubble
+          own={own}
+          // Name a speaker once for consecutive lines.
+          header={sameSpeaker ? <span className="sr-only">{name}</span> : chip}
+          wide={!!editor}
+          className={cx(active && "ring-2 ring-brand/60", currentMatch && "outline outline-2 outline-amber/60")}
+          aside={
+            <span className={cx("flex shrink-0 items-center gap-0.5 pt-1", own && "flex-row-reverse")}>
+              {time}
+              {sameSpeaker && onSpeakerClick && (
+                <IconButton
+                  label={t.composite.clickToFixSpeaker}
+                  onClick={() => onSpeakerClick(seg)}
+                  className={action}
+                >
+                  <UsersIcon size={13} />
+                </IconButton>
+              )}
+              {pencil}
+            </span>
+          }
+        >
+          {body}
+        </SpeechBubble>
+      </li>
+    );
+  }
   return (
     <li
       data-seg-idx={seg.idx}
@@ -324,73 +484,10 @@ const TranscriptRow = memo(function TranscriptRow({
         currentMatch && "outline outline-2 outline-amber/60",
       )}
     >
-      {showTimestamps &&
-        (onSeek ? (
-          <button
-            data-seek
-            onClick={() => onSeek(seg)}
-            title={t.composite.playFromHere}
-            aria-label={`${t.composite.playFromHere} ${formatTimestamp(seg.start_ms)}`}
-            className={cx(
-              "h-fit shrink-0 rounded-tag px-1 pt-1 font-mono text-[11px] tnum transition-colors hover:bg-hover hover:text-brand-light",
-              active ? "text-brand-light" : "text-dim",
-            )}
-          >
-            {formatTimestamp(seg.start_ms)}
-          </button>
-        ) : (
-          <span className="shrink-0 pt-1 font-mono text-[11px] text-dim tnum">
-            {formatTimestamp(seg.start_ms)}
-          </span>
-        ))}
-      {(seg.speaker_id || onSpeakerClick) && (
-        <span className="shrink-0 self-start">
-          <SpeakerChip
-            id={seg.speaker_id}
-            name={
-              seg.speaker_id
-                ? speakerName(seg.speaker_id, speakers, lang)
-                : t.composite.speakerUnknown
-            }
-            onClick={onSpeakerClick ? () => onSpeakerClick(seg) : undefined}
-            title={onSpeakerClick ? t.composite.clickToFixSpeaker : undefined}
-          />
-        </span>
-      )}
-      <div className={cx("min-w-0", onEdit && "flex-1")}>
-        {editor && onEdit ? (
-          <LineEditor
-            seg={seg}
-            draft={editor.draft}
-            saving={editor.saving}
-            onDraft={editor.onDraft}
-            onSave={editor.onSave}
-            onCancel={() => onEdit(null)}
-          />
-        ) : (
-          <p className="text-speech break-words">{markMatches(seg.text, query)}</p>
-        )}
-        {ja && (
-          <p className="mt-1 flex gap-1.5 text-[13px] text-sub">
-            <span className="mt-px shrink-0 rounded bg-cyan/13 px-1 text-[11px] font-medium text-cyan">
-              {t.composite.translated}
-            </span>
-            <span>{ja}</span>
-          </p>
-        )}
-      </div>
-      {onEdit && !editor && (
-        <IconButton
-          label={t.composite.editLine}
-          // Lock other rows during edits and saves to protect drafts (#320).
-          disabled={editLockedTitle !== undefined}
-          title={editLockedTitle}
-          onClick={() => onEdit(seg)}
-          className="h-6 w-6 shrink-0 self-start opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-        >
-          <PencilIcon size={13} />
-        </IconButton>
-      )}
+      {time}
+      {chip}
+      <div className={cx("min-w-0", onEdit && "flex-1")}>{body}</div>
+      {pencil}
     </li>
   );
 });

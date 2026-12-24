@@ -116,6 +116,17 @@ function seed() {
     library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
     recordings[0].speakers[1].display_name = "Sam";
   }
+  // `?ownvoice=1`: the user speaks in the meeting too, so it has a right side (#472).
+  if (urlFlag("ownvoice")) {
+    const { transcript, speakers } = recordings[0];
+    speakers.unshift({ id: "self", label: "You", display_name: null });
+    transcript.segments[1].speaker_id = "self";
+    transcript.segments.push(
+      { idx: 3, start_ms: 14000, end_ms: 17500, text: "I'll write the release notes tomorrow.", speaker_id: "self" },
+      { idx: 4, start_ms: 17500, end_ms: 23000, text: "You can review them before the build goes out.", speaker_id: "self" },
+      { idx: 5, start_ms: 23000, end_ms: 26000, text: "Send me the draft, please.", speaker_id: "s2" },
+    );
+  }
   // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
   if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
   // `?manytodos=1`: the interview has six more open to-dos, so Home hides some (#343).
@@ -464,7 +475,11 @@ export function createHandlers(): Record<string, Handler> {
     // detail screen shows them as a draft transcript.
     list_live_captions: (a) =>
       a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
-        ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true, track: "mic", start_ms: 0, end_ms: 2400 }]
+        ? [
+            { caption_id: 1, text: "Let's start with the beta release plan.", committed: true, track: "mic", start_ms: 0, end_ms: 2400 },
+            // A recording of one microphone has no other track.
+            ...(urlFlag("mic") ? [] : [{ caption_id: 2, text: "The checklist runs on Thursday.", committed: true, track: "system", start_ms: 2600, end_ms: 4800 }]),
+          ]
         : [],
     // History
     list_recordings: () => db.recordings.map((d) => d.recording),
