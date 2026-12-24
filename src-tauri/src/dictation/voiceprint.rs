@@ -1,17 +1,17 @@
-//! The picture in the display: the voice as a landscape of dots. Time runs to the left, high tones lie
-//! further back, and a loud tone is a hill. It is flat and dark until the microphone is open. After the
-//! release it rolls up into one of the shapes and turns until the text is there. Then it closes into a
-//! text cursor.
+//! The picture in the display: the voice as dots, in one of the looks. It is flat and dark until the
+//! microphone is open. After the release it rolls up into one of the shapes and turns until the text is
+//! there. Then it closes into a text cursor.
 //!
 //! Only numbers here. `display.rs` draws them.
 
 use std::f64::consts::{PI, TAU};
 
+use super::looks::Look;
 use super::shapes::Shape;
 
 pub(super) const WIDTH: f64 = 300.0;
 pub(super) const HEIGHT: f64 = 54.0;
-/// Where the word beside the landscape begins.
+/// Where the word beside the dots begins.
 pub(super) const WORD_LEFT: f64 = 234.0;
 /// How much wider the display is for a longer word, half of it on each side.
 pub(super) const LONGER: f64 = 64.0;
@@ -20,13 +20,13 @@ const CLOSED_WIDTH: f64 = 36.0;
 
 pub(super) const COLUMNS: usize = 46;
 pub(super) const TONES: usize = 9;
-const PITCH: f64 = 4.25;
-const LEFT: f64 = 22.0;
-const RIGHT: f64 = LEFT + (COLUMNS - 1) as f64 * PITCH;
+pub(super) const PITCH: f64 = 4.25;
+pub(super) const LEFT: f64 = 22.0;
+pub(super) const RIGHT: f64 = LEFT + (COLUMNS - 1) as f64 * PITCH;
 /// Seconds in a column.
-const STEP: f64 = 0.075;
+pub(super) const STEP: f64 = 0.075;
 
-/// Seconds for the landscape to roll up, with the oldest sound last.
+/// Seconds for the dots to roll up, with the oldest sound last.
 const ROLL: f64 = 0.36;
 const ROLL_DELAY: f64 = 0.2;
 /// Seconds after the text was typed: the dots fall into the cursor, and it fades. Nobody waits for the
@@ -34,7 +34,7 @@ const ROLL_DELAY: f64 = 0.2;
 const CURSOR: f64 = 0.2;
 const FADE_OUT: std::ops::Range<f64> = 0.38..0.5;
 const FADE_IN: f64 = 0.1;
-/// Seconds for the landscape to light up once the microphone is open, and how dark it is before.
+/// Seconds for the dots to light up once the microphone is open, and how dark it is before.
 const LIGHT_UP: f64 = 0.15;
 const DARK: f64 = 0.6;
 
@@ -72,33 +72,78 @@ pub(super) struct Picture {
 pub(super) struct Voice {
     columns: Vec<[f64; TONES]>,
     /// Seconds since the start.
-    now: f64,
+    pub(super) now: f64,
     /// The first seconds that are a text already.
     pub(super) transcribed: f64,
+    pub(super) look: Look,
     pub(super) shape: Shape,
-    /// The word beside the landscape needs more room.
+    /// The word beside the dots needs more room.
     pub(super) long_word: bool,
 }
 
 impl Voice {
-    pub(super) const fn new(shape: Shape) -> Self {
+    pub(super) const fn new(look: Look, shape: Shape) -> Self {
         Self {
             columns: Vec::new(),
             now: 0.0,
             transcribed: 0.0,
+            look,
             shape,
             long_word: false,
         }
     }
 
+    /// The picture of a dictation after so many others. The looks and the shapes take turns, and each
+    /// look comes with another shape the next time.
+    pub(super) fn after(dictations: usize) -> Self {
+        let (looks, shapes) = (Look::ALL, Shape::ALL);
+        let round = dictations / looks.len();
+        Self::new(
+            looks[dictations % looks.len()],
+            shapes[(dictations + round) % shapes.len()],
+        )
+    }
+
     pub(super) fn push(&mut self, now: f64, heights: [f64; TONES]) {
         self.now = now;
-        self.columns.resize((now / STEP) as usize + 1, heights);
+        self.columns.resize(self.column(now) + 1, heights);
         if let Some(newest) = self.columns.last_mut() {
             for (height, new) in newest.iter_mut().zip(heights) {
                 *height = height.max(new);
             }
         }
+    }
+
+    /// The number of the column for a time in seconds.
+    pub(super) fn column(&self, secs: f64) -> usize {
+        (secs / STEP) as usize
+    }
+
+    pub(super) fn height(&self, column: usize, tone: usize) -> f64 {
+        self.columns
+            .get(column)
+            .map_or(0.0, |heights| heights[tone])
+    }
+
+    /// The same at a time in seconds, without a step between two columns.
+    pub(super) fn height_at(&self, secs: f64, tone: usize) -> f64 {
+        self.between_columns(secs, |column| self.height(column, tone))
+    }
+
+    /// How loud the loudest tone is at a time in seconds.
+    pub(super) fn loudness(&self, secs: f64) -> f64 {
+        self.between_columns(secs, |column| {
+            (0..TONES).fold(0.0, |top: f64, tone| top.max(self.height(column, tone)))
+        })
+    }
+
+    fn between_columns(&self, secs: f64, height: impl Fn(usize) -> f64) -> f64 {
+        if secs < 0.0 {
+            return 0.0;
+        }
+        let column = self.column(secs);
+        let next = (column + 1).min(self.columns.len().saturating_sub(1));
+        mix(height(column), height(next), (secs / STEP).fract())
     }
 
     /// `secs` after the key press, while the microphone opens. A light runs along to say so.
@@ -120,7 +165,8 @@ impl Voice {
         }
     }
 
-    pub(super) fn landscape(&self) -> Picture {
+    /// While the user speaks.
+    pub(super) fn speaking(&self) -> Picture {
         let light = ease(self.now / LIGHT_UP);
         let dots = self.dots().map(|(_, mut dot)| {
             dot.alpha *= mix(DARK, 1.0, light);
@@ -182,7 +228,7 @@ impl Voice {
         })
     }
 
-    /// How far the landscape is to the left of its place, to make room for a long word.
+    /// How far the dots are to the left of their place, to make room for a long word.
     fn moved(&self) -> f64 {
         match self.long_word {
             true => LONGER / 2.0 * ease(self.now / LIGHT_UP),
@@ -195,49 +241,33 @@ impl Voice {
         WIDTH + 2.0 * self.moved() * (1.0 - ease(secs / (ROLL + ROLL_DELAY)))
     }
 
-    /// The dots of the landscape, from the back to the front.
+    /// From the back to the front.
     fn dots(&self) -> impl Iterator<Item = (Place, Dot)> + '_ {
-        let now = self.now / STEP;
-        let transcribed = self.transcribed / STEP;
+        let newest = self.column(self.now) as f64;
+        let transcribed = 0.0..self.transcribed / STEP;
         let places = (0..TONES).rev();
         places
             .flat_map(|row| (0..COLUMNS).map(move |column| (row, column)))
             .map(move |(row, column)| {
-                let said = (now as usize).checked_sub(column);
-                let height = said
-                    .and_then(|column| self.columns.get(column))
-                    .map_or(0.0, |heights| heights[row]);
+                let spot = self.look.spot(self, row, column);
+                // Every look turns green from its oldest dots on, on the scale of the landscape.
+                let said = newest - (spot.age * COLUMNS as f64).round();
+                let ink = match spot.is_live {
+                    true => Ink::Clay,
+                    false if transcribed.contains(&said) => Ink::Moss,
+                    false => Ink::Paper,
+                };
                 let place = Place {
                     row,
                     column,
-                    height,
+                    height: spot.height,
                 };
-                let ink = match said {
-                    Some(_) if column < 2 && height > 0.12 => Ink::Clay,
-                    Some(said) if (said as f64) < transcribed => Ink::Moss,
-                    _ => Ink::Paper,
-                };
-                let far = place.tone();
-                let x = RIGHT - (column as f64 + now.fract()) * PITCH;
-                // A loud dot does not sit still, and some fly up.
-                let number = said.map_or(-1.0, |said| (said * TONES + row) as f64);
-                let loose = (height - 0.5).max(0.0) * 2.0;
-                let wind = self.now * 9.0 + number;
-                let flies = match chance(number, 3.0) > 0.8 {
-                    true => loose * 5.0 * chance(number, 4.0),
-                    false => 0.0,
-                };
-                let middle = (LEFT + RIGHT) / 2.0;
                 let dot = Dot {
-                    x: middle + (x - middle) * (1.0 - 0.2 * far) + wind.sin() * loose * 1.5
-                        - self.moved(),
-                    y: HEIGHT - 8.0 - far * 21.0 - height * (19.0 - 7.0 * far) - flies
-                        + (wind * 1.3).cos() * loose * 0.9,
-                    radius: (0.66 + 0.62 * height) * (1.0 - 0.3 * far),
+                    x: spot.x - self.moved(),
+                    y: spot.y,
+                    radius: spot.radius,
                     ink,
-                    alpha: ((0.26 + 0.95 * height) * (1.0 - 0.36 * far)).min(1.0)
-                        // The landscape comes to an end at the left.
-                        * ((x - LEFT + PITCH) / 26.0 + 0.1).clamp(0.0, 1.0),
+                    alpha: spot.alpha.min(1.0),
                 };
                 (place, dot)
             })
@@ -251,7 +281,9 @@ impl Voice {
             let (x, y, depth) = self.shape.point(age, place.tone(), place.height, secs);
             let detour = (there * PI).sin() * (chance(place.number(), 6.0) - 0.5) * 16.0;
             dot.x = mix(dot.x, WIDTH / 2.0 + x, there);
-            dot.y = mix(dot.y, HEIGHT / 2.0 - y, there) + detour;
+            // Some looks fill the display, and there a detour could lead out of it.
+            let y = mix(dot.y, HEIGHT / 2.0 - y, there) + detour;
+            dot.y = y.clamp(1.0, HEIGHT - 1.0);
             let front = ((depth / 19.0).clamp(-1.0, 1.0) + 1.0) / 2.0;
             let lit = (0.1 + 0.9 * front * front) * (0.45 + 0.55 * place.height);
             dot.alpha = mix(dot.alpha, lit, there);
@@ -270,7 +302,7 @@ impl Voice {
     }
 }
 
-/// A dot of the landscape.
+/// Which dot it is, and how loud the voice is there.
 struct Place {
     row: usize,
     column: usize,
@@ -390,7 +422,7 @@ fn mix(from: f64, to: f64, share: f64) -> f64 {
 }
 
 /// Always the same number from 0 to 1 for a dot.
-fn chance(number: f64, purpose: f64) -> f64 {
+pub(super) fn chance(number: f64, purpose: f64) -> f64 {
     ((number * 12.9898 + purpose * 78.233).sin() * 43758.5453).rem_euclid(1.0)
 }
 
@@ -406,8 +438,8 @@ mod tests {
             .collect()
     }
 
-    fn voice(shape: Shape) -> Voice {
-        let mut voice = Voice::new(shape);
+    fn voice(look: Look, shape: Shape) -> Voice {
+        let mut voice = Voice::new(look, shape);
         for frame in 0..200 {
             let loud = f64::from(frame % 9) / 8.0;
             voice.push(f64::from(frame) / 30.0, [loud; TONES]);
@@ -463,26 +495,76 @@ mod tests {
         assert!(highest > 0.6, "{highest}");
     }
 
+    fn pairs() -> impl Iterator<Item = (Look, Shape)> {
+        Look::ALL
+            .into_iter()
+            .flat_map(|look| Shape::ALL.map(|shape| (look, shape)))
+    }
+
     /// When the text came after the release: at once, while the dots roll up, and after a long wait.
     const TYPED_AFTER: [f64; 4] = [0.0, 0.2, 0.5, 3.0];
 
     #[test]
     fn the_first_picture_is_seen_and_brighter_once_the_microphone_is_open() {
-        let mut voice = Voice::new(Shape::Globe);
-        assert!(voice.opening(0.0).alpha > 0.1);
-        assert_eq!(voice.opening(0.08).alpha, 1.0);
-        assert_eq!(voice.opening(0.08).word_alpha, 0.0);
         let bright = |picture: Picture| picture.dots.iter().map(|dot| dot.alpha).sum::<f64>();
-        voice.push(0.0, [0.0; TONES]);
-        let dark = bright(voice.landscape());
-        voice.push(0.2, [0.0; TONES]);
-        assert_eq!(voice.landscape().word_alpha, 1.0);
-        assert!(bright(voice.landscape()) > 1.4 * dark);
+        for look in Look::ALL {
+            let mut voice = Voice::new(look, Shape::Globe);
+            assert!(voice.opening(0.0).alpha > 0.1);
+            assert_eq!(voice.opening(0.08).alpha, 1.0);
+            assert_eq!(voice.opening(0.08).word_alpha, 0.0);
+            voice.push(0.0, [0.0; TONES]);
+            let dark = bright(voice.speaking());
+            voice.push(0.2, [0.0; TONES]);
+            assert_eq!(voice.speaking().word_alpha, 1.0);
+            assert!(bright(voice.speaking()) > 1.4 * dark, "{look:?}");
+        }
+    }
+
+    #[test]
+    fn every_look_comes_with_every_shape() {
+        let mut pairs = Vec::new();
+        for dictations in 0..36 {
+            let (voice, next) = (Voice::after(dictations), Voice::after(dictations + 1));
+            assert!(voice.look != next.look && voice.shape != next.shape);
+            assert!(!pairs.contains(&(voice.look, voice.shape)));
+            pairs.push((voice.look, voice.shape));
+        }
+    }
+
+    #[test]
+    fn every_look_follows_the_voice() {
+        for look in Look::ALL {
+            // How much light there is, and how far the dots are from where they are in silence.
+            let seen = |loud: f64| {
+                let still = Voice {
+                    columns: vec![[0.0; TONES]; 40],
+                    now: 2.95,
+                    ..Voice::new(look, Shape::Globe)
+                };
+                let mut voice = Voice::new(look, Shape::Globe);
+                voice.columns = vec![[loud; TONES]; 40];
+                voice.now = still.now;
+                let (dots, still) = (voice.speaking().dots, still.speaking().dots);
+                let light =
+                    |dots: &[Dot]| dots.iter().map(|dot| dot.alpha * dot.radius).sum::<f64>();
+                let way = |(a, b): (&Dot, &Dot)| (a.x - b.x).hypot(a.y - b.y);
+                (
+                    light(&dots) / light(&still),
+                    dots.iter().zip(&still).map(way).fold(0.0, f64::max),
+                )
+            };
+            let (soft, loud) = (seen(0.35), seen(1.0));
+            assert!(soft.0 > 1.4 && soft.1 > 0.9, "{look:?} {soft:?}");
+            assert!(
+                loud.0 > 1.6 * soft.0 && loud.1 > 1.5 * soft.1,
+                "{look:?} {loud:?}"
+            );
+        }
     }
 
     #[test]
     fn it_closes_into_a_cursor_within_half_a_second() {
-        let voice = voice(Shape::Globe);
+        let voice = voice(Look::Landscape, Shape::Globe);
         for after in TYPED_AFTER {
             let picture = |typed: f64| voice.closing(after + typed, typed);
             assert!(picture(0.1).is_some_and(|p| p.width < WIDTH && p.word_alpha == 0.0));
@@ -496,9 +578,25 @@ mod tests {
     }
 
     #[test]
+    fn every_look_goes_over_into_every_shape_without_a_jump() {
+        for (look, shape) in pairs() {
+            let voice = voice(look, shape);
+            let mut last = voice.speaking().dots;
+            for frame in 0..60 {
+                let dots = voice.rolled_up(f64::from(frame) / 60.0).dots;
+                for (dot, last) in dots.iter().zip(&last) {
+                    let way = (dot.x - last.x).hypot(dot.y - last.y);
+                    assert!(way < 16.0, "{look:?} {shape:?} {frame}: {way}");
+                }
+                last = dots;
+            }
+        }
+    }
+
+    #[test]
     fn dots_go_to_the_cursor_from_where_they_are() {
-        for shape in Shape::ALL {
-            let voice = voice(shape);
+        for (look, shape) in pairs() {
+            let voice = voice(look, shape);
             for after in TYPED_AFTER {
                 let mut last = voice.rolled_up(after).dots;
                 for milliseconds in (0..300).step_by(10) {
@@ -506,7 +604,7 @@ mod tests {
                     let dots = voice.closing(after + typed, typed).unwrap().dots;
                     for (dot, last) in dots.iter().zip(&last) {
                         let way = (dot.x - last.x).hypot(dot.y - last.y);
-                        assert!(way < 14.0, "{shape:?} {after} {typed}: {way}");
+                        assert!(way < 14.0, "{look:?} {shape:?} {after} {typed}: {way}");
                     }
                     last = dots;
                 }
@@ -524,27 +622,33 @@ mod tests {
                     && (0.0..=1.0).contains(&dot.alpha)
             })
         };
-        for (shape, long_word) in Shape::ALL.into_iter().flat_map(|s| [(s, false), (s, true)]) {
-            let mut voice = voice(shape);
+        let before_word = |dot: &Dot, picture: &Picture| dot.x < WORD_LEFT + picture.word_x;
+        for (look, long_word) in Look::ALL.into_iter().flat_map(|l| [(l, false), (l, true)]) {
+            let silent = Voice::new(look, Shape::Globe);
+            let mut voice = Voice::new(look, Shape::Globe);
             voice.long_word = long_word;
-            let landscape = voice.landscape();
-            assert!(inside(&landscape));
-            let before_word = |dot: &Dot, picture: &Picture| dot.x < WORD_LEFT + picture.word_x;
-            assert!(landscape
-                .dots
-                .iter()
-                .all(|dot| before_word(dot, &landscape)));
+            for frame in 0..600 {
+                assert!(inside(&silent.opening(f64::from(frame) / 60.0)));
+                let loud = f64::from(frame % 9) / 8.0;
+                voice.push(f64::from(frame) / 30.0, [loud; TONES]);
+                let picture = voice.speaking();
+                assert!(inside(&picture), "{look:?} {frame}");
+                assert!(picture.dots.iter().all(|dot| before_word(dot, &picture)));
+            }
+        }
+        for (look, shape, long_word) in pairs().flat_map(|(l, s)| [(l, s, false), (l, s, true)]) {
+            let mut voice = voice(look, shape);
+            voice.long_word = long_word;
             for hundredths in 0..1000 {
                 let secs = f64::from(hundredths) / 100.0;
-                assert!(inside(&Voice::new(shape).opening(secs)), "{shape:?} {secs}");
                 let picture = voice.rolled_up(secs);
-                assert!(inside(&picture), "{shape:?} {secs}");
+                assert!(inside(&picture), "{look:?} {shape:?} {secs}");
                 assert!(picture.dots.iter().all(|dot| before_word(dot, &picture)));
                 for after in TYPED_AFTER {
                     let picture = voice.closing(after + secs, secs);
                     assert!(
                         picture.is_none_or(|p| inside(&p)),
-                        "{shape:?} {after} {secs}"
+                        "{look:?} {shape:?} {after} {secs}"
                     );
                 }
             }
@@ -552,14 +656,20 @@ mod tests {
     }
 
     #[test]
-    fn what_is_transcribed_has_its_own_color() {
-        let mut voice = voice(Shape::Globe);
-        let moss = |voice: &Voice| {
-            let dots = voice.landscape().dots;
-            dots.iter().filter(|dot| dot.ink == Ink::Moss).count()
-        };
-        assert_eq!(moss(&voice), 0);
-        voice.transcribed = 5.0;
-        assert!(moss(&voice) > 0 && moss(&voice) < COLUMNS * TONES);
+    fn the_newest_sound_and_what_is_transcribed_have_their_own_color() {
+        for look in Look::ALL {
+            let mut voice = Voice::new(look, Shape::Globe);
+            voice.push(6.0, [0.8; TONES]);
+            let dots = |voice: &Voice, ink| {
+                let dots = voice.speaking().dots;
+                dots.iter().filter(|dot| dot.ink == ink).count()
+            };
+            assert!((1..60).contains(&dots(&voice, Ink::Clay)), "{look:?}");
+            assert_eq!(dots(&voice, Ink::Moss), 0);
+            // The oldest dots are 3.5 seconds back.
+            voice.transcribed = 4.5;
+            let moss = dots(&voice, Ink::Moss);
+            assert!(moss > 60 && moss < COLUMNS * TONES - 60, "{look:?} {moss}");
+        }
     }
 }
