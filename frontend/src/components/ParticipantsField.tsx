@@ -3,8 +3,10 @@ import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardE
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import {
+  addGuests,
   addName,
   addTyped,
+  guestsToAdd,
   linesToCommas,
   nameKey,
   separators,
@@ -12,17 +14,20 @@ import {
   type ParticipantList,
 } from "@/lib/participants";
 import { listSpeakerLibrary } from "@/lib/tauri";
-import { XIcon } from "@/components/icons";
+import { PlusIcon, XIcon } from "@/components/icons";
 
 export function ParticipantsField({
   list: saved,
   onChange,
   placeholder,
+  guests,
   disabled = false,
 }: {
   list: ParticipantList;
   onChange: (list: ParticipantList) => void;
   placeholder: string;
+  /** People invited to the calendar event, added only with a click (#523). */
+  guests?: string[];
   disabled?: boolean;
 }) {
   const { t } = useI18n();
@@ -61,6 +66,7 @@ export function ParticipantsField({
   // The last row adds the text as it is typed.
   const rows = typed === "" ? [] : exact ? people : [...people, null];
   const open = focused && !dismissed && !disabled && !problem && rows.length > 0;
+  const invited = guestsToAdd(list.names, guests);
 
   // The microphone screen has the field near the lower edge of the window.
   useEffect(() => {
@@ -213,6 +219,35 @@ export function ParticipantsField({
           )}
         </span>
       </div>
+      {invited.length > 0 && (
+        <div role="group" aria-label={copy.guests} className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {invited.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => show(addGuests(list, [name]))}
+              disabled={disabled}
+              aria-label={copy.addGuest(name)}
+              className="inline-flex h-6 max-w-[200px] shrink-0 items-center gap-1 rounded-full border border-dashed border-border-2 px-2 text-[12px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-60"
+            >
+              <PlusIcon size={11} className="shrink-0" />
+              <span className="truncate" title={name}>
+                {name}
+              </span>
+            </button>
+          ))}
+          {invited.length > 1 && (
+            <button
+              type="button"
+              onClick={() => show(addGuests(list, invited))}
+              disabled={disabled}
+              className="h-6 shrink-0 rounded-full px-2 text-[12px] text-brand transition-colors hover:bg-hover disabled:opacity-60"
+            >
+              {copy.addAll}
+            </button>
+          )}
+        </div>
+      )}
       {problem && (
         <p role="alert" className="mt-1.5 text-[12px] text-amber">
           {problem.kind === "repeated"

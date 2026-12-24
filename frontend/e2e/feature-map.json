@@ -83,6 +83,8 @@
     },
     { "id": "meeting-prompt", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}}] },
     { "id": "meeting-prompt-in-person", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "in_person", "series": "s1"}}] },
+    { "id": "meeting-guests", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> ul >> role=button[name=\"Record this meeting\"]" }] },
+    { "id": "meeting-guests-no-event", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }] },
     { "id": "home-failstart", "view": "home", "url": "/?failstart=1", "open": [] },
     { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
     { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
@@ -1658,6 +1660,85 @@
       "absent": [
         "role=option[name=\"Alex\"]"
       ]
+    },
+    {
+      "id": "meeting.guests-one",
+      "screen": "meeting-guests",
+      "action": "Add one guest of the calendar event with a click, and nobody else",
+      "steps": [
+        { "click": "main >> role=group[name=\"Invited to the event\"] >> role=button[name=\"Add Lee\"]" },
+        { "click": "main >> role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["stop_meeting_recording"],
+      "args": { "stop_meeting_recording": { "title": "Design review", "participants": ["Lee"] } }
+    },
+    {
+      "id": "meeting.guests-all",
+      "screen": "meeting-guests",
+      "action": "Add all guests of the calendar event at once",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add all\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Remove Kim\"]", "main >> role=button[name=\"Remove Park\"]"],
+      "absent": ["main >> role=group[name=\"Invited to the event\"]"]
+    },
+    {
+      "id": "meeting.guests-typed",
+      "screen": "meeting-guests",
+      "action": "A typed name takes the chip of its guest away",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "ｋｉｍ," }
+      ],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Add Lee\"]"],
+      "absent": ["main >> role=button[name=\"Add Kim\"]"]
+    },
+    {
+      "id": "meeting.guests-removed",
+      "screen": "meeting-guests",
+      "action": "Removing a guest from the list brings the chip back",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add Kim\"]" },
+        { "click": "main >> role=button[name=\"Remove Kim\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> role=group[name=\"Invited to the event\"] >> role=button[name=\"Add Kim\"]"]
+    },
+    {
+      "id": "meeting.guests-none-without-event",
+      "screen": "meeting-guests-no-event",
+      "action": "A recording without an event offers no guests",
+      "steps": [],
+      "commands": [],
+      "expect": ["main >> role=combobox[name=\"Add a participant\"]"],
+      "absent": ["main >> role=group[name=\"Invited to the event\"]"]
+    },
+    {
+      "id": "prompt.in-person-guests",
+      "screen": "home",
+      "action": "A microphone recording from the prompt offers the guests of the event",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "in_person", "series": null, "guests": ["Kim", "Lee"]}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"},
+        {"click": "main >> role=button[name=\"Add all\"]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["start_mic_recording", "stop_mic_recording"],
+      "args": {"stop_mic_recording": {"participants": ["Kim", "Lee"]}}
+    },
+    {
+      "id": "prompt.permission-keeps-guests",
+      "screen": "home-denied",
+      "action": "Keep the guests of the event through the permission steps",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": null, "guests": ["Kim"]}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"},
+        {"emit": "e2e://grant", "payload": null},
+        {"click": "main >> role=button[name=\"Start\"]"}
+      ],
+      "commands": ["start_meeting_recording"],
+      "expect": ["main >> role=button[name=\"Add Kim\"]"]
     },
     {
       "id": "meeting.participants-remove",

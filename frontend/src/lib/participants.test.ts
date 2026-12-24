@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   NO_PARTICIPANTS,
+  addGuests,
   addName,
   addTyped,
   finishParticipants,
+  guestsToAdd,
   linesToCommas,
   separators,
   suggestPeople,
@@ -90,5 +92,19 @@ describe("suggestPeople", () => {
   it("puts the same name first, then names that begin with the text", () => {
     const library = ["Ali", "Alice", "Charlie", "Elin", "Julia", "Li", "Lisa"];
     expect(suggest("li", library)).toEqual(["Li", "Lisa", "Ali", "Alice", "Charlie"]);
+  });
+});
+
+describe("guests (#523)", () => {
+  it("offers the guests that are not on the list, compared as names are", () => {
+    expect(guestsToAdd(["ｋｉｍ"], ["Kim", "Lee", " lee ", "", "x@example.com", "Park"])).toEqual(["Lee", "Park"]);
+    expect(guestsToAdd([], undefined)).toEqual([]);
+  });
+
+  it("adds all guests, but stops at the limit and says so", () => {
+    expect(addGuests(list("Pa", ["Kim"]), ["Lee", "Park"])).toMatchObject({ names: ["Kim", "Lee", "Park"], draft: "Pa", problem: null });
+    const got = addGuests(list("", full.slice(0, 29)), ["Lee", "Park"]);
+    expect(got.names).toEqual([...full.slice(0, 29), "Lee"]);
+    expect(got.problem).toEqual({ kind: "too_many", name: "Park" });
   });
 });
