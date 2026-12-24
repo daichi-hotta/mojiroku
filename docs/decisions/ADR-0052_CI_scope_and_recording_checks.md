@@ -11,8 +11,8 @@ The runner queue, Cargo cache state and model generation all vary across runs.
 
 Use the [scope table](../../eval/app/README.md) for PRs into develop. Read the merge
 diff with renames disabled so both paths count. Keep required check names and require
-a successful plan. Cancel superseded develop pushes and merge-bot dispatches. PRs to main, manual runs and
-pushes run the full suite. The signing workflow filters direct pushes by the paths in
+a successful plan. Cancel superseded develop pushes and merge-bot dispatches. PRs to main and manual
+runs run the full suite (merges into develop did too until the update of 2026-12-25 below). The signing workflow filters direct pushes by the paths in
 `signed.yml`, including `docs/` and `landing/`. The merge bot dispatches signing
 explicitly for every merge. Edits to agent PR descriptions run CI because the
 agent consumes the latest run by number. Other title and body edits skip the
@@ -57,5 +57,8 @@ with recordings took 21 minutes without a queue, 27 at the median and 45 at the 
   merge by the Signed build, and before a release by the PR to main.
 - A merge into develop no longer records in `ci.yml`. The Signed build does it with the
   notarized app, on the newest commit whenever the run before it ends. A recording that
-  breaks only with turbo, or only through the combination of two merges, is found up to about 2 hours after
-  the merge instead of 25 minutes.
+  breaks only with turbo, or only through the combination of two merges, is found later than
+  before. The Signed build finished 57 to 128 minutes after the push that started it (20 runs, median
+  87), and a merge that just missed a run can wait close to 3 hours. The recordings in `ci.yml` took
+  about 25 minutes. The merge gate tries again when it cannot start the Signed build, and its job
+  fails if that does not help.

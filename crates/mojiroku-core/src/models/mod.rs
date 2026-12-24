@@ -1741,7 +1741,14 @@ mod tests {
                 TranscriptionEngine::Cohere => "c5ee570b152bafdede71a08da15a10526d889209",
             };
             let url = whisper_model_url(model.file);
-            assert!(url.contains(revision) && url.ends_with(model.file), "{url}");
+            #[cfg(not(feature = "ci-small-models"))]
+            let file = model.file;
+            #[cfg(feature = "ci-small-models")]
+            let file = match model.file {
+                DEFAULT_WHISPER_MODEL => CI_WHISPER_FILE,
+                other => other,
+            };
+            assert!(url.contains(revision) && url.ends_with(file), "{url}");
         }
     }
 

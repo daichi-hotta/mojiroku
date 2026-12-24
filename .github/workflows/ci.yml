@@ -600,7 +600,7 @@ jobs:
         run: |
           # The app creates the folder; an earlier failure may have stopped the job before that.
           cd ~/Library/Application\ Support/com.daichi0812.mojiroku/models 2>/dev/null || exit 0
-          if ls ./*.gguf >/dev/null 2>&1 && ! ls ./*.part >/dev/null 2>&1; then
+          if ls ./Qwen*.gguf >/dev/null 2>&1 && ! ls ./*.part >/dev/null 2>&1; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
           fi
           ls -l
