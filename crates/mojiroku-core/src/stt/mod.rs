@@ -489,16 +489,19 @@ impl WhisperStt {
             }
             let end = (segment.end_ms as usize * 16).min(pcm.len());
             let part = &pcm[(segment.start_ms as usize * 16).min(end)..end];
-            let again = self.transcribe_single_inner(
-                part,
-                transcript.language.as_deref(),
-                decoding,
-                None,
-                self.require_vad,
-                false,
-            );
-            // The rest of the recording is worth more than this one part.
-            let again = match again {
+            // The rest of the recording is worth more than this one part, so an exception from C++ must
+            // not leave this loop either.
+            let again = crate::ffi_guard::guard("文字起こし (whisper)", || {
+                self.transcribe_single_inner(
+                    part,
+                    transcript.language.as_deref(),
+                    decoding,
+                    None,
+                    self.require_vad,
+                    false,
+                )
+            });
+            let again = match again.and_then(|decoded| decoded) {
                 Ok(decoded) => decoded.transcript,
                 Err(error) => {
                     crate::cancel::check()?;
