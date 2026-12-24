@@ -27,6 +27,20 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   also offers the right ⌥, fn and three combinations. Users can press their own: a combination with
   ⌃, ⌥ or ⇧⌘, or a function key. Others type a letter or belong to the app in front, so they are
   refused with a message that says so.
+- **Two taps keep recording without the key.** Holding a key is good for a sentence and tiring for a
+  long text. Two taps within half a second start a recording that goes on until the next tap. If the
+  second press is held, it is a normal dictation. A third tap within half a second throws the recording
+  away. The text goes into the app that is in front at the last tap, so the user can change apps, type
+  and click while they speak. A press together with another key, such as ⌘C with the right ⌘, is no
+  tap. Wispr Flow works the same way. There is no setting for it, and Esc does not cancel, because for
+  that mojiroku would have to follow one more key in all apps.
+- **Such a recording ends by itself after 20 minutes,** and the display says so a minute before. A held
+  key still has 5 minutes. A recording also ends when the screen is locked, after the Mac slept, and
+  when a meeting or microphone recording starts. Its text then goes to the clipboard, never into the
+  lock screen. macOS has no public way to ask whether the screen is locked, so this relies on the entry
+  `CGSSessionScreenIsLocked` of the session, which has no documentation. While the recording goes on
+  without the key, the screen stays on, because otherwise it would go dark and lock while the user only
+  speaks.
 - **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
   a second key. They need only the permission that pasting needs, and they see the modifier keys and no
   others. A press of less than 0.2 seconds is a slip. Another key within the first second throws the
@@ -73,7 +87,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   faster still, but Whisper then repeated whole sentences.
 - **A long text is transcribed while the user speaks.** As soon as 8 seconds are waiting, everything up
   to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
-  such a pause the text waits for the release.
+  such a pause the text waits, but after a minute it is cut in the longest pause there was, so that no
+  more than about a minute is left at the end. The audio of what is transcribed leaves the memory.
+  Whisper stays in it until the end.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".

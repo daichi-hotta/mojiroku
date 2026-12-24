@@ -3358,7 +3358,7 @@
       "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
       "commands": ["set_settings", "dictation_status"],
       "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "MetaRight" } } },
-      "expect": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
+      "expect": ["role=combobox[name=\"Keys to press\"]", "text=Typing into other apps needs the Accessibility permission."]
     },
     {
       "id": "settings.dictation-off",
@@ -3367,13 +3367,13 @@
       "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_enabled": false } } },
-      "absent": ["role=combobox[name=\"Keys to hold\"]", "text=Typing into other apps needs the Accessibility permission."]
+      "absent": ["role=combobox[name=\"Keys to press\"]", "text=Typing into other apps needs the Accessibility permission."]
     },
     {
       "id": "settings.dictation-keys",
       "screen": "settings-dictation",
       "action": "Choose other keys to hold for dictation",
-      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
+      "steps": [{ "select": "role=combobox[name=\"Keys to press\"]", "value": "Alt+Space" }],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_shortcut": "Alt+Space" } } }
     },
@@ -3391,7 +3391,7 @@
       "screen": "settings-dictation",
       "action": "Hold any combination of keys for dictation",
       "steps": [
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "other" },
         { "press": "Control+Alt+KeyK" }
       ],
       "commands": ["set_settings"],
@@ -3404,7 +3404,7 @@
       "screen": "settings-dictation",
       "action": "Hold one key such as the right ⌥ for dictation by pressing it",
       "steps": [
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "other" },
         { "press": "AltRight" }
       ],
       "commands": ["set_settings"],
@@ -3415,7 +3415,7 @@
       "screen": "settings-dictation",
       "action": "Read which keys can be held after choosing one that types a letter",
       "steps": [
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "other" },
         { "press": "Shift+KeyD" }
       ],
       "commands": ["set_settings"],
@@ -3429,7 +3429,7 @@
       "screen": "settings-dictation",
       "action": "A key typed in Settings after asking for other dictation keys goes to its field",
       "steps": [
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "other" },
         { "click": "role=navigation >> role=button[name=\"Settings\"]" },
         { "click": "main >> role=button[name=\"AI models\"]" },
         { "fill": "role=textbox[name=\"New term\"]", "value": "", "press": "Shift+KeyE" }
@@ -3443,7 +3443,7 @@
       "screen": "settings-dictation",
       "action": "Back on the dictation page after leaving it, the keys show the saved ones",
       "steps": [
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "other" },
         { "click": "role=navigation >> role=button[name=\"History\"]" },
         { "click": "role=navigation >> role=button[name=\"Dictation\"]" }
       ],
@@ -3456,7 +3456,7 @@
       "screen": "settings-dictation",
       "action": "Keep the keys for dictation with Esc",
       "steps": [
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "other" },
         { "press": "Escape" }
       ],
       "commands": [],
@@ -3468,7 +3468,7 @@
       "screen": "settings-dictation",
       "action": "Stop waiting for own keys when dictation is turned off",
       "steps": [
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "other" },
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "other" },
         { "click": "role=switch[name=\"Type into other apps by voice\"]" },
         { "click": "role=switch[name=\"Type into other apps by voice\"]" }
       ],
@@ -3480,7 +3480,7 @@
       "id": "settings.dictation-fn",
       "screen": "settings-dictation",
       "action": "Hold fn for dictation, with a hint about its action in macOS",
-      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Fn" }],
+      "steps": [{ "select": "role=combobox[name=\"Keys to press\"]", "value": "Fn" }],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_shortcut": "Fn" } } },
       "expect": ["text=/set the fn .* key to Do Nothing/"]
@@ -3506,7 +3506,7 @@
       "action": "Keys that cannot be used leave dictation off and say so",
       "steps": [{ "click": "role=switch[name=\"Type into other apps by voice\"]" }],
       "commands": ["set_settings"],
-      "expect": ["role=alert >> text=These keys could not be used. Choose others", "role=switch[name=\"Type into other apps by voice\"][checked=false]", "role=combobox[name=\"Keys to hold\"]"]
+      "expect": ["role=alert >> text=These keys could not be used. Choose others", "role=switch[name=\"Type into other apps by voice\"][checked=false]", "role=combobox[name=\"Keys to press\"]"]
     },
     {
       "id": "settings.dictation-other-keys",
@@ -3514,7 +3514,7 @@
       "action": "Choosing other keys after a refusal turns dictation on",
       "steps": [
         { "click": "role=switch[name=\"Type into other apps by voice\"]" },
-        { "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }
+        { "select": "role=combobox[name=\"Keys to press\"]", "value": "Alt+Space" }
       ],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
@@ -3533,7 +3533,7 @@
       "id": "settings.dictation-keys-replaced",
       "screen": "settings-dictation-taken",
       "action": "Choosing other keys makes dictation work again",
-      "steps": [{ "select": "role=combobox[name=\"Keys to hold\"]", "value": "Alt+Space" }],
+      "steps": [{ "select": "role=combobox[name=\"Keys to press\"]", "value": "Alt+Space" }],
       "commands": ["set_settings", "dictation_status"],
       "args": { "set_settings": { "settings": { "dictation_enabled": true, "dictation_shortcut": "Alt+Space" } } },
       "absent": ["text=/these keys could not be used/"]

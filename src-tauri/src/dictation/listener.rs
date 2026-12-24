@@ -21,6 +21,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(500);
 const SHORTEST_PART: usize = 8 * WHISPER_RATE as usize;
 
 pub(super) struct Listener {
+    audio: MemoryReader,
     whisper: WhisperStt,
     vad_model: PathBuf,
     lang: Lang,
@@ -30,7 +31,12 @@ pub(super) struct Listener {
 }
 
 impl Listener {
-    pub(super) fn load(models_dir: &Path, terms: &[String], lang: Lang) -> Result<Self> {
+    pub(super) fn load(
+        audio: MemoryReader,
+        models_dir: &Path,
+        terms: &[String],
+        lang: Lang,
+    ) -> Result<Self> {
         let vad_model = models_dir.join(DEFAULT_VAD_MODEL);
         let whisper = WhisperStt::load(
             models_dir.join(DEFAULT_WHISPER_MODEL),
@@ -40,6 +46,7 @@ impl Listener {
         .with_required_vad()
         .with_terms(terms);
         Ok(Self {
+            audio,
             whisper,
             vad_model,
             lang,
@@ -53,7 +60,6 @@ impl Listener {
     /// `transcribed` tells the display how far it is.
     pub(super) fn listen(
         mut self,
-        audio: &MemoryReader,
         spoke: &mpsc::Receiver<()>,
         transcribed: &AtomicUsize,
     ) -> Result<Self> {
@@ -65,7 +71,7 @@ impl Listener {
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Err(CoreError::Cancelled),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
-            let new = audio.read_from(self.heard, WHISPER_RATE);
+            let new = self.audio.read_from(self.heard, WHISPER_RATE);
             if new.len() >= enough {
                 // Without a pause the next look comes later and later, because each one reads all of it.
                 enough = match self.transcribe_to_last_pause(&new) {
@@ -93,9 +99,10 @@ impl Listener {
         Ok(cut.is_some())
     }
 
-    /// The text of the whole recording.
-    pub(super) fn finish(mut self, recording: &[f32]) -> Result<Transcript> {
-        self.transcribe(recording.get(self.heard..).unwrap_or_default())?;
+    /// The text of the whole recording, once the microphone is closed.
+    pub(super) fn finish(mut self) -> Result<Transcript> {
+        let rest = self.audio.read_from(self.heard, WHISPER_RATE);
+        self.transcribe(&rest)?;
         Ok(self.transcript)
     }
 
