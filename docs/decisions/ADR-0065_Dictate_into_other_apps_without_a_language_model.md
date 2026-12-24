@@ -34,6 +34,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   and click while they speak. A press together with another key, such as ⌘C with the right ⌘, is no
   tap. Wispr Flow works the same way. There is no setting for it, and Esc does not cancel, because for
   that mojiroku would have to follow one more key in all apps.
+- **A tap takes up to 0.35 seconds.** In a trial on a Mac, 5 of 19 short presses on fn took longer
+  than the 0.2 seconds after which a held key starts to record. So a press that looks held may still
+  turn out to be a tap, and the display then says "Listening" for a moment.
 - **Such a recording ends by itself after 20 minutes,** and the display says so a minute before. A held
   key still has 5 minutes. A recording also ends when the screen is locked, after the Mac slept, and
   when a meeting or microphone recording starts. Its text then goes to the clipboard, never into the
@@ -43,7 +46,7 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   speaks.
 - **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
   a second key. They need only the permission that pasting needs, and they see the modifier keys and no
-  others. A press of less than 0.2 seconds is a slip. Another key within the first second throws the
+  others. Nothing is typed after a press of less than 0.35 seconds. Another key within the first second throws the
   recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
   pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
 - **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
@@ -87,9 +90,10 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   faster still, but Whisper then repeated whole sentences.
 - **A long text is transcribed while the user speaks.** As soon as 8 seconds are waiting, everything up
   to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
-  such a pause the text waits, but after a minute it is cut in the longest pause there was, so that no
-  more than about a minute is left at the end. The audio of what is transcribed leaves the memory.
-  Whisper stays in it until the end.
+  such a pause the text waits, but after a minute it is cut in the longest pause there was, or at the
+  quietest moment if there was none, such as with music in the background. So no more than about a
+  minute is left at the end. The audio of what is transcribed leaves the memory. Whisper stays in it
+  until the end.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".

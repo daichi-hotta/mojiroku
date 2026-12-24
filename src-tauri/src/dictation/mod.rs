@@ -86,8 +86,10 @@ enum Problem {
     NothingHeard,
     /// The app in front changed, so the text is on the clipboard instead.
     Copied,
-    /// The Mac was locked or a recording began, and the text is on the clipboard too.
+    /// The Mac slept or a recording began, and the text is on the clipboard too.
     Interrupted,
+    /// Nothing may be typed into the lock screen.
+    Locked,
 }
 
 impl Problem {
@@ -136,6 +138,12 @@ impl Problem {
             }
             (Self::Interrupted, Lang::En) => {
                 "Dictation ended early. The text was copied to the clipboard."
+            }
+            (Self::Locked, Lang::Ja) => {
+                "画面がロックされたため、文章をクリップボードにコピーしました。"
+            }
+            (Self::Locked, Lang::En) => {
+                "The screen was locked, so the text was copied to the clipboard."
             }
         }
     }
@@ -416,28 +424,33 @@ fn dictate(
             _ => {}
         }
     }
-    let hands_free = key.presses.meaning() == Meaning::HandsFree;
+    // A slow tap may be over by now.
+    if !key.is_dictation() {
+        return Ok(Some(Content::Nothing));
+    }
     let first_target = paste::app_in_front(app);
-    let language = display_language(app);
-    let (listening, last_minute, working) = match language {
-        Lang::Ja => ("録音中", "あと1分で終了", "処理中"),
-        Lang::En => ("Listening", "1 minute left", "Working"),
-    };
-    let (limit, how_to_finish) = match language {
-        _ if !hands_free => (MAX_HELD, None),
-        Lang::Ja => (MAX_HANDS_FREE, Some("もう一度押すと終了")),
-        Lang::En => (MAX_HANDS_FREE, Some("Press again to finish")),
+    let (listening, how_to_finish, last_minute, working) = match display_language(app) {
+        Lang::Ja => ("録音中", "もう一度押すと終了", "あと1分で終了", "処理中"),
+        Lang::En => (
+            "Listening",
+            "Press again to finish",
+            "1 minute left",
+            "Working",
+        ),
     };
     let transcribed = Arc::new(AtomicUsize::new(0));
-    show(
-        app,
-        Content::Listening {
-            word: how_to_finish.unwrap_or(listening),
-            last_minute: how_to_finish.map(|_| (limit - LAST_MINUTE, last_minute)),
+    let progress = Arc::clone(&transcribed);
+    let show_listening = |hands_free: bool| {
+        let content = Content::Listening {
+            word: if hands_free { how_to_finish } else { listening },
+            last_minute: hands_free.then_some((MAX_HANDS_FREE - LAST_MINUTE, last_minute)),
             microphone: microphone.reader(),
-            transcribed: Arc::clone(&transcribed),
-        },
-    );
+            transcribed: Arc::clone(&progress),
+        };
+        show(app, content);
+    };
+    let mut hands_free = key.presses.meaning() == Meaning::HandsFree;
+    show_listening(hands_free);
     // Also leaves the paper at every return below, when the recording is thrown away.
     let pen = settings.dictation_sounds.then(|| Pen::down(app));
 
@@ -465,13 +478,19 @@ fn dictate(
         Ok((listener, permit))
     });
     // The screen would go dark and lock while the user speaks and touches nothing.
-    let awake = hands_free.then(Awake::new);
+    let mut awake = hands_free.then(Awake::new);
     let presence = Presence::new();
     let mut told = false;
     let end = loop {
         match key.follow(LOOK_AROUND) {
             Meaning::Finished(at) => break End::Key(at),
             Meaning::Nothing => return Ok(Some(Content::Nothing)),
+            // After slow taps, which looked held.
+            Meaning::HandsFree if !hands_free => {
+                hands_free = true;
+                show_listening(true);
+                awake = Some(Awake::new());
+            }
             _ if !key.presses.is_sure() => continue,
             _ => {}
         }
@@ -490,6 +509,7 @@ fn dictate(
         if presence.is_away() || recording(app) {
             break End::Interrupted;
         }
+        let limit = if hands_free { MAX_HANDS_FREE } else { MAX_HELD };
         if started.elapsed() > limit {
             break End::Limit;
         }
@@ -534,6 +554,7 @@ fn dictate(
         while away::is_locked() {
             std::thread::sleep(LOOK_AT_LOCK);
         }
+        return Err(Problem::Locked);
     }
     Err(problem)
 }

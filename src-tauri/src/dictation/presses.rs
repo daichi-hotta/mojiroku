@@ -7,9 +7,12 @@ use std::time::{Duration, Instant};
 
 use super::held_key::{Change, SHORTCUT};
 
-/// A key of its own is also part of shortcuts such as ⌘C, and fn has other uses too. A shorter press is
-/// a tap, and one tap alone does nothing.
+/// A key of its own is also part of shortcuts such as ⌘C, and fn has other uses too. The recording
+/// starts after this time.
 const HOLD: Duration = Duration::from_millis(200);
+/// A shorter press is a tap, and one tap alone does nothing. Taps often take a little longer than
+/// `HOLD`, so what looked held may turn out to be one.
+const TAP: Duration = Duration::from_millis(350);
 /// The second tap comes this soon after the first one, and a third one throws the recording away.
 const AGAIN: Duration = Duration::from_millis(500);
 
@@ -41,6 +44,7 @@ enum State {
     /// `sure` once it can be no shortcut any more.
     Held {
         down: Instant,
+        second: bool,
         sure: bool,
     },
     /// `tapped` is the second of the two taps, and `down` the press after it.
@@ -92,7 +96,9 @@ impl<U: Fn(Instant, Instant) -> bool> Presses<U> {
         match self.state {
             State::Down { down, .. } => Some(down + HOLD),
             State::Tapped { down } => Some(down + AGAIN),
-            State::Held { down, sure: false } => Some(down + SHORTCUT),
+            State::Held {
+                down, sure: false, ..
+            } => Some(down + SHORTCUT),
             _ => None,
         }
     }
@@ -101,12 +107,16 @@ impl<U: Fn(Instant, Instant) -> bool> Presses<U> {
     pub(super) fn wait(&mut self, now: Instant) {
         while let Some(time) = self.next_change().filter(|&time| time <= now) {
             self.state = match self.state {
-                State::Down { down, .. } if !(self.used)(down, time) => {
-                    State::Held { down, sure: false }
-                }
-                State::Held { down, .. } if !(self.used)(down, time) => {
-                    State::Held { down, sure: true }
-                }
+                State::Down { down, second } if !(self.used)(down, time) => State::Held {
+                    down,
+                    second,
+                    sure: false,
+                },
+                State::Held { down, second, .. } if !(self.used)(down, time) => State::Held {
+                    down,
+                    second,
+                    sure: true,
+                },
                 _ => State::Over(Meaning::Nothing),
             };
         }
@@ -120,15 +130,19 @@ impl<U: Fn(Instant, Instant) -> bool> Presses<U> {
                 down: at,
                 second: true,
             },
-            (State::Down { down, second }, Change::Released) => match second {
-                _ if (self.used)(down, at) => nothing,
-                false => State::Tapped { down },
-                true => State::HandsFree {
-                    tapped: down,
-                    down: None,
-                },
-            },
-            (State::Held { down, sure }, Change::Released) => {
+            (State::Down { down, second } | State::Held { down, second, .. }, Change::Released)
+                if at < down + TAP =>
+            {
+                match second {
+                    _ if (self.used)(down, at) => nothing,
+                    false => State::Tapped { down },
+                    true => State::HandsFree {
+                        tapped: down,
+                        down: None,
+                    },
+                }
+            }
+            (State::Held { down, sure, .. }, Change::Released) => {
                 match !sure && (self.used)(down, at) {
                     true => nothing,
                     false => State::Over(Meaning::Finished(at)),
@@ -142,7 +156,7 @@ impl<U: Fn(Instant, Instant) -> bool> Presses<U> {
             (State::HandsFree { tapped, down }, Change::Released | Change::Shortcut) => {
                 match down {
                     Some(down) if change == Change::Released && !(self.used)(down, at) => {
-                        match down < tapped + AGAIN {
+                        match down < tapped + AGAIN && at < down + TAP {
                             true => nothing,
                             false => State::Over(Meaning::Finished(at)),
                         }
@@ -189,7 +203,22 @@ mod tests {
         assert_eq!(meaning(&[], &[], 200), Held);
         assert_eq!(meaning(&[], &[(4000, Released)], 5000), Finished(at(4000)));
         // The thread may have been busy with the microphone and look only later.
-        assert_eq!(meaning(&[], &[(250, Released)], 900), Finished(at(250)));
+        assert_eq!(meaning(&[], &[(400, Released)], 900), Finished(at(400)));
+    }
+
+    #[test]
+    fn a_slow_tap_looks_held_at_first() {
+        let taps = [(300, Released), (450, Pressed), (790, Released)];
+        assert_eq!(meaning(&[], &[], 299), Held);
+        assert_eq!(meaning(&[], &taps[..1], 300), Unclear);
+        assert_eq!(meaning(&[], &taps[..1], 500), Nothing);
+        assert_eq!(meaning(&[], &taps[..2], 700), Held);
+        assert_eq!(meaning(&[], &taps, 790), HandsFree);
+        // The release arrives after the thread has looked at the clock.
+        let mut presses = Presses::new(at(0), |_, _| false);
+        presses.wait(at(230));
+        presses.change(Released, at(120));
+        assert_eq!(presses.meaning(), Unclear);
     }
 
     #[test]
@@ -243,6 +272,9 @@ mod tests {
         let taps = [(90, Released), (250, Pressed), (340, Released)];
         let third = [&taps[..], &[(500, Pressed), (580, Released)]].concat();
         assert_eq!(meaning(&[], &third, 580), Nothing);
+        // Somebody who holds the key speaks.
+        let held = [&taps[..], &[(500, Pressed), (4000, Released)]].concat();
+        assert_eq!(meaning(&[], &held, 4000), Finished(at(4000)));
     }
 
     #[test]

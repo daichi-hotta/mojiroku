@@ -19,6 +19,8 @@ use crate::mic::MemoryReader;
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
 /// Whisper understands a longer part better, and a shorter text is done quickly at the release.
 const SHORTEST_PART: usize = 8 * WHISPER_RATE as usize;
+/// `last_pause` always finds a place in a recording as long as this.
+const LONGEST_PART: usize = 60 * WHISPER_RATE as usize;
 
 pub(super) struct Listener {
     audio: MemoryReader,
@@ -76,7 +78,7 @@ impl Listener {
                 // Without a pause the next look comes later and later, because each one reads all of it.
                 enough = match self.transcribe_to_last_pause(&new) {
                     Ok(true) => SHORTEST_PART,
-                    Ok(false) => new.len() / 4 * 5,
+                    Ok(false) => (new.len() / 4 * 5).min(LONGEST_PART),
                     Err(error) => {
                         // `finish` tries this part once more.
                         eprintln!("dictation while the user speaks: {error}");

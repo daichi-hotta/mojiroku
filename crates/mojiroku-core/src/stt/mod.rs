@@ -1148,12 +1148,26 @@ const SHORTEST_PAUSE_MS: u64 = 100;
 /// Where a recording that still goes on can be cut, as a sample index: in its last long pause, if
 /// that comes after `min` samples. The part before it can be transcribed while the user speaks. If
 /// nobody has spoken at all, that is nearly the end. After a minute without a long pause it is the
-/// longest one.
+/// longest one, and without any pause the quietest moment.
 pub fn last_pause(vad_model: &Path, pcm: &[f32], min: usize) -> Result<Option<usize>> {
     let speech = crate::ffi_guard::guard("音声検出 (silero)", || {
         vad_sample_ranges(&vad_model.to_string_lossy(), pcm)
     })??;
-    Ok(cut_in_last_pause(&speech, pcm.len(), min))
+    Ok(cut_in_last_pause(&speech, pcm.len(), min).or_else(|| quietest_moment(pcm, min)))
+}
+
+/// Music or a television in the background can look like speech without a pause.
+fn quietest_moment(pcm: &[f32], min: usize) -> Option<usize> {
+    if pcm.len() < NO_LONG_PAUSE_MS as usize * 16 {
+        return None;
+    }
+    let block = SHORTEST_PAUSE_MS as usize * 16;
+    let loudness = |block: &[f32]| block.iter().map(|sample| sample * sample).sum::<f32>();
+    pcm.chunks_exact(block)
+        .enumerate()
+        .skip(min.div_ceil(block))
+        .min_by(|(_, a), (_, b)| loudness(a).total_cmp(&loudness(b)))
+        .map(|(number, _)| number * block + block / 2)
 }
 
 fn cut_in_last_pause(speech: &[(usize, usize)], total: usize, min: usize) -> Option<usize> {
@@ -1793,8 +1807,14 @@ mod tests {
         assert_eq!(cut(61, 8), Some(30 * second + 800));
         assert_eq!(cut(61, 40), Some(50 * second + 800));
         assert_eq!(cut(61, 55), None);
-        // Without any pause there is no good place.
+        // Without any pause the quietest moment has to do.
         assert_eq!(cut_in_last_pause(&[(0, 90 * second)], 90 * second, 0), None);
+        let mut music = vec![0.5; 61 * second];
+        for (quiet, volume) in [(5, 0.0), (20, -0.1), (40, 0.2)] {
+            music[quiet * second..][..1600].fill(volume);
+        }
+        assert_eq!(quietest_moment(&music, 8 * second), Some(20 * second + 800));
+        assert_eq!(quietest_moment(&music[..59 * second], 8 * second), None);
     }
 
     #[test]
