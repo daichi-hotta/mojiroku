@@ -111,6 +111,23 @@ disk image using the release process. The Mac checks take about 90 minutes.
 | `app-e2e` | Use `eval/app/run.py` to record with the mic, visit History and return via the recording indicator, transcribe and create minutes. For online meetings, check remote speech and speakers, mic track, duration at stop, live captions and audio leakage. |
 | `release-checks` | Compare with main and list manual checks in the run summary |
 
+### Read the review findings left on agent PRs
+
+Agent PRs merge with open P2 findings (ADR-0049), and nobody has read those yet. List the ones this
+release would ship.
+
+```bash
+git fetch origin main develop
+python3 scripts/agent/open_findings.py
+```
+
+- [ ] Check each finding against the current `develop`. A later PR may have fixed it, and a reply
+      on the comment may already settle it.
+- [ ] Fix the ones worth fixing together in one PR into `develop`, before the release PR. Pay most
+      attention to findings that a user would run into in normal use: the review sometimes rates a
+      P1 as a P2.
+- [ ] Drop the rest. No issue is needed, and the list starts empty after the release.
+
 ### Test audio leakage
 
 On 2026-12-20 we confirmed that screen capture on the runner picks up every

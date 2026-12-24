@@ -1,7 +1,7 @@
 # ADR-0049: Auto-merge qualifying agent PRs into develop
 
 - Date: 2026-12-14
-- Status: Accepted
+- Status: Accepted. Amended on 2026-12-24: open P2 findings no longer stop a merge
 - Related: Issue #174, Issue #173, Issue #166
 - Builds on: the issue agent in `.github/workflows/agent.yml` (#173) and the CI jobs of #169 to #172
 
@@ -33,12 +33,33 @@ A PR merges only when every row holds. `scripts/agent/merge_gate.py` checks them
 | PR labels | Neither `agent:blocked` nor `needs-device` |
 | Size and files | 300 changed lines or fewer, no binary file, and no file under the agent's `protected_paths` or under `docs/decisions/` or `vendor/`. Rules files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.claude/`, `.mcp.json`) count at any depth and in any letter case, because every later agent run loads them from `develop` |
 | Checks | `rust`, `frontend`, `e2e`, `pipeline`, `macos` and `review` all ended `success` on the head commit. A skipped review does not count |
-| Claude review | The review summary names the head commit and lists no open finding, and the review put its 👍 on the PR after it last wrote that summary |
+| Claude review | The review summary names the head commit, no tool call of the review was blocked, and every open finding is a P2. With no open finding, the review must also have put its 👍 on the PR after it last wrote that summary |
 
 The 👍 is the review job's own signal that nothing is open: no P0, P1 or P2 finding
-and no blocked tool call. It is stricter than "no open P1 or P2" in #174, because
-a P2 left on an unattended PR would never be read. Only a 👍 newer than the summary counts:
+and no blocked tool call. Only a 👍 newer than the summary counts:
 the review removes the old one before it starts, but a failed removal only warns.
+
+### Open P2 findings
+
+Until 2026-12-24 a P2 stopped the merge too, because a P2 left on an unattended PR would never be
+read. On other PRs an open P2 stops nothing, and @daichi-hotta decided on 2026-12-24 that agent PRs
+follow the same rule. Of the 72 agent PRs merged by then, 36 had only P2 findings open at the end and
+needed a person to merge them, and each fix run for a P2 costs another round of the macOS tests.
+
+- P2 findings alone start no fix run and use none of the 3 attempts. When a fix run starts for a
+  P0, a P1 or a CI failure, it gets the P2 findings too and may fix the small ones.
+- The findings stay as comments on the merged PR. No issue is filed for them, because one issue per
+  leftover would bury the real ones. `scripts/agent/open_findings.py` lists those of every agent PR
+  that is in `develop` but not in `main`. Before a release they are read once, the ones worth fixing
+  go into one PR, and the rest is dropped (`docs/operations/release-and-update.md`, section 3).
+- `gate.only_p2_open` reads the severities from what the review job itself writes. A severity or
+  count it cannot read, or fewer findings than the summary counts, is treated like a P1.
+- `merge_gate.py` runs from `develop`, but `gate.py` and `agent.yml` run from `main`. `agent.yml`
+  therefore passes `--leave-p2`. Without that flag the old rule holds, so while `main` still has
+  the older copy, a PR is not merged under a fix run that has just started for its P2.
+
+The risk is a P1 that the review rates as a P2. It then reaches `develop` without a fix and is
+caught by the check before the release at the latest.
 
 A branch behind `develop` fails the up-to-date rule instead of waiting, since nothing updates it
 by itself. Pressing Update branch on the PR is a person's push, so CI, the review and the gate
@@ -95,7 +116,8 @@ that itself. Repository admins can bypass it, so @daichi-hotta's own direct push
 | Option | Why not |
 |---|---|
 | GitHub auto-merge, enabled by the gate | Merges later without re-checking labels or the review; enabling it needs GraphQL |
-| Require only "no open P1 or P2" | Needs parsing the review's comments; the 👍 already encodes a full, clean review of the commit |
+| File an issue for the P2 findings left on a merged PR | Issues would pile up, and most P2 findings are not worth one |
+| Drop the P2 findings without reading them | Some are real bugs: on PR #420 one led to a Stop button that sent the question again |
 | Merge with the Claude App token | The token is revoked when claude-code-action ends, and the action must run to get one |
 
 ## Consequences
@@ -106,7 +128,7 @@ that itself. Repository admins can bypass it, so @daichi-hotta's own direct push
   where it has no effect because its callers have no agent branches.
 - Review findings go to the fix job (2026-12-19, decided by @daichi-hotta after the first live
   run, where PR #214 stopped on one P2 finding with nothing to fix it). When the review of the
-  PR's head commit lists findings, `gate.py` starts a fix run, as it does for a CI failure. The
+  PR's head commit leaves a P0 or P1 finding (any finding until 2026-12-24), `gate.py` starts a fix run, as it does for a CI failure. The
   fix run gets the failed CI logs and the open findings of that commit, and both share the same
   3 attempts. `gate.py` decides only when both CI and the review have finished on the commit;
   the first to finish only refreshes the merge gate's table. So one fix run gets both reports,
