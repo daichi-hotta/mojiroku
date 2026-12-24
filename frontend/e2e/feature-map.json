@@ -304,7 +304,10 @@
       "id": "dictation-history",
       "view": "dictation",
       "url": "/?dictation=1&allowed=1&dictated=1",
-      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Dictation\"]" },
+        { "called": "list_dictations" }
+      ]
     },
     {
       "id": "dictation-history-settings",
