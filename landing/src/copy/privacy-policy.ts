@@ -199,7 +199,7 @@ export const ja: PrivacyPolicyCopy = {
         trigger: "操作するたび。フォームの送信もあなたが押したときだけ",
       },
     ],
-    note: "広告配信事業者・データブローカー・解析事業者へデータを渡すことはありません。なお、どのような HTTP 要求でも、接続元の IP アドレス・User-Agent・要求したファイル名は接続先から見えます（mojiroku に限らずインターネット通信一般の性質です）。また、配信に CDN やリダイレクトが使われるため、実際の接続先ホストが表の記載と一致しないことがあります。それぞれの宛先での取り扱いは各社のプライバシーポリシーに従い、いずれも日本国外の事業者です。",
+    note: "広告配信事業者・データブローカー・解析事業者へデータを渡すことはありません。なお、どのような HTTP 要求でも、接続元の IP アドレス・User-Agent・要求したファイル名は接続先から見えます（mojiroku に限らずインターネット通信一般の性質です）。また、配信に CDN やリダイレクトが使われるため、実際の接続先ホストが表の記載と一致しないことがあります。それぞれの宛先での取り扱いは各社のプライバシーポリシーに従い、いずれも日本国外の事業者です。ただし、接続した AI アプリの提供元は、あなたが選ぶアプリによって変わります。",
   },
   voiceprint: {
     heading: "声の特徴量（声紋）について",
@@ -219,10 +219,10 @@ export const ja: PrivacyPolicyCopy = {
     body: [
       "会議の録音には、あなた以外の人の声が入ります。その音声・発言内容・話者ラベル・声の特徴量も、上と同じくあなたの Mac の中にだけ保存され、当方には届きません。",
       "**録音してよいかどうかの確認は、あなたの責任で行ってください。** 国や地域によっては、通話や会議の録音に同席者全員の同意が必要です。mojiroku は同意の取得を代行しません。",
-      "書き出しやクラウド要約を使うと、同席者の発言もその宛先へ渡ります。誰の情報を、どこへ出すのかを確認したうえで操作してください。",
+      "書き出しやクラウド要約を使うと、同席者の発言もその宛先へ渡ります。誰の情報を、どこへ出すのかを確認したうえで操作してください。AI アプリを MCP で接続すると、そのあとの会議も、アプリが調べたときに提供元へ渡ります。接続する前に、このことも確かめてください。",
     ],
     bullets: [
-      "同席者から削除を求められた場合、その録音をアプリの履歴から削除することで対応できます。その人の名前を話者ライブラリに登録していれば、そこからも削除してください。声が似ていたために同じ名前が自動で付いた録音がほかにあれば、その話者の名前も消してください。当方が保持しているものはありません。",
+      "同席者から削除を求められた場合、その録音をアプリの履歴から削除することで対応できます。同じ名前が付いた録音がほかにもあれば、その人が話している録音は同じように削除し、声が似ていただけの別の人なら名前だけを消してください。最後に、話者ライブラリに登録した名前も削除してください。当方が保持しているものはありません。",
     ],
   },
   broker: {
@@ -327,7 +327,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "**macOS の権限**: 要求するのは 4 つです。マイク（録音と音声入力のため）、画面とシステムオーディオの収録（会議モードで通話相手の音声を端末内で文字起こしするため）、通知（会議の開始時に録音を促すため。拒否しても通知が出ないだけで、ほかの機能は通常どおり動きます）、アクセシビリティ（macOS 27.3 からの名前は「システムとアプリの保護の上書き」です。音声入力で、設定したキーが押されたことを知り、使っているアプリのカーソル位置に文章を入れるため。音声入力をオンにしたときだけ要求します）。macOS のカレンダーへのアクセス権限は要求しません（予定は Google の API から取得します）。",
       "**未成年の利用**: 13 歳未満の方の利用を想定しておらず、意図的に情報を取得することはありません。",
-      "**国外への移転**: このポリシーに挙げた通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）はいずれも日本国外の事業者です。それぞれの国の制度と各社のポリシーに従って取り扱われます。",
+      "**国外への移転**: このポリシーに挙げた通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）はいずれも日本国外の事業者です。それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元は、そのアプリのポリシーで確かめてください。",
       "**準拠法**: このポリシーは日本法に従って解釈されます。",
     ],
   },
@@ -482,7 +482,7 @@ export const en: PrivacyPolicyCopy = {
         trigger: "Every time you act; the form is only submitted if you submit it",
       },
     ],
-    note: "We never pass data to advertising networks, data brokers or analytics vendors. Note that with any HTTP request, the connecting IP address, User-Agent and requested filename are visible to the destination server — a property of internet communication generally, not something specific to mojiroku. Because CDNs and redirects are involved, the host actually contacted may differ from the entry above. Each destination handles data under its own privacy policy, and all of them are companies outside Japan.",
+    note: "We never pass data to advertising networks, data brokers or analytics vendors. Note that with any HTTP request, the connecting IP address, User-Agent and requested filename are visible to the destination server — a property of internet communication generally, not something specific to mojiroku. Because CDNs and redirects are involved, the host actually contacted may differ from the entry above. Each destination handles data under its own privacy policy, and all of them are companies outside Japan. The exception is the provider of an AI app you connect, which depends on the app you choose.",
   },
   voiceprint: {
     heading: "Voice embeddings",
@@ -502,10 +502,10 @@ export const en: PrivacyPolicyCopy = {
     body: [
       "A meeting recording contains voices other than yours. Their audio, what they said, their speaker labels and their voice embeddings are stored only on your Mac, exactly as above, and never reach us.",
       "**Confirming that recording is permitted is your responsibility.** In some countries and regions, recording a call or meeting requires the consent of everyone present. mojiroku does not obtain that consent for you.",
-      "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act.",
+      "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act. If you connect an AI app through MCP, later meetings also go to its provider whenever the app looks them up. Consider this before you connect one.",
     ],
     bullets: [
-      "If someone asks you to delete their data, deleting that recording from the app's history is sufficient. If you added their name to the speaker library, delete it there too. If other recordings got the same name automatically because the voice was alike, clear that speaker's name there as well. We hold nothing of it.",
+      "If someone asks you to delete their data, deleting that recording from the app's history is sufficient. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Then delete the name from the speaker library as well. We hold nothing of it.",
     ],
   },
   broker: {
@@ -610,7 +610,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "**macOS permissions**: we request four. The microphone (for recording and dictation), screen and system audio recording (to transcribe the other party's audio on your Mac in meeting mode), notifications (to prompt you to record when a meeting starts — declining only means no notifications; everything else works normally), and accessibility (called System & App Protection Override since macOS 27.3; for dictation, to notice the key you chose and to put the text at the cursor of the app you are using — requested only when you turn dictation on). We do not request macOS calendar permission (events come from Google's API instead).",
       "**Minors**: mojiroku is not intended for children under 13, and we do not knowingly collect their information.",
-      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion) is a company outside Japan, and handles data under the laws of its country and its own policy.",
+      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion) is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider.",
       "**Governing law**: this policy is interpreted under the laws of Japan.",
     ],
   },
