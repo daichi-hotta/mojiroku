@@ -362,7 +362,13 @@ export interface CalendarEvent {
   start: string;
   end: string | null;
   location: string | null;
+  /** Whether the event is a meeting, and how it is held. */
+  kind: EventKind;
+  /** Recurring series ID, null for an event that happens once. */
+  series: string | null;
 }
+
+export type EventKind = "online" | "in_person" | "none";
 
 /**
  * Meeting identified by the scheduler as starting now.
@@ -375,6 +381,8 @@ export interface StartingMeeting {
    * Local end timestamp without offset.
    */
   end: string | null;
+  kind: EventKind;
+  series: string | null;
 }
 
 // Speaker colors

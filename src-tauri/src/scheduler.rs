@@ -7,6 +7,7 @@
 
 use crate::{commands::export::fetch_calendar_events, settings};
 use chrono::{Duration as ChronoDuration, Local, NaiveDateTime};
+use mojiroku_core::calendar::EventKind;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -36,6 +37,10 @@ pub struct StartingMeeting {
     pub start: String,
     /// Local end time, absent without DTEND.
     pub end: Option<String>,
+    /// Online or in person. Events of kind none never prompt.
+    pub kind: EventKind,
+    /// Recurring series ID, absent for an event that happens once.
+    pub series: Option<String>,
 }
 
 /// Keep the latest triggered meeting for notification handling.
@@ -134,7 +139,8 @@ async fn run(app: AppHandle) {
         let now = Local::now().naive_local();
         let grace = ChronoDuration::minutes(START_GRACE_MIN);
         for ev in &cached {
-            if notified.contains(&ev.id) {
+            // Prompt only for meetings (#486).
+            if ev.kind == EventKind::None || notified.contains(&ev.id) {
                 continue;
             }
             let start = match NaiveDateTime::parse_from_str(&ev.start, WALL_FMT) {
@@ -182,6 +188,8 @@ fn fire(app: &AppHandle, lang: &str, ev: &mojiroku_core::calendar::CalendarEvent
         start: ev.start.clone(),
         // Use this event to resolve the meeting title.
         end: ev.end.clone(),
+        kind: ev.kind,
+        series: ev.series.clone(),
     };
 
     let (title, body) = if lang == "en" {

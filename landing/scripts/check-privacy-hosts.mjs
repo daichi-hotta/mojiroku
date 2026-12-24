@@ -23,6 +23,18 @@ const NOT_EGRESS = new Set([
   "relay.example.com", // Test host for --relay. Users supply the actual destination.
 ]);
 
+// Hosts in the test events of the calendar code. The app looks for them in an event and never opens
+// them. Anywhere else, such as behind a Join button, they count as destinations.
+const CALENDAR_TESTS = "crates/mojiroku-core/src/calendar/";
+const CALENDAR_TEST_HOSTS = new Set([
+  "example.com",
+  "meet.google.com",
+  "teams.live.com",
+  "webex.com",
+  "x.Zoom.us",
+  "zoom.us",
+]);
+
 function die(msg) {
   console.error(msg);
   process.exit(1);
@@ -38,7 +50,7 @@ function hostsIn(paths) {
   for (const p of paths) {
     let text = "";
     try {
-      text = execFileSync("grep", ["-rhoE", "https://[a-zA-Z0-9._/-]+", p], {
+      text = execFileSync("grep", ["-roE", "https://[a-zA-Z0-9._/-]+", p], {
         cwd: repo,
         encoding: "utf8",
       });
@@ -50,8 +62,10 @@ function hostsIn(paths) {
       );
     }
     for (const line of text.split("\n")) {
-      const m = /^https:\/\/([^/"]+)/.exec(line.trim());
-      if (m) out.add(m[1]);
+      const m = /^(.*?):https:\/\/([^/"]+)/.exec(line.trim());
+      if (!m) continue;
+      if (m[1].startsWith(CALENDAR_TESTS) && CALENDAR_TEST_HOSTS.has(m[2])) continue;
+      out.add(m[2]);
     }
   }
   return out;
