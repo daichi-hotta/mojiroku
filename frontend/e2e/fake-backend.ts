@@ -12,6 +12,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import type {
   CalendarEvent,
   CustomTemplate,
+  Dictation,
   Job,
   Recording,
   RecordingDetail,
@@ -108,6 +109,8 @@ function seed() {
     dictation_enabled: urlFlag("dictation"),
     dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
     dictation_sounds: true,
+    dictation_history: true,
+    dictation_history_told: !urlFlag("untold"),
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
@@ -240,8 +243,32 @@ function cleanParticipants(names: string[]): string[] {
   return [...cleaned.values()];
 }
 
+function dictations(): Dictation[] {
+  if (!urlFlag("dictated")) return [];
+  const entry = (id: string, ago: number, app: string | null, text: string, more: Partial<Dictation> = {}): Dictation => ({
+    id,
+    created_at: iso(-ago),
+    app,
+    text,
+    is_typed: true,
+    has_audio: false,
+    ...more,
+  });
+  const MINUTE = 60 * 1000;
+  const newest = [
+    entry("dic-1", 12 * MINUTE, "Slack", "Thanks for today. The draft of the release notes is in the shared folder. It would help if you could read it by this evening.", { has_audio: true }),
+    entry("dic-2", 48 * MINUTE, "Notes", "Milk, coffee beans and three batteries.", { is_typed: false }),
+    entry("dic-3", 95 * MINUTE, "Mail", "Any time on Tuesday afternoon works for me."),
+    entry("dic-4", DAY, "Safari", "Put the legend of the chart at the top right."),
+    entry("dic-5", 3 * DAY, null, "Chapter three starts with the conditions of the experiment."),
+  ];
+  if (new URLSearchParams(location.search).get("dictated") !== "many") return newest;
+  const older = Array.from({ length: 60 }, (_, i) => entry(`old-${i}`, 5 * DAY + i * MINUTE, "Notes", `Older text ${i + 1}`));
+  return [...newest, ...older];
+}
+
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed") };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations() };
   const participants = new Map<string, string[]>();
   // As in Rust, a refused list does not stop the save of the recording.
   const saveParticipants = (id: string, names: unknown) => {
@@ -742,6 +769,36 @@ export function createHandlers(): Record<string, Handler> {
     request_dictation_access: () => {
       db.dictationAllowed = true;
       return null;
+    },
+    // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=many` with more than one
+    // page. The audio of the first entry is there, the older ones have none.
+    list_dictations: (a) => {
+      const search = String(a.search).toLowerCase();
+      const found = db.dictations.filter((d) => `${d.text}\n${d.app ?? ""}`.toLowerCase().includes(search));
+      const from = a.before ? found.findIndex((d) => d.id === a.before) + 1 : 0;
+      return found.slice(from, from + 50);
+    },
+    count_dictations: () => db.dictations.length,
+    correct_dictation: (a) => {
+      const entry = db.dictations.find((d) => d.id === a.id);
+      if (!entry) throw "error.dictation.gone";
+      entry.text = String(a.text);
+      return null;
+    },
+    delete_dictation: (a) => {
+      db.dictations = db.dictations.filter((d) => d.id !== a.id);
+      return null;
+    },
+    delete_all_dictations: () => {
+      db.dictations = [];
+      return null;
+    },
+    dictation_audio_src: (a) => (db.dictations.find((d) => d.id === a.id)?.has_audio ? silentWav() : null),
+    // `sametext=1` gives the first text once more, `busy=1` stands for a transcription that is running.
+    transcribe_dictation_again: (a) => {
+      if (urlFlag("busy")) throw "error.dictation.busy";
+      const text = db.dictations.find((d) => d.id === a.id)?.text ?? "";
+      return urlFlag("sametext") ? text : text.replace("this evening", "five this evening");
     },
     set_secret: (a) => {
       db.secrets.add(String(a.name));

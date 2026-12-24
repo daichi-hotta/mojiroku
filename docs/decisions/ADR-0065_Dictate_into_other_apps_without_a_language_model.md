@@ -74,8 +74,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   what to do there. The user can also limit the permission to some apps ("Choose Apps"). On a Mac with
   27.3 every ⌘V was refused under that choice, without an error, although the older check said yes. So
   dictation asks for the permission for all apps and does not start recording without it.
-- **Nothing is saved.** The audio stays in memory, and neither the audio nor the text goes to the
-  database, a file or the log.
+- **The text and the audio go into a history on this Mac,** which the user can turn off
+  ([ADR-0072](ADR-0072_Keep_a_history_of_dictations_in_a_database_of_its_own.md)). The first version saved
+  nothing. The log still holds neither.
 - Whisper turbo transcribes the recording with voice detection and the user's terms. It continues in
   the style of the text before the audio, so for a dictation this text ends with a punctuated sentence.
   On 40 FLEURS clips, 20 for each language, this lost nothing. Without the voice detection, though,

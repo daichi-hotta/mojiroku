@@ -292,6 +292,60 @@
       "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
     },
     {
+      "id": "dictation-settings",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Dictation\"]" },
+        { "click": "main >> role=button[name=\"Settings\"]" }
+      ]
+    },
+    {
+      "id": "dictation-history",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
+      "id": "dictation-history-settings",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Dictation\"]" },
+        { "click": "main >> role=button[name=\"Settings\"]" }
+      ]
+    },
+    {
+      "id": "dictation-history-many",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=many",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
+      "id": "dictation-history-new",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=1&untold=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
+      "id": "dictation-history-same",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=1&sametext=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
+      "id": "dictation-history-busy",
+      "view": "dictation",
+      "url": "/?dictation=1&allowed=1&dictated=1&busy=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
+      "id": "dictation-history-off",
+      "view": "dictation",
+      "url": "/?dictated=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Dictation\"]" }]
+    },
+    {
       "id": "settings-dictation",
       "view": "dictation",
       "url": "/?dictation=1",
@@ -3472,19 +3526,344 @@
       "action": "Read which keys to hold once dictation is ready",
       "steps": [],
       "commands": ["dictation_status"],
-      "expect": ["text=Hold Right ⌘ and speak. When you release it, the text goes to the cursor."]
+      "expect": ["main >> text=/^\\s*Hold Right ⌘ and speak\\. When you let go, the text is typed\\.$/"]
     },
     {
       "id": "dictation.ready-off",
       "screen": "dictation-ready",
       "action": "The line with the keys goes away when dictation is turned off",
       "steps": [
-        { "called": "dictation_status" },
+        { "click": "main >> role=button[name=\"Settings\"]" },
         { "click": "role=switch[name=\"Type into other apps by voice\"]" }
       ],
       "commands": ["set_settings"],
       "args": { "set_settings": { "settings": { "dictation_enabled": false } } },
-      "absent": ["text=/^Hold Right ⌘ and speak/"]
+      "absent": ["text=/Hold Right ⌘ and speak/"]
+    },
+    {
+      "id": "dictation.settings-close",
+      "screen": "dictation-settings",
+      "action": "Close the dictation settings",
+      "steps": [{ "click": "role=dialog >> role=button[name=\"Close\"]" }],
+      "commands": [],
+      "absent": ["role=dialog"]
+    },
+    {
+      "id": "dictation.settings-escape",
+      "screen": "dictation-history-settings",
+      "action": "Escape closes the question first and the settings after it",
+      "steps": [
+        { "click": "role=button[name=\"Delete the whole history…\"]" },
+        { "press": "Escape" }
+      ],
+      "commands": [],
+      "expect": ["role=dialog >> role=heading[name=\"Dictation settings\"]"],
+      "absent": ["text=Delete the whole history?"],
+      "notCommands": ["delete_all_dictations"]
+    },
+    {
+      "id": "dictation.try",
+      "screen": "dictation-ready",
+      "action": "Try dictation on the page while there is no history",
+      "steps": [{ "fill": "role=textbox[name=\"Click here, then try to speak\"]", "value": "Good morning" }],
+      "commands": [],
+      "absent": ["role=searchbox[name=\"Search your dictations\"]"]
+    },
+    {
+      "id": "dictation.history",
+      "screen": "dictation-history",
+      "action": "Read the earlier dictations by day, with the app each was for",
+      "steps": [],
+      "commands": ["list_dictations", "count_dictations"],
+      "expect": [
+        "main >> role=heading[name=\"Today\"]",
+        "main >> role=heading[name=\"Yesterday\"]",
+        "main >> li:has-text(\"release notes\") >> text=Slack",
+        "main >> li:has-text(\"release notes\") >> text=09:48",
+        "main >> li:has-text(\"three batteries\") >> text=Could not be typed"
+      ],
+      "absent": ["role=textbox[name=\"Click here, then try to speak\"]"]
+    },
+    {
+      "id": "dictation.history-new-entry",
+      "screen": "dictation-history",
+      "action": "A new dictation shows up while the page is open",
+      "steps": [
+        { "called": "list_dictations" },
+        { "click": "main >> li:has-text(\"three batteries\") >> role=button[name=\"Copy\"] >> nth=0" },
+        { "emit": "dictations://changed", "payload": null }
+      ],
+      "commands": ["list_dictations"],
+      "expect": ["main >> li:has-text(\"release notes\")"]
+    },
+    {
+      "id": "dictation.history-off",
+      "screen": "dictation-history-off",
+      "action": "The history stays readable while dictation is off",
+      "steps": [],
+      "commands": ["list_dictations"],
+      "expect": [
+        "role=switch[name=\"Type into other apps by voice\"][checked=false]",
+        "main >> li:has-text(\"release notes\")"
+      ]
+    },
+    {
+      "id": "dictation.search",
+      "screen": "dictation-history",
+      "action": "Search the dictations",
+      "steps": [{ "fill": "role=searchbox[name=\"Search your dictations\"]", "value": "batteries" }],
+      "commands": ["list_dictations"],
+      "args": { "list_dictations": { "search": "batteries" } },
+      "expect": ["main >> li:has-text(\"three batteries\")"],
+      "absent": ["main >> li:has-text(\"release notes\")"]
+    },
+    {
+      "id": "dictation.search-nothing",
+      "screen": "dictation-history",
+      "action": "Search for something that was never dictated",
+      "steps": [{ "fill": "role=searchbox[name=\"Search your dictations\"]", "value": "zebra" }],
+      "commands": ["list_dictations"],
+      "expect": ["text=Nothing found.", "role=searchbox[name=\"Search your dictations\"]"],
+      "absent": ["main >> li"]
+    },
+    {
+      "id": "dictation.older",
+      "screen": "dictation-history-many",
+      "action": "Show the entries beyond the first page",
+      "steps": [{ "click": "role=button[name=\"Show more\"]" }],
+      "commands": ["list_dictations"],
+      "args": { "list_dictations": { "search": "", "before": "old-44" } },
+      "expect": ["text=/^Older text 60$/", "main >> li:has-text(\"release notes\")"],
+      "absent": ["role=button[name=\"Show more\"]"]
+    },
+    {
+      "id": "dictation.copy",
+      "screen": "dictation-history",
+      "action": "Copy a dictation",
+      "steps": [{ "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Copy\"]" }],
+      "commands": [],
+      "expect": ["text=/^Copied$/"]
+    },
+    {
+      "id": "dictation.copy-not-typed",
+      "screen": "dictation-history",
+      "action": "Copy a text that could not be typed",
+      "steps": [{ "click": "main >> li:has-text(\"three batteries\") >> css=button:text-is(\"Copy\")" }],
+      "commands": [],
+      "expect": ["text=/^Copied$/"]
+    },
+    {
+      "id": "dictation.edit",
+      "screen": "dictation-history",
+      "action": "Correct a dictation by hand with Enter",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": " Thanks for yesterday. ", "press": "Enter" }
+      ],
+      "commands": ["correct_dictation"],
+      "args": { "correct_dictation": { "id": "dic-1", "text": "Thanks for yesterday." } },
+      "expect": ["text=/^Thanks for yesterday\\.$/"],
+      "absent": ["role=textbox[name=\"Edit this text\"]"]
+    },
+    {
+      "id": "dictation.edit-cancel",
+      "screen": "dictation-history",
+      "action": "Leave a dictation as it was with Esc",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Something else", "press": "Escape" }
+      ],
+      "commands": [],
+      "expect": ["text=/^Thanks for today/"],
+      "absent": ["role=textbox[name=\"Edit this text\"]"],
+      "notCommands": ["correct_dictation"]
+    },
+    {
+      "id": "dictation.edit-empty",
+      "screen": "dictation-history",
+      "action": "A dictation cannot be corrected to nothing",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": " ", "press": "Enter" }
+      ],
+      "commands": [],
+      "expect": ["css=main li button:text-is(\"Save\")[disabled]"],
+      "notCommands": ["correct_dictation"]
+    },
+    {
+      "id": "dictation.play",
+      "screen": "dictation-history",
+      "action": "Listen to the audio of a dictation",
+      "steps": [{ "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Play the audio\"]" }],
+      "commands": ["dictation_audio_src"],
+      "args": { "dictation_audio_src": { "id": "dic-1" } }
+    },
+    {
+      "id": "dictation.audio-gone",
+      "screen": "dictation-history",
+      "action": "An entry without audio offers neither playing nor a second transcript",
+      "steps": [{ "click": "main >> li:has-text(\"three batteries\") >> role=button[name=\"More\"]" }],
+      "commands": [],
+      "expect": ["role=menuitem[name=\"Delete\"]"],
+      "absent": [
+        "main >> li:has-text(\"three batteries\") >> role=button[name=\"Play the audio\"]",
+        "role=menuitem[name=\"Transcribe again\"]"
+      ]
+    },
+    {
+      "id": "dictation.again",
+      "screen": "dictation-history",
+      "action": "Use the second transcript of a dictation",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Transcribe again\"]" },
+        { "click": "role=button[name=\"Use this one\"]" }
+      ],
+      "commands": ["transcribe_dictation_again", "correct_dictation"],
+      "args": { "transcribe_dictation_again": { "id": "dic-1" }, "correct_dictation": { "id": "dic-1" } },
+      "expect": ["text=/by five this evening/"],
+      "absent": ["text=The second transcript"]
+    },
+    {
+      "id": "dictation.again-marks",
+      "screen": "dictation-history",
+      "action": "See what the second transcript has that the first does not",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Transcribe again\"]" }
+      ],
+      "commands": ["transcribe_dictation_again"],
+      "expect": ["main >> css=mark:has-text(\"five\")", "text=/^Thanks for today/"],
+      "notCommands": ["correct_dictation"]
+    },
+    {
+      "id": "dictation.again-keep",
+      "screen": "dictation-history",
+      "action": "Keep the first transcript",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Transcribe again\"]" },
+        { "click": "role=button[name=\"Keep the first\"]" }
+      ],
+      "commands": ["transcribe_dictation_again"],
+      "expect": ["text=/by this evening/"],
+      "absent": ["text=The second transcript"],
+      "notCommands": ["correct_dictation"]
+    },
+    {
+      "id": "dictation.again-same",
+      "screen": "dictation-history-same",
+      "action": "The second transcript has the same text",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Transcribe again\"]" }
+      ],
+      "commands": ["transcribe_dictation_again"],
+      "expect": ["text=The second transcript has the same text"],
+      "absent": ["role=button[name=\"Use this one\"]"]
+    },
+    {
+      "id": "dictation.again-busy",
+      "screen": "dictation-history-busy",
+      "action": "No second transcript while another transcription runs",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Transcribe again\"]" }
+      ],
+      "commands": ["transcribe_dictation_again"],
+      "expect": ["text=/^Another transcription or summary is running/"],
+      "absent": ["role=button[name=\"Use this one\"]", "text=Transcribing again…"]
+    },
+    {
+      "id": "dictation.delete",
+      "screen": "dictation-history",
+      "action": "Delete one dictation",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Delete\"]" },
+        { "click": "role=dialog >> role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_dictation"],
+      "args": { "delete_dictation": { "id": "dic-1" } },
+      "expect": ["main >> li:has-text(\"three batteries\")"],
+      "absent": ["main >> li:has-text(\"release notes\")", "role=dialog"]
+    },
+    {
+      "id": "dictation.delete-cancel",
+      "screen": "dictation-history",
+      "action": "Keep a dictation after all",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Delete\"]" },
+        { "click": "role=dialog >> role=button[name=\"Cancel\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> li:has-text(\"release notes\")"],
+      "absent": ["role=dialog"],
+      "notCommands": ["delete_dictation"]
+    },
+    {
+      "id": "dictation.delete-all",
+      "screen": "dictation-history-settings",
+      "action": "Delete the whole history",
+      "steps": [
+        { "click": "role=button[name=\"Delete the whole history…\"]" },
+        { "click": "role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_all_dictations"],
+      "expect": ["role=textbox[name=\"Click here, then try to speak\"]"],
+      "absent": ["main >> li", "role=button[name=\"Delete the whole history…\"]"]
+    },
+    {
+      "id": "dictation.history-stop",
+      "screen": "dictation-history-settings",
+      "action": "Turn the history off and keep the old entries",
+      "steps": [
+        { "click": "role=switch[name=\"Keep a history\"]" },
+        { "click": "role=button[name=\"Keep them\"]" }
+      ],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_history": false } }},
+      "expect": ["css=[role=switch][aria-label=\"Keep a history\"][aria-checked=false]", "text=/^Thanks for today/"],
+      "notCommands": ["delete_all_dictations"]
+    },
+    {
+      "id": "dictation.history-stop-delete",
+      "screen": "dictation-history-settings",
+      "action": "Turn the history off and delete the old entries",
+      "steps": [
+        { "click": "role=switch[name=\"Keep a history\"]" },
+        { "click": "role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["set_settings", "delete_all_dictations"],
+      "absent": ["main >> li"]
+    },
+    {
+      "id": "dictation.history-stop-empty",
+      "screen": "dictation-settings",
+      "action": "Turning the history off asks nothing while it is empty",
+      "steps": [{ "click": "role=switch[name=\"Keep a history\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_history": false } }},
+      "absent": ["text=Delete the old entries as well?"]
+    },
+    {
+      "id": "dictation.notice-close",
+      "screen": "dictation-history-new",
+      "action": "Close the news about the history for good",
+      "steps": [{ "click": "main >> role=button[name=\"Close\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_history": true, "dictation_history_told": true } }},
+      "absent": ["text=mojiroku now keeps a history of what you type by voice"]
+    },
+    {
+      "id": "dictation.notice-off",
+      "screen": "dictation-history-new",
+      "action": "Turn the history off from the news about it",
+      "steps": [{ "click": "main >> role=switch[name=\"Keep a history\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "dictation_history": false } }},
+      "expect": ["text=Delete the old entries as well?"]
     },
     {
       "id": "settings.dictation-on",

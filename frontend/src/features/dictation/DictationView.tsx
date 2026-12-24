@@ -1,15 +1,233 @@
-// Dictation into other apps on its own page (#485, ADR-0065).
-import { useI18n } from "@/i18n";
-import { Dictation } from "@/features/settings/components/Dictation";
+// Dictation into other apps on its own page (#485, ADR-0065), with its history (#479, ADR-0072).
+import { useCallback, useEffect, useRef, useState } from "react";
+import { translateError, useI18n } from "@/i18n";
+import { useApp } from "@/lib/app";
+import {
+  countDictations,
+  deleteAllDictations,
+  deleteDictation,
+  DICTATION_PAGE,
+  listDictations,
+  useDictationsChanged,
+} from "@/lib/tauri";
+import type { Dictation } from "@/lib/types";
+import { SearchIcon, SettingsIcon, XIcon } from "@/components/icons";
+import { Button, ConfirmDialog, Drawer, IconButton, Toggle } from "@/components/ui";
+import { DictationRow } from "./DictationRow";
+import { byDay, withFirstPage } from "./dictations";
+import { DictationSettings, keyOptions } from "./DictationSettings";
+import { useDictation } from "./useDictation";
+import { usePlayback } from "./usePlayback";
+
+/** What is on the page: the answer to `query`, and whether there are older entries. */
+interface Shown {
+  query: string;
+  items: Dictation[];
+  hasOlder: boolean;
+}
+
+/** The questions before something is deleted. "off" follows turning the history off. */
+type Question = "all" | "off" | Dictation;
 
 export function DictationView() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const { toast } = useApp();
+  const td = t.dictation;
+  const ts = t.settings.dictation;
+  const dictation = useDictation();
+  const { cfg, enabled, needsSetup, ready, save } = dictation;
+  const [showsSettings, setShowsSettings] = useState(false);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const [query, setQuery] = useState("");
+  // Null until the history is loaded.
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [count, setCount] = useState(0);
+  const latest = useRef(0);
+  const fail = useCallback((e: unknown) => toast(translateError(e, t), "error"), [toast, t]);
+  const { playing, toggle, stop } = usePlayback(fail);
+
+  const load = useCallback(async (query: string) => {
+    const request = ++latest.current;
+    try {
+      const [first, total] = await Promise.all([listDictations(query), countDictations()]);
+      if (request !== latest.current) return;
+      setCount(total);
+      setShown((before) => {
+        const items = before?.query === query ? withFirstPage(first, before.items, DICTATION_PAGE) : first;
+        const hasOlder = before && items.length > first.length ? before.hasOlder : first.length === DICTATION_PAGE;
+        return { query, items, hasOlder };
+      });
+    } catch (e) {
+      if (request === latest.current) fail(e);
+    }
+  }, [fail]);
+
+  const search = query.trim();
+  // The first load is at once, each search 250 ms after the last key.
+  const isLoaded = shown !== null;
+  useEffect(() => {
+    const timer = setTimeout(() => void load(search), isLoaded ? 250 : 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the end of the first load is no new search
+  }, [search, load]);
+  useDictationsChanged(() => void load(search));
+
+  const loadOlder = async () => {
+    if (!shown) return;
+    const request = ++latest.current;
+    try {
+      const older = await listDictations(shown.query, shown.items[shown.items.length - 1].id);
+      if (request !== latest.current) return;
+      setShown({ ...shown, items: [...shown.items, ...older], hasOlder: older.length === DICTATION_PAGE });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const setText = (id: string, text: string) =>
+    setShown((s) => s && { ...s, items: s.items.map((d) => (d.id === id ? { ...d, text } : d)) });
+
+  const keepHistory = async (keep: boolean) => {
+    if ((await save({ dictation_history: keep })) && !keep && count > 0) setQuestion("off");
+  };
+
+  const confirmDelete = async () => {
+    if (!question) return;
+    setDeleting(true);
+    try {
+      if (typeof question === "string") {
+        stop();
+        await deleteAllDictations();
+        setQuery("");
+        setShown({ query: "", items: [], hasOlder: false });
+      } else {
+        if (playing === question.id) stop();
+        await deleteDictation(question.id);
+        setShown((s) => s && { ...s, items: s.items.filter((d) => d.id !== question.id) });
+      }
+      toast(td.deleted, "success");
+      setQuestion(null);
+      await load(typeof question === "string" ? "" : search);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (!cfg) return null;
+  const keys = keyOptions(cfg.dictation_shortcut, ts).find((o) => o.value === cfg.dictation_shortcut)?.label;
+  const settings = (
+    <DictationSettings
+      dictation={dictation}
+      onKeepHistory={(keep) => void keepHistory(keep)}
+      onDeleteAll={count > 0 ? () => setQuestion("all") : undefined}
+    />
+  );
   return (
-    <div className="min-w-0 px-8 py-6">
-      <div className="mx-auto max-w-[640px] pb-6">
-        <h1 className="text-[15px] font-bold text-ink">{t.settings.dictation.group}</h1>
-        <Dictation />
+    <div className="mx-auto w-full max-w-[720px] px-8 py-8">
+      <div className="flex min-h-8 items-center justify-between gap-4">
+        <h1 className="text-[18px] font-bold text-ink">{ts.group}</h1>
+        {!needsSetup && (
+          <Button size="sm" icon={<SettingsIcon size={14} />} onClick={() => setShowsSettings(true)}>{td.settings}</Button>
+        )}
       </div>
+      {ready && (
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-body">
+          {td.hold.before}{" "}
+          <kbd className="inline-flex h-7 min-w-9 items-center justify-center rounded-lg border border-b-2 border-border-3 bg-surface px-2 font-sans text-[13px] text-ink">
+            {keys}
+          </kbd>{" "}
+          {td.hold.after}
+        </p>
+      )}
+      {/* What is missing before dictation works belongs on the page, not behind a button. */}
+      {needsSetup && !showsSettings && <div className="mt-5">{settings}</div>}
+
+      {enabled && !cfg.dictation_history_told && (
+        <div className="mt-5 flex items-center gap-4 rounded-card border border-brand/60 bg-brand/8 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold text-ink">{td.notice}</div>
+            <div className="mt-0.5 text-[12px] text-muted">{td.noticeDesc}</div>
+          </div>
+          {!needsSetup && (
+            <span className="flex items-center gap-2 text-[12px] text-body">
+              <span aria-hidden="true">{ts.history}</span>
+              <Toggle checked={cfg.dictation_history} onChange={(v) => void keepHistory(v)} label={ts.history} />
+            </span>
+          )}
+          <IconButton label={t.common.close} onClick={() => void save({ dictation_history_told: true })}>
+            <XIcon size={16} />
+          </IconButton>
+        </div>
+      )}
+
+      {shown && count === 0 && ready && (
+        <textarea
+          aria-label={td.tryIt}
+          placeholder={td.tryIt}
+          className="mt-6 h-28 w-full resize-none rounded-card border border-border-3 bg-surface px-4 py-3.5 text-[14px] leading-[1.7] text-ink placeholder:text-faint"
+        />
+      )}
+
+      {shown && count > 0 && (
+        <>
+          <label className="mt-5 flex items-center gap-2.5 rounded-ctl border border-border-3 bg-surface-2 px-3.5 py-2.5 text-dim">
+            <SearchIcon size={15} />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={td.search}
+              aria-label={td.search}
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-faint"
+            />
+          </label>
+          {shown.items.length === 0 && <p className="mt-6 text-[13px] text-muted">{td.noHits}</p>}
+          {byDay(shown.items, lang).map(({ day, items }) => (
+            <section key={day}>
+              <h2 className="mb-1 mt-6 text-[12px] font-medium text-muted">{day}</h2>
+              <ul>
+                {items.map((d) => (
+                  <DictationRow
+                    key={d.id}
+                    dictation={d}
+                    query={shown.query}
+                    isPlaying={playing === d.id}
+                    onPlay={() => void toggle(d.id)}
+                    onText={(text) => setText(d.id, text)}
+                    onDelete={() => setQuestion(d)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+          {shown.hasOlder && (
+            <Button size="sm" className="mt-4" onClick={() => void loadOlder()}>{td.older}</Button>
+          )}
+        </>
+      )}
+
+      {/* Escape closes the question first and the settings after it. */}
+      <Drawer open={showsSettings} onClose={() => question === null && setShowsSettings(false)}>
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h2 className="text-[15px] font-bold text-ink">{td.settingsTitle}</h2>
+          <IconButton label={t.common.close} onClick={() => setShowsSettings(false)}><XIcon size={16} /></IconButton>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{settings}</div>
+      </Drawer>
+      <ConfirmDialog
+        open={question !== null}
+        title={question === "all" ? ts.deleteAllTitle : question === "off" ? ts.deleteOldTitle : td.deleteTitle}
+        body={typeof question === "string" ? ts.deleteAllBody(count) : td.deleteBody}
+        confirmLabel={ts.deleteAllConfirm}
+        cancelLabel={question === "off" ? ts.keepOld : undefined}
+        busy={deleting}
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setQuestion(null)}
+      />
     </div>
   );
 }

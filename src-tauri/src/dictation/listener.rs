@@ -30,6 +30,8 @@ pub(super) struct Listener {
     /// The text of the first `heard` samples.
     transcript: Transcript,
     heard: usize,
+    /// The same samples, if the history wants them.
+    kept: Option<Vec<f32>>,
 }
 
 impl Listener {
@@ -38,6 +40,7 @@ impl Listener {
         models_dir: &Path,
         terms: &[String],
         lang: Lang,
+        keeps_audio: bool,
     ) -> Result<Self> {
         let vad_model = models_dir.join(DEFAULT_VAD_MODEL);
         let whisper = WhisperStt::load(
@@ -54,6 +57,7 @@ impl Listener {
             lang,
             transcript: Transcript::default(),
             heard: 0,
+            kept: keeps_audio.then(Vec::new),
         })
     }
 
@@ -101,11 +105,11 @@ impl Listener {
         Ok(cut.is_some())
     }
 
-    /// The text of the whole recording, once the microphone is closed.
-    pub(super) fn finish(mut self) -> Result<Transcript> {
+    /// The text of the whole recording, once the microphone is closed, and its audio.
+    pub(super) fn finish(mut self) -> Result<(Transcript, Option<Vec<f32>>)> {
         let rest = self.audio.read_from(self.heard, WHISPER_RATE);
         self.transcribe(&rest)?;
-        Ok(self.transcript)
+        Ok((self.transcript, self.kept))
     }
 
     fn transcribe(&mut self, part: &[f32]) -> Result<()> {
@@ -113,6 +117,9 @@ impl Listener {
             let text = self.whisper.transcribe(part, Some(self.lang.code()))?;
             self.transcript.segments.extend(text.segments);
             self.heard += part.len();
+            if let Some(kept) = &mut self.kept {
+                kept.extend_from_slice(part);
+            }
         }
         Ok(())
     }

@@ -296,6 +296,23 @@ export interface Settings {
   dictation_shortcut: string;
   /** Play a sound when dictation starts to listen and when it stops. */
   dictation_sounds: boolean;
+  /** Keep the dictated text, and its audio for three days (ADR-0072). */
+  dictation_history: boolean;
+  /** The user has been told that dictations are kept. */
+  dictation_history_told: boolean;
+}
+
+/** One dictated text (ADR-0072). */
+export interface Dictation {
+  id: string;
+  created_at: string;
+  /** The app that the text was for. */
+  app: string | null;
+  text: string;
+  /** False if the text could not be put into the app. */
+  is_typed: boolean;
+  /** The audio is deleted after three days, the text stays. */
+  has_audio: boolean;
 }
 
 /**
@@ -575,6 +592,23 @@ export function formatDateWeekday(iso: string, lang: Lang): string {
     return `${d.getMonth() + 1}月${d.getDate()}日（${wd}）`;
   }
   return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** The time of day in the local zone, such as 09:05. */
+export function formatClock(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+}
+
+/** A day of a list: today, yesterday or the date. */
+export function formatDay(iso: string, lang: Lang, now: number = Date.now()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(new Date(now)) - midnight(d)) / 86_400_000);
+  const f = dicts[lang].format;
+  return days === 0 ? f.today : days === 1 ? f.yesterday : formatDateWeekday(iso, lang);
 }
 
 /**

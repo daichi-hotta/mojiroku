@@ -1,0 +1,196 @@
+// One entry of the dictation history (ADR-0072).
+import { useMemo, useState } from "react";
+import { translateError, useI18n } from "@/i18n";
+import { useApp } from "@/lib/app";
+import { cx } from "@/lib/cx";
+import { copyText } from "@/lib/share";
+import { correctDictation, transcribeDictationAgain } from "@/lib/tauri";
+import { formatClock, type Dictation } from "@/lib/types";
+import { editorKey, markMatches } from "@/components/composite";
+import { CopyIcon, PauseIcon, PencilIcon, RefreshIcon, SpeakerIcon, TrashIcon } from "@/components/icons";
+import { Button, IconButton, MoreMenu, Spinner } from "@/components/ui";
+import { markNewWords } from "./dictations";
+
+const ACTION = "h-7 w-7 text-dim";
+
+export function DictationRow({
+  dictation,
+  query,
+  isPlaying,
+  onPlay,
+  onText,
+  onDelete,
+}: {
+  dictation: Dictation;
+  query: string;
+  isPlaying: boolean;
+  /** Plays the audio, or stops it while it plays. */
+  onPlay: () => void;
+  /** The entry has another text now. */
+  onText: (text: string) => void;
+  onDelete: () => void;
+}) {
+  const { t } = useI18n();
+  const { toast } = useApp();
+  const td = t.dictation;
+  const { id, text } = dictation;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // The second transcript: null until it is asked for, then "running" until its text is there.
+  const [again, setAgain] = useState<"running" | { text: string } | null>(null);
+  const second = again !== null && again !== "running" ? again.text : null;
+  const pieces = useMemo(() => (second === null ? [] : markNewWords(text, second)), [text, second]);
+
+  const copy = () =>
+    void copyText(text).then(
+      () => toast(td.copied, "success"),
+      (e) => toast(translateError(e, t), "error"),
+    );
+
+  const replaceText = async (next: string) => {
+    if (!next || saving) return;
+    setSaving(true);
+    try {
+      if (next !== text) {
+        await correctDictation(id, next);
+        onText(next);
+      }
+      setDraft(null);
+      setAgain(null);
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const transcribeAgain = async () => {
+    setAgain("running");
+    try {
+      const next = await transcribeDictationAgain(id);
+      if (next && next !== text) return setAgain({ text: next });
+      toast(td.againSame, "success");
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    }
+    setAgain(null);
+  };
+
+  return (
+    <li
+      // The background is wider than the row, so that the lines between the rows keep the width of the page.
+      // No z-index here: the menu of a row has to lie above the rows below it.
+      className={cx(
+        "group relative flex gap-4 border-b border-line py-3",
+        "before:absolute before:-inset-x-3 before:inset-y-0 before:rounded-ctl",
+        "hover:before:bg-hover/60 focus-within:before:bg-hover/60",
+      )}
+    >
+      <time dateTime={dictation.created_at} className="relative w-11 shrink-0 pt-0.5 font-mono text-[12px] text-dim tnum">
+        {formatClock(dictation.created_at)}
+      </time>
+      <div className="relative min-w-0 flex-1">
+        {draft === null ? (
+          <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.7] text-speech">{markMatches(text, query)}</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <textarea
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
+                if (key) e.preventDefault();
+                if (key === "cancel" && !saving) setDraft(null);
+                if (key === "save") void replaceText(draft.trim());
+              }}
+              aria-label={td.editLabel}
+              rows={3}
+              className="w-full resize-y rounded-ctl border border-border-2 bg-surface-2 px-2 py-1 text-[14px] leading-[1.7] text-ink"
+            />
+            <div className="flex gap-2">
+              <Button size="sm" variant="primary" disabled={!draft.trim() || saving} onClick={() => void replaceText(draft.trim())}>
+                {t.common.save}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={saving} onClick={() => setDraft(null)}>
+                {t.common.cancel}
+              </Button>
+            </div>
+          </div>
+        )}
+        {(dictation.app || !dictation.is_typed) && (
+          <div className="mt-1 flex items-center gap-2 text-[12px] text-muted">
+            {dictation.app && markMatches(dictation.app, query)}
+            {!dictation.is_typed && (
+              <span className="rounded-tag bg-amber/15 px-1.5 py-0.5 text-[11px] text-amber">{td.notTyped}</span>
+            )}
+          </div>
+        )}
+        {!dictation.is_typed && draft === null && (
+          <Button size="sm" className="mt-2.5" icon={<CopyIcon size={14} />} onClick={copy}>
+            {td.copy}
+          </Button>
+        )}
+        {again === "running" && (
+          <p role="status" className="mt-3 flex items-center gap-2 text-[12px] text-muted">
+            <Spinner size={13} />
+            {td.againRunning}
+          </p>
+        )}
+        {second !== null && (
+          <div className="mt-3 rounded-card border border-border-3 bg-surface p-3.5">
+            <div className="text-[12px] font-medium text-muted">{td.againTitle}</div>
+            <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-[1.7] text-speech">
+              {pieces.map((piece, i) =>
+                piece.isNew ? (
+                  <mark key={i} className="rounded bg-brand/16 text-ink">{piece.text}</mark>
+                ) : (
+                  piece.text
+                ),
+              )}
+            </p>
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" variant="primary" disabled={saving} onClick={() => void replaceText(second)}>
+                {td.useAgain}
+              </Button>
+              <Button size="sm" disabled={saving} onClick={() => setAgain(null)}>{td.keep}</Button>
+            </div>
+          </div>
+        )}
+      </div>
+      <div
+        className={cx(
+          "relative flex w-[120px] shrink-0 items-start justify-end gap-0.5 transition-opacity",
+          "group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100",
+          !isPlaying && "opacity-0",
+        )}
+      >
+        {draft === null && (
+          <>
+            <IconButton label={td.edit} className={ACTION} onClick={() => setDraft(text)}><PencilIcon size={15} /></IconButton>
+            <IconButton label={td.copy} className={ACTION} onClick={copy}><CopyIcon size={15} /></IconButton>
+            {dictation.has_audio && (
+              <IconButton label={isPlaying ? td.stop : td.play} className={ACTION} onClick={onPlay}>
+                {isPlaying ? <PauseIcon size={15} /> : <SpeakerIcon size={15} />}
+              </IconButton>
+            )}
+            <MoreMenu
+              width={230}
+              items={[
+                ...(dictation.has_audio
+                  ? [{
+                      label: td.again,
+                      icon: <RefreshIcon size={14} />,
+                      disabled: again === "running",
+                      onSelect: () => void transcribeAgain(),
+                    }]
+                  : []),
+                { label: t.common.delete, icon: <TrashIcon size={14} />, danger: true, onSelect: onDelete },
+              ]}
+            />
+          </>
+        )}
+      </div>
+    </li>
+  );
+}

@@ -1,12 +1,14 @@
 //! Dictation into other apps (ADR-0065): hold the shortcut, speak, release, and the text is
 //! pasted at the cursor of the app in front. Or tap it twice, speak, and tap it once more.
 //!
-//! Neither the audio nor the text is saved or logged. No language model reads the text: Whisper
+//! The text and the audio go into the history on this Mac, unless the user turned it off or types a
+//! password. Neither is logged. No language model reads the text: Whisper
 //! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
 
 mod away;
 mod display;
 mod held_key;
+pub(crate) mod history;
 mod layout;
 mod listener;
 mod looks;
@@ -196,6 +198,7 @@ pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
 
 /// Registers the saved shortcut at startup. The settings screen says if that failed.
 pub(crate) fn setup(app: &AppHandle) {
+    history::open(app);
     let Ok(settings) = load_settings(app) else {
         return;
     };
@@ -464,6 +467,7 @@ fn dictate(
     // translation. Dropping `dictating` without a word means it was neither.
     let (dictating, dictation) = mpsc::channel::<()>();
     let (audio, terms) = (microphone.reader(), settings.dictionary);
+    let keeps_history = settings.dictation_history && !history::is_password_field();
     let listener = std::thread::spawn(move || {
         // Waits for the listener of a recording that was thrown away. The microphone is open already.
         let mut turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
@@ -473,7 +477,7 @@ fn dictate(
         {
             return Err(Problem::Working);
         }
-        let listener = Listener::load(audio, &models_dir, &terms, lang)
+        let listener = Listener::load(audio, &models_dir, &terms, lang, keeps_history)
             .and_then(|listener| listener.listen(&spoke, &transcribed))
             .map_err(|_| Problem::Transcription)?;
         drop(turn);
@@ -540,14 +544,24 @@ fn dictate(
 
     let (listener, permit) = listener.join().map_err(|_| Problem::Transcription)??;
     // This also takes Whisper out of the memory.
-    let transcript = listener.finish().map_err(|_| Problem::Transcription)?;
+    let (transcript, samples) = listener.finish().map_err(|_| Problem::Transcription)?;
     // Other work must not wait until the user is back at a locked Mac.
     drop(permit);
     let spoken = spoken_text(&transcript, lang);
     if spoken.is_empty() {
         return Err(Problem::NothingHeard);
     }
-    if paste::paste(app, tidy_text(&spoken, lang), target) {
+    let text = tidy_text(&spoken, lang);
+    // The user may have gone on to a password meanwhile, or turned the history off.
+    let samples = samples.filter(|_| {
+        !history::is_password_field() && load_settings(app).is_ok_and(|now| now.dictation_history)
+    });
+    let is_typed = paste::paste(app, text.clone(), target);
+    if let Some(samples) = samples {
+        let front_app = target.or(first_target).and_then(paste::app_name);
+        history::save(app, front_app, text, is_typed, samples);
+    }
+    if is_typed {
         return Ok(Some(Content::Done));
     }
     if away::is_locked() {
