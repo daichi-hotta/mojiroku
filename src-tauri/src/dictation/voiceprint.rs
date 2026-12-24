@@ -1,6 +1,7 @@
 //! The picture in the display: the voice as a landscape of dots. Time runs to the left, high tones lie
-//! further back, and a loud tone is a hill. After the release the landscape rolls up into one of the
-//! shapes and turns until the text is there. Then it closes into a text cursor.
+//! further back, and a loud tone is a hill. It is flat and dark until the microphone is open. After the
+//! release it rolls up into one of the shapes and turns until the text is there. Then it closes into a
+//! text cursor.
 //!
 //! Only numbers here. `display.rs` draws them.
 
@@ -26,14 +27,14 @@ const STEP: f64 = 0.075;
 /// Seconds for the landscape to roll up, with the oldest sound last.
 const ROLL: f64 = 0.36;
 const ROLL_DELAY: f64 = 0.2;
-/// It closes no sooner after the release, or nobody would see the shape of a few words. Their text is
-/// there already by then.
-const SEEN: f64 = 1.1;
-/// Seconds after it began to close: the cursor is there, blinks, and fades.
-const CURSOR: f64 = 0.26;
-const BLINK: std::ops::Range<f64> = 0.72..0.9;
-const FADE_OUT: std::ops::Range<f64> = 1.2..1.45;
-const FADE_IN: f64 = 0.18;
+/// Seconds after the text was typed: the dots fall into the cursor, and it fades. Nobody waits for the
+/// display, so it is quick.
+const CURSOR: f64 = 0.2;
+const FADE_OUT: std::ops::Range<f64> = 0.38..0.5;
+const FADE_IN: f64 = 0.1;
+/// Seconds for the landscape to light up once the microphone is open, and how dark it is before.
+const LIGHT_UP: f64 = 0.15;
+const DARK: f64 = 0.6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Ink {
@@ -55,7 +56,7 @@ pub(super) struct Dot {
 pub(super) struct Picture {
     pub(super) dots: Vec<Dot>,
     /// How tall the text cursor in the middle is.
-    pub(super) cursor: Option<(f64, Ink)>,
+    pub(super) cursor: Option<f64>,
     pub(super) width: f64,
     pub(super) word_alpha: f64,
     pub(super) alpha: f64,
@@ -92,13 +93,36 @@ impl Voice {
         }
     }
 
-    pub(super) fn landscape(&self) -> Picture {
+    /// `secs` after the key press, while the microphone opens. A light runs along to say so.
+    pub(super) fn opening(&self, secs: f64) -> Picture {
+        let dots = self.dots().map(|(place, mut dot)| {
+            let away = (place.age() - secs * 1.4 + 0.2).rem_euclid(1.3) - 0.2;
+            let light = 1.0 - (away / 0.2).abs().min(1.0);
+            dot.alpha *= mix(DARK, 3.0, ease(light));
+            dot
+        });
         Picture {
-            dots: self.dots().map(|(_, dot)| dot).collect(),
+            dots: dots.collect(),
             cursor: None,
             width: WIDTH,
-            word_alpha: 1.0,
-            alpha: ease(self.now / FADE_IN),
+            word_alpha: 0.0,
+            // The first picture is seen already.
+            alpha: ease(0.3 + secs / FADE_IN),
+        }
+    }
+
+    pub(super) fn landscape(&self) -> Picture {
+        let light = ease(self.now / LIGHT_UP);
+        let dots = self.dots().map(|(_, mut dot)| {
+            dot.alpha *= mix(DARK, 1.0, light);
+            dot
+        });
+        Picture {
+            dots: dots.collect(),
+            cursor: None,
+            width: WIDTH,
+            word_alpha: light,
+            alpha: 1.0,
         }
     }
 
@@ -115,12 +139,12 @@ impl Voice {
 
     /// `secs` after the release and `typed` after the text was typed. `None` when nothing is left.
     pub(super) fn closing(&self, secs: f64, typed: f64) -> Option<Picture> {
-        let done = typed.min(secs - SEEN).max(0.0);
-        if done >= FADE_OUT.end {
+        if typed >= FADE_OUT.end {
             return None;
         }
+        // Dots that still roll up go on to the cursor from where they are.
         let dots = self.rolling(secs).map(|(place, mut dot)| {
-            let falls = ease((done - 0.1 * chance(place.number(), 7.0)) / 0.3);
+            let falls = ease((typed - 0.06 * chance(place.number(), 7.0)) / 0.2);
             dot.x = mix(dot.x, WIDTH / 2.0, falls);
             dot.y = mix(dot.y, HEIGHT / 2.0 - (place.tone() - 0.5) * 21.0, falls);
             if falls > 0.3 {
@@ -129,20 +153,15 @@ impl Voice {
             dot.alpha = mix(dot.alpha, 0.8, falls);
             dot
         });
-        let is_cursor = done > CURSOR && !BLINK.contains(&done);
-        let ink = match done < BLINK.start {
-            true => Ink::Clay,
-            false => Ink::Paper,
-        };
-        let faded = (done - FADE_OUT.start) / (FADE_OUT.end - FADE_OUT.start);
+        let faded = (typed - FADE_OUT.start) / (FADE_OUT.end - FADE_OUT.start);
         Some(Picture {
-            dots: match done > 0.4 {
+            dots: match typed > 0.3 {
                 true => Vec::new(),
                 false => dots.collect(),
             },
-            cursor: is_cursor.then(|| (22.0 * ease((done - CURSOR) / 0.16), ink)),
-            width: mix(WIDTH, CLOSED_WIDTH, ease((done - 0.12) / 0.4)),
-            word_alpha: 1.0 - (typed / 0.12).min(1.0),
+            cursor: (typed > CURSOR).then(|| 22.0 * ease((typed - CURSOR) / 0.1)),
+            width: mix(WIDTH, CLOSED_WIDTH, ease((typed - 0.05) / 0.25)),
+            word_alpha: 1.0 - (typed / 0.1).min(1.0),
             alpha: 1.0 - ease(faded),
         })
     }
@@ -414,46 +433,85 @@ mod tests {
         assert!(highest > 0.6, "{highest}");
     }
 
+    /// When the text came after the release: at once, while the dots roll up, and after a long wait.
+    const TYPED_AFTER: [f64; 4] = [0.0, 0.2, 0.5, 3.0];
+
     #[test]
-    fn the_shape_of_a_few_words_is_seen_before_it_closes() {
-        let voice = voice(Shape::Globe);
-        // The text came 0.2 seconds after the release.
-        let picture = |secs: f64| voice.closing(secs, secs - 0.2);
-        assert!(picture(1.0).is_some_and(|p| p.width == WIDTH && p.word_alpha == 0.0));
-        assert!(picture(1.8).is_some_and(|p| p.width < WIDTH && p.cursor.is_some()));
-        assert!(picture(SEEN + FADE_OUT.end + 0.01).is_none());
+    fn the_first_picture_is_seen_and_brighter_once_the_microphone_is_open() {
+        let mut voice = Voice::new(Shape::Globe);
+        assert!(voice.opening(0.0).alpha > 0.1);
+        assert_eq!(voice.opening(0.08).alpha, 1.0);
+        assert_eq!(voice.opening(0.08).word_alpha, 0.0);
+        let bright = |picture: Picture| picture.dots.iter().map(|dot| dot.alpha).sum::<f64>();
+        voice.push(0.0, [0.0; TONES]);
+        let dark = bright(voice.landscape());
+        voice.push(0.2, [0.0; TONES]);
+        assert_eq!(voice.landscape().word_alpha, 1.0);
+        assert!(bright(voice.landscape()) > 1.4 * dark);
     }
 
     #[test]
-    fn every_dot_stays_in_the_display() {
+    fn it_closes_into_a_cursor_within_half_a_second() {
+        let voice = voice(Shape::Globe);
+        for after in TYPED_AFTER {
+            let picture = |typed: f64| voice.closing(after + typed, typed);
+            assert!(picture(0.1).is_some_and(|p| p.width < WIDTH && p.word_alpha == 0.0));
+            assert!(picture(0.35).is_some_and(|p| p.dots.is_empty() && p.width == CLOSED_WIDTH));
+            for hundredths in 25..50 {
+                let cursor = picture(f64::from(hundredths) / 100.0).and_then(|p| p.cursor);
+                assert!(cursor.is_some_and(|height| height > 5.0), "{hundredths}");
+            }
+            assert!(picture(0.5).is_none());
+        }
+    }
+
+    #[test]
+    fn dots_go_to_the_cursor_from_where_they_are() {
         for shape in Shape::ALL {
             let voice = voice(shape);
-            let inside = |picture: &Picture| {
-                picture.dots.iter().all(|dot| {
-                    (0.0..=WIDTH).contains(&dot.x)
-                        && (0.0..=HEIGHT).contains(&dot.y)
-                        && (0.0..=1.0).contains(&dot.alpha)
-                })
-            };
-            assert!(inside(&voice.landscape()));
-            for tenths in 0..100 {
-                let picture = voice.rolled_up(f64::from(tenths) / 10.0);
-                // On the way there a dot may take a detour.
-                assert!(tenths < 7 || inside(&picture), "{shape:?} {tenths}");
-                assert!(tenths < 7 || picture.dots.iter().all(|dot| dot.x < WORD_LEFT));
+            for after in TYPED_AFTER {
+                let mut last = voice.rolled_up(after).dots;
+                for milliseconds in (0..300).step_by(10) {
+                    let typed = f64::from(milliseconds) / 1000.0;
+                    let dots = voice.closing(after + typed, typed).unwrap().dots;
+                    for (dot, last) in dots.iter().zip(&last) {
+                        let way = (dot.x - last.x).hypot(dot.y - last.y);
+                        assert!(way < 14.0, "{shape:?} {after} {typed}: {way}");
+                    }
+                    last = dots;
+                }
             }
         }
     }
 
     #[test]
-    fn it_ends_with_a_cursor_and_then_nothing() {
-        let voice = voice(Shape::Globe);
-        let cursor = |done| voice.closing(2.0 + done, done).map(|p| p.cursor.is_some());
-        assert_eq!(cursor(0.1), Some(false));
-        assert_eq!(cursor(0.6), Some(true));
-        assert_eq!(cursor(0.8), Some(false));
-        assert_eq!(cursor(1.1), Some(true));
-        assert_eq!(cursor(1.5), None);
+    fn every_dot_stays_in_the_display() {
+        let inside = |picture: &Picture| {
+            let side = (WIDTH - picture.width) / 2.0;
+            picture.dots.iter().all(|dot| {
+                (side..=WIDTH - side).contains(&dot.x)
+                    && (0.0..=HEIGHT).contains(&dot.y)
+                    && (0.0..=1.0).contains(&dot.alpha)
+            })
+        };
+        for shape in Shape::ALL {
+            let voice = voice(shape);
+            assert!(inside(&voice.landscape()));
+            for hundredths in 0..1000 {
+                let secs = f64::from(hundredths) / 100.0;
+                assert!(inside(&Voice::new(shape).opening(secs)), "{shape:?} {secs}");
+                let picture = voice.rolled_up(secs);
+                assert!(inside(&picture), "{shape:?} {secs}");
+                assert!(picture.dots.iter().all(|dot| dot.x < WORD_LEFT));
+                for after in TYPED_AFTER {
+                    let picture = voice.closing(after + secs, secs);
+                    assert!(
+                        picture.is_none_or(|p| inside(&p)),
+                        "{shape:?} {after} {secs}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

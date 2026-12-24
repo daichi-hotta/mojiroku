@@ -4,6 +4,7 @@
 //! Stream PCM to disk instead of keeping the full recording in RAM (ADR-0023).
 
 use std::path::PathBuf;
+use std::ptr::NonNull;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -13,6 +14,13 @@ use block2::RcBlock;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+use objc2_core_audio::{
+    kAudioDevicePropertyTransportType, kAudioDeviceTransportTypeBluetooth,
+    kAudioDeviceTransportTypeBluetoothLE, kAudioHardwarePropertyDefaultInputDevice,
+    kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
+    AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
+    AudioObjectPropertySelector,
+};
 
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
 
@@ -136,6 +144,44 @@ pub fn ask_for_access() {
     }
 }
 
+/// Whether the default microphone is part of Bluetooth headphones. They play music in a lower quality
+/// while it is open.
+pub fn is_bluetooth() -> bool {
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    number(system, kAudioHardwarePropertyDefaultInputDevice)
+        .and_then(|device| number(device, kAudioDevicePropertyTransportType))
+        .is_some_and(|kind| {
+            [
+                kAudioDeviceTransportTypeBluetooth,
+                kAudioDeviceTransportTypeBluetoothLE,
+            ]
+            .contains(&kind)
+        })
+}
+
+/// A property of CoreAudio that is one number.
+fn number(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<u32> {
+    let address = AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut number = 0_u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the pointers are valid during the call, and `size` is the room behind the last one.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut number).cast(),
+        )
+    };
+    (status == 0).then_some(number)
+}
+
 /// The default microphone, recording into memory only until it is dropped (dictation, ADR-0065).
 /// Not `Send`: keep it on the thread that opened it.
 pub struct MemoryRecording {
@@ -164,6 +210,11 @@ impl MemoryRecording {
             sample_rate,
             channels,
         })
+    }
+
+    /// Whether anything but silence came from the microphone. The first moment after the start is empty.
+    pub fn hears(&self) -> bool {
+        self.samples.take_peak() > 0.0
     }
 
     /// Reads the audio while the recording goes on.

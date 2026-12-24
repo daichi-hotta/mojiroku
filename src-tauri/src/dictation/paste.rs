@@ -1,7 +1,8 @@
 //! Put text at the cursor of the app in front: clipboard, ⌘V, clipboard back (ADR-0065).
 
 use std::ffi::{c_char, c_void, CStr};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use objc2::rc::Retained;
@@ -120,9 +121,17 @@ fn front_pid() -> Option<i32> {
     Some(front.processIdentifier())
 }
 
-/// Pastes `text` if `target` is still in front and puts the old clipboard back. Otherwise
+/// Puts the clipboard back after the last text.
+static CLEANUP: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+/// Pastes `text` if `target` is still in front. The old clipboard comes back a moment later. Otherwise
 /// leaves `text` on the clipboard and returns `false`.
 pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool {
+    let mut cleanup = CLEANUP.lock().unwrap_or_else(PoisonError::into_inner);
+    // Or this one would take the last text for the clipboard of the user.
+    if let Some(last) = cleanup.take() {
+        let _ = last.join();
+    }
     let pasted = on_main_thread(app, move || {
         let same_app = target.is_some() && front_pid() == target;
         let old = same_app.then(read_clipboard);
@@ -140,18 +149,21 @@ pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool 
     let Some((old, change)) = pasted else {
         return false;
     };
-    std::thread::sleep(READ_TIME);
-    on_main_thread(app, move || {
-        // Leave it alone if something was copied in the meantime.
-        if NSPasteboard::generalPasteboard().changeCount() == change {
-            let mut old = old.unwrap_or_default();
-            // Put back, a password would stay there for good.
-            if old.iter().flatten().any(|(kind, _)| kind == CONCEALED) {
-                old.clear();
+    let app = app.clone();
+    *cleanup = Some(std::thread::spawn(move || {
+        std::thread::sleep(READ_TIME);
+        on_main_thread(&app, move || {
+            // Leave it alone if something was copied in the meantime.
+            if NSPasteboard::generalPasteboard().changeCount() == change {
+                let mut old = old.unwrap_or_default();
+                // Put back, a password would stay there for good.
+                if old.iter().flatten().any(|(kind, _)| kind == CONCEALED) {
+                    old.clear();
+                }
+                write_clipboard(&old);
             }
-            write_clipboard(&old);
-        }
-    });
+        });
+    }));
     true
 }
 

@@ -29,12 +29,23 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   refused with a message that says so.
 - **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
   a second key. They need only the permission that pasting needs, and they see the modifier keys and no
-  others. The microphone opens after 0.2 seconds. Another key within the first second throws the
+  others. A press of less than 0.2 seconds is a slip. Another key within the first second throws the
   recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
   pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
 - **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
   that, so the settings screen says how to turn it off. fn is still offered, because users of Aqua
   Voice and Wispr Flow know it as the key for dictation.
+- **The display comes with the key press and does not wait for the microphone.** At first dictation
+  waited 0.2 seconds, opened the microphone, and then faded the display in over 0.18 seconds. In 30
+  recordings on a MacBook Pro with M3, the built-in microphone took 0.1 seconds to open, so the display
+  was fully there only after half a second. Now it is there within 0.1 seconds. Until sound arrives
+  from the microphone the landscape is flat and dark, and a light runs over it. Then it brightens, and
+  the word "Listening" and the sound follow. After one second of pure silence dictation goes on anyway,
+  because the microphone may be muted.
+- **How soon the microphone opens depends on the key.** With fn it opens at the press. A slip on fn, or
+  fn with an arrow key, shows the display for a moment and plays no sound. With the right ⌘ and ⌥
+  nothing happens for 0.2 seconds, because they belong to many shortcuts. A Bluetooth microphone also
+  waits for these 0.2 seconds with fn, because opening it changes the sound of the headphones.
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
 - **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog
@@ -86,17 +97,18 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   further back, loud ones are hills. What is transcribed already turns green. After the release the
   landscape rolls up into one of six shapes that take turns, and closes into a text cursor when the text
   is there. The hills stay on the shape, so every dictation looks different. They are measured against
-  the voice and the noise of the room, so a soft voice makes them too. The shape stays for a second after
-  the release even if the text was typed sooner. With "Reduce motion" it stands still.
+  the voice and the noise of the room, so a soft voice makes them too. Half a second after the text is
+  typed the display is gone. It used to show the shape for at least a second and blink as a cursor, and
+  with short texts that felt like waiting. With "Reduce motion" it stands still.
 - **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
-  (`design/sounds/dictation.py`), and Settings can turn them off. The first comes 0.2 seconds after the
-  press, like the display, so a quick ⌘C stays silent. The second comes when the microphone closes, also
-  when the recording is thrown away, as after a slow ⌘C.
-- **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
-  in the meantime, the text stays on the clipboard and the display says so. A password from a
-  password manager is not put back, because the manager could no longer clear it.
-  The dictated text is written for this Mac only (`CurrentHostOnly`), so Universal Clipboard does not
-  offer it to the user's other devices.
+  (`design/sounds/dictation.py`), and Settings can turn them off. The first comes when the microphone
+  is open, and 0.2 seconds after the press at the earliest, so a quick ⌘C stays silent. The second
+  comes when the microphone closes, also when the recording is thrown away, as after a slow ⌘C.
+- **Paste with ⌘V and put the clipboard back** after half a second. The next dictation can start
+  meanwhile. If another app came to the front in the meantime, the text stays on the clipboard and the
+  display says so. A password from a password manager is not put back, because the manager could no
+  longer clear it. The dictated text is written for this Mac only (`CurrentHostOnly`), so Universal
+  Clipboard does not offer it to the user's other devices.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
   recording, a transcription or a summary it says why it cannot start.
 - Without the microphone permission macOS records silence and reports no error. So dictation asks for it
