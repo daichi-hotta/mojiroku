@@ -173,10 +173,13 @@ pub fn transcript_with_speaker_names(
 }
 
 /// Each line's start time as the minutes prompt writes it, for [`finish_summary`] (Issue #506).
-pub fn line_starts(transcript: &Transcript) -> Vec<String> {
+/// `omitted` is the range of [`omitted_time_range`]: the model cannot copy a time it never saw.
+/// The cut is often inside the first line of the range, so that line's time counts as seen.
+pub fn line_starts(transcript: &Transcript, omitted: Option<(u64, u64)>) -> Vec<String> {
     transcript
         .segments
         .iter()
+        .filter(|seg| omitted.is_none_or(|(a, b)| seg.start_ms <= a || seg.start_ms >= b))
         .map(|seg| format_clock(seg.start_ms))
         .collect()
 }
@@ -503,6 +506,25 @@ mod tests {
         assert_eq!(
             omitted_time_range(&t, &template, Lang::Ja, s, e),
             Some((1_000, 20_000))
+        );
+    }
+
+    #[test]
+    fn line_starts_leave_out_the_lines_the_model_never_saw() {
+        let lines = [
+            (0, 5_000),
+            (5_000, 9_000),
+            (9_000, 12_000),
+            (12_000, 15_000),
+        ];
+        let t = Transcript {
+            language: None,
+            segments: lines.map(|(s, e)| timed(s, e, "話", None)).into(),
+        };
+        assert_eq!(line_starts(&t, None), ["00:00", "00:05", "00:09", "00:12"]);
+        assert_eq!(
+            line_starts(&t, Some((5_000, 12_000))),
+            ["00:00", "00:05", "00:12"]
         );
     }
 

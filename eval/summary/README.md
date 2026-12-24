@@ -220,6 +220,8 @@ the 4B less sure that an answer is missing in `ja-workshop`.
 In the last one, the 4B no longer says that an answer is missing for one of two such questions (13%, and
 100% in the short meeting alone). None of the reminders changed that.
 
+With the new prompt, both models also passed all 18 questions of the short English meetings in `meetings/`.
+
 IS1003a is from the AMI Meeting Corpus too.
 
 ### Results for translation
@@ -266,9 +268,11 @@ sidecar now blocks such characters here as in the summaries (ADR-0043).
 
 ### Limits
 
-- All meetings but the two `*-materials` are clean and written by hand, and all are short (1 to 7 minutes).
-  Each prompt ran only two to six times, with other seeds than the app's fixed one. The numbers compare two
-  versions of the app. They do not say how good the minutes of a real meeting are.
+- All meetings in `meetings/` but the two `*-materials` are clean and written by hand, and all are short
+  (1 to 7 minutes). Each prompt ran only two to six times there, with other seeds than the app's fixed one.
+  The numbers compare two versions of the app. They do not say how good the minutes of a real meeting are.
+- The tables for ES2011b and IS1003a come from one real English meeting each. The answers about IS1003a were
+  written with two seeds, one of them the app's.
 - The Japanese wording was picked from twelve by its result on two of these meetings, `ja-status` and
   `ja-workshop`, so the numbers for them are on the good side. Small changes of the wording moved the
   result a lot, and some helped one model and hurt the other. Run both models after every change.

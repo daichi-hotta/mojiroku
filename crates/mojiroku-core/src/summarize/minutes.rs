@@ -252,9 +252,20 @@ fn is_copied_time(value: &str, line_starts: &[u64]) -> bool {
         })
 }
 
-/// The trailing parenthesis of an item: where it starts, its brackets and what is between them.
-/// The opening bracket is the one that balances the last, so `(due: (10:18))` is one parenthesis.
-fn trailing_parenthesis(item: &str) -> Option<(usize, char, char, &str)> {
+/// The parenthesis at the end of an item.
+struct Parenthesis<'a> {
+    start: usize,
+    open: char,
+    close: char,
+    inner: &'a str,
+    /// What closes the text around it, as the last bracket of `(see the ticket (due: Friday))`.
+    tail: &'a str,
+}
+
+/// The last bracket opened is the one with the owner and due fields, as in
+/// `(see the ticket (due: Friday))` and, with a bracket too many, `(owner: Sam, due: Friday))`.
+/// Without fields there, it is the bracket that balances the last one, as in `(due: (10:18))`.
+fn trailing_parenthesis(item: &str) -> Option<Parenthesis<'_>> {
     let (open, close) = if item.ends_with('）') {
         ('（', '）')
     } else if item.ends_with(')') {
@@ -262,13 +273,29 @@ fn trailing_parenthesis(item: &str) -> Option<(usize, char, char, &str)> {
     } else {
         return None;
     };
+    let from = |start: usize, end: usize, tail| Parenthesis {
+        start,
+        open,
+        close,
+        inner: &item[start + open.len_utf8()..end],
+        tail,
+    };
     let mut depth = 0;
-    let (start, _) = item.char_indices().rev().find(|&(_, c)| {
+    let balanced = item.char_indices().rev().find(|&(_, c)| {
         depth += i32::from(c == close) - i32::from(c == open);
         depth == 0
-    })?;
-    let inner = &item[start + open.len_utf8()..item.len() - close.len_utf8()];
-    Some((start, open, close, inner))
+    });
+    let balanced = balanced.map(|(start, _)| from(start, item.len() - close.len_utf8(), ""));
+    let end = item.trim_end_matches(close).len();
+    let tail = match balanced {
+        Some(_) => &item[end + close.len_utf8()..],
+        None => "",
+    };
+    let last = from(item[..end].rfind(open)?, end, tail);
+    if !last.inner.contains(close) && !detail_fields(last.inner).1.is_empty() {
+        return Some(last);
+    }
+    balanced
 }
 
 /// The minutes without the due times copied from the transcript in the items under the to-do
@@ -292,7 +319,14 @@ fn without_copied_times_in_todos(content: &str, line_starts: &[u64]) -> String {
 /// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
 /// becomes 「（期限: 5月）」. With `line_starts`, only a due time copied from the transcript goes.
 fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
-    let Some((start, open, close, inner)) = trailing_parenthesis(line.trim_end()) else {
+    let Some(Parenthesis {
+        start,
+        open,
+        close,
+        inner,
+        tail,
+    }) = trailing_parenthesis(line.trim_end())
+    else {
         return line.to_string();
     };
     let (lead, fields) = detail_fields(inner);
@@ -314,15 +348,22 @@ fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
         parts.extend(kept(key, value).map(|value| format!("{key}: {value}")));
     }
     if parts.is_empty() {
-        return line[..start].trim_end().to_string();
+        return format!("{}{tail}", line[..start].trim_end());
     }
     let parts = parts.join(if open == '(' { ", " } else { "、" });
-    format!("{}{open}{parts}{close}", &line[..start])
+    format!("{}{open}{parts}{close}{tail}", &line[..start])
 }
 
 /// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
 fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
-    let Some((start, open, close, inner)) = trailing_parenthesis(item) else {
+    let Some(Parenthesis {
+        start,
+        open,
+        close,
+        inner,
+        tail,
+    }) = trailing_parenthesis(item)
+    else {
         return (item.to_string(), None, None);
     };
     let (lead, fields) = detail_fields(inner);
@@ -347,6 +388,7 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
         let space = if open == '(' { " " } else { "" };
         text = format!("{text}{space}{open}{lead}{close}");
     }
+    text.push_str(tail);
     (text, assignee, due)
 }
 
@@ -431,13 +473,15 @@ mod tests {
 
     #[test]
     fn other_words_before_the_due_date_stay_in_the_text() {
-        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)";
+        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)\n- Fix it (see the ticket (due: Friday))\n- Call (owner: Sam, due: Friday))";
         assert_eq!(
             parse_action_items(minutes),
             vec![
                 item("Set up redirects (Leo: Speaker 3)", None, Some("May 6")),
                 item("会場を予約する（話者2：田中）", None, Some("今日中")),
                 item("Send it (Sam)", Some("Kim"), None),
+                item("Fix it (see the ticket)", None, Some("Friday")),
+                item("Call", Some("Sam"), Some("Friday")),
             ]
         );
     }
@@ -571,6 +615,24 @@ mod tests {
                 "- 水を買う（担当：佐藤）\n  - 冷やす（任意）",
                 "- 水を買う（担当：佐藤）\n  - 冷やす（任意）",
             ),
+            (
+                "- Send it (owner: Sam (Sales), due: TBD)",
+                "- Send it (owner: Sam (Sales))",
+            ),
+            // A parenthesis in another one, and one closing bracket too many.
+            (
+                "- Send it (owner: Sam, due: TBD))",
+                "- Send it (owner: Sam)",
+            ),
+            (
+                "- Fix it (see the ticket (owner: Sam, due: TBD))",
+                "- Fix it (see the ticket (owner: Sam))",
+            ),
+            (
+                "- 直す（チケット参照（期限: 未定））",
+                "- 直す（チケット参照）",
+            ),
+            ("- Send it (later))", "- Send it (later))"),
             ("なし", "なし"),
         ] {
             let list = finish_summary(

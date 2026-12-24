@@ -73,7 +73,11 @@ impl SummarizeProvider for OpenAiSummarizer {
             .to_string();
         require_content("openai", &content)?;
         // The minutes' to-dos also become action items (Issue #222).
-        Ok(finish_summary(template, content, &line_starts(transcript)))
+        Ok(finish_summary(
+            template,
+            content,
+            &line_starts(transcript, None),
+        ))
     }
 }
 
@@ -111,6 +115,10 @@ impl SummarizeProvider for AnthropicSummarizer {
             .to_string();
         require_content("anthropic", &content)?;
         // The minutes' to-dos also become action items (Issue #222).
-        Ok(finish_summary(template, content, &line_starts(transcript)))
+        Ok(finish_summary(
+            template,
+            content,
+            &line_starts(transcript, None),
+        ))
     }
 }
