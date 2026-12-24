@@ -15,8 +15,10 @@ decisions and to-dos have no time. Only the topics under "Flow" have one, and a 
 - **A click on an item compares its words with the words of the transcript** and opens the passage that
   shares the most of them. A passage has one to three lines. Rare words count more than common ones, and
   long passages count less, because they have any word more easily.
-- Words are compared as they are written: numbers, the first six letters of English words, and pairs of
-  neighbouring kanji or katakana. Hiragana is left out, because it is mostly grammar. No model runs.
+- Words are compared as they are written: numbers, English words without endings such as -s and -ed and
+  cut to six letters, and pairs of neighbouring kanji or katakana. Hiragana is left out, because it is
+  mostly grammar. So are the owner, the due date and labels such as "Speaker 3", which nobody says.
+  No model runs.
 - **If the best passage has less than a fifth of the weight of the item's words, no line is opened.** The
   recording opens and a message says that no line was found.
 - The result is not stored. A corrected transcript or new minutes need no update of it.
@@ -38,8 +40,8 @@ decisions and to-dos have no time. Only the topics under "Flow" have one, and a 
 
 - 69 of 79 decisions and to-dos of real model outputs open an accepted line. They come from four short
   meetings and two real ones (AMI corpus). `summary_eval_cli sources` prints the line of each item.
-- On a larger set, the public QMSum test meetings, 457 of 606 sentences about 35 real meetings lead into the
-  passage that people had marked. 124 lead to another place and 25 to none. A random line would be right
+- On a larger set, the public QMSum test meetings, 458 of 606 sentences about 35 real meetings lead into the
+  passage that people had marked. 127 lead to another place and 21 to none. A random line would be right
   for 8 of 100 sentences.
 - **A wrong line is possible**, most often the place where a topic comes up first instead of the one where
   it was decided. The line is outlined, so the user sees at once whether it fits.

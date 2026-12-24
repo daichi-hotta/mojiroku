@@ -264,12 +264,12 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
 
 
   const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
-  // Show the line that the recording was opened for (#38).
-  const lineShown = line !== undefined && !loading && tab === "transcript";
+  // Show the line that the recording was opened for (#38), once.
+  const [outlinedIdx, setOutlinedIdx] = useState(line);
   useEffect(() => {
-    if (!lineShown) return;
+    if (loading || line === undefined) return;
     scrollRef.current?.querySelector(`[data-seg-idx="${line}"]`)?.scrollIntoView({ block: "center" });
-  }, [lineShown, line]);
+  }, [loading, line]);
   // Saved live captions and translations of a recording (ADR-0048).
   const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
   const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
@@ -329,6 +329,10 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [starting, setStarting] = useState(false);
   const processing = job?.status === "pending" || job?.status === "running";
+  // Another transcript has other lines.
+  useEffect(() => {
+    if (searchOpen || playing || processing) setOutlinedIdx(undefined);
+  }, [searchOpen, playing, processing]);
   // Show failures here to avoid duplicate toasts.
   useEffect(() => {
     setShownJob(job?.id ?? null);
@@ -726,7 +730,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     return () => {
       cancelled = true;
     };
-  }, [id, navigate, reconcileActiveJob]);
+  }, [id, line, navigate, reconcileActiveJob]);
 
   // Load saved live data without blocking details. An imported file has none.
   const isLive = detail?.recording.id === id && detail.recording.source_type !== "file";
@@ -1608,7 +1612,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
-                currentMatchIdx={currentMatchIdx ?? (searchOpen || playing ? null : line)}
+                currentMatchIdx={currentMatchIdx ?? outlinedIdx}
                 // Lock text and speaker edits during processing or generation.
                 edit={
                   !processing && !generating && !starting

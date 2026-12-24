@@ -61,12 +61,9 @@ export function SeriesDigest({ recordingId }: { recordingId: string }) {
 
 /** Render an already loaded digest. */
 export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTodos: () => Promise<Digest["open_items"]> }) {
-  const { navigate, toast } = useApp();
+  const { navigate } = useApp();
   const { t, lang } = useI18n();
   const openSource = useOpenSource();
-  const openDecision = async (recordingId: string, text: string) => {
-    if (!(await openSource(recordingId, text))) toast(t.digest.noSource, "info");
-  };
   const withDecisions = digest.sessions
     .map((s) => ({ session: s, items: digest.decisions.filter((d) => d.recording_id === s.recording_id) }))
     .filter((g) => g.items.length > 0);
@@ -112,7 +109,7 @@ export function SeriesDigestBody({ digest, loadTodos }: { digest: Digest; loadTo
                   {items.map((d, i) => (
                     <li key={i}>
                       <button
-                        onClick={() => void openDecision(d.recording_id, d.text)}
+                        onClick={() => void openSource(d.recording_id, d.text)}
                         title={t.digest.openSource}
                         className="text-left hover:text-ink hover:underline"
                       >

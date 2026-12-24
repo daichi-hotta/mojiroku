@@ -677,7 +677,7 @@
       "action": "Open the minutes, with a message, when no line fits the decision",
       "steps": [{ "click": "main >> role=button[name=\"Decision of week 1.\"]" }],
       "commands": ["source_line", "get_recording"],
-      "expect": ["role=heading[name=\"Weekly product sync #1\"]", "main >> text=Decision of week 1.", "text=Could not find what was said."]
+      "expect": ["role=heading[name=\"Weekly product sync #1\"]", "main >> text=Decision of week 1.", "text=Could not find what was said"]
     },
     {
       "id": "digest.todo-source",
@@ -1268,11 +1268,24 @@
     {
       "id": "home.todo-open-recording",
       "screen": "home",
-      "action": "Open the recording of a to-do from its title on Home",
+      "action": "Open the line that a to-do on Home comes from",
       "steps": [{ "click": "main >> role=button[name=\"Weekly product sync\"]" }],
-      "commands": ["get_recording"],
-      "args": { "get_recording": { "id": "rec-1" } },
-      "expect": ["main >> role=button[name=\"Minutes\"]"]
+      "commands": ["source_line", "get_recording"],
+      "args": { "source_line": { "recordingId": "rec-1", "item": "Run the release checklist" }, "get_recording": { "id": "rec-1" } },
+      "expect": ["main >> css=[data-seg-idx=\"1\"] .outline >> text=QA can run the checklist on Thursday."]
+    },
+    {
+      "id": "home.todo-source-outline-used",
+      "screen": "home",
+      "action": "The outline of the opened line goes away with a search and does not come back",
+      "steps": [
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" },
+        { "press": "Meta+f" },
+        { "press": "Escape" }
+      ],
+      "commands": ["source_line"],
+      "expect": ["main >> css=[data-seg-idx=\"1\"]"],
+      "absent": ["main >> css=[data-seg-idx=\"1\"] .outline", "main >> role=textbox[name=/search/i]"]
     },
     {
       "id": "home.todos-more",

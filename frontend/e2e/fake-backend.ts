@@ -603,7 +603,8 @@ export function createHandlers(): Record<string, Handler> {
       };
     },
     // Nothing in the transcript fits the decision of week 1.
-    source_line: (a) => (/^(Decision of|Follow up on) week (?!1\b)/.test(String(a.item)) ? 30 : null),
+    source_line: (a) =>
+      a.item === "Run the release checklist" ? 1 : /^(Decision of|Follow up on) week (?!1\b)/.test(String(a.item)) ? 30 : null,
     get_recording: (a) => find(a.id),
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);

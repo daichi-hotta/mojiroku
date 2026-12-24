@@ -1,5 +1,6 @@
 //! The transcript line that a decision or a to-do comes from (Issue #38). Saved minutes have no
 //! times for them, so the line is found by the words they share (ADR-0076).
+use super::minutes::split_details;
 use crate::Segment;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use std::collections::{HashMap, HashSet};
@@ -37,29 +38,66 @@ fn script(c: char) -> Script {
     }
 }
 
+/// The text without `Speaker 3` and 「話者3」: the model reads these labels, but nobody says them.
+fn without_labels(mut text: String) -> String {
+    for label in ["speaker", "話者"] {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(label).map(|at| from + at) {
+            let rest = text[at + label.len()..].trim_start();
+            let number = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+            from = at;
+            if number.len() < rest.len() {
+                text.replace_range(at..text.len() - number.len(), " ");
+            } else {
+                from += label.len();
+            }
+        }
+    }
+    text
+}
+
+/// The stem of an English word: `page` and `pages`, or `update` and `updating`, have the same one.
+fn stem(word: &str) -> String {
+    let cut = |word: &str, end: &str| {
+        let stem = word.strip_suffix(end)?;
+        (stem.chars().count() >= 3).then(|| stem.to_string())
+    };
+    let mut endings = ["ing", "ed", "es", "s"].iter();
+    let stem = endings
+        .find_map(|end| cut(word, end))
+        .unwrap_or(word.into());
+    let stem = cut(&stem, "e").unwrap_or(stem);
+    stem.chars().take(6).collect()
+}
+
 /// The words that carry the subject: numbers, English words cut to their stem, and pairs of the
 /// other characters, because Japanese has no spaces. Hiragana is mostly grammar and is left out.
 fn words(text: &str) -> HashSet<String> {
     let text = ComposingNormalizerBorrowed::new_nfkc()
         .normalize(text)
         .to_lowercase();
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = without_labels(text).chars().collect();
     let mut found = HashSet::new();
+    let mut at = 0usize;
     // Kanji and katakana are separate words, as in 「議事録テンプレート」.
     let katakana = |c: char| ('ァ'..='ー').contains(&c);
     for run in chars.chunk_by(|&a, &b| script(a) == script(b) && katakana(a) == katakana(b)) {
+        let before = at.checked_sub(1).map(|i| chars[i]);
+        at += run.len();
         let word: String = run.iter().collect();
         match script(run[0]) {
             Script::Digit => {
                 found.insert(word);
             }
-            Script::Latin if run.len() > 1 && !STOP_WORDS.contains(&word.as_str()) => {
-                let stem = ["ing", "ed", "es", "s"]
-                    .iter()
-                    .filter_map(|end| word.strip_suffix(end))
-                    .find(|stem| stem.chars().count() >= 3)
-                    .unwrap_or(&word);
-                found.insert(stem.chars().take(6).collect());
+            // The end of `don't` is no word.
+            Script::Latin if matches!(before, Some('\'' | '’')) => {}
+            Script::Latin => {
+                // 「A案」 has a name in it, "a plan" has not.
+                let named =
+                    run.len() == 1 && chars.get(at).is_some_and(|&c| script(c) == Script::Other);
+                if named || !STOP_WORDS.contains(&word.as_str()) {
+                    found.insert(stem(&word));
+                }
             }
             Script::Other if run.len() == 1 => {
                 found.insert(word);
@@ -75,7 +113,7 @@ fn words(text: &str) -> HashSet<String> {
 /// its words, where rare words count more than common ones. `None` when no passage shares enough of
 /// them, as for an item in the model's own words.
 pub fn source_line(item: &str, segments: &[Segment]) -> Option<usize> {
-    let wanted = words(item);
+    let wanted = words(&split_details(item).0);
     if wanted.is_empty() {
         return None;
     }
@@ -158,6 +196,9 @@ mod tests {
             ["テン", "プレ", "ンプ", "事録", "議事"]
         );
         assert_eq!(found("We moved the articles"), ["articl", "mov"]);
+        assert_eq!(found("Update the pages"), found("I updated a page"));
+        assert_eq!(found("話者1とSpeaker 12がA案とB案"), ["a", "b", "案"]);
+        assert_eq!(found("Don’t buy a speaker"), ["buy", "don", "speake"]);
         assert!(found("はい、そうですね。").is_empty());
     }
 
@@ -173,7 +214,10 @@ mod tests {
         let line = |item| source_line(item, &ja);
         assert_eq!(line("会場：１階のホール"), Some(1));
         assert_eq!(line("予約を今日中に取る"), Some(2));
-        assert_eq!(line("申し込みフォームを作成する"), Some(3));
+        assert_eq!(
+            line("申し込みフォームを作成する（担当: 話者3、期限: 今日中）"),
+            Some(3)
+        );
         // In the model's own words, or without any.
         assert_eq!(line("全員の合意を得た"), None);
         assert_eq!(line("よろしく"), None);

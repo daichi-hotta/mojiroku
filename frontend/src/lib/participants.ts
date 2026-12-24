@@ -110,13 +110,18 @@ export function withGuests(library: string[], guests: string[] = []): string[] {
   return [...guests.map((guest) => library.find((name) => nameKey(name) === nameKey(guest)) ?? guest), ...library];
 }
 
-/** Up to five people of the library that match the typed text and can be added, best first. */
-export function suggestPeople(list: ParticipantList): string[] {
+/**
+ * Up to five people of the library that match the typed text and can be added, best first. The
+ * first `guests` of them are [withGuests]: only a name that is all of the text comes before them.
+ */
+export function suggestPeople(list: ParticipantList, guests = 0): string[] {
   const query = nameKey(clean(list.draft));
   if (query === "") return [];
   // Two people of the library can have the same name, and only the name is saved.
   const seen = new Set(list.names.map(nameKey));
-  const rank = (name: string) => (nameKey(name) === query ? 0 : beginsWord(name, query) ? 1 : 2);
+  const invited = new Set(list.library.slice(0, guests));
+  const rank = (name: string) =>
+    nameKey(name) === query ? 0 : invited.has(name) ? 1 : nameKey(name).startsWith(query) ? 2 : 3;
   return list.library
     .filter((name) => {
       const key = nameKey(name);

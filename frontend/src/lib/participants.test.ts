@@ -82,10 +82,12 @@ describe("pasted text", () => {
 });
 
 describe("withGuests", () => {
-  it("suggests a guest before equally good people of the library, and keeps the library's spelling", () => {
+  it("suggests a guest before other people of the library, and keeps the library's spelling", () => {
     const library = ["Kai", "Kate", "Ken", "Kevin", "Kyle", "Lee"];
-    expect(suggestPeople(list("k", [], withGuests(library, ["Kim", "KEN"])))).toEqual(["Kim", "Ken", "Kai", "Kate", "Kevin"]);
-    expect(suggestPeople(list("k", [], withGuests(library, ["Ann Kim"])))[0]).toBe("Ann Kim");
+    const suggest = (draft: string, guests: string[]) => suggestPeople(list(draft, [], withGuests(library, guests)), guests.length);
+    expect(suggest("k", ["Kim", "KEN"])).toEqual(["Kim", "Ken", "Kai", "Kate", "Kevin"]);
+    expect(suggest("k", ["Ann Kim"])).toEqual(["Ann Kim", "Kai", "Kate", "Ken", "Kevin"]);
+    expect(suggest("kai", ["Kaito"])).toEqual(["Kai", "Kaito"]);
     expect(withGuests(library)).toEqual(library);
   });
 });
