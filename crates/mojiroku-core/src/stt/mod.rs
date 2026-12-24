@@ -146,13 +146,29 @@ fn configure_decoder<'a, 'b>(
     params.set_n_max_text_ctx(term_tokens.len() as i32 + 1);
 }
 
-/// Whisper continues in the style of the text before the audio, here with punctuation. Without it
-/// Japanese comes without any.
+/// Whisper continues in the style of the text before the audio, here with punctuation. Without it many
+/// Japanese recordings come without a single full stop (ADR-0069).
 fn punctuated_text(language: &str) -> &'static str {
     match language {
         "ja" => "次の文章には、句読点を付けます。",
         _ => "The next text has commas, and full stops.",
     }
+}
+
+/// What follows the terms in the text before the audio. After a list that just stops, Whisper leaves out the
+/// full stops in its own text too.
+fn after_terms(language: &str, terms: bool, punctuate: bool) -> String {
+    let stop = match (terms, language) {
+        (false, _) => "",
+        (true, "ja") => "。",
+        (true, _) => ". ",
+    };
+    let sentence = if punctuate {
+        punctuated_text(language)
+    } else {
+        ""
+    };
+    format!("{stop}{sentence}").trim_end().to_string()
 }
 
 /// Whether Whisper wrote the text before the audio, or a part of it, and not what was said. For two
@@ -228,6 +244,12 @@ fn count_letters(segments: &[Segment]) -> usize {
     text.filter(|c| c.is_alphanumeric()).count()
 }
 
+/// Whether the first of two transcripts of a short recording has a sentence that the second one left out.
+/// Two tries at the same words differ by a few letters.
+fn has_a_sentence_more(new: &Transcript, old: &Transcript) -> bool {
+    count_letters(&new.segments) * 5 >= count_letters(&old.segments) * 6
+}
+
 /// The segments, with an empty one for each time between them that has no text.
 fn with_gaps(segments: Vec<Segment>, end_ms: u64) -> Vec<Segment> {
     let mut filled = Vec::with_capacity(segments.len());
@@ -279,8 +301,12 @@ fn lost_letters(segments: &[Segment], speech_ms: &[(u64, u64)]) -> Vec<Option<us
 /// What one Whisper call wrote.
 struct Decoded {
     transcript: Transcript,
-    /// For a dictation, whether the text cannot be what was said.
+    /// Whether Whisper was asked for punctuation.
+    punctuated: bool,
+    /// For a dictation or a short recording, whether the text cannot be what was said.
     astray: bool,
+    /// For a short recording, whether a sentence can be missing.
+    sparse: bool,
     /// Where somebody talks, from start to end. Empty when the voice detection did not run.
     speech_ms: Vec<(u64, u64)>,
 }
@@ -334,8 +360,9 @@ impl WhisperStt {
     }
 
     /// The audio ends where people stop talking, so Whisper may finish its last sentence. Live captions
-    /// end in the middle of one: there it made up the rest (ADR-0059). There is also time to
-    /// transcribe a part again that lost a sentence (ADR-0068).
+    /// end in the middle of one: there it made up the rest (ADR-0059). So only here Japanese is asked for
+    /// punctuation (ADR-0069). There is also time to transcribe a part again that lost a sentence
+    /// (ADR-0068).
     pub fn for_whole_recordings(mut self) -> Self {
         self.whole_recordings = true;
         self
@@ -450,25 +477,36 @@ impl WhisperStt {
         if language == Some(MIXED_LANGUAGE_MODE) || !self.language_switches.is_empty() {
             return self.transcribe_mixed_inner(pcm16k_mono, decoding, on_pct);
         }
-        let transcribe = |dictation| {
-            self.transcribe_single_inner(
-                pcm16k_mono,
-                language,
-                decoding,
-                on_pct,
-                self.require_vad,
-                dictation,
-            )
-        };
-        let decoded = transcribe(self.dictation)?;
-        if self.dictation && decoded.astray {
-            let plain = transcribe(false)?;
-            // Otherwise the speaker did say it twice.
-            if !plain.astray {
-                return Ok(plain.transcript);
-            }
-        }
+        let require_vad = self.require_vad;
+        let decoded =
+            self.transcribe_punctuated(pcm16k_mono, language, decoding, on_pct, require_vad)?;
         self.with_lost_sentences(pcm16k_mono, decoded, decoding)
+    }
+
+    /// For a few seconds of speech Whisper now and then writes the text before the audio, nothing at all,
+    /// or the same words twice. Then transcribe again without that text.
+    fn transcribe_punctuated(
+        &self,
+        pcm: &[f32],
+        language: Option<&str>,
+        decoding: DecodingStrategy,
+        on_pct: Option<&dyn Fn(i32)>,
+        require_vad: bool,
+    ) -> Result<Decoded> {
+        let transcribe = |punctuate| {
+            let on_pct = on_pct.filter(|_| punctuate);
+            self.transcribe_single_inner(pcm, language, decoding, on_pct, require_vad, punctuate)
+        };
+        let decoded = transcribe(true)?;
+        if !decoded.punctuated || !(decoded.astray || decoded.sparse) {
+            return Ok(decoded);
+        }
+        let plain = transcribe(false)?;
+        // Otherwise the speaker did say it twice, or talks that slowly.
+        let nothing = self.whole_recordings && decoded.transcript.segments.is_empty();
+        let better = !plain.astray
+            && (decoded.astray || has_a_sentence_more(&plain.transcript, &decoded.transcript));
+        Ok(if nothing || better { plain } else { decoded })
     }
 
     /// Now and then Whisper leaves out the first sentence of an audio window. Then there is a gap, or the
@@ -497,15 +535,9 @@ impl WhisperStt {
             // The rest of the recording is worth more than this one part, so an exception from C++ must
             // not leave this loop either.
             let again = crate::ffi_guard::guard("文字起こし (whisper)", || {
-                self.transcribe_single_inner(
-                    part,
-                    transcript.language.as_deref(),
-                    decoding,
-                    None,
-                    // Whisper makes up text for silence.
-                    true,
-                    false,
-                )
+                // Whisper makes up text for silence, so the voice detection has to run.
+                let language = transcript.language.as_deref();
+                self.transcribe_punctuated(part, language, decoding, None, true)
             });
             let again = match again.and_then(|decoded| decoded) {
                 Ok(decoded) => decoded.transcript,
@@ -578,15 +610,10 @@ impl WhisperStt {
             let callback = on_pct.map(|_| &report as &dyn Fn(i32));
             // A fresh decoding call re-detects language without restoring rolling text history.
             // The model is shared; each window's state and filtered PCM are dropped before the next.
-            let decoded = self.transcribe_single_inner(
-                &pcm[start..end],
-                language,
-                decoding,
-                callback,
-                require_vad,
-                false,
-            )?;
-            let transcript = self.with_lost_sentences(&pcm[start..end], decoded, decoding)?;
+            let window = &pcm[start..end];
+            let decoded =
+                self.transcribe_punctuated(window, language, decoding, callback, require_vad)?;
+            let transcript = self.with_lost_sentences(window, decoded, decoding)?;
             let offset_ms = start as u64 / 16;
             for mut segment in transcript.segments {
                 segment.start_ms += offset_ms;
@@ -611,7 +638,7 @@ impl WhisperStt {
         decoding: DecodingStrategy,
         on_pct: Option<&dyn Fn(i32)>,
         require_vad: bool,
-        dictation: bool,
+        punctuate: bool,
     ) -> Result<Decoded> {
         let mut state = self
             .ctx
@@ -643,7 +670,9 @@ impl WhisperStt {
                     };
                     return Ok(Decoded {
                         transcript: silence,
+                        punctuated: false,
                         astray: false,
+                        sparse: false,
                         speech_ms: Vec::new(),
                     });
                 }
@@ -698,28 +727,19 @@ impl WhisperStt {
                 .tokenize(text, text.len() + 1)
                 .map_err(|e| CoreError::Model(format!("tokenize terms: {e:?}")))
         };
-        let punctuated = match dictation {
-            true => {
-                let after_terms = match (self.terms.is_empty(), selected_language) {
-                    (true, _) => "",
-                    (false, "ja") => "。",
-                    (false, _) => ". ",
-                };
-                tokenize(&format!(
-                    "{after_terms}{}",
-                    punctuated_text(selected_language)
-                ))?
-            }
-            // After a list that just stops, Whisper leaves out the full stops in its own text too.
-            false if self.whole_recordings && !self.terms.is_empty() => {
-                tokenize(match selected_language {
-                    "ja" => "。",
-                    _ => ".",
-                })?
-            }
+        // English recordings come with punctuation anyway. Measured only on audio without silence, so a
+        // recording gets the text only after the voice detection (ADR-0069).
+        let recording = self.whole_recordings && selected_language == "ja" && time_map.is_some();
+        let punctuated = punctuate && (self.dictation || recording);
+        let ending = match punctuated || self.whole_recordings {
+            true => tokenize(&after_terms(
+                selected_language,
+                !self.terms.is_empty(),
+                punctuated,
+            ))?,
             false => Vec::new(),
         };
-        let limit = MAX_TERM_TOKENS - punctuated.len();
+        let limit = MAX_TERM_TOKENS - ending.len();
         let (used_terms, mut prompt) =
             select_term_tokens(&self.terms, selected_language, limit, tokenize)?;
         if diag && !self.terms.is_empty() {
@@ -732,12 +752,12 @@ impl WhisperStt {
         }
         // Last, because the end of the prompt has the most influence. If no term fits, a recording
         // decodes as it does without terms.
-        if dictation || used_terms > 0 {
-            prompt.extend(punctuated);
+        if punctuated || used_terms > 0 {
+            prompt.extend(ending);
         }
         let mut params = FullParams::new(decoding.sampling());
         configure_decoder(&mut params, selected_language, &prompt);
-        if let Some(window) = short_window(pcm.len()).filter(|_| dictation) {
+        if let Some(window) = short_window(pcm.len()).filter(|_| self.dictation && punctuated) {
             params.set_audio_ctx(window);
         }
         params.set_translate(false);
@@ -785,6 +805,15 @@ impl WhisperStt {
         full.map_err(|e| CoreError::Model(format!("full: {e:?}")))?;
         drop(cancel_flag);
 
+        // Without the pauses that the voice detection leaves between two phrases.
+        let speech_secs = match &time_map {
+            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
+            None => pcm_secs(&pcm),
+        };
+        // In a longer recording nothing is dropped or checked here: a line that was really said would be lost, and
+        // one bad audio window would not show.
+        let short = self.dictation || self.whole_recordings && speech_secs < SHORT_RECORDING;
+
         let mut segments = Vec::new();
         let mut echo = false;
         for seg in state.as_iter() {
@@ -793,7 +822,7 @@ impl WhisperStt {
                 .map(|c| c.into_owned())
                 .unwrap_or_default();
             // Something that was said may stand beside it.
-            if dictation && echoes(&text, selected_language) {
+            if short && punctuated && echoes(&text, selected_language) {
                 echo = true;
                 continue;
             }
@@ -814,11 +843,6 @@ impl WhisperStt {
             });
         }
 
-        // Without the pauses that the voice detection leaves between two phrases.
-        let speech_secs = match &time_map {
-            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
-            None => pcm_secs(&pcm),
-        };
         // Nothing but the text before the audio, for a short sound, is a cough. Without that text
         // Whisper would write "Thank you." for it (ADR-0031).
         let sound_secs = match &time_map {
@@ -826,10 +850,12 @@ impl WhisperStt {
             None => speech_secs,
         };
         let cough = echo && segments.is_empty() && sound_secs < SHORTEST_ECHO;
-        // Only a dictation is short enough for this check, and only it uses the answer.
-        let astray = self.dictation
-            && !cough
-            && (echo || went_astray(&segments, speech_secs, selected_language));
+        let astray =
+            short && !cough && (echo || went_astray(&segments, speech_secs, selected_language));
+        let sparse = short
+            && !self.dictation
+            && speech_secs > LOST_SENTENCE
+            && (count_letters(&segments) as f32) < speech_secs * SLOW_JAPANESE;
         let transcript = Transcript {
             language: Some(selected_language.to_string()),
             segments,
@@ -845,7 +871,9 @@ impl WhisperStt {
         };
         Ok(Decoded {
             transcript,
+            punctuated,
             astray,
+            sparse,
             speech_ms,
         })
     }
@@ -866,6 +894,15 @@ const VAD_PAD_MS: u64 = 200;
 /// Seconds of speech from which an echo stands for words that were not written. Of 40 clips with one
 /// second of speech none came back as an echo, of 40 with two seconds 3 did.
 const SHORTEST_ECHO: f32 = 1.0;
+
+/// Seconds of speech in two audio windows. In a longer recording the other windows show how much text to
+/// expect, so that a lost part is found (ADR-0068).
+const SHORT_RECORDING: f32 = 60.0;
+
+/// Letters for a second of Japanese speech below which a sentence can be missing from a short recording. Of 135
+/// recordings with one to three sentences, 17 are read more slowly. With one sentence left out, 128 of
+/// 129 are below it (ADR-0069).
+const SLOW_JAPANESE: f32 = 4.5;
 
 /// Seconds of speech without text from which a sentence must be missing (Issue #448).
 const LOST_SENTENCE: f32 = 5.0;
@@ -1582,6 +1619,27 @@ mod tests {
     }
 
     #[test]
+    fn a_second_try_wins_only_with_a_sentence_more() {
+        let transcript = |text: &str| Transcript {
+            language: Some("ja".into()),
+            segments: vec![Segment {
+                idx: 0,
+                start_ms: 0,
+                end_ms: 0,
+                text: text.into(),
+                speaker_id: None,
+            }],
+        };
+        let one = transcript("一方、多くの国では、交通は一年中続いています。");
+        let same = transcript("一方多くの国では交通は1年中ほぼ続いています");
+        let two =
+            transcript("厳しい目が向けられていました一方多くの国では交通は一年中続いています");
+        assert!(has_a_sentence_more(&two, &one));
+        assert!(!has_a_sentence_more(&same, &one));
+        assert!(!has_a_sentence_more(&one, &two));
+    }
+
+    #[test]
     fn a_segment_with_much_speech_and_little_text_lost_a_sentence() {
         let segment = |start_ms, end_ms, letters| Segment {
             idx: 0,
@@ -1636,6 +1694,22 @@ mod tests {
         // Without any text nothing tells speech from noise.
         let nothing = with_gaps(Vec::new(), 20_000);
         assert_eq!(lost_letters(&nothing, &[(0, 20_000)]), [None]);
+    }
+
+    #[test]
+    fn the_text_before_the_audio_ends_with_a_full_stop() {
+        assert_eq!(
+            after_terms("ja", true, true),
+            "。次の文章には、句読点を付けます。"
+        );
+        assert_eq!(
+            after_terms("ja", false, true),
+            "次の文章には、句読点を付けます。"
+        );
+        assert_eq!(after_terms("en", true, false), ".");
+        assert_eq!(after_terms("en", false, false), "");
+        let dictation = after_terms("en", true, true);
+        assert_eq!(dictation, ". The next text has commas, and full stops.");
     }
 
     #[test]

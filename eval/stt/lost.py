@@ -1,4 +1,4 @@
-"""Count the sentences that are missing from the transcript of a long recording (Issue #448)."""
+"""Count the sentences and the punctuation missing from the transcript of a long recording (Issue #448)."""
 
 import argparse
 from array import array
@@ -13,6 +13,7 @@ from run import ROOT
 from terms import join, transcribe
 
 SENTENCES = 20  # 3 to 5 minutes
+MARKS = {"ja": "。、", "en": ".,"}
 LOST = 0.5  # a sentence that Whisper only misheard has a lower error rate
 
 
@@ -59,12 +60,16 @@ def main() -> None:
         lost = [s for s in said if closest(tokens(s, args.language), written) > LOST]
         reference = ("" if args.language == "ja" else " ").join(said)
         rows.append({"recording": audio.name, "text": text, "lost": lost,
+                     "marks": {mark: [text.count(mark), reference.count(mark)] for mark in MARKS[args.language]},
                      **score(reference, text, args.language)})
         print(f"{audio.name}: {len(lost)} of {len(group)} lost", file=sys.stderr, flush=True)
     (args.output / "rows.json").write_text(
         json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     rate = sum(row["errors"] for row in rows) / sum(row["reference_units"] for row in rows)
     print(f"{sum(len(row['lost']) for row in rows)} of {len(rows) * SENTENCES} sentences lost, error rate {rate:.1%}")
+    for mark in MARKS[args.language]:
+        written, said = (sum(row["marks"][mark][i] for row in rows) for i in range(2))
+        print(f"{mark} {written} in the transcripts, {said} in the reference")
 
 
 if __name__ == "__main__":

@@ -356,6 +356,19 @@ On harder audio the list helps too, and still no unrelated term appeared:
 These numbers are from before [ADR-0068](../../docs/decisions/ADR-0068_Transcribe_a_part_again_that_lost_a_sentence.md).
 The Japanese error rates include one sentence of 12 s that Whisper left out, with and without terms.
 
+Measured again on 2026-12-24 with ADR-0068 and
+[ADR-0069](../../docs/decisions/ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md),
+where a sentence that asks for punctuation follows the terms:
+
+| Terms given to Whisper, Japanese | Spoken terms written right | Terms nobody said | Error rate | Full stops (reference: 36) |
+|---|---:|---:|---:|---:|
+| None | 21 of 32 | 0 | 6.6% | 37 |
+| The list with the spoken terms | **31 of 32** | 0 | 4.5% | 36 |
+| Only unrelated terms | 21 of 32 | 0 | 5.7% | 36 |
+| None, `quiet` | 19 of 32 | 0 | 9.3% | 36 |
+| The list with the spoken terms, `quiet` | **29 of 32** | 0 | 7.6% | 36 |
+| Only unrelated terms, `quiet` | 20 of 32 | 0 | 9.2% | 36 |
+
 The list ends with a full stop, because Whisper copies the style of the text before the audio. While the
 list just stopped, no Japanese recording had a full stop:
 
@@ -385,8 +398,32 @@ Measured 2026-12-24 with the default large-v3-turbo q5_0 on a Linux CPU build:
 | Language | Version | Lost sentences | Error rate |
 |---|---|---:|---:|
 | Japanese | Before ADR-0068 | 7 of 320 | 7.8% |
-| Japanese | With ADR-0068 | **0 of 320** | 5.6% |
+| Japanese | With ADR-0068 | 0 of 320 | 5.6% |
+| Japanese | With ADR-0068 and ADR-0069 | 0 of 320 | 5.5% |
 | English, `--recordings 15` | Before and with ADR-0068 | 0 of 300 | 4.9% |
+| English, `--recordings 8` | With ADR-0068 | 0 of 160 | 5.3% |
+| English, `--recordings 8` | With ADR-0068 and ADR-0069 | 0 of 160 | 5.4% |
 
 A repeat costs one more audio window. The 129 minutes, for which Whisper needs at least 207 windows, had 13
 repeats. Six brought back the lost sentences. The other seven gained nothing and kept their first text.
+
+[ADR-0069](../../docs/decisions/ADR-0069_Ask_Whisper_for_punctuation_in_Japanese_recordings_and_keep_it_from_skipping_speech.md)
+keeps Whisper from skipping these sentences in the first place. The Japanese recordings then had six repeats, and
+none of them was needed.
+
+## Punctuation
+
+Many Japanese recordings came back without a single full stop. Since ADR-0069 Whisper gets a sentence with
+punctuation before every audio window. `lost.py` also counts the marks. On the 16 Japanese recordings:
+
+| Version | 「。」, reference: 380 | 「、」, reference: 555 | Lines |
+|---|---:|---:|---:|
+| Before | 156 | 262 | 564 |
+| With the sentence | **384** | 682 | 379 |
+
+Before, three recordings had none of their 22 or 23 full stops. The error rate does not count
+punctuation. Most lines are now one sentence: 332 of 379 have one full stop, at the end. Before, it was 140 of 564.
+
+A line must still not hold the words of two people. No line did at the 304 changes of speaker in these recordings, before
+or after. In two more recordings the next reader started 0.2 or 0.5 seconds after the last one. None of their
+38 sentences was lost or shared a line with another one. Short replies such as 「はい」 are not in FLEURS and were not measured.
