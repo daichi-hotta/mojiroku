@@ -455,3 +455,6 @@ python3 eval/stt/live.py score eval/stt/results/live-ja eval/stt/results/live-ja
 The score has the error rate of each side, the sentences that never appeared (lost, as in
 [Lost sentences](#lost-sentences)), and how long after a word it was on the screen. The first two look at
 the captions at the end: a line that was shown for a moment and then taken back does not count.
+
+FLEURS has only sentences that somebody reads. A change of the live captions also needs a real conversation
+with short replies: ADR-0073 names two public ones, and what the short encoder context did to them.

@@ -36,6 +36,11 @@ The final transcript has always used the two tracks separately (ADR-0017).
 - **A window with up to 8 seconds of speech uses the short encoder context** (`audio_ctx` 512) that
   dictation uses since #445. For dictation it took 0.4 instead of 1.5 seconds on an M3
   ([ADR-0065](ADR-0065_Dictate_into_other_apps_without_a_language_model.md)).
+- **Two kinds of window get the whole encoder context of 30 seconds.** One has at most 3.5 seconds of audio
+  after the voice detection. There the short context turned replies into sentences that nobody said:
+  「うんうん」 became 「おわり。おわり。」 or "I know you're crying". The other is a window in the short context
+  whose text Whisper does not believe itself (mean log probability of the text below -1). It is
+  transcribed again.
 - **A caption knows its track and when it was said.** On the screen it is a bubble: the user's own voice
   on the right, all others on the left, in the order in which people began to speak. A screen reader
   hears "You" or "Others" before the text. Without the microphone everything is on the left.
@@ -95,6 +100,34 @@ finished, so words said at the same time were hardly measured.
 - With the other side 22 dB quieter in the microphone and no translation, 2.5% of the characters were wrong,
   no sentence was lost, and no words of the others were on the right at the end.
 - Other apps used 40 to 57% of the GPU between the runs. Real meetings were not measured.
+
+### Replies
+
+FLEURS has only sentences that somebody reads, so it did not show what the short encoder context does to
+replies. These numbers come from public conversations with one track for each person and a transcript
+written by hand: ten in Japanese (`IngCrowd/japanese-themed-dialogue`) and eight meetings in English (AMI).
+Japanese is counted in kana, so that spelling does not count.
+
+120 clips, 10 for each language and each of six lengths:
+
+| Wrong letters (ja) or words (en) | Short context up to 8 s | Always the whole context | This rule |
+|---|---|---|---|
+| Japanese, up to 2 s of speech | 86 of 87 | 44 | 44 |
+| Japanese, 2 to 8 s | 357 of 1,045 | 365 | 358 |
+| English, up to 8 s | 154 of 620 | 156 | 156 |
+
+The windows with up to 8 seconds of speech that the worker would have in the first minute or so of two of the
+Japanese conversations, both sides, 65 windows with 788 letters:
+
+| | Short context up to 8 s | Always the whole context | This rule |
+|---|---|---|---|
+| Letters made up | 283 | 100 | 120 |
+| Letters missing | 138 | 114 | 98 |
+| Windows with mostly made-up text | 11 | 2 | 2 |
+| Whisper per window, with the times of the M3 above | 0.4 s | 1.5 s | 1.0 s |
+
+A context in between (`audio_ctx` 768) was not better than the short one for replies. A dictation keeps the short
+context for them, because somebody waits for it and rarely says only 「うんうん」.
 
 ## Consequences
 
