@@ -90,7 +90,7 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が扱うデータと、端末の外へ出る場面をすべて明記します。録音・文字起こし・要約は既定でこの Mac の中だけに保存されます。",
   },
   title: "プライバシーポリシー",
-  updated: "最終更新: 2026年12月23日",
+  updated: "最終更新: 2026年12月24日",
   lead: [
     "mojiroku は、録音・文字起こし・要約をあなたの Mac の中だけで完結させるデスクトップアプリです。開発・運営は個人が行っています（以下「当方」）。",
     "**アプリから、会議の音声・文字起こし・要約が当方へ自動的に送信されることはありません。**受け取る仕組みを作っていないためです。",
@@ -111,11 +111,12 @@ export const ja: PrivacyPolicyCopy = {
   stored: {
     heading: "端末に保存されるもの",
     body: [
-      `録音した音声、文字起こし、要約、議事録、話者、アクションアイテム、処理ジョブは、${APP_DIR} の中の SQLite データベースと音声ファイルとして保存されます。文字起こしと要約に使う AI モデルも同じ場所に置かれます。`,
+      `録音した音声、文字起こし、翻訳、要約、議事録、話者、アクションアイテム、処理ジョブは、${APP_DIR} の中の SQLite データベースと音声ファイルとして保存されます。文字起こしと要約に使う AI モデルも同じ場所に置かれます。`,
       "API キーと連携トークンは、設定ファイルではなく macOS のキーチェーンに保管します。",
     ],
     bullets: [
       "保存先はすべてあなたの Mac の中で、運営者は参照できません。",
+      "音声入力（ほかのアプリに声で入力する機能）の音声と文章は保存しません。文章を入れるときに、macOS のクリップボードを使います。",
       "バックアップやクラウド同期は行いません（Time Machine や iCloud の対象になるかは、あなたの macOS の設定次第です）。",
     ],
   },
@@ -133,7 +134,7 @@ export const ja: PrivacyPolicyCopy = {
     rows: [
       {
         host: "huggingface.co",
-        when: "初回起動時のモデル取得",
+        when: "AI モデルの取得（初回起動時と、そのあと別のモデルが必要になったとき）",
         what: "会議のデータは送りません（モデルの取得のみ）",
         trigger: "自動",
       },
@@ -316,7 +317,7 @@ export const ja: PrivacyPolicyCopy = {
     heading: "そのほか",
     body: [],
     bullets: [
-      "**macOS の権限**: 要求するのは 3 つです。マイク（録音のため）、画面とシステムオーディオの収録（会議モードで通話相手の音声を端末内で文字起こしするため）、通知（会議の開始時に録音を促すため。拒否しても通知が出ないだけで、ほかの機能は通常どおり動きます）。macOS のカレンダーへのアクセス権限は要求しません（予定は Google の API から取得します）。",
+      "**macOS の権限**: 要求するのは 4 つです。マイク（録音と音声入力のため）、画面とシステムオーディオの収録（会議モードで通話相手の音声を端末内で文字起こしするため）、通知（会議の開始時に録音を促すため。拒否しても通知が出ないだけで、ほかの機能は通常どおり動きます）、アクセシビリティ（音声入力で、設定したキーが押されたことを知り、使っているアプリのカーソル位置に文章を入れるため。音声入力をオンにしたときだけ要求します）。macOS のカレンダーへのアクセス権限は要求しません（予定は Google の API から取得します）。",
       "**未成年の利用**: 13 歳未満の方の利用を想定しておらず、意図的に情報を取得することはありません。",
       "**国外への移転**: このポリシーに挙げた通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）はいずれも日本国外の事業者です。それぞれの国の制度と各社のポリシーに従って取り扱われます。",
       "**準拠法**: このポリシーは日本法に従って解釈されます。",
@@ -364,7 +365,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything mojiroku stores, and every case where data leaves your Mac. Recordings, transcripts and summaries stay on your device by default.",
   },
   title: "Privacy Policy",
-  updated: "Last updated: 23 December 2026",
+  updated: "Last updated: 24 December 2026",
   lead: [
     "mojiroku is a desktop app that records, transcribes and summarises meetings entirely on your Mac. It is developed and operated by one individual (\"we\" below).",
     "**The app never automatically sends your meeting audio, transcripts or summaries to us.** We built no mechanism to receive them.",
@@ -385,11 +386,12 @@ export const en: PrivacyPolicyCopy = {
   stored: {
     heading: "What is stored on your device",
     body: [
-      `Recorded audio, transcripts, summaries, minutes, speakers, action items and processing jobs are stored as a SQLite database and audio files under ${APP_DIR}. The AI models used for transcription and summarisation are kept in the same place.`,
+      `Recorded audio, transcripts, translations, summaries, minutes, speakers, action items and processing jobs are stored as a SQLite database and audio files under ${APP_DIR}. The AI models used for transcription and summarisation are kept in the same place.`,
       "API keys and integration tokens are stored in the macOS Keychain rather than in a settings file.",
     ],
     bullets: [
       "All of it stays on your Mac; we cannot access any of it.",
+      "Dictation (typing into other apps by voice) stores neither the audio nor the text. It uses the macOS clipboard to put the text into the other app.",
       "We perform no backup and no cloud sync (whether Time Machine or iCloud picks these files up depends on your own macOS settings).",
     ],
   },
@@ -407,7 +409,7 @@ export const en: PrivacyPolicyCopy = {
     rows: [
       {
         host: "huggingface.co",
-        when: "Downloading models on first launch",
+        when: "Downloading AI models, on first launch and later when another model is needed",
         what: "No meeting data is sent (model download only)",
         trigger: "Automatic",
       },
@@ -590,7 +592,7 @@ export const en: PrivacyPolicyCopy = {
     heading: "Other points",
     body: [],
     bullets: [
-      "**macOS permissions**: we request three. The microphone (for recording), screen and system audio recording (to transcribe the other party's audio on your Mac in meeting mode), and notifications (to prompt you to record when a meeting starts — declining only means no notifications; everything else works normally). We do not request macOS calendar permission (events come from Google's API instead).",
+      "**macOS permissions**: we request four. The microphone (for recording and dictation), screen and system audio recording (to transcribe the other party's audio on your Mac in meeting mode), notifications (to prompt you to record when a meeting starts — declining only means no notifications; everything else works normally), and accessibility (for dictation, to notice the key you chose and to put the text at the cursor of the app you are using — requested only when you turn dictation on). We do not request macOS calendar permission (events come from Google's API instead).",
       "**Minors**: mojiroku is not intended for children under 13, and we do not knowingly collect their information.",
       "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion) is a company outside Japan, and handles data under the laws of its country and its own policy.",
       "**Governing law**: this policy is interpreted under the laws of Japan.",
