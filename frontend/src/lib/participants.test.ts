@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import {
+  NO_PARTICIPANTS,
+  addName,
+  addTyped,
+  finishParticipants,
+  linesToCommas,
+  separators,
+  suggestPeople,
+} from "./participants";
+
+const list = (draft: string, names: string[] = [], library: string[] = []) => ({ ...NO_PARTICIPANTS, draft, names, library });
+const typed = (draft: string, names?: string[], library?: string[]) => {
+  const { names: added, draft: left, problem } = addTyped(list(draft, names, library));
+  return { names: added, draft: left, problem };
+};
+const full = Array.from({ length: 30 }, (_, i) => `P${i}`);
+
+describe("addTyped", () => {
+  it("adds one name, or several with any comma", () => {
+    expect(typed(" 田中 ", ["Lee"])).toEqual({ names: ["Lee", "田中"], draft: "", problem: null });
+    expect(typed("田中、鈴木, Kim，Lee").names).toEqual(["田中", "鈴木", "Kim", "Lee"]);
+    expect(typed("、 ,")).toEqual({ names: [], draft: "", problem: null });
+    expect(typed("\u200B佐藤\u2060").names).toEqual(["佐藤"]);
+  });
+
+  it("keeps the names that are not allowed in the field and adds the others", () => {
+    expect(typed("Kim, lee@example.com, Park")).toEqual({
+      names: ["Kim", "Park"],
+      draft: "lee@example.com",
+      problem: { kind: "email", name: "lee@example.com" },
+    });
+    expect(typed("a@x, Kim, b＠x").draft).toBe("a@x, b＠x");
+    expect(typed("𠮷".repeat(50)).problem).toBeNull();
+    expect(typed("𠮷".repeat(51)).problem?.kind).toBe("too_long");
+    expect(typed("Lee, Kim", full)).toEqual({
+      names: full,
+      draft: "Lee, Kim",
+      problem: { kind: "too_many", name: "Lee" },
+    });
+  });
+
+  it("says that a repeated name is on the list, and does not keep it", () => {
+    expect(typed("ＬＥＥ, Kim", ["Lee"])).toEqual({
+      names: ["Lee", "Kim"],
+      draft: "",
+      problem: { kind: "repeated", name: "ＬＥＥ" },
+    });
+    expect(typed("p3", full).problem?.kind).toBe("repeated");
+  });
+
+  it("writes a name as the library does", () => {
+    expect(typed("ａｌｅｘ, kim", [], ["Alex", "Sam"]).names).toEqual(["Alex", "kim"]);
+  });
+});
+
+describe("addName", () => {
+  it("takes a name of the library with a comma as one person", () => {
+    expect(addName(["Lee"], "Tanaka, Taro")).toEqual({ names: ["Lee", "Tanaka, Taro"], problem: null });
+  });
+});
+
+describe("finishParticipants", () => {
+  it("counts the typed names, without those that Rust would refuse the whole list for", () => {
+    expect(finishParticipants(list("alex", ["Lee"], ["Alex"]))).toEqual({ names: ["Lee", "Alex"], refused: "" });
+    expect(finishParticipants(list("lee, kim@example.com, Park", ["Lee"]))).toEqual({
+      names: ["Lee", "Park"],
+      refused: "kim@example.com",
+    });
+    expect(finishParticipants(undefined)).toEqual({ names: [], refused: "" });
+  });
+});
+
+describe("pasted text", () => {
+  it("gets a comma for each line break", () => {
+    expect(linesToCommas("田中\r\n 鈴木\n\nKim\n")).toBe("田中, 鈴木, Kim");
+    expect(separators("田中、鈴木, Kim，")).toBe(3);
+  });
+});
+
+describe("suggestPeople", () => {
+  const suggest = (draft: string, library: string[], names?: string[]) => suggestPeople(list(draft, names, library));
+
+  it("offers people that match and can be added", () => {
+    expect(suggest("佐", ["佐藤", "佐々木", "佐藤", "Alex"])).toEqual(["佐藤", "佐々木"]);
+    expect(suggest("ＡＬ", ["Alex", "Alexa", "Al @ Acme"], ["alex"])).toEqual(["Alexa"]);
+    expect(suggest(" ", ["Alex"])).toEqual([]);
+  });
+
+  it("puts the same name first, then names that begin with the text", () => {
+    const library = ["Ali", "Alice", "Charlie", "Elin", "Julia", "Li", "Lisa"];
+    expect(suggest("li", library)).toEqual(["Li", "Lisa", "Ali", "Alice", "Charlie"]);
+  });
+});

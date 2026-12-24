@@ -83,11 +83,13 @@ export const stopMicRecording = (
   diarize: boolean,
   title?: string | null,
   recordOnly = false,
+  participants: string[] = [],
 ) =>
   invoke<StartJobResult>("stop_mic_recording", {
     diarize,
     title: title ?? null,
     recordOnly,
+    participants,
   });
 
 /** Generate summaries locally or via a provider. */
@@ -446,8 +448,9 @@ export const stopMeetingRecording = (
   title?: string | null,
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
+  participants: string[] = [],
 ) =>
-  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly });
+  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants });
 
 export const listLiveTranslations = (id: string) =>
   invoke<SavedLiveTranslation[]>("list_live_translations", { id });

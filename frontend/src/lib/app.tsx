@@ -2,6 +2,7 @@
 import type { LiveSnapshot } from "./tauri";
 import type { useLiveTranslation } from "./useLiveTranslation";
 import type { TranslationTarget } from "./liveTranslation";
+import type { ParticipantList } from "./participants";
 import { createContext, useContext } from "react";
 
 export type ViewKind =
@@ -51,6 +52,8 @@ export interface MeetingState {
   recordOnly?: boolean;
   /** Capture system audio without opening the mic. */
   withoutMic?: boolean;
+  /** Who takes part, saved on stop (#481). */
+  participants?: ParticipantList;
 }
 
 /**
@@ -65,6 +68,8 @@ export interface MicSession {
   title?: string;
   /** Defer transcription until later. */
   recordOnly: boolean;
+  /** Who takes part, saved on stop (#481). */
+  participants?: ParticipantList;
   /**
    * Time of stop or discard request.
    */
@@ -110,6 +115,7 @@ export interface AppApi {
   stopMeeting: () => Promise<void>;
   /** Toggle audio-only mode for this meeting. */
   setMeetingRecordOnly: (recordOnly: boolean) => void;
+  setMeetingParticipants: (participants: ParticipantList) => void;
   /** Discard accidental recordings without saving. */
   discardMeeting: () => Promise<void>;
 }

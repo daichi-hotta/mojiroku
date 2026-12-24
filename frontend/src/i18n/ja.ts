@@ -329,6 +329,16 @@ const ja = {
   },
 
 
+  participants: {
+    label: "参加者",
+    add: "参加者を追加",
+    name: "名前を追加",
+    suggestions: "名前の候補",
+    addTyped: (name: string) => `「${name}」を追加`,
+    remove: (name: string) => `${name} を外す`,
+    repeated: (name: string) => `${name} はもう入っています`,
+    notSaved: (names: string) => `参加者に入れませんでした: ${names}`,
+  },
   update: {
     newVersion: (version: string) => `新しいバージョン ${version}`,
     whatsNew: "変更点を見る",
