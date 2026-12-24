@@ -21,9 +21,8 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use super::away::is_locked;
+use super::layout::paste_key;
 
-/// The V key by position. Layouts that move V, such as Dvorak, are not supported yet.
-const KEY_V: u16 = 9;
 /// The app in front reads the clipboard after it gets ⌘V. Nothing tells us when it is done.
 const READ_TIME: Duration = Duration::from_millis(500);
 /// Clipboard managers skip contents with this type (nspasteboard.org).
@@ -234,11 +233,13 @@ fn write_text(text: &str, transient: bool) -> isize {
     board.changeCount()
 }
 
+/// Only on the main thread.
 fn press_command_v() -> bool {
     // A private source, so keys the user still holds from the shortcut do not mix in.
     let source = CGEventSource::new(CGEventSourceStateID::Private);
+    let key = paste_key();
     for down in [true, false] {
-        let Some(event) = CGEvent::new_keyboard_event(source.as_deref(), KEY_V, down) else {
+        let Some(event) = CGEvent::new_keyboard_event(source.as_deref(), key, down) else {
             return false;
         };
         CGEvent::set_flags(Some(&event), CGEventFlags::MaskCommand);
