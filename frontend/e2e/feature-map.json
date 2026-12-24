@@ -222,6 +222,7 @@
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants", "view": "detail", "url": "/?participants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-participants-many", "view": "detail", "url": "/?participants=1&unsure=1&six=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-unsure", "view": "detail", "url": "/?participants=1&unsure=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
@@ -1802,6 +1803,18 @@
       "args": { "stop_meeting_recording": { "participants": ["Kim"] } }
     },
     {
+      "id": "meeting.guests-suggestions-closed",
+      "screen": "meeting-guests",
+      "action": "Suggestions closed with Escape stay closed while guests are added",
+      "steps": [
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Pa", "press": "Escape" },
+        { "click": "main >> role=button[name=\"Add Kim\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> role=button[name=\"Remove Kim\"]", "main >> role=button[name=\"Add Park\"]", "main >> input:focus"],
+      "absent": ["role=listbox"]
+    },
+    {
       "id": "meeting.guests-typed",
       "screen": "meeting-guests",
       "action": "A typed name takes the chip of its guest away",
@@ -3165,6 +3178,32 @@
         "role=dialog >> role=group[name=\"Speaker library\"] >> role=button[name=\"Alex 31%\"]"
       ],
       "absent": ["role=dialog >> role=group[name=\"Similar voice\"]"]
+    },
+    {
+      "id": "detail.participant-voice-first",
+      "screen": "detail-participants-many",
+      "action": "Put the participant with the most similar voice first, and tell that somebody else has the same name",
+      "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }],
+      "commands": ["identify_speakers"],
+      "expect": [
+        "role=dialog >> role=group[name=\"Participants of this meeting\"] >> role=listitem >> nth=0 >> role=button[name=\"Riley 2 recordings 31%\"]"
+      ]
+    },
+    {
+      "id": "detail.speaker-unchanged-shared-name",
+      "screen": "detail-participants-many",
+      "action": "Saving an unchanged name does not choose between two people of that name",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=switch" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Riley", "press": "Enter" },
+        { "click": "main >> header >> role=button[name=\"Riley\"]" },
+        { "click": "role=dialog >> role=button[name=\"Save\"]" }
+      ],
+      "commands": ["rename_speaker"],
+      "expect": ["main >> header >> role=button[name=\"Riley\"]"],
+      "absent": ["role=dialog"],
+      "notCommands": ["link_speaker", "add_speaker_to_library"]
     },
     {
       "id": "detail.participant-library-switch",

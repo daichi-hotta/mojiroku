@@ -287,6 +287,7 @@ function dictations(): Dictation[] {
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
+  const sixParticipants = urlFlag("six");
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
   // Jordan (Issue #517).
   if (urlFlag("participants")) {
@@ -297,6 +298,8 @@ export function createHandlers(): Record<string, Handler> {
     if (urlFlag("unsure")) {
       db.library.push({ id: "lib-riley-2", name: "Riley", identified_count: 2 });
       participants.set("rec-1", ["Alex", "Riley", "Jordan", "Kim", "Lee"]);
+      // `&six=1`: SPEAKER_01 sounds a little like the second Riley, the last one of six.
+      if (sixParticipants) participants.set("rec-1", ["Alex", "Jordan", "Kim", "Lee", "Park", "Riley Smith", "Riley"]);
     }
   }
   const eventChoices = new Map<string, { title: string; choice: string }>();
@@ -787,7 +790,9 @@ export function createHandlers(): Record<string, Handler> {
             linked_library_id:
               speaker_id !== "s2" ? null : urlFlag("linked") ? "lib-1" : urlFlag("autonamed") ? "lib-2" : null,
             ...(speaker_id === "s2" && urlFlag("unsure")
-              ? { top_library_id: "lib-1", top_name: "Alex", confidence: 0.31 }
+              ? sixParticipants
+                ? { top_library_id: "lib-riley-2", top_name: "Riley", confidence: 0.31 }
+                : { top_library_id: "lib-1", top_name: "Alex", confidence: 0.31 }
               : { top_library_id: null, top_name: null, confidence: null }),
             margin: null, below_enroll_gate: false,
           }))

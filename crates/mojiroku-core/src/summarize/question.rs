@@ -4,7 +4,9 @@
 //! prompt because `mojiroku-llm` keeps the start and the end of a text that is too long and cuts
 //! the middle (`head_tail`), so the instruction at the start and the question both survive.
 
-use super::{omitted_lines, render_lines, strip_transcript_markers, transcript_markers};
+use super::{
+    lines_in_cut, omitted_time_range, render_lines, strip_transcript_markers, transcript_markers,
+};
 use crate::lang::Lang;
 use crate::schemas::{Speaker, Transcript};
 
@@ -55,7 +57,7 @@ pub fn build_question_prompt(
     format!("{head}{}{tail}", lines.concat())
 }
 
-/// Like `omitted_time_range`, for the prompt of `build_question_prompt`.
+/// The time range that `mojiroku-llm` left out of the prompt of `build_question_prompt`.
 pub fn omitted_from_question(
     transcript: &Transcript,
     speakers: &[Speaker],
@@ -68,7 +70,8 @@ pub fn omitted_from_question(
     let prompt = format!("{head}{}{tail}", lines.concat());
     let lead = prompt.len() - prompt.trim_start().len();
     let at = head.len().checked_sub(lead)?;
-    omitted_lines(transcript, &lines, at, start, end)
+    let cut = lines_in_cut(&lines, at, start, end)?;
+    Some(omitted_time_range(transcript, &cut))
 }
 
 #[cfg(test)]

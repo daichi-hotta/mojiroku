@@ -295,13 +295,14 @@ function NamePopover({
     .filter((l) => l.id !== linkedId && matches(l.name) && !listed.has(l.id))
     .sort((a, b) => Number(b.id === suggestedId) - Number(a.id === suggestedId));
   // At most five in all, in the order of the groups. The best match by voice always has a place.
+  participantRows.sort((a, b) => Number(b.person?.id === suggestedId) - Number(a.person?.id === suggestedId));
   const weakMatch = others.length > 0 && others[0].id === suggestedId;
   const candidates: { group: string; name: string; person: LibrarySpeaker | null }[] = [
     ...similar.map((l) => ({ group: copy.similar, name: l.name, person: l })),
     ...participantRows.map((r) => ({ group: copy.participants, ...r })).slice(0, weakMatch ? 4 : 5),
     ...others.map((l) => ({ group: copy.fromLibrary, name: l.name, person: l })),
   ].slice(0, 5);
-  const namesakes = (name: string) => candidates.filter((c) => c.person && nameKey(c.name) === nameKey(name)).length;
+  const namesakes = (name: string) => library.filter((l) => nameKey(l.name) === nameKey(name)).length;
   // Reflect links inferred from the typed name in the switch. A click on a participant can register a name too.
   const showSwitch =
     ((edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId))) ||
@@ -341,8 +342,9 @@ function NamePopover({
       onDone(speaker.display_name ?? null);
       return;
     }
-    // An unchanged name is linked or registered only when the switch for it is on screen.
-    const useLibrary = toLibrary && (edited || showSwitch);
+    // An unchanged name is linked or registered only when the switch is on screen, and never linked
+    // to one of several people with it. Those have a row each.
+    const useLibrary = toLibrary && (edited || (showSwitch && namesakes(text) < 2));
     if (same && same.id !== linkedId && useLibrary) {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);
       return pick(same);

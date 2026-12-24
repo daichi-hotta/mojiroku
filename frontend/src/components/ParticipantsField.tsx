@@ -11,6 +11,7 @@ import {
   nameKey,
   separators,
   suggestPeople,
+  withGuests,
   type ParticipantList,
 } from "@/lib/participants";
 import { listSpeakerLibrary } from "@/lib/tauri";
@@ -59,7 +60,7 @@ export function ParticipantsField({
   }, [focused]);
 
   // The suggestions cover the chips of the guests, so they include them.
-  const list = { ...saved, library: guests ? [...library, ...guests] : library };
+  const list = { ...saved, library: withGuests(library, guests) };
   const { problem } = list;
   const typed = list.draft.trim();
   const people = suggestPeople(list);
@@ -93,9 +94,10 @@ export function ParticipantsField({
     }
     inputRef.current?.focus();
   };
-  // The clicked chip goes away, and the focus with it.
+  // The clicked chip goes away, and the focus with it. Suggestions closed with Escape stay closed.
   const invite = (names: string[]) => {
-    show(addGuests(list, names));
+    setActive(-1);
+    onChange(addGuests(list, names));
     inputRef.current?.focus();
   };
   const remove = (name: string) => {

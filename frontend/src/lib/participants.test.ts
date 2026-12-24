@@ -9,6 +9,7 @@ import {
   linesToCommas,
   separators,
   suggestPeople,
+  withGuests,
 } from "./participants";
 
 const list = (draft: string, names: string[] = [], library: string[] = []) => ({ ...NO_PARTICIPANTS, draft, names, library });
@@ -80,6 +81,14 @@ describe("pasted text", () => {
   });
 });
 
+describe("withGuests", () => {
+  it("suggests a guest before equally good people of the library, and keeps the library's spelling", () => {
+    const library = ["Kai", "Kate", "Ken", "Kevin", "Kyle", "Lee"];
+    expect(suggestPeople(list("k", [], withGuests(library, ["Kim", "KEN"])))).toEqual(["Kim", "Ken", "Kai", "Kate", "Kevin"]);
+    expect(withGuests(library)).toEqual(library);
+  });
+});
+
 describe("suggestPeople", () => {
   const suggest = (draft: string, library: string[], names?: string[]) => suggestPeople(list(draft, names, library));
 
@@ -108,8 +117,11 @@ describe("guests (#523)", () => {
     expect(got.problem).toEqual({ kind: "too_many", name: "Park" });
   });
 
-  it("clears typed text that is a part of the guest's name, and keeps other text with its problem", () => {
+  it("clears typed text that begins the name or a word of it, and keeps other text with its problem", () => {
     expect(addGuests(list("ｋｉ"), ["Kim"])).toMatchObject({ names: ["Kim"], draft: "" });
+    expect(addGuests(list("ki"), ["Ann Kim"])).toMatchObject({ names: ["Ann Kim"], draft: "" });
+    expect(addGuests(list("林"), ["小林"])).toMatchObject({ names: ["小林"], draft: "林" });
+    expect(addGuests(list("Ken"), ["Kenji", "Lee"])).toMatchObject({ names: ["Kenji", "Lee"], draft: "Ken" });
     expect(addGuests(list("Pa"), ["Kim"])).toMatchObject({ names: ["Kim"], draft: "Pa", problem: null });
     const refused = addTyped(list("lee@example.com"));
     expect(addGuests(refused, ["Kim"])).toEqual({ ...refused, names: ["Kim"] });
