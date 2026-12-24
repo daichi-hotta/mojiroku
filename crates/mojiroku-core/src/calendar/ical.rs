@@ -327,11 +327,17 @@ fn param(params: &str, key: &str) -> Option<String> {
             out.push(c);
             continue;
         }
-        match chars.next() {
-            Some('n') | Some('N') => out.push('\n'),
-            Some('\'') if c == '^' => out.push('"'),
-            Some(other) => out.push(other),
-            None => {}
+        match (c, chars.next()) {
+            ('^', Some('n')) | ('\\', Some('n' | 'N')) => out.push('\n'),
+            ('^', Some('\'')) => out.push('"'),
+            ('^', Some('^')) => out.push('^'),
+            // RFC 6868 keeps a caret before any other character.
+            ('^', next) => {
+                out.push('^');
+                out.extend(next);
+            }
+            (_, Some(other)) => out.push(other),
+            (_, None) => {}
         }
     }
     Some(out)
@@ -830,15 +836,17 @@ mod tests {
             // A repeat once the escape is gone.
             "ATTENDEE;CN=\"sato\\, taro: pm\":mailto:d@x\r\n",
             "ATTENDEE;CN=\"O^'Neil\";CUTYPE=INDIVIDUAL:mailto:e@x\r\n",
+            "ATTENDEE;CN=A^B ^^ X^Nguyen^:mailto:f@x\r\n",
             "END:VEVENT"
         ));
         let names = |owner: &str| {
             let ev = parse_and_expand(&ics, owner, jst(2026, 1, 15, 0, 0), 14, 20);
             ev[0].guests.clone()
         };
-        assert_eq!(names("me@x"), ["Sato, Taro: PM", "O\"Neil"]);
+        let caret = "A^B ^ X^Nguyen^";
+        assert_eq!(names("me@x"), ["Sato, Taro: PM", "O\"Neil", caret]);
         // A secondary calendar does not know the user.
-        assert_eq!(names(""), ["Me", "Sato, Taro: PM", "O\"Neil"]);
+        assert_eq!(names(""), ["Me", "Sato, Taro: PM", "O\"Neil", caret]);
     }
 
     #[test]

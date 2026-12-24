@@ -74,7 +74,9 @@ pub struct CalendarEvent {
     /// Calendar has the same ID from both sources, an invitation from another calendar does not.
     pub series: Option<String>,
     /// Names of the invited people, as suggestions for the participants of a recording. Only in
-    /// memory: the user, rooms, groups, declined guests and mail addresses are left out.
+    /// memory: the user, rooms, groups, declined guests and mail addresses are left out. Two
+    /// limits: the feed of a secondary or shared calendar does not know the user, who stays in,
+    /// and a mailing group that Google returns like a person (`eng@company.com`) stays in too.
     pub guests: Vec<String>,
 }
 

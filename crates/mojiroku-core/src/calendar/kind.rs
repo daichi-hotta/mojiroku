@@ -1,7 +1,7 @@
 //! Tell meetings from other events (#486).
 //!
-//! The first rule that fits decides. Callers read descriptions and attendees only to fill
-//! Signals and drop them afterwards.
+//! The first rule that fits decides. Callers read descriptions and attendee addresses only to
+//! fill Signals and drop them afterwards; guest names stay with the event as suggestions (#518).
 
 use icu_normalizer::ComposingNormalizerBorrowed;
 use serde::Serialize;
