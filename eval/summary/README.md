@@ -178,6 +178,50 @@ sentence like the English one made the 4B start a list of decisions for `ja-smal
 ES2011b and the two passages (from IS1003c) are from the AMI Meeting Corpus, taken from QMSum. `NOTICE` has
 the licenses and what we changed.
 
+### Results for questions on real meetings
+
+The app shows the lines behind an answer only when the model writes their times. The prompt asks for them at
+its start, which is far from the answer in a long meeting. On IS1003a (11 minutes, 257 lines), the 9B wrote
+no time at all in 4 of 12 answers, so those answers had no lines to check them with.
+
+The English prompt now ends with a reminder after the question: "End each sentence or point with its time,
+[mm:ss]. If the transcript does not contain the answer, write only "This recording does not say.""
+
+The table gives the probability that the model writes a time after a sentence, at the temperature of the app.
+It is the mean of 30 sentences in the answers to 6 questions. The last row is a question that the meeting
+does not answer, and the probability that the model says so.
+
+| IS1003a | 9B before | 9B after | 4B before | 4B after | 4B, times only |
+|---|---|---|---|---|---|
+| A time after the sentence | 57% | 74% | 61% | 86% | 85% |
+| "This recording does not say." | 100% | 100% | 100% | 100% | 25% |
+
+Then both models answered all eight questions twice, with the seeds 1 and 1234.
+
+| IS1003a, written answers | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| Answers without any time, of 12 | 4 | 2 | 0 | 0 |
+| Times that are the start of a line | 33 of 33 | 37 of 37 | 51 of 59 | 50 of 52 |
+| Times in the part that QMSum names for the question | 33 of 33 | 37 of 37 | 57 of 59 | 52 of 52 |
+| "This recording does not say.", of 4 | 4 | 4 | 4 | 4 |
+
+The reminder has to repeat both rules. With the sentence about the times alone, the 4B started to answer the
+question that the meeting does not answer (last column).
+
+Japanese keeps its prompt. The models already write the times there, and each of the three reminders made
+the 4B less sure that an answer is missing in `ja-workshop`.
+
+| Japanese, before | 9B | 4B |
+|---|---|---|
+| `ja-workshop` | 92% | 94% |
+| `ja-materials` | 99% | 98% |
+| Six meetings in a row (22 minutes, 214 lines) | 97% | 98% |
+
+In the last one, the 4B no longer says that an answer is missing for one of two such questions (13%, and
+100% in the short meeting alone). None of the reminders changed that.
+
+IS1003a is from the AMI Meeting Corpus too.
+
 ### Results for translation
 
 The app translates with the 9B only. It had a repeat penalty of 1.05 at temperature 0.2, and "one week
