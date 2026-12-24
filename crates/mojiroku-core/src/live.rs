@@ -20,6 +20,8 @@ const MIN_TAIL_MS: u64 = 2_000;
 const COMMIT_GUARD_MS: u64 = 1_500;
 /// After this much audio without a final line, the lines become final as they are.
 const MAX_TAIL_MS: u64 = 14_000;
+/// Audio that waits for its turn. More does not fit into one Whisper window of 30 seconds.
+const MAX_WAITING_MS: u64 = 28_000;
 /// Keep this much before the first word.
 const LEAD_IN_MS: u64 = 1_000;
 /// Final lines on the screen. All of them are saved.
@@ -179,10 +181,10 @@ impl LiveCaptions {
         tracks.map(|(which, _)| which).collect()
     }
 
-    /// Other work has the GPU, or Whisper failed: keep only the newest audio.
+    /// After a long wait for the GPU, or when Whisper failed: keep only the newest audio.
     pub fn forget_old_audio(&mut self) {
         for track in [&mut self.mic, &mut self.system].into_iter().flatten() {
-            track.drop_front(track.tail_ms().saturating_sub(MAX_TAIL_MS));
+            track.drop_front(track.tail_ms().saturating_sub(MAX_WAITING_MS));
         }
     }
 
@@ -558,6 +560,6 @@ mod tests {
         stt.broken.set(false);
         let mut lines = captions.advance(System, &stt, None).unwrap();
         lines.extend(captions.provisional());
-        assert_eq!((lines[0].start_ms, lines[0].end_ms), (56_000, 70_000));
+        assert_eq!((lines[0].start_ms, lines[0].end_ms), (42_000, 70_000));
     }
 }

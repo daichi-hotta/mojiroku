@@ -236,6 +236,18 @@ fn sleep_remainder(t0: Instant, stop: &AtomicBool) {
     }
 }
 
+/// Give the captions the new samples of all tracks.
+fn read_new(sources: &mut [Source], captions: &mut LiveCaptions) {
+    for source in sources.iter_mut() {
+        if let Some((pcm, start_ms)) = source.take_new() {
+            captions.push(source.track, &pcm, start_ms);
+        }
+    }
+    if let Some(offset) = mic_offset_ms(sources) {
+        captions.set_mic_offset_ms(offset);
+    }
+}
+
 fn payload(session: &str, captions: &LiveCaptions) -> LivePayload {
     let lines = captions.lines().into_iter().map(|line| LiveLine {
         start_ms: captions.start_in_recording_ms(&line),
@@ -288,14 +300,8 @@ fn run_worker<R: tauri::Runtime>(
     };
     let vad_available = vad.is_some();
     // Reserve the shared slot during model loading too; recording capture is independent.
-    let load_permit = loop {
-        if stop.load(Ordering::Relaxed) {
-            return;
-        }
-        if let Some(permit) = crate::commands::try_acquire_live_job() {
-            break permit;
-        }
-        std::thread::sleep(SLEEP_STEP);
+    let Some(load_permit) = crate::commands::wait_for_live_job(stop) else {
+        return;
     };
     let engine = WhisperStt::load(&whisper_path, vad)
         .map(|engine| engine.with_terms(terms).for_live_captions());
@@ -322,31 +328,22 @@ fn run_worker<R: tauri::Runtime>(
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
 
-        // 1. Read the new samples of both tracks, also when nothing can be transcribed now.
-        for source in &mut sources {
-            if let Some((pcm, start_ms)) = source.take_new() {
-                captions.push(source.track, &pcm, start_ms);
-            }
-        }
-        if let Some(offset) = mic_offset_ms(&sources) {
-            captions.set_mic_offset_ms(offset);
-        }
-        let waiting = captions.waiting();
-        if waiting.is_empty() {
+        read_new(&mut sources, &mut captions);
+        if captions.waiting().is_empty() {
             sleep_remainder(t0, stop);
             continue;
         }
 
-        // 2. Yield to heavy jobs to avoid memory spikes on 16 GB machines. Discard excess preview
-        //    audio during pauses.
-        let Some(permit) = crate::commands::try_acquire_live_job() else {
-            captions.forget_old_audio();
-            sleep_remainder(t0, stop);
-            continue;
+        // Wait for other heavy work to avoid memory spikes on 16 GB machines.
+        let Some(permit) = crate::commands::wait_for_live_job(stop) else {
+            break;
         };
+        // What was said during the wait belongs to this turn.
+        read_new(&mut sources, &mut captions);
+        captions.forget_old_audio();
 
-        // 3. Transcribe one track after the other and show each as soon as it is there.
-        for track in waiting {
+        // Transcribe one track after the other and show each as soon as it is there.
+        for track in captions.waiting() {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
@@ -359,10 +356,7 @@ fn run_worker<R: tauri::Runtime>(
                     }
                 }
                 // Skip this preview. The audio stays for the next try.
-                Err(_) => {
-                    captions.forget_old_audio();
-                    continue;
-                }
+                Err(_) => continue,
             }
             emit(app, session, &captions, archive);
         }

@@ -32,7 +32,7 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 
 - **Never link `llama.cpp` into `mojiroku-core`.** Both `llama.cpp` and `whisper.cpp` export ggml symbols; linking succeeds but Whisper silently returns zero segments ([ADR-0007](./docs/decisions/ADR-0007_要約llamaを別バイナリsidecarに分離.md)).
 - **Build sidecars first.** A fresh clone lacks `src-tauri/binaries/<name>-<triple>` for `mojiroku-llm`, `mojiroku-mcp`, and `mojiroku-stt`. Run `bash scripts/build-sidecar.sh` (or use `just dev` / `just build`) before workspace builds.
-- **Guard C++ FFI and serialize heavy ML work.** Wrap every `whisper-rs` and `sherpa-onnx` call in `mojiroku_core::ffi_guard::guard` (ADR-0021) and acquire `HEAVY_ML_JOB`. Live transcription skips a tick when another heavy job is active.
+- **Guard C++ FFI and serialize heavy ML work.** Wrap every `whisper-rs` and `sherpa-onnx` call in `mojiroku_core::ffi_guard::guard` (ADR-0021) and acquire `HEAVY_ML_JOB`. Live captions wait in line for the permit (`wait_for_live_job`) and keep at most 28 seconds of audio meanwhile.
 - **Keep `whisper_rs::install_logging_hooks()` at the start of `WhisperStt::load()`.** Per-token timestamp logs stall long recordings. Speaker detection scales linearly at roughly half the recording duration (ADR-0009).
 - **Batch prompt decoding.** Decode LLM prompts in chunks of `n_batch` (2048) tokens to avoid `GGML_ASSERT(n_tokens_all <= n_batch)` on long meetings.
 

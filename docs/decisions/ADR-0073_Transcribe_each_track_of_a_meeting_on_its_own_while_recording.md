@@ -24,6 +24,10 @@ The final transcript has always used the two tracks separately (ADR-0017).
   (`HEAVY_ML_JOB`). The sound of the Mac comes first, because the user waits for the words of the others
   and knows their own. Each track shows its captions as soon as they are there.
 - **A track where nobody talks costs no Whisper run.** The Silero VAD decides, in about 20 ms.
+- **The captions wait in line for the GPU.** Before, the worker looked every 3.5 seconds whether the GPU
+  was free. With live translation on it rarely was, because one translation follows the other. Now the
+  captions come right after the translation that is running. What is said during the wait is kept, up to
+  28 seconds.
 - **A window with up to 8 seconds of speech uses the short encoder context** (`audio_ctx` 512) that
   dictation uses since #445. It takes 0.4 instead of 1.5 seconds on an M3, so two short runs are faster
   than one long one before.
