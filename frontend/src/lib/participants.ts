@@ -12,7 +12,7 @@ export interface ParticipantList {
   /** Typed but not added yet. */
   draft: string;
   problem: ParticipantProblem | null;
-  /** The people of the speaker library, as the field last read them. */
+  /** The people of the speaker library, as the field last read them, and the guests of the event. */
   library: string[];
 }
 
@@ -85,7 +85,11 @@ export function guestsToAdd(names: string[], guests: string[] = []): string[] {
     .filter((name) => name !== "" && !addName([], name).problem && !seen.has(nameKey(name)) && seen.add(nameKey(name)));
 }
 
-/** Add the guests in order. At the limit the rest stay out, and `problem` says why. */
+/**
+ * Add the guests in order. At the limit the rest stay out, and `problem` says why. Text that begins
+ * the only added name, or a word of it, was a search for it, so Stop must not save it as one more
+ * person. Other text stays, with its problem.
+ */
 export function addGuests(list: ParticipantList, guests: string[]): ParticipantList {
   let names = list.names;
   for (const guest of guests) {
@@ -93,7 +97,14 @@ export function addGuests(list: ParticipantList, guests: string[]): ParticipantL
     if (next.problem) return { ...list, names, problem: next.problem };
     names = next.names;
   }
-  return { ...list, names, problem: null };
+  const searched = guests.length === 1 && ` ${nameKey(guests[0])}`.includes(` ${nameKey(clean(list.draft))}`);
+  const draft = searched ? "" : list.draft;
+  return { ...list, names, draft, problem: draft === "" ? null : list.problem };
+}
+
+/** Whom to suggest: the guests first, written as in the library, then the other people. */
+export function withGuests(library: string[], guests: string[] = []): string[] {
+  return [...guests.map((guest) => library.find((name) => nameKey(name) === nameKey(guest)) ?? guest), ...library];
 }
 
 /** Up to five people of the library that match the typed text and can be added, best first. */

@@ -379,9 +379,10 @@ async fn summarize_until_saved(
     // Say which part of a long recording the summary leaves out (Issue #399). The note is
     // part of the text, so the screen, exports and MCP show it as they are.
     let omitted = omitted.and_then(|(start, end)| {
-        mojiroku_core::summarize::omitted_time_range(&source, &template, lang, start, end)
+        mojiroku_core::summarize::omitted_lines(&source, &template, lang, start, end)
     });
-    if let Some(range) = omitted {
+    if let Some(lines) = &omitted {
+        let range = mojiroku_core::summarize::omitted_time_range(&source, lines);
         content = mojiroku_core::summarize::with_omission_note(&content, range, lang);
     }
     // The minutes' to-dos also become action items (Issue #222).

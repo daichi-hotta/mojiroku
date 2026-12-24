@@ -133,12 +133,14 @@ fn list_item(line: &str) -> Option<&str> {
 /// The `key: value` fields inside an item's trailing parenthesis, keyed by an owner/due key
 /// in any case. A field starts only where a separator (or the start) is followed by a known
 /// key and a colon. Preserve punctuation within values, so a numeric date keeps its slash and
-/// `due: December 25, 2026` keeps the year. The first value is what stands before the first field.
-fn detail_fields(inner: &str) -> (&str, Vec<(&str, &str)>) {
+/// `due: December 25, 2026` keeps the year. A nested bracket belongs to the value around it.
+/// The first value is what stands before the first field.
+fn detail_fields(inner: &str, open: char, close: char) -> (&str, Vec<(&str, &str)>) {
     const SEPARATORS: &[char] = &['、', ',', '，', ';', '；', '/'];
     // (byte offset where the field's key starts, key, byte offset of its value)
     let mut starts: Vec<(usize, &str, usize)> = Vec::new();
     let mut at_field_start = true;
+    let mut depth = 0usize;
     for (i, c) in inner.char_indices() {
         if at_field_start && !c.is_whitespace() {
             let rest = &inner[i..];
@@ -151,7 +153,11 @@ fn detail_fields(inner: &str) -> (&str, Vec<(&str, &str)>) {
             }
             at_field_start = false;
         }
-        if SEPARATORS.contains(&c) {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 && SEPARATORS.contains(&c) {
             at_field_start = true;
         }
     }
@@ -252,7 +258,7 @@ fn is_copied_time(value: &str, line_starts: &[u64]) -> bool {
         })
 }
 
-/// The parenthesis at the end of an item.
+/// The parenthesis with owner and due fields at the end of an item.
 struct Parenthesis<'a> {
     start: usize,
     open: char,
@@ -262,9 +268,10 @@ struct Parenthesis<'a> {
     tail: &'a str,
 }
 
-/// The last bracket opened is the one with the owner and due fields, as in
-/// `(see the ticket (due: Friday))` and, with a bracket too many, `(owner: Sam, due: Friday))`.
-/// Without fields there, it is the bracket that balances the last one, as in `(due: (10:18))`.
+/// Of the brackets that close at the end, the outermost one with owner and due fields of its own:
+/// the inner one in `(see the ticket (due: Friday))`, the outer one in `(owner: Sam (due: Friday))`.
+/// A closing bracket without an opening one is left out, as the last one in
+/// `(owner: Sam, due: Friday))`.
 fn trailing_parenthesis(item: &str) -> Option<Parenthesis<'_>> {
     let (open, close) = if item.ends_with('）') {
         ('（', '）')
@@ -273,29 +280,70 @@ fn trailing_parenthesis(item: &str) -> Option<Parenthesis<'_>> {
     } else {
         return None;
     };
-    let from = |start: usize, end: usize, tail| Parenthesis {
+    let end = item.trim_end_matches(close).len();
+    let closing = &item[end..];
+    // The brackets still open before the closing ones, the innermost last.
+    let mut opened = Vec::new();
+    for (at, c) in item[..end].char_indices() {
+        if c == open {
+            opened.push(at);
+        } else if c == close {
+            opened.pop();
+        }
+    }
+    let count = closing.chars().count().min(opened.len());
+    let width = close.len_utf8();
+    // `n` closing brackets stand before the one of this parenthesis.
+    let nth = |n: usize| {
+        let start = opened[opened.len() - 1 - n];
+        Parenthesis {
+            start,
+            open,
+            close,
+            inner: &item[start + open.len_utf8()..end + n * width],
+            tail: &closing[(n + 1) * width..count * width],
+        }
+    };
+    let has_fields = |p: &Parenthesis| !detail_fields(p.inner, open, close).1.is_empty();
+    let mut found = (0..count).rev().map(nth).find(has_fields)?;
+    // `((due: Friday))` must not leave an empty pair.
+    while !found.tail.is_empty() && item[..found.start].ends_with(open) {
+        found.start -= open.len_utf8();
+        found.tail = &found.tail[width..];
+    }
+    Some(found)
+}
+
+/// An item without its fields, and the fields. `None` when it has none.
+fn split_fields(item: &str) -> Option<(String, Vec<(&str, String)>)> {
+    let Parenthesis {
         start,
         open,
         close,
-        inner: &item[start + open.len_utf8()..end],
+        inner,
         tail,
-    };
-    let mut depth = 0;
-    let balanced = item.char_indices().rev().find(|&(_, c)| {
-        depth += i32::from(c == close) - i32::from(c == open);
-        depth == 0
-    });
-    let balanced = balanced.map(|(start, _)| from(start, item.len() - close.len_utf8(), ""));
-    let end = item.trim_end_matches(close).len();
-    let tail = match balanced {
-        Some(_) => &item[end + close.len_utf8()..],
-        None => "",
-    };
-    let last = from(item[..end].rfind(open)?, end, tail);
-    if !last.inner.contains(close) && !detail_fields(last.inner).1.is_empty() {
-        return Some(last);
+    } = trailing_parenthesis(item)?;
+    let (lead, fields) = detail_fields(inner, open, close);
+    let mut text = item[..start].trim().to_string();
+    if !lead.is_empty() {
+        // The model named the owner in its own way: `(Leo: Speaker 3, due: May 6)`. Keep it readable.
+        let space = if open == '(' { " " } else { "" };
+        text = format!("{text}{space}{open}{lead}{close}");
     }
-    balanced
+    text.push_str(tail);
+    Some((text, with_nested(fields)))
+}
+
+/// The fields and those in a bracket at the end of a value: `owner: Sam (due: Friday)` has two.
+fn with_nested<'a>(fields: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, String)> {
+    let mut all = Vec::new();
+    for (key, value) in fields {
+        let value = value.trim();
+        let (value, nested) = split_fields(value).unwrap_or((value.to_string(), Vec::new()));
+        all.push((key, value));
+        all.extend(nested);
+    }
+    all
 }
 
 /// The minutes without the due times copied from the transcript in the items under the to-do
@@ -329,7 +377,8 @@ fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
     else {
         return line.to_string();
     };
-    let (lead, fields) = detail_fields(inner);
+    let (lead, fields) = detail_fields(inner, open, close);
+    let fields = with_nested(fields);
     let kept = |key: &str, value: &str| -> Option<String> {
         let Some(starts) = line_starts else {
             return known_value(value).map(str::to_string);
@@ -345,7 +394,7 @@ fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
         parts.push(lead.to_string());
     }
     for (key, value) in fields {
-        parts.extend(kept(key, value).map(|value| format!("{key}: {value}")));
+        parts.extend(kept(key, &value).map(|value| format!("{key}: {value}")));
     }
     if parts.is_empty() {
         return format!("{}{tail}", line[..start].trim_end());
@@ -356,21 +405,12 @@ fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
 
 /// Split trailing owner and due fields such as (owner: Sam, due: Friday) from an item.
 fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
-    let Some(Parenthesis {
-        start,
-        open,
-        close,
-        inner,
-        tail,
-    }) = trailing_parenthesis(item)
-    else {
+    let Some((text, fields)) = split_fields(item) else {
         return (item.to_string(), None, None);
     };
-    let (lead, fields) = detail_fields(inner);
-    let known = !fields.is_empty();
     let (mut assignee, mut due) = (None, None);
     for (key, value) in fields {
-        let Some(value) = known_value(value) else {
+        let Some(value) = known_value(&value) else {
             continue;
         };
         if is_key(OWNER_KEYS, key) {
@@ -379,16 +419,6 @@ fn split_details(item: &str) -> (String, Option<String>, Option<String>) {
             due = Some(value.to_string());
         }
     }
-    if !known {
-        return (item.to_string(), None, None);
-    }
-    let mut text = item[..start].trim().to_string();
-    if !lead.is_empty() {
-        // The model named the owner in its own way: `(Leo: Speaker 3, due: May 6)`. Keep it readable.
-        let space = if open == '(' { " " } else { "" };
-        text = format!("{text}{space}{open}{lead}{close}");
-    }
-    text.push_str(tail);
     (text, assignee, due)
 }
 
@@ -473,7 +503,7 @@ mod tests {
 
     #[test]
     fn other_words_before_the_due_date_stay_in_the_text() {
-        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)\n- Fix it (see the ticket (due: Friday))\n- Call (owner: Sam, due: Friday))";
+        let minutes = "# To-dos\n- Set up redirects (Leo: Speaker 3, due: May 6)\n- 会場を予約する（話者2：田中、期限：今日中）\n- Send it (Sam, owner: Kim)\n- Fix it (see the ticket (due: Friday))\n- Call (owner: Sam, due: Friday))\n- Ask (owner: Sam (Sales), due: Friday))\n- Fix it (see the ticket (due: Friday)))\n- Fix it (see the ticket, by mail (Leo, due: Friday))\n- 送る（担当: 佐藤（期限: 金曜））\n- Send it (owner: Sam (Sales, due: Friday))\n- 頼む（担当: 未定（期限: 金曜））\n- 見る（（期限: 金曜））\n- Read it (see the ticket))";
         assert_eq!(
             parse_action_items(minutes),
             vec![
@@ -482,6 +512,18 @@ mod tests {
                 item("Send it (Sam)", Some("Kim"), None),
                 item("Fix it (see the ticket)", None, Some("Friday")),
                 item("Call", Some("Sam"), Some("Friday")),
+                item("Ask", Some("Sam (Sales)"), Some("Friday")),
+                item("Fix it (see the ticket)", None, Some("Friday")),
+                item(
+                    "Fix it (see the ticket, by mail (Leo))",
+                    None,
+                    Some("Friday")
+                ),
+                item("送る", Some("佐藤"), Some("金曜")),
+                item("Send it", Some("Sam (Sales)"), Some("Friday")),
+                item("頼む", None, Some("金曜")),
+                item("見る", None, Some("金曜")),
+                item("Read it (see the ticket))", None, None),
             ]
         );
     }
@@ -632,6 +674,11 @@ mod tests {
                 "- 直す（チケット参照（期限: 未定））",
                 "- 直す（チケット参照）",
             ),
+            (
+                "- Fix it (see the ticket (due: TBD)))",
+                "- Fix it (see the ticket)",
+            ),
+            ("- Send it ((due: TBD))", "- Send it"),
             ("- Send it (later))", "- Send it (later))"),
             ("なし", "なし"),
         ] {
@@ -713,8 +760,8 @@ mod tests {
         for (lang, written, kept) in [
             (
                 Lang::En,
-                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD, due: 10:18)\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
-                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD)\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
+                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD, due: 10:18)\n- Ask (owner: Speaker 3 (due: 10:18))\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
+                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD)\n- Ask (owner: Speaker 3)\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
             ),
             (
                 Lang::Ja,

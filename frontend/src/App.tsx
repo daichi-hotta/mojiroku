@@ -16,7 +16,7 @@ import {
   listJobs,
   listRecordingRows,
   rememberEventChoice,
-  resolveMeetingTitle,
+  resolveCurrentEvent,
   setSettings,
   startMeetingRecording,
   startMicRecording,
@@ -302,14 +302,14 @@ function App() {
     startingRef.current = true;
     setMeetingStarting(true);
     try {
-      // Record even without a title.
-      const resolved = title ?? (await resolveMeetingTitle().catch(() => null));
+      // Record even without an event.
+      const event = title !== undefined ? { title, guests } : await resolveCurrentEvent().catch(() => null);
       const language = await transcribeLanguage();
       await discardingRef.current;
       await startMicRecording();
-      begin(language, { title: resolved, micOnly: { diarize }, recordOnly, guests });
+      begin(language, { title: event?.title ?? null, micOnly: { diarize }, recordOnly, guests: event?.guests });
       // As in startMeeting: the prompt must not come back after stopping.
-      if (resolved !== null && prompt) dismissPendingMeeting(prompt.id);
+      if (event && prompt) dismissPendingMeeting(prompt.id);
       navigate({ view: "recording" });
       return true;
     } catch (e) {
@@ -341,21 +341,14 @@ function App() {
         return "denied";
       }
       // Let Rust resolve active events using the scheduler window. Default to Meeting on failure.
-      let resolved = title ?? null;
-      if (resolved === null) {
-        try {
-          resolved = await resolveMeetingTitle();
-        } catch {
-          /* Record even without a title. */
-        }
-      }
+      const event = title !== null ? { title, guests } : await resolveCurrentEvent().catch(() => null);
       const language = await transcribeLanguage();
       await discardingRef.current;
       await startMeetingRecording(withoutMic);
       deniedRef.current = { title: null, withoutMic: false, guests: [] };
-      begin(language, { title: resolved, withoutMic, guests });
+      begin(language, { title: event?.title ?? null, withoutMic, guests: event?.guests });
       // Dismiss the consumed prompt to prevent a repeat after stopping.
-      if (resolved !== null && prompt) dismissPendingMeeting(prompt.id);
+      if (event && prompt) dismissPendingMeeting(prompt.id);
       return "started";
     } catch (e) {
       toast(translateError(e, t), "error");

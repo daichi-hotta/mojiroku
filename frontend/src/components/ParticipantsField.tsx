@@ -11,6 +11,7 @@ import {
   nameKey,
   separators,
   suggestPeople,
+  withGuests,
   type ParticipantList,
 } from "@/lib/participants";
 import { listSpeakerLibrary } from "@/lib/tauri";
@@ -58,7 +59,8 @@ export function ParticipantsField({
     };
   }, [focused]);
 
-  const list = { ...saved, library };
+  // The suggestions cover the chips of the guests, so they include them.
+  const list = { ...saved, library: withGuests(library, guests) };
   const { problem } = list;
   const typed = list.draft.trim();
   const people = suggestPeople(list);
@@ -83,13 +85,19 @@ export function ParticipantsField({
     const next = { ...list, draft, problem: null };
     show(separators(draft) > commasBefore ? addTyped(next) : next);
   };
-  /** Add a person of the library, or the typed text for `null`. */
+  /** Add a suggested person, or the typed text for `null`. */
   const take = (row: string | null) => {
     if (row === null) show(addTyped(list));
     else {
       const { names, problem } = addName(list.names, row);
       show({ ...list, names, draft: problem ? list.draft : "", problem });
     }
+    inputRef.current?.focus();
+  };
+  // The clicked chip goes away, and the focus with it. Suggestions closed with Escape stay closed.
+  const invite = (names: string[]) => {
+    setActive(-1);
+    onChange(addGuests(list, names));
     inputRef.current?.focus();
   };
   const remove = (name: string) => {
@@ -113,6 +121,9 @@ export function ParticipantsField({
     if (e.key === "Enter") {
       e.preventDefault();
       if (typed !== "") take(open && active >= 0 ? rows[active] : null);
+    } else if (e.key === "Tab" && !e.shiftKey && open && active >= 0) {
+      // The focus still moves on, with the chosen row on the list.
+      take(rows[active]);
     } else if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
@@ -225,7 +236,7 @@ export function ParticipantsField({
             <button
               key={name}
               type="button"
-              onClick={() => show(addGuests(list, [name]))}
+              onClick={() => invite([name])}
               disabled={disabled}
               aria-label={copy.addGuest(name)}
               className="inline-flex h-6 max-w-[200px] shrink-0 items-center gap-1 rounded-full border border-dashed border-border-2 px-2 text-[12px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-60"
@@ -239,7 +250,7 @@ export function ParticipantsField({
           {invited.length > 1 && (
             <button
               type="button"
-              onClick={() => show(addGuests(list, invited))}
+              onClick={() => invite(invited)}
               disabled={disabled}
               className="h-6 shrink-0 rounded-full px-2 text-[12px] text-brand transition-colors hover:bg-hover disabled:opacity-60"
             >
