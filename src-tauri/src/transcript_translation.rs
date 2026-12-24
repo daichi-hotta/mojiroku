@@ -129,17 +129,17 @@ pub(crate) async fn translate(
     mut progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
     let (id, target) = (job.recording_id.as_str(), job.params.lang.as_str());
-    let texts = store.untranslated_texts(id, target).map_err(failed)?;
-    if texts.is_empty() {
+    let lines = store.untranslated_lines(id, target).map_err(failed)?;
+    if lines.is_empty() {
         return Ok(());
     }
     let mut done = store
         .list_segment_translations(id, target)
         .map_err(failed)?
         .len() as u64;
-    let total = done + texts.len() as u64;
+    let total = done + lines.len() as u64;
     let file =
-        PromptFile::create(&serde_json::to_string(&texts).map_err(failed)?).map_err(failed)?;
+        PromptFile::create(&serde_json::to_string(&lines).map_err(failed)?).map_err(failed)?;
     if let Some(reason) = check() {
         return Err(reason.error());
     }
@@ -153,7 +153,7 @@ pub(crate) async fn translate(
     ]);
     let token = CancellationToken::new();
     let run = async {
-        let result = run_lines(command, texts.len(), IDLE, &token, |index, answer| {
+        let result = run_lines(command, lines.len(), IDLE, &token, |index, answer| {
             // An answer that arrives after Stop is not saved, even before the next check.
             if let Some(reason) = check() {
                 return Err(reason.error());
@@ -162,7 +162,7 @@ pub(crate) async fn translate(
             let Ok(translation) = answer else {
                 return Ok(());
             };
-            match store.save_segment_translation(id, target, &texts[index], &translation) {
+            match store.save_segment_translation(id, target, &lines[index].text, &translation) {
                 Ok(true) => {
                     done += 1;
                     progress(done, total);
@@ -256,7 +256,7 @@ mod tests {
     #[tokio::test]
     async fn each_line_is_saved_at_once_and_a_failed_line_is_skipped() {
         let (store, job) = store_and_job();
-        let script = r#"grep -q '"議題"' "$2" || exit 3
+        let script = r#"grep -qF '{"text":"議題","before":["はい"]}' "$2" || exit 3
 echo '{"index":0,"text":"Yes"}'; sleep 0.1
 echo '{"index":1,"error":"failed"}'; sleep 0.1
 echo '{"index":2,"text":"That is all"}'"#;
@@ -352,7 +352,7 @@ echo '{"index":1,"text":"Agenda"}'; exec sleep 30"#;
         assert_eq!(saved(&store), vec!["はい"]);
         store.cancel_job("t").unwrap();
         // Only the two missing lines are sent again.
-        let script = r#"grep -q '"はい"' "$2" && exit 3
+        let script = r#"grep -qF '"text":"はい"' "$2" && exit 3
 echo '{"index":0,"text":"Agenda"}'; echo '{"index":1,"text":"That is all"}'"#;
         let mut reports = Vec::new();
         let no_stop = AtomicBool::new(false);

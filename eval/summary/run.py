@@ -112,9 +112,9 @@ class Runner:
                                   stdout=subprocess.PIPE, check=True, timeout=900, text=True,
                                   stderr=subprocess.DEVNULL, encoding="utf-8").stdout
 
-    def translate(self, model, texts, target):
+    def translate(self, model, lines, target):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json") as handle:
-            json.dump(texts, handle, ensure_ascii=False)
+            json.dump(lines, handle, ensure_ascii=False)
             handle.flush()
             out = subprocess.run([self.sidecar, "--translate-lines", model, handle.name, target, "--no-think"],
                                  stdout=subprocess.PIPE, check=True, timeout=1800, text=True,
@@ -152,13 +152,21 @@ def run_question(runner, model, folder, question):
     return f"{question['ask']} → {parsed['text']} {shown}", check_answer(question, parsed, clock)
 
 
+def with_context(lines):
+    """As `untranslated_lines` of the app: each line with the three before it, a repeated one alone."""
+    texts = [text for _, text in lines]
+    return [(at, {"text": text, "before": texts[max(0, i - 3):i] if texts.count(text) == 1 else []})
+            for i, (at, text) in enumerate(lines)]
+
+
 def run_translation(runner, model, folder, quick):
     lang, path, expected = read(folder)
     target = "en" if lang == "ja" else "ja"
-    lines = [LINE.fullmatch(line).groups() for line in path.read_text(encoding="utf-8").splitlines()]
+    lines = with_context([LINE.fullmatch(line).groups()
+                          for line in path.read_text(encoding="utf-8").splitlines()])
     if quick:  # 5 to 10 seconds a line in CI.
         lines = [line for line in lines if line[0] in expected["translation"]]
-    out = runner.translate(model, [text for _, text in lines], target)
+    out = runner.translate(model, [line for _, line in lines], target)
     problems = check_translation(expected["translation"], [at for at, _ in lines], out, target)
     return ("\n".join(f"{at} {o.get('text', o)}" for (at, _), o in zip(lines, out)),
             [f"{at} {p}" for at, p in problems.items()])

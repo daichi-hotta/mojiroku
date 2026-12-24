@@ -4,6 +4,7 @@
 - Status: Accepted
 - Amends: [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md),
   [ADR-0046](ADR-0046_Cancel_running_jobs_cooperatively.md)
+- Amended by: [ADR-0071](ADR-0071_Translate_a_transcript_line_with_the_lines_said_just_before_it.md)
 - Related: [#40](https://github.com/daichi-hotta/mojiroku/issues/40),
   [ADR-0037](ADR-0037_Optional_local_live_translation.md),
   [ADR-0038](ADR-0038_Background_model_downloads_and_saved_live_translations.md)

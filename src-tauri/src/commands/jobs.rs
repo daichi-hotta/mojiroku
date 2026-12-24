@@ -301,7 +301,7 @@ pub(crate) fn get_segment_translations(
             .list_segment_translations(&recording_id, &target)
             .map_err(core_err)?,
         untranslated: store
-            .untranslated_texts(&recording_id, &target)
+            .untranslated_lines(&recording_id, &target)
             .map_err(core_err)?
             .len(),
         job: store

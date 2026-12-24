@@ -2,7 +2,7 @@
 //! to its index, so renumbered lines keep it and a repeated line is translated once.
 
 use super::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS segment_translations (
@@ -16,6 +16,20 @@ CREATE TABLE IF NOT EXISTS segment_translations (
 
 /// Longest line, in bytes, that is sent for translation (as live translation).
 const MAX_SOURCE_BYTES: usize = 4096;
+
+/// How many lines before a line are sent with it, and how many bytes they have at most. The model
+/// has 2048 tokens for everything.
+const CONTEXT_LINES: usize = 3;
+const MAX_CONTEXT_BYTES: usize = 1024;
+
+/// A line of the transcript to translate, with the lines that were said just before it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UntranslatedLine {
+    pub text: String,
+    /// In transcript order. Empty for a text that the transcript has more than once, because all
+    /// of these lines get the same translation.
+    pub before: Vec<String>,
+}
 
 /// A line of the transcript and its translation into one language.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,29 +60,68 @@ fn check_target(target: &str) -> Result<()> {
     }
 }
 
+/// The last lines of `earlier` that fit into the limits, in transcript order.
+fn context(earlier: &[(String, bool)]) -> Vec<String> {
+    let mut bytes = 0;
+    let mut lines: Vec<String> = earlier
+        .iter()
+        .rev()
+        .take(CONTEXT_LINES)
+        .map(|(text, _)| text.clone())
+        .take_while(|text| {
+            bytes += text.len();
+            bytes <= MAX_CONTEXT_BYTES
+        })
+        .collect();
+    lines.reverse();
+    lines
+}
+
 impl SqliteStore {
-    /// The texts of the lines without a translation into `target`, in transcript order, each
-    /// text once. Empty lines and lines over 4096 bytes are left out.
-    pub fn untranslated_texts(&self, recording_id: &str, target: &str) -> Result<Vec<String>> {
+    /// The lines without a translation into `target`, in transcript order, each text once. Empty
+    /// lines and lines over 4096 bytes are left out.
+    pub fn untranslated_lines(
+        &self,
+        recording_id: &str,
+        target: &str,
+    ) -> Result<Vec<UntranslatedLine>> {
         check_target(target)?;
         let conn = self.conn();
         let mut statement = conn.prepare(
-            "SELECT s.text FROM segments s
+            "SELECT s.text, EXISTS (SELECT 1 FROM segment_translations t
+                                     WHERE t.recording_id = ?1 AND t.target = ?2
+                                       AND t.source_text = s.text)
+               FROM segments s
               WHERE s.recording_id = ?1
-                AND NOT EXISTS (SELECT 1 FROM segment_translations t
-                                 WHERE t.recording_id = ?1 AND t.target = ?2
-                                   AND t.source_text = s.text)
               ORDER BY s.idx",
         )?;
-        let texts = statement
-            .query_map(params![recording_id, target], |r| r.get::<_, String>(0))?
+        let lines = statement
+            .query_map(params![recording_id, target], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+            })?
+            .filter(|line| !matches!(line, Ok((text, _)) if text.trim().is_empty()))
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut count = HashMap::new();
+        for (text, _) in &lines {
+            *count.entry(text.as_str()).or_insert(0) += 1;
+        }
         let mut seen = HashSet::new();
-        Ok(texts
-            .into_iter()
-            .filter(|t| !t.trim().is_empty() && t.len() <= MAX_SOURCE_BYTES)
-            .filter(|t| seen.insert(t.clone()))
-            .collect())
+        let mut untranslated = Vec::new();
+        for (index, (text, translated)) in lines.iter().enumerate() {
+            if *translated || text.len() > MAX_SOURCE_BYTES || !seen.insert(text) {
+                continue;
+            }
+            let before = if count[text.as_str()] > 1 {
+                Vec::new()
+            } else {
+                context(&lines[..index])
+            };
+            untranslated.push(UntranslatedLine {
+                text: text.clone(),
+                before,
+            });
+        }
+        Ok(untranslated)
     }
 
     /// Saves one translation. Returns `false` and saves nothing when the transcript no longer
@@ -180,21 +233,20 @@ mod tests {
         s
     }
 
+    fn untranslated(s: &SqliteStore, target: &str) -> Vec<String> {
+        let lines = s.untranslated_lines("r", target).unwrap();
+        lines.into_iter().map(|line| line.text).collect()
+    }
+
     #[test]
-    fn untranslated_texts_are_ordered_unique_and_skip_empty_and_long_lines() {
+    fn untranslated_lines_are_ordered_unique_and_skip_empty_and_long_lines() {
         let long = "あ".repeat(1366); // 4098 bytes
         let s = store(&["はい", "  ", "議題", "はい", &long, "以上"]);
-        assert_eq!(
-            s.untranslated_texts("r", "en").unwrap(),
-            vec!["はい", "議題", "以上"]
-        );
+        assert_eq!(untranslated(&s, "en"), vec!["はい", "議題", "以上"]);
         assert!(save(&s, "r", "議題", "Agenda"));
-        assert_eq!(
-            s.untranslated_texts("r", "en").unwrap(),
-            vec!["はい", "以上"]
-        );
-        assert_eq!(s.untranslated_texts("r", "ja").unwrap().len(), 3);
-        assert!(s.untranslated_texts("r", "fr").is_err());
+        assert_eq!(untranslated(&s, "en"), vec!["はい", "以上"]);
+        assert_eq!(untranslated(&s, "ja").len(), 3);
+        assert!(s.untranslated_lines("r", "fr").is_err());
         assert_eq!(
             s.list_segment_translations("r", "en").unwrap(),
             vec![SegmentTranslation {
@@ -202,6 +254,29 @@ mod tests {
                 translation: "Agenda".into()
             }]
         );
+    }
+
+    #[test]
+    fn a_line_comes_with_the_three_lines_before_it() {
+        let before = |s: &SqliteStore, text: &str| {
+            let lines = s.untranslated_lines("r", "en").unwrap();
+            lines.into_iter().find(|l| l.text == text).unwrap().before
+        };
+        let s = store(&["一", "二", " ", "三", "はい", "四", "はい", "五"]);
+        assert!(before(&s, "一").is_empty());
+        assert_eq!(before(&s, "三"), vec!["一", "二"]);
+        assert_eq!(before(&s, "五"), vec!["はい", "四", "はい"]);
+        // A repeated line has one translation, so it gets no context.
+        assert!(before(&s, "はい").is_empty());
+        // A line that has its translation is still context.
+        assert!(save(&s, "r", "四", "Four"));
+        assert_eq!(before(&s, "五"), vec!["はい", "四", "はい"]);
+
+        // 340 characters are 1020 bytes: the line before it does not fit any more.
+        let long = "長".repeat(340);
+        let s = store(&["前置き", &long, "はい", "議題"]);
+        assert_eq!(before(&s, "はい"), vec![long.clone()]);
+        assert_eq!(before(&s, "議題"), vec!["はい"]);
     }
 
     #[test]
