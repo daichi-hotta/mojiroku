@@ -95,6 +95,8 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
   in the meantime, the text stays on the clipboard and the display says so. A password from a
   password manager is not put back, because the manager could no longer clear it.
+  The dictated text is written for this Mac only (`CurrentHostOnly`), so Universal Clipboard does not
+  offer it to the user's other devices.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
   recording, a transcription or a summary it says why it cannot start.
 - Without the microphone permission macOS records silence and reports no error. So dictation asks for it
