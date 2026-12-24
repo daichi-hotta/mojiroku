@@ -2,17 +2,28 @@
 import { getCopy } from "../copy";
 
 const { download: d } = getCopy(Astro.currentLocale);
+const dot = Astro.currentLocale === "en" ? " · " : " ・ ";
 ---
 
-<section id="download" class="border-t border-line bg-paper-subtle" aria-labelledby="download-heading">
-  <div class="wrap flex flex-col items-center gap-8 py-30 text-center max-md:py-20">
-    <h2 id="download-heading" class="text-[32px] leading-[44px] font-bold text-ink">{d.heading}</h2>
-    <div class="flex w-full max-w-[440px] flex-col items-center gap-4 rounded-2xl border border-line bg-surface p-8">
-      <div class="flex flex-col gap-1">
-        <h3 class="text-xl leading-7 font-bold text-ink">{d.os}</h3>
-        <p class="text-sm leading-6 text-ink-muted">{d.meta.map((m, i) => (i === 0 ? m : <><br />{m}</>))}</p>
-      </div>
-      <a href={d.cta.href} class="btn btn-primary btn-lg">{d.cta.label}</a>
-    </div>
+<section id="download" class="dl" aria-labelledby="download-heading" data-open>
+  <div class="wrap dl-in">
+    <h2 id="download-heading" class="dl-title font-bold" data-type>{d.heading}</h2>
+    <p class="text-sm leading-6" data-rise style="--i:1">
+      {
+        d.meta.map((line, i) => (
+          <>
+            {i > 0 && <br />}
+            {line.map((part, k) => (
+              <>
+                <span class="whitespace-nowrap">{k > 0 && dot}{part}</span>
+                <wbr />
+              </>
+            ))}
+          </>
+        ))
+      }
+    </p>
+    <a href={d.cta.href} class="btn btn-lg dl-btn" data-rise style="--i:2">{d.cta.label}</a>
   </div>
+  <canvas class="dl-voice" data-voice aria-hidden="true"></canvas>
 </section>

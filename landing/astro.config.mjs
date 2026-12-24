@@ -2,8 +2,8 @@
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
 
-// Static Astro site at mojiroku.com with no client scripts by default.
-// The Worker handles dynamic download and updater routes.
+// Static Astro site at mojiroku.com. Only the home page has a client script (src/motion), and it is
+// complete without one. The Worker handles downloads, updater routes and the films.
 export default defineConfig({
   site: 'https://mojiroku.com',
   i18n: {

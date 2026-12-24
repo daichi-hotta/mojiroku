@@ -1,23 +1,71 @@
 ---
+// The two lines of the headline and the two tabs choose the film below them.
 import { getCopy } from "../copy";
-import AppWindow from "./scenes/AppWindow.astro";
+import Film from "./Film.astro";
+import PlayButton from "./PlayButton.astro";
+import Sentences from "./Sentences.astro";
 
-const { hero } = getCopy(Astro.currentLocale);
+const { hero, films } = getCopy(Astro.currentLocale);
+const modes = ["voice", "meeting"] as const;
+
+/** Characters grouped by word, so a line never breaks inside one. */
+function numberedWords(text: string) {
+  let n = 0;
+  return text.split(/(?<= )/).map((word) => [...word].map((character) => ({ character, n: n++ })));
+}
 ---
 
-<section id="top" class="wrap pt-30 pb-16 max-md:pt-12">
-  <div class="flex max-w-[640px] flex-col gap-6">
-    <h1 class="text-[56px] leading-[68px] font-bold text-ink max-md:text-[40px] max-md:leading-[52px]">
-      {hero.headline.map((line, i) => (i === 0 ? <>{line}<br /></> : line))}
+<section id="top" class="hero" data-hero>
+  <div class="wrap hero-grid">
+    <h1 class="hero-title font-bold text-ink">
+      {
+        hero.headline.map((line, i) => (
+          <button
+            type="button"
+            class:list={["hero-line", i === 0 && "is-on"]}
+            data-mode={modes[i]}
+            aria-pressed={i === 0 ? "true" : "false"}
+            aria-label={line}
+            style={`--at:${i * 260}ms`}
+          >
+            <span aria-hidden="true">{numberedWords(line).map((word) => <span class="inline-block">{word.map((c) => <span class="ch" style={`--n:${c.n}`}>{c.character}</span>)}</span>)}</span>
+          </button>
+        ))
+      }
     </h1>
-    <p class="max-w-[30em] text-base leading-7 text-ink-muted">{hero.sub}</p>
-    <div class="mt-2 flex flex-wrap items-center gap-2">
-      <a href={hero.primaryCta.href} class="btn btn-primary btn-lg">{hero.primaryCta.label}</a>
-      <a href={hero.secondaryCta.href} class="btn btn-ghost btn-lg">{hero.secondaryCta.label}</a>
+    <div class="hero-side">
+      <p class="hero-lead text-ink-muted"><Sentences sentences={hero.lead} /></p>
+      <div class="hero-cta">
+        <a href={hero.primaryCta.href} class="btn btn-primary btn-lg">{hero.primaryCta.label}</a>
+        <a href={hero.secondaryCta.href} class="btn btn-ghost btn-lg">
+          {hero.secondaryCta.label}
+          <svg class="nudge" width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 1v11M2 8l4 4 4-4"></path></svg>
+        </a>
+      </div>
+    </div>
+  </div>
+  <div class="wrap hero-tabs" role="group" aria-label={films.label}>
+    {
+      modes.map((mode, i) => (
+        <button
+          type="button"
+          class:list={["hero-tab", i === 0 && "is-on"]}
+          data-mode={mode}
+          aria-pressed={i === 0 ? "true" : "false"}
+        >
+          <span>{hero.tabs[i]}</span>
+          <span class="film-line">
+            <span data-line />
+          </span>
+        </button>
+      ))
+    }
+    <PlayButton />
+  </div>
+  <div class="wide" data-grow-box>
+    <div class="hero-frame" data-grow>
+      <Film name="dictation-hero" mode="voice" alt={films.dictation} />
+      <Film name="meeting" mode="meeting" alt={films.meeting} />
     </div>
   </div>
 </section>
-
-<div class="wrap block">
-  <AppWindow />
-</div>

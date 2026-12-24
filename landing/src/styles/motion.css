@@ -1,0 +1,280 @@
+/* Movement of the home page. Scripts add the classes; the opening of the hero needs none.
+   .is-low waits below the window, .is-wait and .is-typed are headings before and while they are written. */
+
+.btn {
+  transition:
+    background-color 0.15s,
+    transform 0.15s;
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.nudge {
+  transition: transform 0.25s var(--ease);
+}
+.btn:hover .nudge {
+  transform: translateY(3px);
+}
+.row .film,
+.row-text,
+.hero-frame,
+.hero-line {
+  will-change: transform;
+}
+
+/* The hero opens on load. data-opened ends this, so a later hop does not play it again. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-opened]) .hero-line .ch {
+    animation: ch-up 0.75s calc(var(--n) * var(--pace, 50ms) + var(--at, 0ms)) var(--ease) both;
+  }
+  .hero-side,
+  .hero-tabs {
+    animation: soft-up 0.8s 0.45s var(--ease) both;
+  }
+  .hero-frame {
+    animation: frame-in 1.1s 0.5s var(--ease) backwards;
+  }
+  .hero-line.is-hop .ch {
+    animation: hop 0.55s calc(var(--n) * var(--pace, 50ms)) var(--ease);
+  }
+}
+html[lang="en"] .hero-line {
+  --pace: 28ms;
+}
+@keyframes ch-up {
+  from {
+    transform: translateY(105%);
+  }
+}
+@keyframes soft-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes frame-in {
+  from {
+    opacity: 0;
+    clip-path: inset(18% 14% 0 14% round 18px);
+  }
+  to {
+    clip-path: inset(0 round 18px);
+  }
+}
+@keyframes hop {
+  40% {
+    transform: translateY(-9%);
+  }
+}
+
+/* Entries rise into place, --i after one another. */
+[data-rise] {
+  transition:
+    opacity 0.7s var(--ease),
+    transform 0.8s var(--ease);
+  transition-delay: calc(var(--i, 0) * 90ms);
+}
+[data-rise].is-low {
+  opacity: 0;
+  transform: translateY(28px);
+  transition: none;
+}
+.flow > :last-child .flow-item.is-low {
+  transform: translateX(-56px);
+}
+.ruled::after {
+  transition: transform 1s var(--ease);
+  transition-delay: calc(var(--i, 0) * 110ms + 150ms);
+}
+.ruled.is-low::after {
+  transform: scaleX(0);
+  transition: none;
+}
+
+/* Films open from their outer edge. */
+[data-rise="film"] {
+  transition: none;
+}
+[data-rise="film"] .film-pad {
+  transition:
+    clip-path 1.1s var(--ease),
+    transform 1.2s var(--ease);
+  clip-path: inset(0 round var(--round));
+}
+[data-rise="film"].is-low {
+  opacity: 1;
+  transform: none;
+}
+[data-rise="film"].is-low .film-pad {
+  clip-path: inset(12% 0 12% 62% round var(--round));
+  transform: translateX(72px);
+  transition: none;
+}
+.is-left [data-rise="film"].is-low .film-pad {
+  clip-path: inset(12% 62% 12% 0 round var(--round));
+  transform: translateX(-72px);
+}
+@media (max-width: 760px) {
+  [data-rise="film"].is-low .film-pad,
+  .is-left [data-rise="film"].is-low .film-pad {
+    clip-path: inset(10% 30% 10% 30% round 16px);
+    transform: translateY(32px);
+  }
+}
+
+/* Headings are written like dictated text: one character after the other, clay while live, ink when done. */
+.ln {
+  white-space: nowrap;
+}
+.ch {
+  position: relative;
+}
+.typed .ch::after {
+  content: "";
+  position: absolute;
+  left: calc(100% + 0.06em);
+  top: 0.22em;
+  width: 0.07em;
+  min-width: 2px;
+  height: 1.04em;
+  background: var(--color-highlight);
+  opacity: 0;
+}
+.is-wait .ch {
+  opacity: 0;
+}
+.is-typed .ch {
+  --start: calc(var(--n) * var(--pace, 60ms) + var(--at, 0ms));
+  animation: ch-in 0.45s var(--start) both;
+}
+.is-typed .ch::after {
+  animation: caret var(--pace, 60ms) steps(1) var(--start);
+}
+.is-typed .ch.is-last::after {
+  animation: caret-end 0.8s steps(1) var(--start) 2;
+}
+.dl .is-typed .ch {
+  animation-name: ch-in-dark;
+}
+@keyframes ch-in {
+  0% {
+    opacity: 0;
+    color: var(--color-highlight);
+  }
+  15%,
+  45% {
+    opacity: 1;
+    color: var(--color-highlight);
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes ch-in-dark {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes caret {
+  0%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes caret-end {
+  0% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* The creator's note lights up while it is read. --p comes from the scroll position. */
+.is-read .ch {
+  opacity: clamp(0.2, calc((var(--p, 1) * (var(--len) + 10) - var(--n)) / 10), 1);
+}
+
+/* The example is written line by line, then each point of the minutes is drawn from its line. */
+.ex-line,
+.ex-item,
+.ex-mid {
+  transition:
+    opacity 0.5s var(--ease),
+    transform 0.6s var(--ease);
+}
+.ex-line {
+  transition-delay: calc(var(--i) * 640ms);
+}
+.ex-mid {
+  transition-delay: 2700ms;
+}
+.ex-item {
+  transition-delay: calc(3100ms + var(--i) * 200ms);
+}
+.ex-arrow path {
+  stroke-dasharray: 80;
+  transition: stroke-dashoffset 0.6s 2850ms var(--ease);
+}
+.ex.is-low :is(.ex-line, .ex-item, .ex-mid) {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: none;
+}
+.ex.is-low .ex-arrow path {
+  stroke-dashoffset: 80;
+  transition: none;
+}
+.ex-mark {
+  background: linear-gradient(var(--color-accent-subtle), var(--color-accent-subtle)) no-repeat 0 0/0 100%;
+  transition: background-size 0.6s var(--ease);
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.is-lit .ex-mark {
+  background-size: 100% 100%;
+}
+.ex-wire {
+  transition: opacity 0.35s;
+}
+.ex-wire.is-on {
+  opacity: 1;
+}
+.ex-wire path {
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.ex-wire circle {
+  fill: var(--color-highlight);
+}
+
+.flow.is-live .flow-dash {
+  animation: dash 0.7s linear infinite;
+}
+@keyframes dash {
+  from {
+    stroke-dashoffset: 7;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-head,
+  .hero-frame .film,
+  .hero-line,
+  .ex-mark,
+  .ruled::after,
+  [data-rise] {
+    transition: none;
+  }
+}

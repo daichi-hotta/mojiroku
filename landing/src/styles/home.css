@@ -1,0 +1,673 @@
+/* Layout of the home page. Everything here is visible without scripts; motion.css adds the movement. */
+
+:root {
+  --wrap: 76rem;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --round: 18px;
+}
+html {
+  scroll-padding-top: 6rem;
+}
+main {
+  overflow-x: clip;
+  container-type: inline-size;
+}
+
+/* The header slides away on the way down and returns on the way up. */
+.site-head {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--color-paper);
+  transition: transform 0.35s var(--ease);
+}
+.site-head .wrap {
+  padding-top: 1.125rem;
+  padding-bottom: 1.125rem;
+}
+.site-head.is-away:not(:focus-within) {
+  transform: translateY(-101%);
+}
+
+.sec-title {
+  font-size: 36px;
+  line-height: 50px;
+}
+.prose {
+  font-size: 17px;
+  line-height: 30px;
+}
+
+/* Hero */
+.hero {
+  padding-bottom: 8.5rem;
+}
+/* The right column starts where the second tab starts: half the width less half of the pause button and its gap. */
+.hero-grid {
+  display: grid;
+  grid-template-columns: calc(50% - 1.125rem) minmax(0, 1fr);
+  align-items: start;
+  padding-top: 2rem;
+  padding-bottom: 2.25rem;
+}
+.hero-title {
+  font-size: 70px;
+  line-height: 92px;
+  letter-spacing: -0.01em;
+}
+html[lang="en"] .hero-title {
+  font-size: 56px;
+  line-height: 80px;
+  letter-spacing: -0.025em;
+}
+.hero-line {
+  display: block;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  color: #8a8a87;
+  transition: color 0.4s;
+}
+.hero-line > span {
+  display: block;
+}
+.hero-line .ch {
+  display: inline-block;
+  white-space: pre;
+}
+.hero-line.is-on {
+  color: var(--color-ink);
+}
+.hero-side {
+  padding-top: 8px;
+}
+.hero-lead {
+  font-size: 17px;
+  line-height: 30px;
+}
+.hero-lead > span {
+  display: block;
+}
+.hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+.hero-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.5rem;
+  margin-bottom: 1rem;
+}
+.hero-tab {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  color: #6b6b68;
+  transition: color 0.3s;
+}
+.hero-tab.is-on,
+.hero-tab:hover {
+  color: var(--color-ink);
+}
+.hero-tab .film-line {
+  flex: none;
+  width: 100%;
+}
+.hero-tabs .film-btn {
+  margin-bottom: -0.5rem;
+}
+.hero-frame {
+  position: relative;
+  aspect-ratio: 40/21;
+  border-radius: var(--round);
+  overflow: hidden;
+  background: var(--color-accent);
+  transform-origin: 50% 0;
+}
+.wide {
+  max-width: 84rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+.wide.is-example {
+  max-width: 79rem;
+}
+
+/* Films. The picture is the first frame; the video lies on top of it once it plays. */
+.film-pad {
+  border-radius: var(--round);
+  background: var(--color-accent-subtle);
+  padding: 1.75rem;
+  overflow: hidden;
+}
+.film-pad.is-full {
+  padding: 0;
+}
+.film-view {
+  position: relative;
+  aspect-ratio: 16/10;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.is-full .film-view {
+  aspect-ratio: 40/21;
+  border-radius: 0;
+}
+.film-view img,
+.film-view video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.film-view video:not(.is-ready) {
+  opacity: 0;
+}
+.hero-frame .film {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.hero-frame .film.is-on {
+  opacity: 1;
+}
+.hero-frame :is(.film-pad, .film-view) {
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  aspect-ratio: auto;
+  background: none;
+}
+.film-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.film-btn {
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 99px;
+  border: 1px solid var(--color-line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.film-btn:hover {
+  background: var(--color-hover);
+}
+.film-btn .i-play,
+.film-btn.is-paused .i-pause {
+  display: none;
+}
+.film-btn.is-paused .i-play {
+  display: inline;
+}
+.film-line {
+  display: block;
+  height: 2px;
+  background: var(--color-line);
+  overflow: hidden;
+  flex: 1;
+}
+.film-line > span {
+  display: block;
+  height: 100%;
+  background: var(--color-highlight);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+/* Without scripts nothing plays, so there is nothing to pause. */
+html:not([data-films]) :is(.film-btn, .film-line) {
+  visibility: hidden;
+}
+
+/* Features. The film is wider than its column and reaches towards the edge of the window. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 9rem;
+  margin-top: 3.5rem;
+}
+.row {
+  --bleed: clamp(0.5rem, calc((100cqw - 72rem) / 2 - 2.5rem), 6.5rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70%;
+  column-gap: 3.5rem;
+  align-items: center;
+  width: 100%;
+}
+.row .film {
+  margin-right: calc(var(--bleed) * -1);
+}
+.row.is-left {
+  grid-template-columns: 70% minmax(0, 1fr);
+}
+.row.is-left .row-text {
+  order: 2;
+}
+.row.is-left .film {
+  margin-right: 0;
+  margin-left: calc(var(--bleed) * -1);
+}
+.row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding-bottom: 3.25rem;
+}
+.row-title {
+  font-size: 30px;
+  line-height: 42px;
+}
+.row-sub {
+  font-size: 14px;
+  line-height: 25px;
+}
+
+/* Example */
+.ex {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 1fr);
+  align-items: center;
+  margin-top: 2.75rem;
+}
+.ex-card {
+  align-self: stretch;
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  padding: 2.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.ex-label {
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.04em;
+}
+.ex-line {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  column-gap: 0.875rem;
+}
+.ex-time,
+.ex-who {
+  font-size: 13px;
+  line-height: 21px;
+}
+.ex-text {
+  font-size: 16px;
+  line-height: 29px;
+  word-break: auto-phrase;
+}
+.ex-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.ex-group + .ex-group {
+  margin-top: 0.875rem;
+}
+.ex-head {
+  font-size: 19px;
+  line-height: 29px;
+}
+.ex-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ex-arrow {
+  width: 70px;
+}
+.ex-wire {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  opacity: 0;
+}
+
+/* Data */
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5rem minmax(0, 1fr);
+  align-items: center;
+  margin-top: 3rem;
+}
+.flow-head {
+  font-size: 15px;
+  line-height: 22px;
+  padding-bottom: 0.875rem;
+}
+.flow-item {
+  font-size: 18px;
+  line-height: 30px;
+  padding: 1.125rem 0;
+}
+.flow-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.flow-arrow svg {
+  width: 64px;
+}
+
+/* A line below an entry. It is drawn from the left when the entry appears. */
+.ruled {
+  position: relative;
+}
+.ruled::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--color-line);
+  transform-origin: 0 50%;
+}
+
+/* Download */
+.dl {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  overflow: hidden;
+}
+.dl-in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  text-align: center;
+  padding-top: 8.5rem;
+}
+.dl-title {
+  font-size: 50px;
+  line-height: 68px;
+}
+.dl-btn {
+  background: var(--color-on-accent);
+  color: var(--color-accent);
+  margin-top: 0.75rem;
+}
+.dl-btn:hover {
+  background: #fff;
+}
+.dl a:focus-visible {
+  outline-color: var(--color-on-accent);
+}
+.dl-voice {
+  display: block;
+  width: 100%;
+  height: 340px;
+  margin-top: 2.5rem;
+}
+
+@media (max-width: 1240px) {
+  .hero-title {
+    font-size: 64px;
+    line-height: 84px;
+  }
+  html[lang="en"] .hero-title {
+    font-size: 50px;
+    line-height: 72px;
+  }
+  .hero-side {
+    padding-top: 7px;
+  }
+  .hero-lead {
+    font-size: 16px;
+    line-height: 28px;
+  }
+  .hero-cta {
+    margin-top: 1.25rem;
+  }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 71%;
+    column-gap: 2.5rem;
+  }
+  .row.is-left {
+    grid-template-columns: 71% minmax(0, 1fr);
+  }
+  .film-pad {
+    padding: 1.25rem;
+  }
+  .row-title {
+    font-size: 28px;
+    line-height: 40px;
+  }
+  .prose {
+    font-size: 16px;
+    line-height: 28px;
+  }
+}
+@media (max-width: 1040px) {
+  .hero-title {
+    font-size: 56px;
+    line-height: 76px;
+  }
+  html[lang="en"] .hero-title {
+    font-size: 40px;
+    line-height: 60px;
+  }
+  .hero-lead {
+    font-size: 15px;
+    line-height: 26px;
+  }
+  .film-pad {
+    padding: 0.875rem;
+  }
+  .rows {
+    gap: 7.5rem;
+  }
+  .row {
+    column-gap: 1.75rem;
+  }
+  .row-text {
+    padding-bottom: 3rem;
+  }
+  .row-title {
+    font-size: 25px;
+    line-height: 36px;
+  }
+  .row-text .prose {
+    font-size: 15px;
+    line-height: 27px;
+  }
+  .row-sub {
+    font-size: 13px;
+    line-height: 23px;
+  }
+  .ex {
+    grid-template-columns: minmax(0, 1fr) 7rem minmax(0, 1fr);
+  }
+  .ex-card {
+    padding: 1.5rem;
+  }
+  .ex-line {
+    grid-template-columns: 3rem minmax(0, 1fr);
+    column-gap: 0.75rem;
+  }
+  .ex-time {
+    font-size: 12px;
+  }
+  .ex-text {
+    font-size: 15px;
+    line-height: 27px;
+  }
+  .ex-mid {
+    font-size: 13px;
+  }
+  .ex-arrow {
+    width: 52px;
+  }
+  .flow {
+    grid-template-columns: minmax(0, 1fr) 6rem minmax(0, 1fr);
+  }
+  .flow-arrow svg {
+    width: 52px;
+  }
+}
+@media (max-width: 920px) {
+  .hero-title {
+    font-size: 44px;
+    line-height: 64px;
+  }
+  html[lang="en"] .hero-title {
+    font-size: 33px;
+    line-height: 52px;
+  }
+  .hero-lead > span {
+    display: inline;
+  }
+}
+@media (max-width: 860px) {
+  .row,
+  .row.is-left {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 1.5rem;
+  }
+  .row.is-left .row-text {
+    order: 0;
+  }
+  .row-text {
+    padding-bottom: 0;
+  }
+  .row .film,
+  .row.is-left .film {
+    margin: 0 -0.5rem;
+  }
+}
+@media (max-width: 760px) {
+  .wide {
+    padding: 0 1rem;
+  }
+  .sec-title {
+    font-size: 32px;
+    line-height: 44px;
+  }
+  .hero {
+    padding-bottom: 5rem;
+  }
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 1.25rem;
+    padding-top: 1.25rem;
+    padding-bottom: 2rem;
+  }
+  .hero-title {
+    font-size: 46px;
+    line-height: 60px;
+  }
+  html[lang="en"] .hero-title {
+    font-size: min(38px, 9.2cqw);
+    line-height: 50px;
+  }
+  .hero-side {
+    padding-top: 0;
+  }
+  .hero-lead {
+    font-size: 16px;
+    line-height: 28px;
+  }
+  .hero-cta {
+    margin-top: 1.5rem;
+  }
+  .hero-tabs {
+    gap: 1rem;
+  }
+  .hero-frame,
+  .film-view,
+  .is-full .film-view {
+    aspect-ratio: 4/5;
+  }
+  .film-pad {
+    padding: 0.75rem;
+    border-radius: 16px;
+  }
+  .rows {
+    gap: 5rem;
+    margin-top: 2.5rem;
+  }
+  .row-title {
+    font-size: 26px;
+    line-height: 36px;
+  }
+  .row-text .prose {
+    font-size: 16px;
+    line-height: 28px;
+  }
+  .row-sub {
+    font-size: 14px;
+    line-height: 24px;
+  }
+  .ex {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 2rem;
+  }
+  .ex-card {
+    padding: 1.5rem 1.25rem;
+    border-radius: 16px;
+  }
+  .ex-mid {
+    flex-direction: row;
+    justify-content: center;
+    padding: 1.5rem 0;
+    font-size: 14px;
+  }
+  .ex-arrow {
+    width: 38px;
+    transform: rotate(90deg);
+  }
+  .ex-wire {
+    display: none;
+  }
+  .flow {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 2rem;
+  }
+  .flow-arrow {
+    padding: 1.5rem 0;
+  }
+  .flow-arrow svg {
+    transform: rotate(90deg);
+  }
+  .dl-in {
+    padding-top: 5rem;
+  }
+  .dl-title {
+    font-size: 32px;
+    line-height: 44px;
+  }
+  .dl-voice {
+    height: 250px;
+    margin-top: 1.5rem;
+  }
+}

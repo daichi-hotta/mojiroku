@@ -11,20 +11,25 @@ import Faq from "./Faq.astro";
 import Download from "./Download.astro";
 import Footer from "./Footer.astro";
 import { getCopy } from "../copy";
+import "../styles/home.css";
+import "../styles/motion.css";
 
 const { meta } = getCopy(Astro.currentLocale);
 ---
 
 <Layout title={meta.title} description={meta.description}>
-  <Header />
+  <div class="site-head" data-header><Header /></div>
   <main id="main">
     <Hero />
-    <Example />
     <Features />
+    <Example />
     <DataSection />
     <About />
     <Faq />
     <Download />
   </main>
   <Footer />
+  <script>
+    import "../motion";
+  </script>
 </Layout>

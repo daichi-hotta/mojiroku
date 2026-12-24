@@ -1,0 +1,50 @@
+import { all } from "./dom";
+
+/**
+ * Wrap every character in a span, numbered by --n, so CSS can write the text one by one.
+ *
+ * Screen readers get the text in one piece. Spans change where Japanese text wraps, so the lines
+ * found here stay together until the window is resized.
+ */
+export function split(el: HTMLElement) {
+  const text = el.textContent ?? "";
+  const source = el.firstChild;
+  if (el.childNodes.length !== 1 || !(source instanceof Text)) return;
+
+  const range = document.createRange();
+  const shown = document.createElement("span");
+  shown.setAttribute("aria-hidden", "true");
+
+  let line: HTMLSpanElement | null = null;
+  let top = 0;
+  let offset = 0;
+  const characters = [...text];
+  characters.forEach((character, n) => {
+    range.setStart(source, offset);
+    range.setEnd(source, offset + character.length);
+    offset += character.length;
+    const box = range.getBoundingClientRect();
+    if (!line || box.top - top > box.height / 2) {
+      line = document.createElement("span");
+      line.className = "ln";
+      shown.append(line);
+      top = box.top;
+    }
+    const span = document.createElement("span");
+    span.className = n === characters.length - 1 ? "ch is-last" : "ch";
+    span.style.setProperty("--n", String(n));
+    span.textContent = character;
+    line.append(span);
+  });
+
+  const spoken = document.createElement("span");
+  spoken.className = "sr-only";
+  spoken.textContent = text;
+  el.replaceChildren(spoken, shown);
+  el.style.setProperty("--len", String(characters.length));
+}
+
+/** Let split text wrap freely again after a resize. */
+export function releaseLinesOnResize() {
+  window.addEventListener("resize", () => all(".ln").forEach((line) => line.classList.remove("ln")));
+}

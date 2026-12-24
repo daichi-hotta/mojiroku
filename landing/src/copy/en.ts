@@ -1,5 +1,5 @@
 // ── mojiroku landing copy (English) ──
-// Updated December 19, 2026 to match homepage draft 5 and ja.ts.
+// Updated December 24, 2026 to match ja.ts.
 // Same house rules as ja.ts: shipped features only; no absolute "never sent / no server"
 // claims (a sign-up cloud tier is planned); the supported OS appears only in the download
 // section; MCP is not featured. The "From the maker" text translates @daichi-hotta's own
@@ -9,14 +9,14 @@ import type { Copy } from "./index";
 
 const en: Copy = {
   layout: {
-    ogImageAlt: "mojiroku — voice to text, meetings to notes. An app that turns meeting recordings into notes.",
+    ogImageAlt: "mojiroku — voice to text, meetings to notes. An app for dictation and meeting notes.",
     skipLink: "Skip to content",
   },
 
   meta: {
-    title: "mojiroku — Free app that turns meeting recordings into transcripts and notes",
+    title: "mojiroku — Free app for dictation and meeting notes",
     description:
-      "mojiroku turns meeting recordings into notes. Transcription, summaries and speaker labels run on your own computer, free and with no account. It works offline once the AI models are downloaded.",
+      "mojiroku turns what you say into text. Dictate into other apps, and make notes from meeting recordings. Transcription, summaries and speaker labels run on your own computer, free and with no account. It works offline once the AI models are downloaded.",
   },
 
   nav: {
@@ -32,31 +32,50 @@ const en: Copy = {
 
   hero: {
     headline: ["Voice to text,", "meetings to notes."],
-    sub: "mojiroku turns meeting recordings into notes. Transcription and summaries run on your own computer. No account needed, and it's free to start.",
+    lead: [
+      "mojiroku turns what you say into text.",
+      "Use it to dictate into other apps and to make notes from meetings.",
+      "It runs on your own computer, free and with no account.",
+    ],
     primaryCta: { label: "Download", href: "#download" },
-    secondaryCta: { label: "See what it does", href: "#features" },
+    secondaryCta: { label: "What it does", href: "#features" },
+    tabs: ["Dictation", "Meeting notes"],
   },
 
-  app: {
-    alt: "The mojiroku window: recording history on the left, and on the right the notes for “Lab weekly” (summary and to-dos) with a playback bar.",
-    newRecording: "＋ New recording",
-    historyLabel: "History",
-    history: ["Lab weekly", "Thesis interview", "Statistics, lecture 10", "Podcast #12", "Club planning"],
-    title: "Lab weekly",
-    date: "Thu, Dec 10, 2:00 PM",
-    duration: "48 min",
-    speakers: ["Mia", "Ken"],
-    unnamed: "Speaker 3",
-    tabs: ["Notes", "Transcript"],
-    summaryLabel: "Summary",
-    summary: "We reworked the midterm talk to put the results chapter first. Extra data collection wraps up next week.",
-    todoLabel: "To-dos",
-    todos: [
-      { text: "Reorder the slides", who: "Mia · 12/11" },
-      { text: "Send out another survey", who: "Ken · 12/16" },
-    ],
-    position: "12:04",
-    length: "48:10",
+  films: {
+    label: "Intro films",
+    pause: "Pause the film",
+    play: "Play the film",
+    dictation: "Film: spoken words appear as text in an email.",
+    meeting: "Film: an online meeting is recorded, then the transcript and the notes appear.",
+  },
+
+  features: {
+    heading: "What it does",
+    dictation: {
+      title: "Dictation",
+      body: "Hold a key while you speak, then let go. The text appears at your cursor.",
+      sub: "It works right inside mail, chat and other apps. Fillers like “um” and “uh” are left out automatically.",
+      alt: "Film: spoken words appear as text in a chat, in a note and in a browser.",
+    },
+    recording: {
+      title: "Recording",
+      body: "Record from your mic or from an online meeting's audio. No bot joins the call.",
+      sub: "Online meetings can show live captions and translation while people speak. You can also import audio files (mp3, wav, m4a and more).",
+      alt: "Film: live captions of a meeting, with a Japanese translation beside them.",
+    },
+    search: {
+      title: "Speakers and search",
+      body: "It tells speakers apart, and you can give them names. You can also search by keyword.",
+      sub: "Works with meetings in Japanese and English.",
+      alt: "Film: a speaker gets a name, then the transcript is searched for “survey”.",
+    },
+    minutes: {
+      title: "Notes and export",
+      body: "It writes up the summary, the decisions and the next steps.",
+      sub: "Save as Markdown, PDF or a subtitle file, or send to Notion or Slack.",
+      alt: "Film: a to-do in the notes is ticked off, then the notes are exported to a file.",
+    },
   },
 
   example: {
@@ -71,82 +90,24 @@ const en: Copy = {
     connector: "Create notes",
     minutesLabel: "Notes",
     decidedLabel: "Decisions",
-    decided: ["Move the results chapter up and shorten the background."],
+    decided: [{ text: "Move the results chapter up and shorten the background.", line: 1 }],
     todoLabel: "To-dos",
-    todos: ["Reorder the slides (Mia, by 12/11)", "Send out another survey (Ken, by 12/16)"],
-  },
-
-  features: {
-    heading: "What it does",
-    recording: {
-      title: "Recording",
-      body: "Record from your mic or from an online meeting's audio. No bot joins the call.",
-      sub: "You can also import audio files you already have (mp3, wav, m4a and more).",
-      alt: "Recording an online meeting: level meters for the other side and for you, and the live transcript.",
-      status: "Recording",
-      time: "03:12",
-      them: "Them",
-      me: "You",
-      stop: "Stop and save",
-      liveLabel: "Live transcript",
-      lines: [
-        "Let's start with the structure of the midterm talk.",
-        "The experiment part comes too late. I'd like to show results first.",
-        "Agreed. We can keep the background short.",
-      ],
-      typing: "Okay, I'll reorder the slides by",
-    },
-    search: {
-      title: "Speakers and search",
-      body: "It tells speakers apart, and you can give them names. Search finds what was said, not just titles.",
-      sub: "Works with meetings in Japanese and English.",
-      alt: "Searching the transcript for “survey” and naming Speaker 3.",
-      query: "survey",
-      count: "2 results",
-      rows: [
-        { time: "12:40", speaker: "Ken", text: "We're a bit short on data, so I'll send the survey out again.", unnamed: false },
-        { time: "13:05", speaker: "Speaker 3", text: "How about closing the survey next Wednesday?", unnamed: true },
-        { time: "13:20", speaker: "Mia", text: "Wednesday works. I'll put the results together.", unnamed: false },
-      ],
-      nameLabel: "Name for Speaker 3",
-      nameValue: "Yui",
-      cancel: "Cancel",
-      save: "Save",
-    },
-    minutes: {
-      title: "Notes and export",
-      body: "Along with a summary, it lists what was decided and what to do next.",
-      sub: "Save as Markdown, PDF or subtitles, or send to Notion or Slack.",
-      alt: "The notes view with a menu to copy, export, or send the notes.",
-      tabs: ["Notes", "Transcript"],
-      share: "Share",
-      summaryLabel: "Summary",
-      summary: "We reworked the midterm talk to put the results chapter first.",
-      decidedLabel: "Decisions",
-      decided: "Keep the background short and show results first.",
-      todoLabel: "To-dos",
-      todos: [
-        { text: "Reorder the slides", who: "Mia · 12/11" },
-        { text: "Send out another survey", who: "Ken · 12/16" },
-      ],
-      menuCopy: "Copy notes",
-      menuExport: "Export to a file",
-      exports: [
-        { label: "Markdown", ext: ".md" },
-        { label: "PDF", ext: ".pdf" },
-        { label: "Subtitles", ext: "SRT" },
-      ],
-      sends: ["Send to Notion", "Send to Slack"],
-    },
+    todos: [
+      { text: "Reorder the slides (Mia, by 12/11)", line: 2 },
+      { text: "Send out another survey (Ken, by 12/16)", line: 3 },
+    ],
   },
 
   privacy: {
     heading: "Your data",
-    body: "Recordings, transcripts and notes are saved on your own computer. They reach an outside service only when you choose to send them.",
-    alt: "Recordings, transcripts and notes stay on your computer and go to an outside service only when you choose to send them.",
+    body: [
+      "Recordings, transcripts and notes are saved on your own computer.",
+      "They are not sent anywhere unless you do it yourself.",
+    ],
+    alt: "Recordings, transcripts and notes are saved on your computer and go to an outside service only when you send them yourself.",
     local: { title: "Saved on your computer", items: ["Recordings", "Transcripts", "Notes"] },
     remote: {
-      title: "Sent out only when you choose",
+      title: "Sent out only when you do it",
       items: ["Send to Notion or Slack", "Open in ChatGPT or Claude", "Make notes with your own API key"],
     },
   },
@@ -154,9 +115,9 @@ const en: Copy = {
   about: {
     heading: "From the maker",
     paragraphs: [
-      "I used to pay for subscription tools to take meeting notes, and the monthly cost kept adding up.",
-      "At the same time, AI that runs on your own computer (local LLMs) keeps getting better. I started to think this much could be done without paying for it.",
-      "I'm building mojiroku to cut my own costs, and to bring these tools to more people for less.",
+      "I used to pay for a subscription to make meeting notes, and the monthly cost bothered me.",
+      "Local AI has become quite accurate lately, so I thought my own computer might be able to do much the same, and I started building this.",
+      "I made it for myself, but I'd be happy if people who feel the same way use it too, for free.",
     ],
     author: { name: "daichi-hotta", href: "https://github.com/daichi-hotta" },
     authorNote: "Independent developer",
@@ -178,8 +139,7 @@ const en: Copy = {
 
   download: {
     heading: "Download mojiroku",
-    os: "macOS",
-    meta: ["Apple Silicon (M1 or later) · macOS 11+ · about 12 MB", "Works with meetings in Japanese and English"],
+    meta: [["Apple Silicon (M1 or later)", "macOS 11+", "about 12 MB"], ["Japanese and English"]],
     cta: { label: "Download for macOS", href: "/download" },
   },
 

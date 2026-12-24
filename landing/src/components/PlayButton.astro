@@ -1,0 +1,13 @@
+---
+// Pause or play a film. motion/films.ts makes it work.
+import { getCopy } from "../copy";
+
+const { films } = getCopy(Astro.currentLocale);
+---
+
+<button type="button" class="film-btn" data-toggle data-pause={films.pause} data-play={films.play} aria-label={films.pause}>
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+    <path class="i-pause" d="M2 1h3v10H2zM7 1h3v10H7z"></path>
+    <path class="i-play" d="M2.5 1 11 6l-8.5 5z"></path>
+  </svg>
+</button>
