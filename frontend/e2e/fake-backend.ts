@@ -428,8 +428,9 @@ export function createHandlers(): Record<string, Handler> {
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
     // Calendar choices (Issue #500), oldest first in the map as in Rust.
-    // `?slowsave=1` finishes a save only at the event e2e://saved.
+    // `?slowsave=1` finishes a save only at the event e2e://saved, `?failsave=1` refuses it.
     remember_event_choice: (a) => {
+      if (urlFlag("failsave")) throw "error.calendar.choices_unreadable: fake";
       const series = String(a.series).trim();
       if (series === "") throw "error.calendar.empty_series";
       if (!["online", "in_person", "silent"].includes(String(a.choice))) throw "error.calendar.unknown_choice";

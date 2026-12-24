@@ -77,6 +77,7 @@
     { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
     { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
     { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
+    { "id": "home-failsave", "view": "home", "url": "/?failsave=1", "open": [] },
     { "id": "settings-silent-events", "view": "settings", "open": [
       {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
       {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
@@ -870,6 +871,18 @@
       "commands": ["start_mic_recording", "remember_event_choice"],
       "args": {"remember_event_choice": {"series": "s1", "title": "Design review", "choice": "in_person"}},
       "notCommands": ["start_meeting_recording"]
+    },
+    {
+      "id": "prompt.other-kind-not-saved",
+      "screen": "home-failsave",
+      "action": "Record although the selected kind cannot be remembered, and say so",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
+        {"click": "role=region[name=\"Meeting started\"] >> role=radio[name=\"In person\"]"},
+        {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Record this meeting\"]"}
+      ],
+      "commands": ["start_mic_recording", "remember_event_choice"],
+      "expect": ["text=Recording, but your choice for this event could not be saved", "main >> role=button[name=\"Stop & save\"]"]
     },
     {
       "id": "prompt.other-kind-once",

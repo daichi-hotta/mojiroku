@@ -8,7 +8,7 @@
 use crate::commands::{core_err, export::fetch_calendar_events, resolve_app_data_dir};
 use crate::settings;
 use chrono::{Duration as ChronoDuration, Local, NaiveDateTime};
-use mojiroku_core::calendar::{choices, CalendarEvent, EventKind};
+use mojiroku_core::calendar::{choices, CalendarEvent, EventKind, UNTITLED};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -68,12 +68,12 @@ pub(crate) fn get_pending_meeting(
     state.pending.lock().unwrap().clone()
 }
 
-/// Clear the prompt after recording starts or the user dismisses it. With an ID, another event that
-/// started meanwhile keeps its prompt.
+/// Clear the prompt after recording starts or the user dismisses it. Another event that started
+/// meanwhile keeps its prompt.
 #[tauri::command]
-pub(crate) fn clear_pending_meeting(state: tauri::State<'_, SchedulerState>, id: Option<String>) {
+pub(crate) fn clear_pending_meeting(state: tauri::State<'_, SchedulerState>, id: String) {
     let mut pending = state.pending.lock().unwrap();
-    if id.is_none() || pending.as_ref().map(|m| &m.id) == id.as_ref() {
+    if pending.as_ref().is_some_and(|m| m.id == id) {
         *pending = None;
     }
 }
@@ -93,7 +93,7 @@ fn title_now(events: &[CalendarEvent], now: NaiveDateTime) -> Option<String> {
     let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN);
     events
         .iter()
-        .filter(|ev| !ev.absent)
+        .filter(|ev| !ev.absent && ev.title != UNTITLED)
         .filter_map(|ev| Some((wall(&ev.start)?, ev)))
         .filter(|(start, ev)| {
             let end = ev.end.as_deref().and_then(wall);
@@ -149,6 +149,8 @@ async fn run(app: AppHandle) {
         }
     };
     let mut ticks: u64 = 0;
+    // Whether the state of the calendar is known since the start.
+    let mut fetched = false;
     // The first tick comes at once: the user may have just restarted the app to give a permission,
     // and the event in progress must name the recording.
     let mut timer = tokio::time::interval(CHECK_INTERVAL);
@@ -175,11 +177,13 @@ async fn run(app: AppHandle) {
                 .await
             {
                 Ok(Ok(ev)) => {
+                    fetched = true;
                     cached = ev;
                     publish(&cached);
                 }
                 // Disconnected: its events must neither prompt nor name a recording.
                 Ok(Err(e)) if e == "error.calendar.not_connected" => {
+                    fetched = true;
                     cached.clear();
                     publish(&cached);
                 }
@@ -187,7 +191,10 @@ async fn run(app: AppHandle) {
                 _ => {}
             }
         }
-        ticks = ticks.wrapping_add(1);
+        // Without a network yet, as right after a login, try again on the next tick.
+        if fetched {
+            ticks = ticks.wrapping_add(1);
+        }
 
         let now = Local::now().naive_local();
         let grace = ChronoDuration::minutes(START_GRACE_MIN);
@@ -310,6 +317,7 @@ mod tests {
         };
         let events = [
             declined,
+            event(UNTITLED, "08:30", "14:00", EventKind::Online),
             event("Lecture", "09:00", "12:00", EventKind::None),
             event("Weekly", "10:00", "11:00", EventKind::Online),
             event("1on1", "10:30", "11:00", EventKind::InPerson),

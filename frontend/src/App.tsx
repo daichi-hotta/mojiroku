@@ -114,6 +114,8 @@ function App() {
   const promptBusyRef = useRef(false);
   const [promptBusy, setPromptBusy] = useState(false);
   const [silencedCount, setSilencedCount] = useState(0);
+  const pendingMeetingRef = useRef(pendingMeeting);
+  pendingMeetingRef.current = pendingMeeting;
   useMeetingStarting((m) => setPendingMeeting(m));
   useEffect(() => {
     // Catch notifications sent before subscription.
@@ -255,6 +257,12 @@ function App() {
     }
   });
 
+  // The prompt of another event that started meanwhile stays.
+  const dismissPendingMeeting = useCallback((id: string) => {
+    setPendingMeeting((cur) => (cur?.id === id ? null : cur));
+    void clearPendingMeeting(id);
+  }, []);
+
   // Check permissions before capture. The caller navigates. Carry the title and mic opt-out through
   // a permission retry only, then clear on exit (#349).
   const deniedRef = useRef<{ title: string | null; withoutMic: boolean }>({ title: null, withoutMic: false });
@@ -265,6 +273,7 @@ function App() {
   const startMeeting = useCallback(async (requested?: string | null, withoutMic = false): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle" || startingRef.current) return "started";
     const title = requested ?? null;
+    const prompt = pendingMeetingRef.current;
     startingRef.current = true;
     setMeetingStarting(true);
     try {
@@ -304,11 +313,8 @@ function App() {
       translation.reset();
       setLiveSnapshot(null);
       setMeeting({ status: "capturing", startedAt: Date.now(), title: resolved, withoutMic });
-      if (resolved !== null) {
-        // Dismiss consumed prompts to prevent repeats after stopping.
-        setPendingMeeting(null);
-        void clearPendingMeeting();
-      }
+      // Dismiss the consumed prompt to prevent a repeat after stopping.
+      if (resolved !== null && prompt) dismissPendingMeeting(prompt.id);
       return "started";
     } catch (e) {
       toast(translateError(e, t), "error");
@@ -317,7 +323,7 @@ function App() {
       startingRef.current = false;
       setMeetingStarting(false);
     }
-  }, [toast, t]);
+  }, [dismissPendingMeeting, toast, t]);
 
   // Stop, save the dual-track transcript and open details.
   const stopMeeting = useCallback(async () => {
@@ -420,19 +426,14 @@ function App() {
     return () => clearInterval(timer);
   }, [meeting.status, meeting.startedAt, toast, stopMeeting, t]);
 
-  // With an ID, the prompt of another event that started meanwhile stays.
-  const dismissPendingMeeting = useCallback((id?: string) => {
-    setPendingMeeting((cur) => (id && cur?.id !== id ? cur : null));
-    void clearPendingMeeting(id);
-  }, []);
-
   const startMic = useCallback<AppApi["startMic"]>(async ({ title, ...options }) => {
+    const prompt = pendingMeetingRef.current;
     // Record even without a title.
     const resolved = title ?? (await resolveMeetingTitle().catch(() => null)) ?? undefined;
     await startMicRecording();
     setMic({ ...options, startedAt: Date.now(), title: resolved });
     // As in startMeeting: the prompt must not come back after stopping.
-    if (resolved !== undefined) dismissPendingMeeting();
+    if (resolved !== undefined && prompt) dismissPendingMeeting(prompt.id);
     navigate({ view: "recording" });
   }, [dismissPendingMeeting, navigate]);
 
@@ -464,10 +465,12 @@ function App() {
         await startMic({ diarize: true, title: event.title, recordOnly: false });
       }
       dismissPendingMeeting(event.id);
-      // A selection other than the suggested one counts for the next times too. A failure to save it
-      // is not shown, because it would look like a failed recording.
+      // A selection other than the suggested one counts for the next times too. The recording runs,
+      // so a failure to save it needs its own text.
       if (event.series && kind !== event.kind) {
-        rememberEventChoice(event.series, event.title, kind).catch(() => {});
+        rememberEventChoice(event.series, event.title, kind).catch(() =>
+          toast(t.app.meetingStartPrompt.choiceNotSaved, "error"),
+        );
       }
     });
 

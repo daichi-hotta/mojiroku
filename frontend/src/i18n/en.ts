@@ -30,6 +30,7 @@ const en: Dict = {
       record: "Record this meeting",
       dismiss: "Dismiss",
       silence: "Do not ask for this event again",
+      choiceNotSaved: "Recording, but your choice for this event could not be saved",
     },
     longRecordingWarn:
       "Recording has passed 90 minutes — long meetings use more memory. Stopping to save periodically is safer",

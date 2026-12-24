@@ -29,6 +29,7 @@ const ja = {
       record: "この会議を記録",
       dismiss: "閉じる",
       silence: "この予定では今後聞かない",
+      choiceNotSaved: "録音は始まりましたが、この予定の選択は保存できませんでした",
     },
     longRecordingWarn:
       "録音 90 分超 — 長時間会議はメモリ使用が増えます。区切って保存すると安全です",
