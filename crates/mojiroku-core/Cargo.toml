@@ -5,6 +5,10 @@ edition = "2021"
 license.workspace = true
 description = "mojiroku ML core: STT / diarization / summarization pipeline"
 
+[features]
+# Only for the ad-hoc PR bundle: Whisper small in place of turbo. Never enabled by signed or release builds.
+ci-small-models = []
+
 [build-dependencies]
 # Compile the C++ exception guard in src/ffi_guard.cc.
 cc = "1"

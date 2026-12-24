@@ -43,3 +43,19 @@ The hosted public runners already support the required virtual audio devices and
 permissions. A paid Mac pool would need those checks repeated and separate
 infrastructure for PRs. Keep the hosted runners and monitor queue time separately
 from execution time.
+
+## Update on 2026-12-25. Shorter recordings, fewer of them after a merge
+
+GitHub runs 5 macOS jobs at once on every plan below Enterprise. Over the 42 hours before this
+change they held 116 hours of jobs, and in a quarter of that time a job was waiting. A PR
+with recordings took 21 minutes without a queue, 27 at the median and 45 at the 90th percentile.
+
+- Whisper turbo on the CPU of the hosted Mac took 6 minutes for 46 s of speech, and 11 for a
+  meeting. Those two waits filled most of both recording jobs. PRs to develop now use Whisper small, as
+  they already use a small summary model. The recording, the interface, the queue, the
+  database and the speaker separation stay the same. What turbo itself writes on a Mac is checked after the
+  merge by the Signed build, and before a release by the PR to main.
+- A merge into develop no longer records in `ci.yml`. The Signed build does it with the
+  notarized app, on the newest commit whenever the run before it ends. A recording that
+  breaks only with turbo, or only through the combination of two merges, is found up to about 2 hours after
+  the merge instead of 25 minutes.

@@ -292,8 +292,9 @@ jobs:
   # a microphone recording and minutes, an online meeting, and the meeting crosstalk filter
   # (ADR-0050) on two prepared tracks. With `try` this replaces the manual pre-release check
   # (docs/operations/release-and-update.md, section 3) except what `release-checks` lists.
-  # One runner, the parts one after another: it waits for nobody, and ci.yml's three macOS parts
-  # of the same push may still be running (5 concurrent macOS jobs on the free plan).
+  # ci.yml leaves the recordings of a merge into develop to this job (ADR-0052).
+  # One runner, the parts one after another: it waits for nobody, and ci.yml's macOS parts
+  # of the same push may still be running (5 concurrent macOS jobs on every plan below Enterprise).
   app-e2e:
     needs: sign
     runs-on: macos-26
@@ -341,8 +342,9 @@ jobs:
         run: |
           python3 eval/stt/download.py --limit 6 --cache "$DATA/fleurs"
           rm -f "$DATA"/fleurs/*/test.tar.gz
-      # ci.yml saves this cache on develop; on a miss the app downloads its models itself.
+      # On a miss the app downloads its models itself, and the step at the end saves them.
       - name: Restore the app's models
+        id: app-models
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Application Support/com.daichi0812.mojiroku/models
@@ -364,6 +366,13 @@ jobs:
             --max-cer-ja 0.25 \
             --meeting-output "BlackHole 16ch" \
             --work "$RUNNER_TEMP/app-run"
+      # A passed run has downloaded every model. ci.yml does not record on develop any more.
+      - name: Save the app's models
+        if: steps.app-models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Application Support/com.daichi0812.mojiroku/models
+          key: ${{ steps.app-models.outputs.cache-primary-key }}
       - name: Upload the app E2E screenshots and logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
