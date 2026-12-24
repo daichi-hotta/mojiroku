@@ -17,7 +17,7 @@ This repository bundles or depends on the following third-party software.
 Attributions follow the terms of the respective licenses.
 
 --------------------------------------------------------------------------------
-1. whisper.cpp  (bundled in vendor/whisper-rs-sys/whisper.cpp/)
+1. whisper.cpp  (modified and bundled in vendor/whisper-rs-sys/whisper.cpp/)
 --------------------------------------------------------------------------------
 
 Copyright (c) 2023-2024 The ggml authors
@@ -40,18 +40,30 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+Modification: We changed src/whisper.cpp in three places. Each one has a comment
+that starts with "mojiroku".
+- `carry_initial_prompt` is on by default, so the list of terms comes before
+  every audio window (ADR-0059).
+- A segment starts at most 2 seconds after the end of the last one (ADR-0069).
+- When a window ends early, the transcription goes on from there instead of
+  skipping the rest of the window (ADR-0069).
+
+Upstream: https://github.com/ggml-org/whisper.cpp
+
 --------------------------------------------------------------------------------
 2. whisper-rs-sys 0.15.0  (modified and bundled in vendor/whisper-rs-sys/)
 --------------------------------------------------------------------------------
 
 License: Unlicense (public domain equivalent)
 
-Modification: In build.rs we added the following CMake setting.
-`.define("CMAKE_OSX_DEPLOYMENT_TARGET", "11.0")`
-whisper.cpp (ggml) uses std::filesystem, available since macOS 10.15.
-CMake's default target of 10.13 caused release builds to fail in
-ggml-backend-reg.cpp with "introduced in macOS 10.15". This is the only
-functional change from upstream, accompanied by five lines of explanation.
+Modification: We changed build.rs in two places. The changes to the bundled
+whisper.cpp are listed in section 1.
+- We added the CMake setting `.define("CMAKE_OSX_DEPLOYMENT_TARGET", "11.0")`.
+  whisper.cpp (ggml) uses std::filesystem, available since macOS 10.15.
+  CMake's default target of 10.13 caused release builds to fail in
+  ggml-backend-reg.cpp with "introduced in macOS 10.15".
+- A build copies the whisper.cpp files that changed since the last build
+  (ADR-0059). Upstream copies them only once.
 
 Upstream: https://crates.io/crates/whisper-rs-sys
 
@@ -61,7 +73,8 @@ Upstream: https://crates.io/crates/whisper-rs-sys
 
 Major ML and media components:
 
-  sherpa-onnx        Apache-2.0    Speaker diarization (pyannote segmentation-3.0 ONNX)
+  sherpa-onnx        Apache-2.0    Voiceprints, and speaker diarization with pyannote
+                                   segmentation-3.0 (ONNX)
   whisper-rs         Unlicense     Rust bindings for whisper.cpp
   llama-cpp-2        MIT OR Apache-2.0   Local summary sidecar
   llama-cpp-sys-2    MIT OR Apache-2.0
@@ -137,8 +150,11 @@ Check the provider's terms before using each model.
   VAD          ggml-silero-v5.1.2.bin
                https://huggingface.co/ggml-org/whisper-vad
 
-  Diarization  sherpa-onnx-pyannote-segmentation-3-0  (segmentation, ~6 MB)
-  (two stages) nemo_en_titanet_large.onnx             (embedding, ~101 MB)
+  Voiceprints  nemo_en_titanet_large.onnx             (embedding, ~101 MB)
+               https://github.com/k2-fsa/sherpa-onnx/releases
+
+  Diarization of more than 8 people, or when Nemotron cannot be downloaded (ADR-0070):
+               sherpa-onnx-pyannote-segmentation-3-0  (segmentation, ~6 MB)
                https://github.com/k2-fsa/sherpa-onnx/releases
 
     k2-fsa/sherpa-onnx converted pyannote/segmentation-3.0 (CNRS)
@@ -168,7 +184,7 @@ Check the provider's terms before using each model.
     k2-fsa converted the original NeMo checkpoint to ONNX.
     The weights were not retrained.
 
-  Optional diarization model: Nemotron-3-Diarization-Q8_0.gguf (109 MB, ADR-0067)
+  Diarization, the default: Nemotron-3-Diarization-Q8_0.gguf (109 MB, ADR-0070)
                By NVIDIA. License: OpenMDW-1.1 (https://openmdw.ai/license/1-1/).
                https://huggingface.co/nvidia/Nemotron-3-Diarization
                https://huggingface.co/handy-computer/Nemotron-3-Diarization-gguf
