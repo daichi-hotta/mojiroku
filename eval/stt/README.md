@@ -432,8 +432,8 @@ or after. In two more recordings the next reader started 0.2 or 0.5 seconds afte
 
 `live.py` checks what the user reads during a meeting
 ([ADR-0073](../../docs/decisions/ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
-`build` puts FLEURS clips on two tracks like a conversation: both sides take turns, and a quarter of the
-turns begin before the other side has finished. `--leak -22` lets the microphone hear the other side
+`build` puts FLEURS clips on two tracks like a conversation: both sides take turns, and about one turn
+in five begins before the other side has finished. `--leak -22` lets the microphone hear the other side
 22 dB quieter, as without headphones. The test `replay_a_conversation` plays both tracks at normal
 speed into the real live worker. With a sidecar and a translation model, the captions are also
 translated, one at a time and in the same ML slot, as in the app.

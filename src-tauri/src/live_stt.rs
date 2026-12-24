@@ -150,15 +150,25 @@ pub fn stop(state: &LiveSttState) {
 /// (ADR-0048): every committed line plus the unfinished tail last shown. Empty when no
 /// session ran or live captions were unavailable.
 pub fn stop_and_take(state: &LiveSttState) -> Vec<SavedLiveCaption> {
-    let session = state.0.lock().unwrap().take();
-    let Some(s) = session else {
-        return Vec::new();
-    };
-    s.stop.store(true, Ordering::Relaxed);
-    crate::live_translation::cancel_session(&s.app, &s.session_id);
-    let _ = s.handle.join();
-    let archive = std::mem::take(&mut *lock_archive(&s.archive));
-    archive.into_rows()
+    detach(state).map_or_else(Vec::new, LiveSttSession::finish)
+}
+
+/// Tell the worker to stop without waiting for it: a run of Whisper ends only when it is done.
+/// Afterwards the state is free for the next recording.
+pub fn detach(state: &LiveSttState) -> Option<LiveSttSession> {
+    let session = state.0.lock().unwrap().take()?;
+    session.stop.store(true, Ordering::Relaxed);
+    crate::live_translation::cancel_session(&session.app, &session.session_id);
+    Some(session)
+}
+
+impl LiveSttSession {
+    /// Wait for the worker and return its live transcript.
+    pub fn finish(self) -> Vec<SavedLiveCaption> {
+        let _ = self.handle.join();
+        let archive = std::mem::take(&mut *lock_archive(&self.archive));
+        archive.into_rows()
+    }
 }
 
 /// The worker may have panicked while holding the lock; its data is still valid.

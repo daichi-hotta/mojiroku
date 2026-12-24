@@ -234,18 +234,19 @@ impl LiveCrosstalk {
     /// Whether the microphone rises and falls with the system track in this part and the second
     /// before and after it.
     fn follows_system(&self, start_ms: i64, end_ms: i64, mic_offset_ms: i64) -> bool {
-        let first = ((start_ms - AROUND_MS).max(0) / FRAME_MS) as usize;
-        let last = (((end_ms + AROUND_MS) / FRAME_MS) as usize).min(self.mic.frames.len());
-        let Some(mic) = self.mic.frames.get(first..last) else {
-            return false;
-        };
+        let (mic, system) = (&self.mic.frames, &self.system.frames);
         // The sound needs a moment from the speakers to the microphone.
         (0..=LONGEST_DELAY_FRAMES).any(|delay| {
-            let start = first as i64 + mic_offset_ms / FRAME_MS - delay;
-            let system = usize::try_from(start)
-                .ok()
-                .and_then(|start| self.system.frames.get(start..start + mic.len()));
-            system.is_some_and(|system| correlation(mic, system) >= FOLLOWS)
+            // The same moment in the system track. It can lie before its start or after its end.
+            let shift = mic_offset_ms / FRAME_MS - delay;
+            let first = ((start_ms - AROUND_MS) / FRAME_MS).max(0).max(-shift);
+            let last = ((end_ms + AROUND_MS) / FRAME_MS)
+                .min(mic.len() as i64)
+                .min(system.len() as i64 - shift);
+            last - first >= FEWEST_FRAMES && {
+                let part = |shift| (first + shift) as usize..(last + shift) as usize;
+                correlation(&mic[part(0)], &system[part(shift)]) >= FOLLOWS
+            }
         })
     }
 }
@@ -254,6 +255,8 @@ impl LiveCrosstalk {
 const AROUND_MS: i64 = 1_000;
 /// 400 ms: the way from the system track through the speakers into the microphone.
 const LONGEST_DELAY_FRAMES: i64 = 4;
+/// In less than 1.5 seconds two voices can rise and fall together by chance.
+const FEWEST_FRAMES: i64 = 15;
 /// Two voices that talk at the same time reach about 0.3.
 const FOLLOWS: f32 = 0.6;
 
@@ -479,5 +482,24 @@ mod tests {
             0,
         );
         assert_eq!(ignored_offset.segments.len(), 4);
+    }
+
+    #[test]
+    fn a_delayed_leak_is_found_at_the_very_start_of_a_recording() {
+        let said = [(0, 700), (1_000, 1_600), (2_000, 3_500)];
+        // The sound needs 300 ms to the microphone, which started `earlier` ms before the system.
+        for earlier in [0, 100, 300] {
+            let system = pcm(6_000, &said.map(|(from, to)| (from, to, 0.1)));
+            let heard = said.map(|(from, to)| (from + 300 + earlier, to + 300 + earlier, 0.003));
+            let own = [(300, 1_400), (1_700, 2_100), (2_900, 3_300)]
+                .map(|(from, to)| (from + earlier, to + earlier, 0.003));
+            for (mic, leak) in [(heard, true), (own, false)] {
+                let mut live = LiveCrosstalk::default();
+                live.push_mic(&pcm(6_000, &mic), 0);
+                live.push_system(&system, 0);
+                let (from, to) = (300 + earlier as u64, 1_900 + earlier as u64);
+                assert_eq!(live.is_leak(from, to, -(earlier as i64)), leak, "{earlier}");
+            }
+        }
     }
 }

@@ -3,9 +3,9 @@
 - Date: 2026-12-24
 - Status: Accepted
 - Amends: [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) (live captions from mixed audio),
-  [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) (what a saved caption holds)
-- Related: [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md),
-  [#472](https://github.com/daichi-hotta/mojiroku/issues/472),
+  [ADR-0048](ADR-0048_Save_the_live_transcript_next_to_the_final_transcript.md) (what a saved caption holds),
+  [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md) (leaks in live captions)
+- Related: [#472](https://github.com/daichi-hotta/mojiroku/issues/472),
   [#473](https://github.com/daichi-hotta/mojiroku/issues/473),
   [#474](https://github.com/daichi-hotta/mojiroku/issues/474)
 

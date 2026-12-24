@@ -268,14 +268,18 @@ pub(crate) fn start_mic_recording(
 
 /// Stop and discard mic audio without saving (Issue #113).
 #[tauri::command]
-pub(crate) fn cancel_mic_recording(
+pub(crate) async fn cancel_mic_recording(
     mic: State<'_, mic::MicState>,
     live: State<'_, live_stt::LiveSttState>,
     language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
-    live_stt::stop(&live); // Join the worker holding the shared buffer first
+    // The microphone closes at once. The worker may still be in a run of Whisper, so the command is
+    // async: a synchronous one would hold up the window.
+    let worker = live_stt::detach(&live);
     crate::meeting_language::take(&language);
-    let info = mic::stop(&mic)?;
+    let info = mic::stop(&mic);
+    drop(worker.map(live_stt::LiveSttSession::finish));
+    let info = info?;
     // If deletion fails, report that capture stopped but audio may remain.
     match std::fs::remove_file(&info.spool_path) {
         Ok(()) => Ok(()),
@@ -478,24 +482,24 @@ static MEETING_WITHOUT_MIC: AtomicBool = AtomicBool::new(false);
 
 /// Stop and discard a meeting without transcription or persistence.
 #[tauri::command]
-pub(crate) fn cancel_meeting_recording(
+pub(crate) async fn cancel_meeting_recording(
     mic: State<'_, mic::MicState>,
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
     language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
-    live_stt::stop(&live); // Join the worker holding shared buffers first
+    // In the order of cancel_mic_recording, for the same reasons.
+    let worker = live_stt::detach(&live);
     crate::meeting_language::take(&language);
     let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
-    if let Ok(info) = system_audio::stop(&sys) {
-        let _ = std::fs::remove_file(&info.spool_path);
-    }
     // Avoid touching a microphone that may belong to another recording.
-    if without_mic {
-        return Ok(());
-    }
-    if let Ok(info) = mic::stop(&mic) {
-        let _ = std::fs::remove_file(&info.spool_path);
+    let mic = (!without_mic).then(|| mic::stop(&mic));
+    let system = system_audio::stop(&sys);
+    drop(worker.map(live_stt::LiveSttSession::finish));
+    let mic = mic.and_then(Result::ok).map(|info| info.spool_path);
+    let system = system.ok().map(|info| info.spool_path);
+    for spool in [mic, system].into_iter().flatten() {
+        let _ = std::fs::remove_file(spool);
     }
     Ok(())
 }

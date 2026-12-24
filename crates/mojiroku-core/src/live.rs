@@ -235,16 +235,20 @@ impl LiveCaptions {
 
         let segments = stt.transcribe(&pcm, language)?;
         drop(pcm);
-        // Everything up to here has its final text.
-        let ends = segments.iter().map(|segment| segment.end_ms);
-        let mut done_ms = ends.filter(|end| *end <= can_change).max();
-        if done_ms.is_none() && tail_ms > MAX_TAIL_MS {
+        // These have their final text. Whisper's segments can overlap, so a later one may end first.
+        // Only a run from the start becomes final: the open lines behind it keep their numbers.
+        let final_run = segments.iter().take_while(|s| s.end_ms <= can_change);
+        let mut finals = final_run.count();
+        if finals == 0 && tail_ms > MAX_TAIL_MS {
             // Somebody talks without a pause. Dropping the audio alone would lose these words.
-            let ends = segments.iter().map(|segment| segment.end_ms);
-            done_ms = Some(ends.max().unwrap_or(can_change));
+            finals = segments.len();
         }
+        let done_ms = match segments[..finals].iter().map(|s| s.end_ms).max() {
+            None if tail_ms > MAX_TAIL_MS => Some(can_change),
+            done_ms => done_ms,
+        };
         let mut lines = Vec::new();
-        for segment in &segments {
+        for (index, segment) in segments.iter().enumerate() {
             let (from, to) = (start_ms + segment.start_ms, start_ms + segment.end_ms);
             let text = segment.text.trim();
             if text.is_empty() || hears_others && self.crosstalk.is_leak(from, to, mic_offset_ms) {
@@ -258,7 +262,7 @@ impl LiveCaptions {
                 start_ms: from,
                 end_ms: to,
                 text: text.to_string(),
-                committed: done_ms.is_some_and(|done| segment.end_ms <= done),
+                committed: index < finals,
                 language: language.map(str::to_string),
             });
         }
@@ -529,6 +533,40 @@ mod tests {
             said_until = line.end_ms;
         }
         assert_eq!(said_until, 60_000);
+    }
+
+    #[test]
+    fn a_line_inside_a_longer_one_does_not_take_its_number() {
+        /// Whisper's times after the pauses were cut out and put back (`remap_segment`).
+        struct Overlapping;
+        impl LiveStt for Overlapping {
+            fn speech(&self, pcm: &[f32]) -> Result<Vec<(u64, u64)>> {
+                Ok(vec![(0, samples_to_ms(pcm.len()))])
+            }
+            fn transcribe(&self, _: &[f32], _: Option<&str>) -> Result<Vec<Segment>> {
+                let spans = [(500, 7_000), (8_000, 8_600), (8_000, 8_300), (9_000, 9_900)];
+                let segment = |(start_ms, end_ms)| Segment {
+                    idx: 0,
+                    start_ms,
+                    end_ms,
+                    text: format!("{start_ms}-{end_ms}"),
+                    speaker_id: None,
+                };
+                Ok(spans.map(segment).to_vec())
+            }
+        }
+        let mut captions = LiveCaptions::new(false, true);
+        // Up to 8.5 seconds nothing can change any more.
+        captions.push(System, &sound(10_000, &[(0, 10_000, VOICE)]), 0);
+        let mut all = captions.advance(System, &Overlapping, None).unwrap();
+        assert_eq!(all.len(), 1);
+        captions.push(System, &sound(3_500, &[(0, 3_500, VOICE)]), 10_000);
+        all.extend(captions.advance(System, &Overlapping, None).unwrap());
+        all.extend(captions.provisional());
+        let mut ids: Vec<u64> = all.iter().map(|line| line.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), all.len());
     }
 
     #[test]

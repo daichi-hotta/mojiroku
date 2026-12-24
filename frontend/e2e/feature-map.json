@@ -235,6 +235,16 @@
       ]
     },
     {
+      "id": "detail-draft-mic",
+      "view": "detail",
+      "url": "/?draft=1&mic=1",
+      "open": [
+        {
+          "click": "role=button[name=\"Lecture audio 48 min\"]"
+        }
+      ]
+    },
+    {
       "id": "detail-audio",
       "view": "detail",
       "url": "/?audio=1",
@@ -2961,7 +2971,31 @@
       "expect": [
         "main >> text=This is a draft transcript",
         "main >> text=Let's start with the beta release plan."
+      ],
+      "absent": [
+        "main >> role=switch[name=\"Separate speakers too\"]"
       ]
+    },
+    {
+      "id": "detail.draft-transcript-mic",
+      "screen": "detail-draft-mic",
+      "action": "Choose the speaker separation of a microphone recording whose live captions are shown, and transcribe it",
+      "steps": [
+        {
+          "click": "main >> role=switch[name=\"Separate speakers too\"]"
+        },
+        {
+          "click": "main >> role=button[name=/^Transcribe/] >> nth=0"
+        }
+      ],
+      "commands": [
+        "transcribe_recording"
+      ],
+      "args": {
+        "transcribe_recording": {
+          "diarize": false
+        }
+      }
     },
     {
       "id": "detail.player-skip",

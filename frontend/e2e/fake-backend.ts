@@ -81,9 +81,10 @@ function seed() {
       active_job: null,
     },
     {
-      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead).
+      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead);
+      // with &mic a recording of only the microphone (#473).
       // ?lecture: a meeting recorded without the microphone (#349).
-      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? (urlFlag("mic") ? "mic" : "live") : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],

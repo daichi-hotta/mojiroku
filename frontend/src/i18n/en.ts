@@ -175,7 +175,7 @@ const en: Dict = {
       savedEmpty: "No completed live translations were saved for this recording.",
       saveInvalid: "Could not prepare translations for saving. Recording is still running; translations are retained.",
       savedFailed: "Could not load saved translations.",
-      historyFull: "Translation history is full. Recording continues; stop and save to start a new meeting.",
+      historyFull: "Translation history is full. Recording continues; stop and save to start a new translation.",
       temporary: "Temporary preview only. Translations are cleared when you turn this off, change language, leave this screen, or stop recording. They are not saved.",
       preparing: "Preparing translation…",
       downloading: "Downloading model…",

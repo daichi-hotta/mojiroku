@@ -30,7 +30,7 @@ def speech(path: Path) -> array:
 
 
 def turns(lengths: list[float], rng: random.Random) -> list[tuple[str, float]]:
-    """Who begins when. A quarter of the turns begin before the other side has finished."""
+    """Who begins when. About one turn in five begins before the other side has finished."""
     side, end, free, out = rng.choice(SIDES), 0.5, dict.fromkeys(SIDES, 0.0), []
     for length in lengths:
         gap = -rng.uniform(1, 2.5) if out and rng.random() < 0.25 else rng.uniform(0.3, 1.5)
@@ -118,8 +118,8 @@ def result(conversation: dict, snapshots: list[dict]) -> dict:
     return {
         "error_rate": errors / units, "sides": {side: e / max(1, n) for side, (e, n) in by_side.items()},
         "lost": lost, "clips": len(said),
-        # None when no word that was said ever appeared.
-        "wait": (sum(late) / len(late), late[len(late) * 9 // 10], late[-1]) if late else None,
+        # The wait counts only the words that did appear; None when there are none.
+        "appeared": len(late) / units, "wait": (sum(late) / len(late), late[len(late) * 9 // 10], late[-1]) if late else None,
     }
 
 
@@ -129,10 +129,11 @@ def score(args: argparse.Namespace) -> None:
         conversation = json.loads((args.conversation / "said.json").read_text(encoding="utf-8"))
         r = result(conversation, run["snapshots"])
         sides = ", ".join(f"{side} {rate:.1%}" for side, rate in r["sides"].items())
-        wait = "never on the screen"
+        wait = ""
         if r["wait"]:
-            wait = "on the screen after {:.1f} s (90% within {:.1f} s, at most {:.1f} s)".format(*r["wait"])
-        print(f"{path.stem}: error rate {r['error_rate']:.1%} ({sides}), {r['lost']} of {r['clips']} sentences lost, {wait}")
+            wait = ", after {:.1f} s (90% within {:.1f} s, at most {:.1f} s)".format(*r["wait"])
+        print(f"{path.stem}: error rate {r['error_rate']:.1%} ({sides}), {r['lost']} of {r['clips']} sentences lost, "
+              f"{r['appeared']:.0%} of the words appeared{wait}")
         if run.get("translations") is not None:
             done = [t["ms"] / 1000 for t in run["translations"] if t["done"]]
             print(f"  translations: {len(done)} done in {sum(done) / max(1, len(done)):.1f} s on average, "

@@ -1140,6 +1140,12 @@ export function DetailView({ id }: { id: string }) {
       {page.transcribe}
     </button>
   );
+  const diarizeChoice = (
+    <label className="flex items-center gap-2 text-[12px] text-sub">
+      <Toggle checked={transcribeDiarize} onChange={setTranscribeDiarize} label={page.alsoDiarize} />
+      {page.alsoDiarize}
+    </label>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1610,7 +1616,10 @@ export function DetailView({ id }: { id: string }) {
               {jobState ?? (
                 <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
                   <span className="text-[13px] text-sub">{page.draftNote}</span>
-                  {transcribeButton}
+                  <span className="flex shrink-0 items-center gap-4">
+                    {!isMeetingSource(rec.source_type) && diarizeChoice}
+                    {transcribeButton}
+                  </span>
                 </div>
               )}
               {jobState && <p className="mb-3 text-[13px] text-sub">{page.draftNote}</p>}
@@ -1631,14 +1640,7 @@ export function DetailView({ id }: { id: string }) {
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="text-[15px] font-semibold text-ink">{page.untranscribedTitle}</div>
               {transcribeButton}
-              <label className="flex items-center gap-2 text-[12px] text-sub">
-                <Toggle
-                  checked={transcribeDiarize}
-                  onChange={setTranscribeDiarize}
-                  label={page.alsoDiarize}
-                />
-                {page.alsoDiarize}
-              </label>
+              {diarizeChoice}
             </div>
           ) : (
             <EmptyState title={t.detail.noTranscriptTitle} />
