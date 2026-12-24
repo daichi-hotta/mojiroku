@@ -32,6 +32,13 @@ export const MicIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Dictation into other apps. MicIcon stands for recordings. */
+export const DictationIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 11v2" />
+  </Svg>
+);
+
 export const StopIcon = (p: IconProps) => (
   <Svg {...p}>
     <rect x="6" y="6" width="12" height="12" rx="2" />

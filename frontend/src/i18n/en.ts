@@ -41,6 +41,7 @@ const en: Dict = {
     micRecording: "Recording",
     nav: {
       history: "History",
+      dictation: "Dictation",
       speakers: "Speaker library",
       settings: "Settings",
     },
@@ -709,6 +710,7 @@ const en: Dict = {
     },
     dictation: {
       group: "Dictation",
+      ready: (keys: string) => `Hold ${keys} and speak. When you release it, the text goes to the cursor.`,
       title: "Type into other apps by voice",
       desc: "Hold the keys while you speak. When you let go, the text appears at the cursor of the app you are using. The audio and the text are not saved.",
       shortcut: "Keys to hold",
@@ -724,7 +726,7 @@ const en: Dict = {
         "Typing into other apps needs your permission in macOS. Add mojiroku with + in the list that opens and click Override System Protections. Choose Apps is not enough.",
       allow: "Allow",
       needsMicrophone: "mojiroku may not use the microphone. Allow it in System Settings, under Privacy & Security > Microphone.",
-      needsSpeechModel: "The transcription model is missing. Get it under AI models.",
+      needsSpeechModel: "The transcription model is missing. Get it under Settings > AI models.",
     },
     language: {
       uiLabel: "App language",
