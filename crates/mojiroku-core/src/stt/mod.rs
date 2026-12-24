@@ -473,7 +473,7 @@ impl WhisperStt {
 
     /// Now and then Whisper leaves out the first sentence of an audio window. Then there is a gap, or the
     /// segment of the second sentence lasts as long as both (Issue #448). Transcribe such a part
-    /// again on its own, and keep the new text if it has the missing letters.
+    /// again on its own, and keep the new text if it adds at least half of the missing letters.
     fn with_lost_sentences(
         &self,
         pcm: &[f32],
@@ -502,7 +502,7 @@ impl WhisperStt {
                     transcript.language.as_deref(),
                     decoding,
                     None,
-                    // Whisper makes up text for silence, and longer text wins here.
+                    // Whisper makes up text for silence.
                     true,
                     false,
                 )
