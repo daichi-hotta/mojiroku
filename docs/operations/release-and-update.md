@@ -155,7 +155,7 @@ enable mojiroku and return. If recording does not start, restart mojiroku and re
 
 | Date | Version (commit) | Mac | Summary model | Meeting duration | Transcription time |
 |---|---|---|---|---|---|
-| 2026-12-24 | 0.12.0 (5611d7e) | M3, 16 GB | none | 10 minutes, a public recording run from the command line, transcription only | 43 seconds |
+| | | | | | |
 
 ## 4. After publishing
 
