@@ -23,14 +23,16 @@ ADR-0069 makes this more common, because most lines are now a single sentence.
   caption does not fit into the 2048 tokens with them, it is translated without them.
 - **A text that the transcript has more than once is translated without them.** Its translation is
   stored once and shown under each of these lines (ADR-0062), so it must not depend on what was said
-  before the first one. When a correction or a new transcript makes a text a repeated one, its
-  translation is deleted, and the next run makes it alone.
+  before the first one. When a correction makes a text a repeated one, its translation is deleted, and
+  the next run makes it alone. A new transcript deletes the translations of all its repeated texts,
+  because the table does not say which of them were made alone.
 - Correcting a line does not translate the lines after it again, although it was part of their context.
 - Live translation (ADR-0037) still translates a caption alone. Without lines before the caption, the
   prompt is the same as before.
 - **Translations into Japanese use the filter of ADR-0043**, also the live ones. The 9B wrote
   「なぜ这么快だった」 for "why the second page load was so quick", in one of 53 lines. ADR-0043 had left
-  translations out.
+  translations out. The filter reads the whole vocabulary at every start of the sidecar, so a live caption
+  takes about 0.1 seconds longer. ADR-0037 measured 1.3 seconds for one.
 
 ## Alternatives
 
@@ -44,9 +46,9 @@ ADR-0069 makes this more common, because most lines are now a single sentence.
 ## Consequences
 
 - Measured with the 9B on invented meetings (`eval/summary/README.md`): 53 of 69 translations changed,
-  and most of these fit the meeting better. Six lines have a wrong meaning in one of the versions. Three
-  of them are right now, one can be read both ways, one has another mistake than before, and one is wrong
-  only now: "Who tells the customers?" became 「誰に顧客に伝えるのですか」.
+  and most of these fit the meeting better. Seven lines have a wrong meaning in one of the versions. Three
+  of them are right now, one can be read both ways, one is still wrong, one has another mistake than
+  before, and one is wrong only now: "Who tells the customers?" became 「誰に顧客に伝えるのですか」.
 - Nothing from the earlier lines appeared in a translation, also not in 14 lines written to provoke it.
 - The longer prompt takes time. Five lines took 20 instead of 14 seconds each on a CPU with four cores.
   On a Mac, where the GPU reads the prompt, this is not measured.

@@ -61,6 +61,7 @@ pub(super) fn prune(
                 AND (SELECT COUNT(*) FROM segments WHERE recording_id = ?1 AND text = ?2) = 2",
             params![recording_id, text],
         )?,
+        // The table does not say which of these were made alone, so all are made again.
         None => tx.execute(
             "DELETE FROM segment_translations
               WHERE recording_id = ?1
