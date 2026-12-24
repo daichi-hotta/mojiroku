@@ -8,6 +8,7 @@ import type {
   CalendarEvent,
   ClaudeMcpStatus,
   CustomTemplate,
+  Dictation,
   EventChoice,
   Job,
   JobUpdate,
@@ -421,6 +422,24 @@ export const dictationStatus = () => invoke<DictationStatus>("dictation_status")
 /** Lead the user to the list of apps that may type into others. */
 export const requestDictationAccess = () => invoke<void>("request_dictation_access");
 
+/** Rust sends this many dictations at a time. */
+export const DICTATION_PAGE = 50;
+/** The newest first, those before the dictation `before` if it is given. */
+export const listDictations = (search: string, before: string | null = null) =>
+  invoke<Dictation[]>("list_dictations", { search, before });
+export const countDictations = () => invoke<number>("count_dictations");
+export const correctDictation = (id: string, text: string) => invoke<void>("correct_dictation", { id, text });
+export const deleteDictation = (id: string) => invoke<void>("delete_dictation", { id });
+export const deleteAllDictations = () => invoke<void>("delete_all_dictations");
+/** A second transcript of the audio. The entry keeps its text until `correctDictation`. */
+export const transcribeDictationAgain = (id: string) => invoke<string>("transcribe_dictation_again", { id });
+export const cancelDictationAgain = (id: string) => invoke<void>("cancel_dictation_again", { id });
+/** Null once the audio is deleted. */
+export const dictationAudioSrc = async (id: string): Promise<string | null> => {
+  const path = await invoke<string | null>("dictation_audio_src", { id });
+  return path ? convertFileSrc(path) : null;
+};
+
 // Meeting capture (ADR-0017)
 
 /**
@@ -497,6 +516,13 @@ export const useSummarizeProgress = (handler: (p: Progress) => void) =>
 /** Question progress */
 export const onAskProgress = (handler: (p: Progress) => void) =>
   listen<Progress>("ask://progress", (e) => handler(e.payload));
+
+/** The progress of a second transcript. `recording_id` is the id of the dictation. */
+export const useDictationAgainProgress = (handler: (p: Progress) => void) =>
+  useTauriEvent<Progress>("dictations://again", handler);
+
+/** A dictation was added. The event carries no text. */
+export const useDictationsChanged = (handler: () => void) => useTauriEvent<null>("dictations://changed", handler);
 
 /**
  * Background job updates (ADR-0024)

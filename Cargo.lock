@@ -2690,6 +2690,7 @@ dependencies = [
  "bzip2",
  "cc",
  "chrono",
+ "hound",
  "icu_normalizer",
  "libc",
  "rubato",

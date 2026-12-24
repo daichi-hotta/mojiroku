@@ -12,6 +12,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import type {
   CalendarEvent,
   CustomTemplate,
+  Dictation,
   Job,
   Recording,
   RecordingDetail,
@@ -109,6 +110,8 @@ function seed() {
     dictation_enabled: urlFlag("dictation"),
     dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
     dictation_sounds: true,
+    dictation_history: true,
+    dictation_history_told: !urlFlag("untold"),
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
@@ -255,8 +258,34 @@ function cleanParticipants(names: string[]): string[] {
   return [...cleaned.values()];
 }
 
+function dictations(): Dictation[] {
+  if (!urlFlag("dictated")) return [];
+  const entry = (id: string, ago: number, app: string | null, text: string, more: Partial<Dictation> = {}): Dictation => ({
+    id,
+    created_at: iso(-ago),
+    app,
+    text,
+    is_typed: true,
+    has_audio: false,
+    ...more,
+  });
+  const MINUTE = 60 * 1000;
+  const newest = [
+    entry("dic-1", 12 * MINUTE, "Slack", "Thanks for today. The draft of the release notes is in the shared folder. It would help if you could read it by this evening.", { has_audio: true }),
+    entry("dic-2", 48 * MINUTE, "Notes", "Milk, coffee beans and three batteries.", { is_typed: false }),
+    entry("dic-3", 95 * MINUTE, "Mail", "Any time on Tuesday afternoon works for me."),
+    entry("dic-4", DAY, "Safari", "Put the legend of the chart at the top right."),
+    entry("dic-5", 3 * DAY, null, "Chapter three starts with the conditions of the experiment."),
+  ];
+  const dictated = new URLSearchParams(location.search).get("dictated");
+  if (dictated === "one") return newest.slice(0, 1);
+  if (dictated !== "many") return newest;
+  const older = Array.from({ length: 60 }, (_, i) => entry(`old-${i}`, 5 * DAY + i * MINUTE, "Notes", `Older text ${i + 1}`));
+  return [...newest, ...older];
+}
+
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed") };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
   // Jordan (Issue #517).
@@ -779,6 +808,9 @@ export function createHandlers(): Record<string, Handler> {
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
       // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
       if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
+      // `nosave=1`: the disk is full. `nosave=once`: there is space again after the first try.
+      const nosave = new URLSearchParams(location.search).get("nosave");
+      if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
@@ -803,6 +835,51 @@ export function createHandlers(): Record<string, Handler> {
     },
     request_dictation_access: () => {
       db.dictationAllowed = true;
+      return null;
+    },
+    // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=one` with one entry, `dictated=many` with more than one
+    // page. The audio of the first entry is there, the older ones have none.
+    // `nohistory=1`: the file is damaged. The test adds an entry by emitting `e2e://dictate`.
+    list_dictations: (a) => {
+      if (urlFlag("nohistory")) throw "error.dictation.history";
+      if (!db.dictates) {
+        void listen("e2e://dictate", () => {
+          db.dictations.unshift({ id: "dic-new", created_at: iso(0), app: "Mail", text: "See you at the station.", is_typed: true, has_audio: true });
+          void emit("dictations://changed", null);
+        });
+      }
+      db.dictates = true;
+      const search = String(a.search).toLowerCase();
+      const found = db.dictations.filter((d) => `${d.text}\n${d.app ?? ""}`.toLowerCase().includes(search));
+      const from = a.before ? found.findIndex((d) => d.id === a.before) + 1 : 0;
+      return found.slice(from, from + 50);
+    },
+    count_dictations: () => db.dictations.length,
+    correct_dictation: (a) => {
+      const entry = db.dictations.find((d) => d.id === a.id);
+      if (!entry) throw "error.dictation.gone";
+      entry.text = String(a.text);
+      return null;
+    },
+    delete_dictation: (a) => {
+      db.dictations = db.dictations.filter((d) => d.id !== a.id);
+      return null;
+    },
+    delete_all_dictations: () => {
+      db.dictations = [];
+      return null;
+    },
+    dictation_audio_src: (a) => (db.dictations.find((d) => d.id === a.id)?.has_audio ? silentWav() : null),
+    // `again=same` gives the first text once more, `again=empty` none, and `again=slow` waits for the stop.
+    transcribe_dictation_again: (a) => {
+      const again = new URLSearchParams(location.search).get("again");
+      if (again === "slow") return new Promise((_, reject) => (db.stopAgain = () => reject("error.job.canceled")));
+      if (again === "empty") return "";
+      const text = db.dictations.find((d) => d.id === a.id)?.text ?? "";
+      return again === "same" ? text : text.replace("this evening", "five this evening");
+    },
+    cancel_dictation_again: () => {
+      db.stopAgain();
       return null;
     },
     set_secret: (a) => {
