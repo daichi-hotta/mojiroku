@@ -197,8 +197,8 @@ fn known_value<'a>(key: &str, value: &'a str) -> Option<&'a str> {
 }
 
 /// Whether a value is one clock time nobody would name as a deadline: `10:18` (not on a 5-minute
-/// mark), `00:00`, `41:20` or `100:04` (no such hour) or `01:02:45`. Only `23:59` and `24:00` stay
-/// as ends of a day, and `:00` seconds leave it to the rest. Full-width digits and colons count too.
+/// mark), `00:00`, `41:20` or `100:04` (no such hour) or `01:02:45`. Only `23:59` (also `23:59:59`)
+/// and `24:00` stay as ends of a day, and `:00` seconds leave it to the rest. Full-width digits and colons count too.
 fn is_recording_time(value: &str) -> bool {
     let value: String = value
         .chars()
@@ -216,13 +216,17 @@ fn is_recording_time(value: &str) -> bool {
     if parts[1..].iter().any(|p| p.len() != 2) {
         return false;
     }
-    if parts.len() == 3 && parts[2] != "00" {
-        return true;
-    }
     let hour: u32 = parts[0].parse().unwrap_or(u32::MAX);
     let minute: u32 = parts[1].parse().unwrap_or(0);
-    if matches!((hour, minute), (24, 0) | (23, 59)) {
+    let second = parts.get(2).copied().unwrap_or("00");
+    if matches!(
+        (hour, minute, second),
+        (24, 0, "00") | (23, 59, "00" | "59")
+    ) {
         return false;
+    }
+    if second != "00" {
+        return true;
     }
     hour > 23 || !minute.is_multiple_of(5) || (hour == 0 && minute == 0)
 }
@@ -567,6 +571,8 @@ mod tests {
             ("17:45", true),
             ("23:59", true),
             ("24:00", true),
+            ("23:59:59", true),
+            ("23:59:00", true),
             ("05:59", false),
             ("10:59", false),
             ("17:00:00", true),
