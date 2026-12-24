@@ -12,6 +12,7 @@ mod shapes;
 mod sound;
 mod voiceprint;
 
+use std::cell::LazyCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, PoisonError, Weak};
@@ -37,9 +38,13 @@ const WHISPER_RATE: u32 = 16_000;
 const MAX_SPEECH: Duration = Duration::from_secs(5 * 60);
 /// A shorter press is a slip of the finger.
 const MIN_SPEECH: Duration = Duration::from_millis(300);
-/// A key of its own is also part of shortcuts such as ⌘C. They must not turn on the microphone, which
-/// changes the sound of some headphones.
+/// A key of its own is also part of shortcuts such as ⌘C, and fn has other uses too. Such a press ends
+/// without a sound or a message.
 const HOLD: Duration = Duration::from_millis(200);
+/// A microphone that is only just opening sends silence, and so does one that is muted.
+const SILENT_START: Duration = Duration::from_secs(1);
+/// How often to look whether the microphone hears something.
+const LOOK_AT_MICROPHONE: Duration = Duration::from_millis(10);
 /// People let go of the key while the last syllable is still sounding.
 const TAIL: Duration = Duration::from_millis(150);
 /// A translation gives way within about a second (ADR-0062).
@@ -298,7 +303,8 @@ fn dictate(
     stopped: &mpsc::Receiver<Instant>,
 ) -> Result<Option<Content>, Problem> {
     let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
-    let held_alone = HeldKey::parse(&settings.dictation_shortcut).is_some();
+    let key = HeldKey::parse(&settings.dictation_shortcut);
+    let held_alone = key.is_some();
     // Waits for the release until `time` after the press. In that time a key of its own may turn out
     // to belong to a shortcut.
     let released_within = |time: Duration| {
@@ -311,15 +317,21 @@ fn dictate(
             false => released,
         }
     };
-    if held_alone && released_within(HOLD) != Err(NoRelease::Timeout) {
+    // The first look at it waits until `HOLD` is over.
+    let slip = LazyCell::new(|| held_alone && released_within(HOLD) != Err(NoRelease::Timeout));
+    // ⌘ and ⌥ are part of so many shortcuts that nothing may appear before that. And no slip takes a
+    // message away that the user still reads.
+    let in_shortcuts = matches!(key, Some(HeldKey::RightCommand | HeldKey::RightOption));
+    if (in_shortcuts || display::is_read()) && *slip {
         return Ok(None);
     }
     let (models_dir, permit) = match ready(app) {
         Ok(ready) => ready,
-        // A slow ⌘C is no dictation, so it needs no explanation.
+        // Neither a slip nor a slow ⌘C is a dictation, so they need no explanation.
         Err(_)
-            if held_alone
-                && released_within(held_key::SHORTCUT) == Err(NoRelease::Disconnected) =>
+            if *slip
+                || held_alone
+                    && released_within(held_key::SHORTCUT) == Err(NoRelease::Disconnected) =>
         {
             return Ok(None);
         }
@@ -327,16 +339,42 @@ fn dictate(
     };
     if mic::access() == mic::Access::NotAskedYet {
         // The dialog of macOS is in front now, and until the answer every recording is silent.
-        mic::ask_for_access();
+        if !*slip {
+            mic::ask_for_access();
+        }
         return Ok(None);
     }
     let lang = Lang::from_code(settings.effective_transcribe_language());
 
-    let microphone = mic::MemoryRecording::start().map_err(|e| {
-        eprintln!("dictation microphone: {e}");
-        Problem::Microphone
-    })?;
+    show(app, Content::Opening);
+    // An open microphone changes the sound of Bluetooth headphones, which a slip must not do.
+    if mic::is_bluetooth() && *slip {
+        return Ok(Some(Content::Nothing));
+    }
+    let microphone = match mic::MemoryRecording::start() {
+        Ok(microphone) => microphone,
+        Err(_) if *slip => return Ok(Some(Content::Nothing)),
+        Err(e) => {
+            eprintln!("dictation microphone: {e}");
+            return Err(Problem::Microphone);
+        }
+    };
     let started = Instant::now();
+    if *slip {
+        return Ok(Some(Content::Nothing));
+    }
+    let too_short = |up: Instant| up.saturating_duration_since(started) < MIN_SPEECH;
+    while !microphone.hears() && started.elapsed() < SILENT_START {
+        match stopped.recv_timeout(LOOK_AT_MICROPHONE) {
+            Err(NoRelease::Timeout) => {}
+            Ok(up)
+                if !too_short(up) && !(held_alone && held_key::used_in_shortcut(pressed, up)) =>
+            {
+                return Err(Problem::NothingHeard);
+            }
+            _ => return Ok(Some(Content::Nothing)),
+        }
+    }
     let first_target = paste::app_in_front(app);
     let (listening, working) = match display_language(app) {
         Lang::Ja => ("録音中", "処理中"),
@@ -405,7 +443,7 @@ fn dictate(
         Err(NoRelease::Timeout) => None,
         Err(NoRelease::Disconnected) => return Ok(Some(Content::Nothing)),
     };
-    if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
+    if released.is_some_and(too_short) {
         return Ok(Some(Content::Nothing));
     }
     // Also when the release came before, or the join below would wait forever.
