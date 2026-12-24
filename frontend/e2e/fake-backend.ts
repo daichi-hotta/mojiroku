@@ -413,8 +413,11 @@ export function createHandlers(): Record<string, Handler> {
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
     // Participants (Issue #489)
-    get_participants: (a) => participants.get(String(a.recordingId)) ?? [],
+    // `?refuseparticipants=1` starts rec-1 with Kim and refuses every later save (Issue #512).
+    get_participants: (a) =>
+      participants.get(String(a.recordingId)) ?? (urlFlag("refuseparticipants") && a.recordingId === "rec-1" ? ["Kim"] : []),
     set_participants: (a) => {
+      if (urlFlag("refuseparticipants")) throw "error.participant.too_many";
       const names = cleanParticipants(a.names as string[]);
       if (!find(a.recordingId)) throw "error.recording.not_found";
       participants.set(String(a.recordingId), names);

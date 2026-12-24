@@ -338,6 +338,7 @@ const ja = {
     remove: (name: string) => `${name} を外す`,
     repeated: (name: string) => `${name} はもう入っています`,
     notSaved: (names: string) => `参加者に入れませんでした: ${names}`,
+    button: (count: number) => (count === 0 ? "参加者を追加" : `参加者 ${count}人`),
   },
   update: {
     newVersion: (version: string) => `新しいバージョン ${version}`,

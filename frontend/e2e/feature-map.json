@@ -175,6 +175,7 @@
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-failed-save",
       "view": "detail",
@@ -1681,6 +1682,62 @@
       "expect": [
         "role=heading[name=\"Renamed sync\"]"
       ]
+    },
+    {
+      "id": "detail.participants-add",
+      "screen": "detail",
+      "action": "Add a participant after the meeting, saved at once",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim", "press": "Enter" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "recordingId": "rec-1", "names": ["Kim"] } },
+      "expect": ["main >> role=button[name=\"1 participant\"]"]
+    },
+    {
+      "id": "detail.participants-remove",
+      "screen": "detail",
+      "action": "Remove a participant after the meeting",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Kim, Lee," },
+        { "click": "main >> role=button[name=\"Remove Kim\"]" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "names": ["Lee"] } },
+      "expect": ["main >> role=button[name=\"1 participant\"]"],
+      "absent": ["main >> role=button[name=\"Remove Kim\"]"]
+    },
+    {
+      "id": "detail.participants-close",
+      "screen": "detail",
+      "action": "A name typed but not added is saved when the popover closes",
+      "steps": [
+        { "click": "main >> role=button[name=\"Add participants\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Park" },
+        { "click": "main >> role=heading[name=\"Weekly product sync\"]" }
+      ],
+      "commands": ["set_participants"],
+      "args": { "set_participants": { "names": ["Park"] } },
+      "expect": ["main >> role=button[name=\"1 participant\"]"],
+      "absent": ["role=dialog[name=\"Participants\"]"]
+    },
+    {
+      "id": "detail.participants-refused",
+      "screen": "detail-participants-refused",
+      "action": "A refused save brings the saved participants back",
+      "steps": [
+        { "click": "main >> role=button[name=\"1 participant\"]" },
+        { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Lee", "press": "Enter" }
+      ],
+      "commands": ["set_participants"],
+      "expect": [
+        "text=Add up to 30 participants",
+        "main >> role=button[name=\"Remove Kim\"]",
+        "main >> role=button[name=\"1 participant\"]"
+      ],
+      "absent": ["main >> role=button[name=\"Remove Lee\"]"]
     },
     {
       "id": "detail.generate-title",
