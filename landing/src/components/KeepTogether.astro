@@ -1,0 +1,7 @@
+---
+// Text in which a part between { and } stays on one line.
+const { text } = Astro.props as { text: string };
+const parts = text.split(/[{}]/);
+---
+
+{parts.map((part, i) => (i % 2 === 1 ? <span class="whitespace-nowrap">{part}</span> : part))}

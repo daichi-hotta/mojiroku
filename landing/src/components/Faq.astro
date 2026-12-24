@@ -6,13 +6,13 @@ const { faq } = getCopy(Astro.currentLocale);
 
 <section id="faq" class="wrap block" aria-labelledby="faq-heading">
   <div class="sec">
-    <h2 id="faq-heading" class="text-[32px] leading-[44px] font-bold text-ink">{faq.heading}</h2>
+    <h2 id="faq-heading" class="sec-title font-bold text-ink" data-type>{faq.heading}</h2>
     <dl class="-mt-6 flex max-w-[40em] flex-col">
       {
-        faq.items.map((item) => (
-          <div class="flex flex-col gap-2 border-b border-line py-6">
-            <dt class="text-base leading-6 font-bold text-ink">{item.q}</dt>
-            <dd class="text-base leading-7 text-ink">{item.a}</dd>
+        faq.items.map((item, i) => (
+          <div class="ruled flex flex-col gap-2 py-6" data-rise style={`--i:${i}`}>
+            <dt class="prose font-bold text-ink">{item.q}</dt>
+            <dd class="prose text-ink">{item.a}</dd>
           </div>
         ))
       }
