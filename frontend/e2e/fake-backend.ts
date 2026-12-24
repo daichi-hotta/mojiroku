@@ -224,6 +224,7 @@ const urlFlag = (name: string) =>
 
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: false };
+  const participants = new Map<string, string[]>();
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -381,6 +382,18 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
       db.meetingLanguage = null;
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
+    },
+    // Participants (Issue #489), cleaned as in Rust.
+    get_participants: (a) => participants.get(String(a.recordingId)) ?? [],
+    set_participants: (a) => {
+      const names = (a.names as string[]).map((n) => n.trim()).filter((n) => n !== "");
+      if (names.some((n) => n.normalize("NFKC").includes("@"))) throw "error.participant.email";
+      if (names.some((n) => [...n].length > 50)) throw "error.participant.too_long";
+      const key = (n: string) => n.normalize("NFKC").toLowerCase();
+      const cleaned = names.filter((n, i) => names.findIndex((m) => key(m) === key(n)) === i);
+      if (cleaned.length > 30) throw "error.participant.too_many";
+      participants.set(String(a.recordingId), cleaned);
+      return cleaned;
     },
     resolve_meeting_title: () => null,
     get_pending_meeting: () => null,

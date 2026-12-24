@@ -2689,6 +2689,7 @@ dependencies = [
  "bzip2",
  "cc",
  "chrono",
+ "icu_normalizer",
  "libc",
  "rubato",
  "rusqlite",

@@ -148,6 +148,8 @@ pub fn run() {
             commands::recording::stop_meeting_recording,
             commands::recording::set_meeting_language,
             commands::recording::meeting_language,
+            commands::recording::get_participants,
+            commands::recording::set_participants,
             commands::jobs::transcribe_recording,
             commands::jobs::diarize_recording,
             commands::jobs::translate_recording,

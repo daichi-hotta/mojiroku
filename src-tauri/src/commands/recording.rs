@@ -249,6 +249,7 @@ pub(crate) fn recording_levels(
 
 /// Stop mic capture and rename the finalized WAV.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn stop_mic_recording(
     app: AppHandle,
     store: State<'_, SqliteStore>,
@@ -259,6 +260,8 @@ pub(crate) async fn stop_mic_recording(
     title: Option<String>,
     // Save audio only and skip enqueueing when true.
     record_only: bool,
+    // Who took part (Issue #489). A list the store refuses is dropped, not an error.
+    participants: Option<Vec<String>>,
 ) -> Result<StartJobResult, String> {
     // 1. Stop and finalize the temporary WAV.
     let info = mic::stop(&mic)?;
@@ -304,7 +307,40 @@ pub(crate) async fn stop_mic_recording(
         sample_rate,
         created_at: stopped_at,
     };
-    insert_recording_and_maybe_enqueue(&app, &store, &queue, &recording, diarize, record_only, None)
+    insert_recording_and_maybe_enqueue_with_live_history(
+        &app,
+        &store,
+        &queue,
+        &recording,
+        diarize,
+        record_only,
+        None,
+        &[],
+        &[],
+        &[],
+        &participants.unwrap_or_default(),
+    )
+}
+
+/// The people who took part in a recording, in their order (Issue #489).
+#[tauri::command]
+pub(crate) fn get_participants(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+) -> Result<Vec<String>, String> {
+    store.participants(&recording_id).map_err(core_err)
+}
+
+/// Replace the whole list and return it cleaned.
+#[tauri::command]
+pub(crate) fn set_participants(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    names: Vec<String>,
+) -> Result<Vec<String>, String> {
+    store
+        .set_participants(&recording_id, &names)
+        .map_err(core_err)
 }
 
 /// Check screen and system audio access.
@@ -422,6 +458,8 @@ pub(crate) async fn stop_meeting_recording(
     translations: Option<Vec<mojiroku_core::store::SavedLiveTranslation>>,
     // Save audio without transcription when true (Issue #224).
     record_only: Option<bool>,
+    // Who took part (Issue #489). A list the store refuses is dropped, not an error.
+    participants: Option<Vec<String>>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
     mojiroku_core::store::validate_live_translations(&translations)
@@ -608,6 +646,7 @@ pub(crate) async fn stop_meeting_recording(
         &translations,
         &captions,
         &switches,
+        &participants.unwrap_or_default(),
     )
 }
 
