@@ -50,7 +50,7 @@ uuid = { version = "1.23.3", features = ["v4"] }
 rusqlite = { version = "0.40.1", features = ["bundled"] }
 # Parse calendar times and expand recurrence rules.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-# NFKC to find repeated participant names. Already in Cargo.lock through url/idna.
+# NFKC for repeated participant names and for meeting words in event titles. Already in Cargo.lock through url/idna.
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
 
 # Read installed RAM through sysctl hw.memsize (Issue #30).
