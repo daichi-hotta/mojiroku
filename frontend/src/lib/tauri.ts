@@ -379,12 +379,12 @@ export const listSilentEvents = () => invoke<SilentEvent[]>("list_silent_events"
 export const askAboutEvent = (series: string) => invoke<void>("ask_about_event", { series });
 
 /**
- * Resolve a title from a current calendar event.
+ * The title and the guests of the calendar event in progress.
  *
  * Only Rust decides whether the event is ongoing.
  */
-export const resolveMeetingTitle = () =>
-  invoke<string | null>("resolve_meeting_title");
+export const resolveCurrentEvent = () =>
+  invoke<Pick<CalendarEvent, "title" | "guests"> | null>("resolve_current_event");
 
 /**
  * Connect a service via loopback OAuth.

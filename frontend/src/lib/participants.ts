@@ -12,7 +12,7 @@ export interface ParticipantList {
   /** Typed but not added yet. */
   draft: string;
   problem: ParticipantProblem | null;
-  /** The people of the speaker library, as the field last read them. */
+  /** The people of the speaker library, as the field last read them, and the guests of the event. */
   library: string[];
 }
 
@@ -85,15 +85,21 @@ export function guestsToAdd(names: string[], guests: string[] = []): string[] {
     .filter((name) => name !== "" && !addName([], name).problem && !seen.has(nameKey(name)) && seen.add(nameKey(name)));
 }
 
-/** Add the guests in order. At the limit the rest stay out, and `problem` says why. */
+/**
+ * Add the guests in order. At the limit the rest stay out, and `problem` says why. Text that is a
+ * part of an added name was a search for it, so Stop must not save it as one more person. Other
+ * text stays, with its problem.
+ */
 export function addGuests(list: ParticipantList, guests: string[]): ParticipantList {
-  let names = list.names;
+  let { names, draft } = list;
+  const key = nameKey(clean(draft));
   for (const guest of guests) {
     const next = addName(names, guest);
-    if (next.problem) return { ...list, names, problem: next.problem };
+    if (next.problem) return { ...list, names, draft, problem: next.problem };
     names = next.names;
+    if (nameKey(guest).includes(key)) draft = "";
   }
-  return { ...list, names, problem: null };
+  return { ...list, names, draft, problem: draft === "" ? null : list.problem };
 }
 
 /** Up to five people of the library that match the typed text and can be added, best first. */

@@ -187,7 +187,7 @@ pub fn run() {
             commands::templates::delete_summary_template,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
-            scheduler::resolve_meeting_title,
+            scheduler::resolve_current_event,
             scheduler::remember_event_choice,
             scheduler::list_silent_events,
             scheduler::ask_about_event

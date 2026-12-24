@@ -102,9 +102,18 @@ describe("guests (#523)", () => {
   });
 
   it("adds all guests, but stops at the limit and says so", () => {
-    expect(addGuests(list("Pa", ["Kim"]), ["Lee", "Park"])).toMatchObject({ names: ["Kim", "Lee", "Park"], draft: "Pa", problem: null });
+    expect(addGuests(list("", ["Kim"]), ["Lee", "Park"])).toMatchObject({ names: ["Kim", "Lee", "Park"], problem: null });
     const got = addGuests(list("", full.slice(0, 29)), ["Lee", "Park"]);
     expect(got.names).toEqual([...full.slice(0, 29), "Lee"]);
     expect(got.problem).toEqual({ kind: "too_many", name: "Park" });
+  });
+
+  it("clears typed text that is a part of the guest's name, and keeps other text with its problem", () => {
+    expect(addGuests(list("ｋｉ"), ["Kim"])).toMatchObject({ names: ["Kim"], draft: "" });
+    expect(addGuests(list("Pa"), ["Kim"])).toMatchObject({ names: ["Kim"], draft: "Pa", problem: null });
+    const refused = addTyped(list("lee@example.com"));
+    expect(addGuests(refused, ["Kim"])).toEqual({ ...refused, names: ["Kim"] });
+    const repeated = addTyped(list("Lee", ["Lee"]));
+    expect(addGuests(repeated, ["Kim"])).toMatchObject({ names: ["Lee", "Kim"], draft: "", problem: null });
   });
 });

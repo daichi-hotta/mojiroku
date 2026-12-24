@@ -488,7 +488,7 @@ export function createHandlers(): Record<string, Handler> {
       return names;
     },
     // `?event=1`: a calendar event is in progress.
-    resolve_meeting_title: () => (urlFlag("event") ? "Statistics lecture" : null),
+    resolve_current_event: () => (urlFlag("event") ? { title: "Statistics lecture", guests: ["Kim", "Lee"] } : null),
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
     // Calendar choices (Issue #500), oldest first in the map as in Rust.
