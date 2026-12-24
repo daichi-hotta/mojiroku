@@ -153,10 +153,10 @@ impl Drop for TranslationHolds {
 /// The permit of a dictation, or its wait for a translation that gives way.
 pub(crate) enum DictationTurn {
     Held(tokio::sync::SemaphorePermit<'static>),
-    /// Counted in `HEAVY_JOB_WAITERS`, so that the translation stops.
+    /// Counted only in `wait`, so that a shortcut or a short press does not stop the translation.
     Waiting {
         semaphore: &'static tokio::sync::Semaphore,
-        _counted: Waiting<'static>,
+        waiters: &'static AtomicUsize,
     },
 }
 
@@ -177,25 +177,23 @@ fn claim(
         // The holder may have let go in between.
         return semaphore.try_acquire().ok().map(DictationTurn::Held);
     }
-    Some(DictationTurn::Waiting {
-        semaphore,
-        _counted: Waiting::new(waiters),
-    })
+    Some(DictationTurn::Waiting { semaphore, waiters })
 }
 
 impl DictationTurn {
-    /// Blocks the thread until the permit comes, at most `limit`. Whether it has the permit.
+    /// Blocks the thread until the permit comes, at most `limit`, and counts in `HEAVY_JOB_WAITERS`
+    /// meanwhile, so that the translation stops. Whether it has the permit.
     pub(crate) fn wait(&mut self, limit: std::time::Duration) -> bool {
-        let Self::Waiting { semaphore, .. } = self else {
+        let Self::Waiting { semaphore, waiters } = self else {
             return true;
         };
-        let semaphore = *semaphore;
+        let (semaphore, waiters) = (*semaphore, *waiters);
         // The timer needs the runtime, so it is made inside.
         let acquired = tauri::async_runtime::block_on(async {
+            let _counted = Waiting::new(waiters);
             tokio::time::timeout(limit, semaphore.acquire()).await
         });
         match acquired {
-            // Replacing the wait also takes it out of the count.
             Ok(permit) => {
                 *self = Self::Held(permit.expect("HEAVY_ML_JOB semaphore は close しない"));
                 true
@@ -567,7 +565,8 @@ mod tests {
     ) -> DictationTurn {
         let turn = claim(semaphore, waiters, &AtomicBool::new(true)).unwrap();
         assert!(matches!(turn, DictationTurn::Waiting { .. }));
-        assert_eq!(waiters.load(Ordering::SeqCst), 1);
+        // Not before the wait, so that a shortcut does not stop the translation.
+        assert_eq!(waiters.load(Ordering::SeqCst), 0);
         turn
     }
 
@@ -580,6 +579,7 @@ mod tests {
         let mut turn = dictation_waits(&SEMAPHORE, &WAITERS);
         let holder = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(50));
+            assert_eq!(WAITERS.load(Ordering::SeqCst), 1);
             drop(held);
         });
         assert!(turn.wait(std::time::Duration::from_secs(5)));
@@ -600,8 +600,7 @@ mod tests {
         let start = std::time::Instant::now();
         assert!(!turn.wait(std::time::Duration::from_millis(50)));
         assert!(start.elapsed() >= std::time::Duration::from_millis(50));
-        assert_eq!(WAITERS.load(Ordering::SeqCst), 1);
-        drop(turn);
+        assert!(matches!(turn, DictationTurn::Waiting { .. }));
         assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
     }
 

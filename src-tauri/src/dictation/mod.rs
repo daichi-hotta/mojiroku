@@ -44,6 +44,8 @@ const HOLD: Duration = Duration::from_millis(200);
 const TAIL: Duration = Duration::from_millis(150);
 /// A translation gives way within about a second (ADR-0062).
 const TRANSLATION_GIVES_WAY: Duration = Duration::from_secs(5);
+/// How often the recording checks whether the listener gave up.
+const LOOK_AT_LISTENER: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(crate) struct DictationState {
@@ -353,12 +355,17 @@ fn dictate(
     // Dropping `speaking` without a word throws the recording away. The permit goes with the listener,
     // because it is needed until Whisper has left the memory.
     let (speaking, spoke) = mpsc::channel::<()>();
+    // Only a press that is no shortcut and not too short waits for the permit, and so stops a
+    // translation. Dropping `dictating` without a word means it was neither.
+    let (dictating, dictation) = mpsc::channel::<()>();
     let (audio, terms) = (microphone.reader(), settings.dictionary);
     let listener = std::thread::spawn(move || {
         // Waits for the listener of a recording that was thrown away. The microphone is open already.
         let mut turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
         // Whisper loads only once a translation has let go of the permit.
-        if !turn.wait(TRANSLATION_GIVES_WAY) {
+        if !matches!(*turn, DictationTurn::Held(_))
+            && (dictation.recv().is_err() || !turn.wait(TRANSLATION_GIVES_WAY))
+        {
             return Err(Problem::Working);
         }
         let listener = Listener::load(&models_dir, &terms, lang)
@@ -369,10 +376,28 @@ fn dictate(
     });
     let released = match held_alone {
         true => released_within(held_key::SHORTCUT),
-        false => Err(NoRelease::Timeout),
+        false => stopped.recv_timeout(MIN_SPEECH.saturating_sub(started.elapsed())),
     };
     let released = match released {
-        Err(NoRelease::Timeout) => stopped.recv_timeout(MAX_SPEECH),
+        Err(NoRelease::Timeout) => {
+            let _ = dictating.send(());
+            let until = Instant::now() + MAX_SPEECH;
+            loop {
+                let left = until.saturating_duration_since(Instant::now());
+                match stopped.recv_timeout(left.min(LOOK_AT_LISTENER)) {
+                    // Only an error ends the listener before the release, for example when the
+                    // permit did not come. The user must not speak on for nothing.
+                    Err(NoRelease::Timeout) if listener.is_finished() => {
+                        return Err(match listener.join() {
+                            Ok(Err(problem)) => problem,
+                            _ => Problem::Transcription,
+                        });
+                    }
+                    Err(NoRelease::Timeout) if !left.is_zero() => {}
+                    released => break released,
+                }
+            }
+        }
         released => released,
     };
     let released = match released {
@@ -383,6 +408,8 @@ fn dictate(
     if released.is_some_and(|at| at.saturating_duration_since(started) < MIN_SPEECH) {
         return Ok(Some(Content::Nothing));
     }
+    // Also when the release came before, or the join below would wait forever.
+    let _ = dictating.send(());
     std::thread::sleep(TAIL);
     let pcm = microphone.finish(WHISPER_RATE);
     let _ = speaking.send(());
