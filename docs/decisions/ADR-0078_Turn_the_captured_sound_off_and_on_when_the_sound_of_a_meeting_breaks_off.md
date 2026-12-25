@@ -53,6 +53,10 @@ Why a new stream helps in a small program but not in the app is not known. A fir
 one. In the app it noticed every loss, opened 22 streams in one long meeting, and stayed silent. So a remedy counts
 only when it was seen to work in the app.
 
+With the final version, one meeting of 11 minutes on a CI Mac (macOS 26) had eleven pauses of 0.1 or 0.3 s, of the
+player, `coreaudiod`, BlackHole's driver, `replayd` or everything at once, one of them in a silence of 70 s. The
+sound came back after each. Nothing was checked on a real Mac.
+
 ## Decision
 
 Watch the captured samples (`src-tauri/src/audio/capture_loss.rs`). When the sound breaks off, turn `capturesAudio`
@@ -85,7 +89,9 @@ sound back.
 
 ## Consequences
 
-- What was said between the fault and the repair is lost: MEASURED_LOSS.
-- An app that sends exact zeros in every pause causes a repair for pauses over 3 s. MEASURED_COST
+- What was said between the fault and the repair is lost: 0.7 to 0.9 s in each of the nine pauses of that meeting that
+  broke off speech. A second fault within 10 s waits until the 10 s are over.
+- An app that sends exact zeros in every pause causes a repair for pauses over 3 s. That costs only what is said in
+  that 0.1 s.
 - When one of two apps that play at the same time is lost, the sound of the other hides it.
 - Sound that the player itself did not play cannot be brought back.
