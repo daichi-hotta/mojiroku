@@ -626,8 +626,8 @@ impl WhisperStt {
                 "stt: a part of {:.1}s had {before} letters and missed {missing}, now {after}",
                 pcm_secs(part)
             );
-            // Too short for its speech: the first text has more of it, even when it repeats itself.
-            if again.astray || !is_better(&segment, missing, &found) {
+            // A text that repeats itself is still better than one that is too short for its speech.
+            if twice && again.astray || !is_better(&segment, missing, &found) {
                 segments.push(segment);
                 continue;
             }

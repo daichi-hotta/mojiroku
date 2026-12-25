@@ -21,6 +21,13 @@ const INVENTED: [&str; 7] = [
 ];
 /// Nobody says these in a meeting, so the words around them are made up too.
 const ALWAYS_INVENTED: [&str; 3] = ["ご視聴", "チャンネル登録", "forwatching"];
+/// Number words, as tokens. A Japanese number is one letter each.
+const JAPANESE_NUMBERS: &str = "〇一二三四五六七八九十百千万億兆点数何";
+const ENGLISH_NUMBERS: &str =
+    "zero one two three four five six seven eight nine ten eleven twelve \
+    thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty \
+    seventy eighty ninety hundred hundreds thousand thousands million millions billion billions \
+    trillion dozen half point minus";
 /// How far the times of the same word may be apart in the two transcripts.
 const SAME_TIME_MS: u64 = 30_000;
 /// Nobody speaks slower: a third of a second for a kana, half a second for a short English word.
@@ -52,6 +59,13 @@ impl Unit {
             2
         }
     }
+
+    fn is_number(&self) -> bool {
+        let token = self.token.trim_start_matches(is_sign_before);
+        token.starts_with(|c: char| c.is_ascii_digit())
+            || token.chars().all(|c| JAPANESE_NUMBERS.contains(c))
+            || ENGLISH_NUMBERS.split(' ').any(|number| number == token)
+    }
 }
 
 /// Kana and Chinese characters: one letter is a unit, because there are no spaces.
@@ -64,6 +78,25 @@ fn is_long_vowel(c: char) -> bool {
     matches!(c, 'ー' | 'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ')
 }
 
+fn is_sign_before(c: char) -> bool {
+    matches!(
+        c,
+        '-' | '−' | '－' | '+' | '＋' | '±' | '$' | '＄' | '¥' | '￥' | '€' | '£'
+    )
+}
+
+fn is_sign_after(c: char) -> bool {
+    matches!(c, '%' | '％' | '‰' | '°' | '℃' | '℉')
+}
+
+/// 10.5, 1,000, 10:30, 12/25 and 10-15 are one number each.
+fn is_inside_a_number(c: char) -> bool {
+    matches!(
+        c,
+        '.' | ',' | ':' | '/' | '-' | '~' | '．' | '，' | '：' | '／' | '－' | '–' | '〜' | '～'
+    )
+}
+
 fn units<'a>(parts: impl Iterator<Item = (&'a str, u64, u64)>) -> Vec<Unit> {
     let normalizer = icu_normalizer::ComposingNormalizerBorrowed::new_nfkc();
     let mut out = Vec::new();
@@ -74,11 +107,13 @@ fn units<'a>(parts: impl Iterator<Item = (&'a str, u64, u64)>) -> Vec<Unit> {
         for (at, c) in text.char_indices() {
             let end = at + c.len_utf8();
             let next = text[end..].chars().next();
-            // 10.5, 1,000 and 10:30 are one number.
-            let in_a_number = word.is_some()
-                && matches!(c, '.' | ',' | ':' | '．' | '，' | '：')
-                && last.is_numeric()
-                && next.is_some_and(char::is_numeric);
+            let then_a_digit = next.is_some_and(char::is_numeric);
+            // The sign of a number is a part of it: $20 is not 20.
+            let in_a_number = if word.is_some() {
+                last.is_numeric() && (is_sign_after(c) || is_inside_a_number(c) && then_a_digit)
+            } else {
+                is_sign_before(c) && then_a_digit && !is_sign_before(last)
+            };
             last = c;
             if is_long_vowel(c) {
                 spans.extend(word.take());
@@ -243,17 +278,18 @@ fn in_a_pause(ours: &[Unit], at: usize, new: &[Unit]) -> bool {
 
 /// Whether `new` would change a number: 「十万円」 is not 「五十万円」 without a word. Both transcripts have
 /// a number there, and the one of the final transcript stays.
-fn changes_a_number(ours: &[Unit], at: usize, new: &[Unit], words: &Words) -> bool {
-    let is_number = |unit: Option<&Unit>| {
-        unit.is_some_and(|unit| {
-            let all = |test: fn(char) -> bool| unit.token.chars().all(test);
-            unit.token.starts_with(|c: char| c.is_ascii_digit())
-                || all(|c| "〇一二三四五六七八九十百千万億兆".contains(c))
-        })
-    };
+fn changes_a_number(
+    ours: &[Unit],
+    at: usize,
+    new: &[Unit],
+    words: &Words,
+    ends_here: bool,
+) -> bool {
+    let is_number = |unit: Option<&Unit>| unit.is_some_and(Unit::is_number);
     let before = at.checked_sub(1).and_then(|i| ours.get(i));
-    !words.pause_before && is_number(before) && is_number(new.first())
-        || !words.pause_after && is_number(ours.get(at)) && is_number(new.last())
+    // Two numbers only when both transcripts end a sentence between them.
+    !(words.stop_before && ends_here) && is_number(before) && is_number(new.first())
+        || !(words.stop_after && ends_here) && is_number(ours.get(at)) && is_number(new.last())
 }
 
 /// Whether `new` is in another script than the final transcript around it. The captions of a meeting in
@@ -289,11 +325,21 @@ pub fn add_missing_words(transcript: &mut Transcript, captions: &[SavedLiveCapti
         let new = &live.units[from..to];
         let words = live.words(&ours, at, from, to);
         if !is_there_already(&ours, at, new)
-            && !changes_a_number(&ours, at, new, &words)
+            && !changes_a_number(&ours, at, new, &words, ends_before(segments, &ours, at))
             && !is_another_language(&ours, at, new)
         {
             insert(segments, &ours, at, words);
         }
+    }
+}
+
+/// Does a sentence of the final transcript end in front of this unit?
+fn ends_before(segments: &[Segment], ours: &[Unit], at: usize) -> bool {
+    match (at.checked_sub(1).map(|i| &ours[i]), ours.get(at)) {
+        (Some(b), Some(a)) if a.part == b.part => {
+            segments[a.part].text[b.end..a.start].contains(is_stop)
+        }
+        _ => true,
     }
 }
 
@@ -325,6 +371,9 @@ struct Words<'a> {
     /// Whether the captions pause before and after them.
     pause_before: bool,
     pause_after: bool,
+    /// Whether a sentence or a caption ends there.
+    stop_before: bool,
+    stop_after: bool,
 }
 
 impl<'a> Live<'a> {
@@ -363,31 +412,41 @@ impl<'a> Live<'a> {
             .collect();
         // Next to words that are left out there is a pause.
         let made_up = |piece: Option<&Option<_>>| piece.is_some_and(Option::is_none);
+        let whole_captions = self.between(from).is_none() && self.between(to).is_none();
         Words {
             lines: new.iter().map(Unit::weight).sum::<usize>() >= OWN_LINE
+                || whole_captions
                 || in_a_pause(ours, at, new),
             pause_before: self.pause(from) || made_up(pieces.first()),
             pause_after: self.pause(to) || made_up(pieces.last()),
+            stop_before: self.between(from).is_none_or(|text| text.contains(is_stop)),
+            stop_after: self.between(to).is_none_or(|text| text.contains(is_stop)),
             pieces: pieces.into_iter().flatten().collect(),
         }
     }
 
+    /// What stands between this unit and the one before. Nothing when a caption begins here.
+    fn between(&self, at: usize) -> Option<&'a str> {
+        let (before, after) = (self.units.get(at.checked_sub(1)?)?, self.units.get(at)?);
+        (before.part == after.part).then(|| &self.captions[after.part].0[before.end..after.start])
+    }
+
     /// Is there a pause in front of this unit? A Japanese caption has a space there.
     fn pause(&self, at: usize) -> bool {
-        let (Some(before), Some(after)) = (at.checked_sub(1), self.units.get(at)) else {
-            return true;
-        };
-        let before = &self.units[before];
-        before.part != after.part || {
-            let between = &self.captions[after.part].0[before.end..after.start];
-            between.contains(is_punctuation)
-                || before.weight() == 1 && between.contains(char::is_whitespace)
-        }
+        self.between(at).is_none_or(|text| {
+            text.contains(is_punctuation)
+                || self.units[at - 1].weight() == 1 && text.contains(char::is_whitespace)
+        })
     }
 }
 
+/// Ends a sentence.
+fn is_stop(c: char) -> bool {
+    matches!(c, '。' | '.' | '?' | '!' | '．' | '？' | '！')
+}
+
 fn is_punctuation(c: char) -> bool {
-    !c.is_alphanumeric() && !c.is_whitespace()
+    !(c.is_alphanumeric() || c.is_whitespace() || is_sign_after(c))
 }
 
 /// Brackets and quotes. One of a pair is easily lost, so added words come without them.
@@ -442,6 +501,8 @@ fn insert(segments: &mut Vec<Segment>, ours: &[Unit], at: usize, mut new: Words)
         lines: false,
         pause_before,
         pause_after,
+        stop_before: pause_before,
+        stop_after: pause_after,
     };
     if let Some(piece) = new.pieces.pop_if(|_| !new.pause_after) {
         insert_text(segments, None, after, &words(piece, true, false));
@@ -492,20 +553,31 @@ fn insert_text(segments: &mut [Segment], before: Option<&Unit>, after: Option<&U
         (None, _) => false,
     };
     let first = text.chars().next();
+    let gap = |left: Option<char>, right: Option<char>, pause: bool| match (left, right) {
+        (Some(l), Some(r)) if pause && is_letter_word(l) && is_letter_word(r) => "、",
+        _ => space(left, right),
+    };
     if let (true, Some(b)) = (ends, before) {
         let line = &mut segments[b.part].text;
-        let gap = space(line[..b.end].chars().last(), first);
-        line.insert_str(b.end, &format!("{gap}{bare}"));
+        if after.is_none() && new.stop_before {
+            // A sentence of its own at the end of the track.
+            line.truncate(line.trim_end().len());
+            line.push_str(gap(line.chars().last(), first, true));
+            line.push_str(&text);
+        } else {
+            let gap = gap(line[..b.end].chars().last(), first, new.pause_before);
+            line.insert_str(b.end, &format!("{gap}{bare}"));
+        }
     } else if let Some(a) = after {
         let line = &mut segments[a.part].text;
         let opening = |c| matches!(c, '「' | '『' | '【' | '（' | '(' | '[' | '“' | '«');
         let at = line[..a.start].trim_end_matches(opening).len();
-        let (last, next) = (text.chars().last(), line[at..].chars().next());
-        let gap = match (last, next) {
-            (Some(l), Some(r)) if is_letter_word(l) && is_letter_word(r) && new.pause_after => "、",
-            _ => space(last, next),
-        };
         let before = space(line[..at].chars().last(), first);
+        let gap = gap(
+            text.chars().last(),
+            line[at..].chars().next(),
+            new.pause_after,
+        );
         line.insert_str(at, &format!("{before}{text}{gap}"));
     }
 }
@@ -672,6 +744,32 @@ mod tests {
     }
 
     #[test]
+    fn a_short_reply_does_not_join_the_sentence_of_somebody_else() {
+        assert_eq!(
+            line("昨日の会議で決めました。", "昨日の会議で決めました。はい。"),
+            "昨日の会議で決めました。はい。"
+        );
+        assert_eq!(
+            line("昨日の会議で決めました。", "昨日の会議で決めました はい"),
+            "昨日の会議で決めました、はい。"
+        );
+        // The end of a line is often later than its last word.
+        let lines = [
+            (0, 4_000, "昨日決めました。"),
+            (4_000, 9_000, "次の話です。"),
+        ];
+        let captions = [
+            (0, 2_000, "昨日決めました"),
+            (2_500, 3_000, "はい。"),
+            (4_000, 9_000, "次の話です"),
+        ];
+        assert_eq!(
+            texts(&combined(&lines, &captions)),
+            ["昨日決めました。", "はい。", "次の話です。"]
+        );
+    }
+
+    #[test]
     fn a_long_lost_passage_keeps_its_own_times() {
         let lines = [
             (0, 3_000, "And then the rest."),
@@ -733,8 +831,42 @@ mod tests {
             ("Let's meet at 10 tomorrow.", "let's meet at 10 30 tomorrow"),
             ("予算は十万円です。", "予算は五十万円です"),
             ("It costs 1000 yen.", "it costs 1,000 yen"),
+            ("We need 10 people.", "we need 10-15 people"),
+            ("We need 10-15 people.", "we need 10 to 15 people"),
+            ("We need 10 people.", "we need 10, 15 people"),
+            ("We need 10 dollars.", "we need 10 million dollars"),
+            ("We need 10.", "we need 10 million"),
+            ("Twenty dollars is fine.", "twenty-five dollars is fine"),
+            ("あと3日です。", "あと2〜3日です"),
+            ("あと3日です。", "あと2、3日です"),
+            ("三パーセントです。", "三点五パーセントです"),
+            ("十人いました。", "数十人いました"),
+            ("売上は10%です。", "売上は10パーセントです"),
+            ("It was $20 today.", "it was 20 dollars today"),
         ] {
             assert_eq!(line(final_text, live), final_text);
+        }
+        for (final_text, live, both) in [
+            // The sign of a number comes with it.
+            (
+                "The growth was",
+                "The growth was 20%.",
+                "The growth was 20%",
+            ),
+            ("It was today", "It was $20 today", "It was $20 today"),
+            (
+                "気温は低いです。",
+                "気温は-5度と低いです",
+                "気温は-5度と低いです。",
+            ),
+            // Both transcripts end a sentence between the two numbers.
+            (
+                "We need 10. OK so next topic.",
+                "we need 10. 15 is too many. OK so next topic",
+                "We need 10. 15 is too many. OK so next topic.",
+            ),
+        ] {
+            assert_eq!(line(final_text, live), both);
         }
         assert_eq!(
             line("参加者は10人です。", "参加者は全部で10人です"),

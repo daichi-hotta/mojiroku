@@ -57,7 +57,8 @@ The rule was chosen on ten of the conversations. The other eight were only trans
 
 Some details came later, after part of the second group had been read: 「おわり」 in the list of made-up
 phrases, and lines of their own for words that were said in a pause. The review of the code added the rules for
-numbers, other languages and silent tracks. They change nothing in these recordings.
+numbers, other languages and silent tracks. They change nothing in these recordings, except that three more replies
+get lines of their own in each language.
 
 **With the others in the microphone.** In three of the conversations the sound of the Mac was added to the
 microphone, 26 dB below the owner's voice, as with speakers instead of headphones:
@@ -98,7 +99,9 @@ punctuation (ADR-0069). The check for such text only looked at recordings of one
   - what Whisper writes when nobody speaks (ADR-0031): a text with 「ご視聴」, 「チャンネル登録」 or "for watching",
     or one that holds nothing but phrases such as 「おわり」 and "Thank you";
   - words that the transcript has already at this place;
-  - words that would change a number: 10.5 is not 10 without a word, and 「五十万円」 is not 「十万円」;
+  - words that would change a number: 10.5 is not 10 without a word, nor is "10 million", "10-15" or "$10",
+    and 「五十万円」 is not 「十万円」. Two numbers stand next to each other only when both texts end a sentence
+    between them;
   - text in another language than the transcript around it, from a meeting that was recorded with the wrong
     language and transcribed again;
   - anything on a track on which the final run found no word at all;
@@ -150,8 +153,8 @@ Each row is the change against only adding words, over all 18 conversations, in 
   than one point. Of 122 Japanese and 136 English sentences the final transcript had lost 3 and 5, the captions 4
   and 7, and together they lost 2 and 5.
 - More short replies such as 「うんうん」 appear, because the captions catch them and they were said. The Japanese
-  transcripts have 159 lines instead of 135.
-- Punctuation is as dense as before (「。」 34 instead of 36 per 1,000 letters, 「、」 68 instead of 67).
+  transcripts have 162 lines instead of 135.
+- Punctuation is as dense as before (「。」 34 instead of 36 per 1,000 letters, 「、」 67 as before).
 - A word that a caption made up between two words that both runs have comes in too, if it is not on the short
   list. That was the case in 5 of 66 Japanese and 4 of 29 English places, and the rules against made-up and
   doubled words catch the three largest of them.
