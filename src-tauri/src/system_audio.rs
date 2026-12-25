@@ -30,6 +30,10 @@ const KEEP_TAIL_SECS: usize = 30;
 const TICK: Duration = Duration::from_millis(100);
 /// Stop waits at most this long for a new setup of the sound, which takes about 0.1 s.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(2);
+/// When macOS refuses to turn the sound off or on, try again after this pause.
+const SWITCH_PAUSE: Duration = Duration::from_millis(500);
+/// Turning it off is given up after this many tries; the next report begins again.
+const OFF_TRIES: usize = 5;
 
 /// SCK may return native 48 kHz stereo. Use the requested rate for WAV output because estimated
 /// rates distorted pitch. Diagnose mismatches separately using frames and elapsed time.
@@ -250,9 +254,27 @@ fn configuration(with_sound: bool) -> SCStreamConfiguration {
         .with_excludes_current_process_audio(true)
 }
 
+/// Turn the sound of a running stream off or on, up to `tries` times until it works or Stop comes.
+fn switch_sound(stream: &SCStream, on: bool, tries: usize, stopping: &AtomicBool) -> bool {
+    for n in 0..tries {
+        let Err(e) = stream.update_configuration(&configuration(on)) else {
+            return true;
+        };
+        if n == 0 {
+            let to = if on { "on" } else { "off" };
+            eprintln!("system audio: the sound could not be turned {to}: {e:?}");
+        }
+        if stopping.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(SWITCH_PAUSE);
+    }
+    false
+}
+
 /// Turn the sound of a running stream off and on, which brings lost sound back (ADR-0078). On a
-/// thread of its own, so that macOS cannot hold up the recording or Stop. The receiver gets a
-/// message or is closed at the end.
+/// thread of its own, so that macOS cannot hold up the recording or Stop. The receiver is closed at
+/// the end.
 fn set_up_sound_again(
     stream: &Arc<SCStream>,
     watch: &Arc<Mutex<CaptureWatch>>,
@@ -261,25 +283,19 @@ fn set_up_sound_again(
     let (done_tx, done_rx) = mpsc::channel();
     let (stream, watch, stopping) = (stream.clone(), watch.clone(), stopping.clone());
     std::thread::spawn(move || {
+        let _done = done_tx;
         let began = Instant::now();
-        watch.lock().unwrap().expect_gap();
-        if let Err(e) = stream.update_configuration(&configuration(false)) {
-            eprintln!("system audio: the sound could not be set up again: {e:?}");
-            return;
+        watch.lock().unwrap().repair_begins();
+        // Once the sound is off, do not give up turning it on before Stop.
+        let repaired = switch_sound(&stream, false, OFF_TRIES, &stopping)
+            && switch_sound(&stream, true, usize::MAX, &stopping);
+        watch.lock().unwrap().repair_ended();
+        if repaired {
+            eprintln!(
+                "system audio: no or broken sound, set up again in {} ms",
+                began.elapsed().as_millis()
+            );
         }
-        // The sound is off now, so do not give up before Stop.
-        while let Err(e) = stream.update_configuration(&configuration(true)) {
-            if stopping.load(Ordering::Relaxed) {
-                return;
-            }
-            eprintln!("system audio: the sound is off, trying again: {e:?}");
-            std::thread::sleep(Duration::from_millis(500));
-        }
-        eprintln!(
-            "system audio: no or broken sound, set up again in {} ms",
-            began.elapsed().as_millis()
-        );
-        let _ = done_tx.send(());
     });
     done_rx
 }

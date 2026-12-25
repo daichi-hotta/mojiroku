@@ -73,8 +73,9 @@ While there is sound, this happens at most once in 10 s.
 
 It takes about 0.1 s, in which no blocks come. The time stamps of the blocks tell how long the gap was, and it is
 filled with zeros, so the system track keeps its length and stays in step with the microphone. The two calls run on
-a thread of their own, because they wait for macOS: neither the recording nor Stop may hang on them. If the second
-call fails, it is repeated until it works or the recording ends, because the stream has no sound in between.
+a thread of their own, because they wait for macOS: neither the recording nor Stop may hang on them. If the first
+call fails, it is tried five times. If the second call fails, it is repeated until it works or the recording ends,
+because the stream has no sound in between.
 
 The meeting test in CI pauses the player for 0.1 s in the first clip, so it fails when the app does not get the
 sound back.
@@ -90,8 +91,9 @@ sound back.
 ## Consequences
 
 - What was said between the fault and the repair is lost: 0.7 to 0.9 s in each of the nine pauses of that meeting that
-  broke off speech. A second fault within 10 s waits until the 10 s are over.
-- An app that sends exact zeros in every pause causes a repair for pauses over 3 s. That costs only what is said in
-  that 0.1 s.
+  broke off speech.
+- An app that sends exact zeros in its pauses causes repairs that are not needed: in pauses over 3 s, and over 0.5 s
+  when it cuts the sound off without a fade, as a hard noise gate does. At most one in 10 s, and each costs what is
+  said in its 0.1 to 0.2 s. A real fault in the 10 s after one waits until they are over.
 - When one of two apps that play at the same time is lost, the sound of the other hides it.
 - Sound that the player itself did not play cannot be brought back.

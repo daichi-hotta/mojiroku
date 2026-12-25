@@ -25,6 +25,8 @@ const SILENT_RETRY_SECS: f64 = 30.0;
 /// longer ones than a minute mean that the times cannot be compared.
 const MIN_GAP_SECS: f64 = 0.01;
 const MAX_GAP_SECS: f64 = 60.0;
+/// Go on filling gaps this long after the repair: blocks may still be on their way.
+const SETTLE_SECS: f64 = 1.0;
 
 /// Watch the samples for lost sound.
 struct LossDetector {
@@ -107,8 +109,10 @@ pub struct CaptureWatch {
     loss: LossDetector,
     /// Host time in samples at which the next block should start.
     next_at: Option<i64>,
-    /// The capture was set up again, so the next gap is not part of the sound.
-    expect_gap: bool,
+    /// The capture is being set up again, so gaps are missing time and are filled.
+    repairing: bool,
+    /// Samples for which gaps are still filled after the repair.
+    settling: i64,
 }
 
 impl CaptureWatch {
@@ -116,29 +120,37 @@ impl CaptureWatch {
         Self {
             loss: LossDetector::new(rate),
             next_at: None,
-            expect_gap: false,
+            repairing: false,
+            settling: 0,
         }
     }
 
     /// Call this before the capture is set up again.
-    pub fn expect_gap(&mut self) {
-        self.expect_gap = true;
+    pub fn repair_begins(&mut self) {
+        self.repairing = true;
+    }
+
+    /// Call this afterwards, also when it failed.
+    pub fn repair_ended(&mut self) {
+        self.repairing = false;
+        self.settling = (SETTLE_SECS * self.loss.rate) as i64;
     }
 
     /// Take a block that starts at `at` (host time in samples). Returns the samples to record and
     /// whether the sound seems lost.
     pub fn accept(&mut self, at: Option<i64>, mut samples: Vec<f32>) -> (Vec<f32>, bool) {
-        let end = at.map(|at| at + samples.len() as i64);
-        if let (true, Some(at), Some(next_at)) = (self.expect_gap, at, self.next_at) {
+        let length = samples.len() as i64;
+        let fill = self.repairing || self.settling > 0;
+        if let (true, Some(at), Some(next_at)) = (fill, at, self.next_at) {
             let gap = (at - next_at) as f64 / self.loss.rate;
-            if gap > MIN_GAP_SECS {
-                self.expect_gap = false;
-                if gap <= MAX_GAP_SECS {
-                    samples.splice(..0, std::iter::repeat_n(0.0, (at - next_at) as usize));
-                }
+            if gap > MIN_GAP_SECS && gap <= MAX_GAP_SECS {
+                samples.splice(..0, std::iter::repeat_n(0.0, (at - next_at) as usize));
             }
         }
-        self.next_at = end;
+        if !self.repairing {
+            self.settling = (self.settling - length).max(0);
+        }
+        self.next_at = at.map(|at| at + length);
         let lost = self.loss.push(&samples);
         (samples, lost)
     }
@@ -269,30 +281,45 @@ mod tests {
         vec![value; BLOCK]
     }
 
+    /// Hand over a block that starts `gap` samples after the end of the last one. Returns how many
+    /// zeros were put before it.
+    fn after_gap(watch: &mut CaptureWatch, at: &mut i64, gap: i64) -> usize {
+        *at += gap;
+        let samples = watch.accept(Some(*at), block(0.1)).0;
+        *at += BLOCK as i64;
+        assert!(samples.ends_with(&block(0.1)));
+        let filled = samples.len() - BLOCK;
+        assert!(samples[..filled].iter().all(|&sample| sample == 0.0));
+        filled
+    }
+
     #[test]
-    fn the_gap_of_a_new_setup_is_filled() {
+    fn every_gap_of_a_repair_is_filled() {
         let mut watch = CaptureWatch::new(RATE);
-        assert_eq!(watch.accept(Some(5_000), block(0.1)).0, block(0.1));
-        watch.expect_gap();
-        // Blocks still come while the capture is being set up.
-        assert_eq!(watch.accept(Some(5_960), block(0.1)).0, block(0.1));
-        let filled = watch.accept(Some(6_920 + 4_672), block(0.2)).0;
-        assert_eq!(filled, [vec![0.0; 4_672], block(0.2)].concat());
-        // Only once.
-        assert_eq!(
-            watch.accept(Some(6_920 + 4_672 + 960 + 900), block(0.2)).0,
-            block(0.2)
-        );
+        let at = &mut 5_000;
+        assert_eq!(after_gap(&mut watch, at, 0), 0);
+        watch.repair_begins();
+        // Blocks still come at first, and one of them may be late.
+        assert_eq!(after_gap(&mut watch, at, 0), 0);
+        assert_eq!(after_gap(&mut watch, at, 720), 720);
+        assert_eq!(after_gap(&mut watch, at, 4_672), 4_672);
+        watch.repair_ended();
+        assert_eq!(after_gap(&mut watch, at, 4_672), 4_672);
+        for _ in 0..RATE as usize / BLOCK {
+            assert_eq!(after_gap(&mut watch, at, 0), 0);
+        }
+        assert_eq!(after_gap(&mut watch, at, 4_672), 0);
     }
 
     #[test]
     fn other_gaps_are_left_as_they_are() {
         let mut watch = CaptureWatch::new(RATE);
-        watch.accept(Some(5_000), block(0.1));
-        assert_eq!(watch.accept(Some(9_000), block(0.1)).0, block(0.1));
-        watch.expect_gap();
-        for at in [None, Some(5_000), Some(900_000_000)] {
-            assert_eq!(watch.accept(at, block(0.1)).0, block(0.1), "{at:?}");
+        let at = &mut 5_000;
+        assert_eq!(after_gap(&mut watch, at, 0), 0);
+        assert_eq!(after_gap(&mut watch, at, 4_672), 0);
+        watch.repair_begins();
+        for other in [None, Some(5_000), Some(900_000_000)] {
+            assert_eq!(watch.accept(other, block(0.1)).0, block(0.1), "{other:?}");
         }
     }
 
