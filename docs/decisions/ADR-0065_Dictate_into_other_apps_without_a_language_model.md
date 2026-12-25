@@ -70,10 +70,19 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
 - **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog
-  any more, so "Allow" opens the list "System & App Protection Override" and the settings screen says
-  what to do there. The user can also limit the permission to some apps ("Choose Apps"). On a Mac with
-  27.3 every ⌘V was refused under that choice, without an error, although the older check said yes. So
-  dictation asks for the permission for all apps and does not start recording without it.
+  any more, so mojiroku opens the list "System & App Protection Override". A moving picture shows the
+  nine clicks: on the dictation page before, and then in a small window beside System Settings. The user
+  can also limit the permission to some apps ("Choose Apps"). On a Mac with 27.3 every ⌘V was refused
+  under that choice, without an error, although the older check said yes. So dictation asks for the
+  permission for all apps and does not start recording without it.
+  - The picture is our own drawing with the words of macOS, in the language of macOS if that is Japanese
+    or English, and otherwise in English. A film would need one for each language and appearance, and
+    would show somebody's Mac.
+  - macOS does not tell where the user is in the list. The window shows all steps again and again, moves
+    with System Settings, hides while another app is in front, and leaves the keyboard to System Settings,
+    also after a click. It finds System Settings in the list of windows, which needs no permission.
+  - Five times a second mojiroku looks whether macOS allows it. Then the window closes and the page
+    offers a first try.
 - **The text and the audio go into a history on this Mac,** which the user can turn off
   ([ADR-0072](ADR-0072_Keep_a_history_of_dictations_in_a_database_of_its_own.md)). The first version saved
   nothing. The log still holds neither.

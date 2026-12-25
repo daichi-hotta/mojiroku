@@ -800,6 +800,27 @@ const en: Dict = {
     deleteTitle: "Delete this text?",
     deleteBody: "Its audio is deleted too, if it is still there. This cannot be undone.",
     deleted: "Deleted",
+    // How to allow mojiroku in System Settings. The quoted names are those of macOS, in its language.
+    access: {
+      title: "Allow mojiroku in the macOS settings",
+      why: "It needs this to put text into other apps.",
+      open: "Open Settings",
+      play: "Play",
+      pause: "Pause",
+      steps: (override: string, choose: string, ok: string, allow: string) => [
+        "Click “+” and choose mojiroku",
+        `Click “${override}” at the bottom left, not “${choose}”`,
+        `Scroll down and click all five “${ok}” buttons`,
+        `Click “${allow}” and confirm with Touch ID or your password`,
+      ],
+      step: (n: number) => `Step ${n}`,
+      windowTitle: "Allow mojiroku",
+      allowed: "mojiroku is allowed",
+      tryTitle: "Try it",
+      tryHow: "Hold the key, speak, and let go.",
+      begin: "Start dictating",
+      skip: "Try it later",
+    },
   },
 
   // The digest of a recurring meeting (Issue #421, part of #38).

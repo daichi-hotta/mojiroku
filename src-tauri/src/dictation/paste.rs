@@ -66,11 +66,8 @@ pub(super) fn ask_for_access() {
     check_access(true);
 }
 
-/// Opens the list in System Settings if macOS shows no dialog that leads there.
+/// Opens the list in System Settings, where macOS shows no dialog that leads there.
 pub(super) fn open_access_settings(app: &AppHandle) {
-    if !allowed_by_hand() {
-        return;
-    }
     if let Err(e) = app.opener().open_url(ACCESS_SETTINGS, None::<&str>) {
         eprintln!("dictation settings: {e}");
     }

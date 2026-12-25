@@ -7,6 +7,7 @@
 
 mod away;
 mod display;
+pub(crate) mod guide;
 mod held_key;
 pub(crate) mod history;
 mod layout;
@@ -27,7 +28,7 @@ use mojiroku_core::dictation::{spoken_text, tidy_text};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::commands::{claim_for_dictation, load_settings, resolve_models_dir, DictationTurn};
@@ -41,6 +42,8 @@ use presses::{Meaning, Presses};
 use sound::Pen;
 
 const WHISPER_RATE: u32 = 16_000;
+/// Whether the keys of dictation are down.
+const KEY_EVENT: &str = "dictation://key";
 /// A longer recording ends by itself and is pasted, also if the release never arrives.
 const MAX_HELD: Duration = Duration::from_secs(5 * 60);
 /// The same for a recording that goes on without the key. The display says so a minute before.
@@ -180,11 +183,14 @@ pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String
 }
 
 /// Leads the user to the list of apps that may type into others: with the dialog of macOS, or
-/// directly where macOS has none.
+/// directly where macOS has none. There a small window shows what to click.
 #[tauri::command]
 pub(crate) fn request_dictation_access(app: AppHandle) {
     paste::ask_for_access();
-    paste::open_access_settings(&app);
+    if paste::allowed_by_hand() {
+        paste::open_access_settings(&app);
+        guide::open(&app);
+    }
 }
 
 pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
@@ -262,6 +268,7 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     // No shortcut other than this one is registered.
     app.global_shortcut().unregister_all().map_err(refused)?;
     if !settings.dictation_enabled {
+        guide::close(app);
         return Ok(());
     }
     if let Some(key) = HeldKey::parse(&settings.dictation_shortcut) {
@@ -275,6 +282,8 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
 }
 
 fn follow(app: &AppHandle, change: Change, at: Instant) {
+    // The page of the first try shows the key.
+    let _ = app.emit_to("main", KEY_EVENT, change == Change::Pressed);
     let state = app.state::<DictationState>();
     let mut key = state.key.lock().unwrap();
     if let Some(recording) = &*key {

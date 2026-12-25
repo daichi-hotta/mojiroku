@@ -802,6 +802,27 @@ const ja = {
     deleteTitle: "この文章を消しますか？",
     deleteBody: "音声が残っていれば、音声も消えます。消すと元に戻せません。",
     deleted: "消しました",
+    // How to allow mojiroku in System Settings. The quoted names are those of macOS, in its language.
+    access: {
+      title: "macOS の設定で mojiroku を許可する",
+      why: "ほかのアプリに文章を入れるために必要です。",
+      open: "設定を開く",
+      play: "動かす",
+      pause: "止める",
+      steps: (override: string, choose: string, ok: string, allow: string) => [
+        "「＋」から mojiroku を選ぶ",
+        `「${choose}」ではなく、左下の「${override}」を押す`,
+        `下へスクロールして、5つの「${ok}」を押す`,
+        `「${allow}」を押して、Touch ID かパスワードで確認する`,
+      ],
+      step: (n: number) => `手順 ${n}`,
+      windowTitle: "mojiroku を許可する",
+      allowed: "mojiroku を許可しました",
+      tryTitle: "試してみる",
+      tryHow: "キーを押しながら話して、離します。",
+      begin: "音声入力をはじめる",
+      skip: "あとで試す",
+    },
   },
 
   // Recurring meeting digest (#421, #38).

@@ -423,8 +423,24 @@ export interface DictationStatus {
 }
 export const dictationStatus = () => invoke<DictationStatus>("dictation_status");
 
-/** Lead the user to the list of apps that may type into others. */
+/**
+ * Lead the user to the list of apps that may type into others. Where macOS shows no dialog, a small
+ * window beside System Settings shows what to click there.
+ */
 export const requestDictationAccess = () => invoke<void>("request_dictation_access");
+
+/** What macOS shows while the user allows mojiroku. */
+export interface AccessGuide {
+  /** The name of the app, with ".app" if the user's Finder shows that. */
+  app_name: string;
+  /** The language of System Settings. It may be another than that of mojiroku. */
+  mac_language: "ja" | "en";
+}
+export const accessGuide = () => invoke<AccessGuide>("access_guide");
+/** Close the small window. */
+export const closeAccessGuide = () => invoke<void>("close_access_guide");
+/** A click in the small window takes the keyboard from System Settings. This gives it back. */
+export const returnToSystemSettings = () => invoke<void>("return_to_system_settings");
 
 /** Rust sends this many dictations at a time. */
 export const DICTATION_PAGE = 50;
@@ -524,6 +540,9 @@ export const onAskProgress = (handler: (p: Progress) => void) =>
 /** The progress of a second transcript. `recording_id` is the id of the dictation. */
 export const useDictationAgainProgress = (handler: (p: Progress) => void) =>
   useTauriEvent<Progress>("dictations://again", handler);
+
+/** The keys of dictation went down (true) or up. */
+export const useDictationKey = (handler: (down: boolean) => void) => useTauriEvent<boolean>("dictation://key", handler);
 
 /** A dictation was added. The event carries no text. */
 export const useDictationsChanged = (handler: () => void) => useTauriEvent<null>("dictations://changed", handler);

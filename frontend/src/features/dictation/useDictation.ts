@@ -10,13 +10,30 @@ export type DictationPatch = Partial<
   >
 >;
 
+// Kept outside, so that the first try also waits for a user who left the page.
+/** What macOS said last. */
+let wasForbidden = false;
+/** The user has not finished or skipped the first try. */
+let firstTryWaits = false;
+
 export function useDictation() {
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [status, setStatus] = useState<DictationStatus | null>(null);
   const [error, setError] = useState<unknown>(null);
   const enabled = cfg?.dictation_enabled ?? false;
 
-  const check = useCallback(() => dictationStatus().then(setStatus, () => {}), []);
+  // The user allowed mojiroku in System Settings since this page was last on the screen.
+  const [justAllowed, setJustAllowed] = useState(firstTryWaits);
+
+  const check = useCallback(
+    () =>
+      dictationStatus().then((next) => {
+        if (wasForbidden && next.accessibility) setJustAllowed((firstTryWaits = true));
+        wasForbidden = !next.accessibility;
+        setStatus(next);
+      }, () => {}),
+    [],
+  );
   useEffect(() => {
     getSettings().then(setCfg, () => {});
   }, []);
@@ -56,6 +73,10 @@ export function useDictation() {
     /** Something is left to do before dictation works. Unknown counts as no, so nothing flashes. */
     needsSetup: cfg !== null && (!enabled || (status !== null && !works)),
     ready: enabled && works,
+    /** The user has to add mojiroku to a list of macOS by hand. */
+    needsAccessByHand: enabled && status !== null && !status.accessibility && status.access_by_hand,
+    justAllowed,
+    forgetJustAllowed: () => setJustAllowed((firstTryWaits = false)),
   };
 }
 

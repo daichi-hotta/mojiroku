@@ -59,6 +59,8 @@
   /* Additional glound color roles.
    * Reserve clay for live activity across themes. */
   --color-live: #cf7d4c;
+  /* Text on clay, in both appearances. */
+  --color-on-live: #19191a;
   --color-sidebar: #1d1d1e;
   --color-danger-subtle: #3a1f24;
   --color-scrim: rgba(0, 0, 0, 0.5);
