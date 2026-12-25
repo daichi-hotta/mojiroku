@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use crate::schemas::Transcript;
+use crate::store::SavedLiveCaption;
 use crate::Result;
 
 /// 100 ms frames of 16 kHz PCM.
@@ -89,7 +90,7 @@ impl Envelope {
 /// What [`drop_mic_crosstalk`] decided, for the diagnostic line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CrosstalkReport {
-    /// `None` when there were too few clear own-voice segments to judge (nothing dropped).
+    /// `None` when there were too few clear own-voice segments and captions to judge (nothing dropped).
     pub own_voice_dbfs: Option<f32>,
     pub dropped: usize,
     pub kept: usize,
@@ -100,23 +101,20 @@ pub struct CrosstalkReport {
 /// Segment times are mic-track times. `mic_offset_ms` is the recording's stored offset (the
 /// mic track started that much later), so mic time `t` is system time `t + mic_offset_ms`,
 /// whichever sign it has (the same convention as [`crate::merge::merge_tracks`]).
+/// `own_in_captions` is the owner's level when the segments do not tell it.
 pub fn drop_mic_crosstalk(
     mic: &mut Transcript,
     mic_env: &Envelope,
     system_env: &Envelope,
     mic_offset_ms: i64,
+    own_in_captions: Option<f32>,
 ) -> CrosstalkReport {
     let levels: Vec<Option<(f32, f32)>> = mic
         .segments
         .iter()
-        .map(|s| {
-            let (start, end) = (s.start_ms as i64, s.end_ms as i64);
-            let mic_db = mic_env.dbfs(start, end)?;
-            let system_db = system_env.dbfs(start + mic_offset_ms, end + mic_offset_ms)?;
-            Some((mic_db, system_db))
-        })
+        .map(|s| levels((s.start_ms, s.end_ms), mic_env, system_env, mic_offset_ms))
         .collect();
-    let Some(own) = own_voice_dbfs(&levels) else {
+    let Some(own) = own_voice_dbfs(&levels).or(own_in_captions) else {
         return CrosstalkReport {
             own_voice_dbfs: None,
             dropped: 0,
@@ -135,11 +133,54 @@ pub fn drop_mic_crosstalk(
     }
 }
 
-/// Decode both meeting tracks again for their levels and apply [`drop_mic_crosstalk`].
+/// Level of the mic and of the system track from `start_ms` to `end_ms` of the mic track.
+fn levels(
+    (start_ms, end_ms): (u64, u64),
+    mic_env: &Envelope,
+    system_env: &Envelope,
+    mic_offset_ms: i64,
+) -> Option<(f32, f32)> {
+    let (start, end) = (start_ms as i64, end_ms as i64);
+    let mic_db = mic_env.dbfs(start, end)?;
+    let system_db = system_env.dbfs(start + mic_offset_ms, end + mic_offset_ms)?;
+    Some((mic_db, system_db))
+}
+
+/// Add the words that only the live captions have (ADR-0077), then [`drop_mic_crosstalk`]. In this order
+/// a leak that both transcripts have is matched and goes away with its segment. Captions that are
+/// leaks add nothing. They are shorter than segments, so more of them hold nothing but the owner:
+/// they tell the owner's level when the segments do not.
+fn with_live_words(
+    mic: &mut Transcript,
+    captions: &[SavedLiveCaption],
+    mic_env: &Envelope,
+    system_env: &Envelope,
+    mic_offset_ms: i64,
+) -> CrosstalkReport {
+    let level = |span| levels(span, mic_env, system_env, mic_offset_ms);
+    let in_captions: Vec<_> = captions
+        .iter()
+        .map(|c| c.start_ms.zip(c.end_ms).and_then(level))
+        .collect();
+    let in_segments = mic.segments.iter().map(|s| level((s.start_ms, s.end_ms)));
+    let by_captions = own_voice_dbfs(&in_captions);
+    let own = own_voice_dbfs(&in_segments.collect::<Vec<_>>()).or(by_captions);
+    let mut leaked = in_captions
+        .iter()
+        .map(|level| matches!((level, own), (Some((m, y)), Some(own)) if is_leak(*m, *y, own)));
+    let mut captions = captions.to_vec();
+    captions.retain(|_| !leaked.next().unwrap_or(false));
+    crate::combine::add_missing_words(mic, &captions);
+    drop_mic_crosstalk(mic, mic_env, system_env, mic_offset_ms, by_captions)
+}
+
+/// Decode both meeting tracks again for their levels, add the words that only `captions` have
+/// (ADR-0077) and apply [`drop_mic_crosstalk`].
 /// Best effort: a track that cannot be decoded leaves the mic transcript unchanged. Stop is
 /// checked before each decode (ADR-0046).
 pub fn filter_mic_track(
     mic: &mut Transcript,
+    captions: &[SavedLiveCaption],
     mic_path: &Path,
     system_path: &Path,
     mic_offset_ms: i64,
@@ -164,7 +205,7 @@ pub fn filter_mic_track(
     let Some(system_env) = envelope(system_path)? else {
         return Ok(None);
     };
-    let report = drop_mic_crosstalk(mic, &mic_env, &system_env, mic_offset_ms);
+    let report = with_live_words(mic, captions, &mic_env, &system_env, mic_offset_ms);
     eprintln!(
         "meeting crosstalk: own voice {}, dropped {} of {} mic segments",
         report
@@ -358,6 +399,60 @@ mod tests {
     }
 
     #[test]
+    fn words_of_the_live_captions_are_added_unless_they_leaked_in() {
+        let own = [(0, 1_000), (2_000, 3_000), (4_000, 5_000), (6_000, 7_000)];
+        let mut spans: Vec<_> = own.iter().map(|&(s, e)| (s, e, OWN)).collect();
+        spans.push((10_000, 12_000, LEAK));
+        let mic_env = Envelope::from_pcm(&pcm(20_000, &spans));
+        let system_env = Envelope::from_pcm(&pcm(20_000, &[(10_000, 12_000, REMOTE)]));
+        let mut t = transcript(&own.map(|(s, e)| (s as u64, e as u64))[..3]);
+        let caption = |start_ms: u64, end_ms: u64, text: &str| SavedLiveCaption {
+            caption_id: start_ms as i64,
+            text: text.into(),
+            committed: true,
+            track: None,
+            start_ms: Some(start_ms),
+            end_ms: Some(end_ms),
+        };
+        let captions = [
+            caption(4_000, 5_000, "4000"),
+            caption(6_000, 7_000, "my own words"),
+            caption(10_000, 12_000, "words of the others"),
+        ];
+        with_live_words(&mut t, &captions, &mic_env, &system_env, 0);
+        assert_eq!(texts(&t), ["0", "2000", "4000", "my own words"]);
+    }
+
+    #[test]
+    fn captions_tell_the_level_of_the_owner_when_the_segments_do_not() {
+        // The others talk most of the time, so every segment also has their voice. The captions are
+        // shorter: three of them hold only the owner.
+        let own = [(0, 1_000), (4_000, 5_000), (8_000, 9_000)];
+        let mut spans: Vec<_> = own.iter().map(|&(s, e)| (s, e, OWN)).collect();
+        spans.extend([(1_000, 4_000, LEAK), (5_000, 8_000, LEAK)]);
+        let mic_env = Envelope::from_pcm(&pcm(10_000, &spans));
+        let others = [(1_000, 4_000, REMOTE), (5_000, 8_000, REMOTE)];
+        let system_env = Envelope::from_pcm(&pcm(10_000, &others));
+        let segments = [(0, 4_000), (5_000, 8_000), (8_000, 9_000)];
+        let captions = own.map(|(start_ms, end_ms)| SavedLiveCaption {
+            caption_id: start_ms as i64,
+            text: start_ms.to_string(),
+            committed: true,
+            track: None,
+            start_ms: Some(start_ms as u64),
+            end_ms: Some(end_ms as u64),
+        });
+        for (captions, left) in [
+            (&captions[..0], vec!["0", "5000", "8000"]),
+            (&captions[..], vec!["0", "8000"]),
+        ] {
+            let mut t = transcript(&segments);
+            with_live_words(&mut t, captions, &mic_env, &system_env, 0);
+            assert_eq!(texts(&t), left);
+        }
+    }
+
+    #[test]
     fn drops_faint_mic_copies_of_remote_speech_only() {
         // Own voice at 0-1, 2-3 and 4-5 s with a silent system track; remote speech at
         // 10-14 s leaks faintly into the mic; a loud reply at 12-13 s overlaps it.
@@ -386,6 +481,7 @@ mod tests {
             &Envelope::from_pcm(&mic),
             &Envelope::from_pcm(&system),
             0,
+            None,
         );
         assert_eq!(texts(&t), ["0", "2000", "4000", "12000"]);
         assert_eq!((report.dropped, report.kept), (2, 4));
@@ -413,6 +509,7 @@ mod tests {
             &Envelope::from_pcm(&mic),
             &Envelope::from_pcm(&system),
             0,
+            None,
         );
         assert_eq!(report.dropped, 0);
     }
@@ -427,6 +524,7 @@ mod tests {
             &Envelope::from_pcm(&mic),
             &Envelope::from_pcm(&system),
             0,
+            None,
         );
         assert_eq!(report.own_voice_dbfs, None);
         assert_eq!(t.segments.len(), 2);
@@ -451,6 +549,7 @@ mod tests {
             &Envelope::from_pcm(&mic),
             &Envelope::from_pcm(&system),
             0,
+            None,
         );
         assert_eq!(t.segments.len(), 4);
     }
@@ -475,6 +574,7 @@ mod tests {
             &Envelope::from_pcm(&mic),
             &Envelope::from_pcm(&system),
             2_000,
+            None,
         );
         assert_eq!(aligned.segments.len(), 3);
         let mut ignored_offset = transcript(&spans);
@@ -483,6 +583,7 @@ mod tests {
             &Envelope::from_pcm(&mic),
             &Envelope::from_pcm(&system),
             0,
+            None,
         );
         assert_eq!(ignored_offset.segments.len(), 4);
     }

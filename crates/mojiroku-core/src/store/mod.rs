@@ -29,7 +29,8 @@ pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
 pub use job::{BACKGROUND_JOB_KINDS, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 pub use live_caption::{
-    place_in_recording, validate_live_captions, CaptionTrack, LiveCaptionArchive, SavedLiveCaption,
+    captions_by_track, place_in_recording, validate_live_captions, CaptionTrack,
+    LiveCaptionArchive, SavedLiveCaption,
 };
 pub use participant::clean_participants;
 pub use recording::SegmentSpeakerChange;

@@ -61,7 +61,7 @@ const en: Copy = {
     recording: {
       title: "Recording",
       body: "Record from your mic or from an online meeting's audio. No bot joins the call.",
-      sub: "Online meetings can show live captions and translation while people speak. You can also import audio files (mp3, wav, m4a and more).",
+      sub: "Live captions and translation can appear while people speak. You can also import audio files (mp3, wav, m4a and more).",
       alt: "Film: live captions of a meeting, with a Japanese translation beside them.",
     },
     search: {
