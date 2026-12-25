@@ -10,6 +10,7 @@ pub mod audio;
 pub mod calendar;
 pub mod cancel;
 pub mod claude_desktop;
+pub mod combine;
 pub mod crosstalk;
 pub mod diarization;
 pub mod dictation;
@@ -46,6 +47,9 @@ pub struct TranscriptionOptions<'a> {
     pub diarization: models::DiarizationEngine,
     /// The `mojiroku-stt` program, for the models that need it (ADR-0066, ADR-0067).
     pub helper: Option<&'a Path>,
+    /// What the live captions of this recording said, in its time. Words that only they have are
+    /// added to the transcript (ADR-0077). For a file of one track, only the captions of that track.
+    pub live_captions: &'a [store::SavedLiveCaption],
 }
 
 impl Default for TranscriptionOptions<'_> {
@@ -59,6 +63,7 @@ impl Default for TranscriptionOptions<'_> {
             // The only way that works without a `helper`. The app sets both.
             diarization: models::DiarizationEngine::Pyannote,
             helper: None,
+            live_captions: &[],
         }
     }
 }
@@ -276,7 +281,9 @@ pub fn transcribe_file_with_options(
     options: TranscriptionOptions<'_>,
     on_progress: Option<&StageProgressFn<'_>>,
 ) -> Result<schemas::Transcript> {
-    transcribe_file_impl(audio_path, models_dir, options, on_progress, true)
+    let mut transcript = transcribe_file_impl(audio_path, models_dir, options, on_progress, true)?;
+    combine::add_missing_words(&mut transcript, options.live_captions);
+    Ok(transcript)
 }
 
 /// Control Whisper percentage reporting with emit_pct. Repeated inference in meetings resets
@@ -372,6 +379,8 @@ pub fn transcribe_and_diarize_file_with_options(
     //    Completing transcription alone would look like overall completion.
     report_stage(on_progress, "transcribe")?;
     let mut transcript = transcribe_pcm(&model_path, models_dir, &pcm, options, None)?;
+    // Before the speakers, so that they are found for new lines too.
+    combine::add_missing_words(&mut transcript, options.live_captions);
 
     // 3. Diarize the original PCM before VAD.
     report_stage(on_progress, "diarization")?;
@@ -431,11 +440,17 @@ pub fn transcribe_meeting_dual_track_with_options(
     Vec<schemas::Speaker>,
     Vec<diarization::SpeakerEmbedding>,
 )> {
+    let [mic_captions, system_captions] =
+        store::captions_by_track(options.live_captions, mic_offset_ms);
     // Transcribe and diarize remote system audio, collecting voiceprints.
+    let system_options = TranscriptionOptions {
+        live_captions: &system_captions,
+        ..options
+    };
     let (system, system_speakers, system_embeddings) = transcribe_and_diarize_file_with_options(
         system_path,
         models_dir,
-        options,
+        system_options,
         lang,
         on_progress,
     )?;
@@ -450,8 +465,16 @@ pub fn transcribe_meeting_dual_track_with_options(
     cancel::check()?;
     // Remote voices leaking into the mic (speakers instead of headphones) come back as faint
     // duplicate or invented mic text; drop those segments before merging (ADR-0050).
-    if !system.segments.is_empty() {
-        crosstalk::filter_mic_track(&mut mic, mic_path, system_path, mic_offset_ms)?;
+    if system.segments.is_empty() {
+        combine::add_missing_words(&mut mic, &mic_captions);
+    } else {
+        crosstalk::filter_mic_track(
+            &mut mic,
+            &mic_captions,
+            mic_path,
+            system_path,
+            mic_offset_ms,
+        )?;
         cancel::check()?;
     }
     // Merge mic as self and system audio as diarized speakers.

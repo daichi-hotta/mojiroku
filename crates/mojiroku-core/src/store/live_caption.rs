@@ -81,6 +81,26 @@ pub fn place_in_recording(captions: &mut [SavedLiveCaption], mic_offset_ms: Opti
     }
 }
 
+/// The captions of the mic and of the system track, each with the times of its own track again:
+/// the reverse of [`place_in_recording`].
+pub fn captions_by_track(
+    captions: &[SavedLiveCaption],
+    mic_offset_ms: i64,
+) -> [Vec<SavedLiveCaption>; 2] {
+    let (mic, system) = crate::merge::track_shifts_ms(mic_offset_ms);
+    [(CaptionTrack::Mic, mic), (CaptionTrack::System, system)].map(|(track, shift)| {
+        let captions = captions.iter().filter(|c| c.track == Some(track));
+        captions
+            .cloned()
+            .map(|c| SavedLiveCaption {
+                start_ms: c.start_ms.map(|ms| ms.saturating_sub(shift)),
+                end_ms: c.end_ms.map(|ms| ms.saturating_sub(shift)),
+                ..c
+            })
+            .collect()
+    })
+}
+
 pub fn validate_live_captions(rows: &[SavedLiveCaption]) -> Result<()> {
     let mut ids = HashSet::new();
     let mut bytes = 0;
@@ -400,6 +420,17 @@ mod tests {
         assert_eq!(both(Some(300)), [1_300, 1_000]);
         assert_eq!(both(Some(-300)), [1_000, 1_300]);
         assert_eq!(both(None), [1_000, 1_000]);
+    }
+
+    #[test]
+    fn each_track_gets_its_own_times_back() {
+        use CaptionTrack::{Mic, System};
+        for offset in [300, 0, -300] {
+            let (mic, system) = (said(1, Mic, 1_000), said(2, System, 2_000));
+            let mut rows = [mic.clone(), system.clone(), caption(3, "both tracks mixed")];
+            place_in_recording(&mut rows, Some(offset));
+            assert_eq!(captions_by_track(&rows, offset), [vec![mic], vec![system]]);
+        }
     }
 
     #[test]

@@ -28,6 +28,9 @@ seconds in a row. Repeating the same audio on its own brought back every one of 
   letters that were missing. Otherwise the first text stays, also when the second call fails. Two
   tries at the same words differ by a few letters, and for laughter or music Whisper makes up a
   short phrase. Neither may replace the first text, and nor may a text that repeats itself.
+- Since [ADR-0077](ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md) a segment that
+  repeats itself is transcribed again too, and the new text is used unless it also repeats itself or is too
+  short for its speech.
 - Live captions and dictation do not do this. Somebody waits for them, and a finished recording
   is transcribed again anyway.
 

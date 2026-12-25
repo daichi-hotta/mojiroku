@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use mojiroku_core::store::{Job, SqliteStore, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
+use mojiroku_core::store::{CaptionTrack, Job, SqliteStore, TITLE_JOB_KIND, TRANSLATE_JOB_KIND};
 use tauri::{AppHandle, Manager};
 
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
@@ -268,7 +268,8 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
     // Read source_type and the meeting start offset (Issue #65). Older and single-track
     // recordings default to zero.
     // And the language switches (Issue #355): a re-run follows them whatever Settings says.
-    let (source_type, mic_offset_ms, language_switches) = {
+    // And the live captions, for the words that only they have (ADR-0077).
+    let (source_type, mic_offset_ms, language_switches, mut live_captions) = {
         let store = app.state::<SqliteStore>();
         let source_type = store
             .get_recording_detail(&id)
@@ -283,13 +284,18 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
         let switches = store
             .get_language_switches(&id)
             .map_err(|e| e.to_string())?;
-        (source_type, offset, switches)
+        let captions = store.list_live_captions(&id).map_err(|e| e.to_string())?;
+        (source_type, offset, switches, captions)
     };
 
     let plan = resolve_transcribe_plan(&rec_dir, &id, source_type, job.params.diarize)?;
     let stt_lang = job.params.stt_lang.clone();
     let terms = job.params.terms.clone();
     let model = mojiroku_core::models::select_whisper_model(Some(&job.params.transcription_model));
+    // Measured with Whisper only.
+    let with_captions = model.engine == mojiroku_core::models::TranscriptionEngine::Whisper;
+    let track = plan.caption_track();
+    live_captions.retain(|c| with_captions && (track.is_none() || c.track == track));
     let diarization =
         mojiroku_core::models::select_diarization_engine(&job.params.diarization_model);
     let helper = crate::commands::transcription::transcription_helper()?;
@@ -315,6 +321,7 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
             language_switches: &language_switches,
             diarization,
             helper: Some(&helper),
+            live_captions: &live_captions,
             ..Default::default()
         };
         match plan {
@@ -620,6 +627,22 @@ enum TranscribePlan {
     SttOnly(PathBuf),
 }
 
+impl TranscribePlan {
+    /// The track that the plan reads, or `None` when it reads both.
+    fn caption_track(&self) -> Option<CaptionTrack> {
+        match self {
+            Self::DualTrack { .. } => None,
+            Self::Diarize(path) | Self::SttOnly(path) => {
+                let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                Some(match name.ends_with("-system") {
+                    true => CaptionTrack::System,
+                    false => CaptionTrack::Mic,
+                })
+            }
+        }
+    }
+}
+
 /// Choose tracks from source_type and available WAV files.
 fn resolve_transcribe_plan(
     rec_dir: &Path,
@@ -677,7 +700,7 @@ fn find_primary_audio(rec_dir: &Path, id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{resolve_transcribe_plan, JobQueue, TranscribePlan};
-    use mojiroku_core::store::{JobParams, SqliteStore};
+    use mojiroku_core::store::{CaptionTrack, JobParams, SqliteStore};
     use mojiroku_core::SourceType;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -755,5 +778,23 @@ mod tests {
             _ => panic!("expected speaker detection on the system track"),
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_track_on_its_own_only_gets_its_own_live_captions() {
+        let path = |name: &str| std::path::PathBuf::from("recordings").join(name);
+        let (mic, system) = (path("r-mic.wav"), path("r-system.wav"));
+        let track = |plan: TranscribePlan| plan.caption_track();
+        assert_eq!(
+            track(TranscribePlan::Diarize(system.clone())),
+            Some(CaptionTrack::System)
+        );
+        for file in [mic.clone(), path("r.wav")] {
+            assert_eq!(
+                track(TranscribePlan::SttOnly(file)),
+                Some(CaptionTrack::Mic)
+            );
+        }
+        assert_eq!(track(TranscribePlan::DualTrack { mic, system }), None);
     }
 }
