@@ -1,7 +1,7 @@
 //! The earlier meetings of a recurring meeting (Issue #417, part of #38): recordings whose
 //! titles differ only by a counter or a date form a series. Read only, from what is saved.
 use super::*;
-use crate::summarize::{minutes::parse_decisions, DEFAULT_TITLES};
+use crate::summarize::{minutes::parse_decisions, source_line::source_line, DEFAULT_TITLES};
 
 /// How many of the newest recordings of a series the digest reads.
 const SESSIONS: usize = 12;
@@ -234,6 +234,16 @@ impl SqliteStore {
             open_items,
         }))
     }
+
+    /// The `idx` of the line that a decision or a to-do of `recording_id` comes from. `None` when
+    /// no line fits or the recording is gone.
+    pub fn source_line(&self, recording_id: &str, item: &str) -> Result<Option<u32>> {
+        let Some(detail) = self.get_recording_detail(recording_id)? else {
+            return Ok(None);
+        };
+        let segments = &detail.transcript.segments;
+        Ok(source_line(item, segments).map(|line| segments[line].idx))
+    }
 }
 
 #[cfg(test)]
@@ -345,7 +355,7 @@ mod tests {
     }
 
     fn minutes(s: &SqliteStore, id: &str, content: &str) {
-        let summary = finish_summary(&template_by_id("minutes", Lang::Ja), content.into());
+        let summary = finish_summary(&template_by_id("minutes", Lang::Ja), content.into(), &[]);
         s.save_summary(id, &summary).unwrap();
     }
 
@@ -401,5 +411,30 @@ mod tests {
         assert_eq!(d.open_items.len(), 12);
         assert_eq!(d.open_items[0].text, "宿題14");
         assert_eq!(s.series_digest("solo").unwrap(), None);
+    }
+
+    #[test]
+    fn source_line_is_a_line_of_that_recording() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        for (id, said) in [("a", ["挨拶", "録画します"]), ("b", ["録画します", "挨拶"])]
+        {
+            rec(&s, id, None, 1);
+            let segments = said.iter().enumerate().map(|(idx, text)| crate::Segment {
+                idx: idx as u32,
+                start_ms: idx as u64 * 1000,
+                end_ms: idx as u64 * 1000 + 500,
+                text: (*text).into(),
+                speaker_id: None,
+            });
+            let transcript = Transcript {
+                segments: segments.collect(),
+                language: None,
+            };
+            s.replace_transcript(id, &transcript, &[]).unwrap();
+        }
+        assert_eq!(s.source_line("a", "録画する").unwrap(), Some(1));
+        assert_eq!(s.source_line("b", "録画する").unwrap(), Some(0));
+        assert_eq!(s.source_line("a", "予算").unwrap(), None);
+        assert_eq!(s.source_line("nope", "録画する").unwrap(), None);
     }
 }

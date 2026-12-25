@@ -640,10 +640,11 @@ class MergeGateTest(unittest.TestCase):
         rows = evaluate(fixing=True)
         self.assertEqual((merge_gate.decision(rows), failed(rows)), ("wait", []))
         claims = [bot(gate.claim_mark(SHA, 41)), bot(gate.claim_mark(SHA, 42))]
-        self.assertTrue(gate.fix_running(claims, SHA, lambda run: run == 42))
-        self.assertFalse(gate.fix_running(claims, SHA, lambda run: False))
-        self.assertFalse(gate.fix_running(claims, "1234567aaaa", lambda run: True))
-        self.assertFalse(gate.fix_running([bot(gate.claim_mark(SHA, 42), "someone")], SHA, lambda run: True))
+        self.assertTrue(gate.fix_running(claims, lambda run: run == 42))
+        self.assertFalse(gate.fix_running(claims, lambda run: False))
+        # Also one for an earlier commit, which may still push to the branch.
+        self.assertTrue(gate.fix_running([bot(gate.claim_mark("1234567aaaa", 42))], lambda run: True))
+        self.assertFalse(gate.fix_running([bot(gate.claim_mark(SHA, 42), "someone")], lambda run: True))
 
     def test_recheck_reads_base_draft_labels_and_issue_again(self):
         class Look:

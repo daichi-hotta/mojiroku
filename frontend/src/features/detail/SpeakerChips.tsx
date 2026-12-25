@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { speakerChipStyle, speakerName, type Speaker } from "@/lib/types";
 import {
   addSpeakerToLibrary,
+  getParticipants,
   identifySpeakers,
   linkSpeaker,
   listSpeakerLibrary,
@@ -14,11 +15,15 @@ import {
 } from "@/lib/tauri";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
+import { nameKey } from "@/lib/participants";
 import { translateError, useI18n } from "@/i18n";
 import { Toggle } from "@/components/ui";
 import { CheckIcon, PlayIcon } from "@/components/icons";
 
 const VISIBLE = 4;
+
+/** From here on a match counts as a similar voice. On average two people score 0.27 and one person 0.6 (ADR-0018). */
+const SIMILAR_MIN = 0.5;
 
 /** Dismiss on outside click or Escape. */
 function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void) {
@@ -197,9 +202,6 @@ function SpeakerLabel({ sp, speakers }: { sp: Speaker; speakers: Speaker[] }) {
   );
 }
 
-/** Compare names ignoring case and character width. */
-const norm = (s: string) => s.normalize("NFKC").toLowerCase();
-
 /** Rename one speaker. */
 function NamePopover({
   speaker,
@@ -220,6 +222,7 @@ function NamePopover({
   const copy = t.detail.speakerName;
   const [draft, setDraft] = useState(speaker.display_name ?? "");
   const [library, setLibrary] = useState<LibrarySpeaker[]>([]);
+  const [participants, setParticipants] = useState<string[]>([]);
   const [suggestion, setSuggestion] = useState<SpeakerMatchSuggestion | null>(null);
   const [toLibrary, setToLibrary] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -243,27 +246,70 @@ function NamePopover({
     };
   }, [recordingId, speaker.id]);
 
+  // Read on each opening, so names just added in the header show too. Without them it works as before.
+  useEffect(() => {
+    let active = true;
+    getParticipants(recordingId)
+      .then((names) => {
+        if (active) setParticipants(names);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [recordingId]);
+
   const linkedId = suggestion?.linked_library_id ?? null;
   const linkedName = linkedId ? library.find((l) => l.id === linkedId)?.name : undefined;
-  const name = draft.trim() || null;
   // Handle speakers without voiceprints.
   const hasVoiceprint = suggestion !== null && !suggestion.below_enroll_gate;
-  // Track explicit edits separately from saving unchanged text.
-  const edited = draft.trim() !== (speaker.display_name ?? "").trim();
-  // Detect renaming or clearing a linked name.
-  const relinking = !!linkedId && edited && (!name || norm(name) !== norm(linkedName ?? ""));
-  const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
-  // Check for a matching library name.
-  const same = name && lookup === "ready" ? library.find((l) => norm(l.name) === norm(name)) : undefined;
-  // Reflect links inferred from the typed name in the switch.
-  const showSwitch = (edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId));
+  // What saving this text does, typed or a participant's name clicked.
+  const plan = (text: string) => {
+    const name = text.trim() || null;
+    // Track explicit edits separately from saving unchanged text.
+    const edited = text.trim() !== (speaker.display_name ?? "").trim();
+    // Detect renaming or clearing a linked name.
+    const relinking = !!linkedId && edited && (!name || nameKey(name) !== nameKey(linkedName ?? ""));
+    const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
+    // Check for a matching library name.
+    const same = name && lookup === "ready" ? library.find((l) => nameKey(l.name) === nameKey(name)) : undefined;
+    return { name, edited, relinking, canRegister, same };
+  };
+  const { edited, canRegister, same } = plan(draft);
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
-  const q = norm(draft.trim());
+  const q = nameKey(draft.trim());
   // Filter candidates by substring. Empty input shows everyone.
-  const candidates = library
-    .filter((l) => l.id !== linkedId && (!q || norm(l.name).includes(q)))
-    .sort((a, b) => (a.id === suggestedId ? -1 : b.id === suggestedId ? 1 : 0))
-    .slice(0, 5);
+  const matches = (n: string) => !q || nameKey(n).includes(q);
+  const isSimilar = (suggestion?.confidence ?? 0) >= SIMILAR_MIN;
+  const similar = library.filter((l) => isSimilar && l.id === suggestedId && matches(l.name));
+  // Participants no speaker here is named after yet, each person once.
+  const taken = new Set([...speakers.map((s) => s.display_name ?? ""), ...similar.map((l) => l.name)].map(nameKey));
+  const invited = participants.filter((n) => matches(n) && !taken.has(nameKey(n)) && !!taken.add(nameKey(n)));
+  // A participant in the library is that person. Two people with one name stay two rows.
+  const participantRows = invited.flatMap((n): { name: string; person: LibrarySpeaker | null }[] => {
+    const people = library.filter((l) => nameKey(l.name) === nameKey(n));
+    return people.length > 0 ? people.map((person) => ({ name: person.name, person })) : [{ name: n, person: null }];
+  });
+  const listed = new Set([...similar.map((l) => l.id), ...participantRows.map((r) => r.person?.id)]);
+  const others = library
+    .filter((l) => l.id !== linkedId && matches(l.name) && !listed.has(l.id))
+    .sort((a, b) => Number(b.id === suggestedId) - Number(a.id === suggestedId));
+  // At most five in all, in the order of the groups. The best match by voice always has a place.
+  participantRows.sort((a, b) => Number(b.person?.id === suggestedId) - Number(a.person?.id === suggestedId));
+  const weakMatch = others.length > 0 && others[0].id === suggestedId;
+  const candidates: { group: string; name: string; person: LibrarySpeaker | null }[] = [
+    ...similar.map((l) => ({ group: copy.similar, name: l.name, person: l })),
+    ...participantRows.map((r) => ({ group: copy.participants, ...r })).slice(0, weakMatch ? 4 : 5),
+    ...others.map((l) => ({ group: copy.fromLibrary, name: l.name, person: l })),
+  ].slice(0, 5);
+  const namesakes = (name: string) => library.filter((l) => nameKey(l.name) === nameKey(name)).length;
+  // Reflect links inferred from the typed name in the switch. A click on a participant can register a name too.
+  const showSwitch =
+    ((edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId))) ||
+    candidates.some((c) => !c.person && plan(c.name).canRegister);
+  const groups = [copy.similar, copy.participants, copy.fromLibrary]
+    .map((label) => ({ label, items: candidates.filter((c) => c.group === label) }))
+    .filter((g) => g.items.length > 0);
 
   const rename = async (name: string | null) => {
     if (name === speaker.display_name) return;
@@ -289,14 +335,17 @@ function NamePopover({
   };
 
   // Save the typed name and link matching library entries.
-  const save = async () => {
+  const save = async (text = draft) => {
     if (busy || lookup === "loading") return;
+    const { name, edited, relinking, canRegister, same } = plan(text);
     if (linkedId && !edited) {
       onDone(speaker.display_name ?? null);
       return;
     }
-    // Skip linking and registration on unchanged names.
-    if (same && same.id !== linkedId && toLibrary && edited) {
+    // An unchanged name is linked or registered only when the switch is on screen, and never linked
+    // to one of several people with it. Those have a row each.
+    const useLibrary = toLibrary && (edited || (showSwitch && namesakes(name ?? "") < 2));
+    if (same && same.id !== linkedId && useLibrary) {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);
       return pick(same);
     }
@@ -304,7 +353,7 @@ function NamePopover({
     try {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id);
       await rename(same ? same.name : name);
-      if (name && !same && toLibrary && canRegister && edited) {
+      if (name && !same && useLibrary && canRegister) {
         const id = await addSpeakerToLibrary(name);
         await linkSpeaker(recordingId, speaker.id, id, 1);
       }
@@ -317,7 +366,7 @@ function NamePopover({
 
   // The name came from the linked person (picked by hand, or named automatically from the
   // speaker library, #227). Rejecting the match removes both the link and the name.
-  const namedByLink = !!linkedName && !!speaker.display_name && norm(speaker.display_name) === norm(linkedName);
+  const namedByLink = !!linkedName && !!speaker.display_name && nameKey(speaker.display_name) === nameKey(linkedName);
   const unlink = async () => {
     if (busy) return;
     setBusy(true);
@@ -398,20 +447,23 @@ function NamePopover({
         </div>
       )}
 
-      {candidates.length > 0 && (
-        <>
-          <div className="mt-2.5 px-0.5 text-[11px] font-medium text-muted">{copy.fromLibrary}</div>
+      {groups.map((g) => (
+        <div key={g.label} role="group" aria-label={g.label}>
+          <div className="mt-2.5 px-0.5 text-[11px] font-medium text-muted">{g.label}</div>
           <ul className="mt-1 flex flex-col">
-            {candidates.map((l) => (
-              <li key={l.id}>
+            {g.items.map((c) => (
+              <li key={c.person?.id ?? c.name}>
                 <button
                   type="button"
-                  onClick={() => void pick(l)}
-                  disabled={busy}
+                  onClick={() => void (c.person ? pick(c.person) : save(c.name))}
+                  disabled={busy || lookup === "loading"}
                   className="flex w-full items-center gap-2 rounded-ctl px-1.5 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover disabled:opacity-50"
                 >
-                  <span className="min-w-0 flex-1 truncate">{l.name}</span>
-                  {l.id === suggestedId && suggestion?.confidence != null && (
+                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  {c.person && namesakes(c.name) > 1 && (
+                    <span className="shrink-0 text-[11px] text-dim">{t.speakers.recordingCount(c.person.identified_count)}</span>
+                  )}
+                  {c.person?.id === suggestedId && suggestion?.confidence != null && (
                     <span className="shrink-0 rounded bg-green/15 px-1.5 py-0.5 font-mono text-[11px] text-green tnum">
                       {Math.round(suggestion.confidence * 100)}%
                     </span>
@@ -420,8 +472,8 @@ function NamePopover({
               </li>
             ))}
           </ul>
-        </>
-      )}
+        </div>
+      ))}
 
       {lookup === "failed" && (
         <p role="alert" className="mt-2 px-0.5 text-[11px] text-amber">

@@ -90,7 +90,7 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が扱うデータと、端末の外へ出る場面をすべて明記します。録音・文字起こし・要約は既定でこの Mac の中だけに保存されます。",
   },
   title: "プライバシーポリシー",
-  updated: "最終更新: 2026年12月24日",
+  updated: "最終更新: 2026年12月25日",
   lead: [
     "mojiroku は、録音・文字起こし・要約をあなたの Mac の中だけで完結させるデスクトップアプリです。開発・運営は個人が行っています（以下「当方」）。",
     "**アプリから、会議の音声・文字起こし・要約が当方へ自動的に送信されることはありません。**受け取る仕組みを作っていないためです。",
@@ -102,7 +102,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "アカウント登録もログイン機能もなく、アプリの利用に伴って氏名やメールアドレスを取得することはありません。",
       "録音・文字起こし・要約・話者情報・**声の特徴量**は、あなたの Mac の中にだけ保存されます。",
-      "利用状況として数えるのは、更新確認とダウンロードの回数だけです。更新確認では、1 回ごとに日時・アプリのバージョン・OS と CPU の種類を記録します。ダウンロードでは、1 回ごとに日時とバージョンを記録し、サイトからのダウンロードなら自動プログラム（ボット）らしいアクセスかどうかも記録します。IP アドレスや個人・端末を識別する情報は保存しません。クラッシュレポートの送信は行っていません。",
+      "利用状況として数えるのは、更新確認とダウンロードの回数と、`?ref=` の付いたリンクからこのサイトへ来た回数だけです。更新確認では、1 回ごとに日時・アプリのバージョン・OS と CPU の種類を記録します。ダウンロードでは、1 回ごとに日時とバージョンを記録し、サイトからのダウンロードなら自動プログラム（ボット）らしいアクセスかどうかも記録します。`?ref=` の付いたリンクについては、下の「このウェブサイトについて」で説明します。IP アドレスや個人・端末を識別する情報は保存しません。クラッシュレポートの送信は行っていません。",
       "会議の内容が端末の外へ出るのは、下の表にある場面だけです。ほとんどはあなたが操作したときだけ動きます。",
       "Slack・Notion 連携の認可だけは当方の中継サーバーを経由します。Google カレンダーは経由しません。",
       "会議には同席者の声も入ります。**録音してよいかの確認は、あなたの責任**です。",
@@ -116,14 +116,15 @@ export const ja: PrivacyPolicyCopy = {
     ],
     bullets: [
       "保存先はすべてあなたの Mac の中で、運営者は参照できません。",
-      "音声入力（ほかのアプリに声で入力する機能）の音声と文章は保存しません。文章を入れるときに、macOS のクリップボードを使います。",
+      "音声入力（ほかのアプリに声で入力する機能）は、入力した文章、日時、入力先のアプリの名前と、その音声を、履歴としてあなたの Mac の中にだけ保存します。音声は 3 日たつと削除します（そのとき mojiroku が動いていなければ、次に起動したときに削除します）。文章は、あなたが消すまで残ります。履歴は音声入力の設定でオフにできます。パスワードの入力中だと macOS が知らせているときは、保存しません。",
+      "音声入力で文章を入れるときに、macOS のクリップボードを使います。",
       "バックアップやクラウド同期は行いません（Time Machine や iCloud の対象になるかは、あなたの macOS の設定次第です）。",
     ],
   },
   egress: {
     heading: "端末の外へ出る場面",
     body: [
-      "mojiroku のアプリケーションコードが意図的に行う外部通信は、次のとおりです。2026年8月29日時点のソースコードを走査して網羅的に列挙しました。",
+      "mojiroku のアプリケーションコードが意図的に行う外部通信は、次のとおりです。2026年8月29日時点のソースコードを走査して網羅的に列挙しました。例外は「接続した AI アプリの提供元」の行で、これは mojiroku ではなく、あなたが接続したアプリが行う通信です。",
     ],
     columns: {
       host: "宛先",
@@ -183,8 +184,14 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "chatgpt.com / claude.ai",
         when: "「ChatGPT で開く」「Claude で開く」を押したとき",
-        what: "**文字起こしと要約を含むプロンプト**。クリップボードへコピーし、あなたが貼り付けて渡します。**URL には載せません**",
+        what: "**タイトルと、話者の名前が入った文字起こしのプロンプト**。クリップボードへコピーし、あなたが貼り付けて渡します。**URL には載せません**",
         trigger: "操作するたび",
+      },
+      {
+        host: "接続した AI アプリの提供元（Claude なら Anthropic）",
+        when: "Claude Desktop などを MCP で接続し、そのアプリが会議を調べたとき",
+        what: "そのアプリが読み取った内容（会議のタイトル・日時・長さ、話者の名前、要約、決まったこと、やることとその担当者・期限、文字起こし）。mojiroku はこの Mac の中でアプリに渡すだけで、そこから先はそのアプリが送ります",
+        trigger: "設定で接続したとき。そのあとは mojiroku で操作しなくても渡ります",
       },
       {
         host: "docs.google.com",
@@ -193,7 +200,7 @@ export const ja: PrivacyPolicyCopy = {
         trigger: "操作するたび。フォームの送信もあなたが押したときだけ",
       },
     ],
-    note: "広告配信事業者・データブローカー・解析事業者へデータを渡すことはありません。なお、どのような HTTP 要求でも、接続元の IP アドレス・User-Agent・要求したファイル名は接続先から見えます（mojiroku に限らずインターネット通信一般の性質です）。また、配信に CDN やリダイレクトが使われるため、実際の接続先ホストが表の記載と一致しないことがあります。それぞれの宛先での取り扱いは各社のプライバシーポリシーに従い、いずれも日本国外の事業者です。",
+    note: "広告配信事業者・データブローカー・解析事業者へデータを渡すことはありません。なお、どのような HTTP 要求でも、接続元の IP アドレス・User-Agent・要求したファイル名は接続先から見えます（mojiroku に限らずインターネット通信一般の性質です）。また、配信に CDN やリダイレクトが使われるため、実際の接続先ホストが表の記載と一致しないことがあります。それぞれの宛先での取り扱いは各社のプライバシーポリシーに従い、いずれも日本国外の事業者です。ただし、接続した AI アプリの提供元は、あなたが選ぶアプリによって変わります。",
   },
   voiceprint: {
     heading: "声の特徴量（声紋）について",
@@ -204,7 +211,7 @@ export const ja: PrivacyPolicyCopy = {
     ],
     bullets: [
       "録音を削除すると、その録音の特徴量と照合結果も一緒に削除されます（データベースの外部キー制約による連鎖削除）。",
-      "話者ライブラリに登録した名前も、あなたの Mac の中にだけ残ります。",
+      "話者ライブラリも、あなたの Mac の中にだけ保存されます。ただし話者に付いた名前は、上の表にある場面で、文字起こしなどと一緒に端末の外へ出ることがあります。",
       "話者分離を使わなければ、特徴量は作られません。",
     ],
   },
@@ -213,10 +220,10 @@ export const ja: PrivacyPolicyCopy = {
     body: [
       "会議の録音には、あなた以外の人の声が入ります。その音声・発言内容・話者ラベル・声の特徴量も、上と同じくあなたの Mac の中にだけ保存され、当方には届きません。",
       "**録音してよいかどうかの確認は、あなたの責任で行ってください。** 国や地域によっては、通話や会議の録音に同席者全員の同意が必要です。mojiroku は同意の取得を代行しません。",
-      "書き出しやクラウド要約を使うと、同席者の発言もその宛先へ渡ります。誰の情報を、どこへ出すのかを確認したうえで操作してください。",
+      "書き出しやクラウド要約を使うと、同席者の発言もその宛先へ渡ります。誰の情報を、どこへ出すのかを確認したうえで操作してください。AI アプリを MCP で接続すると、そのあとの会議も、アプリが調べたときに提供元へ渡ります。接続する前に、このことも確かめてください。",
     ],
     bullets: [
-      "同席者から削除を求められた場合、その録音をアプリの履歴から削除することで対応できます。当方が保持しているものはありません。",
+      "同席者から削除を求められた場合、その録音をアプリの履歴から削除してください。同じ名前が付いた録音がほかにもあれば、その人が話している録音は同じように削除し、声が似ていただけの別の人なら名前だけを消してください。最後に、話者ライブラリに登録した名前も削除してください。当方が保持しているものはありません。",
     ],
   },
   broker: {
@@ -236,33 +243,37 @@ export const ja: PrivacyPolicyCopy = {
     heading: "Google カレンダーのデータについて",
     body: [
       "mojiroku が Google に求める権限は `calendar.events.readonly`（予定の閲覧）ひとつだけです。予定の作成・変更・削除はできません。",
-      "取得するのは、直近の予定のタイトルと開始・終了時刻です。用途は次の 2 つで、いずれもアプリの画面上で確認できる機能です。会議の開始時刻に「録音しますか」と通知を出すこと、および録音のタイトルに予定名を補完することです。",
-      "取得した予定の内容自体はデータベースに保存しません。通知とタイトル補完のためにメモリ上で使うだけです。あなたが録音を作った場合に限り、その録音のタイトルとして予定名があなたの Mac の中に残ることがあります。",
+      "使うのは、直近の予定のタイトル・開始と終了の時刻・種類（通常の予定か、不在や集中時間など）・場所・説明・ビデオ会議のリンク・繰り返しの予定かどうかと、主催者と招待された人の情報（名前、メールアドレス、あなた以外の人がいるか、辞退したか）です。",
+      "用途は次の 4 つです。これからの予定をアプリの画面に出すこと、会議の開始時刻に「録音しますか」と通知を出すこと、録音のタイトルに予定名を補完すること、招待された人の名前を録音の「参加者」の候補として出すことです。場所・説明・リンクと、招待された人の名前以外の情報は、その予定が会議かどうか、オンラインか対面かを見分けることと、候補に出す人を選ぶことだけに使います。会議ではない予定では通知を出しません。",
+      "取得した予定は、上の用途のためにメモリ上で使うだけで、次の 3 つの場合を除いて保存しません。録音を作ると、その録音のタイトルとして予定名があなたの Mac の中に残ることがあります。候補の中からあなたが選んだ人の名前は、その録音の参加者としてあなたの Mac の中に残ります。その名前を話者に付けると、話者の名前としても残ります。同時に話者ライブラリにも登録した場合は、録音を削除しても、話者ライブラリから削除するまで残ります。声がはっきり似た話者には、ほかの録音でもその名前が自動で付くことがあり（設定でオフにできます）、付いた名前はその録音に残ります。招待された人のメールアドレスは保存しません。繰り返しの予定で、録音のしかたや「今後聞かない」を選ぶと、次の回でも同じ扱いにするために、予定名・繰り返しを見分ける ID・選んだ内容があなたの Mac の中に残ります（最大 200 件。超えると古いものから消えます）。",
       "**Google から取得したデータを当方のサーバーへ送信することはありません。**認可も予定の取得も、あなたの端末が Google と直接行います（PKCE + loopback リダイレクト）。前節の Slack・Notion 用の中継サーバーは、Google のデータには一切関与しません。当方が mojiroku を通じてあなたの予定を閲覧することはできません。",
-      "⚠️ ただし、予定名が録音のタイトルとして補完された状態で議事録を Notion や Slack へ書き出すと、**そのタイトルは書き出し先へ渡ります**。自動では起きず、あなたが書き出しを実行したときだけです。",
+      "⚠️ ただし、予定名が録音のタイトルになった議事録を Notion や Slack へ書き出したり、「ChatGPT で開く」「Claude で開く」で渡したりすると、**そのタイトルも相手に渡ります**。候補から選んだ名前が話者の名前になっている場合は、Notion への書き出しと「ChatGPT で開く」「Claude で開く」で渡る文字起こしに、その名前も入ります。ここまでは、あなたが操作したときだけ起きます。",
+      "Claude Desktop などの AI アプリを MCP で接続すると、そのアプリが会議を調べるたびに、タイトルと話者の名前もそのアプリの提供元（Claude なら Anthropic）へ渡ることがあります。接続するかどうかはあなたが決め、いつでも解除できます。Claude Desktop は、mojiroku で解除したあとに再起動すると、会議を読めなくなります。Claude Code のようにコマンドで接続したアプリは、そのアプリの側で解除してください。",
     ],
     bullets: [
       "アクセストークンとリフレッシュトークンは macOS のキーチェーンに保管します。",
       "アプリの「連携を解除」を押すと、保存されたトークンは削除されます。Google アカウント側からも取り消せます。",
-      "mojiroku による Google ユーザーデータの取り扱いは、Limited Use requirements を含む Google API Services User Data Policy に準拠します。取得したデータは、上に挙げたアプリ内機能の提供のためだけに使い、第三者へ移転せず、広告には一切使いません。",
+      "mojiroku による Google ユーザーデータの取り扱いは、Limited Use requirements を含む Google API Services User Data Policy に準拠します。取得したデータは、上に挙げたアプリ内機能の提供のためだけに使います。上に書いたとおり、あなたが選んだサービスへあなたの操作や接続で渡す場合を除いて、第三者へ移転しません。広告には一切使いません。",
     ],
   },
   purposes: {
     heading: "当方が取得・保存する情報と、その利用目的",
     body: [
-      "アプリは端末内で完結するので、あなたの会議データが当方に届くことはありません。当方の手元に届くのは、あなたが自分から送ったものだけです。",
+      "アプリは端末内で完結するので、あなたの会議データが当方に届くことはありません。当方の手元に届くのは、あなたが自分から送ったものと、個人を識別しない回数の記録だけです。",
     ],
     bullets: [
       "**問い合わせのメール**。送信元のメールアドレスと本文、およびあなたが任意で書いた情報です。利用目的は、問い合わせへの回答と不具合の調査です。",
       "**フィードバックフォームの回答**（Google フォーム）。用途・Mac の種別・macOS のバージョン・ターミナルの利用頻度と、自由記述です。フォームでは氏名もメールアドレスも取得しておらず、Google アカウントでのログインも求めていないため、**通常、当方は回答者を識別できません**（自由記述にご自身で書かれた場合を除きます）。利用目的は、不具合の切り分けと機能の優先順位づけです。",
       "**GitHub の Issue やコメント**。あなたが自分で書き込んだ内容です。利用目的は、不具合の対応と機能の検討です。GitHub 上での取り扱いは GitHub のプライバシーポリシーに従います。",
       "**このサイトの閲覧数**（Cloudflare Web Analytics）。当方が確認できるのは、個人を識別しない集計データです。利用目的は、どのページが読まれているかを把握することです。",
+      "**更新確認とダウンロードの回数、`?ref=` の付いたリンクからの訪問の回数**。個人を識別しない記録です。利用目的は、どのくらい使われているかと、どこに載せたリンクが読まれ、ダウンロードにつながったかを知ることです。",
     ],
   },
   retention: {
     heading: "保存期間と、当方が行わないこと",
     body: [
       "問い合わせのメールとフィードバックの回答は、対応と改善に必要な期間だけ保持し、必要がなくなった時点で削除します。GitHub の Issue は公開の記録として残ります。",
+      "更新確認・ダウンロード・`?ref=` の付いたリンクからの訪問の記録は、3 か月で自動的に消えます。",
       "このほかに、Slack・Notion の連携では認可コードとトークンが当方の中継サーバーを**経由**しますが、そこには保存しません（前の節を参照）。",
     ],
     bullets: [
@@ -275,7 +286,7 @@ export const ja: PrivacyPolicyCopy = {
     body: [],
     bullets: [
       "アカウント情報（登録もログインもありません）",
-      "行動ログや、個人・端末を識別できる利用状況（更新確認とダウンロードは、回数だけを数えています）",
+      "行動ログや、個人・端末を識別できる利用状況（更新確認、ダウンロード、`?ref=` の付いたリンクからの訪問は、回数だけを数えています）",
       "クラッシュレポートの自動送信",
       "位置情報、連絡先、広告 ID",
       "録音や文字起こしの内容（運営者が受け取る仕組みがありません）",
@@ -288,6 +299,7 @@ export const ja: PrivacyPolicyCopy = {
     ],
     bullets: [
       "**個別の録音・議事録**は、アプリの履歴から削除できます。音声ファイル、文字起こし、要約、話者、声の特徴量が一緒に消えます。",
+      "**音声入力の履歴**は、アプリの音声入力のページから、1 件ずつ、またはすべてまとめて削除できます。文章と音声が一緒に消えます。",
       "**連携トークンと API キー**は、アプリの「連携を解除」または設定から削除できます。⚠️ これは**端末に保管したトークンを消すだけ**で、Slack・Notion・Google 側の認可は取り消されません。各サービスの設定画面から取り消してください。",
       `**すべて消す場合**は、①アプリ内で各連携を解除し API キーを削除 → ②アプリを削除 → ③ ${APP_DIR} を削除、の順に行ってください。②③ だけではキーチェーンの項目が残ります。`,
     ],
@@ -319,7 +331,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "**macOS の権限**: 要求するのは 4 つです。マイク（録音と音声入力のため）、画面とシステムオーディオの収録（会議モードで通話相手の音声を端末内で文字起こしするため）、通知（会議の開始時に録音を促すため。拒否しても通知が出ないだけで、ほかの機能は通常どおり動きます）、アクセシビリティ（macOS 27.3 からの名前は「システムとアプリの保護の上書き」です。音声入力で、設定したキーが押されたことを知り、使っているアプリのカーソル位置に文章を入れるため。音声入力をオンにしたときだけ要求します）。macOS のカレンダーへのアクセス権限は要求しません（予定は Google の API から取得します）。",
       "**未成年の利用**: 13 歳未満の方の利用を想定しておらず、意図的に情報を取得することはありません。",
-      "**国外への移転**: このポリシーに挙げた通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）はいずれも日本国外の事業者です。それぞれの国の制度と各社のポリシーに従って取り扱われます。",
+      "**国外への移転**: このポリシーに挙げた通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）はいずれも日本国外の事業者です。それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元は、そのアプリのポリシーで確かめてください。",
       "**準拠法**: このポリシーは日本法に従って解釈されます。",
     ],
   },
@@ -331,6 +343,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "広告は掲載していません。広告目的のトラッカーも入れていません。",
       "アプリのダウンロードと更新ファイルは mojiroku.com から配信します。回数を数えるために、1 回ごとに日時とバージョンを記録し、サイトからのダウンロードなら自動プログラム（ボット）らしいアクセスかどうかも記録します。IP アドレスや識別子は保存しません。一部の版は GitHub Releases から配信され、その際は GitHub のプライバシーポリシーが適用されます。",
+      "当方が記事や投稿に載せるリンクには、`?ref=zenn` のように、載せた場所の名前を付けることがあります。そのリンクからこのサイトへ来たときと、続けてダウンロードしたときに、1 回ごとに日時とその名前、自動プログラムらしいアクセスかどうかを記録します。名前は載せた場所や投稿ごとに付け、人ごとには分けません。Cookie は使わず、IP アドレスや識別子も保存しません。",
     ],
   },
   changes: {
@@ -365,7 +378,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything mojiroku stores, and every case where data leaves your Mac. Recordings, transcripts and summaries stay on your device by default.",
   },
   title: "Privacy Policy",
-  updated: "Last updated: 24 December 2026",
+  updated: "Last updated: 25 December 2026",
   lead: [
     "mojiroku is a desktop app that records, transcribes and summarises meetings entirely on your Mac. It is developed and operated by one individual (\"we\" below).",
     "**The app never automatically sends your meeting audio, transcripts or summaries to us.** We built no mechanism to receive them.",
@@ -377,7 +390,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "There is no account and no sign-in, and using the app never gives us your name or email address.",
       "Recordings, transcripts, summaries, speaker data and **voice embeddings** are stored only on your Mac.",
-      "The only usage we count is the number of update checks and downloads. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). We store no IP address and nothing that identifies a person or a device. No crash reports are sent.",
+      "The only usage we count is the number of update checks and downloads, and how often someone comes to this site through a link with `?ref=`. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). Links with `?ref=` are explained under \"About this website\" below. We store no IP address and nothing that identifies a person or a device. No crash reports are sent.",
       "Your meeting content leaves the device only in the cases listed in the table below, and most of them only when you act.",
       "Only the Slack and Notion authorisation passes through a relay we operate. Google Calendar does not.",
       "Meetings contain other people's voices. **Checking that recording is permitted is your responsibility.**",
@@ -391,14 +404,15 @@ export const en: PrivacyPolicyCopy = {
     ],
     bullets: [
       "All of it stays on your Mac; we cannot access any of it.",
-      "Dictation (typing into other apps by voice) stores neither the audio nor the text. It uses the macOS clipboard to put the text into the other app.",
+      "Dictation (typing into other apps by voice) keeps a history on your Mac only: the text, the date and time, the name of the app it went into, and the audio. The audio is deleted after 3 days, or the next time mojiroku starts if it was not running then. The text stays until you delete it. You can turn the history off in the dictation settings. Nothing is saved while macOS reports that a password is being typed.",
+      "Dictation uses the macOS clipboard to put the text into the other app.",
       "We perform no backup and no cloud sync (whether Time Machine or iCloud picks these files up depends on your own macOS settings).",
     ],
   },
   egress: {
     heading: "When data leaves your device",
     body: [
-      "These are the only cases in which mojiroku talks to the network. The list was derived mechanically from the source code as of 29 August 2026.",
+      "These are the only cases in which mojiroku talks to the network. The list was derived mechanically from the source code as of 29 August 2026. The row about the provider of an AI app you connect is an addition: there the app you connected does the sending, not mojiroku.",
     ],
     columns: {
       host: "Destination",
@@ -458,8 +472,14 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "chatgpt.com / claude.ai",
         when: "When you press Open in ChatGPT / Open in Claude",
-        what: "**A prompt containing the transcript and summary.** It is copied to your clipboard for you to paste. **It is never placed in the URL**",
+        what: "**A prompt containing the title and the transcript with the speaker names.** It is copied to your clipboard for you to paste. **It is never placed in the URL**",
         trigger: "Every time you act",
+      },
+      {
+        host: "The provider of an AI app you connect (Anthropic for Claude)",
+        when: "When you connect Claude Desktop or another app through MCP and that app looks up a meeting",
+        what: "What that app reads: the title, date and length of meetings, speaker names, summaries, decisions, to-dos with their owners and due dates, and transcripts. mojiroku only hands it to the app on your Mac; the app sends it on",
+        trigger: "Once you connect the app; from then on without any action in mojiroku",
       },
       {
         host: "docs.google.com",
@@ -468,7 +488,7 @@ export const en: PrivacyPolicyCopy = {
         trigger: "Every time you act; the form is only submitted if you submit it",
       },
     ],
-    note: "We never pass data to advertising networks, data brokers or analytics vendors. Note that with any HTTP request, the connecting IP address, User-Agent and requested filename are visible to the destination server — a property of internet communication generally, not something specific to mojiroku. Because CDNs and redirects are involved, the host actually contacted may differ from the entry above. Each destination handles data under its own privacy policy, and all of them are companies outside Japan.",
+    note: "We never pass data to advertising networks, data brokers or analytics vendors. Note that with any HTTP request, the connecting IP address, User-Agent and requested filename are visible to the destination server — a property of internet communication generally, not something specific to mojiroku. Because CDNs and redirects are involved, the host actually contacted may differ from the entry above. Each destination handles data under its own privacy policy, and all of them are companies outside Japan. The exception is the provider of an AI app you connect, which depends on the app you choose.",
   },
   voiceprint: {
     heading: "Voice embeddings",
@@ -479,7 +499,7 @@ export const en: PrivacyPolicyCopy = {
     ],
     bullets: [
       "Deleting a recording also deletes its embeddings and match results (cascading foreign keys in the database).",
-      "Names you add to the speaker library also stay only on your Mac.",
+      "The speaker library is also stored only on your Mac. A name shown on a speaker, however, can leave your device together with the transcript, in the cases listed in the table above.",
       "If you do not use speaker diarization, no embedding is created.",
     ],
   },
@@ -488,10 +508,10 @@ export const en: PrivacyPolicyCopy = {
     body: [
       "A meeting recording contains voices other than yours. Their audio, what they said, their speaker labels and their voice embeddings are stored only on your Mac, exactly as above, and never reach us.",
       "**Confirming that recording is permitted is your responsibility.** In some countries and regions, recording a call or meeting requires the consent of everyone present. mojiroku does not obtain that consent for you.",
-      "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act.",
+      "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act. If you connect an AI app through MCP, later meetings also go to its provider whenever the app looks them up. Consider this before you connect one.",
     ],
     bullets: [
-      "If someone asks you to delete their data, deleting that recording from the app's history is sufficient. We hold nothing of it.",
+      "If someone asks you to delete their data, delete that recording from the app's history. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Then delete the name from the speaker library as well. We hold nothing of it.",
     ],
   },
   broker: {
@@ -511,33 +531,37 @@ export const en: PrivacyPolicyCopy = {
     heading: "Google Calendar data",
     body: [
       "mojiroku requests a single Google permission: `calendar.events.readonly` (view events). It cannot create, modify or delete anything.",
-      "It reads the titles and start and end times of your upcoming events. There are two uses, both visible in the app's interface: showing a notification asking whether to start recording when a meeting begins, and pre-filling the recording's title with the event name.",
-      "The events themselves are never written to the database. They are held in memory only, for the notification and the title. If you do start a recording, the event name may remain on your Mac as that recording's title.",
+      "For your upcoming events it uses the title, the start and end time, the type (a normal event, or for example out of office or focus time), the location, the description, the video call link, whether the event repeats, and information about the organiser and the people invited (their names and email addresses, whether anyone other than you takes part, and who declined).",
+      "There are four uses: showing your upcoming events in the app, showing a notification asking whether to start recording when a meeting begins, pre-filling the recording's title with the event name, and suggesting the names of the people invited as participants of the recording. The location, the description, the link and everything about the invited people other than their names are used only to tell whether an event is a meeting, whether it is online or in person, and whom to suggest. Events that are not meetings show no notification.",
+      "Events are held in memory only, for the uses above, and are not saved, with three exceptions. If you start a recording, the event name may remain on your Mac as that recording's title. The names you choose from the suggestions remain on your Mac as participants of that recording. If you give such a name to a speaker, it also remains as that speaker's name. If you add it to the speaker library at the same time, it remains there after the recording is deleted, until you delete it from the library. A speaker in another recording whose voice clearly matches can then get that name automatically (you can turn this off in settings), and the name remains in that recording. Email addresses of the people invited are not saved. If you choose how to record a repeating event, or choose not to be asked about it again, the event name, the ID of the series and your choice remain on your Mac so that the next occurrence is treated the same way (at most 200; beyond that, the oldest are removed).",
       "**We never transmit data obtained from Google to a server of ours.** Both the authorisation and the event fetch happen directly between your device and Google (PKCE with a loopback redirect). The Slack and Notion relay described above plays no part in handling Google data. We cannot read your events through mojiroku.",
-      "⚠️ However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, **that title goes to the export destination**. This never happens automatically — only when you run an export.",
+      "⚠️ However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, or pass them on with Open in ChatGPT or Open in Claude, **that title goes to that service too**. If a name you chose from the suggestions is the name of a speaker, that name is also part of the transcript that goes to Notion, or that you paste after pressing Open in ChatGPT or Open in Claude. All of this happens only when you act.",
+      "If you connect Claude Desktop or another AI app through MCP, the title and the speaker names can also go to that app's provider (Anthropic for Claude) whenever the app looks up a meeting. You decide whether to connect an app, and you can disconnect it at any time. After you disconnect Claude Desktop in mojiroku, restart it, and it can no longer read your meetings. An app connected with a command, such as Claude Code, is disconnected in that app.",
     ],
     bullets: [
       "Access and refresh tokens are stored in the macOS Keychain.",
       "Pressing Disconnect in the app deletes the stored tokens. You can also revoke access from your Google Account.",
-      "mojiroku's use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements. Data obtained is used solely to provide the in-app features described above, is never transferred to third parties, and is never used for advertising.",
+      "mojiroku's use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements. Data obtained is used solely to provide the in-app features described above. It is not transferred to third parties, except when you pass it to a service you chose, by an action or a connection described above. It is never used for advertising.",
     ],
   },
   purposes: {
     heading: "What we collect, and why",
     body: [
-      "The app runs entirely on your device, so your meeting data never reaches us. What arrives on our side is only what you send us yourself.",
+      "The app runs entirely on your device, so your meeting data never reaches us. What arrives on our side is only what you send us yourself, and counts that identify no one.",
     ],
     bullets: [
       "**Emails you send us**: your sending address, the body, and anything you choose to include. We use them to answer you and to investigate bugs.",
       "**Feedback form responses** (Google Forms): intended use, Mac type, macOS version, how often you use a terminal, plus free text. The form collects no name and no email address, and does not ask you to sign in with Google, so **we normally cannot identify who responded** (unless you write it in the free text yourself). We use them to diagnose bugs and to decide what to build next.",
       "**GitHub issues and comments** that you write yourself. We use them to fix bugs and consider features. What GitHub does with them is governed by GitHub's own privacy policy.",
       "**Page views on this site** (Cloudflare Web Analytics): what we can see is aggregate data that identifies no one. We use it to see which pages get read.",
+      "**The number of update checks and downloads, and of visits through a link with `?ref=`**: counts that identify no one. We use them to see how much mojiroku is used, and which of the places we put a link in gets read and leads to downloads.",
     ],
   },
   retention: {
     heading: "Retention, and what we never do",
     body: [
       "Emails and feedback responses are kept only as long as needed to respond and improve, and deleted once they are no longer needed. GitHub issues remain as a public record.",
+      "The records of update checks, downloads and visits through a link with `?ref=` are deleted automatically after three months.",
       "Separately, the Slack and Notion authorisation codes and tokens **pass through** our relay, but nothing is retained there (see above).",
     ],
     bullets: [
@@ -550,7 +574,7 @@ export const en: PrivacyPolicyCopy = {
     body: [],
     bullets: [
       "Account details (there is no sign-up and no sign-in)",
-      "Behavioural logs, or any usage data that identifies a person or a device (update checks and downloads are only counted)",
+      "Behavioural logs, or any usage data that identifies a person or a device (update checks, downloads and visits through a link with `?ref=` are only counted)",
       "Automatic crash reports",
       "Location, contacts or advertising identifiers",
       "The contents of your recordings or transcripts (no mechanism exists for us to receive them)",
@@ -563,6 +587,7 @@ export const en: PrivacyPolicyCopy = {
     ],
     bullets: [
       "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, speakers and voice embeddings go with them.",
+      "**The dictation history** can be deleted on the Dictation page of the app, one entry at a time or all at once. The text and the audio go together.",
       "**Integration tokens and API keys** can be removed with Disconnect, or from Settings. ⚠️ This only deletes the tokens held on your device — it does **not** revoke the authorisation on Slack, Notion or Google. Revoke those from each service's own settings.",
       `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete ${APP_DIR}. Steps 2 and 3 alone leave Keychain entries behind.`,
     ],
@@ -594,7 +619,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "**macOS permissions**: we request four. The microphone (for recording and dictation), screen and system audio recording (to transcribe the other party's audio on your Mac in meeting mode), notifications (to prompt you to record when a meeting starts — declining only means no notifications; everything else works normally), and accessibility (called System & App Protection Override since macOS 27.3; for dictation, to notice the key you chose and to put the text at the cursor of the app you are using — requested only when you turn dictation on). We do not request macOS calendar permission (events come from Google's API instead).",
       "**Minors**: mojiroku is not intended for children under 13, and we do not knowingly collect their information.",
-      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion) is a company outside Japan, and handles data under the laws of its country and its own policy.",
+      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion) is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider.",
       "**Governing law**: this policy is interpreted under the laws of Japan.",
     ],
   },
@@ -606,6 +631,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "There is no advertising on this site, and no advertising trackers.",
       "App downloads and update files are served from mojiroku.com. To count them, we record the date and time and the version for each one, and for downloads from this site also whether the request looks automated (a bot). We store no IP address or identifier. Some versions are served from GitHub Releases, and GitHub's privacy policy applies to those requests.",
+      "The links we put in articles and posts can carry the name of the place, such as `?ref=zenn`. When someone comes to this site through such a link, and when they go on to download the app, we record the date and time, that name, and whether the request looks automated. A name stands for a place or a post, never for a person. We set no cookie and store no IP address or identifier.",
     ],
   },
   changes: {

@@ -9,6 +9,7 @@ use super::*;
 use crate::jobs::JobQueue;
 use crate::meeting_language::MeetingLanguageState;
 use crate::{live_stt, mic, system_audio};
+use mojiroku_core::store::{validate_live_translations, SavedLiveCaption, SavedLiveTranslation};
 use tauri::State;
 
 /// Temporary recording directory under recordings/.spool.
@@ -207,19 +208,75 @@ fn write_export(
     result
 }
 
+/// Show live captions of the running recording. The recording goes on when that fails.
+/// Start with the configured language (Japanese on read failure). The recording can switch
+/// languages later via set_meeting_language (Issue #365).
+fn start_live_captions(
+    app: &AppHandle,
+    live: &live_stt::LiveSttState,
+    language: &MeetingLanguageState,
+    mic: Option<live_stt::MicHandle>,
+    system: Option<live_stt::SystemHandle>,
+) {
+    let cfg = load_settings(app).unwrap_or_default();
+    crate::meeting_language::begin(language, cfg.effective_transcribe_language());
+    if let Ok(models_dir) = resolve_models_dir(app) {
+        live_stt::start(
+            live,
+            app.clone(),
+            models_dir,
+            mic,
+            system,
+            std::sync::Arc::clone(&language.0),
+            cfg.dictionary,
+        );
+    }
+}
+
+/// Wait for the live worker and return its captions for saving. A run of Whisper that has begun
+/// takes seconds, so the audio must be out of the spool folder first: the next start empties that
+/// folder. The worker already keeps the captions within the stored limits. If they still do not
+/// validate, save the recording without them rather than lose it.
+fn take_live_captions(session: Option<live_stt::LiveSttSession>) -> Vec<SavedLiveCaption> {
+    let captions = session.map_or_else(Vec::new, live_stt::LiveSttSession::finish);
+    match mojiroku_core::store::validate_live_captions(&captions) {
+        Ok(()) => captions,
+        Err(e) => {
+            eprintln!("live transcript not saved (recording is saved): {e}");
+            Vec::new()
+        }
+    }
+}
+
 /// Start mic capture and stream PCM to a temporary WAV.
 #[tauri::command]
 pub(crate) fn start_mic_recording(
     app: AppHandle,
     mic: State<'_, mic::MicState>,
+    sys: State<'_, system_audio::SystemAudioState>,
+    live: State<'_, live_stt::LiveSttState>,
+    language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
+    // A meeting without the microphone would lose its live captions to this recording.
+    if system_audio::live_handle(&sys).is_some() {
+        return Err("error.mic.busy".into());
+    }
     let spool = resolve_spool_dir(&app)?.join(format!("{}-mic.wav", uuid::Uuid::new_v4()));
-    mic::start(&mic, spool)
+    mic::start(&mic, spool)?;
+    start_live_captions(&app, &live, &language, mic::live_handle(&mic), None);
+    Ok(())
 }
 
 /// Stop and discard mic audio without saving (Issue #113).
 #[tauri::command]
-pub(crate) fn cancel_mic_recording(mic: State<'_, mic::MicState>) -> Result<(), String> {
+pub(crate) async fn cancel_mic_recording(
+    mic: State<'_, mic::MicState>,
+    live: State<'_, live_stt::LiveSttState>,
+    language: State<'_, MeetingLanguageState>,
+) -> Result<(), String> {
+    // The worker may still be in a run of Whisper. Nobody needs its captions, so it ends on its own.
+    drop(live_stt::detach(&live));
+    crate::meeting_language::take(&language);
     let info = mic::stop(&mic)?;
     // If deletion fails, report that capture stopped but audio may remain.
     match std::fs::remove_file(&info.spool_path) {
@@ -249,19 +306,35 @@ pub(crate) fn recording_levels(
 
 /// Stop mic capture and rename the finalized WAV.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn stop_mic_recording(
     app: AppHandle,
     store: State<'_, SqliteStore>,
     mic: State<'_, mic::MicState>,
+    live: State<'_, live_stt::LiveSttState>,
     queue: State<'_, JobQueue>,
+    language: State<'_, MeetingLanguageState>,
     diarize: bool,
     // Optional title from calendar preparation.
     title: Option<String>,
+    translations: Option<Vec<SavedLiveTranslation>>,
     // Save audio only and skip enqueueing when true.
     record_only: bool,
+    // Who took part (Issue #489). A list the store refuses is dropped, not an error.
+    participants: Option<Vec<String>>,
 ) -> Result<StartJobResult, String> {
-    // 1. Stop and finalize the temporary WAV.
-    let info = mic::stop(&mic)?;
+    let translations = translations.unwrap_or_default();
+    validate_live_translations(&translations)
+        .map_err(|e| format!("translation.history_invalid: {e}"))?;
+
+    // 1. Stop and finalize the temporary WAV, then tell the live worker to stop.
+    let _saving = crate::saving::begin();
+    let info = mic::stop(&mic);
+    // The time of Stop; the header derives the start as created_at - duration_ms (Issue #469).
+    let stopped_at = chrono::Utc::now().to_rfc3339();
+    let live_captions = live_stt::detach(&live);
+    let switches = crate::meeting_language::take(&language);
+    let info = info?;
     if info.samples_written == 0 {
         let _ = std::fs::remove_file(&info.spool_path);
         return Err("error.recording.empty".into());
@@ -283,10 +356,17 @@ pub(crate) async fn stop_mic_recording(
     std::fs::create_dir_all(&rec_dir).map_err(|e| e.to_string())?;
     let wav_path = rec_dir.join(format!("{id}.wav"));
     std::fs::rename(&info.spool_path, &wav_path).map_err(|e| e.to_string())?;
+    let captions = take_live_captions(live_captions);
 
     // 3. Create the mic recording without a transcript and queue work as requested.
     //    Use the supplied title or a localized Recording default.
-    let lang = mojiroku_core::lang::Lang::from_code(load_settings(&app)?.effective_language());
+    let cfg = load_settings(&app)?;
+    let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
+    let switches = crate::meeting_language::to_millis(
+        &switches,
+        info.first_sample_at,
+        cfg.effective_transcribe_language(),
+    );
     let rec_title = resolve_recording_title(
         title,
         match lang {
@@ -300,9 +380,42 @@ pub(crate) async fn stop_mic_recording(
         title: Some(rec_title),
         duration_ms,
         sample_rate,
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: stopped_at,
     };
-    insert_recording_and_maybe_enqueue(&app, &store, &queue, &recording, diarize, record_only, None)
+    insert_recording_and_maybe_enqueue_with_live_history(
+        &app,
+        &store,
+        &queue,
+        &recording,
+        diarize,
+        record_only,
+        None,
+        &translations,
+        &captions,
+        &switches,
+        &participants.unwrap_or_default(),
+    )
+}
+
+/// The people who took part in a recording, in their order (Issue #489).
+#[tauri::command]
+pub(crate) fn get_participants(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+) -> Result<Vec<String>, String> {
+    store.participants(&recording_id).map_err(core_err)
+}
+
+/// Replace the whole list and return it cleaned.
+#[tauri::command]
+pub(crate) fn set_participants(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    names: Vec<String>,
+) -> Result<Vec<String>, String> {
+    store
+        .set_participants(&recording_id, &names)
+        .map_err(core_err)
 }
 
 /// Check screen and system audio access.
@@ -323,6 +436,10 @@ pub(crate) fn start_meeting_recording(
     language: State<'_, MeetingLanguageState>,
     without_mic: Option<bool>,
 ) -> Result<(), String> {
+    // Also without the microphone: a recording of it has the live captions.
+    if mic::live_handle(&mic).is_some() {
+        return Err("error.mic.busy".into());
+    }
     let without_mic = without_mic.unwrap_or(false);
     let spool_dir = resolve_spool_dir(&app)?;
     let session = uuid::Uuid::new_v4();
@@ -339,25 +456,8 @@ pub(crate) fn start_meeting_recording(
         return Err(format!("error.recording.mic_start: {e}"));
     }
     // Start live transcription last. Preview failures must leave capture running.
-    // Start with the configured language (Japanese on read failure). The meeting can switch
-    // languages later via set_meeting_language (Issue #365).
-    let cfg = load_settings(&app).unwrap_or_default();
-    crate::meeting_language::begin(&language, cfg.effective_transcribe_language());
-    if let Ok(models_dir) = resolve_models_dir(&app) {
-        live_stt::start(
-            &live,
-            app.clone(),
-            models_dir,
-            if without_mic {
-                None
-            } else {
-                mic::live_handle(&mic)
-            },
-            system_audio::live_handle(&sys),
-            std::sync::Arc::clone(&language.0),
-            cfg.dictionary,
-        );
-    }
+    let (mic, system) = (mic::live_handle(&mic), system_audio::live_handle(&sys));
+    start_live_captions(&app, &live, &language, mic, system);
     Ok(())
 }
 
@@ -382,24 +482,23 @@ static MEETING_WITHOUT_MIC: AtomicBool = AtomicBool::new(false);
 
 /// Stop and discard a meeting without transcription or persistence.
 #[tauri::command]
-pub(crate) fn cancel_meeting_recording(
+pub(crate) async fn cancel_meeting_recording(
     mic: State<'_, mic::MicState>,
     sys: State<'_, system_audio::SystemAudioState>,
     live: State<'_, live_stt::LiveSttState>,
     language: State<'_, MeetingLanguageState>,
 ) -> Result<(), String> {
-    live_stt::stop(&live); // Join the worker holding shared buffers first
+    // As in cancel_mic_recording.
+    drop(live_stt::detach(&live));
     crate::meeting_language::take(&language);
     let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
-    if let Ok(info) = system_audio::stop(&sys) {
-        let _ = std::fs::remove_file(&info.spool_path);
-    }
     // Avoid touching a microphone that may belong to another recording.
-    if without_mic {
-        return Ok(());
-    }
-    if let Ok(info) = mic::stop(&mic) {
-        let _ = std::fs::remove_file(&info.spool_path);
+    let mic = (!without_mic).then(|| mic::stop(&mic));
+    let system = system_audio::stop(&sys);
+    let mic = mic.and_then(Result::ok).map(|info| info.spool_path);
+    let system = system.ok().map(|info| info.spool_path);
+    for spool in [mic, system].into_iter().flatten() {
+        let _ = std::fs::remove_file(spool);
     }
     Ok(())
 }
@@ -417,12 +516,14 @@ pub(crate) async fn stop_meeting_recording(
     language: State<'_, MeetingLanguageState>,
     // Optional calendar event title.
     title: Option<String>,
-    translations: Option<Vec<mojiroku_core::store::SavedLiveTranslation>>,
+    translations: Option<Vec<SavedLiveTranslation>>,
     // Save audio without transcription when true (Issue #224).
     record_only: Option<bool>,
+    // Who took part (Issue #489). A list the store refuses is dropped, not an error.
+    participants: Option<Vec<String>>,
 ) -> Result<StartJobResult, String> {
     let translations = translations.unwrap_or_default();
-    mojiroku_core::store::validate_live_translations(&translations)
+    validate_live_translations(&translations)
         .map_err(|e| format!("translation.history_invalid: {e}"))?;
 
     // 0. Stop both tracks and finalize WAVs. Keep any surviving track
@@ -430,6 +531,7 @@ pub(crate) async fn stop_meeting_recording(
     //    Stopped before the live worker is joined: the join waits for a live Whisper call that
     //    is already running, and the tracks kept recording during that wait (Issue #175 found
     //    minutes of extra audio after Stop on a slow CI runner).
+    let _saving = crate::saving::begin();
     let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
     let sys_info = system_audio::stop(&sys).ok();
     let mic_info = if without_mic {
@@ -437,18 +539,11 @@ pub(crate) async fn stop_meeting_recording(
     } else {
         mic::stop(&mic).ok()
     };
-    // 1. Join the live worker to release shared buffers and avoid
-    //    Metal and memory contention when final transcription loads Whisper.
-    //    The worker holds buffers through Arc and can finish its last tick after capture stops.
-    //    Its live transcript is saved with the recording below (ADR-0048).
-    let mut captions = live_stt::stop_and_take(&live);
+    // The time of Stop, taken before mixing and saving (Issue #469).
+    let stopped_at = chrono::Utc::now().to_rfc3339();
+    // 1. Tell the live worker to stop. It is joined once the tracks are at their permanent paths.
+    let live_captions = live_stt::detach(&live);
     let switches = crate::meeting_language::take(&language);
-    // The worker already keeps captions within the stored limits. If they still do not
-    // validate, save the meeting without them rather than lose the recording.
-    if let Err(e) = mojiroku_core::store::validate_live_captions(&captions) {
-        eprintln!("live transcript not saved (recording is saved): {e}");
-        captions.clear();
-    }
     for e in [
         sys_info.as_ref().and_then(|i| i.spool_error.as_ref()),
         mic_info.as_ref().and_then(|i| i.spool_error.as_ref()),
@@ -500,6 +595,11 @@ pub(crate) async fn stop_meeting_recording(
             let _ = std::fs::remove_file(&i.spool_path);
         }
     }
+    // Join the live worker to release shared buffers and avoid
+    // Metal and memory contention when final transcription loads Whisper.
+    // The worker holds buffers through Arc and can finish its last tick after capture stops.
+    // Its live transcript is saved with the recording below (ADR-0048).
+    let mut captions = take_live_captions(live_captions);
 
     // Use the longer track for the meeting duration.
     let mic_rate = mic_info.as_ref().map(|i| i.sample_rate).unwrap_or(16_000);
@@ -533,6 +633,7 @@ pub(crate) async fn stop_meeting_recording(
     if let Some(d) = mic_offset_ms {
         eprintln!("meeting tracks: mic started {d} ms after system (stored as mic_offset_ms)");
     }
+    mojiroku_core::store::place_in_recording(&mut captions, mic_offset_ms);
     // Language switches count from the first sample of the system audio, or of the mic when
     // no system audio was kept (Issue #365), as the transcription job reads them.
     let origin = match sys_has {
@@ -591,7 +692,7 @@ pub(crate) async fn stop_meeting_recording(
         title: Some(rec_title),
         duration_ms,
         sample_rate,
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: stopped_at,
     };
     insert_recording_and_maybe_enqueue_with_live_history(
         &app,
@@ -604,6 +705,7 @@ pub(crate) async fn stop_meeting_recording(
         &translations,
         &captions,
         &switches,
+        &participants.unwrap_or_default(),
     )
 }
 

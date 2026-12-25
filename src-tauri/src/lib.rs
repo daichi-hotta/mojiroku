@@ -13,6 +13,7 @@ mod meeting_language;
 mod mic;
 mod model_downloads;
 mod oauth;
+mod saving;
 mod scheduler;
 mod secrets;
 mod settings;
@@ -88,6 +89,7 @@ pub fn run() {
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             app.manage(dictation::DictationState::default());
+            app.manage(dictation::history::AgainCancels::default());
             dictation::setup(app.handle());
             Ok(())
         })
@@ -111,6 +113,7 @@ pub fn run() {
             commands::transcription::set_action_item_done,
             commands::transcription::list_open_action_items,
             commands::transcription::series_digest,
+            commands::transcription::source_line,
             commands::transcription::generate_title,
             commands::ask::ask_recording,
             commands::ask::cancel_ask,
@@ -148,6 +151,8 @@ pub fn run() {
             commands::recording::stop_meeting_recording,
             commands::recording::set_meeting_language,
             commands::recording::meeting_language,
+            commands::recording::get_participants,
+            commands::recording::set_participants,
             commands::jobs::transcribe_recording,
             commands::jobs::diarize_recording,
             commands::jobs::translate_recording,
@@ -162,6 +167,17 @@ pub fn run() {
             commands::settings::export_text_file,
             dictation::dictation_status,
             dictation::request_dictation_access,
+            dictation::guide::access_guide,
+            dictation::guide::close_access_guide,
+            dictation::guide::return_to_system_settings,
+            dictation::history::list_dictations,
+            dictation::history::count_dictations,
+            dictation::history::correct_dictation,
+            dictation::history::delete_dictation,
+            dictation::history::delete_all_dictations,
+            dictation::history::dictation_audio_src,
+            dictation::history::transcribe_dictation_again,
+            dictation::history::cancel_dictation_again,
             commands::export::export_to_notion,
             commands::export::export_to_slack,
             commands::export::list_calendar_events,
@@ -176,14 +192,18 @@ pub fn run() {
             commands::templates::delete_summary_template,
             scheduler::get_pending_meeting,
             scheduler::clear_pending_meeting,
-            scheduler::resolve_meeting_title
+            scheduler::resolve_current_event,
+            scheduler::remember_event_choice,
+            scheduler::list_silent_events,
+            scheduler::ask_about_event
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app_handle, event| {
+        .run(|app_handle, event| match event {
             // Handle macOS reactivation such as clicking the Dock icon.
-            if let tauri::RunEvent::Reopen { .. } = event {
-                tray::show_main(app_handle);
-            }
+            tauri::RunEvent::Reopen { .. } => tray::show_main(app_handle),
+            // Every way to quit or restart comes through here.
+            tauri::RunEvent::Exit => saving::wait(),
+            _ => {}
         });
 }

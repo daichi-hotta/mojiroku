@@ -1,14 +1,15 @@
 //! Put text at the cursor of the app in front: clipboard, ⌘V, clipboard back (ADR-0065).
 
 use std::ffi::{c_char, c_void, CStr};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_app_kit::{
     NSPasteboard, NSPasteboardContentsOptions, NSPasteboardItem, NSPasteboardTypeString,
-    NSPasteboardWriting, NSWorkspace,
+    NSPasteboardWriting, NSRunningApplication, NSWorkspace,
 };
 use objc2_core_graphics::{
     CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
@@ -19,8 +20,10 @@ use objc2_foundation::{
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
-/// The V key by position. Layouts that move V, such as Dvorak, are not supported yet.
-const KEY_V: u16 = 9;
+use super::away::is_locked;
+use super::history::is_password_field;
+use super::layout::paste_key;
+
 /// The app in front reads the clipboard after it gets ⌘V. Nothing tells us when it is done.
 const READ_TIME: Duration = Duration::from_millis(500);
 /// Clipboard managers skip contents with this type (nspasteboard.org).
@@ -64,11 +67,8 @@ pub(super) fn ask_for_access() {
     check_access(true);
 }
 
-/// Opens the list in System Settings if macOS shows no dialog that leads there.
+/// Opens the list in System Settings, where macOS shows no dialog that leads there.
 pub(super) fn open_access_settings(app: &AppHandle) {
-    if !allowed_by_hand() {
-        return;
-    }
     if let Err(e) = app.opener().open_url(ACCESS_SETTINGS, None::<&str>) {
         eprintln!("dictation settings: {e}");
     }
@@ -115,44 +115,79 @@ pub(super) fn app_in_front(app: &AppHandle) -> Option<i32> {
     on_main_thread(app, front_pid).flatten()
 }
 
+/// The name of an app as the user knows it.
+pub(super) fn app_name(pid: i32) -> Option<String> {
+    let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+    Some(app.localizedName()?.to_string())
+}
+
 fn front_pid() -> Option<i32> {
     let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
     Some(front.processIdentifier())
 }
 
-/// Pastes `text` if `target` is still in front and puts the old clipboard back. Otherwise
-/// leaves `text` on the clipboard and returns `false`.
-pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool {
+/// Puts the clipboard back after the last text.
+static CLEANUP: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+/// What became of a text.
+pub(super) struct Pasted {
+    /// Otherwise it is on the clipboard.
+    pub is_typed: bool,
+    /// Whether the user was in a password field at that moment. Also `true` if nobody knows, because
+    /// the app is quitting.
+    pub in_password_field: bool,
+}
+
+/// Pastes `text` if `target` is still in front. The old clipboard comes back a moment later. Otherwise
+/// leaves `text` on the clipboard.
+pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> Pasted {
+    let mut cleanup = CLEANUP.lock().unwrap_or_else(PoisonError::into_inner);
+    // Or this one would take the last text for the clipboard of the user.
+    if let Some(last) = cleanup.take() {
+        let _ = last.join();
+    }
     let pasted = on_main_thread(app, move || {
-        let same_app = target.is_some() && front_pid() == target;
+        // Behind the lock screen the app may still count as in front.
+        let same_app = target.is_some() && front_pid() == target && !is_locked();
         let old = same_app.then(read_clipboard);
         let change = write_text(&text, same_app);
+        // Only now: the wait for the last clipboard is long enough to get into another field.
+        let in_password_field = is_password_field();
         if same_app && press_command_v() {
-            return Some((old, change));
+            return (Some((old, change)), in_password_field);
         }
         if same_app {
             // No ⌘V was sent. Offer the text as an ordinary copy.
             write_text(&text, false);
         }
-        None
-    })
-    .flatten();
-    let Some((old, change)) = pasted else {
-        return false;
-    };
-    std::thread::sleep(READ_TIME);
-    on_main_thread(app, move || {
-        // Leave it alone if something was copied in the meantime.
-        if NSPasteboard::generalPasteboard().changeCount() == change {
-            let mut old = old.unwrap_or_default();
-            // Put back, a password would stay there for good.
-            if old.iter().flatten().any(|(kind, _)| kind == CONCEALED) {
-                old.clear();
-            }
-            write_clipboard(&old);
-        }
+        (None, in_password_field)
     });
-    true
+    let (typed, in_password_field) = pasted.unwrap_or((None, true));
+    let Some((old, change)) = typed else {
+        return Pasted {
+            is_typed: false,
+            in_password_field,
+        };
+    };
+    let app = app.clone();
+    *cleanup = Some(std::thread::spawn(move || {
+        std::thread::sleep(READ_TIME);
+        on_main_thread(&app, move || {
+            // Leave it alone if something was copied in the meantime.
+            if NSPasteboard::generalPasteboard().changeCount() == change {
+                let mut old = old.unwrap_or_default();
+                // Put back, a password would stay there for good.
+                if old.iter().flatten().any(|(kind, _)| kind == CONCEALED) {
+                    old.clear();
+                }
+                write_clipboard(&old);
+            }
+        });
+    }));
+    Pasted {
+        is_typed: true,
+        in_password_field,
+    }
 }
 
 /// AppKit wants the main thread. Waits as long as it takes, because work that was given up would
@@ -219,11 +254,13 @@ fn write_text(text: &str, transient: bool) -> isize {
     board.changeCount()
 }
 
+/// Only on the main thread.
 fn press_command_v() -> bool {
     // A private source, so keys the user still holds from the shortcut do not mix in.
     let source = CGEventSource::new(CGEventSourceStateID::Private);
+    let key = paste_key();
     for down in [true, false] {
-        let Some(event) = CGEvent::new_keyboard_event(source.as_deref(), KEY_V, down) else {
+        let Some(event) = CGEvent::new_keyboard_event(source.as_deref(), key, down) else {
             return false;
         };
         CGEvent::set_flags(Some(&event), CGEventFlags::MaskCommand);

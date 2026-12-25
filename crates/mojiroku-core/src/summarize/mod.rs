@@ -5,6 +5,7 @@ pub mod byok;
 pub mod custom;
 pub mod minutes;
 pub mod question;
+pub mod source_line;
 pub mod title;
 
 pub use byok::{AnthropicSummarizer, OpenAiSummarizer};
@@ -17,6 +18,7 @@ pub use title::{
 use crate::error::Result;
 use crate::lang::{default_speaker_label, Lang};
 use crate::schemas::{Speaker, Summary, SummaryTemplate, TemplateKind, Transcript};
+use std::ops::Range;
 
 /// Summary provider interface.
 pub trait SummarizeProvider {
@@ -42,10 +44,13 @@ const ACTION_INSTRUCTION_JA: &str = "以下の会議の文字起こしから、�
 // wrote it under the decisions mostly repeated it under the to-dos. The Japanese decisions keep 「なし」:
 // with 「決定なし」 the 9B made up decisions for small talk. And the sentence says 「その見出し」: with
 // 「決まったこと」 in it, the 9B wrote 「なし」 more often for a meeting that had confirmed four things.
+// In a real meeting people agree without saying that something is decided. With "If nothing was decided,
+// write only", the 4B said "No decisions" for such a passage (`en-materials`) with a probability of 41%.
+// Naming such agreements and asking for "No decisions" only if there were none helps on both models.
 // The Japanese action item template asks in the same words. With 「担当者: 内容（期限）」, the owner before
 // the task, the 4B gave tasks to the wrong speaker. English keeps the older words: with an example like
 // the one above, the 9B wrote "None" for a meeting with twelve promises.
-const MINUTES_INSTRUCTION_EN: &str = "From the meeting transcript below, write meeting minutes in English. Use exactly these three headings in this order and keep it concise.\n# Decisions\nBullet points of what was decided.\n# To-dos\nBullet points in the form \"- task (owner: name, due: date)\", for example \"- Print the brochures (owner: NAME, due: DATE)\"; include the owner and due date only when they are mentioned.\n# Flow\nOne bullet per topic in the form \"- mm:ss what was discussed\", where mm:ss is the time at the start of the transcript line where the topic begins.\nIf nothing was decided, write only \"No decisions\" under Decisions; such a meeting can still have to-dos. Only if nobody has to do anything, write \"No to-dos\" under To-dos. Do not invent information that is not in the transcript. Do not add any preamble or closing remarks - output only the headings and their content.";
+const MINUTES_INSTRUCTION_EN: &str = "From the meeting transcript below, write meeting minutes in English. Use exactly these three headings in this order and keep it concise.\n# Decisions\nBullet points of what was decided, including what the group agreed on without calling it a decision.\n# To-dos\nBullet points in the form \"- task (owner: name, due: date)\", for example \"- Print the brochures (owner: NAME, due: DATE)\"; include the owner and due date only when they are mentioned.\n# Flow\nOne bullet per topic in the form \"- mm:ss what was discussed\", where mm:ss is the time at the start of the transcript line where the topic begins.\nWrite \"No decisions\" under Decisions only if the group agreed on nothing at all; such a meeting can still have to-dos. Only if nobody has to do anything, write \"No to-dos\" under To-dos. Do not invent information that is not in the transcript. Do not add any preamble or closing remarks - output only the headings and their content.";
 const SUMMARY_INSTRUCTION_EN: &str = "Summarize the meeting transcript below into 3-6 bullet points in English. Prioritize the important conclusions and leave out filler and back-channel remarks. Do not invent information that is not in the transcript. Output only the bullet points, with no preamble.";
 const ACTION_INSTRUCTION_EN: &str = "From the meeting transcript below, extract only the action items (things somebody has to do) as bullet points in English. Use the format \"Owner: task (due date)\" when possible. If there are none, write only \"None\". Do not invent information that is not in the transcript. Output only the bullet points (or \"None\"), with no preamble.";
 
@@ -169,6 +174,23 @@ pub fn transcript_with_speaker_names(
     render_transcript(transcript, lang, false, speakers)
 }
 
+/// Each line's start time as the minutes prompt writes it, for [`finish_summary`] (Issue #506).
+/// `omitted` are the [`omitted_lines`]: the model cannot copy a time it never saw. The cut is often
+/// inside the first of them, so that line's time counts as seen. A time that somebody also says, as in
+/// "by 10:30", is left out: it can be a real due time.
+pub fn line_starts(transcript: &Transcript, omitted: Option<Range<usize>>) -> Vec<String> {
+    let unseen = omitted.map_or(0..0, |lines| lines.start + 1..lines.end);
+    let segments = transcript.segments.iter().enumerate();
+    let seen = segments.filter(|(i, _)| !unseen.contains(i));
+    let said: Vec<u64> = seen
+        .clone()
+        .flat_map(|(_, seg)| minutes::said_times(&seg.text))
+        .collect();
+    seen.filter(|(_, seg)| !said.contains(&(seg.start_ms / 1000)))
+        .map(|(_, seg)| format_clock(seg.start_ms))
+        .collect()
+}
+
 /// `with_times` puts each line's start time (`mm:ss`, [`format_clock`]) in front of it. The
 /// minutes use it. Each Flow item starts with the timestamp of its first line.
 /// So does a custom template whose instruction asks for `mm:ss`, such as a copy of the minutes.
@@ -218,19 +240,18 @@ pub(crate) fn render_lines(
     lines
 }
 
-/// The part of the recording `mojiroku-llm` left out of a summary, as (start, end) in ms.
+/// The lines of the transcript that `mojiroku-llm` left out of a summary, also those it cut into.
 ///
 /// `start..end` are the byte offsets of its `omitted bytes` line, counted in the trimmed
-/// [`build_prompt`] of the same transcript, template and language. The range runs from the
-/// start of the first line not complete in the prompt to the latest end of those lines, which
-/// need not be the last one's when two people talk at once. `None` when the cut touches no line.
-pub fn omitted_time_range(
+/// [`build_prompt`] of the same transcript, template and language. `None` when the cut touches no
+/// line.
+pub fn omitted_lines(
     transcript: &Transcript,
     template: &SummaryTemplate,
     lang: Lang,
     start: usize,
     end: usize,
-) -> Option<(u64, u64)> {
+) -> Option<Range<usize>> {
     let prompt = build_prompt(transcript, template, lang);
     let lead = prompt.len() - prompt.trim_start().len();
     let lines = render_lines(transcript, lang, prompt_with_times(template), &[]);
@@ -238,32 +259,35 @@ pub fn omitted_time_range(
     // The transcript sits right before the closing marker, at the end of the prompt.
     let close_len = prompt.len() - prompt.rfind('\n')? - 1;
     let at = (prompt.len() - close_len - body_len).checked_sub(lead)?;
-    omitted_lines(transcript, &lines, at, start, end)
+    lines_in_cut(&lines, at, start, end)
 }
 
-/// The time range of the `lines` of `transcript` that `start..end` touches, where the first
-/// line begins at byte `at`. Shared by [`omitted_time_range`] and
-/// [`question::omitted_from_question`].
-pub(crate) fn omitted_lines(
-    transcript: &Transcript,
+/// The `lines` that `start..end` touches, where the first line begins at byte `at`. Shared by
+/// [`omitted_lines`] and [`question::omitted_from_question`].
+pub(crate) fn lines_in_cut(
     lines: &[String],
     mut at: usize,
     start: usize,
     end: usize,
-) -> Option<(u64, u64)> {
-    let mut range: Option<(u64, u64)> = None;
-    for (seg, line) in transcript.segments.iter().zip(lines) {
+) -> Option<Range<usize>> {
+    let mut cut: Option<Range<usize>> = None;
+    for (i, line) in lines.iter().enumerate() {
         // A line whose text is all there is complete, even if its line break is not.
         let (line_start, text_end) = (at, at + line.len() - 1);
         at += line.len();
         if line_start < end && text_end > start {
-            range = Some(match range {
-                Some((first, last)) => (first, last.max(seg.end_ms)),
-                None => (seg.start_ms, seg.end_ms),
-            });
+            cut = Some(cut.map_or(i, |lines| lines.start)..i + 1);
         }
     }
-    range
+    cut
+}
+
+/// The part of the recording with these lines, as (start, end) in ms: from the start of the first
+/// line to the latest end, which need not be the last one's when two people talk at once.
+pub fn omitted_time_range(transcript: &Transcript, lines: &Range<usize>) -> (u64, u64) {
+    let cut = &transcript.segments[lines.clone()];
+    let end = cut.iter().map(|seg| seg.end_ms).max();
+    (cut[0].start_ms, end.unwrap_or(cut[0].end_ms))
 }
 
 fn prompt_with_times(template: &SummaryTemplate) -> bool {
@@ -457,7 +481,7 @@ mod tests {
             // From inside the first line to inside the second line's second row.
             let (s, e) = cut(&p, "始めます", "途中の\n話");
             assert_eq!(
-                omitted_time_range(&t, &template, Lang::Ja, s + "始".len(), e),
+                omitted(&t, &template, Lang::Ja, s + "始".len(), e),
                 Some((0, 9_000)),
                 "{id}"
             );
@@ -465,11 +489,11 @@ mod tests {
             let (s, e) = cut(&p, "始めます", "続き\n");
             let s = s + "始めます".len();
             assert_eq!(
-                omitted_time_range(&t, &template, Lang::Ja, s, e),
+                omitted(&t, &template, Lang::Ja, s, e),
                 Some((5_000, 12_000)),
                 "{id}"
             );
-            assert_eq!(omitted_time_range(&t, &template, Lang::Ja, s, s), None);
+            assert_eq!(omitted(&t, &template, Lang::Ja, s, s), None);
         }
     }
 
@@ -489,9 +513,83 @@ mod tests {
         let p = build_prompt(&t, &template, Lang::Ja);
         let (s, e) = cut(&p, "長い説明", "はい");
         assert_eq!(
-            omitted_time_range(&t, &template, Lang::Ja, s, e),
+            omitted(&t, &template, Lang::Ja, s, e),
             Some((1_000, 20_000))
         );
+    }
+
+    /// The time range of the lines left out of the prompt.
+    fn omitted(
+        t: &Transcript,
+        template: &SummaryTemplate,
+        lang: Lang,
+        start: usize,
+        end: usize,
+    ) -> Option<(u64, u64)> {
+        let lines = omitted_lines(t, template, lang, start, end)?;
+        Some(omitted_time_range(t, &lines))
+    }
+
+    #[test]
+    fn line_starts_leave_out_the_lines_the_model_never_saw() {
+        let lines = [
+            (0, 5_000),
+            (5_000, 9_000),
+            (9_000, 12_000),
+            (12_000, 15_000),
+        ];
+        let t = Transcript {
+            language: None,
+            segments: lines.map(|(s, e)| timed(s, e, "話", None)).into(),
+        };
+        assert_eq!(line_starts(&t, None), ["00:00", "00:05", "00:09", "00:12"]);
+        assert_eq!(line_starts(&t, Some(1..3)), ["00:00", "00:05", "00:12"]);
+        assert_eq!(line_starts(&t, Some(1..2)).len(), 4);
+    }
+
+    #[test]
+    fn line_starts_leave_out_the_times_that_were_said() {
+        for (start, text, said) in [
+            ("10:30", "Send it by 10:30.", true),
+            ("10:30", "１０：３０までに送ります", true),
+            ("10:30", "締切:10:30", true),
+            ("10:30", "10時30分までに送ります", true),
+            ("10:30", "10時半までに送ります", true),
+            ("10:05", "10時5分までに送ります", true),
+            ("15:00", "15時までに送ります", true),
+            ("15:00", "午後3時までに送ります", true),
+            ("15:00", "Send it by 3 PM.", true),
+            ("15:30", "Send it by 3:30 p.m.", true),
+            ("10:30", "Send it by 10:31, or 110:30.", false),
+            ("10:30", "10時までに、30部送ります", false),
+            ("15:00", "15時間かかります", false),
+            ("15:00", "I am sure: 15 people.", false),
+        ] {
+            let (minutes, seconds) = start.split_once(':').unwrap();
+            let start_ms =
+                (minutes.parse::<u64>().unwrap() * 60 + seconds.parse::<u64>().unwrap()) * 1_000;
+            let t = Transcript {
+                language: None,
+                segments: vec![timed(start_ms, start_ms + 5_000, text, None)],
+            };
+            let starts = line_starts(&t, None);
+            assert_eq!(starts.is_empty(), said, "{text}");
+            assert!(said || starts == [start], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_time_the_model_never_read_is_not_said() {
+        let t = Transcript {
+            language: None,
+            segments: vec![
+                timed(630_000, 635_000, "話", None),
+                timed(635_000, 640_000, "話", None),
+                timed(640_000, 645_000, "10時半までに送ります", None),
+            ],
+        };
+        assert_eq!(line_starts(&t, Some(1..3)), ["10:30", "10:35"]);
+        assert_eq!(line_starts(&t, None), ["10:35", "10:40"]);
     }
 
     #[test]
@@ -509,12 +607,12 @@ mod tests {
             let p = build_prompt(&t, &template, Lang::En);
             let (s, e) = cut(&p, "2: the middle", "the middle");
             assert_eq!(
-                omitted_time_range(&t, &template, Lang::En, s, e),
+                omitted(&t, &template, Lang::En, s, e),
                 Some((60_000, 120_000)),
                 "{id}"
             );
             // The instruction alone is no part of the recording.
-            assert_eq!(omitted_time_range(&t, &template, Lang::En, 0, 5), None);
+            assert_eq!(omitted(&t, &template, Lang::En, 0, 5), None);
         }
     }
 

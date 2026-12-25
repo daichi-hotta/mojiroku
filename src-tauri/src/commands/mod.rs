@@ -15,7 +15,7 @@ pub mod transcription;
 
 use crate::secrets;
 use mojiroku_core::store::SqliteStore;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Payload for transcription progress events.
@@ -65,9 +65,28 @@ pub(crate) fn emit_job_update(app: &AppHandle, update: &JobUpdate) {
 /// Concurrent Metal and ONNX workloads can exhaust memory on 16 GB machines.
 static HEAVY_ML_JOB: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
-/// Whether live transcription should skip this tick.
-pub(crate) fn try_acquire_live_job() -> Option<tokio::sync::SemaphorePermit<'static>> {
+/// The permit only if nobody has it or waits for it.
+pub(crate) fn try_acquire_heavy_job() -> Option<tokio::sync::SemaphorePermit<'static>> {
     HEAVY_ML_JOB.try_acquire().ok()
+}
+
+/// The turn of the live captions, or `None` once `stop` is set. Waiters get the permit in the order
+/// in which they came, so the translations of captions, one right after the other, cannot keep the
+/// captions out. Blocks the thread.
+pub(crate) fn wait_for_live_job(
+    stop: &AtomicBool,
+) -> Option<tokio::sync::SemaphorePermit<'static>> {
+    tauri::async_runtime::block_on(async {
+        let turn = acquire_heavy_job_permit();
+        tokio::pin!(turn);
+        while !stop.load(Ordering::Relaxed) {
+            tokio::select! {
+                permit = &mut turn => return Some(permit),
+                _ = tokio::time::sleep(std::time::Duration::from_millis(80)) => {}
+            }
+        }
+        None
+    })
 }
 
 pub(crate) fn heavy_job_busy() -> bool {
@@ -103,23 +122,136 @@ pub(crate) fn heavy_job_waits() -> bool {
     HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
 }
 
+/// Counts one waiter in `HEAVY_JOB_WAITERS` until it is dropped.
+pub(crate) struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn new(waiters: &'a AtomicUsize) -> Self {
+        waiters.fetch_add(1, Ordering::SeqCst);
+        Self(waiters)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Count until acquisition or cancellation of the future.
 async fn acquire_counted(
     semaphore: &'static tokio::sync::Semaphore,
     waiters: &AtomicUsize,
 ) -> tokio::sync::SemaphorePermit<'static> {
-    struct Waiting<'a>(&'a AtomicUsize);
-    impl Drop for Waiting<'_> {
-        fn drop(&mut self) {
-            self.0.fetch_sub(1, Ordering::SeqCst);
-        }
-    }
-    waiters.fetch_add(1, Ordering::SeqCst);
-    let _waiting = Waiting(waiters);
+    let _waiting = Waiting::new(waiters);
     semaphore
         .acquire()
         .await
         .expect("HEAVY_ML_JOB semaphore は close しない")
+}
+
+/// Set while a transcript translation holds `HEAVY_ML_JOB`. Only such a holder gives way to a
+/// dictation (ADR-0062, Issue #458).
+static TRANSLATION_HOLDS: AtomicBool = AtomicBool::new(false);
+
+/// Tells dictation that a translation holds the permit, until it is dropped. Drop it before the
+/// permit.
+pub(crate) struct TranslationHolds(());
+
+pub(crate) fn translation_holds() -> TranslationHolds {
+    TRANSLATION_HOLDS.store(true, Ordering::SeqCst);
+    TranslationHolds(())
+}
+
+impl Drop for TranslationHolds {
+    fn drop(&mut self) {
+        TRANSLATION_HOLDS.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The permit of a dictation, or its wait for a translation that gives way.
+pub(crate) enum DictationTurn {
+    /// Never read: dropping it gives the permit back.
+    Held(#[allow(dead_code)] tokio::sync::SemaphorePermit<'static>),
+    /// Counted only in `wait`, so that a shortcut or a short press does not stop the translation.
+    Waiting {
+        semaphore: &'static tokio::sync::Semaphore,
+        waiters: &'static AtomicUsize,
+        translation: &'static AtomicBool,
+    },
+}
+
+/// How often a waiting dictation looks whether a translation still holds the permit.
+const LOOK_AT_HOLDER: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// The permit at once, the wait when a translation holds it, or `None` when other work does.
+pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
+    claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &TRANSLATION_HOLDS)
+}
+
+fn claim(
+    semaphore: &'static tokio::sync::Semaphore,
+    waiters: &'static AtomicUsize,
+    translation: &'static AtomicBool,
+) -> Option<DictationTurn> {
+    if let Ok(permit) = semaphore.try_acquire() {
+        return Some(DictationTurn::Held(permit));
+    }
+    if !translation.load(Ordering::SeqCst) {
+        // The holder may have let go in between.
+        return semaphore.try_acquire().ok().map(DictationTurn::Held);
+    }
+    Some(DictationTurn::Waiting {
+        semaphore,
+        waiters,
+        translation,
+    })
+}
+
+impl DictationTurn {
+    /// Blocks the thread until the permit comes, at most `limit`, and counts in `HEAVY_JOB_WAITERS`
+    /// meanwhile, so that the translation stops. Ends early once no translation holds the permit
+    /// and it did not come, because other work does not give way. Whether it has the permit.
+    pub(crate) fn wait(&mut self, limit: std::time::Duration) -> bool {
+        let Self::Waiting {
+            semaphore,
+            waiters,
+            translation,
+        } = self
+        else {
+            return true;
+        };
+        let (semaphore, waiters, translation) = (*semaphore, *waiters, *translation);
+        // The timer needs the runtime, so it is made inside.
+        let acquired = tauri::async_runtime::block_on(async {
+            let _counted = Waiting::new(waiters);
+            let deadline = tokio::time::Instant::now() + limit;
+            let acquire = semaphore.acquire();
+            tokio::pin!(acquire);
+            // The translation clears its flag just before it lets go, so the permit gets one more
+            // look to arrive.
+            let mut other_holder = false;
+            loop {
+                let look = (tokio::time::Instant::now() + LOOK_AT_HOLDER).min(deadline);
+                tokio::select! {
+                    permit = &mut acquire => return Some(permit),
+                    _ = tokio::time::sleep_until(look) => {}
+                }
+                let holds = translation.load(Ordering::SeqCst);
+                if look >= deadline || (!holds && other_holder) {
+                    return None;
+                }
+                other_holder = !holds;
+            }
+        });
+        match acquired {
+            Some(permit) => {
+                *self = Self::Held(permit.expect("HEAVY_ML_JOB semaphore は close しない"));
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 /// Acquire silently for background workers that emit their own updates.
@@ -181,11 +313,11 @@ pub(crate) fn resolve_recording_detail(
         .ok_or_else(|| "error.recording.not_found".to_string())
 }
 
-/// Trim titles and fall back to the default if empty.
+/// Trim titles and fall back to the default if empty or taken from an event without a title.
 pub(crate) fn resolve_recording_title(title: Option<String>, default: &str) -> String {
     title
         .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
+        .filter(|t| !t.is_empty() && t != mojiroku_core::calendar::UNTITLED)
         .unwrap_or_else(|| default.to_string())
 }
 
@@ -250,12 +382,13 @@ pub(crate) fn insert_recording_and_maybe_enqueue(
         &[],
         &[],
         &[],
+        &[],
     )
 }
 
 /// Meetings also save their live translations and live transcript in the same
 /// transaction as the recording row (ADR-0038, ADR-0048), and their language switches
-/// before the job is queued (Issue #365).
+/// before the job is queued (Issue #365). Participants are saved before the job too (#489).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     app: &AppHandle,
@@ -268,6 +401,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     translations: &[mojiroku_core::store::SavedLiveTranslation],
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
+    participants: &[String],
 ) -> Result<StartJobResult, String> {
     // Snapshot language and diarization when enqueueing.
     let params = if record_only {
@@ -283,6 +417,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
         translations,
         captions,
         switches,
+        participants,
     )?;
     if job_id.is_some() {
         queue.wake();
@@ -297,6 +432,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
 /// live history and start offset, then queues a transcription job only when `params` is
 /// given (None saves audio only). Returns the job ID. Kept apart from the AppHandle
 /// so it can be tested against an in-memory store.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn save_recording_and_maybe_enqueue(
     store: &SqliteStore,
     recording: &mojiroku_core::Recording,
@@ -305,6 +441,7 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     translations: &[mojiroku_core::store::SavedLiveTranslation],
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
+    participants: &[String],
 ) -> Result<Option<String>, String> {
     store
         .insert_recording_with_live_history(recording, translations, captions)
@@ -317,6 +454,13 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     // Without them the job uses the snapshot language; the recording is kept either way.
     if let Err(e) = store.set_language_switches(&recording.id, switches) {
         eprintln!("language switches not saved (recording is saved): {e}");
+    }
+    // A bad list never makes Stop fail (Issue #489). The names are not logged.
+    if let Err(e) = store.set_participants(&recording.id, participants) {
+        eprintln!(
+            "participants not saved (recording is saved): {}",
+            core_err(e)
+        );
     }
     let Some(params) = params else {
         return Ok(None);
@@ -429,7 +573,19 @@ pub(crate) fn write_wav(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mojiroku_core::store::{JobParams, SavedLiveCaption, SavedLiveTranslation};
+    use mojiroku_core::store::{CaptionTrack, JobParams, SavedLiveCaption, SavedLiveTranslation};
+
+    #[test]
+    fn only_a_real_title_replaces_the_default() {
+        for (title, want) in [
+            (Some(" 定例 "), "定例"),
+            (Some(" "), "録音"),
+            (Some("(無題)"), "録音"),
+            (None, "録音"),
+        ] {
+            assert_eq!(resolve_recording_title(title.map(Into::into), "録音"), want);
+        }
+    }
 
     fn meeting_row(id: &str) -> mojiroku_core::Recording {
         mojiroku_core::Recording {
@@ -454,6 +610,9 @@ mod tests {
                 caption_id: 0,
                 text: "こんにちは".into(),
                 committed: true,
+                track: Some(CaptionTrack::System),
+                start_ms: Some(0),
+                end_ms: Some(1200),
             }],
         )
     }
@@ -478,6 +637,99 @@ mod tests {
         drop(permit);
     }
 
+    fn dictation_waits(
+        semaphore: &'static tokio::sync::Semaphore,
+        waiters: &'static AtomicUsize,
+        translation: &'static AtomicBool,
+    ) -> DictationTurn {
+        let turn = claim(semaphore, waiters, translation).unwrap();
+        assert!(matches!(turn, DictationTurn::Waiting { .. }));
+        // Not before the wait, so that a shortcut does not stop the translation.
+        assert_eq!(waiters.load(Ordering::SeqCst), 0);
+        turn
+    }
+
+    /// A dictation waits for a translation that gives way, and counts only while it waits (#458).
+    #[test]
+    fn dictation_gets_the_permit_of_a_translation() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(true);
+        let held = SEMAPHORE.try_acquire().unwrap();
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS, &TRANSLATION);
+        let holder = std::thread::spawn(move || {
+            // On a busy machine the wait below can begin late, so look until it counts.
+            let start = std::time::Instant::now();
+            while WAITERS.load(Ordering::SeqCst) == 0 && start.elapsed().as_secs() < 5 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(WAITERS.load(Ordering::SeqCst), 1);
+            // As `run_one_job` does: the flag goes just before the permit.
+            TRANSLATION.store(false, Ordering::SeqCst);
+            drop(held);
+        });
+        assert!(turn.wait(std::time::Duration::from_secs(5)));
+        holder.join().unwrap();
+        assert!(matches!(turn, DictationTurn::Held(_)));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+        assert!(SEMAPHORE.try_acquire().is_err());
+        drop(turn);
+        assert!(SEMAPHORE.try_acquire().is_ok());
+    }
+
+    #[test]
+    fn dictation_wait_ends_at_its_limit() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(true);
+        let _held = SEMAPHORE.try_acquire().unwrap();
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS, &TRANSLATION);
+        let start = std::time::Instant::now();
+        assert!(!turn.wait(std::time::Duration::from_millis(120)));
+        assert!(start.elapsed() >= std::time::Duration::from_millis(120));
+        assert!(matches!(turn, DictationTurn::Waiting { .. }));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+    }
+
+    /// When the translation ends and other work takes the permit, the wait ends without its limit.
+    #[test]
+    fn dictation_wait_ends_when_other_work_takes_over() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(true);
+        let _held = SEMAPHORE.try_acquire().unwrap();
+        let mut turn = dictation_waits(&SEMAPHORE, &WAITERS, &TRANSLATION);
+        TRANSLATION.store(false, Ordering::SeqCst);
+        let start = std::time::Instant::now();
+        assert!(!turn.wait(std::time::Duration::from_secs(5)));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        assert!(matches!(turn, DictationTurn::Waiting { .. }));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+    }
+
+    /// Other work than a translation does not give way, so dictation is refused at once.
+    #[test]
+    fn dictation_is_refused_when_other_work_holds() {
+        static SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        static WAITERS: AtomicUsize = AtomicUsize::new(0);
+        static TRANSLATION: AtomicBool = AtomicBool::new(false);
+        let held = SEMAPHORE.try_acquire().unwrap();
+        assert!(claim(&SEMAPHORE, &WAITERS, &TRANSLATION).is_none());
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+        drop(held);
+        let free = claim(&SEMAPHORE, &WAITERS, &TRANSLATION);
+        assert!(matches!(free, Some(DictationTurn::Held(_))));
+        assert_eq!(WAITERS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn translation_flag_is_cleared_on_drop() {
+        let holds = translation_holds();
+        assert!(TRANSLATION_HOLDS.load(Ordering::SeqCst));
+        drop(holds);
+        assert!(!TRANSLATION_HOLDS.load(Ordering::SeqCst));
+    }
+
     /// Audio-only meetings retain the recording and start offset (Issue #224).
     #[test]
     fn record_only_meeting_saves_row_without_job() {
@@ -496,10 +748,12 @@ mod tests {
             &translations,
             &captions,
             &switches,
+            &[" 佐藤 ".into(), "Lee".into()],
         )
         .unwrap();
 
         assert_eq!(job, None);
+        assert_eq!(store.participants("m1").unwrap(), ["佐藤", "Lee"]);
         assert_eq!(store.get_language_switches("m1").unwrap(), switches);
         assert!(store.get_recording_detail("m1").unwrap().is_some());
         assert_eq!(store.get_mic_offset_ms("m1").unwrap(), Some(-120));
@@ -536,10 +790,13 @@ mod tests {
             &[],
             &[],
             &refused,
+            // A refused participant list does not stop the save either (Issue #489).
+            &["sato@example.com".into()],
         )
         .unwrap()
         .expect("job id");
         assert!(store.get_language_switches("m2").unwrap().is_empty());
+        assert!(store.participants("m2").unwrap().is_empty());
 
         let jobs = store.list_jobs(&["pending"]).unwrap();
         assert_eq!(jobs.len(), 1);

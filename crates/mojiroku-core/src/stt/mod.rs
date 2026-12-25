@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext,
-    WhisperVadContextParams, WhisperVadParams,
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState,
+    WhisperVadContext, WhisperVadContextParams, WhisperVadParams,
 };
 
 use crate::error::{CoreError, Result};
@@ -195,12 +195,46 @@ fn echoes(text: &str, language: &str) -> bool {
     same >= long || same_start >= short && same_start * 2 >= text.len()
 }
 
-/// The encoder positions for a dictation, 50 for a second. Whisper always encodes 30 seconds, also for
-/// one word. A window of 10 seconds takes a third of the time. A shorter one, or one that ends right
-/// after the speech, made Whisper repeat whole sentences.
-fn short_window(samples: usize) -> Option<std::os::raw::c_int> {
+/// The encoder positions for a few seconds of audio, 50 for a second. Whisper always encodes 30 seconds,
+/// also for one word. A window of 10 seconds takes a third of the time. A shorter one, or one that ends
+/// right after the speech, made Whisper repeat whole sentences.
+///
+/// In the short window Whisper makes up a sentence for a reply such as 「うんうん」 (ADR-0073). Live
+/// captions are full of them, and nobody waits for a single one. Somebody who dictates does wait, and
+/// rarely says so little. `speech_secs` is without the pauses, because several replies often follow
+/// each other.
+fn short_window(
+    samples: usize,
+    speech_secs: f32,
+    live_captions: bool,
+) -> Option<std::os::raw::c_int> {
+    const REPLY: f32 = 3.5;
     const LONGEST: usize = 8 * 16_000;
-    (samples <= LONGEST).then_some(512)
+    let reply = live_captions && speech_secs <= REPLY;
+    (samples <= LONGEST && !reply).then_some(512)
+}
+
+/// How sure Whisper was of each part of its text. Times and other marks have numbers after `end`.
+fn text_logprobs(state: &WhisperState, end: std::os::raw::c_int) -> Vec<f32> {
+    let mut logprobs = Vec::new();
+    for segment in state.as_iter() {
+        let tokens = (0..segment.n_tokens()).filter_map(|i| segment.get_token(i));
+        let tokens = tokens.map(|token| token.token_data());
+        logprobs.extend(
+            tokens
+                .filter(|token| token.id < end)
+                .map(|token| token.plog),
+        );
+    }
+    logprobs
+}
+
+/// Whether Whisper itself does not believe what it wrote. In the short window that was nonsense, such
+/// as Chinese characters in an English sentence. Whisper uses the same limit to try again, but it does
+/// so in the same window. No text at all is not unsure: a second try only made something up.
+fn is_unsure(logprobs: &[f32]) -> bool {
+    const LIMIT: f32 = -1.0;
+    !logprobs.is_empty() && logprobs.iter().sum::<f32>() / (logprobs.len() as f32) < LIMIT
 }
 
 /// Whether a transcript is so short for its audio, or repeats so much, that Whisper cannot have
@@ -215,6 +249,11 @@ fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
 
 /// Whether the same words come again and again, more often than people say them.
 fn repeats_itself(segments: &[Segment]) -> bool {
+    repeated_letters(segments) > 0
+}
+
+/// How many letters only repeat what stands before them.
+fn repeated_letters(segments: &[Segment]) -> usize {
     // People say "Thank you. Thank you." too.
     const SAID_TWICE: usize = 20;
     const SAID_THREE_TIMES: usize = 8;
@@ -223,14 +262,15 @@ fn repeats_itself(segments: &[Segment]) -> bool {
         .flat_map(|segment| segment.text.chars())
         .filter(|c| c.is_alphanumeric())
         .collect();
-    (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
+    let repeated = (SAID_THREE_TIMES..=text.len() / 2).map(|len| {
         let enough = if len < SAID_TWICE { 2 * len } else { len };
-        let mut same = 0;
-        text.iter().zip(&text[len..]).any(|(a, b)| {
-            same = if a == b { same + 1 } else { 0 };
-            same == enough
-        })
-    })
+        let same = text.iter().zip(&text[len..]).scan(0, |same, (a, b)| {
+            *same = if a == b { *same + 1 } else { 0 };
+            Some(*same)
+        });
+        same.max().filter(|same| *same >= enough).unwrap_or(0)
+    });
+    repeated.max().unwrap_or(0)
 }
 
 /// Transcription engine interface.
@@ -248,6 +288,20 @@ fn count_letters(segments: &[Segment]) -> usize {
 /// Two tries at the same words differ by a few letters.
 fn has_a_sentence_more(new: &Transcript, old: &Transcript) -> bool {
     count_letters(&new.segments) * 5 >= count_letters(&old.segments) * 6
+}
+
+/// Whether a second transcript of a part that misses letters, or repeats itself, is better. Two tries at
+/// the same words differ by a few letters. For laughter or music Whisper makes up a short phrase, or
+/// repeats one.
+fn is_better(old: &Segment, missing: usize, new: &[Segment]) -> bool {
+    let old = std::slice::from_ref(old);
+    let letters = count_letters(old);
+    let enough = match repeated_letters(old) {
+        0 => letters + missing / 2,
+        // What was really said can be shorter than what was made up.
+        repeated => (letters - repeated).div_ceil(2),
+    };
+    count_letters(new) >= enough && !repeats_itself(new)
 }
 
 /// The segments, with an empty one for each time between them that has no text.
@@ -322,6 +376,7 @@ pub struct WhisperStt {
     /// Where the user switched the language (Issue #355); empty = one language as asked.
     language_switches: Vec<LanguageSwitch>,
     dictation: bool,
+    live_captions: bool,
     whole_recordings: bool,
 }
 
@@ -348,6 +403,7 @@ impl WhisperStt {
             terms: Vec::new(),
             language_switches: Vec::new(),
             dictation: false,
+            live_captions: false,
             whole_recordings: false,
         })
     }
@@ -356,6 +412,12 @@ impl WhisperStt {
     /// one, because somebody waits for it (ADR-0065).
     pub fn for_dictation(mut self) -> Self {
         self.dictation = true;
+        self
+    }
+
+    /// Be quick with a few seconds of speech, because two tracks share the time (ADR-0073).
+    pub fn for_live_captions(mut self) -> Self {
+        self.live_captions = true;
         self
     }
 
@@ -379,6 +441,16 @@ impl WhisperStt {
     pub fn with_terms(mut self, terms: &[String]) -> Self {
         self.terms = clean_terms(terms);
         self
+    }
+
+    /// Where somebody talks, in ms, as Whisper will get it. `None` without a voice detection model.
+    pub fn speech_ms(&self, pcm16k_mono: &[f32]) -> Result<Option<Vec<(u64, u64)>>> {
+        let Some(vad) = &self.vad_model_path else {
+            return Ok(None);
+        };
+        let ranges = speech_ranges(vad, pcm16k_mono)?;
+        let in_ms = |(start, end): (usize, usize)| (start as u64 / 16, end as u64 / 16);
+        Ok(Some(ranges.into_iter().map(in_ms).collect()))
     }
 
     /// Transcribe each part in the language the user switched to there (Issue #355).
@@ -512,6 +584,8 @@ impl WhisperStt {
     /// Now and then Whisper leaves out the first sentence of an audio window. Then there is a gap, or the
     /// segment of the second sentence lasts as long as both (Issue #448). Transcribe such a part
     /// again on its own, and keep the new text if it adds at least half of the missing letters.
+    /// Or Whisper writes a sentence twice that nobody said. Then keep the new text if it does not
+    /// repeat itself: otherwise the speaker did say it twice.
     fn with_lost_sentences(
         &self,
         pcm: &[f32],
@@ -526,7 +600,8 @@ impl WhisperStt {
         let lost = lost_letters(&parts, &decoded.speech_ms);
         let mut segments = Vec::with_capacity(parts.len());
         for (segment, missing) in parts.into_iter().zip(lost) {
-            let Some(missing) = missing else {
+            let twice = repeats_itself(std::slice::from_ref(&segment));
+            let Some(missing) = missing.or(twice.then_some(0)) else {
                 segments.push(segment);
                 continue;
             };
@@ -540,7 +615,7 @@ impl WhisperStt {
                 self.transcribe_punctuated(part, language, decoding, None, true)
             });
             let again = match again.and_then(|decoded| decoded) {
-                Ok(decoded) => decoded.transcript,
+                Ok(decoded) => decoded,
                 Err(error) => {
                     crate::cancel::check()?;
                     eprintln!("stt: could not transcribe a part again: {error}");
@@ -549,19 +624,19 @@ impl WhisperStt {
                 }
             };
             let before = count_letters(std::slice::from_ref(&segment));
-            let after = count_letters(&again.segments);
+            let found = again.transcript.segments;
+            let after = count_letters(&found);
             // Counts only: the text can be private.
             eprintln!(
                 "stt: a part of {:.1}s had {before} letters and missed {missing}, now {after}",
                 pcm_secs(part)
             );
-            // Two tries at the same words differ by a few letters. For laughter or music Whisper makes up a
-            // short phrase, or repeats one.
-            if after < before + missing / 2 || repeats_itself(&again.segments) {
+            // A text that repeats itself is still better than one that is too short for its speech.
+            if twice && again.astray || !is_better(&segment, missing, &found) {
                 segments.push(segment);
                 continue;
             }
-            segments.extend(again.segments.into_iter().map(|mut found| {
+            segments.extend(found.into_iter().map(|mut found| {
                 found.start_ms += segment.start_ms;
                 found.end_ms += segment.start_ms;
                 found
@@ -757,7 +832,14 @@ impl WhisperStt {
         }
         let mut params = FullParams::new(decoding.sampling());
         configure_decoder(&mut params, selected_language, &prompt);
-        if let Some(window) = short_window(pcm.len()).filter(|_| self.dictation && punctuated) {
+        // Without the pauses that the voice detection leaves between two phrases.
+        let speech_secs = match &time_map {
+            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
+            None => pcm_secs(&pcm),
+        };
+        let window = short_window(pcm.len(), speech_secs, self.live_captions)
+            .filter(|_| self.live_captions || self.dictation && punctuated);
+        if let Some(window) = window {
             params.set_audio_ctx(window);
         }
         params.set_translate(false);
@@ -797,19 +879,27 @@ impl WhisperStt {
         }
 
         // Keep progress_ctx alive as a named local.
-        let full = state.full(params, &pcm);
+        let full = state.full(params.clone(), &pcm);
         if full.is_err() {
             // Treat Whisper errors after an abort as cancellation.
             crate::cancel::check()?;
         }
         full.map_err(|e| CoreError::Model(format!("full: {e:?}")))?;
+        if window.is_some() && is_unsure(&text_logprobs(&state, self.ctx.token_eot())) {
+            params.set_audio_ctx(0);
+            // In a state of its own, and an exception from C++ does not leave it either: if this fails, the
+            // first text is better than none.
+            let again = crate::ffi_guard::guard("文字起こし (whisper)", || {
+                let mut again = self.ctx.create_state()?;
+                again.full(params, &pcm).map(|_| again)
+            });
+            crate::cancel::check()?;
+            if let Ok(Ok(again)) = again {
+                state = again;
+            }
+        }
         drop(cancel_flag);
 
-        // Without the pauses that the voice detection leaves between two phrases.
-        let speech_secs = match &time_map {
-            Some(map) => map.iter().map(|span| span.dur_ms).sum::<u64>() as f32 / 1000.0,
-            None => pcm_secs(&pcm),
-        };
         // In a longer recording nothing is dropped or checked here: a line that was really said would be lost, and
         // one bad audio window would not show.
         let short = self.dictation || self.whole_recordings && speech_secs < SHORT_RECORDING;
@@ -1070,9 +1160,21 @@ fn speech_ranges(model_path: &Path, pcm: &[f32]) -> Result<Vec<(usize, usize)>> 
     })?
 }
 
+/// Settings for a Silero context: one thread instead of whisper.cpp's four.
+///
+/// The model is tiny and runs about 30 times per second of audio, so sharing each run between
+/// threads costs more than it saves. ggml's threads also spin while they wait for each other. With
+/// four of them on a Mac with three cores, 46 s of audio took over four minutes instead of a
+/// fraction of a second. The spans are the same with any number of threads.
+pub fn vad_context_params() -> WhisperVadContextParams {
+    let mut params = WhisperVadContextParams::new();
+    params.set_n_threads(1);
+    params
+}
+
 /// Detect and pad original-time speech ranges with the same policy for both modes.
 fn vad_sample_ranges(model_path: &str, pcm: &[f32]) -> Result<Vec<(usize, usize)>> {
-    let mut vctx = WhisperVadContext::new(model_path, WhisperVadContextParams::new())
+    let mut vctx = WhisperVadContext::new(model_path, vad_context_params())
         .map_err(|e| CoreError::Model(format!("vad ctx: {e:?}")))?;
     let segs = {
         // Release the analysis copy before allocating the filtered Whisper input.
@@ -1139,15 +1241,35 @@ fn pcm_secs(pcm: &[f32]) -> f32 {
 
 /// A pause between two sentences, or the breath before the next one.
 const LONG_PAUSE_MS: u64 = 700;
+/// Somebody who speaks this long without one is cut in a shorter pause, or the whole text would still
+/// be to do at the end.
+const NO_LONG_PAUSE_MS: u64 = 60_000;
+/// The voice detection finds no shorter pause.
+const SHORTEST_PAUSE_MS: u64 = 100;
 
 /// Where a recording that still goes on can be cut, as a sample index: in its last long pause, if
 /// that comes after `min` samples. The part before it can be transcribed while the user speaks. If
-/// nobody has spoken at all, that is nearly the end.
+/// nobody has spoken at all, that is nearly the end. After a minute without a long pause it is the
+/// longest one, and without any pause the quietest moment.
 pub fn last_pause(vad_model: &Path, pcm: &[f32], min: usize) -> Result<Option<usize>> {
     let speech = crate::ffi_guard::guard("音声検出 (silero)", || {
         vad_sample_ranges(&vad_model.to_string_lossy(), pcm)
     })??;
-    Ok(cut_in_last_pause(&speech, pcm.len(), min))
+    Ok(cut_in_last_pause(&speech, pcm.len(), min).or_else(|| quietest_moment(pcm, min)))
+}
+
+/// Music or a television in the background can look like speech without a pause.
+fn quietest_moment(pcm: &[f32], min: usize) -> Option<usize> {
+    if pcm.len() < NO_LONG_PAUSE_MS as usize * 16 {
+        return None;
+    }
+    let block = SHORTEST_PAUSE_MS as usize * 16;
+    let loudness = |block: &[f32]| block.iter().map(|sample| sample * sample).sum::<f32>();
+    pcm.chunks_exact(block)
+        .enumerate()
+        .skip(min.div_ceil(block))
+        .min_by(|(_, a), (_, b)| loudness(a).total_cmp(&loudness(b)))
+        .map(|(number, _)| number * block + block / 2)
 }
 
 fn cut_in_last_pause(speech: &[(usize, usize)], total: usize, min: usize) -> Option<usize> {
@@ -1161,14 +1283,26 @@ fn cut_in_last_pause(speech: &[(usize, usize)], total: usize, min: usize) -> Opt
         .iter()
         .skip(1)
         .map(|next| next.0 + samples(VAD_PAD_MS));
-    speech
+    let pauses = speech
         .iter()
         .zip(next_starts.chain([total]))
-        .map(|(range, next)| (range.1.saturating_sub(samples(VAD_PAD_MS)), next))
+        .map(|(range, next)| (range.1.saturating_sub(samples(VAD_PAD_MS)), next));
+    let last_long = pauses
+        .clone()
         .filter(|(end, next)| next.saturating_sub(*end) >= samples(LONG_PAUSE_MS))
         .map(|(end, next)| (end + next) / 2)
         .filter(|cut| *cut >= min)
-        .last()
+        .last();
+    if last_long.is_some() || total < samples(NO_LONG_PAUSE_MS) {
+        return last_long;
+    }
+    // The padding hides how short a short pause is, so the cut is close to its start. The user may
+    // still speak at the end.
+    pauses
+        .take(speech.len() - 1)
+        .filter(|(end, _)| *end >= min)
+        .max_by_key(|(end, next)| next.saturating_sub(*end))
+        .map(|(end, _)| end + samples(SHORTEST_PAUSE_MS / 2))
 }
 
 /// Convert filtered milliseconds back to original time.
@@ -1619,6 +1753,31 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_in_a_live_caption_gets_the_whole_window() {
+        let window = |secs: f32, speech_secs: f32, live_captions: bool| {
+            short_window((secs * SAMPLE_RATE_F) as usize, speech_secs, live_captions)
+        };
+        for live_captions in [true, false] {
+            assert_eq!(window(4.0, 4.0, live_captions), Some(512));
+            assert_eq!(window(8.0, 7.0, live_captions), Some(512));
+            assert_eq!(window(8.1, 7.1, live_captions), None);
+        }
+        assert_eq!(window(1.0, 1.0, true), None);
+        // Three replies with a pause after each.
+        assert_eq!(window(4.7, 2.7, true), None);
+        // Somebody waits for a dictation.
+        assert_eq!(window(1.0, 1.0, false), Some(512));
+    }
+
+    #[test]
+    fn text_that_whisper_does_not_believe_is_noticed() {
+        assert!(is_unsure(&[-0.4, -3.1, -7.0]));
+        // One rare word, such as a name, is not enough.
+        assert!(!is_unsure(&[-0.1, -0.2, -2.6, -0.1]));
+        assert!(!is_unsure(&[]));
+    }
+
+    #[test]
     fn a_second_try_wins_only_with_a_sentence_more() {
         let transcript = |text: &str| Transcript {
             language: Some("ja".into()),
@@ -1665,6 +1824,42 @@ mod tests {
         // A segment alone has no other one to compare it with.
         assert_eq!(lost_letters(&segments[2..3], &[(0, 50_000)]), [None]);
         assert_eq!(lost_letters(&[], &[]), []);
+    }
+
+    #[test]
+    fn a_second_transcript_must_be_better_than_the_first() {
+        let segment = |text: &str| Segment {
+            idx: 0,
+            start_ms: 0,
+            end_ms: 5_000,
+            text: text.into(),
+            speaker_id: None,
+        };
+        let better = |old: &str, missing: usize, new: &str| {
+            let new: Vec<_> = (!new.is_empty())
+                .then(|| segment(new))
+                .into_iter()
+                .collect();
+            is_better(&segment(old), missing, &new)
+        };
+        let whole = "昨日の会議で予定を決めました。来週の月曜日に始めます。";
+        assert!(better("来週の月曜日に始めます。", 14, whole));
+        assert!(!better(
+            "来週の月曜日に始めます。",
+            14,
+            "来週の月曜日から始めます。"
+        ));
+        // Made up, and written twice. What was really said can be shorter, but not much.
+        let twice = "日本語の文章は、日本語の文章を作成しています。".repeat(2);
+        assert!(better(&twice, 0, "数学か何かで、残りの4日が日本史。"));
+        assert!(!better(&twice, 0, ""));
+        assert!(!better(&twice, 0, "はい。"));
+        // Somebody did say it twice.
+        assert!(!better(&twice, 0, &twice));
+        // However often it was written.
+        let often = twice.repeat(4);
+        assert!(better(&often, 0, "数学か何かで、残りの4日が日本史。"));
+        assert!(!better(&often, 0, "はい。"));
     }
 
     #[test]
@@ -1756,6 +1951,33 @@ mod tests {
         let silent = cut_in_last_pause(&[], 10 * second, 8 * second);
         assert_eq!(silent, Some(10 * second - 350 * 16));
         assert_eq!(cut_in_last_pause(&[], 8 * second, 8 * second), None);
+    }
+
+    #[test]
+    fn a_minute_without_a_long_pause_is_cut_in_the_longest_one() {
+        let second = 16_000;
+        let pad = VAD_PAD_MS as usize * 16;
+        // Pauses of 0.1 s at 5 s, 0.6 s at 30 s and 0.5 s at 50 s. The padding fills the first one.
+        let speech = [
+            (0, 5 * second + pad),
+            (5 * second + pad, 30 * second + pad),
+            (30 * second + 9600 - pad, 50 * second + pad),
+            (50 * second + 8000 - pad, 61 * second),
+        ];
+        let cut =
+            |total: usize, min: usize| cut_in_last_pause(&speech, total * second, min * second);
+        assert_eq!(cut(59, 8), None);
+        assert_eq!(cut(61, 8), Some(30 * second + 800));
+        assert_eq!(cut(61, 40), Some(50 * second + 800));
+        assert_eq!(cut(61, 55), None);
+        // Without any pause the quietest moment has to do.
+        assert_eq!(cut_in_last_pause(&[(0, 90 * second)], 90 * second, 0), None);
+        let mut music = vec![0.5; 61 * second];
+        for (quiet, volume) in [(5, 0.0), (20, -0.1), (40, 0.2)] {
+            music[quiet * second..][..1600].fill(volume);
+        }
+        assert_eq!(quietest_moment(&music, 8 * second), Some(20 * second + 800));
+        assert_eq!(quietest_moment(&music[..59 * second], 8 * second), None);
     }
 
     #[test]

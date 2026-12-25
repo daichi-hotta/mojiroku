@@ -7,7 +7,7 @@
   // Release assets (ADR-0055).
   // See worker/releases.ts for the bucket layout.
   "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "mojiroku-releases" }],
-  // Count update checks and downloads (#202).
+  // Count update checks, downloads (#202) and visits through ?ref= links (ADR-0075).
   "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "mojiroku_usage" }],
   "assets": {
     "directory": "./dist",
@@ -18,7 +18,10 @@
       "/updater/latest.json",
       // Route /download through the Worker for counts (ADR-0055).
       "/download",
+      "/arrival",
       "/releases/*",
+      // Static assets ignore Range, and Safari plays no video without it. See worker/films.ts.
+      "/_astro/*.mp4",
       "/google6705194712d0362d.html"
     ]
   }

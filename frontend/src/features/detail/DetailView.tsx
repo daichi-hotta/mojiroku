@@ -34,8 +34,8 @@ import {
 } from "@/lib/tauri";
 import { dicts, translateError, useI18n } from "@/i18n";
 import {
-  formatClockTime,
-  formatDateWeekday,
+  formatRecordingSpan,
+  formatTimestamp,
   isMeetingSource,
   formatDurationHuman,
   recordingTitle,
@@ -66,7 +66,7 @@ import {
   Toggle,
   type MoreMenuItem,
 } from "@/components/ui";
-import { EmptyState, TranscriptList } from "@/components/composite";
+import { EmptyState, SpeechBubble, TranscriptList } from "@/components/composite";
 import {
   AlertIcon,
   ArrowUpRightIcon,
@@ -79,6 +79,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { SpeakerChips } from "./SpeakerChips";
+import { ParticipantsButton } from "./ParticipantsButton";
 import { SharePopover } from "./SharePopover";
 import { TemplateModal } from "./TemplateModal";
 import { AskDrawer } from "./AskDrawer";
@@ -113,7 +114,7 @@ function TabButton({
   );
 }
 
-export function DetailView({ id }: { id: string }) {
+export function DetailView({ id, line }: { id: string; line?: number }) {
   const { navigate, toast, refreshRecents } = useApp();
   const { t, lang } = useI18n();
   // Custom templates are undefined until loaded (#324).
@@ -251,7 +252,9 @@ export function DetailView({ id }: { id: string }) {
         return;
       }
       if (e.code !== "Space") return;
-      if (!onSeekButton && (typing || el?.closest("button, a"))) return;
+      // A range input such as the volume slider does nothing with Space, so it still plays and pauses.
+      const onRange = !!el?.closest("input[type=range]");
+      if (!onSeekButton && !onRange && (typing || el?.closest("button, a"))) return;
       e.preventDefault();
       playerRef.current?.toggle();
     };
@@ -261,7 +264,15 @@ export function DetailView({ id }: { id: string }) {
 
 
   const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
-  // Saved live meeting captions and translations (ADR-0048).
+  // Show the line that the recording was opened for (#38), once. A click on the open recording in the
+  // sidebar comes without a line and changes nothing.
+  const [openedLine] = useState(line);
+  const [outlinedIdx, setOutlinedIdx] = useState(line);
+  useEffect(() => {
+    if (loading || openedLine === undefined) return;
+    scrollRef.current?.querySelector(`[data-seg-idx="${openedLine}"]`)?.scrollIntoView({ block: "center" });
+  }, [loading, openedLine]);
+  // Saved live captions and translations of a recording (ADR-0048).
   const [liveRows, setLiveRows] = useState<SavedLiveCaption[] | null>(null);
   const [translationRows, setTranslationRows] = useState<SavedLiveTranslation[] | null>(null);
   // Distinguish failed reads from missing captions.
@@ -320,6 +331,9 @@ export function DetailView({ id }: { id: string }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [starting, setStarting] = useState(false);
   const processing = job?.status === "pending" || job?.status === "running";
+  useEffect(() => {
+    if (searchOpen || playing) setOutlinedIdx(undefined);
+  }, [searchOpen, playing]);
   // Show failures here to avoid duplicate toasts.
   useEffect(() => {
     setShownJob(job?.id ?? null);
@@ -454,11 +468,12 @@ export function DetailView({ id }: { id: string }) {
     const box = contentRef.current;
     const chip = box
       ?.querySelector<HTMLElement>(`[data-seg-idx="${seg.idx}"]`)
-      ?.querySelector<HTMLElement>("button:not([data-seek])");
+      ?.querySelector<HTMLElement>("[data-speaker]");
     if (!box || !chip) return;
     const b = box.getBoundingClientRect();
     const c = chip.getBoundingClientRect();
-    setFixAt({ top: c.bottom - b.top + 4, left: c.left - b.left });
+    // Keep the popover (200px) inside the column for a speaker on the right.
+    setFixAt({ top: c.bottom - b.top + 4, left: Math.min(c.left - b.left, b.width - 200 - 24) });
     setFixingSeg(seg);
   }, []);
   useEffect(() => {
@@ -484,6 +499,8 @@ export function DetailView({ id }: { id: string }) {
       .then((d) => {
         if (d) {
           setDetail(d);
+          // Another transcript has other lines.
+          setOutlinedIdx(undefined);
           setJob(d.active_job ?? null);
         }
       })
@@ -699,7 +716,7 @@ export function DetailView({ id }: { id: string }) {
         }
         setDetail(d);
         // Prefer Minutes for existing or pending summaries. Otherwise show Transcript.
-        setTab(d.summaries.length > 0 || inflightSummary(id) ? "minutes" : "transcript");
+        setTab(openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
         if (d.active_job) {
@@ -716,10 +733,10 @@ export function DetailView({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [id, navigate, reconcileActiveJob]);
+  }, [id, openedLine, navigate, reconcileActiveJob]);
 
-  // Load saved live data for meetings only, without blocking details.
-  const isLive = detail?.recording.id === id && isMeetingSource(detail.recording.source_type);
+  // Load saved live data without blocking details. An imported file has none.
+  const isLive = detail?.recording.id === id && detail.recording.source_type !== "file";
   useEffect(() => {
     setLiveRows(null);
     setTranslationRows(null);
@@ -1065,6 +1082,10 @@ export function DetailView({ id }: { id: string }) {
   const newCustom = generating && !isBuiltin(generating) && !findSummary(summaries, generating) ? generating : null;
   const showTranslations = !!translationRows?.length;
   const draftRows = !hasTranscript && liveRows?.length ? liveRows : null;
+  // Captions saved before v16 have no track, so they have no sides.
+  const draftSides = isMeetingSource(rec.source_type) && !!draftRows?.some((row) => row.track);
+  // Keep a text readable while a job runs: the status is a bar above it.
+  const textShown = hasTranscript || (!!draftRows && tab === "transcript");
   const stopJob = () => (job?.status === "pending" ? void onCancelJob() : setConfirmCancel(true));
   const listenTo = (speakerId: string) => {
     const seg = detail.transcript.segments.find((x) => x.speaker_id === speakerId);
@@ -1090,7 +1111,7 @@ export function DetailView({ id }: { id: string }) {
     { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
   ];
 
-  // Center job status when no transcript exists.
+  // Center job status when there is no text to read.
   const jobState = processing ? (
     <div role="status" className="flex flex-col items-center gap-2 py-16 text-center">
       {queued ? <ClockIcon size={22} className="text-muted" /> : <Spinner size={22} />}
@@ -1138,6 +1159,12 @@ export function DetailView({ id }: { id: string }) {
       {starting && <Spinner size={13} />}
       {page.transcribe}
     </button>
+  );
+  const diarizeChoice = (
+    <label className="flex items-center gap-2 text-[12px] text-sub">
+      <Toggle checked={transcribeDiarize} onChange={setTranscribeDiarize} label={page.alsoDiarize} />
+      {page.alsoDiarize}
+    </label>
   );
 
   return (
@@ -1192,9 +1219,7 @@ export function DetailView({ id }: { id: string }) {
                 </h1>
               )}
               <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 text-[12px] text-sub">
-                <span className="shrink-0">
-                  {formatDateWeekday(rec.created_at, lang)} {formatClockTime(rec.created_at, lang)}
-                </span>
+                <span className="shrink-0">{formatRecordingSpan(rec, lang)}</span>
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border-2 bg-surface-2 px-2 py-0.5 text-[11px] text-sub tnum">
                   <ClockIcon size={11} />
                   {formatDurationHuman(rec.duration_ms, lang)}
@@ -1214,6 +1239,7 @@ export function DetailView({ id }: { id: string }) {
                     </div>
                   </>
                 )}
+                <ParticipantsButton key={id} recordingId={id} locked={generating !== null} />
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}
@@ -1289,7 +1315,7 @@ export function DetailView({ id }: { id: string }) {
           </div>
 
           {/* Keep existing text visible during reruns and failures. */}
-          {hasTranscript && processing && job && (
+          {textShown && processing && job && (
             <div role="status" className="mb-4 flex items-center gap-3 rounded-card border border-border-2 bg-surface-2 px-4 py-3">
               {queued ? <ClockIcon size={16} className="text-muted" /> : <Spinner size={16} />}
               <div className="min-w-0 flex-1">
@@ -1307,7 +1333,7 @@ export function DetailView({ id }: { id: string }) {
               </button>
             </div>
           )}
-          {hasTranscript && jobFailed && job && (
+          {textShown && jobFailed && job && (
             <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-card border border-red/40 bg-red/8 px-4 py-3">
               <span className="text-[13px] text-red-light">
                 {page.failed[jobKind]}
@@ -1581,6 +1607,7 @@ export function DetailView({ id }: { id: string }) {
               />
               <TranscriptList
                 segments={detail.transcript.segments}
+                sides={isMeetingSource(rec.source_type)}
                 speakers={detail.speakers}
                 translate={transcriptTranslation.target ? transcriptTranslation.translationOf : undefined}
                 // Handle recordings without speaker separation.
@@ -1588,7 +1615,7 @@ export function DetailView({ id }: { id: string }) {
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
-                currentMatchIdx={currentMatchIdx}
+                currentMatchIdx={currentMatchIdx ?? outlinedIdx}
                 // Lock text and speaker edits during processing or generation.
                 edit={
                   !processing && !generating && !starting
@@ -1608,22 +1635,54 @@ export function DetailView({ id }: { id: string }) {
           ) : draftRows ? (
             // Fall back to saved live captions until the final transcript exists.
             <div>
-              {jobState ?? (
+              {processing || jobFailed ? (
+                <p className="mb-4 text-[12px] text-muted">{page.draftNote}</p>
+              ) : (
                 <div className="mb-4 flex items-center justify-between gap-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3">
                   <span className="text-[13px] text-sub">{page.draftNote}</span>
-                  {transcribeButton}
+                  <span className="flex shrink-0 items-center gap-4">
+                    {!isMeetingSource(rec.source_type) && diarizeChoice}
+                    {transcribeButton}
+                  </span>
                 </div>
               )}
-              {jobState && <p className="mb-3 text-[13px] text-sub">{page.draftNote}</p>}
-              <ol className="divide-y divide-line">
-                {draftRows.map((row) => (
-                  <li key={row.caption_id} className="whitespace-pre-wrap py-2.5 text-[15px] leading-relaxed text-speech">
-                    {row.text}
-                    {!row.committed && (
-                      <span className="ml-2 text-[11px] text-faint">{t.detail.liveTranscript.unfinished}</span>
-                    )}
-                  </li>
-                ))}
+              <ol className={draftSides ? undefined : "divide-y divide-line"}>
+                {draftRows.map((row, i) => {
+                  const text = (
+                    <>
+                      {row.text}
+                      {!row.committed && (
+                        <span className="ml-2 text-[11px] text-faint">{t.detail.liveTranscript.unfinished}</span>
+                      )}
+                    </>
+                  );
+                  if (!draftSides) {
+                    return (
+                      <li key={row.caption_id} className="whitespace-pre-wrap py-2.5 text-[15px] leading-relaxed text-speech">
+                        {text}
+                      </li>
+                    );
+                  }
+                  const own = row.track === "mic";
+                  return (
+                    <li key={row.caption_id} className={draftRows[i - 1]?.track === row.track ? "mt-1" : "mt-4 first:mt-0"}>
+                      <SpeechBubble
+                        own={own}
+                        header={<span className="sr-only">{own ? t.meeting.live.self : t.meeting.live.other}</span>}
+                        className="whitespace-pre-wrap text-speech"
+                        aside={
+                          row.start_ms !== null && (
+                            <span className="shrink-0 px-1 pt-2.5 font-mono text-[11px] text-dim tnum">
+                              {formatTimestamp(row.start_ms)}
+                            </span>
+                          )
+                        }
+                      >
+                        {text}
+                      </SpeechBubble>
+                    </li>
+                  );
+                })}
               </ol>
             </div>
           ) : jobState ? (
@@ -1632,14 +1691,7 @@ export function DetailView({ id }: { id: string }) {
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <div className="text-[15px] font-semibold text-ink">{page.untranscribedTitle}</div>
               {transcribeButton}
-              <label className="flex items-center gap-2 text-[12px] text-sub">
-                <Toggle
-                  checked={transcribeDiarize}
-                  onChange={setTranscribeDiarize}
-                  label={page.alsoDiarize}
-                />
-                {page.alsoDiarize}
-              </label>
+              {diarizeChoice}
             </div>
           ) : (
             <EmptyState title={t.detail.noTranscriptTitle} />

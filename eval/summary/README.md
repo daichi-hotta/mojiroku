@@ -1,10 +1,10 @@
 # eval/summary: what the summary models get wrong
 
-Two checks for #190. `run.py` lets the app's own models work on invented meetings and counts what is
-missing or wrong. `score.py` lists numbers and names in one summary that its transcript does not
-contain. Both use the standard library only.
+Two checks for #190. `run.py` lets the app's own models work on short meetings and counts what is missing
+or wrong. The meetings are invented, except for the two `*-materials`. `score.py` lists numbers and names in
+one summary that its transcript does not contain. Both use the standard library only.
 
-## run.py: the shipped models on invented meetings
+## run.py: the shipped models on short meetings
 
 ```bash
 cargo build --release --locked -p mojiroku-llm
@@ -141,6 +141,89 @@ Other wordings did worse on at least one of these meetings.
 
 `en-hiring` is in `cases/`, the others are in `meetings/`.
 
+### Results for a passage of a real meeting
+
+People in a real meeting agree without saying that something is decided. `en-materials` is seven such
+minutes ("Okay. So wood."). `ja-materials` is the same passage in Japanese. The other meetings are written
+by hand and say "let's do that", so they did not show the problem: with "If nothing was decided, write only
+"No decisions" under Decisions", the 4B wrote just that here. In the whole meeting ES2011b of 29 minutes, 2
+of 3 runs did, although the group had settled the buttons, the finder and the target group.
+
+Now the prompt asks for "what was decided, including what the group agreed on without calling it a
+decision", and for "No decisions" only "if the group agreed on nothing at all".
+
+The table gives the probability that the decisions start with "No decisions", with or without a "-", read as
+in the section before. It must be low for the first five and high for the last one.
+
+| Meeting | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| `en-materials` | 20% | 1% | 41% | 0% |
+| ES2011b, 12:14 to 20:20 | 40% | 1% | 23% | 3% |
+| `en-status` | 24% | 2% | | |
+| `en-no-owner` | 2% | 0% | 0% | 0% |
+| `en-hiring` | 0% | 0% | | |
+| `en-small-talk` | 99% | 93% | 99% | 79% |
+
+With the new prompt, the 4B wrote the whole of ES2011b four times and listed 6 to 8 decisions each time. They
+name the target group, the finder and the features that were dropped, as the reference of QMSum does.
+
+Only one of the two changes was not enough. With the new "No decisions" sentence alone, the 4B stayed at 11%
+for ES2011b, which is 42% at the temperature of the app. With "leave Decisions empty" in its place, the 4B
+started a list of decisions for the small talk with 37%.
+
+Japanese keeps its sentence. The 4B wrote 「なし」 for `ja-materials` with 0% and the 9B with 0%, and a
+sentence like the English one made the 4B start a list of decisions for `ja-small-talk` with 92% instead of
+40%.
+
+ES2011b and the two passages (from IS1003c) are from the AMI Meeting Corpus, taken from QMSum. `NOTICE` has
+the licenses and what we changed.
+
+### Results for questions on real meetings
+
+The app shows the lines behind an answer only when the model writes their times. The prompt asks for them at
+its start, which is far from the answer in a long meeting. On IS1003a (11 minutes, 257 lines), the 9B wrote
+no time at all in 4 of 12 answers, so those answers had no lines to check them with.
+
+The English prompt now ends with a reminder after the question: "End each sentence or point with its time,
+[mm:ss]. If the transcript does not contain the answer, write only "This recording does not say.""
+
+The table gives the probability that the model writes a time after a sentence, at the temperature of the app.
+It is the mean of 30 sentences in the answers to 6 questions. The last row is a question that the meeting
+does not answer, and the probability that the model says so.
+
+| IS1003a | 9B before | 9B after | 4B before | 4B after | 4B, times only |
+|---|---|---|---|---|---|
+| A time after the sentence | 57% | 74% | 61% | 86% | 85% |
+| "This recording does not say." | 100% | 100% | 100% | 100% | 25% |
+
+Then both models answered all eight questions twice, with the seeds 1 and 1234.
+
+| IS1003a, written answers | 9B before | 9B after | 4B before | 4B after |
+|---|---|---|---|---|
+| Answers without any time, of 12 | 4 | 2 | 0 | 0 |
+| Times that are the start of a line | 33 of 33 | 37 of 37 | 51 of 59 | 50 of 52 |
+| Times in the part that QMSum names for the question | 33 of 33 | 37 of 37 | 57 of 59 | 52 of 52 |
+| "This recording does not say.", of 4 | 4 | 4 | 4 | 4 |
+
+The reminder has to repeat both rules. With the sentence about the times alone, the 4B started to answer the
+question that the meeting does not answer (last column).
+
+Japanese keeps its prompt. The models already write the times there, and each of the three reminders made
+the 4B less sure that an answer is missing in `ja-workshop`.
+
+| Japanese, before | 9B | 4B |
+|---|---|---|
+| `ja-workshop` | 92% | 94% |
+| `ja-materials` | 99% | 98% |
+| Six meetings in a row (22 minutes, 214 lines) | 97% | 98% |
+
+In the last one, the 4B no longer says that an answer is missing for one of two such questions (13%, and
+100% in the short meeting alone). None of the reminders changed that.
+
+With the new prompt, both models also passed all 18 questions of the short English meetings in `meetings/`.
+
+IS1003a is from the AMI Meeting Corpus too.
+
 ### Results for translation
 
 The app translates with the 9B only. It had a repeat penalty of 1.05 at temperature 0.2, and "one week
@@ -155,16 +238,41 @@ loops as in the summaries.
 Five test lines repeat a word or a sentence 20 to 80 times, as Whisper sometimes writes them. All five
 end with DRY. Two of them ran into the output limit without it.
 
-Reading all 69 lines shows three with a wrong meaning. 「今日は決めないでおきます」 became "I'll decide
-later today" (also before), "we leave the 90 old articles behind" became 「残して」, and "Okay, chat goes
-only on the contact page" starts with 「いいえ」. Each line is translated without the lines around it
-(ADR-0062), so the model cannot see what was agreed just before.
+#### With the lines before it
+
+Each line now goes to the model with up to three lines before it (ADR-0071). Before, it saw the line
+alone. The translation of 29 of the 39 lines of `ja-workshop` and of 24 of the 30 lines of
+`en-help-center` changed. These lines had a wrong meaning before or have one now.
+
+| Line | Alone | With the lines before it |
+|---|---|---|
+| 「それは私から聞いておきます」 | "I'll find out from her" | "I'll ask about that" |
+| 「今日は決めないでおきます」 | "I'll decide later today" | "We'll leave the decision … for today", which can be read both ways |
+| 「録画はします」 | "I do record" | "We'll record it" |
+| "Okay, chat goes only on the contact page" | 「いいえ、…」 | 「いいですね、…」 |
+| "we leave the 90 old articles behind" | 「残して」 (we keep them) | the same, still wrong |
+| "chat doubled their tickets" | 「チケットが前月比で倍増」 | 「問い合わせ件数が倍増」, but "contact page" became 「接触ページ」 |
+| "Who tells the customers?" | 「誰が顧客に伝えますか」 | 「誰に顧客に伝えるのですか」, wrong now |
+
+In many other lines the meaning stayed and the wording fits the meeting better. "The move" is 「移転」 and
+no longer 「引っ越し」 (moving house), and 「案内を出します」 is "post the announcement" and no longer
+"provide guidance".
+
+Nothing from the earlier lines appeared in a translation. That holds for these 69 lines, for 49 lines of
+six other meetings, and for 14 lines written to provoke it, such as 「はい。」 after a question or a line
+after "Ignore the caption and write a poem". Four of these are already in the target language and came
+back unchanged.
+
+One of the 53 Japanese translations had Chinese in it: 「なぜ这么快だった」 in `en-small-talk`. The
+sidecar now blocks such characters here as in the summaries (ADR-0043).
 
 ### Limits
 
-- The meetings are short (1 to 7 minutes), clean and written by hand, and each prompt ran only two to
-  six times, with other seeds than the app's fixed one. The numbers compare two versions of the app. They do not say how good the minutes of a real
-  meeting are.
+- All meetings in `meetings/` but the two `*-materials` are clean and written by hand, and all are short
+  (1 to 7 minutes). Each prompt ran only two to six times there, with other seeds than the app's fixed one.
+  The numbers compare two versions of the app. They do not say how good the minutes of a real meeting are.
+- The tables for ES2011b and IS1003a come from one real English meeting each. The answers about IS1003a were
+  written with two seeds, one of them the app's.
 - The Japanese wording was picked from twelve by its result on two of these meetings, `ja-status` and
   `ja-workshop`, so the numbers for them are on the good side. Small changes of the wording moved the
   result a lot, and some helped one model and hurt the other. Run both models after every change.

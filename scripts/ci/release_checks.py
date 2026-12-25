@@ -75,22 +75,25 @@ CHECKS = [
     ),
     (
         "dictation",
-        "Turn on dictation in Settings and give the permission as the screen says. On macOS 27.3 or later,"
+        "Turn on dictation on its page in the sidebar and give the permission as the screen says. On macOS 27.3 or later,"
         " first pick Choose Apps, where the screen must still ask, and then Override System Protections."
         " Dictate a sentence with a correction into two other apps, one of them a browser and one in full"
         " screen, once with the right ⌘ and once with a combination of keys. The display at the bottom"
         " follows the voice, rolls up into another shape each time and closes into a text cursor. A sound"
-        " marks the start and the end, unless Settings turns it off. The text appears at the cursor and the"
+        " marks the start and the end, unless it is turned off on that page. The text appears at the cursor and the"
         " clipboard is as before. ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display"
-        " may appear for a moment, with its two sounds. The runner cannot give the permission.",
+        " may appear for a moment, with its two sounds. The page lists each text, plays its audio and transcribes"
+        " it again. What is dictated into a password field is not in the list."
+        " The runner cannot give the permission.",
         [
             "src-tauri/src/dictation/*",
             "src-tauri/sounds/*",
             "src-tauri/src/commands/settings.rs",
             "src-tauri/src/settings.rs",
             "src-tauri/src/mic.rs",
-            "crates/mojiroku-core/src/dictation.rs",
+            "crates/mojiroku-core/src/dictation*",
             *TRANSCRIPTION,
+            "frontend/src/features/dictation/*",
             "frontend/src/features/settings/*ictation*",
         ],
         {

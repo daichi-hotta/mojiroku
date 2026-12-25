@@ -8,7 +8,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const W = 1200;
 const H = 630;
 
-const JP_FONT = "Hiragino Sans, 'Hiragino Kaku Gothic ProN', sans-serif";
+const JP_FONT = "Hiragino Sans, 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif";
 const EN_FONT = "Helvetica Neue, Helvetica, Arial, sans-serif";
 
 // Keep glound colors aligned with global.css.
@@ -26,13 +26,13 @@ const LOCALES = {
     out: "og.png",
     font: JP_FONT,
     headline: { lines: ["声を文字に、", "会議を記録に。"], size: 84, startY: 300, lineHeight: 110 },
-    sub: { text: "会議の録音から議事録をつくるアプリ。登録なし・無料ではじめられます。", size: 30, y: 500 },
+    sub: { text: "音声入力と会議の議事録づくりに。アカウント登録なし・無料で使えます。", size: 30, y: 500 },
   },
   en: {
     out: "og.en.png",
     font: EN_FONT,
     headline: { lines: ["Voice to text,", "meetings to notes."], size: 84, startY: 300, lineHeight: 104 },
-    sub: { text: "Turn meeting recordings into notes. No account, free to start.", size: 30, y: 500 },
+    sub: { text: "For dictation and meeting notes. Free, with no account.", size: 30, y: 500 },
   },
 };
 

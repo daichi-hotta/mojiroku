@@ -2,6 +2,7 @@
 import type { LiveSnapshot } from "./tauri";
 import type { useLiveTranslation } from "./useLiveTranslation";
 import type { TranslationTarget } from "./liveTranslation";
+import type { ParticipantList } from "./participants";
 import { createContext, useContext } from "react";
 
 export type ViewKind =
@@ -12,6 +13,7 @@ export type ViewKind =
   | "settings"
   | "meeting"
   | "speakers"
+  | "dictation"
   | "digest";
 
 /** Settings sections. */
@@ -21,6 +23,8 @@ export interface Route {
   view: ViewKind;
   /** Recording ID for details and digest. */
   id?: string;
+  /** The `idx` of the transcript line to show in the details (#38). */
+  line?: number;
   /** Initial settings section. */
   section?: SettingsSection;
 }
@@ -34,14 +38,18 @@ export interface ToastAction {
 }
 
 /**
- * Shared meeting capture state.
+ * The running recording, a meeting or only the microphone. It survives navigation.
  */
 export type MeetingStatus = "idle" | "capturing" | "stopping";
 
 export interface MeetingState {
   status: MeetingStatus;
+  /** Set for a recording of only the microphone (#473): how it is transcribed after Stop. */
+  micOnly?: { diarize: boolean };
   /** Capture start in Date.now() units. */
   startedAt: number | null;
+  /** When Stop was pressed. */
+  stoppedAt?: number;
   /**
    * Recording title, such as a calendar event.
    */
@@ -50,28 +58,34 @@ export interface MeetingState {
   recordOnly?: boolean;
   /** Capture system audio without opening the mic. */
   withoutMic?: boolean;
+  /** Who takes part, saved on stop (#481). */
+  participants?: ParticipantList;
+  /** The guests of the calendar event it was started from, offered as participants (#523). */
+  guests?: string[];
 }
 
-/**
- * Shared mic capture state survives navigation.
- */
-export interface MicSession {
-  /** Capture start time from Date.now(). */
-  startedAt: number;
+/** How to start a recording of only the microphone. */
+export interface MicOptions {
   /** Separate speakers after stopping. */
   diarize: boolean;
-  /** Event title from a scheduled prompt. */
+  /** Title of the calendar event, from the prompt or in progress at the start. */
   title?: string;
+  /** Guests of that event, from the prompt. */
+  guests?: string[];
   /** Defer transcription until later. */
-  recordOnly: boolean;
-  /**
-   * Time of stop or discard request.
-   */
-  stoppedAt?: number;
+  recordOnly?: boolean;
+}
+
+/** A meeting waiting for the permission, started again with the same values. */
+export interface DeniedMeeting {
+  title: string | null;
+  withoutMic: boolean;
+  guests: string[];
 }
 
 /** Meeting start result, including permission denial. */
-export type MeetingStartResult = "started" | "denied" | "error";
+/** "busy": another recording is about to start, so this one does not. */
+export type MeetingStartResult = "started" | "denied" | "error" | "busy";
 
 export interface AppApi {
   route: Route;
@@ -80,11 +94,15 @@ export interface AppApi {
   toast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
   /** Refresh recents after recording changes. */
   refreshRecents: () => void;
-  /** Meeting capture status. */
+  /** The running recording. */
   meeting: MeetingState;
-  /** Current mic session or null. */
-  mic: MicSession | null;
-  setMic: (mic: MicSession | null) => void;
+  /**
+   * Record only the microphone and open the recording. Without a title, the calendar event in
+   * progress names it. False if it did not start; the reason is shown.
+   */
+  startMic: (options: MicOptions) => Promise<boolean>;
+  /** Goes up when the prompt silences an event, so that an open list of them reads again. */
+  silencedCount: number;
   liveSnapshot: LiveSnapshot | null;
   translation: ReturnType<typeof useLiveTranslation>;
   translationTarget: TranslationTarget;
@@ -100,15 +118,17 @@ export interface AppApi {
   /** Check permissions before capturing system and mic audio. */
   /** Use the supplied title when saving. */
   /** Only home sets withoutMic for system audio alone. */
-  startMeeting: (title?: string | null, withoutMic?: boolean) => Promise<MeetingStartResult>;
-  /** Retain title and mic choice through permission retries until start or exit. */
-  peekDeniedMeeting: () => { title: string | null; withoutMic: boolean };
+  /** `guests` come from the calendar event the title is from. */
+  startMeeting: (title?: string | null, withoutMic?: boolean, guests?: string[]) => Promise<MeetingStartResult>;
+  /** Retain title, mic choice and guests through permission retries until start or exit. */
+  peekDeniedMeeting: () => DeniedMeeting;
   /** Block competing starts while checking permissions and starting. */
   meetingStarting: boolean;
   /** Stop, save transcript and open details. */
   stopMeeting: () => Promise<void>;
   /** Toggle audio-only mode for this meeting. */
   setMeetingRecordOnly: (recordOnly: boolean) => void;
+  setMeetingParticipants: (participants: ParticipantList) => void;
   /** Discard accidental recordings without saving. */
   discardMeeting: () => Promise<void>;
 }

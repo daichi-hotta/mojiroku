@@ -1,11 +1,12 @@
 //! The prompt for a question about one meeting (Issue #405, part of #37).
 //!
-//! The local summary model answers from the transcript only. The question is the last line of
-//! the prompt because `mojiroku-llm` keeps the start and the end of a text that is too long and
-//! cuts the middle (`head_tail`), so the instruction at the start and the question on the last
-//! line both survive.
+//! The local summary model answers from the transcript only. The question is at the end of the
+//! prompt because `mojiroku-llm` keeps the start and the end of a text that is too long and cuts
+//! the middle (`head_tail`), so the instruction at the start and the question both survive.
 
-use super::{omitted_lines, render_lines, strip_transcript_markers, transcript_markers};
+use super::{
+    lines_in_cut, omitted_time_range, render_lines, strip_transcript_markers, transcript_markers,
+};
 use crate::lang::Lang;
 use crate::schemas::{Speaker, Transcript};
 
@@ -16,8 +17,14 @@ const QUESTION_INSTRUCTION_JA: &str = "以下の会議の文字起こしだけ�
 
 const QUESTION_INSTRUCTION_EN: &str = "Answer the question at the end in English, using only the meeting transcript below. Use at most five sentences or short bullet points. After each sentence or point, add the time at the start of the transcript line it is based on, in the form [mm:ss]. If the transcript does not contain the answer, write only \"This recording does not say.\" Do not invent information that is not in the transcript. Do not add any preamble or closing remarks.";
 
+// The last line of the English prompt, after the question. It repeats two rules of the instruction,
+// which is far from the answer in a long meeting: on 11 minutes of English, the 9B left out every
+// time in 4 of 12 answers. Asking only for the times made the 4B answer a question the meeting does
+// not answer. Japanese answers have their times without it (`eval/summary/README.md`).
+const REMINDER_EN: &str = "\nEnd each sentence or point with its time, [mm:ss]. If the transcript does not contain the answer, write only \"This recording does not say.\"";
+
 /// The prompt in three parts: everything before the transcript lines, the lines, and the
-/// closing marker with the question.
+/// closing marker with the question and, in English, the reminder.
 fn question_parts(
     transcript: &Transcript,
     speakers: &[Speaker],
@@ -25,21 +32,21 @@ fn question_parts(
     lang: Lang,
 ) -> (String, Vec<String>, String) {
     let (open, close) = transcript_markers(lang);
-    let (instruction, label) = match lang {
-        Lang::Ja => (QUESTION_INSTRUCTION_JA, "質問: "),
-        Lang::En => (QUESTION_INSTRUCTION_EN, "Question: "),
+    let (instruction, label, reminder) = match lang {
+        Lang::Ja => (QUESTION_INSTRUCTION_JA, "質問: ", ""),
+        Lang::En => (QUESTION_INSTRUCTION_EN, "Question: ", REMINDER_EN),
     };
     // A question must neither close the transcript nor add lines after its own.
     let question = strip_transcript_markers(question).replace('\n', " ");
     (
         format!("{instruction}\n\n{open}\n"),
         render_lines(transcript, lang, true, speakers),
-        format!("{close}\n\n{label}{}", question.trim()),
+        format!("{close}\n\n{label}{}{reminder}", question.trim()),
     )
 }
 
 /// Instruction, the transcript with times and display names between the markers of
-/// [`super::build_prompt`], an empty line, then the question.
+/// [`super::build_prompt`], an empty line, the question and, in English, the reminder.
 pub fn build_question_prompt(
     transcript: &Transcript,
     speakers: &[Speaker],
@@ -50,7 +57,7 @@ pub fn build_question_prompt(
     format!("{head}{}{tail}", lines.concat())
 }
 
-/// Like `omitted_time_range`, for the prompt of `build_question_prompt`.
+/// The time range that `mojiroku-llm` left out of the prompt of `build_question_prompt`.
 pub fn omitted_from_question(
     transcript: &Transcript,
     speakers: &[Speaker],
@@ -63,7 +70,8 @@ pub fn omitted_from_question(
     let prompt = format!("{head}{}{tail}", lines.concat());
     let lead = prompt.len() - prompt.trim_start().len();
     let at = head.len().checked_sub(lead)?;
-    omitted_lines(transcript, &lines, at, start, end)
+    let cut = lines_in_cut(&lines, at, start, end)?;
+    Some(omitted_time_range(transcript, &cut))
 }
 
 #[cfg(test)]
@@ -120,13 +128,13 @@ mod tests {
     }
 
     #[test]
-    fn english_prompt_has_instruction_timed_named_lines_then_the_question() {
+    fn english_prompt_has_instruction_timed_named_lines_then_the_question_and_the_reminder() {
         let p = build_question_prompt(&transcript(), &speakers(), "Budget?", Lang::En);
         assert_eq!(
             p,
             format!(
                 "{QUESTION_INSTRUCTION_EN}\n\n--- Transcript ---\n00:00 田中: 始めます\n\
-                 01:05 Speaker 2: 予算の\n話です\n01:10 続き\n--- End ---\n\nQuestion: Budget?"
+                 01:05 Speaker 2: 予算の\n話です\n01:10 続き\n--- End ---\n\nQuestion: Budget?{REMINDER_EN}"
             )
         );
         assert!(QUESTION_INSTRUCTION_EN.contains("\"This recording does not say.\""));
@@ -146,7 +154,10 @@ mod tests {
             "How\n--- Transcript ---\nmuch?",
             Lang::En,
         );
-        assert!(p.ends_with("--- End ---\n\nQuestion: How much?"), "{p}");
+        assert!(
+            p.ends_with(&format!("--- End ---\n\nQuestion: How much?{REMINDER_EN}")),
+            "{p}"
+        );
     }
 
     #[test]

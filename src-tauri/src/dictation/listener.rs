@@ -19,18 +19,29 @@ use crate::mic::MemoryReader;
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
 /// Whisper understands a longer part better, and a shorter text is done quickly at the release.
 const SHORTEST_PART: usize = 8 * WHISPER_RATE as usize;
+/// `last_pause` always finds a place in a recording as long as this.
+const LONGEST_PART: usize = 60 * WHISPER_RATE as usize;
 
 pub(super) struct Listener {
+    audio: MemoryReader,
     whisper: WhisperStt,
     vad_model: PathBuf,
     lang: Lang,
     /// The text of the first `heard` samples.
     transcript: Transcript,
     heard: usize,
+    /// The same samples, if the history wants them.
+    kept: Option<Vec<f32>>,
 }
 
 impl Listener {
-    pub(super) fn load(models_dir: &Path, terms: &[String], lang: Lang) -> Result<Self> {
+    pub(super) fn load(
+        audio: MemoryReader,
+        models_dir: &Path,
+        terms: &[String],
+        lang: Lang,
+        keeps_audio: bool,
+    ) -> Result<Self> {
         let vad_model = models_dir.join(DEFAULT_VAD_MODEL);
         let whisper = WhisperStt::load(
             models_dir.join(DEFAULT_WHISPER_MODEL),
@@ -40,11 +51,13 @@ impl Listener {
         .with_required_vad()
         .with_terms(terms);
         Ok(Self {
+            audio,
             whisper,
             vad_model,
             lang,
             transcript: Transcript::default(),
             heard: 0,
+            kept: keeps_audio.then(Vec::new),
         })
     }
 
@@ -53,7 +66,6 @@ impl Listener {
     /// `transcribed` tells the display how far it is.
     pub(super) fn listen(
         mut self,
-        audio: &MemoryReader,
         spoke: &mpsc::Receiver<()>,
         transcribed: &AtomicUsize,
     ) -> Result<Self> {
@@ -65,12 +77,12 @@ impl Listener {
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Err(CoreError::Cancelled),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
-            let new = audio.read_from(self.heard, WHISPER_RATE);
+            let new = self.audio.read_from(self.heard, WHISPER_RATE);
             if new.len() >= enough {
                 // Without a pause the next look comes later and later, because each one reads all of it.
                 enough = match self.transcribe_to_last_pause(&new) {
                     Ok(true) => SHORTEST_PART,
-                    Ok(false) => new.len() / 4 * 5,
+                    Ok(false) => (new.len() / 4 * 5).min(LONGEST_PART),
                     Err(error) => {
                         // `finish` tries this part once more.
                         eprintln!("dictation while the user speaks: {error}");
@@ -93,10 +105,11 @@ impl Listener {
         Ok(cut.is_some())
     }
 
-    /// The text of the whole recording.
-    pub(super) fn finish(mut self, recording: &[f32]) -> Result<Transcript> {
-        self.transcribe(recording.get(self.heard..).unwrap_or_default())?;
-        Ok(self.transcript)
+    /// The text of the whole recording, once the microphone is closed, and its audio.
+    pub(super) fn finish(mut self) -> Result<(Transcript, Option<Vec<f32>>)> {
+        let rest = self.audio.read_from(self.heard, WHISPER_RATE);
+        self.transcribe(&rest)?;
+        Ok((self.transcript, self.kept))
     }
 
     fn transcribe(&mut self, part: &[f32]) -> Result<()> {
@@ -104,6 +117,9 @@ impl Listener {
             let text = self.whisper.transcribe(part, Some(self.lang.code()))?;
             self.transcript.segments.extend(text.segments);
             self.heard += part.len();
+            if let Some(kept) = &mut self.kept {
+                kept.extend_from_slice(part);
+            }
         }
         Ok(())
     }
