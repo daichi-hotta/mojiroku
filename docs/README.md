@@ -20,7 +20,7 @@
 | Location | What belongs there |
 |---|---|
 | Repository | Keep code, settings, and settled decisions in the repository. Under `docs/`, pick a subfolder by audience and purpose, keep engineering docs in sync with code, put images in `docs/images/`, and keep `CONTRIBUTING.md` in `docs/` so GitHub discovers it. |
-| Local storage and releases | Large binaries and model weights stay out of Git. The app downloads models to `~/Library/Application Support/com.mojiroku.desktop/models/`. Git ignores `*.gguf`, `*.bin`, `*.onnx`, and generated binaries in `src-tauri/binaries/`. Publish builds in `mojiroku-releases`. The films of the home page (`landing/src/films/`, under 2 MB each) are in Git, because the site is built from them ([ADR-0074](decisions/ADR-0074_Keep_the_home_page_films_in_Git_and_serve_them_through_the_Worker.md)). |
+| Local storage and releases | Large binaries and model weights stay out of Git. The app downloads models to `~/Library/Application Support/com.daichihotta.mojiroku/models/`. Git ignores `*.gguf`, `*.bin`, `*.onnx`, and generated binaries in `src-tauri/binaries/`. Publish builds in `mojiroku-releases`. The films of the home page (`landing/src/films/`, under 2 MB each) are in Git, because the site is built from them ([ADR-0074](decisions/ADR-0074_Keep_the_home_page_films_in_Git_and_serve_them_through_the_Worker.md)). |
 | GitHub Issues and Projects | Tasks, bugs, feature requests, and open design discussions. Once a design is settled, record the decision in `docs/` and link back to it from the issue. Keep personal notes local. |
 
 Name decision records `decisions/ADR-NNNN_<title>.md` and add each one to the [decision index](decisions/README.md).

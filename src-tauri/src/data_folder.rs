@@ -7,8 +7,9 @@ use mojiroku_core::app_data;
 /// Where the data is during this run.
 pub(crate) struct DataFolder {
     pub(crate) path: PathBuf,
-    /// This start moved it, so macOS sees a new app without permissions.
-    pub(crate) just_moved: bool,
+    /// It comes from the old bundle ID, and the user has not heard yet that macOS sees a new app
+    /// without permissions.
+    pub(crate) move_open: bool,
 }
 
 /// Moves the data of the old bundle ID. `None` for a build with another identifier: a trial app must
@@ -24,21 +25,19 @@ pub(crate) fn prepare(identifier: &str) -> Option<DataFolder> {
 
 fn prepare_in(home: &Path) -> DataFolder {
     let support = app_data::application_support(home);
-    let just_moved = app_data::move_old_data(&support).unwrap_or_else(|e| {
+    if let Err(e) = app_data::move_old_data(&support) {
         // The old folder stays in use, and the next start tries again.
         eprintln!("[data-folder] the data keeps its old folder: {e}");
-        false
-    });
-    if just_moved {
+    }
+    let path = app_data::data_dir(&support);
+    let move_open = app_data::is_move_open(&path);
+    if move_open {
         // Display preferences (frontend/src/lib/prefs.ts) are in the localStorage of WebKit.
         if let Err(e) = app_data::move_old_folder(&home.join("Library/WebKit")) {
             eprintln!("[data-folder] display preferences start anew: {e}");
         }
     }
-    DataFolder {
-        path: app_data::data_dir(&support),
-        just_moved,
-    }
+    DataFolder { path, move_open }
 }
 
 #[cfg(test)]
@@ -47,7 +46,7 @@ mod tests {
 
     #[test]
     fn a_trial_app_leaves_the_data_alone() {
-        assert!(prepare("com.mojiroku.desktop.trial").is_none());
+        assert!(prepare("com.daichihotta.mojiroku.trial").is_none());
     }
 
     #[test]
@@ -68,14 +67,15 @@ mod tests {
         }
 
         let data = prepare_in(&home);
-        assert!(data.just_moved);
+        assert!(data.move_open);
         assert_eq!(data.path, new("Application Support"));
         assert!(data.path.join(app_data::DB_FILE).exists());
         assert!(new("WebKit").join("salt").exists());
         assert!(!old("WebKit").exists());
 
+        app_data::finish_move(&data.path).unwrap();
         let next_start = prepare_in(&home);
-        assert!(!next_start.just_moved);
+        assert!(!next_start.move_open);
         assert_eq!(next_start.path, data.path);
         std::fs::remove_dir_all(home).unwrap();
     }

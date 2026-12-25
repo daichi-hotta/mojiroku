@@ -19,7 +19,7 @@ if [ -z "${MOJIROKU_DEV_SIGN_IDENTITY:-}" ] && [ -f "$REPO_ROOT/.mojiroku-dev-si
 fi
 
 IDENTITY="${MOJIROKU_DEV_SIGN_IDENTITY:-mojiroku-dev}"
-BUNDLE_ID="com.mojiroku.desktop"
+BUNDLE_ID="com.daichihotta.mojiroku"
 
 # Run unsigned if the certificate is absent.
 if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "$IDENTITY" \

@@ -24,7 +24,7 @@ When you upgrade from v0.3.0 using the in-app updater, macOS asks for microphone
 screen recording permissions once more because the signing identity changed.
 
 To uninstall, move `mojiroku.app` to the Trash. Your data stays in
-`~/Library/Application Support/com.mojiroku.desktop/`. Up to v0.13.0 the folder was
+`~/Library/Application Support/com.daichihotta.mojiroku/`. Up to v0.13.0 the folder was
 `com.daichi0812.mojiroku`, which is now a link to the new one.
 
 ## Older unsigned releases (v0.3.x and earlier)

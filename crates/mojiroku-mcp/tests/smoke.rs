@@ -239,7 +239,7 @@ fn default_database_before_and_after_the_move() {
 
     let (_before, mut call) = start();
     assert_eq!(total(&mut call), 2);
-    assert!(app_data::move_old_data(&support).unwrap());
+    app_data::move_old_data(&support).unwrap();
     assert_eq!(total(&mut call), 2);
 
     std::fs::remove_file(&old).expect("the link");

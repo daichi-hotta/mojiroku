@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Keep in sync with `identifier` in tauri.conf.json.
-pub const BUNDLE_ID: &str = "com.mojiroku.desktop";
+pub const BUNDLE_ID: &str = "com.daichihotta.mojiroku";
 /// The bundle ID up to v0.13.0.
 pub const OLD_BUNDLE_ID: &str = "com.daichi0812.mojiroku";
 
@@ -30,48 +30,88 @@ pub fn data_dir(application_support: &Path) -> PathBuf {
     }
 }
 
-/// Gives the old data folder its new name. True if it moved.
+/// Lies in the data folder from before the move until `finish_move`, so that a start that was
+/// interrupted is made up for by the next one.
+const MOVE_MARK: &str = ".new-bundle-id";
+
+/// Gives the old data folder its new name.
 ///
 /// The old name stays as a link, for MCP clients that were given the path of the database, for a
 /// server that still runs, and for going back to an older version.
-pub fn move_old_data(application_support: &Path) -> io::Result<bool> {
+pub fn move_old_data(application_support: &Path) -> io::Result<()> {
+    let new = application_support.join(BUNDLE_ID);
+    let old = application_support.join(OLD_BUNDLE_ID);
     // With two histories the new one counts, and the old one stays where it is.
-    if has_history(&application_support.join(BUNDLE_ID)) {
-        return Ok(false);
+    if !has_history(&new) && needs_move(application_support)? {
+        // Without the mark the data moves all the same.
+        if let Err(e) = std::fs::write(old.join(MOVE_MARK), "") {
+            eprintln!("[app-data] no mark in the old data folder: {e}");
+        }
+        if has_history(&old) {
+            set_aside(&new)?;
+        }
+        move_old_folder(application_support)?;
     }
-    let moved = move_old_folder(application_support)?;
     #[cfg(unix)]
-    if moved {
+    if is_move_open(&new) && old.symlink_metadata().is_err() {
         // Everything is in place without the link, so an error is no reason to stop.
-        if let Err(e) =
-            std::os::unix::fs::symlink(BUNDLE_ID, application_support.join(OLD_BUNDLE_ID))
-        {
+        if let Err(e) = std::os::unix::fs::symlink(BUNDLE_ID, &old) {
             eprintln!("[app-data] no link at the old data folder: {e}");
         }
     }
-    Ok(moved)
+    Ok(())
 }
 
-/// Renames `<parent>/<old bundle ID>` to `<parent>/<new bundle ID>`. False if there is nothing to
-/// move. Fails without a change if the new folder has files.
-pub fn move_old_folder(parent: &Path) -> io::Result<bool> {
+/// The data comes from the old bundle ID, and the app has not told the user yet what macOS wants
+/// from them again. Also true if the data could not move.
+pub fn is_move_open(data_dir: &Path) -> bool {
+    data_dir.join(MOVE_MARK).exists()
+}
+
+pub fn finish_move(data_dir: &Path) -> io::Result<()> {
+    std::fs::remove_file(data_dir.join(MOVE_MARK))
+}
+
+/// Renames `<parent>/<old bundle ID>` to `<parent>/<new bundle ID>` if there is one. Fails without
+/// a change if the new folder has files.
+pub fn move_old_folder(parent: &Path) -> io::Result<()> {
+    if !needs_move(parent)? {
+        return Ok(());
+    }
     let new = parent.join(BUNDLE_ID);
+    // Only removes an empty folder.
+    match std::fs::remove_dir(&new) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::rename(parent.join(OLD_BUNDLE_ID), new)
+}
+
+fn needs_move(parent: &Path) -> io::Result<bool> {
     let old = parent.join(OLD_BUNDLE_ID);
     match old.symlink_metadata() {
         // The link of an earlier move. Any other link is the user's own and moves like a folder.
-        Ok(meta) if meta.is_symlink() && points_to(&old, &new) => return Ok(false),
-        Ok(_) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e),
+        Ok(meta) => Ok(!(meta.is_symlink() && points_to(&old, &parent.join(BUNDLE_ID)))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
     }
-    // Only removes an empty folder.
-    match std::fs::remove_dir(&new) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+}
+
+/// Makes room for a history. Files without one can be there from a command line tool, for example
+/// models.
+fn set_aside(folder: &Path) -> io::Result<()> {
+    match std::fs::remove_dir(folder) {
+        Ok(()) => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => {}
     }
-    std::fs::rename(&old, &new)?;
-    Ok(true)
+    let mut aside = folder.with_file_name(format!("{BUNDLE_ID}.unused"));
+    let mut n = 1;
+    while aside.symlink_metadata().is_ok() {
+        n += 1;
+        aside.set_file_name(format!("{BUNDLE_ID}.unused-{n}"));
+    }
+    std::fs::rename(folder, aside)
 }
 
 fn points_to(link: &Path, target: &Path) -> bool {
@@ -121,22 +161,34 @@ mod tests {
         ]);
         assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
 
-        assert!(move_old_data(dir.path()).unwrap());
+        move_old_data(dir.path()).unwrap();
 
         assert_eq!(data_dir(dir.path()), dir.path().join(BUNDLE_ID));
-        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
-        assert_eq!(read(&dir, "com.mojiroku.desktop/recordings/a.wav"), "sound");
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku/mojiroku.db"),
+            "history"
+        );
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku/recordings/a.wav"),
+            "sound"
+        );
         assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
 
-        // Every later start.
-        assert!(!move_old_data(dir.path()).unwrap());
-        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
+        // The next start, before and after the user was told.
+        assert!(is_move_open(&data_dir(dir.path())));
+        move_old_data(dir.path()).unwrap();
+        finish_move(&data_dir(dir.path())).unwrap();
+        move_old_data(dir.path()).unwrap();
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku/mojiroku.db"),
+            "history"
+        );
     }
 
     #[test]
     fn a_new_user_gets_the_new_folder() {
         let dir = support(&[]);
-        assert!(!move_old_data(dir.path()).unwrap());
+        move_old_data(dir.path()).unwrap();
         assert_eq!(data_dir(dir.path()), dir.path().join(BUNDLE_ID));
         assert!(!dir.path().join(OLD_BUNDLE_ID).exists());
     }
@@ -145,30 +197,74 @@ mod tests {
     fn an_empty_new_folder_is_no_obstacle() {
         let dir = support(&[("com.daichi0812.mojiroku/mojiroku.db", "history")]);
         fs::create_dir(dir.path().join(BUNDLE_ID)).unwrap();
-        assert!(move_old_data(dir.path()).unwrap());
-        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
+        move_old_data(dir.path()).unwrap();
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku/mojiroku.db"),
+            "history"
+        );
     }
 
     #[test]
     fn a_history_in_the_new_folder_is_never_replaced() {
         let dir = support(&[
             ("com.daichi0812.mojiroku/mojiroku.db", "old"),
-            ("com.mojiroku.desktop/mojiroku.db", "new"),
+            ("com.daichihotta.mojiroku/mojiroku.db", "new"),
         ]);
-        assert!(!move_old_data(dir.path()).unwrap());
+        move_old_data(dir.path()).unwrap();
         assert_eq!(data_dir(dir.path()), dir.path().join(BUNDLE_ID));
         assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "old");
-        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "new");
+        assert_eq!(read(&dir, "com.daichihotta.mojiroku/mojiroku.db"), "new");
+    }
+
+    #[test]
+    fn files_without_a_history_make_room() {
+        let dir = support(&[
+            ("com.daichi0812.mojiroku/mojiroku.db", "history"),
+            ("com.daichihotta.mojiroku/mojiroku.db", ""),
+            ("com.daichihotta.mojiroku/models/m.bin", "model"),
+            ("com.daichihotta.mojiroku.unused/a", "from before"),
+        ]);
+        assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
+        move_old_data(dir.path()).unwrap();
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku/mojiroku.db"),
+            "history"
+        );
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku.unused-2/models/m.bin"),
+            "model"
+        );
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku.unused/a"),
+            "from before"
+        );
+    }
+
+    /// The app died between the rename and the link.
+    #[cfg(unix)]
+    #[test]
+    fn the_next_start_makes_up_for_a_missing_link() {
+        let dir = support(&[("com.daichi0812.mojiroku/mojiroku.db", "history")]);
+        move_old_data(dir.path()).unwrap();
+        fs::remove_file(dir.path().join(OLD_BUNDLE_ID)).unwrap();
+
+        move_old_data(dir.path()).unwrap();
+        assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
+
+        // Later it is the user's to delete.
+        finish_move(&data_dir(dir.path())).unwrap();
+        fs::remove_file(dir.path().join(OLD_BUNDLE_ID)).unwrap();
+        move_old_data(dir.path()).unwrap();
+        assert!(!dir.path().join(OLD_BUNDLE_ID).exists());
     }
 
     /// The app then goes on with the old folder instead of an empty history.
     #[test]
     fn a_failed_move_keeps_the_old_folder_in_use() {
-        let dir = support(&[
-            ("com.daichi0812.mojiroku/mojiroku.db", "history"),
-            ("com.mojiroku.desktop/mojiroku.db", ""),
-        ]);
-        assert!(move_old_data(dir.path()).is_err());
+        let dir = support(&[("com.daichi0812.mojiroku/mojiroku.db", "history")]);
+        // A file is no folder that could be replaced or removed.
+        fs::write(dir.path().join(BUNDLE_ID), "").unwrap();
+        assert!(move_old_folder(dir.path()).is_err());
         assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
         assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
     }
@@ -179,10 +275,13 @@ mod tests {
         let dir = support(&[("disk/mojiroku.db", "history")]);
         let disk = dir.path().join("disk");
         std::os::unix::fs::symlink(&disk, dir.path().join(OLD_BUNDLE_ID)).unwrap();
-        assert!(move_old_data(dir.path()).unwrap());
+        move_old_data(dir.path()).unwrap();
         assert_eq!(fs::read_link(dir.path().join(BUNDLE_ID)).unwrap(), disk);
-        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
-        assert!(!move_old_data(dir.path()).unwrap());
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku/mojiroku.db"),
+            "history"
+        );
+        move_old_data(dir.path()).unwrap();
     }
 
     /// The MCP server can hold the database open while the app moves the folder.
@@ -199,7 +298,7 @@ mod tests {
         let reader = SqliteStore::open_readonly(&data_dir(dir.path()).join(DB_FILE)).unwrap();
         assert!(reader.list_recordings().unwrap().is_empty());
 
-        assert!(move_old_data(dir.path()).unwrap());
+        move_old_data(dir.path()).unwrap();
         let app = SqliteStore::open(&data_dir(dir.path()).join(DB_FILE)).unwrap();
         app.insert_recording_only(&Recording {
             id: "r1".into(),

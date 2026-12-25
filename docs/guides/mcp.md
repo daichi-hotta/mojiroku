@@ -48,7 +48,7 @@ claude mcp add mojiroku /Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp
 
 # Explicit database path
 claude mcp add mojiroku -- /Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp \
-  --db "$HOME/Library/Application Support/com.mojiroku.desktop/mojiroku.db"
+  --db "$HOME/Library/Application Support/com.daichihotta.mojiroku/mojiroku.db"
 ```
 
 For Claude Desktop, add this entry to `~/Library/Application Support/Claude/claude_desktop_config.json`:
@@ -63,7 +63,7 @@ For Claude Desktop, add this entry to `~/Library/Application Support/Claude/clau
 }
 ```
 
-To point at a custom database, add `"args": ["--db", "/Users/<you>/Library/Application Support/com.mojiroku.desktop/mojiroku.db"]` beside `command`. Reconnecting preserves `args`. Save the file and restart Claude Desktop.
+To point at a custom database, add `"args": ["--db", "/Users/<you>/Library/Application Support/com.daichihotta.mojiroku/mojiroku.db"]` beside `command`. Reconnecting preserves `args`. Save the file and restart Claude Desktop.
 
 ## Web and mobile (in development)
 

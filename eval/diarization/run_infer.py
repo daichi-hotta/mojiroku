@@ -3,7 +3,7 @@ import json, os, sys, time
 import numpy as np, soundfile as sf
 import sherpa_onnx as so
 
-MODELS = os.path.expanduser("~/Library/Application Support/com.mojiroku.desktop/models")
+MODELS = os.path.expanduser("~/Library/Application Support/com.daichihotta.mojiroku/models")
 EMB = os.path.join(MODELS, "nemo_titanet_large.onnx")
 SEG = {
     "reverb": os.path.join(MODELS, "sherpa-reverb-diarization-v1.onnx"),

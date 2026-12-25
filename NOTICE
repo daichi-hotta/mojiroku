@@ -192,7 +192,7 @@ Check the provider's terms before using each model.
 
 We pin source revisions and SHA-256 hashes in crates/mojiroku-core/src/models/mod.rs.
 Downloaded models are stored in
-~/Library/Application Support/com.mojiroku.desktop/models/
+~/Library/Application Support/com.daichihotta.mojiroku/models/
 
 --------------------------------------------------------------------------------
 5. npm dependencies (bundled in the compiled frontend inside the .app)

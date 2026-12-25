@@ -22,6 +22,7 @@ mod transcript_translation;
 mod translation_history;
 mod tray;
 
+use mojiroku_core::app_data;
 use mojiroku_core::store::SqliteStore;
 use tauri::Manager;
 
@@ -31,6 +32,7 @@ const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
+    secrets::use_bundle_id(&context.config().identifier);
     // Before the first window: WebKit opens its folder with it.
     let data = data_folder::prepare(&context.config().identifier);
     let mut builder = tauri::Builder::default();
@@ -97,11 +99,13 @@ pub fn run() {
             app.manage(dictation::DictationState::default());
             app.manage(dictation::history::AgainCancels::default());
             dictation::setup(app.handle());
-            if app
-                .try_state::<data_folder::DataFolder>()
-                .is_some_and(|data| data.just_moved)
-            {
-                dictation::ask_for_access_again(app.handle());
+            if let Some(data) = app.try_state::<data_folder::DataFolder>() {
+                if data.move_open {
+                    dictation::ask_for_access_again(app.handle());
+                    if let Err(e) = app_data::finish_move(&data.path) {
+                        eprintln!("[data-folder] the next start tells the user again: {e}");
+                    }
+                }
             }
             Ok(())
         })
