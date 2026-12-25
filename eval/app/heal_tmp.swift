@@ -1,6 +1,7 @@
 // TEMPORARY (never merge): lose the sound on purpose, try one remedy inside the same process, and
 // say whether the sound comes back. Usage: heal <remedy> <noise.wav>
 import AVFoundation
+import CoreAudio
 import Foundation
 import ScreenCaptureKit
 
@@ -59,6 +60,19 @@ func open(_ filter: SCContentFilter, _ c: SCStreamConfiguration) async throws ->
     return (s, out)
 }
 
+/// Keep the default input running, as the app's microphone recording does.
+func openMicrophone() {
+    var id = AudioDeviceID(0)
+    var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+    var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                             mScope: kAudioObjectPropertyScopeGlobal,
+                                             mElement: kAudioObjectPropertyElementMain)
+    AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id)
+    var proc: AudioDeviceIOProcID?
+    let made = AudioDeviceCreateIOProcIDWithBlock(&proc, id, DispatchQueue(label: "mic", qos: .userInteractive)) { _, _, _, _, _ in }
+    print("  microphone \(id): \(made) \(AudioDeviceStart(id, proc))")
+}
+
 func sleep(_ secs: Double) async { try? await Task.sleep(nanoseconds: UInt64(secs * 1e9)) }
 
 Task {
@@ -66,6 +80,7 @@ Task {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let filter = SCContentFilter(display: content.displays[0], excludingWindows: [])
         let (a, outA) = try await open(filter, config())
+        if remedy.contains("mic") { openMicrophone() }
         let player = Process()
         player.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
         player.arguments = [noise]
@@ -74,16 +89,16 @@ Task {
         kill(player.processIdentifier, SIGSTOP)
         usleep(100_000)
         kill(player.processIdentifier, SIGCONT)
-        await sleep(2)
+        await sleep(remedy.contains("soon") ? 0.6 : 2)
         let t = now()
-        let damaged = outA.share(t - 1.2, t - 0.1)
+        let damaged = outA.share(t - (remedy.contains("soon") ? 0.4 : 1.2), t - 0.1)
         var outB: Out?
         var keep: [SCStream] = [a]
         switch remedy {
         case "none": break
-        case "second", "second, both with own sound":
+        case "second", "second, both with own sound", "second soon", "second, mic", "second soon, mic":
             let (s, o) = try await open(filter, config()); keep.append(s); outB = o
-        case "second, first stopped":
+        case "second, first stopped", "second soon, first stopped, mic":
             let (s, o) = try await open(filter, config()); keep.append(s); outB = o
             try await a.stopCapture()
         case "second at 44.1 kHz":

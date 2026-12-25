@@ -251,6 +251,25 @@ struct Sink {
 
 impl Sink {
     fn deliver(&self, stream: u32, at: Option<i64>, mono: Vec<f32>) {
+        {
+            static SEEN: Mutex<Vec<(u32, usize, usize)>> = Mutex::new(Vec::new());
+            let mut seen = SEEN.lock().unwrap();
+            let i = seen.iter().position(|s| s.0 == stream).unwrap_or_else(|| {
+                seen.push((stream, 0, 0));
+                seen.len() - 1
+            });
+            seen[i].1 += mono.len();
+            seen[i].2 += mono.iter().filter(|s| **s == 0.0).count();
+            if seen[i].1 >= 48_000 {
+                eprintln!(
+                    "DIAGS {:.1} s stream {stream}: {}% zeros, at {at:?}",
+                    self.started.elapsed().as_secs_f64(),
+                    seen[i].2 * 100 / seen[i].1
+                );
+                seen[i].1 = 0;
+                seen[i].2 = 0;
+            }
+        }
         // Hold the lock until the samples are appended, so two streams cannot swap their blocks.
         let Ok(mut splice) = self.splice.lock() else {
             return;
@@ -269,6 +288,20 @@ impl Sink {
     }
 }
 
+fn diag_config(audio: bool) -> SCStreamConfiguration {
+    SCStreamConfiguration::new()
+        .with_width(2)
+        .with_height(2)
+        .with_captures_audio(audio)
+        .with_sample_rate(CAPTURE_SAMPLE_RATE as i32)
+        .with_channel_count(CAPTURE_CHANNELS)
+        .with_excludes_current_process_audio(true)
+}
+
+fn diag_remedy() -> String {
+    std::env::var("DIAG_REMEDY").unwrap_or_default()
+}
+
 /// Open and start a stream that delivers to the sink under this number.
 fn open_stream(sink: &Arc<Sink>, id: u32) -> Result<SCStream, String> {
     // Check TCC and fetch shareable content. The i18n dictionary supplies System Settings
@@ -284,14 +317,7 @@ fn open_stream(sink: &Arc<Sink>, id: u32) -> Result<SCStream, String> {
         .with_excluding_windows(&[])
         .build();
 
-    // SCK requires video, so discard a dummy 2x2 image. Exclude this process's audio.
-    let config = SCStreamConfiguration::new()
-        .with_width(2)
-        .with_height(2)
-        .with_captures_audio(true)
-        .with_sample_rate(CAPTURE_SAMPLE_RATE as i32)
-        .with_channel_count(CAPTURE_CHANNELS)
-        .with_excludes_current_process_audio(true);
+    let config = diag_config(true);
 
     let mut stream = SCStream::new(&filter, &config);
 
@@ -352,6 +378,9 @@ impl FreshStream {
         let (tx, opening) = mpsc::channel();
         let sink = Arc::clone(sink);
         std::thread::spawn(move || {
+            if diag_remedy() == "late" {
+                std::thread::sleep(Duration::from_secs(2));
+            }
             let _ = tx.send(open_stream(&sink, id));
         });
         Self {
@@ -388,7 +417,12 @@ impl FreshStream {
                 self.id,
                 self.asked.elapsed().as_millis()
             );
-            retire(std::mem::replace(running, stream));
+            let old = std::mem::replace(running, stream);
+            if diag_remedy() == "keepold" {
+                std::mem::forget(old);
+            } else {
+                retire(old);
+            }
             return None;
         }
         if self.asked.elapsed() < FRESH_STREAM_TIMEOUT {
@@ -471,6 +505,39 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
                 }
             }
             let lost = sink.lost.swap(false, Ordering::Relaxed);
+            let remedy = diag_remedy();
+            if lost && ["stopfirst", "toggle", "restart", "none"].contains(&remedy.as_str()) {
+                let t = Instant::now();
+                match remedy.as_str() {
+                    "stopfirst" => {
+                        let r = stream.stop_capture();
+                        last_id += 1;
+                        sink.splice.lock().unwrap().expect(Some(last_id));
+                        match open_stream(&sink, last_id) {
+                            Ok(new) => stream = new,
+                            Err(e) => eprintln!("DIAGS failed {e}"),
+                        }
+                        eprintln!("DIAGS stop {r:?}");
+                    }
+                    "toggle" => {
+                        let r = stream.update_configuration(&diag_config(false));
+                        let q = stream.update_configuration(&diag_config(true));
+                        eprintln!("DIAGS toggle {r:?} {q:?}");
+                    }
+                    "restart" => {
+                        let r = stream.stop_capture();
+                        let q = stream.start_capture();
+                        eprintln!("DIAGS restart {r:?} {q:?}");
+                    }
+                    _ => {}
+                }
+                eprintln!(
+                    "DIAGS {:.1} s remedy {remedy} took {} ms",
+                    sink.started.elapsed().as_secs_f64(),
+                    t.elapsed().as_millis()
+                );
+                continue;
+            }
             fresh = match fresh {
                 Some(fresh) => fresh.advance(&sink, &mut stream),
                 None if lost => {

@@ -13,11 +13,9 @@ with wave.open(noise, "wb") as w:
     w.setsampwidth(2)
     w.setframerate(48000)
     w.writeframes(values.tobytes())
-REMEDIES = ["none", "second", "second, both with own sound", "second, first stopped", "second at 44.1 kHz", "second in mono",
-            "second with own sound", "second without one app", "stop, then a new stream", "stop and start the same",
-            "update the filter", "sound off and on", "own sound in and out", "rate up and down"]
+REMEDIES = ["second", "second soon", "second, mic", "second soon, mic", "second soon, first stopped, mic"]
 started = time.monotonic()
-for n in range(4):
+for n in range(3):
     for remedy in REMEDIES:
         if time.monotonic() - started > 14 * 60:
             break

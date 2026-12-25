@@ -5,21 +5,42 @@ on:
 permissions:
   contents: read
 jobs:
-  heal:
-    name: heal
+  remedy:
+    name: remedy
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
+    env:
+      MOJIROKU_LLM_GPU_LAYERS: "0"
+      MOJIROKU_WHISPER_CPU_ONLY: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Build the probe
         run: swiftc -O eval/app/heal_tmp.swift -o "$RUNNER_TEMP/heal"
+      - uses: ./.github/actions/mac-ci
+        with:
+          kind: bundle
+      - name: Build the app
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          cargo build --locked --release -p mojiroku-core --example fetch_live_models
+          swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
       - name: Route audio through virtual devices
         run: |
           set -euo pipefail
-          brew install --cask blackhole-16ch
+          brew install --cask blackhole-2ch blackhole-16ch
           brew install switchaudio-osx
           sudo killall coreaudiod || true
           sleep 5
+          SwitchAudioSource -t input -s "BlackHole 2ch"
           SwitchAudioSource -t output -s "BlackHole 16ch"
-      - name: Try every remedy
+          target/release/examples/fetch_live_models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
+      - name: The probe, with and without a microphone
+        if: ${{ !cancelled() }}
         run: python3 eval/app/heal_tmp.py "$RUNNER_TEMP/heal" "$RUNNER_TEMP/noise.wav"
+      - name: The app, one meeting per remedy
+        if: ${{ !cancelled() }}
+        run: |
+          python3 eval/app/remedy_tmp.py --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
+            --axdrive "$RUNNER_TEMP/axdrive" --audio "$RUNNER_TEMP/noise.wav" --work "$RUNNER_TEMP/remedy"
