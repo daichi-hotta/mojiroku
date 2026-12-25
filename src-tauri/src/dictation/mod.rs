@@ -194,7 +194,7 @@ pub(crate) fn request_dictation_access(app: AppHandle) {
     }
 }
 
-/// macOS sees a new app once the bundle ID changed (ADR-0078). A key held alone then does nothing at
+/// macOS sees a new app once the bundle ID changed (ADR-0079). A key held alone then does nothing at
 /// all, so tell a user of dictation why.
 pub(crate) fn ask_for_access_again(app: &AppHandle) {
     let enabled = load_settings(app).is_ok_and(|settings| settings.dictation_enabled);

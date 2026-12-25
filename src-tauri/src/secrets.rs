@@ -98,7 +98,7 @@ fn present(value: String) -> Option<String> {
 }
 
 /// Read a secret. One that only the old bundle ID saved is saved for the new one too, so macOS asks
-/// the user only once (ADR-0078). The old one stays for older versions.
+/// the user only once (ADR-0079). The old one stays for older versions.
 fn read_or_copy(name: &str, new: &Entry, old: &Entry) -> Result<Option<String>, String> {
     if let Some(value) = password(new)? {
         return Ok(present(value));

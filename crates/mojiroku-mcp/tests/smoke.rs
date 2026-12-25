@@ -214,7 +214,7 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
 }
 
 /// Without --db the server finds the history under the old bundle ID, and keeps answering when the
-/// app moves the folder in the meantime (ADR-0078).
+/// app moves the folder in the meantime (ADR-0079).
 #[test]
 fn default_database_before_and_after_the_move() {
     let home = tempfile::tempdir().unwrap();

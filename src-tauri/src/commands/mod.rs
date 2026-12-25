@@ -282,7 +282,7 @@ pub(crate) fn core_err(e: mojiroku_core::CoreError) -> String {
     }
 }
 
-/// Resolve the app data directory. After a failed move it is not the one Tauri names (ADR-0078).
+/// Resolve the app data directory. After a failed move it is not the one Tauri names (ADR-0079).
 pub(crate) fn resolve_app_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     match app.try_state::<crate::data_folder::DataFolder>() {
         Some(data) => Ok(data.path.clone()),

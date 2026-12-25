@@ -1,4 +1,4 @@
-//! The data folder, and its move from the folder of the old bundle ID (ADR-0078).
+//! The data folder, and its move from the folder of the old bundle ID (ADR-0079).
 
 use std::path::{Path, PathBuf};
 

@@ -1,4 +1,4 @@
-# ADR-0078: Change the bundle ID to com.daichihotta.mojiroku
+# ADR-0079: Change the bundle ID to com.daichihotta.mojiroku
 
 - Date: 2026-12-25
 - Status: Accepted (@daichi-hotta chose the new ID and the version after 0.13.0 on 2026-12-25)

@@ -605,7 +605,7 @@ fn parse_cli() -> Result<Cli, String> {
 }
 
 /// The app's database. An update can restart this server before the app has moved the data of the
-/// old bundle ID (ADR-0078), so look where it is now.
+/// old bundle ID (ADR-0079), so look where it is now.
 fn default_db_path() -> PathBuf {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)

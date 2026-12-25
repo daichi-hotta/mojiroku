@@ -79,7 +79,7 @@ export interface PrivacyPolicyCopy {
 }
 
 const APP_DIR = "~/Library/Application Support/com.daichihotta.mojiroku";
-// Up to v0.13.0, and later if the folder could not move (ADR-0078). This page is for every version.
+// Up to v0.13.0, and later if the folder could not move (ADR-0079). This page is for every version.
 const OLD_APP_DIR = "~/Library/Application Support/com.daichi0812.mojiroku";
 const ISSUES = "https://github.com/daichi-hotta/mojiroku/issues";
 // Use an already public contact address.

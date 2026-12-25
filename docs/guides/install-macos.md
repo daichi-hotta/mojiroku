@@ -16,7 +16,7 @@ Local processing keeps audio and text on your Mac. Optional cloud services can s
 data to the provider you choose.
 
 When you upgrade from v0.13.0 or earlier, macOS treats mojiroku as a new app, because its bundle
-identifier changed (ADR-0078). Your meetings, settings and models move by themselves. macOS asks
+identifier changed (ADR-0079). Your meetings, settings and models move by themselves. macOS asks
 once more for the microphone, screen recording and notifications, for dictation, and for saved keys
 of connected services.
 

@@ -1,4 +1,4 @@
-//! Where the app keeps its data, and the move from the folder of the old bundle ID (ADR-0078).
+//! Where the app keeps its data, and the move from the folder of the old bundle ID (ADR-0079).
 //!
 //! macOS names the folder in Application Support after the bundle ID. The app moves the old folder
 //! before it opens anything. mojiroku-mcp only looks, because an update restarts it before the app.
