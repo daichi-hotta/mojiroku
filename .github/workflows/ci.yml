@@ -1,21 +1,20 @@
-# TEMPORARY, on a claude/ branch only, never merge: which remedy brings lost sound back?
+# TEMPORARY, on a claude/ branch only, never merge: does the app get lost sound back?
 name: CI
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  remedy:
-    name: remedy
+  takeover:
+    name: takeover
     runs-on: macos-26
     timeout-minutes: 60
     env:
+      DATA: ${{ github.workspace }}/../app-data
       MOJIROKU_LLM_GPU_LAYERS: "0"
       MOJIROKU_WHISPER_CPU_ONLY: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Build the probe
-        run: swiftc -O eval/app/heal_tmp.swift -o "$RUNNER_TEMP/heal"
       - uses: ./.github/actions/mac-ci
         with:
           kind: bundle
@@ -26,6 +25,10 @@ jobs:
           npm run tauri build -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
           cargo build --locked --release -p mojiroku-core --example fetch_live_models
           swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
+      - name: Unit tests of the takeover
+        run: |
+          rustc --edition 2021 --test -A dead_code -o "$RUNNER_TEMP/loss" src-tauri/src/audio/capture_loss.rs
+          "$RUNNER_TEMP/loss"
       - name: Route audio through virtual devices
         run: |
           set -euo pipefail
@@ -34,13 +37,23 @@ jobs:
           sudo killall coreaudiod || true
           sleep 5
           SwitchAudioSource -t input -s "BlackHole 2ch"
-          SwitchAudioSource -t output -s "BlackHole 16ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+      - name: Download the clips and models
+        run: |
+          python3 -m pip install --break-system-packages -q numpy
+          python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
+          rm -f "$DATA"/fleurs/*/test.tar.gz
           target/release/examples/fetch_live_models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
-      - name: The probe, with and without a microphone
-        if: ${{ !cancelled() }}
-        run: python3 eval/app/heal_tmp.py "$RUNNER_TEMP/heal" "$RUNNER_TEMP/noise.wav"
-      - name: The app, one meeting per remedy
+      - name: The meeting test with its pause, three times
         if: ${{ !cancelled() }}
         run: |
-          python3 eval/app/remedy_tmp.py --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
-            --axdrive "$RUNNER_TEMP/axdrive" --audio "$RUNNER_TEMP/noise.wav" --work "$RUNNER_TEMP/remedy"
+          for n in 1 2 3; do
+            python3 eval/app/run.py --part meeting --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
+              --axdrive "$RUNNER_TEMP/axdrive" --manifest "$DATA/fleurs/fleurs-test-3.json" --max-cer-ja 0.25 \
+              --meeting-output "BlackHole 16ch" --work "$RUNNER_TEMP/app-run$n" || echo "DIAG run $n failed"
+          done
+      - name: One long meeting with many pauses
+        if: ${{ !cancelled() }}
+        run: |
+          python3 eval/app/takeover_tmp.py --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
+            --axdrive "$RUNNER_TEMP/axdrive" --manifest "$DATA/fleurs/fleurs-test-3.json" --work "$RUNNER_TEMP/long"

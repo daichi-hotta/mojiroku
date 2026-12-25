@@ -84,7 +84,7 @@ for at, who, secs in events:
     who_pids = sorted(set(sum(parts.values(), [str(run.app.pid)]))) if who == "all" else parts[who]
     subprocess.run(["sudo", "sh", "-c", f"kill -STOP {' '.join(who_pids)}; sleep {secs}; kill -CONT {' '.join(who_pids)}"])
     done.append((time.monotonic() - t0, who, secs))
-    print(f"DIAG pause {who} {secs} s at {done[-1][0]:.1f}", log_path.read_text(errors='replace').count("took over"), "taken over", flush=True)
+    print(f"DIAG pause {who} {secs} s at {done[-1][0]:.1f}", log_path.read_text(errors='replace').count("set up again in"), "times set up again", flush=True)
 player.wait(300)
 print(f"DIAG player ended after {time.monotonic() - t0:.1f} s of {len(source) / rate:.1f}")
 print("DIAG after:", rss(["mojiroku", "replayd", "coreaudiod"]), flush=True)
