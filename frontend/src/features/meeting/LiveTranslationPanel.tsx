@@ -159,11 +159,6 @@ export function LiveTranslationPanel({
               </Button>
             </div>
           )}
-          {translation.skipped > 0 && (
-            <p className="mx-5 mt-3 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">
-              {copy.skipped}
-            </p>
-          )}
           <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-4" aria-label={copy.results}>
             {translation.rows.map((row, i) => (
               <Caption
@@ -180,9 +175,7 @@ export function LiveTranslationPanel({
                     ? row.error === "input_too_long"
                       ? copy.tooLong
                       : copy.rowFailed
-                    : row.status === "skipped"
-                      ? copy.rowSkipped
-                      : copy.translating)}
+                    : copy.translating)}
               </Caption>
             ))}
           </div>

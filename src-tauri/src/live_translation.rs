@@ -1,21 +1,24 @@
-//! Cancellable, single-flight translation. Recording never waits for this module.
+//! Translates the captions of a running recording (ADR-0037, ADR-0080). Recording never waits for
+//! this module.
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, SystemTime},
 };
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_shell::{
-    process::{Command, CommandChild, CommandEvent},
-    ShellExt,
-};
+use tauri_plugin_shell::{process::CommandChild, ShellExt};
 use tokio_util::sync::CancellationToken;
 
-const MAX_SOURCE_BYTES: usize = 1024;
-const MAX_OUTPUT_BYTES: usize = 16 * 1024;
-const MAX_INFERENCE_TIME: Duration = Duration::from_secs(30);
+use crate::live_translator::Translator;
+
+/// Captions of one turn. The live captions wait until it ends.
+pub(crate) const MAX_CAPTIONS: usize = 6;
+/// Without captions for this long, the model leaves the memory.
+const IDLE: Duration = Duration::from_secs(60);
+/// The user reads about other work only when it takes longer than a turn of the live captions.
+const NORMAL_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -33,15 +36,20 @@ impl TargetLanguage {
     }
 }
 
-#[derive(Clone)]
+/// A caption without a translation.
+#[derive(Clone, Deserialize)]
+pub(crate) struct Caption {
+    id: u64,
+    text: String,
+}
+
 struct Activity {
     epoch: u64,
     session_id: String,
     target: TargetLanguage,
     cancel: CancellationToken,
-    current: Option<(u64, CancellationToken)>,
-    last_started: u64,
-    cancelled_through: u64,
+    /// What the screen waits for, the most urgent first.
+    waiting: Vec<Caption>,
 }
 
 #[derive(Default)]
@@ -51,60 +59,42 @@ struct Control {
 }
 
 impl Control {
-    fn begin(&mut self, session_id: String, target: TargetLanguage) -> Activity {
+    fn begin(&mut self, session_id: String, target: TargetLanguage) -> u64 {
         if let Some(old) = self.active.take() {
             old.cancel.cancel();
         }
         self.epoch += 1;
-        let activity = Activity {
+        self.active = Some(Activity {
             epoch: self.epoch,
             session_id,
             target,
             cancel: CancellationToken::new(),
-            current: None,
-            last_started: 0,
-            cancelled_through: 0,
-        };
-        self.active = Some(activity.clone());
-        activity
+            waiting: Vec::new(),
+        });
+        self.epoch
     }
 
-    fn request(
+    /// `waiting` replaces the captions from before.
+    fn want(
         &mut self,
         epoch: u64,
-        id: u64,
         session: &str,
-    ) -> Result<(Activity, CancellationToken), String> {
+        waiting: Vec<Caption>,
+    ) -> Result<(TargetLanguage, CancellationToken), String> {
         let active = self
             .active
             .as_mut()
             .filter(|a| a.epoch == epoch && a.session_id == session)
             .ok_or("translation.cancelled")?;
-        if id == 0
-            || id <= active.last_started
-            || id <= active.cancelled_through
-            || active.cancel.is_cancelled()
-        {
-            return Err("translation.cancelled".into());
-        }
-        if let Some((_, old)) = active.current.take() {
-            old.cancel();
-        }
-        let token = active.cancel.child_token();
-        active.current = Some((id, token.clone()));
-        active.last_started = id;
-        Ok((active.clone(), token))
+        active.waiting = waiting;
+        Ok((active.target, active.cancel.clone()))
     }
 
-    fn cancel_request(&mut self, epoch: u64, id: u64) {
-        if let Some(active) = self.active.as_mut().filter(|a| a.epoch == epoch) {
-            active.cancelled_through = active.cancelled_through.max(id);
-            if let Some((current, token)) = &active.current {
-                if *current <= active.cancelled_through {
-                    token.cancel();
-                }
-            }
-        }
+    /// The captions of the next turn.
+    fn next(&self, epoch: u64) -> Vec<Caption> {
+        let active = self.active.as_ref().filter(|a| a.epoch == epoch);
+        let waiting = active.map_or(&[][..], |a| &a.waiting);
+        waiting.iter().take(MAX_CAPTIONS).cloned().collect()
     }
 
     fn end(&mut self, epoch: u64) {
@@ -147,6 +137,9 @@ fn model_stamp(path: &Path) -> Option<ModelStamp> {
 pub(crate) struct LiveTranslationState {
     control: Mutex<Control>,
     work: tokio::sync::Mutex<()>,
+    /// The loaded model and the epoch it was loaded for. A turn holds the permit for heavy work
+    /// before it locks this.
+    translator: tokio::sync::Mutex<Option<(u64, Translator)>>,
     verified_model: Mutex<Option<ModelStamp>>,
 }
 
@@ -154,6 +147,43 @@ pub(crate) fn cancel_session(app: &AppHandle, session: &str) {
     if let Some(state) = app.try_state::<LiveTranslationState>() {
         state.control.lock().unwrap().end_session(session);
     }
+}
+
+/// Ends the sidecar with the translation model, if there is one. All other heavy work calls this once
+/// it has the permit: two models of 6 GB do not fit into 16 GB.
+pub(crate) async fn unload(app: &AppHandle) {
+    if let Some(state) = app.try_state::<LiveTranslationState>() {
+        state.unload_if(|_, _| true).await;
+    }
+}
+
+impl LiveTranslationState {
+    /// Whether no translator is left afterwards that `which` was asked about.
+    async fn unload_if(&self, which: impl Fn(u64, &Translator) -> bool) -> bool {
+        let mut loaded = self.translator.lock().await;
+        match loaded.take() {
+            Some((epoch, translator)) if which(epoch, &translator) => translator.end().await,
+            other => *loaded = other,
+        }
+        loaded.is_none()
+    }
+}
+
+/// Ends the translator of `epoch` when its translation ends or no captions come any more.
+fn unload_later(app: &AppHandle, epoch: u64, cancel: CancellationToken) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let ended = tokio::time::timeout(IDLE / 4, cancel.cancelled()).await;
+            let state = app.state::<LiveTranslationState>();
+            let unneeded = |of: u64, translator: &Translator| {
+                of == epoch && (ended.is_ok() || translator.idle_for() >= IDLE)
+            };
+            if state.unload_if(unneeded).await || ended.is_ok() {
+                return;
+            }
+        }
+    });
 }
 
 #[derive(Serialize)]
@@ -164,11 +194,11 @@ pub(crate) struct TranslationActivity {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TranslationResult {
-    epoch: u64,
-    request_id: u64,
-    text: String,
-    elapsed_ms: u64,
+pub(crate) struct TranslatedCaption {
+    id: u64,
+    source_text: String,
+    /// `None` when this caption failed. The others of its turn still count.
+    text: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -204,10 +234,10 @@ pub(crate) fn begin_live_translation(
     }
     let session = crate::live_stt::session_id(&app.state::<crate::live_stt::LiveSttState>())
         .ok_or("translation.no_session")?;
-    let activity = state.control.lock().unwrap().begin(session, target);
+    let epoch = state.control.lock().unwrap().begin(session.clone(), target);
     Ok(TranslationActivity {
-        epoch: activity.epoch,
-        session_id: activity.session_id,
+        epoch,
+        session_id: session,
         model_bytes: mojiroku_core::models::TRANSLATION_MODEL_BYTES,
     })
 }
@@ -215,19 +245,6 @@ pub(crate) fn begin_live_translation(
 #[tauri::command]
 pub(crate) fn end_live_translation(state: State<'_, LiveTranslationState>, epoch: u64) {
     state.control.lock().unwrap().end(epoch);
-}
-
-#[tauri::command]
-pub(crate) fn cancel_live_translation_request(
-    state: State<'_, LiveTranslationState>,
-    epoch: u64,
-    request_id: u64,
-) {
-    state
-        .control
-        .lock()
-        .unwrap()
-        .cancel_request(epoch, request_id);
 }
 
 /// A sidecar prompt in a fresh temp file (`create_new`, 0600), removed on drop.
@@ -275,126 +292,50 @@ impl Drop for ChildGuard {
     }
 }
 
-pub(crate) async fn run_child(
-    command: Command,
-    cancel: &CancellationToken,
-    timeout: Duration,
-) -> Result<String, String> {
-    if cancel.is_cancelled() {
-        return Err("translation.cancelled".into());
-    }
-    let (mut events, child) = command
-        .set_raw_out(true)
-        .spawn()
-        .map_err(|_| "translation.start_failed")?;
-    let mut child = ChildGuard(Some(child));
-    let mut output = Vec::new();
-    let mut failure: Option<&str> = None;
-    let deadline = tokio::time::sleep(timeout);
-    tokio::pin!(deadline);
-    loop {
-        tokio::select! {
-            _ = cancel.cancelled(), if failure.is_none() => {
-                failure = Some("translation.cancelled");
-                child.kill();
-            }
-            _ = &mut deadline, if failure.is_none() => {
-                failure = Some("translation.timeout");
-                child.kill();
-            }
-            event = events.recv() => {
-                match event {
-                    Some(CommandEvent::Stdout(bytes)) => {
-                        if output.len() + bytes.len() > MAX_OUTPUT_BYTES {
-                            failure = Some("translation.output_limit");
-                            child.kill();
-                        } else if failure.is_none() { output.extend(bytes); }
-                    }
-                    Some(CommandEvent::Stderr(_)) => {}
-                    Some(CommandEvent::Error(_)) => { failure = Some("translation.failed"); child.kill(); }
-                    Some(CommandEvent::Terminated(status)) => {
-                        child.0 = None;
-                        // Terminated arrives after pipe readers finish and the process is reaped.
-                        // Only then may the caller release the heavy-job permit.
-                        if let Some(error) = failure { return Err(error.into()); }
-                        if status.code != Some(0) { return Err("translation.failed".into()); }
-                        let text = String::from_utf8(output).map_err(|_| "translation.invalid_output")?;
-                        if text.trim().is_empty() { return Err("translation.empty_output".into()); }
-                        return Ok(text.trim().to_string());
-                    }
-                    None => return Err(failure.unwrap_or("translation.failed").into()),
-                    _ => {}
-                }
-            }
-        }
-    }
+fn live_session(app: &AppHandle) -> Result<String, String> {
+    crate::live_stt::session_id(&app.state::<crate::live_stt::LiveSttState>())
+        .ok_or_else(|| "translation.cancelled".into())
 }
 
+/// The captions that wait now, while `translate_live_captions` waits for its turn.
 #[tauri::command]
-pub(crate) async fn translate_live_line(
+pub(crate) fn set_waiting_live_captions(
     app: AppHandle,
     state: State<'_, LiveTranslationState>,
     epoch: u64,
-    request_id: u64,
-    text: String,
-) -> Result<TranslationResult, String> {
-    if text.trim().is_empty() || text.len() > MAX_SOURCE_BYTES {
-        return Err("translation.input_too_long".into());
-    }
-    let session = crate::live_stt::session_id(&app.state::<crate::live_stt::LiveSttState>())
-        .ok_or("translation.cancelled")?;
-    let (activity, cancel) = state
+    captions: Vec<Caption>,
+) -> Result<(), String> {
+    let session = live_session(&app)?;
+    let mut control = state.control.lock().unwrap();
+    control.want(epoch, &session, captions).map(drop)
+}
+
+/// Waits for a turn and translates the most urgent of the captions that wait then.
+#[tauri::command]
+pub(crate) async fn translate_live_captions(
+    app: AppHandle,
+    state: State<'_, LiveTranslationState>,
+    epoch: u64,
+    captions: Vec<Caption>,
+) -> Result<Vec<TranslatedCaption>, String> {
+    let session = live_session(&app)?;
+    let (target, cancel) = state
         .control
         .lock()
         .unwrap()
-        .request(epoch, request_id, &session)?;
-    let _work = tokio::select! { _ = cancel.cancelled() => return Err("translation.cancelled".into()), work = state.work.lock() => work };
-    let event = format!("translation://progress/{epoch}/{request_id}");
-    let models = crate::commands::resolve_models_dir(&app)?;
-    let path = models.join(mojiroku_core::models::TRANSLATION_MODEL_FILE);
-    let stamp = model_stamp(&path);
-    let verified = stamp.is_some() && *state.verified_model.lock().unwrap() == stamp;
-    let model_path = if verified {
-        path
-    } else {
-        let path = crate::model_downloads::ensure_download(
-            &app,
-            mojiroku_core::models::TRANSLATION_MODEL_FILE,
-            &cancel,
-            |done, total| progress(&app, &event, "download", done, total),
-        )
-        .await?;
-        if activity.cancel.is_cancelled() {
-            return Err("translation.cancelled".into());
-        }
-        *state.verified_model.lock().unwrap() = model_stamp(&path);
-        path
-    };
-    if cancel.is_cancelled() {
-        return Err("translation.cancelled".into());
+        .want(epoch, &session, captions)?;
+    let _work = unless_cancelled(&cancel, state.work.lock()).await?;
+    let event = format!("translation://progress/{epoch}");
+    let model = ready_model(&app, &state, &event, &cancel).await?;
+    let permit = unless_cancelled(&cancel, heavy_permit(&app, &event)).await?;
+    // What was said during the wait belongs to this turn.
+    let captions = state.control.lock().unwrap().next(epoch);
+    if captions.is_empty() {
+        return Ok(Vec::new());
     }
-    let permit = tokio::select! {
-        _ = cancel.cancelled() => return Err("translation.cancelled".into()),
-        permit = crate::commands::acquire_heavy_job(&app, &event) => permit,
-    };
-    if cancel.is_cancelled() {
-        return Err("translation.cancelled".into());
-    }
-    let file = PromptFile::create(&text)?;
     progress(&app, &event, "translate", 0, None);
-    let started = Instant::now();
-    let command = app
-        .shell()
-        .sidecar("mojiroku-llm")
-        .map_err(|_| "translation.start_failed")?
-        .args([
-            "--translate".to_string(),
-            model_path.to_string_lossy().into_owned(),
-            file.0.to_string_lossy().into_owned(),
-            activity.target.code().into(),
-            "--no-think".into(),
-        ]);
-    let result = run_child(command, &cancel, MAX_INFERENCE_TIME).await;
+    let texts: Vec<&str> = captions.iter().map(|c| c.text.as_str()).collect();
+    let result = translate(&app, &state, epoch, target, &model, &texts, &cancel).await;
     drop(permit);
     if result
         .as_ref()
@@ -402,21 +343,92 @@ pub(crate) async fn translate_live_line(
     {
         *state.verified_model.lock().unwrap() = None;
     }
-    let translated = result?;
-    if cancel.is_cancelled() {
-        return Err("translation.cancelled".into());
-    }
-    Ok(TranslationResult {
-        epoch,
-        request_id,
-        text: translated,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-    })
+    let translated = captions.into_iter().zip(result?);
+    let translated = translated.map(|(caption, text)| TranslatedCaption {
+        id: caption.id,
+        source_text: caption.text,
+        text,
+    });
+    Ok(translated.collect())
 }
 
-#[cfg(test)]
-pub(crate) fn test_prompt(text: &str) -> PromptFile {
-    PromptFile::create(text).unwrap()
+async fn unless_cancelled<T>(
+    cancel: &CancellationToken,
+    wait: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
+    tokio::select! {
+        _ = cancel.cancelled() => Err("translation.cancelled".into()),
+        done = wait => Ok(done),
+    }
+}
+
+/// The verified model file, downloaded if it is missing.
+async fn ready_model(
+    app: &AppHandle,
+    state: &LiveTranslationState,
+    event: &str,
+    cancel: &CancellationToken,
+) -> Result<PathBuf, String> {
+    let models = crate::commands::resolve_models_dir(app)?;
+    let path = models.join(mojiroku_core::models::TRANSLATION_MODEL_FILE);
+    let stamp = model_stamp(&path);
+    if stamp.is_some() && *state.verified_model.lock().unwrap() == stamp {
+        return Ok(path);
+    }
+    let path = crate::model_downloads::ensure_download(
+        app,
+        mojiroku_core::models::TRANSLATION_MODEL_FILE,
+        cancel,
+        |done, total| progress(app, event, "download", done, total),
+    )
+    .await?;
+    *state.verified_model.lock().unwrap() = model_stamp(&path);
+    Ok(path)
+}
+
+async fn heavy_permit(app: &AppHandle, event: &str) -> tokio::sync::SemaphorePermit<'static> {
+    let permit = crate::commands::acquire_heavy_job_permit();
+    tokio::pin!(permit);
+    if let Ok(permit) = tokio::time::timeout(NORMAL_WAIT, &mut permit).await {
+        return permit;
+    }
+    progress(app, event, "queued", 0, None);
+    permit.await
+}
+
+/// One turn of the loaded translator, or of a new one. The caller has the permit for heavy work.
+async fn translate(
+    app: &AppHandle,
+    state: &LiveTranslationState,
+    epoch: u64,
+    target: TargetLanguage,
+    model: &Path,
+    captions: &[&str],
+    cancel: &CancellationToken,
+) -> Result<Vec<Option<String>>, String> {
+    let mut loaded = state.translator.lock().await;
+    let mut translator = match loaded.take() {
+        Some((of, translator)) if of == epoch => translator,
+        other => {
+            if let Some((_, old)) = other {
+                old.end().await;
+            }
+            let sidecar = app.shell().sidecar("mojiroku-llm");
+            let sidecar = sidecar.map_err(|_| "translation.start_failed")?;
+            let arguments = Translator::arguments(model, target.code());
+            let translator = Translator::start(sidecar.args(arguments))?;
+            unload_later(app, epoch, cancel.clone());
+            translator
+        }
+    };
+    let result = translator.turn(captions, cancel).await;
+    if result.is_ok() {
+        *loaded = Some((epoch, translator));
+    } else {
+        // The permit may be released only once the memory is free.
+        translator.end().await;
+    }
+    result
 }
 
 #[cfg(test)]
@@ -424,13 +436,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
-
-    fn test_app() -> tauri::App<tauri::test::MockRuntime> {
-        tauri::test::mock_builder()
-            .plugin(tauri_plugin_shell::init())
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap()
-    }
 
     #[test]
     fn translation_rejects_low_or_unknown_memory_before_model_work() {
@@ -445,26 +450,54 @@ mod tests {
         assert!(translation_memory_supported(Some(16 * 1024 * 1024 * 1024)));
     }
 
-    #[test]
-    fn cancellation_before_request_registration_is_remembered() {
-        let mut state = Control::default();
-        let activity = state.begin("session".into(), TargetLanguage::Ja);
-        state.cancel_request(activity.epoch, 1);
-        assert!(state.request(activity.epoch, 1, "session").is_err());
-        assert!(state.request(activity.epoch, 2, "session").is_ok());
+    fn captions(ids: std::ops::Range<u64>) -> Vec<Caption> {
+        let caption = |id| Caption {
+            id,
+            text: format!("caption {id}"),
+        };
+        ids.map(caption).collect()
     }
 
     #[test]
-    fn old_stop_and_results_cannot_cancel_a_new_target_or_session() {
+    fn a_turn_takes_the_first_of_the_captions_that_wait_when_it_begins() {
+        let mut state = Control::default();
+        let epoch = state.begin("one".into(), TargetLanguage::Ja);
+        assert!(state.next(epoch).is_empty());
+        state.want(epoch, "one", captions(0..2)).unwrap();
+        state.want(epoch, "one", captions(5..20)).unwrap();
+        let ids: Vec<_> = state.next(epoch).iter().map(|c| c.id).collect();
+        assert_eq!(ids, [5, 6, 7, 8, 9, 10]);
+    }
+
+    #[test]
+    fn an_old_stop_or_request_does_not_reach_a_new_target_or_session() {
         let mut state = Control::default();
         let first = state.begin("one".into(), TargetLanguage::Ja);
-        let (_, token) = state.request(first.epoch, 1, "one").unwrap();
+        let (_, token) = state.want(first, "one", captions(0..1)).unwrap();
         let second = state.begin("two".into(), TargetLanguage::En);
         assert!(token.is_cancelled());
-        state.end(first.epoch);
+        state.end(first);
         state.end_session("one");
-        assert!(state.request(second.epoch, 1, "two").is_ok());
-        assert!(state.request(first.epoch, 2, "one").is_err());
+        assert!(state.want(first, "one", captions(0..1)).is_err());
+        assert!(state.next(first).is_empty());
+        let (_, token) = state.want(second, "two", captions(0..1)).unwrap();
+        assert!(!token.is_cancelled());
+        state.end_session("two");
+        assert!(token.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn only_the_translator_that_is_not_needed_ends() {
+        let state = LiveTranslationState::default();
+        assert!(state.unload_if(|_, _| true).await);
+        let translator = crate::live_translator::test_translator("exec sleep 30");
+        *state.translator.lock().await = Some((2, translator));
+        assert!(!state.unload_if(|epoch, _| epoch == 1).await);
+        assert!(!state.unload_if(|_, t| t.idle_for() >= IDLE).await);
+        let ended = state.unload_if(|epoch, _| epoch == 2);
+        let ended = tokio::time::timeout(Duration::from_secs(3), ended).await;
+        assert!(ended.unwrap());
+        assert!(state.translator.lock().await.is_none());
     }
 
     #[test]
@@ -510,77 +543,5 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         assert!(captions.await.unwrap().is_none());
         drop(second);
-    }
-
-    #[tokio::test]
-    async fn cancellation_kills_and_reaps_the_child_before_returning() {
-        let app = test_app();
-        let marker = std::env::temp_dir().join(format!("mojiroku-child-{}", uuid::Uuid::new_v4()));
-        let command = app.shell().command("/bin/sh").args([
-            "-c",
-            "echo $$ > \"$1\"; exec sleep 30",
-            "sh",
-            marker.to_str().unwrap(),
-        ]);
-        let token = CancellationToken::new();
-        let cancellation = token.clone();
-        let task =
-            tokio::spawn(async move { run_child(command, &token, Duration::from_secs(60)).await });
-        tokio::time::timeout(Duration::from_secs(3), async {
-            loop {
-                if std::fs::read_to_string(&marker).is_ok_and(|s| !s.trim().is_empty()) {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
-        let pid = std::fs::read_to_string(&marker).unwrap();
-        cancellation.cancel();
-        let result = tokio::time::timeout(Duration::from_secs(3), task)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(result.unwrap_err(), "translation.cancelled");
-        let alive = std::process::Command::new("/bin/kill")
-            .args(["-0", pid.trim()])
-            .output()
-            .unwrap();
-        assert!(
-            !alive.status.success(),
-            "the child must be reaped before its permit is released"
-        );
-        std::fs::remove_file(marker).unwrap();
-    }
-
-    #[tokio::test]
-    async fn output_and_timeout_are_bounded() {
-        let app = test_app();
-        let token = CancellationToken::new();
-        let result = run_child(
-            app.shell().command("/bin/sh").args(["-c", "printf hello"]),
-            &token,
-            Duration::from_secs(3),
-        )
-        .await
-        .unwrap();
-        assert_eq!(result, "hello");
-        let result = run_child(
-            app.shell()
-                .command("/usr/bin/awk")
-                .args(["BEGIN { printf \"%20000s\", \"x\" }"]),
-            &token,
-            Duration::from_secs(3),
-        )
-        .await;
-        assert_eq!(result.unwrap_err(), "translation.output_limit");
-        let result = run_child(
-            app.shell().command("/bin/sh").args(["-c", "exec sleep 30"]),
-            &token,
-            Duration::from_millis(20),
-        )
-        .await;
-        assert_eq!(result.unwrap_err(), "translation.timeout");
     }
 }

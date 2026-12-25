@@ -161,3 +161,8 @@ the model cannot follow an instruction embedded in speech.
 Live captions no longer skip a turn while a translation holds the permit. They wait for it and keep up to
 28 seconds of audio meanwhile, so preview speech is left out only after a longer wait
 ([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
+
+## Update: the sidecar stays, and no caption is skipped (2026-12-25, #542)
+
+One sidecar now translates all captions of a recording, several at a time, and the permit is held for one turn
+([ADR-0080](ADR-0080_Keep_the_translation_model_loaded_and_translate_waiting_captions_together.md)).

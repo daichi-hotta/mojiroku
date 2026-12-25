@@ -389,45 +389,33 @@ fn run_worker<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live_translator::Translator;
 
-    type Line = (u64, String);
-
-    /// What the screen does with the captions while translation is on (`liveTranslationQueue.ts`):
-    /// one line at a time, no more than four waiting, and none whose text has changed.
+    /// What the screen does with the captions while translation is on (`liveTranslationQueue.ts`).
     #[derive(Default)]
     struct Screen {
-        lines: Vec<Line>,
-        handled: std::collections::HashSet<Line>,
-        running: Option<(Line, tokio_util::sync::CancellationToken)>,
-        skipped: usize,
+        /// The ID, the text and whether it is final.
+        lines: Vec<(u64, String, bool)>,
+        /// When each text came, and when its translation came.
+        texts: std::collections::HashMap<(u64, String), (Instant, Option<Instant>)>,
         closed: bool,
     }
 
     impl Screen {
-        fn show(&mut self, lines: Vec<Line>) {
-            self.lines = lines;
-            let waiting: Vec<_> = self.waiting().cloned().collect();
-            let skipped = waiting.len().saturating_sub(4);
-            self.skipped += skipped;
-            self.handled.extend(waiting.into_iter().take(skipped));
-            if let Some((line, cancel)) = &self.running {
-                if !self.lines.contains(line) {
-                    cancel.cancel();
-                }
+        fn show(&mut self, lines: Vec<(u64, String, bool)>) {
+            for (id, text, _) in &lines {
+                let key = (*id, text.clone());
+                self.texts.entry(key).or_insert((Instant::now(), None));
             }
+            self.lines = lines;
         }
 
-        fn waiting(&self) -> impl Iterator<Item = &Line> {
-            self.lines
-                .iter()
-                .filter(|line| !self.handled.contains(line))
-        }
-
-        fn next(&mut self) -> Option<(Line, tokio_util::sync::CancellationToken)> {
-            let line = self.waiting().next()?.clone();
-            self.handled.insert(line.clone());
-            self.running = Some((line, Default::default()));
-            self.running.clone()
+        /// Final captions first, and among them the newest.
+        fn waiting(&self) -> Vec<(u64, String)> {
+            let mut lines: Vec<_> = self.lines.iter().rev().collect();
+            lines.sort_by_key(|(_, _, committed)| !committed);
+            let keys = lines.into_iter().map(|(id, text, _)| (*id, text.clone()));
+            keys.filter(|key| self.texts[key].1.is_none()).collect()
         }
     }
 
@@ -467,6 +455,7 @@ mod tests {
                 (
                     l["id"].as_u64().unwrap(),
                     l["text"].as_str().unwrap().into(),
+                    l["committed"].as_bool().unwrap(),
                 )
             });
             shown.lock().unwrap().show(texts.collect());
@@ -475,38 +464,37 @@ mod tests {
         });
 
         let translator = env("TRANSLATION_MODEL").ok().map(|model| {
-            let sidecar = env("SIDECAR").unwrap();
-            let (app, screen) = (app.handle().clone(), Arc::clone(&screen));
+            let sidecar = app.shell().command(env("SIDECAR").unwrap());
+            let arguments = Translator::arguments(model.as_ref(), target);
+            let screen = Arc::clone(&screen);
             std::thread::spawn(move || {
-                let mut results = Vec::new();
-                loop {
-                    let next = screen.lock().unwrap().next();
-                    let Some(((id, text), cancel)) = next else {
-                        if screen.lock().unwrap().closed {
-                            return results;
+                let mut turns = Vec::new();
+                tauri::async_runtime::block_on(async {
+                    let mut translator = Translator::start(sidecar.args(arguments)).unwrap();
+                    while !screen.lock().unwrap().closed {
+                        if screen.lock().unwrap().waiting().is_empty() {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                            continue;
                         }
-                        std::thread::sleep(Duration::from_millis(20));
-                        continue;
-                    };
-                    let asked = Instant::now();
-                    let prompt = crate::live_translation::test_prompt(&text);
-                    let prompt = prompt.0.to_str().unwrap();
-                    let command = app.shell().command(&sidecar);
-                    let command = command.args(["--translate", &model, prompt, target, "--no-think"]);
-                    let result = tauri::async_runtime::block_on(async {
-                        let permit = tokio::select! {
-                            _ = cancel.cancelled() => return None,
-                            permit = crate::commands::acquire_heavy_job_permit() => permit,
-                        };
-                        let limit = Duration::from_secs(30);
-                        let result = crate::live_translation::run_child(command, &cancel, limit).await;
+                        let permit = crate::commands::acquire_heavy_job_permit().await;
+                        let mut lines = screen.lock().unwrap().waiting();
+                        lines.truncate(crate::live_translation::MAX_CAPTIONS);
+                        let texts: Vec<&str> = lines.iter().map(|(_, text)| &**text).collect();
+                        let began = Instant::now();
+                        let answers = translator.turn(&texts, &Default::default()).await;
                         drop(permit);
-                        result.ok()
-                    });
-                    results.push(serde_json::json!({
-                        "id": id, "ms": asked.elapsed().as_millis() as u64, "done": result.is_some(),
-                    }));
-                }
+                        turns.push(serde_json::json!({
+                            "lines": lines.len(), "ms": began.elapsed().as_millis() as u64,
+                        }));
+                        let mut screen = screen.lock().unwrap();
+                        for (line, answer) in lines.into_iter().zip(answers.unwrap()) {
+                            assert!(answer.is_some(), "a caption without a translation");
+                            screen.texts.get_mut(&line).unwrap().1 = Some(Instant::now());
+                        }
+                    }
+                    translator.end().await;
+                });
+                turns
             })
         });
 
@@ -559,11 +547,16 @@ mod tests {
             "ms": started.elapsed().as_millis() as u64, "lines": lines.collect::<Vec<_>>(),
         });
         snapshots.lock().unwrap().push(last);
-        let translations = translator.map(|thread| thread.join().unwrap());
+        let turns = translator.map(|thread| thread.join().unwrap());
+        let texts = std::mem::take(&mut screen.lock().unwrap().texts);
+        let translations = texts.into_iter().map(|((id, text), (came, translated))| {
+            let ms = translated.map(|at| at.duration_since(came).as_millis() as u64);
+            serde_json::json!({"id": id, "text": text, "ms": ms})
+        });
         let output = serde_json::json!({
             "snapshots": *snapshots.lock().unwrap(),
-            "translations": translations,
-            "skipped": screen.lock().unwrap().skipped,
+            "translations": turns.is_some().then(|| translations.collect::<Vec<_>>()),
+            "turns": turns,
         });
         std::fs::write(env("OUTPUT").unwrap(), output.to_string()).unwrap();
         assert!(!screen.lock().unwrap().lines.is_empty(), "no captions");

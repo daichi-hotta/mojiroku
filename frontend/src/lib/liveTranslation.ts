@@ -1,5 +1,5 @@
 import type { CaptionTrack } from "./types";
-import { LiveTranslationQueue, type TranslationRow, type TranslationSource } from "./liveTranslationQueue";
+import { LiveTranslationQueue, type TranslationRow, type TranslationSource, type WaitingCaption } from "./liveTranslationQueue";
 
 export type TranslationTarget = "ja" | "en";
 export interface SavedLiveTranslation {
@@ -10,13 +10,16 @@ export interface SavedLiveTranslation {
 }
 export interface TranslationSession { epoch: number; session_id: string; model_bytes: number }
 export interface TranslationProgress { stage: string; done: number; total: number | null }
-export interface TranslationResult { epoch: number; request_id: number; text: string; elapsed_ms: number }
+/** `text` is null when this caption failed. */
+export interface TranslatedCaption { id: number; source_text: string; text: string | null }
 export interface TranslationTransport {
   begin(target: TranslationTarget): Promise<TranslationSession>;
   end(epoch: number): Promise<unknown>;
-  cancel(epoch: number, requestId: number): Promise<unknown>;
   listen(event: string, handler: (progress: TranslationProgress) => void): Promise<() => void>;
-  translate(epoch: number, requestId: number, text: string): Promise<TranslationResult>;
+  /** Waits for a turn and translates the first of the captions that wait then. */
+  translate(epoch: number, captions: WaitingCaption[]): Promise<TranslatedCaption[]>;
+  /** Replaces the captions of a `translate` that still waits for its turn. */
+  setWaiting(epoch: number, captions: WaitingCaption[]): Promise<unknown>;
 }
 export interface TranslationView {
   enabled: boolean;
@@ -25,13 +28,11 @@ export interface TranslationView {
   progress: TranslationProgress | null;
   failed: boolean;
   unavailable: boolean;
-  pending: number;
-  skipped: number;
   historyFull: boolean;
 }
-interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; cancelledRequests: Set<number>; unlisten?: () => void }
+interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; unlisten: () => void }
 const bytes = (text: string) => new TextEncoder().encode(text).length;
-const emptyView = (): TranslationView => ({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, pending: 0, skipped: 0, historyFull: false });
+const emptyView = (): TranslationView => ({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, historyFull: false });
 
 /** Owned by the app for the whole meeting; callbacks remain activity-scoped. */
 export class LiveTranslationController {
@@ -60,8 +61,6 @@ export class LiveTranslationController {
         committed: true, error: null })),
       ...activeRows.map((row) => ({ ...row, target })),
     ].sort((a, b) => this.inOrder(a.sourceId, b.sourceId));
-    this.view.pending = this.activity?.queue.pendingCount() ?? 0;
-    this.view.skipped = this.activity?.queue.skippedCount() ?? 0;
     this.view.historyFull = this.historyFull;
     this.changed({ ...this.view });
   }
@@ -95,11 +94,20 @@ export class LiveTranslationController {
     this.publish();
     try {
       const session = await this.transport.begin(target);
+      const unlisten = generation !== this.generation ? () => {} : await this.transport.listen(
+        `translation://progress/${session.epoch}`,
+        (progress) => {
+          if (generation !== this.generation) return;
+          this.view.progress = progress;
+          this.publish();
+        },
+      );
       if (generation !== this.generation) {
+        unlisten();
         void this.transport.end(session.epoch).catch(() => {});
         return;
       }
-      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, cancelledRequests: new Set() };
+      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, unlisten };
       this.view.starting = false;
       if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.linesFor(target));
       this.activity.queue.restore(this.completed().filter((row) => row.target === target));
@@ -125,13 +133,9 @@ export class LiveTranslationController {
     const active = this.activity;
     if (!active || active.session.session_id !== sessionId) return;
     active.queue.update(this.linesFor(active.target));
-    const request = active.queue.inFlight();
-    if (request && !active.queue.isCurrent(request) && !active.cancelledRequests.has(request.requestId)) {
-      active.cancelledRequests.add(request.requestId);
-      void this.transport.cancel(active.session.epoch, request.requestId).catch(() => {});
-    }
     this.publish();
-    void this.pump(active);
+    if (active.pumping) void this.transport.setWaiting(active.session.epoch, active.queue.waiting()).catch(() => {});
+    else void this.pump(active);
   }
 
   private forget(sourceId: number): void {
@@ -148,7 +152,7 @@ export class LiveTranslationController {
     const active = this.activity;
     this.activity = null;
     if (active) {
-      active.unlisten?.();
+      active.unlisten();
       void this.transport.end(active.session.epoch).catch(() => {});
     }
     this.view = emptyView();
@@ -183,77 +187,43 @@ export class LiveTranslationController {
     if (active !== this.activity || active.pumping || this.view.failed) return;
     active.pumping = true;
     try {
-      while (active === this.activity && !this.view.failed) {
-        const request = active.queue.claim();
-        if (!request) break;
+      for (let waiting = active.queue.waiting(); waiting.length > 0; waiting = active.queue.waiting()) {
+        const translated = await this.transport.translate(active.session.epoch, waiting);
+        if (active !== this.activity) return;
         this.view.progress = null;
-        this.publish();
-        let unlisten: (() => void) | undefined;
-        try {
-          const dispose = await this.transport.listen(
-            `translation://progress/${active.session.epoch}/${request.requestId}`,
-            (progress) => {
-              if (active !== this.activity || (progress.stage !== "download" && !active.queue.isCurrent(request))) return;
-              this.view.progress = progress;
-              this.publish();
-            },
-          );
-          let disposed = false;
-          unlisten = () => { if (!disposed) { disposed = true; dispose(); } };
-          active.unlisten = unlisten;
-          if (active !== this.activity || !active.queue.isCurrent(request)) {
-            active.queue.finish(request, null);
-            continue;
-          }
-          const result = await this.transport.translate(active.session.epoch, request.requestId, request.text);
-          if (active !== this.activity) return;
-          if (result.epoch !== active.session.epoch || result.request_id !== request.requestId) {
-            throw new Error("Mismatched translation response");
-          }
-          if (!active.queue.isCurrent(request)) {
-            active.queue.finish(request, null);
-            continue;
-          }
-          // The native transport enforces this too; keep persisted history valid at its boundary.
-          if (!result.text.trim() || bytes(result.text) > 16_384) {
-            throw new Error("Invalid translation output");
-          }
-          const key = `${request.sourceId}:${active.target}`;
-          const previous = this.archive.get(key);
-          const total = this.archiveBytes + bytes(request.text) + bytes(result.text)
-            - (previous ? bytes(previous.source_text) + bytes(previous.translation) : 0);
-          if ((!previous && this.archive.size >= this.limits.maxRows) || total > this.limits.maxBytes) {
+        for (const caption of translated) {
+          if (!this.keep(active, caption)) {
             this.historyFull = true;
             this.stop();
-            break;
-          }
-          if (active.queue.finish(request, result.text)) {
-            this.archive.set(key, {
-              source_id: request.sourceId, source_text: request.text, target: active.target, translation: result.text,
-            });
-            this.archiveBytes = total;
-          }
-        } catch (error) {
-          if (active !== this.activity) return;
-          const current = active.queue.isCurrent(request);
-          active.queue.finish(request, null, "translation_failed");
-          // A model download can fail after its source caption was revised.
-          // Pause that activity as well; only stale cancellation is expected.
-          const expectedCancellation = String(error) === "translation.cancelled" && active.cancelledRequests.has(request.requestId);
-          if (current && expectedCancellation) active.queue.retryErrors();
-          else if (current || String(error) !== "translation.cancelled") this.view.failed = true;
-        } finally {
-          unlisten?.();
-          active.unlisten = undefined;
-          active.cancelledRequests.delete(request.requestId);
-          if (active === this.activity) {
-            this.view.progress = null;
-            this.publish();
+            return;
           }
         }
+        this.publish();
       }
+    } catch (error) {
+      if (active !== this.activity) return;
+      this.view.progress = null;
+      // The recording ended a moment before the screen was told.
+      this.view.failed = String(error) !== "translation.cancelled";
+      this.publish();
     } finally {
       active.pumping = false;
     }
+  }
+
+  /** Whether the history had room for the translation. */
+  private keep(active: Activity, { id, source_text, text }: TranslatedCaption): boolean {
+    // A longer text could not be saved with the recording.
+    const translation = text !== null && text.trim() && bytes(text) <= 16_384 ? text : null;
+    // The caption can have another text by now.
+    if (!active.queue.finish(id, source_text, translation) || translation === null) return true;
+    const key = `${id}:${active.target}`;
+    const previous = this.archive.get(key);
+    const total = this.archiveBytes + bytes(source_text) + bytes(translation)
+      - (previous ? bytes(previous.source_text) + bytes(previous.translation) : 0);
+    if ((!previous && this.archive.size >= this.limits.maxRows) || total > this.limits.maxBytes) return false;
+    this.archive.set(key, { source_id: id, source_text, target: active.target, translation });
+    this.archiveBytes = total;
+    return true;
   }
 }

@@ -192,11 +192,9 @@ const en: Dict = {
       unavailable: "Live translation is unavailable on this Mac. It requires at least 16 GB of RAM. Recording continues.",
       failed: "Translation paused. Check your connection and available storage, then retry. Recording continues.",
       retry: "Retry translation",
-      skipped: "Some older captions were skipped to keep up.",
       results: "Translated captions",
       tooLong: "This caption is too long to translate live.",
       rowFailed: "Translation unavailable.",
-      rowSkipped: "Skipped to catch up.",
       rowQueued: "Waiting to translate…",
       sameLanguage: (language: string) =>
         `This recording is in ${language}, so translating into ${language} changes nothing. To translate the other language, set the transcription language to it in Settings before you record.`,

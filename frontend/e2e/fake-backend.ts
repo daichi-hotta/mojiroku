@@ -543,8 +543,8 @@ export function createHandlers(): Record<string, Handler> {
     // `?lowmem=1` simulates a Mac with less than 16 GB of memory.
     live_translation_supported: () => !urlFlag("lowmem"),
     end_live_translation: () => null,
-    cancel_live_translation_request: () => null,
-    translate_live_line: (a) => ({ epoch: a.epoch, request_id: a.requestId, text: `[translated] ${String(a.text)}`, elapsed_ms: 5 }),
+    set_waiting_live_captions: () => null,
+    translate_live_captions: (a) => (a.captions as { id: number; text: string }[]).map(({ id, text }) => ({ id, source_text: text, text: `[translated] ${text}` })),
     // Translation of a saved transcript (ADR-0062). It ends at once, or with ?slowtranslation=1
     // it keeps running until Stop, which leaves every line untranslated.
     translate_recording: (a) => {

@@ -28,8 +28,9 @@ macOS `/usr/bin/time -l` peak RSS. Output directories must be new. This comparis
 Qwen3.5 models with `--no-think`; it is not a general benchmark for arbitrary models.
 
 For the real live worker with translation, see "Captions while recording" in
-[`eval/stt/README.md`](../stt/README.md#captions-while-recording). Frontend queue tests separately
-cover draft revisions and stale responses. Microphone/ScreenCaptureKit capture still needs a
+[`eval/stt/README.md`](../stt/README.md#captions-while-recording). This comparison starts the sidecar for
+every caption, so its times include loading the model; the app keeps it loaded (ADR-0080). Frontend queue
+tests separately cover draft revisions and stale responses. Microphone/ScreenCaptureKit capture still needs a
 normal application smoke test.
 
 See [ADR-0037](../../docs/decisions/ADR-0037_Optional_local_live_translation.md) for the
@@ -42,7 +43,6 @@ as well as process termination, so a model crash cannot be mistaken for success:
 python3 eval/translation/check_parent_exit.py \
   --sidecar target/release/mojiroku-llm \
   --model /path/to/Qwen3.5-9B-Q4_K_M.gguf \
-  --source /path/to/public-caption.txt \
   --output eval/translation/results/parent-exit
 ```
 

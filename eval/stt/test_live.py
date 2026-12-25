@@ -90,6 +90,13 @@ class Live(unittest.TestCase):
             r = live.result(SAID, run)
             self.assertEqual((r["error_rate"] >= 1, r["lost"], r["appeared"], r["wait"]), (True, 2, 0, None))
 
+    def test_only_the_final_text_of_a_caption_needs_a_translation(self):
+        run = {"snapshots": [shown(4000, (2, "Shall we", False, "system", 1000)),
+                             shown(6000, (2, "Shall we start?", True, "system", 1000), (3, "Yes.", True, "mic", 2000))],
+               "translations": [{"id": 2, "text": "Shall we", "ms": 900}, {"id": 2, "text": "Shall we start?", "ms": 1500},
+                                {"id": 3, "text": "Yes.", "ms": None}]}
+        self.assertEqual(live.translated(run), ([1.5], 2))
+
 
 if __name__ == "__main__":
     unittest.main()
