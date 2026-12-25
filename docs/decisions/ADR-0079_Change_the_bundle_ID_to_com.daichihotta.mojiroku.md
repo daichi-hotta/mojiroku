@@ -43,8 +43,10 @@ the change reaches users through a normal update.
   the app has moved it.
 - **Saved keys are copied when they are first needed.** macOS then asks the user whether mojiroku may read
   the old item. The copy belongs to the new ID, so it asks once for each key. After a refusal the app
-  treats the key as missing and does not ask again, and the user can enter it once more. The two short-lived Google tokens are not
-  copied, because the refresh token gets new ones.
+  treats the key as missing and does not ask again, and the user can enter it once more. It leaves the old
+  item alone, because an older version may still need it, so the privacy policy names both Keychain services
+  for those who want to remove everything. The two short-lived Google tokens are not copied, because the
+  refresh token gets new ones.
 - **Deleting a key deletes the old item too**, by name and without reading it. If macOS does not allow that, a
   note in the new item keeps the old key from coming back.
 - **A user of dictation is asked for its permission again** at the first start. A shortcut of a single held
