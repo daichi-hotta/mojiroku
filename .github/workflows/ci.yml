@@ -4,35 +4,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
-  capture:
-    name: capture ${{ matrix.n }}
+  hiccup:
+    name: hiccup
     runs-on: macos-26
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2]
-    env:
-      DATA: ${{ github.workspace }}/../app-data
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - name: Build the probe and the accessibility driver
-        run: |
-          swiftc -O eval/app/probe_tmp.swift -o "$RUNNER_TEMP/probe"
-          swiftc -O eval/app/axdrive.swift -o "$RUNNER_TEMP/axdrive"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: macos-app
-          path: ${{ runner.temp }}
-          run-id: 51713219619
-          github-token: ${{ github.token }}
-      - name: Unpack the app of develop
-        run: |
-          mkdir -p target/release
-          tar -C target/release -xf "$RUNNER_TEMP/app.tar"
-          bash scripts/ci/check-bundle.sh target/release/bundle/macos/mojiroku.app
+      - name: Build the probe
+        run: swiftc -O eval/app/probe_tmp.swift -o "$RUNNER_TEMP/probe"
+      - name: List the output devices before BlackHole
+        run: system_profiler SPAudioDataType | head -60
       - name: Route audio through virtual devices
         run: |
           set -euo pipefail
@@ -41,20 +23,7 @@ jobs:
           sudo killall coreaudiod || true
           sleep 5
           SwitchAudioSource -t input -s "BlackHole 2ch"
-          SwitchAudioSource -t output -s "BlackHole 2ch"
-      - name: Download the clips and models
-        run: |
+          SwitchAudioSource -t output -s "BlackHole 16ch"
           python3 -m pip install --break-system-packages -q numpy
-          python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
-          rm -f "$DATA"/fleurs/*/test.tar.gz
-          target/release/examples/fetch_live_models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
-      - name: Record again and again
-        timeout-minutes: 48
-        env:
-          MOJIROKU_LLM_GPU_LAYERS: "0"
-          MOJIROKU_WHISPER_CPU_ONLY: "1"
-        run: |
-          python3 eval/app/diag_tmp.py \
-            --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
-            --axdrive "$RUNNER_TEMP/axdrive" --probe "$RUNNER_TEMP/probe" \
-            --manifest "$DATA/fleurs/fleurs-test-3.json" --work "$RUNNER_TEMP/diag" --minutes 38
+      - name: Pause the audio processes and listen
+        run: python3 eval/app/hiccup_tmp.py "$RUNNER_TEMP/probe" "$RUNNER_TEMP/hiccup" 20
