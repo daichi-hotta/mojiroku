@@ -32,6 +32,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Store BYOK credentials and tokens in the OS Keychain.
 keyring = { version = "3", features = ["apple-native"] }
+# Delete Keychain items without reading them first. keyring uses the same versions.
+security-framework = "3"
+security-framework-sys = "2"
 mojiroku-core = { path = "../crates/mojiroku-core" }
 # Serialize Whisper, diarization and local summaries with a semaphore.
 tokio = { version = "1", features = ["sync", "time", "macros"] }

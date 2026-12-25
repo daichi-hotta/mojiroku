@@ -105,6 +105,20 @@ CHECKS = [
             *WHISPER,
         },
     ),
+    (
+        "data-move",
+        "On a Mac with mojiroku 0.13.0 or earlier, with meetings, dictation switched on, a saved key and"
+        " Claude Desktop connected, replace the app with this build and start it. The meetings and"
+        " the settings are still there, and the old data folder is a link to the new one. Dictation asks for its"
+        " permission and mojiroku appears in the list of System Settings. macOS asks once for the key."
+        " Claude Desktop still finds the meetings. The runner has no key, no meetings and every permission.",
+        [
+            "crates/mojiroku-core/src/app_data.rs",  # Has the bundle ID; a test compares it with the app's.
+            "src-tauri/src/data_folder.rs",
+            "src-tauri/src/secrets.rs",
+        ],
+        set(),
+    ),
 ]
 
 # tauri.conf.json changes with every version bump, so only these keys count: a new bundle

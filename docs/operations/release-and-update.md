@@ -169,9 +169,20 @@ after seven days. Delete your test recordings when finished.
 | metal-summary | mojiroku-llm, summaries, model selection, hardware.rs or llama-cpp | On a Mac with at least 16 GB, check that Settings selects Qwen3.5-9B and create minutes. The 7 GB runner uses 4B on CPU. |
 | speed | Transcription, voice activity detection, mojiroku-stt, mojiroku-core/Cargo.toml, vendor/whisper-rs-sys, whisper-rs, transcribe-cpp or transcribe-cpp-sys | Record a few minutes online. Log the processing time below and compare with the previous run. The three-core VM cannot predict device speed. |
 | dictation | src-tauri/src/dictation, src-tauri/sounds, src-tauri/src/mic.rs, settings.rs in src-tauri, dictation.rs and dictation/ in mojiroku-core, the Dictation page and its settings, bundle ID, macOS bundle settings, cpal, coreaudio-rs, coreaudio-sys, objc2-app-kit, objc2-core-graphics, tauri-plugin-global-shortcut, global-hotkey or anything under speed except mojiroku-stt, transcribe-cpp and transcribe-cpp-sys | Turn on dictation on its page in the sidebar and give the permission as the screen says. On macOS 27.3 or later, first pick Choose Apps, where the screen must still ask, and then Override System Protections. Dictate a sentence with a correction into two other apps, one of them a browser and one in full screen, once with the right ⌘ and once with a combination of keys. Check that the display at the bottom follows the voice, rolls up into another shape each time and closes into a text cursor, that a sound marks the start and the end unless Settings turns it off, that the text appears at the cursor, that the clipboard is as before, and that ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display may appear for a moment, with its two sounds. Check that the page lists each text, plays its audio and transcribes it again, and that what is dictated into a password field is not in the list. |
+| data-move | app_data.rs in mojiroku-core (it has the bundle ID), data_folder.rs, secrets.rs | Follow the data move test below. The runner has no meetings, no saved key and every permission. |
 
-For the permission test, run `tccutil reset Microphone com.daichi0812.mojiroku`
-and `tccutil reset ScreenCapture com.daichi0812.mojiroku`. Start an in-person
+For the data move test (ADR-0079), use a Mac with mojiroku 0.13.0 or earlier from the website, with
+meetings, dictation switched on, a saved key and Claude Desktop connected. Back up
+`~/Library/Application Support/com.daichi0812.mojiroku`, quit mojiroku, replace the app in Applications
+with the one of the disk image and start it. Check that:
+
+- the meetings and the settings are still there, and the old data folder is a link to the new one
+- dictation asks for its permission, and mojiroku appears in the list of System Settings
+- macOS asks once for the key, and the service works
+- Claude Desktop still finds the meetings
+
+For the permission test, run `tccutil reset Microphone com.daichihotta.mojiroku`
+and `tccutil reset ScreenCapture com.daichihotta.mojiroku`. Start an in-person
 recording from Home. Grant microphone access and check that recording begins.
 Start an online meeting. Follow the system audio prompt to System Settings,
 enable mojiroku and return. If recording does not start, restart mojiroku and retry.

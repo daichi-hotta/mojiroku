@@ -8,6 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
+use mojiroku_core::app_data;
 use mojiroku_core::store::SqliteStore;
 use mojiroku_core::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
 use serde_json::{json, Value};
@@ -212,12 +213,48 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
     assert!(message.contains("not found"), "{missing}");
 }
 
+/// Without --db the server finds the history under the old bundle ID, and keeps answering when the
+/// app moves the folder in the meantime (ADR-0079).
+#[test]
+fn default_database_before_and_after_the_move() {
+    let home = tempfile::tempdir().unwrap();
+    let support = app_data::application_support(home.path());
+    let old = support.join(app_data::OLD_BUNDLE_ID);
+    std::fs::create_dir_all(&old).unwrap();
+    fixture_db(&old);
+    let total = |call: &mut dyn FnMut(&str, Value) -> Value| {
+        tool_json(&call(
+            "tools/call",
+            json!({ "name": "list_open_todos", "arguments": {} }),
+        ))["total"]
+            .clone()
+    };
+    let start = || {
+        stdio_session_of(
+            Command::new(BIN)
+                .env("HOME", home.path())
+                .env_remove("MOJIROKU_DB"),
+        )
+    };
+
+    let (_before, mut call) = start();
+    assert_eq!(total(&mut call), 2);
+    app_data::move_old_data(&support).unwrap();
+    assert_eq!(total(&mut call), 2);
+
+    std::fs::remove_file(&old).expect("the link");
+    let (_after, mut call) = start();
+    assert_eq!(total(&mut call), 2);
+}
+
 /// Launch over stdio and initialize.
 fn stdio_session(db: &Path) -> (ChildGuard, impl FnMut(&str, Value) -> Value) {
+    stdio_session_of(Command::new(BIN).arg("--db").arg(db))
+}
+
+fn stdio_session_of(command: &mut Command) -> (ChildGuard, impl FnMut(&str, Value) -> Value) {
     let mut child = ChildGuard(
-        Command::new(BIN)
-            .arg("--db")
-            .arg(db)
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

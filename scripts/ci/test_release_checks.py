@@ -60,6 +60,9 @@ class NeededTest(unittest.TestCase):
         self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
         self.assertEqual(names(packages=frozenset({"objc2-app-kit"})), ["dictation"])
 
+    def test_bundle_id_needs_the_data_move(self):
+        self.assertEqual(names("crates/mojiroku-core/src/app_data.rs"), ["data-move"])
+
 
 class LockTest(unittest.TestCase):
     def test_version_change(self):
