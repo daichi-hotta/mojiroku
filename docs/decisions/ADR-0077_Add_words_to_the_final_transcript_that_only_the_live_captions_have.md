@@ -31,7 +31,7 @@ Japanese also by reading, because 「そうだよね」 and 「そうだよね�
 
 | Error rate, all words / content | Final alone | Live alone | Best possible mix | This decision |
 | --- | ---: | ---: | ---: | ---: |
-| Japanese, 10 conversations | 28.1% / 15.7% | 25.0% / 16.3% | 19.4% / 9.7% | **22.5% / 12.7%** |
+| Japanese, 10 conversations | 28.1% / 15.7% | 25.0% / 16.3% | 19.4% / 9.7% | **22.6% / 12.8%** |
 | English, 8 meetings | 24.9% / 17.6% | 25.0% / 18.1% | 22.4% / 15.2% | **23.6% / 16.6%** |
 
 Neither run is the better one, and they disagree on 8% of the Japanese and 4% of the English words. What helps
@@ -50,13 +50,14 @@ The rule was chosen on ten of the conversations. The other eight were only trans
 
 | Error rate, all words / content | Final alone | Live alone | This decision |
 | --- | ---: | ---: | ---: |
-| Japanese, first 5 | 24.5% / 15.2% | 23.6% / 13.6% | 19.5% / 11.4% |
+| Japanese, first 5 | 24.5% / 15.2% | 23.6% / 13.6% | 19.6% / 11.5% |
 | Japanese, other 5 | 30.6% / 16.0% | 26.0% / 18.2% | 24.7% / 13.6% |
 | English, first 5 | 23.6% / 18.3% | 23.9% / 18.8% | 22.2% / 16.9% |
 | English, other 3 | 27.5% / 16.2% | 27.2% / 16.3% | 26.8% / 15.8% |
 
-Two details came later, after part of the second group had been read: 「おわり」 in the list of made-up
-phrases, and lines of their own for words that were said in a pause.
+Some details came later, after part of the second group had been read: 「おわり」 in the list of made-up
+phrases, and lines of their own for words that were said in a pause. The review of the code added the rules for
+numbers, other languages and silent tracks. They change nothing in these recordings.
 
 **With the others in the microphone.** In three of the conversations the sound of the Mac was added to the
 microphone, 26 dB below the owner's voice, as with speakers instead of headphones:
@@ -89,21 +90,28 @@ punctuation (ADR-0069). The check for such text only looked at recordings of one
 - **The final transcript is the base. Words that only the captions have are added to it.** The two texts of a
   track are aligned word by word (Japanese letter by letter). Where both agree before and after a place and
   the final transcript has nothing there, the words of the captions go in. An agreement counts from two
-  letters or one word on, and only between words that were said within 30 seconds of each other.
+  letters or one word on, and only between words that were said within 30 seconds of each other. At the start
+  and at the end of a track there is only one side to agree on.
 - **Nothing is taken away or replaced.** Where both runs have words and the words differ, the final
   transcript stays.
-- **Three kinds of words are not added**: what Whisper writes when nobody speaks (ADR-0031, a short list such
-  as 「ご視聴ありがとうございました」, 「おわり」 and "Thank you"), words that the transcript has already at this
-  place, and, for the microphone, captions that ADR-0050 would drop as the voice of the others.
+- **Not added are:**
+  - what Whisper writes when nobody speaks (ADR-0031): a text with 「ご視聴」, 「チャンネル登録」 or "for watching",
+    or one that holds nothing but phrases such as 「おわり」 and "Thank you";
+  - words that the transcript has already at this place;
+  - words that would change a number: 10.5 is not 10 without a word, and 「五十万円」 is not 「十万円」;
+  - text in another language than the transcript around it, from a meeting that was recorded with the wrong
+    language and transcribed again;
+  - anything on a track on which the final run found no word at all;
+  - for the microphone, captions that ADR-0050 would drop as the voice of the others.
 - **Punctuation, times and speakers of the existing lines stay.** The words go to the sentence they belong
-  to, as the pauses in the captions show. Longer ones that stand alone between two lines, usually a reply or
-  a lost sentence, become lines of their own with the time of the caption. This happens before the speakers
+  to, as the pauses in the captions show. Captions that stand alone between two lines, usually a reply or lost
+  sentences, become lines of their own with the time of the caption. This happens before the speakers
   are told apart, so new lines get their speaker like all others.
 - **The captions also tell how loud the owner is** when the segments do not. ADR-0050 needs three segments with
   nothing but the owner's voice, and drops nothing without them. When the others talk most of the time, few
   segments are that clean. Captions are shorter, so more of them are.
 - **A segment that repeats itself is transcribed again on its own**, as in ADR-0068. The new text is used unless
-  it repeats itself too: then somebody did say it twice.
+  it is too short for its speech or repeats itself too: then somebody did say it twice.
 - **Adding words costs no Whisper run.** An hour of speech takes well under a second.
 - **Only with Whisper as the model of the final transcript**, because only that was measured. A recording
   without captions, or with captions from before schema v16 (no track, no times), gives the same transcript
@@ -127,6 +135,10 @@ Each row is the change against only adding words, over all 18 conversations, in 
 - **Transcribe each place that differs a third time, or let the summary model choose:** not measured. A Japanese
   conversation has about 12 such places a minute, and one more short run for each would nearly double the time
   after Stop.
+- **Drop the leaked segments first and add words afterwards:** a word of the owner between two leaks would come
+  in more often. But captions that hold a leak together with the owner's voice are not dropped, and then their
+  leaked words are added too, because the segment they match is gone. In the recording where it matters
+  most, 23.6% of the words were wrong instead of 18.6%.
 - **Remove words that the captions do not have:** the captions miss words too, see the table above.
 - **Add only content, without fillers and replies:** needs a list of fillers for each language, and a short 「うん」
   can be the answer to a question. On seven of the Japanese conversations 24.2% of all words were wrong, instead of
@@ -139,9 +151,9 @@ Each row is the change against only adding words, over all 18 conversations, in 
   and 7, and together they lost 2 and 5.
 - More short replies such as 「うんうん」 appear, because the captions catch them and they were said. The Japanese
   transcripts have 159 lines instead of 135.
-- Punctuation is as dense as before (「。」 34 instead of 36 per 1,000 letters, 「、」 69 instead of 67).
+- Punctuation is as dense as before (「。」 34 instead of 36 per 1,000 letters, 「、」 68 instead of 67).
 - A word that a caption made up between two words that both runs have comes in too, if it is not on the short
-  list. That was the case in 5 of 66 Japanese and 4 of 29 English places, and the two rules against made-up and
+  list. That was the case in 5 of 66 Japanese and 4 of 29 English places, and the rules against made-up and
   doubled words catch the three largest of them.
 - Words that both runs got wrong, or that the final transcript replaced by others, stay wrong. The best possible
   mix shows what is left: about 3 points in Japanese and 1 in English.

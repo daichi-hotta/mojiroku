@@ -112,13 +112,20 @@ versus full (ADR-0034).
 ## Update: live captions (2026-12-24, #472)
 
 Live captions follow this rule too since [ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md),
-with two differences. The final transcript stays as decided here.
+with two differences. For the final transcript see the next update.
 
 - A recording has no three own-voice lines at its start, and a final line on the screen is not taken
   back. Until then, a part that rises and falls with the system track and is 10 dB quieter is dropped.
 - A leaked part is silenced before Whisper. The reason against it was the change of Whisper's windows. Live
   captions have short windows that change all the time, and leaving the leak in costs a run of Whisper and
   can end in a stock phrase.
+
+## Update: words of the live captions (2026-12-25, #474)
+
+[ADR-0077](ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md) adds words of the live
+captions to the final transcript. When fewer than three segments hold only the owner's voice, three captions
+that do tell the owner's level instead, and segments are dropped with it. Nothing is dropped only when
+neither tells it. A caption that this rule would drop adds no words.
 
 ## Consequences
 

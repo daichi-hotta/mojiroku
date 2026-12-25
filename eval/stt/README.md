@@ -468,8 +468,8 @@ conversation to the live worker with `replay_a_conversation` as above, then give
 
 ```bash
 cargo build --release -p mojiroku-core --example meeting_cli
-target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 > final.json
-target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 --live run.json > combined.json
+target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 default > final.json
+target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 default --live run.json > combined.json
 ```
 
 Compare each track with its own reference text. Together, two people who talk at once are in a different order each

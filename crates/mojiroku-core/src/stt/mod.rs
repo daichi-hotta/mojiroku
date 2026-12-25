@@ -289,10 +289,12 @@ fn has_a_sentence_more(new: &Transcript, old: &Transcript) -> bool {
 /// repeats one.
 fn is_better(old: &Segment, missing: usize, new: &[Segment]) -> bool {
     let old = std::slice::from_ref(old);
+    let letters = count_letters(old);
     let enough = if repeats_itself(old) {
-        1
+        // What is left of a sentence that was written three times.
+        letters.div_ceil(3)
     } else {
-        count_letters(old) + missing / 2
+        letters + missing / 2
     };
     count_letters(new) >= enough && !repeats_itself(new)
 }
@@ -608,7 +610,7 @@ impl WhisperStt {
                 self.transcribe_punctuated(part, language, decoding, None, true)
             });
             let again = match again.and_then(|decoded| decoded) {
-                Ok(decoded) => decoded.transcript,
+                Ok(decoded) => decoded,
                 Err(error) => {
                     crate::cancel::check()?;
                     eprintln!("stt: could not transcribe a part again: {error}");
@@ -617,17 +619,19 @@ impl WhisperStt {
                 }
             };
             let before = count_letters(std::slice::from_ref(&segment));
-            let after = count_letters(&again.segments);
+            let found = again.transcript.segments;
+            let after = count_letters(&found);
             // Counts only: the text can be private.
             eprintln!(
                 "stt: a part of {:.1}s had {before} letters and missed {missing}, now {after}",
                 pcm_secs(part)
             );
-            if !is_better(&segment, missing, &again.segments) {
+            // Too short for its speech: the first text has more of it, even when it repeats itself.
+            if again.astray || !is_better(&segment, missing, &found) {
                 segments.push(segment);
                 continue;
             }
-            segments.extend(again.segments.into_iter().map(|mut found| {
+            segments.extend(found.into_iter().map(|mut found| {
                 found.start_ms += segment.start_ms;
                 found.end_ms += segment.start_ms;
                 found
@@ -1840,10 +1844,11 @@ mod tests {
             14,
             "来週の月曜日から始めます。"
         ));
-        // Made up, and written twice. What was really said can be shorter.
+        // Made up, and written twice. What was really said can be shorter, but not much.
         let twice = "日本語の文章は、日本語の文章を作成しています。".repeat(2);
-        assert!(better(&twice, 0, "残りの4日が日本史。"));
+        assert!(better(&twice, 0, "数学か何かで、残りの4日が日本史。"));
         assert!(!better(&twice, 0, ""));
+        assert!(!better(&twice, 0, "はい。"));
         // Somebody did say it twice.
         assert!(!better(&twice, 0, &twice));
     }

@@ -185,7 +185,7 @@ pub fn filter_mic_track(
     system_path: &Path,
     mic_offset_ms: i64,
 ) -> Result<Option<CrosstalkReport>> {
-    if mic.segments.is_empty() && captions.is_empty() {
+    if mic.segments.is_empty() {
         return Ok(None);
     }
     // One track's PCM at a time; only the small envelopes are kept.

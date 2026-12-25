@@ -9,17 +9,18 @@ use crate::schemas::{Segment, Transcript};
 use crate::store::SavedLiveCaption;
 
 /// What Whisper writes where nobody says a word (ADR-0031), as the tokens of [`Unit`] in one word.
-const INVENTED: [&str; 9] = [
-    "ご視聴",
+/// People say these too, so a text is only left out when it holds nothing else.
+const INVENTED: [&str; 7] = [
     "ありがとうございました",
-    "チャンネル登録",
     "おやすみなさい",
     "おわり",
+    "最後まで",
     "thankyou",
     "thanks",
-    "forwatching",
     "ん",
 ];
+/// Nobody says these in a meeting, so the words around them are made up too.
+const ALWAYS_INVENTED: [&str; 3] = ["ご視聴", "チャンネル登録", "forwatching"];
 /// How far the times of the same word may be apart in the two transcripts.
 const SAME_TIME_MS: u64 = 30_000;
 /// Nobody speaks slower: a third of a second for a kana, half a second for a short English word.
@@ -55,7 +56,12 @@ impl Unit {
 
 /// Kana and Chinese characters: one letter is a unit, because there are no spaces.
 fn is_letter_word(c: char) -> bool {
-    matches!(c, '\u{3005}'..='\u{3007}' | '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
+    matches!(c, '\u{3005}'..='\u{3007}' | '\u{3041}'..='\u{30fa}' | '\u{30fc}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{323af}')
+}
+
+/// How long a vowel is held is written differently each time.
+fn is_long_vowel(c: char) -> bool {
+    matches!(c, 'ー' | 'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ')
 }
 
 fn units<'a>(parts: impl Iterator<Item = (&'a str, u64, u64)>) -> Vec<Unit> {
@@ -64,15 +70,29 @@ fn units<'a>(parts: impl Iterator<Item = (&'a str, u64, u64)>) -> Vec<Unit> {
     for (part, (text, from_ms, to_ms)) in parts.enumerate() {
         let mut word: Option<(usize, usize)> = None;
         let mut spans = Vec::new();
+        let mut last = ' ';
         for (at, c) in text.char_indices() {
             let end = at + c.len_utf8();
-            if matches!(c, 'ー' | 'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ') {
-                // How long a vowel is held is written differently each time.
+            let next = text[end..].chars().next();
+            // 10.5, 1,000 and 10:30 are one number.
+            let in_a_number = word.is_some()
+                && matches!(c, '.' | ',' | ':' | '．' | '，' | '：')
+                && last.is_numeric()
+                && next.is_some_and(char::is_numeric);
+            last = c;
+            if is_long_vowel(c) {
                 spans.extend(word.take());
+                // Part of the letter before, so that nothing is put between them.
+                if let Some(letter) = spans.last_mut().filter(|span| span.1 == at) {
+                    letter.1 = end;
+                }
             } else if is_letter_word(c) {
                 spans.extend(word.take());
                 spans.push((at, end));
-            } else if c.is_alphanumeric() || (matches!(c, '\'' | '’') && word.is_some()) {
+            } else if c.is_alphanumeric()
+                || in_a_number
+                || (matches!(c, '\'' | '’') && word.is_some())
+            {
                 word = Some((word.map_or(at, |w| w.0), end));
             } else {
                 spans.extend(word.take());
@@ -89,7 +109,7 @@ fn units<'a>(parts: impl Iterator<Item = (&'a str, u64, u64)>) -> Vec<Unit> {
                 token: normalizer
                     .normalize(&text[start..end])
                     .to_lowercase()
-                    .replace(['\'', '’'], ""),
+                    .replace(|c| matches!(c, '\'' | '’' | ',') || is_long_vowel(c), ""),
                 part,
                 start,
                 end,
@@ -221,8 +241,38 @@ fn in_a_pause(ours: &[Unit], at: usize, new: &[Unit]) -> bool {
             .is_none_or(|u| u.from_ms >= new[new.len() - 1].to_ms)
 }
 
+/// Whether `new` would change a number: 「十万円」 is not 「五十万円」 without a word. Both transcripts have
+/// a number there, and the one of the final transcript stays.
+fn changes_a_number(ours: &[Unit], at: usize, new: &[Unit], words: &Words) -> bool {
+    let is_number = |unit: Option<&Unit>| {
+        unit.is_some_and(|unit| {
+            let all = |test: fn(char) -> bool| unit.token.chars().all(test);
+            unit.token.starts_with(|c: char| c.is_ascii_digit())
+                || all(|c| "〇一二三四五六七八九十百千万億兆".contains(c))
+        })
+    };
+    let before = at.checked_sub(1).and_then(|i| ours.get(i));
+    !words.pause_before && is_number(before) && is_number(new.first())
+        || !words.pause_after && is_number(ours.get(at)) && is_number(new.last())
+}
+
+/// Whether `new` is in another script than the final transcript around it. The captions of a meeting in
+/// English are in Japanese when the language was set wrong, and the final transcript was made again.
+fn is_another_language(ours: &[Unit], at: usize, new: &[Unit]) -> bool {
+    const AROUND: usize = 20;
+    let around = &ours[at.saturating_sub(AROUND)..ours.len().min(at + AROUND)];
+    let letters = |units: &[Unit]| units.iter().filter(|u| u.weight() == 1).count();
+    if letters(around) == 0 && around.len() >= OWN_LINE {
+        letters(new) > 0
+    } else {
+        // A few English words are normal in Japanese.
+        letters(around) * 2 > around.len() && letters(new) == 0 && new.len() > 3
+    }
+}
+
 /// Put the words that only `captions` have into `transcript`. Both are one track, with the times
-/// of that track. Captions without a time are left out.
+/// of that track. Captions without a time are left out. A transcript without a word stays empty: then
+/// the voice detection found nobody in the whole track (ADR-0031).
 pub fn add_missing_words(transcript: &mut Transcript, captions: &[SavedLiveCaption]) {
     let live = Live::new(captions);
     let segments = &mut transcript.segments;
@@ -231,10 +281,18 @@ pub fn add_missing_words(transcript: &mut Transcript, captions: &[SavedLiveCapti
             .iter()
             .map(|s| (s.text.as_str(), s.start_ms, s.end_ms)),
     );
+    if ours.is_empty() {
+        return;
+    }
     // From the end, so that the places before stay where they are.
     for (at, from, to) in missing(&ours, &live.units).into_iter().rev() {
-        if !is_there_already(&ours, at, &live.units[from..to]) {
-            insert(segments, &ours, at, &live.words(&ours, at, from, to));
+        let new = &live.units[from..to];
+        let words = live.words(&ours, at, from, to);
+        if !is_there_already(&ours, at, new)
+            && !changes_a_number(&ours, at, new, &words)
+            && !is_another_language(&ours, at, new)
+        {
+            insert(segments, &ours, at, words);
         }
     }
 }
@@ -283,9 +341,9 @@ impl<'a> Live<'a> {
     fn words(&self, ours: &[Unit], at: usize, from: usize, to: usize) -> Words<'a> {
         let new = &self.units[from..to];
         let mut next = from;
-        let pieces = new
+        let pieces: Vec<_> = new
             .chunk_by(|a, b| a.part == b.part)
-            .filter_map(|piece| {
+            .map(|piece| {
                 next += piece.len();
                 let (first, last) = (&piece[0], &piece[piece.len() - 1]);
                 let caption = self.captions[first.part].0;
@@ -294,20 +352,23 @@ impl<'a> Live<'a> {
                     Some(unit) if unit.part == first.part => (unit.start, last.to_ms),
                     _ => (caption.len(), self.captions[first.part].2),
                 };
-                let mut said: String = piece.iter().map(|u| u.token.as_str()).collect();
+                let all: String = piece.iter().map(|u| u.token.as_str()).collect();
+                let mut said = all.clone();
                 for phrase in INVENTED {
                     said = said.replace(phrase, "");
                 }
-                (!said.is_empty())
-                    .then(|| (caption[first.start..end].trim_end(), first.from_ms, end_ms))
+                let made_up = said.is_empty() || ALWAYS_INVENTED.iter().any(|p| all.contains(p));
+                (!made_up).then(|| (&caption[first.start..end], first.from_ms, end_ms))
             })
             .collect();
+        // Next to words that are left out there is a pause.
+        let made_up = |piece: Option<&Option<_>>| piece.is_some_and(Option::is_none);
         Words {
-            pieces,
             lines: new.iter().map(Unit::weight).sum::<usize>() >= OWN_LINE
                 || in_a_pause(ours, at, new),
-            pause_before: self.pause(from),
-            pause_after: self.pause(to),
+            pause_before: self.pause(from) || made_up(pieces.first()),
+            pause_after: self.pause(to) || made_up(pieces.last()),
+            pieces: pieces.into_iter().flatten().collect(),
         }
     }
 
@@ -329,57 +390,96 @@ fn is_punctuation(c: char) -> bool {
     !c.is_alphanumeric() && !c.is_whitespace()
 }
 
+/// Brackets and quotes. One of a pair is easily lost, so added words come without them.
+fn is_bracket(c: char) -> bool {
+    matches!(
+        c,
+        '「'..='】' | '(' | ')' | '（' | '）' | '[' | ']' | '"' | '“' | '”' | '«' | '»'
+    )
+}
+
+/// Text on both sides of which there is no space.
+fn is_japanese(c: char) -> bool {
+    is_letter_word(c) || matches!(c, '\u{3001}'..='\u{303f}' | '・' | '\u{ff01}'..='\u{ff60}')
+}
+
+/// What stands between two texts in one line.
+fn space(left: Option<char>, right: Option<char>) -> &'static str {
+    match (left, right) {
+        (Some(l), Some(r)) if !(is_japanese(l) || is_japanese(r) || l.is_whitespace()) => " ",
+        _ => "",
+    }
+}
+
 /// Captions in one line of text, with a comma where a Japanese one has a space.
 fn one_line<'a>(captions: impl Iterator<Item = &'a str>) -> String {
     let mut out = String::new();
     for word in captions.flat_map(str::split_whitespace) {
-        if let (Some(last), Some(first)) = (out.chars().last(), word.chars().next()) {
-            if is_letter_word(last) && is_letter_word(first) {
-                out.push('、');
-            } else if last.is_ascii() && first.is_ascii() {
-                out.push(' ');
-            }
-        }
-        out.push_str(word);
+        let word = word.replace(is_bracket, "");
+        let (last, first) = (out.chars().last(), word.chars().next());
+        out.push_str(match (last, first) {
+            (Some(l), Some(r)) if is_letter_word(l) && is_letter_word(r) => "、",
+            _ => space(last, first),
+        });
+        out.push_str(&word);
     }
     out
 }
 
-/// Put `new` in front of `ours[at]`: into the text of the line there, or as lines of its own when
-/// it is long enough and stands between two lines.
-fn insert(segments: &mut Vec<Segment>, ours: &[Unit], at: usize, new: &Words) {
-    if new.pieces.is_empty() {
-        return;
-    }
+/// Put `new` in front of `ours[at]`. Between two lines, captions that are not the end or the beginning of
+/// a sentence there become lines of their own when they are long enough.
+fn insert(segments: &mut Vec<Segment>, ours: &[Unit], at: usize, mut new: Words) {
     let before = at.checked_sub(1).map(|i| &ours[i]);
     let after = ours.get(at);
     let same_line = matches!((before, after), (Some(b), Some(a)) if a.part == b.part);
-    if !same_line && new.lines && new.pause_before && new.pause_after || ours.is_empty() {
-        let index = after.map_or(segments.len(), |u| u.part);
-        // The times of the two transcripts differ a little, but the lines stay in order.
-        let mut earliest = index.checked_sub(1).map_or(0, |i| segments[i].start_ms);
-        let latest = segments.get(index).map_or(u64::MAX, |s| s.start_ms);
-        let lines = new.pieces.iter().map(|&(text, start_ms, end_ms)| {
-            let start_ms = start_ms.min(latest).max(earliest);
-            earliest = start_ms;
-            Segment {
-                idx: 0,
-                start_ms,
-                end_ms: end_ms.max(start_ms),
-                text: one_line(std::iter::once(text)),
-                speaker_id: None,
-            }
-        });
-        segments.splice(index..index, lines);
-        return;
+    let one_sentence = new.pieces.len() == 1 && !new.pause_before && !new.pause_after;
+    if same_line || !new.lines || one_sentence {
+        return insert_text(segments, before, after, &new);
     }
+    // From the end again. A caption that goes on in the next line begins it.
+    let words = |piece, pause_before, pause_after| Words {
+        pieces: vec![piece],
+        lines: false,
+        pause_before,
+        pause_after,
+    };
+    if let Some(piece) = new.pieces.pop_if(|_| !new.pause_after) {
+        insert_text(segments, None, after, &words(piece, true, false));
+    }
+    let first = (!new.pause_before && !new.pieces.is_empty()).then(|| new.pieces.remove(0));
+    let index = after.map_or(segments.len(), |u| u.part);
+    // The times of the two transcripts differ a little, but the lines stay in order.
+    let mut earliest = index.checked_sub(1).map_or(0, |i| segments[i].start_ms);
+    let latest = segments.get(index).map_or(u64::MAX, |s| s.start_ms);
+    let lines = new.pieces.iter().map(|&(text, start_ms, end_ms)| {
+        let start_ms = start_ms.min(latest).max(earliest);
+        earliest = start_ms;
+        Segment {
+            idx: 0,
+            start_ms,
+            end_ms: end_ms.max(start_ms),
+            text: one_line(std::iter::once(text)),
+            speaker_id: None,
+        }
+    });
+    segments.splice(index..index, lines);
+    if let Some(piece) = first {
+        insert_text(segments, before, None, &words(piece, false, true));
+    }
+}
+
+/// Put `new` into the text of the line of `before` or of `after`.
+fn insert_text(segments: &mut [Segment], before: Option<&Unit>, after: Option<&Unit>, new: &Words) {
     let text = one_line(new.pieces.iter().map(|p| p.0));
     let bare = text.trim_end_matches(is_punctuation);
-    let has_spaces = !bare.ends_with(is_letter_word);
+    if bare.is_empty() {
+        return;
+    }
     // The words end what was said before, or they begin what comes next.
     let ends = match (before, after) {
         (Some(_), None) => true,
         (Some(b), Some(a)) => {
+            let same_line = a.part == b.part;
             let line = &segments[b.part].text;
             let rest = &line[b.end..if same_line { a.start } else { line.len() }];
             !new.pause_before
@@ -391,22 +491,22 @@ fn insert(segments: &mut Vec<Segment>, ours: &[Unit], at: usize, new: &Words) {
         }
         (None, _) => false,
     };
+    let first = text.chars().next();
     if let (true, Some(b)) = (ends, before) {
-        let space = if has_spaces { " " } else { "" };
-        segments[b.part]
-            .text
-            .insert_str(b.end, &format!("{space}{bare}"));
+        let line = &mut segments[b.part].text;
+        let gap = space(line[..b.end].chars().last(), first);
+        line.insert_str(b.end, &format!("{gap}{bare}"));
     } else if let Some(a) = after {
-        let gap = if has_spaces {
-            " "
-        } else if new.pause_after && bare.len() == text.len() {
-            "、"
-        } else {
-            ""
+        let line = &mut segments[a.part].text;
+        let opening = |c| matches!(c, '「' | '『' | '【' | '（' | '(' | '[' | '“' | '«');
+        let at = line[..a.start].trim_end_matches(opening).len();
+        let (last, next) = (text.chars().last(), line[at..].chars().next());
+        let gap = match (last, next) {
+            (Some(l), Some(r)) if is_letter_word(l) && is_letter_word(r) && new.pause_after => "、",
+            _ => space(last, next),
         };
-        segments[a.part]
-            .text
-            .insert_str(a.start, &format!("{text}{gap}"));
+        let before = space(line[..at].chars().last(), first);
+        line.insert_str(at, &format!("{before}{text}{gap}"));
     }
 }
 
@@ -567,11 +667,100 @@ mod tests {
         let out = combined(&early, &late);
         assert_eq!(out.len(), 4);
         assert!(out.windows(2).all(|two| two[0].start_ms <= two[1].start_ms));
-        // Without any final line there is nothing to compare with.
+        // The voice detection found nobody in the whole track.
+        assert!(combined(&[], &captions).is_empty());
+    }
+
+    #[test]
+    fn a_long_lost_passage_keeps_its_own_times() {
+        let lines = [
+            (0, 3_000, "And then the rest."),
+            (60_000, 63_000, "So next topic."),
+        ];
+        let captions = [
+            (0, 5_000, "and then the rest is obvious"),
+            (8_000, 12_000, "We have a new design."),
+            (15_000, 18_000, "It is blue."),
+            (58_000, 63_000, "Well so next topic"),
+        ];
+        let out = combined(&lines, &captions);
         assert_eq!(
-            texts(&combined(&[], &captions[1..3])),
-            ["おお、そうなの？", "うんうん。"]
+            texts(&out),
+            [
+                "And then the rest is obvious.",
+                "We have a new design.",
+                "It is blue.",
+                "Well So next topic."
+            ]
         );
+        assert_eq!((out[1].start_ms, out[1].end_ms), (8_000, 12_000));
+        assert_eq!((out[2].start_ms, out[2].end_ms), (15_000, 18_000));
+    }
+
+    #[test]
+    fn a_long_vowel_and_brackets_stay_with_their_word() {
+        for (final_text, live, both) in [
+            (
+                "使うのはサーバー。",
+                "使うのはサーバーです",
+                "使うのはサーバーです。",
+            ),
+            (
+                "サーバー。再起動します",
+                "サーバーを 再起動します",
+                "サーバーを。再起動します",
+            ),
+            (
+                "「はい」と言った",
+                "彼は「はい」と言った",
+                "彼は「はい」と言った",
+            ),
+            ("彼は言った", "彼は「はい」と言った", "彼ははいと言った"),
+            ("ジョンスミスです", "ジョン・スミスです", "ジョンスミスです"),
+            ("ここで話した", "ここで Zoomで話した", "ここでZoomで話した"),
+            ("The is open.", "the café is open", "The café is open."),
+        ] {
+            assert_eq!(line(final_text, live), both);
+        }
+    }
+
+    #[test]
+    fn a_number_stays_as_the_final_transcript_has_it() {
+        for (final_text, live) in [
+            ("売上は10%です。", "売上は10.5%です"),
+            ("We need 1 million dollars.", "we need 1.5 million dollars"),
+            ("Let's meet at 10 tomorrow.", "let's meet at 10:30 tomorrow"),
+            ("Let's meet at 10 tomorrow.", "let's meet at 10 30 tomorrow"),
+            ("予算は十万円です。", "予算は五十万円です"),
+            ("It costs 1000 yen.", "it costs 1,000 yen"),
+        ] {
+            assert_eq!(line(final_text, live), final_text);
+        }
+        assert_eq!(
+            line("参加者は10人です。", "参加者は全部で10人です"),
+            "参加者は全部で10人です。"
+        );
+    }
+
+    #[test]
+    fn captions_in_another_language_are_not_added() {
+        let english = [(
+            0,
+            9_000,
+            "Our project Apollo starts on Monday with 20 people.",
+        )];
+        let wrong = [
+            (0, 4_000, "アポロのプロジェクトは月曜日に"),
+            (4_000, 9_000, "with 20 people. そうですね。"),
+            (12_000, 15_000, "それでは始めましょう。"),
+        ];
+        assert_eq!(texts(&combined(&english, &wrong)), [english[0].2]);
+        let japanese = [(0, 9_000, "アポロの予定です。よろしくお願いします。")];
+        let wrong = [
+            (0, 9_000, "This is よろしくお願いします"),
+            (12_000, 15_000, "We will start next week."),
+        ];
+        assert_eq!(texts(&combined(&japanese, &wrong)), [japanese[0].2]);
     }
 
     #[test]
@@ -583,6 +772,13 @@ mod tests {
             (20_000, 22_000, "Thank you."),
             (24_000, 26_000, "おわり。おわり。"),
             (28_000, 29_000, "んー、ん。"),
+            (
+                30_000,
+                32_000,
+                "最後までご視聴いただきありがとうございました。",
+            ),
+            (34_000, 36_000, "Thank you so much for watching!"),
+            (38_000, 40_000, "チャンネル登録お願いします"),
         ];
         assert_eq!(
             texts(&combined(&lines, &captions)),

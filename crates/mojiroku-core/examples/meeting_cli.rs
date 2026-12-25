@@ -5,7 +5,7 @@
 //!        [default|greedy|beam5] [--model <catalog-file>] [--helper <path of mojiroku-stt>]
 //!        [--live <run.json>]
 //! `--live` adds the words that only the live captions have (ADR-0077). It takes the output of the
-//! test `replay_a_conversation` for the same two tracks.
+//! test `replay_a_conversation` for the same two tracks. Both outputs then have the added words.
 //! Prints one JSON object on stdout with the filtered merge (`transcript`) and the same
 //! Whisper output merged without the filter (`unfiltered_transcript`), so one run scores
 //! both. Diagnostics stay on stderr.
@@ -80,8 +80,8 @@ fn main() {
         eprintln!("[{stage}] done={done} total={total:?}");
     };
 
-    let [mic_captions, system_captions] =
-        mojiroku_core::store::captions_by_track(&live, mic_offset_ms);
+    // The test writes the time of each track, not of the recording.
+    let [mic_captions, system_captions] = mojiroku_core::store::captions_by_track(&live, 0);
 
     let started = std::time::Instant::now();
     let system = mojiroku_core::transcribe_file_with_options(
@@ -101,7 +101,8 @@ fn main() {
         Some(&on_progress),
     )
     .expect("mic track transcription failed");
-    let unfiltered_mic = mic.clone();
+    let mut unfiltered_mic = mic.clone();
+    mojiroku_core::combine::add_missing_words(&mut unfiltered_mic, &mic_captions);
     // Same condition as transcribe_meeting_dual_track_with_options.
     let report = if system.segments.is_empty() {
         mojiroku_core::combine::add_missing_words(&mut mic, &mic_captions);
