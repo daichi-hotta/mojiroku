@@ -77,7 +77,7 @@ release build made the final transcript:
 | Error rate, all words / content | Final alone | Live alone | This decision |
 | --- | ---: | ---: | ---: |
 | Japanese, 4 conversations | 30.2% / 17.7% | 22.4% / 13.6% | 21.0% / 12.0% |
-| English, 4 meetings | 24.1% / 18.2% | 23.4% / 18.1% | 22.6% / 16.6% |
+| English, 4 meetings | 24.1% / 18.2% | 23.4% / 18.1% | 22.5% / 16.5% |
 
 The final transcripts of seven of them took 63 seconds with the captions and 64 without. The first one
 is left out, because the Mac was still busy.
@@ -97,14 +97,15 @@ punctuation (ADR-0069). The check for such text only looked at recordings of one
   transcript stays.
 - **Not added are:**
   - what Whisper writes when nobody speaks (ADR-0031): a text with 「ご視聴」, 「チャンネル登録」 or "for watching",
-    or one that holds nothing but phrases such as 「おわり」 and "Thank you";
+    or a sentence that holds nothing but phrases such as 「おわり」 and "Thank you";
   - words that the transcript has already at this place;
   - words that would change a number: "10 to 15" is not "10" without two words, and 「五十万円」 is not
     「十万円」. A number does not go in within four words (Japanese letters) of a number that the transcript has,
-    unless both texts end a sentence there. Signs, decimals and ranges such as -$20, 10.5% and 10-15 are one
-    word;
-  - text in another language than the transcript around it, from a meeting that was recorded with the wrong
-    language and transcribed again;
+    unless both texts end a sentence there or it gets a line of its own. Neither do up to four words right
+    behind a number or inside an amount: 「10時」 is not 「10時間」. Signs, decimals and ranges such as -$20,
+    10.5% and 10-15 are one word;
+  - text in another language than the transcript, from a meeting that was recorded with the wrong language
+    and transcribed again. A transcript in both languages takes both;
   - anything on a track on which the final run found no word at all;
   - for the microphone, captions that ADR-0050 would drop as the voice of the others.
 - **Punctuation, times and speakers of the existing lines stay.** The words go to the sentence they belong
@@ -118,8 +119,8 @@ punctuation (ADR-0069). The check for such text only looked at recordings of one
   it is too short for its speech or repeats itself too: then somebody did say it twice.
 - **Adding words costs no Whisper run.** An hour of speech takes well under a second.
 - **Only with Whisper as the model of the final transcript**, because only that was measured. A recording
-  without captions, or with captions from before schema v16 (no track, no times), gives the same transcript
-  as before. Transcribing a recording again uses its captions again.
+  without captions, or with captions from before schema v16 (no track, no times), gets no words added.
+  Transcribing a recording again uses its captions again.
 
 ## Alternatives
 

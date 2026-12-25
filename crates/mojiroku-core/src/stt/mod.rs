@@ -249,6 +249,11 @@ fn went_astray(segments: &[Segment], speech_secs: f32, language: &str) -> bool {
 
 /// Whether the same words come again and again, more often than people say them.
 fn repeats_itself(segments: &[Segment]) -> bool {
+    repeated_letters(segments) > 0
+}
+
+/// How many letters only repeat what stands before them.
+fn repeated_letters(segments: &[Segment]) -> usize {
     // People say "Thank you. Thank you." too.
     const SAID_TWICE: usize = 20;
     const SAID_THREE_TIMES: usize = 8;
@@ -257,14 +262,15 @@ fn repeats_itself(segments: &[Segment]) -> bool {
         .flat_map(|segment| segment.text.chars())
         .filter(|c| c.is_alphanumeric())
         .collect();
-    (SAID_THREE_TIMES..=text.len() / 2).any(|len| {
+    let repeated = (SAID_THREE_TIMES..=text.len() / 2).map(|len| {
         let enough = if len < SAID_TWICE { 2 * len } else { len };
-        let mut same = 0;
-        text.iter().zip(&text[len..]).any(|(a, b)| {
-            same = if a == b { same + 1 } else { 0 };
-            same == enough
-        })
-    })
+        let same = text.iter().zip(&text[len..]).scan(0, |same, (a, b)| {
+            *same = if a == b { *same + 1 } else { 0 };
+            Some(*same)
+        });
+        same.max().filter(|same| *same >= enough).unwrap_or(0)
+    });
+    repeated.max().unwrap_or(0)
 }
 
 /// Transcription engine interface.
@@ -290,11 +296,10 @@ fn has_a_sentence_more(new: &Transcript, old: &Transcript) -> bool {
 fn is_better(old: &Segment, missing: usize, new: &[Segment]) -> bool {
     let old = std::slice::from_ref(old);
     let letters = count_letters(old);
-    let enough = if repeats_itself(old) {
-        // What is left of a sentence that was written three times.
-        letters.div_ceil(3)
-    } else {
-        letters + missing / 2
+    let enough = match repeated_letters(old) {
+        0 => letters + missing / 2,
+        // What was really said can be shorter than what was made up.
+        repeated => (letters - repeated).div_ceil(2),
     };
     count_letters(new) >= enough && !repeats_itself(new)
 }
@@ -1851,6 +1856,10 @@ mod tests {
         assert!(!better(&twice, 0, "はい。"));
         // Somebody did say it twice.
         assert!(!better(&twice, 0, &twice));
+        // However often it was written.
+        let often = twice.repeat(4);
+        assert!(better(&often, 0, "数学か何かで、残りの4日が日本史。"));
+        assert!(!better(&often, 0, "はい。"));
     }
 
     #[test]

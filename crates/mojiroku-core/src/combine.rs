@@ -29,7 +29,12 @@ const ENGLISH_NUMBERS: &str =
     seventy eighty ninety hundred hundreds thousand thousands million millions billion billions \
     trillion dozen half quarter";
 /// Right in front of a number they make another one of it.
-const BEFORE_A_NUMBER: [&str; 5] = ["数", "何", "マイナス", "minus", "point"];
+const BEFORE_A_NUMBER: [&str; 6] = ["数", "何", "マイナス", "minus", "negative", "point"];
+/// Words with a number in them that count nothing.
+const NO_NUMBER: [&str; 15] = [
+    "一緒", "一度", "一番", "一般", "一部", "一応", "一旦", "一切", "一定", "一体", "一致", "一気",
+    "一方", "一言", "十分",
+];
 /// Numbers with fewer words between them can be one amount: 「3時半」, "10 to 15", "one hundred and fifty".
 const ONE_AMOUNT: usize = 5;
 /// How far the times of the same word may be apart in the two transcripts.
@@ -53,6 +58,7 @@ struct Unit {
     end: usize,
     from_ms: u64,
     to_ms: u64,
+    number: bool,
 }
 
 impl Unit {
@@ -63,13 +69,16 @@ impl Unit {
             2
         }
     }
+}
 
-    fn is_number(&self) -> bool {
-        let token = self.token.trim_start_matches(is_sign_before);
-        token.starts_with(|c: char| c.is_ascii_digit())
-            || token.chars().all(|c| JAPANESE_NUMBERS.contains(c))
-            || ENGLISH_NUMBERS.split(' ').any(|number| number == token)
-    }
+/// `rest` is the text from this token on.
+fn is_number(token: &str, rest: &str) -> bool {
+    token
+        .trim_start_matches(is_sign_before)
+        .starts_with(|c: char| c.is_ascii_digit())
+        || token.chars().all(|c| JAPANESE_NUMBERS.contains(c))
+            && !NO_NUMBER.iter().any(|word| rest.starts_with(word))
+        || ENGLISH_NUMBERS.split(' ').any(|number| number == token)
 }
 
 /// Kana and Chinese characters: one letter is a unit, because there are no spaces.
@@ -90,7 +99,7 @@ fn is_sign_before(c: char) -> bool {
 }
 
 fn is_sign_after(c: char) -> bool {
-    matches!(c, '%' | '％' | '‰' | '°' | '℃' | '℉')
+    matches!(c, '%' | '％' | '‰' | '°' | '℃' | '℉' | '€' | '£' | '$')
 }
 
 /// 10.5, 1,000, 10:30, 12/25 and 10-15 are one number each.
@@ -149,11 +158,13 @@ fn units<'a>(parts: impl Iterator<Item = (&'a str, u64, u64)>) -> Vec<Unit> {
             .min(text.len() as u64 * SLOWEST_MS_PER_BYTE);
         let time = |byte: usize| from_ms + length * byte as u64 / text.len().max(1) as u64;
         out.extend(spans.into_iter().map(|(start, end)| {
+            let token = normalizer
+                .normalize(&text[start..end])
+                .to_lowercase()
+                .replace(|c| matches!(c, '\'' | '’' | ',') || is_long_vowel(c), "");
             Unit {
-                token: normalizer
-                    .normalize(&text[start..end])
-                    .to_lowercase()
-                    .replace(|c| matches!(c, '\'' | '’' | ',') || is_long_vowel(c), ""),
+                number: is_number(&token, &text[start..]),
+                token,
                 part,
                 start,
                 end,
@@ -286,51 +297,44 @@ fn in_a_pause(ours: &[Unit], at: usize, new: &[Unit]) -> bool {
 }
 
 /// Whether `new` would change a number: 「十万円」 is not 「五十万円」 without a word. Both transcripts have
-/// a number there, and the one of the final transcript stays. Two numbers can only be close to each
-/// other when both transcripts end a sentence where the words go in.
-fn changes_a_number(
-    ours: &[Unit],
-    at: usize,
-    new: &[Unit],
-    words: &Words,
-    ends_here: bool,
-) -> bool {
+/// a number there, and the one of the final transcript stays. `apart` is true when the final transcript
+/// ends a sentence there or `new` gets lines of its own.
+fn changes_a_number(ours: &[Unit], at: usize, new: &[Unit], words: &Words, apart: bool) -> bool {
     let (before, after) = ours.split_at(at);
     let close = |left: Option<usize>, right: Option<usize>| {
         left.zip(right).is_some_and(|(l, r)| l + r < ONE_AMOUNT)
     };
-    let from_start = |units: &[Unit]| units.iter().take(ONE_AMOUNT).position(Unit::is_number);
-    let from_end = |units: &[Unit]| {
-        units
-            .iter()
-            .rev()
-            .take(ONE_AMOUNT)
-            .position(Unit::is_number)
-    };
+    let from_start = |units: &[Unit]| units.iter().take(ONE_AMOUNT).position(|u| u.number);
+    let from_end = |units: &[Unit]| units.iter().rev().take(ONE_AMOUNT).position(|u| u.number);
     let all: String = new.iter().map(|u| u.token.as_str()).collect();
     let left = close(from_end(before), from_start(new));
     let right = close(from_end(new), from_start(after))
         || from_start(after) == Some(0) && BEFORE_A_NUMBER.iter().any(|w| all.ends_with(w));
-    // 「から」 does not go into 「10%〜15%」.
-    let inside = from_end(before) == Some(0) && from_start(after) == Some(0);
-    left && !(words.stop_before && ends_here)
-        || right && !(words.stop_after && ends_here)
-        || inside && !ends_here
+    // 「数」 behind the 10 of 「10人」, 「間」 behind 「10時」, 「から」 inside 「3時30分」.
+    let short = new.len() < ONE_AMOUNT;
+    let behind = short && from_end(before).is_some_and(|n| n <= 1);
+    let inside = short && close(from_end(before), from_start(after));
+    left && !(words.stop_before && apart)
+        || right && !(words.stop_after && apart)
+        || behind && !words.stop_before
+        || inside && !apart
 }
 
-/// Whether `new` is in another script than the final transcript around it. The captions of a meeting in
-/// English are in Japanese when the language was set wrong, and the final transcript was made again.
-fn is_another_language(ours: &[Unit], at: usize, new: &[Unit], language: Option<&str>) -> bool {
-    const AROUND: usize = 20;
-    let around = &ours[at.saturating_sub(AROUND)..ours.len().min(at + AROUND)];
+/// Whether `new` is in another script than the final transcript. The captions of a meeting in English are
+/// in Japanese when the language was set wrong, and the final transcript was made again. A transcript
+/// in both languages takes both.
+fn is_another_language(ours: &[Unit], new: &[Unit], language: Option<&str>) -> bool {
+    // A few words of the other language are normal.
+    const FEW: usize = 3;
     let letters = |units: &[Unit]| units.iter().filter(|u| u.weight() == 1).count();
-    // A few words do not show the language: "OK" is said in Japanese too.
-    let can_be_japanese = matches!(language, None | Some("ja" | "zh" | "yue"));
-    if letters(around) == 0 && (around.len() >= OWN_LINE || !can_be_japanese) {
-        letters(new) > 0
+    let (japanese, all) = (letters(ours), ours.len());
+    if japanese * 3 < all {
+        // "OK" alone is said in Japanese too.
+        let can_be_japanese = matches!(language, None | Some("ja" | "zh" | "yue"));
+        let sure = all >= OWN_LINE || !can_be_japanese;
+        sure && letters(new) > if japanese == 0 { 0 } else { FEW }
     } else {
-        // A few English words are normal in Japanese.
-        letters(around) * 2 > around.len() && letters(new) == 0 && new.len() > 3
+        (all - japanese) * 10 < all && letters(new) == 0 && new.len() > FEW
     }
 }
 
@@ -353,13 +357,20 @@ pub fn add_missing_words(transcript: &mut Transcript, captions: &[SavedLiveCapti
     for (at, from, to) in missing(&ours, &live.units).into_iter().rev() {
         let new = &live.units[from..to];
         let words = live.words(&ours, at, from, to);
+        let own_lines = words.lines && !in_one_line(&ours, at);
+        let apart = own_lines || ends_before(segments, &ours, at);
         if !is_there_already(&ours, at, new)
-            && !changes_a_number(&ours, at, new, &words, ends_before(segments, &ours, at))
-            && !is_another_language(&ours, at, new, language)
+            && !changes_a_number(&ours, at, new, &words, apart)
+            && !is_another_language(&ours, new, language)
         {
             insert(segments, &ours, at, words);
         }
     }
+}
+
+/// Is this place in the middle of a line?
+fn in_one_line(ours: &[Unit], at: usize) -> bool {
+    at > 0 && at < ours.len() && ours[at - 1].part == ours[at].part
 }
 
 /// Does a sentence of the final transcript end in front of this unit?
@@ -422,6 +433,7 @@ impl<'a> Live<'a> {
         let pieces: Vec<_> = new
             .chunk_by(|a, b| a.part == b.part)
             .map(|piece| {
+                let begins_a_sentence = self.stop(next);
                 next += piece.len();
                 let (first, last) = (&piece[0], &piece[piece.len() - 1]);
                 let caption = self.captions[first.part].0;
@@ -435,7 +447,10 @@ impl<'a> Live<'a> {
                 for phrase in INVENTED {
                     said = said.replace(phrase, "");
                 }
-                let made_up = said.is_empty() || ALWAYS_INVENTED.iter().any(|p| all.contains(p));
+                // 「最後まで」 is made up only when it is all that was said.
+                let alone = begins_a_sentence && self.stop(next);
+                let made_up =
+                    alone && said.is_empty() || ALWAYS_INVENTED.iter().any(|p| all.contains(p));
                 (!made_up).then(|| (&caption[first.start..end], first.from_ms, end_ms))
             })
             .collect();
@@ -483,6 +498,15 @@ fn is_punctuation(c: char) -> bool {
     !(c.is_alphanumeric() || c.is_whitespace() || is_sign_after(c))
 }
 
+/// What can stand behind the last word of a sentence. The signs of 20€ and C++ belong to the word.
+fn is_mark(c: char) -> bool {
+    is_stop(c)
+        || matches!(
+            c,
+            '、' | ',' | '，' | ':' | ';' | '…' | '-' | '–' | '—' | '〜' | '~' | '・'
+        )
+}
+
 /// Brackets and quotes. One of a pair is easily lost, so added words come without them.
 fn is_bracket(c: char) -> bool {
     matches!(
@@ -524,7 +548,7 @@ fn one_line<'a>(captions: impl Iterator<Item = &'a str>) -> String {
 fn insert(segments: &mut Vec<Segment>, ours: &[Unit], at: usize, mut new: Words) {
     let before = at.checked_sub(1).map(|i| &ours[i]);
     let after = ours.get(at);
-    let same_line = matches!((before, after), (Some(b), Some(a)) if a.part == b.part);
+    let same_line = in_one_line(ours, at);
     let one_sentence = new.pieces.len() == 1 && !new.pause_before && !new.pause_after;
     if same_line || !new.lines || one_sentence {
         return insert_text(segments, before, after, &new);
@@ -547,12 +571,13 @@ fn insert(segments: &mut Vec<Segment>, ours: &[Unit], at: usize, mut new: Words)
     let mut earliest = index.checked_sub(1).map_or(0, |i| segments[i].start_ms);
     let latest = segments.get(index).map_or(u64::MAX, |s| s.start_ms);
     let lines = new.pieces.iter().map(|&(text, start_ms, end_ms)| {
+        let length = end_ms.saturating_sub(start_ms);
         let start_ms = start_ms.min(latest).max(earliest);
         earliest = start_ms;
         Segment {
             idx: 0,
             start_ms,
-            end_ms: end_ms.max(start_ms),
+            end_ms: start_ms + length,
             text: one_line(std::iter::once(text)),
             speaker_id: None,
         }
@@ -566,7 +591,7 @@ fn insert(segments: &mut Vec<Segment>, ours: &[Unit], at: usize, mut new: Words)
 /// Put `new` into the text of the line of `before` or of `after`.
 fn insert_text(segments: &mut [Segment], before: Option<&Unit>, after: Option<&Unit>, new: &Words) {
     let text = one_line(new.pieces.iter().map(|p| p.0));
-    let bare = text.trim_end_matches(is_punctuation);
+    let bare = text.trim_end_matches(is_mark);
     if bare.is_empty() {
         return;
     }
@@ -599,8 +624,17 @@ fn insert_text(segments: &mut [Segment], before: Option<&Unit>, after: Option<&U
             line.push_str(gap(line.chars().last(), first, true));
             line.push_str(&text);
         } else {
+            // Not inside quotes or brackets that end here.
+            let end = after
+                .filter(|a| a.part == b.part)
+                .map_or(line.len(), |a| a.start);
+            let rest = &line[b.end..end];
+            let quoted = line[..b.end].matches('"').count() % 2 == 1;
             let closing = |c| matches!(c, '」' | '』' | '】' | '）' | ')' | ']' | '”' | '»');
-            let at = line.len() - line[b.end..].trim_start_matches(closing).len();
+            let quote = rest.find('"').filter(|_| quoted);
+            let at = rest.rfind(closing).max(quote).map_or(b.end, |i| {
+                b.end + i + rest[i..].chars().next().map_or(0, char::len_utf8)
+            });
             let gap = gap(line[..at].chars().last(), first, new.pause_before);
             line.insert_str(at, &format!("{gap}{bare}"));
         }
@@ -775,6 +809,8 @@ mod tests {
         let out = combined(&early, &late);
         assert_eq!(out.len(), 4);
         assert!(out.windows(2).all(|two| two[0].start_ms <= two[1].start_ms));
+        // A line without a length would get no speaker.
+        assert!(out.iter().all(|line| line.start_ms < line.end_ms));
         // The voice detection found nobody in the whole track.
         assert!(combined(&[], &captions).is_empty());
     }
@@ -855,6 +891,21 @@ mod tests {
                 "彼ははいと言った",
                 "彼は「はい」と言った。",
             ),
+            (
+                "彼は「はい。」",
+                "彼ははいと言った",
+                "彼は「はい。」と言った",
+            ),
+            (
+                "He said \"yes\".",
+                "he said yes and left",
+                "He said \"yes\" and left.",
+            ),
+            (
+                "It is written in",
+                "it is written in C++.",
+                "It is written in C++",
+            ),
             ("ジョンスミスです", "ジョン・スミスです", "ジョンスミスです"),
             ("ここで話した", "ここで Zoomで話した", "ここでZoomで話した"),
             ("The is open.", "the café is open", "The café is open."),
@@ -894,6 +945,11 @@ mod tests {
             ("あと15人です。", "あと10人から15人です"),
             ("3時です。", "3時半です"),
             ("10万円です。", "10万5千円です"),
+            ("3時30分です。", "3時から30分です"),
+            ("10人です。", "10数人です"),
+            ("10時です。", "10時間です"),
+            ("3月です。", "3ヶ月です"),
+            ("It was 5 degrees.", "it was negative 5 degrees"),
             (
                 "For the new office we need 10",
                 "for the new office we need 10. 15 max.",
@@ -905,6 +961,12 @@ mod tests {
         }
         for (final_text, live, both) in [
             // The sign of a number comes with it.
+            ("The cost was.", "the cost was 20€", "The cost was 20€."),
+            (
+                "3人で行きます。",
+                "3人で一緒に行きます",
+                "3人で一緒に行きます。",
+            ),
             (
                 "The growth was",
                 "The growth was 20%.",
@@ -979,6 +1041,20 @@ mod tests {
             (12_000, 15_000, "We will start next week."),
         ];
         assert_eq!(texts(&combined(&japanese, &wrong)), [japanese[0].2]);
+        // One word of the other language changes nothing, but a meeting in both takes both.
+        let party = [(0, 5_000, "Let's plan the 飲み会 for Monday with everyone.")];
+        let then = (12_000, 15_000, "それでは始めましょう。");
+        let live = [
+            (0, 5_000, "let's plan the 飲み会 for Monday with everyone"),
+            then,
+        ];
+        assert_eq!(combined(&party, &live).len(), 1);
+        let japanese = (20_000, 29_000, "日本語でも少しだけ話しますね。");
+        let live = [live[0], then, japanese];
+        assert_eq!(
+            texts(&combined(&[party[0], japanese], &live)),
+            [party[0].2, then.2, japanese.2]
+        );
     }
 
     #[test]
@@ -1001,6 +1077,11 @@ mod tests {
         assert_eq!(
             texts(&combined(&lines, &captions)),
             ["今日はここまでです。"]
+        );
+        // In the middle of a sentence it was said.
+        assert_eq!(
+            line("明日は頑張ります。", "明日は最後まで頑張ります"),
+            "明日は最後まで頑張ります。"
         );
     }
 
