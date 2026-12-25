@@ -1,9 +1,9 @@
-//! Notice when ScreenCaptureKit loses the sound of an app, and join a fresh stream to the recording
-//! without a break (ADR-0078).
+//! Notice when ScreenCaptureKit loses the sound of an app (ADR-0078).
 //!
-//! When the app that plays sound stands still for about 0.1 s, the running stream can go on without
-//! it: callbacks keep coming, but they hold exact zeros, or sound chopped into pieces between exact
-//! zeros. A stream opened afterwards gets the sound. No OS calls here, so the tests need no Mac.
+//! When the app that plays sound stands still for about 0.1 s, the capture can go on without it:
+//! callbacks keep coming, but they hold exact zeros, or sound chopped into pieces between exact
+//! zeros. `system_audio.rs` then sets up the sound of the stream again, which takes about 0.1 s.
+//! No OS calls here, so the tests need no Mac.
 
 use std::collections::VecDeque;
 
@@ -17,20 +17,22 @@ const AFTER_FADE_SECS: f64 = 3.0;
 const HOLES_PER_SEC: usize = 10;
 /// Length of a hole in samples at 48 kHz. Losses had holes of 11 to about 1,500 samples.
 const HOLE_SAMPLES: std::ops::RangeInclusive<u64> = 8..=4_800;
-/// Ask for a fresh stream at most this often while there is sound.
+/// Report a loss at most this often while there is sound.
 const RETRY_SECS: f64 = 10.0;
 /// In a long silence look again this often: a loss that begins there cannot be heard.
 const SILENT_RETRY_SECS: f64 = 30.0;
-/// Two streams share the host clock. A larger distance than this means the times cannot be compared.
-const MAX_SHIFT_SECS: f64 = 1.0;
+/// Setting up the sound again left gaps of about 0.1 s. Shorter ones than this are jitter, and
+/// longer ones than a minute mean that the times cannot be compared.
+const MIN_GAP_SECS: f64 = 0.01;
+const MAX_GAP_SECS: f64 = 60.0;
 
-/// Watch the recorded samples for lost sound.
+/// Watch the samples for lost sound.
 struct LossDetector {
     rate: f64,
     /// Samples seen so far.
     position: u64,
-    last_try: Option<u64>,
-    /// Whether there was any sound since the last try.
+    last_report: Option<u64>,
+    /// Whether there was any sound since the last report.
     heard: bool,
     /// Exact zeros up to now, and the sample before them.
     zeros: u64,
@@ -44,7 +46,7 @@ impl LossDetector {
         Self {
             rate: rate as f64,
             position: 0,
-            last_try: None,
+            last_report: None,
             heard: false,
             zeros: 0,
             before_zeros: 0.0,
@@ -52,7 +54,7 @@ impl LossDetector {
         }
     }
 
-    /// Take the next samples. True when a fresh stream should be opened now.
+    /// Take the next samples. True when the sound seems lost.
     fn push(&mut self, samples: &[f32]) -> bool {
         for &sample in samples {
             self.position += 1;
@@ -88,96 +90,57 @@ impl LossDetector {
             return false;
         };
         if self
-            .last_try
+            .last_report
             .is_some_and(|at| ((self.position - at) as f64) < wait * self.rate)
         {
             return false;
         }
-        self.last_try = Some(self.position);
+        self.last_report = Some(self.position);
         self.heard = false;
         self.holes.clear();
         true
     }
 }
 
-/// What to do with one block of a stream.
-#[derive(Debug, PartialEq)]
-pub struct Accepted {
-    /// Samples to append to the recording.
-    pub samples: Vec<f32>,
-    /// Sound may be lost: open a fresh stream.
-    pub lost: bool,
-}
-
-/// Join the streams of one recording. Only one stream writes at a time.
-pub struct Splice {
-    rate: u32,
-    writing: Option<u32>,
-    /// A fresh stream that takes over with its first block.
-    next: Option<u32>,
-    /// Host time in samples at which the recording goes on.
-    resume_at: Option<i64>,
+/// The captured sound on its way to the recording.
+pub struct CaptureWatch {
     loss: LossDetector,
+    /// Host time in samples at which the next block should start.
+    next_at: Option<i64>,
+    /// The capture was set up again, so the next gap is not part of the sound.
+    expect_gap: bool,
 }
 
-impl Splice {
-    pub fn new(rate: u32, first_stream: u32) -> Self {
+impl CaptureWatch {
+    pub fn new(rate: u32) -> Self {
         Self {
-            rate,
-            writing: Some(first_stream),
-            next: None,
-            resume_at: None,
             loss: LossDetector::new(rate),
+            next_at: None,
+            expect_gap: false,
         }
     }
 
-    /// Let this stream take over with its first block. `None` takes the permission back.
-    pub fn expect(&mut self, stream: Option<u32>) {
-        self.next = stream;
+    /// Call this before the capture is set up again.
+    pub fn expect_gap(&mut self) {
+        self.expect_gap = true;
     }
 
-    pub fn is_writing(&self, stream: u32) -> bool {
-        self.writing == Some(stream)
-    }
-
-    /// Ignore every later block.
-    pub fn close(&mut self) {
-        self.writing = None;
-        self.next = None;
-    }
-
-    /// Take a block that starts at `at` (host time in samples), or `None` if it is not needed.
-    pub fn accept(
-        &mut self,
-        stream: u32,
-        at: Option<i64>,
-        mut samples: Vec<f32>,
-    ) -> Option<Accepted> {
+    /// Take a block that starts at `at` (host time in samples). Returns the samples to record and
+    /// whether the sound seems lost.
+    pub fn accept(&mut self, at: Option<i64>, mut samples: Vec<f32>) -> (Vec<f32>, bool) {
         let end = at.map(|at| at + samples.len() as i64);
-        if self.next == Some(stream) {
-            let shift = match (at, self.resume_at) {
-                (Some(at), Some(resume_at)) => at - resume_at,
-                _ => 0,
-            };
-            if shift.unsigned_abs() as f64 <= MAX_SHIFT_SECS * self.rate as f64 {
-                if shift < 0 {
-                    let overlap = shift.unsigned_abs() as usize;
-                    if overlap >= samples.len() {
-                        return None; // the other stream already delivered all of it
-                    }
-                    samples.drain(..overlap);
-                } else {
-                    samples.splice(..0, std::iter::repeat_n(0.0, shift as usize));
+        if let (true, Some(at), Some(next_at)) = (self.expect_gap, at, self.next_at) {
+            let gap = (at - next_at) as f64 / self.loss.rate;
+            if gap > MIN_GAP_SECS {
+                self.expect_gap = false;
+                if gap <= MAX_GAP_SECS {
+                    samples.splice(..0, std::iter::repeat_n(0.0, (at - next_at) as usize));
                 }
             }
-            self.writing = Some(stream);
-            self.next = None;
-        } else if !self.is_writing(stream) {
-            return None;
         }
-        self.resume_at = end;
+        self.next_at = end;
         let lost = self.loss.push(&samples);
-        Some(Accepted { samples, lost })
+        (samples, lost)
     }
 }
 
@@ -233,8 +196,8 @@ mod tests {
         out
     }
 
-    /// The seconds at which the detector asked for a fresh stream.
-    fn tries(parts: &[Vec<f32>]) -> Vec<f64> {
+    /// The seconds at which the detector reported a loss.
+    fn reports(parts: &[Vec<f32>]) -> Vec<f64> {
         let mut detector = LossDetector::new(RATE);
         let all = parts.concat();
         all.chunks(BLOCK)
@@ -253,9 +216,9 @@ mod tests {
 
     #[test]
     fn sound_and_short_pauses_are_left_alone() {
-        assert_near(&tries(&[noise(20.0, 0.2)]), &[]);
+        assert_near(&reports(&[noise(20.0, 0.2)]), &[]);
         assert_near(
-            &tries(&[word(4.0), silence(2.5), word(4.0), silence(2.5)]),
+            &reports(&[word(4.0), silence(2.5), word(4.0), silence(2.5)]),
             &[],
         );
     }
@@ -267,116 +230,80 @@ mod tests {
             .map(|s| (s * 32_768.0).trunc() / 32_768.0)
             .collect();
         assert!(quiet.iter().filter(|s| **s == 0.0).count() > quiet.len() / 2);
-        assert_near(&tries(&[quiet]), &[]);
+        assert_near(&reports(&[quiet]), &[]);
     }
 
     #[test]
-    fn sound_cut_off_in_the_middle_asks_after_half_a_second() {
-        assert_near(&tries(&[noise(5.0, 0.2), silence(4.0)]), &[5.5]);
+    fn sound_cut_off_in_the_middle_is_reported_after_half_a_second() {
+        assert_near(&reports(&[noise(5.0, 0.2), silence(4.0)]), &[5.5]);
     }
 
     #[test]
-    fn sound_that_faded_asks_after_three_seconds() {
-        assert_near(&tries(&[word(5.0), silence(4.0)]), &[8.0]);
+    fn sound_that_faded_is_reported_after_three_seconds() {
+        assert_near(&reports(&[word(5.0), silence(4.0)]), &[8.0]);
     }
 
     #[test]
-    fn chopped_sound_asks_within_a_second() {
+    fn chopped_sound_is_reported_within_a_second() {
         // Period and hole as measured on the CI Mac after a pause (samples at 48 kHz).
         for (period, hole) in [(512, 138), (512, 11), (512, 86), (1024, 512), (1536, 1151)] {
-            let found = tries(&[noise(5.0, 0.2), chopped(3.0, period, hole)]);
+            let found = reports(&[noise(5.0, 0.2), chopped(3.0, period, hole)]);
             assert_eq!(found.len(), 1, "period {period}, hole {hole}: {found:?}");
             assert!(found[0] < 6.0, "period {period}, hole {hole}: {found:?}");
         }
     }
 
     #[test]
-    fn it_does_not_ask_again_at_once() {
-        // The fresh stream is chopped too, so the sound itself is.
-        assert_near(&tries(&[chopped(25.0, 512, 138)]), &[0.1, 10.1, 20.1]);
+    fn it_is_not_reported_again_at_once() {
+        // Still chopped after a new setup, so the sound itself is.
+        assert_near(&reports(&[chopped(25.0, 512, 138)]), &[0.1, 10.1, 20.1]);
     }
 
     #[test]
     fn a_long_silence_is_looked_at_every_half_minute() {
-        assert_near(&tries(&[silence(70.0)]), &[30.0, 60.0]);
-        assert_near(&tries(&[word(5.0), silence(65.0)]), &[8.0, 38.0, 68.0]);
+        assert_near(&reports(&[silence(70.0)]), &[30.0, 60.0]);
+        assert_near(&reports(&[word(5.0), silence(65.0)]), &[8.0, 38.0, 68.0]);
     }
 
     fn block(value: f32) -> Vec<f32> {
         vec![value; BLOCK]
     }
 
-    fn samples(accepted: Option<Accepted>) -> Vec<f32> {
-        accepted.expect("the block was refused").samples
-    }
-
     #[test]
-    fn a_fresh_stream_takes_over_and_the_old_one_is_ignored() {
-        let mut splice = Splice::new(RATE, 0);
-        assert_eq!(samples(splice.accept(0, Some(0), block(0.1))), block(0.1));
+    fn the_gap_of_a_new_setup_is_filled() {
+        let mut watch = CaptureWatch::new(RATE);
+        assert_eq!(watch.accept(Some(5_000), block(0.1)).0, block(0.1));
+        watch.expect_gap();
+        // Blocks still come while the capture is being set up.
+        assert_eq!(watch.accept(Some(5_960), block(0.1)).0, block(0.1));
+        let filled = watch.accept(Some(6_920 + 4_672), block(0.2)).0;
+        assert_eq!(filled, [vec![0.0; 4_672], block(0.2)].concat());
+        // Only once.
         assert_eq!(
-            splice.accept(1, Some(960), block(0.2)),
-            None,
-            "not expected yet"
-        );
-        splice.expect(Some(1));
-        assert_eq!(samples(splice.accept(0, Some(960), block(0.1))), block(0.1));
-        assert!(!splice.is_writing(1));
-        assert_eq!(
-            samples(splice.accept(1, Some(1920), block(0.2))),
-            block(0.2)
-        );
-        assert!(splice.is_writing(1));
-        assert_eq!(splice.accept(0, Some(1920), block(0.1)), None);
-        assert_eq!(
-            samples(splice.accept(1, Some(2880), block(0.2))),
+            watch.accept(Some(6_920 + 4_672 + 960 + 900), block(0.2)).0,
             block(0.2)
         );
     }
 
     #[test]
-    fn the_recording_keeps_its_length_where_two_streams_meet() {
-        // A gap is filled.
-        let mut splice = Splice::new(RATE, 0);
-        splice.accept(0, Some(5_000), block(0.1));
-        splice.expect(Some(1));
-        let joined = samples(splice.accept(1, Some(6_000), block(0.2)));
-        assert_eq!(joined, [vec![0.0; 40], block(0.2)].concat());
-
-        // An overlap is dropped, also when it is longer than a block.
-        let mut splice = Splice::new(RATE, 0);
-        splice.accept(0, Some(5_000), block(0.1));
-        splice.expect(Some(1));
-        assert_eq!(splice.accept(1, Some(4_500), block(0.2)), None);
-        assert!(splice.is_writing(0));
-        let joined = samples(splice.accept(1, Some(5_460), block(0.2)));
-        assert_eq!(joined.len(), BLOCK - 500);
-    }
-
-    #[test]
-    fn times_that_cannot_be_compared_are_ignored() {
-        for (first, second) in [
-            (None, Some(10)),
-            (Some(10), None),
-            (Some(0), Some(9_000_000)),
-        ] {
-            let mut splice = Splice::new(RATE, 0);
-            splice.accept(0, first, block(0.1));
-            splice.expect(Some(1));
-            assert_eq!(samples(splice.accept(1, second, block(0.2))), block(0.2));
+    fn other_gaps_are_left_as_they_are() {
+        let mut watch = CaptureWatch::new(RATE);
+        watch.accept(Some(5_000), block(0.1));
+        assert_eq!(watch.accept(Some(9_000), block(0.1)).0, block(0.1));
+        watch.expect_gap();
+        for at in [None, Some(5_000), Some(900_000_000)] {
+            assert_eq!(watch.accept(at, block(0.1)).0, block(0.1), "{at:?}");
         }
     }
 
     #[test]
-    fn a_stream_that_is_given_up_never_takes_over() {
-        let mut splice = Splice::new(RATE, 0);
-        splice.expect(Some(1));
-        splice.expect(None);
-        assert_eq!(splice.accept(1, Some(0), block(0.2)), None);
-        assert!(splice.accept(0, Some(0), block(0.1)).is_some());
-        splice.expect(Some(2));
-        splice.close();
-        assert_eq!(splice.accept(0, Some(960), block(0.1)), None);
-        assert_eq!(splice.accept(2, Some(960), block(0.1)), None);
+    fn lost_sound_is_reported_once() {
+        let mut watch = CaptureWatch::new(RATE);
+        let all = [noise(2.0, 0.2), silence(3.0)].concat();
+        let lost = all
+            .chunks(BLOCK)
+            .filter(|samples| watch.accept(None, samples.to_vec()).1)
+            .count();
+        assert_eq!(lost, 1);
     }
 }

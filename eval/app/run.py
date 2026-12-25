@@ -39,7 +39,7 @@ CLIPS = 3
 OWN_CLIPS, OTHER_CLIPS = 4, 2
 CROSSTALK_CLIPS = OWN_CLIPS + OTHER_CLIPS
 # In the full meeting the player stands still for a moment while the first clip speaks. macOS then
-# often loses its sound for the rest of the recording, unless the app opens a fresh stream (ADR-0078).
+# often loses its sound for the rest of the recording, unless the app sets up the capture again (ADR-0078).
 PLAYER_PAUSE_AT, PLAYER_PAUSE = 8.0, 0.1
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
 RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
@@ -55,8 +55,8 @@ CONFIRM_CANCEL = "中断する"  # asked only when the job is already running
 TRANSCRIBE = "文字起こしする"
 # The diagnostic line of crosstalk::filter_mic_track (crates/mojiroku-core/src/crosstalk.rs).
 CROSSTALK_LINE = re.compile(r"meeting crosstalk: own voice (unknown|-?[0-9.]+ dBFS), dropped (\d+) of (\d+) mic segments")
-# The log line of a fresh stream that took over (src-tauri/src/system_audio.rs).
-FRESH_STREAM = "system audio: no or broken sound"
+# The log line when the app set up the sound capture again (src-tauri/src/system_audio.rs).
+SET_UP_AGAIN = "system audio: no or broken sound, set up again"
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
 # Words of the minutes progress lines (`templateModal.progress*` and `detail.*.creating` in ja.ts), printed while waiting.
@@ -336,9 +336,9 @@ class Run:
         self.step("Meeting transcript", f"{len(segments)} segments, CER {result['rate']:.3f}"
                   f" (limit {args.max_cer_ja}), speakers {sorted(map(str, speakers))}")
         (self.work / "meeting-transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
-        fresh = (self.work / "app.log").read_text(encoding="utf-8", errors="replace").count(FRESH_STREAM)
+        again = (self.work / "app.log").read_text(encoding="utf-8", errors="replace").count(SET_UP_AGAIN)
         self.step("Sound after the player's pause",
-                  f"{fresh} fresh streams; system track {self.system_track(recording_id)}")
+                  f"capture set up again {again} times; system track {self.system_track(recording_id)}")
         if result["rate"] > args.max_cer_ja:
             self.fail(f"meeting CER {result['rate']:.3f} is over {args.max_cer_ja}")
         if not speakers - {None}:

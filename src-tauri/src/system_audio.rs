@@ -1,10 +1,10 @@
 //! Meeting system audio capture with ScreenCaptureKit (Phase 7, ADR-0017).
 //!
-//! One worker thread owns the running SCStream. Managed state holds the stop signal, buffer and
+//! Keep SCStream and related objects on one thread. Managed state holds the stop signal, buffer and
 //! silence monitor. Keep OS dependencies in src-tauri.
 //!
-//! The running stream can lose the sound of an app for good (ADR-0078). The worker then opens a fresh
-//! stream beside it and changes over when that one delivers.
+//! The stream can lose the sound of an app for good (ADR-0078). The worker then sets up the sound of
+//! the same stream again; opening another stream did not help.
 //!
 //! SCShareableContent::get checks TCC access (ADR-0017). Even after success, macOS 26.5 bugs or
 //! Sequoia permission expiry can produce zero PCM
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use screencapturekit::prelude::*;
 
-use crate::audio::capture_loss::Splice;
+use crate::audio::capture_loss::CaptureWatch;
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
 
 /// Use the same spool interval and tail as mic.rs.
@@ -28,8 +28,8 @@ const KEEP_TAIL_SECS: usize = 30;
 
 /// Look for a stop request and for lost sound this often.
 const TICK: Duration = Duration::from_millis(100);
-/// Give up on a fresh stream that opened but delivered nothing for this long.
-const FRESH_STREAM_TIMEOUT: Duration = Duration::from_secs(5);
+/// Stop waits at most this long for a new setup of the sound, which takes about 0.1 s.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// SCK may return native 48 kHz stereo. Use the requested rate for WAV output because estimated
 /// rates distorted pitch. Diagnose mismatches separately using frames and elapsed time.
@@ -239,212 +239,49 @@ pub fn check_permission() -> bool {
     }
 }
 
-/// Where the audio callbacks of every stream of a recording deliver.
-struct Sink {
-    started: Instant,
-    splice: Mutex<Splice>,
-    samples: Arc<SharedPcm>,
-    silence: Arc<SilenceMonitor>,
-    /// Set by a callback when the sound may be lost.
-    lost: AtomicBool,
-}
-
-impl Sink {
-    fn deliver(&self, stream: u32, at: Option<i64>, mono: Vec<f32>) {
-        {
-            static SEEN: Mutex<Vec<(u32, usize, usize)>> = Mutex::new(Vec::new());
-            let mut seen = SEEN.lock().unwrap();
-            let i = seen.iter().position(|s| s.0 == stream).unwrap_or_else(|| {
-                seen.push((stream, 0, 0));
-                seen.len() - 1
-            });
-            seen[i].1 += mono.len();
-            seen[i].2 += mono.iter().filter(|s| **s == 0.0).count();
-            if seen[i].1 >= 48_000 {
-                eprintln!(
-                    "DIAGS {:.1} s stream {stream}: {}% zeros, at {at:?}",
-                    self.started.elapsed().as_secs_f64(),
-                    seen[i].2 * 100 / seen[i].1
-                );
-                seen[i].1 = 0;
-                seen[i].2 = 0;
-            }
-        }
-        // Hold the lock until the samples are appended, so two streams cannot swap their blocks.
-        let Ok(mut splice) = self.splice.lock() else {
-            return;
-        };
-        let Some(accepted) = splice.accept(stream, at, mono) else {
-            return;
-        };
-        self.silence.record(
-            rms(&accepted.samples),
-            self.started.elapsed().as_millis() as u64,
-        );
-        self.samples.push(&accepted.samples);
-        if accepted.lost {
-            self.lost.store(true, Ordering::Relaxed);
-        }
-    }
-}
-
-fn diag_config(audio: bool) -> SCStreamConfiguration {
+fn configuration(with_sound: bool) -> SCStreamConfiguration {
+    // SCK requires video, so discard a dummy 2x2 image. Exclude this process's audio.
     SCStreamConfiguration::new()
         .with_width(2)
         .with_height(2)
-        .with_captures_audio(audio)
+        .with_captures_audio(with_sound)
         .with_sample_rate(CAPTURE_SAMPLE_RATE as i32)
         .with_channel_count(CAPTURE_CHANNELS)
         .with_excludes_current_process_audio(true)
 }
 
-fn diag_remedy() -> String {
-    std::env::var("DIAG_REMEDY").unwrap_or_default()
-}
-
-/// Open and start a stream that delivers to the sink under this number.
-fn open_stream(sink: &Arc<Sink>, id: u32) -> Result<SCStream, String> {
-    // Check TCC and fetch shareable content. The i18n dictionary supplies System Settings
-    // instructions.
-    let content =
-        SCShareableContent::get().map_err(|e| format!("error.system_audio.permission: {e:?}"))?;
-    let displays = content.displays();
-    let display = displays.first().ok_or("error.system_audio.no_display")?;
-
-    // Capture audio across the display without excluding windows.
-    let filter = SCContentFilter::create()
-        .with_display(display)
-        .with_excluding_windows(&[])
-        .build();
-
-    let config = diag_config(true);
-
-    let mut stream = SCStream::new(&filter, &config);
-
-    // Register a no-op screen handler to match the tested configuration.
-    stream.add_output_handler(
-        |_sample: CMSampleBuffer, _of_type: SCStreamOutputType| {},
-        SCStreamOutputType::Screen,
-    );
-
-    // Downmix audio to mono, append it and track RMS.
-    let sink = Arc::clone(sink);
-    stream.add_output_handler(
-        move |sample: CMSampleBuffer, of_type: SCStreamOutputType| {
-            if !matches!(of_type, SCStreamOutputType::Audio) {
-                return;
-            }
-            let Some(list) = sample.audio_buffer_list() else {
-                return;
-            };
-            let bufs: Vec<(u32, Vec<f32>)> = list
-                .iter()
-                .map(|b| (b.number_channels, bytes_to_f32(b.data())))
-                .collect();
-            let at = sample
-                .presentation_timestamp()
-                .as_seconds()
-                .map(|secs| (secs * CAPTURE_SAMPLE_RATE as f64).round() as i64);
-            sink.deliver(id, at, downmix_to_mono(&bufs));
-        },
-        SCStreamOutputType::Audio,
-    );
-
-    stream
-        .start_capture()
-        .map_err(|e| format!("システム音声キャプチャの開始に失敗: {e:?}"))?;
-    Ok(stream)
-}
-
-/// Stop a stream that no longer writes. In the background, so that macOS cannot hold up the recording.
-fn retire(stream: SCStream) {
+/// Turn the sound of a running stream off and on, which brings lost sound back (ADR-0078). On a
+/// thread of its own, so that macOS cannot hold up the recording or Stop. The receiver gets a
+/// message or is closed at the end.
+fn set_up_sound_again(
+    stream: &Arc<SCStream>,
+    watch: &Arc<Mutex<CaptureWatch>>,
+    stopping: &Arc<AtomicBool>,
+) -> Receiver<()> {
+    let (done_tx, done_rx) = mpsc::channel();
+    let (stream, watch, stopping) = (stream.clone(), watch.clone(), stopping.clone());
     std::thread::spawn(move || {
-        let _ = stream.stop_capture();
+        let began = Instant::now();
+        watch.lock().unwrap().expect_gap();
+        if let Err(e) = stream.update_configuration(&configuration(false)) {
+            eprintln!("system audio: the sound could not be set up again: {e:?}");
+            return;
+        }
+        // The sound is off now, so do not give up before Stop.
+        while let Err(e) = stream.update_configuration(&configuration(true)) {
+            if stopping.load(Ordering::Relaxed) {
+                return;
+            }
+            eprintln!("system audio: the sound is off, trying again: {e:?}");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        eprintln!(
+            "system audio: no or broken sound, set up again in {} ms",
+            began.elapsed().as_millis()
+        );
+        let _ = done_tx.send(());
     });
-}
-
-/// A stream that is to take over from the running one (ADR-0078).
-struct FreshStream {
-    id: u32,
-    asked: Instant,
-    /// Opening takes a moment, so another thread does it and Stop never waits for it.
-    opening: Receiver<Result<SCStream, String>>,
-    stream: Option<SCStream>,
-}
-
-impl FreshStream {
-    fn open(sink: &Arc<Sink>, id: u32) -> Self {
-        sink.splice.lock().unwrap().expect(Some(id));
-        let (tx, opening) = mpsc::channel();
-        let sink = Arc::clone(sink);
-        std::thread::spawn(move || {
-            if diag_remedy() == "late" {
-                std::thread::sleep(Duration::from_secs(2));
-            }
-            let _ = tx.send(open_stream(&sink, id));
-        });
-        Self {
-            id,
-            asked: Instant::now(),
-            opening,
-            stream: None,
-        }
-    }
-
-    /// Look how far it is. Replaces `running` once this stream writes; `None` when nothing is left
-    /// to wait for.
-    fn advance(mut self, sink: &Sink, running: &mut SCStream) -> Option<Self> {
-        if self.stream.is_none() {
-            match self.opening.try_recv() {
-                Ok(Ok(stream)) => self.stream = Some(stream),
-                Err(TryRecvError::Empty) => return Some(self),
-                failed => {
-                    let reason = match failed {
-                        Ok(Err(e)) => e,
-                        _ => "its thread ended".into(),
-                    };
-                    eprintln!("system audio: stream {} did not open: {reason}", self.id);
-                    sink.splice.lock().unwrap().expect(None);
-                    return None;
-                }
-            }
-        }
-        let mut splice = sink.splice.lock().unwrap();
-        if splice.is_writing(self.id) {
-            let stream = self.stream.take()?;
-            eprintln!(
-                "system audio: no or broken sound, stream {} took over after {} ms",
-                self.id,
-                self.asked.elapsed().as_millis()
-            );
-            let old = std::mem::replace(running, stream);
-            if diag_remedy() == "keepold" {
-                std::mem::forget(old);
-            } else {
-                retire(old);
-            }
-            return None;
-        }
-        if self.asked.elapsed() < FRESH_STREAM_TIMEOUT {
-            return Some(self);
-        }
-        splice.expect(None);
-        eprintln!("system audio: stream {} delivered nothing", self.id);
-        self.discard();
-        None
-    }
-
-    /// Stop it, also when it is still being opened.
-    fn discard(self) {
-        std::thread::spawn(move || {
-            let stream = self
-                .stream
-                .or_else(|| self.opening.recv().ok().and_then(Result::ok));
-            if let Some(stream) = stream {
-                let _ = stream.stop_capture();
-            }
-        });
-    }
+    done_rx
 }
 
 /// Start capture. Check permissions and set up the stream on the worker.
@@ -467,29 +304,87 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
     let (result_tx, result_rx) = mpsc::channel::<Result<(PathBuf, u64), String>>();
     const KEEP_TAIL: usize = KEEP_TAIL_SECS * CAPTURE_SAMPLE_RATE as usize; // mono
 
+    let samples_cb = Arc::clone(&samples);
     let shared = Arc::clone(&samples);
-    let sink = Arc::new(Sink {
-        started: Instant::now(),
-        splice: Mutex::new(Splice::new(CAPTURE_SAMPLE_RATE, 0)),
-        samples: Arc::clone(&samples),
-        silence: Arc::clone(&silence),
-        lost: AtomicBool::new(false),
-    });
+    let silence_cb = Arc::clone(&silence);
 
     let handle = std::thread::spawn(move || {
-        let mut stream = match open_stream(&sink, 0) {
-            Ok(stream) => stream,
+        let t0 = std::time::Instant::now();
+
+        // Check TCC and fetch shareable content.
+        let content = match SCShareableContent::get() {
+            Ok(c) => c,
             Err(e) => {
-                let _ = ready_tx.send(Err(e));
+                // The i18n dictionary supplies System Settings instructions.
+                let _ = ready_tx.send(Err(format!("error.system_audio.permission: {e:?}")));
                 return;
             }
         };
+        let displays = content.displays();
+        let display = match displays.first() {
+            Some(d) => d,
+            None => {
+                let _ = ready_tx.send(Err("error.system_audio.no_display".into()));
+                return;
+            }
+        };
+
+        // Capture audio across the display without excluding windows.
+        let filter = SCContentFilter::create()
+            .with_display(display)
+            .with_excluding_windows(&[])
+            .build();
+
+        let mut stream = SCStream::new(&filter, &configuration(true));
+
+        // Register a no-op screen handler to match the tested configuration.
+        stream.add_output_handler(
+            |_sample: CMSampleBuffer, _of_type: SCStreamOutputType| {},
+            SCStreamOutputType::Screen,
+        );
+
+        // Downmix audio to mono, append it, track RMS and watch for lost sound.
+        let watch = Arc::new(Mutex::new(CaptureWatch::new(CAPTURE_SAMPLE_RATE)));
+        let lost = Arc::new(AtomicBool::new(false));
+        let (watch_cb, lost_cb) = (Arc::clone(&watch), Arc::clone(&lost));
+        stream.add_output_handler(
+            move |sample: CMSampleBuffer, of_type: SCStreamOutputType| {
+                if !matches!(of_type, SCStreamOutputType::Audio) {
+                    return;
+                }
+                let Some(list) = sample.audio_buffer_list() else {
+                    return;
+                };
+                let bufs: Vec<(u32, Vec<f32>)> = list
+                    .iter()
+                    .map(|b| (b.number_channels, bytes_to_f32(b.data())))
+                    .collect();
+                let at = sample
+                    .presentation_timestamp()
+                    .as_seconds()
+                    .map(|secs| (secs * CAPTURE_SAMPLE_RATE as f64).round() as i64);
+                let (mono, seems_lost) =
+                    watch_cb.lock().unwrap().accept(at, downmix_to_mono(&bufs));
+                if seems_lost {
+                    lost_cb.store(true, Ordering::Relaxed);
+                }
+                silence_cb.record(rms(&mono), t0.elapsed().as_millis() as u64);
+                samples_cb.push(&mono);
+            },
+            SCStreamOutputType::Audio,
+        );
+
+        if let Err(e) = stream.start_capture() {
+            let _ = ready_tx.send(Err(format!("システム音声キャプチャの開始に失敗: {e:?}")));
+            return;
+        }
         let _ = ready_tx.send(Ok(()));
 
         // Flush to the spool every FLUSH_INTERVAL, retaining KEEP_TAIL.
+        let stream = Arc::new(stream);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let mut setup: Option<Receiver<()>> = None;
         let mut flushed = Instant::now();
-        let mut fresh: Option<FreshStream> = None;
-        let mut last_id = 0;
         loop {
             match stop_rx.recv_timeout(TICK) {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
@@ -504,55 +399,20 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
                     }
                 }
             }
-            let lost = sink.lost.swap(false, Ordering::Relaxed);
-            let remedy = diag_remedy();
-            if lost && ["stopfirst", "toggle", "restart", "none"].contains(&remedy.as_str()) {
-                let t = Instant::now();
-                match remedy.as_str() {
-                    "stopfirst" => {
-                        let r = stream.stop_capture();
-                        last_id += 1;
-                        sink.splice.lock().unwrap().expect(Some(last_id));
-                        match open_stream(&sink, last_id) {
-                            Ok(new) => stream = new,
-                            Err(e) => eprintln!("DIAGS failed {e}"),
-                        }
-                        eprintln!("DIAGS stop {r:?}");
-                    }
-                    "toggle" => {
-                        let r = stream.update_configuration(&diag_config(false));
-                        let q = stream.update_configuration(&diag_config(true));
-                        eprintln!("DIAGS toggle {r:?} {q:?}");
-                    }
-                    "restart" => {
-                        let r = stream.stop_capture();
-                        let q = stream.start_capture();
-                        eprintln!("DIAGS restart {r:?} {q:?}");
-                    }
-                    _ => {}
-                }
-                eprintln!(
-                    "DIAGS {:.1} s remedy {remedy} took {} ms",
-                    sink.started.elapsed().as_secs_f64(),
-                    t.elapsed().as_millis()
-                );
-                continue;
+            let seems_lost = lost.swap(false, Ordering::Relaxed);
+            let running = setup
+                .as_ref()
+                .is_some_and(|done| done.try_recv() == Err(TryRecvError::Empty));
+            if !running {
+                setup = seems_lost.then(|| set_up_sound_again(&stream, &watch, &stopping));
             }
-            fresh = match fresh {
-                Some(fresh) => fresh.advance(&sink, &mut stream),
-                None if lost => {
-                    last_id += 1;
-                    Some(FreshStream::open(&sink, last_id))
-                }
-                None => None,
-            };
+        }
+        stopping.store(true, Ordering::Relaxed);
+        if let Some(done) = setup {
+            let _ = done.recv_timeout(SETUP_TIMEOUT);
         }
         let _ = stream.stop_capture(); // Stop synchronously before draining
-        sink.splice.lock().unwrap().close();
         drop(stream);
-        if let Some(fresh) = fresh {
-            fresh.discard();
-        }
 
         // Drain the remaining samples and finalize.
         let rest = shared.take_flush_chunk(0);
