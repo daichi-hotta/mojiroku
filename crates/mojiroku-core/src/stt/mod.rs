@@ -1090,9 +1090,21 @@ fn speech_ranges(model_path: &Path, pcm: &[f32]) -> Result<Vec<(usize, usize)>> 
     })?
 }
 
+/// Settings for a Silero context: one thread instead of whisper.cpp's four.
+///
+/// The model is tiny and runs about 30 times per second of audio, so sharing each run between
+/// threads costs more than it saves. ggml's threads also spin while they wait for each other. With
+/// four of them on a Mac with three cores, 46 s of audio took over four minutes instead of a
+/// fraction of a second. The spans are the same with any number of threads.
+pub fn vad_context_params() -> WhisperVadContextParams {
+    let mut params = WhisperVadContextParams::new();
+    params.set_n_threads(1);
+    params
+}
+
 /// Detect and pad original-time speech ranges with the same policy for both modes.
 fn vad_sample_ranges(model_path: &str, pcm: &[f32]) -> Result<Vec<(usize, usize)>> {
-    let mut vctx = WhisperVadContext::new(model_path, WhisperVadContextParams::new())
+    let mut vctx = WhisperVadContext::new(model_path, vad_context_params())
         .map_err(|e| CoreError::Model(format!("vad ctx: {e:?}")))?;
     let segs = {
         // Release the analysis copy before allocating the filtered Whisper input.

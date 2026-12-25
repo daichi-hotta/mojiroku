@@ -340,8 +340,8 @@ class Run:
         live_text = "".join(text.strip() for text in live)
         if not live_text:
             self.fail("no live transcript was saved with the meeting")
-        # Not held to a limit: on this virtual machine the live transcript falls far behind the audio
-        # (one line of 46 s on 2026-12-18), so only its presence is checked.
+        # Not held to a limit yet: until 2026-12-24 the live transcript fell far behind the audio on this
+        # virtual machine (one line of 46 s). The first run after the fix had a CER of 0.034.
         live_result = score(reference, live_text, "ja")
         self.step("Live transcript", f"{len(live)} lines, CER {live_result['rate']:.3f} (not checked)")
         (self.work / "meeting-live.txt").write_text(live_text + "\n", encoding="utf-8")

@@ -41,6 +41,20 @@ use llama_cpp_2::sampling::LlamaSampler;
 // Native Qwen2.5-7B-Instruct format.
 const N_CTX: u32 = 32_768;
 
+/// Context settings for summaries and translation.
+///
+/// llama.cpp starts four CPU threads by default. They spin while they wait for each other, so on a
+/// Mac with fewer cores they block one another and a short summary takes minutes.
+fn context_params(n_ctx: u32) -> LlamaContextParams {
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().min(4))
+        .unwrap_or(1) as i32;
+    LlamaContextParams::default()
+        .with_n_ctx(NonZeroU32::new(n_ctx))
+        .with_n_threads(threads)
+        .with_n_threads_batch(threads)
+}
+
 /// Match system prompt language to app content.
 fn system_prompt(lang: &str) -> &'static str {
     if lang == "en" {
@@ -202,8 +216,9 @@ fn main() {
     let model =
         LlamaModel::load_from_file(&backend, &model_path, &model_params).expect("load model");
 
-    let ctx_params = LlamaContextParams::default().with_n_ctx(NonZeroU32::new(N_CTX));
-    let mut ctx = model.new_context(&backend, ctx_params).expect("create ctx");
+    let mut ctx = model
+        .new_context(&backend, context_params(N_CTX))
+        .expect("create ctx");
 
     // Maximum tokens per decode call.
     let n_batch: usize = 2048;

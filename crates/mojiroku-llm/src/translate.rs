@@ -1,14 +1,12 @@
 //! Bounded one-shot translation. The separate process isolates llama from Whisper.
 use std::{
     io::{Read, Write},
-    num::NonZeroU32,
     time::Instant,
 };
 
 #[allow(deprecated)]
 use llama_cpp_2::model::Special;
 use llama_cpp_2::{
-    context::params::LlamaContextParams,
     llama_backend::LlamaBackend,
     llama_batch::LlamaBatch,
     model::{params::LlamaModelParams, LlamaChatMessage, LlamaModel},
@@ -324,10 +322,7 @@ fn translate_one(
         return Err("translation input exceeds the context limit".into());
     }
     let mut ctx = model
-        .new_context(
-            backend,
-            LlamaContextParams::default().with_n_ctx(NonZeroU32::new(N_CTX)),
-        )
+        .new_context(backend, crate::context_params(N_CTX))
         .map_err(|e| e.to_string())?;
     let mut batch = LlamaBatch::new(2048, 1);
     for (index, &token) in tokens.iter().enumerate() {

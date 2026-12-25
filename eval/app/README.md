@@ -80,11 +80,13 @@ the live transcript needs Whisper on disk when the meeting starts. On a model-ca
 therefore downloads the live models first (`crates/mojiroku-core/examples/fetch_live_models.rs`).
 
 The meeting length check came from this test. Stop used to wait for a live Whisper call that was
-already running before it stopped the two tracks. On the runner that call takes minutes, so a
+already running before it stopped the two tracks. On the runner that call then took minutes, so a
 54-second meeting was saved as 4 minutes, and its transcript then took over 25 minutes
 (2026-12-18). `stop_meeting_recording` now stops the tracks first. The live transcript is checked
-only for being there. On this machine it
-falls far behind the audio (one line for 46 s of speech), so its CER is printed but not limited.
+only for being there, and its CER is printed but not limited: until the thread counts were fixed on
+2026-12-24 (see "Speed on the runner") it fell far behind the audio, with one line for 46 s of
+speech. The first run after that had five lines and a CER of 0.034. Add a limit once more runs
+confirm it.
 
 The microphone stays silent on purpose. A probe on 2026-12-18 showed that ScreenCaptureKit records
 what any process plays, whatever the output device: audio written into BlackHole 2ch to reach the
@@ -114,10 +116,15 @@ itself is checked by the meeting part. It needs 6 clips, so the Signed build dow
 
 The runner is a virtual machine with 3 cores and 7 GB of memory, so the app picks the 4B summary
 model. Its Metal is slow: llama-bench measured 2.6 generated tokens/s with Metal and 6.7 with
-the CPU only, and with Metal the minutes did not finish in 20 minutes. The job therefore sets
+the CPU only (three threads, `-t 3`), and with Metal the minutes did not finish in 20 minutes. The job therefore sets
 `MOJIROKU_LLM_GPU_LAYERS=0`, which the summary sidecar reads to keep every layer on the CPU.
 The CI app step sets `MOJIROKU_WHISPER_CPU_ONLY=1` for live and offline Whisper.
 With virtual Metal the 46 s microphone sample took about 6 minutes to transcribe.
+The two times from the app, 20 and 6 minutes, are from before 2026-12-24. Until then the voice
+detection and the summary sidecar each ran four CPU threads, which block one another on 3 cores:
+the voice detection alone took over four minutes for 46 s of audio. It now uses one thread, and the
+sidecar at most one per core. On the CPU, the transcript of the microphone sample then took 49 s
+instead of 369 s, and the minutes with the small summary model 22 s instead of 183 s.
 Compare the step times in the job summary using the same clips and CER threshold.
 Local runs default to Metal. The meeting test selects BlackHole 16ch before recording
 starts and restores the microphone loopback output after the test, including on failure.
