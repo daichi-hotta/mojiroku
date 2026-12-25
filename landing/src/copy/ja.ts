@@ -137,6 +137,10 @@ const ja = {
         a: "はい。最初に AI のモデル（数 GB）をダウンロードしたあとは、オフラインで動きます。",
       },
       {
+        q: "安全に使えますか？",
+        a: "アプリのソースコードをすべて GitHub で公開しているので、データの扱いを誰でも確かめられます。配布しているアプリは、マルウェアがないかを Apple が調べる「公証」を受けています。",
+      },
+      {
         q: "音声入力はどうやって始めますか？",
         a: "アプリの「音声入力」でオンにします。押すキーは、右\u00a0⌘ や fn などから選べます。",
       },
@@ -146,7 +150,7 @@ const ja = {
   download: {
     heading: "mojiroku をダウンロード",
     // Lines of parts that each stay in one piece.
-    meta: [["Apple Silicon（M1 以降）", "macOS 11 以降", "約 12 MB"], ["日本語・英語に対応"], ["翻訳はメモリ 16 GB 以上"]],
+    meta: [["Mac 専用", "Apple Silicon（M1 以降）", "macOS 11 以降"], ["日本語と英語に対応", "約 20 MB"], ["翻訳はメモリ 16 GB 以上"]],
     cta: { label: "macOS 版をダウンロード", href: "/download" },
   },
 
