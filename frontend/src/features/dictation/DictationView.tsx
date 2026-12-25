@@ -173,6 +173,8 @@ export function DictationView() {
         setShown((s) => s && { ...s, items: s.items.filter((d) => d.id !== question.id) });
         setOpen((now) => now.filter((d) => d.id !== question.id));
       }
+      // Its text may still be in the box.
+      setHasTryBox(false);
       toast(td.deleted, "success");
       setQuestion(null);
       await load(typeof question === "string" ? "" : search);

@@ -84,9 +84,8 @@ must be rebuilt with the v8 core.
 Core tests cover the archive (all lines kept beyond the display window, last tail replaced,
 limits, character-boundary cuts), validation, transcript replacement, delete cascade,
 rollback of the whole save, and migration from v7 with reopen. `live_stt` tests check that
-every line the UI saw is saved under its ID and that stopping without a session saves
-nothing. The browser E2E feature `detail.draft-transcript` covers the draft view described below,
-for a meeting with no job.
+every line the UI saw is saved under its ID. The browser E2E feature `detail.draft-transcript`
+covers the draft view described below, for a meeting with no job.
 
 ## Update: no live transcript tab (2026-12-19, #234)
 

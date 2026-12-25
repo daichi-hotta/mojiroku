@@ -234,19 +234,42 @@ fn seconds(time: &str) -> Option<u64> {
     Some(clock_parts(time)?.iter().fold(0, |total, p| total * 60 + p))
 }
 
-/// The clock times in a line of the transcript, as [`seconds`]: `10:30`, 「10時半」, 「10時30分」, 「15時」.
+/// The clock times in a line of the transcript, as [`seconds`]: `10:30`, `3 pm`, 「10時半」, 「10時5分」.
+/// A time before noon also counts as the one 12 hours later: the model writes 「午後3時」 as `15:00`.
 pub(super) fn said_times(text: &str) -> Vec<u64> {
-    let text = text
-        .replace("時間", " ")
-        .replace("時半", ":30 ")
-        .replace('時', ":");
-    let is_part = |c: char| matches!(c, '0'..='9' | '０'..='９' | ':' | '：');
-    text.split(|c| !is_part(c))
-        // 「15時」 is `15:` here.
-        .filter_map(|time| {
-            seconds(time.trim_end_matches(':')).or_else(|| seconds(&format!("{time}00")))
-        })
-        .collect()
+    // `15:` is the full hour.
+    const HOURS: &[(&str, &str)] = &[
+        ("：", ":"),
+        ("時間", " "),
+        ("時半", ":30 "),
+        ("時", ":"),
+        (" p.m", ":"),
+        (" pm", ":"),
+        ("pm", ":"),
+        (" a.m", ":"),
+        (" am", ":"),
+        ("am", ":"),
+    ];
+    let text = HOURS.iter().fold(text.to_lowercase(), |text, (from, to)| {
+        text.replace(from, to)
+    });
+    let is_part = |c: char| matches!(c, '0'..='9' | '０'..='９' | ':');
+    let mut times = Vec::new();
+    for time in text.split(|c| !is_part(c)) {
+        let parts: Vec<&str> = time.trim_matches(':').split(':').collect();
+        let clock = match parts[..] {
+            [hour] if time.ends_with(':') => format!("{hour}:00"),
+            [hour, minute] => format!("{hour}:{minute:0>2}"),
+            _ => continue,
+        };
+        if let Some(time) = seconds(&clock) {
+            times.push(time);
+            if time < 12 * 60 {
+                times.push(time + 12 * 60);
+            }
+        }
+    }
+    times
 }
 
 /// Whether a due value is only times copied from the transcript: clock times, brackets and range
