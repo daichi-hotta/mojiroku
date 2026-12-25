@@ -176,12 +176,15 @@ pub fn transcript_with_speaker_names(
 
 /// Each line's start time as the minutes prompt writes it, for [`finish_summary`] (Issue #506).
 /// `omitted` are the [`omitted_lines`]: the model cannot copy a time it never saw. The cut is often
-/// inside the first of them, so that line's time counts as seen.
+/// inside the first of them, so that line's time counts as seen. A time that somebody also says, as in
+/// "by 10:30", is left out: it can be a real due time.
 pub fn line_starts(transcript: &Transcript, omitted: Option<Range<usize>>) -> Vec<String> {
     let unseen = omitted.map_or(0..0, |lines| lines.start + 1..lines.end);
+    let texts = transcript.segments.iter().map(|seg| seg.text.as_str());
+    let said: Vec<u64> = texts.flat_map(minutes::said_times).collect();
     let segments = transcript.segments.iter().enumerate();
     segments
-        .filter(|(i, _)| !unseen.contains(i))
+        .filter(|(i, seg)| !unseen.contains(i) && !said.contains(&(seg.start_ms / 1000)))
         .map(|(_, seg)| format_clock(seg.start_ms))
         .collect()
 }
@@ -540,6 +543,31 @@ mod tests {
         assert_eq!(line_starts(&t, None), ["00:00", "00:05", "00:09", "00:12"]);
         assert_eq!(line_starts(&t, Some(1..3)), ["00:00", "00:05", "00:12"]);
         assert_eq!(line_starts(&t, Some(1..2)).len(), 4);
+    }
+
+    #[test]
+    fn line_starts_leave_out_the_times_that_were_said() {
+        let start = 630_000;
+        for (text, said) in [
+            ("Send it by 10:30.", true),
+            ("１０：３０までに送ります", true),
+            ("10時30分までに送ります", true),
+            ("10時半までに送ります", true),
+            ("Send it by 10:31, or 110:30.", false),
+            ("10時までに、30部送ります", false),
+        ] {
+            let t = Transcript {
+                language: None,
+                segments: vec![timed(start, start + 5_000, text, None)],
+            };
+            assert_eq!(line_starts(&t, None).is_empty(), said, "{text}");
+        }
+        let hour = |text| Transcript {
+            language: None,
+            segments: vec![timed(900_000, 905_000, text, None)],
+        };
+        assert!(line_starts(&hour("15時まで"), None).is_empty());
+        assert_eq!(line_starts(&hour("15時間かかる"), None), ["15:00"]);
     }
 
     #[test]

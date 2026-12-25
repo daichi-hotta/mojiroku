@@ -234,6 +234,21 @@ fn seconds(time: &str) -> Option<u64> {
     Some(clock_parts(time)?.iter().fold(0, |total, p| total * 60 + p))
 }
 
+/// The clock times in a line of the transcript, as [`seconds`]: `10:30`, 「10時半」, 「10時30分」, 「15時」.
+pub(super) fn said_times(text: &str) -> Vec<u64> {
+    let text = text
+        .replace("時間", " ")
+        .replace("時半", ":30 ")
+        .replace('時', ":");
+    let is_part = |c: char| matches!(c, '0'..='9' | '０'..='９' | ':' | '：');
+    text.split(|c| !is_part(c))
+        // 「15時」 is `15:` here.
+        .filter_map(|time| {
+            seconds(time.trim_end_matches(':')).or_else(|| seconds(&format!("{time}00")))
+        })
+        .collect()
+}
+
 /// Whether a due value is only times copied from the transcript: clock times, brackets and range
 /// marks, and each time the start of a line, `00:00` or one no clock shows, such as `41:20`
 /// (`24:00` ends a day). `Friday 10:18` and `10:18 today` stay (Issue #506).

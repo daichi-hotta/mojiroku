@@ -29,9 +29,10 @@ ID that `meeting://live` sends, so saved translations (`live_translations.source
 their caption. Each emit also records the unfinished tail on screen. The archive is shared
 with the worker through `Arc<Mutex<_>>`, so lines committed before a worker panic are kept.
 
-`stop_and_take` stops and joins the worker, then returns every committed line followed by
-the last tail (marked `committed = false`). Discard and the other teardown paths call
-`stop`, which drops the archive.
+`detach` tells the worker to stop, and `finish` joins it and returns every committed line followed
+by the last tail (marked `committed = false`). Stop moves the audio out of the spool folder between
+the two: the join takes seconds, and the next start empties that folder. Discard and the other
+teardown paths drop the archive.
 
 ### Limits
 

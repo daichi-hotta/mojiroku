@@ -13,6 +13,7 @@ mod meeting_language;
 mod mic;
 mod model_downloads;
 mod oauth;
+mod saving;
 mod scheduler;
 mod secrets;
 mod settings;
@@ -198,10 +199,11 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app_handle, event| {
+        .run(|app_handle, event| match event {
             // Handle macOS reactivation such as clicking the Dock icon.
-            if let tauri::RunEvent::Reopen { .. } = event {
-                tray::show_main(app_handle);
-            }
+            tauri::RunEvent::Reopen { .. } => tray::show_main(app_handle),
+            // Every way to quit or restart comes through here.
+            tauri::RunEvent::Exit => saving::wait(),
+            _ => {}
         });
 }

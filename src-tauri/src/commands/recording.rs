@@ -233,11 +233,12 @@ fn start_live_captions(
     }
 }
 
-/// End the live captions and return them for saving. The worker already keeps them within the
-/// stored limits. If they still do not validate, save the recording without them rather than
-/// lose it.
-fn take_live_captions(live: &live_stt::LiveSttState) -> Vec<SavedLiveCaption> {
-    let captions = live_stt::stop_and_take(live);
+/// Wait for the live worker and return its captions for saving. A run of Whisper that has begun
+/// takes seconds, so the audio must be out of the spool folder first: the next start empties that
+/// folder. The worker already keeps the captions within the stored limits. If they still do not
+/// validate, save the recording without them rather than lose it.
+fn take_live_captions(session: Option<live_stt::LiveSttSession>) -> Vec<SavedLiveCaption> {
+    let captions = session.map_or_else(Vec::new, live_stt::LiveSttSession::finish);
     match mojiroku_core::store::validate_live_captions(&captions) {
         Ok(()) => captions,
         Err(e) => {
@@ -326,11 +327,12 @@ pub(crate) async fn stop_mic_recording(
     validate_live_translations(&translations)
         .map_err(|e| format!("translation.history_invalid: {e}"))?;
 
-    // 1. Stop and finalize the temporary WAV, then join the live worker, as for a meeting.
+    // 1. Stop and finalize the temporary WAV, then tell the live worker to stop.
+    let _saving = crate::saving::begin();
     let info = mic::stop(&mic);
     // The time of Stop; the header derives the start as created_at - duration_ms (Issue #469).
     let stopped_at = chrono::Utc::now().to_rfc3339();
-    let captions = take_live_captions(&live);
+    let live_captions = live_stt::detach(&live);
     let switches = crate::meeting_language::take(&language);
     let info = info?;
     if info.samples_written == 0 {
@@ -354,6 +356,7 @@ pub(crate) async fn stop_mic_recording(
     std::fs::create_dir_all(&rec_dir).map_err(|e| e.to_string())?;
     let wav_path = rec_dir.join(format!("{id}.wav"));
     std::fs::rename(&info.spool_path, &wav_path).map_err(|e| e.to_string())?;
+    let captions = take_live_captions(live_captions);
 
     // 3. Create the mic recording without a transcript and queue work as requested.
     //    Use the supplied title or a localized Recording default.
@@ -528,6 +531,7 @@ pub(crate) async fn stop_meeting_recording(
     //    Stopped before the live worker is joined: the join waits for a live Whisper call that
     //    is already running, and the tracks kept recording during that wait (Issue #175 found
     //    minutes of extra audio after Stop on a slow CI runner).
+    let _saving = crate::saving::begin();
     let without_mic = MEETING_WITHOUT_MIC.swap(false, Ordering::SeqCst);
     let sys_info = system_audio::stop(&sys).ok();
     let mic_info = if without_mic {
@@ -537,11 +541,8 @@ pub(crate) async fn stop_meeting_recording(
     };
     // The time of Stop, taken before mixing and saving (Issue #469).
     let stopped_at = chrono::Utc::now().to_rfc3339();
-    // 1. Join the live worker to release shared buffers and avoid
-    //    Metal and memory contention when final transcription loads Whisper.
-    //    The worker holds buffers through Arc and can finish its last tick after capture stops.
-    //    Its live transcript is saved with the recording below (ADR-0048).
-    let mut captions = take_live_captions(&live);
+    // 1. Tell the live worker to stop. It is joined once the tracks are at their permanent paths.
+    let live_captions = live_stt::detach(&live);
     let switches = crate::meeting_language::take(&language);
     for e in [
         sys_info.as_ref().and_then(|i| i.spool_error.as_ref()),
@@ -594,6 +595,11 @@ pub(crate) async fn stop_meeting_recording(
             let _ = std::fs::remove_file(&i.spool_path);
         }
     }
+    // Join the live worker to release shared buffers and avoid
+    // Metal and memory contention when final transcription loads Whisper.
+    // The worker holds buffers through Arc and can finish its last tick after capture stops.
+    // Its live transcript is saved with the recording below (ADR-0048).
+    let mut captions = take_live_captions(live_captions);
 
     // Use the longer track for the meeting duration.
     let mic_rate = mic_info.as_ref().map(|i| i.sample_rate).unwrap_or(16_000);
