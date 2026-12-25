@@ -11,7 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_shell::{process::CommandChild, ShellExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::live_translator::Translator;
+use crate::live_translator::{Translator, FAILED};
 
 /// Captions of one turn. The live captions wait until it ends.
 pub(crate) const MAX_CAPTIONS: usize = 6;
@@ -41,6 +41,16 @@ impl TargetLanguage {
 pub(crate) struct Caption {
     id: u64,
     text: String,
+}
+
+impl Caption {
+    fn translated(&self, text: Option<String>) -> TranslatedCaption {
+        TranslatedCaption {
+            id: self.id,
+            source_text: self.text.clone(),
+            text,
+        }
+    }
 }
 
 struct Activity {
@@ -158,8 +168,46 @@ pub(crate) async fn unload(app: &AppHandle) {
 }
 
 impl LiveTranslationState {
+    /// One turn of the translator of `epoch`, or of a new one from `start`. The caller has the permit
+    /// for heavy work.
+    pub(crate) async fn turn(
+        &self,
+        epoch: u64,
+        start: impl Fn() -> Result<Translator, String>,
+        captions: &[&str],
+        cancel: &CancellationToken,
+        mut on_answer: impl FnMut(usize, Option<String>),
+    ) -> Result<(), String> {
+        let mut loaded = self.translator.lock().await;
+        if let Some((of, mut translator)) = loaded.take() {
+            if of == epoch {
+                let result = translator.turn(captions, cancel, &mut on_answer).await;
+                if result.is_ok() {
+                    *loaded = Some((epoch, translator));
+                    return result;
+                }
+                translator.end().await;
+                // The system can have ended it since the last turn, so a new one tries again.
+                if result != Err(FAILED.into()) {
+                    return result;
+                }
+            } else {
+                translator.end().await;
+            }
+        }
+        let mut translator = start()?;
+        let result = translator.turn(captions, cancel, on_answer).await;
+        if result.is_ok() {
+            *loaded = Some((epoch, translator));
+        } else {
+            // The permit may be released only once the memory is free.
+            translator.end().await;
+        }
+        result
+    }
+
     /// Whether no translator is left afterwards that `which` was asked about.
-    async fn unload_if(&self, which: impl Fn(u64, &Translator) -> bool) -> bool {
+    pub(crate) async fn unload_if(&self, which: impl Fn(u64, &Translator) -> bool) -> bool {
         let mut loaded = self.translator.lock().await;
         match loaded.take() {
             Some((epoch, translator)) if which(epoch, &translator) => translator.end().await,
@@ -193,7 +241,7 @@ pub(crate) struct TranslationActivity {
     model_bytes: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(crate) struct TranslatedCaption {
     id: u64,
     source_text: String,
@@ -310,7 +358,9 @@ pub(crate) fn set_waiting_live_captions(
     control.want(epoch, &session, captions).map(drop)
 }
 
-/// Waits for a turn and translates the most urgent of the captions that wait then.
+/// Waits for a turn and translates the most urgent of the captions that wait then. An event brings
+/// each translation as soon as it is done, so none is lost when the recording stops during the turn.
+/// The result has them again, because it can overtake the events.
 #[tauri::command]
 pub(crate) async fn translate_live_captions(
     app: AppHandle,
@@ -335,7 +385,21 @@ pub(crate) async fn translate_live_captions(
     }
     progress(&app, &event, "translate", 0, None);
     let texts: Vec<&str> = captions.iter().map(|c| c.text.as_str()).collect();
-    let result = translate(&app, &state, epoch, target, &model, &texts, &cancel).await;
+    let mut translated: Vec<_> = captions.iter().map(|c| c.translated(None)).collect();
+    let on_answer = |index: usize, text| {
+        translated[index] = captions[index].translated(text);
+        let event = format!("translation://caption/{epoch}");
+        let _ = app.emit(&event, &translated[index]);
+    };
+    let start = || {
+        let sidecar = app.shell().sidecar("mojiroku-llm");
+        let sidecar = sidecar.map_err(|_| "translation.start_failed")?;
+        let arguments = Translator::arguments(&model, target.code());
+        let translator = Translator::start(sidecar.args(arguments))?;
+        unload_later(&app, epoch, cancel.clone());
+        Ok(translator)
+    };
+    let result = state.turn(epoch, start, &texts, &cancel, on_answer).await;
     drop(permit);
     if result
         .as_ref()
@@ -343,13 +407,7 @@ pub(crate) async fn translate_live_captions(
     {
         *state.verified_model.lock().unwrap() = None;
     }
-    let translated = captions.into_iter().zip(result?);
-    let translated = translated.map(|(caption, text)| TranslatedCaption {
-        id: caption.id,
-        source_text: caption.text,
-        text,
-    });
-    Ok(translated.collect())
+    result.map(|()| translated)
 }
 
 async fn unless_cancelled<T>(
@@ -394,41 +452,6 @@ async fn heavy_permit(app: &AppHandle, event: &str) -> tokio::sync::SemaphorePer
     }
     progress(app, event, "queued", 0, None);
     permit.await
-}
-
-/// One turn of the loaded translator, or of a new one. The caller has the permit for heavy work.
-async fn translate(
-    app: &AppHandle,
-    state: &LiveTranslationState,
-    epoch: u64,
-    target: TargetLanguage,
-    model: &Path,
-    captions: &[&str],
-    cancel: &CancellationToken,
-) -> Result<Vec<Option<String>>, String> {
-    let mut loaded = state.translator.lock().await;
-    let mut translator = match loaded.take() {
-        Some((of, translator)) if of == epoch => translator,
-        other => {
-            if let Some((_, old)) = other {
-                old.end().await;
-            }
-            let sidecar = app.shell().sidecar("mojiroku-llm");
-            let sidecar = sidecar.map_err(|_| "translation.start_failed")?;
-            let arguments = Translator::arguments(model, target.code());
-            let translator = Translator::start(sidecar.args(arguments))?;
-            unload_later(app, epoch, cancel.clone());
-            translator
-        }
-    };
-    let result = translator.turn(captions, cancel).await;
-    if result.is_ok() {
-        *loaded = Some((epoch, translator));
-    } else {
-        // The permit may be released only once the memory is free.
-        translator.end().await;
-    }
-    result
 }
 
 #[cfg(test)]
@@ -497,6 +520,33 @@ mod tests {
         let ended = state.unload_if(|epoch, _| epoch == 2);
         let ended = tokio::time::timeout(Duration::from_secs(3), ended).await;
         assert!(ended.unwrap());
+        assert!(state.translator.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_translator_that_ended_between_two_turns_is_started_again() {
+        // Each answers one turn with its process ID and exits.
+        let script = r#"read -r turn; echo "{\"index\":0,\"text\":\"$$\"}"; echo '{"done":true}'"#;
+        let state = LiveTranslationState::default();
+        let token = CancellationToken::new();
+        let starts = std::cell::Cell::new(0);
+        let start = |script: &str| {
+            starts.set(starts.get() + 1);
+            Ok(crate::live_translator::test_translator(script))
+        };
+        let mut answers = Vec::new();
+        for _ in 0..2 {
+            let keep = |_, text: Option<String>| answers.push(text.unwrap());
+            let turn = state.turn(1, || start(script), &["a"], &token, keep);
+            turn.await.unwrap();
+        }
+        assert_eq!(starts.get(), 2);
+        assert_ne!(answers[0], answers[1]);
+
+        // One that fails at once does not go on for ever.
+        let turn = state.turn(1, || start("exit 1"), &["a"], &token, |_, _| {});
+        assert_eq!(turn.await.unwrap_err(), FAILED);
+        assert_eq!(starts.get(), 3);
         assert!(state.translator.lock().await.is_none());
     }
 

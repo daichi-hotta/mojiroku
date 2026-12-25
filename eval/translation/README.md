@@ -62,9 +62,9 @@ python3 eval/translation/check_source_text.py \
   --output eval/translation/results/source-text
 ```
 
-The baseline preserved 9/24 captions exactly; the explicit response protocol preserved 24/24.
-The model signals same-language input, and the host performs the copy. Normal translations
-carry a grammar-constrained header that is removed before display; normal sampling resumes
-for the body. Malformed responses are rejected.
+The model signals same-language input, and the host performs the copy. Without that signal, 9/24 captions
+were preserved exactly; with a grammar for it, which `--translate-lines` still has, 24/24. `--translate-live`
+generates no header but compares how much the model wants each of the two (ADR-0080). It preserved the 8/8
+synthetic ones; the public ones have not been repeated with it.
 The model can still misclassify a language or mistranslate text, so these are focused
 regressions, not a guarantee of correctness for every caption.

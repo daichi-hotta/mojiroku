@@ -456,7 +456,8 @@ The score has the error rate of each side, the sentences that never appeared (lo
 [Lost sentences](#lost-sentences)), and how long after a word it was on the screen. The first two look at
 the captions at the end: a line that was shown for a moment and then taken back does not count. With
 translation, it also has how many of these captions got one, how long after the caption, and how long a turn
-of the translation kept the captions waiting.
+of the translation kept the captions waiting, with the loading of the model in the first one. After a failed
+turn the app waits for the user, but the replay goes on with the next captions.
 
 FLEURS has only sentences that somebody reads. A change of the live captions also needs a real conversation
 with short replies: ADR-0073 names two public ones, and what the short encoder context did to them.

@@ -15,8 +15,11 @@ export interface TranslatedCaption { id: number; source_text: string; text: stri
 export interface TranslationTransport {
   begin(target: TranslationTarget): Promise<TranslationSession>;
   end(epoch: number): Promise<unknown>;
-  listen(event: string, handler: (progress: TranslationProgress) => void): Promise<() => void>;
-  /** Waits for a turn and translates the first of the captions that wait then. */
+  listen<T>(event: string, handler: (payload: T) => void): Promise<() => void>;
+  /**
+   * Waits for a turn and translates the first of the captions that wait then. An event brings each
+   * translation as soon as it is done; the result has them all again, because it can overtake the events.
+   */
   translate(epoch: number, captions: WaitingCaption[]): Promise<TranslatedCaption[]>;
   /** Replaces the captions of a `translate` that still waits for its turn. */
   setWaiting(epoch: number, captions: WaitingCaption[]): Promise<unknown>;
@@ -94,14 +97,17 @@ export class LiveTranslationController {
     this.publish();
     try {
       const session = await this.transport.begin(target);
-      const unlisten = generation !== this.generation ? () => {} : await this.transport.listen(
-        `translation://progress/${session.epoch}`,
-        (progress) => {
+      const listeners = generation !== this.generation ? [] : await Promise.all([
+        this.transport.listen<TranslationProgress>(`translation://progress/${session.epoch}`, (progress) => {
           if (generation !== this.generation) return;
           this.view.progress = progress;
           this.publish();
-        },
-      );
+        }),
+        this.transport.listen<TranslatedCaption>(`translation://caption/${session.epoch}`, (caption) => {
+          if (generation === this.generation && this.activity) this.take(this.activity, [caption]);
+        }),
+      ]);
+      const unlisten = () => listeners.forEach((stop) => stop());
       if (generation !== this.generation) {
         unlisten();
         void this.transport.end(session.epoch).catch(() => {});
@@ -191,14 +197,8 @@ export class LiveTranslationController {
         const translated = await this.transport.translate(active.session.epoch, waiting);
         if (active !== this.activity) return;
         this.view.progress = null;
-        for (const caption of translated) {
-          if (!this.keep(active, caption)) {
-            this.historyFull = true;
-            this.stop();
-            return;
-          }
-        }
-        this.publish();
+        this.take(active, translated);
+        if (active !== this.activity) return;
       }
     } catch (error) {
       if (active !== this.activity) return;
@@ -209,6 +209,16 @@ export class LiveTranslationController {
     } finally {
       active.pumping = false;
     }
+  }
+
+  /** Shows the translations and keeps them for the recording. */
+  private take(active: Activity, translated: TranslatedCaption[]): void {
+    if (translated.every((caption) => this.keep(active, caption))) {
+      this.publish();
+      return;
+    }
+    this.historyFull = true;
+    this.stop();
   }
 
   /** Whether the history had room for the translation. */

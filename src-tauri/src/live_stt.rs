@@ -398,6 +398,8 @@ mod tests {
         lines: Vec<(u64, String, bool)>,
         /// When each text came, and when its translation came.
         texts: std::collections::HashMap<(u64, String), (Instant, Option<Instant>)>,
+        /// The texts that had their turn.
+        tried: std::collections::HashSet<(u64, String)>,
         closed: bool,
     }
 
@@ -415,7 +417,7 @@ mod tests {
             let mut lines: Vec<_> = self.lines.iter().rev().collect();
             lines.sort_by_key(|(_, _, committed)| !committed);
             let keys = lines.into_iter().map(|(id, text, _)| (*id, text.clone()));
-            keys.filter(|key| self.texts[key].1.is_none()).collect()
+            keys.filter(|key| !self.tried.contains(key)).collect()
         }
     }
 
@@ -464,13 +466,16 @@ mod tests {
         });
 
         let translator = env("TRANSLATION_MODEL").ok().map(|model| {
-            let sidecar = app.shell().command(env("SIDECAR").unwrap());
-            let arguments = Translator::arguments(model.as_ref(), target);
+            let (app, sidecar) = (app.handle().clone(), env("SIDECAR").unwrap());
             let screen = Arc::clone(&screen);
             std::thread::spawn(move || {
+                let start = || {
+                    let arguments = Translator::arguments(model.as_ref(), target);
+                    Translator::start(app.shell().command(&sidecar).args(arguments))
+                };
+                let state = crate::live_translation::LiveTranslationState::default();
                 let mut turns = Vec::new();
                 tauri::async_runtime::block_on(async {
-                    let mut translator = Translator::start(sidecar.args(arguments)).unwrap();
                     while !screen.lock().unwrap().closed {
                         if screen.lock().unwrap().waiting().is_empty() {
                             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -481,18 +486,22 @@ mod tests {
                         lines.truncate(crate::live_translation::MAX_CAPTIONS);
                         let texts: Vec<&str> = lines.iter().map(|(_, text)| &**text).collect();
                         let began = Instant::now();
-                        let answers = translator.turn(&texts, &Default::default()).await;
+                        let on_answer = |index: usize, text: Option<String>| {
+                            let done = text.map(|_| Instant::now());
+                            let mut screen = screen.lock().unwrap();
+                            screen.texts.get_mut(&lines[index]).unwrap().1 = done;
+                        };
+                        let cancel = Default::default();
+                        let result = state.turn(0, start, &texts, &cancel, on_answer).await;
                         drop(permit);
                         turns.push(serde_json::json!({
                             "lines": lines.len(), "ms": began.elapsed().as_millis() as u64,
+                            "failed": result.is_err(),
                         }));
-                        let mut screen = screen.lock().unwrap();
-                        for (line, answer) in lines.into_iter().zip(answers.unwrap()) {
-                            assert!(answer.is_some(), "a caption without a translation");
-                            screen.texts.get_mut(&line).unwrap().1 = Some(Instant::now());
-                        }
+                        // The app tries a caption that failed again only when the user asks for it.
+                        screen.lock().unwrap().tried.extend(lines);
                     }
-                    translator.end().await;
+                    state.unload_if(|_, _| true).await;
                 });
                 turns
             })

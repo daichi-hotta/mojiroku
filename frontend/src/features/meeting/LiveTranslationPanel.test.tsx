@@ -82,4 +82,12 @@ describe("live translation panel", () => {
     expect(html).toContain("Translation paused.");
     expect(html).toContain("Retry translation");
   });
+
+  it("offers retry for one caption that failed while the others go on", () => {
+    const row = { sourceId: 1, sourceText: "Original caption", target: "en" as const, translation: null, committed: true };
+    const html = (error: string) => render({ ...failedView(false), failed: false, rows: [{ ...row, status: "error", error }] });
+    expect(html("translation_failed")).toContain("Retry translation");
+    expect(html("translation_failed")).not.toContain("Translation paused.");
+    expect(html("input_too_long")).not.toContain("Retry translation");
+  });
 });

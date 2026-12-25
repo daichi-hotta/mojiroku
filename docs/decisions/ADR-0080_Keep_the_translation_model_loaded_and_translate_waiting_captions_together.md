@@ -44,8 +44,12 @@ skipped and never translated.
   minute without a caption.
 - A caption that changes during its turn no longer ends the sidecar. The turn goes on for the other captions, and
   the old text is dropped.
-- One caption that fails is marked, and the others go on. A sidecar that fails or needs more than 30 seconds for a
-  turn pauses the translation as before, with a button to try again.
+- Each translation is shown and kept when it is done, not at the end of its turn. So a turn that fails or is
+  stopped loses only the captions that were not done.
+- One caption that fails is marked, and the others go on. A button lets the user try it again.
+- When the sidecar of an earlier turn fails, the turn starts a new one once, because the system can end a process
+  that waits. If that one fails too, or no answer comes for 30 seconds, the translation pauses as before, with
+  the same button.
 - `--translate` is gone. The evaluations use the new mode.
 
 ## Alternatives

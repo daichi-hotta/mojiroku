@@ -150,11 +150,18 @@ def score(args: argparse.Namespace) -> None:
         print(f"{path.stem}: error rate {r['error_rate']:.1%} ({sides}), {r['lost']} of {r['clips']} sentences lost, "
               f"{r['appeared']:.0%} of the words appeared{wait}")
         if run.get("translations") is not None:
-            late, captions = translated(run)
-            after = f", after {sum(late) / len(late):.1f} s (90% within {late[len(late) * 9 // 10]:.1f} s)" if late else ""
-            turns = [turn["ms"] / 1000 for turn in run["turns"]] or [0.0]
-            print(f"  translations: {len(late)} of {captions} captions{after}, {len(turns)} turns of "
-                  f"{sum(turns) / len(turns):.1f} s on average, {max(turns):.1f} s at most")
+            print(f"  translations: {translation_score(run)}")
+
+
+def translation_score(run: dict) -> str:
+    if run.get("turns") is None:
+        return "not scored, the run is from before ADR-0080 and does not tell which text was translated"
+    late, captions = translated(run)
+    after = f", after {sum(late) / len(late):.1f} s (90% within {late[len(late) * 9 // 10]:.1f} s)" if late else ""
+    turns = [turn["ms"] / 1000 for turn in run["turns"]]
+    long = f" of {sum(turns) / len(turns):.1f} s on average, {max(turns):.1f} s at most" if turns else ""
+    failed = sum(turn.get("failed", False) for turn in run["turns"])
+    return f"{len(late)} of {captions} captions{after}, {len(turns)} turns{long}, {failed} failed"
 
 
 def main() -> None:

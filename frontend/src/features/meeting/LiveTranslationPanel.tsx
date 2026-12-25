@@ -59,6 +59,8 @@ export function LiveTranslationPanel({
   const needsModel = supported === true && !translation.enabled && model !== undefined && model.status !== "ready";
   const downloading = model?.status === "downloading";
   const modelError = downloadError ?? model?.error ?? null;
+  // One caption that failed does not stop the others, but it gets another try only here.
+  const retryable = translation.failed || translation.rows.some((row) => row.error === "translation_failed");
 
   return (
     <aside aria-label={copy.panelTitle} className="flex w-[400px] shrink-0 flex-col border-l border-line bg-surface">
@@ -152,7 +154,7 @@ export function LiveTranslationPanel({
               {translation.unavailable ? copy.unavailable : translation.failed ? copy.failed : status}
             </div>
           )}
-          {translation.enabled && translation.failed && !translation.unavailable && (
+          {translation.enabled && retryable && !translation.unavailable && (
             <div className="px-5 pt-2">
               <Button size="sm" variant="secondary" disabled={!capturing} onClick={() => translation.retry(target)}>
                 {copy.retry}

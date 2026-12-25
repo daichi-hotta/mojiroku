@@ -9,12 +9,12 @@ use tokio_util::sync::CancellationToken;
 use crate::line_translation::parse;
 use crate::live_translation::ChildGuard;
 
-/// Longest turn, the loading of the model included.
-const LONGEST_TURN: Duration = Duration::from_secs(30);
+/// Longest wait for the next answer, the loading of the model included.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// Longest line of the sidecar. A translation has at most 512 tokens.
 const MAX_LINE_BYTES: usize = 64 * 1024;
 const DONE: &[u8] = br#"{"done":true}"#;
-const FAILED: &str = "translation.failed";
+pub(crate) const FAILED: &str = "translation.failed";
 
 pub(crate) struct Translator {
     child: ChildGuard,
@@ -48,14 +48,17 @@ impl Translator {
         ]
     }
 
-    /// Translates the captions of one turn; `None` for one that failed. After an error the
-    /// translator is of no use any more: `end` it.
+    /// Translates the captions of one turn. `on_answer` gets the index of each and its translation as
+    /// soon as it is done, `None` when it failed. After an error the translator is of no use any more:
+    /// `end` it.
     pub(crate) async fn turn(
         &mut self,
         captions: &[&str],
         cancel: &CancellationToken,
-    ) -> Result<Vec<Option<String>>, String> {
-        self.turn_within(LONGEST_TURN, captions, cancel).await
+        on_answer: impl FnMut(usize, Option<String>),
+    ) -> Result<(), String> {
+        self.turn_within(LONGEST_WAIT, captions, cancel, on_answer)
+            .await
     }
 
     async fn turn_within(
@@ -63,21 +66,22 @@ impl Translator {
         limit: Duration,
         captions: &[&str],
         cancel: &CancellationToken,
-    ) -> Result<Vec<Option<String>>, String> {
+        mut on_answer: impl FnMut(usize, Option<String>),
+    ) -> Result<(), String> {
         let request = serde_json::to_string(captions).map_err(|_| FAILED)? + "\n";
         let child = self.child.0.as_mut().ok_or(FAILED)?;
         child.write(request.as_bytes()).map_err(|_| FAILED)?;
-        let mut answers = vec![None; captions.len()];
         let deadline = tokio::time::sleep(limit);
         tokio::pin!(deadline);
         loop {
             while let Some(line) = self.next_line() {
                 if line == DONE {
                     self.last_used = Instant::now();
-                    return Ok(answers);
+                    return Ok(());
                 }
                 if let Some((index, answer)) = parse(&line, captions.len()) {
-                    answers[index] = answer.ok();
+                    on_answer(index, answer.ok());
+                    deadline.as_mut().reset(tokio::time::Instant::now() + limit);
                 }
             }
             if self.unread.len() > MAX_LINE_BYTES {
@@ -140,6 +144,19 @@ pub(crate) fn test_translator(script: &str) -> Translator {
 mod tests {
     use super::{test_translator as start, *};
 
+    /// The answers of a turn, and how it ended.
+    async fn turn(
+        translator: &mut Translator,
+        limit: Duration,
+        captions: &[&str],
+        cancel: &CancellationToken,
+    ) -> (Vec<Option<String>>, Result<(), String>) {
+        let mut answers = vec![None; captions.len()];
+        let keep = |index: usize, text| answers[index] = text;
+        let result = translator.turn_within(limit, captions, cancel, keep).await;
+        (answers, result)
+    }
+
     fn is_alive(pid: u32) -> bool {
         let kill = std::process::Command::new("/bin/kill")
             .args(["-0", &pid.to_string()])
@@ -159,14 +176,15 @@ mod tests {
 esac; echo '{"done":true}'; done"#,
         );
         let token = CancellationToken::new();
-        let first = translator
-            .turn(&["会議 \"A\"", "二"], &token)
-            .await
-            .unwrap();
+        let two = ["会議 \"A\"", "二"];
+        let (first, ended) = turn(&mut translator, LONGEST_WAIT, &two, &token).await;
+        ended.unwrap();
         assert_eq!(first[1].as_deref(), Some("two"));
-        let failed = translator.turn(&["三"], &token).await.unwrap();
+        let (failed, ended) = turn(&mut translator, LONGEST_WAIT, &["三"], &token).await;
+        ended.unwrap();
         assert_eq!(failed, [None]);
-        let last = translator.turn(&["四"], &token).await.unwrap();
+        let (last, ended) = turn(&mut translator, LONGEST_WAIT, &["四"], &token).await;
+        ended.unwrap();
         assert_eq!(last[0], first[0]);
 
         let pid = first[0].as_ref().unwrap().parse().unwrap();
@@ -176,18 +194,25 @@ esac; echo '{"done":true}'; done"#,
     }
 
     #[tokio::test]
-    async fn a_turn_ends_when_it_is_cancelled_or_takes_too_long() {
+    async fn a_turn_that_is_cancelled_or_takes_too_long_keeps_what_is_done() {
+        let answer = r#"read -r turn; echo '{"index":1,"text":"two"}'; exec sleep 30"#;
+        let done = [None, Some("two".to_string())];
         let token = CancellationToken::new();
-        let mut translator = start("exec sleep 30");
-        let short = Duration::from_millis(50);
-        let result = translator.turn_within(short, &["一"], &token).await;
-        assert_eq!(result.unwrap_err(), "translation.timeout");
-        let cancel = async {
-            tokio::time::sleep(short).await;
+        let mut translator = start(answer);
+        let limit = Duration::from_secs(1);
+        let (answers, ended) = turn(&mut translator, limit, &["一", "二"], &token).await;
+        assert_eq!(ended.unwrap_err(), "translation.timeout");
+        assert_eq!(answers, done);
+        translator.end().await;
+
+        let mut translator = start(answer);
+        let mut answers = [None, None];
+        let result = translator.turn(&["一", "二"], &token, |index, text| {
+            answers[index] = text;
             token.cancel();
-        };
-        let (result, ()) = tokio::join!(translator.turn(&["一"], &token), cancel);
-        assert_eq!(result.unwrap_err(), "translation.cancelled");
+        });
+        assert_eq!(result.await.unwrap_err(), "translation.cancelled");
+        assert_eq!(answers, done);
         let ended = tokio::time::timeout(Duration::from_secs(3), translator.end()).await;
         assert!(ended.is_ok());
     }
@@ -200,8 +225,8 @@ esac; echo '{"done":true}'; done"#,
             r#"awk 'BEGIN { printf "%70000s", "x" }'; exec sleep 30"#,
         ] {
             let mut translator = start(script);
-            let result = translator.turn(&["一"], &token).await;
-            assert_eq!(result.unwrap_err(), FAILED);
+            let (_, ended) = turn(&mut translator, LONGEST_WAIT, &["一"], &token).await;
+            assert_eq!(ended.unwrap_err(), FAILED);
             translator.end().await;
         }
     }

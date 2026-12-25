@@ -13,7 +13,7 @@ const session = (epoch = 1): TranslationSession => ({ epoch, session_id: "meetin
 const line = (text = "source caption") => ({ id: 1, text, committed: false });
 function setup(limits?: { maxRows: number; maxBytes: number }) {
   const calls: { epoch: number; captions: WaitingCaption[]; result: ReturnType<typeof deferred<TranslatedCaption[]>> }[] = [];
-  const listeners = new Map<string, (progress: TranslationProgress) => void>();
+  const listeners = new Map<string, (payload: never) => void>();
   const unlisten = vi.fn();
   const transport: TranslationTransport = {
     begin: vi.fn(async () => session()),
@@ -36,7 +36,8 @@ function setup(limits?: { maxRows: number; maxBytes: number }) {
     const { captions, result } = calls[index];
     result.resolve(texts.map((text, i) => ({ id: captions[i].id, source_text: captions[i].text, text })));
   };
-  return { controller, transport, calls, listeners, unlisten, complete, view: () => view };
+  const emit = (event: string, payload: TranslationProgress | TranslatedCaption) => listeners.get(event)?.(payload as never);
+  return { controller, transport, calls, listeners, unlisten, complete, emit, view: () => view };
 }
 
 describe("live translation lifecycle", () => {
@@ -56,6 +57,31 @@ describe("live translation lifecycle", () => {
       // It is not tried again and again.
       expect(x.calls).toHaveLength(1);
     }
+  });
+
+  it("shows and keeps each translation when it is done, also if the turn never ends well", async () => {
+    for (const error of ["translation.timeout", "translation.cancelled"]) {
+      const x = setup();
+      x.controller.update("meeting-a", [{ ...line("one"), id: 1 }, { ...line("two"), id: 2 }]);
+      await x.controller.start("ja"); await flush();
+      x.emit("translation://caption/1", { id: 2, source_text: "two", text: "second" });
+      expect(x.view().rows.map((row) => row.translation)).toEqual([null, "second"]);
+      x.calls[0].result.reject(error); await flush();
+      x.controller.stop();
+      expect(x.controller.completed()).toEqual([{ source_id: 2, source_text: "two", target: "ja", translation: "second" }]);
+    }
+  });
+
+  it("tries a caption that failed again when the user asks for it", async () => {
+    const x = setup();
+    x.controller.update("meeting-a", [{ ...line("one"), id: 1 }, { ...line("two"), id: 2 }]);
+    await x.controller.start("ja"); await flush();
+    x.complete(0, "second", null); await flush();
+    expect(x.calls).toHaveLength(1);
+    x.controller.retry("ja"); await flush();
+    expect(x.calls[1].captions).toEqual([{ id: 1, text: "one" }]);
+    x.complete(1, "first"); await flush();
+    expect(x.view().rows.map((row) => row.translation)).toEqual(["first", "second"]);
   });
 
   it("asks again until every caption has its translation", async () => {
@@ -250,8 +276,7 @@ describe("live translation lifecycle", () => {
     x.controller.update("meeting-a", [line("old")]);
     await x.controller.start("ja");
     await flush();
-    const progress = x.listeners.get("translation://progress/1")!;
-    progress({ stage: "download", done: 50, total: 100 });
+    x.emit("translation://progress/1", { stage: "download", done: 50, total: 100 });
     x.controller.update("meeting-a", [line("new")]);
     expect(x.transport.setWaiting).toHaveBeenLastCalledWith(1, [{ id: 1, text: "new" }]);
     expect(x.view().progress?.done).toBe(50);
@@ -271,20 +296,22 @@ describe("live translation lifecycle", () => {
     x.controller.update("meeting-a", [line()]);
     await x.controller.start("ja");
     await flush();
-    const oldProgress = [...x.listeners.values()][0];
+    const [oldProgress, oldCaption] = x.listeners.values();
     x.transport.begin = async () => session(2);
     await x.controller.start("en");
     await flush();
     expect(x.transport.end).toHaveBeenCalledWith(1);
-    oldProgress({ stage: "queued", done: 0, total: null });
+    oldProgress({ stage: "queued", done: 0, total: null } as never);
+    oldCaption({ id: 1, source_text: "source caption", text: "old target" } as never);
     expect(x.view().progress).toBeNull();
+    expect(x.view().rows[0].translation).toBeNull();
     x.calls[0].result.reject("cancelled");
     await flush();
     expect(x.view().failed).toBe(false);
     x.complete(1, "new target");
     await flush();
     expect(x.view().rows[0].translation).toBe("new target");
-    expect([...x.listeners.keys()]).toEqual(["translation://progress/2"]);
+    expect([...x.listeners.keys()]).toEqual(["translation://progress/2", "translation://caption/2"]);
   });
 
   it("pauses on a current failure and retries without restarting the model session", async () => {
@@ -320,7 +347,7 @@ describe("live translation lifecycle", () => {
     await starting;
     expect(x.transport.end).toHaveBeenCalledWith(1);
     expect(x.calls).toHaveLength(0);
-    expect(x.unlisten).toHaveBeenCalledOnce();
+    expect(x.unlisten).toHaveBeenCalledTimes(2);
     expect(x.view().rows).toHaveLength(0);
   });
 
@@ -339,18 +366,18 @@ describe("live translation lifecycle", () => {
     expect(x.calls[1].captions[0].text).toBe("new");
   });
 
-  it("removes the progress listener immediately on stop before the process exits", async () => {
+  it("removes its listeners immediately on stop before the process exits", async () => {
     const x = setup();
     x.controller.update("meeting-a", [line()]);
     await x.controller.start("ja");
     await flush();
-    expect(x.listeners.size).toBe(1);
+    expect(x.listeners.size).toBe(2);
     x.controller.stop();
     expect(x.listeners.size).toBe(0);
     x.calls[0].result.reject("translation.cancelled");
     await flush();
     expect(x.view().failed).toBe(false);
-    expect(x.unlisten).toHaveBeenCalledOnce();
+    expect(x.unlisten).toHaveBeenCalledTimes(2);
   });
 
   it("shows no error when the recording ended before the screen was told", async () => {

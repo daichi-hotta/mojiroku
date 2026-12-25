@@ -256,6 +256,8 @@ def main() -> None:
     found = [sorted(a["index"] for a in answers[start:end]) for start, end in zip([0, *(i + 1 for i in ends)], ends)]
     if found != [list(range(len(turn))) for turn in turns]:
         problems.append("translate-live: the answers of a turn are not one per caption")
+    elif not all(("text" in a) != ("error" in a) for a in answers if not a.get("done")):
+        problems.append("translate-live: an answer has neither or both of text and error")
     errors = sum("error" in a for a in answers)
     rows.append(("translate-live", f"{len(turns)} turns", "-",
                  f"{len(answers) - len(ends)} answers, {errors} errors", f"{elapsed:.0f} s"))
