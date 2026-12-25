@@ -44,6 +44,47 @@ record meetings of more than eight.
 - **Change to clustering by itself when all eight outputs are used:** eight labels do not say whether a
   ninth person spoke, and a meeting of exactly eight would run twice.
 - **Remove pyannote:** nothing would be left for larger meetings.
+- **Ask how many people speak and give the number to pyannote:** measured on 2026-12-24 (#482), see
+  below. Even with the right number it stays behind Nemotron, which takes none. For more than eight
+  people this is not known.
+
+## Does the number of people help?
+
+Measured after the decision on 11 whole recordings, almost 6 hours, with `diarize_cli --speakers`. The
+lines are counted as in ADR-0067, so the first row repeats its numbers. pyannote takes the number as
+`num_clusters`, and the consolidation follows as usual. To save time, everything pyannote does before the
+clustering ran once per recording and was used again for the other numbers, through a patched build of
+sherpa-onnx 1.13.3. We compared its result with the official library on one recording (IS1009a, with
+the threshold): it was identical.
+
+| Lines with the right person | Lines | pyannote, threshold | right number | one too many | one too few | Nemotron |
+|---|---:|---:|---:|---:|---:|---:|
+| English, the 3 meetings of ADR-0067 (4 people) | 525 | 52% | 68% | 61% | 61% | **80%** |
+| English, 5 more meetings (3, 3, 4, 4 and 5 people) | 1,493 | 74% | 69% | 77% | 63% | **83%** |
+| Japanese, 3 conversations (2 people) | 1,368 | 68% | 74% | 74% | 54% | **93%** |
+| All | 3,386 | 68% | 71% | 73% | 59% | **87%** |
+
+- **The right number makes pyannote better in 6 recordings and worse in 5.** The clustering often gives
+  one of its clusters to a small part of the speech and then puts two people into another one.
+- **Nemotron is ahead of pyannote with the right number in all 11,** and it found the right number of
+  people by itself in 10. In the other one it found 4 instead of 3. Joining the extra label to the
+  right person would gain 5 lines of 409.
+- **Other uses of the number do not change this.** Besides the way in the table we tried four: keep all
+  clusters that the number made; keep the clusters of the threshold that speak longest; join the most
+  similar of them until the number is right; and the same with five more rounds of assigning the turns.
+  Even the best of the five ways, chosen for each recording afterwards, reaches only 79%. These four
+  were a trial outside the repository, and their code was not kept.
+- **So the app does not ask for a number in meetings of up to eight people.**
+- **Where pyannote still runs, this stays open:** for "More than 8 people", and when Nemotron cannot be
+  downloaded. There the number would replace the threshold, not Nemotron. It helped a little over all
+  recordings (68% to 71%), but it made five of them worse, and one person too few costs more than the
+  right number gains. Measure larger meetings before asking there.
+
+The English meetings are from the AMI corpus with one distant microphone (IS1009a, TS3003a, EN2002b;
+ES2004a, IS1009d, EN2001d, EN2002c, EN2003a). The Japanese ones are phone conversations of half an hour
+from Magic Data, with both sides mixed into one track, so they are cleaner than a meeting in a room. We
+found no public Japanese recording of three or more people with speaker times. Meetings of more than
+eight people were not measured.
 
 ## Consequences
 
