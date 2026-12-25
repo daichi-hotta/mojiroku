@@ -25,6 +25,8 @@ export function split(el: HTMLElement) {
     offset += character.length;
     const box = range.getBoundingClientRect();
     if (!line || box.top - top > box.height / 2) {
+      // Safari does not wrap after a space inside a line, so the place to wrap is marked.
+      if (line) shown.append(document.createElement("wbr"));
       line = document.createElement("span");
       line.className = "ln";
       shown.append(line);
