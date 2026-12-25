@@ -10,6 +10,7 @@ saved results. The browser suite uses a fake backend.
 
 | Step | How | Fails when |
 |---|---|---|
+| Move the data of the old bundle ID | Before the start the script gives the data folder its name of v0.13.0 and earlier (ADR-0078) | The app does not open its database in the new folder within 2 min, or the settings or the link at the old name are missing |
 | Start a microphone recording | `axdrive` presses the Home card 「対面・ひとりで」 through the accessibility tree | The button never appears or recording does not start |
 | Leave and come back | `axdrive` presses 「履歴」 in the sidebar, then the sidebar's 「録音中」 | The recording screen stays, or 「録音中」 does not lead back to it |
 | Speak | `afplay` plays 3 joined FLEURS ja clips into BlackHole, the default input and output | |

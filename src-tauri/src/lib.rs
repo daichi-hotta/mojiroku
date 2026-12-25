@@ -4,6 +4,7 @@
 
 mod audio;
 mod commands;
+mod data_folder;
 mod dictation;
 mod jobs;
 mod line_translation;
@@ -29,7 +30,13 @@ const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Before the first window: WebKit opens its folder with it.
+    let data = data_folder::prepare(&context.config().identifier);
     let mut builder = tauri::Builder::default();
+    if let Some(data) = data {
+        builder = builder.manage(data);
+    }
     if std::env::var(NO_UPDATE_CHECK).as_deref() == Ok("1") {
         // Omit the plugin so frontend update checks fail safely.
         eprintln!("[updater] {NO_UPDATE_CHECK}=1 のため更新を確認しない");
@@ -59,7 +66,7 @@ pub fn run() {
         })
         .setup(|app| {
             // Fail startup if the history database cannot open.
-            let data_dir = app.path().app_data_dir()?;
+            let data_dir = commands::resolve_app_data_dir(app.handle())?;
             std::fs::create_dir_all(&data_dir)?;
             let store = SqliteStore::open(&data_dir.join("mojiroku.db"))?;
             app.manage(store);
@@ -90,6 +97,12 @@ pub fn run() {
             app.manage(dictation::DictationState::default());
             app.manage(dictation::history::AgainCancels::default());
             dictation::setup(app.handle());
+            if app
+                .try_state::<data_folder::DataFolder>()
+                .is_some_and(|data| data.just_moved)
+            {
+                dictation::ask_for_access_again(app.handle());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -196,7 +209,7 @@ pub fn run() {
             scheduler::list_silent_events,
             scheduler::ask_about_event
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|app_handle, event| {
             // Handle macOS reactivation such as clicking the Dock icon.

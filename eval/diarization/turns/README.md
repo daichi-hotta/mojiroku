@@ -17,7 +17,7 @@ meetings. The script text is original; audio and results stay in ignored `out/`.
 ```bash
 python3 eval/diarization/turns/make_dialogue.py
 cargo build --release -p mojiroku-core --example transcribe_diarize_cli
-M="$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
+M="$HOME/Library/Application Support/com.mojiroku.desktop/models"
 for l in ja en; do
   MOJIROKU_DEBUG_TURNS=eval/diarization/turns/out/$l.turns.json \
     target/release/examples/transcribe_diarize_cli eval/diarization/turns/out/$l.wav "$M" $l \

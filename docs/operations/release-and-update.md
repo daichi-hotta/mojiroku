@@ -170,8 +170,8 @@ after seven days. Delete your test recordings when finished.
 | speed | Transcription, voice activity detection, mojiroku-stt, mojiroku-core/Cargo.toml, vendor/whisper-rs-sys, whisper-rs, transcribe-cpp or transcribe-cpp-sys | Record a few minutes online. Log the processing time below and compare with the previous run. The three-core VM cannot predict device speed. |
 | dictation | src-tauri/src/dictation, src-tauri/sounds, src-tauri/src/mic.rs, settings.rs in src-tauri, dictation.rs and dictation/ in mojiroku-core, the Dictation page and its settings, bundle ID, macOS bundle settings, cpal, coreaudio-rs, coreaudio-sys, objc2-app-kit, objc2-core-graphics, tauri-plugin-global-shortcut, global-hotkey or anything under speed except mojiroku-stt, transcribe-cpp and transcribe-cpp-sys | Turn on dictation on its page in the sidebar and give the permission as the screen says. On macOS 27.3 or later, first pick Choose Apps, where the screen must still ask, and then Override System Protections. Dictate a sentence with a correction into two other apps, one of them a browser and one in full screen, once with the right ⌘ and once with a combination of keys. Check that the display at the bottom follows the voice, rolls up into another shape each time and closes into a text cursor, that a sound marks the start and the end unless Settings turns it off, that the text appears at the cursor, that the clipboard is as before, and that ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display may appear for a moment, with its two sounds. Check that the page lists each text, plays its audio and transcribes it again, and that what is dictated into a password field is not in the list. |
 
-For the permission test, run `tccutil reset Microphone com.daichi0812.mojiroku`
-and `tccutil reset ScreenCapture com.daichi0812.mojiroku`. Start an in-person
+For the permission test, run `tccutil reset Microphone com.mojiroku.desktop`
+and `tccutil reset ScreenCapture com.mojiroku.desktop`. Start an in-person
 recording from Home. Grant microphone access and check that recording begins.
 Start an online meeting. Follow the system audio prompt to System Settings,
 enable mojiroku and return. If recording does not start, restart mojiroku and retry.
@@ -192,7 +192,12 @@ Verify an update from the previous version on a Mac. Keep these distinctions in 
 3. Set `bundle.createUpdaterArtifacts: true` in Tauri v2 to generate the archive and signature.
 4. The updater fetches files directly over HTTP. Browser quarantine did not recur
    in the unsigned 0.2.0 to 0.3.0 test on 2026-06-30.
-5. Moving from ad hoc signing in 0.3.x to Developer ID prompts once more for mic
+5. The first update across the bundle ID change (ADR-0078, from 0.13.0 or earlier) needs its own
+   check on a Mac, with data, dictation switched on and a saved key. The meetings and the settings are still
+   there, `~/Library/Application Support/com.daichi0812.mojiroku` is a link, dictation asks for its
+   permission and mojiroku appears in the list of System Settings, macOS asks once for the
+   key, and a connected Claude Desktop still finds the meetings.
+6. Moving from ad hoc signing in 0.3.x to Developer ID prompts once more for mic
    and screen recording access. The stable identity preserves permissions on later updates.
 
 ### Verification on 2026-06-30

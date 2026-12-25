@@ -345,7 +345,7 @@ jobs:
       - name: Restore the app's models
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: ~/Library/Application Support/com.daichi0812.mojiroku/models
+          path: ~/Library/Application Support/com.mojiroku.desktop/models
           key: app-models-${{ hashFiles('crates/mojiroku-core/src/models/mod.rs') }}
       # A run takes about an hour. run.py's own waits add up to about 115 minutes in the worst
       # case (mic 40, meeting 25, crosstalk 10 to stop the first transcription and 40 for the

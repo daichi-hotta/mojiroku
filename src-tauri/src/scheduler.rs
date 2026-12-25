@@ -148,7 +148,7 @@ pub fn spawn(app: AppHandle) {
 
 async fn run(app: AppHandle) {
     // Resolve the fixed settings path at startup.
-    let data_dir = match app.path().app_data_dir() {
+    let data_dir = match resolve_app_data_dir(&app) {
         Ok(d) => d,
         Err(_) => return,
     };

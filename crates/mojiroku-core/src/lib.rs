@@ -6,6 +6,7 @@
 pub mod error;
 pub mod schemas;
 
+pub mod app_data;
 pub mod audio;
 pub mod calendar;
 pub mod cancel;

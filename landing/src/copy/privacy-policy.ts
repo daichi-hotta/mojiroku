@@ -78,7 +78,7 @@ export interface PrivacyPolicyCopy {
   backLabel: string;
 }
 
-const APP_DIR = "~/Library/Application Support/com.daichi0812.mojiroku";
+const APP_DIR = "~/Library/Application Support/com.mojiroku.desktop";
 const ISSUES = "https://github.com/daichi-hotta/mojiroku/issues";
 // Use an already public contact address.
 const EMAIL = "daichi8120@gmail.com";

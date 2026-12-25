@@ -29,6 +29,7 @@ use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::commands::{claim_for_dictation, load_settings, resolve_models_dir, DictationTurn};
@@ -191,6 +192,41 @@ pub(crate) fn request_dictation_access(app: AppHandle) {
         paste::open_access_settings(&app);
         guide::open(&app);
     }
+}
+
+/// macOS sees a new app once the bundle ID changed (ADR-0078). A key held alone then does nothing at
+/// all, so tell a user of dictation why.
+pub(crate) fn ask_for_access_again(app: &AppHandle) {
+    let enabled = load_settings(app).is_ok_and(|settings| settings.dictation_enabled);
+    if !enabled || paste::allowed() {
+        return;
+    }
+    let (text, allow, later) = match display_language(app) {
+        Lang::Ja => (
+            "macOS が mojiroku を新しいアプリとして扱うようになったため、音声入力の許可がもう一度必要です。",
+            "許可する",
+            "あとで",
+        ),
+        Lang::En => (
+            "macOS now treats mojiroku as a new app, so dictation needs your permission once more.",
+            "Allow",
+            "Later",
+        ),
+    };
+    let handle = app.clone();
+    app.dialog()
+        .message(text)
+        .title("mojiroku")
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            allow.into(),
+            later.into(),
+        ))
+        .show(move |yes| {
+            let app = handle.clone();
+            if yes {
+                let _ = handle.run_on_main_thread(move || request_dictation_access(app));
+            }
+        });
 }
 
 pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {

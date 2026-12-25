@@ -1,0 +1,218 @@
+//! Where the app keeps its data, and the move from the folder of the old bundle ID (ADR-0078).
+//!
+//! macOS names the folder in Application Support after the bundle ID. The app moves the old folder
+//! before it opens anything. mojiroku-mcp only looks, because an update restarts it before the app.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Keep in sync with `identifier` in tauri.conf.json.
+pub const BUNDLE_ID: &str = "com.mojiroku.desktop";
+/// The bundle ID up to v0.13.0.
+pub const OLD_BUNDLE_ID: &str = "com.daichi0812.mojiroku";
+
+pub const DB_FILE: &str = "mojiroku.db";
+
+/// Application Support of the user.
+pub fn application_support(home: &Path) -> PathBuf {
+    home.join("Library/Application Support")
+}
+
+/// The folder that holds the meetings now. The old one only while it has a history and the new one
+/// has none: before the move, or if the move failed.
+pub fn data_dir(application_support: &Path) -> PathBuf {
+    let new = application_support.join(BUNDLE_ID);
+    let old = application_support.join(OLD_BUNDLE_ID);
+    if !has_history(&new) && has_history(&old) {
+        old
+    } else {
+        new
+    }
+}
+
+/// Gives the old data folder its new name. True if it moved.
+///
+/// The old name stays as a link, for MCP clients that were given the path of the database, for a
+/// server that still runs, and for going back to an older version.
+pub fn move_old_data(application_support: &Path) -> io::Result<bool> {
+    // With two histories the new one counts, and the old one stays where it is.
+    if has_history(&application_support.join(BUNDLE_ID)) {
+        return Ok(false);
+    }
+    let moved = move_old_folder(application_support)?;
+    #[cfg(unix)]
+    if moved {
+        // Everything is in place without the link, so an error is no reason to stop.
+        if let Err(e) =
+            std::os::unix::fs::symlink(BUNDLE_ID, application_support.join(OLD_BUNDLE_ID))
+        {
+            eprintln!("[app-data] no link at the old data folder: {e}");
+        }
+    }
+    Ok(moved)
+}
+
+/// Renames `<parent>/<old bundle ID>` to `<parent>/<new bundle ID>`. False if there is nothing to
+/// move. Fails without a change if the new folder has files.
+pub fn move_old_folder(parent: &Path) -> io::Result<bool> {
+    let new = parent.join(BUNDLE_ID);
+    let old = parent.join(OLD_BUNDLE_ID);
+    match old.symlink_metadata() {
+        // The link of an earlier move. Any other link is the user's own and moves like a folder.
+        Ok(meta) if meta.is_symlink() && points_to(&old, &new) => return Ok(false),
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    // Only removes an empty folder.
+    match std::fs::remove_dir(&new) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    std::fs::rename(&old, &new)?;
+    Ok(true)
+}
+
+fn points_to(link: &Path, target: &Path) -> bool {
+    std::fs::read_link(link).is_ok_and(|to| {
+        link.parent()
+            .is_some_and(|parent| parent.join(to) == target)
+    })
+}
+
+/// SQLite can leave an empty file where a reader looked for a database.
+fn has_history(folder: &Path) -> bool {
+    std::fs::metadata(folder.join(DB_FILE)).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// Application Support with `files` as (path, content).
+    fn support(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, content) in files {
+            let path = dir.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
+        }
+        dir
+    }
+
+    fn read(dir: &tempfile::TempDir, path: &str) -> String {
+        fs::read_to_string(dir.path().join(path)).unwrap()
+    }
+
+    #[test]
+    fn bundle_id_matches_the_app() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"], BUNDLE_ID);
+    }
+
+    #[test]
+    fn moves_everything_and_leaves_a_link() {
+        let dir = support(&[
+            ("com.daichi0812.mojiroku/mojiroku.db", "history"),
+            ("com.daichi0812.mojiroku/recordings/a.wav", "sound"),
+        ]);
+        assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
+
+        assert!(move_old_data(dir.path()).unwrap());
+
+        assert_eq!(data_dir(dir.path()), dir.path().join(BUNDLE_ID));
+        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
+        assert_eq!(read(&dir, "com.mojiroku.desktop/recordings/a.wav"), "sound");
+        assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
+
+        // Every later start.
+        assert!(!move_old_data(dir.path()).unwrap());
+        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
+    }
+
+    #[test]
+    fn a_new_user_gets_the_new_folder() {
+        let dir = support(&[]);
+        assert!(!move_old_data(dir.path()).unwrap());
+        assert_eq!(data_dir(dir.path()), dir.path().join(BUNDLE_ID));
+        assert!(!dir.path().join(OLD_BUNDLE_ID).exists());
+    }
+
+    #[test]
+    fn an_empty_new_folder_is_no_obstacle() {
+        let dir = support(&[("com.daichi0812.mojiroku/mojiroku.db", "history")]);
+        fs::create_dir(dir.path().join(BUNDLE_ID)).unwrap();
+        assert!(move_old_data(dir.path()).unwrap());
+        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
+    }
+
+    #[test]
+    fn a_history_in_the_new_folder_is_never_replaced() {
+        let dir = support(&[
+            ("com.daichi0812.mojiroku/mojiroku.db", "old"),
+            ("com.mojiroku.desktop/mojiroku.db", "new"),
+        ]);
+        assert!(!move_old_data(dir.path()).unwrap());
+        assert_eq!(data_dir(dir.path()), dir.path().join(BUNDLE_ID));
+        assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "old");
+        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "new");
+    }
+
+    /// The app then goes on with the old folder instead of an empty history.
+    #[test]
+    fn a_failed_move_keeps_the_old_folder_in_use() {
+        let dir = support(&[
+            ("com.daichi0812.mojiroku/mojiroku.db", "history"),
+            ("com.mojiroku.desktop/mojiroku.db", ""),
+        ]);
+        assert!(move_old_data(dir.path()).is_err());
+        assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
+        assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_the_user_put_on_another_disk_stays_there() {
+        let dir = support(&[("disk/mojiroku.db", "history")]);
+        let disk = dir.path().join("disk");
+        std::os::unix::fs::symlink(&disk, dir.path().join(OLD_BUNDLE_ID)).unwrap();
+        assert!(move_old_data(dir.path()).unwrap());
+        assert_eq!(fs::read_link(dir.path().join(BUNDLE_ID)).unwrap(), disk);
+        assert_eq!(read(&dir, "com.mojiroku.desktop/mojiroku.db"), "history");
+        assert!(!move_old_data(dir.path()).unwrap());
+    }
+
+    /// The MCP server can hold the database open while the app moves the folder.
+    #[cfg(unix)]
+    #[test]
+    fn an_open_reader_sees_what_is_written_after_the_move() {
+        use crate::store::SqliteStore;
+        use crate::{Recording, SourceType};
+
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join(OLD_BUNDLE_ID);
+        fs::create_dir(&old).unwrap();
+        drop(SqliteStore::open(&old.join(DB_FILE)).unwrap());
+        let reader = SqliteStore::open_readonly(&data_dir(dir.path()).join(DB_FILE)).unwrap();
+        assert!(reader.list_recordings().unwrap().is_empty());
+
+        assert!(move_old_data(dir.path()).unwrap());
+        let app = SqliteStore::open(&data_dir(dir.path()).join(DB_FILE)).unwrap();
+        app.insert_recording_only(&Recording {
+            id: "r1".into(),
+            source_type: SourceType::File,
+            title: None,
+            duration_ms: 1_000,
+            sample_rate: 16_000,
+            created_at: "2026-12-25T00:00:00Z".into(),
+        })
+        .unwrap();
+
+        assert_eq!(reader.list_recordings().unwrap().len(), 1);
+        drop(reader);
+        assert_eq!(app.list_recordings().unwrap().len(), 1);
+    }
+}

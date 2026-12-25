@@ -1,0 +1,64 @@
+# ADR-0078: Change the bundle ID to com.mojiroku.desktop
+
+- Date: 2026-12-25
+- Status: Accepted (@daichi-hotta chose the new ID and the version after 0.13.0 on 2026-12-25)
+- Amends: [ADR-0022](ADR-0022_AppleDeveloperID署名とnotarization.md) (a stable identity keeps the
+  permissions of macOS; this change gives that up once)
+
+## Context
+
+The bundle ID was `com.daichi0812.mojiroku`, after an old account name. mojiroku still has few users, so a
+change costs the least now. Later it gets harder: the App Store, for example, fixes the ID with the
+first build.
+
+For macOS an app with another bundle ID is another app. These things hang on it:
+
+| What | Consequence of a change |
+| --- | --- |
+| `~/Library/Application Support/<ID>/` | Meetings, settings and models seem to be gone |
+| `~/Library/WebKit/<ID>/` | Six display preferences start anew |
+| Permissions (microphone, screen recording, accessibility, notifications) | The user gives them again |
+| Keychain | Items belong to the signature that saved them, and it contains the ID |
+| `mojiroku-mcp` | Looks for the database at a fixed path |
+
+The updater does not look at the ID. It checks its own signature and exchanges the app in place, so
+the change reaches users through a normal update.
+
+## Decision
+
+- **The new ID is `com.mojiroku.desktop`**, after the domain of the project. It is written down in
+  `tauri.conf.json` and `mojiroku_core::app_data`; a test compares the two.
+- **The app renames the data folder at its first start**, before the first window opens. A rename on one
+  volume takes no time and no space, also with several GB of models. No path is stored in the database.
+- **The old name stays as a link to the new folder.** MCP clients that were given the path of the database,
+  a server that still runs, and an older version of the app keep working.
+- **If the rename fails, the app goes on with the old folder** and tries again at the next start. It never
+  starts with an empty history while the old one exists, and it never replaces a history in the new folder.
+- **`mojiroku-mcp` moves nothing.** An update restarts it before the app, so it reads the old folder until
+  the app has moved it.
+- **Saved keys are copied when they are first needed.** macOS then asks the user whether mojiroku may read
+  the old item. The copy belongs to the new ID, so it asks once for each key. After a refusal the app
+  treats the key as missing, and the user can enter it again. The two short-lived Google tokens are not
+  copied, because the refresh token gets new ones.
+- **A user of dictation is asked for its permission again** at the first start. A shortcut of a single held
+  key does nothing at all without it. The app asks for the other permissions when they are needed, as before.
+- **Only a build with the new ID moves data.** A trial build has its own ID and must not take the data of the
+  installed app.
+
+## Alternatives
+
+| Alternative | Why not |
+| --- | --- |
+| Keep the old ID | Costs nothing now, and more with every user if it has to change after all |
+| `com.mojiroku.app` | Tauri warns: `.app` is also the extension of an app bundle on macOS |
+| Keep the old data folder under the new ID | No move, but the old name would stay visible in Finder and in every guide |
+| Copy the folder instead of renaming it | Needs twice the space, and two histories that drift apart |
+
+## Consequences
+
+- After the update users give the permissions once more. The release notes have to say so.
+- Going back to an older version works for the data. Keys saved after the change are unknown to it.
+- System Settings may remember the old ID for the path of the app, so that the permission for dictation does
+  not appear in its list (seen with trial apps on macOS 27.3). **Check on a real Mac before the release**: an
+  update from 0.13.0 with data, dictation switched on and a saved key.
+- `eval/app/run.py` starts the app with its data in the old folder, so CI tests the move on macOS each time.

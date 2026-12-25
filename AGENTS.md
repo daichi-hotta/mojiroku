@@ -10,7 +10,7 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 
 - **Repository:** Code, settings, settled documentation (requirements, spec, operations, ADRs), `LICENSE`, `NOTICE`, and `CLA.md`. See [docs/README.md](./docs/README.md).
 - **GitHub Issues and Projects:** Tasks, bugs, feature requests, and open design discussions. Once settled, write an ADR or update the relevant doc and link back from the issue.
-- **Outside Git:** Model weights (`*.gguf`, `*.bin`, `*.onnx`) download at runtime to `~/Library/Application Support/com.daichi0812.mojiroku/models/`. Generated sidecars in `src-tauri/binaries/` are ignored; releases ship in `daichi-hotta/mojiroku-releases`.
+- **Outside Git:** Model weights (`*.gguf`, `*.bin`, `*.onnx`) download at runtime to `~/Library/Application Support/com.mojiroku.desktop/models/`. Generated sidecars in `src-tauri/binaries/` are ignored; releases ship in `daichi-hotta/mojiroku-releases`.
 - **Public repository hygiene:** Keep secrets, meeting content, password manager vault/item names, `op://` references, personal local paths (`/Users/<name>/...`), recording IDs, private runner or machine names, private repository names, schedules, and locations out of code, docs, ADRs, issues, and PRs. Name the required environment variable or secret and its purpose instead, and keep storage details in private operations notes. `scripts/ci/check-pitfalls.sh` checks password manager URLs, personal paths, and references to unrelated repositories under the same owner.
 
 ## Architecture and directories
@@ -35,6 +35,7 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 - **Guard C++ FFI and serialize heavy ML work.** Wrap every `whisper-rs` and `sherpa-onnx` call in `mojiroku_core::ffi_guard::guard` (ADR-0021) and acquire `HEAVY_ML_JOB`. Live captions wait in line for the permit (`wait_for_live_job`) and keep at most 28 seconds of audio meanwhile.
 - **Keep `whisper_rs::install_logging_hooks()` at the start of `WhisperStt::load()`.** Per-token timestamp logs stall long recordings. Speaker detection scales linearly at roughly half the recording duration (ADR-0009).
 - **Batch prompt decoding.** Decode LLM prompts in chunks of `n_batch` (2048) tokens to avoid `GGML_ASSERT(n_tokens_all <= n_batch)` on long meetings.
+- **Bundle ID `com.mojiroku.desktop`** (ADR-0078; `com.daichi0812.mojiroku` up to v0.13.0): `src-tauri/src/data_folder.rs` moves the old data folder at the first start and leaves a link. Get the folder from `commands::resolve_app_data_dir` or `mojiroku_core::app_data::data_dir`, never from Tauri's `app_data_dir()`, which is wrong after a failed move. Give a trial build its own ID, or it moves the data of the installed app.
 
 ### Audio, VAD, and transcription
 

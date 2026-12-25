@@ -17,7 +17,7 @@ The labels use A, B and C. To reproduce the original measurement, use the record
 ID in the author's private notes to look up the recording in the local history database.
 
 ```bash
-sqlite3 "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db" \
+sqlite3 "$HOME/Library/Application Support/com.mojiroku.desktop/mojiroku.db" \
   "SELECT id, duration_ms FROM recordings WHERE id = '<recording-id>';"
 ```
 
@@ -26,7 +26,7 @@ are relative to this excerpt.
 
 ```bash
 mkdir -p /tmp/purity-ab && cd /tmp/purity-ab
-SRC="$HOME/Library/Application Support/com.daichi0812.mojiroku/recordings/<recording-id>.wav"
+SRC="$HOME/Library/Application Support/com.mojiroku.desktop/recordings/<recording-id>.wav"
 ffmpeg -y -ss 180 -t 600 -i "$SRC" -ac 1 -ar 16000 jp_3to13.wav -loglevel error
 ```
 
@@ -81,7 +81,7 @@ curl -sL -O https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/s
 ```
 
 The scripts read `nemo_titanet_large.onnx` and `sherpa-reverb-diarization-v1.onnx`
-from `~/Library/Application Support/com.daichi0812.mojiroku/models/`.
+from `~/Library/Application Support/com.mojiroku.desktop/models/`.
 
 ## Run the comparison
 
@@ -139,7 +139,7 @@ titles or names.
 
 ```bash
 python3 eval/diarization/from_corrections.py \
-  --db "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db" \
+  --db "$HOME/Library/Application Support/com.mojiroku.desktop/mojiroku.db" \
   --recording <recording-id> --out /tmp/corrections.json
 ```
 

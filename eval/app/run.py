@@ -28,7 +28,9 @@ from metrics import score  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crosstalk import BLEED_DB, build_tracks  # noqa: E402
 
-DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
+DATA_DIR = Path.home() / "Library/Application Support/com.mojiroku.desktop"
+# The folder of the bundle ID up to v0.13.0, which the app moves at its first start (ADR-0078).
+OLD_DATA_DIR = DATA_DIR.with_name("com.daichi0812.mojiroku")
 # The microphone and meeting parts play the first 3 Japanese clips of the manifest. The
 # crosstalk check plays 4 as the user's voice, so the filter's minimum of 3 own-voice segments
 # (crosstalk.rs) holds even when Whisper joins two of them, and the next 2 as the other side.
@@ -363,12 +365,20 @@ class Run:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         (DATA_DIR / "settings.json").write_text(
             json.dumps({"language": "ja", "transcribe_language": "ja"}), encoding="utf-8")
+        # Start like an update from v0.13.0: the settings and the models are in the old folder.
+        if OLD_DATA_DIR.is_symlink():
+            OLD_DATA_DIR.unlink()
+        moves = not OLD_DATA_DIR.exists()
+        if moves:
+            DATA_DIR.rename(OLD_DATA_DIR)
 
         log = (self.work / "app.log").open("wb")
         # The app asks mojiroku.com for updates at every launch, and those are counted as usage
         # (ADR-0055). A test launch is not usage.
         self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT,
                                     env={**os.environ, "MOJIROKU_NO_UPDATE_CHECK": "1"})
+        if moves:
+            self.check_data_move()
         if args.part in ("all", "mic"):
             self.microphone(records, audio, seconds)
         if args.meeting_output and args.part != "none":
@@ -387,6 +397,17 @@ class Run:
             finally:
                 self.output_device(args.mic_output)
         self.report()
+
+    def check_data_move(self) -> None:
+        """The app takes over the data of the old bundle ID and leaves a link behind."""
+        deadline = time.monotonic() + 120
+        while not (DATA_DIR / "mojiroku.db").exists():
+            if time.monotonic() > deadline or self.app.poll() is not None:
+                self.fail("the app did not open its database in the new data folder")
+            time.sleep(1)
+        if not (DATA_DIR / "settings.json").exists() or not OLD_DATA_DIR.is_symlink():
+            self.fail("the app did not move the data of the old bundle ID")
+        self.step("Move the data of the old bundle ID", "ok")
 
     def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:
         """Record the clips from the virtual microphone, then check the transcript and minutes."""
