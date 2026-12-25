@@ -150,7 +150,7 @@ const ja = {
   download: {
     heading: "mojiroku をダウンロード",
     // Lines of parts that each stay in one piece.
-    meta: [["Mac 専用", "Apple Silicon（M1 以降）", "macOS 11 以降"], ["日本語と英語に対応", "約 20 MB"], ["翻訳はメモリ 16 GB 以上"]],
+    meta: [["Apple Silicon（M1 以降）", "macOS 11 以降", "約 20 MB"], ["日本語・英語に対応"], ["翻訳はメモリ 16 GB 以上"]],
     cta: { label: "macOS 版をダウンロード", href: "/download" },
   },
 

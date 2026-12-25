@@ -147,7 +147,7 @@ const en: Copy = {
 
   download: {
     heading: "Download mojiroku",
-    meta: [["Mac only", "Apple Silicon (M1 or later)", "macOS 11+"], ["Japanese and English", "about 20 MB"], ["Translation needs 16 GB of memory"]],
+    meta: [["Apple Silicon (M1 or later)", "macOS 11+", "about 20 MB"], ["Japanese and English"], ["Translation needs 16 GB of memory"]],
     cta: { label: "Download for macOS", href: "/download" },
   },
 
