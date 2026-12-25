@@ -1,8 +1,8 @@
-# ADR-0078: Open a fresh capture stream when the sound of a meeting breaks off
+# ADR-0078: Turn the captured sound off and on when the sound of a meeting breaks off
 
 - Date: 2026-12-25
 - Status: Accepted
-- Amends: [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) (one stream recorded the whole meeting)
+- Amends: [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md) (the stream was set up once per meeting)
 - Related: [ADR-0023](ADR-0023_録音PCMのspool化.md),
   [ADR-0052](ADR-0052_CI_scope_and_recording_checks.md)
 
@@ -30,30 +30,47 @@ Then the programs were paused on purpose (`kill -STOP`, 0.1 or 0.3 s) while nois
 - The loss stays. The callbacks keep coming on time, but hold exact zeros, or short pieces of sound between
   holes of exact zeros.
 - It ends when the player starts its output again. In a call that may not happen until the call ends.
-- A stream opened while the old one was broken had the full sound in 54 of 54 cases.
 
 So a moment of high load can cost the rest of a meeting. This was measured on virtual machines only. Nobody has
 checked how often it happens on a real Mac, but reports of streams and process taps that deliver zeros while other
 apps play are known there too ([1](https://developer.apple.com/forums/thread/825780)).
 
+### What brings the sound back
+
+The player was paused for 0.1 s in the middle of a recording, and then one remedy was tried:
+
+| Remedy | Small test program | mojiroku itself |
+| --- | --- | --- |
+| Turn `capturesAudio` of the running stream off and on (`updateConfiguration`) | 4 of 4 | **2 of 2** |
+| Turn `excludesCurrentProcessAudio` off and on | 4 of 4 | not tried |
+| Open a second stream beside the first, at once or 2 s later | 43 of 43 | 0 of 6 |
+| Stop the stream, then open a new one | 4 of 4 | 0 of 2 |
+| Stop the same stream and start it again | 4 of 4 | 0 of 2 |
+| Update the content filter, change the sample rate | 0 of 8 | not tried |
+| Nothing | 0 of 4 | 0 of 2 |
+
+Why a new stream helps in a small program but not in the app is not known. A first version of this change opened
+one. In the app it noticed every loss, opened 22 streams in one long meeting, and stayed silent. So a remedy counts
+only when it was seen to work in the app.
+
 ## Decision
 
-Watch the recorded samples (`src-tauri/src/audio/capture_loss.rs`) and change over to a fresh stream when the sound
-breaks off:
+Watch the captured samples (`src-tauri/src/audio/capture_loss.rs`). When the sound breaks off, turn `capturesAudio`
+of the running stream off and on again:
 
-| Sign | Fresh stream after |
+| Sign | Off and on after |
 | --- | --- |
 | Exact zeros right after a loud sample (over -60 dBFS): cut off, not faded | 0.5 s |
 | Exact zeros after sound that faded | 3 s |
 | Ten or more short holes of exact zeros within a second, next to a loud sample | at once |
 | Exact zeros go on, for example nobody has spoken yet | every 30 s |
 
-While there is sound, at most one fresh stream is opened in 10 s.
+While there is sound, this happens at most once in 10 s.
 
-The new stream opens on a thread of its own beside the old one and takes over with its first block. The time stamps
-of both streams decide where the block belongs: a gap is filled with zeros, an overlap is dropped. The system track
-therefore keeps its length and stays in step with the microphone, and a false alarm costs nothing that can be heard.
-If the new stream does not open or deliver, the old one goes on.
+It takes about 0.1 s, in which no blocks come. The time stamps of the blocks tell how long the gap was, and it is
+filled with zeros, so the system track keeps its length and stays in step with the microphone. The two calls run on
+a thread of their own, because they wait for macOS: neither the recording nor Stop may hang on them. If the second
+call fails, it is repeated until it works or the recording ends, because the stream has no sound in between.
 
 The meeting test in CI pauses the player for 0.1 s in the first clip, so it fails when the app does not get the
 sound back.
@@ -61,13 +78,14 @@ sound back.
 ## Options not taken
 
 - **Always run two streams.** Both lose the sound at the same moment.
-- **Open a fresh stream at fixed times.** With every 30 s, up to 30 s are lost each time.
+- **Turn the sound off and on at fixed times.** With every 30 s, up to 30 s are lost each time, and each time cuts a
+  hole into good sound.
 - **Core Audio process taps instead of ScreenCaptureKit.** The report above describes the same fault for them.
 - **Retry the CI job.** It hides a fault that users can meet.
 
 ## Consequences
 
-- What was said between the fault and the takeover is lost: MEASURED_LOSS.
-- An app that sends exact zeros in every pause causes a fresh stream for pauses over 3 s. MEASURED_COST
+- What was said between the fault and the repair is lost: MEASURED_LOSS.
+- An app that sends exact zeros in every pause causes a repair for pauses over 3 s. MEASURED_COST
 - When one of two apps that play at the same time is lost, the sound of the other hides it.
 - Sound that the player itself did not play cannot be brought back.

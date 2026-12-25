@@ -76,10 +76,10 @@ other side. It then checks the saved meeting: the transcript is within the CER l
 segment has a speaker, none is attributed to the user (「あなた」), and a live transcript was saved.
 
 While the first clip speaks, the script pauses `afplay` for 0.1 s. macOS then often delivers exact zeros instead
-of its sound for the rest of the recording, and the app has to change over to a fresh stream (ADR-0078). If it
+of its sound for the rest of the recording, and the app has to turn the captured sound off and on (ADR-0078). If it
 does not, most of the text is missing and the CER is far over the limit. Before the app could do that, a stall of
-the virtual machine did the same about once in 20 runs. The step “Sound after the player's pause” shows how many
-fresh streams took over and where the saved track holds zeros.
+the virtual machine did the same about once in 20 runs. The step “Sound after the player's pause” shows how often
+the app did it and where the saved track holds zeros.
 
 Run alone, the meeting part has no microphone recording before it that downloads Whisper, and
 the live transcript needs Whisper on disk when the meeting starts. On a model-cache miss the job
