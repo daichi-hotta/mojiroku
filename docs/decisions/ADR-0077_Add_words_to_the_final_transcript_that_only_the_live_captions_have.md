@@ -99,9 +99,10 @@ punctuation (ADR-0069). The check for such text only looked at recordings of one
   - what Whisper writes when nobody speaks (ADR-0031): a text with 「ご視聴」, 「チャンネル登録」 or "for watching",
     or one that holds nothing but phrases such as 「おわり」 and "Thank you";
   - words that the transcript has already at this place;
-  - words that would change a number: 10.5 is not 10 without a word, nor is "10 million", "10-15" or "$10",
-    and 「五十万円」 is not 「十万円」. Two numbers stand next to each other only when both texts end a sentence
-    between them;
+  - words that would change a number: "10 to 15" is not "10" without two words, and 「五十万円」 is not
+    「十万円」. A number does not go in within four words (Japanese letters) of a number that the transcript has,
+    unless both texts end a sentence there. Signs, decimals and ranges such as -$20, 10.5% and 10-15 are one
+    word;
   - text in another language than the transcript around it, from a meeting that was recorded with the wrong
     language and transcribed again;
   - anything on a track on which the final run found no word at all;
