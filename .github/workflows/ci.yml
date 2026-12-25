@@ -44,16 +44,7 @@ jobs:
           python3 eval/stt/download.py --limit 3 --cache "$DATA/fleurs"
           rm -f "$DATA"/fleurs/*/test.tar.gz
           target/release/examples/fetch_live_models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
-      - name: The meeting test with its pause, three times
-        if: ${{ !cancelled() }}
+      - name: Many repairs in one meeting
         run: |
-          for n in 1 2 3; do
-            python3 eval/app/run.py --part meeting --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
-              --axdrive "$RUNNER_TEMP/axdrive" --manifest "$DATA/fleurs/fleurs-test-3.json" --max-cer-ja 0.25 \
-              --meeting-output "BlackHole 16ch" --work "$RUNNER_TEMP/app-run$n" || echo "DIAG run $n failed"
-          done
-      - name: One long meeting with many pauses
-        if: ${{ !cancelled() }}
-        run: |
-          python3 eval/app/takeover_tmp.py --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
-            --axdrive "$RUNNER_TEMP/axdrive" --manifest "$DATA/fleurs/fleurs-test-3.json" --work "$RUNNER_TEMP/long"
+          python3 eval/app/memory_tmp.py --app target/release/bundle/macos/mojiroku.app/Contents/MacOS/mojiroku \
+            --axdrive "$RUNNER_TEMP/axdrive" --manifest "$DATA/fleurs/fleurs-test-3.json" --work "$RUNNER_TEMP/memory"
