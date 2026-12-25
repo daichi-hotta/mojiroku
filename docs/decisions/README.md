@@ -47,7 +47,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0034](ADR-0034_Offer_full_Whisper_large_v3_for_offline_transcription.md) | Offer full Whisper large-v3 q5_0 as an explicit offline option | Turbo stays default and live model |
 | [ADR-0035](ADR-0035_Bounded_level_adjustment_for_quiet_VAD_input.md) | Apply bounded gain (up to 16x) to very quiet audio for VAD analysis only | Whisper input stays raw |
 | [ADR-0036](ADR-0036_Opt_in_language_switching_at_speech_pauses.md) | Opt-in language re-detection at speech pauses | Mixed mode no longer offered in Settings (ADR-0051); legacy queued jobs still run |
-| [ADR-0037](ADR-0037_Optional_local_live_translation.md) | Optional local live ja/en translation with an isolated 9B sidecar | Requires 16 GB+ RAM; updated by ADR-0038, ADR-0073 |
+| [ADR-0037](ADR-0037_Optional_local_live_translation.md) | Optional local live ja/en translation with an isolated 9B sidecar | Requires 16 GB+ RAM; updated by ADR-0038, ADR-0073, ADR-0080 |
 | [ADR-0038](ADR-0038_Background_model_downloads_and_saved_live_translations.md) | Background model downloads and persisted live translations | Schema v7 |
 | [ADR-0039](ADR-0039_Restrict_automatic_recognition_to_Japanese_and_English.md) | Restrict automatic language detection to Japanese and English | |
 | [ADR-0040](ADR-0040_Preserve_brief_speakers_during_cleanup.md) | Preserve brief speakers during diarization cleanup | |
@@ -89,3 +89,4 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0076](ADR-0076_Find_the_transcript_line_of_a_decision_by_its_words.md) | Find the transcript line of a decision by its words | Compares an item of the digest with passages of one to three lines at the click; no model, nothing stored, no line below a fifth |
 | [ADR-0077](ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md) | Add words to the final transcript that only the live captions have | Amends ADR-0048, ADR-0050, ADR-0068; nothing is removed or replaced; Whisper only; needs captions with a track and times (schema v16) |
 | [ADR-0078](ADR-0078_Turn_the_captured_sound_off_and_on_when_the_sound_of_a_meeting_breaks_off.md) | Turn the captured sound off and on when the sound of a meeting breaks off | Amends ADR-0017; after a stall of 0.1 s macOS can deliver exact zeros for the rest of a meeting; in the app a new stream did not help |
+| [ADR-0080](ADR-0080_Keep_the_translation_model_loaded_and_translate_waiting_captions_together.md) | Keep the translation model loaded and translate waiting captions together | Amends ADR-0037, ADR-0038; `mojiroku-llm --translate-live`; no caption on the screen is skipped; other heavy work ends the sidecar first |

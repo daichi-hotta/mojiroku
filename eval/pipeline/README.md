@@ -14,6 +14,7 @@ benchmark: the models are small, and quality on real meetings stays a manual che
 | 30 s of digital silence, without and with the terms | Any segment comes back |
 | English summary prompt from `summarize::build_prompt` | `mojiroku-llm` exits with an error or prints nothing |
 | 4 lines (quotes, a line break, an empty line, Japanese) for `--translate-lines` (Issue #363) | The exit code is not 0, or the answers are not one per line in input order. Translation quality and errors are not checked |
+| 2 turns (9 captions, 1 caption) for `--translate-live` (ADR-0080) | The exit code is not 0, or a turn has not one answer per caption. Translation quality and errors are not checked |
 
 The error-rate limits are the `--max-cer-ja` and `--max-wer-en` arguments in the workflow:
 CER 0.25 and WER 0.35. The first passing CI run measured CER 0.153 and WER 0.236

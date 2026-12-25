@@ -110,7 +110,9 @@ pub(crate) async fn acquire_heavy_job_for(
     if heavy_job_busy() {
         emit_progress_for(app, event, recording_id, "queued", 0, None);
     }
-    acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await
+    let permit = acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await;
+    crate::live_translation::unload(app).await;
+    permit
 }
 
 /// Track acquire_heavy_job_for callers because the semaphore hides waiters.
@@ -254,7 +256,8 @@ impl DictationTurn {
     }
 }
 
-/// Acquire silently for background workers that emit their own updates.
+/// Acquire silently for background workers that emit their own updates. Work that loads a model of
+/// its own calls `live_translation::unload` next, as `acquire_heavy_job_for` does.
 pub(crate) async fn acquire_heavy_job_permit() -> tokio::sync::SemaphorePermit<'static> {
     HEAVY_ML_JOB
         .acquire()

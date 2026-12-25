@@ -7,13 +7,13 @@ import type { LiveSnapshot } from "./tauri";
 const transport: TranslationTransport = {
   begin: (target) => invoke("begin_live_translation", { target }),
   end: (epoch) => invoke("end_live_translation", { epoch }),
-  cancel: (epoch, requestId) => invoke("cancel_live_translation_request", { epoch, requestId }),
   listen: (event, handler) => listen(event, (e) => handler(e.payload as Parameters<typeof handler>[0])),
-  translate: (epoch, requestId, text) => invoke("translate_live_line", { epoch, requestId, text }),
+  translate: (epoch, captions) => invoke("translate_live_captions", { epoch, captions }),
+  setWaiting: (epoch, captions) => invoke("set_waiting_live_captions", { epoch, captions }),
 };
 
 export function useLiveTranslation(capturing: boolean, snapshot: LiveSnapshot | null) {
-  const [view, setView] = useState<TranslationView>({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, pending: 0, skipped: 0, historyFull: false });
+  const [view, setView] = useState<TranslationView>({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, historyFull: false });
   const controller = useMemo(() => new LiveTranslationController(transport, setView), []);
   useEffect(() => () => controller.stop(), [controller]);
   useEffect(() => {

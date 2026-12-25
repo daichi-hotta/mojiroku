@@ -19,7 +19,7 @@ struct Answer {
 }
 
 /// The index and answer of one output line, or `None` for a line to skip.
-fn parse(line: &[u8], count: usize) -> Option<(usize, Result<String, String>)> {
+pub(crate) fn parse(line: &[u8], count: usize) -> Option<(usize, Result<String, String>)> {
     let answer: Answer = serde_json::from_slice(line).ok()?;
     if answer.index >= count {
         return None;

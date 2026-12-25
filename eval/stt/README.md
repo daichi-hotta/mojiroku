@@ -436,7 +436,7 @@ or after. In two more recordings the next reader started 0.2 or 0.5 seconds afte
 in five begins before the other side has finished. `--leak -22` lets the microphone hear the other side
 22 dB quieter, as without headphones. The test `replay_a_conversation` plays both tracks at normal
 speed into the real live worker. With a sidecar and a translation model, the captions are also
-translated, one at a time and in the same ML slot, as in the app.
+translated in the same ML slot, as in the app ([ADR-0080](../../docs/decisions/ADR-0080_Keep_the_translation_model_loaded_and_translate_waiting_captions_together.md)).
 
 ```bash
 python3 eval/stt/download.py --limit 20
@@ -454,7 +454,10 @@ python3 eval/stt/live.py score eval/stt/results/live-ja eval/stt/results/live-ja
 
 The score has the error rate of each side, the sentences that never appeared (lost, as in
 [Lost sentences](#lost-sentences)), and how long after a word it was on the screen. The first two look at
-the captions at the end: a line that was shown for a moment and then taken back does not count.
+the captions at the end: a line that was shown for a moment and then taken back does not count. With
+translation, it also has how many of these captions got one, how long after the caption, and how long a turn
+of the translation kept the captions waiting, with the loading of the model in the first one. After a failed
+turn the app waits for the user, but the replay goes on with the next captions.
 
 FLEURS has only sentences that somebody reads. A change of the live captions also needs a real conversation
 with short replies: ADR-0073 names two public ones, and what the short encoder context did to them.

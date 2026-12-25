@@ -9,6 +9,7 @@ mod jobs;
 mod line_translation;
 mod live_stt;
 mod live_translation;
+mod live_translator;
 mod meeting_language;
 mod mic;
 mod model_downloads;
@@ -102,8 +103,8 @@ pub fn run() {
             live_translation::begin_live_translation,
             live_translation::live_translation_supported,
             live_translation::end_live_translation,
-            live_translation::cancel_live_translation_request,
-            live_translation::translate_live_line,
+            live_translation::set_waiting_live_captions,
+            live_translation::translate_live_captions,
             commands::transcription::health,
             commands::transcription::transcribe_file,
             commands::transcription::summarize,

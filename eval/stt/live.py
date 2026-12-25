@@ -130,6 +130,14 @@ def result(conversation: dict, snapshots: list[dict]) -> dict:
     }
 
 
+def translated(run: dict) -> tuple[list[float], int]:
+    """Seconds from each final text of a caption to its translation, and how many captions there are."""
+    history = states(run["snapshots"])
+    captions = {(line["id"], line["text"]) for line in (history[-1][1] if history else [])}
+    times = {(t["id"], t["text"]): t["ms"] for t in run["translations"]}
+    return sorted(times[c] / 1000 for c in captions if times.get(c) is not None), len(captions)
+
+
 def score(args: argparse.Namespace) -> None:
     for path in args.runs:
         run = json.loads(path.read_text(encoding="utf-8"))
@@ -142,9 +150,18 @@ def score(args: argparse.Namespace) -> None:
         print(f"{path.stem}: error rate {r['error_rate']:.1%} ({sides}), {r['lost']} of {r['clips']} sentences lost, "
               f"{r['appeared']:.0%} of the words appeared{wait}")
         if run.get("translations") is not None:
-            done = [t["ms"] / 1000 for t in run["translations"] if t["done"]]
-            print(f"  translations: {len(done)} done in {sum(done) / max(1, len(done)):.1f} s on average, "
-                  f"{len(run['translations']) - len(done)} given up, {run['skipped']} skipped")
+            print(f"  translations: {translation_score(run)}")
+
+
+def translation_score(run: dict) -> str:
+    if run.get("turns") is None:
+        return "not scored, the run is from before ADR-0080 and does not tell which text was translated"
+    late, captions = translated(run)
+    after = f", after {sum(late) / len(late):.1f} s (90% within {late[len(late) * 9 // 10]:.1f} s)" if late else ""
+    turns = [turn["ms"] / 1000 for turn in run["turns"]]
+    long = f" of {sum(turns) / len(turns):.1f} s on average, {max(turns):.1f} s at most" if turns else ""
+    failed = sum(turn.get("failed", False) for turn in run["turns"])
+    return f"{len(late)} of {captions} captions{after}, {len(turns)} turns{long}, {failed} failed"
 
 
 def main() -> None:
