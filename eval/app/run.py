@@ -10,15 +10,18 @@ the signed build runs. See eval/app/README.md.
 """
 
 import argparse
+import array
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import time
+import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "stt"))
@@ -35,6 +38,9 @@ DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
 CLIPS = 3
 OWN_CLIPS, OTHER_CLIPS = 4, 2
 CROSSTALK_CLIPS = OWN_CLIPS + OTHER_CLIPS
+# In the full meeting the player stands still for a moment while the first clip speaks. macOS then
+# often loses its sound for the rest of the recording, unless the app opens a fresh stream (ADR-0078).
+PLAYER_PAUSE_AT, PLAYER_PAUSE = 8.0, 0.1
 # Japanese UI labels the driver presses or waits for (frontend/src/i18n/ja.ts).
 RECORD_MIC = "対面・ひとりで"  # the Home card that starts a microphone recording
 MINUTES_TAB = "議事録"  # the detail screen opens on the transcript tab until minutes exist
@@ -49,6 +55,8 @@ CONFIRM_CANCEL = "中断する"  # asked only when the job is already running
 TRANSCRIBE = "文字起こしする"
 # The diagnostic line of crosstalk::filter_mic_track (crates/mojiroku-core/src/crosstalk.rs).
 CROSSTALK_LINE = re.compile(r"meeting crosstalk: own voice (unknown|-?[0-9.]+ dBFS), dropped (\d+) of (\d+) mic segments")
+# The log line of a fresh stream that took over (src-tauri/src/system_audio.rs).
+FRESH_STREAM = "system audio: no or broken sound"
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
 # Words of the minutes progress lines (`templateModal.progress*` and `detail.*.creating` in ja.ts), printed while waiting.
@@ -256,12 +264,29 @@ class Run:
         self.step("Start meeting recording", "ok")
         return pressed_start
 
-    def play(self, audio: Path, seconds: float) -> None:
-        """Play a file with afplay on the current default output."""
+    def play(self, audio: Path, seconds: float, pause: bool = False) -> None:
+        """Play a file with afplay on the current default output, with `pause` see PLAYER_PAUSE."""
+        player = subprocess.Popen(["afplay", str(audio)])
         try:
-            subprocess.run(["afplay", str(audio)], check=True, timeout=seconds + 60)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if pause:
+                time.sleep(PLAYER_PAUSE_AT)
+                player.send_signal(signal.SIGSTOP)
+                time.sleep(PLAYER_PAUSE)
+                player.send_signal(signal.SIGCONT)
+            if player.wait(seconds + 60) != 0:
+                self.fail(f"playing the clips failed: afplay ended with {player.returncode}")
+        except subprocess.TimeoutExpired as error:
+            player.kill()
             self.fail(f"playing the clips failed: {error}")
+
+    def system_track(self, recording_id: str) -> str:
+        """Where the saved sound of the other side holds exact zeros: that is lost sound or a pause."""
+        with wave.open(str(DATA_DIR / "recordings" / f"{recording_id}-system.wav")) as track:
+            samples, rate = array.array("h", track.readframes(track.getnframes())), track.getframerate()
+        half = rate // 2
+        shares = [samples[i: i + half].count(0) / half for i in range(0, len(samples) - half + 1, half)]
+        picture = "".join("X" if share > 0.99 else str(int(share * 10)) for share in shares)
+        return f"{len(samples) / rate:.0f} s, tenths of zeros in each half second: {picture}"
 
     def meeting(self, records: list[dict], audio: Path, seconds: float, full: bool = True) -> None:
         """Play the clips as the other side of a meeting; the microphone stays silent.
@@ -281,7 +306,7 @@ class Run:
 
         earlier = self.recording_ids()
         time.sleep(1)
-        self.play(audio, seconds)  # main() already routes the output to --meeting-output
+        self.play(audio, seconds, pause=full)  # main() already routes the output to --meeting-output
         time.sleep(3)  # let the live transcript catch up with the end of the audio
         self.screenshot("meeting-live")
         if not self.ax("press", STOP_AND_SAVE, 10):
@@ -311,6 +336,9 @@ class Run:
         self.step("Meeting transcript", f"{len(segments)} segments, CER {result['rate']:.3f}"
                   f" (limit {args.max_cer_ja}), speakers {sorted(map(str, speakers))}")
         (self.work / "meeting-transcript.txt").write_text(hypothesis + "\n", encoding="utf-8")
+        fresh = (self.work / "app.log").read_text(encoding="utf-8", errors="replace").count(FRESH_STREAM)
+        self.step("Sound after the player's pause",
+                  f"{fresh} fresh streams; system track {self.system_track(recording_id)}")
         if result["rate"] > args.max_cer_ja:
             self.fail(f"meeting CER {result['rate']:.3f} is over {args.max_cer_ja}")
         if not speakers - {None}:
