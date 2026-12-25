@@ -131,12 +131,18 @@ Each row is the change against only adding words, over all 18 conversations, in 
 | take the live words wherever both have words | 0.0 / −0.1 | 0.0 / +0.2 |
 | take them where Whisper was surer of them (by 0.4 per token) | −0.8 / −1.1 | −0.1 / −0.1 |
 | take them where they are longer, by 4 letters or 2 words | −1.0 / −0.6 | +0.2 / +0.2 |
+| add captions from a pause where the final text has up to 4 letters or 2 words | −0.3 / +0.1 | 0.0 / 0.0 |
 
 - **Replace words where Whisper was surer of the live ones:** the only one that helped in both languages, but it
   needs the certainty of each word in the database, which is not saved today. Half of the gain in Japanese came
   from one place of 19 letters. It can be added later.
 - **Replace words with a longer live text:** the same place gives half of the gain in Japanese, and English got
   worse. A caption that made something up is often longer.
+- **Add captions from a pause also where both have words:** it would bring back parts of the sentences that stay
+  lost, see below. But the captions of a voice that leaked into the microphone are often made up, and come in this
+  way too: in the English recording with a leak 25.4% of the words were wrong instead of 22.0%. With no limit to
+  the words of the final text it was worse without a leak too, because Whisper's times are off by seconds now and
+  then, and a passage came twice.
 - **Transcribe each place that differs a third time, or let the summary model choose:** not measured. A Japanese
   conversation has about 12 such places a minute, and one more short run for each would nearly double the time
   after Stop.
@@ -152,8 +158,11 @@ Each row is the change against only adding words, over all 18 conversations, in 
 ## Consequences
 
 - Fewer errors than either run alone in both languages. In no conversation did the content get worse by more
-  than one point. Of 122 Japanese and 136 English sentences the final transcript had lost 3 and 5, the captions 4
-  and 7, and together they lost 2 and 5.
+  than one point. Of 122 Japanese and 136 English sentences the final transcript had lost 3 and 5, the captions 2
+  and 7, and together they lose 2 and 5 (a sentence is lost when less than 30% of its content is there).
+- **Some words that a caption had are still missing**, where the final transcript has other words in the same
+  place. In three of the 122 Japanese sentences the captions had clearly more, such as 「もう」「そんなに」 where the
+  final transcript has only 「えー」.
 - More short replies such as 「うんうん」 appear, because the captions catch them and they were said. The Japanese
   transcripts have 162 lines instead of 135.
 - Punctuation is as dense as before (「。」 34 instead of 36 per 1,000 letters, 「、」 67 as before).
