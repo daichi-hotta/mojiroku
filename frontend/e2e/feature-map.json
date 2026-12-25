@@ -4608,6 +4608,34 @@
       "notCommands": ["delete_all_dictations"]
     },
     {
+      "id": "dictation.try-stays",
+      "screen": "dictation-ready",
+      "action": "The text of the first try stays in the box when it comes into the history",
+      "steps": [
+        { "fill": "role=textbox[name=\"Click here, then try to speak\"]", "value": "Good morning" },
+        { "emit": "e2e://dictate", "payload": null }
+      ],
+      "commands": ["list_dictations"],
+      "expect": [
+        "main >> li:has-text(\"See you at the station.\")",
+        "main >> css=textarea:not(:placeholder-shown)"
+      ]
+    },
+    {
+      "id": "dictation.try-deleted",
+      "screen": "dictation-ready",
+      "action": "Deleting the entry of the first try empties the box as well",
+      "steps": [
+        { "fill": "role=textbox[name=\"Click here, then try to speak\"]", "value": "Good morning" },
+        { "emit": "e2e://dictate", "payload": null },
+        { "click": "main >> li:has-text(\"See you at the station.\") >> role=button[name=\"More\"]" },
+        { "click": "role=menuitem[name=\"Delete\"]" },
+        { "click": "role=dialog >> role=button[name=\"Delete\"]" }
+      ],
+      "commands": ["delete_dictation"],
+      "expect": ["main >> css=textarea:placeholder-shown"]
+    },
+    {
       "id": "dictation.try",
       "screen": "dictation-ready",
       "action": "Try dictation on the page while there is no history",

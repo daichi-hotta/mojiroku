@@ -132,6 +132,14 @@ export function DictationView() {
     if (justAllowed) setShowsSettings(false);
   }, [justAllowed]);
 
+  // The text spoken into the box is the first entry of the history. The box stays, or the text would
+  // disappear in front of the user.
+  const isEmpty = shown !== null && count === 0 && ready && !isFirstTry;
+  const [hasTryBox, setHasTryBox] = useState(false);
+  useEffect(() => {
+    if (isEmpty) setHasTryBox(true);
+  }, [isEmpty]);
+
   // Rust keeps no history until the news about it was on this page.
   const [showsNews, setShowsNews] = useState(false);
   const isUntold = enabled && cfg?.dictation_history_told === false;
@@ -165,6 +173,8 @@ export function DictationView() {
         setShown((s) => s && { ...s, items: s.items.filter((d) => d.id !== question.id) });
         setOpen((now) => now.filter((d) => d.id !== question.id));
       }
+      // Its text may still be in the box.
+      setHasTryBox(false);
       toast(td.deleted, "success");
       setQuestion(null);
       await load(typeof question === "string" ? "" : search);
@@ -229,7 +239,7 @@ export function DictationView() {
 
       {problem !== null && <p role="alert" className="mt-5 text-[13px] text-red">{translateError(problem, t)}</p>}
 
-      {shown && count === 0 && ready && !isFirstTry && (
+      {(isEmpty || hasTryBox) && ready && !isFirstTry && (
         <textarea
           aria-label={td.tryIt}
           placeholder={td.tryIt}
