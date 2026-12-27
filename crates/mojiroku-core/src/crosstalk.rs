@@ -476,7 +476,7 @@ fn can_be_two(sentence: &str) -> bool {
             _ if c.is_whitespace() => japanese,
             '・' => after.starts_with('・'),
             // 「気温は-5度」
-            '-' | '−' | '－' => !after.starts_with(|c: char| c.is_ascii_digit()),
+            '-' | '−' | '－' => !after.starts_with(char::is_numeric),
             '.' => !crate::merge::needs_next_word(&text[..=at], after.trim()),
             _ => !INSIDE.contains(c),
         }
@@ -1363,7 +1363,7 @@ mod tests {
             "Don't stop the follow-up of version 2.5, okay?",
             "The “big” one (at 15:00) costs $5 & 3%.",
             "Mr. Lee likes No. 3...",
-            "明日の【京都】の気温は25℃から-5度、朝は−8度か－10度です。",
+            "明日の【京都】の気温は25℃から-5度、朝は−8度か－１０度です。",
             "It is -5 degrees today.",
             "- 明日、「東京・大阪」の15:00〜16:00です。」",
         ] {

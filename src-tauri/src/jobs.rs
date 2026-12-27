@@ -497,8 +497,8 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
             .filter_map(|sp| {
                 old_emb
                     .iter()
-                    .find(|(sid, _)| sid == &sp.id)
-                    .map(|(_, v)| (sp.clone(), v.clone()))
+                    .find(|voice| voice.speaker_id == sp.id)
+                    .map(|voice| (sp.clone(), voice.vector.clone()))
             })
             .collect();
         let offset = store
@@ -595,14 +595,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
 
     // Without a new look at the microphone's track, the people in the room stay as they are (ADR-0085).
     let room = room.unwrap_or_else(|| {
-        mojiroku_core::room::Room::as_before(
-            &transcript,
-            &old_speakers,
-            &old_voices,
-            mojiroku_core::merge::track_shifts_ms(mic_offset_ms).0,
-            diar.speakers.len(),
-            lang,
-        )
+        mojiroku_core::room::Room::as_before(&old_speakers, &old_voices, diar.speakers.len(), lang)
     });
 
     // Merge new speakers without changing text.

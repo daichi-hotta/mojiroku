@@ -196,7 +196,9 @@ pub(super) fn carry(
             None => {
                 let label = person.map(|s| s.label.clone());
                 let lang = recording::labels_lang(label.as_slice()).unwrap_or_default();
-                let kept = recording::add_manual_speaker(conn, recording_id, name, lang)?;
+                let in_the_room = label.is_some_and(|label| is_room_label(&label));
+                let kept =
+                    recording::add_manual_speaker(conn, recording_id, name, in_the_room, lang)?;
                 same.insert(chosen.to_string(), kept.id);
             }
         }
