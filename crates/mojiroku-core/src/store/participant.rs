@@ -42,10 +42,16 @@ fn clean_name(name: &str) -> String {
 }
 
 /// What two names are compared by: the name after `clean_name`, NFKC and lower case.
-pub(super) fn name_key(name: &str) -> String {
+pub(crate) fn name_key(name: &str) -> String {
     ComposingNormalizerBorrowed::new_nfkc()
         .normalize(&clean_name(name))
         .to_lowercase()
+}
+
+/// What tells whether two names mean one person: [`name_key`] without spaces, because 「佐藤 花子」 and
+/// 「佐藤花子」 do.
+pub fn person_key(name: &str) -> String {
+    name_key(name).replace(' ', "")
 }
 
 /// Trims the names and drops empty ones and repeats (the same [`name_key`]; the

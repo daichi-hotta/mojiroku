@@ -298,11 +298,15 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
     let stt_lang = job.params.stt_lang.clone();
     // The user's own terms first: names take only the room that they leave in the prompt (ADR-0059).
     let mut terms = job.params.terms.clone();
-    for name in participants {
-        if !terms.contains(&name) {
-            terms.push(name);
-        }
-    }
+    let spelled: std::collections::HashSet<String> = terms
+        .iter()
+        .map(|t| mojiroku_core::store::person_key(t))
+        .collect();
+    terms.extend(
+        participants
+            .into_iter()
+            .filter(|name| !spelled.contains(&mojiroku_core::store::person_key(name))),
+    );
     let model = mojiroku_core::models::select_whisper_model(Some(&job.params.transcription_model));
     // Measured with Whisper only.
     let with_captions = model.engine == mojiroku_core::models::TranscriptionEngine::Whisper;

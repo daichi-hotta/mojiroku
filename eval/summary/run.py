@@ -1,10 +1,11 @@
 """Let the shipped models write minutes, answers and translations for short meetings, and count
 what is wrong (Issues #190, #37, #39, #40). Report only: a bad score does not fail the run.
 
-Usage: python3 eval/summary/run.py <models dir> <mojiroku-llm> <summary_eval_cli> <output dir> [--quick]
+Usage: python3 eval/summary/run.py <models dir> <mojiroku-llm> <summary_eval_cli> <output dir> [--quick | --names]
 
 --quick (what CI runs): only the minutes, the questions marked "quick" and the translation of the lines
 with an expected fact, without the meetings that say `"quick": false` and without `cases/`.
+--names: only the minutes of the meetings with "names" for their speakers, without and with those names.
 """
 import json
 import os
@@ -24,6 +25,7 @@ LINE = re.compile(r"(\d+:\d\d) [^:]+: (.*)")
 KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 # The to-do that the minutes prompt shows as an example. None of the meetings has these words.
 OWNER = re.compile(r"(?:担当者?|(?i:owner)) *[:：] *([^、,，）)]+)")
+LABEL = re.compile(r"(?:話者 ?|Speaker )(\d)")
 EXAMPLE = re.compile(r"○+|パンフレット|\bNAME\b|\bDATE\b|brochure")
 ANSWER_TOKENS = "600"  # ASK_MAX_TOKENS in src-tauri/src/commands/ask.rs
 
@@ -60,6 +62,7 @@ def check_minutes(expected, parsed):
         "missing decision": [k for k, p in expected["decisions"].items() if not has(p, decisions)],
         "not decided": [k for k, p in expected["not_decided"].items() if has(p, decisions)],
         "missing to-do": missing_todos(expected, todos),
+        "owner nobody named": [] if expected["todos"] else [owner for _, owner in todos if owner],
         "made up": [item if isinstance(item, str) else item["text"]
                     for key in expected.get("nothing", []) for item in parsed[key]],
     }
@@ -144,6 +147,26 @@ def run_template(runner, model, folder, template, facts):
     return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
 
 
+def run_names(runner, model, folder):
+    """The minutes when the user has named the speakers (ADR-0082)."""
+    lang, path, expected = read(folder)
+    names = expected["names"]
+    prompt = runner.app("prompt", lang, path, "minutes", *(f"{number}={name}" for number, name in names.items()))
+    parsed = json.loads(runner.app("minutes", lang, path, "minutes", stdin=runner.model(model, lang, prompt)))
+    problems = check_minutes(with_names(expected, names), parsed)
+    problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
+    problems["number in place of a name"] = LABEL.findall(parsed["text"])
+    return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
+
+
+def with_names(expected, names):
+    """A to-do of 「話者2」 has a part of the name of speaker 2 as its owner, in small letters or capitals."""
+    def known(label):
+        return "(?i:" + "|".join(names[label[1]].split()) + ")"
+    todos = {k: [LABEL.sub(known, p) for p in ps] for k, ps in expected["todos"].items()}
+    return {**expected, "todos": todos}
+
+
 def run_question(runner, model, folder, question):
     lang, path, _ = read(folder)
     prompt = runner.app("question", lang, path, question["ask"])
@@ -172,8 +195,15 @@ def run_translation(runner, model, folder, quick):
             [f"{at} {p}" for at, p in problems.items()])
 
 
-def plan(models, meetings, cases, quick=False):
+def plan(models, meetings, cases, quick=False, names=False):
     """What to run, in order: (model, meeting, kind, function, its last arguments)."""
+    if names:
+        for model in models:
+            for folder in meetings:
+                if "names" in read(folder)[2]:
+                    yield model, folder, "minutes", run_template, ("minutes", True)
+                    yield model, folder, "minutes with names", run_names, ()
+        return
     if quick:
         meetings, cases = [m for m in meetings if read(m)[2].get("quick", True)], []
     for model in models:
@@ -216,7 +246,7 @@ def main(models, sidecar, cli, output, *flags):
     folders = [sorted(p for p in (HERE / name).iterdir() if p.is_dir()) for name in ("meetings", "cases")]
     results, start = [], time.monotonic()
     try:
-        for r in evaluate(Runner(sidecar, cli), plan(files, *folders, quick="--quick" in flags)):
+        for r in evaluate(Runner(sidecar, cli), plan(files, *folders, "--quick" in flags, "--names" in flags)):
             results.append(r)
             print(f"\n=== {r['model']} {r['meeting']} {r['kind']} ({time.monotonic() - start:.0f} s)\n{r['text']}")
             for problem in r["problems"]:

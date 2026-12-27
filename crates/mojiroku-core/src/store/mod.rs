@@ -18,7 +18,7 @@ mod correction;
 mod embedding;
 mod job;
 mod live_caption;
-mod participant;
+pub(crate) mod participant;
 mod recording;
 mod search;
 mod segment_translation;
@@ -32,7 +32,7 @@ pub use live_caption::{
     captions_by_track, place_in_recording, validate_live_captions, CaptionTrack,
     LiveCaptionArchive, SavedLiveCaption,
 };
-pub use participant::clean_participants;
+pub use participant::{clean_participants, person_key};
 pub use recording::SegmentSpeakerChange;
 pub use segment_translation::{SegmentTranslation, UntranslatedLine};
 pub use series::{series_key, SeriesDecision, SeriesDigest, SeriesSession};
@@ -581,7 +581,7 @@ fn source_type_from_str(s: &str) -> SourceType {
 mod tests {
     use super::*;
 
-    fn rec(id: &str) -> Recording {
+    pub(super) fn rec(id: &str) -> Recording {
         Recording {
             id: id.to_string(),
             source_type: SourceType::File,
@@ -592,7 +592,7 @@ mod tests {
         }
     }
 
-    fn transcript() -> Transcript {
+    pub(super) fn transcript() -> Transcript {
         Transcript {
             language: Some("ja".into()),
             segments: vec![
@@ -2146,28 +2146,28 @@ mod tests {
 
         // Unchanged text is current.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
-        let (_, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+        let (_, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read, &[])
             .unwrap();
-        assert!(!stale);
+        assert!(!saved.stale);
         assert!(!stored_stale(&s));
 
         // A subsequent line edit invalidates the snapshot.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
         assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
-        let (_, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+        let (_, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read, &[])
             .unwrap();
-        assert!(stale);
+        assert!(saved.stale);
         assert!(stored_stale(&s));
 
         // A subsequent speaker correction invalidates the snapshot.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
         assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
-        let (_, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+        let (_, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read, &[])
             .unwrap();
-        assert!(stale);
+        assert!(saved.stale);
         assert!(stored_stale(&s));
     }
 
@@ -2179,10 +2179,10 @@ mod tests {
             segments: vec![],
         };
         s.save_recording(&rec("r1"), &empty, &[]).unwrap();
-        let (id, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &empty)
+        let (id, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &empty, &[])
             .unwrap();
-        assert!(!stale);
+        assert!(!saved.stale);
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert!(!d.summaries[0].stale);
         assert!(id > 0);

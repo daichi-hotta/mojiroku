@@ -21,6 +21,8 @@ whisper-rs = { version = "0.16", default-features = false }
 # The first build needs network access for prebuilt static macOS arm64 libraries.
 # The link mode is chosen per target below.
 sherpa-onnx = { version = "1.13.3", default-features = false }
+# Tell whether a name has characters that Japanese output does not (ADR-0043, ADR-0082).
+encoding_rs = "0.8"
 # Extract the pyannote segmentation archive.
 tar = "0.4"
 bzip2 = "0.4"
