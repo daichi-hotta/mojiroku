@@ -549,7 +549,7 @@ fn can_be_two(sentence: &str) -> bool {
 
 /// The least time in which anybody says the text: 10 letters a second, or 20 in the Latin alphabet. A digit counts
 /// as much as a Japanese letter. People usually say about 8 in Japanese and 15 in English.
-fn ms_to_say(text: &str) -> u64 {
+pub(crate) fn ms_to_say(text: &str) -> u64 {
     text.chars()
         .filter(|c| c.is_alphanumeric())
         .map(|c| {

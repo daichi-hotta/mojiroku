@@ -41,7 +41,7 @@ Use `ADR-NNNN_<title>.md` with a four-digit sequence number, and append one row 
 | [ADR-0028](ADR-0028_話者分離segmentationをpyannoteに差し替え.md) | Replace Reverb v1 with pyannote-segmentation-3.0 for diarization | Fewer wrong speakers, more unassigned frames (for more than eight people since ADR-0070) |
 | [ADR-0029](ADR-0029_プロンプトはモデル自身のchatテンプレートで組む.md) | Build prompts from each model's own chat template | |
 | [ADR-0030](ADR-0030_要約モデルを端末のメモリで段分けする.md) | Select local summary model by installed RAM (9B at 16 GB+) | Small tier updated in ADR-0044 |
-| [ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md) | Insert 1 s silence between VAD spans and return empty transcript on no speech | Fixes missing short replies and silence hallucinations (#65) |
+| [ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md) | Insert 1 s silence between VAD spans and return empty transcript on no speech | Fixes missing short replies and silence hallucinations (#65); since 2026-12-28 a line is cut at a long pause |
 | [ADR-0032](ADR-0032_Disable_rolling_Whisper_text_history.md) | Disable rolling Whisper text history across audio windows | Prevents repetition loops; amended by ADR-0059 |
 | [ADR-0033](ADR-0033_Evaluate_beam_search_before_changing_the_default.md) | Keep greedy decoding as default and add beam-5 offline evaluation harness (`eval/stt/`) | No UI setting |
 | [ADR-0034](ADR-0034_Offer_full_Whisper_large_v3_for_offline_transcription.md) | Offer full Whisper large-v3 q5_0 as an explicit offline option | Turbo stays default and live model |
