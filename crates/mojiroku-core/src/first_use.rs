@@ -30,8 +30,8 @@ fn sound() -> Vec<f32> {
 /// Whether ggml finds a graphics card, also one inside the processor. Without one nothing is compiled.
 pub fn has_graphics_card() -> bool {
     use whisper_rs::whisper_rs_sys as sys;
-    whisper_rs::install_logging_hooks();
     crate::ffi_guard::guard("graphics card", || {
+        whisper_rs::install_logging_hooks();
         // SAFETY: the list of devices lives as long as the process, and the indices are inside it.
         unsafe {
             (0..sys::ggml_backend_dev_count())
