@@ -127,6 +127,31 @@ captions to the final transcript. When fewer than three segments hold only the o
 that do tell the owner's level instead, and segments are dropped with it. Nothing is dropped only when
 neither tells it. A caption that this rule would drop adds no words.
 
+## Update: a word of the owner in a sentence of the others (2026-12-27, #557)
+
+The loudest 300 ms of a segment is right for a short reply next to a pause. It also kept a whole sentence of
+the others in which the owner said 「はい」. The rule above now decides about the whole segment first. In a
+segment that stays, each sentence goes away when all of this is true:
+
+- The owner is loud in at most 30% of the time in which the sentence has the owner's or a leaked voice.
+- The leak lasts at least a second of it. The times of a sentence are estimates (ADR-0083).
+- The sentence is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
+- It has more letters than the owner could say in their part of the time, at 10 letters a second. A short
+  reply that Whisper wrote alone stays, although it got the time of a long leak.
+
+The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
+10 seconds in which the microphone is 20 dB louder than the system track.
+
+Measured on public conversations of two people with a track each (IngCrowd japanese-themed-dialogue 01 to 04)
+and on AMI meetings with a headset each (EN2002a, EN2002b), 5 minutes of each. The voice of the others was
+added to the microphone 15 to 25 dB below the owner, dull, late and with an echo. Counted are the characters
+of the microphone's lines that stand in the reference of only one side.
+
+| | Of the others: no rule | Before | Now | Of the owner: before | Now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Japanese, 4 meetings | 1,237 | 1,010 | 148 | 2,821 | 2,821 |
+| English, 2 meetings | 972 | 327 | 100 | 2,989 | 2,975 |
+
 ## Consequences
 
 - A quiet remark made while someone else talks, more than 10 dB below the owner's usual

@@ -175,7 +175,7 @@ fn ends_with_abbreviation(sentence: &str, next: &str) -> bool {
 /// The sentences of a segment. Together they are its whole text. Whisper gives no times inside a segment,
 /// so those of the sentences follow from their lengths, spread over the time with `speech`: a line can
 /// hold a long pause, and often lasts until the next one begins.
-fn sentences(seg: &Segment, speech: &[(u64, u64)]) -> Vec<Segment> {
+pub(crate) fn sentences(seg: &Segment, speech: &[(u64, u64)]) -> Vec<Segment> {
     let spoken = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count() as u64;
     let all = spoken(&seg.text);
     let whole = [(seg.start_ms, seg.end_ms.max(seg.start_ms))];

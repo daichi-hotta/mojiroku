@@ -15,8 +15,9 @@ the characters stood under the wrong person, more than half of them in such line
 ## Decision
 
 - **A line becomes several where the speaker changes between two sentences.** Each sentence goes to the person
-  who speaks longest in it. That person has to lead by 20% of the time in which there is speech, and by 0.3 seconds. Otherwise the
-  sentence goes to the person who speaks longest in the whole line.
+  who speaks longest in it. That person has to lead by 20% of the time in which there is speech. A turn
+  that only touches the line does not count. Without a clear lead the sentence goes to the person who speaks
+  longest in the whole line.
 - **The time of a sentence is estimated from its length**, because Whisper gives no times inside a line here.
   The letters are spread over the time in which somebody speaks, so a pause in the line does not count.
 - **A line is cut only after a mark that surely ends a sentence.** The estimate is too rough for more. A dot after
