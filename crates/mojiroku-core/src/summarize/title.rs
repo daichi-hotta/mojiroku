@@ -144,7 +144,7 @@ fn without_meeting_ending(line: &str) -> &str {
             false => strip_wrappers(rest.trim_end()).trim(),
         });
     // 「この打ち合わせは採用計画」 is the start of a sentence.
-    const OPENINGS: [&str; 8] = [
+    const OPENINGS: [&str; 13] = [
         "これ",
         "この",
         "こちら",
@@ -153,12 +153,19 @@ fn without_meeting_ending(line: &str) -> &str {
         "今日",
         "本日",
         "本会議",
+        "本ミーティング",
+        "本打ち合わせ",
+        "本件",
+        "当会議",
+        "当ミーティング",
     ];
     let more_than_a_topic = |t: &str| {
         t.contains(['を', 'が', '。'])
-            || ["について", "に関して"]
-                .iter()
-                .any(|w| t.split(w).skip(1).any(|rest| !rest.starts_with('の')))
+            || ["について", "に関して"].iter().any(|w| {
+                t.split(w)
+                    .skip(1)
+                    .any(|rest| !rest.starts_with('の') || rest.starts_with("のみ"))
+            })
             || t.starts_with("主に")
             || t.contains('は') && OPENINGS.iter().any(|w| t.starts_with(w))
     };
@@ -449,6 +456,9 @@ mod tests {
             "今回は採用計画について話した会議",
             "主に採用計画について話した会議",
             "本日の会議は採用計画について話した会議",
+            "本ミーティングは採用計画について話した会議",
+            "当会議は採用計画について話した会議",
+            "予算についてのみ話し、採用計画について話した会議",
             "「予算」について話した会議",
             "採用計画会議",
             "採用計画の打ち合わせ",

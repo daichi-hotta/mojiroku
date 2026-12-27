@@ -1114,6 +1114,25 @@ mod tests {
     }
 
     #[test]
+    fn a_finished_to_do_stays_finished_when_its_speaker_gets_the_label_from_the_screen() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speaker = Speaker {
+            id: "S2".into(),
+            label: "相手2".into(),
+            display_name: None,
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[speaker])
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("話者2に送る")]))
+            .unwrap();
+        s.set_action_item_done("r1", "minutes", 0, "話者2に送る", true)
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("相手2に送る")]))
+            .unwrap();
+        assert_eq!(done_flags(&s), vec![true]);
+    }
+
+    #[test]
     fn migration_from_v11_adds_done_at_and_keeps_action_items() {
         let path = std::env::temp_dir().join(format!(
             "mojiroku-action-done-{}.db",

@@ -50,11 +50,7 @@ fn without_labels(mut text: String) -> String {
     for (label, joins) in [
         ("speakers", [",", "and", "&"].as_slice()),
         ("speaker", &["and", "&"]),
-        ("guest", &["and", "&"]),
-        ("in-room", &["and", "&"]),
         ("話者", &["、", "と", "・"]),
-        ("相手", &["、", "と", "・"]),
-        ("同席者", &["、", "と", "・"]),
     ] {
         let mut from = 0;
         while let Some(at) = text[from..].to_ascii_lowercase().find(label) {
@@ -318,8 +314,6 @@ mod tests {
             "話者1、2と3",
             "Speakers 1, 2, and 3",
             "Speaker 4 and 1",
-            "相手1と同席者2",
-            "Guest 1 and In-room 2",
             "self",
         ] {
             assert!(words(text).is_empty(), "{text}: {:?}", words(text));

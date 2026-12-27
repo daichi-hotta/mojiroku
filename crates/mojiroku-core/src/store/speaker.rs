@@ -58,6 +58,9 @@ pub(super) fn follow_name(
         .query_map(params![recording_id, only], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let speakers = read_speakers(tx, recording_id)?;
+    let Some(speaker) = speakers.iter().find(|s| s.id == speaker_id) else {
+        return Ok(());
+    };
     for (id, content) in minutes {
         let wrong = match (before, &name) {
             (Some(before), _) => {
@@ -68,12 +71,11 @@ pub(super) fn follow_name(
                 may_have_name(&content, before) || read_items(tx, id)?.iter().any(owned)
             }
             (None, Some(name)) => {
-                let new = put_name(tx, id, content, speaker_id, name, &speakers)?;
+                let new = put_name(tx, id, content, speaker, name, &speakers)?;
                 // Naming one of 「話者2と3」 leaves the label until the other has a name too.
-                let left = has_label(&new, speaker_id);
+                let left = has_label(&new, speaker);
                 let any_left = left
-                    || (speakers.iter())
-                        .any(|s| s.display_name.is_some() && has_label(&new, &s.id));
+                    || (speakers.iter()).any(|s| s.display_name.is_some() && has_label(&new, s));
                 tx.execute(
                     "UPDATE summaries SET stale = CASE WHEN stale = 0 AND ?2 THEN 3
                        WHEN stale = 3 AND NOT ?3 THEN 0 ELSE stale END WHERE id = ?1",
@@ -108,21 +110,21 @@ fn put_name(
     tx: &Connection,
     summary_id: i64,
     content: String,
-    speaker_id: &str,
+    speaker: &Speaker,
     name: &str,
     speakers: &[Speaker],
 ) -> Result<String> {
-    let new = name_in_text(&content, speaker_id, name).unwrap_or(content);
+    let new = name_in_text(&content, speaker, name).unwrap_or(content);
     let new = names_as_owners_in_text(&new, speakers).unwrap_or(new);
     tx.execute(
         "UPDATE summaries SET content = ?2 WHERE id = ?1",
         params![summary_id, new],
     )?;
     for (item, text, owner, due) in read_items(tx, summary_id)? {
-        let owner = owner.map(|o| name_as_owner(&o, speaker_id, name).unwrap_or(o));
+        let owner = owner.map(|o| name_as_owner(&o, speaker, name).unwrap_or(o));
         let owner = owner.map(|o| names_as_owners(&o, speakers).unwrap_or(o));
-        let text = name_in_text(&text, speaker_id, name).unwrap_or(text);
-        let due = due.map(|d| name_in_text(&d, speaker_id, name).unwrap_or(d));
+        let text = name_in_text(&text, speaker, name).unwrap_or(text);
+        let due = due.map(|d| name_in_text(&d, speaker, name).unwrap_or(d));
         tx.execute(
             "UPDATE action_items SET text = ?2, assignee = ?3, due = ?4 WHERE id = ?1",
             params![item, text, owner, due],
@@ -131,7 +133,7 @@ fn put_name(
     Ok(new)
 }
 
-fn read_speakers(tx: &Connection, recording_id: &str) -> Result<Vec<Speaker>> {
+pub(super) fn read_speakers(tx: &Connection, recording_id: &str) -> Result<Vec<Speaker>> {
     Ok(tx
         .prepare("SELECT speaker_id, label, display_name FROM speakers WHERE recording_id = ?1")?
         .query_map(params![recording_id], |r| {
@@ -179,7 +181,11 @@ pub(super) fn update_old_minutes(tx: &Connection) -> Result<()> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, recording_id) in minutes {
-        let speakers = read_speakers(tx, &recording_id)?;
+        let mut speakers = read_speakers(tx, &recording_id)?;
+        // These minutes never had the labels from the screen.
+        for speaker in &mut speakers {
+            speaker.label.clear();
+        }
         for speaker in &speakers {
             let Some(name) = speaker.display_name.as_deref() else {
                 continue;
@@ -190,10 +196,10 @@ pub(super) fn update_old_minutes(tx: &Connection) -> Result<()> {
                 |r| r.get(0),
             )?;
             // 「自分（佐藤）」 has the label 「自分」 in it, and minutes that have it already would get it twice.
-            if has_label(name, &speaker.id) && content.contains(name) {
+            if has_label(name, speaker) && content.contains(name) {
                 continue;
             }
-            put_name(tx, id, content, &speaker.id, name, &speakers)?;
+            put_name(tx, id, content, speaker, name, &speakers)?;
         }
     }
     Ok(())
