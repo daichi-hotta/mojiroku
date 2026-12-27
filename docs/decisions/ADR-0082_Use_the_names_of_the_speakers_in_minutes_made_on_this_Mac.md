@@ -65,7 +65,7 @@ list of to-dos.
   owner of a to-do and the separate labels of an online meeting.
 - 「話者2、3日までに」 has a date after the comma, so the name goes in there. A number counts as another
   speaker unless it is a time or a date or has a unit such as 日, 時 or 人. `Speaker 2, 10 copies` therefore
-  keeps its number.
+  kept its label until #566, which takes a number before such a plural for an amount.
 - Some minutes get the notice without need, for example when an old name begins with a common character.
 - Minutes that were out of date before this change count as made before a new separation.
 - The numbers of the comparison are in

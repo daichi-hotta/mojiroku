@@ -72,8 +72,7 @@ pub(super) fn cloud_self(lang: Lang) -> Speaker {
     }
 }
 
-/// Minutes that call the speakers of an online meeting as the transcript does (Issue #566). The model
-/// reads 「話者2」 for everybody without a name, and the transcript shows 「相手2」 or 「同席者2」.
+/// Minutes that call the speakers of an online meeting 「相手2」, as the transcript does (Issue #566).
 pub fn with_shown_labels(mut summary: Summary, speakers: &[Speaker]) -> Summary {
     let shown = |text: &str| shown_labels_in(text, speakers);
     summary.content = shown(&summary.content);
@@ -89,8 +88,7 @@ pub(crate) fn shown_labels_in(text: &str, speakers: &[Speaker]) -> String {
     let online = speakers.iter().any(|s| shown_label(&s.label).is_some());
     // The user can have named somebody 「話者3」, which is no label.
     let like_label = |name: &&str| NUMBER_LABELS.iter().any(|label| name.contains(label));
-    let names = speakers.iter().filter_map(own_name).filter(like_label);
-    let names: Vec<&str> = names.collect();
+    let names: Vec<&str> = (speakers.iter().filter_map(own_name).filter(like_label)).collect();
     let (mut out, mut rest) = (String::with_capacity(text.len()), text);
     while let Some(first) = rest.chars().next() {
         let name = names.iter().find(|name| rest.starts_with(**name));
@@ -138,8 +136,9 @@ fn shown_group<'a>(before: &str, from: &'a str, speakers: &[Speaker]) -> Option<
     }
     while let [(first, ..), .., (number, after, join)] = group[..] {
         let other = |n: u32| name(n).is_some() || word(n) != word(first);
-        match word(number).map(|_| are_speakers(after, join, plural)) {
+        match word(number).map(|_| are_speakers(after, join)) {
             Some(Some(true)) => break,
+            Some(None) if plural && group.len() == 2 => break, // It has two numbers or more.
             Some(None) if group.iter().any(|(n, ..)| other(*n)) => return None,
             _ => group.truncate(group.len() - 1),
         }
@@ -165,25 +164,27 @@ fn shown_group<'a>(before: &str, from: &'a str, speakers: &[Speaker]) -> Option<
 
 /// Whether a further number of a group, with `join` before it, is a speaker, by what follows it. It is an
 /// amount in 「話者2と1on1」, 「話者2、3か月」 and `Speaker 2 and 3 others`. `None` when that is not clear.
-fn are_speakers(after: &str, join: &str, plural: bool) -> Option<bool> {
-    const ENDS: &str = "\n)）(（]］】「」』*|\"'’がはのにをもへでさかまよだ。、,，.:：;!！?？とや";
-    const VERBS: &str = " will would can could should must may have had are were do did need want \
-        agree agreed said and or to with from for on in at by who both always discuss ";
+fn are_speakers(after: &str, join: &str) -> Option<bool> {
+    const ENDS: &str = "\n)）(（]】「」』*|\"'’がはのにをもへでさかまよだな・。、,，.:：;?？とや";
+    const VERBS: &str = " will would can could should must may have had has are were is was do \
+        did need want agree agreed said and or to with from for on in at by as who both always \
+        sometimes discuss discussed decided talked focus ";
     let rest = trim_spaces(after);
     let digit = |text: &str| trim_spaces(text).starts_with(char::is_numeric);
     let thousands = after.starts_with(',')
         && (after.get(1..4)).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+    // 「1〜3日」 is an amount, but 「1〜3」 has more speakers.
     let part = after.strip_prefix(['.', '〜', '～', '~', '-', '–']);
+    let part = part.is_some_and(digit) && next_in_group(after).is_none();
     // 「話者2、3、4日で」 can mean 3 or 4 days, but 「話者2と3、4日で」 has two speakers.
-    let mut joins = [join.trim(), "から", "to "].into_iter();
+    let mut joins = [join.trim(), "から", "・", "to ", "or "].into_iter();
     let mut words = rest.split(|c: char| !c.is_ascii_alphabetic());
     match words.next().unwrap_or_default() {
-        _ if thousands || part.is_some_and(digit) || is_amount(after) => Some(false),
+        _ if thousands || part || is_amount(after) => Some(false),
         _ if joins.any(|join| rest.strip_prefix(join).is_some_and(digit)) => None,
         "" => (rest.is_empty() || rest.starts_with(|c| ENDS.contains(c))).then_some(true),
         word if VERBS.contains(&format!(" {word} ")) => Some(true),
-        noun if noun.ends_with('s') => Some(false),
-        _ => plural.then_some(true),
+        noun => (noun.ends_with('s') && !noun.ends_with("ss")).then_some(false), // Not `express`.
     }
 }
 
@@ -484,8 +485,7 @@ fn leading_number(text: &str) -> Option<(u32, &str)> {
     Some((digits.parse().ok()?, after))
 }
 
-/// The labels of an online meeting in the transcript, before the number: the other side
-/// (`merge::guest_speaker`) and the people in the room (`room::speaker`).
+/// The labels of an online meeting, by `merge::guest_speaker` and `room::speaker`, before the number.
 const SHOWN_LABELS: [&str; 4] = ["相手", "同席者", "Guest ", "In-room "];
 
 /// What makes the number after a label an amount: 「話者2人」, 「取引相手2社」.
@@ -556,12 +556,15 @@ fn next_in_group(after: &str) -> Option<(bool, &str)> {
         let time_or_date = chars.next().is_some_and(|c| ":：/／".contains(c))
             && chars.next().is_some_and(char::is_numeric);
         let word = after.trim_start().to_ascii_lowercase();
-        let written = |c: char| c.is_alphabetic() && !c.is_ascii() && !('ぁ'..='ゖ').contains(&c);
+        // Other kanji can follow a speaker: 「話者1と3両方」.
+        const UNITS: &str =
+            "日時分秒週月年人名社件組円万千百億回個本枚台点部章版番割階号歳冊行度倍営項種案拠店段者票期";
+        let written = |c: char| UNITS.contains(c) || ('ァ'..='ヺ').contains(&c);
         time_or_date
             || after.starts_with('つ')
             || ["am", "pm", "a.m", "p.m"]
                 .iter()
-                .any(|u| word.starts_with(u))
+                .any(|u| word.starts_with(u) && !word[u.len()..].starts_with(char::is_alphabetic))
             || after.starts_with(written)
     };
     let ranges = RANGES.iter().map(|join| (true, join));
@@ -573,7 +576,8 @@ fn next_in_group(after: &str) -> Option<(bool, &str)> {
             .find_map(|join| rest.strip_prefix(join))
             .unwrap_or(rest);
         let (_, after) = leading_number(rest)?;
-        (!is_unit(after)).then_some((is_range, rest))
+        let is_speaker = !is_unit(after) && are_speakers(after, join) != Some(false);
+        is_speaker.then_some((is_range, rest))
     })
 }
 
@@ -882,49 +886,33 @@ mod tests {
         let en = labelled(["Guest 1", "Guest 2", "In-room 3"]);
         // Outside an online meeting the transcript has 「話者2」 too.
         let one_track = labelled(["話者1", "話者2", "話者3"]);
-        for (speakers, text, want) in [
-            (&one_track, "話者 2と3", "話者 2と3"),
-            (&ja, "（担当: 話者 ３）", "（担当: 同席者3）"),
-            (&ja, "話者2と3、話者1、2", "相手2と同席者3、相手1、相手2"),
-            (&ja, "話者1〜2と3", "相手1〜2と同席者3"),
-            (&ja, "話者1〜3", "話者1〜3"),
-            (&ja, "話者2と1〜3", "相手2と話者1〜3"),
-            (&ja, "話者2から1〜3日で", "相手2から1〜3日で"),
-            (&ja, "話者2と1on1を実施", "相手2と1on1を実施"),
-            (&ja, "話者2、3か月以内", "相手2、3か月以内"),
-            (&ja, "話者2、1,000円", "相手2、1,000円"),
-            (&ja, "話者2人で話者9と話す", "話者2人で話者9と話す"),
-            (&en, "(owner: SPEAKER 3)", "(owner: In-room 3)"),
-            (&en, "Speaker 2 and 3's", "Guest 2 and In-room 3's"),
-            (&en, "Speakers 1, 2 agree", "Guest 1, Guest 2 agree"),
-            (&en, "Speaker 2 and 3 others", "Guest 2 and 3 others"),
-            (&en, "Speaker 2, 3 copies", "Guest 2, 3 copies"),
-            (&ja, "話者2と3から連絡", "相手2と同席者3から連絡"),
-            (&ja, "話者2と3、5日まで", "相手2と同席者3、5日まで"),
-            (&ja, "話者2、3、4日で", "話者2、3、4日で"),
-            (&ja, "話者1から5,000円", "相手1から5,000円"),
-            (&en, "Speaker 2 and 3 will", "Guest 2 and In-room 3 will"),
-            (&en, "Speaker 2 and 3 send", "Speaker 2 and 3 send"),
-            (&en, "Speaker 2 to 3 engineers", "Guest 2 to 3 engineers"),
-            (&en, "Speakers 1 & 2, 3 ads", "Guest 1 & Guest 2, 3 ads"),
-        ] {
+        assert_eq!(shown_labels_in("話者 2と3", &one_track), "話者 2と3");
+        // Without 「→」 the text stays as it is.
+        let cases = "（担当: 話者 ３）→（担当: 同席者3） | 話者2と3、話者1、2→相手2と同席者3、相手1、相手2
+            話者1〜2と3→相手1〜2と同席者3 | 話者1〜3 | 話者2と1〜3→相手2と話者1〜3 | 話者2、3、4日で | 話者2、3・4日
+            話者2から1〜3日で→相手2から1〜3日で | 話者2と1on1を実施→相手2と1on1を実施 | 話者2人で話者9と話す
+            話者2、3か月以内→相手2、3か月以内 | 話者2、1,000円→相手2、1,000円 | 話者1と3両方が賛成 | 話者1、2と3全員
+            話者2と3から連絡→相手2と同席者3から連絡 | 話者2と3、5日まで→相手2と同席者3、5日まで | 話者1、2〜3→相手1、話者2〜3
+            話者1から5,000円→相手1から5,000円 | 話者1と2両方→相手1と2両方 | 話者1、3営業日→相手1、3営業日
+            話者1と3など→相手1と同席者3など | 話者1と3・話者2→相手1と同席者3・相手2 | 話者1、3ページ→相手1、3ページ
+            (owner: SPEAKER 3)→(owner: In-room 3) | Speaker 2 and 3's→Guest 2 and In-room 3's | Speaker 2 and 3 send
+            Speakers 1, 2 agree→Guest 1, Guest 2 agree | Speaker 2 and 3 others→Guest 2 and 3 others
+            Speaker 2, 3 copies→Guest 2, 3 copies | Speaker 2 and 3 will→Guest 2 and In-room 3 will
+            Speaker 2 to 3 engineers→Guest 2 to 3 engineers | Speaker 1 and 3 express | Speaker 1, 3 pm→Guest 1, 3 pm
+            Speakers 1 & 2, 3 ads→Guest 1 & Guest 2, 3 ads | Speakers 1 and 2, 3 new | Speaker 2, 3 or 4 days
+            Speakers 1 and 3 amended→Guest 1 and In-room 3 amended | Speakers 1, 3 express→Guest 1, In-room 3 express";
+        for case in cases.split(['|', '\n']).map(str::trim) {
+            let (text, want) = case.split_once('→').unwrap_or((case, case));
+            let speakers = if text.contains("話者") { &ja } else { &en };
             assert_eq!(shown_labels_in(text, speakers), want);
         }
     }
 
     #[test]
     fn a_cloud_answer_gets_names_and_the_labels_of_the_transcript() {
-        let answer = Summary {
-            template_id: "minutes".into(),
-            content: "- 来週話者1か話者2、話者1と2 (担当: 話者0と3)".into(),
-            action_items: vec![crate::schemas::ActionItem {
-                text: "話者1と2が送る".into(),
-                assignee: Some("話者0と3".into()),
-                due: Some("話者2の連絡後".into()),
-                done: false,
-            }],
-            stale: false,
-        };
+        let answer = r#"{"template_id": "minutes", "content": "- 来週話者1か話者2、話者1と2 (担当: 話者0と3)",
+            "action_items": [{"text": "話者1と2が送る", "assignee": "話者0と3", "due": "話者2の連絡後"}]}"#;
+        let answer: Summary = serde_json::from_str(answer).unwrap();
         let mut speakers = labelled(["相手1", "相手2", "同席者3"]).to_vec();
         speakers[0].display_name = Some("田中".into());
         speakers.push(speaker("self", None));
@@ -948,6 +936,10 @@ mod tests {
             ("相手2", "相手2チーム、取引相手2件、相手2か月", None),
             ("相手2", "来週相手2か相手1", Some("来週田中か相手1")),
             ("相手2", "相手2側", Some("田中側")),
+            ("相手2", "相手2と1on1を実施", Some("田中と1on1を実施")),
+            ("相手2", "相手2、1,000円", Some("田中、1,000円")),
+            ("Guest 2", "Guest 2, 3 copies", Some("田中, 3 copies")),
+            ("Guest 3", "Guest 2, 3 copies", None),
             // The transcript calls them something else.
             ("S2", "相手2が送る", None),
         ] {
