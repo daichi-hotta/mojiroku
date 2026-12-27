@@ -2,9 +2,10 @@
 //
 // The English text is docs/release-notes/v*.md, the same files that become the body of the GitHub
 // release. The Japanese text and the release date are in docs/release-notes/ja/. The build fails when
-// a version misses its Japanese file or its date, so a release cannot ship half a changelog.
+// a version, the current one of the app included, misses a file or its date.
 import type { MarkdownInstance } from "astro";
 import type { Locale } from "../copy";
+import app from "../../../src-tauri/tauri.conf.json";
 
 export interface Release {
   /** "0.13.0" */
@@ -48,8 +49,7 @@ function isoDate(value: unknown, version: string): string {
 export async function getReleases(locale: Locale): Promise<Release[]> {
   const en = byVersion(english);
   const ja = byVersion(japanese);
-  if (en.size === 0) throw new Error("No release notes found in docs/release-notes");
-  for (const version of ja.keys()) {
+  for (const version of [app.version, ...ja.keys()]) {
     if (!en.has(version)) throw new Error(`docs/release-notes/v${version}.md is missing`);
   }
 

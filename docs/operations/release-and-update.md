@@ -57,12 +57,17 @@ still builds and signs in one job.
 
 Bump `version` in `src-tauri/tauri.conf.json` and merge into `main` via PR.
 
-The same PR needs the release notes twice. The build of the site fails when one is missing.
+The same PR needs the release notes twice. The build of the site, which CI runs for every PR into
+`main`, fails when the new version misses one of them.
 
 | File | Used for |
 |---|---|
 | `docs/release-notes/vX.Y.Z.md` | English text of the GitHub release and of `mojiroku.com/en/changelog/` |
 | `docs/release-notes/ja/vX.Y.Z.md` | Japanese text of `mojiroku.com/changelog/`. Its `date` is the release date shown in both languages. |
+
+The `date` is the day of the merge into `main`, in Japan time. Check it right before merging, because
+the notes are often written days earlier. The website goes live a few minutes after the merge, and the
+download follows when `release.yml` is done.
 
 GitHub Actions runs `.github/workflows/release.yml`. You can also use `workflow_dispatch`.
 

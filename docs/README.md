@@ -26,4 +26,4 @@
 Name decision records `decisions/ADR-NNNN_<title>.md` and add each one to the [decision index](decisions/README.md).
 Keep evaluation tools such as [speaker comparisons](../eval/diarization/) in `eval/`. Record evaluation results in the relevant ADR, and keep audio, models, and raw outputs out of Git.
 
-Write release notes in `release-notes/v<version>.md`. `scripts/release-notes.sh` reads that file for the GitHub release description.
+Write release notes in `release-notes/v<version>.md` (English) and `release-notes/ja/v<version>.md` (Japanese, with the release date). The GitHub release and the changelog on the website use them, see [Publish a release](operations/release-and-update.md#2-publish-a-release).

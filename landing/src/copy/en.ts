@@ -154,10 +154,10 @@ const en: Copy = {
   changelog: {
     meta: {
       title: "Changelog | mojiroku",
-      description: "What is new and what is fixed in each version of mojiroku.",
+      description: "What is new and what is fixed in each version of mojiroku since 0.6.0.",
     },
     title: "Changelog",
-    lead: "What is new and what is fixed in each version. If you already use the app, it tells you when a new version is out.",
+    lead: "What is new and what is fixed in each version since 0.6.0. If you already use the app, it tells you when a new version is out.",
     versionsLabel: "Versions",
     backLabel: "Back to the home page",
   },
