@@ -360,7 +360,7 @@ pub(crate) fn set_waiting_live_captions(
 
 /// Waits for a turn and translates the most urgent of the captions that wait then. An event brings
 /// each translation as soon as it is done, so none is lost when the recording stops during the turn.
-/// The result has them again, because it can overtake the events.
+/// The result has them again, because it can overtake the events, and only it has those that failed.
 #[tauri::command]
 pub(crate) async fn translate_live_captions(
     app: AppHandle,
@@ -388,8 +388,10 @@ pub(crate) async fn translate_live_captions(
     let mut translated: Vec<_> = captions.iter().map(|c| c.translated(None)).collect();
     let on_answer = |index: usize, text| {
         translated[index] = captions[index].translated(text);
-        let event = format!("translation://caption/{epoch}");
-        let _ = app.emit(&event, &translated[index]);
+        if translated[index].text.is_some() {
+            let event = format!("translation://caption/{epoch}");
+            let _ = app.emit(&event, &translated[index]);
+        }
     };
     let start = || {
         let sidecar = app.shell().sidecar("mojiroku-llm");
