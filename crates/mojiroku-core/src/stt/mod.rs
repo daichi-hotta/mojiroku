@@ -171,13 +171,15 @@ fn after_terms(language: &str, terms: bool, punctuate: bool) -> String {
     format!("{stop}{sentence}").trim_end().to_string()
 }
 
+fn letters(text: &str) -> Vec<char> {
+    let text = text.chars().filter(|c| c.is_alphanumeric());
+    text.flat_map(char::to_lowercase).collect()
+}
+
 /// Whether Whisper wrote the text before the audio, or a part of it, and not what was said. For two
-/// seconds of Japanese it wrote 「詳しくは、句読点を付けます。」 or only 「次の文章は、」.
+/// seconds of Japanese it wrote 「詳しくは、句読点を付けます。」 or only 「次の文章は、」, and in place of
+/// two sentences 「次の文章は、読点を付けます。」.
 fn echoes(text: &str, language: &str) -> bool {
-    let letters = |text: &str| -> Vec<char> {
-        let text = text.chars().filter(|c| c.is_alphanumeric());
-        text.flat_map(char::to_lowercase).collect()
-    };
     let (text, before) = (letters(text), letters(punctuated_text(language)));
     let pairs = text.iter().zip(&before);
     let same_start = pairs.take_while(|(a, b)| a == b).count();
@@ -192,7 +194,43 @@ fn echoes(text: &str, language: &str) -> bool {
         .unwrap_or(0);
     // People say 「気を付けます」 too, so a short part counts only at the start.
     let (short, long) = if language == "ja" { (4, 8) } else { (9, 18) };
-    same >= long || same_start >= short && same_start * 2 >= text.len()
+    // Almost all of it in the same order, with a few letters left out. Without 「読点」 it is an everyday
+    // sentence: 「次に点を付けます。」
+    let nearly_all = text.len() >= long
+        && text.windows(2).any(|pair| pair == ['読', '点'])
+        && in_order(&text, &before) * 10 >= text.len() * 9;
+    same >= long || same_start >= short && same_start * 2 >= text.len() || nearly_all
+}
+
+/// Whether to transcribe a line of a long recording again, because it echoes the text before the audio. For a
+/// sound of less than a second Whisper would make up a sentence then.
+fn is_echo(segment: &Segment, speech_ms: &[(u64, u64)], language: &str) -> bool {
+    let padding = 2.0 * VAD_PAD_MS as f32 / 1000.0;
+    echoes(&segment.text, language) && speech_secs_in(segment, speech_ms) - padding >= SHORTEST_ECHO
+}
+
+/// Whether a second transcript of such a line has as much as was said beside the echo.
+fn replaces_echo(old: &Segment, new: &[Segment], language: &str) -> bool {
+    let old = letters(&old.text);
+    let beside = old.len() - in_order(&old, &letters(punctuated_text(language)));
+    count_letters(new) >= beside.max(1)
+}
+
+/// How many letters both texts have in the same order.
+fn in_order(a: &[char], b: &[char]) -> usize {
+    let mut row = vec![0; b.len() + 1];
+    for x in a {
+        let mut diagonal = 0;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = match x == y {
+                true => diagonal + 1,
+                false => above.max(row[j]),
+            };
+            diagonal = above;
+        }
+    }
+    row[b.len()]
 }
 
 /// The encoder positions for a few seconds of audio, 50 for a second. Whisper always encodes 30 seconds,
@@ -328,16 +366,19 @@ fn with_gaps(segments: Vec<Segment>, end_ms: u64) -> Vec<Segment> {
     filled
 }
 
+/// How long somebody talks during a segment.
+fn speech_secs_in(segment: &Segment, speech_ms: &[(u64, u64)]) -> f32 {
+    let shared = speech_ms.iter().map(|&(start, end)| {
+        let end = end.min(segment.end_ms);
+        end.saturating_sub(start.max(segment.start_ms))
+    });
+    shared.sum::<u64>() as f32 / 1000.0
+}
+
 /// For each segment, how many letters are missing if so much was said without any text for it that a
 /// sentence must be lost. How fast people talk comes from the segments with text.
 fn lost_letters(segments: &[Segment], speech_ms: &[(u64, u64)]) -> Vec<Option<usize>> {
-    let secs = |segment: &Segment| {
-        let shared = speech_ms.iter().map(|&(start, end)| {
-            let end = end.min(segment.end_ms);
-            end.saturating_sub(start.max(segment.start_ms))
-        });
-        shared.sum::<u64>() as f32 / 1000.0
-    };
+    let secs = |segment: &Segment| speech_secs_in(segment, speech_ms);
     let written_secs: f32 = segments
         .iter()
         .filter(|segment| !segment.text.is_empty())
@@ -601,6 +642,8 @@ impl WhisperStt {
     /// again on its own, and keep the new text if it adds at least half of the missing letters.
     /// Or Whisper writes a sentence twice that nobody said. Then keep the new text if it does not
     /// repeat itself: otherwise the speaker did say it twice.
+    /// Or it writes the text before the audio in place of what was said. Without that text before it, it
+    /// writes such words only if the speaker did say them.
     fn with_lost_sentences(
         &self,
         pcm: &[f32],
@@ -616,7 +659,10 @@ impl WhisperStt {
         let mut segments = Vec::with_capacity(parts.len());
         for (segment, missing) in parts.into_iter().zip(lost) {
             let twice = repeats_itself(std::slice::from_ref(&segment));
-            let Some(missing) = missing.or(twice.then_some(0)) else {
+            let language = transcript.language.as_deref();
+            let code = language.unwrap_or_default();
+            let echo = decoded.punctuated && is_echo(&segment, &decoded.speech_ms, code);
+            let Some(missing) = missing.or((twice || echo).then_some(0)) else {
                 segments.push(segment);
                 continue;
             };
@@ -626,8 +672,12 @@ impl WhisperStt {
             // not leave this loop either.
             let again = crate::ffi_guard::guard("文字起こし (whisper)", || {
                 // Whisper makes up text for silence, so the voice detection has to run.
-                let language = transcript.language.as_deref();
-                self.transcribe_punctuated(part, language, decoding, None, true)
+                match echo {
+                    true => {
+                        self.transcribe_single_inner(part, language, decoding, None, true, false)
+                    }
+                    false => self.transcribe_punctuated(part, language, decoding, None, true),
+                }
             });
             let again = match again.and_then(|decoded| decoded) {
                 Ok(decoded) => decoded,
@@ -647,7 +697,11 @@ impl WhisperStt {
                 pcm_secs(part)
             );
             // A text that repeats itself is still better than one that is too short for its speech.
-            if twice && again.astray || !is_better(&segment, missing, &found) {
+            let better = match echo {
+                true => !again.astray && replaces_echo(&segment, &found, code),
+                false => !(twice && again.astray) && is_better(&segment, missing, &found),
+            };
+            if !better {
                 segments.push(segment);
                 continue;
             }
@@ -915,8 +969,8 @@ impl WhisperStt {
         }
         drop(cancel_flag);
 
-        // In a longer recording nothing is dropped or checked here: a line that was really said would be lost, and
-        // one bad audio window would not show.
+        // In a longer recording nothing is dropped or checked here: one bad audio window would not show. An echo is
+        // replaced in `with_lost_sentences`.
         let short = self.dictation || self.whole_recordings && speech_secs < SHORT_RECORDING;
 
         let mut segments = Vec::new();
@@ -1923,12 +1977,41 @@ mod tests {
     }
 
     #[test]
+    fn an_echo_in_a_long_recording_gives_way_to_what_was_said() {
+        let line = |start_ms, end_ms, text: &str| Segment {
+            idx: 0,
+            start_ms,
+            end_ms,
+            text: text.into(),
+            speaker_id: None,
+        };
+        let echo = line(10_000, 16_000, "次の文章は、読点を付けます。");
+        assert!(is_echo(&echo, &[(0, 9_000), (10_500, 15_000)], "ja"));
+        // A cough.
+        assert!(!is_echo(&echo, &[(0, 9_000), (12_000, 12_800)], "ja"));
+        let said = line(10_000, 16_000, "駅の前で待っています。");
+        assert!(!is_echo(&said, &[(10_500, 15_000)], "ja"));
+        assert!(replaces_echo(&echo, std::slice::from_ref(&said), "ja"));
+        assert!(!replaces_echo(&echo, &[], "ja"));
+        // Most of this line was said, and the second try lost it.
+        let more = "次の文章には、句読点を付けます。それから駅の前で待っている人に、地図と切符を渡してください。";
+        let more = line(10_000, 22_000, more);
+        assert!(!replaces_echo(&more, std::slice::from_ref(&said), "ja"));
+        // The echo can be only a part of the text before the audio.
+        let beside = line(10_000, 14_000, "句読点を付けます。駅の前で待っています。");
+        assert!(replaces_echo(&beside, &[said], "ja"));
+        let lost = line(10_000, 14_000, "駅の前です。");
+        assert!(!replaces_echo(&beside, &[lost], "ja"));
+    }
+
+    #[test]
     fn a_part_of_the_text_before_the_audio_is_noticed() {
         for text in [
             "次の文章には、句読点を付けます。",
             "詳しくは、句読点を付けます。",
             "文章は、句読点を付けます。",
             "次の文章は、",
+            "次の文章は、読点を付けます。",
         ] {
             assert!(echoes(text, "ja"), "{text}");
         }
@@ -1939,6 +2022,9 @@ mod tests {
             "気を付けます。",
             "はい、名前を付けます。",
             "次の会議は三時からです。",
+            "次の文章に名前を付けます。",
+            "次の文章に丸を付けます。",
+            "次に点を付けます。",
         ] {
             assert!(!echoes(text, "ja"), "{text}");
         }

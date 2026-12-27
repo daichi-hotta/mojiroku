@@ -93,7 +93,9 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   audio or repeats itself is made again without that text.
 - **A part of that text in the transcript also means "again".** For 3 of 20 Japanese clips of two seconds
   Whisper wrote 「次の文章は、」 or 「詳しくは、句読点を付けます。」. Eight letters in a row count (18 in English),
-  or four (9) at the start if they are half of the segment. If nothing else came back for less than a
+  or four (9) at the start if they are half of the segment. In Japanese a line with 「読点」 also counts
+  if nine of ten of its letters stand in that text in the same order (added 2026-12-28 for
+  「次の文章は、読点を付けます。」). If nothing else came back for less than a
   second of speech, it was a cough: without the text Whisper would make up a "Thank you." for it
   ([ADR-0031](ADR-0031_VAD区間の間に無音を挟み無音入力は空の文字起こしにする.md)).
 - **Whisper encodes 10 seconds for a short text.** It always encodes 30 seconds, also for one word. For
