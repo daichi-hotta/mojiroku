@@ -22,6 +22,7 @@ const en: Dict = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "Meeting started",
+      callHeading: "Are you in a meeting?",
       kind: "Kind of meeting",
       kinds: {
         online: { name: "Online", records: "Records the others (the sound of this Mac) and you" },
@@ -728,6 +729,10 @@ const en: Dict = {
       autoRecordPrompt: {
         title: "Prompt to record when a meeting starts",
         desc: "Asks whether to record when a meeting in your calendar starts.",
+      },
+      callRecordPrompt: {
+        title: "Also ask about meetings outside the calendar",
+        desc: "Asks whether to record when the Zoom or Teams app starts to use the microphone. It does not notice meetings in a browser. Needs macOS 14.2 or later.",
       },
       silentEvents: {
         title: "Events without a prompt",

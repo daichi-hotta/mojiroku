@@ -3,6 +3,7 @@
 // Group implementations by domain under commands/.
 
 mod audio;
+mod calls;
 mod commands;
 mod data_folder;
 mod dictation;
@@ -100,6 +101,7 @@ pub fn run() {
             // Schedule prompts at calendar event start times (ADR-0026).
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
+            calls::spawn(app.handle().clone());
             app.manage(dictation::DictationState::default());
             app.manage(dictation::history::AgainCancels::default());
             dictation::setup(app.handle());

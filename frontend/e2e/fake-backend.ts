@@ -103,6 +103,7 @@ function seed() {
     language: urlFlag("ja") ? "ja" : "en",
     transcribe_language: "en",
     auto_record_prompt: false,
+    call_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",
     diarization_model: "",

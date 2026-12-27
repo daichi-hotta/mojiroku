@@ -272,7 +272,8 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
     // recordings default to zero.
     // And the language switches (Issue #355): a re-run follows them whatever Settings says.
     // And the live captions, for the words that only they have (ADR-0077).
-    let (source_type, mic_offset_ms, language_switches, mut live_captions) = {
+    // And the participants, also those added after the job was queued (Issue #481).
+    let (source_type, mic_offset_ms, language_switches, mut live_captions, participants) = {
         let store = app.state::<SqliteStore>();
         let source_type = store
             .get_recording_detail(&id)
@@ -288,12 +289,20 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
             .get_language_switches(&id)
             .map_err(|e| e.to_string())?;
         let captions = store.list_live_captions(&id).map_err(|e| e.to_string())?;
-        (source_type, offset, switches, captions)
+        // Without the names the transcript is still worth having.
+        let participants = store.participants(&id).unwrap_or_default();
+        (source_type, offset, switches, captions, participants)
     };
 
     let plan = resolve_transcribe_plan(&rec_dir, &id, source_type, job.params.diarize)?;
     let stt_lang = job.params.stt_lang.clone();
-    let terms = job.params.terms.clone();
+    // The user's own terms first: names take only the room that they leave in the prompt (ADR-0059).
+    let mut terms = job.params.terms.clone();
+    for name in participants {
+        if !terms.contains(&name) {
+            terms.push(name);
+        }
+    }
     let model = mojiroku_core::models::select_whisper_model(Some(&job.params.transcription_model));
     // Measured with Whisper only.
     let with_captions = model.engine == mojiroku_core::models::TranscriptionEngine::Whisper;

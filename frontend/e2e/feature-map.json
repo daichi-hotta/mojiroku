@@ -83,6 +83,7 @@
     },
     { "id": "meeting-prompt", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}}] },
     { "id": "meeting-prompt-in-person", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "in_person", "series": "s1"}}] },
+    { "id": "meeting-prompt-call", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "call-1", "title": "", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": null, "guests": [], "app": "Zoom"}}] },
     { "id": "meeting-guests", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> ul >> role=button[name=\"Record this meeting\"]" }] },
     { "id": "meeting-guests-no-event", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }] },
     { "id": "home-failstart", "view": "home", "url": "/?failstart=1", "open": [] },
@@ -1040,6 +1041,51 @@
       "args": {"stop_meeting_recording": {"title": "Design review"}},
       "absent": ["role=region[name=\"Meeting started\"]"],
       "notCommands": ["start_mic_recording", "remember_event_choice"]
+    },
+    {
+      "id": "prompt.call",
+      "screen": "home",
+      "action": "Record a call that is not in the calendar from the prompt, without a title",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "call-1", "title": "", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": null, "guests": [], "app": "Zoom"}},
+        {"click": "role=region[name=\"Are you in a meeting?\"] >> role=button[name=\"Record this meeting\"]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["start_meeting_recording", "clear_pending_meeting", "stop_meeting_recording"],
+      "args": {"stop_meeting_recording": {"title": null}},
+      "absent": ["role=region[name=\"Are you in a meeting?\"]"],
+      "notCommands": ["start_mic_recording", "remember_event_choice", "resolve_current_event"]
+    },
+    {
+      "id": "prompt.call-has-no-kind",
+      "screen": "meeting-prompt-call",
+      "action": "See the app of the call in the prompt, and no choice of kind or silence",
+      "steps": [],
+      "commands": [],
+      "expect": ["role=region[name=\"Are you in a meeting?\"] >> text=Zoom", "text=Records the others (the sound of this Mac) and you"],
+      "absent": ["role=region[name=\"Are you in a meeting?\"] >> role=radiogroup", "role=region[name=\"Are you in a meeting?\"] >> role=button[name=\"Do not ask for this event again\"]"]
+    },
+    {
+      "id": "prompt.call-over",
+      "screen": "meeting-prompt-call",
+      "action": "See the prompt go away when the call ends",
+      "steps": [
+        {"emit": "meeting://call-over", "payload": "call-1"},
+        {"settle": true}
+      ],
+      "commands": [],
+      "absent": ["role=region[name=\"Are you in a meeting?\"]"]
+    },
+    {
+      "id": "prompt.call-over-of-another",
+      "screen": "meeting-prompt-call",
+      "action": "Keep the prompt when another call ends",
+      "steps": [
+        {"emit": "meeting://call-over", "payload": "call-2"},
+        {"settle": true}
+      ],
+      "commands": [],
+      "expect": ["role=region[name=\"Are you in a meeting?\"]"]
     },
     {
       "id": "prompt.in-person",
@@ -5418,6 +5464,14 @@
       "commands": [
         "set_settings"
       ]
+    },
+    {
+      "id": "settings.call-record-prompt",
+      "screen": "settings",
+      "action": "Turn on the prompt for meetings outside the calendar",
+      "steps": [{"click": "role=switch[name=\"Also ask about meetings outside the calendar\"]"}],
+      "commands": ["set_settings"],
+      "args": {"set_settings": {"settings": {"call_record_prompt": true}}}
     },
     {
       "id": "detail.ask-question",

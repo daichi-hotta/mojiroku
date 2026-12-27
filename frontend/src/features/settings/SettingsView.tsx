@@ -195,9 +195,16 @@ function GeneralSection({ visible }: { visible: boolean }) {
           desc={t.settings.general.autoRecordPrompt.desc}
           checked={cfg?.auto_record_prompt ?? false}
           onChange={(v) => patch({ auto_record_prompt: v })}
-          last
         />
         <SilentEvents visible={visible && (cfg?.auto_record_prompt ?? false)} />
+        {/* Calls that are not in the calendar (ADR-0081) */}
+        <ToggleRow
+          title={t.settings.general.callRecordPrompt.title}
+          desc={t.settings.general.callRecordPrompt.desc}
+          checked={cfg?.call_record_prompt ?? false}
+          onChange={(v) => patch({ call_record_prompt: v })}
+          last
+        />
       </SettingsCard>
 
       {/* The switch and the keys are on their own page (#485). */}

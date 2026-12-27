@@ -28,7 +28,7 @@ Most of the original beta and Studio redesign scope has shipped or merged to `de
 | Menu bar quick recording and global shortcut | Planned | Phase 11; verify macOS permissions and shortcuts. |
 | Windows support | Undecided | Decision tracked in #194. |
 
-Separate platform integrations for Zoom, Google Meet, and Teams were dropped (#41). System audio capture records any meeting app without a bot, and calendar import covers scheduled calls. Ad-hoc meeting detection via process scanning stays in #3.
+Separate platform integrations for Zoom, Google Meet, and Teams were dropped (#41). System audio capture records any meeting app without a bot, and calendar import covers scheduled calls. For a call outside the calendar, mojiroku can ask when the Zoom or Teams app opens the microphone (#3, [ADR-0081](../decisions/ADR-0081_Ask_about_a_call_when_Zoom_or_Teams_opens_the_microphone.md)). It does not notice calls in a browser, such as Google Meet.
 
 ## Open gates and operational blockers
 
