@@ -18,7 +18,7 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 
 # Speech recognition with whisper.cpp (Core ML/Metal, ADR-0005).
-whisper-rs = { version = "0.16", default-features = false }
+whisper-rs = { version = "0.16", default-features = false, features = ["raw-api"] }
 # Keep llama-cpp-2 in a separate binary. Its ggml symbols collide with Whisper at runtime.
 
 # Sherpa uses ONNX Runtime without ggml. nm confirmed no strong symbol conflicts (ADR-0004/0009).

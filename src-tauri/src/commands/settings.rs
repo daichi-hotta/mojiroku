@@ -33,6 +33,7 @@ pub(crate) fn set_settings(
         // No meeting running is fine: the next one starts in the new language.
         let _ = crate::meeting_language::set(&meeting, after);
     }
+    crate::first_use::look_again(&app); // for a model that was chosen now
     Ok(())
 }
 

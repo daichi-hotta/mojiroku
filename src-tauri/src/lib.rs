@@ -15,6 +15,8 @@ mod dictation;
 #[cfg(not(target_os = "macos"))]
 #[path = "dictation_windows.rs"]
 mod dictation;
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows starts it
+mod first_use;
 mod jobs;
 mod line_translation;
 mod live_stt;
@@ -155,6 +157,8 @@ pub fn run() {
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             calls::spawn(app.handle().clone());
+            #[cfg(windows)]
+            first_use::spawn(app.handle().clone());
             #[cfg(target_os = "macos")]
             set_up_dictation(app);
             Ok(())
