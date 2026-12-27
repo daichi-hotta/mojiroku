@@ -4,7 +4,7 @@ import Layout from "../layouts/Layout.astro";
 import Header from "./Header.astro";
 import Footer from "./Footer.astro";
 import type { Locale } from "../copy";
-import { getOpenSourceCopy } from "../copy/open-source";
+import { file, getOpenSourceCopy } from "../copy/open-source";
 
 const locale: Locale = Astro.currentLocale === "en" ? "en" : "ja";
 const c = getOpenSourceCopy(locale);
@@ -36,9 +36,11 @@ const heading = "text-xl font-bold text-ink";
           c.code.rows.map((r) => (
             <div class="px-5 py-4">
               <dt class={text}>{r.claim}</dt>
-              <dd class="mt-1 font-mono text-[13px] leading-relaxed [overflow-wrap:anywhere]">
-                <a href={r.href} class={link}>{r.source}</a>
-              </dd>
+              {r.sources.map((path) => (
+                <dd class="mt-1 font-mono text-[13px] leading-relaxed [overflow-wrap:anywhere]">
+                  <a href={file(path)} class={link}>{path}</a>
+                </dd>
+              ))}
             </div>
           ))
         }

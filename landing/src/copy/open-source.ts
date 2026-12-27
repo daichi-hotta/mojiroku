@@ -5,7 +5,7 @@ import type { Locale } from "./index";
 
 const REPO = "https://github.com/daichi-hotta/mojiroku";
 const RELEASES = "https://github.com/daichi-hotta/mojiroku-releases/releases";
-const file = (path: string) => `${REPO}/blob/main/${path}`;
+export const file = (path: string) => `${REPO}/blob/main/${path}`;
 
 export interface OpenSourceCopy {
   meta: { title: string; description: string };
@@ -15,7 +15,8 @@ export interface OpenSourceCopy {
   code: {
     heading: string;
     body: string[];
-    rows: { claim: string; source: string; href: string }[];
+    /** `sources`: paths in the repository. */
+    rows: { claim: string; sources: string[] }[];
     policyLink: { label: string; href: string };
   };
   try: { heading: string; body: string[] };
@@ -50,28 +51,23 @@ const ja: OpenSourceCopy = {
     rows: [
       {
         claim: "文字起こしは、自分のパソコンの中で行います。",
-        source: "crates/mojiroku-core/src/stt",
-        href: file("crates/mojiroku-core/src/stt"),
+        sources: ["crates/mojiroku-core/src/stt"],
       },
       {
         claim: "録音、文字起こし、議事録は、自分のパソコンの中のデータベースとファイルに保存します。",
-        source: "crates/mojiroku-core/src/store",
-        href: file("crates/mojiroku-core/src/store"),
+        sources: ["crates/mojiroku-core/src/store", "src-tauri/src/audio/spool.rs"],
       },
       {
         claim: "クラウドの AI で要約するのは、自分の API キーを入れて選んだときだけです。",
-        source: "crates/mojiroku-core/src/summarize",
-        href: file("crates/mojiroku-core/src/summarize"),
+        sources: ["src-tauri/src/commands/transcription.rs", "crates/mojiroku-core/src/summarize"],
       },
       {
-        claim: "音声入力の履歴の音声は、3日で消します。",
-        source: "crates/mojiroku-core/src/dictation/history.rs",
-        href: file("crates/mojiroku-core/src/dictation/history.rs"),
+        claim: "音声入力の履歴の音声は、3日たつと消します。そのときアプリが動いていなければ、次に起動したときに消します。",
+        sources: ["crates/mojiroku-core/src/dictation/history.rs"],
       },
       {
-        claim: "アプリが通信する相手は、プライバシーポリシーの一覧にすべて書いています。コードにある接続先が一覧から漏れていると、このサイトを公開できない仕組みです。",
-        source: "landing/scripts/check-privacy-hosts.mjs",
-        href: file("landing/scripts/check-privacy-hosts.mjs"),
+        claim: "アプリの接続先は、プライバシーポリシーの一覧に書いています。コードにある https の接続先が一覧から漏れていないかを、このサイトを作るたびに自動で調べます。",
+        sources: ["landing/scripts/check-privacy-hosts.mjs"],
       },
     ],
     policyLink: { label: "通信する相手の一覧を見る", href: "/privacy/" },
@@ -79,8 +75,8 @@ const ja: OpenSourceCopy = {
   try: {
     heading: "コードを読まずに確かめる",
     body: [
-      "AI のモデルをダウンロードしたあとで、Wi-Fi を切って使ってみてください。録音、文字起こし、議事録づくりは、インターネットがなくても動きます。",
-      "通信を監視するアプリを使っている場合は、mojiroku がいつ、どこにつなぐかも見られます。",
+      "まず、インターネットにつないだまま、短い録音を1つして、文字起こしと議事録を作ります。必要な AI のモデルは、このときにダウンロードされます。そのあと Wi-Fi を切って、もう一度試してみてください。録音、文字起こし、議事録づくりは、インターネットがなくても動きます（要約の AI をクラウドに変えている場合を除きます）。",
+      "通信を監視するアプリを使っている場合は、mojiroku がいつ、どこにつなぐかも見られます。モデルなどのダウンロードは、一覧にある接続先から配信用の別のサーバーへ移ることがあります。",
     ],
   },
   build: {
@@ -122,11 +118,12 @@ const ja: OpenSourceCopy = {
   join: {
     heading: "不具合の報告と、開発への参加",
     body: [
-      "うまく動かないことや、ほしい機能は、GitHub の Issue で教えてください。日本語で書いて大丈夫です。",
+      "うまく動かないことや、ほしい機能は、アプリの「フィードバックを送る」か、プライバシーポリシーにあるメールアドレスで教えてください。わかっている不具合や予定は、GitHub の Issue で誰でも読めます。",
       "コードの変更を送るときは、貢献者の同意書（CLA）への同意をお願いしています。書いたコードの著作権は、書いた人に残ります。",
     ],
     links: [
-      { label: "Issue を見る", href: `${REPO}/issues` },
+      { label: "連絡先を見る", href: "/privacy/#contact" },
+      { label: "GitHub の Issue を読む", href: `${REPO}/issues` },
       { label: "参加の手引き（英語）", href: file("docs/CONTRIBUTING.md") },
     ],
   },
@@ -151,28 +148,23 @@ const en: OpenSourceCopy = {
     rows: [
       {
         claim: "Transcription runs on your own computer.",
-        source: "crates/mojiroku-core/src/stt",
-        href: file("crates/mojiroku-core/src/stt"),
+        sources: ["crates/mojiroku-core/src/stt"],
       },
       {
         claim: "Recordings, transcripts and notes are kept in a database and files on your own computer.",
-        source: "crates/mojiroku-core/src/store",
-        href: file("crates/mojiroku-core/src/store"),
+        sources: ["crates/mojiroku-core/src/store", "src-tauri/src/audio/spool.rs"],
       },
       {
         claim: "A cloud AI writes a summary only when you enter your own API key and choose it.",
-        source: "crates/mojiroku-core/src/summarize",
-        href: file("crates/mojiroku-core/src/summarize"),
+        sources: ["src-tauri/src/commands/transcription.rs", "crates/mojiroku-core/src/summarize"],
       },
       {
-        claim: "The audio in the dictation history is deleted after 3 days.",
-        source: "crates/mojiroku-core/src/dictation/history.rs",
-        href: file("crates/mojiroku-core/src/dictation/history.rs"),
+        claim: "The audio in the dictation history is deleted after 3 days, or at the next start if the app was not running then.",
+        sources: ["crates/mojiroku-core/src/dictation/history.rs"],
       },
       {
-        claim: "The privacy policy lists every host the app connects to. If the code contains a host that is not on the list, this website cannot be published.",
-        source: "landing/scripts/check-privacy-hosts.mjs",
-        href: file("landing/scripts/check-privacy-hosts.mjs"),
+        claim: "The privacy policy lists the hosts the app connects to. Each build of this website checks that no https address in the code is missing from the list.",
+        sources: ["landing/scripts/check-privacy-hosts.mjs"],
       },
     ],
     policyLink: { label: "See the list of hosts", href: "/en/privacy/" },
@@ -180,8 +172,8 @@ const en: OpenSourceCopy = {
   try: {
     heading: "How to check without reading code",
     body: [
-      "Once the AI models are downloaded, turn off Wi-Fi and use the app. Recording, transcription and notes work without the internet.",
-      "If you use an app that watches network traffic, you can also see when mojiroku connects and where to.",
+      "First make one short recording with its transcript and notes while you are online. The app downloads the AI models it needs as it goes. Then turn off Wi-Fi and do the same again. Recording, transcription and notes work without the internet, unless you changed the summary to a cloud AI.",
+      "If you use an app that watches network traffic, you can also see when mojiroku connects and where to. Downloads, such as the AI models, can be passed on from a listed host to a delivery server with another name.",
     ],
   },
   build: {
@@ -223,11 +215,12 @@ const en: OpenSourceCopy = {
   join: {
     heading: "Report a problem or take part",
     body: [
-      "If something does not work or you miss a feature, open an issue on GitHub.",
+      "If something does not work or you miss a feature, use \"Send feedback\" in the app or the mail address in the privacy policy. Known problems and plans are in the GitHub issues, which anyone can read.",
       "To send a change to the code, you need to agree to a contributor agreement (CLA). You keep the copyright of what you write.",
     ],
     links: [
-      { label: "See the issues", href: `${REPO}/issues` },
+      { label: "See the mail address", href: "/en/privacy/#contact" },
+      { label: "Read the GitHub issues", href: `${REPO}/issues` },
       { label: "Guide for contributors", href: file("docs/CONTRIBUTING.md") },
     ],
   },
