@@ -246,13 +246,13 @@ one of the two people.
 |---|---|---|
 | Longest single turn in the line (before) | 279 (4.3%) | 0 |
 | All turns of a person together | 205 (3.2%) | 0 |
-| Split between sentences, lead of 20% (the app) | 107 (1.7%) | 19 |
-| Split between sentences, lead of 40% | 116 (1.8%) | 18 |
-| Split between sentences, lead of 60% | 132 (2.1%) | 16 |
+| Split between sentences, lead of 20% (the app) | 97 (1.5%) | 23 |
+| Split between sentences, lead of 40% | 113 (1.8%) | 20 |
+| Split between sentences, lead of 60% | 126 (2.0%) | 17 |
 
-The lead is a part of the time in which anybody speaks in the sentence, and at least 0.3 seconds. Without
-these 0.3 seconds a lead of 20% leaves 103 characters with 23 lines split, but the end of the turn before can
-then take a short first word.
+The lead is a part of the time in which anybody speaks in the sentence. A turn that mostly lies outside the
+line and reaches less than half a second into it does not count, unless it covers half of the line, or the same
+person speaks longer in the line with their other turns, or more than 1.5 times as long in it as everybody else.
 
 The gain is in lively Japanese talk: in the first 10 minutes of the English AMI meetings TS3003a and EN2002b,
-76 of 1,666 words stood under the wrong person before and 71 after, with one line split.
+76 of 1,666 words stood under the wrong person before and 68 after, with one line split.

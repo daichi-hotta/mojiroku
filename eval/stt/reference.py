@@ -1137,7 +1137,7 @@ def main(argv: list[str] | None = None) -> None:
             report["variants"][name] = {"pipeline_seconds": seconds, "hygiene": hygiene(variant_segments),
                                         "crosstalk": crosstalk, "comparison": result}
             rows.append(summary_row(name, result, seconds)
-                        + (f"  crosstalk dropped {crosstalk['dropped']}" if crosstalk else ""))
+                        + (f"  crosstalk dropped {crosstalk['dropped']} and {crosstalk.get('sentences', 0)} sentences" if crosstalk else ""))
             print(rows[-1], flush=True)
         print("\nSummary (reference = the exported transcript):")
         print("\n".join(rows))
