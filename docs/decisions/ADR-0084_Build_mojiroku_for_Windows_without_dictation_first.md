@@ -38,8 +38,11 @@ keys and types into other apps.
   that the graphics driver compiles them at the first run and stores them. The app now does this run
   after the download, and once after each update of the app, with made-up sound and text. A recording,
   a job or minutes end it, and it tries again later. Whisper runs inside the app and finishes loading
-  first, which a transcript would have to wait for as well. A new graphics driver can make the first run
-  slow again.
+  first, which a transcript would have to wait for as well. The setup on the first day also fetches the
+  model for the speakers, so that it can run ahead. The model of the minutes (up to 5.7 GB) still comes
+  with the first minutes, and those pay for its first run too, unless the user fetches it in the
+  settings before. A new graphics driver, or a card that was full during this run, can make the first
+  real run slow again.
 - **Everything uses the static C runtime.** The prebuilt sherpa-onnx library exists only that way, and the
   user needs no Visual C++ package.
 - **Keys go to the Credential Manager, data to `%LOCALAPPDATA%\com.daichihotta.mojiroku`.** The roaming

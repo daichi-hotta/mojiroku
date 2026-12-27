@@ -6,11 +6,13 @@ import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import {
   LIVE_MODEL_FILE,
+  NEMOTRON_MODEL_FILE,
   VAD_MODEL_FILE,
   startModelDownload,
   useModelDownloads,
   type ModelDownload,
 } from "@/lib/modelDownloads";
+import { isWindows } from "@/lib/platform";
 import { ProgressBar } from "@/components/ui";
 import { CpuIcon } from "@/components/icons";
 
@@ -53,6 +55,8 @@ export function ModelSetupCard({
     setError(null);
     try {
       for (const m of missing) if (m.status !== "downloading") await startModelDownload(m.file);
+      // So that it can run once before the first transcript needs it (ADR-0084). A Mac has no such wait.
+      if (isWindows) await startModelDownload(NEMOTRON_MODEL_FILE);
     } catch (reason) {
       setError(String(reason));
     } finally {

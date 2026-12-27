@@ -157,11 +157,8 @@ pub fn run() {
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             calls::spawn(app.handle().clone());
-            // Without Vulkan nothing is compiled.
             #[cfg(windows)]
-            if std::env::var_os("GGML_DISABLE_VULKAN").is_none() {
-                first_use::spawn(app.handle().clone());
-            }
+            first_use::spawn(app.handle().clone());
             #[cfg(target_os = "macos")]
             set_up_dictation(app);
             Ok(())

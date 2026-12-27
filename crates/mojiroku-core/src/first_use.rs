@@ -27,6 +27,24 @@ fn sound() -> Vec<f32> {
         .collect()
 }
 
+/// Whether ggml finds a graphics card, also one inside the processor. Without one nothing is compiled.
+pub fn has_graphics_card() -> bool {
+    use whisper_rs::whisper_rs_sys as sys;
+    whisper_rs::install_logging_hooks();
+    crate::ffi_guard::guard("graphics card", || {
+        // SAFETY: the list of devices lives as long as the process, and the indices are inside it.
+        unsafe {
+            (0..sys::ggml_backend_dev_count())
+                .map(|i| sys::ggml_backend_dev_type(sys::ggml_backend_dev_get(i)))
+                .any(|kind| {
+                    kind == sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
+                        || kind == sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU
+                })
+        }
+    })
+    .unwrap_or(false)
+}
+
 /// `helper` is the `mojiroku-stt` program.
 pub fn transcribe(model: &WhisperModel, model_path: &Path, helper: &Path) -> Result<()> {
     let sound = sound();
@@ -67,6 +85,12 @@ mod tests {
         assert_eq!(sound.len(), SECONDS * SAMPLE_RATE);
         assert!(sound.iter().all(|s| s.abs() <= 0.01));
         assert!(sound.iter().any(|s| s.abs() > 0.005));
+    }
+
+    #[cfg(not(any(target_os = "macos", feature = "vulkan")))]
+    #[test]
+    fn a_build_for_the_processor_finds_no_graphics_card() {
+        assert!(!has_graphics_card());
     }
 
     /// The program is a shell script that answers like `mojiroku-stt`.

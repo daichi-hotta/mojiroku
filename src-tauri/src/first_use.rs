@@ -37,7 +37,7 @@ pub(crate) fn look_again(app: &AppHandle) {
     }
 }
 
-/// The models that ran with this version of the app.
+/// The models that ran, or were about to, with this version of the app.
 #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Prepared {
     version: String,
@@ -56,9 +56,18 @@ impl Prepared {
             })
     }
 
-    /// Without the file the next start only does it again.
     fn add(&mut self, path: &Path, file: &str) {
         self.files.insert(file.to_owned());
+        self.save(path);
+    }
+
+    fn remove(&mut self, path: &Path, file: &str) {
+        self.files.remove(file);
+        self.save(path);
+    }
+
+    /// Without the file the next start only does it again.
+    fn save(&self, path: &Path) {
         let saved = serde_json::to_vec(self)
             .map_err(std::io::Error::from)
             .and_then(|json| std::fs::write(path, json));
@@ -84,13 +93,9 @@ impl Work {
     }
 }
 
-/// What the next recording will use, in that order, as far as it is `ready` on the disk.
-fn work(
-    cfg: &Settings,
-    memory: Option<u64>,
-    models_dir: &Path,
-    ready: impl Fn(&str) -> bool,
-) -> Vec<Work> {
+/// What the next recording will use, in that order, as far as it is `ready` on the disk. `summary` is
+/// the model of the titles, which stay on this PC even when a cloud AI writes the minutes.
+fn work(cfg: &Settings, summary: Option<&'static str>, ready: impl Fn(&str) -> bool) -> Vec<Work> {
     let chosen = models::select_whisper_model(Some(&cfg.transcription_model)).file;
     // The live captions always use this one.
     let mut work = vec![Work::Transcription(models::DEFAULT_WHISPER_MODEL)];
@@ -100,11 +105,7 @@ fn work(
     if models::select_diarization_engine(&cfg.diarization_model) == DiarizationEngine::Nemotron {
         work.push(Work::Speakers);
     }
-    if cfg.engine != "cloud" {
-        let requested = cfg.requested_local_summary_model();
-        let model = models::select_summary_model_with(requested, memory, models_dir);
-        work.push(Work::Summary(model.file));
-    }
+    work.extend(summary.map(Work::Summary));
     work.retain(|work| ready(work.file()));
     work
 }
@@ -116,10 +117,15 @@ fn prompt() -> String {
 
 fn next(app: &AppHandle, prepared: &Prepared) -> Result<Option<Work>, String> {
     let models_dir = resolve_models_dir(app)?;
-    let memory = mojiroku_core::hardware::total_memory_bytes();
+    let cfg = load_settings(app)?;
+    let summary = models::cached_summary_model(
+        cfg.requested_local_summary_model(),
+        mojiroku_core::hardware::total_memory_bytes(),
+        &models_dir,
+    );
     let ready =
         |file: &str| crate::model_downloads::cached_snapshot(file, &models_dir).status == "ready";
-    Ok(work(&load_settings(app)?, memory, &models_dir, ready)
+    Ok(work(&cfg, summary.map(|model| model.file), ready)
         .into_iter()
         .find(|work| !prepared.files.contains(work.file())))
 }
@@ -137,6 +143,12 @@ pub(crate) fn spawn(app: AppHandle) {
     app.manage(FirstUse::default());
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(AFTER_START).await;
+        // Without a graphics card nothing is compiled.
+        let card =
+            tauri::async_runtime::spawn_blocking(mojiroku_core::first_use::has_graphics_card);
+        if !card.await.unwrap_or(false) {
+            return;
+        }
         let path = match resolve_app_data_dir(&app) {
             Ok(dir) => dir.join(FILE),
             Err(e) => return eprintln!("[first-use] {e}"),
@@ -144,16 +156,20 @@ pub(crate) fn spawn(app: AppHandle) {
         let mut prepared = Prepared::load(&path, &app.package_info().version.to_string());
         loop {
             match next(&app, &prepared) {
-                // One try for each version, also when it fails: the first real use tells the user.
-                Ok(Some(work)) => match run(&app, work).await {
-                    Some(result) => {
-                        if let Err(e) = result {
-                            eprintln!("[first-use] {}: {e}", work.file());
+                Ok(Some(_)) if other_work(&app) => tokio::time::sleep(TRY_AGAIN).await,
+                // One try for each version, also when it fails: the first real use tells the user. It is
+                // written down first, because a fault in the graphics driver can end the app.
+                Ok(Some(work)) => {
+                    prepared.add(&path, work.file());
+                    match run(&app, work).await {
+                        Some(Ok(())) => {}
+                        Some(Err(e)) => eprintln!("[first-use] {}: {e}", work.file()),
+                        None => {
+                            prepared.remove(&path, work.file());
+                            tokio::time::sleep(TRY_AGAIN).await;
                         }
-                        prepared.add(&path, work.file());
                     }
-                    None => tokio::time::sleep(TRY_AGAIN).await,
-                },
+                }
                 Ok(None) => app.state::<FirstUse>().0.notified().await,
                 Err(e) => return eprintln!("[first-use] {e}"),
             }
@@ -163,9 +179,6 @@ pub(crate) fn spawn(app: AppHandle) {
 
 /// `None` when it made room for other work.
 async fn run(app: &AppHandle, work: Work) -> Option<Result<(), String>> {
-    if other_work(app) {
-        return None;
-    }
     let _permit = crate::commands::try_acquire_heavy_job()?;
     crate::live_translation::unload(app).await;
     let _reserved = app
@@ -237,44 +250,32 @@ async fn speech(
 mod tests {
     use super::*;
 
-    const GIB: u64 = 1024 * 1024 * 1024;
+    const SUMMARY: &str = "Qwen3.5-9B-Q4_K_M.gguf";
 
     fn files(cfg: &Settings, ready: impl Fn(&str) -> bool) -> Vec<&'static str> {
-        let nowhere = Path::new("/nonexistent");
-        work(cfg, Some(16 * GIB), nowhere, ready)
-            .into_iter()
-            .map(Work::file)
-            .collect()
+        let work = work(cfg, Some(SUMMARY), ready);
+        work.into_iter().map(Work::file).collect()
     }
 
     #[test]
     fn the_models_of_the_next_recording_are_prepared_in_its_order() {
-        let nine_b = models::model_for_tier(models::SummaryTier::Medium).file;
-        assert_eq!(
-            files(&Settings::default(), |_| true),
-            [
-                models::DEFAULT_WHISPER_MODEL,
-                models::NEMOTRON_DIAR_MODEL,
-                nine_b
-            ]
-        );
-        assert_eq!(
-            files(&Settings::default(), |file| file != nine_b),
-            [models::DEFAULT_WHISPER_MODEL, models::NEMOTRON_DIAR_MODEL]
-        );
+        let cfg = Settings::default();
+        let speech = [models::DEFAULT_WHISPER_MODEL, models::NEMOTRON_DIAR_MODEL];
+        assert_eq!(files(&cfg, |_| true), [speech[0], speech[1], SUMMARY]);
+        assert_eq!(files(&cfg, |file| file != SUMMARY), speech);
+        assert_eq!(work(&cfg, None, |_| true).len(), 2);
     }
 
     #[test]
     fn the_settings_decide_which_models_run() {
         let cfg = Settings {
-            engine: "cloud".into(),
             transcription_model: models::COHERE_MODEL.into(),
             diarization_model: models::DEFAULT_DIAR_SEG_MODEL.into(),
             ..Default::default()
         };
         assert_eq!(
             files(&cfg, |_| true),
-            [models::DEFAULT_WHISPER_MODEL, models::COHERE_MODEL]
+            [models::DEFAULT_WHISPER_MODEL, models::COHERE_MODEL, SUMMARY]
         );
     }
 
@@ -288,6 +289,8 @@ mod tests {
         prepared.add(&path, "a.gguf");
         assert_eq!(Prepared::load(&path, "1.0.0"), prepared);
         assert!(Prepared::load(&path, "1.0.1").files.is_empty());
+        prepared.remove(&path, "a.gguf");
+        assert!(Prepared::load(&path, "1.0.0").files.is_empty());
         std::fs::write(&path, "broken").unwrap();
         assert!(Prepared::load(&path, "1.0.0").files.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
