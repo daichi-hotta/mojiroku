@@ -212,15 +212,6 @@ impl Heard {
         }
         phrases
     }
-
-    /// How far the middle of the sentence is from the owner's voice.
-    fn ms_to_own(&self, sentence: &Segment) -> u64 {
-        let middle = (sentence.start_ms + sentence.end_ms) / 2;
-        let spans = self.own.iter();
-        let ms =
-            spans.map(|(start, end)| start.saturating_sub(middle) + middle.saturating_sub(*end));
-        ms.min().unwrap_or(u64::MAX)
-    }
 }
 
 impl<'a> Voices<'a> {
@@ -280,7 +271,7 @@ impl<'a> Voices<'a> {
 
     fn heard(&self, segment: &Segment) -> Heard {
         let mut heard = Heard::default();
-        let mut soft: Vec<(u64, u64)> = Vec::new();
+        let mut soft: Vec<Vec<(u64, u64)>> = Vec::new();
         for at in (segment.start_ms..segment.end_ms).step_by(STEP_MS as usize) {
             let step = (at, (at + STEP_MS).min(segment.end_ms));
             match levels(step, self.mic, self.system, self.mic_offset_ms) {
@@ -293,9 +284,12 @@ impl<'a> Voices<'a> {
                         && mic > self.silence
                         && self.others_are_silent(step) =>
                 {
-                    match soft.last_mut().filter(|last| last.1 == step.0) {
-                        Some(last) => last.1 = step.1,
-                        None => soft.push(step),
+                    let goes_on = |last: &&mut Vec<(u64, u64)>| {
+                        last.last().is_some_and(|end| step.0 <= end.1 + PAUSE_MS)
+                    };
+                    match soft.last_mut().filter(goes_on) {
+                        Some(last) => last.push(step),
+                        None => soft.push(vec![step]),
                     }
                 }
                 _ => {}
@@ -303,10 +297,14 @@ impl<'a> Voices<'a> {
         }
         // Nobody else talks there, so it is the owner who goes on in a softer voice.
         soft.retain(|soft| {
-            let near = |own: &(u64, u64)| soft.0 <= own.1 + PAUSE_MS && own.0 <= soft.1 + PAUSE_MS;
-            soft.1 - soft.0 >= SHORTEST_SOFT_MS && heard.own.iter().any(near)
+            let near = |own: &(u64, u64)| {
+                let near = |s: &(u64, u64)| s.0 <= own.1 + PAUSE_MS && own.0 <= s.1 + PAUSE_MS;
+                soft.iter().any(near)
+            };
+            let ms: u64 = soft.iter().map(|(start, end)| end - start).sum();
+            ms >= SHORTEST_SOFT_MS && heard.own.iter().any(near)
         });
-        heard.own.extend(soft);
+        heard.own.extend(soft.into_iter().flatten());
         heard.own.sort_unstable();
         heard
     }
@@ -345,30 +343,15 @@ impl<'a> Voices<'a> {
         speech.sort_unstable();
         let sentences = crate::merge::sentences(&segment, &speech);
         let mut keep: Vec<bool> = sentences.iter().map(|s| !of_others(s)).collect();
-        // The times of the sentences are estimates. What the owner has the time to say besides the
-        // sentences that stay is theirs too, from the sentence closest to their voice.
-        let mut closest: Vec<usize> = (0..sentences.len()).filter(|&n| !keep[n]).collect();
-        closest.sort_by_key(|&n| heard.ms_to_own(&sentences[n]));
+        // The times of the sentences are estimates, and they can put the owner's voice into the sentence next to
+        // theirs. So every sentence stays that the owner has the time to say besides those that stay anyway.
+        // One of these that the owner could only say in a hurry is not theirs and takes no time.
         let own: u64 = phrases.iter().map(|(start, end)| end - start).sum();
         let ms: Vec<u64> = sentences.iter().map(|s| ms_to_say(&s.text)).collect();
-        // The estimates can put the owner's voice into a sentence of the others. One that the owner could only
-        // say in a hurry does not use up their time.
-        let stays = (0..ms.len()).filter(|&n| keep[n] && ms[n] as f64 * IN_NO_HURRY <= own as f64);
-        let mut left = (own + SPARE_MS).saturating_sub(stays.map(|n| ms[n]).sum());
-        // A sentence that is far too long is not the owner's, wherever their voice seems to be.
-        closest.retain(|&n| ms[n] <= (own + SPARE_MS) * 2);
-        let fits = closest.iter().copied().find(|&n| ms[n] <= left);
-        for n in closest {
-            if ms[n] > left {
-                break;
-            }
-            left -= ms[n];
-            keep[n] = true;
-        }
-        // The owner says something in the segment, so one sentence that can be theirs stays.
-        if let Some(n) = fits.filter(|_| !(0..ms.len()).any(|n| keep[n] && ms[n] <= own + SPARE_MS))
-        {
-            keep[n] = true;
+        let theirs = (0..ms.len()).filter(|&n| keep[n] && ms[n] as f64 * IN_NO_HURRY <= own as f64);
+        let left = (own + SPARE_MS).saturating_sub(theirs.map(|n| ms[n]).sum());
+        for (keep, ms) in keep.iter_mut().zip(ms) {
+            *keep |= ms <= left;
         }
         let dropped = keep.iter().filter(|keep| !**keep).count();
         if dropped == 0 {
@@ -389,6 +372,13 @@ impl<'a> Voices<'a> {
         }
         for part in &mut parts {
             part.text = part.text.trim().to_string();
+            // Where the owner is silent the estimate is wrong. Their words belong where they are heard.
+            if heard.ms(part.start_ms, part.end_ms).0 == 0 {
+                let far = |p: &&(u64, u64)| part.start_ms.abs_diff(p.0);
+                if let Some(&(start, end)) = phrases.iter().min_by_key(far) {
+                    (part.start_ms, part.end_ms) = (start, end);
+                }
+            }
         }
         (parts, dropped)
     }
@@ -943,9 +933,9 @@ mod tests {
 
     #[test]
     fn a_sentence_next_to_the_owners_voice_stays_while_they_had_the_time_to_say_it() {
-        // The owner speaks for 3 seconds, and Whisper also wrote a few words of the others.
+        // The owner speaks for 3 seconds, and Whisper also wrote a sentence of the others.
         let own = "資料は明日までに送ります。ご確認をお願いします。";
-        let text = format!("{own}次の議題はこれからです。");
+        let text = format!("{own}次の議題は来月の予算の見直しとその進め方についてです。");
         let left = judged(
             &text,
             (10_000, 20_000),
@@ -1039,7 +1029,7 @@ mod tests {
 
     #[test]
     fn a_reply_that_goes_on_softly_stays() {
-        // Loud for 0.4 seconds and then 12 dB softer. The others are silent by then.
+        // Loud for 0.4 seconds and then 12 dB softer, with a pause. The others are silent by then.
         let text = "明日の会議の資料は木曜日までに送ります。はい、その予定で進めます。";
         let mut spans = vec![(0, 40_000, NOISE), (6_000, 9_000, 0.0)];
         spans.extend([(0, 1_000, OWN), (2_000, 3_000, OWN), (4_000, 5_000, OWN)]);
@@ -1054,21 +1044,38 @@ mod tests {
             left.collect::<String>()
         };
         assert_eq!(judge(&spans), "");
-        spans.push((14_400, 17_000, OWN / 4.0));
+        spans.extend([(14_400, 15_200, OWN / 4.0), (15_400, 17_000, OWN / 4.0)]);
         assert!(judge(&spans).ends_with("はい、その予定で進めます。"));
     }
 
     #[test]
-    fn a_far_sentence_stays_only_when_nothing_else_does() {
-        let line = (10_000, 20_000);
-        let others = (10_000, 19_000, LEAK);
-        // The first sentence would fit in the time that is left, but the closer one does not.
-        let text = "そうですよね。木曜日に送りますね。はい。";
-        assert_eq!(judged(text, line, &[(19_000, 19_600)], others), "はい。");
-        // The owner says something here, so one sentence stays.
-        let text = "そうですよね。木曜日に送りますね。";
-        let left = judged(text, line, &[(19_000, 19_400)], others);
-        assert_eq!(left, "そうですよね。");
+    fn a_reply_that_stays_begins_where_the_owner_is_heard() {
+        let mut spans = vec![(0, 40_000, NOISE), (6_000, 9_000, 0.0)];
+        spans.extend([(0, 1_000, OWN), (2_000, 3_000, OWN), (4_000, 5_000, OWN)]);
+        spans.extend([(10_000, 22_000, LEAK), (14_000, 15_000, OWN)]);
+        let mic = Envelope::from_pcm(&pcm(40_000, &spans));
+        let system = Envelope::from_pcm(&pcm(40_000, &[(10_000, 22_000, REMOTE)]));
+        let mut t = transcript(&[(0, 1_000), (2_000, 3_000), (4_000, 5_000), (10_000, 22_000)]);
+        t.segments[3].text =
+            "明日の会議の資料は木曜日までに皆さんにお送りするつもりです。はい、わかりました。"
+                .into();
+        drop_mic_crosstalk(&mut t, &mic, &system, 0, None);
+        let reply = &t.segments[3];
+        assert_eq!(reply.text, "はい、わかりました。");
+        assert_eq!((reply.start_ms, reply.end_ms), (14_000, 15_000));
+    }
+
+    #[test]
+    fn a_short_sentence_of_the_others_does_not_take_the_time_of_a_reply() {
+        // Both could be said in the second in which the owner talks. The estimates put it into the first one.
+        let text = "次の議題はこれからです。はい、わかりました。";
+        let others = (10_000, 22_000, LEAK);
+        let left = judged(text, (10_000, 22_000), &[(14_000, 15_000)], others);
+        assert_eq!(left, text);
+        // The owner has no time for the second sentence, wherever they are heard.
+        let text = "はい。木曜日に送りますね。";
+        let left = judged(text, (10_000, 20_000), &[(19_000, 19_400)], others);
+        assert_eq!(left, "はい。");
     }
 
     #[test]

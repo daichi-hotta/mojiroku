@@ -142,18 +142,19 @@ segment that stays, each sentence goes away when all of this is true:
   sentences as one, and longer speech is more than a reply. Two loud moments with at most 400 ms between them
   are one phrase. Before or after everything that the others say in the sentence, 1.2 seconds are enough: Whisper
   often writes no mark between a question and the answer.
-- The owner had no time to say it. The sentences that stay use up the time of the owner's phrases, at
-  10 letters a second or 20 in the Latin alphabet, a little faster than people talk. What is left of that
-  time keeps more sentences, from the one closest to the owner's voice until one does not fit, because a
-  segment often lasts longer than the owner's words. A sentence that needs twice the time of all phrases is
-  passed over: it is not the owner's. When no sentence that fits is left, the closest one that fits stays.
-  A sentence that stays although the owner could only say it in a hurry (8 letters a second, or 16) uses up
-  no time: the estimates can put the owner's voice into a sentence of the others.
+- The owner had no time to say it. Their time is that of their phrases, less the sentences that stay by the
+  rules above, at 10 letters a second or 20 in the Latin alphabet, a little faster than people talk. Every
+  sentence that fits alone in the rest stays, wherever its estimated time is. The estimates can put the
+  owner's voice into the sentence next to theirs, so a choice between two that fit would lose their words.
+  For the same reason a sentence that stays takes no time when the owner could only say it in a hurry
+  (more than 8 letters a second, or 16).
+
+What stays of a line begins where the owner is heard, when they are silent at its estimated time.
 
 The owner can go on more than 10 dB softer than usual. Up to 16 dB below their level still counts as their voice
-when it lasts a second, begins or ends at most 400 ms from a loud moment and the others are silent. Shorter soft
-moments make a 「はい」 look like a turn: with them 257 to 382 characters of the others stay in the Japanese
-meetings below, and not 215.
+when it lasts a second in all, with pauses of at most 400 ms, begins or ends at most 400 ms from a loud moment
+and the others are silent. Shorter soft moments make a 「はい」 look like a turn: with them 257 to 382 characters
+of the others stay in the Japanese meetings below, and not 215.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
 10 seconds in which the microphone is 20 dB louder than the system track, and only when the others reach the
