@@ -91,10 +91,7 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     let sentence = is_sentence(line);
     let line = line.trim_end_matches(['。', '.']).trim();
     let max = max_title_chars(lang);
-    let line = match sentence && line.chars().count() > max {
-        true => line,
-        false => without_meeting_ending(line),
-    };
+    let line = without_meeting_ending(line);
 
     if line.is_empty() {
         return None;
@@ -140,13 +137,16 @@ fn without_meeting_ending(line: &str) -> &str {
             )
         })
         .and_then(|rest| strip_one(rest, &["について", "に関して"]))
-        .map(|rest| strip_wrappers(rest.trim_end()).trim());
+        .map(|rest| match rest.matches('\'').count() > 2 {
+            true => rest.trim(), // 'A'と'B'
+            false => strip_wrappers(rest.trim_end()).trim(),
+        });
+    // 「この打ち合わせは採用計画」 is the start of a sentence.
+    const OPENINGS: [&str; 6] = ["これ", "この", "今回", "今日", "本", "当"];
     let more_than_a_topic = |t: &str| {
-        t.contains(['を', 'が'])
+        t.contains(['を', 'が', '。'])
             || ["について", "に関して"].iter().any(|w| t.contains(w))
-            || ["これは", "この会議は", "本日は", "今日は"]
-                .iter()
-                .any(|w| t.starts_with(w))
+            || t.contains('は') && OPENINGS.iter().any(|w| t.starts_with(w))
     };
     match topic {
         Some(t) if t.chars().count() >= MIN_TOPIC_CHARS && !more_than_a_topic(t) => t,
@@ -411,6 +411,13 @@ mod tests {
         // The rest fits although the whole line is too long.
         let long = format!("{}について話した会議", "あ".repeat(35));
         assert_eq!(ja(&long), Some("あ".repeat(35)));
+        assert_eq!(ja(&format!("{long}です。")), Some("あ".repeat(35)));
+        assert_eq!(ja(&format!("これは{long}です。")), None);
+        // Two quoted topics keep their marks.
+        assert_eq!(
+            ja("'採用計画'と'研修計画'について話した会議").as_deref(),
+            Some("'採用計画'と'研修計画'")
+        );
     }
 
     #[test]
@@ -420,6 +427,9 @@ mod tests {
             "予算を決めて採用について話した会議", // more than a topic
             "予算について話し、採用について話した会議",
             "これは採用計画について話した会議です",
+            "この打ち合わせは採用計画について話した会議です",
+            "今回は採用計画について話した会議",
+            "本日の会議は採用計画について話した会議",
             "「予算」について話した会議",
             "採用計画会議",
             "採用計画の打ち合わせ",

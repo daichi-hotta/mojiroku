@@ -724,11 +724,18 @@ impl SqliteStore {
         Ok(rows)
     }
 
-    /// The ids of the speakers made by hand. They have no voiceprint, and only corrected lines.
-    pub fn manual_speaker_ids(&self, recording_id: &str) -> Result<Vec<String>> {
+    /// The ids of the speakers made by hand whose lines are all corrections. A new detection need not find
+    /// them, because their lines come back with the corrections.
+    pub fn speakers_of_corrections_only(&self, recording_id: &str) -> Result<Vec<String>> {
         let conn = self.conn();
-        let mut stmt =
-            conn.prepare("SELECT speaker_id FROM speakers WHERE recording_id = ?1 AND manual = 1")?;
+        let mut stmt = conn.prepare(
+            "SELECT p.speaker_id FROM speakers p WHERE p.recording_id = ?1 AND p.manual = 1
+                AND NOT EXISTS (
+                    SELECT 1 FROM segments s
+                     WHERE s.recording_id = p.recording_id AND s.speaker_id = p.speaker_id
+                       AND s.idx NOT IN (
+                           SELECT idx FROM speaker_corrections WHERE recording_id = p.recording_id))",
+        )?;
         let ids = stmt.query_map(params![recording_id], |r| r.get(0))?;
         Ok(ids.collect::<rusqlite::Result<Vec<_>>>()?)
     }

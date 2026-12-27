@@ -205,7 +205,11 @@ before the comparison:
 
 - Three quarters of the speech in a usual call are quieter than -20 dBFS (measured: -17 to -21). A track below that
   is raised to it, by at most 20 dB. A louder track stays as it is.
-- The noise in the pauses stays below -50 dBFS, so in a track with much noise the gain is smaller.
+- Noise stays below -50 dBFS, so in a track with much noise the gain is smaller. Noise is what is heard without any
+  pause for 10 seconds. A fixed share of the quietest moments would not tell it: they are silence while everybody is
+  muted, and speech when the others talk most of the time.
+- The owner's level is learned with the noise as it was recorded. Otherwise a quiet microphone would not be 20 dB
+  louder than the raised noise.
 
 Characters of the others under the owner's name in the six meetings of #557, with the system track made quieter:
 
@@ -218,5 +222,6 @@ Characters of the others under the owner's name in the six meetings of #557, wit
 | 30 dB quieter | 2,209 | 2,209 | 698 |
 
 The owner loses 8 of 5,818 characters in every row of the raised track, as at the usual level. With headphones the
-result is the same as at the usual level too. The microphone's track of ADR-0085 uses the raised track too. Live captions do
+result is the same as at the usual level too. `eval/stt/reference.py` simulates the rule without this step; the
+`meeting_cli` example includes it. The microphone's track of ADR-0085 uses the raised track too. Live captions do
 not, because nobody knows the level of a call at its start.

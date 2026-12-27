@@ -1096,7 +1096,8 @@ def main(argv: list[str] | None = None) -> None:
                 recording_ms)
             print("\nDropping mic segments that look like leaked system audio (simulation; a saved "
                   "transcript from after ADR-0050 is already filtered, so use rerun --meeting-binary "
-                  "for the filter's effect there):")
+                  "for the filter's effect there. It takes the system track as recorded, while the app "
+                  "raises the one of a quiet call first, #564):")
             simulation = report["crosstalk_simulation"]
             if "skipped" in simulation:
                 print(f"  skipped: {simulation['skipped']}")

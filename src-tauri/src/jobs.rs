@@ -593,10 +593,10 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         return Err("error.job.no_speakers_found".to_string());
     }
 
-    // The store keeps the speakers made by hand with their corrected lines (ADR-0060).
+    // The store brings back the speakers made by hand with their corrected lines (ADR-0060).
     let by_hand = app
         .state::<SqliteStore>()
-        .manual_speaker_ids(&id)
+        .speakers_of_corrections_only(&id)
         .map_err(|e| e.to_string())?;
     let mut found_before = old_speakers.clone();
     found_before.retain(|speaker| !by_hand.contains(&speaker.id));

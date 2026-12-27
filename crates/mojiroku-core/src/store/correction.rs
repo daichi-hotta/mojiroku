@@ -534,6 +534,31 @@ mod tests {
     }
 
     #[test]
+    fn a_speaker_made_by_hand_can_have_a_line_without_a_correction() {
+        let two = [speaker("S1"), speaker("S2")];
+        let s = lines_with(&["S2", "S1", "S1"], &two);
+        s.set_segment_speaker("r1", 0, Some("S1")).unwrap();
+        s.set_segment_speaker("r1", 1, Some("S2")).unwrap();
+        // S2 is not found again, and is kept as a speaker made by hand.
+        rerun(&s, &["S1", "S1", "S1"], &two[..1], &[]);
+        let by_hand = speakers(&s).into_iter().find(|p| p.3).unwrap().0;
+        assert_eq!(lines(&s), ["S1", by_hand.as_str(), "S1"]);
+        let corrections_only = || s.speakers_of_corrections_only("r1").unwrap();
+        assert_eq!(corrections_only(), std::slice::from_ref(&by_hand));
+        // The user takes back a correction, so this line is no longer one.
+        s.conn()
+            .execute(
+                "INSERT INTO speaker_corrections (recording_id, idx, predicted, corrected)
+                 VALUES ('r1', 0, ?1, 'S1')
+                 ON CONFLICT DO UPDATE SET predicted = ?1",
+                [&by_hand],
+            )
+            .unwrap();
+        s.set_segment_speaker("r1", 0, Some(&by_hand)).unwrap();
+        assert!(corrections_only().is_empty());
+    }
+
+    #[test]
     fn a_new_detection_keeps_the_choice_under_the_new_id() {
         let two = [speaker("S1"), speaker("S2")];
         let s = lines_with(&["S1", "S1", "S1", "S2", "S2"], &two);
