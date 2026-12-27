@@ -402,6 +402,27 @@ pub(crate) fn todos_without_unknown_details(content: &str, line_starts: Option<&
     lines.join("\n")
 }
 
+/// Of a long meeting the models write `(Speaker 1: 54:00)`, the owner and when it was said, and not
+/// `(owner: Speaker 1)`. A numbered speaker needs the time of a line of the transcript. Any other name
+/// needs a time that no clock shows, because `(Meeting: 10:30)` says when to meet.
+fn owner_before_time(line: &str, line_starts: &[u64]) -> Option<String> {
+    let (open, close, owner) = if line.ends_with('）') {
+        ('（', '）', "担当")
+    } else {
+        ('(', ')', "owner")
+    };
+    let (text, inner) = line.strip_suffix(close)?.rsplit_once(open)?;
+    let (name, time) = inner.split_once([':', '：'])?;
+    let name = known_value(name)?;
+    let numbered = ["Speaker ", "話者"].iter().any(|label| {
+        name.strip_prefix(label)
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    });
+    let one_name = name.chars().count() <= 30 && !name.contains([',', '、', '(', '（']);
+    let copied = is_copied_time(time, if numbered { line_starts } else { &[] });
+    (one_name && copied).then(|| format!("{text}{open}{owner}: {name}{close}"))
+}
+
 /// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
 /// becomes 「（期限: 5月）」. With `line_starts`, a due time copied from the transcript goes too.
 fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
@@ -413,7 +434,9 @@ fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
         tail,
     }) = trailing_parenthesis(line.trim_end())
     else {
-        return line.to_string();
+        return line_starts
+            .and_then(|starts| owner_before_time(line.trim_end(), starts))
+            .unwrap_or_else(|| line.to_string());
     };
     let (lead, fields) = detail_fields(inner, open, close);
     let fields = with_nested(fields);
@@ -825,6 +848,69 @@ mod tests {
         ] {
             let minutes = finish_summary(&template_by_id("minutes", lang), written.into(), &["10:18".into()]);
             assert_eq!(minutes.content, kept);
+        }
+    }
+
+    #[test]
+    fn a_name_before_the_time_of_a_line_is_the_owner() {
+        let starts = ["10:18".to_string(), "54:00".to_string()];
+        for (lang, written, text, owner) in [
+            (
+                Lang::En,
+                "- Print it (Speaker 1: 54:00)",
+                "Print it",
+                Some("Speaker 1"),
+            ),
+            (
+                Lang::En,
+                "- Print it (Speaker 1: 10:18)",
+                "Print it",
+                Some("Speaker 1"),
+            ),
+            (
+                Lang::En,
+                "- Print it (Sam: 102:16)",
+                "Print it",
+                Some("Sam"),
+            ),
+            (Lang::Ja, "- 刷る（話者3: 54:00）", "刷る", Some("話者3")),
+            (Lang::Ja, "- 刷る（田中：54:00）", "刷る", Some("田中")),
+            // A time that a clock shows can be when it takes place.
+            (
+                Lang::En,
+                "- Print it (Speaker 1: 15:00)",
+                "Print it (Speaker 1: 15:00)",
+                None,
+            ),
+            (
+                Lang::En,
+                "- Join (Meeting: 10:18)",
+                "Join (Meeting: 10:18)",
+                None,
+            ),
+            (
+                Lang::En,
+                "- Join (see the ticket)",
+                "Join (see the ticket)",
+                None,
+            ),
+            (Lang::En, "- Print it (54:00)", "Print it (54:00)", None),
+        ] {
+            let heading = if lang == Lang::En {
+                "To-dos"
+            } else {
+                "やること"
+            };
+            let minutes = finish_summary(
+                &template_by_id("minutes", lang),
+                format!("# {heading}\n{written}"),
+                &starts,
+            );
+            assert_eq!(
+                minutes.action_items,
+                vec![item(text, owner, None)],
+                "{written}"
+            );
         }
     }
 

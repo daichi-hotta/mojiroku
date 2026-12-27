@@ -1,4 +1,4 @@
-# ADR-0088: Read meetings of up to three hours whole on Macs with 16 GB
+# ADR-0088: Let the local model read twice as much on Macs with 16 GB
 
 - Date: 2026-12-27
 - Status: Accepted
@@ -27,8 +27,8 @@ We joined five public meetings (AMI ES2011b, IS1003b, TS3011a, ES2011c, IS1003a)
 | 108 minutes | 35,264 | 7, from the start, the middle and the end |
 
 The list of topics for the whole two hours had no gap (one run, with the prompt from before #491). In the run
-over 108 minutes the to-dos lost their usual form: the name stood without "owner" and a time of the recording
-followed it.
+over 108 minutes the to-dos lost their usual form and read `(Speaker 1: 54:00)`. The app now takes the name for
+the owner and drops the time.
 
 ## Decision
 
@@ -39,17 +39,21 @@ followed it.
 - **Below 16 GB, and on Windows, the limit stays at 32,768.** On a Mac with 8 GB, Qwen3.5-4B with 2 GB for the
   context would use nearly all memory that macOS gives to the GPU. A PC can fall back to its processor, where
   a prompt of 60,000 tokens could run into the time limit of one hour.
+- **When the larger context does not fit in memory, the sidecar tries again with 32,768 tokens.** Minutes with a
+  gap are better than none.
 - The limit is never above what the model was trained for, so Qwen2.5-7B stays at 32,768.
 - Minutes, summaries, titles and questions about a meeting share the limit.
 
 ## Alternatives
 
 - **Summarize a long meeting in parts and merge the parts:** it has no limit on length. It needs a second pass
-  that can lose or double decisions, and it is only needed for meetings over three hours.
+  that can lose or double decisions, and it is only needed for the longest meetings.
 - **A context in 8 bits:** it halves the memory. We did not measure what it does to the text.
 
 ## Consequences
 
-- Of a meeting over about 200 minutes the middle is still left out, and the note still names it.
+- 65,536 tokens hold 160 to 200 minutes, depending on how dense the speech is (the Japanese estimate of ADR-0064
+  and the rate of the English meetings above). Of a longer meeting the middle is still left out, and the note
+  still names it.
 - The minutes do not get longer with the meeting, so a long meeting gets a coarser list of decisions.
 - Not tried on a real Mac yet: the memory and the time for a meeting of two to three hours.

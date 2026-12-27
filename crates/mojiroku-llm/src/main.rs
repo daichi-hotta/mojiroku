@@ -38,6 +38,7 @@ mod japanese;
 mod translate;
 
 use llama_cpp_2::context::params::LlamaContextParams;
+use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
@@ -263,6 +264,34 @@ fn build_prompt(
     }
 }
 
+/// Create a context of `n_ctx` tokens and let the model read `tokens` there. The batch that comes back
+/// holds the last ones, whose logits the first word of the answer is drawn from.
+fn read_prompt<'a>(
+    backend: &LlamaBackend,
+    model: &'a LlamaModel,
+    tokens: &[llama_cpp_2::token::LlamaToken],
+    n_ctx: u32,
+) -> Result<(LlamaContext<'a>, LlamaBatch<'static>), String> {
+    // Maximum tokens per decode call.
+    const N_BATCH: usize = 2048;
+    let mut ctx = model
+        .new_context(backend, context_params(n_ctx))
+        .map_err(|e| e.to_string())?;
+    let mut batch = LlamaBatch::new(N_BATCH, 1);
+    for (i, chunk) in tokens.chunks(N_BATCH).enumerate() {
+        batch.clear();
+        for (j, &token) in chunk.iter().enumerate() {
+            let at = i * N_BATCH + j;
+            let is_last = at + 1 == tokens.len(); // Request logits only for the final token
+            batch
+                .add(token, at as i32, &[0], is_last)
+                .map_err(|e| e.to_string())?;
+        }
+        ctx.decode(&mut batch).map_err(|e| e.to_string())?;
+    }
+    Ok((ctx, batch))
+}
+
 /// The numbers of GPU layers to try, in this order. All layers by default. The graphics card of a PC
 /// can have less memory than the model needs, so there fewer follow, down to the CPU alone.
 fn gpu_layers(asked: Option<&str>, may_be_too_small: bool) -> Vec<u32> {
@@ -347,31 +376,17 @@ fn main() {
     let user = std::fs::read_to_string(&prompt_file).expect("read prompt file");
 
     let backend = LlamaBackend::init().expect("llama backend init");
-    let build = |model: &LlamaModel| {
-        // More than the model was trained for would give nonsense.
-        let limit = max_context.min(model.n_ctx_train());
+    // More than the model was trained for would give nonsense.
+    let limit = |model: &LlamaModel| max_context.min(model.n_ctx_train());
+    let build = |model: &LlamaModel, limit: u32| {
         let prompt = build_prompt(model, user.trim(), &lang, no_think, max_new as usize, limit);
         let size = context_size(prompt.tokens.len(), max_new as usize, limit);
         (prompt, size)
     };
     let model = load_model(&backend, &model_path, |model| {
-        context_params(build(model).1)
+        context_params(build(model, limit(model)).1)
     })
     .expect("load model");
-    let (Prompt { tokens, omitted }, n_ctx) = build(&model);
-    if let Some((start, end)) = omitted {
-        // The core turns this into a note on the summary (`summarize::omitted_time_range`).
-        eprintln!("[mojiroku-llm] omitted bytes {start}..{end}");
-    }
-    let prompt_len = tokens.len();
-    eprintln!("[mojiroku-llm] prompt tokens = {prompt_len}, context = {n_ctx}");
-
-    let mut ctx = model
-        .new_context(&backend, context_params(n_ctx))
-        .expect("create ctx");
-
-    // Maximum tokens per decode call.
-    let n_batch: usize = 2048;
 
     // Check template application when switching models.
     if std::env::var("MOJIROKU_LLM_DEBUG").is_ok() {
@@ -382,21 +397,29 @@ fn main() {
         );
     }
 
-    // Decode prompts in n_batch chunks to avoid exceeding capacity.
-    let mut batch = LlamaBatch::new(n_batch, 1);
-    let mut i = 0usize;
-    while i < prompt_len {
-        let end = (i + n_batch).min(prompt_len);
-        batch.clear();
-        for (j, &token) in tokens.iter().enumerate().take(end).skip(i) {
-            let is_last = j == prompt_len - 1; // Request logits only for the final token
-            batch
-                .add(token, j as i32, &[0], is_last)
-                .expect("batch add");
+    let mut limit = limit(&model);
+    let (mut ctx, mut batch, prompt_len) = loop {
+        let (Prompt { tokens, omitted }, n_ctx) = build(&model, limit);
+        eprintln!(
+            "[mojiroku-llm] prompt tokens = {}, context = {n_ctx}",
+            tokens.len()
+        );
+        match read_prompt(&backend, &model, &tokens, n_ctx) {
+            Ok((ctx, batch)) => {
+                if let Some((start, end)) = omitted {
+                    // The core turns this into a note on the summary (`summarize::omitted_time_range`).
+                    eprintln!("[mojiroku-llm] omitted bytes {start}..{end}");
+                }
+                break (ctx, batch, tokens.len());
+            }
+            // Other apps can leave too little memory. Minutes with a gap are better than none.
+            Err(e) if n_ctx > MAX_CONTEXT => {
+                eprintln!("[mojiroku-llm] context of {n_ctx} tokens: {e}, trying {MAX_CONTEXT}");
+                limit = MAX_CONTEXT;
+            }
+            Err(e) => panic!("read the prompt: {e}"),
         }
-        ctx.decode(&mut batch).expect("decode prompt chunk");
-        i = end;
-    }
+    };
 
     let mut n_cur = prompt_len as i32;
     let n_max = n_cur + max_new;
