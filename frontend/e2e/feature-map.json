@@ -612,6 +612,19 @@
       ]
     },
     {
+      "id": "integrations-claude-away",
+      "view": "settings",
+      "url": "/?claudeaway=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "view": "settings",
       "open": [
@@ -4218,6 +4231,21 @@
       ],
       "absent": [
         "role=button[name=\"Disconnect\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-status-on-return",
+      "screen": "integrations-claude-away",
+      "action": "See the state of Claude Desktop anew on coming back to the window",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Off in Windows"
+      ],
+      "absent": [
+        "text=could not be read"
       ]
     },
     {

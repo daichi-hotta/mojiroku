@@ -154,13 +154,21 @@ function ClaudeGroup() {
   useEffect(() => {
     if (busy) return;
     let active = true;
-    const onFocus = () => void claudeMcpStatus().then((s) => active && setStatus(s), () => {});
+    const onFocus = () =>
+      void claudeMcpStatus().then(
+        (s) => {
+          if (!active) return;
+          setStatus(s);
+          setError(null);
+        },
+        (e) => active && setError(translateError(e, t)),
+      );
     window.addEventListener("focus", onFocus);
     return () => {
       active = false;
       window.removeEventListener("focus", onFocus);
     };
-  }, [busy]);
+  }, [busy, t]);
 
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;
