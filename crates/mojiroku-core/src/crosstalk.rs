@@ -33,9 +33,11 @@ const OWN_VOICE_LEAD_DB: f32 = 20.0;
 const OWN_SHARE: f64 = 0.3;
 /// ... and the others in at least this much of it, because the times of a sentence are estimates ...
 const FEWEST_LEAKED_MS: u64 = 1_000;
-/// ... and the owner never talks longer than this without a pause, which is more than a reply. Whisper often
-/// writes several Japanese sentences as one.
+/// ... and no phrase of the owner that is longer than this reaches into it, because that is more than a reply.
+/// Whisper often writes several Japanese sentences as one.
 const LONGEST_REPLY_MS: u64 = 1_600;
+/// What the owner's time may be too short by for a sentence, because the start and the end of a word are soft.
+const SPARE_MS: u64 = 200;
 /// With headphones the microphone only has the noise of the room while the others talk. A leak is at least
 /// this much louder.
 const ABOVE_BACKGROUND_DB: f32 = 10.0;
@@ -197,22 +199,17 @@ impl Heard {
         (within(&self.own), within(&self.leaked))
     }
 
-    /// The longest time that the owner is loud without a pause in the sentence.
-    fn longest_own(&self, sentence: &Segment) -> u64 {
-        const PAUSE_MS: u64 = 300;
-        let (mut longest, mut run) = (0, (0, 0));
+    /// When the owner talks, with the short pauses and soft syllables between two loud moments.
+    fn phrases(&self) -> Vec<(u64, u64)> {
+        const PAUSE_MS: u64 = 400;
+        let mut phrases: Vec<(u64, u64)> = Vec::new();
         for &(start, end) in &self.own {
-            let (start, end) = (start.max(sentence.start_ms), end.min(sentence.end_ms));
-            if start >= end {
-                continue;
+            match phrases.last_mut() {
+                Some(last) if start <= last.1 + PAUSE_MS => last.1 = end,
+                _ => phrases.push((start, end)),
             }
-            run = match start <= run.1 + PAUSE_MS && run.1 > 0 {
-                true => (run.0, end),
-                false => (start, end),
-            };
-            longest = longest.max(run.1 - run.0);
         }
-        longest
+        phrases
     }
 
     /// How far the middle of the sentence is from the owner's voice.
@@ -285,10 +282,16 @@ impl Voices<'_> {
             return (vec![segment], 0);
         }
         let heard = self.heard(&segment);
+        let phrases = heard.phrases();
+        // The whole phrase counts: the times of the sentences can cut it in two.
+        let in_long_phrase = |s: &Segment| {
+            let mut long = phrases.iter().filter(|p| p.1 - p.0 > LONGEST_REPLY_MS);
+            long.any(|p| p.0 < s.end_ms && s.start_ms < p.1)
+        };
         let of_others = |s: &Segment| {
             let (own, leaked) = heard.ms(s.start_ms, s.end_ms);
             leaked >= FEWEST_LEAKED_MS
-                && heard.longest_own(s) <= LONGEST_REPLY_MS
+                && !in_long_phrase(s)
                 && own as f64 <= OWN_SHARE * (own + leaked) as f64
         };
         let mut speech = [&heard.own[..], &heard.leaked[..]].concat();
@@ -303,11 +306,12 @@ impl Voices<'_> {
             let kept = sentences.iter().zip(keep).filter(|(_, keep)| **keep);
             kept.map(|(s, _)| ms_to_say(&s.text)).sum()
         };
-        let own = heard.ms(segment.start_ms, segment.end_ms).0;
+        let own: u64 = phrases.iter().map(|(start, end)| end - start).sum();
         for n in closest {
-            if said(&keep) + ms_to_say(&sentences[n].text) <= own {
-                keep[n] = true;
+            if said(&keep) + ms_to_say(&sentences[n].text) > own + SPARE_MS {
+                break;
             }
+            keep[n] = true;
         }
         let dropped = keep.iter().filter(|keep| !**keep).count();
         if dropped == 0 {
@@ -826,8 +830,8 @@ mod tests {
         // The noise of the room, and a microphone that is muted for a while.
         let mut spans = vec![(0, 40_000, NOISE), (6_000, 9_000, 0.0)];
         spans.extend([(0, 1_000, OWN), (2_000, 3_000, OWN), (4_000, 5_000, OWN)]);
-        spans.extend(own.iter().map(|&(s, e)| (s, e, OWN)));
         spans.push(others);
+        spans.extend(own.iter().map(|&(s, e)| (s, e, OWN)));
         let mic = Envelope::from_pcm(&pcm(40_000, &spans));
         let system = Envelope::from_pcm(&pcm(40_000, &[(others.0, others.1, REMOTE)]));
         let mut t = transcript(&[(0, 1_000), (2_000, 3_000), (4_000, 5_000), line]);
@@ -873,6 +877,52 @@ mod tests {
             (13_000, 22_000, LEAK),
         );
         assert_eq!(left, text);
+    }
+
+    #[test]
+    fn a_reply_with_pauses_stays_next_to_a_long_sentence_of_the_others() {
+        // The words of the owner after a leak of 8 seconds.
+        let left = judged(
+            "資料は木曜に送ります。はい、わかりました、お願いします。",
+            (10_000, 20_000),
+            &[(18_000, 18_400), (18_800, 19_200), (19_600, 20_000)],
+            (10_000, 18_000, LEAK),
+        );
+        assert!(
+            left.ends_with("はい、わかりました、お願いします。"),
+            "{left}"
+        );
+        // One sentence of the owner with soft syllables, before a leak of 7 seconds.
+        let text = "見積もりの金額はもう一度こちらで計算してから明日の朝に送ります";
+        let left = judged(
+            text,
+            (10_000, 21_000),
+            &[(10_000, 11_200), (11_600, 12_800), (13_400, 14_000)],
+            (14_000, 21_000, LEAK),
+        );
+        assert_eq!(left, text);
+        // A phrase of 3 seconds at the estimated border of two sentences.
+        let own = "では金額はこちらで計算してから明日の朝までに送ります。";
+        let text = format!("新しい見積もりがまだ届いていないので今週中にもらえますか。{own}");
+        let left = judged(
+            &text,
+            (10_000, 22_000),
+            &[(14_400, 15_400), (15_600, 16_600), (16_800, 17_600)],
+            (10_000, 22_000, LEAK),
+        );
+        assert!(left.ends_with(own), "{left}");
+    }
+
+    #[test]
+    fn a_far_sentence_does_not_take_the_time_of_a_closer_one() {
+        // The owner says a word at 19 s. The first sentence would fit in that time, the closer one does not.
+        let left = judged(
+            "そうですよね。明日の会議の資料は木曜日までに皆さんにお送りするつもりです。",
+            (10_000, 20_000),
+            &[(19_000, 19_400)],
+            (10_000, 19_000, LEAK),
+        );
+        assert_eq!(left, "");
     }
 
     #[test]

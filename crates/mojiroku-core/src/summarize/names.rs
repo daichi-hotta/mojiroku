@@ -6,7 +6,7 @@ use crate::schemas::{Speaker, Summary};
 use crate::store::participant::name_key;
 
 /// What the user is called in the minutes without a name, and `self` in minutes from before that.
-const SELF_LABELS: [&str; 4] = ["自分", "Me", "self", "ME"];
+const SELF_LABELS: [&str; 3] = ["自分", "Me", "self"];
 
 /// The speakers as a local model gets them, and those whose name it cannot write. Its Japanese output has
 /// no Chinese characters that Japanese does not use (ADR-0043), so 「张伟」 stays a number in the prompt and
@@ -465,7 +465,6 @@ mod tests {
         for (owner, want) in [
             ("Me and Leo", Some("佐藤 and Leo")),
             ("Me or Leo", Some("佐藤 or Leo")),
-            ("ME and LEO", Some("佐藤 and LEO")),
             ("自分（経理）", Some("佐藤（経理）")),
             ("Leo & Me", Some("Leo & 佐藤")),
             ("田中と自分", Some("田中と佐藤")),

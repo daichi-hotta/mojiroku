@@ -123,11 +123,10 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
     let quotes = ["と", "って"].iter().any(|word| next.starts_with(word))
         && !STARTS_WITH_TO.iter().any(|word| {
             // 「ということで、次に」 and not 「ということでした」.
+            let ends = ["す", "し", "です", "でし"];
             let rest = next.strip_prefix(word);
             rest.is_some_and(|rest| {
-                !["す", "し", "です", "でし"]
-                    .iter()
-                    .any(|end| rest.starts_with(end))
+                !word.starts_with("という") || !ends.iter().any(|end| rest.starts_with(end))
             })
         });
     let ends_with_quotation = sentence.len() < before.len();
@@ -234,13 +233,17 @@ pub fn reassign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) 
     }
 }
 
-/// The turns that do more than touch the segment. When all only touch it, all of them.
+/// The turns that do more than touch the segment, and those of anybody who speaks longer in it with all
+/// their turns. When all only touch it, all of them.
 fn turns_inside(seg: &Segment, turns: &[SpeakerTurn], shift_ms: u64) -> Vec<SpeakerTurn> {
+    let times = speaking_times(seg, turns, shift_ms);
+    let speaks = |id: &str| times.iter().any(|(t, ms)| *t == id && *ms >= EDGE_MS);
     let inside = |t: &&SpeakerTurn| {
         let (start, end) = (t.start_ms + shift_ms, t.end_ms + shift_ms);
         let ms = overlap_ms(seg.start_ms, seg.end_ms, start, end);
         let half_of = |start: u64, end: u64| ms * 2 >= end.saturating_sub(start);
-        ms > 0 && (ms >= EDGE_MS || half_of(start, end) || half_of(seg.start_ms, seg.end_ms))
+        ms > 0
+            && (speaks(&t.speaker_id) || half_of(start, end) || half_of(seg.start_ms, seg.end_ms))
     };
     let inside: Vec<_> = turns.iter().filter(inside).cloned().collect();
     match inside.is_empty() {
@@ -551,6 +554,7 @@ mod tests {
             "Is it here? No.",
             "そうです。とりあえず行こう。",
             "どうでしたか？とても良かったです。",
+            "どうでしたか？とてもすごかったです。",
             "「行けますか？」「はい、行けます。」",
             "Are you done? No.",
             "これでOK?はい、OKです。",
@@ -653,6 +657,21 @@ mod tests {
         let mut t = said(1000, 2000, "はい。");
         reassign_speakers(&mut t, &diar);
         assert_eq!(lines(&t), [(1000, 2000, "はい。", Some("S2"))]);
+        // Two edges of the same person together are more than a touch.
+        let turns = vec![
+            turn(0, 1450, "S1"),
+            turn(1500, 1800, "S2"),
+            turn(1850, 6000, "S1"),
+        ];
+        let mut t = said(1000, 2300, "はい。");
+        reassign_speakers(
+            &mut t,
+            &DiarizationResult {
+                turns,
+                ..Default::default()
+            },
+        );
+        assert_eq!(lines(&t), [(1000, 2300, "はい。", Some("S1"))]);
         // Nobody else speaks in it.
         let mut t = said(1000, 1500, "はい。");
         assign_speakers(&mut t, &diar);

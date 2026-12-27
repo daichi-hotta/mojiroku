@@ -138,12 +138,13 @@ segment that stays, each sentence goes away when all of this is true:
 - The owner is loud in at most 30% of the time in which the sentence has the owner's or a leaked voice.
 - The leak lasts at least a second of it. The times of a sentence are estimates (ADR-0083).
 - The segment is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
-- The owner never talks for more than 1.6 seconds without a pause in it. Whisper often writes several Japanese
-  sentences as one, and longer speech is more than a reply.
-- The owner had no time to say it. The sentences that stay use up the time in which the owner is loud, at
+- No phrase of the owner that is longer than 1.6 seconds reaches into it. Whisper often writes several Japanese
+  sentences as one, and longer speech is more than a reply. Two loud moments with at most 400 ms between them
+  are one phrase.
+- The owner had no time to say it. The sentences that stay use up the time of the owner's phrases, at
   10 letters a second or 20 in the Latin alphabet, a little faster than people talk. What is left of that
-  time keeps more sentences, from the one closest to the owner's voice, because a segment often lasts longer
-  than the owner's words.
+  time keeps more sentences, from the one closest to the owner's voice until one does not fit, because a
+  segment often lasts longer than the owner's words.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
 10 seconds in which the microphone is 20 dB louder than the system track.
@@ -155,8 +156,8 @@ of the microphone's lines that stand in the reference of only one side.
 
 | | Of the others: no rule | Before | Now | Of the owner: before | Now |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Japanese, 4 meetings | 1,237 | 1,010 | 173 | 2,821 | 2,821 |
-| English, 2 meetings | 972 | 327 | 138 | 2,989 | 2,989 |
+| Japanese, 4 meetings | 1,237 | 1,010 | 184 | 2,821 | 2,821 |
+| English, 2 meetings | 972 | 327 | 146 | 2,989 | 2,989 |
 
 The same six meetings without the added voice, as with headphones, lose no sentence to this rule.
 
