@@ -46,8 +46,10 @@ Neither can be right here, because the voice detection cuts the silence out befo
   live captions and dictation too.
 - **A short recording that went wrong is transcribed again without the sentence,** as a dictation is
   (ADR-0065): when Whisper wrote the sentence itself, far too little text, or the same words twice. With less than
-  60 seconds of speech nothing else shows how much text to expect. In a longer recording nothing is dropped,
-  because somebody may really have said such words.
+  60 seconds of speech nothing else shows how much text to expect. In a longer recording only the line that looks
+  like the sentence is transcribed again without it. Nothing is dropped, because somebody may really have said such
+  words: then they come again (added 2026-12-28, after a dictation of two minutes came with
+  「次の文章は、読点を付けます。」 in place of two sentences).
 - **A short recording with fewer than 4.5 letters for a second of speech is transcribed again too.** One sentence
   of two can be missing there, and ADR-0068 cannot see that without other lines to compare. The text without
   the sentence wins only if it has a fifth more letters. Of 135 short recordings 17 are read more slowly than that and

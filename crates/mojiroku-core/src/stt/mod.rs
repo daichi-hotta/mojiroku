@@ -172,7 +172,8 @@ fn after_terms(language: &str, terms: bool, punctuate: bool) -> String {
 }
 
 /// Whether Whisper wrote the text before the audio, or a part of it, and not what was said. For two
-/// seconds of Japanese it wrote 「詳しくは、句読点を付けます。」 or only 「次の文章は、」.
+/// seconds of Japanese it wrote 「詳しくは、句読点を付けます。」 or only 「次の文章は、」, and in place of
+/// two sentences 「次の文章は、読点を付けます。」.
 fn echoes(text: &str, language: &str) -> bool {
     let letters = |text: &str| -> Vec<char> {
         let text = text.chars().filter(|c| c.is_alphanumeric());
@@ -192,7 +193,26 @@ fn echoes(text: &str, language: &str) -> bool {
         .unwrap_or(0);
     // People say 「気を付けます」 too, so a short part counts only at the start.
     let (short, long) = if language == "ja" { (4, 8) } else { (9, 18) };
-    same >= long || same_start >= short && same_start * 2 >= text.len()
+    // Almost all of it in the same order, with a few letters left out.
+    let nearly_all = text.len() >= long && in_order(&text, &before) * 10 >= text.len() * 9;
+    same >= long || same_start >= short && same_start * 2 >= text.len() || nearly_all
+}
+
+/// How many letters both texts have in the same order.
+fn in_order(a: &[char], b: &[char]) -> usize {
+    let mut row = vec![0; b.len() + 1];
+    for x in a {
+        let mut diagonal = 0;
+        for (j, y) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = match x == y {
+                true => diagonal + 1,
+                false => above.max(row[j]),
+            };
+            diagonal = above;
+        }
+    }
+    row[b.len()]
 }
 
 /// The encoder positions for a few seconds of audio, 50 for a second. Whisper always encodes 30 seconds,
@@ -601,6 +621,8 @@ impl WhisperStt {
     /// again on its own, and keep the new text if it adds at least half of the missing letters.
     /// Or Whisper writes a sentence twice that nobody said. Then keep the new text if it does not
     /// repeat itself: otherwise the speaker did say it twice.
+    /// Or it writes the text before the audio in place of what was said. Without that text before it, it
+    /// writes such words only if the speaker did say them.
     fn with_lost_sentences(
         &self,
         pcm: &[f32],
@@ -616,7 +638,9 @@ impl WhisperStt {
         let mut segments = Vec::with_capacity(parts.len());
         for (segment, missing) in parts.into_iter().zip(lost) {
             let twice = repeats_itself(std::slice::from_ref(&segment));
-            let Some(missing) = missing.or(twice.then_some(0)) else {
+            let language = transcript.language.as_deref();
+            let echo = decoded.punctuated && echoes(&segment.text, language.unwrap_or_default());
+            let Some(missing) = missing.or((twice || echo).then_some(0)) else {
                 segments.push(segment);
                 continue;
             };
@@ -626,8 +650,12 @@ impl WhisperStt {
             // not leave this loop either.
             let again = crate::ffi_guard::guard("文字起こし (whisper)", || {
                 // Whisper makes up text for silence, so the voice detection has to run.
-                let language = transcript.language.as_deref();
-                self.transcribe_punctuated(part, language, decoding, None, true)
+                match echo {
+                    true => {
+                        self.transcribe_single_inner(part, language, decoding, None, true, false)
+                    }
+                    false => self.transcribe_punctuated(part, language, decoding, None, true),
+                }
             });
             let again = match again.and_then(|decoded| decoded) {
                 Ok(decoded) => decoded,
@@ -647,7 +675,11 @@ impl WhisperStt {
                 pcm_secs(part)
             );
             // A text that repeats itself is still better than one that is too short for its speech.
-            if twice && again.astray || !is_better(&segment, missing, &found) {
+            let better = match echo {
+                true => after > 0 && !again.astray,
+                false => !(twice && again.astray) && is_better(&segment, missing, &found),
+            };
+            if !better {
                 segments.push(segment);
                 continue;
             }
@@ -915,8 +947,8 @@ impl WhisperStt {
         }
         drop(cancel_flag);
 
-        // In a longer recording nothing is dropped or checked here: a line that was really said would be lost, and
-        // one bad audio window would not show.
+        // In a longer recording nothing is dropped or checked here: one bad audio window would not show. An echo is
+        // replaced in `with_lost_sentences`.
         let short = self.dictation || self.whole_recordings && speech_secs < SHORT_RECORDING;
 
         let mut segments = Vec::new();
@@ -1929,6 +1961,7 @@ mod tests {
             "詳しくは、句読点を付けます。",
             "文章は、句読点を付けます。",
             "次の文章は、",
+            "次の文章は、読点を付けます。",
         ] {
             assert!(echoes(text, "ja"), "{text}");
         }
@@ -1939,6 +1972,7 @@ mod tests {
             "気を付けます。",
             "はい、名前を付けます。",
             "次の会議は三時からです。",
+            "次の文章に名前を付けます。",
         ] {
             assert!(!echoes(text, "ja"), "{text}");
         }
