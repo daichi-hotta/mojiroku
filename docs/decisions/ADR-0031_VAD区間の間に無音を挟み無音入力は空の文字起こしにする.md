@@ -61,14 +61,17 @@ said in the meantime, a click on it plays silence, and the speaking time of the 
 1. A sentence that ends near the pause ends the line. Where a sentence ends is estimated from its letters, spread
    over the time with speech (as in ADR-0083). It has to be within 0.5 s of the pause, and within half of the
    speech on the shorter side.
-2. If one side has 0.5 s of speech or less, the line keeps its whole text and only the time of the other side.
+2. If one side has 0.5 s of speech or less, and the sentence there takes longer to say, the line keeps its whole
+   text and only the time of the other side.
 3. A pause of 5 s or more is not inside a sentence. The line is cut at the nearest sentence end, however far the
    estimate is. Without a sentence end it keeps its text and the time on the side with more speech.
 4. Otherwise the line stays as it is: somebody thinks in the middle of a sentence.
 
 This is the last step before the two tracks are merged. The estimate can put a sentence on the wrong side of a
 pause, beside the voice of somebody else. Giving each line its speaker (ADR-0083) and dropping what the
-loudspeakers play into the microphone (ADR-0050) therefore still see the whole line.
+loudspeakers play into the microphone (ADR-0050) therefore still see the whole line. Two limits stay. Finding the
+speakers again on a saved transcript sees the cut lines. And the cut does not know whose voice it is: a line
+without a sentence end can keep the time of the side where somebody else talks more.
 
 No word changes. This applies to imported files and finished recordings, not to live captions or
 dictation. Saved transcripts stay as they are until they are transcribed again.

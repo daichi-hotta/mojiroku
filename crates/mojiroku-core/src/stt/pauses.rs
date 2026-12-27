@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 use super::VAD_PAD_MS;
+use crate::crosstalk::ms_to_say;
 use crate::merge::sure_sentence_ends;
 use crate::schemas::{Segment, Transcript};
 
@@ -16,7 +17,8 @@ const TOO_LONG_MS: u64 = 5_000;
 /// The end of a sentence is estimated from the letters. It can be this far from the pause, and at most half of
 /// the speech on the shorter side: 「はい。」 is not said in the 0.1 s after the line before.
 const NEAR_MS: u64 = 500;
-/// So little speech beside a pause is a word that Whisper left out, or the edge of another line.
+/// So little speech beside a pause is a word that Whisper left out, or the edge of another line, unless the
+/// sentence there can be said in it.
 const SCRAP_MS: u64 = 500;
 
 /// Speech without a long pause in it.
@@ -70,6 +72,8 @@ pub fn cut_long_pauses(transcript: &mut Transcript, talk_ms: &[(u64, u64)]) {
         .into_iter()
         .flat_map(|segment| without_pauses(segment, talk_ms))
         .collect();
+    // A line can now begin after one that stood behind it.
+    transcript.segments.sort_by_key(|segment| segment.start_ms);
 }
 
 /// The segment as one line for each part between long pauses, if a sentence ends there. Where none does, the
@@ -133,6 +137,16 @@ fn cut(segment: &Segment, range: Range<usize>, blocks: &[Block], lines: &mut Vec
         ends.iter().map(|&(end, ms)| (ms.abs_diff(at), end)).min()
     };
 
+    let is_scrap = |pause: &Pause| {
+        let less = pause.less_ms();
+        let sentence = if speech_ms(pause.before) == less {
+            ends.first().map(|&(end, _)| &text[..end])
+        } else {
+            ends.last().map(|&(end, _)| &text[end..])
+        };
+        less <= SCRAP_MS && !sentence.is_some_and(|sentence| ms_to_say(sentence) <= less)
+    };
+
     let near = Pause::all(blocks)
         .filter_map(|pause| nearest(&pause).map(|(distance, end)| (distance, end, pause)))
         .filter(|(distance, _, pause)| *distance <= NEAR_MS.min(pause.less_ms() / 2))
@@ -140,7 +154,7 @@ fn cut(segment: &Segment, range: Range<usize>, blocks: &[Block], lines: &mut Vec
     let sentences = near.map(|(_, end, pause)| (end, pause)).or_else(|| {
         // A scrap goes first. Then a pause that is too long is not in a sentence, however rough the estimate is.
         let longest = Pause::all(blocks).max_by_key(|pause| pause.ms)?;
-        let has_scrap = Pause::all(blocks).any(|pause| pause.less_ms() <= SCRAP_MS);
+        let has_scrap = Pause::all(blocks).any(|pause| is_scrap(&pause));
         let (_, end) = nearest(&longest)?;
         (longest.ms >= TOO_LONG_MS && !has_scrap).then_some((end, longest))
     });
@@ -152,7 +166,7 @@ fn cut(segment: &Segment, range: Range<usize>, blocks: &[Block], lines: &mut Vec
     }
 
     let outside = Pause::all(blocks)
-        .filter(|pause| pause.less_ms() <= SCRAP_MS)
+        .filter(is_scrap)
         .max_by_key(|pause| pause.ms)
         .or_else(|| {
             let longest = Pause::all(blocks).max_by_key(|pause| pause.ms);
@@ -247,6 +261,50 @@ mod tests {
             lines(text, (4_100, 12_200), &speech),
             [line(8_800, 12_200, text)]
         );
+    }
+
+    #[test]
+    fn a_short_reply_before_or_after_a_long_pause_keeps_its_time() {
+        let speech = [(1_000, 1_400), (21_000, 22_500)];
+        assert_eq!(
+            lines("はい。ありがとうございます。", (800, 22_700), &speech),
+            [
+                line(800, 1_600, "はい。"),
+                line(20_800, 22_700, "ありがとうございます。"),
+            ]
+        );
+        let speech = [(1_000, 2_500), (21_000, 21_400)];
+        assert_eq!(
+            lines("ありがとうございます。はい。", (800, 21_600), &speech),
+            [
+                line(800, 2_700, "ありがとうございます。"),
+                line(20_800, 21_600, "はい。"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_lines_stay_in_the_order_of_their_times() {
+        let segment = |start_ms, end_ms, text: &str| Segment {
+            idx: 0,
+            start_ms,
+            end_ms,
+            text: text.to_string(),
+            speaker_id: None,
+        };
+        let mut transcript = Transcript {
+            language: None,
+            segments: vec![
+                segment(0, 41_000, "では次の議題に進みましょう。"),
+                segment(20_000, 21_000, "はい。"),
+            ],
+        };
+        cut_long_pauses(
+            &mut transcript,
+            &[(0, 2_000), (20_000, 21_000), (38_000, 41_000)],
+        );
+        let starts = transcript.segments.iter().map(|line| line.start_ms);
+        assert_eq!(starts.collect::<Vec<_>>(), [20_000, 37_800]);
     }
 
     #[test]
