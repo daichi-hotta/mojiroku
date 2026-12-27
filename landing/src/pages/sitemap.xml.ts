@@ -14,6 +14,13 @@ const LASTMOD = new Date().toISOString().slice(0, 10);
 const PAGE_PAIRS = [
   { ja: "/", en: "/en/", priority: "1.0", enPriority: "0.9", changefreq: "weekly" },
   {
+    ja: "/open-source/",
+    en: "/en/open-source/",
+    priority: "0.6",
+    enPriority: "0.6",
+    changefreq: "monthly",
+  },
+  {
     ja: "/changelog/",
     en: "/en/changelog/",
     priority: "0.5",
