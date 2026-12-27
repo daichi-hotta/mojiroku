@@ -242,7 +242,9 @@ impl SqliteStore {
             return Ok(None);
         };
         let segments = &detail.transcript.segments;
-        Ok(source_line(item, segments).map(|line| segments[line].idx))
+        let speakers = detail.speakers.iter();
+        let names: Vec<&str> = speakers.filter_map(|s| s.display_name.as_deref()).collect();
+        Ok(source_line(item, segments, &names).map(|line| segments[line].idx))
     }
 }
 

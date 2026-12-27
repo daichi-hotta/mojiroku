@@ -117,6 +117,12 @@ function seed() {
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
+  // `?ownerlabel=1`: the minutes were made before SPEAKER_01 had a name (#551).
+  if (urlFlag("ownerlabel")) {
+    const [minutes] = recordings[0].summaries;
+    minutes.content += "\n- Speaker 2 sends the notes.";
+    minutes.action_items[0].assignee = "Speaker 2";
+  }
   if (urlFlag("autonamed")) {
     library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
     recordings[0].speakers[1].display_name = "Sam";
@@ -784,7 +790,17 @@ export function createHandlers(): Record<string, Handler> {
     rename_speaker: (a) => {
       const d = find(a.recordingId);
       const s = d?.speakers.find((x) => x.id === a.speakerId);
-      if (s) s.display_name = (a.displayName as string | null) ?? null;
+      const name = (a.displayName as string | null) ?? null;
+      // Like the core: a first name takes the place of the label in the minutes.
+      if (s && !s.display_name && name) {
+        for (const x of d?.summaries ?? []) {
+          x.content = x.content.replace(`Speaker ${s.id.slice(1)}`, name);
+          for (const item of x.action_items) {
+            if (item.assignee === `Speaker ${s.id.slice(1)}`) item.assignee = name;
+          }
+        }
+      }
+      if (s) s.display_name = name;
       return null;
     },
     list_speaker_library: () => db.library,

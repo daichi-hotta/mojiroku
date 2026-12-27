@@ -48,6 +48,12 @@ pub(super) fn name_key(name: &str) -> String {
         .to_lowercase()
 }
 
+/// What tells whether two names mean one person: [`name_key`] without spaces, because 「佐藤 花子」 and
+/// 「佐藤花子」 do.
+pub fn person_key(name: &str) -> String {
+    name_key(name).replace(' ', "")
+}
+
 /// Trims the names and drops empty ones and repeats (the same [`name_key`]; the
 /// first stays). More than 30 names, a name over 50 characters or a name with an `@` (so that a
 /// mail address never gets in) is an error; nothing is cut.

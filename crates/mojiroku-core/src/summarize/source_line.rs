@@ -171,12 +171,20 @@ fn words(text: &str) -> HashSet<String> {
 /// The index of the line in `segments` that `item` comes from: the passage that shares the most of
 /// its words, where rare words count more than common ones. `None` when no passage shares enough of
 /// them, as for an item in the model's own words.
-pub fn source_line(item: &str, segments: &[Segment]) -> Option<usize> {
-    let wanted = words(&split_details(item).0);
+///
+/// The minutes call the speakers by their `names`. Like the labels, these do not count when nobody
+/// says them.
+pub fn source_line(item: &str, segments: &[Segment], names: &[&str]) -> Option<usize> {
+    let mut wanted = words(&split_details(item).0);
+    let lines: Vec<HashSet<String>> = segments.iter().map(|seg| words(&seg.text)).collect();
+    for word in names.iter().flat_map(|name| words(name)) {
+        if !lines.iter().any(|line| line.contains(&word)) {
+            wanted.remove(&word);
+        }
+    }
     if wanted.is_empty() {
         return None;
     }
-    let lines: Vec<HashSet<String>> = segments.iter().map(|seg| words(&seg.text)).collect();
     let weights: HashMap<&str, f64> = wanted
         .iter()
         .map(|word| {
@@ -321,7 +329,7 @@ mod tests {
             (31, "申し込みはフォームでお願いします。"),
             (40, "はい、わかりました。"),
         ]);
-        let line = |item| source_line(item, &ja);
+        let line = |item| source_line(item, &ja, &[]);
         assert_eq!(line("会場：１階のホール"), Some(1));
         assert_eq!(line("予約を今日中に取る"), Some(2));
         assert_eq!(
@@ -331,14 +339,21 @@ mod tests {
         // In the model's own words, or without any.
         assert_eq!(line("全員の合意を得た"), None);
         assert_eq!(line("よろしく"), None);
-        assert_eq!(source_line("予約", &[]), None);
+        assert_eq!(source_line("予約", &[], &[]), None);
 
         let en = segments(&[
             (0, "About ninety articles haven't been opened in a year."),
             (9, "Drop them. And who sets up the redirects?"),
             (15, "I will, by Friday."),
         ]);
-        assert_eq!(source_line("Set up redirects", &en), Some(1));
+        assert_eq!(source_line("Set up redirects", &en, &[]), Some(1));
+
+        // Four of the five words are a name that the line does not have.
+        let item = "Juan Carlos Garcia Lopez sets redirects";
+        let wordy = segments(&[(0, "Hello."), (9, "The redirects first.")]);
+        assert_eq!(source_line(item, &wordy, &[]), None);
+        let names = ["Juan Carlos Garcia Lopez"];
+        assert_eq!(source_line(item, &wordy, &names), Some(1));
     }
 
     #[test]
@@ -349,6 +364,6 @@ mod tests {
         said.extend((1..12).map(|n| (n * 10, "Good.")));
         said.push((200, "Volume and channel go on a touch pad."));
         let lines = segments(&said);
-        assert_eq!(source_line("Volume, channel", &lines), Some(12));
+        assert_eq!(source_line("Volume, channel", &lines, &[]), Some(12));
     }
 }

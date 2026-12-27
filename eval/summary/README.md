@@ -91,6 +91,22 @@ other dates, forgot to-dos and sometimes left out a whole section. "After" has t
 - An owner that the model wrote in its own way, as in `(Leo: Speaker 3, due: May 6)`, stays in the text
   of the to-do. The app used to drop it.
 
+### Results with the names of the speakers
+
+Since #551 a line of the prompt begins with the name that the user gave to its speaker, as in `田中 美咲:`,
+instead of `話者2:` (ADR-0082). Measured on 2026-12-27 with the prompts of the app, one run each, for
+`*-workshop`, `*-help-center`, `*-no-owner` and `*-status`:
+
+| 4B | With numbers | With full names |
+|---|---:|---:|
+| To-dos found, with the right owner and date | 33 of 33 | 33 of 33 |
+| Made-up to-dos where nobody took a task | 0 | 0 |
+| Decisions missing | 0 | 0 |
+| Names and numbers in one list of owners | 1 of 4 meetings | 0 of 4 |
+
+With numbers, the 4B wrote 「担当：田中」 and 「担当：話者 2」 for the same person, because others in the meeting call
+her 田中.
+
 ### Results for an empty section
 
 A meeting without decisions can still have to-dos. The minutes prompt asked for "None" (「なし」) under every

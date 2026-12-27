@@ -15,7 +15,7 @@ import {
 } from "@/lib/tauri";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
-import { nameKey } from "@/lib/participants";
+import { personKey } from "@/lib/participants";
 import { translateError, useI18n } from "@/i18n";
 import { Toggle } from "@/components/ui";
 import { CheckIcon, PlayIcon } from "@/components/icons";
@@ -269,25 +269,25 @@ function NamePopover({
     // Track explicit edits separately from saving unchanged text.
     const edited = text.trim() !== (speaker.display_name ?? "").trim();
     // Detect renaming or clearing a linked name.
-    const relinking = !!linkedId && edited && (!name || nameKey(name) !== nameKey(linkedName ?? ""));
+    const relinking = !!linkedId && edited && (!name || personKey(name) !== personKey(linkedName ?? ""));
     const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
     // Check for a matching library name.
-    const same = name && lookup === "ready" ? library.find((l) => nameKey(l.name) === nameKey(name)) : undefined;
+    const same = name && lookup === "ready" ? library.find((l) => personKey(l.name) === personKey(name)) : undefined;
     return { name, edited, relinking, canRegister, same };
   };
   const { edited, canRegister, same } = plan(draft);
   const suggestedId = linkedId ? null : (suggestion?.top_library_id ?? null);
-  const q = nameKey(draft.trim());
+  const q = personKey(draft.trim());
   // Filter candidates by substring. Empty input shows everyone.
-  const matches = (n: string) => !q || nameKey(n).includes(q);
+  const matches = (n: string) => !q || personKey(n).includes(q);
   const isSimilar = (suggestion?.confidence ?? 0) >= SIMILAR_MIN;
   const similar = library.filter((l) => isSimilar && l.id === suggestedId && matches(l.name));
   // Participants no speaker here is named after yet, each person once.
-  const taken = new Set([...speakers.map((s) => s.display_name ?? ""), ...similar.map((l) => l.name)].map(nameKey));
-  const invited = participants.filter((n) => matches(n) && !taken.has(nameKey(n)) && !!taken.add(nameKey(n)));
+  const taken = new Set([...speakers.map((s) => s.display_name ?? ""), ...similar.map((l) => l.name)].map(personKey));
+  const invited = participants.filter((n) => matches(n) && !taken.has(personKey(n)) && !!taken.add(personKey(n)));
   // A participant in the library is that person. Two people with one name stay two rows.
   const participantRows = invited.flatMap((n): { name: string; person: LibrarySpeaker | null }[] => {
-    const people = library.filter((l) => nameKey(l.name) === nameKey(n));
+    const people = library.filter((l) => personKey(l.name) === personKey(n));
     return people.length > 0 ? people.map((person) => ({ name: person.name, person })) : [{ name: n, person: null }];
   });
   const listed = new Set([...similar.map((l) => l.id), ...participantRows.map((r) => r.person?.id)]);
@@ -302,7 +302,7 @@ function NamePopover({
     ...participantRows.map((r) => ({ group: copy.participants, ...r })).slice(0, weakMatch ? 4 : 5),
     ...others.map((l) => ({ group: copy.fromLibrary, name: l.name, person: l })),
   ].slice(0, 5);
-  const namesakes = (name: string) => library.filter((l) => nameKey(l.name) === nameKey(name)).length;
+  const namesakes = (name: string) => library.filter((l) => personKey(l.name) === personKey(name)).length;
   // Reflect links inferred from the typed name in the switch. A click on a participant can register a name too.
   const showSwitch =
     ((edited || !speaker.display_name) && (canRegister || (lookup === "ready" && hasVoiceprint && !!same && same.id !== linkedId))) ||
@@ -366,7 +366,7 @@ function NamePopover({
 
   // The name came from the linked person (picked by hand, or named automatically from the
   // speaker library, #227). Rejecting the match removes both the link and the name.
-  const namedByLink = !!linkedName && !!speaker.display_name && nameKey(speaker.display_name) === nameKey(linkedName);
+  const namedByLink = !!linkedName && !!speaker.display_name && personKey(speaker.display_name) === personKey(linkedName);
   const unlink = async () => {
     if (busy) return;
     setBusy(true);

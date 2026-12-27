@@ -222,6 +222,7 @@
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-owner-label", "view": "detail", "url": "/?ownerlabel=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants", "view": "detail", "url": "/?participants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-many", "view": "detail", "url": "/?participants=1&unsure=1&six=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
@@ -3254,6 +3255,17 @@
         "add_speaker_to_library",
         "link_speaker"
       ]
+    },
+    {
+      "id": "detail.name-speaker-in-minutes",
+      "screen": "detail-owner-label",
+      "action": "Name a speaker and read the name in the minutes made before",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Sam", "press": "Enter" }
+      ],
+      "commands": ["rename_speaker", "get_recording"],
+      "expect": ["main >> text=\"Sam sends the notes.\""]
     },
     {
       "id": "detail.name-speaker-participant",

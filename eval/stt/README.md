@@ -399,6 +399,19 @@ stands for participants nobody talks about:
 | | Full names of the same people | 57 of 59 | 0 | 10.6% |
 | | Six others | 57 of 59 | 0 | 10.7% |
 
+How to repeat it, with large-v3-turbo and greedy decoding as above:
+
+- **English:** every FLEURS test sentence with one of the 22 names, one clip for each sentence, in one file.
+  The names are those of people, such as Ed Davey, Solanki, Kirchner, Lantagne and Tendulkar.
+- **JSUT:** the sentences with one of 沢田, 佐渡, 小島, 神田, 鳩山, 土井, 沼田, 舛添, 佐々木禎子,
+  吉本, 磯野, 船田, 黒崎, 真由美, 亜由美, 美和子.
+- **Common Voice:** Japanese sentences with 木村, 田中, 山田, 小林, 松井 or 林 before 「さん」, in three files, each
+  with eight sentences without a name between them.
+- **Six others:** 佐藤陽子, 渡辺誠, 高橋亮, 伊藤舞, 中村浩, 加藤恵, and in English Alice Johnson, Brian O'Connor,
+  Priya Raman, Marcus Lee, Sofia Alvarez, Tom Becker.
+- Join the clips with `terms.py`'s `join`, run `transcribe_cli` with `--terms <file>`, one name on each line, and
+  count the names that are in the text.
+
 The list helps where Whisper does not know the name. Japanese family names come out right without it. A
 full name on the list did not turn a spoken family name into the full name. The spelling of the list is
 followed in part: with 松居 on the list, 松井 was written so in 6 of 10 places.

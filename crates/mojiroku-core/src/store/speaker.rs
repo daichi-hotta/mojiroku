@@ -1,21 +1,87 @@
 //! Speaker names and cross-meeting voiceprint matching (ADR-0018).
-use super::participant::{name_key, read_participants};
+use super::participant::read_participants;
 use super::*;
+use crate::summarize::name_label;
+
+/// Set or clear a speaker's name, and bring the saved minutes and to-dos in line (Issue #551).
+///
+/// A first name replaces the default label there. Minutes that may hold an earlier name are marked
+/// out of date instead, because somebody else in the meeting can have said that name. Minutes that are
+/// out of date already stay as they are: after a redo of the speakers their numbers mean other people.
+fn set_name(
+    tx: &Connection,
+    recording_id: &str,
+    speaker_id: &str,
+    name: Option<&str>,
+) -> Result<()> {
+    let before: Option<Option<String>> = tx
+        .query_row(
+            "SELECT display_name FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2",
+            params![recording_id, speaker_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(before) = before else {
+        return Ok(());
+    };
+    if before.as_deref() == name {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE speakers SET display_name = ?3 WHERE recording_id = ?1 AND speaker_id = ?2",
+        params![recording_id, speaker_id, name],
+    )?;
+    let minutes: Vec<(i64, String)> = tx
+        .prepare("SELECT id, content FROM summaries WHERE recording_id = ?1 AND stale = 0")?
+        .query_map(params![recording_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, content) in minutes {
+        let items: Vec<(i64, String, Option<String>)> = tx
+            .prepare("SELECT id, text, assignee FROM action_items WHERE summary_id = ?1")?
+            .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if let Some(before) = &before {
+            // The model may write only the family name.
+            let named = |text: &str| before.split_whitespace().any(|part| text.contains(part));
+            let owned = |(_, text, owner): &(i64, String, Option<String>)| {
+                named(text) || owner.as_deref().is_some_and(named)
+            };
+            if named(&content) || items.iter().any(owned) {
+                tx.execute("UPDATE summaries SET stale = 1 WHERE id = ?1", params![id])?;
+            }
+            continue;
+        }
+        let Some(name) = name else { continue };
+        let with_name = |text: &str| name_label(text, speaker_id, name);
+        if let Some(content) = with_name(&content) {
+            tx.execute(
+                "UPDATE summaries SET content = ?2 WHERE id = ?1",
+                params![id, content],
+            )?;
+        }
+        for (item, text, owner) in items {
+            tx.execute(
+                "UPDATE action_items SET text = COALESCE(?2, text), assignee = COALESCE(?3, assignee)
+                 WHERE id = ?1",
+                params![item, with_name(&text), owner.as_deref().and_then(with_name)],
+            )?;
+        }
+    }
+    Ok(())
+}
 
 impl SqliteStore {
-    /// Update a speaker's display name.
+    /// Update a speaker's display name, also in the saved minutes: see [`set_name`].
     pub fn rename_speaker(
         &self,
         recording_id: &str,
         speaker_id: &str,
         display_name: Option<&str>,
     ) -> Result<()> {
-        let conn = self.conn();
-        conn.execute(
-            "UPDATE speakers SET display_name = ?3
-             WHERE recording_id = ?1 AND speaker_id = ?2",
-            params![recording_id, speaker_id, display_name],
-        )?;
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        set_name(&tx, recording_id, speaker_id, display_name)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -141,10 +207,7 @@ impl SqliteStore {
             "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2",
             params![recording_id, speaker_id],
         )?;
-        tx.execute(
-            "UPDATE speakers SET display_name = NULL WHERE recording_id = ?1 AND speaker_id = ?2",
-            params![recording_id, speaker_id],
-        )?;
+        set_name(&tx, recording_id, speaker_id, None)?;
         tx.commit()?;
         Ok(())
     }
@@ -191,35 +254,30 @@ impl SqliteStore {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             rows.into_iter().collect()
         };
-        // 「佐藤 花子」 and 「佐藤花子」 are one name here.
-        let key = |name: &str| name_key(name).replace(' ', "");
         let mut listed: std::collections::HashSet<String> = read_participants(&tx, recording_id)?
             .iter()
-            .map(|name| key(name))
+            .map(|name| person_key(name))
             .collect();
         if !listed.is_empty() {
-            // The user is there too: whoever they named the voice of their own microphone after. It has
-            // no voiceprint, so mostly there is only the name and no link.
-            let mut stmt = tx.prepare(
-                "SELECT display_name FROM speakers
-                 WHERE speaker_id = ?1 AND display_name IS NOT NULL
-                 UNION
-                 SELECT l.name FROM speaker_matches m JOIN speaker_library l ON l.id = m.library_id
-                 WHERE m.speaker_id = ?1",
-            )?;
-            let own = stmt.query_map(params![crate::merge::SELF_SPEAKER_ID], |r| {
-                r.get::<_, String>(0)
-            })?;
-            for name in own {
-                listed.insert(key(&name?));
-            }
+            // The user is there too: whoever the voice of their own microphone was last named after. It
+            // has no voiceprint, so there is only the name and no link.
+            let own: Option<String> = tx
+                .query_row(
+                    "SELECT s.display_name FROM speakers s JOIN recordings r ON r.id = s.recording_id
+                     WHERE s.speaker_id = ?1 AND s.display_name IS NOT NULL
+                     ORDER BY r.created_at DESC LIMIT 1",
+                    params![crate::merge::SELF_SPEAKER_ID],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            listed.extend(own.map(|name| person_key(&name)));
         }
         let mut picks = pick_auto_names(&suggestions, |sid| names.get(sid).cloned(), &rejected);
         // Only after the picking, so that two voices matching one person still rule each other
         // out. A picked voice that has a name carries that person's own name: it is linked again.
         picks.retain(|pick| {
             let has_name = matches!(names.get(&pick.speaker_id), Some(Some(_)));
-            listed.is_empty() || has_name || listed.contains(&key(&pick.name))
+            listed.is_empty() || has_name || listed.contains(&person_key(&pick.name))
         });
         let mut applied = Vec::with_capacity(picks.len());
         for pick in picks {
@@ -430,7 +488,84 @@ pub(crate) fn pick_auto_names(
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{rec, transcript};
     use super::*;
+
+    /// The text, the to-do and the owner of the newest minutes, and whether they are out of date.
+    fn minutes(s: &SqliteStore) -> (String, String, Option<String>, bool) {
+        let mut detail = s.get_recording_detail("r1").unwrap().unwrap();
+        let mut summary = detail.summaries.remove(0);
+        let item = summary.action_items.remove(0);
+        (summary.content, item.text, item.assignee, summary.stale)
+    }
+
+    #[test]
+    fn a_first_name_goes_into_the_saved_minutes_and_a_changed_one_marks_them_out_of_date() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speaker = Speaker {
+            id: "S2".into(),
+            label: "相手2".into(),
+            display_name: None,
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[speaker])
+            .unwrap();
+        let saved = Summary {
+            template_id: "minutes".into(),
+            content: "- 話者2に資料を送る (担当: 話者1)".into(),
+            action_items: vec![ActionItem {
+                text: "話者2に資料を送る".into(),
+                assignee: Some("話者2".into()),
+                due: None,
+                done: false,
+            }],
+            stale: false,
+        };
+        s.save_summary("r1", &saved).unwrap();
+
+        s.rename_speaker("r1", "S2", Some("田中 美咲")).unwrap();
+        let named = (
+            "- 田中 美咲に資料を送る (担当: 話者1)".to_string(),
+            "田中 美咲に資料を送る".to_string(),
+            Some("田中 美咲".to_string()),
+        );
+        let (content, text, owner, stale) = minutes(&s);
+        assert_eq!((content, text, owner), named);
+        assert!(!stale);
+        // The same name again changes nothing.
+        s.rename_speaker("r1", "S2", Some("田中 美咲")).unwrap();
+        assert!(!minutes(&s).3);
+
+        // "Not this person" and another name: the text stays, and the user is told.
+        s.reject_speaker_match("r1", "S2").unwrap();
+        let (content, text, owner, stale) = minutes(&s);
+        assert_eq!((content, text, owner), named);
+        assert!(stale);
+    }
+
+    #[test]
+    fn minutes_out_of_date_keep_their_labels() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speaker = Speaker {
+            id: "S2".into(),
+            label: "話者2".into(),
+            display_name: None,
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[speaker])
+            .unwrap();
+        let old = Summary {
+            template_id: "minutes".into(),
+            content: "話者2".into(),
+            action_items: vec![],
+            stale: false,
+        };
+        s.save_summary("r1", &old).unwrap();
+        s.conn()
+            .execute("UPDATE summaries SET stale = 1", [])
+            .unwrap();
+        s.rename_speaker("r1", "S2", Some("田中")).unwrap();
+        let detail = s.get_recording_detail("r1").unwrap().unwrap();
+        assert_eq!(detail.summaries[0].content, "話者2");
+    }
 
     fn sug(id: &str, person: &str, conf: f64, margin: Option<f64>) -> SpeakerMatchSuggestion {
         SpeakerMatchSuggestion {

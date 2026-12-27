@@ -86,7 +86,7 @@ fn main() {
             let todos = minutes::parse_action_items(&minutes);
             let items = minutes::parse_decisions(&minutes).into_iter();
             for item in items.chain(todos.into_iter().map(|todo| todo.text)) {
-                let line = source_line(&item, &segments).map(|i| &segments[i]);
+                let line = source_line(&item, &segments, &[]).map(|i| &segments[i]);
                 let time = line.map_or("--:--".into(), |line| format_clock(line.start_ms));
                 println!("{time} {item} | {}", line.map_or("", |line| &line.text));
             }

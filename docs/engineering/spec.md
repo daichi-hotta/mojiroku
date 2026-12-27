@@ -129,7 +129,7 @@ Run offline with `sherpa-onnx` combining pyannote segmentation-3.0 ONNX weights 
 
 | Action | Scope | Command |
 |---|---|---|
-| Rename | Change the display name for every line of a speaker (e.g. S1 to Tanaka) | `rename_speaker` |
+| Rename | Change the display name for every line of a speaker (e.g. S1 to Tanaka), and in the saved minutes (ADR-0082) | `rename_speaker` |
 | Reassign | Move one line from S2 to S1 | `set_segment_speaker` |
 | Split | Move one line from S2 to a new S3 | `set_segment_new_speaker` |
 

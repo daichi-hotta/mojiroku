@@ -375,7 +375,12 @@ async fn summarize_until_saved(
         });
     }
 
-    let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
+    let speakers = store
+        .get_recording_detail(&recording_id)
+        .map_err(core_err)?
+        .map_or_else(Vec::new, |detail| detail.speakers);
+    let prompt =
+        mojiroku_core::summarize::build_prompt_with_names(&transcript, &speakers, &template, lang);
     let run = SummaryModelRun {
         recording_id: &recording_id,
         event: "summarize://progress",
@@ -389,7 +394,7 @@ async fn summarize_until_saved(
     // Say which part of a long recording the summary leaves out (Issue #399). The note is
     // part of the text, so the screen, exports and MCP show it as they are.
     let omitted = omitted.and_then(|(start, end)| {
-        mojiroku_core::summarize::omitted_lines(&source, &template, lang, start, end)
+        mojiroku_core::summarize::omitted_lines(&source, &speakers, &template, lang, start, end)
     });
     if let Some(lines) = &omitted {
         let range = mojiroku_core::summarize::omitted_time_range(&source, lines);

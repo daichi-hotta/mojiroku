@@ -924,7 +924,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     }
   };
 
-  const onRenamed = (speakerId: string, displayName: string | null) =>
+  const onRenamed = (speakerId: string, displayName: string | null) => {
     setDetail((prev) =>
       prev
         ? {
@@ -935,6 +935,13 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           }
         : prev,
     );
+    // The core also puts the name into the saved minutes, or marks them out of date (#551).
+    getRecording(id)
+      .then((d) =>
+        setDetail((cur) => (d && cur?.recording.id === d.recording.id ? { ...cur, summaries: d.summaries } : cur)),
+      )
+      .catch(() => {});
+  };
 
   // Confirm deletion, return to history and refresh recents.
   const onDelete = async () => {

@@ -32,7 +32,7 @@ pub use live_caption::{
     captions_by_track, place_in_recording, validate_live_captions, CaptionTrack,
     LiveCaptionArchive, SavedLiveCaption,
 };
-pub use participant::clean_participants;
+pub use participant::{clean_participants, person_key};
 pub use recording::SegmentSpeakerChange;
 pub use segment_translation::{SegmentTranslation, UntranslatedLine};
 pub use series::{series_key, SeriesDecision, SeriesDigest, SeriesSession};
@@ -581,7 +581,7 @@ fn source_type_from_str(s: &str) -> SourceType {
 mod tests {
     use super::*;
 
-    fn rec(id: &str) -> Recording {
+    pub(super) fn rec(id: &str) -> Recording {
         Recording {
             id: id.to_string(),
             source_type: SourceType::File,
@@ -592,7 +592,7 @@ mod tests {
         }
     }
 
-    fn transcript() -> Transcript {
+    pub(super) fn transcript() -> Transcript {
         Transcript {
             language: Some("ja".into()),
             segments: vec![
