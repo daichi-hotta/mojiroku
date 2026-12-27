@@ -51,7 +51,7 @@ mojiroku is a free, local macOS desktop alternative to Notion AI Meeting Notes. 
 ### Speaker diarization and corrections
 
 - **Brief-speaker cleanup** (pyannote + clustering path only; ADR-0041, ADR-0042): Seed anchor groups by duration, require at least 1 s of total speech, at least one turn of 1 s or longer, and clear voice separation to keep a new brief speaker. Any cluster of only sub-2 s turns must also score below the anchor's own short-turn 5th percentile (a one-on-one meeting produced eight remote speakers under ADR-0041 alone). Weak turns inherit their aggregate cluster's anchor rather than resurrecting raw labels. Verify both within-speaker consistency and the public brief-speaker eval suite (speaker count alone missed the v0.6.1 fragmentation regression).
-- **Re-diarization and manual corrections** (#102, ADR-0060): Re-diarizing a meeting only re-runs the system track using the saved `mic_offset_ms` (`merge::reassign_meeting_speakers`); `self` segments are never reassigned. Hand-corrected lines persist across re-diarization, so any code rewriting `segments` must explicitly handle `speaker_corrections`.
+- **Re-diarization and manual corrections** (#102, ADR-0060): Re-diarizing a meeting uses the saved `mic_offset_ms` (`merge::reassign_meeting_speakers`) and never moves a line to the other track. A line is the microphone's when its speaker is `self` or has a label of `room::is_room_label` (people in the same room, ADR-0085), so keep those labels. Hand-corrected lines persist across re-diarization, so any code rewriting `segments` must explicitly handle `speaker_corrections`.
 
 ### Summaries, translation, and dictation
 

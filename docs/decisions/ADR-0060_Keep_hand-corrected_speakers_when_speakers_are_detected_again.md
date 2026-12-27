@@ -3,6 +3,9 @@
 - Date: 2026-12-22
 - Status: Accepted
 - Amends: [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md)
+- Amended by: [ADR-0085](ADR-0085_Tell_people_at_one_microphone_apart_in_an_online_meeting.md): the detection
+  looks at the microphone's track too, so the rule for `self` below holds for every line that was moved from
+  one track to the other
 
 ## Context
 

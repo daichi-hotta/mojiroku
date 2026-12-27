@@ -23,6 +23,7 @@ pub mod lang;
 pub mod live;
 pub mod merge;
 pub mod models;
+pub mod room;
 pub mod store;
 pub mod stt;
 pub mod summarize;
@@ -479,9 +480,60 @@ pub fn transcribe_meeting_dual_track_with_options(
         cancel::check()?;
     }
     // Merge mic as self and system audio as diarized speakers.
-    let (transcript, speakers) =
+    let tracks = room::Tracks {
+        mic: mic_path,
+        system: system_path,
+        mic_offset_ms,
+    };
+    let room = people_in_the_room(
+        tracks,
+        models_dir,
+        options.diarization,
+        options.helper,
+        system_speakers.len(),
+        lang,
+        on_progress,
+    )?
+    .unwrap_or_default();
+    room.assign(&mut mic);
+    let (transcript, mut speakers) =
         merge::merge_tracks(mic, system, system_speakers, lang, mic_offset_ms);
-    Ok((transcript, speakers, system_embeddings))
+    speakers.extend_from_slice(room.speakers());
+    let mut embeddings = system_embeddings;
+    embeddings.extend_from_slice(room.embeddings());
+    Ok((transcript, speakers, embeddings))
+}
+
+/// The people at the microphone when the user is not alone (ADR-0085). Only Nemotron tells one person from
+/// several well enough. Best effort: `None` when nobody could look, which says nothing about the people.
+pub fn people_in_the_room(
+    tracks: room::Tracks<'_>,
+    models_dir: &Path,
+    engine: models::DiarizationEngine,
+    helper: Option<&Path>,
+    people_online: usize,
+    lang: lang::Lang,
+    on_progress: Option<&StageProgressFn<'_>>,
+) -> Result<Option<room::Room>> {
+    if engine != models::DiarizationEngine::Nemotron {
+        return Ok(None);
+    }
+    report_stage(on_progress, "diarization")?;
+    let dl_cb = download_progress(on_progress);
+    let diarize =
+        |pcm: &[f32]| diarize_pcm(pcm, models_dir, engine, false, helper, lang, Some(&dl_cb));
+    match room::Room::at_the_microphone(tracks, people_online, lang, diarize) {
+        Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
+        Err(error) => {
+            eprintln!("diarization: cannot look for people at the microphone: {error}");
+            Ok(None)
+        }
+        Ok(room) => {
+            let others = room.speakers().len();
+            eprintln!("diarization: {others} people at the microphone besides the user");
+            Ok(Some(room))
+        }
+    }
 }
 
 /// Find speaker turns in an audio file.

@@ -133,9 +133,12 @@ fn replace_speakers_rows(
 /// Recognize numbered speaker and guest labels in either language.
 pub(super) fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
     labels.iter().find_map(|l| {
-        if l.starts_with("話者") || l.starts_with("相手") {
+        if ["話者", "相手", "同席者"].iter().any(|w| l.starts_with(w)) {
             Some(crate::lang::Lang::Ja)
-        } else if l.starts_with("Speaker ") || l.starts_with("Guest ") {
+        } else if ["Speaker ", "Guest ", "In-room "]
+            .iter()
+            .any(|w| l.starts_with(w))
+        {
             Some(crate::lang::Lang::En)
         } else {
             None
@@ -144,11 +147,12 @@ pub(super) fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
 }
 
 /// Create a manual speaker without a voiceprint for splits and preserved corrections (ADR-0060).
-/// See set_segment_new_speaker for naming.
+/// See set_segment_new_speaker for naming. `in_the_room`: their lines come from the microphone (ADR-0085).
 pub(super) fn add_manual_speaker(
     conn: &Connection,
     recording_id: &str,
     display_name: Option<&str>,
+    in_the_room: bool,
     lang: crate::lang::Lang,
 ) -> Result<Speaker> {
     // Check both tables because segments can retain IDs missing from speakers.
@@ -207,7 +211,10 @@ pub(super) fn add_manual_speaker(
             label: crate::lang::default_speaker_label(n + 1, lang),
             display_name: display_name.map(str::to_string),
         };
-        let candidate = if meeting {
+        let candidate = if in_the_room {
+            let label = crate::room::speaker(n + 1, lang).label;
+            Speaker { label, ..base }
+        } else if meeting {
             crate::merge::guest_speaker(base, n, lang)
         } else {
             base
@@ -590,7 +597,15 @@ impl SqliteStore {
             ));
         }
 
-        let speaker = add_manual_speaker(&tx, recording_id, None, lang)?;
+        let label: Option<String> = tx
+            .query_row(
+                "SELECT label FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2",
+                params![recording_id, current],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let in_the_room = label.is_some_and(|label| crate::room::is_room_label(&label));
+        let speaker = add_manual_speaker(&tx, recording_id, None, in_the_room, lang)?;
         tx.execute(
             "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
             params![recording_id, idx, speaker.id],
@@ -671,7 +686,7 @@ impl SqliteStore {
             }
         }
         // 4. Clear links for matching again (ADR-0018), except self.
-        //    Keep manual mic links because the mic track skips diarization (Issue #102).
+        //    Its link is made by hand, and the user has no voiceprint to match again (Issue #102).
         tx.execute(
             "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id <> ?2",
             params![recording_id, crate::merge::SELF_SPEAKER_ID],
@@ -688,18 +703,22 @@ impl SqliteStore {
     }
 
     /// Read speaker IDs and voiceprints for a rerun.
-    pub fn get_speaker_embeddings(&self, recording_id: &str) -> Result<Vec<(String, Vec<f32>)>> {
+    pub fn get_speaker_embeddings(
+        &self,
+        recording_id: &str,
+    ) -> Result<Vec<crate::diarization::SpeakerEmbedding>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT speaker_id, vector FROM speaker_embeddings
+            "SELECT speaker_id, vector, duration_ms FROM speaker_embeddings
              WHERE recording_id = ?1 ORDER BY speaker_id ASC",
         )?;
         let rows = stmt
             .query_map(params![recording_id], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    blob_to_f32(&r.get::<_, Vec<u8>>(1)?),
-                ))
+                Ok(crate::diarization::SpeakerEmbedding {
+                    speaker_id: r.get(0)?,
+                    vector: blob_to_f32(&r.get::<_, Vec<u8>>(1)?),
+                    duration_ms: r.get::<_, i64>(2)? as u64,
+                })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
