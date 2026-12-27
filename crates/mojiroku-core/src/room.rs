@@ -36,6 +36,16 @@ pub fn is_room_label(label: &str) -> bool {
     label.starts_with("同席者") || label.starts_with("In-room ")
 }
 
+/// Whether finding the speakers again found no `turns` where there were speakers before, so that they would
+/// be erased. A meeting can have speakers in the room and nobody who talks on the other side.
+pub fn nobody_is_found_again(old: &[Speaker], turns: &[SpeakerTurn], room: Option<&Room>) -> bool {
+    turns.is_empty()
+        && old
+            .iter()
+            .filter(|speaker| speaker.id != SELF_SPEAKER_ID)
+            .any(|speaker| room.is_none() || !is_room_label(&speaker.label))
+}
+
 impl Room {
     /// Tell the voices of the microphone's track apart with `diarize`. `None` when there is only the user.
     /// `people_online` is the number of speakers on the other side, whose numbers come first.
@@ -320,5 +330,23 @@ mod tests {
         let mut t = lines();
         reassign_meeting_speakers(&mut t, &online, None, 0, &[named], Lang::Ja);
         assert_eq!(ids(&t), ["self", "self", "S1"]);
+    }
+    #[test]
+    fn speakers_stay_when_nobody_is_found_again() {
+        let room = two_in_a_room();
+        let online = Speaker {
+            label: "相手1".into(),
+            ..speaker(1, Lang::Ja)
+        };
+        let colleague = speaker(2, Lang::Ja);
+        let turns = voices(&[("S1", 0, 60)]).turns;
+        // Nobody talked on the other side, before or now.
+        let only_room = [colleague.clone()];
+        assert!(!nobody_is_found_again(&only_room, &[], Some(&room)));
+        assert!(nobody_is_found_again(&only_room, &[], None));
+        // The people on the other side would be erased.
+        let both = [online, colleague];
+        assert!(nobody_is_found_again(&both, &[], Some(&room)));
+        assert!(!nobody_is_found_again(&both, &turns, None));
     }
 }

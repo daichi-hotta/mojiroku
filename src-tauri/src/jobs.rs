@@ -477,7 +477,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     let rec_dir = resolve_recordings_dir(app)?;
 
     // Read text, source type, speakers and voiceprints.
-    let (mut transcript, source_type, old_pairs, old_speakers, mic_offset_ms, had_speakers) = {
+    let (mut transcript, source_type, old_pairs, old_speakers, mic_offset_ms) = {
         let store = app.state::<SqliteStore>();
         let detail = store
             .get_recording_detail(&id)
@@ -505,17 +505,12 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
             .get_mic_offset_ms(&id)
             .map_err(|e| e.to_string())?
             .unwrap_or(0);
-        let had_speakers = detail
-            .speakers
-            .iter()
-            .any(|sp| sp.id != mojiroku_core::merge::SELF_SPEAKER_ID);
         (
             detail.transcript,
             detail.recording.source_type,
             old_pairs,
             detail.speakers,
             offset,
-            had_speakers,
         )
     };
 
@@ -591,9 +586,9 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         return Err(JOB_CANCELED.to_string());
     }
 
-    // A re-run that finds no speech turns would erase every existing speaker. Keep the
+    // A re-run that finds no speech turns would erase the existing speakers. Keep the
     // current assignments and report it instead (Issue #102).
-    if diar.turns.is_empty() && had_speakers {
+    if mojiroku_core::room::nobody_is_found_again(&old_speakers, &diar.turns, room.as_ref()) {
         return Err("error.job.no_speakers_found".to_string());
     }
 
