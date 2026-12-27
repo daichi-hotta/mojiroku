@@ -150,17 +150,24 @@ pub(crate) fn name_as_owner(owner: &str, id: &str, name: &str) -> Option<String>
     name_in_text(owner, id, name)
 }
 
-/// 「自分、田中」 and "Me and Leo" have two owners.
+/// 「自分、田中」 and "Me and Leo" have two owners. A label is one of them when nothing but a joining word or
+/// a bracket stands next to it: 「自分の上司」, "Meg" and "self-service team" are others.
 fn own_name_as_owner(owner: &str, name: &str) -> String {
     const JOINS: [&str; 11] = [
-        "、", ",", "，", "・", "/", "／", "&", "＆", "と", " and", " or",
+        "、", ",", "，", "・", "/", "／", "&", "＆", "と", "and ", "or ",
     ];
     for label in SELF_LABELS {
         for (at, _) in owner.match_indices(label) {
             let (before, after) = (&owner[..at], &owner[at + label.len()..]);
-            let left = before.trim_end();
-            let joined = left.is_empty() || JOINS.iter().any(|join| left.ends_with(join));
-            if joined && is_whole_owner(before, after) {
+            let (left, right) = (before.trim_end(), after.trim_start());
+            let first = left.is_empty()
+                || JOINS.iter().any(|join| left.ends_with(join.trim_end()))
+                    && !before.ends_with(|c: char| c.is_ascii_alphabetic());
+            let last = right.is_empty()
+                || right.starts_with(['（', '('])
+                || JOINS.iter().any(|join| right.starts_with(join))
+                    && !after.starts_with(|c: char| c.is_ascii_alphabetic());
+            if first && last {
                 return format!("{before}{name}{after}");
             }
         }
@@ -168,29 +175,18 @@ fn own_name_as_owner(owner: &str, name: &str) -> String {
     owner.to_string()
 }
 
-/// Whether a label of the user between these two is an owner. 「自分の上司」 and "Meg" are others.
-fn is_whole_owner(before: &str, after: &str) -> bool {
-    let another = after
-        .strip_prefix('と')
-        .is_some_and(|rest| !rest.is_empty());
-    !before.ends_with(|c: char| c.is_ascii_alphabetic())
-        && (another || !after.starts_with(char::is_alphanumeric))
-}
-
+/// The owners stand between 「担当：」 and the due time or the closing bracket.
 fn own_name_in_text(text: &str, name: &str) -> String {
     let mut out = text.to_string();
     for key in ["担当：", "担当: ", "担当:", "owner: "] {
-        for label in SELF_LABELS {
-            let owner = format!("{key}{label}");
-            let mut from = 0;
-            while let Some(at) = out[from..].find(&owner).map(|at| from + at) {
-                let end = at + owner.len();
-                from = end;
-                if is_whole_owner(key, &out[end..]) {
-                    out.replace_range(at + key.len()..end, name);
-                    from = at + key.len() + name.len();
-                }
-            }
+        let mut from = 0;
+        while let Some(at) = out[from..].find(key).map(|at| from + at + key.len()) {
+            let ends = ["、期限", "，期限", ", due", "）", ")", "\n"];
+            let end = ends.iter().filter_map(|end| out[at..].find(end)).min();
+            let end = end.map_or(out.len(), |end| at + end);
+            let owner = own_name_as_owner(&out[at..end], name);
+            from = at + owner.len();
+            out.replace_range(at..end, &owner);
         }
     }
     out
@@ -303,6 +299,7 @@ fn next_in_group(after: &str) -> Option<(bool, &str)> {
         let word = after.trim_start().to_ascii_lowercase();
         let written = |c: char| c.is_alphabetic() && !c.is_ascii() && !('ぁ'..='ゖ').contains(&c);
         time_or_date
+            || after.starts_with('つ')
             || ["am", "pm", "a.m", "p.m"]
                 .iter()
                 .any(|u| word.starts_with(u))
@@ -458,6 +455,8 @@ mod tests {
             ("Leo & Me", Some("Leo & 佐藤")),
             ("田中と自分", Some("田中と佐藤")),
             ("自分の上司", None),
+            ("self-service team", None),
+            ("self study group", None),
             ("Meand Leo", None),
         ] {
             assert_eq!(name_as_owner(owner, "self", "佐藤").as_deref(), want);
@@ -472,10 +471,20 @@ mod tests {
             assert!(has_label(text, "S3"), "{text}");
         }
         assert!(!has_label("Test loudspeakers 2 and 3", "S3"));
-        assert_eq!(
-            named("（担当：自分と田中）").as_deref(),
-            Some("（担当：佐藤と田中）")
-        );
+        for (text, want) in [
+            ("（担当：自分と田中）", "（担当：佐藤と田中）"),
+            (
+                "（担当: 田中と自分、期限: 5日）",
+                "（担当: 田中と佐藤、期限: 5日）",
+            ),
+            (
+                "(owner: Leo and Me, due: May 5)",
+                "(owner: Leo and 佐藤, due: May 5)",
+            ),
+        ] {
+            assert_eq!(named(text).as_deref(), Some(want));
+        }
+        assert!(!has_label("話者2、3つの案を出す", "S3"));
         assert!(!has_label("話者2と4", "S3") && !has_label("話者2〜4", "S5"));
         assert!(has_label("話者2と3が送る", "S3") && has_label("Speakers 2 and 3", "S3"));
         assert!(!has_label("話者2、3日まで", "S3") && !has_label("話者23", "S3"));

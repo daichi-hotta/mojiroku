@@ -33,16 +33,17 @@ pub fn assign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) {
 }
 
 /// The segment, cut into the parts of its speakers. A sentence without a clear speaker goes to the
-/// one who speaks longest in the whole segment. Whisper gives no times inside a segment, so those of
-/// the sentences follow from their lengths.
+/// one who speaks longest in the whole segment.
 fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
     let main = best_speaker(&seg, diar, 0).map(str::to_string);
     let mut parts: Vec<Segment> = Vec::new();
-    for sentence in sentences(&seg) {
+    for sentence in sentences(&seg, &speech_in(&seg, diar)) {
         let mut times = speaking_times(&sentence, diar, 0);
         times.sort_by_key(|(_, ms)| std::cmp::Reverse(*ms));
         let second = times.get(1).map_or(0, |(_, ms)| *ms);
-        let clear = speech_ms(&sentence, diar) as f64 * CLEAR_SHARE;
+        let speech = speech_in(&sentence, diar);
+        let speech: u64 = speech.iter().map(|(start, end)| end - start).sum();
+        let clear = speech as f64 * CLEAR_SHARE;
         let speaker = times
             .first()
             .filter(|(_, ms)| (ms - second) as f64 >= clear)
@@ -79,22 +80,32 @@ fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
 const OPENING: [char; 6] = ['「', '『', '（', '(', '“', '"'];
 const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
 
+/// Words that begin a sentence with と.
+const STARTS_WITH_TO: [&str; 7] = [
+    "とても",
+    "とっても",
+    "とりあえず",
+    "ところ",
+    "とにかく",
+    "ともかく",
+    "とりま",
+];
+
 fn is_sure_end((before, after): (&str, &str)) -> bool {
     let sentence = before.trim_end_matches(CLOSING);
     let next = after.trim_start();
-    // 「行けますか？」と聞いた, or a comma after the quotation.
-    let mut quoted = next.chars();
+    // 「行けますか？」と聞いた, and not 「どうでしたか？とても良かった」.
     let quotes = next.starts_with("って")
-        || quoted.next() == Some('と')
-            && quoted
-                .next()
-                .is_some_and(|c| "聞言思書考尋問答い、".contains(c));
+        || next.starts_with('と') && !STARTS_WITH_TO.iter().any(|word| next.starts_with(word));
     let ends_with_quotation = sentence.len() < before.len();
+    // "Yahoo!ニュース".
+    let in_name = sentence.ends_with(['!', '?'])
+        && sentence[..sentence.len() - 1].ends_with(|c: char| c.is_ascii_alphanumeric())
+        && after.starts_with(char::is_alphanumeric);
     let goes_on = quotes
+        || in_name
         || next.starts_with(char::is_lowercase)
-        || ends_with_quotation
-            && !next.starts_with(OPENING)
-            && !after.starts_with(char::is_whitespace);
+        || ends_with_quotation && !next.is_empty() && !next.starts_with(OPENING);
     !goes_on && !in_quotation(before, after) && !ends_with_abbreviation(sentence, next)
 }
 
@@ -116,6 +127,9 @@ fn ends_with_abbreviation(sentence: &str, next: &str) -> bool {
         "dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "vs", "etc", "inc", "ltd", "co", "corp",
         "dept", "approx", "ph.d",
     ];
+    const BEFORE_NUMBERS: [&str; 12] = [
+        "no", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sept", "oct", "nov", "dec",
+    ];
     let Some(sentence) = sentence.strip_suffix('.') else {
         return false;
     };
@@ -126,33 +140,52 @@ fn ends_with_abbreviation(sentence: &str, next: &str) -> bool {
     word.ends_with('.')
         || word.split('.').all(is_letter)
         || ABBREVIATIONS.contains(&word.as_str())
-        || word == "no" && next.starts_with(char::is_numeric)
+        || BEFORE_NUMBERS.contains(&word.as_str()) && next.starts_with(char::is_numeric)
 }
 
-/// The sentences of a segment with their estimated times. Together they are its whole text.
-fn sentences(seg: &Segment) -> Vec<Segment> {
+/// The sentences of a segment. Together they are its whole text. Whisper gives no times inside a segment,
+/// so those of the sentences follow from their lengths, spread over the time with `speech`: a line can
+/// hold a long pause, and often lasts until the next one begins.
+fn sentences(seg: &Segment, speech: &[(u64, u64)]) -> Vec<Segment> {
     let spoken = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count() as u64;
     let all = spoken(&seg.text);
+    let whole = [(seg.start_ms, seg.end_ms.max(seg.start_ms))];
+    let speech = if speech.is_empty() { &whole } else { speech };
+    let speech_ms: u64 = speech.iter().map(|(start, end)| end - start).sum();
+    // When a part of the text is said: at the end of a turn, or at the start of the next one.
+    let at = |said: u64, begins: bool| {
+        let mut ms = speech_ms * said / all;
+        for &(start, end) in speech {
+            if ms < end - start || ms == end - start && !begins {
+                return start + ms;
+            }
+            ms -= end - start;
+        }
+        seg.end_ms
+    };
     let mut from = 0;
     let mut said = 0;
-    let mut list = Vec::new();
+    let mut list: Vec<Segment> = Vec::new();
     for end in sure_sentence_ends(&seg.text) {
         let text = &seg.text[from..end];
         // "..." or a space has no words: it stays with the next sentence, or with the last one.
         if spoken(text) == 0 {
             continue;
         }
-        let at = |said: u64| seg.start_ms + seg.end_ms.saturating_sub(seg.start_ms) * said / all;
         list.push(Segment {
-            start_ms: at(said),
-            end_ms: at(said + spoken(text)),
+            start_ms: at(said, true),
+            end_ms: at(said + spoken(text), false),
             text: text.to_string(),
             ..seg.clone()
         });
         said += spoken(text);
         from = end;
     }
+    if let Some(first) = list.first_mut() {
+        first.start_ms = seg.start_ms;
+    }
     if let Some(last) = list.last_mut() {
+        last.end_ms = seg.end_ms;
         last.text.push_str(&seg.text[from..]);
     }
     list
@@ -175,17 +208,21 @@ fn best_speaker<'a>(seg: &Segment, diar: &'a DiarizationResult, shift_ms: u64) -
     longest.map(|(id, _)| *id)
 }
 
-/// How long anybody speaks in the segment. A line can hold a long pause.
-fn speech_ms(seg: &Segment, diar: &DiarizationResult) -> u64 {
-    let mut spans: Vec<(u64, u64)> = diar.turns.iter().map(|t| (t.start_ms, t.end_ms)).collect();
-    spans.sort_unstable();
-    let mut from = seg.start_ms;
-    let mut sum = 0;
-    for (start, end) in spans {
-        sum += overlap_ms(from, seg.end_ms, start, end);
-        from = from.max(end);
+/// When anybody speaks in the segment, in order and without overlaps.
+fn speech_in(seg: &Segment, diar: &DiarizationResult) -> Vec<(u64, u64)> {
+    let mut turns: Vec<(u64, u64)> = diar.turns.iter().map(|t| (t.start_ms, t.end_ms)).collect();
+    turns.sort_unstable();
+    let mut spans: Vec<(u64, u64)> = Vec::new();
+    for (start, end) in turns {
+        let start = start.max(seg.start_ms);
+        let end = end.min(seg.end_ms);
+        match spans.last_mut() {
+            _ if start >= end => {}
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => spans.push((start, end)),
+        }
     }
-    sum
+    spans
 }
 
 /// How long each speaker speaks in the segment, in the order of their turns.
@@ -414,8 +451,8 @@ mod tests {
         assert_eq!(
             lines(&t),
             [
-                (0, 3882, "これを送ってくれますか？", Some("S1")),
-                (3882, 6000, "はい、送ります。", Some("S2")),
+                (0, 3817, "これを送ってくれますか？", Some("S1")),
+                (3817, 6000, "はい、送ります。", Some("S2")),
             ]
         );
         let mut t = said(0, 6000, "Can you send version 2.5 today? Yes, I can.");
@@ -444,9 +481,14 @@ mod tests {
             "「そうですか。じゃあ行きます。」と言いました",
             "担当はDr. Smithです",
             "Well... I think so",
+            "行けますか？とか聞かれました",
+            "行けますか？と確認しました",
+            "Yahoo!ニュースで見ました",
+            "We ship on Jan. 5 or so",
+            "\"Can you come?\" I asked him",
         ] {
             assert_eq!(
-                sentences(&said(0, 3000, text).segments[0]).len(),
+                sentences(&said(0, 3000, text).segments[0], &[]).len(),
                 1,
                 "{text}"
             );
@@ -458,10 +500,9 @@ mod tests {
             "どうでしたか？とても良かったです。",
             "「行けますか？」「はい、行けます。」",
             "Are you done? No.",
-            "\"Can you come?\" Yes",
         ] {
             assert_eq!(
-                sentences(&said(0, 3000, text).segments[0]).len(),
+                sentences(&said(0, 3000, text).segments[0], &[]).len(),
                 2,
                 "{text}"
             );
@@ -499,8 +540,35 @@ mod tests {
         };
         let mut t = said(0, 12_000, "いいですか？いいですよ。");
         assign_speakers(&mut t, &diar);
-        let ids: Vec<_> = lines(&t).into_iter().map(|l| l.3).collect();
-        assert_eq!(ids, [Some("S1"), Some("S2")]);
+        assert_eq!(
+            lines(&t),
+            [
+                (0, 2000, "いいですか？", Some("S1")),
+                (10_000, 12_000, "いいですよ。", Some("S2"))
+            ]
+        );
+        // The line lasts until the next one begins.
+        let mut t = said(0, 12_000, "いいですか？いいですよ。");
+        let diar = DiarizationResult {
+            turns: vec![turn(0, 2000, "S1"), turn(2200, 4000, "S2")],
+            ..Default::default()
+        };
+        assign_speakers(&mut t, &diar);
+        assert_eq!(t.segments.len(), 2);
+    }
+
+    #[test]
+    fn a_moment_of_the_next_speaker_takes_no_sentence() {
+        let diar = DiarizationResult {
+            turns: vec![turn(0, 2700, "S1"), turn(5950, 9000, "S2")],
+            ..Default::default()
+        };
+        let mut t = said(0, 6000, "はい、そうです。じゃあ行きます。");
+        assign_speakers(&mut t, &diar);
+        assert_eq!(
+            lines(&t),
+            [(0, 6000, "はい、そうです。じゃあ行きます。", Some("S1"))]
+        );
     }
 
     #[test]
