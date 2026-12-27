@@ -12,6 +12,9 @@
   <Applications>
     <Application Id="App" Executable="probe.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="Probe" Description="Probe" BackgroundColor="transparent" Square150x150Logo="Square150x150Logo.png" Square44x44Logo="Square44x44Logo.png" />
+    </Application>
+    <Application Id="Mcp" Executable="probe-mcp.exe" EntryPoint="Windows.FullTrustApplication" desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements DisplayName="Probe MCP" Description="Probe MCP" BackgroundColor="transparent" Square150x150Logo="Square150x150Logo.png" Square44x44Logo="Square44x44Logo.png" AppListEntry="none" />
       <Extensions>
         <uap5:Extension Category="windows.appExecutionAlias" Executable="probe-mcp.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console"><uap5:ExecutionAlias Alias="probe-mcp.exe" /></uap5:AppExecutionAlias>
