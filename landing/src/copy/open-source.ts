@@ -58,12 +58,12 @@ const ja: OpenSourceCopy = {
         sources: ["crates/mojiroku-core/src/store", "src-tauri/src/audio/spool.rs"],
       },
       {
-        claim: "クラウドの AI で要約するのは、自分の API キーを入れて選んだときだけです。",
+        claim: "mojiroku が要約のために文字起こしをクラウドの AI に送るのは、自分の API キーを入れて、クラウドを選んだときだけです。自分で ChatGPT や Claude に渡す機能は別にあり、プライバシーポリシーに書いています。",
         sources: ["src-tauri/src/commands/transcription.rs", "crates/mojiroku-core/src/summarize"],
       },
       {
         claim: "音声入力の履歴の音声は、3日たつと消します。そのときアプリが動いていなければ、次に起動したときに消します。",
-        sources: ["crates/mojiroku-core/src/dictation/history.rs"],
+        sources: ["src-tauri/src/dictation/history.rs", "crates/mojiroku-core/src/dictation/history.rs"],
       },
       {
         claim: "アプリの接続先は、プライバシーポリシーの一覧に書いています。コードにある https の接続先が一覧から漏れていないかを、このサイトを作るたびに自動で調べます。",
@@ -155,15 +155,15 @@ const en: OpenSourceCopy = {
         sources: ["crates/mojiroku-core/src/store", "src-tauri/src/audio/spool.rs"],
       },
       {
-        claim: "A cloud AI writes a summary only when you enter your own API key and choose it.",
+        claim: "mojiroku sends a transcript to a cloud AI for a summary only when you enter your own API key and choose the cloud. You can also hand a transcript to ChatGPT or Claude yourself. The privacy policy describes both ways.",
         sources: ["src-tauri/src/commands/transcription.rs", "crates/mojiroku-core/src/summarize"],
       },
       {
         claim: "The audio in the dictation history is deleted after 3 days, or at the next start if the app was not running then.",
-        sources: ["crates/mojiroku-core/src/dictation/history.rs"],
+        sources: ["src-tauri/src/dictation/history.rs", "crates/mojiroku-core/src/dictation/history.rs"],
       },
       {
-        claim: "The privacy policy lists the hosts the app connects to. Each build of this website checks that no https address in the code is missing from the list.",
+        claim: "The privacy policy lists the hosts the app connects to. Each build of this website checks that none of the https hosts it connects to in the code is missing from the list.",
         sources: ["landing/scripts/check-privacy-hosts.mjs"],
       },
     ],
