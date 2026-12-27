@@ -11,6 +11,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
+use crate::commands::resolve_app_data_dir;
 use crate::mic::MicState;
 use crate::scheduler::{SchedulerState, StartingMeeting};
 use crate::settings;
@@ -129,7 +130,7 @@ pub fn spawn(app: AppHandle) {
 }
 
 async fn run(app: AppHandle) {
-    let Ok(data_dir) = app.path().app_data_dir() else {
+    let Ok(data_dir) = resolve_app_data_dir(&app) else {
         return;
     };
     let mut watch = Watch::default();
@@ -166,7 +167,9 @@ async fn run(app: AppHandle) {
 
 fn cover(app: &AppHandle, calendar_asks: bool) -> Cover {
     let calendar = app.state::<SchedulerState>();
-    if is_recording(app) || calendar.asks_about(chrono::Local::now().naive_local()) {
+    // Its events stay for a moment after the user turned the calendar prompt off.
+    let in_calendar = calendar_asks && calendar.asks_about(chrono::Local::now().naive_local());
+    if is_recording(app) || in_calendar {
         Cover::Yes
     } else if calendar_asks && !calendar.is_known() {
         Cover::Unknown
