@@ -724,6 +724,15 @@ impl SqliteStore {
         Ok(rows)
     }
 
+    /// The ids of the speakers made by hand. They have no voiceprint, and only corrected lines.
+    pub fn manual_speaker_ids(&self, recording_id: &str) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt =
+            conn.prepare("SELECT speaker_id FROM speakers WHERE recording_id = ?1 AND manual = 1")?;
+        let ids = stmt.query_map(params![recording_id], |r| r.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// Append a summary to an existing recording.
     pub fn save_summary(&self, recording_id: &str, summary: &Summary) -> Result<i64> {
         let mut conn = self.conn();

@@ -89,9 +89,13 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     let line = strip_markdown(strip_label(line));
     let line = strip_wrappers(line).trim();
     let sentence = is_sentence(line);
-    let line = without_meeting_ending(line.trim_end_matches(['。', '.']).trim());
-
+    let line = line.trim_end_matches(['。', '.']).trim();
     let max = max_title_chars(lang);
+    let line = match sentence && line.chars().count() > max {
+        true => line,
+        false => without_meeting_ending(line),
+    };
+
     if line.is_empty() {
         return None;
     }
@@ -111,9 +115,8 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
 /// The prompt asks what the meeting was about, and some replies repeat that wording. In the
 /// history list the same words in each title hide the part that differs.
 ///
-/// Leave the title alone when the rest is too short to say anything, or when it has 「を」 or 「が」.
-/// Then it is more than a topic, and 「予算を決めて採用」 would be left of
-/// 「予算を決めて採用について話した会議」.
+/// Leave the title alone when the rest is too short to say anything, or when it is more than a topic:
+/// 「予算を決めて採用」 would be left of 「予算を決めて採用について話した会議」.
 fn without_meeting_ending(line: &str) -> &str {
     const MIN_TOPIC_CHARS: usize = 4;
     let gathering = strip_one(line, &["です", "でした"]).unwrap_or(line);
@@ -137,9 +140,16 @@ fn without_meeting_ending(line: &str) -> &str {
             )
         })
         .and_then(|rest| strip_one(rest, &["について", "に関して"]))
-        .map(str::trim_end);
+        .map(|rest| strip_wrappers(rest.trim_end()).trim());
+    let more_than_a_topic = |t: &str| {
+        t.contains(['を', 'が'])
+            || ["について", "に関して"].iter().any(|w| t.contains(w))
+            || ["これは", "この会議は", "本日は", "今日は"]
+                .iter()
+                .any(|w| t.starts_with(w))
+    };
     match topic {
-        Some(t) if t.chars().count() >= MIN_TOPIC_CHARS && !t.contains(['を', 'が']) => t,
+        Some(t) if t.chars().count() >= MIN_TOPIC_CHARS && !more_than_a_topic(t) => t,
         _ => line,
     }
 }
@@ -389,6 +399,7 @@ mod tests {
             "新しい採用計画について話し合った会議。",
             "「新しい採用計画に関して議論したミーティング」",
             "新しい採用計画についての打ち合わせ",
+            "「新しい採用計画」について話した会議",
             "新しい採用計画について話した集まりです",
         ] {
             assert_eq!(ja(raw).as_deref(), Some("新しい採用計画"), "{raw}");
@@ -407,6 +418,9 @@ mod tests {
         for title in [
             "予算について話した会議",             // too little would be left
             "予算を決めて採用について話した会議", // more than a topic
+            "予算について話し、採用について話した会議",
+            "これは採用計画について話した会議です",
+            "「予算」について話した会議",
             "採用計画会議",
             "採用計画の打ち合わせ",
             "会議についての相談",
