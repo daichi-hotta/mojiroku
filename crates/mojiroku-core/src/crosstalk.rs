@@ -462,7 +462,7 @@ impl<'a> Voices<'a> {
 /// space in Japanese, which Whisper often writes instead of 「。」. `sentences` does not cut where it is unsure.
 fn can_be_two(sentence: &str) -> bool {
     /// They stand between or around the words of one person.
-    const INSIDE: &str = "、，,・'’‘\"“”「」『』（）()%％&＆$¥￥€£/／#＃+＋";
+    const INSIDE: &str = "、，,・'’‘\"“”「」『』【】（）()[]%％&＆$¥￥€£/／#＃+＋°℃℉";
     let text = sentence.trim_matches(|c: char| !c.is_alphanumeric());
     let japanese = text.contains(|c: char| c.is_alphabetic() && u32::from(c) >= 0x3000);
     text.char_indices().any(|(at, c)| {
@@ -475,6 +475,11 @@ fn can_be_two(sentence: &str) -> bool {
             _ if c.is_alphanumeric() || in_a_word => false,
             _ if c.is_whitespace() => japanese,
             '・' => after.starts_with('・'),
+            // 「気温は-5度」
+            '-' => {
+                before.ends_with(char::is_whitespace)
+                    || !after.starts_with(|c: char| c.is_ascii_digit())
+            }
             '.' => !crate::merge::needs_next_word(&text[..=at], after.trim()),
             _ => !INSIDE.contains(c),
         }
@@ -1366,6 +1371,7 @@ mod tests {
             "Don't stop the follow-up of version 2.5, okay?",
             "The “big” one (at 15:00) costs $5 & 3%.",
             "Mr. Lee likes No. 3...",
+            "明日の【京都】の気温は25℃から-5度です。",
             "- 明日、「東京・大阪」の15:00〜16:00です。」",
         ] {
             assert!(!can_be_two(text), "{text}");

@@ -172,7 +172,8 @@ microphone. A whole segment or a caption then goes away only when they also do s
 Measured on public conversations of two people with a track each (IngCrowd japanese-themed-dialogue 01 to 04)
 and on AMI meetings with a headset each (EN2002a, EN2002b), 5 minutes of each. The voice of the others was
 added to the microphone 15 to 25 dB below the owner, dull, late and with an echo. Counted are the characters
-of the microphone's lines that stand in the reference of only one side.
+of the microphone's lines that stand in the reference of only one side. These meetings have no live captions; a
+line to which captions added words is judged only as a whole.
 
 | | Of the others: no rule | Before | Now | Of the owner: before | Now |
 | --- | ---: | ---: | ---: | ---: | ---: |
