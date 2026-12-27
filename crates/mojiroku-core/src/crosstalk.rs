@@ -33,9 +33,9 @@ const OWN_VOICE_LEAD_DB: f32 = 20.0;
 const OWN_SHARE: f64 = 0.3;
 /// ... and the others in at least this much of it, because the times of a sentence are estimates ...
 const FEWEST_LEAKED_MS: u64 = 1_000;
-/// ... and it has more letters than anybody says in that time. Japanese has about 8 a second and
-/// English about 15. Whisper can also write a short reply alone and give it the time of a long leak.
-const LETTERS_PER_SECOND: u64 = 10;
+/// With headphones the microphone only has the noise of the room while the others talk. A leak is at least
+/// this much louder.
+const ABOVE_BACKGROUND_DB: f32 = 10.0;
 /// Without this many own-voice segments the level is unknown and nothing is dropped.
 const OWN_VOICE_MIN_SEGMENTS: usize = 3;
 
@@ -75,6 +75,17 @@ impl Envelope {
         self.rest.drain(..whole);
     }
 
+    /// Level of the quiet moments, in dBFS: a tenth of the audio is quieter. A muted microphone gives zeros,
+    /// which are not the noise of the room.
+    fn background_dbfs(&self) -> f32 {
+        const MUTED: f32 = 1e-10; // -100 dBFS
+        let mut frames = self.frames.clone();
+        frames.retain(|energy| *energy > MUTED);
+        frames.sort_unstable_by(f32::total_cmp);
+        let quiet = frames.get(frames.len() / 10).copied().unwrap_or(0.0);
+        10.0 * quiet.max(1e-12).log10()
+    }
+
     /// Level in dBFS of the loudest 300 ms in `[start_ms, end_ms)` (all of it when shorter),
     /// or `None` when that lies outside the audio.
     pub fn dbfs(&self, start_ms: i64, end_ms: i64) -> Option<f32> {
@@ -97,10 +108,13 @@ impl Envelope {
 /// What [`drop_mic_crosstalk`] decided, for the diagnostic line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CrosstalkReport {
-    /// `None` when there were too few clear own-voice segments and captions to judge (nothing dropped).
+    /// `None` when too few segments, captions and seconds have only the owner to judge (nothing dropped).
     pub own_voice_dbfs: Option<f32>,
+    /// Segments of which nothing is left, and the others.
     pub dropped: usize,
     pub kept: usize,
+    /// Single sentences dropped from a segment, also when it was the only one in it.
+    pub sentences: usize,
 }
 
 /// Remove mic segments that look like the system track leaking into the microphone.
@@ -126,85 +140,168 @@ pub fn drop_mic_crosstalk(
             own_voice_dbfs: None,
             dropped: 0,
             kept: mic.segments.len(),
+            sentences: 0,
         };
     };
-    let segments = std::mem::take(&mut mic.segments);
-    let before = segments.len();
-    let mut kept = 0;
-    for (segment, level) in segments.into_iter().zip(levels) {
+    let mut report = CrosstalkReport {
+        own_voice_dbfs: Some(own),
+        dropped: 0,
+        kept: 0,
+        sentences: 0,
+    };
+    let voices = Voices {
+        mic: mic_env,
+        system: system_env,
+        mic_offset_ms,
+        own,
+        silence: mic_env.background_dbfs() + ABOVE_BACKGROUND_DB,
+    };
+    let leaks = voices.hears_the_others();
+    for (segment, level) in std::mem::take(&mut mic.segments).into_iter().zip(levels) {
         if matches!(level, Some((m, y)) if is_leak(m, y, own)) {
+            report.dropped += 1;
             continue;
         }
-        let said = |s: &Segment| !is_sentence_of_others(s, mic_env, system_env, mic_offset_ms, own);
-        let parts = parts_that(segment, said);
-        kept += usize::from(!parts.is_empty());
+        let (parts, sentences) = match leaks {
+            true => voices.without_the_others(segment),
+            false => (vec![segment], 0),
+        };
+        report.dropped += usize::from(parts.is_empty());
+        report.kept += usize::from(!parts.is_empty());
+        report.sentences += sentences;
         mic.segments.extend(parts);
     }
-    CrosstalkReport {
-        own_voice_dbfs: Some(own),
-        dropped: before - kept,
-        kept,
-    }
+    report
 }
 
-/// Whether the owner only says a word or two in a sentence of the others, such as 「はい」. That word is
-/// as loud as a whole answer, so the loudest moment does not tell.
-fn is_sentence_of_others(
-    sentence: &Segment,
-    mic_env: &Envelope,
-    system_env: &Envelope,
+/// The two tracks of a meeting and the owner's level, to tell who says a sentence.
+struct Voices<'a> {
+    mic: &'a Envelope,
+    system: &'a Envelope,
     mic_offset_ms: i64,
     own: f32,
-) -> bool {
-    const STEP_MS: u64 = 200;
-    // Whisper hears 30 seconds at a time. A longer line spans a pause, and its times tell nothing.
-    const LONGEST_MS: u64 = 30_000;
-    if sentence.end_ms.saturating_sub(sentence.start_ms) > LONGEST_MS {
-        return false;
-    }
-    let (mut own_steps, mut leaked_steps) = (0u64, 0u64);
-    for at in (sentence.start_ms..sentence.end_ms).step_by(STEP_MS as usize) {
-        match levels((at, at + STEP_MS), mic_env, system_env, mic_offset_ms) {
-            Some((mic, _)) if mic >= own - BELOW_OWN_VOICE_DB => own_steps += 1,
-            Some((mic, system)) if is_leak(mic, system, own) => leaked_steps += 1,
-            _ => {}
-        }
-    }
-    let letters = sentence
-        .text
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .count();
-    let could_say = own_steps * STEP_MS * LETTERS_PER_SECOND / 1_000;
-    leaked_steps * STEP_MS >= FEWEST_LEAKED_MS
-        && own_steps as f64 <= OWN_SHARE * (own_steps + leaked_steps) as f64
-        && letters as u64 > could_say
+    /// Below this level the microphone hears nobody.
+    silence: f32,
 }
 
-/// The segment without the sentences that are not `said`, as one segment for each run of the others.
-fn parts_that(segment: Segment, said: impl Fn(&Segment) -> bool) -> Vec<Segment> {
-    let sentences = crate::merge::sentences(&segment, &[]);
-    let keep: Vec<bool> = sentences.iter().map(said).collect();
-    if keep.iter().all(|said| *said) {
-        return vec![segment];
+/// Where the owner is loud and where only the others are heard, in steps of 200 ms.
+#[derive(Default)]
+struct Heard {
+    own: Vec<(u64, u64)>,
+    leaked: Vec<(u64, u64)>,
+}
+
+impl Heard {
+    /// How long each of them is heard from `start_ms` to `end_ms`.
+    fn ms(&self, start_ms: u64, end_ms: u64) -> (u64, u64) {
+        let within = |spans: &[(u64, u64)]| -> u64 {
+            spans
+                .iter()
+                .map(|(start, end)| (*end).min(end_ms).saturating_sub((*start).max(start_ms)))
+                .sum()
+        };
+        (within(&self.own), within(&self.leaked))
     }
-    let mut parts: Vec<Segment> = Vec::new();
-    let mut goes_on = false;
-    for (sentence, keep) in sentences.into_iter().zip(keep) {
-        match parts.last_mut().filter(|_| goes_on) {
-            Some(last) if keep => {
-                last.end_ms = sentence.end_ms;
-                last.text.push_str(&sentence.text);
+}
+
+impl Voices<'_> {
+    /// Whether the others reach the microphone at all. With headphones it has the same level while they talk
+    /// as in a quiet moment, and the owner's quiet words must not count as a leak.
+    fn hears_the_others(&self) -> bool {
+        const FEWEST_FRAMES: usize = 30;
+        let frame = |at: i64, before: i64, after: i64| {
+            let at = at * FRAME_MS;
+            let span = |shift| (at - before + shift, at + FRAME_MS + after + shift);
+            let ((from, to), (system_from, system_to)) = (span(0), span(self.mic_offset_ms));
+            Some((
+                self.mic.dbfs(from, to)?,
+                self.system.dbfs(system_from, system_to)?,
+            ))
+        };
+        let mut levels: Vec<f32> = (0..self.mic.frames.len() as i64)
+            // The owner is silent for half a second before and after it.
+            .filter(|&at| {
+                frame(at, 500, 500).is_some_and(|(mic, _)| mic < self.own - BELOW_OWN_VOICE_DB)
+            })
+            .filter_map(|at| frame(at, 0, 0))
+            .filter(|(_, system)| *system > SYSTEM_ACTIVE_DBFS + 10.0)
+            .map(|(mic, _)| mic)
+            .collect();
+        levels.sort_unstable_by(f32::total_cmp);
+        levels.len() >= FEWEST_FRAMES && levels[levels.len() / 2] > self.silence
+    }
+
+    fn heard(&self, segment: &Segment) -> Heard {
+        const STEP_MS: u64 = 200;
+        let mut heard = Heard::default();
+        for at in (segment.start_ms..segment.end_ms).step_by(STEP_MS as usize) {
+            let step = (at, (at + STEP_MS).min(segment.end_ms));
+            match levels(step, self.mic, self.system, self.mic_offset_ms) {
+                Some((mic, _)) if mic >= self.own - BELOW_OWN_VOICE_DB => heard.own.push(step),
+                Some((mic, system)) if is_leak(mic, system, self.own) && mic > self.silence => {
+                    heard.leaked.push(step)
+                }
+                _ => {}
             }
-            _ if keep => parts.push(sentence),
-            _ => {}
         }
-        goes_on = keep;
+        heard
     }
-    for part in &mut parts {
-        part.text = part.text.trim().to_string();
+
+    /// The segment without the sentences in which the owner says no more than a word or two, such as
+    /// 「はい」, and the number of these sentences. That word is as loud as a whole answer, so the loudest
+    /// moment does not tell. Each run of the other sentences becomes a segment.
+    fn without_the_others(&self, segment: Segment) -> (Vec<Segment>, usize) {
+        // Whisper hears 30 seconds at a time. A longer line spans a pause, and its times tell nothing.
+        const LONGEST_MS: u64 = 30_000;
+        if segment.end_ms.saturating_sub(segment.start_ms) > LONGEST_MS {
+            return (vec![segment], 0);
+        }
+        let heard = self.heard(&segment);
+        let of_others = |s: &Segment| {
+            let (own, leaked) = heard.ms(s.start_ms, s.end_ms);
+            leaked >= FEWEST_LEAKED_MS
+                && own as f64 <= OWN_SHARE * (own + leaked) as f64
+                && ms_to_say(&s.text) > own
+        };
+        // The owner can have said all of it, and the line only lasts longer than their speech.
+        if ms_to_say(&segment.text) <= heard.ms(segment.start_ms, segment.end_ms).0 {
+            return (vec![segment], 0);
+        }
+        let mut speech = [&heard.own[..], &heard.leaked[..]].concat();
+        speech.sort_unstable();
+        let sentences = crate::merge::sentences(&segment, &speech);
+        let dropped = sentences.iter().filter(|s| of_others(s)).count();
+        if dropped == 0 {
+            return (vec![segment], 0);
+        }
+        let mut parts: Vec<Segment> = Vec::new();
+        let mut goes_on = false;
+        for sentence in sentences {
+            let keep = !of_others(&sentence);
+            match parts.last_mut().filter(|_| goes_on) {
+                Some(last) if keep => {
+                    last.end_ms = sentence.end_ms;
+                    last.text.push_str(&sentence.text);
+                }
+                _ if keep => parts.push(sentence),
+                _ => {}
+            }
+            goes_on = keep;
+        }
+        for part in &mut parts {
+            part.text = part.text.trim().to_string();
+        }
+        (parts, dropped)
     }
-    parts
+}
+
+/// The least time in which anybody says the text: 10 letters a second, or 20 in the Latin alphabet. People
+/// usually say about 8 in Japanese and 15 in English.
+fn ms_to_say(text: &str) -> u64 {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| if c < '\u{250}' { 50 } else { 100 })
+        .sum()
 }
 
 /// Level of the mic and of the system track from `start_ms` to `end_ms` of the mic track.
@@ -282,12 +379,13 @@ pub fn filter_mic_track(
     };
     let report = with_live_words(mic, captions, &mic_env, &system_env, mic_offset_ms);
     eprintln!(
-        "meeting crosstalk: own voice {}, dropped {} of {} mic segments",
+        "meeting crosstalk: own voice {}, dropped {} of {} mic segments, {} sentences",
         report
             .own_voice_dbfs
             .map_or("unknown".to_string(), |db| format!("{db:.1} dBFS")),
         report.dropped,
         report.dropped + report.kept,
+        report.sentences,
     );
     Ok(Some(report))
 }
@@ -477,6 +575,7 @@ mod tests {
 
     const OWN: f32 = 0.06; // about -24 dBFS
     const LEAK: f32 = 0.003; // about -50 dBFS
+    const NOISE: f32 = 0.0003; // about -70 dBFS
     const REMOTE: f32 = 0.06;
 
     #[test]
@@ -629,6 +728,7 @@ mod tests {
         let mic = pcm(
             24_000,
             &[
+                (0, 24_000, NOISE),
                 (0, 1_000, OWN),
                 (2_000, 3_000, OWN),
                 (4_000, 5_000, OWN),
@@ -670,9 +770,61 @@ mod tests {
         let mic = Envelope::from_pcm(&pcm(52_000, &spans));
         let system = Envelope::from_pcm(&pcm(52_000, &[(20_000, 40_000, REMOTE)]));
         let mut t = transcript(&[(0, 1_000), (2_000, 3_000), (4_000, 5_000), (10_000, 50_000)]);
-        t.segments[3].text = "明日の会議の資料は木曜日までに皆さんにお送りするつもりです。".into();
+        t.segments[3].text =
+            "明日の会議の資料は木曜日までにお送りします。皆さんで読んでおいてください。".into();
         drop_mic_crosstalk(&mut t, &mic, &system, 0, None);
         assert_eq!(t.segments.len(), 4);
+        assert!(t.segments[3].text.ends_with("ください。"));
+    }
+
+    /// What is left of a line when the owner speaks at `own` and the others at `others`, with the level that
+    /// the microphone hears of them.
+    fn judged(
+        text: &str,
+        line: (u64, u64),
+        own: &[(usize, usize)],
+        others: (usize, usize, f32),
+    ) -> String {
+        // The noise of the room, and a microphone that is muted for a while.
+        let mut spans = vec![(0, 40_000, NOISE), (6_000, 9_000, 0.0)];
+        spans.extend([(0, 1_000, OWN), (2_000, 3_000, OWN), (4_000, 5_000, OWN)]);
+        spans.extend(own.iter().map(|&(s, e)| (s, e, OWN)));
+        spans.push(others);
+        let mic = Envelope::from_pcm(&pcm(40_000, &spans));
+        let system = Envelope::from_pcm(&pcm(40_000, &[(others.0, others.1, REMOTE)]));
+        let mut t = transcript(&[(0, 1_000), (2_000, 3_000), (4_000, 5_000), line]);
+        t.segments[3].text = text.into();
+        drop_mic_crosstalk(&mut t, &mic, &system, 0, None);
+        t.segments[3..].iter().map(|s| s.text.as_str()).collect()
+    }
+
+    #[test]
+    fn the_owners_sentences_stay_when_the_line_lasts_longer_than_their_speech() {
+        for text in [
+            "資料は明日までに送ります。ご確認をお願いします。",
+            "We will send the contract before Friday. Please check it.",
+        ] {
+            let left = judged(
+                text,
+                (10_000, 20_000),
+                &[(10_000, 13_000)],
+                (13_000, 20_000, LEAK),
+            );
+            assert_eq!(left, text);
+        }
+    }
+
+    #[test]
+    fn nothing_leaks_into_a_microphone_with_headphones() {
+        let text = "資料は明日までに必ず皆さんに送ります。確認が終わったら来週の会議で話しましょう。それまでに質問があれば教えてください。";
+        let own = [(10_000, 12_000), (29_000, 31_000)];
+        let left = judged(text, (10_000, 31_000), &own, (12_000, 29_000, 0.0));
+        assert_eq!(left, text);
+        let left = judged(text, (10_000, 31_000), &own, (12_000, 29_000, NOISE));
+        assert_eq!(left, text);
+        // The same with loudspeakers.
+        let left = judged(text, (10_000, 31_000), &own, (12_000, 29_000, LEAK));
+        assert_ne!(left, text);
     }
 
     #[test]

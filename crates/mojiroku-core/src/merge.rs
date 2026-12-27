@@ -37,12 +37,13 @@ pub fn assign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) {
 /// The segment, cut into the parts of its speakers. A sentence without a clear speaker goes to the
 /// one who speaks longest in the whole segment, when that one speaks in it at all.
 fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
-    let main = best_speaker(&seg, diar, 0).map(str::to_string);
     let inside = |t: &&SpeakerTurn| {
         let ms = overlap_ms(seg.start_ms, seg.end_ms, t.start_ms, t.end_ms);
         ms >= EDGE_MS || ms * 2 >= t.end_ms.saturating_sub(t.start_ms)
     };
     let turns: Vec<SpeakerTurn> = diar.turns.iter().filter(inside).cloned().collect();
+    let main = best_speaker(&seg, &turns, 0).or_else(|| best_speaker(&seg, &diar.turns, 0));
+    let main = main.map(str::to_string);
     let mut parts: Vec<Segment> = Vec::new();
     for sentence in sentences(&seg, &speech_in(&seg, &turns)) {
         let mut times = speaking_times(&sentence, &turns, 0);
@@ -100,7 +101,7 @@ const OPENING: [char; 6] = ['「', '『', '（', '(', '“', '"'];
 const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
 
 /// Words with と or って that begin a sentence.
-const STARTS_WITH_TO: [&str; 16] = [
+const STARTS_WITH_TO: [&str; 17] = [
     "とても",
     "とっても",
     "とんでも",
@@ -111,7 +112,8 @@ const STARTS_WITH_TO: [&str; 16] = [
     "とにかく",
     "ともかく",
     "とはいえ",
-    "ということ",
+    "ということは",
+    "ということで",
     "というわけ",
     "といっても",
     "とすると",
@@ -225,13 +227,13 @@ pub(crate) fn sentences(seg: &Segment, speech: &[(u64, u64)]) -> Vec<Segment> {
 /// with no overlapping turn becomes unassigned.
 pub fn reassign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) {
     for seg in &mut transcript.segments {
-        seg.speaker_id = best_speaker(seg, diar, 0).map(str::to_string);
+        seg.speaker_id = best_speaker(seg, &diar.turns, 0).map(str::to_string);
     }
 }
 
 /// The speaker who speaks longest in the segment, in one turn or in several.
-fn best_speaker<'a>(seg: &Segment, diar: &'a DiarizationResult, shift_ms: u64) -> Option<&'a str> {
-    let times = speaking_times(seg, &diar.turns, shift_ms);
+fn best_speaker<'a>(seg: &Segment, turns: &'a [SpeakerTurn], shift_ms: u64) -> Option<&'a str> {
+    let times = speaking_times(seg, turns, shift_ms);
     // The first of two equal ones.
     let longest = times.iter().rev().max_by_key(|(_, ms)| *ms);
     longest.map(|(id, _)| *id)
@@ -296,7 +298,7 @@ pub fn reassign_meeting_speakers(
             has_self = true;
             continue;
         }
-        seg.speaker_id = best_speaker(seg, diar, system_shift_ms).map(str::to_string);
+        seg.speaker_id = best_speaker(seg, &diar.turns, system_shift_ms).map(str::to_string);
     }
     let mut speakers = Vec::with_capacity(diar.speakers.len() + 1);
     if has_self {
@@ -511,6 +513,7 @@ mod tests {
             "Well... I think so",
             "行けますか？とか聞かれました",
             "行けますか？と確認しました",
+            "間に合いますか？ということを確認したいです",
             "Yahoo!ニュースで見ました",
             "We ship on Jan. 5 or so",
             "\"Can you come?\" I asked him",
@@ -612,6 +615,21 @@ mod tests {
         assign_speakers(&mut t, &diar);
         let ids: Vec<_> = lines(&t).into_iter().map(|l| l.3).collect();
         assert_eq!(ids, [Some("S1"), Some("S2")]);
+    }
+
+    #[test]
+    fn a_turn_that_only_touches_the_line_does_not_get_it() {
+        let diar = DiarizationResult {
+            turns: vec![turn(0, 1450, "S1"), turn(1500, 1900, "S2")],
+            ..Default::default()
+        };
+        let mut t = said(1000, 2000, "はい。");
+        assign_speakers(&mut t, &diar);
+        assert_eq!(lines(&t), [(1000, 2000, "はい。", Some("S2"))]);
+        // Nobody else speaks in it.
+        let mut t = said(1000, 1500, "はい。");
+        assign_speakers(&mut t, &diar);
+        assert_eq!(lines(&t), [(1000, 1500, "はい。", Some("S1"))]);
     }
 
     #[test]

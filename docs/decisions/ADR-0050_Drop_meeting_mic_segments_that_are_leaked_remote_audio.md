@@ -133,11 +133,14 @@ The loudest 300 ms of a segment is right for a short reply next to a pause. It a
 the others in which the owner said 「はい」. The rule above now decides about the whole segment first. In a
 segment that stays, each sentence goes away when all of this is true:
 
+- The others reach the microphone at all. With headphones it is as quiet while they talk as in a pause, so
+  no sentence is judged. With loudspeakers its level then rises by at least 10 dB.
 - The owner is loud in at most 30% of the time in which the sentence has the owner's or a leaked voice.
 - The leak lasts at least a second of it. The times of a sentence are estimates (ADR-0083).
-- The sentence is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
-- It has more letters than the owner could say in their part of the time, at 10 letters a second. A short
-  reply that Whisper wrote alone stays, although it got the time of a long leak.
+- The segment is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
+- The sentence has more letters than the owner could say in their part of its time, and so has the whole
+  segment. The limit is 10 letters a second, or 20 in the Latin alphabet, a little faster than people talk. A
+  segment often lasts longer than the owner's words, and all of it stays then.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
 10 seconds in which the microphone is 20 dB louder than the system track.
@@ -149,8 +152,10 @@ of the microphone's lines that stand in the reference of only one side.
 
 | | Of the others: no rule | Before | Now | Of the owner: before | Now |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Japanese, 4 meetings | 1,237 | 1,010 | 148 | 2,821 | 2,821 |
-| English, 2 meetings | 972 | 327 | 100 | 2,989 | 2,975 |
+| Japanese, 4 meetings | 1,237 | 1,010 | 173 | 2,821 | 2,821 |
+| English, 2 meetings | 972 | 327 | 138 | 2,989 | 2,989 |
+
+The same six meetings without the added voice, as with headphones, lose no sentence to this rule.
 
 ## Consequences
 
