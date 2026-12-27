@@ -95,8 +95,8 @@ const UNKNOWN: &[&str] = &[
     "○○",
     "○月○日",
 ];
-const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
-const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
+pub(super) const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
+pub(super) const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
 
 /// Return heading text from lines like # To-dos, ## To-dos: or **To-dos**, or None.
 fn heading(line: &str) -> Option<String> {

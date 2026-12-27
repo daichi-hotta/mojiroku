@@ -35,14 +35,15 @@ list of to-dos.
   goes from the saved to-dos, as it does in new minutes, also in the text that is copied and exported. No
   minutes get the notice through this.
 - **A label that is left after a later name gives a notice** that the minutes may be out of date, because making
-  them again helps. Fresh minutes get none for it.
+  them again helps. Fresh minutes get none for it. The notice goes when the last such label gets its name,
+  unless there is another reason for it.
 - **A changed or removed name is not replaced.** Minutes that may hold the old name get the same notice.
   Another person in the meeting can have said that name, and it would then change there as well. Minutes
   often use only the family name, and the app cannot tell where that ends in 「佐藤花子」. The first
   character is therefore enough for the notice, and so is a Japanese name in minutes without any Japanese.
 - **A name given or changed while minutes are being made** counts as given or changed right after.
 - **Minutes from before a new speaker separation are left alone**, because their numbers can mean other
-  people. The same goes for minutes from before a speaker added by hand was removed, whose number is free again. `summaries.stale` is 1 for them and 2 for minutes that are out of date for another reason.
+  people. The same goes for minutes from before a speaker added by hand was removed, whose number is free again. `summaries.stale` is 1 for them, 3 when only a label is left, and 2 for any other reason.
 
 ## Alternatives
 

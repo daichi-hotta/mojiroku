@@ -500,6 +500,8 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version < 17 {
         let tx = conn.unchecked_transaction()?;
         speaker::update_old_minutes(&tx)?;
+        // In the same transaction, because a second run could change a name given in between.
+        tx.pragma_update(None, "user_version", 17)?;
         tx.commit()?;
     }
 
