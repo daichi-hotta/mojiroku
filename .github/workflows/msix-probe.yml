@@ -15,9 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Pack, sign and install
-        shell: pwsh
+        shell: powershell
         run: |
-          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $ErrorActionPreference = 'Stop'
           [Environment]::OSVersion.Version.ToString()
           $kit = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1).DirectoryName
           $kit
@@ -31,7 +31,7 @@ jobs:
           Export-Certificate $cert -FilePath probe.cer | Out-Null
           Import-Certificate probe.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           & "$kit\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint probe.msix
-          powershell -NoProfile -Command "Add-AppxPackage probe.msix; Get-AppxPackage MsixProbe | Format-List PackageFamilyName, InstallLocation"
+          Add-AppxPackage probe.msix; Get-AppxPackage MsixProbe | Format-List PackageFamilyName, InstallLocation
       - name: Try it
         shell: pwsh
         run: |
