@@ -15,7 +15,7 @@ fn overlap_ms(a0: u64, a1: u64, b0: u64, b1: u64) -> u64 {
 }
 
 /// A sentence is clearly somebody's when they speak longer in it than anybody else by this part of
-/// its length. Measured, see `eval/diarization/README.md`.
+/// the time in which there is speech. Measured, see `eval/diarization/README.md`.
 const CLEAR_SHARE: f64 = 0.4;
 
 /// Give each segment the speaker who speaks longest in it. Whisper now and then puts a question and
@@ -42,7 +42,7 @@ fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
         let mut times = speaking_times(&sentence, diar, 0);
         times.sort_by_key(|(_, ms)| std::cmp::Reverse(*ms));
         let second = times.get(1).map_or(0, |(_, ms)| *ms);
-        let clear = (sentence.end_ms - sentence.start_ms) as f64 * CLEAR_SHARE;
+        let clear = speech_ms(&sentence, diar) as f64 * CLEAR_SHARE;
         let speaker = times
             .first()
             .filter(|(_, ms)| (ms - second) as f64 >= clear)
@@ -71,33 +71,62 @@ fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
 /// Where a sentence ends for sure, and the end of the text. [`sentence_ends`] also has the dot of "Dr. Smith"
 /// and the question mark in 「行けますか？」と聞いた.
 fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
-    let sure = |end: &usize| {
-        let (before, after) = text.split_at(*end);
-        let next = after.trim_start();
-        let goes_on = next.starts_with(char::is_lowercase)
-            || before.ends_with(['？', '?', '！', '!'])
-                && ["と", "って"].iter().any(|word| next.starts_with(word))
-            || before.ends_with(['」', '』', '）']);
-        let word = before.rsplit(char::is_whitespace).next().unwrap_or(before);
-        !goes_on && !is_abbreviation(word)
-    };
-    sentence_ends(text)
-        .into_iter()
-        .filter(sure)
-        .chain([text.len()])
+    let sure = |end: &usize| is_sure_end(text.split_at(*end));
+    let ends = sentence_ends(text).into_iter().filter(sure);
+    ends.chain([text.len()])
 }
 
-/// "Dr.", "J." or "p.m.", which a sentence can go on after.
-fn is_abbreviation(word: &str) -> bool {
-    const ABBREVIATIONS: [&str; 18] = [
-        "dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "no", "vs", "etc", "inc", "ltd", "co",
-        "corp", "dept", "approx", "ph.d",
-    ];
-    let word = word.trim_start_matches(|c: char| !c.is_alphanumeric());
-    word.strip_suffix('.').is_some_and(|word| {
-        let initials = word.split('.').all(|part| part.chars().count() == 1);
-        initials || ABBREVIATIONS.contains(&word.to_lowercase().as_str())
+const OPENING: [char; 6] = ['「', '『', '（', '(', '“', '"'];
+const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
+
+fn is_sure_end((before, after): (&str, &str)) -> bool {
+    let sentence = before.trim_end_matches(CLOSING);
+    let next = after.trim_start();
+    // 「行けますか？」と聞いた, or a comma after the quotation.
+    let mut quoted = next.chars();
+    let quotes = next.starts_with("って")
+        || quoted.next() == Some('と')
+            && quoted
+                .next()
+                .is_some_and(|c| "聞言思書考尋問答い、".contains(c));
+    let ends_with_quotation = sentence.len() < before.len();
+    let goes_on = quotes
+        || next.starts_with(char::is_lowercase)
+        || ends_with_quotation
+            && !next.starts_with(OPENING)
+            && !after.starts_with(char::is_whitespace);
+    !goes_on && !in_quotation(before, after) && !ends_with_abbreviation(sentence, next)
+}
+
+/// Whether a quotation or a bracket is open here and closes later.
+fn in_quotation(before: &str, after: &str) -> bool {
+    OPENING.iter().zip(CLOSING).any(|(&open, close)| {
+        let count = |c: char| before.matches(c).count();
+        let is_open = match open == close {
+            true => count(open) % 2 == 1,
+            false => count(open) > count(close),
+        };
+        is_open && after.contains(close)
     })
+}
+
+/// "Well...", or a dot that belongs to the word, as in "Dr. Smith", "J. Smith", "3 p.m." and "No. 3".
+fn ends_with_abbreviation(sentence: &str, next: &str) -> bool {
+    const ABBREVIATIONS: [&str; 17] = [
+        "dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "vs", "etc", "inc", "ltd", "co", "corp",
+        "dept", "approx", "ph.d",
+    ];
+    let Some(sentence) = sentence.strip_suffix('.') else {
+        return false;
+    };
+    // The word can follow Japanese text without a space.
+    let in_word = |c: char| c.is_ascii_alphanumeric() || c == '.';
+    let word = &sentence[sentence.trim_end_matches(in_word).len()..].to_ascii_lowercase();
+    let is_letter = |part: &str| matches!(part.as_bytes(), [b'a'..=b'z']);
+    word.ends_with('.')
+        || word.split('.').all(is_letter)
+        || ABBREVIATIONS.contains(&word.as_str())
+        || word == "no" && next.starts_with(char::is_numeric)
 }
 
 /// The sentences of a segment with their estimated times. Together they are its whole text.
@@ -144,6 +173,19 @@ fn best_speaker<'a>(seg: &Segment, diar: &'a DiarizationResult, shift_ms: u64) -
     // The first of two equal ones.
     let longest = times.iter().rev().max_by_key(|(_, ms)| *ms);
     longest.map(|(id, _)| *id)
+}
+
+/// How long anybody speaks in the segment. A line can hold a long pause.
+fn speech_ms(seg: &Segment, diar: &DiarizationResult) -> u64 {
+    let mut spans: Vec<(u64, u64)> = diar.turns.iter().map(|t| (t.start_ms, t.end_ms)).collect();
+    spans.sort_unstable();
+    let mut from = seg.start_ms;
+    let mut sum = 0;
+    for (start, end) in spans {
+        sum += overlap_ms(from, seg.end_ms, start, end);
+        from = from.max(end);
+    }
+    sum
 }
 
 /// How long each speaker speaks in the segment, in the order of their turns.
@@ -398,6 +440,10 @@ mod tests {
             "\"Can you come?\" she asked me then",
             "「行けますか？」と聞かれました",
             "行けますか？って聞かれました",
+            "\"行けますか？\"と聞かれました",
+            "「そうですか。じゃあ行きます。」と言いました",
+            "担当はDr. Smithです",
+            "Well... I think so",
         ] {
             assert_eq!(
                 sentences(&said(0, 3000, text).segments[0]).len(),
@@ -409,6 +455,10 @@ mod tests {
             "I like it. Me too.",
             "Is it here? No.",
             "そうです。とりあえず行こう。",
+            "どうでしたか？とても良かったです。",
+            "「行けますか？」「はい、行けます。」",
+            "Are you done? No.",
+            "\"Can you come?\" Yes",
         ] {
             assert_eq!(
                 sentences(&said(0, 3000, text).segments[0]).len(),
@@ -439,6 +489,18 @@ mod tests {
         let mut t = said(3000, 4000, "...?!");
         assign_speakers(&mut t, &diar);
         assert_eq!(lines(&t), [(3000, 4000, "...?!", Some("S1"))]);
+    }
+
+    #[test]
+    fn a_pause_between_a_question_and_its_answer_does_not_hide_the_answer() {
+        let diar = DiarizationResult {
+            turns: vec![turn(0, 2000, "S1"), turn(10_000, 12_000, "S2")],
+            ..Default::default()
+        };
+        let mut t = said(0, 12_000, "いいですか？いいですよ。");
+        assign_speakers(&mut t, &diar);
+        let ids: Vec<_> = lines(&t).into_iter().map(|l| l.3).collect();
+        assert_eq!(ids, [Some("S1"), Some("S2")]);
     }
 
     #[test]

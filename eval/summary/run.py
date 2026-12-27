@@ -131,12 +131,17 @@ def read(folder):
             json.loads((folder / "expected.json").read_text(encoding="utf-8")))
 
 
+def not_said(path, text, names=()):
+    """The numbers and names of a summary that neither the transcript nor `names` has."""
+    transcript = "\n".join([path.read_text(encoding="utf-8"), *names])
+    return [f"{f['text']} (line {f['line']})" for f in score.score(transcript, text)["findings"]]
+
+
 def run_template(runner, model, folder, template, facts):
     lang, path, expected = read(folder)
     parsed = json.loads(runner.app("minutes", lang, path, template, stdin=runner.model(
         model, lang, runner.app("prompt", lang, path, template))))
-    findings = score.score(path.read_text(encoding="utf-8"), parsed["text"])["findings"]
-    problems = {"not in the transcript": [f"{f['text']} (line {f['line']})" for f in findings]}
+    problems = {"not in the transcript": not_said(path, parsed["text"])}
     if template != "summary":
         problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
     if facts and template == "minutes":
@@ -154,6 +159,7 @@ def run_names(runner, model, folder, named):
     prompt = runner.app("prompt", lang, path, "minutes", *(f"{number}={name}" for number, name in names.items()))
     parsed = json.loads(runner.app("minutes", lang, path, "minutes", stdin=runner.model(model, lang, prompt)))
     problems = check_minutes(with_names(expected, names) if named else expected, parsed)
+    problems["not in the transcript"] = not_said(path, parsed["text"], names.values())
     problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
     if named:
         problems["number in place of a name"] = LABEL.findall(parsed["text"])
