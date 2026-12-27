@@ -215,7 +215,7 @@ fn place_words(text: &str, words: &[(String, i64, i64)]) -> Vec<(usize, u64, u64
 
 /// Byte positions right after each sentence, with the closing brackets that belong to it. A dot
 /// ends one only before a space, so numbers and domain names stay whole.
-fn sentence_ends(text: &str) -> Vec<usize> {
+pub(crate) fn sentence_ends(text: &str) -> Vec<usize> {
     let mut ends = Vec::new();
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
