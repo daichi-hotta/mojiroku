@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -36,16 +36,18 @@ jobs:
         shell: pwsh
         run: |
           mkdir "$env:LOCALAPPDATA\probe.old","$env:LOCALAPPDATA\probe.ren","$env:APPDATA\Claude" -Force | Out-Null
-          foreach ($f in "$env:LOCALAPPDATA\probe.old\old.txt","$env:LOCALAPPDATA\probe.ren\x.txt","$env:APPDATA\Claude\replace.json","$env:APPDATA\Claude\inplace.json") { Set-Content -NoNewline $f 'outside' }
+          foreach ($f in "$env:LOCALAPPDATA\probe.old\old.txt","$env:LOCALAPPDATA\probe.ren\x.txt","$env:APPDATA\Claude\replace.json","$env:APPDATA\Claude\inplace.json") { [IO.File]::WriteAllText($f, 'outside') }
+          [IO.File]::WriteAllText("$env:LOCALAPPDATA\probe.old\delete.txt", 'outside')
+          Get-ChildItem "$env:LOCALAPPDATA\probe.*","$env:APPDATA\Claude" -Recurse -File | ForEach-Object FullName
           $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\probe-mcp.exe"
           "alias: $(Test-Path $alias)"; Get-Item $alias | Format-List Length, LinkType, Attributes
           'hello' | & $alias echo
           & $alias all
           '--- seen from outside'
-          foreach ($d in "$env:LOCALAPPDATA\probe.data","$env:LOCALAPPDATA\probe.old","$env:LOCALAPPDATA\probe.ren","$env:LOCALAPPDATA\probe.ren2","$env:APPDATA\Claude") { "[$d] $(Test-Path $d)"; Get-ChildItem $d -File -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.Name): $(Get-Content $_)" } }
+          foreach ($d in "$env:LOCALAPPDATA\probe.data","$env:LOCALAPPDATA\probe.old","$env:LOCALAPPDATA\probe.ren","$env:LOCALAPPDATA\probe.ren2","$env:APPDATA\Claude") { "[$d] $(Test-Path $d)"; Get-ChildItem $d -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.Name): $(Get-Content $_)" } }
           '--- private'
           $private = (Get-ChildItem "$env:LOCALAPPDATA\Packages\MsixProbe_*").FullName
-          Get-ChildItem $private -Recurse -File | ForEach-Object { "$($_.FullName.Substring($private.Length)): $(Get-Content $_ -TotalCount 1)" }
+          Get-ChildItem "$private\LocalCache" -Recurse -File | ForEach-Object { "$($_.FullName.Substring($private.Length)): $(Get-Content $_ -TotalCount 1)" }
           '--- direct path from outside'
           $dir = powershell -NoProfile -Command "(Get-AppxPackage MsixProbe).InstallLocation"
           & "$dir\probe-mcp.exe" child

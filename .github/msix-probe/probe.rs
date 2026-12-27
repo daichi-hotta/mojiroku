@@ -27,6 +27,8 @@ fn main() {
             println!("new file: {:?}", fs::write(local.join("probe.data/new.txt"), "packaged"));
             println!("old folder, new file: {:?}", fs::write(local.join("probe.old/new.txt"), "packaged"));
             println!("old folder, append: {:?}", fs::OpenOptions::new().append(true).open(local.join("probe.old/old.txt")).and_then(|mut f| f.write_all(b"+packaged")));
+            println!("old folder, delete: {:?}", fs::remove_file(local.join("probe.old/delete.txt")));
+            println!("old folder, new folder: {:?}", fs::create_dir_all(local.join("probe.old/sub")).and_then(|()| fs::write(local.join("probe.old/sub/new.txt"), "packaged")));
             println!("rename old folder: {:?}", fs::rename(local.join("probe.ren"), local.join("probe.ren2")));
             let tmp = claude.join("replace.json.tmp");
             println!("tmp: {:?}", fs::write(&tmp, "packaged"));
