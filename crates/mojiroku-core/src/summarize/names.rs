@@ -4,6 +4,7 @@ use crate::lang::{default_speaker_label, Lang};
 use crate::merge::SELF_SPEAKER_ID;
 use crate::schemas::{Speaker, Summary};
 use crate::store::participant::name_key;
+use crate::summarize::minutes::{DUE_KEYS, OWNER_KEYS};
 
 /// What the user is called in the minutes without a name, and `self` in minutes from before that.
 const SELF_LABELS: [&str; 3] = ["自分", "Me", "self"];
@@ -105,6 +106,15 @@ pub fn put_names_in(mut summary: Summary, speakers: &[Speaker]) -> Summary {
             }
         }
     }
+    if let Some(content) = names_as_owners_in_text(&summary.content, speakers) {
+        summary.content = content;
+    }
+    for item in &mut summary.action_items {
+        let owner = item.assignee.as_deref();
+        if let Some(names) = owner.and_then(|o| names_as_owners(o, speakers)) {
+            item.assignee = Some(names);
+        }
+    }
     summary
 }
 
@@ -134,9 +144,13 @@ pub(super) fn named(speakers: &[Speaker], lang: Lang) -> Vec<Speaker> {
 /// [`has_label`].
 pub(crate) fn name_in_text(text: &str, id: &str, name: &str) -> Option<String> {
     let out = if id == SELF_SPEAKER_ID {
-        own_name_in_text(text, name)
+        change_owners(text, |owner| own_name_as_owner(owner, name))
     } else {
-        name_for_number(text, id.strip_prefix('S')?, name)?
+        let named = name_for_number(text, id.strip_prefix('S')?, name)?;
+        if named == text {
+            return None;
+        }
+        change_owners(&named, |owner| once(owner, name))
     };
     (out != text).then_some(out)
 }
@@ -147,15 +161,48 @@ pub(crate) fn name_as_owner(owner: &str, id: &str, name: &str) -> Option<String>
         let out = own_name_as_owner(owner, name);
         return (out != owner).then_some(out);
     }
-    name_in_text(owner, id, name)
+    let named = name_for_number(owner, id.strip_prefix('S')?, name)?;
+    (named != owner).then(|| once(&named, name))
 }
+
+/// The owners with `name` only once. The speaker separation can split one person into two speakers, and
+/// the user then gives both the same name: 「話者2、話者3」 would become 「田中、田中」.
+fn once(owners: &str, name: &str) -> String {
+    let mut out = String::with_capacity(owners.len());
+    let mut has_name = false;
+    // The join before a part goes together with it.
+    let (mut join, mut rest) = ("", owners);
+    loop {
+        let mut places = rest.char_indices().map(|(at, _)| at);
+        let next = places.find_map(|at| {
+            let join = OWNER_JOINS.iter().find(|j| rest[at..].starts_with(**j))?;
+            Some((at, at + join.len()))
+        });
+        let (part, after) = next.map_or((rest, ""), |(at, end)| (&rest[..at], &rest[end..]));
+        let is_name = part.trim() == name;
+        if is_name && has_name {
+            out.truncate(out.trim_end().len());
+        } else {
+            out.push_str(join);
+            out.push_str(part);
+        }
+        has_name |= is_name;
+        let Some((at, end)) = next else {
+            return out;
+        };
+        (join, rest) = (&rest[at..end], after);
+    }
+}
+
+/// What stands between two owners.
+const OWNER_JOINS: [&str; 11] = [
+    "、", ",", "，", "・", "/", "／", "&", "＆", "と", "and ", "or ",
+];
 
 /// 「自分、田中」 and "Me and Leo" have two owners. A label is one of them when nothing but a joining word or
 /// a bracket stands next to it: 「自分の上司」, "Meg" and "self-service team" are others.
 fn own_name_as_owner(owner: &str, name: &str) -> String {
-    const JOINS: [&str; 11] = [
-        "、", ",", "，", "・", "/", "／", "&", "＆", "と", "and ", "or ",
-    ];
+    const JOINS: [&str; 11] = OWNER_JOINS;
     for label in SELF_LABELS {
         for (at, _) in owner.match_indices(label) {
             let (before, after) = (&owner[..at], &owner[at + label.len()..]);
@@ -175,22 +222,26 @@ fn own_name_as_owner(owner: &str, name: &str) -> String {
     owner.to_string()
 }
 
-/// The owners stand between 「担当：」 and the due time or the closing bracket, as in the parser of the
-/// to-dos (`minutes::detail_fields`).
-fn own_name_in_text(text: &str, name: &str) -> String {
+/// The owners in the text of minutes, each changed by `change`. They stand between 「担当：」 and the due
+/// time or the closing bracket, as in the parser of the to-dos (`minutes::detail_fields`).
+fn change_owners(text: &str, change: impl Fn(&str) -> String) -> String {
+    // The same length in bytes, so the places are the same.
+    let lower = |text: &str| text.to_ascii_lowercase();
     let mut out = text.to_string();
-    for key in ["担当：", "担当:", "owner:"] {
+    let keys = OWNER_KEYS.iter();
+    for key in keys.flat_map(|key| [format!("{key}："), format!("{key}:")]) {
         let mut from = 0;
-        while let Some(at) = out[from..].find(key).map(|at| from + at + key.len()) {
+        while let Some(at) = lower(&out[from..]).find(&key) {
+            let at = from + at + key.len();
             let mut depth = 0;
             let ends = |(i, c): &(usize, char)| {
-                let next = out[at + i + c.len_utf8()..].trim_start();
                 match c {
                     '（' | '(' => depth += 1,
                     '）' | ')' if depth > 0 => depth -= 1,
                     '）' | ')' | '\n' => return true,
                     '、' | ',' | '，' | ';' | '；' | '/' if depth == 0 => {
-                        return next.starts_with("期限") || next.starts_with("due");
+                        let next = lower(out[at + i + c.len_utf8()..].trim_start());
+                        return DUE_KEYS.iter().any(|key| next.starts_with(key));
                     }
                     _ => {}
                 }
@@ -198,12 +249,65 @@ fn own_name_in_text(text: &str, name: &str) -> String {
             };
             let end = out[at..].char_indices().find(ends);
             let end = end.map_or(out.len(), |(end, _)| at + end);
-            let owner = own_name_as_owner(&out[at..end], name);
+            let owner = change(&out[at..end]);
             from = at + owner.len();
             out.replace_range(at..end, &owner);
         }
     }
     out
+}
+
+fn own_name(speaker: &Speaker) -> Option<&str> {
+    let name = speaker.display_name.as_deref();
+    name.filter(|name| !name.trim().is_empty())
+}
+
+/// The names of a to-do's owners when the whole field is one label with several numbers, such as
+/// 「話者 2,3」, and every one of them has a name. A person whose voice was split into two speakers has
+/// the same name twice and is written once. A range such as 「話者2〜4」 stays as it is, and so does a
+/// group elsewhere in the text, where `Speaker 2, 3 copies` can mean something else.
+pub(crate) fn names_as_owners(owner: &str, speakers: &[Speaker]) -> Option<String> {
+    let name_of = |number: u32| {
+        let find = |id: &str| speakers.iter().find(|s| s.id == id);
+        let speaker = find(&format!("S{number}"));
+        if number > 0 || speaker.is_some() {
+            return speaker.and_then(own_name);
+        }
+        // Minutes by a cloud AI call the user 0: see [`CLOUD_SELF`].
+        let me = SELF_LABELS[usize::from(!owner.contains("話者"))];
+        find(SELF_SPEAKER_ID).map(|user| own_name(user).unwrap_or(me))
+    };
+    let mut rest = after_label("", owner.trim(), &NUMBER_LABELS)?;
+    let mut names: Vec<&str> = Vec::new();
+    let mut out = String::new();
+    let mut join = "";
+    loop {
+        let (number, after) = leading_number(rest)?;
+        let name = name_of(number)?;
+        if !names.contains(&name) {
+            out.push_str(if names.is_empty() { "" } else { join });
+            out.push_str(name);
+            names.push(name);
+        }
+        let Some((false, next)) = next_in_group(after) else {
+            let has_more = !after.trim().is_empty();
+            return (!has_more).then_some(out);
+        };
+        join = &after[..after.len() - next.len()];
+        rest = next;
+    }
+}
+
+/// The same in the text of minutes. `None` when nothing changes.
+pub(crate) fn names_as_owners_in_text(text: &str, speakers: &[Speaker]) -> Option<String> {
+    let out = change_owners(text, |owner| {
+        let start = owner.len() - owner.trim_start().len();
+        names_as_owners(owner, speakers).map_or_else(
+            || owner.to_string(),
+            |names| format!("{}{names}", &owner[..start]),
+        )
+    });
+    (out != text).then_some(out)
 }
 
 /// `text` with `name` for each `word` that is not a part of a longer one, such as `self-service`.
@@ -434,6 +538,87 @@ mod tests {
         ] {
             assert_eq!(named(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_label_with_several_numbers_becomes_the_names_of_the_owners() {
+        let speakers = [
+            speaker("self", None),
+            speaker("S1", None),
+            speaker("S2", Some("田中")),
+            speaker("S3", Some("田中")),
+            speaker("S4", Some("佐藤")),
+        ];
+        for (owner, want) in [
+            // One voice that became two speakers.
+            ("話者 2,3", Some("田中")),
+            ("話者2と4", Some("田中と佐藤")),
+            ("話者2、3、4", Some("田中、佐藤")),
+            ("Speakers 2 and 4", Some("田中 and 佐藤")),
+            ("話者２・４", Some("田中・佐藤")),
+            ("話者1と2", None),
+            ("話者2と9", None),
+            ("話者2〜4", None),
+            ("Speaker 2, 4 copies", None),
+            ("話者2と4の部下", None),
+            // The user in minutes by a cloud AI.
+            ("話者0と2", Some("自分と田中")),
+            ("Speakers 0 and 4", Some("Me and 佐藤")),
+            ("田中", None),
+        ] {
+            assert_eq!(
+                names_as_owners(owner, &speakers).as_deref(),
+                want,
+                "{owner}"
+            );
+        }
+        assert_eq!(
+            names_as_owners_in_text(
+                "話者 2,3の案\n- 送る（担当: 話者 2,3、期限: 5日）\n- 直す（担当: 話者 2,4）",
+                &speakers
+            )
+            .as_deref(),
+            Some("話者 2,3の案\n- 送る（担当: 田中、期限: 5日）\n- 直す（担当: 田中,佐藤）")
+        );
+        assert_eq!(
+            names_as_owners_in_text("（担当: 話者1と2）", &speakers),
+            None
+        );
+    }
+
+    #[test]
+    fn every_way_to_write_the_owner_gets_the_names() {
+        let speakers = [speaker("S2", Some("田中")), speaker("S4", Some("佐藤"))];
+        assert_eq!(
+            names_as_owners_in_text(
+                "（担当者：話者2と4）(Owner: Speakers 2 and 4, Due: May 5)",
+                &speakers
+            )
+            .as_deref(),
+            Some("（担当者：田中と佐藤）(Owner: 田中 and 佐藤, Due: May 5)")
+        );
+    }
+
+    #[test]
+    fn an_owner_is_written_once() {
+        for (owner, want) in [
+            ("田中、話者3", "田中"),
+            ("田中と佐藤と話者3", "田中と佐藤"),
+            ("田中 and Speaker 3", "田中"),
+            ("話者3、佐藤", "田中、佐藤"),
+            ("話者3、田中さん", "田中、田中さん"),
+        ] {
+            assert_eq!(name_as_owner(owner, "S3", "田中").as_deref(), Some(want));
+        }
+        assert_eq!(
+            name_in_text(
+                "田中と話者3が話す\n- 送る（担当: 田中、話者3、期限: 5日）",
+                "S3",
+                "田中"
+            )
+            .as_deref(),
+            Some("田中と田中が話す\n- 送る（担当: 田中、期限: 5日）")
+        );
     }
 
     #[test]
