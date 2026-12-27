@@ -1,7 +1,7 @@
 # ADR-0080: Keep the translation model loaded and translate waiting captions together
 
 - Date: 2026-12-25
-- Status: Proposed, until it is measured on a Mac
+- Status: Accepted
 - Amends: [ADR-0037](ADR-0037_Optional_local_live_translation.md) (one sidecar per caption, at most four waiting
   captions), [ADR-0038](ADR-0038_Background_model_downloads_and_saved_live_translations.md) (a revised caption
   ended the translation that was running)
@@ -74,12 +74,35 @@ meetings in `eval/summary/meetings` and some short replies:
   captions took 43 s, without loading the model.
 - Seven sequences need 480 MB instead of 114 MB for their state.
 
-On a Mac: not measured yet. Open are whether the captions come as early as before, which share of them gets a
-translation, and how long a turn takes.
+On a MacBook Pro (M3, 16 GB), 2026-12-27, the real worker played public conversations at normal speed with
+translation on (`replay_a_conversation`, scored by `eval/stt/live.py`). The FLEURS conversations hold read sentences.
+The other one is three minutes of a real talk with short replies (`IngCrowd/japanese-themed-dialogue`, 01). "Before" is
+v0.13.0. Two runs each for FLEURS, four each for the talk:
+
+| | Before | Now |
+|---|---|---|
+| Captions with a translation: talk | 136 of 328 | 314 of 316 |
+| Captions with a translation: FLEURS ja, en | 50 of 51, 49 of 49 | 47 of 47, 51 of 51 |
+| Translation after its caption, mean of each run: talk | 10.9 to 13.5 s | 3.2 to 5.0 s |
+| Translation after its caption, mean of each run: FLEURS ja, en | 4.1 and 5.0 s, 5.0 and 5.5 s | 1.9 and 2.3 s, 2.4 and 2.5 s |
+| Caption on the screen after, mean of each run: talk | 4.6 to 5.7 s | 5.1 to 5.3 s |
+| Caption on the screen after, mean of each run: FLEURS ja, en | 3.4 and 4.6 s, 3.1 and 3.3 s | 3.1 and 3.1 s, 2.6 and 2.9 s |
+
+- **The captions do not come later.** In the talk the mean of all runs is 5.2 s before and now. Error rates and lost
+  sentences show no consistent difference.
+- The 2 captions without a translation came only when the recording was saved, after the last turn.
+- A turn took 1.7 to 2.1 s on average in FLEURS and 3.1 to 3.2 s in the talk. The longest one was 7.8 s, the first one
+  of its run, which loads the model. Later turns took at most 6.2 s. Before, one caption took 2.6 to 4.0 s on average.
+- **Three captions in a turn instead of six:** in two runs of the talk the captions came after 5.0 s and the
+  translations after 3.2 and 4.0 s. The difference is too small for two runs, so six stays.
+- There was never more than one sidecar, and none was left after a run. The swap in use grew in 6 of 8 runs, before in
+  3 of 8.
+
+The Mac was in normal use, with other apps open and background work of macOS. One pair of the talk ran on battery.
 
 ## Consequences
 
 - The model stays in memory while people talk, about 6 GB. Before, it was loaded and freed for every caption, so
   the most memory in use at a time is about the same: 0.4 GB more for the sequences.
 - A live caption that becomes ready during a turn waits until the turn ends. Before, it waited for one caption and
-  the loading of the model. The measurement on a Mac decides whether six captions in a turn are too many.
+  the loading of the model. On the M3 the two are about equal in a fast talk.
