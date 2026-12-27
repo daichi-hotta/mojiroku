@@ -71,10 +71,11 @@ pub(super) fn follow_name(
             (None, Some(name)) => {
                 let new = put_name(tx, id, content, speaker_id, name, &speakers)?;
                 // Naming one of 「話者2と3」 leaves the label until the other has a name too.
-                let has_label = |id: &str| has_label(&new, &label_key(id, &speakers));
-                let left = has_label(speaker_id);
-                let any_left =
-                    left || (speakers.iter()).any(|s| s.display_name.is_some() && has_label(&s.id));
+                let has_label = |text: &str, id: &str| has_label(text, &label_key(id, &speakers));
+                let left = has_label(&new, speaker_id);
+                let any_left = left
+                    || (speakers.iter())
+                        .any(|s| s.display_name.is_some() && has_label(&new, &s.id));
                 tx.execute(
                     "UPDATE summaries SET stale = CASE WHEN stale = 0 AND ?2 THEN 3
                        WHEN stale = 3 AND NOT ?3 THEN 0 ELSE stale END WHERE id = ?1",
