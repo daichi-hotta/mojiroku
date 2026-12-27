@@ -140,11 +140,10 @@ segment that stays, each sentence goes away when all of this is true:
 - The owner is loud in at most 30% of the time in which the sentence has the owner's or a leaked voice.
 - The leak lasts at least a second of it. The times of a sentence are estimates (ADR-0083).
 - The segment is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
-- No phrase of the owner that is longer than 1.6 seconds reaches into it. Whisper often writes several Japanese
-  sentences as one, and longer speech is more than a reply. Two loud moments with at most 400 ms between them
-  are one phrase. Before or after everything that the others say in the sentence, 1.2 seconds are enough: Whisper
-  often writes no mark between a question and the answer. All phrases on that side count together,
-  and a 「うん」 of the others in a pause of the owner, up to 0.6 seconds, does not divide them.
+- The owner never says 1.2 seconds or more in it with pauses of at most one second. That is more than a 「はい」,
+  and Whisper often writes several Japanese sentences, or a question and its answer, as one. The others can say
+  「うん」 in such a pause.
+- It has no mark such as 「？」 in the middle. The text after it can be a quotation or the answer.
 - The owner had no time to say it. Their time is that of all their phrases in the segment and 0.5 seconds more,
   because words begin and end softly and people say 「ありがとうございます」 quickly. A sentence needs a second
   for 10 letters, or for 20 in the Latin alphabet, a little faster than people talk. The estimates can put the
@@ -157,13 +156,15 @@ A sentence that stays although the owner is silent at its estimated time moves t
 past another sentence that stays.
 
 The owner can talk more than 10 dB softer than usual. Up to 16 dB below their level still counts as their voice
-when it lasts a second in all, with pauses of at most 400 ms, and the others are silent or have only a noise
-that is clearly quieter than the microphone. Shorter soft moments make a 「はい」 look like a turn: with them 409
-characters of the others stay in the Japanese meetings, and not 284.
+when the others are silent or have only a noise that is clearly quieter than the microphone.
+
+These conditions are simple on purpose. Finer ones, which looked at where in the sentence the owner speaks and
+for how long softly, left 257 characters of the others in the Japanese meetings below, and not 440. But each of
+them lost the owner's answer in some case, and losing it is the greater harm.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
 10 seconds in which the microphone is 20 dB louder than the system track, and only when the others reach the
-microphone.
+microphone. A whole segment then goes away only when they also do so in the minutes around it.
 
 Measured on public conversations of two people with a track each (IngCrowd japanese-themed-dialogue 01 to 04)
 and on AMI meetings with a headset each (EN2002a, EN2002b), 5 minutes of each. The voice of the others was
@@ -172,7 +173,7 @@ of the microphone's lines that stand in the reference of only one side.
 
 | | Of the others: no rule | Before | Now | Of the owner: before | Now |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Japanese, 4 meetings | 1,237 | 1,010 | 284 | 2,821 | 2,821 |
+| Japanese, 4 meetings | 1,237 | 1,010 | 440 | 2,821 | 2,821 |
 | English, 2 meetings | 972 | 327 | 174 | 2,989 | 2,989 |
 
 The same six meetings without the added voice, as with headphones, lose no sentence to this rule.
@@ -180,7 +181,7 @@ The same six meetings without the added voice, as with headphones, lose no sente
 ## Consequences
 
 - An answer goes away with a sentence of the others when Whisper writes both without a mark between them and the
-  answer is shorter than 1.2 seconds, or than 1.6 seconds when the others go on after it.
+  answer is shorter than 1.2 seconds.
 - A quiet remark made while someone else talks, more than 10 dB below the owner's usual
   level, is dropped as well. Owners with headphones are unaffected in practice: without
   leakage, the mic is rarely quieter than the system track during speech.

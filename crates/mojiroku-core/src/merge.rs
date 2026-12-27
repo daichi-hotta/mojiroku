@@ -103,13 +103,14 @@ const OPENING: [char; 6] = ['「', '『', '（', '(', '“', '"'];
 const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
 
 /// Words with と or って that begin a sentence.
-const STARTS_WITH_TO: [&str; 17] = [
+const STARTS_WITH_TO: [&str; 18] = [
     "とても",
     "とっても",
     "とんでも",
     "とっくに",
     "とりあえず",
     "とりま",
+    "とくに",
     "ところ",
     "とにかく",
     "ともかく",
