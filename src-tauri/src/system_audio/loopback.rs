@@ -94,7 +94,7 @@ impl Output {
 
         let silence = device
             .build_output_stream(
-                config.clone(),
+                config,
                 |data: &mut [f32], _: &_| data.fill(0.0),
                 on_error(&broken),
                 None,
