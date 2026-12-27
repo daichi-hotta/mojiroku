@@ -72,7 +72,8 @@ impl Room {
         if voices_that_talk(&voices.turns).len() < 2 {
             return Ok(Self::default());
         }
-        let system = Envelope::from_pcm(&crate::audio::decode_to_pcm16k_mono(tracks.system)?);
+        let system =
+            Envelope::from_system_pcm(&crate::audio::decode_to_pcm16k_mono(tracks.system)?);
         Ok(Self::of(
             voices,
             &mic,
@@ -141,6 +142,7 @@ impl Room {
 
     /// The people of the last time, for when nobody could look at the microphone's track again. Every line
     /// stays with its person. They keep their names and voiceprints, and get the numbers after `people_online`.
+    /// `old_speakers` has nobody made by hand, because the store keeps those with their corrected lines.
     pub fn as_before(
         old_speakers: &[Speaker],
         old_voices: &[SpeakerEmbedding],

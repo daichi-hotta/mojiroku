@@ -27,6 +27,12 @@ const LEVEL_WINDOW_FRAMES: usize = 3;
 
 /// The system track has speech during the segment (dBFS over the segment).
 pub const SYSTEM_ACTIVE_DBFS: f32 = -45.0;
+/// The level of the others in a usual call: three quarters of their speech are quieter. Measured: -17 to -21.
+const USUAL_CALL_DBFS: f32 = -20.0;
+/// Anything this far below the loudest moment is a pause.
+const PAUSE_BELOW_DB: f32 = 40.0;
+const NOISE_MARGIN_DB: f32 = 5.0;
+const HIGHEST_GAIN_DB: f32 = 20.0;
 /// A leaked segment is quieter on the mic than on the system track, and at least this far
 /// below the owner's own speaking level. A loud reply over someone else is kept.
 pub const BELOW_OWN_VOICE_DB: f32 = 10.0;
@@ -65,6 +71,10 @@ pub struct Envelope {
     rest: Vec<f32>,
 }
 
+fn to_dbfs(mean_square: f32) -> f32 {
+    10.0 * mean_square.max(1e-12).log10()
+}
+
 fn mean_square(frame: &[f32]) -> f32 {
     frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32
 }
@@ -75,6 +85,29 @@ impl Envelope {
             frames: pcm.chunks(FRAME_SAMPLES).map(mean_square).collect(),
             rest: Vec::new(),
         }
+    }
+
+    /// The whole system track. In a quiet call the others can be below [`SYSTEM_ACTIVE_DBFS`], and somebody who
+    /// hears them badly turns the loudspeakers up. So a quiet track is raised to the level of a usual one.
+    pub fn from_system_pcm(pcm: &[f32]) -> Self {
+        let mut envelope = Self::from_pcm(pcm);
+        let gain = 10f32.powf(envelope.gain_of_a_quiet_call() / 10.0);
+        envelope.frames.iter_mut().for_each(|e| *e *= gain);
+        envelope
+    }
+
+    fn gain_of_a_quiet_call(&self) -> f32 {
+        let mut db: Vec<f32> = self.frames.iter().map(|e| to_dbfs(*e)).collect();
+        db.sort_unstable_by(f32::total_cmp);
+        let Some(loudest) = db.last() else {
+            return 0.0;
+        };
+        // The pauses do not count.
+        let speech = &db[db.partition_point(|level| *level < loudest - PAUSE_BELOW_DB)..];
+        let to_usual = USUAL_CALL_DBFS - speech[speech.len() * 3 / 4];
+        // The noise in the pauses of the others must not become speech.
+        let to_noise = SYSTEM_ACTIVE_DBFS - NOISE_MARGIN_DB - db[db.len() / 4];
+        to_usual.min(to_noise).clamp(0.0, HIGHEST_GAIN_DB)
     }
 
     /// Add audio of a running recording that begins at `start_ms`. Audio that was never read
@@ -107,7 +140,7 @@ impl Envelope {
             .windows(width)
             .map(|window| window.iter().sum::<f32>() / width as f32)
             .fold(0.0, f32::max);
-        Some(10.0 * loudest.max(1e-12).log10())
+        Some(to_dbfs(loudest))
     }
 }
 
@@ -588,20 +621,20 @@ pub fn filter_mic_track(
         return Ok(None);
     }
     // One track's PCM at a time; only the small envelopes are kept.
-    let envelope = |path: &Path| -> Result<Option<Envelope>> {
+    let envelope = |path: &Path, of: fn(&[f32]) -> Envelope| -> Result<Option<Envelope>> {
         crate::cancel::check()?;
         Ok(match crate::audio::decode_to_pcm16k_mono(path) {
-            Ok(pcm) => Some(Envelope::from_pcm(&pcm)),
+            Ok(pcm) => Some(of(&pcm)),
             Err(error) => {
                 eprintln!("meeting crosstalk: skipped, could not decode a track: {error}");
                 None
             }
         })
     };
-    let Some(mic_env) = envelope(mic_path)? else {
+    let Some(mic_env) = envelope(mic_path, Envelope::from_pcm)? else {
         return Ok(None);
     };
-    let Some(system_env) = envelope(system_path)? else {
+    let Some(system_env) = envelope(system_path, Envelope::from_system_pcm)? else {
         return Ok(None);
     };
     let report = with_live_words(mic, captions, &mic_env, &system_env, mic_offset_ms);
@@ -820,6 +853,28 @@ mod tests {
         assert!(env.dbfs(1_000, 2_000).unwrap() < -100.0);
         assert_eq!(env.dbfs(5_000, 6_000), None);
         assert_eq!(env.dbfs(500, 500), None);
+    }
+
+    #[test]
+    fn a_quiet_call_is_raised_to_the_level_of_a_usual_one() {
+        let level = |spans: &[(usize, usize, f32)]| {
+            let env = Envelope::from_system_pcm(&pcm(20_000, spans));
+            (env.dbfs(5_000, 6_000).unwrap() * 10.0).round() / 10.0
+        };
+        let dbfs = |amplitude: f32| (200.0 * amplitude.log10()).round() / 10.0;
+        // A usual call and a loud one stay.
+        assert_eq!(level(&[(5_000, 9_000, 0.1)]), dbfs(0.1));
+        assert_eq!(level(&[(5_000, 9_000, 0.5)]), dbfs(0.5));
+        // The others at -40 and at -60 dBFS.
+        assert_eq!(level(&[(5_000, 9_000, 0.01)]), -20.0);
+        assert_eq!(level(&[(5_000, 9_000, 0.001)]), -40.0);
+        // Noise all the time stays below the level of speech.
+        assert_eq!(level(&[(0, 20_000, 0.002)]), -50.0);
+        // One chime does not hide that the others are quiet.
+        let chime = [(0, 500, 0.3), (5_000, 15_000, 0.01)];
+        assert_eq!(level(&chime), -20.0);
+        assert_eq!(level(&[]), -120.0);
+        assert!(Envelope::from_system_pcm(&[]).dbfs(0, 1_000).is_none());
     }
 
     fn caption(start_ms: u64, end_ms: u64, text: &str) -> SavedLiveCaption {
