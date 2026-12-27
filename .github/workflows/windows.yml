@@ -21,10 +21,19 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # The static C runtime for the native libraries too (see .cargo/config.toml).
+  # MSBuild runs the steps of ggml's shader generator in the wrong order.
+  CMAKE_GENERATOR: Ninja
+  # The static C runtime for the native libraries too (see .cargo/config.toml). The build scripts of
+  # whisper-rs-sys and llama-cpp-sys-2 pass CMAKE_* on.
   LLAMA_STATIC_CRT: "1"
+  CMAKE_POLICY_DEFAULT_CMP0091: NEW
   CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreaded
-  TRANSCRIBE_CMAKE_ARGS: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF
+  # Both would add a DLL that a PC may not have. ggml has threads of its own.
+  CMAKE_DISABLE_FIND_PACKAGE_OpenMP: "ON"
+  CMAKE_DISABLE_FIND_PACKAGE_OpenSSL: "ON"
+  TRANSCRIBE_CMAKE_ARGS: >-
+    -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+    -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON -DGGML_NATIVE=OFF
   # Code for any x64 PC with AVX2, not for the CPU of the runner.
   GGML_NATIVE: "OFF"
 
@@ -51,7 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: . -> ../t
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-2
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-3
           cache-on-failure: true
       - name: Fetch the sherpa-onnx library
         run: bash scripts/ci/fetch-sherpa-onnx.sh win-x64
@@ -95,7 +104,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: . -> ../t
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-vulkan-2
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-vulkan-3
           cache-on-failure: true
       - name: Fetch the sherpa-onnx library
         run: bash scripts/ci/fetch-sherpa-onnx.sh win-x64
