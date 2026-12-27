@@ -93,7 +93,10 @@ const ja: UseCasesCopy = {
         },
         {
           heading: "みんなに配る",
-          body: ["議事録は、Markdown や PDF で保存できます。Notion や Slack をつないでおけば、ボタンを押したときに送れます。"],
+          body: [
+            "議事録だけを配るときは、「共有」からコピーして貼り付けるか、つないだ Slack に送ります。",
+            "Markdown や PDF で保存したり、Notion に送ったりすることもできます。こちらには、文字起こしの全文も入ります。",
+          ],
         },
       ],
       notes: [
@@ -185,12 +188,16 @@ const ja: UseCasesCopy = {
         },
         {
           heading: "英語の講義に訳を付ける",
-          body: ["英語の講義では、文字起こしの各行の下に日本語の訳を付けられます。メモリが 16 GB 以上のパソコンで使えます。"],
+          body: [
+            "録音やファイルの読み込みの前に、文字起こしの言語を英語にします。設定か、録音中の画面の上で選べます。日本語のままだと、英語の話が正しく文字になりません。",
+            "できた文字起こしの各行の下に、日本語の訳を付けられます。訳は、メモリが 16 GB 以上のパソコンで使えます。",
+          ],
         },
       ],
       notes: [
         "録音してよいかを、先に先生に確かめてください。録音や文字起こしを人に配るときも、許可が要ります。",
         "「オンライン会議」の録音は、1回3時間までです。3時間になると、自動で保存して止まります。",
+        "1時間半くらいより長い講義では、議事録や質問の答えから、途中の話が抜けることがあります。抜けた部分は画面に出ます。休憩の所などで録音を分けると、抜けにくくなります。",
         "AI の答えは間違えることがあります。試験やレポートに使う前に、もとになった発言か教科書で確かめてください。",
       ],
     },
@@ -255,7 +262,10 @@ const en: UseCasesCopy = {
         },
         {
           heading: "Share it with the others",
-          body: ["Save the notes as Markdown or PDF. If you connect Notion or Slack, one button sends them there."],
+          body: [
+            "To share only the minutes, copy them from the \"Share\" menu or send them to Slack once it is connected.",
+            "You can also save a Markdown or PDF file or send the meeting to Notion. These contain the whole transcript too.",
+          ],
         },
       ],
       notes: [
@@ -347,12 +357,16 @@ const en: UseCasesCopy = {
         },
         {
           heading: "Add a translation",
-          body: ["For a lecture in Japanese, you can add an English translation below each line of the transcript. This needs a computer with 16 GB of memory or more."],
+          body: [
+            "For a lecture in Japanese, set the transcription language to Japanese before you record or import it. You find it in Settings and at the top of a running recording. With English selected, Japanese speech does not come out right.",
+            "Then add an English translation below each line of the transcript. This needs a computer with 16 GB of memory or more.",
+          ],
         },
       ],
       notes: [
         "Ask the teacher first if you may record. You also need permission to pass on the recording or the transcript.",
         "An \"Online meeting\" recording can be up to 3 hours long. At 3 hours it is saved and stops by itself.",
+        "In a lecture longer than about an hour and a half, the minutes and answers can miss a part in the middle. The app tells you which one. It helps to start a new recording at a break.",
         "Answers of an AI can be wrong. Check them against the lines behind them or your textbook before you use them.",
       ],
     },

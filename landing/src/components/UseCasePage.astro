@@ -48,7 +48,7 @@ const link = "text-accent underline underline-offset-2 hover:text-accent-hover";
             {step.body.map((p) => <p class:list={["mt-3", text]}>{p}</p>)}
             {step.image && (
               // Opens the picture alone, because its text is small on a phone.
-              <a href={picture(step.image.file)} class="mt-6 block">
+              <a href={picture(step.image.file)} class="mt-6 inline-flex w-full">
                 <img
                   src={picture(step.image.file)}
                   alt={step.image.alt}
