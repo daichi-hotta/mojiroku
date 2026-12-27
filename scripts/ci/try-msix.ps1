@@ -32,7 +32,8 @@ $app = Get-Process mojiroku
 if ($app.MainWindowHandle -eq 0) { throw 'The app shows no window' }
 if ($app.Path -notlike '*\WindowsApps\*') { throw 'This is not the app of the package' }
 "Kept: $((Get-ChildItem $data).Name -join ', ')"
-"Goes with the app: $((Get-ChildItem $private).Name -join ', ')"
+# Without models only the web view writes there, so the folder may be missing.
+if (Test-Path $private) { "Goes with the app: $((Get-ChildItem $private).Name -join ', ')" }
 if (-not (Test-Path "$data\mojiroku.db")) { throw "The app has no database in $data" }
 
 # Claude starts the server through the alias, from outside of the package. It has to find the same history.

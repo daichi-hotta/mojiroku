@@ -150,13 +150,17 @@ function ClaudeGroup() {
   const temporary = status?.temporary === true;
   const aliasOff = status?.alias_off === true;
 
-  // The user turns the alias on in the settings of Windows and comes back.
+  // The user may come back from the settings of Windows, where the alias is turned on and off.
   useEffect(() => {
-    if (!aliasOff) return;
-    const onFocus = () => void claudeMcpStatus().then(setStatus, () => {});
+    if (busy) return;
+    let active = true;
+    const onFocus = () => void claudeMcpStatus().then((s) => active && setStatus(s), () => {});
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [aliasOff]);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [busy]);
 
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;

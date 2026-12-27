@@ -28,7 +28,8 @@ the app does not cover Windows either.
   downloaded again. `app_data::store_base_dir` and `resolve_models_dir` hold this rule.
   Small choices of the screen also go, such as the volume of the player or whether new recordings get
   speakers: the web view keeps them, and its folder lies in the app data. They fall back to the defaults.
-- **Someone who used the trial installer keeps its history**, in the old folder.
+- **Someone who used the trial installer keeps its history**, in the old folder. Only a Store app that was
+  started before the installer goes on with its own folder. The installer was never published.
 
 ## What Windows does with the data
 
