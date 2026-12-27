@@ -381,16 +381,20 @@ impl<'a> Voices<'a> {
             let is_mark = |c: char| "。？！?!…".contains(c);
             let at_an_end =
                 |c: char| is_mark(c) || ".・ ".contains(c) || crate::merge::CLOSING.contains(&c);
-            let text = s.text.trim_matches(at_an_end);
+            // Without quotation marks: 'at 3 p.m." Okay'.
+            let text = s
+                .text
+                .trim_matches(at_an_end)
+                .replace(crate::merge::CLOSING, "");
             // Whisper often writes a space instead of 「。」.
             let is_japanese = |c: char| c.is_alphabetic() && u32::from(c) >= 0x3000;
-            let mut spaces = text.match_indices(char::is_whitespace);
+            let space_is_mark = text.contains(is_japanese) && text.contains(char::is_whitespace);
             // "at 3 p.m. Okay" and "I'm not sure...Okay", and not "version 2.5".
             let mut dots = text.match_indices(". ");
-            text.contains(is_mark)
+            space_is_mark
+                || text.contains(is_mark)
                 || text.contains("..")
                 || text.contains("・・")
-                || spaces.any(|(at, _)| text[..at].ends_with(is_japanese))
                 || dots.any(|(at, _)| {
                     !crate::merge::needs_next_word(&text[..=at], text[at + 1..].trim())
                 })
@@ -1259,6 +1263,8 @@ mod tests {
             "何か質問はありますか…とくにありません。",
             "何か質問はありますか...とくにありません。",
             "何か質問はありますか とくにありません",
+            "明日の定例会議の開始時刻は15:00 わかりました",
+            "来週の打ち合わせの場所はZoom 了解です",
         ] {
             let left = judged(text, (10_000, 13_800), &[(13_000, 13_800)], others);
             let (_, answer) = text.split_once(['？', '…', '.', ' ']).unwrap();
@@ -1271,6 +1277,7 @@ mod tests {
         for text in [
             "Shall we start the review at 3 p.m. Okay, sounds good.",
             "I am really not sure about this one... Okay, sounds good.",
+            "She said “we will send it to you on Friday.” Okay, sounds good.",
         ] {
             let others = (10_000, 14_000, LEAK);
             let left = judged(text, (10_000, 14_800), &[(14_000, 14_800)], others);

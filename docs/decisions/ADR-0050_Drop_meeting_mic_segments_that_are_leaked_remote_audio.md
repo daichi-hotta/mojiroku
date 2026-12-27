@@ -144,8 +144,8 @@ begin. In a segment that stays, each sentence goes away when all of this is true
 - The owner never says 1.2 seconds or more in the whole segment, counted with pauses of at most one second. That
   is more than a 「はい」. The times of the sentences are estimates, so nobody can tell which sentence it belongs
   to, and Whisper often writes a question and its answer as one. The others can say 「うん」 in such a pause.
-- It has no mark such as 「？」, 「…」 or "3 p.m." in the middle, and no space between Japanese words, which
-  Whisper writes instead of 「。」. The text after it can be a quotation or the answer. 「、」, "Dr. Smith" and
+- It has no mark such as 「？」, 「…」 or "3 p.m." in the middle. In Japanese a space counts too, because
+  Whisper often writes one instead of 「。」. The text after it can be a quotation or the answer. 「、」, "Dr. Smith" and
   "No. 3" do not count.
 - The owner had no time to say it. Their time is that of all their phrases in the segment and 0.5 seconds more,
   because words begin and end softly and people say 「ありがとうございます」 quickly. A sentence needs a second
