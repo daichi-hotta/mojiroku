@@ -15,9 +15,11 @@ name: deploy-landing
 on:
   push:
     branches: [main]
-    # Deploy only changes to landing/ or this workflow so edits here get exercised too.
+    # Deploy only changes to landing/, the release notes it shows on /changelog, or this workflow so
+    # edits here get exercised too.
     paths:
       - "landing/**"
+      - "docs/release-notes/**"
       - ".github/workflows/deploy-landing.yml"
   workflow_dispatch:
 

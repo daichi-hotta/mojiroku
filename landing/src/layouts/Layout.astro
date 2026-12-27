@@ -43,7 +43,8 @@ const softwareApp = {
   alternateName: ["もじろく", "文字録"],
   applicationCategory: "BusinessApplication",
   operatingSystem: "macOS 11+ (Apple Silicon)",
-  description,
+  // The page's own description can be about something else, such as the privacy policy.
+  description: copy.meta.description,
   inLanguage: locale,
   url: "https://mojiroku.com",
   downloadUrl: "https://mojiroku.com/download",
