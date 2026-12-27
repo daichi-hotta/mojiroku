@@ -8,6 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
+#[cfg(unix)]
 use mojiroku_core::app_data;
 use mojiroku_core::store::SqliteStore;
 use mojiroku_core::{ActionItem, Recording, Segment, SourceType, Speaker, Summary, Transcript};
@@ -215,6 +216,8 @@ fn exercise_tools(call: &mut dyn FnMut(&str, Value) -> Value) {
 
 /// Without --db the server finds the history under the old bundle ID, and keeps answering when the
 /// app moves the folder in the meantime (ADR-0079).
+// Nothing moves on Windows: no version there had the old bundle ID.
+#[cfg(unix)]
 #[test]
 fn default_database_before_and_after_the_move() {
     let home = tempfile::tempdir().unwrap();
@@ -642,6 +645,8 @@ fn check_newer_database(newer_at_start: bool) {
 }
 
 /// Detect executable replacement during app updates or rebuilds.
+// Windows does not let anyone replace a program that runs.
+#[cfg(unix)]
 #[test]
 fn http_exits_when_its_executable_is_replaced() {
     let dir = tempfile::tempdir().unwrap();

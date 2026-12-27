@@ -5,6 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 export interface RecordingLevels {
   mic: number | null;
   system: number | null;
+  /** An output device did not open, so the sound of the computer is missing (Windows). */
+  system_lost: boolean;
 }
 
 export const recordingLevels = () => invoke<RecordingLevels>("recording_levels");
@@ -34,17 +36,21 @@ export interface TrackLevel {
   silentSec: number;
 }
 
+interface Levels {
+  mic: TrackLevel | null;
+  system: TrackLevel | null;
+  systemLost: boolean;
+}
+const NO_LEVELS: Levels = { mic: null, system: null, systemLost: false };
+
 /**
  * Poll only during capture. Inactive tracks have no level.
  */
-export function useRecordingLevels(active: boolean): { mic: TrackLevel | null; system: TrackLevel | null } {
-  const [state, setState] = useState<{ mic: TrackLevel | null; system: TrackLevel | null }>({
-    mic: null,
-    system: null,
-  });
+export function useRecordingLevels(active: boolean): Levels {
+  const [state, setState] = useState(NO_LEVELS);
   useEffect(() => {
     if (!active) {
-      setState({ mic: null, system: null });
+      setState(NO_LEVELS);
       return;
     }
     let alive = true;
@@ -57,7 +63,12 @@ export function useRecordingLevels(active: boolean): { mic: TrackLevel | null; s
     const h = window.setInterval(() => {
       recordingLevels()
         .then((l) => {
-          if (alive) setState((s) => ({ mic: step(s.mic, l.mic), system: step(s.system, l.system) }));
+          if (alive)
+            setState((s) => ({
+              mic: step(s.mic, l.mic),
+              system: step(s.system, l.system),
+              systemLost: l.system_lost,
+            }));
         })
         .catch(() => {});
     }, POLL_MS);

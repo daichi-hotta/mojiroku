@@ -2,7 +2,7 @@
 //!
 //! Installed memory is stable. Free memory changes between launches.
 //!
-//! Only macOS is supported for distribution.
+//! macOS and Windows. Elsewhere (CI) the memory is unknown.
 
 /// Installed physical memory in bytes, or None on failure.
 ///
@@ -29,8 +29,33 @@ pub fn total_memory_bytes() -> Option<u64> {
     Some(value)
 }
 
-/// Return None outside macOS.
-#[cfg(not(target_os = "macos"))]
+/// Read the installed memory on Windows. Some PCs and virtual machines do not know it. Then take
+/// ullTotalPhys, which leaves out what the hardware reserves, rounded up to whole GiB.
+#[cfg(windows)]
+pub fn total_memory_bytes() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetPhysicallyInstalledSystemMemory, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+    };
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let mut kib: u64 = 0;
+    // SAFETY: kib is writable.
+    if unsafe { GetPhysicallyInstalledSystemMemory(&mut kib) } != 0 && kib != 0 {
+        return Some(kib * 1024);
+    }
+    let mut status = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: status is writable and dwLength gives its size.
+    let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+    if ok == 0 || status.ullTotalPhys == 0 {
+        return None;
+    }
+    Some(status.ullTotalPhys.div_ceil(GIB) * GIB)
+}
+
+/// Return None on other systems.
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn total_memory_bytes() -> Option<u64> {
     None
 }
@@ -41,9 +66,9 @@ mod tests {
 
     /// Check real hardware with broad limits to avoid assuming a specific machine.
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     fn reads_plausible_total_memory() {
-        let mem = total_memory_bytes().expect("macOS では搭載メモリを取得できる");
+        let mem = total_memory_bytes().expect("搭載メモリを取得できる");
         const GB: u64 = 1024 * 1024 * 1024;
         assert!(
             (2 * GB..=1024 * GB).contains(&mem),
@@ -53,8 +78,8 @@ mod tests {
 
     /// Let callers choose a fallback tier on unsupported platforms.
     #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn returns_none_off_macos() {
+    #[cfg(not(any(target_os = "macos", windows)))]
+    fn returns_none_elsewhere() {
         assert_eq!(total_memory_bytes(), None);
     }
 }

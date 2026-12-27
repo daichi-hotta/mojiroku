@@ -19,6 +19,16 @@ pub fn config_path(home: &Path) -> PathBuf {
     home.join("Library/Application Support/Claude/claude_desktop_config.json")
 }
 
+/// Claude Desktop configuration of this user. `None` if the system does not name the folder.
+pub fn user_config_path() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let roaming = PathBuf::from(std::env::var_os("APPDATA")?);
+        Some(roaming.join("Claude").join("claude_desktop_config.json"))
+    } else {
+        Some(config_path(&PathBuf::from(std::env::var_os("HOME")?)))
+    }
+}
+
 /// Reject temporary paths such as mounted disk images and App Translocation (Issue #284). Treat
 /// read-only mounts under /Volumes as temporary, including NTFS, ISO and network shares. Writable
 /// external drives are safe.

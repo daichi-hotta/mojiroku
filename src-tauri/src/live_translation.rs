@@ -511,6 +511,7 @@ mod tests {
         assert!(token.is_cancelled());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn only_the_translator_that_is_not_needed_ends() {
         let state = LiveTranslationState::default();
@@ -525,6 +526,7 @@ mod tests {
         assert!(state.translator.lock().await.is_none());
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_translator_that_ended_between_two_turns_is_started_again() {
         // Each answers one turn with its process ID and exits.

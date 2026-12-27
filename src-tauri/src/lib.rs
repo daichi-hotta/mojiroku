@@ -5,7 +5,15 @@
 mod audio;
 mod calls;
 mod commands;
+#[cfg(target_os = "macos")]
 mod data_folder;
+#[cfg(not(target_os = "macos"))]
+#[path = "data_folder_windows.rs"]
+mod data_folder;
+#[cfg(target_os = "macos")]
+mod dictation;
+#[cfg(not(target_os = "macos"))]
+#[path = "dictation_windows.rs"]
 mod dictation;
 mod jobs;
 mod line_translation;
@@ -25,6 +33,7 @@ mod transcript_translation;
 mod translation_history;
 mod tray;
 
+#[cfg(target_os = "macos")]
 use mojiroku_core::app_data;
 use mojiroku_core::store::SqliteStore;
 use tauri::Manager;
@@ -32,13 +41,52 @@ use tauri::Manager;
 /// Skip update checks only for CI app runs.
 const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
 
+#[cfg(target_os = "macos")]
+fn set_up_dictation(app: &tauri::App) {
+    app.manage(dictation::DictationState::default());
+    app.manage(dictation::history::AgainCancels::default());
+    dictation::setup(app.handle());
+    if let Some(data) = app.try_state::<data_folder::DataFolder>() {
+        if data.move_open {
+            let path = data.path.clone();
+            dictation::ask_for_access_again(app.handle(), move || {
+                if let Err(e) = app_data::finish_move(&path) {
+                    eprintln!("[data-folder] the next start tells the user again: {e}");
+                }
+            });
+        }
+    }
+}
+
+/// Keeps the sidecars from calling into a Vulkan library that is not there: the library comes with the
+/// graphics driver, and a call without it ends the process. They get the environment of the app. The
+/// whisper.cpp in this process looks for the library itself (`ggml-backend-reg.cpp`).
+#[cfg(windows)]
+fn without_vulkan_driver() {
+    let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let library = std::path::Path::new(&system).join(r"System32\vulkan-1.dll");
+    if !library.is_file() {
+        std::env::set_var("GGML_DISABLE_VULKAN", "1");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    without_vulkan_driver();
     let context = tauri::generate_context!();
     secrets::use_bundle_id(&context.config().identifier);
     // Before the first window: WebKit opens its folder with it.
     let data = data_folder::prepare(&context.config().identifier);
     let mut builder = tauri::Builder::default();
+    // First of all: a second copy ends here and only shows the window of the one that runs. macOS does
+    // that itself.
+    #[cfg(windows)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::show_main(app);
+        }));
+    }
     if let Some(data) = data {
         builder = builder.manage(data);
     }
@@ -49,6 +97,11 @@ pub fn run() {
         // In-app updates through Tauri v2.
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
+    // Hold a shortcut to dictate into other apps (ADR-0065).
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.plugin(dictation::shortcut_plugin());
+    }
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -58,8 +111,6 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // Prompt to record when meetings begin (ADR-0026).
         .plugin(tauri_plugin_notification::init())
-        // Hold a shortcut to dictate into other apps (ADR-0065).
-        .plugin(dictation::shortcut_plugin())
         // Closing the window leaves the app in the menu bar (ADR-0026).
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -102,19 +153,8 @@ pub fn run() {
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());
             calls::spawn(app.handle().clone());
-            app.manage(dictation::DictationState::default());
-            app.manage(dictation::history::AgainCancels::default());
-            dictation::setup(app.handle());
-            if let Some(data) = app.try_state::<data_folder::DataFolder>() {
-                if data.move_open {
-                    let path = data.path.clone();
-                    dictation::ask_for_access_again(app.handle(), move || {
-                        if let Err(e) = app_data::finish_move(&path) {
-                            eprintln!("[data-folder] the next start tells the user again: {e}");
-                        }
-                    });
-                }
-            }
+            #[cfg(target_os = "macos")]
+            set_up_dictation(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -223,9 +263,10 @@ pub fn run() {
         ])
         .build(context)
         .expect("error while running tauri application")
-        .run(|app_handle, event| match event {
+        .run(|_app_handle, event| match event {
             // Handle macOS reactivation such as clicking the Dock icon.
-            tauri::RunEvent::Reopen { .. } => tray::show_main(app_handle),
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => tray::show_main(_app_handle),
             // Every way to quit or restart comes through here.
             tauri::RunEvent::Exit => saving::wait(),
             _ => {}

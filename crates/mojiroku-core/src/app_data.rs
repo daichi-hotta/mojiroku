@@ -13,6 +13,23 @@ pub const OLD_BUNDLE_ID: &str = "com.daichi0812.mojiroku";
 
 pub const DB_FILE: &str = "mojiroku.db";
 
+/// The folder in which the apps of this user keep their data. `None` if the system does not name it.
+///
+/// On Windows the local one: the roaming one is copied between the computers of a company network, and
+/// the models have several GB.
+pub fn base_dir() -> Option<PathBuf> {
+    let from = |name: &str| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(windows) {
+        from("LOCALAPPDATA")
+    } else {
+        from("HOME").map(|home| application_support(&home))
+    }
+}
+
 /// Application Support of the user.
 pub fn application_support(home: &Path) -> PathBuf {
     home.join("Library/Application Support")
@@ -158,6 +175,8 @@ mod tests {
         assert_eq!(config["identifier"], BUNDLE_ID);
     }
 
+    // Nothing moves on Windows: no version there had the old bundle ID.
+    #[cfg(unix)]
     #[test]
     fn moves_everything_and_leaves_a_link() {
         let dir = support(&[

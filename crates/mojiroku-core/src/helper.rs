@@ -29,10 +29,35 @@ pub(crate) struct Program {
 impl Program {
     /// Start the program and wait until it has loaded the model.
     pub fn start(exe: &Path, model_path: &Path, error_key: &'static str) -> Result<Self> {
+        let cpu_only = std::env::var("MOJIROKU_WHISPER_CPU_ONLY").as_deref() == Ok("1");
+        match Self::launch(exe, model_path, error_key, cpu_only) {
+            // The graphics card of a PC can be too small for the model.
+            Err(e) if !cpu_only && cfg!(feature = "vulkan") => {
+                crate::cancel::check()?;
+                eprintln!("mojiroku-stt: not on the graphics card: {e}");
+                Self::launch(exe, model_path, error_key, true)
+            }
+            started => started,
+        }
+    }
+
+    fn launch(
+        exe: &Path,
+        model_path: &Path,
+        error_key: &'static str,
+        cpu_only: bool,
+    ) -> Result<Self> {
         let mut command = Command::new(exe);
         command.arg(model_path);
-        if std::env::var("MOJIROKU_WHISPER_CPU_ONLY").as_deref() == Ok("1") {
+        if cpu_only {
             command.arg("--cpu");
+        }
+        // The app has no console, so Windows would open one for the program.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
         }
         let mut child = command
             .stdin(Stdio::piped())

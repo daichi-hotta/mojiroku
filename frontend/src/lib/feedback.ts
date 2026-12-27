@@ -5,6 +5,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { arch, version as osVersion } from "@tauri-apps/plugin-os";
 
+import { isWindows } from "./platform";
+
 /** Public beta feedback URL. */
 const FORM_BASE =
   "https://docs.google.com/forms/d/e/1FAIpQLSewPo-AEf6Hg3qRGi24eB5i4qBKkqLrtKrdI59BdKzEDae4IQ/viewform";
@@ -38,12 +40,12 @@ export async function openFeedbackForm(): Promise<void> {
 
   // Read version and architecture from plugin-os.
   try {
-    add(ENTRY_OS_VERSION, osVersion());
+    add(ENTRY_OS_VERSION, isWindows ? `Windows ${osVersion()}` : osVersion());
   } catch {
     /* OS version unavailable. */
   }
   try {
-    const macType = MAC_TYPE_BY_ARCH[arch()];
+    const macType = isWindows ? undefined : MAC_TYPE_BY_ARCH[arch()];
     if (macType) add(ENTRY_MAC_TYPE, macType); // Leave unknown architectures unselected.
   } catch {
     /* Architecture unavailable. */

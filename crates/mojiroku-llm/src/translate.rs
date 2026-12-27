@@ -9,7 +9,7 @@ use llama_cpp_2::model::Special;
 use llama_cpp_2::{
     llama_backend::LlamaBackend,
     llama_batch::LlamaBatch,
-    model::{params::LlamaModelParams, LlamaChatMessage, LlamaModel},
+    model::{LlamaChatMessage, LlamaModel},
     sampling::LlamaSampler,
     token::logit_bias::LlamaLogitBias,
 };
@@ -257,15 +257,6 @@ fn blocked_tokens(model: &LlamaModel, target: &str) -> Vec<LlamaLogitBias> {
     }
 }
 
-fn load_model(backend: &LlamaBackend, path: &str) -> Result<LlamaModel, String> {
-    LlamaModel::load_from_file(
-        backend,
-        path,
-        &LlamaModelParams::default().with_n_gpu_layers(super::gpu_layers()),
-    )
-    .map_err(|e| e.to_string())
-}
-
 /// Translates one checked source in a new context. It sees no other line than those of `before`.
 fn translate_one(
     backend: &LlamaBackend,
@@ -382,7 +373,7 @@ pub(super) fn run_lines(args: &[String]) -> Result<(), String> {
     watch_parent()?;
     let started = Instant::now();
     let backend = LlamaBackend::init().map_err(|e| e.to_string())?;
-    let model = load_model(&backend, positional[0])?;
+    let model = crate::load_model(&backend, positional[0], &crate::context_params(N_CTX))?;
     let blocked = blocked_tokens(&model, positional[2]);
     let loaded = started.elapsed();
     let mut stdout = std::io::stdout().lock();

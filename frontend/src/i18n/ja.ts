@@ -226,6 +226,7 @@ const ja = {
       systemLevel: "相手の音（システム音声）",
       micLevel: "自分の声（マイク）",
       silentWarning: "しばらく音を拾えていません。マイクのミュートや、会議アプリの音声出力先を確認してください。録音は続いています。",
+      systemLost: "PC の音を録音できていません。音の出力先を変えるか、その出力先を使っているほかのアプリを閉じてください。",
       micOff: "マイクは録音していません",
       silentWarningNoMic: "しばらく音を拾えていません。会議アプリの音声出力先を確認してください。録音は続いています。",
       transcriptLabel: "ライブ文字起こし",
@@ -476,6 +477,7 @@ const ja = {
       pause: "一時停止",
       seek: "再生位置",
       spaceHint: "再生 / 一時停止（スペースキー）",
+      blocked: "会議の記録中は再生できません。再生した音も録音に入るためです。",
       follow: "再生位置に戻る",
       forward15: "15 秒進む",
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
@@ -906,6 +908,8 @@ const ja = {
     "error.system_audio.permission":
       "システム音声の権限を取得できませんでした（システム設定 > プライバシーとセキュリティ > 画面とシステムオーディオの収録 で mojiroku を許可してください）",
     "error.system_audio.no_display": "ディスプレイが見つかりません",
+    "error.system_audio.no_output": "音の出力先が見つかりません。スピーカーかイヤホンをつないでください",
+    "error.system_audio.capture": "この Mac の音を録音できませんでした。音の出力先を変えて、もう一度試してください",
     "error.diarize.helper_failed":
       "話者を分けられませんでした。もう一度試すか、設定 › AIモデル で「9人以上の会議」を選んでください",
     "error.transcribe.helper_failed":
@@ -970,6 +974,7 @@ const ja = {
     "error.segment.empty_text": "発言の本文が空です",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
+    "error.dictation.not_on_windows": "音声入力は、まだ Windows では使えません",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
     "error.dictation.keys": "⌃、⌥、⇧⌘ のどれかを含む組み合わせか、F1 などのキーを選んでください",
     "error.dictation.history": "履歴のファイルを開けませんでした。mojiroku を開き直してください",

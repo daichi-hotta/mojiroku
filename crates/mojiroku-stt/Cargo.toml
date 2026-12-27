@@ -9,6 +9,10 @@ description = "Local transcription with Cohere Transcribe and speaker separation
 name = "mojiroku-stt"
 path = "src/main.rs"
 
+[features]
+# GPU on Windows. Needs the Vulkan SDK to build.
+vulkan = ["transcribe-cpp/vulkan"]
+
 [dependencies]
 # Brings its own ggml, so never link it into a binary with whisper.cpp or llama.cpp (ADR-0007).
 transcribe-cpp = { version = "0.6.0", default-features = false }

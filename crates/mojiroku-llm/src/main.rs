@@ -171,13 +171,39 @@ fn head_tail(n: usize, budget: usize, marker_len: usize) -> Option<(usize, usize
     Some((head_len, keep - head_len))
 }
 
-/// Metal layer count. Offload all by default.
-fn gpu_layers() -> u32 {
-    parse_gpu_layers(std::env::var("MOJIROKU_LLM_GPU_LAYERS").ok().as_deref())
+/// The numbers of GPU layers to try, in this order. All layers by default. The graphics card of a PC
+/// can have less memory than the model needs, so there fewer follow, down to the CPU alone.
+fn gpu_layers(asked: Option<&str>, may_be_too_small: bool) -> Vec<u32> {
+    match asked.and_then(|v| v.trim().parse().ok()) {
+        Some(layers) => vec![layers],
+        None if may_be_too_small => vec![1000, 24, 12, 0],
+        None => vec![1000],
+    }
 }
 
-fn parse_gpu_layers(value: Option<&str>) -> u32 {
-    value.and_then(|v| v.trim().parse().ok()).unwrap_or(1000)
+/// Load the model with as many layers on the GPU as fit there together with a context of `params`.
+fn load_model(
+    backend: &LlamaBackend,
+    path: &str,
+    params: &LlamaContextParams,
+) -> Result<LlamaModel, String> {
+    let asked = std::env::var("MOJIROKU_LLM_GPU_LAYERS").ok();
+    let steps = gpu_layers(asked.as_deref(), cfg!(feature = "vulkan"));
+    let mut error = String::new();
+    for (index, &layers) in steps.iter().enumerate() {
+        let options = LlamaModelParams::default().with_n_gpu_layers(layers);
+        match LlamaModel::load_from_file(backend, path, &options) {
+            // Nothing smaller is left to try, so the caller sees the error of its own context.
+            Ok(model) if index + 1 == steps.len() => return Ok(model),
+            Ok(model) => match model.new_context(backend, params.clone()).map(drop) {
+                Ok(()) => return Ok(model),
+                Err(e) => error = e.to_string(),
+            },
+            Err(e) => error = e.to_string(),
+        }
+        eprintln!("[mojiroku-llm] {layers} GPU layers: {error}");
+    }
+    Err(error)
 }
 
 fn main() {
@@ -218,9 +244,7 @@ fn main() {
     let user = std::fs::read_to_string(&prompt_file).expect("read prompt file");
 
     let backend = LlamaBackend::init().expect("llama backend init");
-    let model_params = LlamaModelParams::default().with_n_gpu_layers(gpu_layers());
-    let model =
-        LlamaModel::load_from_file(&backend, &model_path, &model_params).expect("load model");
+    let model = load_model(&backend, &model_path, &context_params(N_CTX)).expect("load model");
 
     let mut ctx = model
         .new_context(&backend, context_params(N_CTX))
@@ -389,7 +413,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{head_tail, parse_gpu_layers};
+    use super::{gpu_layers, head_tail};
 
     #[test]
     fn a_body_that_fits_is_not_cut() {
@@ -407,9 +431,17 @@ mod tests {
 
     #[test]
     fn gpu_layers_default_to_full_offload_and_accept_zero() {
-        assert_eq!(parse_gpu_layers(None), 1000);
-        assert_eq!(parse_gpu_layers(Some("0")), 0);
-        assert_eq!(parse_gpu_layers(Some(" 12 ")), 12);
-        assert_eq!(parse_gpu_layers(Some("cpu")), 1000);
+        assert_eq!(gpu_layers(None, false), [1000]);
+        assert_eq!(gpu_layers(Some("0"), false), [0]);
+        assert_eq!(gpu_layers(Some(" 12 "), false), [12]);
+        assert_eq!(gpu_layers(Some("cpu"), false), [1000]);
+    }
+
+    #[test]
+    fn a_small_graphics_card_gets_fewer_layers_and_at_last_none() {
+        let steps = gpu_layers(None, true);
+        assert!(steps.is_sorted_by(|a, b| a > b), "{steps:?}");
+        assert_eq!(steps.last(), Some(&0));
+        assert_eq!(gpu_layers(Some("0"), true), [0]);
     }
 }

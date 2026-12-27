@@ -40,7 +40,9 @@ CHECKS = [
         " recording starts after allowing it. The runner image grants both from the start.",
         [
             "src-tauri/src/system_audio.rs",
+            "src-tauri/src/system_audio/screen_capture.rs",
             "src-tauri/src/mic.rs",
+            "src-tauri/src/mic/macos.rs",
             "src-tauri/Info.plist",
             "src-tauri/entitlements.plist",
             "frontend/src/features/meeting/MeetingView.tsx",  # PermissionGate
@@ -51,7 +53,7 @@ CHECKS = [
         "real-microphone",
         "Record from the Mac's own microphone for a minute and read the transcript. The runner's"
         " microphone is BlackHole.",
-        ["src-tauri/src/mic.rs"],
+        ["src-tauri/src/mic.rs", "src-tauri/src/mic/macos.rs"],
         MICROPHONE,
     ),
     (
@@ -91,6 +93,7 @@ CHECKS = [
             "src-tauri/src/commands/settings.rs",
             "src-tauri/src/settings.rs",
             "src-tauri/src/mic.rs",
+            "src-tauri/src/mic/macos.rs",
             "crates/mojiroku-core/src/dictation*",
             *TRANSCRIPTION,
             "frontend/src/features/dictation/*",

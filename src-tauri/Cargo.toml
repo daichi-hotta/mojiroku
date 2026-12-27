@@ -15,6 +15,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 # Only for the ad-hoc PR bundle. Never enabled by signed or release builds.
 ci-small-summary = []
+# GPU on Windows. Needs the Vulkan SDK to build.
+vulkan = ["mojiroku-core/vulkan"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -30,11 +32,9 @@ tauri-plugin-os = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Store BYOK credentials and tokens in the OS Keychain.
-keyring = { version = "3", features = ["apple-native"] }
-# Delete Keychain items without reading them first. keyring uses the same versions.
-security-framework = "3"
-security-framework-sys = "2"
+# Store BYOK credentials and tokens in the Keychain of macOS or the Credential Manager of Windows.
+# Without the feature of its system keyring saves nothing and reports no error.
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
 mojiroku-core = { path = "../crates/mojiroku-core" }
 # Serialize Whisper, diarization and local summaries with a semaphore.
 tokio = { version = "1", features = ["sync", "time", "macros"] }
@@ -48,12 +48,17 @@ base64 = "0.22"
 url = "2"
 cpal = "0.18.1"
 hound = "3.5.1"
-# Capture system audio for meetings (Phase 7, ADR-0017).
-screencapturekit = "8.0"
 # Tauri v2 verifies updates with minisign independently of Apple signing. Use tauri-plugin-process
 # to relaunch. See docs/operations/release-and-update.md.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Delete Keychain items without reading them first. keyring uses the same versions.
+security-framework = "3"
+security-framework-sys = "2"
+# Capture system audio for meetings (Phase 7, ADR-0017).
+screencapturekit = "8.0"
 # Hold-to-talk dictation into other apps (ADR-0065): the shortcut, the clipboard and the ⌘V event.
 tauri-plugin-global-shortcut = "2"
 block2 = "0.6"
@@ -65,6 +70,10 @@ objc2-core-audio = { version = "0.3", default-features = false, features = ["std
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFDate", "CFString", "CFURL", "CFUserNotification"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "CGSession", "CGWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSFileManager", "NSGeometry", "NSProcessInfo", "NSString", "NSUserDefaults", "NSValue"] }
+
+[target.'cfg(windows)'.dependencies]
+# Windows starts a second copy of the app where macOS brings the first one to the front.
+tauri-plugin-single-instance = "2"
 
 [[test]]
 name = "keyboard_layouts"

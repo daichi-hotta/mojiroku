@@ -5,6 +5,7 @@ import { setShownJob } from "@/lib/jobFocus";
 import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
+import { hasShortcutKey, isWindows } from "@/lib/platform";
 import {
   cancelSummarize,
   isSummarizeCancelled,
@@ -115,7 +116,9 @@ function TabButton({
 }
 
 export function DetailView({ id, line }: { id: string; line?: number }) {
-  const { navigate, toast, refreshRecents } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting } = useApp();
+  // Only macOS keeps the sound of the app itself out of the recording of a meeting (ADR-0084).
+  const playbackBlocked = isWindows && !meeting.micOnly && (meetingStarting || meeting.status === "capturing");
   const { t, lang } = useI18n();
   // Custom templates are undefined until loaded (#324).
   const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>();
@@ -234,7 +237,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+      if (hasShortcutKey(e) && !e.shiftKey && e.key.toLowerCase() === "f") {
         if (el?.closest("[role=dialog]")) return;
         e.preventDefault();
         setSearchOpen(true);
@@ -1329,7 +1332,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                   requestAnimationFrame(() => searchInputRef.current?.focus());
                 }}
                 aria-label={t.detail.find.open}
-                title={`${t.detail.find.open}（⌘F）`}
+                title={`${t.detail.find.open}（${isWindows ? "Ctrl+F" : "⌘F"}）`}
                 className="ml-auto mb-1 rounded-tag p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
               >
                 <SearchIcon size={14} />
@@ -1794,6 +1797,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
               fallbackDurationMs={rec.duration_ms}
               onTime={setPlayMs}
               onPlayingChange={setPlaying}
+              blocked={playbackBlocked}
             />
           </div>
         </div>
