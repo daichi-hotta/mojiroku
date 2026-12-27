@@ -459,7 +459,7 @@ fn counts_something(before: &str, after: &str) -> bool {
         let mut chars = after.chars();
         let (first, second) = (chars.next(), chars.next());
         first.is_some_and(|c| written(c) || c.is_numeric() || matches!(c, 'つ' | '%' | '％'))
-            || first == Some('か') && second.is_some_and(written)
+            || first == Some('か') && second.is_some_and(|c| "国月所年条店".contains(c))
             || first.is_some_and(|c| ".．:：/／".contains(c))
                 && second.is_some_and(char::is_numeric)
     };
@@ -1009,6 +1009,7 @@ mod tests {
         assert_eq!(left, " が相手2社に送る");
         for (text, want) in [
             ("話者2に送る", "相手2に送る"),
+            ("話者2か田中が送る", "相手2か田中が送る"),
             ("話者2様に送る", "相手2様に送る"),
             // A label that a later name would not find again.
             ("営業担当話者2", "営業担当話者2"),
