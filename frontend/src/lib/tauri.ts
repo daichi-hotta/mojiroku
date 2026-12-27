@@ -585,3 +585,6 @@ export const useMeetingLive = (handler: (lines: LiveLine[]) => void) =>
  */
 export const useMeetingStarting = (handler: (m: StartingMeeting) => void) =>
   useTauriEvent<StartingMeeting>("meeting://starting", handler);
+
+/** The call of a prompt is over (ADR-0081). Its payload is the id of that prompt. */
+export const useCallOver = (handler: (id: string) => void) => useTauriEvent<string>("meeting://call-over", handler);
