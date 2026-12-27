@@ -9,9 +9,9 @@ use crate::summarize::minutes::{DUE_KEYS, OWNER_KEYS};
 /// What the user is called in the minutes without a name, and `self` in minutes from before that.
 const SELF_LABELS: [&str; 3] = ["自分", "Me", "self"];
 
-/// The speakers as a local model gets them, and those whose name it cannot write. Its Japanese output has
-/// no Chinese characters that Japanese does not use (ADR-0043), so 「张伟」 stays a number in the prompt and
-/// goes into the answer with [`put_names_in`].
+/// The speakers as a local model gets them, and those that go into its answer with [`put_names_in`]. Its
+/// Japanese output has no Chinese characters that Japanese does not use (ADR-0043), so 「张伟」 stays a number
+/// in the prompt. So does a speaker without a name: see [`with_labels`].
 pub fn names_for_prompt(speakers: &[Speaker], lang: Lang) -> (Vec<Speaker>, Vec<Speaker>) {
     let unwritable = |s: &&Speaker| {
         let name = s.display_name.as_deref().unwrap_or_default();
@@ -24,7 +24,24 @@ pub fn names_for_prompt(speakers: &[Speaker], lang: Lang) -> (Vec<Speaker>, Vec<
             speaker.display_name = None;
         }
     }
-    (prompt, later)
+    (prompt, with_labels(later, speakers))
+}
+
+/// `named` and the speakers without a name whom the screen calls 「相手2」 or 「同席者3」, with that label as
+/// their name. The model gets every number after 「話者」, and the reader would look for a 「話者2」 that the
+/// transcript does not have.
+fn with_labels(mut named: Vec<Speaker>, speakers: &[Speaker]) -> Vec<Speaker> {
+    for speaker in speakers.iter().filter(|s| own_name(s).is_none()) {
+        let number = speaker.id.strip_prefix('S').unwrap_or_default();
+        let label = speaker.label.strip_suffix(number);
+        if !number.is_empty() && label.is_some_and(|label| MEETING_LABELS.contains(&label)) {
+            named.push(Speaker {
+                display_name: Some(speaker.label.clone()),
+                ..speaker.clone()
+            });
+        }
+    }
+    named
 }
 
 /// The same rule as `is_non_japanese_ideograph` in `mojiroku-llm`, which keeps these out of the output.
@@ -73,8 +90,9 @@ pub(super) fn cloud_self(lang: Lang) -> Speaker {
 }
 
 /// The answer of a cloud AI with the names of the speakers, and 「自分」 or "Me" for a user without one.
+/// The others without a name get their label from the screen: see [`with_labels`].
 pub fn name_cloud_answer(summary: Summary, speakers: &[Speaker], lang: Lang) -> Summary {
-    let mut speakers = named(speakers, lang);
+    let mut speakers = with_labels(named(speakers, lang), speakers);
     for speaker in &mut speakers {
         if speaker.id == SELF_SPEAKER_ID {
             speaker.id = CLOUD_SELF.into();
@@ -344,7 +362,7 @@ pub(crate) fn has_label(text: &str, id: &str) -> bool {
         let mut range_from = None;
         while let Some((said, after)) = leading_number(rest) {
             let another = next_in_group(after);
-            if another.is_none() && after.starts_with(['人', '名']) {
+            if another.is_none() && after.starts_with(['人', '名', '社']) {
                 return false;
             }
             if (range_from.unwrap_or(said)..=said).contains(&number) {
@@ -367,31 +385,39 @@ fn leading_number(text: &str) -> Option<(u32, &str)> {
     Some((digits.parse().ok()?, after))
 }
 
-/// How the models write a speaker before the number.
-const NUMBER_LABELS: [&str; 8] = [
+/// What stands before the number of a speaker without a name in a two-track meeting, on the screen and in
+/// the minutes: `merge::guest_speaker` and `room::speaker`.
+const MEETING_LABELS: [&str; 4] = ["相手", "同席者", "Guest ", "In-room "];
+
+/// How the models write a speaker before the number, and [`MEETING_LABELS`].
+const NUMBER_LABELS: [&str; 12] = [
     "話者 ",
     "話者",
     "Speaker ",
     "speaker ",
     "SPEAKER ",
+    MEETING_LABELS[0],
+    MEETING_LABELS[1],
+    MEETING_LABELS[2],
+    MEETING_LABELS[3],
     "Speakers ",
     "speakers ",
     "SPEAKERS ",
 ];
 
 /// What follows the label of the speaker `number` that `from` begins with, as in 「話者２」, `SPEAKER 2`
-/// and 「話者 2」, which the models also write. 「話者2人」 is a number of people.
+/// and 「話者 2」, which the models also write. 「話者2人」 and 「相手2社」 are numbers of people and companies.
 fn label_end<'a>(before: &str, from: &'a str, number: &str) -> Option<&'a str> {
     let wide: String = number
         .bytes()
         .filter_map(|b| char::from_u32(u32::from('０') + u32::from(b) - u32::from(b'0')))
         .collect();
     // "Speakers 2" has more than one number, so it is none.
-    let label = after_label(before, from, &NUMBER_LABELS[..5])?;
+    let label = after_label(before, from, &NUMBER_LABELS[..9])?;
     let after = label
         .strip_prefix(number)
         .or_else(|| label.strip_prefix(&wide))?;
-    let longer = |c: char| c.is_numeric() || matches!(c, '人' | '名');
+    let longer = |c: char| c.is_numeric() || matches!(c, '人' | '名' | '社');
     (!after.starts_with(longer)).then_some(after)
 }
 
@@ -766,6 +792,68 @@ mod tests {
         assert!(!may_have_name("A plan for Jo", "J Smith"));
         assert!(!may_have_name("A plan for Joan", "Jo"));
         assert!(!may_have_name("担当: 田中", "佐藤花子"));
+    }
+
+    #[test]
+    fn a_speaker_without_a_name_is_called_as_on_the_screen() {
+        let with_label = |id: &str, label: &str, name: Option<&str>| Speaker {
+            label: label.into(),
+            ..speaker(id, name)
+        };
+        let speakers = [
+            with_label("self", "あなた", None),
+            with_label("S1", "相手1", None),
+            with_label("S2", "相手2", Some("田中")),
+            with_label("S3", "同席者3", None),
+            // An in-person meeting, and a label whose number is not that of the prompt.
+            with_label("S4", "話者4", None),
+            with_label("S5", "相手9", None),
+        ];
+        let answer = |content: &str| Summary {
+            template_id: "minutes".into(),
+            content: content.into(),
+            action_items: vec![crate::schemas::ActionItem {
+                text: "話者3が送る".into(),
+                assignee: Some("話者 1、話者3".into()),
+                due: None,
+                done: false,
+            }],
+            stale: false,
+        };
+        let (prompt, later) = names_for_prompt(&speakers, Lang::Ja);
+        assert_eq!(prompt[1].display_name, None);
+        assert_eq!(prompt[2].display_name.as_deref(), Some("田中"));
+        let said = "話者 1と田中が話す。話者3、話者4、話者5\n- 送る（担当: 話者1,3）";
+        let shown = put_names_in(answer(said), &later);
+        assert_eq!(
+            shown.content,
+            "相手1と田中が話す。同席者3、話者4、話者5\n- 送る（担当: 相手1,同席者3）"
+        );
+        assert_eq!(shown.action_items[0].text, "同席者3が送る");
+        let owner = shown.action_items[0].assignee.as_deref();
+        assert_eq!(owner, Some("相手1、同席者3"));
+
+        let cloud = name_cloud_answer(answer("話者0、話者1、話者2、話者3"), &speakers, Lang::Ja);
+        assert_eq!(cloud.content, "自分、相手1、田中、同席者3");
+    }
+
+    #[test]
+    fn a_later_name_takes_the_place_of_a_label_from_the_screen() {
+        for (text, want) in [
+            (
+                "相手2が送る（担当: 相手2）",
+                Some("田中が送る（担当: 田中）"),
+            ),
+            ("同席者2と相手1", Some("田中と相手1")),
+            ("Guest 2 sends it", Some("田中 sends it")),
+            ("In-room 2 sends it", Some("田中 sends it")),
+            ("相手2人と話す", None),
+            ("相手2社に送る", None),
+            ("相手20", None),
+        ] {
+            assert_eq!(name_in_text(text, "S2", "田中").as_deref(), want, "{text}");
+            assert_eq!(has_label(text, "S2"), want.is_some(), "{text}");
+        }
     }
 
     #[test]
