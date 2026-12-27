@@ -599,6 +599,19 @@
       ]
     },
     {
+      "id": "integrations-alias-off",
+      "view": "settings",
+      "url": "/?aliasoff=1&staleclaude=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "view": "settings",
       "open": [
@@ -4205,6 +4218,22 @@
       ],
       "absent": [
         "role=button[name=\"Disconnect\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-alias-off",
+      "screen": "integrations-alias-off",
+      "action": "See that Claude cannot start the server while its alias is off in Windows, and still disconnect",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=turned off in the settings of Windows",
+        "role=button[name=\"Disconnect\"]"
+      ],
+      "absent": [
+        "role=button[name=\"Copy the Claude Code command\"]"
       ]
     },
     {

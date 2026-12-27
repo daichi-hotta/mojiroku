@@ -21,9 +21,12 @@ the app does not cover Windows either.
   The Store refuses a version that starts with 0.
 - **Claude starts `mojiroku-mcp` through an alias** in `%LOCALAPPDATA%\Microsoft\WindowsApps`. The folder of
   the package has the version in its name, so a path into it would break with the next update.
-- **The data lies in the folder of the package**, because Windows redirects it there. The code still names
-  `%LOCALAPPDATA%\com.daichihotta.mojiroku`. The files are in
-  `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local\com.daichihotta.mojiroku`.
+- **Recordings, transcripts and settings stay when the app is removed**, as on macOS. They lie in
+  `%USERPROFILE%\mojiroku\com.daichihotta.mojiroku`, because Windows deletes what a Store app writes to
+  its app data. Someone who removes the app to repair it would otherwise lose every meeting. Whoever
+  wants them gone deletes that folder. The models go with the app: they have several GB and can be
+  downloaded again. `app_data::store_base_dir` and `resolve_models_dir` hold this rule.
+- **Someone who used the trial installer keeps its history**, in the old folder.
 
 ## What Windows does with the data
 
@@ -34,11 +37,7 @@ Seen on Windows Server 2022 and 2025 with a small test package:
 | A new folder in `%LOCALAPPDATA%` | Lies in the folder of the package. Other programs do not see it. The programs of the package do, also when they are started from outside |
 | A folder that was there before the package | Is used as it is, also for new files. So someone who had the trial installer keeps the history, in the old place |
 | `claude_desktop_config.json` in the folder of Claude | Is really changed or created, so connecting Claude with one click can work |
-| Removing the app | Deletes the folder of the package, **with all recordings and transcripts**. A folder from before stays |
-
-The last line is how Store apps behave, but on macOS the history stays when the app is deleted. Whether
-the app should say so, or keep the recordings elsewhere, is open and has to be settled before the
-release: moving the data later is harder.
+| Removing the app | Deletes the folder of the package with everything in it. A folder from before stays |
 
 ## Alternatives
 
@@ -46,7 +45,9 @@ release: moving the data later is harder.
 |---|---|---|
 | MSIX in the Store | The present installer in the Store | The Store lists it, but it must be signed with a certificate of our own, and updates stay our job |
 | MSIX in the Store | A certificate and our own download | Costs money every year, and the warning stays at first |
-| The redirected folder | Turning the redirection off (`unvirtualizedResources`) | Microsoft intends this for certain games and asks for a reason. The submission could be refused |
+| A folder in the home folder | The app data of the package | Nothing stays behind, but the meetings are lost with the app |
+| A folder in the home folder | The documents | OneDrive may copy them to the cloud, and mojiroku promises that recordings stay on the computer |
+| A folder in the home folder | Turning the redirection off (`unvirtualizedResources`) | Microsoft intends this for certain games and asks for a reason. The submission could be refused |
 
 ## Open
 

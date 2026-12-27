@@ -347,6 +347,7 @@ export function createHandlers(): Record<string, Handler> {
       ? "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp"
       : "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
     temporary: urlFlag("temporary"),
+    alias_off: urlFlag("aliasoff"),
   });
   const find =(id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
   const row = (d: RecordingDetail): RecordingRow => ({

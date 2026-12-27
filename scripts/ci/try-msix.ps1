@@ -3,8 +3,10 @@
 
 param([Parameter(Mandatory)] [string] $Package)
 $ErrorActionPreference = 'Stop'
-$data = "$env:LOCALAPPDATA\com.daichihotta.mojiroku"
-if (Test-Path $data) { throw "$data exists: the app would use that folder and not the one of the package" }
+$installer = "$env:LOCALAPPDATA\com.daichihotta.mojiroku"
+if (Test-Path $installer) { throw "$installer exists: the app would go on with the history of the installer" }
+$data = "$env:USERPROFILE\mojiroku\com.daichihotta.mojiroku"
+if (Test-Path $data) { throw "$data exists already" }
 
 # The Store signs the package. Here a certificate with the placeholder of pack-msix.ps1 stands in.
 $signed = Join-Path ([IO.Path]::GetTempPath()) 'mojiroku-signed.msix'
@@ -29,8 +31,9 @@ $app = Get-Process mojiroku
 "Window: '$($app.MainWindowTitle)', from $($app.Path)"
 if ($app.MainWindowHandle -eq 0) { throw 'The app shows no window' }
 if ($app.Path -notlike '*\WindowsApps\*') { throw 'This is not the app of the package' }
-Get-ChildItem $private | Format-Table Name, Length
-if (-not (Test-Path "$private\mojiroku.db")) { throw 'The app has no database in the folder of the package' }
+"Kept: $((Get-ChildItem $data).Name -join ', ')"
+"Goes with the app: $((Get-ChildItem $private).Name -join ', ')"
+if (-not (Test-Path "$data\mojiroku.db")) { throw "The app has no database in $data" }
 
 # Claude starts the server through the alias, from outside of the package. It has to find the same history.
 $start = New-Object Diagnostics.ProcessStartInfo "$env:LOCALAPPDATA\Microsoft\WindowsApps\mojiroku-mcp.exe"
@@ -60,4 +63,6 @@ if (-not $mcp.WaitForExit(10000)) { $mcp.Kill() }
 Stop-Process $app
 Start-Sleep -Seconds 3
 Get-AppxPackage mojiroku-test | Remove-AppxPackage
-"Data after the removal: $(Test-Path $private)"
+if (-not (Test-Path "$data\mojiroku.db")) { throw 'The history went with the app' }
+if (Test-Path $private) { throw 'Windows kept the folder of the package' }
+'The app is gone, the history is still there'

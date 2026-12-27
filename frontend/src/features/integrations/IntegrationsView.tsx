@@ -148,6 +148,7 @@ function ClaudeGroup() {
 
   const desktop = status?.desktop;
   const temporary = status?.temporary === true;
+  const aliasOff = status?.alias_off === true;
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;
 
@@ -176,15 +177,15 @@ function ClaudeGroup() {
                 void run(disconnectClaudeDesktop, c.disconnectedToast, t.integrations.disconnectFailed)
               }
               warning={desktop === "other_command" && !temporary ? c.otherCommand : null}
-              last={temporary}
+              last={temporary || aliasOff}
             >
-              {temporary ? (
-                <div className="mt-2 text-[12px] text-amber">{c.temporary}</div>
+              {temporary || aliasOff ? (
+                <div className="mt-2 text-[12px] text-amber">{temporary ? c.temporary : c.aliasOff}</div>
               ) : (
                 desktop === "not_installed" && <div className="mt-2 text-[12px] text-muted">{c.notInstalled}</div>
               )}
             </IntegrationRow>
-            {!temporary && (
+            {!temporary && !aliasOff && (
             <div className="px-4 py-3">
               <div className="text-[13px] font-semibold text-ink">Claude Code</div>
               <div className="mt-0.5 text-[12px] text-muted">{c.codeDesc}</div>
