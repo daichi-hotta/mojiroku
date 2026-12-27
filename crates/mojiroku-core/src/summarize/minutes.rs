@@ -201,7 +201,7 @@ fn is_nothing(item: &str) -> bool {
 }
 
 /// The value of an owner or due field, or None when it only says that nobody named one.
-fn known_value(value: &str) -> Option<&str> {
+pub(crate) fn known_value(value: &str) -> Option<&str> {
     let value = value.trim();
     let unknown =
         value.is_empty() || is_nothing(value) || UNKNOWN.contains(&bare_words(value).as_str());

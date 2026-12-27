@@ -180,7 +180,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 16;
+const SCHEMA_VERSION: i64 = 17;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -493,6 +493,13 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version < 16 && !column_exists(conn, "live_captions", "track")? {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(live_caption::ADD_TRACK_AND_TIMES)?;
+        tx.commit()?;
+    }
+
+    // v17: no new columns. Minutes from before the app wrote names and left out 「不明」 get both once.
+    if version < 17 {
+        let tx = conn.unchecked_transaction()?;
+        speaker::update_old_minutes(&tx)?;
         tx.commit()?;
     }
 

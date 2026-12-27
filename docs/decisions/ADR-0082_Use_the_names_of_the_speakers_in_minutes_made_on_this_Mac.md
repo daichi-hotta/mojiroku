@@ -26,6 +26,13 @@ list of to-dos.
   database, without a model, so ticked to-dos stay ticked.
 - **「自分」, "Me" and the earlier `self` are replaced only as the owner of a to-do**, because they are ordinary
   words. For a cloud AI the user is 「話者0」 or "Speaker 0", which is none, so the name goes in everywhere.
+- **An owner with several numbers, such as 「話者2,3」, becomes the names once all of them have one.** The
+  speaker separation can split one person into two speakers, and the user then gives both the same name.
+  That name is written once. This holds only for the owner of a to-do: elsewhere `Speaker 2, 3 copies` can
+  mean something else.
+- **Minutes from before this version get the names once, when the database is opened** (schema v17), because
+  nobody gives those names again. In the same step an owner or a due time that only says 「不明」 or "TBD"
+  goes from the saved to-dos, as it does in new minutes. No minutes get the notice through this.
 - **A label that is left after a later name gives a notice** that the minutes may be out of date, because making
   them again helps. Fresh minutes get none for it.
 - **A changed or removed name is not replaced.** Minutes that may hold the old name get the same notice.
@@ -48,7 +55,8 @@ list of to-dos.
 
 - The names make the prompt a little longer. In a meeting too long for the model, slightly more of it is
   left out.
-- 「話者2人」 is a number of people and 「話者2と3」 names two speakers. Both stay as they are.
+- 「話者2人」 is a number of people and 「話者2と3」 names two speakers. Both stay as they are, except for the
+  owner of a to-do.
 - 「話者2、3日までに」 has a date after the comma, so the name goes in there. A number counts as another
   speaker unless it is a time or a date or has a unit such as 日, 時 or 人. `Speaker 2, 10 copies` therefore
   keeps its number.

@@ -105,6 +105,15 @@ pub fn put_names_in(mut summary: Summary, speakers: &[Speaker]) -> Summary {
             }
         }
     }
+    if let Some(content) = names_as_owners_in_text(&summary.content, speakers) {
+        summary.content = content;
+    }
+    for item in &mut summary.action_items {
+        let owner = item.assignee.as_deref();
+        if let Some(names) = owner.and_then(|o| names_as_owners(o, speakers)) {
+            item.assignee = Some(names);
+        }
+    }
     summary
 }
 
@@ -134,7 +143,7 @@ pub(super) fn named(speakers: &[Speaker], lang: Lang) -> Vec<Speaker> {
 /// [`has_label`].
 pub(crate) fn name_in_text(text: &str, id: &str, name: &str) -> Option<String> {
     let out = if id == SELF_SPEAKER_ID {
-        own_name_in_text(text, name)
+        change_owners(text, |owner| own_name_as_owner(owner, name))
     } else {
         name_for_number(text, id.strip_prefix('S')?, name)?
     };
@@ -175,9 +184,9 @@ fn own_name_as_owner(owner: &str, name: &str) -> String {
     owner.to_string()
 }
 
-/// The owners stand between 「担当：」 and the due time or the closing bracket, as in the parser of the
-/// to-dos (`minutes::detail_fields`).
-fn own_name_in_text(text: &str, name: &str) -> String {
+/// The owners in the text of minutes, each changed by `change`. They stand between 「担当：」 and the due
+/// time or the closing bracket, as in the parser of the to-dos (`minutes::detail_fields`).
+fn change_owners(text: &str, change: impl Fn(&str) -> String) -> String {
     let mut out = text.to_string();
     for key in ["担当：", "担当:", "owner:"] {
         let mut from = 0;
@@ -198,12 +207,55 @@ fn own_name_in_text(text: &str, name: &str) -> String {
             };
             let end = out[at..].char_indices().find(ends);
             let end = end.map_or(out.len(), |(end, _)| at + end);
-            let owner = own_name_as_owner(&out[at..end], name);
+            let owner = change(&out[at..end]);
             from = at + owner.len();
             out.replace_range(at..end, &owner);
         }
     }
     out
+}
+
+/// The names of a to-do's owners when the whole field is one label with several numbers, such as
+/// 「話者 2,3」, and every one of them has a name. A person whose voice was split into two speakers has
+/// the same name twice and is written once. A range such as 「話者2〜4」 stays as it is, and so does a
+/// group elsewhere in the text, where `Speaker 2, 3 copies` can mean something else.
+pub(crate) fn names_as_owners(owner: &str, speakers: &[Speaker]) -> Option<String> {
+    let name_of = |number: u32| {
+        let is_it = |s: &&Speaker| s.id.strip_prefix('S') == Some(number.to_string().as_str());
+        let name = speakers.iter().find(is_it)?.display_name.as_deref()?;
+        (!name.trim().is_empty()).then_some(name)
+    };
+    let mut rest = after_label("", owner.trim(), &NUMBER_LABELS)?;
+    let mut names: Vec<&str> = Vec::new();
+    let mut out = String::new();
+    let mut join = "";
+    loop {
+        let (number, after) = leading_number(rest)?;
+        let name = name_of(number)?;
+        if !names.contains(&name) {
+            out.push_str(if names.is_empty() { "" } else { join });
+            out.push_str(name);
+            names.push(name);
+        }
+        let Some((false, next)) = next_in_group(after) else {
+            let has_more = !after.trim().is_empty();
+            return (!has_more).then_some(out);
+        };
+        join = &after[..after.len() - next.len()];
+        rest = next;
+    }
+}
+
+/// The same in the text of minutes. `None` when nothing changes.
+pub(crate) fn names_as_owners_in_text(text: &str, speakers: &[Speaker]) -> Option<String> {
+    let out = change_owners(text, |owner| {
+        let start = owner.len() - owner.trim_start().len();
+        names_as_owners(owner, speakers).map_or_else(
+            || owner.to_string(),
+            |names| format!("{}{names}", &owner[..start]),
+        )
+    });
+    (out != text).then_some(out)
 }
 
 /// `text` with `name` for each `word` that is not a part of a longer one, such as `self-service`.
@@ -434,6 +486,48 @@ mod tests {
         ] {
             assert_eq!(named(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_label_with_several_numbers_becomes_the_names_of_the_owners() {
+        let speakers = [
+            speaker("S1", None),
+            speaker("S2", Some("田中")),
+            speaker("S3", Some("田中")),
+            speaker("S4", Some("佐藤")),
+        ];
+        for (owner, want) in [
+            // One voice that became two speakers.
+            ("話者 2,3", Some("田中")),
+            ("話者2と4", Some("田中と佐藤")),
+            ("話者2、3、4", Some("田中、佐藤")),
+            ("Speakers 2 and 4", Some("田中 and 佐藤")),
+            ("話者２・４", Some("田中・佐藤")),
+            ("話者1と2", None),
+            ("話者2と9", None),
+            ("話者2〜4", None),
+            ("Speaker 2, 4 copies", None),
+            ("話者2と4の部下", None),
+            ("田中", None),
+        ] {
+            assert_eq!(
+                names_as_owners(owner, &speakers).as_deref(),
+                want,
+                "{owner}"
+            );
+        }
+        assert_eq!(
+            names_as_owners_in_text(
+                "話者 2,3の案\n- 送る（担当: 話者 2,3、期限: 5日）\n- 直す（担当: 話者 2,4）",
+                &speakers
+            )
+            .as_deref(),
+            Some("話者 2,3の案\n- 送る（担当: 田中、期限: 5日）\n- 直す（担当: 田中,佐藤）")
+        );
+        assert_eq!(
+            names_as_owners_in_text("（担当: 話者1と2）", &speakers),
+            None
+        );
     }
 
     #[test]
