@@ -14,13 +14,19 @@
 //!
 //! ## Translation (ADR-0037)
 //!
-//! `--translate MODEL SOURCE ja|en [--no-think]` writes only translated text to stdout.
+//! `--translate-live MODEL ja|en [--no-think]` is for the captions of a running recording (ADR-0080).
+//! It loads the model and reads turns from stdin until stdin closes, each a JSON array of captions on
+//! one line. The captions of a turn are translated side by side.
+//!
 //! `--translate-lines MODEL LINES.json ja|en [--no-think]` takes a JSON array of up to 20,000
 //! objects and 32 MiB for saved transcripts (Issue #363): `text`, the line to translate, and
-//! `before`, an array with the lines that were said just before it. Load the model once, reset
-//! context per line and reuse the sampler and, for an empty `before`, the single-line prompt.
-//! Flush one JSON result per input in order with index and text or a fixed error without source
-//! content. Line failures leave exit status zero. Exit if the parent app disappears.
+//! `before`, an array with the lines that were said just before it. Load the model once and reset
+//! context per line. Line failures leave exit status zero.
+//!
+//! Both flush one JSON result per input with index and text or a fixed error without source content,
+//! `--translate-lines` in order and `--translate-live` as each is done, with `{"done":true}` after the
+//! last one of a turn. Without lines before it, a line gets the same prompt in both. Exit if the parent
+//! app disappears.
 //!
 //! Tauri bundles this executable as an external binary.
 
@@ -177,8 +183,8 @@ fn parse_gpu_layers(value: Option<&str>) -> u32 {
 fn main() {
     // Extract --lang and leave positional arguments intact.
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|arg| arg == "--translate") {
-        if let Err(error) = translate::run(&args[1..]) {
+    if args.first().is_some_and(|arg| arg == "--translate-live") {
+        if let Err(error) = translate::live::run(&args[1..]) {
             eprintln!("translation failed: {error}");
             std::process::exit(1);
         }

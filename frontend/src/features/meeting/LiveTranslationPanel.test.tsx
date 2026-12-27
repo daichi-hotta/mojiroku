@@ -8,7 +8,7 @@ import type { ModelDownload } from "@/lib/modelDownloads";
 type View = ReturnType<typeof useLiveTranslation>;
 const failedView = (unavailable: boolean): View => ({
   enabled: true, historyFull: false, starting: false, rows: [], progress: null, failed: true,
-  completed: vi.fn(() => []), reset: vi.fn(), unavailable, pending: 0, skipped: 0, start: vi.fn(), stop: vi.fn(), retry: vi.fn(), switchLanguage: vi.fn(),
+  completed: vi.fn(() => []), reset: vi.fn(), unavailable, start: vi.fn(), stop: vi.fn(), retry: vi.fn(), switchLanguage: vi.fn(),
 });
 const model = (status: ModelDownload["status"]): ModelDownload => ({
   file: "translation-Qwen3.5-9B-Q4_K_M.gguf", size_bytes: 100, downloaded_bytes: status === "ready" ? 100 : 0, status, error: null,
@@ -81,5 +81,13 @@ describe("live translation panel", () => {
     const html = render(failedView(false));
     expect(html).toContain("Translation paused.");
     expect(html).toContain("Retry translation");
+  });
+
+  it("offers retry for one caption that failed while the others go on", () => {
+    const row = { sourceId: 1, sourceText: "Original caption", target: "en" as const, translation: null, committed: true };
+    const html = (error: string) => render({ ...failedView(false), failed: false, rows: [{ ...row, status: "error", error }] });
+    expect(html("translation_failed")).toContain("Retry translation");
+    expect(html("translation_failed")).not.toContain("Translation paused.");
+    expect(html("input_too_long")).not.toContain("Retry translation");
   });
 });

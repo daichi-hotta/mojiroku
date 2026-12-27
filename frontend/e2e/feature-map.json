@@ -1675,7 +1675,7 @@
       ],
       "commands": [
         "begin_live_translation",
-        "translate_live_line"
+        "translate_live_captions"
       ],
       "expect": [
         "role=complementary[name=\"Translation\"] >> text=[translated] Hello from the meeting"
@@ -2290,7 +2290,7 @@
           }
         },
         {
-          "called": "translate_live_line"
+          "called": "translate_live_captions"
         },
         {
           "settle": true
@@ -2300,7 +2300,7 @@
         }
       ],
       "commands": [
-        "translate_live_line",
+        "translate_live_captions",
         "stop_mic_recording"
       ],
       "args": {

@@ -152,6 +152,9 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     } else {
         Some(acquire_heavy_job_permit().await)
     };
+    if permit.is_some() {
+        crate::live_translation::unload(app).await;
+    }
     // A dictation waits only for a translation, which gives way to it (ADR-0062, Issue #458).
     let translating = (translation && permit.is_some()).then(translation_holds);
 

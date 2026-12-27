@@ -27,12 +27,12 @@ TURBO, VAD = _stt_evaluation.TURBO, _stt_evaluation.VAD
 MODEL_HASHES = _stt_evaluation.MODEL_HASHES
 
 
-def run_checked(command: list[str], stderr, timeout: float) -> subprocess.CompletedProcess:
+def run_checked(command: list[str], stderr, timeout: float, stdin: str = "") -> subprocess.CompletedProcess:
     # Own the wrapper and its descendants (notably /usr/bin/time's ML child).
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=stderr, text=True,
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True,
                           start_new_session=True) as process:
         try:
-            stdout, _ = process.communicate(timeout=timeout)
+            stdout, _ = process.communicate(stdin, timeout=timeout)
         except BaseException:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -43,6 +43,13 @@ def run_checked(command: list[str], stderr, timeout: float) -> subprocess.Comple
         result = subprocess.CompletedProcess(command, process.returncode, stdout)
         result.check_returncode()
         return result
+
+
+def translate(command: list[str], model: Path, text: str, target: str, stderr) -> str:
+    """`text` as the only caption of the only turn of the sidecar that `command` starts."""
+    command = [*command, "--translate-live", str(model.resolve()), target, "--no-think"]
+    result = run_checked(command, stderr, 35, json.dumps([text]) + "\n")
+    return json.loads(result.stdout.splitlines()[0])["text"]
 
 
 def verify_stt_models(models: Path) -> dict[str, str]:
@@ -160,14 +167,12 @@ def main() -> None:
         text = ("" if row["language"] == "ja" else " ").join(s["text"].strip() for s in result["transcript"]["segments"])
         if not text:
             raise ValueError("empty ASR output")
-        source = args.output / f"{name}.txt"
-        source.write_text(text)
         for model in args.translation_model:
             log_path = args.output / f"{name}-{model.stem}.log"
             started = time.perf_counter()
             with log_path.open("w") as log:
-                translated = run_checked(["/usr/bin/time", "-l", str(args.sidecar.resolve()), "--translate",
-                    str(model.resolve()), str(source), row["target"], "--no-think"], stderr=log, timeout=35)
+                translated = translate(["/usr/bin/time", "-l", str(args.sidecar.resolve())], model, text,
+                                       row["target"], log)
             elapsed = time.perf_counter() - started
             log = log_path.read_text()
             rss = re.search(r"(\d+)\s+maximum resident set size", log)
@@ -175,7 +180,7 @@ def main() -> None:
                 raise ValueError(f"missing macOS peak RSS measurement: {log_path}")
             report["records"].append({**row, "asr": text, "stt": pipeline, "model": model.name,
                 "model_path": str(model.resolve()),
-                "output": translated.stdout, "seconds": elapsed,
+                "output": translated, "seconds": elapsed,
                 "max_rss_bytes": int(rss[1])})
             (args.output / "results.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
             print(f"{name} {model.name}: {elapsed:.2f}s", flush=True)

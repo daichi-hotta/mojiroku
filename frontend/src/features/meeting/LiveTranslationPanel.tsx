@@ -59,6 +59,8 @@ export function LiveTranslationPanel({
   const needsModel = supported === true && !translation.enabled && model !== undefined && model.status !== "ready";
   const downloading = model?.status === "downloading";
   const modelError = downloadError ?? model?.error ?? null;
+  // One caption that failed does not stop the others, but it gets another try only here.
+  const retryable = translation.failed || translation.rows.some((row) => row.error === "translation_failed");
 
   return (
     <aside aria-label={copy.panelTitle} className="flex w-[400px] shrink-0 flex-col border-l border-line bg-surface">
@@ -152,17 +154,12 @@ export function LiveTranslationPanel({
               {translation.unavailable ? copy.unavailable : translation.failed ? copy.failed : status}
             </div>
           )}
-          {translation.enabled && translation.failed && !translation.unavailable && (
+          {translation.enabled && retryable && !translation.unavailable && (
             <div className="px-5 pt-2">
               <Button size="sm" variant="secondary" disabled={!capturing} onClick={() => translation.retry(target)}>
                 {copy.retry}
               </Button>
             </div>
-          )}
-          {translation.skipped > 0 && (
-            <p className="mx-5 mt-3 rounded border border-amber/30 bg-amber/10 px-2 py-1.5 text-[11px] text-amber">
-              {copy.skipped}
-            </p>
           )}
           <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-4" aria-label={copy.results}>
             {translation.rows.map((row, i) => (
@@ -180,9 +177,7 @@ export function LiveTranslationPanel({
                     ? row.error === "input_too_long"
                       ? copy.tooLong
                       : copy.rowFailed
-                    : row.status === "skipped"
-                      ? copy.rowSkipped
-                      : copy.translating)}
+                    : copy.translating)}
               </Caption>
             ))}
           </div>
