@@ -904,16 +904,19 @@ mod tests {
             Err("error.recording.not_a_file".to_string())
         );
 
-        let fifo = dir.join("pipe.wav");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        assert!(made.success());
-        assert_eq!(
-            check_import_source(&fifo),
-            Err("error.recording.not_a_file".to_string())
-        );
+        #[cfg(unix)]
+        {
+            let fifo = dir.join("pipe.wav");
+            let made = std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            assert_eq!(
+                check_import_source(&fifo),
+                Err("error.recording.not_a_file".to_string())
+            );
+        }
 
         assert!(check_import_source(&dir.join("missing.wav"))
             .unwrap_err()

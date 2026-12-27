@@ -175,6 +175,8 @@ mod tests {
         assert_eq!(config["identifier"], BUNDLE_ID);
     }
 
+    // Nothing moves on Windows: no version there had the old bundle ID.
+    #[cfg(unix)]
     #[test]
     fn moves_everything_and_leaves_a_link() {
         let dir = support(&[
