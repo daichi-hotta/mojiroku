@@ -115,8 +115,8 @@ const STARTS_WITH_TO: [&str; 17] = [
     "ともかく",
     "とはいえ",
     "ということは",
-    "ということで",
-    "というわけ",
+    "ということで、",
+    "というわけで、",
     "といっても",
     "とすると",
     "となると",
@@ -129,18 +129,11 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
     // 「行けますか？」と聞いた, and not 「どうでしたか？とても良かった」.
     let quotes = ["と", "って"].iter().any(|word| next.starts_with(word))
         && !STARTS_WITH_TO.iter().any(|word| {
-            // 「ということで、次に」 and not 「ということでした」.
             let rest = next.strip_prefix(word);
-            rest.is_some_and(|rest| {
-                match *word {
-                    "ということで" | "というわけ" => !is_a_verb_end(rest),
-                    // 「といっても、」 and not 「といってもらう」 or 「といってもいい」.
-                    "といっても" => {
-                        !["ら", "い", "よ", "お"].iter().any(|c| rest.starts_with(c))
-                    }
-                    _ => true,
-                }
-            })
+            // 「といっても、」 and not 「といってもらう」 or 「といってもいい」.
+            let asks =
+                |rest: &str| *word == "といっても" && rest.starts_with(['ら', 'い', 'よ', 'お']);
+            rest.is_some_and(|rest| !asks(rest))
         });
     let ends_with_quotation = sentence.len() < before.len();
     // "Yahoo!ニュース".
@@ -152,32 +145,6 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
         || next.starts_with(char::is_lowercase)
         || ends_with_quotation && !next.is_empty() && !next.starts_with(OPENING);
     !goes_on && !in_quotation(before, after) && !ends_with_abbreviation(sentence, next)
-}
-
-/// Whether the text begins with an end of 「です」, as 「した。」 and 「すので」 do, and 「すぐ」 does not.
-fn is_a_verb_end(text: &str) -> bool {
-    let text = text.strip_prefix('で').unwrap_or(text);
-    // 「ということでございます」 and 「というわけではない」.
-    if [
-        "ございま",
-        "して",
-        "はな",
-        "はあり",
-        "したら",
-        "もな",
-        "じゃな",
-        "なんで",
-        "なので",
-    ]
-    .iter()
-    .any(|end| text.starts_with(end))
-    {
-        return true;
-    }
-    ["す", "した", "しょう"].iter().any(|end| {
-        let rest = text.strip_prefix(end).map(|rest| rest.chars().next());
-        rest.is_some_and(|c| c.is_none_or(|c| !c.is_alphanumeric() || "かがけねのよ".contains(c)))
-    })
 }
 
 /// Whether a quotation or a bracket is open here and closes later.
@@ -579,16 +546,11 @@ mod tests {
             "行けますか？とか聞かれました",
             "行けますか？と確認しました",
             "間に合いますか？ということを確認したいです",
-            "来週でもいいですか？ということでした",
-            "来週でもいいですか？というわけです",
             "来週でもいいですか？ということですので、確認します",
-            "来週でもいいですか？ということでございます",
-            "来週でもいいですか？ということでして",
-            "来週でもいいですか？というわけではないです",
-            "来週でもいいですか？というわけでございます",
+            "来週でもいいですか？ということでいいですか",
             "来週でもいいですか？ということではないです",
-            "来週でもいいですか？ということではありません",
-            "来週でもいいですか？ということでしたら、確認します",
+            "来週でもいいですか？ということであれば、確認します",
+            "来週でもいいですか？というわけです",
             "行けますか？といってもらえますか",
             "行けますか？といってもいいですか",
             "Yahoo!ニュースで見ました",
@@ -608,15 +570,13 @@ mod tests {
             "どうでしたか？とても良かったです。",
             "どうでしたか？とてもすごかったです。",
             "明日は休みですか？ということはすぐ帰れますね。",
-            "以上で終わりですか？ということですぐ始めます。",
-            "誰も来ないんですか？というわけでしばらく待ちます。",
             "「行けますか？」「はい、行けます。」",
             "Are you done? No.",
             "これでOK?はい、OKです。",
             "ご迷惑でしたか？とんでもないです。",
             "明日は休みですか？ってことは今日までですね。",
-            "以上で終わりですか？ということで次に行きます。",
-            "誰も来ないんですか？というわけで中止です。",
+            "以上で終わりですか？ということで、次に行きます。",
+            "誰も来ないんですか？というわけで、中止です。",
             "明日は休みですか？といっても午前だけです。",
             "So do I. Me too.",
         ] {
