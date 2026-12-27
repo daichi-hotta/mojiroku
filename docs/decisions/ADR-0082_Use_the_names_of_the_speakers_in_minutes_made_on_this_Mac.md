@@ -43,7 +43,7 @@ list of to-dos.
   puts the label into the answer, as it does with a name. A later name replaces both forms. Minutes from
   before this keep 「話者2」 until the speaker gets a name or they are made again. 「相手」 is an ordinary word
   too, so a name replaces only the label of that very speaker, and not in 「相手2社」, 「相手2、3件」 or
-  「取引相手2」.
+  「取引相手2」. Where the label would look like such words, the minutes keep 「話者2」.
 - **A changed or removed name is not replaced.** Minutes that may hold the old name get the same notice.
   Another person in the meeting can have said that name, and it would then change there as well. Minutes
   often use only the family name, and the app cannot tell where that ends in 「佐藤花子」. The first

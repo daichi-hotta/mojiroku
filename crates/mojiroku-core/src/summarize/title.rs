@@ -144,7 +144,7 @@ fn without_meeting_ending(line: &str) -> &str {
             false => strip_wrappers(rest.trim_end()).trim(),
         });
     // 「この打ち合わせは採用計画」 is the start of a sentence.
-    const OPENINGS: [&str; 13] = [
+    const OPENINGS: [&str; 8] = [
         "これ",
         "この",
         "こちら",
@@ -152,13 +152,25 @@ fn without_meeting_ending(line: &str) -> &str {
         "今回",
         "今日",
         "本日",
-        "本会議",
-        "本ミーティング",
-        "本打ち合わせ",
         "本件",
-        "当会議",
-        "当ミーティング",
     ];
+    // 「本定例は」, but not 「本番環境は」.
+    let this_meeting = |t: &str| {
+        let subject = t.split_once('は').map_or("", |(subject, _)| subject);
+        subject.starts_with(['本', '当'])
+            && [
+                "会議",
+                "集まり",
+                "合わせ",
+                "合せ",
+                "ミーティング",
+                "定例",
+                "MTG",
+                "面談",
+            ]
+            .iter()
+            .any(|word| subject.ends_with(word))
+    };
     let more_than_a_topic = |t: &str| {
         t.contains(['を', 'が', '。'])
             || ["について", "に関して"].iter().any(|w| {
@@ -168,6 +180,7 @@ fn without_meeting_ending(line: &str) -> &str {
             })
             || t.starts_with("主に")
             || t.contains('は') && OPENINGS.iter().any(|w| t.starts_with(w))
+            || this_meeting(t)
     };
     match topic {
         Some(t) if t.chars().count() >= MIN_TOPIC_CHARS && !more_than_a_topic(t) => t,
@@ -458,6 +471,8 @@ mod tests {
             "本日の会議は採用計画について話した会議",
             "本ミーティングは採用計画について話した会議",
             "当会議は採用計画について話した会議",
+            "本定例は採用計画について話した会議",
+            "当打ち合わせは採用計画について話した会議",
             "予算についてのみ話し、採用計画について話した会議",
             "「予算」について話した会議",
             "採用計画会議",

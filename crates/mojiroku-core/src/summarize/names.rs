@@ -445,11 +445,17 @@ fn label_end<'a>(before: &str, from: &'a str, number: &str, speaker: &Speaker) -
     (!after.starts_with(longer)).then_some(after)
 }
 
-/// Whether 「相手2」 between `before` and `after` is no label but ordinary words, as in 「取引相手2社」,
-/// 「相手2、3社」 and 「相手2〜3件」. A label that stays costs less than a name in the wrong place.
+/// Whether 「相手2」 between `before` and `after` can be no label but ordinary words, as in 「取引相手2社」,
+/// 「相手2、3社」 and 「相手2〜3件」. The app keeps 「話者2」 there, so a later name finds every label.
 fn counts_something(before: &str, after: &str) -> bool {
     let written = |c: char| c.is_alphabetic() && !('ぁ'..='ゖ').contains(&c);
     let has_unit = |after: &str| {
+        if ["様", "氏", "側", "以外", "本人"]
+            .iter()
+            .any(|word| after.starts_with(word))
+        {
+            return false;
+        }
         let mut chars = after.chars();
         let (first, second) = (chars.next(), chars.next());
         first.is_some_and(|c| written(c) || c.is_numeric() || matches!(c, 'つ' | '%' | '％'))
@@ -458,10 +464,27 @@ fn counts_something(before: &str, after: &str) -> bool {
                 && second.is_some_and(char::is_numeric)
     };
     // 「相手2、3日までに」 has a date after the comma.
+    const DATES: [&str; 15] = [
+        "日",
+        "月",
+        "年",
+        "時",
+        "分",
+        "週",
+        "営業日",
+        "か月",
+        "ヶ月",
+        "カ月",
+        "ヵ月",
+        ":",
+        "：",
+        "/",
+        "／",
+    ];
     let more = trim_spaces(after).trim_start_matches(|c: char| "、，,・〜～~-–と".contains(c));
     let counts_more = more.len() < trim_spaces(after).len()
         && leading_number(trim_spaces(more)).is_some_and(|(_, unit)| {
-            has_unit(unit) && !unit.starts_with(|c: char| "日月年時分週:：/／".contains(c))
+            has_unit(unit) && !DATES.iter().any(|date| unit.starts_with(date))
         });
     before.ends_with(written) || before.ends_with("話し") || has_unit(after) || counts_more
 }
@@ -521,7 +544,10 @@ fn name_for_label(text: &str, speaker: &Speaker, name: &str) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(first) = rest.chars().next() {
-        let alone = |after: &&str| next_in_group(after).is_none();
+        let alone = |after: &&str| {
+            next_in_group(after).is_none()
+                && (meeting_label(speaker) != Some(name) || !counts_something(&out, after))
+        };
         if let Some(after) = label_end(&out, rest, number, speaker).filter(alone) {
             out.push_str(name);
             rest = after;
@@ -931,6 +957,13 @@ mod tests {
             ("同席者2", "- 00:10 同席者2の提案", "- 00:10 田中の提案"),
             ("Guest 2", "Guest 2's draft", "田中's draft"),
             ("In-room 2", "(owner: In-room 2)", "(owner: 田中)"),
+            ("相手2", "相手2様に送る", "田中様に送る"),
+            ("相手2", "相手2側の案", "田中側の案"),
+            (
+                "相手2",
+                "相手2、3営業日以内に送る",
+                "田中、3営業日以内に送る",
+            ),
         ] {
             let person = with_label(label);
             let named = name_in_text(text, &person, "田中");
@@ -974,7 +1007,16 @@ mod tests {
         }];
         let left = without_meeting_labels("相手2が相手2社に送る", &speakers);
         assert_eq!(left, " が相手2社に送る");
-        assert_eq!(text_with_labels("話者2に送る", &speakers), "相手2に送る");
+        for (text, want) in [
+            ("話者2に送る", "相手2に送る"),
+            ("話者2様に送る", "相手2様に送る"),
+            // A label that a later name would not find again.
+            ("営業担当話者2", "営業担当話者2"),
+            ("話者2チームで送る", "話者2チームで送る"),
+        ] {
+            assert_eq!(text_with_labels(text, &speakers), want);
+            assert!(has_label(want, &speakers[0]));
+        }
     }
 
     #[test]

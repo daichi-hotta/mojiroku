@@ -73,9 +73,13 @@ pub(super) fn follow_name(
             (None, Some(name)) => {
                 let new = put_name(tx, id, content, speaker, name, &speakers)?;
                 // Naming one of 「話者2と3」 leaves the label until the other has a name too.
-                let left = has_label(&new, speaker);
-                let any_left = left
-                    || (speakers.iter()).any(|s| s.display_name.is_some() && has_label(&new, s));
+                // 「相手2（営業）」 as a name has the label 「相手2」 in it.
+                let has_label = |s: &Speaker| {
+                    let name = s.display_name.as_deref().filter(|name| !name.is_empty());
+                    name.is_some_and(|name| has_label(&new.replace(name, " "), s))
+                };
+                let left = has_label(speaker);
+                let any_left = left || speakers.iter().any(has_label);
                 tx.execute(
                     "UPDATE summaries SET stale = CASE WHEN stale = 0 AND ?2 THEN 3
                        WHEN stale = 3 AND NOT ?3 THEN 0 ELSE stale END WHERE id = ?1",
@@ -675,6 +679,24 @@ mod tests {
         let (content, text, owner, stale) = minutes(&s);
         assert_eq!((content, text, owner), named);
         assert!(stale);
+    }
+
+    #[test]
+    fn a_name_with_its_own_label_in_it_is_no_label_that_is_left() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speaker = Speaker {
+            id: "S2".into(),
+            label: "相手2".into(),
+            display_name: None,
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[speaker])
+            .unwrap();
+        s.save_summary("r1", &made("- 送る (担当: 相手2)", "相手2"))
+            .unwrap();
+        s.rename_speaker("r1", "S2", Some("相手2（営業）")).unwrap();
+        let (content, _, owner, stale) = minutes(&s);
+        assert_eq!(content, "- 送る (担当: 相手2（営業）)");
+        assert_eq!((owner.as_deref(), stale), (Some("相手2（営業）"), false));
     }
 
     fn save_minutes(s: &SqliteStore, id: &str, content: &str, owner: &str) {
