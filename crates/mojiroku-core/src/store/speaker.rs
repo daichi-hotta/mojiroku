@@ -131,7 +131,7 @@ fn put_name(
     Ok(new)
 }
 
-fn read_speakers(tx: &Connection, recording_id: &str) -> Result<Vec<Speaker>> {
+pub(super) fn read_speakers(tx: &Connection, recording_id: &str) -> Result<Vec<Speaker>> {
     Ok(tx
         .prepare("SELECT speaker_id, label, display_name FROM speakers WHERE recording_id = ?1")?
         .query_map(params![recording_id], |r| {
@@ -734,6 +734,41 @@ mod tests {
             (Some("田中"), false),
             "no notice"
         );
+    }
+
+    #[test]
+    fn labels_of_the_transcript_get_the_name_and_a_ticked_to_do_stays_ticked() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let guest = Speaker {
+            id: "S2".into(),
+            label: "相手2".into(),
+            display_name: None,
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[guest])
+            .unwrap();
+        let with_item = |text: &str, owner: &str| {
+            let mut summary = made(&format!("- {text}（担当: {owner}）"), owner);
+            summary.action_items[0].text = text.into();
+            summary
+        };
+        // Minutes from before Issue #566, and the same made again.
+        s.save_summary("r1", &with_item("話者2に送る", "話者2"))
+            .unwrap();
+        s.set_action_item_done("r1", "minutes", 0, "話者2に送る", true)
+            .unwrap();
+        let id = s
+            .save_summary("r1", &with_item("相手2に送る", "相手2"))
+            .unwrap();
+        assert!(s.action_items(id).unwrap()[0].done);
+
+        s.rename_speaker("r1", "S2", Some("田中")).unwrap();
+        let (content, text, owner, stale) = minutes(&s);
+        assert_eq!(content, "- 田中に送る（担当: 田中）");
+        assert_eq!(
+            (text.as_str(), owner.as_deref()),
+            ("田中に送る", Some("田中"))
+        );
+        assert!(!stale);
     }
 
     #[test]

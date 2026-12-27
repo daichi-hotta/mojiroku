@@ -1,6 +1,7 @@
 //! The transcript line that a decision or a to-do comes from (Issue #38). Saved minutes have no
 //! times for them, so the line is found by the words they share (ADR-0076).
 use super::minutes::split_details;
+use super::names::COUNTED;
 use crate::Segment;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use std::collections::{HashMap, HashSet};
@@ -39,8 +40,8 @@ fn script(c: char) -> Script {
     }
 }
 
-/// The text without `Speaker 3`, `Speakers 1 and 3` and 「話者1と2」: the model reads these labels,
-/// but nobody says them.
+/// The text without `Speaker 3`, `Speakers 1 and 3` and 「話者1と2」, which the model reads, and without
+/// `Guest 2` and 「同席者3」, which the minutes have instead: nobody says these labels.
 fn without_labels(mut text: String) -> String {
     let after_number = |text: &str| {
         let rest = text.trim_start();
@@ -50,7 +51,11 @@ fn without_labels(mut text: String) -> String {
     for (label, joins) in [
         ("speakers", [",", "and", "&"].as_slice()),
         ("speaker", &["and", "&"]),
+        ("guest", &["and", "&"]),
+        ("in-room", &["and", "&"]),
         ("話者", &["、", "と", "・"]),
+        ("相手", &["、", "と", "・"]),
+        ("同席者", &["、", "と", "・"]),
     ] {
         let mut from = 0;
         while let Some(at) = text[from..].to_ascii_lowercase().find(label) {
@@ -59,6 +64,10 @@ fn without_labels(mut text: String) -> String {
             let Some(mut left) = after_number(&text[from..]) else {
                 continue;
             };
+            // Somebody can say 「取引相手2社」.
+            if text[text.len() - left..].starts_with(COUNTED) {
+                continue;
+            }
             // Also the numbers of 「1、2」 and `1, 2, and 3`.
             let join = |rest: &str| {
                 let joined = |join: &&str| rest.trim_start().strip_prefix(*join).map(str::len);
@@ -314,10 +323,13 @@ mod tests {
             "話者1、2と3",
             "Speakers 1, 2, and 3",
             "Speaker 4 and 1",
+            "相手2と同席者3",
+            "Guest 2 and In-room 3",
             "self",
         ] {
             assert!(words(text).is_empty(), "{text}: {:?}", words(text));
         }
+        assert!(has("取引相手2社に送る", "2"));
         assert!(has("Speaker 1 buys 3 speakers", "3"));
         assert!(has("話者1、3日までに送る", "3"));
     }

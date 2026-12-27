@@ -44,6 +44,11 @@ fn insert_summary(
         .prepare("SELECT text, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx")?
         .query_map(params![previous], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    // Older minutes say 「話者2」 where new ones have the label of the transcript (Issue #566).
+    let speakers = speaker::read_speakers(tx, recording_id)?;
+    for (text, _) in &mut previous {
+        *text = crate::summarize::names::shown_labels_in(text, &speakers);
+    }
     // Let the schema supply created_at.
     tx.execute(
         "INSERT INTO summaries (recording_id, template_id, content, stale)

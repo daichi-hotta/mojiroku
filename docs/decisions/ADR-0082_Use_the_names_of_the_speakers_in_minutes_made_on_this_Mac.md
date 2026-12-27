@@ -21,6 +21,9 @@ list of to-dos.
 - **So does a local model for a name that it cannot write.** Japanese output has no Chinese characters that
   Japanese does not use (ADR-0043), such as the 张 of 「张伟」. The prompt keeps the number, and the app puts in
   the name.
+- **A speaker of an online meeting without a name gets the label of the transcript** (#566): 「相手2」 or
+  「同席者3」, "Guest 2" or "In-room 3". The prompt keeps 「話者2」, and the app puts the label into the
+  answer. 「話者2と3」 becomes 「相手2と同席者3」. A name given later replaces these labels as well.
 - **A name given after the minutes were made goes into them too.** The first name of a speaker takes the
   place of 「話者2」 or "Speaker 2" in the saved text, the to-dos and their owners. It is a replacement in the
   database, without a model, so ticked to-dos stay ticked.
