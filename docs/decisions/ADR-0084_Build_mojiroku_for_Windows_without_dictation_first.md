@@ -72,4 +72,5 @@ keys and types into other apps.
 | Updates in the app | The update file lists only the Mac, and the installer is not signed |
 | Ending the sidecars when the app crashes | On macOS a sidecar notices that its parent is gone. On Windows it runs to its end |
 
-An unsigned installer makes Windows warn the user. How to sign is open and decided before a release.
+An unsigned installer makes Windows warn the user. The release therefore goes through the Microsoft Store, which
+signs the app and updates it ([ADR-0087](ADR-0087_Offer_mojiroku_for_Windows_in_the_Microsoft_Store.md)).

@@ -15,14 +15,26 @@ pub(crate) struct ClaudeMcpStatus {
     temporary: bool,
 }
 
-/// Look beside the executable in Contents/MacOS for app bundles.
+/// Look beside the executable in Contents/MacOS for app bundles. The app from the Microsoft Store has
+/// an alias, because its own folder changes with every version.
 fn bundled_mcp() -> Result<String, String> {
+    let name = format!("mojiroku-mcp{}", std::env::consts::EXE_SUFFIX);
+    #[cfg(windows)]
+    if mojiroku_core::msix::is_packaged() {
+        let alias = mojiroku_core::msix::alias(&name)
+            .ok_or_else(|| "error.mcp.binary_missing: no folder of the user".to_string())?;
+        return as_text(alias);
+    }
     let exe = std::env::current_exe().map_err(|e| format!("error.mcp.binary_missing: {e}"))?;
-    let mcp = exe.with_file_name(format!("mojiroku-mcp{}", std::env::consts::EXE_SUFFIX));
+    let mcp = exe.with_file_name(name);
     if !mcp.is_file() {
         return Err(format!("error.mcp.binary_missing: {}", mcp.display()));
     }
-    mcp.into_os_string()
+    as_text(mcp)
+}
+
+fn as_text(path: PathBuf) -> Result<String, String> {
+    path.into_os_string()
         .into_string()
         .map_err(|_| "error.mcp.binary_missing".to_string())
 }
@@ -70,6 +82,12 @@ pub(crate) fn connect_claude_desktop() -> Result<(), String> {
     let command = bundled_mcp()?;
     if is_temporary(&command) {
         return Err(format!("error.mcp.temporary_location: {command}"));
+    }
+    // Only here: a user who turned the alias off still wants to see the entry and remove it.
+    #[cfg(windows)]
+    if mojiroku_core::msix::is_packaged() && !mojiroku_core::msix::is_alias_on(Path::new(&command))
+    {
+        return Err(format!("error.mcp.alias_off: {command}"));
     }
     claude_desktop::connect(&config_path()?, &command).map_err(map_err)
 }

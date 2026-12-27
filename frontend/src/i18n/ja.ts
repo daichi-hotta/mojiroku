@@ -991,6 +991,8 @@ const ja = {
     "error.participant.email": "メールアドレスではなく名前を入れてください",
     "error.secret.unknown_key": "不明なシークレット名です",
     "error.mcp.binary_missing": "アプリに同梱の mojiroku-mcp が見つかりません",
+    "error.mcp.alias_off":
+      "Windows の設定で mojiroku-mcp がオフになっています。設定の「アプリ」→「アプリの詳細設定」→「アプリ実行エイリアス」でオンにしてから、もう一度接続してください",
     "error.mcp.claude_not_installed": "Claude Desktop が見つかりません",
     "error.mcp.config_invalid": "Claude Desktop の設定ファイルを読めないため、書き換えませんでした",
     "error.mcp.config_io": "Claude Desktop の設定ファイルを読み書きできません",

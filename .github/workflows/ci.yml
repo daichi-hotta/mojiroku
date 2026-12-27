@@ -226,6 +226,8 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_TERM_COLOR: always
+      # A test calls ggml, so the cached build has to run on every runner (see the pipeline job).
+      GGML_NATIVE: "OFF"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # The version is pinned, so a new stable release cannot turn every PR red overnight. Raise it
@@ -245,7 +247,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: needs.scope.outputs.connector == 'true'
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable
           save-if: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       # Outside target/, so rust-cache cannot prune it (see the script).

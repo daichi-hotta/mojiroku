@@ -220,7 +220,8 @@ impl StoreSlot {
 
 /// Where the installed app has its own copy of this program.
 const BUNDLED_MCP: &str = if cfg!(windows) {
-    "mojiroku-mcp.exe in the folder of the app, usually %LOCALAPPDATA%\\mojiroku"
+    "%LOCALAPPDATA%\\Microsoft\\WindowsApps\\mojiroku-mcp.exe for the app from the Microsoft Store, \
+     otherwise mojiroku-mcp.exe in the folder of the app, usually %LOCALAPPDATA%\\mojiroku"
 } else {
     "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp"
 };

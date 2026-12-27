@@ -24,6 +24,8 @@ pub mod lang;
 pub mod live;
 pub mod merge;
 pub mod models;
+#[cfg(windows)]
+pub mod msix;
 pub mod room;
 pub mod store;
 pub mod stt;

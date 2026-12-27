@@ -1,4 +1,5 @@
-# Windows build (Issue #194): checks and tests on a Windows runner, and an unsigned installer to try.
+# Windows build (Issue #194): checks and tests on a Windows runner, an unsigned installer to try, and
+# the package for the Microsoft Store (ADR-0087).
 #
 # Not a required check. On a pull request it runs only with the label `windows`, because the builds
 # are long and most changes do not touch the platform code. Once a week it checks develop.
@@ -189,3 +190,20 @@ jobs:
           path: ${{ env.CARGO_TARGET_DIR }}/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 14
+      - name: Pack for the Microsoft Store
+        shell: powershell
+        run: scripts/pack-msix.ps1 -Programs "$env:CARGO_TARGET_DIR/release" -Out "$env:RUNNER_TEMP/mojiroku.msix"
+      # Not signed, so it does not install as it is. The Store signs it.
+      - name: Upload the package for the Store
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mojiroku-windows-store
+          path: ${{ runner.temp }}/mojiroku.msix
+          if-no-files-found: error
+          retention-days: 14
+      # The app keeps using a data folder from before the package, and the step above made one.
+      - name: Install the package and start it
+        shell: powershell
+        run: |
+          Remove-Item "$env:LOCALAPPDATA/com.daichihotta.mojiroku" -Recurse
+          scripts/ci/try-msix.ps1 "$env:RUNNER_TEMP/mojiroku.msix"
