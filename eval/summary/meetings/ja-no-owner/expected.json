@@ -1,5 +1,6 @@
 {
   "quick": false,
+  "no_owner": true,
   "names": {"1": "山本 恵", "2": "田中 美咲"},
   "decisions": {"get rid of the desks": "机", "have a key made": "鍵", "replace the labels": "ラベル"},
   "not_decided": {},

@@ -3,6 +3,7 @@
   "decisions": {"some of it is made of wood": "(?i)wood"},
   "not_decided": {},
   "todos": {},
+  "no_owner": true,
   "questions": [
     {"ask": "How much may it cost to make one remote control?", "answer": ["(?i)twelve|12"], "source": ["03:47"]},
     {"ask": "Who draws the first design?", "found": false}
