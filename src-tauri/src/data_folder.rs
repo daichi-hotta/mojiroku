@@ -2,7 +2,19 @@
 
 use std::path::{Path, PathBuf};
 
+use std::time::{Duration, Instant};
+
 use mojiroku_core::app_data;
+use mojiroku_core::lang::Lang;
+use objc2_app_kit::NSRunningApplication;
+use objc2_core_foundation::{
+    kCFUserNotificationCautionAlertLevel, kCFUserNotificationDefaultResponse, CFString,
+    CFUserNotification,
+};
+use objc2_foundation::NSString;
+
+/// An update starts the new version just before the old one ends.
+const OLD_APP_ENDS: Duration = Duration::from_secs(5);
 
 /// Where the data is during this run.
 pub(crate) struct DataFolder {
@@ -20,7 +32,82 @@ pub(crate) fn prepare(identifier: &str) -> Option<DataFolder> {
     }
     // Tauri fails later with a reason if HOME is missing.
     let home = PathBuf::from(std::env::var_os("HOME")?);
+    wait_for_old_app(&app_data::application_support(&home));
     Some(prepare_in(&home))
+}
+
+/// Ends this app unless the user quits the version with the old bundle ID. For macOS the two are
+/// different apps that may run side by side, but they share the data: this one would delete the
+/// recording that the other one is making (the `.spool` folder).
+fn wait_for_old_app(support: &Path) {
+    while !old_app_ends() {
+        let settings = crate::settings::load(&app_data::data_dir(support));
+        if !ask_to_quit_old_app(Lang::from_code(settings.effective_language())) {
+            std::process::exit(0);
+        }
+    }
+}
+
+fn old_app_ends() -> bool {
+    let name = NSString::from_str(app_data::OLD_BUNDLE_ID);
+    let running: Vec<i32> = NSRunningApplication::runningApplicationsWithBundleIdentifier(&name)
+        .iter()
+        .map(|app| app.processIdentifier())
+        .filter(|pid| *pid > 0)
+        .collect();
+    // AppKit only notices the end of an app in a run loop, and there is none yet.
+    // SAFETY: signal 0 is not sent, it only asks whether the process exists.
+    let runs = || {
+        running
+            .iter()
+            .any(|pid| unsafe { libc::kill(*pid, 0) } == 0)
+    };
+    let start = Instant::now();
+    while runs() {
+        if start.elapsed() > OLD_APP_ENDS {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+
+/// `false` if the user gives up. Tauri's dialogs need the app, which must not start yet.
+fn ask_to_quit_old_app(lang: Lang) -> bool {
+    // The menu of the old version is in Japanese in both languages.
+    let (title, text, go_on, give_up) = match lang {
+        Lang::Ja => (
+            "前のバージョンの mojiroku がまだ動いています",
+            "録音中の場合は、先に録音を停止してください。メニューバーの mojiroku のアイコンから「終了」を選んだあと、「続ける」を押してください。",
+            "続ける",
+            "やめる",
+        ),
+        Lang::En => (
+            "The previous version of mojiroku is still running",
+            "If it is recording, stop the recording first. Click the mojiroku icon in the menu bar and choose “終了” (Quit), then click Continue.",
+            "Continue",
+            "Cancel",
+        ),
+    };
+    let mut response = 0;
+    // SAFETY: `response` outlives the call, and the pictures and sounds may be missing.
+    let error = unsafe {
+        CFUserNotification::display_alert(
+            0.0,
+            kCFUserNotificationCautionAlertLevel,
+            None,
+            None,
+            None,
+            Some(&CFString::from_str(title)),
+            Some(&CFString::from_str(text)),
+            Some(&CFString::from_str(go_on)),
+            Some(&CFString::from_str(give_up)),
+            None,
+            &mut response,
+        )
+    };
+    // The lowest two bits say which button it was.
+    error == 0 && response & 0b11 == kCFUserNotificationDefaultResponse
 }
 
 fn prepare_in(home: &Path) -> DataFolder {

@@ -37,8 +37,11 @@ the change reaches users through a normal update.
   starts with an empty history while the old one exists, and it never replaces a history in the new folder.
   A new folder without a history makes room: it gets the ending `.unused`.
 - **A mark in the folder, `.new-bundle-id`, says that the move is not finished.** The app writes it before the
-  rename and removes it once dictation has asked for its permission. A start that is interrupted is thereby
-  made up for by the next one.
+  rename and removes it once the user has answered the question about dictation. A start that is interrupted is
+  thereby made up for by the next one. If the mark cannot be written, nothing moves.
+- **The new version does not start next to the old one.** For macOS they are two apps, so both could run and
+  the new one would delete the recording that the old one is making. It waits five seconds, because an update
+  starts it just before the old one ends, and then asks the user to quit the old version.
 - **`mojiroku-mcp` moves nothing.** An update restarts it before the app, so it reads the old folder until
   the app has moved it.
 - **Saved keys are copied when they are first needed.** macOS then asks the user whether mojiroku may read

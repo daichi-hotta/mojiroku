@@ -92,7 +92,7 @@ export const ja: PrivacyPolicyCopy = {
       "mojiroku が扱うデータと、端末の外へ出る場面をすべて明記します。録音・文字起こし・要約は既定でこの Mac の中だけに保存されます。",
   },
   title: "プライバシーポリシー",
-  updated: "最終更新: 2026年12月25日",
+  updated: "最終更新: 2026年12月27日",
   lead: [
     "mojiroku は、録音・文字起こし・要約をあなたの Mac の中だけで完結させるデスクトップアプリです。開発・運営は個人が行っています（以下「当方」）。",
     "**アプリから、会議の音声・文字起こし・要約が当方へ自動的に送信されることはありません。**受け取る仕組みを作っていないためです。",
@@ -303,7 +303,7 @@ export const ja: PrivacyPolicyCopy = {
       "**個別の録音・議事録**は、アプリの履歴から削除できます。音声ファイル、文字起こし、要約、話者、声の特徴量が一緒に消えます。",
       "**音声入力の履歴**は、アプリの音声入力のページから、1 件ずつ、またはすべてまとめて削除できます。文章と音声が一緒に消えます。",
       "**連携トークンと API キー**は、アプリの「連携を解除」または設定から削除できます。⚠️ これは**端末に保管したトークンを消すだけ**で、Slack・Notion・Google 側の認可は取り消されません。各サービスの設定画面から取り消してください。",
-      `**すべて消す場合**は、①アプリ内で各連携を解除し API キーを削除 → ②アプリを削除 → ③ ${APP_DIR} と ${OLD_APP_DIR} を、あるものはどちらも削除、の順に行ってください。②③ だけではキーチェーンの項目が残ります。アプリから削除できないときは、macOS の「キーチェーンアクセス」で com.daichihotta.mojiroku と com.daichi0812.mojiroku を検索し、見つかった項目を削除してください。`,
+      `**すべて消す場合**は、①アプリ内で各連携を解除し API キーを削除 → ②アプリを削除 → ③ ${APP_DIR} と ${OLD_APP_DIR} を、あるものはどちらも削除（名前が com.daichihotta.mojiroku.unused で始まるフォルダがあれば、それも削除）、の順に行ってください。②③ だけではキーチェーンの項目が残ります。アプリから削除できないときは、macOS の「キーチェーンアクセス」で com.daichihotta.mojiroku と com.daichi0812.mojiroku を検索し、見つかった項目を削除してください。`,
     ],
   },
   security: {
@@ -380,7 +380,7 @@ export const en: PrivacyPolicyCopy = {
       "Everything mojiroku stores, and every case where data leaves your Mac. Recordings, transcripts and summaries stay on your device by default.",
   },
   title: "Privacy Policy",
-  updated: "Last updated: 25 December 2026",
+  updated: "Last updated: 27 December 2026",
   lead: [
     "mojiroku is a desktop app that records, transcribes and summarises meetings entirely on your Mac. It is developed and operated by one individual (\"we\" below).",
     "**The app never automatically sends your meeting audio, transcripts or summaries to us.** We built no mechanism to receive them.",
@@ -591,7 +591,7 @@ export const en: PrivacyPolicyCopy = {
       "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, speakers and voice embeddings go with them.",
       "**The dictation history** can be deleted on the Dictation page of the app, one entry at a time or all at once. The text and the audio go together.",
       "**Integration tokens and API keys** can be removed with Disconnect, or from Settings. ⚠️ This only deletes the tokens held on your device — it does **not** revoke the authorisation on Slack, Notion or Google. Revoke those from each service's own settings.",
-      `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete ${APP_DIR} and ${OLD_APP_DIR}, whichever of them exist. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for com.daichihotta.mojiroku and com.daichi0812.mojiroku in Keychain Access on your Mac and delete what you find.`,
+      `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete ${APP_DIR} and ${OLD_APP_DIR}, whichever of them exist, and any folder there whose name starts with com.daichihotta.mojiroku.unused. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for com.daichihotta.mojiroku and com.daichi0812.mojiroku in Keychain Access on your Mac and delete what you find.`,
     ],
   },
   security: {

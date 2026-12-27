@@ -102,10 +102,12 @@ pub fn run() {
             dictation::setup(app.handle());
             if let Some(data) = app.try_state::<data_folder::DataFolder>() {
                 if data.move_open {
-                    dictation::ask_for_access_again(app.handle());
-                    if let Err(e) = app_data::finish_move(&data.path) {
-                        eprintln!("[data-folder] the next start tells the user again: {e}");
-                    }
+                    let path = data.path.clone();
+                    dictation::ask_for_access_again(app.handle(), move || {
+                        if let Err(e) = app_data::finish_move(&path) {
+                            eprintln!("[data-folder] the next start tells the user again: {e}");
+                        }
+                    });
                 }
             }
             Ok(())

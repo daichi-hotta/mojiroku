@@ -63,6 +63,9 @@ class NeededTest(unittest.TestCase):
     def test_bundle_id_needs_the_data_move(self):
         self.assertEqual(names("crates/mojiroku-core/src/app_data.rs"), ["data-move"])
 
+    def test_keychain_crates_need_the_data_move(self):
+        self.assertEqual(names(packages=frozenset({"keyring"})), ["data-move"])
+
 
 class LockTest(unittest.TestCase):
     def test_version_change(self):

@@ -43,10 +43,8 @@ pub fn move_old_data(application_support: &Path) -> io::Result<()> {
     let old = application_support.join(OLD_BUNDLE_ID);
     // With two histories the new one counts, and the old one stays where it is.
     if !has_history(&new) && needs_move(application_support)? {
-        // Without the mark the data moves all the same.
-        if let Err(e) = std::fs::write(old.join(MOVE_MARK), "") {
-            eprintln!("[app-data] no mark in the old data folder: {e}");
-        }
+        // Without the mark nothing would lead to the steps after the rename, so nothing moves.
+        std::fs::write(old.join(MOVE_MARK), "")?;
         if has_history(&old) {
             set_aside(&new)?;
         }
@@ -267,6 +265,16 @@ mod tests {
         assert!(move_old_folder(dir.path()).is_err());
         assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
         assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
+    }
+
+    #[test]
+    fn nothing_moves_without_the_mark() {
+        let dir = support(&[("com.daichi0812.mojiroku/mojiroku.db", "history")]);
+        // A folder cannot be written like a file.
+        fs::create_dir(dir.path().join(OLD_BUNDLE_ID).join(MOVE_MARK)).unwrap();
+        assert!(move_old_data(dir.path()).is_err());
+        assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
+        assert!(!dir.path().join(BUNDLE_ID).exists());
     }
 
     #[cfg(unix)]

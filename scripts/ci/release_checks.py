@@ -108,7 +108,8 @@ CHECKS = [
     (
         "data-move",
         "On a Mac with mojiroku 0.13.0 or earlier, with meetings, dictation switched on, a saved key and"
-        " Claude Desktop connected, replace the app with this build and start it. The meetings and"
+        " Claude Desktop connected, open this build while the old one is recording: it asks to quit the old one"
+        " first, and the recording is kept. Then replace the app with this build and start it. The meetings and"
         " the settings are still there, and the old data folder is a link to the new one. Dictation asks for its"
         " permission and mojiroku appears in the list of System Settings. macOS asks once for the key."
         " Claude Desktop still finds the meetings. The runner has no key, no meetings and every permission.",
@@ -117,7 +118,8 @@ CHECKS = [
             "src-tauri/src/data_folder.rs",
             "src-tauri/src/secrets.rs",
         ],
-        set(),
+        # The app recognises a refused key by the error type of the crate that keyring uses.
+        {"keyring", "security-framework", "security-framework-sys"},
     ),
 ]
 
