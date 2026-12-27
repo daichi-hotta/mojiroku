@@ -196,6 +196,7 @@ it. Check that:
 - dictation asks for its permission, and mojiroku appears in the list of System Settings
 - macOS asks once for the key, and the service works
 - Claude Desktop still finds the meetings
+- the release notes say that macOS asks for the permissions once more
 
 For the permission test, run `tccutil reset Microphone com.daichihotta.mojiroku`
 and `tccutil reset ScreenCapture com.daichihotta.mojiroku`. Start an in-person
@@ -221,6 +222,8 @@ Verify an update from the previous version on a Mac. Keep these distinctions in 
    in the unsigned 0.2.0 to 0.3.0 test on 2026-06-30.
 5. Moving from ad hoc signing in 0.3.x to Developer ID prompts once more for mic
    and screen recording access. The stable identity preserves permissions on later updates.
+   The new bundle ID gives that up once: after an update from 0.13.0 or earlier macOS asks for every permission
+   again (ADR-0079).
 
 ### Verification on 2026-06-30
 
