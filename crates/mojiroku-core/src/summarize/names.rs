@@ -412,6 +412,13 @@ fn leading_number(text: &str) -> Option<(u32, &str)> {
     Some((digits.parse().ok()?, after))
 }
 
+/// Whether `text` is one speaker without a name, as in 「話者２」 or `speaker 2`, and nothing else.
+pub(super) fn is_numbered_speaker(text: &str) -> bool {
+    after_label("", text, &NUMBER_LABELS[..5])
+        .and_then(leading_number)
+        .is_some_and(|(_, after)| after.is_empty())
+}
+
 /// How the models write a speaker before the number.
 const NUMBER_LABELS: [&str; 8] = [
     "話者 ",

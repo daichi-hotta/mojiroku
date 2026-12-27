@@ -7,6 +7,7 @@
 //! shows as checkbox rows. Minutes saved before this change have other headings and no
 //! action items, and still render as Markdown.
 
+use super::names::is_numbered_speaker;
 use crate::lang::Lang;
 use crate::schemas::{ActionItem, Summary, SummaryTemplate, TemplateKind};
 
@@ -402,9 +403,8 @@ pub(crate) fn todos_without_unknown_details(content: &str, line_starts: Option<&
     lines.join("\n")
 }
 
-/// Of a long meeting the models write `(Speaker 1: 54:00)`, the owner and when it was said, and not
-/// `(owner: Speaker 1)`. A numbered speaker needs the time of a line of the transcript. Any other name
-/// needs a time that no clock shows, because `(Meeting: 10:30)` says when to meet.
+/// Of a long meeting the models write `(Speaker 1: 54:00)`, the speaker and the time of a line of the
+/// transcript, and not `(owner: Speaker 1)`. Any other word there may be no person: `(Duration: 45:00)`.
 fn owner_before_time(line: &str, line_starts: &[u64]) -> Option<String> {
     let (open, close, owner) = if line.ends_with('）') {
         ('（', '）', "担当")
@@ -413,14 +413,11 @@ fn owner_before_time(line: &str, line_starts: &[u64]) -> Option<String> {
     };
     let (text, inner) = line.strip_suffix(close)?.rsplit_once(open)?;
     let (name, time) = inner.split_once([':', '：'])?;
-    let name = known_value(name)?;
-    let numbered = ["Speaker ", "話者"].iter().any(|label| {
-        name.strip_prefix(label)
-            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-    });
-    let one_name = name.chars().count() <= 30 && !name.contains([',', '、', '(', '（']);
-    let copied = is_copied_time(time, if numbered { line_starts } else { &[] });
-    (one_name && copied).then(|| format!("{text}{open}{owner}: {name}{close}"))
+    let name = name.trim_matches(|c: char| c == '*' || c.is_whitespace());
+    // A bracket after the time closes one before this parenthesis.
+    let found = is_numbered_speaker(name) && !time.ends_with(close);
+    (found && is_copied_time(time, line_starts))
+        .then(|| format!("{text}{open}{owner}: {name}{close}"))
 }
 
 /// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
@@ -852,60 +849,30 @@ mod tests {
     }
 
     #[test]
-    fn a_name_before_the_time_of_a_line_is_the_owner() {
+    fn a_numbered_speaker_before_the_time_of_a_line_is_the_owner() {
         let starts = ["10:18".to_string(), "54:00".to_string()];
-        for (lang, written, text, owner) in [
-            (
-                Lang::En,
-                "- Print it (Speaker 1: 54:00)",
-                "Print it",
-                Some("Speaker 1"),
-            ),
-            (
-                Lang::En,
-                "- Print it (Speaker 1: 10:18)",
-                "Print it",
-                Some("Speaker 1"),
-            ),
-            (
-                Lang::En,
-                "- Print it (Sam: 102:16)",
-                "Print it",
-                Some("Sam"),
-            ),
-            (Lang::Ja, "- 刷る（話者3: 54:00）", "刷る", Some("話者3")),
-            (Lang::Ja, "- 刷る（田中：54:00）", "刷る", Some("田中")),
-            // A time that a clock shows can be when it takes place.
-            (
-                Lang::En,
-                "- Print it (Speaker 1: 15:00)",
-                "Print it (Speaker 1: 15:00)",
-                None,
-            ),
-            (
-                Lang::En,
-                "- Join (Meeting: 10:18)",
-                "Join (Meeting: 10:18)",
-                None,
-            ),
-            (
-                Lang::En,
-                "- Join (see the ticket)",
-                "Join (see the ticket)",
-                None,
-            ),
-            (Lang::En, "- Print it (54:00)", "Print it (54:00)", None),
+        for (written, owner) in [
+            ("(Speaker 1: 54:00)", Some("Speaker 1")),
+            ("(Speaker 1: 10:18)", Some("Speaker 1")),
+            ("(**speaker 1**: 54:00)", Some("speaker 1")),
+            ("（話者3: 54:00）", Some("話者3")),
+            ("（話者 ３：54:00）", Some("話者 ３")),
+            // 15:00 is no line of the transcript, so it can be when to do it.
+            ("(Speaker 1: 15:00)", None),
+            ("(Meeting: 10:18)", None),
+            ("(Duration: 54:00)", None),
+            ("（公開: 00:00）", None),
+            ("(1:54:00)", None),
+            ("(54:00)", None),
+            ("(see the ticket (Speaker 1: 54:00))", None),
         ] {
-            let heading = if lang == Lang::En {
-                "To-dos"
-            } else {
-                "やること"
-            };
             let minutes = finish_summary(
-                &template_by_id("minutes", lang),
-                format!("# {heading}\n{written}"),
+                &template_by_id("minutes", Lang::En),
+                format!("# To-dos\n- Print it {written}"),
                 &starts,
             );
+            let kept = format!("Print it {written}");
+            let text = if owner.is_some() { "Print it" } else { &kept };
             assert_eq!(
                 minutes.action_items,
                 vec![item(text, owner, None)],

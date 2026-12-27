@@ -27,8 +27,8 @@ We joined five public meetings (AMI ES2011b, IS1003b, TS3011a, ES2011c, IS1003a)
 | 108 minutes | 35,264 | 7, from the start, the middle and the end |
 
 The list of topics for the whole two hours had no gap (one run, with the prompt from before #491). In the run
-over 108 minutes the to-dos lost their usual form and read `(Speaker 1: 54:00)`. The app now takes the name for
-the owner and drops the time.
+over 108 minutes the to-dos lost their usual form and read `(Speaker 1: 54:00)`. The app now takes a speaker
+with a number for the owner there and drops the time.
 
 ## Decision
 
