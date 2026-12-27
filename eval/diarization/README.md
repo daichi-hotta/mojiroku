@@ -251,8 +251,8 @@ one of the two people.
 | Split between sentences, lead of 60% | 126 (2.0%) | 17 |
 
 The lead is a part of the time in which anybody speaks in the sentence. A turn that mostly lies outside the
-line and reaches less than half a second into it does not count, unless the same person speaks longer in the
-line with their other turns, or more than twice as long in it as everybody else.
+line and reaches less than half a second into it does not count, unless it covers half of the line, or the same
+person speaks longer in the line with their other turns, or more than twice as long in it as everybody else.
 
 The gain is in lively Japanese talk: in the first 10 minutes of the English AMI meetings TS3003a and EN2002b,
 76 of 1,666 words stood under the wrong person before and 68 after, with one line split.

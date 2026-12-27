@@ -1,8 +1,9 @@
 """Count the transcript lines that get the right speaker (ADR-0067).
 
 Each line gets the speaker whose turns together overlap it longest, as in `merge.rs`, and is compared
-with the person who speaks most of it in the reference. Somebody who only touches the line does not count when
-anybody else speaks in it. Until ADR-0083 the longest single turn decided. Prints numbers only.
+with the person who speaks most of it in the reference. Somebody who only touches the line does not
+count, unless they cover half of it or speak more than twice as long in it as everybody else. Until
+ADR-0083 the longest single turn decided. Prints numbers only.
 
   MOJIROKU_DEBUG_TURNS=turns.json target/release/examples/diarize_cli AUDIO MODELS
   python3 eval/diarization/score_lines.py --reference ref.json --lines lines.json --turns turns.json
