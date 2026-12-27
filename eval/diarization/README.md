@@ -193,6 +193,10 @@ python3 eval/diarization/score_lines.py --reference /tmp/reference.json --lines 
   --turns /tmp/turns.json
 ```
 
+The script now counts all turns of a speaker in a line together, as the app does since ADR-0083. The numbers in
+ADR-0067 and ADR-0070 were counted with the longest single turn, so score both models again before comparing
+with them.
+
 Without `--nemotron` the same command measures pyannote with clustering. The script's own help describes
 the two JSON files. Keep them outside the repository for private recordings.
 
@@ -228,3 +232,27 @@ The gate requires at least 95% dominant-label share within assigned frames for e
 annotated speaker, different dominant labels across speakers, and coverage no more
 than one percentage point below baseline. Coarse time annotations are not a complete
 DER benchmark. See ADR-0041 for the cleanup policy and its limitations.
+
+## Real transcript lines with two people in them (ADR-0083)
+
+[Lines with the right speaker](#lines-with-the-right-speaker-adr-0067) scores the lines of the reference.
+This section scores what the app writes: Whisper's own lines with the Nemotron turns. The data are the first
+10 minutes of three Japanese phone conversations of
+[Magic Data](https://huggingface.co/datasets/MagicDataTech/Japanese_Spontaneous_Conversation_Training_Dataset)
+(A0022_S0003, A0050_S0001, A0088_S0004). Counted are the characters that stand in the reference text of only
+one of the two people.
+
+| Rule | Characters under the wrong person, of 6,418 | Lines split, of 461 |
+|---|---|---|
+| Longest single turn in the line (before) | 279 (4.3%) | 0 |
+| All turns of a person together | 205 (3.2%) | 0 |
+| Split between sentences, lead of 20% (the app) | 107 (1.7%) | 19 |
+| Split between sentences, lead of 40% | 116 (1.8%) | 18 |
+| Split between sentences, lead of 60% | 132 (2.1%) | 16 |
+
+The lead is a part of the time in which anybody speaks in the sentence, and at least 0.3 seconds. Without
+these 0.3 seconds a lead of 20% leaves 103 characters with 23 lines split, but the end of the turn before can
+then take a short first word.
+
+The gain is in lively Japanese talk: in the first 10 minutes of the English AMI meetings TS3003a and EN2002b,
+76 of 1,666 words stood under the wrong person before and 71 after, with one line split.

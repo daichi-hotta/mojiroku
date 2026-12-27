@@ -3,6 +3,7 @@
   "decisions": {"some of it is made of wood": "木"},
   "not_decided": {},
   "todos": {},
+  "no_owner": true,
   "questions": [
     {"ask": "リモコン1台を作る費用はいくらまでですか？", "answer": ["12ユーロ"], "source": ["03:47"]},
     {"ask": "最初のデザインはだれが描きますか？", "found": false}

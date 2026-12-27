@@ -62,7 +62,7 @@ def check_minutes(expected, parsed):
         "missing decision": [k for k, p in expected["decisions"].items() if not has(p, decisions)],
         "not decided": [k for k, p in expected["not_decided"].items() if has(p, decisions)],
         "missing to-do": missing_todos(expected, todos),
-        "owner nobody named": [] if expected["todos"] else [owner for _, owner in todos if owner],
+        "owner nobody named": [owner for _, owner in todos if owner and expected.get("no_owner")],
         "made up": [item if isinstance(item, str) else item["text"]
                     for key in expected.get("nothing", []) for item in parsed[key]],
     }
@@ -131,12 +131,17 @@ def read(folder):
             json.loads((folder / "expected.json").read_text(encoding="utf-8")))
 
 
+def not_said(path, text, names=()):
+    """The numbers and names of a summary that neither the transcript nor `names` has."""
+    transcript = "\n".join([path.read_text(encoding="utf-8"), *names])
+    return [f"{f['text']} (line {f['line']})" for f in score.score(transcript, text)["findings"]]
+
+
 def run_template(runner, model, folder, template, facts):
     lang, path, expected = read(folder)
     parsed = json.loads(runner.app("minutes", lang, path, template, stdin=runner.model(
         model, lang, runner.app("prompt", lang, path, template))))
-    findings = score.score(path.read_text(encoding="utf-8"), parsed["text"])["findings"]
-    problems = {"not in the transcript": [f"{f['text']} (line {f['line']})" for f in findings]}
+    problems = {"not in the transcript": not_said(path, parsed["text"])}
     if template != "summary":
         problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
     if facts and template == "minutes":
@@ -147,15 +152,17 @@ def run_template(runner, model, folder, template, facts):
     return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
 
 
-def run_names(runner, model, folder):
-    """The minutes when the user has named the speakers (ADR-0082)."""
+def run_names(runner, model, folder, named):
+    """The minutes, `named` when the user has named the speakers (ADR-0082)."""
     lang, path, expected = read(folder)
-    names = expected["names"]
+    names = expected["names"] if named else {}
     prompt = runner.app("prompt", lang, path, "minutes", *(f"{number}={name}" for number, name in names.items()))
     parsed = json.loads(runner.app("minutes", lang, path, "minutes", stdin=runner.model(model, lang, prompt)))
-    problems = check_minutes(with_names(expected, names), parsed)
+    problems = check_minutes(with_names(expected, names) if named else expected, parsed)
+    problems["not in the transcript"] = not_said(path, parsed["text"], names.values())
     problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
-    problems["number in place of a name"] = LABEL.findall(parsed["text"])
+    if named:
+        problems["number in place of a name"] = LABEL.findall(parsed["text"])
     return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
 
 
@@ -201,8 +208,8 @@ def plan(models, meetings, cases, quick=False, names=False):
         for model in models:
             for folder in meetings:
                 if "names" in read(folder)[2]:
-                    yield model, folder, "minutes", run_template, ("minutes", True)
-                    yield model, folder, "minutes with names", run_names, ()
+                    yield model, folder, "minutes", run_names, (False,)
+                    yield model, folder, "minutes with names", run_names, (True,)
         return
     if quick:
         meetings, cases = [m for m in meetings if read(m)[2].get("quick", True)], []
