@@ -136,27 +136,30 @@ segment that stays, each sentence goes away when all of this is true:
 - The others reach the microphone at all. With headphones it is as quiet while they talk as in a pause, so
   no sentence is judged. With loudspeakers its level then rises by at least 10 dB. This is looked at from
   2 minutes before the segment to 2 minutes after it, because people change to headphones or to another room
-  during a meeting.
+  during a meeting. The noise level from these minutes also decides which moments count as a leak.
 - The owner is loud in at most 30% of the time in which the sentence has the owner's or a leaked voice.
 - The leak lasts at least a second of it. The times of a sentence are estimates (ADR-0083).
 - The segment is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
 - No phrase of the owner that is longer than 1.6 seconds reaches into it. Whisper often writes several Japanese
   sentences as one, and longer speech is more than a reply. Two loud moments with at most 400 ms between them
   are one phrase. Before or after everything that the others say in the sentence, 1.2 seconds are enough: Whisper
-  often writes no mark between a question and the answer. All phrases on that side count together.
+  often writes no mark between a question and the answer. All phrases on that side count together,
+  and a 「うん」 of the others in a pause of the owner, up to 0.6 seconds, does not divide them.
 - The owner had no time to say it. Their time is that of all their phrases in the segment and 0.5 seconds more,
-  because words begin and end softly and people say 「ありがとうございます」 quickly. A sentence needs a second for 10 letters, or for 20 in the Latin
-  alphabet, a little faster than people talk. The estimates can put the owner's voice into the sentence next to
-  theirs, so every sentence stays that they had the time to say. A sentence of the others that stays is the
-  smaller harm: when the sentences that seem to be the owner's use up their time, 215 characters of the
-  others stay in the Japanese meetings below, and not 257, but a reply can go away.
+  because words begin and end softly and people say 「ありがとうございます」 quickly. A sentence needs a second
+  for 10 letters, or for 20 in the Latin alphabet, a little faster than people talk. The estimates can put the
+  owner's voice into the sentence next to theirs, so every sentence stays that they had the time to say. A
+  sentence of the others that stays is the smaller harm: when the sentences that seem to be the owner's use up
+  their time, about 40 fewer characters of the others stay in the Japanese meetings below, but a reply can go
+  away.
 
 A sentence that stays although the owner is silent at its estimated time moves to where they are heard, but not
 past another sentence that stays.
 
 The owner can talk more than 10 dB softer than usual. Up to 16 dB below their level still counts as their voice
-when it lasts a second in all, with pauses of at most 400 ms, and the others are silent. Shorter soft moments make
-a 「はい」 look like a turn: with them 287 characters of the others stay in the Japanese meetings, and not 257.
+when it lasts a second in all, with pauses of at most 400 ms, and the others are silent or have only a noise
+that is clearly quieter than the microphone. Shorter soft moments make a 「はい」 look like a turn: with them 409
+characters of the others stay in the Japanese meetings, and not 284.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
 10 seconds in which the microphone is 20 dB louder than the system track, and only when the others reach the
@@ -169,7 +172,7 @@ of the microphone's lines that stand in the reference of only one side.
 
 | | Of the others: no rule | Before | Now | Of the owner: before | Now |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Japanese, 4 meetings | 1,237 | 1,010 | 257 | 2,821 | 2,821 |
+| Japanese, 4 meetings | 1,237 | 1,010 | 284 | 2,821 | 2,821 |
 | English, 2 meetings | 972 | 327 | 174 | 2,989 | 2,989 |
 
 The same six meetings without the added voice, as with headphones, lose no sentence to this rule.
