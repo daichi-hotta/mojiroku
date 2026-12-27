@@ -74,3 +74,12 @@ That is why speakers under the enrol gate (`MIN_ENROLL_MS` = 20 s) are not match
   high bar and the one-person rule keep this rare; “Not this person” removes it.
 - Speakers with less than 20 s of speech are never named automatically.
 - If real use shows misses or wrong names, change the two constants and record the data here.
+
+## Note (2026-12-27): the list of participants
+
+When a recording has a list of participants (#489), a voice without a name is named only if the
+matched person is on it (#545), so nobody who was not there is named automatically. Names are
+compared without regard to width, case, invisible characters and outer spaces. A match that is
+not on the list stays a suggestion, and the runner-up is not taken instead. A voice that already
+carries the matched person's name is linked again even when that person is not on the list.
+Without a list nothing changes.

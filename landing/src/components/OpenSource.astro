@@ -1,0 +1,106 @@
+---
+// Shared layout of the open-source page for both locales (#10).
+import Layout from "../layouts/Layout.astro";
+import Header from "./Header.astro";
+import Footer from "./Footer.astro";
+import type { Locale } from "../copy";
+import { file, getOpenSourceCopy } from "../copy/open-source";
+
+const locale: Locale = Astro.currentLocale === "en" ? "en" : "ja";
+const c = getOpenSourceCopy(locale);
+
+const text = "text-[15px] leading-relaxed text-ink";
+const link = "text-accent underline underline-offset-2 hover:text-accent-hover";
+const heading = "text-xl font-bold text-ink";
+---
+
+<Layout title={c.meta.title} description={c.meta.description}>
+  <Header />
+  <main id="main" class="mx-auto max-w-3xl px-6 py-16 sm:py-24">
+    <h1 class="text-[32px] leading-[44px] font-bold text-ink">{c.title}</h1>
+    <div class="mt-6 space-y-4">
+      {c.lead.map((p) => <p class={text}>{p}</p>)}
+    </div>
+    <a
+      href={c.repo.href}
+      class="mt-6 inline-flex items-center rounded-full border border-line px-5 py-2 text-sm font-bold text-ink transition hover:bg-hover"
+    >
+      {c.repo.label}
+    </a>
+
+    <section class="mt-14">
+      <h2 class={heading}>{c.code.heading}</h2>
+      {c.code.body.map((p) => <p class:list={["mt-3", text]}>{p}</p>)}
+      <dl class="mt-5 divide-y divide-line rounded-xl border border-line">
+        {
+          c.code.rows.map((r) => (
+            <div class="px-5 py-4">
+              <dt class={text}>{r.claim}</dt>
+              {r.sources.map((path) => (
+                <dd class="mt-1 font-mono text-[13px] leading-relaxed [overflow-wrap:anywhere]">
+                  <a href={file(path)} class={link}>{path}</a>
+                </dd>
+              ))}
+            </div>
+          ))
+        }
+      </dl>
+      <p class:list={["mt-4", text]}><a href={c.code.policyLink.href} class={link}>{c.code.policyLink.label}</a></p>
+    </section>
+
+    <section class="mt-14">
+      <h2 class={heading}>{c.try.heading}</h2>
+      {c.try.body.map((p) => <p class:list={["mt-3", text]}>{p}</p>)}
+    </section>
+
+    <section class="mt-14">
+      <h2 class={heading}>{c.build.heading}</h2>
+      {c.build.body.map((p) => <p class:list={["mt-3", text]}>{p}</p>)}
+      <ul class="mt-4 space-y-2">
+        {c.build.links.map((l) => <li class={text}><a href={l.href} class={link}>{l.label}</a></li>)}
+      </ul>
+    </section>
+
+    <section class="mt-14">
+      <h2 class={heading}>{c.license.heading}</h2>
+      {c.license.body.map((p) => <p class:list={["mt-3", text]}>{p}</p>)}
+      <div class="mt-5 overflow-hidden rounded-xl border border-line">
+        <table class="w-full border-collapse text-left text-sm leading-relaxed">
+          <thead class="bg-paper-subtle">
+            <tr>
+              <th scope="col" class="w-1/2 px-4 py-3 font-medium text-ink">{c.license.columns.can}</th>
+              <th scope="col" class="px-4 py-3 font-medium text-ink">{c.license.columns.condition}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              c.license.rows.map((r) => (
+                <tr class="border-t border-line align-top">
+                  <td class="px-4 py-3 text-ink">{r.can}</td>
+                  <td class="px-4 py-3 text-ink">{r.condition}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-3 text-sm leading-relaxed text-ink-muted">{c.license.note}</p>
+      <ul class="mt-4 space-y-2">
+        {c.license.links.map((l) => <li class={text}><a href={l.href} class={link}>{l.label}</a></li>)}
+      </ul>
+    </section>
+
+    <section class="mt-14">
+      <h2 class={heading}>{c.join.heading}</h2>
+      {c.join.body.map((p) => <p class:list={["mt-3", text]}>{p}</p>)}
+      <ul class="mt-4 space-y-2">
+        {c.join.links.map((l) => <li class={text}><a href={l.href} class={link}>{l.label}</a></li>)}
+      </ul>
+    </section>
+
+    <p class="mt-16">
+      <a href={locale === "en" ? "/en/" : "/"} class:list={["text-sm", link]}>← {c.backLabel}</a>
+    </p>
+  </main>
+  <Footer />
+</Layout>

@@ -24,7 +24,7 @@ Append audio to WAV files periodically to bound memory.
   loop. Append and flush all but the last 30 seconds. On errors such as a full disk,
   record `StopInfo.spool_error`, discard the affected chunk and keep capturing to
   preserve partial results. Resident memory stays near 13 MB per track.
-- Write `recordings/.spool/<session-uuid>-{mic,system}.wav` on the same volume as
+- Write `recordings/.spool/<session-uuid>-{mic,system}.wav` (`recordings/.recording-now/` since ADR-0079) on the same volume as
   the final files. On stop rename to `<id>.wav`, `<id>-mic.wav` or `<id>-system.wav`.
   Delete on cancel. Clean up the spool directory on startup in `lib.rs` setup.
 - `live_stt` follows absolute indices with `snapshot_from`. If a flush overtakes it

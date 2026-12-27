@@ -47,7 +47,7 @@ python3 eval/stt/download.py --limit 20
 cargo build --release -p mojiroku-core --example transcribe_cli
 python3 eval/stt/run.py \
   --manifest eval/stt/cache/fleurs-test-20.json \
-  --models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
+  --models "$HOME/Library/Application Support/com.daichihotta.mojiroku/models"
 ```
 
 Run with Metal GPU access. An agent sandbox that denies the GPU can crash the
@@ -205,7 +205,7 @@ format is reported as line shapes (`[JJ] 99:99:99`). Exceptions print only their
 line number. Use it on confidential meetings without opening them.
 
 ```bash
-APP="$HOME/Library/Application Support/com.daichi0812.mojiroku"
+APP="$HOME/Library/Application Support/com.daichihotta.mojiroku"
 # The saved transcript (read-only DB), plus loudness and a crosstalk simulation. The app
 # already drops leaked mic segments since ADR-0050, so the simulation only shows the
 # filter's effect on meetings transcribed before it; use the rerun below for newer ones.

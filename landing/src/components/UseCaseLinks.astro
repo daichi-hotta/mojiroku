@@ -1,0 +1,28 @@
+---
+// Links to the use-case pages, each with its summary.
+import type { Locale } from "../copy";
+import { getUseCasesCopy, useCases, type UseCase } from "../copy/use-cases";
+
+interface Props {
+  /** The page the links are on. */
+  except?: UseCase;
+}
+
+const locale: Locale = Astro.currentLocale === "en" ? "en" : "ja";
+const { cases } = getUseCasesCopy(locale);
+const base = locale === "en" ? "/en/use-cases" : "/use-cases";
+const names = useCases.filter((name) => name !== Astro.props.except);
+---
+
+<ul class="mt-5 divide-y divide-line rounded-xl border border-line">
+  {
+    names.map((name) => (
+      <li class="px-5 py-4">
+        <a href={`${base}/${name}/`} class="text-[15px] font-bold text-accent underline underline-offset-2 hover:text-accent-hover">
+          {cases[name].title}
+        </a>
+        <p class="mt-1 text-sm leading-relaxed text-ink-muted">{cases[name].summary}</p>
+      </li>
+    ))
+  }
+</ul>

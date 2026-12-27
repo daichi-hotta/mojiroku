@@ -69,7 +69,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 ### Participants
 
-`recording_participants` (schema v15, #489) keeps the names of the people who took part, up to 30 names of up to 50 characters. `set_participants` replaces the whole list. A name with an `@` is refused so that no mail address is stored. The names change neither the transcript nor the automatic speaker names.
+`recording_participants` (schema v15, #489) keeps the names of the people who took part, up to 30 names of up to 50 characters. `set_participants` replaces the whole list. A name with an `@` is refused so that no mail address is stored. When a recording has a list, a voice without a name is named automatically only after a person on it (#545, ADR-0058). The names do not change the text of the transcript.
 
 ### Action items
 

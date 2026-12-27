@@ -16,7 +16,7 @@ cargo build --release -p mojiroku-llm
 python3 eval/translation/run.py \
   --stt target/release/examples/transcribe_cli \
   --sidecar target/release/mojiroku-llm \
-  --models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models" \
+  --models "$HOME/Library/Application Support/com.daichihotta.mojiroku/models" \
   --translation-model /path/to/Qwen3.5-4B-Q4_K_M.gguf \
   --translation-model /path/to/Qwen3.5-9B-Q4_K_M.gguf \
   --output eval/translation/results/comparison
