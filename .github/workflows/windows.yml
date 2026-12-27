@@ -139,6 +139,24 @@ jobs:
             # 127 and above: a missing DLL or a crash, not the program's own message about its arguments.
             [ "$code" -lt 127 ] || exit 1
           done
+      - name: Check the DLLs that a PC may not have
+        run: |
+          for name in mojiroku mojiroku-llm mojiroku-mcp mojiroku-stt; do
+            dlls=$(objdump -p "$CARGO_TARGET_DIR/release/$name.exe" | sed -n 's/^.*DLL Name: //p' | sort -fu)
+            echo "$name:" $dlls
+            if grep -iE '^(vcruntime|msvcp|vcomp|libcrypto|libssl)' <<<"$dlls"; then exit 1; fi
+          done
+      - name: Start the app
+        shell: pwsh
+        run: |
+          $app = Start-Process "$env:CARGO_TARGET_DIR/release/mojiroku.exe" -PassThru -RedirectStandardError "$env:RUNNER_TEMP/app.log"
+          Start-Sleep -Seconds 30
+          $app.Refresh()
+          Get-Content "$env:RUNNER_TEMP/app.log"
+          if ($app.HasExited) { throw "The app ended with $($app.ExitCode)" }
+          "Window: '$($app.MainWindowTitle)'"
+          Get-ChildItem "$env:LOCALAPPDATA/com.daichihotta.mojiroku" | Format-Table Name, Length
+          Stop-Process $app
       - name: Upload the installer
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
