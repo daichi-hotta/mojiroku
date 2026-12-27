@@ -144,9 +144,10 @@ begin. In a segment that stays, each sentence goes away when all of this is true
 - The owner never says 1.2 seconds or more in the whole segment, counted with pauses of at most one second. That
   is more than a 「はい」. The times of the sentences are estimates, so nobody can tell which sentence it belongs
   to, and Whisper often writes a question and its answer as one. The others can say 「うん」 in such a pause.
+- The live captions added no words to its segment. They can join an answer to a sentence of the others with 「、」.
 - It has no mark in the middle, such as 「？」, 「…」, a dash or the dot in "3 p.m.". In Japanese a space counts too,
   because Whisper often writes one instead of 「。」. The text after it can be a quotation or the answer. Commas,
-  quotation marks, brackets, "2.5", "follow-up", "Dr. Smith" and "No. 3" do not count.
+  quotation marks, brackets, "2.5", "3〜4", "follow-up", "Dr. Smith" and "No. 3" do not count.
 - The owner had no time to say it. Their time is that of all their phrases in the segment and 0.5 seconds more,
   because words begin and end softly and people say 「ありがとうございます」 quickly. A sentence needs a second
   for 10 letters or digits, or for 20 letters of the Latin alphabet, a little faster than people talk. The

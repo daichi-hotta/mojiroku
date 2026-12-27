@@ -8,6 +8,7 @@
 //! cancellation: after transcription, each mic segment's level is compared with the system
 //! track at the same moment and with the owner's usual speaking level.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::Path;
 
@@ -143,6 +144,25 @@ pub fn drop_mic_crosstalk(
     mic_offset_ms: i64,
     own_elsewhere: Option<OwnLevel>,
 ) -> CrosstalkReport {
+    drop_leaks(
+        mic,
+        mic_env,
+        system_env,
+        mic_offset_ms,
+        own_elsewhere,
+        |_| true,
+    )
+}
+
+/// [`drop_mic_crosstalk`] that looks for single sentences only in the segments that `has_sentences` takes.
+fn drop_leaks(
+    mic: &mut Transcript,
+    mic_env: &Envelope,
+    system_env: &Envelope,
+    mic_offset_ms: i64,
+    own_elsewhere: Option<OwnLevel>,
+    has_sentences: impl Fn(&Segment) -> bool,
+) -> CrosstalkReport {
     let levels: Vec<Option<(f32, f32)>> = mic
         .segments
         .iter()
@@ -181,7 +201,7 @@ pub fn drop_mic_crosstalk(
             report.dropped += 1;
             continue;
         }
-        let (parts, sentences) = match leak_level {
+        let (parts, sentences) = match leak_level.filter(|_| has_sentences(&segment)) {
             Some(silence) => voices.without_the_others(segment, silence),
             None => (vec![segment], 0),
         };
@@ -447,9 +467,8 @@ fn can_be_two(sentence: &str) -> bool {
     let japanese = text.contains(|c: char| c.is_alphabetic() && u32::from(c) >= 0x3000);
     text.char_indices().any(|(at, c)| {
         let (before, after) = (&text[..at], &text[at + c.len_utf8()..]);
-        // "version 2.5", "15:00", "follow-up"
-        let in_a_word = !"?!".contains(c)
-            && c.is_ascii_punctuation()
+        // "version 2.5", "15:00", "follow-up", "3〜4"
+        let in_a_word = (!"?!".contains(c) && c.is_ascii_punctuation() || "〜～".contains(c))
             && before.ends_with(|c: char| c.is_ascii_alphanumeric())
             && after.starts_with(|c: char| c.is_ascii_alphanumeric());
         match c {
@@ -538,8 +557,18 @@ fn with_live_words(
             !can_tell || voices.owner_has_a_turn(span, leak_level)
         });
     }
+    let texts: HashSet<String> = mic.segments.iter().map(|s| s.text.clone()).collect();
     crate::combine::add_missing_words(mic, &captions);
-    drop_mic_crosstalk(mic, mic_env, system_env, mic_offset_ms, elsewhere)
+    // Added words end with 「、」 where a sentence of the captions ends, so one sentence can have two people.
+    let is_unchanged = |s: &Segment| texts.contains(&s.text);
+    drop_leaks(
+        mic,
+        mic_env,
+        system_env,
+        mic_offset_ms,
+        elsewhere,
+        is_unchanged,
+    )
 }
 
 /// Decode both meeting tracks again for their levels, add the words that only `captions` have
@@ -817,6 +846,32 @@ mod tests {
         ];
         with_live_words(&mut t, &captions, &mic_env, &system_env, 0);
         assert_eq!(texts(&t), ["0", "2000", "4000", "my own words"]);
+    }
+
+    #[test]
+    fn an_answer_stays_when_a_caption_puts_words_of_the_others_before_it() {
+        let own = [
+            (0, 1_000),
+            (2_000, 3_000),
+            (4_000, 5_000),
+            (20_000, 20_600),
+            (24_600, 25_600),
+        ];
+        let mut spans = vec![(0, 40_000, NOISE)];
+        spans.extend(own.map(|(start, end)| (start, end, OWN)));
+        spans.extend([(8_000, 16_000, LEAK), (20_600, 24_600, LEAK)]);
+        let others = [(8_000, 16_000, REMOTE), (20_600, 24_600, REMOTE)];
+        let mic = Envelope::from_pcm(&pcm(40_000, &spans));
+        let system = Envelope::from_pcm(&pcm(40_000, &others));
+        let mut t = transcript(&[(0, 1_000), (2_000, 3_000), (4_000, 5_000), (20_000, 25_600)]);
+        t.segments[3].text = "そうですね。はい、わかりました。".into();
+        let text = "そうですね 明日の会議の資料は木曜日までに皆さんにお送りするつもりです はい わかりました";
+        with_live_words(&mut t, &[caption(20_000, 25_600, text)], &mic, &system, 0);
+        let left = texts(&t)[3..].concat();
+        assert!(
+            left.contains("つもりです、") && left.ends_with("わかりました。"),
+            "{left}"
+        );
     }
 
     #[test]
@@ -1306,7 +1361,7 @@ mod tests {
             "Don't stop the follow-up of version 2.5, okay?",
             "The “big” one (at 15:00) costs $5 & 3%.",
             "Mr. Lee likes No. 3...",
-            "- 明日、「東京・大阪」の15:00です。」",
+            "- 明日、「東京・大阪」の15:00〜16:00です。」",
         ] {
             assert!(!can_be_two(text), "{text}");
         }
