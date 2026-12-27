@@ -24,6 +24,12 @@ fn insert_segments(
     Ok(())
 }
 
+/// Mark the summaries of a recording out of date after an edit of a line. `stale` is 1 when the speakers
+/// may have been numbered anew since, so that a label in the text can mean somebody else, and 2 when
+/// the numbers still mean the same people. A new name goes only into the latter (ADR-0082).
+const MARK_EDITED: &str =
+    "UPDATE summaries SET stale = CASE stale WHEN 1 THEN 1 ELSE 2 END WHERE recording_id = ?1";
+
 /// Insert a summary and its action items and return its row ID.
 fn insert_summary(
     tx: &rusqlite::Transaction<'_>,
@@ -472,10 +478,7 @@ impl SqliteStore {
             }
         }
 
-        tx.execute(
-            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
-            params![recording_id],
-        )?;
+        tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(SegmentSpeakerChange {
             changed: true,
@@ -545,10 +548,7 @@ impl SqliteStore {
             "UPDATE rec_fts SET body = ?2 WHERE recording_id = ?1",
             params![recording_id, body],
         )?;
-        tx.execute(
-            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
-            params![recording_id],
-        )?;
+        tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(true)
     }
@@ -597,10 +597,7 @@ impl SqliteStore {
             current.as_deref(),
             Some(&speaker.id),
         )?;
-        tx.execute(
-            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
-            params![recording_id],
-        )?;
+        tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(speaker)
     }
@@ -718,13 +715,17 @@ impl SqliteStore {
     /// the summary stale if anything changed during generation. Use positional indices as on insert
     /// because UI segments may omit idx.
     ///
-    /// Return the inserted row ID and stale flag.
+    /// `speakers` have the names that are in the summary. A speaker who has another name by now is
+    /// treated as if named after the save (ADR-0082).
+    ///
+    /// Return the inserted row ID and the summary as stored.
     pub fn save_summary_for_transcript(
         &self,
         recording_id: &str,
         summary: &Summary,
         transcript: &Transcript,
-    ) -> Result<(i64, bool)> {
+        speakers: &[Speaker],
+    ) -> Result<(i64, Summary)> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let stored: Vec<(u32, String, Option<String>)> = {
@@ -745,8 +746,23 @@ impl SqliteStore {
                 },
             );
         let summary_id = insert_summary(&tx, recording_id, summary, stale)?;
+        for known in speakers {
+            let name = known.display_name.as_deref();
+            speaker::follow_name(&tx, recording_id, &known.id, name, Some(summary_id))?;
+        }
+        let (content, stale) = tx.query_row(
+            "SELECT content, stale FROM summaries WHERE id = ?1",
+            params![summary_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let saved = Summary {
+            template_id: summary.template_id.clone(),
+            content,
+            action_items: read_action_items(&tx, summary_id)?,
+            stale,
+        };
         tx.commit()?;
-        Ok((summary_id, stale))
+        Ok((summary_id, saved))
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and

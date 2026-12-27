@@ -2694,6 +2694,7 @@ dependencies = [
  "bzip2",
  "cc",
  "chrono",
+ "encoding_rs",
  "hound",
  "icu_normalizer",
  "libc",

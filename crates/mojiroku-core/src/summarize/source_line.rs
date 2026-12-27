@@ -12,12 +12,12 @@ const LINE_COST: f64 = 0.06;
 /// Below this share of the item's words, no line is better than a wrong one.
 const MIN_SHARED: f64 = 0.2;
 
-/// English words that say nothing about the subject, and `self`, which the model reads as the name of
-/// the microphone's speaker.
-const STOP_WORDS: [&str; 37] = [
+/// English words that say nothing about the subject, and `self` and `me`, which the model reads as the
+/// name of the microphone's speaker.
+const STOP_WORDS: [&str; 38] = [
     "the", "a", "an", "of", "to", "and", "or", "in", "on", "for", "is", "are", "be", "was", "with",
     "as", "at", "by", "it", "that", "this", "will", "we", "i", "you", "do", "not", "no", "from",
-    "into", "their", "its", "if", "so", "than", "then", "self",
+    "into", "their", "its", "if", "so", "than", "then", "self", "me",
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -182,6 +182,8 @@ pub fn source_line(item: &str, segments: &[Segment], names: &[&str]) -> Option<u
             wanted.remove(&word);
         }
     }
+    // What the minutes call the user without a name.
+    wanted.remove("自分");
     if wanted.is_empty() {
         return None;
     }

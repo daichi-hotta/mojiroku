@@ -924,6 +924,28 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     }
   };
 
+  // The core puts a new name into the saved minutes, or marks them out of date (#551), so they are read
+  // again: not while a to-do is being saved, and once more after a summary that is being made.
+  const [renames, setRenames] = useState(0);
+  useEffect(() => {
+    if (renames === 0 || pendingTodos.size > 0) return;
+    let active = true;
+    getRecording(id)
+      .then((d) => {
+        if (!active) return;
+        setDetail((cur) => (d && cur?.recording.id === d.recording.id ? { ...cur, summaries: d.summaries } : cur));
+        if (!generating) setRenames(0);
+      })
+      .catch((e) => {
+        if (!active) return;
+        toast(translateError(e, t), "error");
+        setRenames(0);
+      });
+    return () => {
+      active = false;
+    };
+  }, [renames, generating, pendingTodos, id, t, toast]);
+
   const onRenamed = (speakerId: string, displayName: string | null) => {
     setDetail((prev) =>
       prev
@@ -935,12 +957,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           }
         : prev,
     );
-    // The core also puts the name into the saved minutes, or marks them out of date (#551).
-    getRecording(id)
-      .then((d) =>
-        setDetail((cur) => (d && cur?.recording.id === d.recording.id ? { ...cur, summaries: d.summaries } : cur)),
-      )
-      .catch(() => {});
+    setRenames((n) => n + 1);
   };
 
   // Confirm deletion, return to history and refresh recents.

@@ -360,27 +360,29 @@ async fn summarize_until_saved(
     let template =
         mojiroku_core::summarize::load_template(&resolve_app_data_dir(&app)?, &template_id, lang)
             .map_err(core_err)?;
+    let speakers = store
+        .get_recording_detail(&recording_id)
+        .map_err(core_err)?
+        .map_or_else(Vec::new, |detail| detail.speakers);
     if cfg.engine == "cloud" {
-        let mut summary =
+        let summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
-        let (summary_id, stale) = store
-            .save_summary_for_transcript(&recording_id, &summary, &source)
+        // The cloud AI gets no names. They are put into its answer here (ADR-0082).
+        let summary = mojiroku_core::summarize::names::put_names_in(summary, &speakers);
+        let (summary_id, summary) = store
+            .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
             .map_err(|e| e.to_string())?;
-        summary.stale = stale;
-        summary.action_items = store.action_items(summary_id).map_err(core_err)?;
         return Ok(SavedSummary {
             summary,
             summary_id,
         });
     }
 
-    let speakers = store
-        .get_recording_detail(&recording_id)
-        .map_err(core_err)?
-        .map_or_else(Vec::new, |detail| detail.speakers);
+    let (in_prompt, named_later) =
+        mojiroku_core::summarize::names::names_for_prompt(&speakers, lang);
     let prompt =
-        mojiroku_core::summarize::build_prompt_with_names(&transcript, &speakers, &template, lang);
+        mojiroku_core::summarize::build_prompt_with_names(&transcript, &in_prompt, &template, lang);
     let run = SummaryModelRun {
         recording_id: &recording_id,
         event: "summarize://progress",
@@ -394,7 +396,7 @@ async fn summarize_until_saved(
     // Say which part of a long recording the summary leaves out (Issue #399). The note is
     // part of the text, so the screen, exports and MCP show it as they are.
     let omitted = omitted.and_then(|(start, end)| {
-        mojiroku_core::summarize::omitted_lines(&source, &speakers, &template, lang, start, end)
+        mojiroku_core::summarize::omitted_lines(&source, &in_prompt, &template, lang, start, end)
     });
     if let Some(lines) = &omitted {
         let range = mojiroku_core::summarize::omitted_time_range(&source, lines);
@@ -402,15 +404,15 @@ async fn summarize_until_saved(
     }
     // The minutes' to-dos also become action items (Issue #222).
     let starts = mojiroku_core::summarize::line_starts(&source, omitted);
-    let mut summary = mojiroku_core::summarize::finish_summary(&template, content, &starts);
+    let summary = mojiroku_core::summarize::finish_summary(&template, content, &starts);
+    let summary = mojiroku_core::summarize::names::owners_as_given(summary, &in_prompt, lang);
+    let summary = mojiroku_core::summarize::names::put_names_in(summary, &named_later);
     // Append a summary to this recording synchronously.
     not_cancelled()?;
-    let (summary_id, stale) = store
-        .save_summary_for_transcript(&recording_id, &summary, &source)
+    // As stored: with the done state that a redo carried over (#337) and the names given meanwhile.
+    let (summary_id, summary) = store
+        .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
         .map_err(|e| e.to_string())?;
-    summary.stale = stale;
-    // The to-dos as stored, so the screen shows the done state a redo carried over (#337).
-    summary.action_items = store.action_items(summary_id).map_err(core_err)?;
     Ok(SavedSummary {
         summary,
         summary_id,

@@ -349,15 +349,17 @@ function NamePopover({
       if (relinking) await unlinkSpeaker(recordingId, speaker.id).catch(() => undefined);
       return pick(same);
     }
+    // A linked person can be written in another way here, as with a space between the names.
+    const written = same && same.id !== linkedId ? same.name : name;
     setBusy(true);
     try {
       if (relinking) await unlinkSpeaker(recordingId, speaker.id);
-      await rename(same ? same.name : name);
+      await rename(written);
       if (name && !same && useLibrary && canRegister) {
         const id = await addSpeakerToLibrary(name);
         await linkSpeaker(recordingId, speaker.id, id, 1);
       }
-      onDone(same ? same.name : name);
+      onDone(written);
     } catch (e) {
       toast(translateError(e, t), "error");
       setBusy(false);

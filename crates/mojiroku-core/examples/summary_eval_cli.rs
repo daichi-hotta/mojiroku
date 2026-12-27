@@ -1,7 +1,7 @@
 //! The app's prompts and answer parsing for `eval/summary/run.py`, without a database.
 //!
 //! ```text
-//! summary_eval_cli prompt   <ja|en> <transcript.txt> <template id>
+//! summary_eval_cli prompt   <ja|en> <transcript.txt> <template id> [<number of a speaker>=<name>]...
 //! summary_eval_cli question <ja|en> <transcript.txt> <question>
 //! summary_eval_cli minutes  <ja|en> <transcript.txt> <template id> < model output (JSON)
 //! summary_eval_cli answer   <ja|en> <transcript.txt> < model output (JSON)
@@ -11,10 +11,10 @@
 //! A line of the transcript is `mm:ss 話者1: text` or `mm:ss Speaker 1: text`.
 use mojiroku_core::lang::Lang;
 use mojiroku_core::summarize::{
-    answer, build_prompt, finish_summary, format_clock, line_starts, minutes, question,
+    answer, build_prompt_with_names, finish_summary, format_clock, line_starts, minutes, question,
     source_line::source_line, template_by_id, tidy_local_output,
 };
-use mojiroku_core::{Segment, Transcript};
+use mojiroku_core::{Segment, Speaker, Transcript};
 
 fn parse_line(idx: usize, line: &str) -> Option<Segment> {
     let (time, rest) = line.split_once(' ')?;
@@ -55,9 +55,21 @@ fn main() {
         tidy_local_output(&raw)
     };
     match args[..] {
-        ["prompt", _, path, template] => {
-            let template = template_by_id(template, lang);
-            print!("{}", build_prompt(&read_transcript(path), &template, lang));
+        ["prompt", _, path, template, ref names @ ..] => {
+            let speaker = |arg: &&str| {
+                let (number, name) = arg.split_once('=').expect("<number>=<name>");
+                Speaker {
+                    id: format!("S{number}"),
+                    label: String::new(),
+                    display_name: Some(name.into()),
+                }
+            };
+            let speakers: Vec<Speaker> = names.iter().map(speaker).collect();
+            let (transcript, template) = (read_transcript(path), template_by_id(template, lang));
+            print!(
+                "{}",
+                build_prompt_with_names(&transcript, &speakers, &template, lang)
+            );
         }
         ["question", _, path, ask] => {
             let transcript = read_transcript(path);

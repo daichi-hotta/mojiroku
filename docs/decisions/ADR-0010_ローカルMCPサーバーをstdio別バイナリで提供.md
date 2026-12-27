@@ -44,7 +44,7 @@ applicable so the model can cite meetings.
   with `include_transcript=true`. Originally formatted with `summarize::transcript_to_text`,
   each line now uses `summarize::transcript_with_speaker_names` (Issue #291) to expose
   corrected speakers. Prefer display name, then `speakers.label`, then the default
-  label for missing rows. Summary prompts still use `transcript_to_text`.
+  label for missing rows. A summary prompt for a model on the Mac has the names too (ADR-0082).
 - `list_recent_meetings(limit=20)` returns recent meeting metadata.
 
 Reserve stdout for JSON-RPC and direct tracing and panic hooks to stderr. We verified

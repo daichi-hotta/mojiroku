@@ -1,70 +1,91 @@
 //! Speaker names and cross-meeting voiceprint matching (ADR-0018).
 use super::participant::read_participants;
 use super::*;
-use crate::summarize::name_label;
+use crate::summarize::names::{has_own_label, may_have_name, name_as_owner, name_in_text};
 
 /// Set or clear a speaker's name, and bring the saved minutes and to-dos in line (Issue #551).
-///
-/// A first name replaces the default label there. Minutes that may hold an earlier name are marked
-/// out of date instead, because somebody else in the meeting can have said that name. Minutes that are
-/// out of date already stay as they are: after a redo of the speakers their numbers mean other people.
 fn set_name(
     tx: &Connection,
     recording_id: &str,
     speaker_id: &str,
     name: Option<&str>,
 ) -> Result<()> {
-    let before: Option<Option<String>> = tx
+    let before = display_name(tx, recording_id, speaker_id)?;
+    tx.execute(
+        "UPDATE speakers SET display_name = ?3 WHERE recording_id = ?1 AND speaker_id = ?2",
+        params![recording_id, speaker_id, name],
+    )?;
+    follow_name(tx, recording_id, speaker_id, before.as_deref(), None)
+}
+
+fn display_name(tx: &Connection, recording_id: &str, speaker_id: &str) -> Result<Option<String>> {
+    let name = tx
         .query_row(
             "SELECT display_name FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2",
             params![recording_id, speaker_id],
             |r| r.get(0),
         )
         .optional()?;
-    let Some(before) = before else {
-        return Ok(());
-    };
-    if before.as_deref() == name {
+    Ok(name.flatten())
+}
+
+/// Bring minutes in line that were made when the speaker was called `before`: all of the recording, or
+/// `only` this summary.
+///
+/// A first name replaces the label there. Minutes that may have an earlier name are marked out of date
+/// instead, because somebody else in the meeting can have said that name. Minutes from before the
+/// speakers were numbered anew (`stale` is 1) stay as they are.
+pub(super) fn follow_name(
+    tx: &Connection,
+    recording_id: &str,
+    speaker_id: &str,
+    before: Option<&str>,
+    only: Option<i64>,
+) -> Result<()> {
+    let name = display_name(tx, recording_id, speaker_id)?;
+    if before == name.as_deref() {
         return Ok(());
     }
-    tx.execute(
-        "UPDATE speakers SET display_name = ?3 WHERE recording_id = ?1 AND speaker_id = ?2",
-        params![recording_id, speaker_id, name],
-    )?;
     let minutes: Vec<(i64, String)> = tx
-        .prepare("SELECT id, content FROM summaries WHERE recording_id = ?1 AND stale = 0")?
-        .query_map(params![recording_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .prepare(
+            "SELECT id, content FROM summaries
+             WHERE recording_id = ?1 AND stale <> 1 AND id = COALESCE(?2, id)",
+        )?
+        .query_map(params![recording_id, only], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, content) in minutes {
         let items: Vec<(i64, String, Option<String>)> = tx
             .prepare("SELECT id, text, assignee FROM action_items WHERE summary_id = ?1")?
             .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        if let Some(before) = &before {
-            // The model may write only the family name.
-            let named = |text: &str| before.split_whitespace().any(|part| text.contains(part));
-            let owned = |(_, text, owner): &(i64, String, Option<String>)| {
-                named(text) || owner.as_deref().is_some_and(named)
-            };
-            if named(&content) || items.iter().any(owned) {
-                tx.execute("UPDATE summaries SET stale = 1 WHERE id = ?1", params![id])?;
+        let wrong = match (before, &name) {
+            (Some(before), _) => {
+                let owned = |(_, text, owner): &(i64, String, Option<String>)| {
+                    may_have_name(text, before)
+                        || owner.as_deref().is_some_and(|o| may_have_name(o, before))
+                };
+                may_have_name(&content, before) || items.iter().any(owned)
             }
-            continue;
-        }
-        let Some(name) = name else { continue };
-        let with_name = |text: &str| name_label(text, speaker_id, name);
-        if let Some(content) = with_name(&content) {
-            tx.execute(
-                "UPDATE summaries SET content = ?2 WHERE id = ?1",
-                params![id, content],
-            )?;
-        }
-        for (item, text, owner) in items {
-            tx.execute(
-                "UPDATE action_items SET text = COALESCE(?2, text), assignee = COALESCE(?3, assignee)
-                 WHERE id = ?1",
-                params![item, with_name(&text), owner.as_deref().and_then(with_name)],
-            )?;
+            (None, Some(name)) => {
+                let new = name_in_text(&content, speaker_id, name).unwrap_or(content);
+                tx.execute(
+                    "UPDATE summaries SET content = ?2 WHERE id = ?1",
+                    params![id, new],
+                )?;
+                for (item, text, owner) in items {
+                    let owner = owner.map(|o| name_as_owner(&o, speaker_id, name).unwrap_or(o));
+                    let text = name_in_text(&text, speaker_id, name).unwrap_or(text);
+                    tx.execute(
+                        "UPDATE action_items SET text = ?2, assignee = ?3 WHERE id = ?1",
+                        params![item, text, owner],
+                    )?;
+                }
+                speaker_id == crate::merge::SELF_SPEAKER_ID && has_own_label(&new)
+            }
+            (None, None) => false,
+        };
+        if wrong {
+            tx.execute("UPDATE summaries SET stale = 2 WHERE id = ?1", params![id])?;
         }
     }
     Ok(())
@@ -259,14 +280,14 @@ impl SqliteStore {
             .map(|name| person_key(name))
             .collect();
         if !listed.is_empty() {
-            // The user is there too: whoever the voice of their own microphone was last named after. It
-            // has no voiceprint, so there is only the name and no link.
+            // The user is there too: whoever the voice of their own microphone is named after, in this
+            // recording or else in the latest one. It has no voiceprint, so there is no link.
             let own: Option<String> = tx
                 .query_row(
                     "SELECT s.display_name FROM speakers s JOIN recordings r ON r.id = s.recording_id
                      WHERE s.speaker_id = ?1 AND s.display_name IS NOT NULL
-                     ORDER BY r.created_at DESC LIMIT 1",
-                    params![crate::merge::SELF_SPEAKER_ID],
+                     ORDER BY r.id = ?2 DESC, r.created_at DESC LIMIT 1",
+                    params![crate::merge::SELF_SPEAKER_ID, recording_id],
                     |r| r.get(0),
                 )
                 .optional()?;
@@ -542,8 +563,81 @@ mod tests {
         assert!(stale);
     }
 
+    fn save_minutes(s: &SqliteStore, id: &str, content: &str, owner: &str) {
+        let speaker = Speaker {
+            id: id.into(),
+            label: id.into(),
+            display_name: None,
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[speaker])
+            .unwrap();
+        s.save_summary("r1", &made(content, owner)).unwrap();
+    }
+
+    fn made(content: &str, owner: &str) -> Summary {
+        Summary {
+            template_id: "minutes".into(),
+            content: content.into(),
+            action_items: vec![ActionItem {
+                text: "送る".into(),
+                assignee: Some(owner.into()),
+                due: None,
+                done: false,
+            }],
+            stale: false,
+        }
+    }
+
     #[test]
-    fn minutes_out_of_date_keep_their_labels() {
+    fn the_users_name_goes_to_their_to_dos_and_other_labels_are_told() {
+        for (content, stale) in [
+            ("- 送る (担当: 自分)", false),
+            ("自分が話す\n- 送る (担当: 自分)", true),
+        ] {
+            let s = SqliteStore::open_in_memory().unwrap();
+            save_minutes(&s, "self", content, "自分");
+            s.rename_speaker("r1", "self", Some("佐藤")).unwrap();
+            let now = minutes(&s);
+            assert!(now.0.ends_with("(担当: 佐藤)"));
+            assert_eq!((now.2.as_deref(), now.3), (Some("佐藤"), stale));
+        }
+    }
+
+    #[test]
+    fn an_edited_line_does_not_keep_a_first_name_out() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        save_minutes(&s, "S2", "話者2が送る", "話者2");
+        assert!(s.update_segment_text("r1", 0, "直した行").unwrap());
+        s.rename_speaker("r1", "S2", Some("田中")).unwrap();
+        let now = minutes(&s);
+        assert_eq!((now.0.as_str(), now.3), ("田中が送る", true));
+    }
+
+    #[test]
+    fn a_name_given_while_the_minutes_are_made_counts() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        save_minutes(&s, "S2", "", "話者2");
+        let read = || s.get_recording_detail("r1").unwrap().unwrap();
+        let save = |content: &str, before: &RecordingDetail| {
+            let lines = &before.transcript;
+            s.save_summary_for_transcript("r1", &made(content, "x"), lines, &before.speakers)
+                .unwrap()
+                .1
+        };
+        let nameless = read();
+        s.rename_speaker("r1", "S2", Some("田中")).unwrap();
+        let saved = save("話者2が送る", &nameless);
+        assert_eq!((saved.content.as_str(), saved.stale), ("田中が送る", false));
+
+        let named = read();
+        s.rename_speaker("r1", "S2", Some("鈴木")).unwrap();
+        let saved = save("田中が送る", &named);
+        assert_eq!((saved.content.as_str(), saved.stale), ("田中が送る", true));
+        assert!(!save("鈴木が送る", &read()).stale);
+    }
+
+    #[test]
+    fn minutes_from_before_a_new_separation_keep_their_labels() {
         let s = SqliteStore::open_in_memory().unwrap();
         let speaker = Speaker {
             id: "S2".into(),

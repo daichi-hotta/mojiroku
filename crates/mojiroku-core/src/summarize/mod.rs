@@ -4,6 +4,7 @@ pub mod answer;
 pub mod byok;
 pub mod custom;
 pub mod minutes;
+pub mod names;
 pub mod question;
 pub mod source_line;
 pub mod title;
@@ -17,7 +18,6 @@ pub use title::{
 
 use crate::error::Result;
 use crate::lang::{default_speaker_label, Lang};
-use crate::merge::SELF_SPEAKER_ID;
 use crate::schemas::{Speaker, Summary, SummaryTemplate, TemplateKind, Transcript};
 use std::ops::Range;
 
@@ -159,45 +159,6 @@ fn speaker_label(spk: &str, lang: Lang) -> String {
         .unwrap_or_else(|| spk.to_string())
 }
 
-/// Minutes in which the speaker `id` had only the default label of either language, with `name` in its
-/// place. `None` when nothing changes.
-///
-/// 「話者2人」 is a number of people, and 「話者2と3」 names two speakers, so both stay.
-pub(crate) fn name_label(text: &str, id: &str, name: &str) -> Option<String> {
-    // Before a digit, a list of speakers goes on.
-    const JOINS: [&str; 7] = ["と", "、", "・", ",", "&", "and ", "or "];
-    let number = id.strip_prefix('S')?;
-    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let digit = |rest: &str| rest.trim_start().starts_with(|c: char| c.is_ascii_digit());
-    let stays = |rest: &str| {
-        let join = |join: &str| rest.trim_start().strip_prefix(join).is_some_and(digit);
-        rest.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '人' | '名'))
-            || JOINS.iter().any(|j| join(j))
-    };
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(['話', 'S']) {
-        let (before, from) = rest.split_at(at);
-        out.push_str(before);
-        // The model also writes 「話者 2」.
-        let label = ["話者", "話者 ", "Speaker "]
-            .iter()
-            .find_map(|label| from.strip_prefix(label)?.strip_prefix(number));
-        if let Some(after) = label.filter(|after| !stays(after)) {
-            out.push_str(name);
-            rest = after;
-        } else {
-            let first = from.chars().next().map_or(0, char::len_utf8);
-            out.push_str(&from[..first]);
-            rest = &from[first..];
-        }
-    }
-    out.push_str(rest);
-    (out != text).then_some(out)
-}
-
 /// Render transcript text with speaker labels when available.
 pub fn transcript_to_text(transcript: &Transcript, lang: Lang) -> String {
     render_transcript(transcript, lang, false, &[])
@@ -205,7 +166,7 @@ pub fn transcript_to_text(transcript: &Transcript, lang: Lang) -> String {
 
 /// [`transcript_to_text`] with each line prefixed by its speaker's display name, or the saved
 /// label when there is none. An id missing from `speakers` keeps the default label. MCP clients
-/// read this (Issue #291); the summary prompt keeps using [`transcript_to_text`].
+/// read this (Issue #291). For the names in a summary prompt see [`build_prompt_with_names`].
 pub fn transcript_with_speaker_names(
     transcript: &Transcript,
     lang: Lang,
@@ -299,7 +260,7 @@ pub fn omitted_lines(
         transcript,
         lang,
         prompt_with_times(template),
-        &named(speakers, lang),
+        &names::named(speakers, lang),
     );
     let body_len: usize = lines.iter().map(String::len).sum();
     // The transcript sits right before the closing marker, at the end of the prompt.
@@ -360,27 +321,6 @@ fn asks_for_line_times(prompt: &str) -> bool {
     normalized.contains("mm:ss")
 }
 
-/// The speakers with a name, and the user, who is 「自分」 without one. The others get the default label
-/// in the language of the prompt, which their saved label need not have.
-fn named(speakers: &[Speaker], lang: Lang) -> Vec<Speaker> {
-    let me = match lang {
-        Lang::Ja => "自分",
-        Lang::En => "Me",
-    };
-    let name = |s: &Speaker| {
-        let name = s.display_name.as_deref().filter(|n| !n.trim().is_empty());
-        name.or_else(|| (s.id == SELF_SPEAKER_ID).then_some(me))
-            .map(str::to_string)
-    };
-    let with_name = |s: &Speaker| {
-        name(s).map(|name| Speaker {
-            display_name: Some(name),
-            ..s.clone()
-        })
-    };
-    speakers.iter().filter_map(with_name).collect()
-}
-
 /// The lines that open and close the transcript in a prompt of `lang`.
 pub(crate) fn transcript_markers(lang: Lang) -> (&'static str, &'static str) {
     match lang {
@@ -415,7 +355,7 @@ pub fn build_prompt_with_names(
         "{}\n\n{}\n{}{}",
         instruction,
         open,
-        render_transcript(transcript, lang, with_times, &named(speakers, lang)),
+        render_transcript(transcript, lang, with_times, &names::named(speakers, lang)),
         close
     )
 }
@@ -635,36 +575,6 @@ mod tests {
         let start = p.find("00:02").unwrap();
         let cut = omitted_lines(&t, &speakers, &template, Lang::Ja, start, start + 5);
         assert_eq!(cut, Some(1..2));
-    }
-
-    #[test]
-    fn a_name_takes_the_place_of_its_label_only() {
-        let named = |text: &str| name_label(text, "S2", "田中");
-        for (text, want) in [
-            (
-                "- 話者2さんが送る (担当: 話者 2)",
-                "- 田中さんが送る (担当: 田中)",
-            ),
-            (
-                "Speaker 2's draft, Speaker 2 and Mia",
-                "田中's draft, 田中 and Mia",
-            ),
-            ("話者1と話者2、来週まで", "話者1と田中、来週まで"),
-        ] {
-            assert_eq!(named(text).as_deref(), Some(want));
-        }
-        for text in [
-            "話者20",
-            "話者2人で決めた",
-            "話者2と3",
-            "Speaker 2 and 3",
-            "Speakers 2, 3",
-            "話者1",
-            "会話の話",
-        ] {
-            assert_eq!(named(text), None, "{text}");
-        }
-        assert_eq!(name_label("self 話者2", "self", "田中"), None);
     }
 
     /// The time range of the lines left out of the prompt.

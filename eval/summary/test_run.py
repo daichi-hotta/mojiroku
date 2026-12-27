@@ -91,6 +91,13 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(kinds(False), {"minutes": count, "summary": count, "action_items": count,
                                         "answer": questions, "translation": 2})
 
+    def test_the_comparison_with_names(self):
+        steps = [(m.name, kind) for _, m, kind, *_ in run.plan([Path("m.gguf")], MEETINGS, [CASE], names=True)]
+        self.assertEqual(steps[:2], [("en-help-center", "minutes"), ("en-help-center", "minutes with names")])
+        self.assertEqual(len(steps), 12)
+        named = run.with_names({"todos": {"book": ["ホール", "話者2"]}}, {"2": "田中 美咲"})
+        self.assertEqual(named["todos"], {"book": ["ホール", "話者2|田中|美咲"]})
+
     def test_a_step_that_fails_is_a_problem_and_the_next_one_runs(self):
         class Fake:
             calls = 0

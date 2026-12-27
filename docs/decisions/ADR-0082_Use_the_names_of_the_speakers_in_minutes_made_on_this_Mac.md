@@ -16,15 +16,22 @@ list of to-dos.
 - **A model on this Mac gets the names.** A line of the prompt begins with the display name of its speaker,
   or with the number when there is none. The user's own voice without a name is 「自分」 or "Me".
 - **A cloud AI with the user's own key keeps getting the numbers.** The privacy policy says that it gets the
-  text of the transcript and the instruction, and nothing about names.
+  text of the transcript and the instruction, and nothing about names. The app puts the names into its
+  answer on the Mac.
+- **So does a local model for a name that it cannot write.** Japanese output has no characters outside
+  Windows-31J (ADR-0043), such as the 张 of 「张伟」. The prompt keeps the number, and the app puts in the name.
 - **A name given after the minutes were made goes into them too.** The first name of a speaker takes the
   place of 「話者2」 or "Speaker 2" in the saved text, the to-dos and their owners. It is a replacement in the
   database, without a model, so ticked to-dos stay ticked.
-- **A changed or removed name is not replaced.** Minutes that may hold the old name get the notice that they
-  may be out of date. Another person in the meeting can have said that name, and it would then change there
-  as well.
-- Minutes that are out of date already are left alone. After a new speaker separation, their numbers can
-  mean other people.
+- **The user's own label is replaced only as the owner of a to-do.** 「自分」 and "Me" are ordinary words. If
+  they are elsewhere in the minutes, those get the notice that they may be out of date.
+- **A changed or removed name is not replaced.** Minutes that may hold the old name get the same notice.
+  Another person in the meeting can have said that name, and it would then change there as well. Minutes
+  often use only the family name, and the app cannot tell where that ends in 「佐藤花子」. The first
+  character is therefore enough for the notice.
+- **A name given or changed while minutes are being made** counts as given or changed right after.
+- **Minutes from before a new speaker separation are left alone**, because their numbers can mean other
+  people. `summaries.stale` is 1 for them and 2 for minutes that are out of date for another reason.
 
 ## Alternatives
 
@@ -39,6 +46,9 @@ list of to-dos.
 - The names make the prompt a little longer. In a meeting too long for the model, slightly more of it is
   left out.
 - 「話者2人」 is a number of people and 「話者2と3」 names two speakers. Both stay as they are.
-- A summary that is being made while a speaker gets a name keeps the number.
+- 「話者2、3日までに」 has a date after the comma, so the name goes in there. A number counts as another
+  speaker unless a unit such as 日, 時 or 人 follows. `Speaker 2, 10 copies` therefore keeps its number.
+- Some minutes get the notice without need, for example when an old name begins with a common character.
+- Minutes that were out of date before this change count as made before a new separation.
 - The numbers of the comparison are in
   [`eval/summary/README.md`](../../eval/summary/README.md#results-with-the-names-of-the-speakers).

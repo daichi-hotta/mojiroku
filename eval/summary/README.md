@@ -95,17 +95,24 @@ other dates, forgot to-dos and sometimes left out a whole section. "After" has t
 
 Since #551 a line of the prompt begins with the name that the user gave to its speaker, as in `田中 美咲:`,
 instead of `話者2:` (ADR-0082). Measured on 2026-12-27 with the prompts of the app, one run each, for
-`*-workshop`, `*-help-center`, `*-no-owner` and `*-status`:
+`*-workshop`, `*-help-center`, `*-no-owner` and `*-status`. `run.py --names` repeats it: it writes the
+minutes of each meeting that has `names` in its `expected.json` twice, without and with them.
 
-| 4B | With numbers | With full names |
-|---|---:|---:|
-| To-dos found, with the right owner and date | 33 of 33 | 33 of 33 |
-| Made-up to-dos where nobody took a task | 0 | 0 |
-| Decisions missing | 0 | 0 |
-| Names and numbers in one list of owners | 1 of 4 meetings | 0 of 4 |
+| | 4B, numbers | 4B, names | 9B, numbers | 9B, names |
+|---|---:|---:|---:|---:|
+| `ja-workshop`: to-dos with the right owner and date | 6 of 6 | 6 of 6 | 3 of 6 | 6 of 6 |
+| `en-help-center` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
+| `ja-status` | 12 of 12 | 12 of 12 | not run | 12 of 12 |
+| `en-status` | 12 of 12 | 12 of 12 | not run | not run |
+| Owner given to a task that nobody took (`*-no-owner`) | 0 | 0 | not run | 0 |
 
-With numbers, the 4B wrote 「担当：田中」 and 「担当：話者 2」 for the same person, because others in the meeting call
-her 田中.
+With numbers, the 9B gave three tasks of 話者1 to 田中 in `ja-workshop`. Both models also mixed names and
+numbers in one list, such as `Leo`, `Speaker 2` and `Speaker 1` for the 9B in `en-help-center`, because the
+others in the meeting say some of the names. With names, no list mixed them.
+
+For a user without a name the lines begin with 「自分:」 or `Me:`. The 4B gave them the right tasks in
+`ja-workshop` and `en-help-center`. With the short names `Me`, `Leo` and `Maya` it wrote the owners in capitals,
+like `NAME` in the example of the prompt. The app writes them as given, `run.py` does not.
 
 ### Results for an empty section
 
