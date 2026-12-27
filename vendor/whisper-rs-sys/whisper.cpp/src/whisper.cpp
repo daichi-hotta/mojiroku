@@ -1859,7 +1859,13 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
             // mojiroku: upstream goes on and aborts at the first tensor. The GPU may have too little
             // memory, and then the app loads the model again without it.
             WHISPER_LOG_ERROR("%s: failed to allocate memory for the model\n", __func__);
-            return false;
+            for (ggml_context * c : model.ctxs) {
+                ggml_free(c);
+            }
+            for (ggml_backend_buffer_t b : model.buffers) {
+                ggml_backend_buffer_free(b);
+            }
+            return false; // the caller deletes the context, and with it both lists
         }
     }
 
