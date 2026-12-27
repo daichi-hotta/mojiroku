@@ -133,9 +133,12 @@ fn replace_speakers_rows(
 /// Recognize numbered speaker and guest labels in either language.
 pub(super) fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
     labels.iter().find_map(|l| {
-        if l.starts_with("話者") || l.starts_with("相手") {
+        if ["話者", "相手", "同席者"].iter().any(|w| l.starts_with(w)) {
             Some(crate::lang::Lang::Ja)
-        } else if l.starts_with("Speaker ") || l.starts_with("Guest ") {
+        } else if ["Speaker ", "Guest ", "In-room "]
+            .iter()
+            .any(|w| l.starts_with(w))
+        {
             Some(crate::lang::Lang::En)
         } else {
             None
@@ -671,7 +674,7 @@ impl SqliteStore {
             }
         }
         // 4. Clear links for matching again (ADR-0018), except self.
-        //    Keep manual mic links because the mic track skips diarization (Issue #102).
+        //    Its link is made by hand, and the user has no voiceprint to match again (Issue #102).
         tx.execute(
             "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id <> ?2",
             params![recording_id, crate::merge::SELF_SPEAKER_ID],

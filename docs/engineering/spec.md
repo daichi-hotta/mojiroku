@@ -125,6 +125,8 @@ Since [ADR-0070](../decisions/ADR-0070_Tell_speakers_apart_with_Nemotron_by_defa
 
 Run offline with `sherpa-onnx` combining pyannote segmentation-3.0 ONNX weights with TitaNet embeddings and clustering, avoiding PyTorch ([ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md), [ADR-0028](../decisions/ADR-0028_話者分離segmentationをpyannoteに差し替え.md)). Because meetings rarely have a known speaker count, clustering uses a tuned threshold evaluated on real Japanese meetings. If `sherpa-onnx` ever proves insufficient, the diarization trait allows swapping in a separate Python `pyannote.audio` process while keeping Whisper and llama in Rust.
 
+In a meeting with two tracks the microphone's track belongs to the user (`self`), unless Nemotron finds more people at it. Then the loudest one is the user, and the others are 「同席者」 ("In-room") speakers ([ADR-0085](../decisions/ADR-0085_Tell_people_at_one_microphone_apart_in_an_online_meeting.md)).
+
 ### 9.1 Correct a speaker on one turn (#19, first increment)
 
 | Action | Scope | Command |

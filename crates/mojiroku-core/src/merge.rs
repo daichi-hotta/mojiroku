@@ -2,6 +2,8 @@
 //!
 //! Use original timestamps for both streams (ADR-0008/0009).
 
+use std::collections::HashSet;
+
 use crate::diarization::{DiarizationResult, SpeakerTurn};
 use crate::lang::Lang;
 use crate::schemas::{Segment, Speaker, Transcript};
@@ -326,31 +328,43 @@ fn speaking_times<'a>(
 }
 
 /// Re-diarize a saved meeting (Issue #102): `diar` comes from the system (remote) track
-/// only. Mic segments keep [`SELF_SPEAKER_ID`]; every other segment is reassigned from
-/// scratch, so fragments from an older diarization do not survive.
+/// only. Every segment is reassigned from scratch, so fragments from an older diarization do not
+/// survive: the mic segments to the people in the `room`, or else to [`SELF_SPEAKER_ID`]. A mic segment
+/// is one whose speaker in `old_speakers` is the user or somebody in the room.
 ///
-/// `system_shift_ms` is how far [`merge_tracks`] moved the system track when the meeting
-/// was saved (the magnitude of a negative `mic_offset_ms`, else 0). Returns the speaker
-/// list in the same shape as [`merge_tracks`]: `self_speaker` first if any mic segment
-/// exists, followed by numbered remote guests.
+/// `mic_offset_ms` is the one with which [`merge_tracks`] put the tracks together. Returns the speaker
+/// list in the same shape: the user first if any mic segment exists, followed by numbered remote
+/// guests and the others in the room.
 pub fn reassign_meeting_speakers(
     transcript: &mut Transcript,
     diar: &DiarizationResult,
-    system_shift_ms: u64,
-    self_speaker: Option<Speaker>,
+    room: &crate::room::Room,
+    mic_offset_ms: i64,
+    old_speakers: &[Speaker],
     lang: Lang,
 ) -> Vec<Speaker> {
+    let (mic_shift, system_shift) = track_shifts_ms(mic_offset_ms);
+    let at_the_mic: HashSet<&str> = old_speakers
+        .iter()
+        .filter(|s| s.id == SELF_SPEAKER_ID || crate::room::is_room_label(&s.label))
+        .map(|s| s.id.as_str())
+        .chain([SELF_SPEAKER_ID])
+        .collect();
     let mut has_self = false;
     for seg in &mut transcript.segments {
-        if seg.speaker_id.as_deref() == Some(SELF_SPEAKER_ID) {
+        let from_mic = matches!(&seg.speaker_id, Some(id) if at_the_mic.contains(id.as_str()));
+        seg.speaker_id = if from_mic {
             has_self = true;
-            continue;
-        }
-        seg.speaker_id = best_speaker(seg, &diar.turns, system_shift_ms).map(str::to_string);
+            let who = best_speaker(seg, room.turns(), mic_shift);
+            Some(who.unwrap_or(SELF_SPEAKER_ID).to_string())
+        } else {
+            best_speaker(seg, &diar.turns, system_shift).map(str::to_string)
+        };
     }
     let mut speakers = Vec::with_capacity(diar.speakers.len() + 1);
     if has_self {
-        speakers.push(self_speaker.unwrap_or_else(|| self_speaker_for(lang)));
+        let user = old_speakers.iter().find(|s| s.id == SELF_SPEAKER_ID);
+        speakers.push(user.cloned().unwrap_or_else(|| self_speaker_for(lang)));
     }
     speakers.extend(
         diar.speakers
@@ -359,6 +373,7 @@ pub fn reassign_meeting_speakers(
             .enumerate()
             .map(|(i, s)| guest_speaker(s, i, lang)),
     );
+    speakers.extend_from_slice(room.speakers());
     speakers
 }
 
@@ -387,7 +402,8 @@ pub const SELF_SPEAKER_ID: &str = "self";
 
 /// Combine dual meeting tracks (ADR-0017).
 ///
-/// The mic always belongs to one speaker, self.
+/// A mic line without a speaker is the user's, self. The others at the microphone have theirs already
+/// (`crate::room`), and the caller adds them to the list of speakers.
 ///
 /// Each track starts its own clock. Timing differences can reorder nearby turns across tracks but
 /// cannot change their source.
@@ -410,9 +426,9 @@ pub fn merge_tracks(
     let system = shift_transcript(system, system_shift);
 
     let mut segments: Vec<Segment> = Vec::with_capacity(mic.segments.len() + system.segments.len());
-    // Assign mic segments to self.
     for mut s in mic.segments {
-        s.speaker_id = Some(SELF_SPEAKER_ID.to_string());
+        s.speaker_id
+            .get_or_insert_with(|| SELF_SPEAKER_ID.to_string());
         segments.push(s);
     }
     // Keep system speaker IDs from diarization.
@@ -865,8 +881,9 @@ mod tests {
             turns: vec![turn(0, 1000, "S1"), turn(1500, 3500, "S1")],
             ..Default::default()
         };
-        let me = speaker(SELF_SPEAKER_ID, "あなた", Some("Daichi"));
-        let speakers = reassign_meeting_speakers(&mut t, &diar, 500, Some(me), Lang::Ja);
+        let me = [speaker(SELF_SPEAKER_ID, "あなた", Some("Daichi"))];
+        let speakers =
+            reassign_meeting_speakers(&mut t, &diar, &Default::default(), -500, &me, Lang::Ja);
 
         let ids: Vec<_> = t.segments.iter().map(|s| s.speaker_id.as_deref()).collect();
         // The mic segment overlaps S1 in time but stays self.
@@ -913,7 +930,8 @@ mod tests {
             turns: vec![turn(3000, 3500, "S1")],
             ..Default::default()
         };
-        let speakers = reassign_meeting_speakers(&mut t, &diar, 500, None, Lang::Ja);
+        let speakers =
+            reassign_meeting_speakers(&mut t, &diar, &Default::default(), -500, &[], Lang::Ja);
         assert_eq!(t.segments[0].speaker_id.as_deref(), Some("S1"));
         // No mic segment: no self speaker is invented.
         assert_eq!(speakers.len(), 1);

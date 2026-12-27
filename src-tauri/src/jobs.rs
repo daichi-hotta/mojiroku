@@ -477,7 +477,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     let rec_dir = resolve_recordings_dir(app)?;
 
     // Read text, source type, speakers and voiceprints.
-    let (mut transcript, source_type, old_pairs, self_speaker, mic_offset_ms, had_speakers) = {
+    let (mut transcript, source_type, old_pairs, old_speakers, old_voices, mic_offset_ms) = {
         let store = app.state::<SqliteStore>();
         let detail = store
             .get_recording_detail(&id)
@@ -501,30 +501,23 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
                     .map(|(_, v)| (sp.clone(), v.clone()))
             })
             .collect();
-        let self_speaker = detail
-            .speakers
-            .iter()
-            .find(|sp| sp.id == mojiroku_core::merge::SELF_SPEAKER_ID)
-            .cloned();
         let offset = store
             .get_mic_offset_ms(&id)
             .map_err(|e| e.to_string())?
             .unwrap_or(0);
-        let had_speakers = detail
-            .speakers
-            .iter()
-            .any(|sp| sp.id != mojiroku_core::merge::SELF_SPEAKER_ID);
         (
             detail.transcript,
             detail.recording.source_type,
             old_pairs,
-            self_speaker,
+            detail.speakers,
+            old_emb,
             offset,
-            had_speakers,
         )
     };
 
-    // For meetings, use only remote system audio.
+    // For meetings, use the system audio for the others, and the microphone for people in the same room.
+    let mic = rec_dir.join(format!("{id}-mic.wav"));
+    let mic = (source_type == SourceType::Live && mic.exists()).then_some(mic);
     let audio = match source_type {
         SourceType::Live | SourceType::System => {
             let system = rec_dir.join(format!("{id}-system.wav"));
@@ -545,14 +538,47 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
 
     let cancel_for_worker = Arc::clone(&cancel);
     let handle = tauri::async_runtime::spawn_blocking(
-        move || -> Result<mojiroku_core::diarization::DiarizationResult, String> {
+        move || -> Result<
+            (
+                mojiroku_core::diarization::DiarizationResult,
+                Option<mojiroku_core::room::Room>,
+            ),
+            String,
+        > {
             let _cancel = mojiroku_core::cancel::scope(cancel_for_worker);
             let cb = progress;
-            mojiroku_core::diarize_file(&audio, &models_dir, engine, Some(&helper), lang, Some(&cb))
-                .map_err(core_err)
+            let helper = Some(helper.as_path());
+            let diar = mojiroku_core::diarize_file(
+                &audio,
+                &models_dir,
+                engine,
+                helper,
+                lang,
+                Some(&cb),
+            )
+            .map_err(core_err)?;
+            let Some(mic) = mic else {
+                return Ok((diar, None));
+            };
+            let tracks = mojiroku_core::room::Tracks {
+                mic: &mic,
+                system: &audio,
+                mic_offset_ms,
+            };
+            let online = diar.speakers.len();
+            let room = mojiroku_core::people_in_the_room(
+                tracks,
+                &models_dir,
+                engine,
+                helper,
+                online,
+                lang,
+                Some(&cb),
+            );
+            Ok((diar, room.map_err(core_err)?))
         },
     );
-    let diar = match handle.await {
+    let (mut diar, room) = match handle.await {
         Ok(r) => r?,
         Err(join) => return Err(format!("error.job.failed: {join}")),
     };
@@ -561,26 +587,32 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         return Err(JOB_CANCELED.to_string());
     }
 
-    // A re-run that finds no speech turns would erase every existing speaker. Keep the
+    // A re-run that finds no speech turns would erase the existing speakers. Keep the
     // current assignments and report it instead (Issue #102).
-    if diar.turns.is_empty() && had_speakers {
+    if mojiroku_core::room::nobody_is_found_again(&old_speakers, &diar.turns, room.as_ref()) {
         return Err("error.job.no_speakers_found".to_string());
     }
 
+    // Without a new look at the microphone's track, the people in the room stay as they are (ADR-0085).
+    let room = room.unwrap_or_else(|| {
+        mojiroku_core::room::Room::as_before(
+            &transcript,
+            &old_speakers,
+            &old_voices,
+            mojiroku_core::merge::track_shifts_ms(mic_offset_ms).0,
+            diar.speakers.len(),
+            lang,
+        )
+    });
+
     // Merge new speakers without changing text.
     let speakers = if matches!(source_type, SourceType::Live | SourceType::System) {
-        // merge_tracks shifts the earlier track. System audio shifts when mic_offset_ms is negative
-        // (Issue #65).
-        let system_shift_ms = if mic_offset_ms < 0 {
-            mic_offset_ms.unsigned_abs()
-        } else {
-            0
-        };
         mojiroku_core::merge::reassign_meeting_speakers(
             &mut transcript,
             &diar,
-            system_shift_ms,
-            self_speaker,
+            &room,
+            mic_offset_ms,
+            &old_speakers,
             lang,
         )
     } else {
@@ -589,9 +621,9 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         diar.speakers.clone()
     };
 
+    diar.embeddings.extend_from_slice(room.embeddings());
     // Use new speaker and voiceprint pairs to restore display names.
-    let new_pairs: Vec<(mojiroku_core::Speaker, Vec<f32>)> = diar
-        .speakers
+    let new_pairs: Vec<(mojiroku_core::Speaker, Vec<f32>)> = speakers
         .iter()
         .filter_map(|sp| {
             diar.embeddings

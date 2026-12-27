@@ -232,7 +232,8 @@ def find_recording(conn: sqlite3.Connection, title: str | None, recording_id: st
 def saved_segments(conn: sqlite3.Connection, recording_id: str) -> list[dict]:
     rows = conn.execute("SELECT start_ms, end_ms, text, speaker_id FROM segments "
                         "WHERE recording_id = ? ORDER BY idx", (recording_id,)).fetchall()
-    return [{"start_ms": a, "end_ms": b, "text": t, "speaker_id": s} for a, b, t, s in rows]
+    labels = dict(conn.execute("SELECT speaker_id, label FROM speakers WHERE recording_id = ?", (recording_id,)))
+    return [{"start_ms": a, "end_ms": b, "text": t, "speaker_id": s, "label": labels.get(s)} for a, b, t, s in rows]
 
 
 def hypothesis_units(segments: list[dict]) -> list[Unit]:
@@ -634,7 +635,7 @@ def segment_diagnostics(ops: list[tuple], ref_units: list[Unit], hyp_units: list
             cue_matched[ref_units[i].group] += 1
 
     def track(segment: dict) -> str:
-        return "mic" if segment.get("speaker_id") == "self" else "system"
+        return "mic" if from_mic(segment) else "system"
 
     remote = [(seg["start_ms"], seg["end_ms"], _trigrams(seg["text"]))
               for n, seg in enumerate(segments) if track(seg) == "system" and seg_total[n]]
@@ -667,8 +668,9 @@ def segment_diagnostics(ops: list[tuple], ref_units: list[Unit], hyp_units: list
             if grams and any(len(grams & g) >= 0.3 * len(grams) for _, _, g in near):
                 unsupported[side]["resembles_nearby_system_text"] += 1
 
-    # A reference speaker heard mostly as 'self' talks into the mic track.
-    on_mic = {speaker for speaker, row in confusion.items() if row and row.most_common(1)[0][0] == "self"}
+    # A reference speaker heard mostly as somebody at the microphone talks into the mic track.
+    at_the_mic = {segment.get("speaker_id") for segment in segments if from_mic(segment)}
+    on_mic = {speaker for speaker, row in confusion.items() if row and row.most_common(1)[0][0] in at_the_mic}
     missed: dict[str, Counter] = defaultdict(Counter)
     for n, cue in enumerate(cues):
         total = cue_total[n]
@@ -697,14 +699,19 @@ def _trigrams(text: str) -> set[str]:
     return {chars[i:i + 3] for i in range(len(chars) - 2)}
 
 
+def from_mic(segment: dict) -> bool:
+    """The user, or somebody in the same room (room::is_room_label in mojiroku-core)."""
+    return segment.get("speaker_id") == "self" or (segment.get("label") or "").startswith(("同席者", "In-room "))
+
+
 def cross_track_echoes(segments: list[dict], window_ms: int = 3000) -> int:
-    """Mic ('self') segments that repeat a nearby remote segment: speaker audio leaking
+    """Mic segments that repeat a nearby remote segment: speaker audio leaking
     into the microphone gets transcribed twice."""
-    remote = [(s["start_ms"], _trigrams(s["text"])) for s in segments if s.get("speaker_id") != "self"]
+    remote = [(s["start_ms"], _trigrams(s["text"])) for s in segments if not from_mic(s)]
     starts = [start for start, _ in remote]
     echoes = 0
     for segment in segments:
-        if segment.get("speaker_id") != "self":
+        if not from_mic(segment):
             continue
         grams = _trigrams(segment["text"])
         if len(grams) < 3:
@@ -732,7 +739,7 @@ def hygiene(segments: list[dict]) -> dict:
         "known_hallucination_phrases": sum(t.count(p) for t in texts for p in HALLUCINATIONS),
         "overlapping_segment_pairs": sum(1 for g in gaps if g < 0),
         "gaps_over_30s": sum(1 for g in gaps if g > 30_000),
-        "self_segments": sum(1 for seg in segments if seg.get("speaker_id") == "self"),
+        "self_segments": sum(1 for seg in segments if from_mic(seg)),
         "self_segments_echoing_remote": cross_track_echoes(segments),
     }
 
@@ -824,7 +831,7 @@ def _dbfs(handle, start_ms: float, end_ms: float) -> float | None:
 
 
 def segment_levels(recordings: Path, recording: dict, segments: list[dict]) -> dict[int, tuple[float, float]]:
-    """Mic and system dBFS over each mic ('self') segment, in the tracks' own time."""
+    """Mic and system dBFS over each mic segment, in the tracks' own time."""
     import wave
 
     tracks = {label: (path, shift) for path, label, shift in recording_tracks(recordings, recording)}
@@ -835,7 +842,7 @@ def segment_levels(recordings: Path, recording: dict, segments: list[dict]) -> d
         if mic.getsampwidth() != 2 or system.getsampwidth() != 2:
             return {}
         for n, segment in enumerate(segments):
-            if segment.get("speaker_id") != "self":
+            if not from_mic(segment):
                 continue
             a, b = segment["start_ms"], segment["end_ms"]
             m = _dbfs(mic, a - tracks["self"][1], b - tracks["self"][1])

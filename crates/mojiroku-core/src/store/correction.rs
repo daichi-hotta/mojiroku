@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use super::*;
 use crate::diarization::{match_voices, CARRY_DISPLAY_NAME_MIN_COS};
 use crate::merge::SELF_SPEAKER_ID;
+use crate::room::is_room_label;
 
 pub(super) const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS speaker_corrections (
@@ -210,10 +211,15 @@ pub(super) fn carry(
             )?;
             continue;
         };
-        let is_self = |id: &Option<String>| id.as_deref() == Some(SELF_SPEAKER_ID);
-        let predicted = if is_self(&c.predicted) || is_self(&c.corrected) {
-            // The detection skips lines on `self` and never predicts it, so it says nothing
-            // about a line that was moved to or from the user's own speaker.
+        let at_the_mic = |id: &Option<String>| {
+            let label = |id: &str| old.speakers.iter().find(|s| s.id == id).map(|s| &s.label);
+            id.as_deref().is_some_and(|id| {
+                id == SELF_SPEAKER_ID || label(id).is_some_and(|l| is_room_label(l))
+            })
+        };
+        let predicted = if at_the_mic(&c.predicted) != at_the_mic(&c.corrected) {
+            // The detection takes the track of a line from its speaker now, so it says nothing
+            // about a line that was moved to the other track (ADR-0085).
             // NULL when the predicted person was not found again: nobody is made by hand for a
             // person the user did not choose.
             new_id(c.predicted.as_ref())
@@ -759,6 +765,29 @@ mod tests {
         assert_eq!(
             rows(&s),
             vec![(0, some("self"), some("S2")), (2, some("S2"), some("self"))]
+        );
+    }
+    #[test]
+    fn only_a_correction_to_the_other_track_keeps_the_predicted_person() {
+        let labelled = |id: &str, label: &str| Speaker {
+            label: label.into(),
+            ..speaker(id)
+        };
+        let people = [
+            labelled(SELF_SPEAKER_ID, "あなた"),
+            labelled("S1", "相手1"),
+            labelled("S2", "同席者2"),
+        ];
+        let s = lines_with(&["S2", "S2", "S1", "self", "self"], &people);
+        // From somebody in the room to a guest, and from the user to somebody in the room.
+        s.set_segment_speaker("r1", 0, Some("S1")).unwrap();
+        s.set_segment_speaker("r1", 3, Some("S2")).unwrap();
+        // The detection looks for line 0 among the guests, and now agrees about line 3.
+        rerun(&s, &["-", "S2", "S1", "S2", "self"], &people, &[]);
+        assert_eq!(lines(&s), ["S1", "S2", "S1", "S2", "self"]);
+        assert_eq!(
+            rows(&s),
+            vec![(0, some("S2"), some("S1")), (3, some("S2"), some("S2"))]
         );
     }
 }
