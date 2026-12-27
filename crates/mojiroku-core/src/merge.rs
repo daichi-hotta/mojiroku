@@ -68,6 +68,38 @@ fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
     parts
 }
 
+/// Where a sentence ends for sure, and the end of the text. [`sentence_ends`] also has the dot of "Dr. Smith"
+/// and the question mark in 「行けますか？」と聞いた.
+fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let sure = |end: &usize| {
+        let (before, after) = text.split_at(*end);
+        let next = after.trim_start();
+        let goes_on = next.starts_with(char::is_lowercase)
+            || before.ends_with(['？', '?', '！', '!'])
+                && ["と", "って"].iter().any(|word| next.starts_with(word))
+            || before.ends_with(['」', '』', '）']);
+        let word = before.rsplit(char::is_whitespace).next().unwrap_or(before);
+        !goes_on && !is_abbreviation(word)
+    };
+    sentence_ends(text)
+        .into_iter()
+        .filter(sure)
+        .chain([text.len()])
+}
+
+/// "Dr.", "J." or "p.m.", which a sentence can go on after.
+fn is_abbreviation(word: &str) -> bool {
+    const ABBREVIATIONS: [&str; 18] = [
+        "dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "no", "vs", "etc", "inc", "ltd", "co",
+        "corp", "dept", "approx", "ph.d",
+    ];
+    let word = word.trim_start_matches(|c: char| !c.is_alphanumeric());
+    word.strip_suffix('.').is_some_and(|word| {
+        let initials = word.split('.').all(|part| part.chars().count() == 1);
+        initials || ABBREVIATIONS.contains(&word.to_lowercase().as_str())
+    })
+}
+
 /// The sentences of a segment with their estimated times. Together they are its whole text.
 fn sentences(seg: &Segment) -> Vec<Segment> {
     let spoken = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count() as u64;
@@ -75,7 +107,7 @@ fn sentences(seg: &Segment) -> Vec<Segment> {
     let mut from = 0;
     let mut said = 0;
     let mut list = Vec::new();
-    for end in sentence_ends(&seg.text).into_iter().chain([seg.text.len()]) {
+    for end in sure_sentence_ends(&seg.text) {
         let text = &seg.text[from..end];
         // "..." or a space has no words: it stays with the next sentence, or with the last one.
         if spoken(text) == 0 {
@@ -354,6 +386,36 @@ mod tests {
                 ("Yes, I can.", Some("S2"))
             ]
         );
+    }
+
+    #[test]
+    fn a_line_is_not_cut_inside_a_sentence() {
+        for text in [
+            "Did you ask Dr. Smith about it",
+            "Let us meet at 3 p.m. on Monday",
+            "It is in the U.S. Senate now",
+            "Is it No. 3 or not",
+            "\"Can you come?\" she asked me then",
+            "「行けますか？」と聞かれました",
+            "行けますか？って聞かれました",
+        ] {
+            assert_eq!(
+                sentences(&said(0, 3000, text).segments[0]).len(),
+                1,
+                "{text}"
+            );
+        }
+        for text in [
+            "I like it. Me too.",
+            "Is it here? No.",
+            "そうです。とりあえず行こう。",
+        ] {
+            assert_eq!(
+                sentences(&said(0, 3000, text).segments[0]).len(),
+                2,
+                "{text}"
+            );
+        }
     }
 
     #[test]

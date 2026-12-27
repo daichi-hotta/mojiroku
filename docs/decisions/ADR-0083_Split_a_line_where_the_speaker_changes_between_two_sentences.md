@@ -9,7 +9,7 @@
 Whisper sometimes writes a question of one person and the answer of another on one line. The app gave the whole
 line to one of them. A synthetic dialogue had shown no such line (#129), so lines were not split.
 
-Public recordings of two people on the phone show them. In two Japanese conversations of 10 minutes, 5.3% of
+Public recordings of two people on the phone show them. In three Japanese conversations of 10 minutes, 4.3% of
 the characters stood under the wrong person, more than half of them in such lines.
 
 ## Decision
@@ -18,11 +18,13 @@ the characters stood under the wrong person, more than half of them in such line
   who speaks longest in it. That person has to lead by 40% of the length of the sentence. Otherwise the
   sentence goes to the person who speaks longest in the whole line.
 - **The time of a sentence is estimated from its length**, because Whisper gives no times inside a line here.
-- **A line is never cut inside a sentence.** The estimate is too rough for that.
+- **A line is never cut inside a sentence.** The estimate is too rough for that. A dot after an abbreviation and
+  a question in quotation marks do not end one.
 - **All turns of a person count together.** Before, the longest single turn decided, so a person with several
   short turns in a line lost it to somebody who spoke less.
 - **Lines are split only when a transcript is made.** Finding the speakers again keeps the lines, because
-  corrections by hand, translations and links to a line refer to its number.
+  corrections by hand and links refer to the number of a line, and a saved translation to its exact text. It
+  does count all turns of a person together.
 
 ## Alternatives
 
@@ -34,6 +36,6 @@ the characters stood under the wrong person, more than half of them in such line
 
 ## Consequences
 
-Measured numbers are in [`eval/diarization/README.md`](../../eval/diarization/README.md). Saved transcripts stay
-as they are until they are transcribed again. A line without a full stop or a question mark can still hold two
+Measured numbers are in [`eval/diarization/README.md`](../../eval/diarization/README.md). The lines
+of a saved transcript stay as they are until it is transcribed again. A line without a full stop or a question mark can still hold two
 people.

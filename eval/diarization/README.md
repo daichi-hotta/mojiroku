@@ -232,16 +232,16 @@ DER benchmark. See ADR-0041 for the cleanup policy and its limitations.
 ## Real transcript lines with two people in them (ADR-0083)
 
 The section above scores the lines of the reference. This one scores what the app writes: Whisper's own lines
-with the Nemotron turns. Data: two Japanese phone conversations of
-[Magic Data](https://huggingface.co/datasets/MagicDataTech/Japanese_Spontaneous_Conversation_Training_Dataset) (A0050_S0001, A0088_S0004), the first 10 minutes of each. Counted are the
+with the Nemotron turns. Data: three Japanese phone conversations of
+[Magic Data](https://huggingface.co/datasets/MagicDataTech/Japanese_Spontaneous_Conversation_Training_Dataset) (A0022_S0003, A0050_S0001, A0088_S0004), the first 10 minutes of each. Counted are the
 characters that stand in the reference text of only one of the two people.
 
-| Rule | Characters under the wrong person, of 3,838 | Lines split, of 331 |
+| Rule | Characters under the wrong person, of 6,418 | Lines split, of 461 |
 |---|---|---|
-| Longest single turn in the line (before) | 203 (5.3%) | 0 |
-| All turns of a person together | 173 (4.5%) | 0 |
-| Split between sentences, lead of 20% | 87 (2.3%) | 19 |
-| Split between sentences, lead of 40% (the app) | 93 (2.4%) | 12 |
-| Split between sentences, lead of 60% | 115 (3.0%) | 8 |
+| Longest single turn in the line (before) | 279 (4.3%) | 0 |
+| All turns of a person together | 205 (3.2%) | 0 |
+| Split between sentences, lead of 20% | 107 (1.7%) | 22 |
+| Split between sentences, lead of 40% (the app) | 113 (1.8%) | 15 |
+| Split between sentences, lead of 50% | 142 (2.2%) | 11 |
 
 A lead of 40% has nearly the result of 20% with a third fewer cuts.

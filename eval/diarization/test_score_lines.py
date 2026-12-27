@@ -16,6 +16,11 @@ class ScoreLines(unittest.TestCase):
                          {"right": 1, "wrong": 0, "none": 1})
         self.assertEqual(score([[0, 10, "A"]], [[0, 5]], []), {"right": 0, "wrong": 0, "none": 1})
 
+    def test_all_turns_of_a_speaker_count_together(self):
+        reference = [[0, 34, "A"], [40, 50, "B"]]
+        turns = [(0, 10, "S1"), (10, 24, "S2"), (24, 34, "S1"), (40, 50, "S2")]
+        self.assertEqual(score(reference, [[0, 34], [40, 50]], turns), {"right": 2, "wrong": 0, "none": 0})
+
 
 if __name__ == "__main__":
     unittest.main()

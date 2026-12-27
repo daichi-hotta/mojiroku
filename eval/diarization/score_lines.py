@@ -1,7 +1,7 @@
 """Count the transcript lines that get the right speaker (ADR-0067).
 
-Each line gets the speaker of the turn that overlaps it longest, as in `merge.rs`, and is compared
-with the person who speaks most of it in the reference. Prints numbers only.
+Each line gets the speaker whose turns together overlap it longest, as in `merge.rs`, and is compared
+with the person who speaks most of it in the reference. Until ADR-0083 the longest single turn decided. Prints numbers only.
 
   MOJIROKU_DEBUG_TURNS=turns.json target/release/examples/diarize_cli AUDIO MODELS
   python3 eval/diarization/score_lines.py --reference ref.json --lines lines.json --turns turns.json
@@ -29,8 +29,11 @@ def score(reference, lines, turns):
                 said[interval[2]] += shared
         if not said:
             continue  # Nobody speaks here in the reference.
-        turn = max(turns, key=lambda t: overlap(line, t), default=None)
-        label = turn[2] if turn and overlap(line, turn) else None
+        turned = Counter()
+        for turn in turns:
+            if shared := overlap(line, turn):
+                turned[turn[2]] += shared
+        label = turned.most_common(1)[0][0] if turned else None
         pairs[said.most_common(1)[0][0], label] += 1
     people = sorted({person for person, _ in pairs})
     labels = sorted({label for _, label in pairs if label is not None})
