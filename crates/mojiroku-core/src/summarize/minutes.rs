@@ -7,9 +7,8 @@
 //! shows as checkbox rows. Minutes saved before this change have other headings and no
 //! action items, and still render as Markdown.
 
-use super::names::is_numbered_speaker;
 use crate::lang::Lang;
-use crate::schemas::{ActionItem, Speaker, Summary, SummaryTemplate, TemplateKind};
+use crate::schemas::{ActionItem, Summary, SummaryTemplate, TemplateKind};
 
 /// `mm:ss` from milliseconds. Past an hour the minutes keep counting (`75:04`), so every
 /// time in the flow has the same shape and the player can seek to it.
@@ -39,16 +38,6 @@ pub fn finish_summary(
     content: String,
     line_starts: &[String],
 ) -> Summary {
-    finish_summary_with_names(template, content, line_starts, &[])
-}
-
-/// [`finish_summary`] for a prompt with the names of these speakers.
-pub fn finish_summary_with_names(
-    template: &SummaryTemplate,
-    content: String,
-    line_starts: &[String],
-    speakers: &[Speaker],
-) -> Summary {
     let content = match template.kind {
         TemplateKind::ActionItems => {
             let lines: Vec<String> = content
@@ -59,7 +48,7 @@ pub fn finish_summary_with_names(
         }
         TemplateKind::Minutes => {
             let starts: Vec<u64> = line_starts.iter().filter_map(|t| seconds(t)).collect();
-            todos_without_unknown_details(&content, Some((&starts, speakers)))
+            todos_without_unknown_details(&content, Some(&starts))
         }
         TemplateKind::Summary | TemplateKind::Custom => content,
     };
@@ -397,7 +386,7 @@ fn with_nested<'a>(fields: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, String)> {
 
 /// The minutes with [`without_unknown_details`] for the items under the to-do heading, because copied
 /// and exported minutes are this text. Every other line stays as the model wrote it.
-pub(crate) fn todos_without_unknown_details(content: &str, prompt: Option<PromptLines>) -> String {
+pub(crate) fn todos_without_unknown_details(content: &str, line_starts: Option<&[u64]>) -> String {
     let mut inside = false;
     let lines: Vec<String> = content
         .lines()
@@ -405,7 +394,7 @@ pub(crate) fn todos_without_unknown_details(content: &str, prompt: Option<Prompt
             if let Some(h) = heading(line) {
                 inside = TODO_HEADINGS.contains(&h.as_str());
             } else if inside && list_item(line).is_some() {
-                return without_unknown_details(line, prompt);
+                return without_unknown_details(line, line_starts);
             }
             line.to_string()
         })
@@ -413,40 +402,9 @@ pub(crate) fn todos_without_unknown_details(content: &str, prompt: Option<Prompt
     lines.join("\n")
 }
 
-/// The starts of the transcript lines in the prompt, and the speakers it named.
-type PromptLines<'a> = (&'a [u64], &'a [Speaker]);
-
-/// Of a long meeting the models write `(Speaker 1: 54:00)`, the speaker and the time of a line of the
-/// transcript, and not `(owner: Speaker 1)`. A word that is no speaker stays: `(Duration: 45:00)`.
-fn owner_before_time(line: &str, (line_starts, speakers): PromptLines) -> Option<String> {
-    let (open, close) = if line.ends_with('）') {
-        ('（', '）')
-    } else {
-        ('(', ')')
-    };
-    let (text, inner) = line.strip_suffix(close)?.rsplit_once(open)?;
-    let (name, time) = inner.split_once([':', '：'])?;
-    let name = name.trim_matches(|c: char| c == '*' || c.is_whitespace());
-    // A bracket after the time closes one before this parenthesis.
-    if time.ends_with(close) || !is_copied_time(time, line_starts) {
-        return None;
-    }
-    let mut names = speakers.iter().filter_map(|s| s.display_name.as_deref());
-    if !is_numbered_speaker(name) && !names.any(|n| n.trim() == name) {
-        return None;
-    }
-    let japanese = |c: char| ('ぁ'..='ヿ').contains(&c) || ('一'..='鿿').contains(&c);
-    let owner = if text.contains(japanese) {
-        "担当"
-    } else {
-        "owner"
-    };
-    Some(format!("{text}{open}{owner}: {name}{close}"))
-}
-
 /// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
-/// becomes 「（期限: 5月）」. With the lines of the `prompt`, a due time copied from the transcript goes too.
-fn without_unknown_details(line: &str, prompt: Option<PromptLines>) -> String {
+/// becomes 「（期限: 5月）」. With `line_starts`, a due time copied from the transcript goes too.
+fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
     let Some(Parenthesis {
         start,
         open,
@@ -455,16 +413,14 @@ fn without_unknown_details(line: &str, prompt: Option<PromptLines>) -> String {
         tail,
     }) = trailing_parenthesis(line.trim_end())
     else {
-        return prompt
-            .and_then(|prompt| owner_before_time(line.trim_end(), prompt))
-            .unwrap_or_else(|| line.to_string());
+        return line.to_string();
     };
     let (lead, fields) = detail_fields(inner, open, close);
     let fields = with_nested(fields);
     let kept = |key: &str, value: &str| -> Option<String> {
         let value = known_value(value)?;
-        let copied = prompt
-            .is_some_and(|(starts, _)| is_key(DUE_KEYS, key) && is_copied_time(value, starts));
+        let copied = line_starts
+            .is_some_and(|starts| is_key(DUE_KEYS, key) && is_copied_time(value, starts));
         (!copied).then(|| value.to_string())
     };
     if fields.iter().all(|(key, value)| kept(key, value).is_some()) {
@@ -869,55 +825,6 @@ mod tests {
         ] {
             let minutes = finish_summary(&template_by_id("minutes", lang), written.into(), &["10:18".into()]);
             assert_eq!(minutes.content, kept);
-        }
-    }
-
-    #[test]
-    fn a_speaker_before_the_time_of_a_line_is_the_owner() {
-        let starts = ["10:18".to_string(), "54:00".to_string()];
-        let speakers = [("S0", "Me"), ("S1", "Leo")].map(|(id, name)| Speaker {
-            id: id.into(),
-            label: id.into(),
-            display_name: Some(name.into()),
-        });
-        for (written, kept) in [
-            ("Print it (Speaker 1: 54:00)", "Print it (owner: Speaker 1)"),
-            ("Print it (Speaker 1: 10:18)", "Print it (owner: Speaker 1)"),
-            (
-                "Print it (**speaker 1**: 54:00)",
-                "Print it (owner: speaker 1)",
-            ),
-            ("Print it (Leo: 54:00)", "Print it (owner: Leo)"),
-            ("Print it (Me: 10:18)", "Print it (owner: Me)"),
-            ("刷る（話者 ３：54:00）", "刷る（担当: 話者 ３）"),
-            ("刷る (話者1: 54:00)", "刷る (担当: 話者1)"),
-        ] {
-            let minutes = finish_summary_with_names(
-                &template_by_id("minutes", Lang::En),
-                format!("# To-dos\n- {written}"),
-                &starts,
-                &speakers,
-            );
-            assert_eq!(minutes.content, format!("# To-dos\n- {kept}"));
-            assert!(minutes.action_items[0].assignee.is_some(), "{written}");
-        }
-        for written in [
-            // 15:00 is no line of the transcript, so it can be when to do it.
-            "Print it (Speaker 1: 15:00)",
-            "Print it (Sam: 54:00)",
-            "Print it (Duration: 54:00)",
-            "刷る（公開: 00:00）",
-            "Print it (1:54:00)",
-            "Print it (54:00)",
-            "Print it (see the ticket (Speaker 1: 54:00))",
-        ] {
-            let minutes = finish_summary_with_names(
-                &template_by_id("minutes", Lang::En),
-                format!("# To-dos\n- {written}"),
-                &starts,
-                &speakers,
-            );
-            assert_eq!(minutes.action_items, vec![item(written, None, None)]);
         }
     }
 

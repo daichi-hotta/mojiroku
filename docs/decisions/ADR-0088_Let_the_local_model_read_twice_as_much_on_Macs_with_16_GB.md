@@ -17,25 +17,26 @@ trained for 262,144. What stands in the way is memory, because llama.cpp reserve
 starts. With Qwen3.5-4B and 9B this is 1,024 MB for 32,768 tokens, also for a meeting of five minutes.
 
 We joined five public meetings (AMI ES2011b, IS1003b, TS3011a, ES2011c, IS1003a) into one of two hours, about
-40,000 tokens. The old limit left out about 28 minutes in its middle. Read whole by Qwen3.5-4B:
+40,000 tokens. The old limit left out about 28 minutes in its middle. Read whole:
 
-| Read | Tokens | Decisions found |
-|---|---:|---|
-| 29 minutes | 9,354 | 7 and 8 (two runs) |
-| 54 minutes | 17,952 | 7 and 8 |
-| 76 minutes | 24,797 | 9 and 8 |
-| 108 minutes | 35,264 | 7, from the start, the middle and the end |
+| Read | Tokens | Model | Decisions found |
+|---|---:|---|---|
+| 29 minutes | 9,354 | Qwen3.5-4B | 7 and 8 (two runs) |
+| 54 minutes | 17,952 | Qwen3.5-4B | 7 and 8 |
+| 76 minutes | 24,797 | Qwen3.5-4B | 9 and 8 |
+| 108 minutes | 35,264 | Qwen3.5-4B | 7, from the start, the middle and the end |
+| 108 minutes | 35,264 | Qwen3.5-9B | 7, from the start, the middle and the end |
 
-The list of topics for the whole two hours had no gap (one run, with the prompt from before #491). In the run
-over 108 minutes the to-dos lost their usual form and read `(Speaker 1: 54:00)`. The app now takes the
-speaker there for the owner and drops the time.
+The list of topics for the whole two hours had no gap (one run of the 4B, with the prompt from before #491). At
+108 minutes the to-dos of the 4B ended in `(Speaker 1: 54:00)`, so the app finds no owner there and the name
+stays in the text. The 9B, which a Mac with 16 GB gets, wrote owners as asked.
 
 ## Decision
 
 - **The context is as large as the transcript needs**, in steps of 2,048 tokens. A talk of five minutes takes
-  128 MB and not 1,024 MB. The text of the model stays the same.
+  128 MB and not 1,024 MB (what llama.cpp reports on Linux). The text of the model stays the same.
 - **On a Mac with 16 GB or more the limit is 65,536 tokens**, twice as much as before. For the longest meetings
-  this takes 2 GB beside the 5.7 GB of Qwen3.5-9B.
+  this should take 2 GB beside the 5.7 GB of Qwen3.5-9B, calculated from the same report.
 - **Below 16 GB, and on Windows, the limit stays at 32,768.** On a Mac with 8 GB, Qwen3.5-4B with 2 GB for the
   context would use nearly all memory that macOS gives to the GPU. A PC can fall back to its processor, where
   a prompt of 60,000 tokens could run into the time limit of one hour.
