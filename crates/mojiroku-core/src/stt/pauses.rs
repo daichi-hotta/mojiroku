@@ -17,8 +17,7 @@ const TOO_LONG_MS: u64 = 5_000;
 /// The end of a sentence is estimated from the letters. It can be this far from the pause, and at most half of
 /// the speech on the shorter side: 「はい。」 is not said in the 0.1 s after the line before.
 const NEAR_MS: u64 = 500;
-/// So little speech beside a pause is a word that Whisper left out, or the edge of another line, unless the
-/// sentence there can be said in it.
+/// So little speech beside a pause is a word that Whisper left out, or the edge of another line.
 const SCRAP_MS: u64 = 500;
 
 /// Speech without a long pause in it.
@@ -131,49 +130,50 @@ fn cut(segment: &Segment, range: Range<usize>, blocks: &[Block], lines: &mut Vec
         .filter(|&(_, said)| said > 0 && said < letters(text))
         .map(|(end, said)| (end, all_ms * said / letters(text)))
         .collect();
-    // The sentence end that is nearest to a pause, and how far it is.
+    // The sentence end that is nearest to a pause, and how far it is. Both sides have to be long enough for their
+    // text: Whisper leaves out words, and then the estimate is far off. Short words can be said 1.5 times as fast as
+    // `ms_to_say`.
+    let fits = |text: &str, blocks: &[Block]| ms_to_say(text) * 2 <= speech_ms(blocks) * 3;
     let nearest = |pause: &Pause| {
         let at = speech_ms(pause.before);
-        ends.iter().map(|&(end, ms)| (ms.abs_diff(at), end)).min()
+        ends.iter()
+            .filter(|&&(end, _)| {
+                fits(&text[..end], pause.before) && fits(&text[end..], pause.after)
+            })
+            .map(|&(end, ms)| (ms.abs_diff(at), end))
+            .min()
     };
 
-    let is_scrap = |pause: &Pause| {
-        let less = pause.less_ms();
-        let sentence = if speech_ms(pause.before) == less {
-            ends.first().map(|&(end, _)| &text[..end])
-        } else {
-            ends.last().map(|&(end, _)| &text[end..])
-        };
-        less <= SCRAP_MS && !sentence.is_some_and(|sentence| ms_to_say(sentence) <= less)
+    let longest = Pause::all(blocks).max_by_key(|pause| pause.ms);
+    let (sentences, side) = match longest {
+        // It is not in a sentence, however rough the estimate is.
+        Some(pause) if pause.ms >= TOO_LONG_MS => {
+            let end = nearest(&pause).map(|(_, end)| end);
+            let side = pause.side_with_more();
+            (end.map(|end| (end, pause)), Some(side))
+        }
+        _ => {
+            let near = Pause::all(blocks)
+                .filter_map(|pause| nearest(&pause).map(|(distance, end)| (distance, end, pause)))
+                .filter(|(distance, _, pause)| *distance <= NEAR_MS.min(pause.less_ms() / 2))
+                .min_by_key(|(distance, ..)| *distance);
+            let scrap = Pause::all(blocks)
+                .filter(|pause| pause.less_ms() <= SCRAP_MS)
+                .max_by_key(|pause| pause.ms);
+            (
+                near.map(|(_, end, pause)| (end, pause)),
+                scrap.map(|pause| pause.side_with_more()),
+            )
+        }
     };
-
-    let near = Pause::all(blocks)
-        .filter_map(|pause| nearest(&pause).map(|(distance, end)| (distance, end, pause)))
-        .filter(|(distance, _, pause)| *distance <= NEAR_MS.min(pause.less_ms() / 2))
-        .min_by_key(|(distance, ..)| *distance);
-    let sentences = near.map(|(_, end, pause)| (end, pause)).or_else(|| {
-        // A scrap goes first. Then a pause that is too long is not in a sentence, however rough the estimate is.
-        let longest = Pause::all(blocks).max_by_key(|pause| pause.ms)?;
-        let has_scrap = Pause::all(blocks).any(|pause| is_scrap(&pause));
-        let (_, end) = nearest(&longest)?;
-        (longest.ms >= TOO_LONG_MS && !has_scrap).then_some((end, longest))
-    });
     if let Some((end, pause)) = sentences {
         let end = range.start + end;
         cut(segment, range.start..end, pause.before, lines);
         cut(segment, end..range.end, pause.after, lines);
         return;
     }
-
-    let outside = Pause::all(blocks)
-        .filter(is_scrap)
-        .max_by_key(|pause| pause.ms)
-        .or_else(|| {
-            let longest = Pause::all(blocks).max_by_key(|pause| pause.ms);
-            longest.filter(|pause| pause.ms >= TOO_LONG_MS)
-        });
-    if let Some(pause) = outside {
-        return cut(segment, range, pause.side_with_more(), lines);
+    if let Some(side) = side {
+        return cut(segment, range, side, lines);
     }
 
     let mut line = Segment {
@@ -255,6 +255,10 @@ mod tests {
             lines("では次の議題に進みましょう。", (800, 8_850), &speech),
             [line(800, 4_200, "では次の議題に進みましょう。")]
         );
+        assert_eq!(
+            lines("では次の議題に進みましょう。", (3_700, 12_200), &speech),
+            [line(8_800, 12_200, "では次の議題に進みましょう。")]
+        );
         // A short sentence is not said in the scrap either.
         let text = "はい。来週の会議は水曜日の午後です。";
         assert_eq!(
@@ -273,12 +277,52 @@ mod tests {
                 line(20_800, 22_700, "ありがとうございます。"),
             ]
         );
+        // Said quickly.
+        let speech = [(1_000, 1_450), (21_000, 24_000)];
+        assert_eq!(
+            lines(
+                "そうですね。では次の議題に進みましょう。",
+                (800, 24_200),
+                &speech
+            ),
+            [
+                line(800, 1_650, "そうですね。"),
+                line(20_800, 24_200, "では次の議題に進みましょう。"),
+            ]
+        );
         let speech = [(1_000, 2_500), (21_000, 21_400)];
         assert_eq!(
             lines("ありがとうございます。はい。", (800, 21_600), &speech),
             [
                 line(800, 2_700, "ありがとうございます。"),
                 line(20_800, 21_600, "はい。"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_sentence_is_not_put_where_there_is_no_time_to_say_it() {
+        // Whisper left out a reply before the pause.
+        let speech = [(1_000, 1_600), (21_000, 25_000)];
+        let text = "来週の会議は水曜日です。午後の三時からです。";
+        assert_eq!(
+            lines(text, (800, 25_200), &speech),
+            [line(20_800, 25_200, text)]
+        );
+    }
+
+    #[test]
+    fn a_sentence_ends_at_the_longest_pause_first() {
+        let speech = [(1_000, 2_500), (4_500, 6_100), (26_100, 27_600)];
+        assert_eq!(
+            lines(
+                "あの、明日は休みです。ではまた来週お願いします。",
+                (800, 27_800),
+                &speech
+            ),
+            [
+                line(800, 6_300, "あの、明日は休みです。"),
+                line(25_900, 27_800, "ではまた来週お願いします。"),
             ]
         );
     }

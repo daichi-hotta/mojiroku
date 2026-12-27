@@ -58,13 +58,14 @@ said in the meantime, a click on it plays silence, and the speaking time of the 
 
 `stt::pauses` looks at each line that has a pause of 1.5 s or more in it:
 
-1. A sentence that ends near the pause ends the line. Where a sentence ends is estimated from its letters, spread
-   over the time with speech (as in ADR-0083). It has to be within 0.5 s of the pause, and within half of the
+1. The longest pause goes first. A pause of 5 s or more is not inside a sentence, so the line is cut at the
+   sentence end that is nearest to it. Where a sentence ends is estimated from its letters, spread over the time
+   with speech (as in ADR-0083). Both sides need enough speech to say their text. If no sentence end fits, the line
+   keeps its text and only the time of the side with more speech.
+2. At a shorter pause the line is cut only if the sentence end is within 0.5 s of the pause, and within half of the
    speech on the shorter side.
-2. If one side has 0.5 s of speech or less, and the sentence there takes longer to say, the line keeps its whole
-   text and only the time of the other side.
-3. A pause of 5 s or more is not inside a sentence. The line is cut at the nearest sentence end, however far the
-   estimate is. Without a sentence end it keeps its text and the time on the side with more speech.
+3. If no sentence ends there and one side has 0.5 s of speech or less, the line keeps its text and only the time of
+   the other side. That little speech is mostly the edge of the line before or after.
 4. Otherwise the line stays as it is: somebody thinks in the middle of a sentence.
 
 This is the last step before the two tracks are merged. The estimate can put a sentence on the wrong side of a
@@ -81,15 +82,16 @@ times come from the reference text of the recordings.
 
 | | First set, before | after | Second set, before | after |
 | --- | ---: | ---: | ---: | ---: |
-| Lines | 214 | 229 | 189 | 214 |
+| Lines | 214 | 229 | 189 | 217 |
 | Silence inside lines | 442 s | 69 s | 592 s | 46 s |
-| Lines that start more than 2 s off | 34 | 18 | 34 | 18 |
-| Lines that end more than 2 s off | 20 | 15 | 21 | 28 |
+| Lines that start more than 2 s off | 34 | 18 | 34 | 20 |
+| Lines that end more than 2 s off | 20 | 15 | 21 | 27 |
 
 The ends in the second set got worse where Whisper left out replies: with three replies written for five, the
 estimate puts one of them at a neighbouring reply. Before, these lines had one long time around all of them. Other
-limits (0.5 to 1.2 s for the first rule, 3 to 8 s for the long pause) gave about the same numbers, and the
-shortest one leaves most sentences whole that have a pause after their first words.
+limits (0.5 to 1.2 s for rule 2, 3 to 8 s for the long pause) gave about the same numbers, and the shortest one
+leaves most sentences whole that have a pause after their first words. Without rule 3,
+13 more lines start more than 2 s off, and the silence grows to 194 s.
 
 With loudspeakers the microphone has the others in the pauses, so there is little to cut: none of the
 90 lines changed in two such recordings.
