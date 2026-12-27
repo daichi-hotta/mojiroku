@@ -21,6 +21,12 @@
 # posts a marker comment on the issue with GITHUB_TOKEN; gate.py counts the fix markers, so after
 # 3 fix runs the issue gets agent:blocked whatever Claude wrote.
 #
+# Tools. The action would start the triage and implement sessions in auto mode, where a model
+# decides on commands that no allow rule covers. Every session here sets the default mode, which
+# denies them. Allow rules come from --allowedTools and from .claude/settings.json, which allows
+# just, cargo, npm test and some git commands for local work. Implement and fix accept those too:
+# they can already edit files and run cargo test. Triage only reads, so it turns Bash off.
+#
 # Limits that hold whatever Claude does: after each run, scripts/agent/check_diff.py compares the
 # branch with develop against the protected paths and the size limit in scripts/agent/policy.json,
 # and a PR from the branch into anything but develop is closed. Either blocks the issue. Both files
@@ -117,7 +123,7 @@ jobs:
         run: python3 scripts/agent/context.py "$ISSUE" "$RUNNER_TEMP/issue.md"
       - name: Triage
         id: claude
-        uses: anthropics/claude-code-action@6b6870e649b5ff408753befeaee5fc7989d4e6a9 # v1.0.258
+        uses: anthropics/claude-code-action@d5bb3f4e60fb9de377ffdd760488cd5aaa44232a # main on 2026-12-23, after v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -133,9 +139,11 @@ jobs:
             needs_device is true when checking it needs real hardware or macOS permissions: microphone, system audio or screen capture, Metal speed, signing, notarization, the updater, the menu bar or tray, or how the app feels on a Mac.
             reason is one or two plain sentences for the issue author.
           claude_args: |
-            --model claude-opus-5-5
+            --permission-mode default
+            --model claude-opus-5-6
             --add-dir ${{ runner.temp }}
             --allowedTools "Read,Grep,Glob"
+            --disallowedTools "Bash"
             --json-schema '{"type":"object","additionalProperties":false,"required":["auto","needs_device","reason"],"properties":{"auto":{"type":"boolean"},"needs_device":{"type":"boolean"},"reason":{"type":"string"}}}'
       - name: Label and explain
         id: label
@@ -214,7 +222,7 @@ jobs:
           git config --global user.name "Claude"
           git config --global user.email "noreply@anthropic.com"
       - name: Implement
-        uses: anthropics/claude-code-action@6b6870e649b5ff408753befeaee5fc7989d4e6a9 # v1.0.258
+        uses: anthropics/claude-code-action@d5bb3f4e60fb9de377ffdd760488cd5aaa44232a # main on 2026-12-23, after v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -238,7 +246,8 @@ jobs:
               Then run exactly: gh pr create --base develop --head ${{ env.BRANCH }} --body-file ${{ runner.temp }}/pr.md --title "<Conventional Commits title>"
             - If you cannot finish (the issue is unclear, needs a protected path, needs a real Mac, or a check keeps failing), do not push. Write the reason in two or three sentences to ${{ runner.temp }}/blocked.md and stop.
           claude_args: |
-            --model claude-opus-5-5
+            --permission-mode default
+            --model claude-opus-5-6
             --add-dir ${{ runner.temp }}
             --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(cargo fmt:*),Bash(cargo clippy:*),Bash(cargo test:*),Bash(cargo build:*),Bash(cargo check:*),Bash(bash scripts/ci/check-pitfalls.sh),Bash(python3 -m unittest:*),Bash(npm --prefix frontend run build),Bash(npm --prefix frontend test:*),Bash(npm --prefix frontend run e2e:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git checkout -b ${{ env.BRANCH }}),Bash(git push -u origin ${{ env.BRANCH }}),Bash(gh pr create --base develop --head ${{ env.BRANCH }} --body-file ${{ runner.temp }}/pr.md --title:*)"
       - name: Check the result and report on the issue
@@ -457,9 +466,10 @@ jobs:
               block)
                 ;;
               fix)
-                # The gate still sees a failure or a finding, but none is left to read (the
-                # findings were resolved by hand, say). Ending green would leave the PR stuck.
-                problem="$REASON on \`$BRANCH\`, but the fix run found no failed CI job log or open review finding for ${SHA:0:7} to work from"
+                # The gate still sees a failure or a finding, but none is left to work on (the
+                # findings were resolved by hand, or CI failed without a failed job and the review
+                # left only P2 findings, say). Ending green would leave the PR stuck.
+                problem="$REASON on \`$BRANCH\`, but the fix run found no failed CI job log and no open P0 or P1 finding for ${SHA:0:7} to work from"
                 ;;
               *)
                 echo "Nothing to fix on $SHA: $problem." >> "$GITHUB_STEP_SUMMARY"
@@ -488,7 +498,7 @@ jobs:
           **Agent:** $REASON on \`$BRANCH\`; fix attempt $ATTEMPT of 3 ([run](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}))." > /dev/null
       - name: Fix
         if: steps.switch.outputs.ready == 'true'
-        uses: anthropics/claude-code-action@6b6870e649b5ff408753befeaee5fc7989d4e6a9 # v1.0.258
+        uses: anthropics/claude-code-action@d5bb3f4e60fb9de377ffdd760488cd5aaa44232a # main on 2026-12-23, after v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The CI run was started by the App's own push, so the upstream actor is the App.
@@ -508,7 +518,8 @@ jobs:
             Then git add, git commit with a Conventional Commits message whose last line is "Refs #${{ env.ISSUE }}", and run exactly: git push origin ${{ env.BRANCH }}
             If nothing real was left to fix, do not push; blocked.md then says why.
           claude_args: |
-            --model claude-opus-5-5
+            --permission-mode default
+            --model claude-opus-5-6
             --add-dir ${{ runner.temp }}
             --allowedTools "Task,Read,Edit,Write,Grep,Glob,Bash(cargo fmt:*),Bash(cargo clippy:*),Bash(cargo test:*),Bash(cargo build:*),Bash(cargo check:*),Bash(bash scripts/ci/check-pitfalls.sh),Bash(python3 -m unittest:*),Bash(npm --prefix frontend run build),Bash(npm --prefix frontend test:*),Bash(npm --prefix frontend run e2e:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin ${{ env.BRANCH }})"
       - name: Check the result
@@ -641,9 +652,10 @@ jobs:
             -f body="**Agent: blocked.** $REASON ([checks of the commit]($CHECKS_URL)). A person needs to look." > /dev/null
 
   merge:
-    # After the fix job when there is one: a PR waits while a fix run works on its commit, and a fix
+    # After the fix job when there is one: a PR waits while a fix run works on its branch, and a fix
     # run that found nothing to fix (CI passed on a re-run, say) starts no other check afterwards.
-    needs: [gate, fix]
+    # After fix-ended-early too, so its agent:blocked is on the issue before the PR is checked.
+    needs: [gate, fix, fix-ended-early]
     # Also after a CI failure (fix, block), so the PR's table shows the failed check instead of
     # still waiting. A failing PR never merges.
     if: >-

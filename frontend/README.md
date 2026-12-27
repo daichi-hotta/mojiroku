@@ -10,8 +10,8 @@ It needs no local HTTP server.
 
 - `src/App.tsx` owns navigation and recording state across screens.
 - `src/features/` groups screens and their components. Start with `home/` for recording
-  options, `recording/` for the microphone, `meeting/` for system audio, and `detail/`
-  for playback, transcript edits and minutes.
+  options, `meeting/` for the screen of a running recording (online meeting or microphone
+  only), and `detail/` for playback, transcript edits and minutes.
 - `src/components/` contains shared controls.
 - `src/lib/` contains typed Tauri calls, event hooks, shared types and utilities.
 - `src/i18n/` contains the English and Japanese dictionaries.

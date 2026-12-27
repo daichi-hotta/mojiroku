@@ -72,9 +72,9 @@ describe("live translation panel", () => {
           capturing model={model("ready")} onDownload={vi.fn(async () => {})} onClose={vi.fn()} sourceLanguage={sourceLanguage} />
       </I18nCtx.Provider>,
     );
-    expect(html("en")).toContain("This meeting is transcribed in English");
-    expect(html("ja")).not.toContain("This meeting is transcribed in");
-    expect(html(null)).not.toContain("This meeting is transcribed in");
+    expect(html("en")).toContain("This recording is in English");
+    expect(html("ja")).not.toContain("This recording is in");
+    expect(html(null)).not.toContain("This recording is in");
   });
 
   it("offers retry for recoverable failures", () => {

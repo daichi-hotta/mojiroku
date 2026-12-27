@@ -4,6 +4,8 @@
 - Status: Accepted
 - Amends: [ADR-0024](ADR-0024_バックグラウンドジョブ基盤.md),
   [ADR-0046](ADR-0046_Cancel_running_jobs_cooperatively.md)
+- Amended by: [ADR-0071](ADR-0071_Translate_a_transcript_line_with_the_lines_said_just_before_it.md),
+  [ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)
 - Related: [#40](https://github.com/daichi-hotta/mojiroku/issues/40),
   [ADR-0037](ADR-0037_Optional_local_live_translation.md),
   [ADR-0038](ADR-0038_Background_model_downloads_and_saved_live_translations.md)
@@ -50,6 +52,12 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
   - Anything waits for the permit for heavy work, such as a summary or a title. The semaphore does
     not show its waiters, so `acquire_heavy_job_for`, which all of them use, counts them. The count
     also goes down when a waiter gives up.
+  - A dictation (ADR-0065) starts. The microphone opens at once. Once the press is neither a
+    shortcut nor too short, the dictation counts as a waiter until it has the permit. Whisper loads
+    only then, after at most 5 seconds, or the dictation ends as busy. `run_one_job` sets a flag
+    while a translation holds the permit, so that dictation waits only for a translation. It is
+    refused at once when other work holds the permit, and its wait ends early when other work
+    takes the permit after the translation (Issue #458).
   - A meeting begins. Live captions skip their turn while the permit is taken.
 - **It does not start while a meeting is being recorded.** The worker checks this, not the store. It
   looks again every few seconds, because a discarded meeting puts no job into the queue that would
@@ -89,3 +97,13 @@ one-hour meeting has several hundred lines, so that way does not fit a whole tra
   with the loading of the model in it. A Mac with 16 GB is slower, so the header shows the progress.
 - A sentence that Whisper split into two lines is translated in two parts, without knowing the other.
 - An older `mojiroku-mcp` refuses a database with schema v14, as with every new schema version.
+
+## Update: live captions wait in line (2026-12-24, #472)
+
+Live captions no longer skip a turn while other heavy work holds the permit. They wait for it and keep up
+to 28 seconds of audio meanwhile
+([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
+
+A recording of only the microphone has live captions too (#473). For this translation it counts as a
+meeting: the translation stops when the recording begins, goes back into the queue and does not start
+while it runs.

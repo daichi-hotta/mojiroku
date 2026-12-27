@@ -127,7 +127,7 @@ export function exportBaseName(detail: RecordingDetail): string {
   return `${safe}_${date}`;
 }
 
-/** AI prompt including available summaries. */
+/** The prompt for ChatGPT and Claude: the title and the transcript with speaker names. */
 export function aiPrompt(detail: RecordingDetail, lang: Lang): string {
   const o = dicts[lang].output;
   const title = detail.recording.title ?? o.fallbackTitle;

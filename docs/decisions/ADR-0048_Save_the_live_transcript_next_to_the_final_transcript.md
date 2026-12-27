@@ -29,9 +29,10 @@ ID that `meeting://live` sends, so saved translations (`live_translations.source
 their caption. Each emit also records the unfinished tail on screen. The archive is shared
 with the worker through `Arc<Mutex<_>>`, so lines committed before a worker panic are kept.
 
-`stop_and_take` stops and joins the worker, then returns every committed line followed by
-the last tail (marked `committed = false`). Discard and the other teardown paths call
-`stop`, which drops the archive.
+`detach` tells the worker to stop, and `finish` joins it and returns every committed line followed
+by the last tail (marked `committed = false`). Stop moves the audio out of the spool folder between
+the two: the join takes seconds, and the next start empties that folder. Discard and the other
+teardown paths drop the archive.
 
 ### Limits
 
@@ -83,9 +84,8 @@ must be rebuilt with the v8 core.
 Core tests cover the archive (all lines kept beyond the display window, last tail replaced,
 limits, character-boundary cuts), validation, transcript replacement, delete cascade,
 rollback of the whole save, and migration from v7 with reopen. `live_stt` tests check that
-every line the UI saw is saved under its ID and that stopping without a session saves
-nothing. The browser E2E feature `detail.draft-transcript` covers the draft view described below,
-for a meeting with no job.
+every line the UI saw is saved under its ID. The browser E2E feature `detail.draft-transcript`
+covers the draft view described below, for a meeting with no job.
 
 ## Update: no live transcript tab (2026-12-19, #234)
 
@@ -105,3 +105,13 @@ the database, so nothing is lost and a later screen can bring it back.
 
 This was decided in the UI review of 2026-12-19: the tab mostly served debugging, and the
 final transcript is the one summaries, search and export use.
+
+## Update: track and times (2026-12-24, #472)
+
+Since schema v16 a caption also has its track (`mic` or `system`) and its start and end in the
+recording, because the two tracks are no longer mixed
+([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)). Captions from
+before have none of them and keep the order of their IDs. The draft view shows the lines in the order
+in which people began to speak.
+
+Recordings of only the microphone save their captions and translations in the same way since #473.

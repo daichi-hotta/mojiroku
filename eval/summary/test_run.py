@@ -75,6 +75,14 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(list(problems), ["00:01", "00:02", "00:03"])
         self.assertEqual(run.check_translation({}, ["00:00"], [{"text": "Yes."}], "ja"), {"00:00": "not in ja: Yes."})
 
+    def test_a_line_is_translated_with_the_three_before_it(self):
+        lines = run.with_context([(str(i), text) for i, text in enumerate("abcdaef")])
+        self.assertEqual([at for at, _ in lines], list("0123456"))
+        self.assertEqual(lines[3][1], {"text": "d", "before": ["a", "b", "c"]})
+        self.assertEqual(lines[1][1]["before"], ["a"])
+        # A text that comes twice has one translation in the app.
+        self.assertEqual([lines[0][1]["before"], lines[4][1]["before"]], [[], []])
+
     def test_the_quick_run_is_minutes_marked_questions_and_translation(self):
         def kinds(quick):
             return Counter(step[2] for step in run.plan([Path("m.gguf")], MEETINGS, [CASE], quick=quick))

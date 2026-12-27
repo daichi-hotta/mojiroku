@@ -2647,7 +2647,7 @@ dependencies = [
 
 [[package]]
 name = "mojiroku"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -2659,6 +2659,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-av-foundation",
+ "objc2-core-audio",
  "objc2-core-graphics",
  "objc2-foundation",
  "screencapturekit",
@@ -2689,6 +2690,8 @@ dependencies = [
  "bzip2",
  "cc",
  "chrono",
+ "hound",
+ "icu_normalizer",
  "libc",
  "rubato",
  "rusqlite",

@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 
-use whisper_rs::{WhisperVadContext, WhisperVadContextParams, WhisperVadParams};
+use whisper_rs::{WhisperVadContext, WhisperVadParams};
 
 fn parse_options(args: &[String]) -> (f32, i32, i32, &str) {
     let (args, input_mode) = match args.last().map(String::as_str) {
@@ -42,8 +42,10 @@ fn main() {
     // Same rule as the product STT path (ADR-0021): whisper.cpp calls go through the FFI guard so
     // a C++ exception (e.g. bad_alloc) becomes an error message instead of a process abort.
     let segs = mojiroku_core::ffi_guard::guard("silero vad", || {
-        let mut ctx =
-            WhisperVadContext::new(&vad.to_string_lossy(), WhisperVadContextParams::new())?;
+        let mut ctx = WhisperVadContext::new(
+            &vad.to_string_lossy(),
+            mojiroku_core::stt::vad_context_params(),
+        )?;
         let mut p = WhisperVadParams::new();
         p.set_threshold(threshold);
         p.set_min_speech_duration(min_speech);

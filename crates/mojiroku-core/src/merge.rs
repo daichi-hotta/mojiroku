@@ -134,11 +134,9 @@ pub fn merge_tracks(
     mic_offset_ms: i64,
 ) -> (Transcript, Vec<Speaker>) {
     let mic_has_speech = !mic.segments.is_empty();
-    let (mic, system) = if mic_offset_ms >= 0 {
-        (shift_transcript(mic, mic_offset_ms as u64), system)
-    } else {
-        (mic, shift_transcript(system, mic_offset_ms.unsigned_abs()))
-    };
+    let (mic_shift, system_shift) = track_shifts_ms(mic_offset_ms);
+    let mic = shift_transcript(mic, mic_shift);
+    let system = shift_transcript(system, system_shift);
 
     let mut segments: Vec<Segment> = Vec::with_capacity(mic.segments.len() + system.segments.len());
     // Assign mic segments to self.
@@ -163,6 +161,17 @@ pub fn merge_tracks(
     }
 
     (Transcript { language, segments }, speakers)
+}
+
+/// How much later the times of the mic track and of the system track are in the recording, which
+/// begins with the track that started first.
+pub fn track_shifts_ms(mic_offset_ms: i64) -> (u64, u64) {
+    let shift = mic_offset_ms.unsigned_abs();
+    if mic_offset_ms >= 0 {
+        (shift, 0)
+    } else {
+        (0, shift)
+    }
 }
 
 /// Move every segment of `t` later by `by_ms` (both tracks keep their own durations).

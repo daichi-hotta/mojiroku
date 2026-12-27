@@ -87,6 +87,13 @@ pub struct Settings {
     /// Play a sound when dictation starts to listen and when it stops.
     #[serde(default = "default_true")]
     pub dictation_sounds: bool,
+    /// Keep what was dictated on this Mac.
+    #[serde(default = "default_true")]
+    pub dictation_history: bool,
+    /// Whether the user knows about the history. Not so after an update from a version without it, and
+    /// nothing is kept until then.
+    #[serde(default)]
+    pub dictation_history_told: bool,
 }
 
 /// The right ⌘: every Mac keyboard has it, and shortcuts are usually typed with the left one.
@@ -159,6 +166,8 @@ impl Default for Settings {
             dictation_enabled: false,
             dictation_shortcut: default_dictation_shortcut(),
             dictation_sounds: true,
+            dictation_history: true,
+            dictation_history_told: false,
         }
     }
 }

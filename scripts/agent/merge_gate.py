@@ -79,7 +79,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
     """No open P0 or P1 finding from a complete Claude review of the head commit.
 
     The review job writes its summary and then, only when this commit was reviewed in full and
-    nothing is open (no P0, P1 or P2 finding, no writing note, no blocked tool call), puts a 👍 on
+    nothing is open (no P0, P1 or P2 finding, no blocked tool call), puts a 👍 on
     the PR. A 👍 from an earlier commit stays if removing it failed, so only a 👍 added after the
     summary was last written counts. A summary that lists findings passes only when all of them
     are P2 and no tool call was blocked, whatever the 👍.
@@ -100,7 +100,7 @@ def review_row(sha: str, comments: list[dict], thumbs: list[dict], runs: list[di
             return ("Claude review", OK, f"{left} open, all P2; they stay on this PR for the check before the next release")
         return ("Claude review", FAIL, "findings are open")
     if not any(t["user"]["login"] == REVIEW_BOT and t["created_at"] >= summary["updated_at"] for t in thumbs):
-        return ("Claude review", FAIL, "no 👍 from the review of this commit (notes or blocked tools)")
+        return ("Claude review", FAIL, "no 👍 from the review of this commit (blocked tools)")
     return ("Claude review", OK, "nothing open")
 
 
@@ -121,7 +121,7 @@ def pr_rows(pr: dict, issue: dict, repo: str, fixing: bool) -> list[tuple[str, s
     # CI can pass on a re-run while the fix run for its first failure still works. A merge would
     # delete the branch, and the fix would then be pushed to a new branch without a PR.
     rows.append(("Fix run", WAIT if fixing else OK,
-                 "one is working on this commit" if fixing else "none on this commit"))
+                 "one is working on this branch" if fixing else "none at work"))
     return rows
 
 
@@ -166,8 +166,8 @@ def git(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], capture_output=True, text=True)
 
 
-def is_fixing(look: Lookups, issue: int, sha: str) -> bool:
-    return gate.fix_running(look.comments(issue), sha, look.fix_job_live)
+def is_fixing(look: Lookups, issue: int) -> bool:
+    return gate.fix_running(look.comments(issue), look.fix_job_live)
 
 
 def recheck(look: Lookups, pr_number: int, sha: str, repo: str) -> str | None:
@@ -180,7 +180,7 @@ def recheck(look: Lookups, pr_number: int, sha: str, repo: str) -> str | None:
         return "the PR is not from an agent branch"
     number = int(match.group(1))
     failed = [f"{name}: {detail}" for name, state, detail in
-              pr_rows(pr, look.issue(number), repo, is_fixing(look, number, sha)) if state != OK]
+              pr_rows(pr, look.issue(number), repo, is_fixing(look, number)) if state != OK]
     return "; ".join(failed) or None
 
 
@@ -204,7 +204,7 @@ def check_one(look: Lookups, pr: dict, number: int, repo: str, out_dir: Path, le
         up_to_date = git("merge-base", "--is-ancestor", "origin/develop", sha).returncode == 0
         rows = evaluate(pr, look.issue(number), sha, look.check_runs(sha), comments,
                         look.thumbs_up(pr["number"]), numstat.stdout, repo, up_to_date,
-                        look.review_comments(pr["number"]), leave_p2, is_fixing(look, number, sha))
+                        look.review_comments(pr["number"]), leave_p2, is_fixing(look, number))
     except Exception as error:  # noqa: BLE001 - one PR's error must not stop the others
         rows = [("Read the PR", FAIL, f"could not read it: {str(error).splitlines()[0][:200]}")]
     verdict = decision(rows)

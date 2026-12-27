@@ -193,8 +193,19 @@ python3 eval/diarization/score_lines.py --reference /tmp/reference.json --lines 
   --turns /tmp/turns.json
 ```
 
-Without `--nemotron` the same command measures the standard way. The script's own help describes the
-two JSON files. Keep them outside the repository for private recordings.
+Without `--nemotron` the same command measures pyannote with clustering. The script's own help describes
+the two JSON files. Keep them outside the repository for private recordings.
+
+`--speakers <number>` gives pyannote the number of people instead of the threshold (#482). Nemotron takes
+none. [ADR-0070](../../docs/decisions/ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md) has the
+numbers of 11 recordings. Their audio and speaker times are public:
+
+- English: the `sdm` part of
+  [diarizers-community/ami](https://huggingface.co/datasets/diarizers-community/ami) (CC BY 4.0).
+- Japanese: A0022_S0003, A0050_S0001 and A0088_S0004 of
+  [Magic Data's conversations](https://huggingface.co/datasets/MagicDataTech/Japanese_Spontaneous_Conversation_Training_Dataset).
+  Add the two WAVs of a conversation together, convert to 16 kHz, and use only the rows with the
+  speaker's own ID as the reference.
 
 ## Speaker consistency regression
 

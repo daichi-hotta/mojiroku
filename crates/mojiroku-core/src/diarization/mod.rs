@@ -154,6 +154,8 @@ pub struct SherpaDiarizer {
     seg_model: PathBuf,
     emb_model: PathBuf,
     threshold: f32,
+    /// How many clusters to make. `None` lets the threshold decide.
+    num_speakers: Option<u16>,
     /// Language for default speaker labels saved in the database.
     lang: Lang,
 }
@@ -170,8 +172,15 @@ impl SherpaDiarizer {
             seg_model: seg_model.into(),
             emb_model: emb_model.into(),
             threshold,
+            num_speakers: None,
             lang,
         }
+    }
+
+    /// Make this many clusters instead of using the threshold. The consolidation can still join them.
+    pub fn with_num_speakers(mut self, num_speakers: Option<u16>) -> Self {
+        self.num_speakers = num_speakers;
+        self
     }
 
     fn config(&self) -> OfflineSpeakerDiarizationConfig {
@@ -189,8 +198,8 @@ impl SherpaDiarizer {
                 ..Default::default()
             },
             clustering: FastClusteringConfig {
-                // Use a threshold for unknown speaker counts (ADR-0009).
-                num_clusters: -1,
+                // Without a number the threshold decides (ADR-0009).
+                num_clusters: self.num_speakers.map_or(-1, i32::from),
                 threshold: self.threshold,
             },
             min_duration_on: 0.3,
@@ -706,6 +715,19 @@ mod tests {
         assert!(out.iter().find(|(id, _)| id == "N2").unwrap().1.is_none());
         // Empty input yields empty output.
         assert!(carry_display_names(&[], &[], 0.5).is_empty());
+    }
+
+    #[test]
+    fn a_known_number_of_speakers_replaces_the_threshold() {
+        let clusters = |n| {
+            SherpaDiarizer::new("seg", "emb", DEFAULT_THRESHOLD, Lang::Ja)
+                .with_num_speakers(n)
+                .config()
+                .clustering
+                .num_clusters
+        };
+        assert_eq!(clusters(None), -1);
+        assert_eq!(clusters(Some(3)), 3);
     }
 
     #[test]

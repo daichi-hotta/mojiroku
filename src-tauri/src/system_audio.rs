@@ -3,24 +3,37 @@
 //! Keep SCStream and related objects on one thread. Managed state holds the stop signal, buffer and
 //! silence monitor. Keep OS dependencies in src-tauri.
 //!
+//! The stream can lose the sound of an app for good (ADR-0078). The worker then sets up the sound of
+//! the same stream again; opening another stream did not help.
+//!
 //! SCShareableContent::get checks TCC access (ADR-0017). Even after success, macOS 26.5 bugs or
 //! Sequoia permission expiry can produce zero PCM
 //!   while callbacks continue. Track peak RMS and the last audible block for silence warnings.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use screencapturekit::prelude::*;
 
+use crate::audio::capture_loss::CaptureWatch;
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
 
 /// Use the same spool interval and tail as mic.rs.
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 const KEEP_TAIL_SECS: usize = 30;
+
+/// Look for a stop request and for lost sound this often.
+const TICK: Duration = Duration::from_millis(100);
+/// Stop waits at most this long for a new setup of the sound, which takes about 0.1 s.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(2);
+/// When macOS refuses to turn the sound off or on, try again after this pause.
+const SWITCH_PAUSE: Duration = Duration::from_millis(500);
+/// Turning it off is given up after this many tries; the next report begins again.
+const OFF_TRIES: usize = 5;
 
 /// SCK may return native 48 kHz stereo. Use the requested rate for WAV output because estimated
 /// rates distorted pitch. Diagnose mismatches separately using frames and elapsed time.
@@ -99,7 +112,8 @@ pub fn resample_linear_mono(input: &[f32], from_rate: u32, to_rate: u32) -> Vec<
     out
 }
 
-/// Sum equal-rate mono tracks to the longer length and clamp.
+/// Sum equal-rate mono tracks to the longer length and clamp. The reference for the playback mix.
+#[cfg(test)]
 pub fn mix_mono(a: &[f32], b: &[f32]) -> Vec<f32> {
     let n = a.len().max(b.len());
     (0..n)
@@ -229,6 +243,63 @@ pub fn check_permission() -> bool {
     }
 }
 
+fn configuration(with_sound: bool) -> SCStreamConfiguration {
+    // SCK requires video, so discard a dummy 2x2 image. Exclude this process's audio.
+    SCStreamConfiguration::new()
+        .with_width(2)
+        .with_height(2)
+        .with_captures_audio(with_sound)
+        .with_sample_rate(CAPTURE_SAMPLE_RATE as i32)
+        .with_channel_count(CAPTURE_CHANNELS)
+        .with_excludes_current_process_audio(true)
+}
+
+/// Turn the sound of a running stream off or on, up to `tries` times until it works or Stop comes.
+fn switch_sound(stream: &SCStream, on: bool, tries: usize, stopping: &AtomicBool) -> bool {
+    for n in 0..tries {
+        let Err(e) = stream.update_configuration(&configuration(on)) else {
+            return true;
+        };
+        if n == 0 {
+            let to = if on { "on" } else { "off" };
+            eprintln!("system audio: the sound could not be turned {to}: {e:?}");
+        }
+        if stopping.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(SWITCH_PAUSE);
+    }
+    false
+}
+
+/// Turn the sound of a running stream off and on, which brings lost sound back (ADR-0078). On a
+/// thread of its own, so that macOS cannot hold up the recording or Stop. The receiver is closed at
+/// the end.
+fn set_up_sound_again(
+    stream: &Arc<SCStream>,
+    watch: &Arc<Mutex<CaptureWatch>>,
+    stopping: &Arc<AtomicBool>,
+) -> Receiver<()> {
+    let (done_tx, done_rx) = mpsc::channel();
+    let (stream, watch, stopping) = (stream.clone(), watch.clone(), stopping.clone());
+    std::thread::spawn(move || {
+        let _done = done_tx;
+        let began = Instant::now();
+        watch.lock().unwrap().repair_begins();
+        // Once the sound is off, do not give up turning it on before Stop.
+        let repaired = switch_sound(&stream, false, OFF_TRIES, &stopping)
+            && switch_sound(&stream, true, usize::MAX, &stopping);
+        watch.lock().unwrap().repair_ended();
+        if repaired {
+            eprintln!(
+                "system audio: no or broken sound, set up again in {} ms",
+                began.elapsed().as_millis()
+            );
+        }
+    });
+    done_rx
+}
+
 /// Start capture. Check permissions and set up the stream on the worker.
 pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String> {
     let mut guard = state.0.lock().unwrap();
@@ -280,16 +351,7 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
             .with_excluding_windows(&[])
             .build();
 
-        // SCK requires video, so discard a dummy 2x2 image. Exclude this process's audio.
-        let config = SCStreamConfiguration::new()
-            .with_width(2)
-            .with_height(2)
-            .with_captures_audio(true)
-            .with_sample_rate(CAPTURE_SAMPLE_RATE as i32)
-            .with_channel_count(CAPTURE_CHANNELS)
-            .with_excludes_current_process_audio(true);
-
-        let mut stream = SCStream::new(&filter, &config);
+        let mut stream = SCStream::new(&filter, &configuration(true));
 
         // Register a no-op screen handler to match the tested configuration.
         stream.add_output_handler(
@@ -297,7 +359,10 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
             SCStreamOutputType::Screen,
         );
 
-        // Downmix audio to mono, append it and track RMS.
+        // Downmix audio to mono, append it, track RMS and watch for lost sound.
+        let watch = Arc::new(Mutex::new(CaptureWatch::new(CAPTURE_SAMPLE_RATE)));
+        let lost = Arc::new(AtomicBool::new(false));
+        let (watch_cb, lost_cb) = (Arc::clone(&watch), Arc::clone(&lost));
         stream.add_output_handler(
             move |sample: CMSampleBuffer, of_type: SCStreamOutputType| {
                 if !matches!(of_type, SCStreamOutputType::Audio) {
@@ -310,7 +375,15 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
                     .iter()
                     .map(|b| (b.number_channels, bytes_to_f32(b.data())))
                     .collect();
-                let mono = downmix_to_mono(&bufs);
+                let at = sample
+                    .presentation_timestamp()
+                    .as_seconds()
+                    .map(|secs| (secs * CAPTURE_SAMPLE_RATE as f64).round() as i64);
+                let (mono, seems_lost) =
+                    watch_cb.lock().unwrap().accept(at, downmix_to_mono(&bufs));
+                if seems_lost {
+                    lost_cb.store(true, Ordering::Relaxed);
+                }
                 silence_cb.record(rms(&mono), t0.elapsed().as_millis() as u64);
                 samples_cb.push(&mono);
             },
@@ -324,18 +397,35 @@ pub fn start(state: &SystemAudioState, spool_path: PathBuf) -> Result<(), String
         let _ = ready_tx.send(Ok(()));
 
         // Flush to the spool every FLUSH_INTERVAL, retaining KEEP_TAIL.
+        let stream = Arc::new(stream);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let mut setup: Option<Receiver<()>> = None;
+        let mut flushed = Instant::now();
         loop {
-            match stop_rx.recv_timeout(FLUSH_INTERVAL) {
+            match stop_rx.recv_timeout(TICK) {
                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {
-                    let chunk = shared.take_flush_chunk(KEEP_TAIL);
-                    if !chunk.is_empty() {
-                        if let Err(e) = spool.append(&chunk).and_then(|_| spool.flush()) {
-                            *spool_error_w.lock().unwrap() = Some(e);
-                        }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            if flushed.elapsed() >= FLUSH_INTERVAL {
+                flushed = Instant::now();
+                let chunk = shared.take_flush_chunk(KEEP_TAIL);
+                if !chunk.is_empty() {
+                    if let Err(e) = spool.append(&chunk).and_then(|_| spool.flush()) {
+                        *spool_error_w.lock().unwrap() = Some(e);
                     }
                 }
             }
+            let seems_lost = lost.swap(false, Ordering::Relaxed);
+            let running = setup
+                .as_ref()
+                .is_some_and(|done| done.try_recv() == Err(TryRecvError::Empty));
+            if !running {
+                setup = seems_lost.then(|| set_up_sound_again(&stream, &watch, &stopping));
+            }
+        }
+        stopping.store(true, Ordering::Relaxed);
+        if let Some(done) = setup {
+            let _ = done.recv_timeout(SETUP_TIMEOUT);
         }
         let _ = stream.stop_capture(); // Stop synchronously before draining
         drop(stream);

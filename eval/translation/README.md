@@ -27,24 +27,10 @@ records binary/model hashes, public audio hashes, raw ASR/translation, process t
 macOS `/usr/bin/time -l` peak RSS. Output directories must be new. This comparison uses
 Qwen3.5 models with `--no-think`; it is not a general benchmark for arbitrary models.
 
-For the real live-worker test, concatenate the selected English and Japanese float WAVs
-with five seconds of silence after each passage and five more seconds at the end. The
-`read_float_wav` / `write_float_wav` helpers in `eval/stt/mixed.py` preserve source samples.
-Then run:
-
-```bash
-MOJIROKU_LIVE_AUDIO=/path/to/padded-en-ja.wav \
-MOJIROKU_LIVE_MODELS=/path/to/models \
-MOJIROKU_LIVE_SIDECAR=/path/to/mojiroku-llm \
-MOJIROKU_LIVE_TRANSLATION_MODEL=/path/to/Qwen3.5-9B-Q4_K_M.gguf \
-MOJIROKU_LIVE_OUTPUT=/tmp/live-translation-results.json \
-cargo test -p mojiroku --lib real_audio_live_worker_with_translation -- --ignored --nocapture
-```
-
-The test feeds SharedPcm at capture speed and translates committed live captions while
-Whisper and the sidecar share the product semaphore. It reports capture scheduling delay
-and translated lines. Frontend queue tests separately cover draft revisions and stale
-responses. Microphone/ScreenCaptureKit capture still needs a normal application smoke test.
+For the real live worker with translation, see "Captions while recording" in
+[`eval/stt/README.md`](../stt/README.md#captions-while-recording). Frontend queue tests separately
+cover draft revisions and stale responses. Microphone/ScreenCaptureKit capture still needs a
+normal application smoke test.
 
 See [ADR-0037](../../docs/decisions/ADR-0037_Optional_local_live_translation.md) for the
 measured model comparison, selected model, memory floor, and known limitations.

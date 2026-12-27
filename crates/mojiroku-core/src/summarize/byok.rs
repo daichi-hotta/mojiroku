@@ -1,6 +1,6 @@
 //! Cloud summaries through OpenAI and Anthropic with user API keys and ureq.
 
-use super::{build_prompt, finish_summary, SummarizeProvider};
+use super::{build_prompt, finish_summary, line_starts, SummarizeProvider};
 use crate::error::{CoreError, Result};
 use crate::lang::Lang;
 use crate::schemas::{Summary, SummaryTemplate, Transcript};
@@ -73,7 +73,11 @@ impl SummarizeProvider for OpenAiSummarizer {
             .to_string();
         require_content("openai", &content)?;
         // The minutes' to-dos also become action items (Issue #222).
-        Ok(finish_summary(template, content))
+        Ok(finish_summary(
+            template,
+            content,
+            &line_starts(transcript, None),
+        ))
     }
 }
 
@@ -111,6 +115,10 @@ impl SummarizeProvider for AnthropicSummarizer {
             .to_string();
         require_content("anthropic", &content)?;
         // The minutes' to-dos also become action items (Issue #222).
-        Ok(finish_summary(template, content))
+        Ok(finish_summary(
+            template,
+            content,
+            &line_starts(transcript, None),
+        ))
     }
 }

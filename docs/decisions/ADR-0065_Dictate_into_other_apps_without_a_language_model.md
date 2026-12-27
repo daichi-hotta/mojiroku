@@ -27,23 +27,65 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   also offers the right ⌥, fn and three combinations. Users can press their own: a combination with
   ⌃, ⌥ or ⇧⌘, or a function key. Others type a letter or belong to the app in front, so they are
   refused with a message that says so.
+- **Two taps keep recording without the key.** Holding a key is good for a sentence and tiring for a
+  long text. Two taps within half a second start a recording that goes on until the next tap. If the
+  second press is held, it is a normal dictation. A third tap within half a second throws the recording
+  away. The text goes into the app that is in front at the last tap, so the user can change apps, type
+  and click while they speak. A press together with another key, such as ⌘C with the right ⌘, is no
+  tap. Wispr Flow works the same way. There is no setting for it, and Esc does not cancel, because for
+  that mojiroku would have to follow one more key in all apps.
+- **A tap takes up to 0.35 seconds.** In a trial on a Mac, 5 of 19 short presses on fn took longer
+  than the 0.2 seconds after which a held key starts to record. So a press that looks held may still
+  turn out to be a tap, and the display then says "Listening" for a moment.
+- **Such a recording ends by itself after 20 minutes,** and the display says so a minute before. A held
+  key still has 5 minutes. A recording also ends when the screen is locked, after the Mac slept, and
+  when a meeting or microphone recording starts. Its text then goes to the clipboard, never into the
+  lock screen. macOS has no public way to ask whether the screen is locked, so this relies on the entry
+  `CGSSessionScreenIsLocked` of the session, which has no documentation. While the recording goes on
+  without the key, the screen stays on, because otherwise it would go dark and lock while the user only
+  speaks.
 - **A single key is followed with event monitors of AppKit,** because the global shortcuts of macOS need
   a second key. They need only the permission that pasting needs, and they see the modifier keys and no
-  others. The microphone opens after 0.2 seconds. Another key within the first second throws the
+  others. Nothing is typed after a press of less than 0.35 seconds. Another key within the first second throws the
   recording away, so that ⌘C with the right ⌘ stays ⌘C. macOS is only asked how long ago a key was
   pressed, not which one. That also covers ⌘Tab and ⌘Space, which macOS passes on to no app.
 - **fn also does what macOS has set for it,** such as changing the input source. An app cannot prevent
-  that, so the settings screen says how to turn it off. fn is still offered, because users of Aqua
+  that, so the settings screen says how to turn it off. Two settings matter: what the key does, and the
+  shortcut of macOS's own dictation. In a trial the key was set to do nothing, and a double press still
+  started both dictations at the same time. fn is still offered, because users of Aqua
   Voice and Wispr Flow know it as the key for dictation.
+- **The display comes with the key press and does not wait for the microphone.** At first dictation
+  waited 0.2 seconds, opened the microphone, and then faded the display in over 0.18 seconds. In 30
+  recordings on a MacBook Pro with M3, the built-in microphone took 0.1 seconds to open, so the display
+  was fully there only after half a second. With fn it now takes 0.1 seconds. In 12 dictations on the
+  same Mac, the first picture was drawn 6 ms after the press (median, 22 ms at most), and the fade
+  takes the rest. Until sound arrives from the microphone the landscape is flat and dark, and a light
+  runs over it. Then it brightens, and the word "Listening" and the sound follow. After one second of
+  pure silence dictation goes on anyway, because the microphone may be muted.
+- **How soon the microphone opens depends on the key.** With fn it opens at the press. A slip on fn, or
+  fn with an arrow key, shows the display for a moment and plays no sound. While a message is on the
+  screen it changes nothing. With the right ⌘ and ⌥ nothing happens for 0.2 seconds, because they
+  belong to many shortcuts. A Bluetooth microphone also waits for these 0.2 seconds with fn, because
+  opening it changes the sound of the headphones.
 - **Off by default.** Pasting needs the Accessibility permission, which lets an app control other
   apps. Nobody is asked for it before they turn dictation on.
 - **Since macOS 27.3 the user gives this permission by hand, and for all apps.** macOS shows no dialog
-  any more, so "Allow" opens the list "System & App Protection Override" and the settings screen says
-  what to do there. The user can also limit the permission to some apps ("Choose Apps"). On a Mac with
-  27.3 every ⌘V was refused under that choice, without an error, although the older check said yes. So
-  dictation asks for the permission for all apps and does not start recording without it.
-- **Nothing is saved.** The audio stays in memory, and neither the audio nor the text goes to the
-  database, a file or the log.
+  any more, so mojiroku opens the list "System & App Protection Override". A moving picture shows the
+  nine clicks: on the dictation page before, and then in a small window beside System Settings. The user
+  can also limit the permission to some apps ("Choose Apps"). On a Mac with 27.3 every ⌘V was refused
+  under that choice, without an error, although the older check said yes. So dictation asks for the
+  permission for all apps and does not start recording without it.
+  - The picture is our own drawing with the words of macOS, in the language of macOS if that is Japanese
+    or English, and otherwise in English. A film would need one for each language and appearance, and
+    would show somebody's Mac.
+  - macOS does not tell where the user is in the list. The window shows all steps again and again, moves
+    with System Settings, hides while another app is in front, and leaves the keyboard to System Settings,
+    also after a click. It finds System Settings in the list of windows, which needs no permission.
+  - Five times a second mojiroku looks whether macOS allows it. Then the window closes and the page
+    offers a first try.
+- **The text and the audio go into a history on this Mac,** which the user can turn off
+  ([ADR-0072](ADR-0072_Keep_a_history_of_dictations_in_a_database_of_its_own.md)). The first version saved
+  nothing. The log still holds neither.
 - Whisper turbo transcribes the recording with voice detection and the user's terms. It continues in
   the style of the text before the audio, so for a dictation this text ends with a punctuated sentence.
   On 40 FLEURS clips, 20 for each language, this lost nothing. Without the voice detection, though,
@@ -57,10 +99,16 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - **Whisper encodes 10 seconds for a short text.** It always encodes 30 seconds, also for one word. For
   up to 8 seconds of speech a window of 10 seconds takes 0.4 instead of 1.5 seconds on the M3, and lost
   nothing in 29 recordings cut from FLEURS. A window that ends 2 or 5 seconds after the speech is
-  faster still, but Whisper then repeated whole sentences.
+  faster still, but Whisper then repeated whole sentences. If Whisper does not believe its own text (mean
+  log probability below -1), the dictation is transcribed again with 30 seconds. That happened to 7 of
+  120 clips from conversations ([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
+  "At the呀elgame price point" became "At the budget that we're looking at, and at the price point".
 - **A long text is transcribed while the user speaks.** As soon as 8 seconds are waiting, everything up
   to the last pause of 0.7 seconds is transcribed, and at the release only the rest is left. Without
-  such a pause the text waits for the release.
+  such a pause the text waits, but after a minute it is cut in the longest pause there was, or at the
+  quietest moment if there was none, such as with music in the background. So no more than about a
+  minute is left at the end. The audio of what is transcribed leaves the memory, unless the history
+  keeps it (ADR-0072). Whisper stays in it until the end.
 - **The text is cleaned up by rule, without a language model.** `tidy_text` in `mojiroku-core` takes out
   three things: a filler, a word that was started twice, and in "A, no wait, B" the A together with the
   "no wait".
@@ -82,21 +130,31 @@ allowed to leave out. The check knew what may go, and the model only chose from 
 - **A small display at the bottom of the screen** shows that mojiroku listens, that it works, and what
   went wrong. It replaces notifications, which many users turn off. It is a native panel, because it must
   not take the keyboard from the app that gets the text, and has to show over a full-screen app.
-- **The display draws the voice itself.** Dots form a landscape: time runs to the left, high tones lie
-  further back, loud ones are hills. What is transcribed already turns green. After the release the
-  landscape rolls up into one of six shapes that take turns, and closes into a text cursor when the text
-  is there. The hills stay on the shape, so every dictation looks different. They are measured against
-  the voice and the noise of the room, so a soft voice makes them too. The shape stays for a second after
-  the release even if the text was typed sooner. With "Reduce motion" it stands still.
+- **The display draws the voice itself.** The same dots draw it in one of six ways: a landscape, a
+  stream, strings, a mirror, waves on a flat field, and growing rings. In the landscape, time runs to
+  the left, high tones lie further back, and loud ones are hills. The dots turn green from the
+  oldest on while the transcript follows the voice. This is a sign of progress and does not say which
+  sound is a text already, because most looks show only the last second or two. After the release the
+  dots roll up into one of six shapes, and close into a text cursor when the text is there. Looks and
+  shapes take turns without a setting, and all 36 pairs come before one comes again. The hills stay on
+  the shape, so every dictation looks different. They are measured against
+  the voice and the noise of the room, so a soft voice makes them too. Half a second after the text is
+  typed the display is gone. It used to show the shape for at least a second and blink as a cursor, and
+  with short texts that felt like waiting. With "Reduce motion" it is always the flat field, whose
+  dots stay in their places, and the shape stands still.
 - **A pen touches the paper at the start and leaves it at the end.** The sounds are our own
-  (`design/sounds/dictation.py`), and Settings can turn them off. The first comes 0.2 seconds after the
-  press, like the display, so a quick ⌘C stays silent. The second comes when the microphone closes, also
-  when the recording is thrown away, as after a slow ⌘C.
-- **Paste with ⌘V and put the clipboard back** after half a second. If another app came to the front
-  in the meantime, the text stays on the clipboard and the display says so. A password from a
-  password manager is not put back, because the manager could no longer clear it.
-  The dictated text is written for this Mac only (`CurrentHostOnly`), so Universal Clipboard does not
-  offer it to the user's other devices.
+  (`design/sounds/dictation.py`), and Settings can turn them off. The first comes when the microphone
+  is open, and 0.2 seconds after the press at the earliest, so a quick ⌘C stays silent. The second
+  comes when the microphone closes, also when the recording is thrown away, as after a slow ⌘C.
+- **Paste with ⌘V and put the clipboard back** after half a second. The next dictation can start
+  meanwhile. If another app came to the front in the meantime, the text stays on the clipboard and the
+  display says so. A password from a password manager is not put back, because the manager could no
+  longer clear it. The dictated text is written for this Mac only (`CurrentHostOnly`), so Universal
+  Clipboard does not offer it to the user's other devices.
+- **The key for ⌘V comes from the keyboard layout.** An event names a key by its place on the keyboard,
+  and on Dvorak another key types the V. The first version always pressed the V of QWERTY, so there the
+  text was lost. Now mojiroku asks the layout which key types "v" while ⌘ is held, at each paste. If no
+  key does, it is the one of QWERTY.
 - Dictation takes the permit for heavy work when the key goes down and does not wait for it. During a
   recording, a transcription or a summary it says why it cannot start.
 - Without the microphone permission macOS records silence and reports no error. So dictation asks for it
@@ -126,5 +184,3 @@ allowed to leave out. The check knew what may go, and the model only chose from 
   gap lost a word without anyone seeing it.
 - No sentence is reworded, and a filler that the rules do not know stays.
 - Dictation uses one language, the one chosen for transcription.
-- On keyboard layouts that move the V key, such as Dvorak, pasting does not work, and the text is
-  lost. This has to be fixed before the public beta (#253).

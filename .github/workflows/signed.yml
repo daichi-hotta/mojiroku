@@ -37,7 +37,6 @@ on:
       - 'design/**'
       - 'spikes/**'
       - 'workers/**'
-      - '.github/ISSUE_TEMPLATE/**'
       - 'AGENTS.md'
   # The agent's merge gate (#174) merges with GITHUB_TOKEN, which starts no push run, so it
   # starts this workflow on develop itself. A person can also run it by hand on develop or main.

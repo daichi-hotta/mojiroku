@@ -427,3 +427,52 @@ punctuation. Most lines are now one sentence: 332 of 379 have one full stop, at 
 A line must still not hold the words of two people. No line did at the 304 changes of speaker in these recordings, before
 or after. In two more recordings the next reader started 0.2 or 0.5 seconds after the last one. None of their
 38 sentences was lost or shared a line with another one. Short replies such as 「はい」 are not in FLEURS and were not measured.
+
+## Captions while recording
+
+`live.py` checks what the user reads during a meeting
+([ADR-0073](../../docs/decisions/ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).
+`build` puts FLEURS clips on two tracks like a conversation: both sides take turns, and about one turn
+in five begins before the other side has finished. `--leak -22` lets the microphone hear the other side
+22 dB quieter, as without headphones. The test `replay_a_conversation` plays both tracks at normal
+speed into the real live worker. With a sidecar and a translation model, the captions are also
+translated, one at a time and in the same ML slot, as in the app.
+
+```bash
+python3 eval/stt/download.py --limit 20
+python3 eval/stt/live.py build ja eval/stt/results/live-ja
+MOJIROKU_LIVE_MIC=$PWD/eval/stt/results/live-ja/mic.wav \
+MOJIROKU_LIVE_SYSTEM=$PWD/eval/stt/results/live-ja/system.wav \
+MOJIROKU_LIVE_LANGUAGE=ja \
+MOJIROKU_LIVE_MODELS=/path/to/models \
+MOJIROKU_LIVE_SIDECAR=/path/to/mojiroku-llm \
+MOJIROKU_LIVE_TRANSLATION_MODEL=/path/to/models/translation-Qwen3.5-9B-Q4_K_M.gguf \
+MOJIROKU_LIVE_OUTPUT=$PWD/eval/stt/results/live-ja/run.json \
+cargo test --release -p mojiroku --lib replay_a_conversation -- --ignored
+python3 eval/stt/live.py score eval/stt/results/live-ja eval/stt/results/live-ja/run.json
+```
+
+The score has the error rate of each side, the sentences that never appeared (lost, as in
+[Lost sentences](#lost-sentences)), and how long after a word it was on the screen. The first two look at
+the captions at the end: a line that was shown for a moment and then taken back does not count.
+
+FLEURS has only sentences that somebody reads. A change of the live captions also needs a real conversation
+with short replies: ADR-0073 names two public ones, and what the short encoder context did to them.
+
+## Final transcript with the words of the captions
+
+[ADR-0077](../../docs/decisions/ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md)
+adds words to the final transcript that only the live captions have. FLEURS cannot show what this is worth:
+measure it on real conversations with a track for each side, such as the two public ones named there. Play a
+conversation to the live worker with `replay_a_conversation` as above, then give its output to `meeting_cli`:
+
+```bash
+cargo build --release -p mojiroku-core --example meeting_cli
+target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 default > final.json
+target/release/examples/meeting_cli mic.wav system.wav /path/to/models ja 0 default --live run.json > combined.json
+```
+
+Compare each track with its own reference text. Together, two people who talk at once are in a different order each
+time. Count once with all words and once without fillers and short replies, in Japanese by reading. In
+IngCrowd/japanese-themed-dialogue, check first which speaker is on which track: in some recordings the
+transcript has them the other way round. Keep the audio and all outputs out of Git.

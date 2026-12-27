@@ -2,6 +2,7 @@
 
 - Date: 2026-09-23
 - Status: Accepted
+- Amended by: [ADR-0071](ADR-0071_Translate_a_transcript_line_with_the_lines_said_just_before_it.md)
 - Related: ADR-0030 (summary model tiers), Issue #30
 
 ## Cause

@@ -70,4 +70,12 @@ describe("live translation queue", () => {
     expect(queue.snapshot()).toHaveLength(1);
     expect(queue.snapshot()[0].error).toBe("input_too_long");
   });
+
+  it("keeps who said a line when failed work is tried again", () => {
+    const queue = new LiveTranslationQueue();
+    queue.update([{ ...line(3), track: "mic" }]);
+    queue.finish(queue.claim()!, null, "translation_failed");
+    queue.retryErrors();
+    expect(queue.snapshot()[0]).toMatchObject({ track: "mic", status: "queued" });
+  });
 });

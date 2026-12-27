@@ -422,6 +422,8 @@ pub(crate) fn test_prompt(text: &str) -> PromptFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
 
     fn test_app() -> tauri::App<tauri::test::MockRuntime> {
         tauri::test::mock_builder()
@@ -483,23 +485,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_inference_and_translation_share_one_slot() {
-        let live = crate::commands::try_acquire_live_job().unwrap();
-        assert!(crate::commands::try_acquire_live_job().is_none());
-        let waiting = crate::commands::acquire_heavy_job_permit();
-        tokio::pin!(waiting);
-        assert!(
-            tokio::time::timeout(Duration::from_millis(20), &mut waiting)
-                .await
-                .is_err()
-        );
-        drop(live);
-        let translation = tokio::time::timeout(Duration::from_secs(1), waiting)
-            .await
-            .unwrap();
-        assert!(crate::commands::try_acquire_live_job().is_none());
-        drop(translation);
-        assert!(crate::commands::try_acquire_live_job().is_some());
+    async fn captions_get_their_turn_between_two_translations() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let live = |stop: &Arc<AtomicBool>| {
+            let stop = Arc::clone(stop);
+            tokio::task::spawn_blocking(move || crate::commands::wait_for_live_job(&stop))
+        };
+        let first = crate::commands::acquire_heavy_job_permit().await;
+        let captions = live(&stop);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // The next translation asks while the captions already wait.
+        let second = crate::commands::acquire_heavy_job_permit();
+        tokio::pin!(second);
+        let soon = Duration::from_millis(100);
+        assert!(tokio::time::timeout(soon, &mut second).await.is_err());
+        drop(first);
+        let turn = captions.await.unwrap().expect("the turn of the captions");
+        assert!(tokio::time::timeout(soon, &mut second).await.is_err());
+        drop(turn);
+        let second = second.await;
+
+        // Stop ends the wait, also while a translation runs.
+        let captions = live(&stop);
+        stop.store(true, Ordering::Relaxed);
+        assert!(captions.await.unwrap().is_none());
+        drop(second);
     }
 
     #[tokio::test]

@@ -1,8 +1,16 @@
 // The parent follows playback via onTime and controls seeking.
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useI18n } from "@/i18n";
+import { getPlayerAudibleVolume, getPlayerVolume, setPlayerAudibleVolume, setPlayerVolume } from "@/lib/prefs";
 import { formatDuration } from "@/lib/types";
-import { PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon } from "@/components/icons";
+import {
+  PauseIcon,
+  PlayIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
+  SpeakerIcon,
+  SpeakerMutedIcon,
+} from "@/components/icons";
 
 /** Detail view playback controls (#110). */
 export interface AudioPlayerHandle {
@@ -66,6 +74,11 @@ function SourceAudioPlayer({
   const [currentMs, setCurrentMsState] = useState(0);
   const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
   const [rate, setRate] = useState<number>(1);
+  // The volume carries over to other recordings and restarts; muting does not (#470).
+  const [volume, setVolumeState] = useState(getPlayerVolume);
+  const [muted, setMuted] = useState(false);
+  // The button brings back the last audible volume after the slider reached 0, also after a remount.
+  const lastAudible = useRef(volume > 0 ? volume : getPlayerAudibleVolume());
   const fallback = Number.isFinite(fallbackDurationMs) && fallbackDurationMs > 0 ? fallbackDurationMs : 0;
   const durationMs = mediaDurationMs ?? fallback;
 
@@ -115,6 +128,34 @@ function SourceAudioPlayer({
     const next = nextRate(rate);
     setRate(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
+  };
+
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a) return;
+    a.volume = volume;
+    a.muted = muted;
+  }, [volume, muted]);
+
+  // Steps on the way down to 0 are not saved, so the button does not bring back 5%.
+  const setLastAudible = (v: number) => {
+    lastAudible.current = v;
+    setPlayerAudibleVolume(v);
+  };
+  const rememberAudible = () => {
+    if (volume > 0) setLastAudible(volume);
+  };
+  const changeVolume = (v: number) => {
+    setVolumeState(v);
+    setMuted(false);
+    setPlayerVolume(v);
+    if (v > volume) setLastAudible(v);
+  };
+
+  const silent = muted || volume === 0;
+  const toggleMute = () => {
+    if (volume === 0) changeVolume(lastAudible.current);
+    else setMuted((m) => !m);
   };
 
   useImperativeHandle(handleRef, () => ({
@@ -216,6 +257,31 @@ function SourceAudioPlayer({
       >
         {rate}x
       </button>
+      <button
+        onClick={toggleMute}
+        aria-label={t.detail.audio.mute}
+        aria-pressed={silent}
+        title={t.detail.audio.mute}
+        className="ml-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sub transition-colors hover:bg-hover hover:text-ink"
+      >
+        {silent ? <SpeakerMutedIcon size={16} /> : <SpeakerIcon size={16} />}
+      </button>
+      {/* A focused range input keeps the arrow keys: DetailView skips them inside inputs.
+          It shows the real volume while muted so keys move from there; the icon shows the muting. */}
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={5}
+        value={Math.round(volume * 100)}
+        onFocus={rememberAudible}
+        onPointerDown={rememberAudible}
+        onChange={(e) => changeVolume(Number(e.currentTarget.value) / 100)}
+        aria-label={t.detail.audio.volume}
+        aria-valuetext={`${Math.round(volume * 100)}%`}
+        title={t.detail.audio.volume}
+        className="h-1 w-16 shrink-0 cursor-pointer accent-brand"
+      />
     </div>
   );
 }

@@ -2,8 +2,8 @@
 //
 // Store immutable DMGs and updater archives in mojiroku-releases/v{VERSION}/. Replace latest.json
 // last. Use GitHub until CI publishes the first manifest. Count checks and downloads via USAGE in
-// mojiroku_usage with only event, version, OS, architecture and bot flag. Never write IP addresses,
-// user agents or identifiers.
+// mojiroku_usage with only event, version, OS, architecture, bot flag and the name of the link
+// (ADR-0075). Never write IP addresses, user agents or identifiers.
 //
 // Keep delivery independent of the Worker entry point for testing.
 
@@ -45,17 +45,23 @@ const CONTENT_TYPES: Record<string, string> = {
   [UPDATE_ARCHIVE]: "application/gzip",
 };
 
-type Event = "update_check" | "download" | "dmg_file" | "update_file";
+type Event = "update_check" | "download" | "dmg_file" | "update_file" | "visit";
 
 /**
  * Count requests without identifying users.
  *
- * blobs: [event, version, target, arch, bot]
+ * blobs: [event, version, target, arch, bot, ref]
  */
 export function count(
   env: ReleaseEnv,
   event: Event,
-  fields: { version?: string | null; target?: string | null; arch?: string | null; bot?: boolean },
+  fields: {
+    version?: string | null;
+    target?: string | null;
+    arch?: string | null;
+    bot?: boolean;
+    ref?: string | null;
+  },
 ): void {
   if (!env.USAGE) return;
   try {
@@ -67,6 +73,8 @@ export function count(
         label(fields.target),
         label(fields.arch),
         fields.bot ? "1" : "0",
+        // Empty without a link, like the data points from before ADR-0075.
+        fields.ref ? label(fields.ref).toLowerCase() : "",
       ],
     });
   } catch {
@@ -96,6 +104,18 @@ const BOT_UA =
 export function isBot(request: Request): boolean {
   const ua = request.headers.get("user-agent");
   return !ua || BOT_UA.test(ua);
+}
+
+/**
+ * Count a visit through a link with ?ref=. The page sends this once when it opens (src/lib/ref.ts).
+ */
+export function arrival(request: Request, env: ReleaseEnv, ref: string | null): Response {
+  if (request.method !== "POST") {
+    return new Response("method not allowed", { status: 405, headers: { allow: "POST" } });
+  }
+  if (!ref) return new Response("bad request", { status: 400 });
+  count(env, "visit", { ref, bot: isBot(request) });
+  return new Response(null, { status: 204 });
 }
 
 /** Validate latest.json from R2. */

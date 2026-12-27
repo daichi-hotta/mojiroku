@@ -80,3 +80,9 @@ whatever the user did.
   decoded text from earlier windows anyway (ADR-0032). A cut at the switch can fall inside a word.
   That word can then be missing, wrong or written twice.
 - An older `mojiroku-mcp` refuses a database with schema v13, as with every new schema version.
+
+## Update: a longer part in the new language (2026-12-24, #472)
+
+Live captions now wait for the permit and keep up to 28 seconds of audio meanwhile, so after a long wait a
+switch can transcribe that much again in the new language instead of about 14 seconds
+([ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)).

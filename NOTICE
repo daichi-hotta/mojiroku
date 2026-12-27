@@ -257,3 +257,25 @@ The outlines appear in the following files.
   For the full license see
   https://openfontlicense.org/open-font-license-official-text/
 
+--------------------------------------------------------------------------------
+7. AMI Meeting Corpus and QMSum (evaluation meetings)
+--------------------------------------------------------------------------------
+
+Two transcripts of the evaluation in eval/summary come from a real meeting,
+IS1003c of the AMI Meeting Corpus, in the text form of QMSum. They are not part
+of the app.
+
+  eval/summary/meetings/en-materials/transcript.txt
+  eval/summary/meetings/ja-materials/transcript.txt
+
+  AMI Meeting Corpus, the AMI Consortium
+  Source: https://groups.inf.ed.ac.uk/ami/corpus/
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+
+  QMSum, MIT License, Copyright (c) 2021 Yale-LILY
+  Source: https://github.com/Yale-LILY/QMSum
+
+Changes: We took a passage of about seven minutes, removed the marks for noises
+and broken words, replaced the roles with "Speaker 1" to "Speaker 4", and let the
+times start at 00:00. The Japanese file is our translation of that passage.

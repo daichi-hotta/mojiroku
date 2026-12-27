@@ -1,0 +1,13 @@
+---
+// Sentences in a span each, so CSS can keep them on lines of their own.
+interface Props {
+  sentences: string[];
+  class?: string;
+}
+
+const { sentences, class: className } = Astro.props;
+// Japanese puts no space between sentences.
+const gap = Astro.currentLocale === "en" ? " " : "";
+---
+
+{sentences.map((sentence, i) => <>{i > 0 && gap}<span class={className}>{sentence}</span></>)}

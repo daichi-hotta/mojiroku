@@ -197,6 +197,11 @@ export interface RecordingDetail {
 }
 
 /**
+ * The audio track of a live caption: the user's microphone or the sound of the Mac (#472).
+ */
+export type CaptionTrack = "mic" | "system";
+
+/**
  * One saved live caption of a meeting, exactly as shown during recording (ADR-0048).
  * Mirrors Rust's store::SavedLiveCaption. Saved translations use `caption_id` as
  * `source_id`. The unfinished line at Stop has `committed=false`.
@@ -205,6 +210,10 @@ export interface SavedLiveCaption {
   caption_id: number;
   text: string;
   committed: boolean;
+  /** Null for captions saved before the tracks were transcribed separately (#472). */
+  track: CaptionTrack | null;
+  start_ms: number | null;
+  end_ms: number | null;
 }
 
 /** History row (#109). */
@@ -296,6 +305,23 @@ export interface Settings {
   dictation_shortcut: string;
   /** Play a sound when dictation starts to listen and when it stops. */
   dictation_sounds: boolean;
+  /** Keep the dictated text, and its audio for three days (ADR-0072). */
+  dictation_history: boolean;
+  /** The user has been told that dictations are kept. */
+  dictation_history_told: boolean;
+}
+
+/** One dictated text (ADR-0072). */
+export interface Dictation {
+  id: string;
+  created_at: string;
+  /** The app that the text was for. */
+  app: string | null;
+  text: string;
+  /** False if the text could not be put into the app. */
+  is_typed: boolean;
+  /** The audio is deleted after three days, the text stays. */
+  has_audio: boolean;
 }
 
 /**
@@ -362,7 +388,15 @@ export interface CalendarEvent {
   start: string;
   end: string | null;
   location: string | null;
+  /** Whether the event is a meeting, and how it is held. */
+  kind: EventKind;
+  /** Recurring series ID, null for an event that happens once. */
+  series: string | null;
+  /** Names of the invited people, as suggestions for the participants (#518). */
+  guests: string[];
 }
+
+export type EventKind = "online" | "in_person" | "none";
 
 /**
  * Meeting identified by the scheduler as starting now.
@@ -375,6 +409,16 @@ export interface StartingMeeting {
    * Local end timestamp without offset.
    */
   end: string | null;
+  kind: EventKind;
+  series: string | null;
+  guests: string[];
+}
+
+/** The user's prompt choice for a recurring event (#500), and a series set to silent. */
+export type EventChoice = "online" | "in_person" | "silent";
+export interface SilentEvent {
+  series: string;
+  title: string;
 }
 
 // Speaker colors
@@ -569,11 +613,57 @@ export function formatDateWeekday(iso: string, lang: Lang): string {
   return d.toLocaleDateString(bcp47(lang), { weekday: "short", month: "short", day: "numeric" });
 }
 
-/** Local recording time from UTC. */
-export function formatClockTime(iso: string, lang: Lang): string {
+/** The time of day in the local zone, such as 09:05. */
+export function formatClock(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString(bcp47(lang), { hour: "numeric", minute: "2-digit" });
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+}
+
+/** A day of a list: today, yesterday or the date. */
+export function formatDay(iso: string, lang: Lang, now: number = Date.now()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(new Date(now)) - midnight(d)) / 86_400_000);
+  const f = dicts[lang].format;
+  return days === 0 ? f.today : days === 1 ? f.yesterday : formatDateWeekday(iso, lang);
+}
+
+/**
+ * Date and time of a recording for its header (Issue #469).
+ *
+ * created_at is the time of Stop, so a recording made in the app shows its start
+ * (created_at - duration_ms) and its end on the date of the start. An imported file keeps the
+ * one time it has. Meetings saved before #469 took created_at after mixing, so their span can be
+ * late by that processing time; nothing tells those rows apart without a new column, which #469
+ * leaves out. timeZone is for tests; the app uses the zone of the Mac.
+ */
+export function formatRecordingSpan(
+  rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">,
+  lang: Lang,
+  timeZone?: string,
+): string {
+  const end = new Date(rec.created_at);
+  if (Number.isNaN(end.getTime())) return rec.created_at;
+  const recorded = rec.source_type !== "file" && rec.duration_ms > 0;
+  const start = recorded ? new Date(end.getTime() - rec.duration_ms) : end;
+  const locale = bcp47(lang);
+  const time = (d: Date) =>
+    d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone }).replace(/ /g, " ");
+  let date: string;
+  if (lang === "ja") {
+    const part = (type: string) =>
+      new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", weekday: "short", timeZone })
+        .formatToParts(start)
+        .find((p) => p.type === type)?.value;
+    date = `${part("month")}月${part("day")}日（${part("weekday")}）`;
+  } else {
+    date = start.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", timeZone });
+  }
+  const from = time(start);
+  const to = time(end);
+  return from === to ? `${date} ${from}` : `${date} ${from} – ${to}`;
 }
 
 /** Include the year outside the current year. */

@@ -8,6 +8,8 @@ import type {
   CalendarEvent,
   ClaudeMcpStatus,
   CustomTemplate,
+  Dictation,
+  EventChoice,
   Job,
   JobUpdate,
   NotionPage,
@@ -16,10 +18,12 @@ import type {
   Recording,
   RecordingDetail,
   RecordingRow,
+  CaptionTrack,
   SavedLiveCaption,
   SearchHit,
   SeriesDigest,
   Settings,
+  SilentEvent,
   Speaker,
   StartJobResult,
   StartingMeeting,
@@ -80,12 +84,16 @@ export const cancelMicRecording = () => invoke<void>("cancel_mic_recording");
 export const stopMicRecording = (
   diarize: boolean,
   title?: string | null,
+  translations: SavedLiveTranslation[] = [],
   recordOnly = false,
+  participants: string[] = [],
 ) =>
   invoke<StartJobResult>("stop_mic_recording", {
     diarize,
     title: title ?? null,
+    translations,
     recordOnly,
+    participants,
   });
 
 /** Generate summaries locally or via a provider. */
@@ -226,6 +234,10 @@ export const listOpenActionItems = () => invoke<OpenActionItem[]>("list_open_act
 /** Decisions and open tasks for this recording's series. */
 export const seriesDigest = (recordingId: string) => invoke<SeriesDigest | null>("series_digest", { recordingId });
 
+/** The `idx` of the transcript line that a decision or a to-do comes from, null when none fits (#38). */
+export const sourceLine = (recordingId: string, item: string) =>
+  invoke<number | null>("source_line", { recordingId, item });
+
 /** Rename the cluster or pass null to reset. */
 export const renameSpeaker = (
   recordingId: string,
@@ -357,16 +369,26 @@ export const listCalendarEvents = () => invoke<CalendarEvent[]>("list_calendar_e
 export const getPendingMeeting = () =>
   invoke<StartingMeeting | null>("get_pending_meeting");
 
-/** Clear prompts after recording or dismissal. */
-export const clearPendingMeeting = () => invoke<void>("clear_pending_meeting");
+/** Clear the prompt of an event after recording or dismissal. Another one that started since stays. */
+export const clearPendingMeeting = (id: string) => invoke<void>("clear_pending_meeting", { id });
+
+/** Save or replace the prompt choice for a recurring event. */
+export const rememberEventChoice = (series: string, title: string, choice: EventChoice) =>
+  invoke<void>("remember_event_choice", { series, title, choice });
+
+/** Recurring events the user chose not to be asked about, newest first. */
+export const listSilentEvents = () => invoke<SilentEvent[]>("list_silent_events");
+
+/** Forget the choice so the rules decide again. */
+export const askAboutEvent = (series: string) => invoke<void>("ask_about_event", { series });
 
 /**
- * Resolve a title from a current calendar event.
+ * The title and the guests of the calendar event in progress.
  *
  * Only Rust decides whether the event is ongoing.
  */
-export const resolveMeetingTitle = () =>
-  invoke<string | null>("resolve_meeting_title");
+export const resolveCurrentEvent = () =>
+  invoke<Pick<CalendarEvent, "title" | "guests"> | null>("resolve_current_event");
 
 /**
  * Connect a service via loopback OAuth.
@@ -401,8 +423,42 @@ export interface DictationStatus {
 }
 export const dictationStatus = () => invoke<DictationStatus>("dictation_status");
 
-/** Lead the user to the list of apps that may type into others. */
+/**
+ * Lead the user to the list of apps that may type into others. Where macOS shows no dialog, a small
+ * window beside System Settings shows what to click there.
+ */
 export const requestDictationAccess = () => invoke<void>("request_dictation_access");
+
+/** What macOS shows while the user allows mojiroku. */
+export interface AccessGuide {
+  /** The name of the app, with ".app" if the user's Finder shows that. */
+  app_name: string;
+  /** The language of System Settings. It may be another than that of mojiroku. */
+  mac_language: "ja" | "en";
+}
+export const accessGuide = () => invoke<AccessGuide>("access_guide");
+/** Close the small window. */
+export const closeAccessGuide = () => invoke<void>("close_access_guide");
+/** A click in the small window takes the keyboard from System Settings. This gives it back. */
+export const returnToSystemSettings = () => invoke<void>("return_to_system_settings");
+
+/** Rust sends this many dictations at a time. */
+export const DICTATION_PAGE = 50;
+/** The newest first, those before the dictation `before` if it is given. */
+export const listDictations = (search: string, before: string | null = null) =>
+  invoke<Dictation[]>("list_dictations", { search, before });
+export const countDictations = () => invoke<number>("count_dictations");
+export const correctDictation = (id: string, text: string) => invoke<void>("correct_dictation", { id, text });
+export const deleteDictation = (id: string) => invoke<void>("delete_dictation", { id });
+export const deleteAllDictations = () => invoke<void>("delete_all_dictations");
+/** A second transcript of the audio. The entry keeps its text until `correctDictation`. */
+export const transcribeDictationAgain = (id: string) => invoke<string>("transcribe_dictation_again", { id });
+export const cancelDictationAgain = (id: string) => invoke<void>("cancel_dictation_again", { id });
+/** Null once the audio is deleted. */
+export const dictationAudioSrc = async (id: string): Promise<string | null> => {
+  const path = await invoke<string | null>("dictation_audio_src", { id });
+  return path ? convertFileSrc(path) : null;
+};
 
 // Meeting capture (ADR-0017)
 
@@ -434,8 +490,9 @@ export const stopMeetingRecording = (
   title?: string | null,
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
+  participants: string[] = [],
 ) =>
-  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly });
+  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants });
 
 export const listLiveTranslations = (id: string) =>
   invoke<SavedLiveTranslation[]>("list_live_translations", { id });
@@ -443,6 +500,14 @@ export const listLiveTranslations = (id: string) =>
 /** The live transcript saved with a meeting (ADR-0048). Separate from the final transcript. */
 export const listLiveCaptions = (id: string) =>
   invoke<SavedLiveCaption[]>("list_live_captions", { id });
+
+/** The people who took part in a recording, in their order (Issue #489). */
+export const getParticipants = (recordingId: string) =>
+  invoke<string[]>("get_participants", { recordingId });
+
+/** Replace the whole list. Resolves with the cleaned names (trimmed, without repeats). */
+export const setParticipants = (recordingId: string, names: string[]) =>
+  invoke<string[]>("set_participants", { recordingId, names });
 
 // Events
 
@@ -472,6 +537,16 @@ export const useSummarizeProgress = (handler: (p: Progress) => void) =>
 export const onAskProgress = (handler: (p: Progress) => void) =>
   listen<Progress>("ask://progress", (e) => handler(e.payload));
 
+/** The progress of a second transcript. `recording_id` is the id of the dictation. */
+export const useDictationAgainProgress = (handler: (p: Progress) => void) =>
+  useTauriEvent<Progress>("dictations://again", handler);
+
+/** The keys of dictation went down (true) or up. */
+export const useDictationKey = (handler: (down: boolean) => void) => useTauriEvent<boolean>("dictation://key", handler);
+
+/** A dictation was added. The event carries no text. */
+export const useDictationsChanged = (handler: () => void) => useTauriEvent<null>("dictations://changed", handler);
+
 /**
  * Background job updates (ADR-0024)
  */
@@ -485,6 +560,10 @@ export interface LiveLine {
   committed: boolean;
   /** The language the line was decoded in. */
   language?: "ja" | "en" | null;
+  /** Whose voice it is: the microphone or the sound of the Mac. */
+  track: CaptionTrack;
+  /** When it was said, on one clock for both tracks. */
+  start_ms: number;
 }
 
 /**

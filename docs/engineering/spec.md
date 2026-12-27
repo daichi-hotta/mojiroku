@@ -56,6 +56,7 @@ A recording ties together history, exports, speakers, and summaries.
 Recording (=Session, root)
   ├─ id, source_type(file|mic|live|system), audio_meta(duration, sample_rate, ...), created_at
   ├─ language_switches?  [{ at_ms, language(ja|en) }]   ← schema v13, NULL = no switch
+  ├─ participants?   [name]                          ← schema v15, in the order entered
   ├─ Transcript
   │    └─ Segment[]  { start, end, text, speaker_id }   ← links speech to a speaker
   ├─ Speaker[]       { id, label, display_name }
@@ -65,6 +66,10 @@ Recording (=Session, root)
 
 SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 ```
+
+### Participants
+
+`recording_participants` (schema v15, #489) keeps the names of the people who took part, up to 30 names of up to 50 characters. `set_participants` replaces the whole list. A name with an `@` is refused so that no mail address is stored. The names change neither the transcript nor the automatic speaker names.
 
 ### Action items
 
@@ -83,6 +88,8 @@ When regenerating minutes, carry over `done_at` for exact text matches. Undo res
 
 Capture audio, extract speech with Silero VAD, transcribe with Whisper, align speaker turns from `sherpa-onnx` to segment timestamps ([ADR-0005](../decisions/ADR-0005_STTエンジンにwhisper-cppを採用.md)), and summarize locally or via BYOK. The job queue serializes heavy ML stages and emits `job://update`. Unload the transcription model before loading the summary model to fit 8 GB Macs.
 
+A recording with live captions was transcribed twice. Words that only the captions have are added to the final transcript, for each track on its own and before speaker turns are aligned; nothing is removed or replaced ([ADR-0077](../decisions/ADR-0077_Add_words_to_the_final_transcript_that_only_the_live_captions_have.md)).
+
 ### Language changes (ADR-0061)
 
 `recordings.language_switches` (schema v13) overrides settings. Store up to 500 entries containing `ja` or `en` and milliseconds from the first system sample (or first mic sample if there is no system track), starting at zero. Null means no switch; a single entry means the language differed from settings at the start or end. For a meeting's mic track, subtract `mic_offset_ms` and clamp at zero.
@@ -92,9 +99,9 @@ Capture audio, extract speech with Silero VAD, transcribe with Whisper, align sp
 3. Fall back to the switch timestamp if it falls inside silence, no qualifying gap exists, or VAD is unavailable.
 4. Drop empty windows, merge adjacent same-language windows, transcribe each window with its fixed language, and restore timestamps to the full timeline. Set `Transcript.language` to the language covering the most audio.
 
-### During a meeting (#365)
+### While recording (#365)
 
-Start in the configured language. Each live caption window reads the active language. `set_meeting_language(language)` accepts only `ja` or `en`, applies immediately without changing saved settings, and returns `error.meeting.not_running` if no meeting is active. `meeting_language()` returns the active language or `None`.
+This applies to meetings and to microphone recordings (#473). Start in the configured language. Each live caption window reads the active language. `set_meeting_language(language)` accepts only `ja` or `en`, applies immediately without changing saved settings, and returns `error.meeting.not_running` if nothing is recorded. `meeting_language()` returns the active language or `None`.
 
 Ignore repeated selections, and drop the previous switch if the user switches back within 5 seconds. Saving preferences counts as a switch if the effective language changes. On stop, convert timestamps to sample-relative milliseconds and persist them before queuing jobs (even for audio-only saves). Leave the list empty if the language never changed and still matches settings. Keep the recording even if saving switches fails.
 
@@ -103,7 +110,7 @@ Ignore repeated selections, and drop the previous switch if the user switches ba
 | Source | Behavior |
 |---|---|
 | Files | Open via Tauri file picker and decode with Symphonia (or bundled decoder). |
-| Microphone | Request macOS microphone permission and capture PCM directly to disk spool ([ADR-0023](../decisions/ADR-0023_録音PCMのspool化.md)). |
+| Microphone | Request macOS microphone permission and capture PCM directly to disk spool ([ADR-0023](../decisions/ADR-0023_録音PCMのspool化.md)). Live captions, their translation and the meeting screen work as in a meeting, in one column ([ADR-0073](../decisions/ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md)). |
 | Live meeting | Capture system audio via ScreenCaptureKit on macOS ([ADR-0017](../decisions/ADR-0017_会議モードのシステム音声キャプチャ.md)) alongside optional mic capture. |
 
 For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on `-system.wav`. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.
@@ -170,7 +177,7 @@ Download models on first use into the OS app data directory and offer model sele
 - Nemotron, unless Settings and every queued job select the pyannote path for more than eight speakers
 - The active transcription model and any model referenced by queued or running jobs
 - The model needed for the next summary and auto-title
-- The translation model during an active meeting, plus any active download
+- The translation model during an active meeting or microphone recording, plus any active download
 
 Deleting a model also deletes its partial `.part` file.
 

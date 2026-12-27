@@ -25,7 +25,8 @@ See the [installation guide](./docs/guides/install-macos.md) or [website](https:
 
 ## Live translation preview
 
-During a meeting, choose Japanese or English in the right panel and click **Translate**.
+While you record, open the **…** menu, choose **Show translation** and pick Japanese or English in
+the right panel. Translation starts by itself once its model is ready.
 The original transcript stays visible. You can stop translation while recording continues.
 Translation requires at least 16 GB of RAM and downloads a separate 5.68 GB model on first use.
 You can review saved captions alongside the recording. Check them for errors before relying on them.

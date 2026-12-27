@@ -3,6 +3,9 @@
 //! and the crosstalk decision do not depend on it, and it would double the run time.
 //! Usage: meeting_cli <mic.wav> <system.wav> <models_dir> <lang|auto|mixed> <mic_offset_ms>
 //!        [default|greedy|beam5] [--model <catalog-file>] [--helper <path of mojiroku-stt>]
+//!        [--live <run.json>]
+//! `--live` adds the words that only the live captions have (ADR-0077). It takes the output of the
+//! test `replay_a_conversation` for the same two tracks. Both outputs then have the added words.
 //! Prints one JSON object on stdout with the filtered merge (`transcript`) and the same
 //! Whisper output merged without the filter (`unfiltered_transcript`), so one run scores
 //! both. Diagnostics stay on stderr.
@@ -36,6 +39,7 @@ fn main() {
     };
     let mut model = mojiroku_core::models::select_whisper_model(None);
     let mut helper = None;
+    let mut live: Vec<mojiroku_core::store::SavedLiveCaption> = Vec::new();
     let mut flags = args.iter().skip(7);
     while let Some(flag) = flags.next() {
         match flag.as_str() {
@@ -51,6 +55,17 @@ fn main() {
                     flags.next().expect("--helper needs a path"),
                 ))
             }
+            "--live" => {
+                let path = flags.next().expect("--live needs a path");
+                let json = std::fs::read(path).expect("cannot read the live captions");
+                let mut run: serde_json::Value = serde_json::from_slice(&json).expect("not JSON");
+                let lines = run["snapshots"].as_array_mut().and_then(|all| all.pop());
+                let mut lines = lines.expect("no captions")["lines"].take();
+                for line in lines.as_array_mut().expect("no lines") {
+                    line["caption_id"] = line["id"].take();
+                }
+                live = serde_json::from_value(lines).expect("not a list of live captions");
+            }
             _ => panic!("unknown option: {flag}"),
         }
     }
@@ -65,11 +80,17 @@ fn main() {
         eprintln!("[{stage}] done={done} total={total:?}");
     };
 
+    // The test writes the time of each track, not of the recording.
+    let [mic_captions, system_captions] = mojiroku_core::store::captions_by_track(&live, 0);
+
     let started = std::time::Instant::now();
     let system = mojiroku_core::transcribe_file_with_options(
         system_path,
         models_dir,
-        options,
+        mojiroku_core::TranscriptionOptions {
+            live_captions: &system_captions,
+            ..options
+        },
         Some(&on_progress),
     )
     .expect("system track transcription failed");
@@ -80,13 +101,21 @@ fn main() {
         Some(&on_progress),
     )
     .expect("mic track transcription failed");
-    let unfiltered_mic = mic.clone();
+    let mut unfiltered_mic = mic.clone();
+    mojiroku_core::combine::add_missing_words(&mut unfiltered_mic, &mic_captions);
     // Same condition as transcribe_meeting_dual_track_with_options.
     let report = if system.segments.is_empty() {
+        mojiroku_core::combine::add_missing_words(&mut mic, &mic_captions);
         None
     } else {
-        mojiroku_core::crosstalk::filter_mic_track(&mut mic, mic_path, system_path, mic_offset_ms)
-            .expect("crosstalk filter failed")
+        mojiroku_core::crosstalk::filter_mic_track(
+            &mut mic,
+            &mic_captions,
+            mic_path,
+            system_path,
+            mic_offset_ms,
+        )
+        .expect("crosstalk filter failed")
     };
     let lang = mojiroku_core::lang::Lang::from_code("ja");
     let merge = |mic, system| {

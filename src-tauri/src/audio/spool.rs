@@ -88,6 +88,14 @@ impl SharedPcm {
         out
     }
 
+    /// Drop what was recorded before this absolute index.
+    pub fn forget_before(&self, index: u64) {
+        let mut g = self.inner.lock().unwrap();
+        let count = (index.saturating_sub(g.base) as usize).min(g.data.len());
+        g.data.drain(..count);
+        g.base += count as u64;
+    }
+
     /// Read from absolute index from_abs.
     pub fn snapshot_from(&self, from_abs: u64) -> (u64, Vec<f32>, bool) {
         let g = self.inner.lock().unwrap();
@@ -203,6 +211,19 @@ mod tests {
         assert_eq!(p.take_flush_chunk(0).len(), 30);
         let (consumed, rest, skipped) = p.snapshot_from(100);
         assert_eq!((consumed, rest.len(), skipped), (100, 0, false));
+    }
+
+    #[test]
+    fn shared_pcm_forgets_what_was_read() {
+        let p = SharedPcm::new();
+        p.push(&[1.0, 2.0, 3.0, 4.0, 5.0]);
+        p.forget_before(3);
+        assert_eq!(p.snapshot_from(3), (5, vec![4.0, 5.0], false));
+        // Once more, and further than the recording goes.
+        p.forget_before(3);
+        p.forget_before(9);
+        p.push(&[6.0]);
+        assert_eq!(p.snapshot_from(5), (6, vec![6.0], false));
     }
 
     #[test]

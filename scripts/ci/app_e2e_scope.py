@@ -28,7 +28,6 @@ OUTSIDE_APP = [
     "spikes/*",
     ".editorconfig",
     ".claude/*",
-    ".github/ISSUE_TEMPLATE/*",
     "scripts/agent/*",
     "eval/diarization/*",
 ]

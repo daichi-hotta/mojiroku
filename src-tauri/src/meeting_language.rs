@@ -1,6 +1,6 @@
-//! The transcription language of the running meeting and where it changes (Issue #365,
-//! ADR-0061). `start_meeting_recording` begins the list with the language it gives the live
-//! captions, the live worker reads the last entry before every window, and Stop turns the
+//! The transcription language of the running recording and where it changes (Issue #365,
+//! ADR-0061): a meeting or, since #473, only the microphone. Starting it begins the list with
+//! the language of the live captions, the live worker reads the last entry before every window, and Stop turns the
 //! moments into milliseconds for `recordings.language_switches`.
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -11,7 +11,7 @@ use mojiroku_core::LanguageSwitch;
 /// Going back to the previous language within this time undoes the last switch.
 const UNDO_WINDOW: Duration = Duration::from_secs(5);
 
-/// The switches of the running meeting; `None` when no meeting runs.
+/// The switches of the running recording; `None` when nothing is recorded.
 pub type MeetingLanguageHandle = Arc<Mutex<Option<Vec<(Instant, String)>>>>;
 
 /// managed state, shared with the live worker through `MeetingLanguageHandle`.
@@ -24,17 +24,17 @@ fn lock(handle: &MeetingLanguageHandle) -> MutexGuard<'_, Option<Vec<(Instant, S
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Start the list of a new meeting with its first language.
+/// Start the list of a new recording with its first language.
 pub fn begin(state: &MeetingLanguageState, language: &str) {
     *lock(&state.0) = Some(vec![(Instant::now(), language.to_owned())]);
 }
 
-/// End the meeting's list and return it (empty when none ran).
+/// End the recording's list and return it (empty when none ran).
 pub fn take(state: &MeetingLanguageState) -> Vec<(Instant, String)> {
     lock(&state.0).take().unwrap_or_default()
 }
 
-/// The language of the running meeting from now on.
+/// The language of the running recording from now on.
 pub fn current(handle: &MeetingLanguageHandle) -> Option<String> {
     lock(handle)
         .as_ref()
@@ -42,7 +42,7 @@ pub fn current(handle: &MeetingLanguageHandle) -> Option<String> {
         .map(|(_, language)| language.clone())
 }
 
-/// Switch the running meeting to `language` (`ja` or `en`) from now on.
+/// Switch the running recording to `language` (`ja` or `en`) from now on.
 pub fn set(state: &MeetingLanguageState, language: &str) -> Result<(), String> {
     if language != "ja" && language != "en" {
         return Err(format!("unsupported transcription language: {language}"));

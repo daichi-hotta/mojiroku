@@ -4,7 +4,9 @@
 - Status: Accepted (@daichi-hotta asked to go ahead with #211 and #202 on 2026-12-21)
 - Related: Issue #211 (parent), #212 (R2 and Worker routes), #213 (release upload), #202 (counts),
   [ADR-0011](ADR-0011_配布は未署名dmgでCloudflareとReleases.md) (one public `/download` URL, R2 as the second step),
-  [ADR-0020](ADR-0020_自動リリースパイプライン.md) (release pipeline, `/updater/latest.json` proxy)
+  [ADR-0020](ADR-0020_自動リリースパイプライン.md) (release pipeline, `/updater/latest.json` proxy),
+  [ADR-0075](ADR-0075_Count_which_link_brought_a_visitor_from_a_name_in_the_link.md) (adds the event
+  `visit` and the name of the link)
 
 ## Context
 

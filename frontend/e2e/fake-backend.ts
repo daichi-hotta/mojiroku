@@ -12,6 +12,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import type {
   CalendarEvent,
   CustomTemplate,
+  Dictation,
   Job,
   Recording,
   RecordingDetail,
@@ -81,9 +82,10 @@ function seed() {
       active_job: null,
     },
     {
-      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead).
+      // ?draft: a meeting whose final transcript is missing (its live captions are shown instead);
+      // with &mic a recording of only the microphone (#473).
       // ?lecture: a meeting recorded without the microphone (#349).
-      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? "live" : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
+      recording: recording("rec-3", "Lecture audio", urlFlag("draft") ? (urlFlag("mic") ? "mic" : "live") : urlFlag("lecture") ? "system" : "file", 3 * DAY, 48),
       transcript: { language: null, segments: [] },
       summaries: [],
       speakers: [],
@@ -97,7 +99,8 @@ function seed() {
     save_recordings: true,
     send_usage: false,
     notion_parent_id: "",
-    language: "en",
+    // `ja=1` is mojiroku in Japanese.
+    language: urlFlag("ja") ? "ja" : "en",
     transcribe_language: "en",
     auto_record_prompt: false,
     local_summary_model: "",
@@ -108,12 +111,25 @@ function seed() {
     dictation_enabled: urlFlag("dictation"),
     dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
     dictation_sounds: true,
+    dictation_history: true,
+    dictation_history_told: !urlFlag("untold"),
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
   if (urlFlag("autonamed")) {
     library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
     recordings[0].speakers[1].display_name = "Sam";
+  }
+  // `?ownvoice=1`: the user speaks in the meeting too, so it has a right side (#472).
+  if (urlFlag("ownvoice")) {
+    const { transcript, speakers } = recordings[0];
+    speakers.unshift({ id: "self", label: "You", display_name: null });
+    transcript.segments[1].speaker_id = "self";
+    transcript.segments.push(
+      { idx: 3, start_ms: 14000, end_ms: 17500, text: "I'll write the release notes tomorrow.", speaker_id: "self" },
+      { idx: 4, start_ms: 17500, end_ms: 23000, text: "You can review them before the build goes out.", speaker_id: "self" },
+      { idx: 5, start_ms: 23000, end_ms: 26000, text: "Send me the draft, please.", speaker_id: "s2" },
+    );
   }
   // `?orphan=1`: the meeting also has a summary from a custom template that was deleted (#324).
   if (urlFlag("orphan")) recordings[0].summaries.push({ ...structuredClone(SUMMARY), template_id: "tpl-gone", content: "- From a deleted template." });
@@ -135,7 +151,16 @@ function seed() {
       };
       recordings.push({
         recording: recording(`rec-sync-${n}`, `Weekly product sync #${n}`, "live", ago, 30),
-        transcript: { language: "en", segments: [{ idx: 0, start_ms: 0, end_ms: 3000, text: `Week ${n} notes.`, speaker_id: null }] },
+        transcript: {
+          language: "en",
+          segments: Array.from({ length: 40 }, (_, i) => ({
+            idx: i,
+            start_ms: i * 5000,
+            end_ms: i * 5000 + 4000,
+            text: i === 30 ? `So that is decided for week ${n}.` : `Week ${n} notes, part ${i + 1}.`,
+            speaker_id: null,
+          })),
+        },
         summaries: [minutes],
         speakers: [],
         active_job: null,
@@ -145,13 +170,24 @@ function seed() {
   // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
   if (urlFlag("sttja")) settings.transcribe_language = "ja";
   const secrets = new Set<string>();
-  return { recordings, settings, library, secrets, claudeDesktop: false, jobs: [] as Job[], seq: 0 };
+  // `?busy=1`: speakers of the meeting are being told apart (#38).
+  const jobs: Job[] = [];
+  if (urlFlag("busy")) {
+    const params = { diarize: false, stt_lang: null, transcription_model: "", lang: "en" };
+    const job: Job = { id: "job-busy", recording_id: "rec-1", kind: "diarize", status: "running", params, stage: "diarize", error: null, created_at: "", updated_at: "" };
+    recordings[0].active_job = job;
+    jobs.push(job);
+  }
+  return { recordings, settings, library, secrets, claudeDesktop: false, jobs, seq: 0 };
 }
 
 // The translation model is optional. It is missing by default, so the meeting panel offers
 // Download; `?translation=1` in the page URL makes it ready, so the panel starts translating.
+// With ?nolivemodel=1, the transcription model is not on the disk (#473).
 const modelsReady = (): ModelDownload[] => [
-  { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
+  urlFlag("nolivemodel")
+    ? { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 0, status: "missing", error: null }
+    : { file: "ggml-large-v3-turbo-q5_0.bin", size_bytes: 574_000_000, downloaded_bytes: 574_000_000, status: "ready", error: null },
   { file: "ggml-silero-v5.1.2.bin", size_bytes: 885_000, downloaded_bytes: 885_000, status: "ready", error: null },
   { file: "Nemotron-3-Diarization-Q8_0.gguf", size_bytes: 108_664_384, downloaded_bytes: 108_664_384, status: "ready", error: null },
   urlFlag("translation")
@@ -189,7 +225,7 @@ const TRANSCRIPTION_MODELS: TranscriptionModelInfo = {
 };
 
 const CALENDAR: CalendarEvent[] = [
-  { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null },
+  { id: "ev-1", title: "Design review", start: iso(2 * 60 * 60 * 1000), end: iso(3 * 60 * 60 * 1000), location: null, kind: "online", series: null, guests: [] },
 ];
 
 /** A query flag of the page (false outside a browser, such as in unit tests). */
@@ -222,8 +258,77 @@ function silentWav(): string {
 const urlFlag = (name: string) =>
   typeof location !== "undefined" && new URLSearchParams(location.search).has(name);
 
+/** As `clean_participants` in Rust (Issue #489), one name after the other. */
+function cleanParticipants(names: string[]): string[] {
+  const cleaned = new Map<string, string>();
+  for (const raw of names) {
+    const name = raw
+      .replace(/[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, "")
+      .replace(/\p{Cc}/gu, " ")
+      .trim();
+    if (name === "") continue;
+    const key = name.normalize("NFKC").toLowerCase();
+    if (key.includes("@")) throw "error.participant.email";
+    if ([...name].length > 50) throw "error.participant.too_long";
+    if (!cleaned.has(key)) cleaned.set(key, name);
+  }
+  if (cleaned.size > 30) throw "error.participant.too_many";
+  return [...cleaned.values()];
+}
+
+function dictations(): Dictation[] {
+  if (!urlFlag("dictated")) return [];
+  const entry = (id: string, ago: number, app: string | null, text: string, more: Partial<Dictation> = {}): Dictation => ({
+    id,
+    created_at: iso(-ago),
+    app,
+    text,
+    is_typed: true,
+    has_audio: false,
+    ...more,
+  });
+  const MINUTE = 60 * 1000;
+  const newest = [
+    entry("dic-1", 12 * MINUTE, "Slack", "Thanks for today. The draft of the release notes is in the shared folder. It would help if you could read it by this evening.", { has_audio: true }),
+    entry("dic-2", 48 * MINUTE, "Notes", "Milk, coffee beans and three batteries.", { is_typed: false }),
+    entry("dic-3", 95 * MINUTE, "Mail", "Any time on Tuesday afternoon works for me."),
+    entry("dic-4", DAY, "Safari", "Put the legend of the chart at the top right."),
+    entry("dic-5", 3 * DAY, null, "Chapter three starts with the conditions of the experiment."),
+  ];
+  const dictated = new URLSearchParams(location.search).get("dictated");
+  if (dictated === "one") return newest.slice(0, 1);
+  if (dictated !== "many") return newest;
+  const older = Array.from({ length: 60 }, (_, i) => entry(`old-${i}`, 5 * DAY + i * MINUTE, "Notes", `Older text ${i + 1}`));
+  return [...newest, ...older];
+}
+
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: false };
+  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
+  const participants = new Map<string, string[]>();
+  const sixParticipants = urlFlag("six");
+  // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
+  // Jordan (Issue #517).
+  if (urlFlag("participants")) {
+    participants.set("rec-1", ["Alex", "Riley", "Jordan"]);
+    db.library.push({ id: "lib-riley", name: "Riley", identified_count: 1 });
+    // `&unsure=1`: the library has a second Riley, two more people take part, and SPEAKER_01 sounds
+    // a little like Alex.
+    if (urlFlag("unsure")) {
+      db.library.push({ id: "lib-riley-2", name: "Riley", identified_count: 2 });
+      participants.set("rec-1", ["Alex", "Riley", "Jordan", "Kim", "Lee"]);
+      // `&six=1`: SPEAKER_01 sounds a little like the second Riley, the last one of six.
+      if (sixParticipants) participants.set("rec-1", ["Alex", "Jordan", "Kim", "Lee", "Park", "Riley Smith", "Riley"]);
+    }
+  }
+  const eventChoices = new Map<string, { title: string; choice: string }>();
+  // As in Rust, a refused list does not stop the save of the recording.
+  const saveParticipants = (id: string, names: unknown) => {
+    try {
+      participants.set(id, cleanParticipants((names ?? []) as string[]));
+    } catch {
+      participants.delete(id);
+    }
+  };
   const claudeStatus = () => ({
     desktop:
       db.claudeDesktop || (urlFlag("staleclaude") && !db.claudeRefused)
@@ -335,14 +440,23 @@ export function createHandlers(): Record<string, Handler> {
     },
     // Recording and transcription
     transcribe_file: () => newJob("rec-3"),
-    start_mic_recording: () => null,
-    cancel_mic_recording: () => null,
+    start_mic_recording: () => {
+      db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
+      return null;
+    },
+    cancel_mic_recording: () => {
+      db.meetingLanguage = null;
+      return null;
+    },
     // `?slowstop=1` holds the save until the test emits `e2e://release-stop` (Issue #244), so the
     // user can leave the recording screen and come back while Stop is still saving.
-    stop_mic_recording: () =>
-      urlFlag("slowstop")
-        ? new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))))
-        : newJob("rec-new"),
+    stop_mic_recording: (a) => {
+      db.meetingLanguage = null;
+      if (urlFlag("slowstop"))
+        return new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))));
+      saveParticipants("rec-new", a.participants);
+      return newJob("rec-new");
+    },
     // A meeting without the microphone (#349) has no mic level, as in Rust.
     recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
@@ -354,7 +468,9 @@ export function createHandlers(): Record<string, Handler> {
       return false;
     },
     // `?failstart=1` fails the first start, so the meeting screen keeps its Start card.
+    // `?slowstart=1` never finishes it.
     start_meeting_recording: (a) => {
+      if (urlFlag("slowstart")) return new Promise(() => {});
       if (urlFlag("failstart") && !db.startFailed) {
         db.startFailed = true;
         throw "error.meeting.start_failed: fake";
@@ -363,8 +479,10 @@ export function createHandlers(): Record<string, Handler> {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
     },
+    // `?slowdiscard=1`: the capture is not released during the test.
     cancel_meeting_recording: () => {
       db.meetingLanguage = null;
+      if (urlFlag("slowdiscard")) return new Promise(() => {});
       return null;
     },
     set_meeting_language: (a) => {
@@ -380,11 +498,45 @@ export function createHandlers(): Record<string, Handler> {
     stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
       db.meetingLanguage = null;
+      saveParticipants("rec-new", a.participants);
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
     },
-    resolve_meeting_title: () => null,
+    // Participants (Issue #489)
+    // `?refuseparticipants=1` starts rec-1 with Kim and refuses every later save (Issue #512).
+    get_participants: (a) =>
+      participants.get(String(a.recordingId)) ?? (urlFlag("refuseparticipants") && a.recordingId === "rec-1" ? ["Kim"] : []),
+    set_participants: (a) => {
+      if (urlFlag("refuseparticipants")) throw "error.participant.too_many";
+      const names = cleanParticipants(a.names as string[]);
+      if (!find(a.recordingId)) throw "error.recording.not_found";
+      participants.set(String(a.recordingId), names);
+      return names;
+    },
+    // `?event=1`: a calendar event is in progress.
+    resolve_current_event: () => (urlFlag("event") ? { title: "Statistics lecture", guests: ["Kim", "Lee"] } : null),
     get_pending_meeting: () => null,
     clear_pending_meeting: () => null,
+    // Calendar choices (Issue #500), oldest first in the map as in Rust.
+    // `?slowsave=1` finishes a save only at the event e2e://saved, `?failsave=1` refuses it.
+    remember_event_choice: (a) => {
+      if (urlFlag("failsave")) throw "error.calendar.choices_unreadable: fake";
+      const series = String(a.series).trim();
+      if (series === "") throw "error.calendar.empty_series";
+      if (!["online", "in_person", "silent"].includes(String(a.choice))) throw "error.calendar.unknown_choice";
+      eventChoices.delete(series);
+      eventChoices.set(series, { title: String(a.title), choice: String(a.choice) });
+      if (eventChoices.size > 200) eventChoices.delete(eventChoices.keys().next().value!);
+      if (urlFlag("slowsave")) return new Promise((done) => void listen("e2e://saved", () => done(null)));
+      return null;
+    },
+    list_silent_events: () =>
+      [...eventChoices].filter(([, e]) => e.choice === "silent").map(([series, e]) => ({ series, title: e.title })).reverse(),
+    ask_about_event: (a) => {
+      const series = String(a.series).trim();
+      if (series === "") throw "error.calendar.empty_series";
+      eventChoices.delete(series);
+      return null;
+    },
     // Live translation
     // Same shapes as the Rust commands, so the controller runs as it does in the app.
     begin_live_translation: () => ({ epoch: 1, session_id: "s1", model_bytes: 5_680_000_000 }),
@@ -415,7 +567,11 @@ export function createHandlers(): Record<string, Handler> {
     // detail screen shows them as a draft transcript.
     list_live_captions: (a) =>
       a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
-        ? [{ caption_id: 0, text: "Let's start with the beta release plan.", committed: true }]
+        ? [
+            { caption_id: 1, text: "Let's start with the beta release plan.", committed: true, track: "mic", start_ms: 0, end_ms: 2400 },
+            // A recording of one microphone has no other track.
+            ...(urlFlag("mic") ? [] : [{ caption_id: 2, text: "The checklist runs on Thursday.", committed: true, track: "system", start_ms: 2600, end_ms: 4800 }]),
+          ]
         : [],
     // History
     list_recordings: () => db.recordings.map((d) => d.recording),
@@ -455,6 +611,9 @@ export function createHandlers(): Record<string, Handler> {
         open_items: openItems().filter((x) => ids.includes(x.recording_id)),
       };
     },
+    // Nothing in the transcript fits the decision of week 1.
+    source_line: (a) =>
+      a.item === "Run the release checklist" ? 1 : /^(Decision of|Follow up on) week (?!1\b)/.test(String(a.item)) ? 30 : null,
     get_recording: (a) => find(a.id),
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
@@ -466,7 +625,9 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // With ?audio=1, the weekly sync has a short silent WAV so the bottom player renders.
-    recording_audio_src: (a) => (a.id === "rec-1" && urlFlag("audio") ? silentWav() : null),
+    // ?audio2=1 gives the interview one too, to carry the volume between recordings (#470).
+    recording_audio_src: (a) =>
+      (a.id === "rec-1" && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
@@ -649,8 +810,12 @@ export function createHandlers(): Record<string, Handler> {
             speaker_id,
             linked_library_id:
               speaker_id !== "s2" ? null : urlFlag("linked") ? "lib-1" : urlFlag("autonamed") ? "lib-2" : null,
-            top_library_id: null, top_name: null,
-            confidence: null, margin: null, below_enroll_gate: false,
+            ...(speaker_id === "s2" && urlFlag("unsure")
+              ? sixParticipants
+                ? { top_library_id: "lib-riley-2", top_name: "Riley", confidence: 0.31 }
+                : { top_library_id: "lib-1", top_name: "Alex", confidence: 0.31 }
+              : { top_library_id: null, top_name: null, confidence: null }),
+            margin: null, below_enroll_gate: false,
           }))
         : [],
     link_speaker: () => null,
@@ -677,6 +842,9 @@ export function createHandlers(): Record<string, Handler> {
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
       // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
       if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
+      // `nosave=1`: the disk is full. `nosave=once`: there is space again after the first try.
+      const nosave = new URLSearchParams(location.search).get("nosave");
+      if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
@@ -688,7 +856,7 @@ export function createHandlers(): Record<string, Handler> {
     // Dictation (ADR-0065). `?dictation=1` turns it on; `nospeech` instead of 1 also takes the
     // model away. With `keystaken=1` the saved keys could not be registered at the start.
     // `macos273=1` stands for a macOS that shows no dialog for the permission, `nomic=1` for one where
-    // the user has forbidden the microphone.
+    // the user has forbidden the microphone, `allowed=1` for one where mojiroku may already type.
     dictation_status: () => {
       const models = new URLSearchParams(location.search).get("dictation");
       return {
@@ -701,6 +869,57 @@ export function createHandlers(): Record<string, Handler> {
     },
     request_dictation_access: () => {
       db.dictationAllowed = true;
+      // Without a dialog, Rust brings the window to the front once macOS allows mojiroku.
+      if (urlFlag("macos273")) setTimeout(() => window.dispatchEvent(new Event("focus")));
+      return null;
+    },
+    // The drawn System Settings: `macja=1` for a macOS in Japanese.
+    access_guide: () => ({ app_name: "mojiroku.app", mac_language: urlFlag("macja") ? "ja" : "en" }),
+    close_access_guide: () => null,
+    return_to_system_settings: () => null,
+    // The history of dictations (ADR-0072). `?dictated=1` fills it, `dictated=one` with one entry, `dictated=many` with more than one
+    // page. The audio of the first entry is there, the older ones have none.
+    // `nohistory=1`: the file is damaged. The test adds an entry by emitting `e2e://dictate`.
+    list_dictations: (a) => {
+      if (urlFlag("nohistory")) throw "error.dictation.history";
+      if (!db.dictates) {
+        void listen("e2e://dictate", () => {
+          db.dictations.unshift({ id: "dic-new", created_at: iso(0), app: "Mail", text: "See you at the station.", is_typed: true, has_audio: true });
+          void emit("dictations://changed", null);
+        });
+      }
+      db.dictates = true;
+      const search = String(a.search).toLowerCase();
+      const found = db.dictations.filter((d) => `${d.text}\n${d.app ?? ""}`.toLowerCase().includes(search));
+      const from = a.before ? found.findIndex((d) => d.id === a.before) + 1 : 0;
+      return found.slice(from, from + 50);
+    },
+    count_dictations: () => db.dictations.length,
+    correct_dictation: (a) => {
+      const entry = db.dictations.find((d) => d.id === a.id);
+      if (!entry) throw "error.dictation.gone";
+      entry.text = String(a.text);
+      return null;
+    },
+    delete_dictation: (a) => {
+      db.dictations = db.dictations.filter((d) => d.id !== a.id);
+      return null;
+    },
+    delete_all_dictations: () => {
+      db.dictations = [];
+      return null;
+    },
+    dictation_audio_src: (a) => (db.dictations.find((d) => d.id === a.id)?.has_audio ? silentWav() : null),
+    // `again=same` gives the first text once more, `again=empty` none, and `again=slow` waits for the stop.
+    transcribe_dictation_again: (a) => {
+      const again = new URLSearchParams(location.search).get("again");
+      if (again === "slow") return new Promise((_, reject) => (db.stopAgain = () => reject("error.job.canceled")));
+      if (again === "empty") return "";
+      const text = db.dictations.find((d) => d.id === a.id)?.text ?? "";
+      return again === "same" ? text : text.replace("this evening", "five this evening");
+    },
+    cancel_dictation_again: () => {
+      db.stopAgain();
       return null;
     },
     set_secret: (a) => {
@@ -723,7 +942,8 @@ export function createHandlers(): Record<string, Handler> {
     export_to_notion: () => "https://www.notion.so/example",
     notion_accessible_pages: () => [{ id: "page-1", title: "Meeting notes" }],
     export_to_slack: () => null,
-    list_calendar_events: () => CALENDAR,
+    // `?guests=1`: the event has guests (#523).
+    list_calendar_events: () => (urlFlag("guests") ? CALENDAR.map((ev) => ({ ...ev, guests: ["Kim", "Lee", "Park"] })) : CALENDAR),
     oauth_connect: () => null,
     // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
     // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).

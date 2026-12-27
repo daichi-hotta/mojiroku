@@ -1,46 +1,35 @@
 ---
-// Alternate app scenes and short descriptions.
+// Alternate films and short descriptions.
 import { getCopy } from "../copy";
-import RecordingScene from "./scenes/RecordingScene.astro";
-import SearchScene from "./scenes/SearchScene.astro";
-import MinutesScene from "./scenes/MinutesScene.astro";
+import type { FilmName } from "../lib/films";
+import Film from "./Film.astro";
+import KeepTogether from "./KeepTogether.astro";
 
 const { features: f } = getCopy(Astro.currentLocale);
-const rows = [
-  { item: f.recording, Scene: RecordingScene },
-  { item: f.search, Scene: SearchScene },
-  { item: f.minutes, Scene: MinutesScene },
+const rows: { film: FilmName; item: typeof f.dictation }[] = [
+  { film: "dictation-apps", item: f.dictation },
+  { film: "recording", item: f.recording },
+  { film: "speakers", item: f.search },
+  { film: "minutes", item: f.minutes },
 ];
 ---
 
-<section id="features" class="wrap block" aria-labelledby="features-heading">
-  <div class="flex flex-col gap-10 border-t border-line pt-10">
-    <h2 id="features-heading" class="text-[32px] leading-[44px] font-bold text-ink">{f.heading}</h2>
-    <div class="flex flex-col gap-24">
-      {
-        rows.map(({ item, Scene }, i) => {
-          const left = i % 2 === 1;
-          return (
-            <div
-              class:list={[
-                "grid items-center gap-x-16 gap-y-6",
-                left ? "md:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]" : "md:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]",
-              ]}
-            >
-              <div class:list={["flex flex-col gap-3", left && "md:order-2"]}>
-                <h3 class="text-xl leading-7 font-bold text-ink">{item.title}</h3>
-                <p class="text-base leading-7 text-ink">{item.body}</p>
-                <p class="text-sm leading-6 text-ink-muted">{item.sub}</p>
-              </div>
-              <div class:list={["shot", left && "is-left"]} role="img" aria-label={item.alt}>
-                <div class="shot-window">
-                  <Scene />
-                </div>
-              </div>
-            </div>
-          );
-        })
-      }
-    </div>
+<section id="features" class="block" aria-labelledby="features-heading">
+  <div class="wrap">
+    <h2 id="features-heading" class="sec-title font-bold text-ink" data-type>{f.heading}</h2>
+  </div>
+  <div class="rows">
+    {
+      rows.map(({ film, item }, i) => (
+        <div class:list={["wrap row", i % 2 === 1 && "is-left"]} data-row>
+          <div class="row-text" data-drift>
+            <h3 class="row-title font-bold text-ink" data-type>{item.title}</h3>
+            <p class="prose text-ink" data-rise style="--i:1"><KeepTogether text={item.body} /></p>
+            <p class="row-sub text-ink-muted" data-rise style="--i:2"><KeepTogether text={item.sub} /></p>
+          </div>
+          <Film name={film} alt={item.alt} />
+        </div>
+      ))
+    }
   </div>
 </section>

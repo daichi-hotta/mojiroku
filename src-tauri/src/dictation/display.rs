@@ -18,12 +18,17 @@ use objc2_app_kit::{
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use tauri::AppHandle;
 
+use super::looks::Look;
 use super::shapes::Shape;
-use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, WIDTH, WORD_LEFT};
+use super::voiceprint::{Ear, Ink, Picture, Voice, HEIGHT, LONGER, ROLLED_UP, WIDTH, WORD_LEFT};
 use super::WHISPER_RATE;
 use crate::mic::MemoryReader;
 
 const FRAME: Duration = Duration::from_millis(33);
+/// While the display comes, rolls up and goes, which takes only a moment.
+const SHORT_FRAME: Duration = Duration::from_millis(16);
+/// Without a text it goes away in this time.
+const FADE: f64 = 0.12;
 const MARGIN: f64 = 14.0;
 /// A longer message continues on the next line.
 const TEXT_WIDTH: f64 = 380.0;
@@ -33,12 +38,28 @@ const ABOVE_THE_EDGE: f64 = 28.0;
 static NEWEST: AtomicU64 = AtomicU64::new(0);
 
 /// The last recording, with the time of its release. It rolls up while Whisper works.
-static VOICE: Mutex<(Voice, Option<Instant>)> = Mutex::new((Voice::new(Shape::Globe), None));
+static VOICE: Mutex<(Voice, Option<Instant>)> =
+    Mutex::new((Voice::new(Look::Landscape, Shape::Globe), None));
+/// How many recordings there were before this one.
+static RECORDINGS: AtomicUsize = AtomicUsize::new(0);
+
+/// Until when the user reads the last message.
+static READ_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub(super) enum Content {
     Nothing,
-    /// The landscape follows the voice. The number says how many samples are transcribed already.
-    Listening(&'static str, MemoryReader, Arc<AtomicUsize>),
+    /// The key is down, and the microphone does not listen yet.
+    Opening,
+    /// The picture follows the voice.
+    Listening {
+        word: &'static str,
+        /// Another word after this time. Only for a recording that goes on without the key, which has
+        /// longer words.
+        last_minute: Option<(Duration, &'static str)>,
+        microphone: MemoryReader,
+        /// How many samples are transcribed already.
+        transcribed: Arc<AtomicUsize>,
+    },
     Working(&'static str),
     /// The text was typed. Goes away by itself.
     Done,
@@ -62,20 +83,35 @@ pub(super) fn show(app: &AppHandle, content: Content) {
     };
     std::thread::spawn(move || {
         let started = Instant::now();
-        // A person who turned motion off sees the shape stand still, and it does not close.
-        let calm = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+        let calm = is_calm();
         let mut ear = Ear::new();
         while is_newest() {
             let frame = match &content {
-                Content::Nothing => return draw(None),
-                Content::Listening(word, microphone, transcribed) => {
+                Content::Nothing => match started.elapsed().as_secs_f64() / FADE {
+                    share if share < 1.0 => Frame::Fading(1.0 - share),
+                    _ => return draw(None),
+                },
+                Content::Opening => {
+                    let secs = match calm {
+                        true => 1.0,
+                        false => started.elapsed().as_secs_f64(),
+                    };
+                    Frame::Picture("", last_voice().0.opening(secs))
+                }
+                Content::Listening {
+                    word,
+                    last_minute,
+                    microphone,
+                    transcribed,
+                } => {
                     let (samples, rate) = microphone.latest(FRAME);
                     let voice = &mut last_voice().0;
                     let now = started.elapsed().as_secs_f64();
                     voice.push(now, ear.heights(now, &samples, rate));
                     voice.transcribed =
                         transcribed.load(Ordering::Relaxed) as f64 / f64::from(WHISPER_RATE);
-                    Frame::Picture(word, voice.landscape())
+                    let last = last_minute.filter(|(after, _)| started.elapsed() >= *after);
+                    Frame::Picture(last.map_or(word, |(_, last)| last), voice.speaking())
                 }
                 Content::Working(word) => {
                     let (voice, released) = &*last_voice();
@@ -89,7 +125,10 @@ pub(super) fn show(app: &AppHandle, content: Content) {
                     let (voice, released) = &*last_voice();
                     let done = started.elapsed().as_secs_f64();
                     match voice.closing(since(*released), done) {
-                        Some(_) if calm => Frame::Picture("", voice.rolled_up(1.0)),
+                        Some(Picture { alpha, .. }) if calm => {
+                            let still = voice.rolled_up(1.0);
+                            Frame::Picture("", Picture { alpha, ..still })
+                        }
                         Some(picture) => Frame::Picture("", picture),
                         None => return draw(None),
                     }
@@ -100,21 +139,45 @@ pub(super) fn show(app: &AppHandle, content: Content) {
                 Content::Message(_) => return draw(None),
             };
             draw(Some(frame));
-            std::thread::sleep(FRAME);
+            std::thread::sleep(match content {
+                Content::Nothing | Content::Opening | Content::Done => SHORT_FRAME,
+                Content::Working(_) if started.elapsed().as_secs_f64() < ROLLED_UP => SHORT_FRAME,
+                _ => FRAME,
+            });
         }
     });
 }
 
-/// A new recording gets the next shape. A release is the start of its way there.
+/// A person who turned motion off sees the picture stand still, and it does not close.
+fn is_calm() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
+/// Whether there is a message that the user still reads.
+pub(super) fn is_read() -> bool {
+    let until = READ_UNTIL.lock().unwrap_or_else(PoisonError::into_inner);
+    until.is_some_and(|until| Instant::now() < until)
+}
+
+/// A release is the start of the way into the next shape.
 fn begin(content: &Content) {
+    *READ_UNTIL.lock().unwrap_or_else(PoisonError::into_inner) = match content {
+        Content::Message(text) => Some(Instant::now() + reading_time(text)),
+        _ => None,
+    };
     let (voice, released) = &mut *last_voice();
     match content {
-        Content::Listening(..) => {
-            let last = Shape::ALL.iter().position(|&shape| shape == voice.shape);
-            let next = last.map_or(0, |last| (last + 1) % Shape::ALL.len());
-            *voice = Voice::new(Shape::ALL[next]);
-            *released = None;
+        Content::Opening => {
+            // A key press without a dictation shows no shape, so the next one gets the same.
+            let before = usize::from(released.take().is_some());
+            let before = before + RECORDINGS.fetch_add(before, Ordering::Relaxed);
+            *voice = Voice::after(before);
+            // Its dots stay in their places, so it moves the least.
+            if is_calm() {
+                voice.look = Look::Ripple;
+            }
         }
+        Content::Listening { last_minute, .. } => voice.long_word = last_minute.is_some(),
         Content::Working(_) => *released = Some(Instant::now()),
         _ => {}
     }
@@ -129,9 +192,11 @@ fn since(released: Option<Instant>) -> f64 {
 }
 
 enum Frame {
-    /// With the word beside it.
+    /// With the word beside it. Without a new one the last word stays, as bright as the picture says.
     Picture(&'static str, Picture),
     Message(&'static str),
+    /// What is there now, only this bright.
+    Fading(f64),
 }
 
 fn reading_time(text: &str) -> Duration {
@@ -143,8 +208,15 @@ struct Panel {
     background: Retained<NSBox>,
     label: Retained<NSTextField>,
     dots: Retained<DotsView>,
-    /// `None` when nothing is shown, and an empty text beside a picture that closes.
-    text: Option<&'static str>,
+    /// `None` when nothing is shown.
+    shown: Option<Shown>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    /// With the word that was set last.
+    Picture(&'static str),
+    Message(&'static str),
 }
 
 thread_local! {
@@ -163,7 +235,7 @@ fn draw(frame: Option<Frame>) {
         None => {
             if let Some(panel) = panel {
                 panel.window.orderOut(None);
-                panel.text = None;
+                panel.shown = None;
             }
         }
     });
@@ -215,17 +287,14 @@ impl Panel {
             background,
             label,
             dots,
-            text: None,
+            shown: None,
         }
     }
 
     fn draw(&mut self, frame: Frame, main: MainThreadMarker) {
-        let text = match frame {
-            Frame::Message(text) | Frame::Picture(text, _) => text,
-        };
-        let is_new = self.text.replace(text) != Some(text);
         match frame {
-            Frame::Message(text) if is_new => {
+            Frame::Message(text) if self.shown != Some(Shown::Message(text)) => {
+                self.shown = Some(Shown::Message(text));
                 self.set_label(text, 13.0, 1.0);
                 let size = self.label.sizeThatFits(NSSize::new(TEXT_WIDTH, f64::MAX));
                 let (width, height) = (size.width.ceil(), size.height.ceil());
@@ -239,22 +308,35 @@ impl Panel {
             }
             Frame::Message(_) => {}
             Frame::Picture(word, picture) => {
-                // The last word stays while the picture closes, and fades.
-                if is_new && !word.is_empty() {
+                let last = match self.shown {
+                    Some(Shown::Picture(last)) => last,
+                    _ => {
+                        self.dots.setHidden(false);
+                        self.dots.setFrame(rect(0.0, 0.0, WIDTH + LONGER, HEIGHT));
+                        self.place(WIDTH + LONGER, HEIGHT, main);
+                        ""
+                    }
+                };
+                if !word.is_empty() && word != last {
                     self.set_label(word, 11.0, 0.7);
                     let size = self.label.sizeThatFits(NSSize::new(TEXT_WIDTH, f64::MAX));
-                    let (width, height) = (size.width.ceil(), size.height.ceil());
-                    let bottom = (HEIGHT - height) / 2.0;
-                    self.label.setFrame(rect(WORD_LEFT, bottom, width, height));
-                    self.dots.setHidden(false);
-                    self.dots.setFrame(rect(0.0, 0.0, WIDTH, HEIGHT));
-                    self.place(WIDTH, HEIGHT, main);
+                    let size = NSSize::new(size.width.ceil(), size.height.ceil());
+                    self.label.setFrameSize(size);
                 }
+                let left = WORD_LEFT + LONGER / 2.0 + picture.word_x;
+                let bottom = (HEIGHT - self.label.frame().size.height) / 2.0;
+                self.label.setFrameOrigin(NSPoint::new(left, bottom));
+                let word = if word.is_empty() { last } else { word };
+                self.shown = Some(Shown::Picture(word));
                 self.label.setAlphaValue(picture.word_alpha);
                 self.set_background(picture.width);
                 self.window.setAlphaValue(picture.alpha);
                 self.dots.show(picture);
                 self.window.orderFrontRegardless();
+            }
+            Frame::Fading(share) => {
+                let alpha = self.window.alphaValue().min(share);
+                self.window.setAlphaValue(alpha);
             }
         }
     }
@@ -328,15 +410,17 @@ impl DotsView {
 }
 
 fn fill(picture: &Picture) {
+    let middle = (WIDTH + LONGER) / 2.0;
+    let left = middle - WIDTH / 2.0;
     for dot in picture.dots.iter().filter(|dot| dot.alpha > 0.02) {
         color(dot.ink, dot.alpha).setFill();
-        let (left, top) = (dot.x - dot.radius, dot.y - dot.radius);
-        let square = rect(left, top, 2.0 * dot.radius, 2.0 * dot.radius);
+        let (x, y) = (left + dot.x - dot.radius, dot.y - dot.radius);
+        let square = rect(x, y, 2.0 * dot.radius, 2.0 * dot.radius);
         NSBezierPath::bezierPathWithOvalInRect(square).fill();
     }
-    if let Some((height, ink)) = picture.cursor {
-        color(ink, 1.0).setFill();
-        let bar = rect(WIDTH / 2.0 - 1.1, (HEIGHT - height) / 2.0, 2.2, height);
+    if let Some(height) = picture.cursor {
+        color(Ink::Clay, 1.0).setFill();
+        let bar = rect(middle - 1.1, (HEIGHT - height) / 2.0, 2.2, height);
         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bar, 1.1, 1.1).fill();
     }
 }
