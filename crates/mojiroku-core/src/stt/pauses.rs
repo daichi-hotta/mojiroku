@@ -14,8 +14,7 @@ use crate::schemas::{Segment, Transcript};
 const LONG_MS: u64 = 1_500;
 /// Nobody pauses for this long inside a sentence.
 const TOO_LONG_MS: u64 = 5_000;
-/// The end of a sentence is estimated from the letters. It can be this far from the pause, and at most half of
-/// the speech on the shorter side: 「はい。」 is not said in the 0.1 s after the line before.
+/// The end of a sentence is estimated from the letters. It can be this far from the pause.
 const NEAR_MS: u64 = 500;
 /// So little speech beside a pause is a word that Whisper left out, or the edge of another line.
 const SCRAP_MS: u64 = 500;
@@ -131,9 +130,9 @@ fn cut(segment: &Segment, range: Range<usize>, blocks: &[Block], lines: &mut Vec
         .map(|(end, said)| (end, all_ms * said / letters(text)))
         .collect();
     // The sentence end that is nearest to a pause, and how far it is. Both sides have to be long enough for their
-    // text: Whisper leaves out words, and then the estimate is far off. Short words can be said 1.5 times as fast as
-    // `ms_to_say`.
-    let fits = |text: &str, blocks: &[Block]| ms_to_say(text) * 2 <= speech_ms(blocks) * 3;
+    // text: Whisper leaves out words, and then the estimate is far off. People say
+    // 「ありがとうございます」 in 0.6 s, which is 1 s for `ms_to_say`.
+    let fits = |text: &str, blocks: &[Block]| ms_to_say(text) * 3 <= speech_ms(blocks) * 5;
     let nearest = |pause: &Pause| {
         let at = speech_ms(pause.before);
         ends.iter()
@@ -155,7 +154,7 @@ fn cut(segment: &Segment, range: Range<usize>, blocks: &[Block], lines: &mut Vec
         _ => {
             let near = Pause::all(blocks)
                 .filter_map(|pause| nearest(&pause).map(|(distance, end)| (distance, end, pause)))
-                .filter(|(distance, _, pause)| *distance <= NEAR_MS.min(pause.less_ms() / 2))
+                .filter(|(distance, ..)| *distance <= NEAR_MS)
                 .min_by_key(|(distance, ..)| *distance);
             let scrap = Pause::all(blocks)
                 .filter(|pause| pause.less_ms() <= SCRAP_MS)
@@ -262,6 +261,10 @@ mod tests {
         // A short sentence is not said in the scrap either.
         let text = "はい。来週の会議は水曜日の午後です。";
         assert_eq!(
+            lines(text, (3_900, 12_200), &speech),
+            [line(8_800, 12_200, text)]
+        );
+        assert_eq!(
             lines(text, (4_100, 12_200), &speech),
             [line(8_800, 12_200, text)]
         );
@@ -287,6 +290,18 @@ mod tests {
             ),
             [
                 line(800, 1_650, "そうですね。"),
+                line(20_800, 24_200, "では次の議題に進みましょう。"),
+            ]
+        );
+        let speech = [(1_000, 1_600), (21_000, 24_000)];
+        assert_eq!(
+            lines(
+                "ありがとうございます。では次の議題に進みましょう。",
+                (800, 24_200),
+                &speech
+            ),
+            [
+                line(800, 1_800, "ありがとうございます。"),
                 line(20_800, 24_200, "では次の議題に進みましょう。"),
             ]
         );

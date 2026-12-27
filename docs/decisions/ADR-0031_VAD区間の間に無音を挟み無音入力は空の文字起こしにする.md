@@ -62,8 +62,7 @@ said in the meantime, a click on it plays silence, and the speaking time of the 
    sentence end that is nearest to it. Where a sentence ends is estimated from its letters, spread over the time
    with speech (as in ADR-0083). Both sides need enough speech to say their text. If no sentence end fits, the line
    keeps its text and only the time of the side with more speech.
-2. At a shorter pause the line is cut only if the sentence end is within 0.5 s of the pause, and within half of the
-   speech on the shorter side.
+2. At a shorter pause the line is cut only if such a sentence end is within 0.5 s of the pause.
 3. If no sentence ends there and one side has 0.5 s of speech or less, the line keeps its text and only the time of
    the other side. That little speech is mostly the edge of the line before or after.
 4. Otherwise the line stays as it is: somebody thinks in the middle of a sentence.
@@ -82,16 +81,16 @@ times come from the reference text of the recordings.
 
 | | First set, before | after | Second set, before | after |
 | --- | ---: | ---: | ---: | ---: |
-| Lines | 214 | 229 | 189 | 217 |
-| Silence inside lines | 442 s | 69 s | 592 s | 46 s |
-| Lines that start more than 2 s off | 34 | 18 | 34 | 20 |
-| Lines that end more than 2 s off | 20 | 15 | 21 | 27 |
+| Lines | 214 | 231 | 189 | 219 |
+| Silence inside lines | 442 s | 63 s | 592 s | 42 s |
+| Lines that start more than 2 s off | 34 | 19 | 34 | 20 |
+| Lines that end more than 2 s off | 20 | 16 | 21 | 26 |
 
 The ends in the second set got worse where Whisper left out replies: with three replies written for five, the
 estimate puts one of them at a neighbouring reply. Before, these lines had one long time around all of them. Other
 limits (0.5 to 1.2 s for rule 2, 3 to 8 s for the long pause) gave about the same numbers, and the shortest one
 leaves most sentences whole that have a pause after their first words. Without rule 3,
-13 more lines start more than 2 s off, and the silence grows to 194 s.
+13 more lines start more than 2 s off, and the silence is about 80 s longer.
 
 With loudspeakers the microphone has the others in the pauses, so there is little to cut: none of the
 90 lines changed in two such recordings.
