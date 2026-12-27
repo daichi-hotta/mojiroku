@@ -40,11 +40,13 @@ the change reaches users through a normal update.
 - **A mark in the folder, `.new-bundle-id`, says that the move is not finished.** The app writes it before the
   rename and removes it once the user has answered the question about dictation. A start that is interrupted is
   thereby made up for by the next one. If the mark cannot be written, nothing moves.
-- **The new version does not start next to the old one.** For macOS they are two apps, so both could run and
+- **The new version does not start next to another mojiroku, old or new.** For macOS they are two apps, so both could run and
   the new one would delete the recording that the old one is making. It waits five seconds, because an update
-  starts it just before the old one ends, and then asks the user to quit the old version. A forgotten copy of
+  starts it just before the old one ends, and then asks the user to quit the other one. A forgotten copy of
   an old version can still start later, next to the new one. It empties `recordings/.spool`, so the new
-  version records to `recordings/.recording-now`.
+  version records to `recordings/.recording-now`. Such a copy also starts the job again that the new version is
+  working on. We accept that: the published versions cannot be changed, and it takes an old copy, opened by
+  hand during a job.
 - **`mojiroku-mcp` moves nothing.** An update restarts it before the app, so it reads the old folder until
   the app has moved it.
 - **Saved keys are copied when they are first needed.** macOS then asks the user whether mojiroku may read

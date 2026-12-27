@@ -14,7 +14,7 @@ use objc2_core_foundation::{
 use objc2_foundation::NSString;
 
 /// An update starts the new version just before the old one ends.
-const OLD_APP_ENDS: Duration = Duration::from_secs(5);
+const OTHER_APP_ENDS: Duration = Duration::from_secs(5);
 
 /// Where the data is during this run.
 pub(crate) struct DataFolder {
@@ -32,28 +32,33 @@ pub(crate) fn prepare(identifier: &str) -> Option<DataFolder> {
     }
     // Tauri fails later with a reason if HOME is missing.
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    wait_for_old_app(&app_data::application_support(&home));
+    wait_for_other_app(&app_data::application_support(&home));
     Some(prepare_in(&home))
 }
 
-/// Ends this app unless the user quits the version with the old bundle ID. For macOS the two are
-/// different apps that may run side by side, but they share the data: this one would delete the
-/// recording that the other one is making (the `.spool` folder).
-fn wait_for_old_app(support: &Path) {
-    while !old_app_ends() {
+/// Ends this app unless the user quits the mojiroku that already runs. For macOS the version with the
+/// old bundle ID is a different app that may run side by side, and an update in an old copy starts the
+/// new version directly. They share the data: this one would delete the recording that the other one is
+/// making.
+fn wait_for_other_app(support: &Path) {
+    while !other_app_ends() {
         let settings = crate::settings::load(&app_data::data_dir(support));
-        if !ask_to_quit_old_app(Lang::from_code(settings.effective_language())) {
+        if !ask_to_quit_other_app(Lang::from_code(settings.effective_language())) {
             std::process::exit(0);
         }
     }
 }
 
-fn old_app_ends() -> bool {
-    let name = NSString::from_str(app_data::OLD_BUNDLE_ID);
-    let running: Vec<i32> = NSRunningApplication::runningApplicationsWithBundleIdentifier(&name)
+fn other_app_ends() -> bool {
+    let own = std::process::id() as i32;
+    let running: Vec<i32> = [app_data::OLD_BUNDLE_ID, app_data::BUNDLE_ID]
         .iter()
+        .flat_map(|id| {
+            let id = NSString::from_str(id);
+            NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).to_vec()
+        })
         .map(|app| app.processIdentifier())
-        .filter(|pid| *pid > 0)
+        .filter(|pid| *pid > 0 && *pid != own)
         .collect();
     // AppKit only notices the end of an app in a run loop, and there is none yet.
     // SAFETY: signal 0 is not sent, it only asks whether the process exists.
@@ -64,7 +69,7 @@ fn old_app_ends() -> bool {
     };
     let start = Instant::now();
     while runs() {
-        if start.elapsed() > OLD_APP_ENDS {
+        if start.elapsed() > OTHER_APP_ENDS {
             return false;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -73,17 +78,17 @@ fn old_app_ends() -> bool {
 }
 
 /// `false` if the user gives up. Tauri's dialogs need the app, which must not start yet.
-fn ask_to_quit_old_app(lang: Lang) -> bool {
+fn ask_to_quit_other_app(lang: Lang) -> bool {
     // The menu of the old version is in Japanese in both languages.
     let (title, text, go_on, give_up) = match lang {
         Lang::Ja => (
-            "前のバージョンの mojiroku がまだ動いています",
+            "mojiroku はすでに動いています",
             "録音中の場合は、先に録音を停止してください。メニューバーの mojiroku のアイコンから「終了」を選んだあと、「続ける」を押してください。",
             "続ける",
             "やめる",
         ),
         Lang::En => (
-            "The previous version of mojiroku is still running",
+            "mojiroku is already running",
             "If it is recording, stop the recording first. Click the mojiroku icon in the menu bar and choose “終了” (Quit), then click Continue.",
             "Continue",
             "Cancel",
