@@ -1,5 +1,6 @@
 //! Recording storage, listing, detail, edits and deletion.
 use super::*;
+use crate::summarize::names::text_with_labels;
 
 /// Insert segments in index order.
 fn insert_segments(
@@ -38,7 +39,9 @@ fn insert_summary(
     stale: bool,
 ) -> Result<i64> {
     // A to-do takes the done_at of the version before's to-do with exactly its text, paired
-    // one to one in order, so one finished copy never finishes two (Issue #337).
+    // one to one in order, so one finished copy never finishes two (Issue #337). An older version
+    // can say 「話者2」 where this one has 「相手2」 (Issue #566).
+    let speakers = super::speaker::read_speakers(tx, recording_id)?;
     let previous = newest_summary_id(tx, recording_id, &summary.template_id)?;
     let mut previous: Vec<(String, Option<String>)> = tx
         .prepare("SELECT text, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx")?
@@ -56,7 +59,10 @@ fn insert_summary(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (i, item) in summary.action_items.iter().enumerate() {
-        let pair = previous.iter().position(|(text, _)| *text == item.text);
+        let same = |(text, _): &(String, _)| {
+            *text == item.text || text_with_labels(text, &speakers) == item.text
+        };
+        let pair = previous.iter().position(same);
         let done_at = pair.and_then(|p| previous.remove(p).1);
         stmt.execute(params![
             summary_id,

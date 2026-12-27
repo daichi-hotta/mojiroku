@@ -37,6 +37,13 @@ list of to-dos.
 - **A label that is left after a later name gives a notice** that the minutes may be out of date, because making
   them again helps. Fresh minutes get none for it. The notice goes when the last such label gets its name,
   unless there is another reason for it.
+- **A speaker without a name is called as on the screen** (update of 2026-12-27, [#566](https://github.com/daichi-hotta/mojiroku/issues/566)). In a two-track
+  meeting the transcript says 「相手2」 or 「同席者3」 ("Guest 2", "In-room 3"), and the minutes said 「話者2」
+  for the same person. The model still gets the number after 「話者」, so its prompt is unchanged. The app then
+  puts the label into the answer, as it does with a name. A later name replaces both forms. Minutes from
+  before this keep 「話者2」 until the speaker gets a name or they are made again. 「相手」 is an ordinary word
+  too, so a name replaces only the label of that very speaker, and not in 「相手2社」, 「相手2、3件」 or
+  「取引相手2」. Where the label would look like such words, the minutes keep 「話者2」.
 - **A changed or removed name is not replaced.** Minutes that may hold the old name get the same notice.
   Another person in the meeting can have said that name, and it would then change there as well. Minutes
   often use only the family name, and the app cannot tell where that ends in 「佐藤花子」. The first
@@ -58,7 +65,7 @@ list of to-dos.
 - The names make the prompt a little longer. In a meeting too long for the model, slightly more of it is
   left out.
 - 「話者2人」 is a number of people and 「話者2と3」 names two speakers. Both stay as they are, except for the
-  owner of a to-do.
+  owner of a to-do. So 「話者2と3」 also keeps 「話者」 in a meeting that says 「相手2」.
 - 「話者2、3日までに」 has a date after the comma, so the name goes in there. A number counts as another
   speaker unless it is a time or a date or has a unit such as 日, 時 or 人. `Speaker 2, 10 copies` therefore
   keeps its number.
