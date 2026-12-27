@@ -27,8 +27,8 @@ We joined five public meetings (AMI ES2011b, IS1003b, TS3011a, ES2011c, IS1003a)
 | 108 minutes | 35,264 | 7, from the start, the middle and the end |
 
 The list of topics for the whole two hours had no gap (one run, with the prompt from before #491). In the run
-over 108 minutes the to-dos lost their usual form and read `(Speaker 1: 54:00)`. The app now takes a speaker
-with a number for the owner there and drops the time.
+over 108 minutes the to-dos lost their usual form and read `(Speaker 1: 54:00)`. The app now takes the
+speaker there for the owner and drops the time.
 
 ## Decision
 
@@ -42,7 +42,8 @@ with a number for the owner there and drops the time.
 - **When the larger context does not fit in memory, the sidecar tries again with 32,768 tokens.** Minutes with a
   gap are better than none.
 - The limit is never above what the model was trained for, so Qwen2.5-7B stays at 32,768.
-- Minutes, summaries, titles and questions about a meeting share the limit.
+- Minutes, summaries and questions about a meeting share the limit. An automatic title keeps 32,768: it does not
+  need the middle of a meeting, and the captions of the next recording wait while it is made.
 
 ## Alternatives
 

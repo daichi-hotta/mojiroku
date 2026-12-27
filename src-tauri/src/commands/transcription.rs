@@ -404,7 +404,9 @@ async fn summarize_until_saved(
     }
     // The minutes' to-dos also become action items (Issue #222).
     let starts = mojiroku_core::summarize::line_starts(&source, omitted);
-    let summary = mojiroku_core::summarize::finish_summary(&template, content, &starts);
+    let summary = mojiroku_core::summarize::finish_summary_with_names(
+        &template, content, &starts, &in_prompt,
+    );
     let summary = mojiroku_core::summarize::names::owners_as_given(summary, &in_prompt, lang);
     let summary = mojiroku_core::summarize::names::put_names_in(summary, &named_later);
     // Append a summary to this recording synchronously.
@@ -512,12 +514,17 @@ pub(crate) async fn run_summary_model(
         .map_err(|e| e.to_string())??;
 
     emit_progress_for(app, run.event, Some(run.recording_id), run.stage, 0, None);
+    let max_context = mojiroku_core::models::max_summary_context(
+        mojiroku_core::hardware::total_memory_bytes(),
+        // The graphics card of a PC can be too small, and then the processor does the work.
+        cfg!(target_os = "macos"),
+    );
     let (stdout, stderr) = run_local_llm_output(
         app,
         &model_path,
         &run.prompt,
         run.lang,
-        run.max_tokens,
+        (run.max_tokens, max_context),
         Some(stop),
     )
     .await?;
@@ -701,7 +708,8 @@ async fn run_sidecar_bounded(
     Ok(output)
 }
 
-/// Run the local mojiroku-llm summary sidecar.
+/// Run the local mojiroku-llm sidecar for a title. A title does not need the middle of a long meeting, and
+/// the captions of the next recording wait for it.
 pub(crate) async fn run_local_llm(
     app: &AppHandle,
     model_path: &std::path::Path,
@@ -710,9 +718,17 @@ pub(crate) async fn run_local_llm(
     max_tokens: Option<u32>,
     stop: Option<&SidecarStop<'_>>,
 ) -> Result<String, String> {
-    run_local_llm_output(app, model_path, prompt, lang, max_tokens, stop)
-        .await
-        .map(|(stdout, _)| stdout)
+    let max_context = mojiroku_core::models::SHORT_SUMMARY_CONTEXT;
+    run_local_llm_output(
+        app,
+        model_path,
+        prompt,
+        lang,
+        (max_tokens, max_context),
+        stop,
+    )
+    .await
+    .map(|(stdout, _)| stdout)
 }
 
 /// The byte range of the prompt `mojiroku-llm` left out, from its
@@ -728,13 +744,14 @@ fn omitted_bytes(stderr: &str) -> Option<(usize, usize)> {
     })
 }
 
-/// [`run_local_llm`] that also returns the sidecar's stderr.
+/// Run the sidecar and return its stdout and stderr. `max_tokens` limits what it writes, and
+/// `max_context` what it reads and writes together.
 async fn run_local_llm_output(
     app: &AppHandle,
     model_path: &std::path::Path,
     prompt: &str,
     lang: mojiroku_core::lang::Lang,
-    max_tokens: Option<u32>,
+    (max_tokens, max_context): (Option<u32>, u32),
     stop: Option<&SidecarStop<'_>>,
 ) -> Result<(String, String), String> {
     use tauri_plugin_shell::ShellExt;
@@ -760,11 +777,6 @@ async fn run_local_llm_output(
     ) {
         args.push("--no-think".to_string());
     }
-    let max_context = mojiroku_core::models::max_summary_context(
-        mojiroku_core::hardware::total_memory_bytes(),
-        // The graphics card of a PC can be too small, and then the processor does the work.
-        cfg!(target_os = "macos"),
-    );
     args.push("--max-context".to_string());
     args.push(max_context.to_string());
 
