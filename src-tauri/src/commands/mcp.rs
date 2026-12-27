@@ -22,7 +22,7 @@ fn bundled_mcp() -> Result<String, String> {
     #[cfg(windows)]
     if mojiroku_core::msix::is_packaged() {
         let alias = mojiroku_core::msix::alias(&name)
-            .ok_or_else(|| format!("error.mcp.binary_missing: no alias {name}"))?;
+            .ok_or_else(|| "error.mcp.binary_missing: no folder of the user".to_string())?;
         return as_text(alias);
     }
     let exe = std::env::current_exe().map_err(|e| format!("error.mcp.binary_missing: {e}"))?;
@@ -82,6 +82,12 @@ pub(crate) fn connect_claude_desktop() -> Result<(), String> {
     let command = bundled_mcp()?;
     if is_temporary(&command) {
         return Err(format!("error.mcp.temporary_location: {command}"));
+    }
+    // Only here: a user who turned the alias off still wants to see the entry and remove it.
+    #[cfg(windows)]
+    if mojiroku_core::msix::is_packaged() && !mojiroku_core::msix::is_alias_on(Path::new(&command))
+    {
+        return Err(format!("error.mcp.alias_off: {command}"));
     }
     claude_desktop::connect(&config_path()?, &command).map_err(map_err)
 }

@@ -985,6 +985,8 @@ const en: Dict = {
     "error.participant.email": "Enter a name, not an email address",
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",
+    "error.mcp.alias_off":
+      "mojiroku-mcp is turned off in the settings of Windows. Turn it on under Apps > Advanced app settings > App execution aliases, then connect again",
     "error.mcp.claude_not_installed": "Claude Desktop was not found",
     "error.mcp.config_invalid": "Claude Desktop's settings file could not be read, so it was left unchanged",
     "error.mcp.config_io": "Claude Desktop's settings file could not be read or written",
