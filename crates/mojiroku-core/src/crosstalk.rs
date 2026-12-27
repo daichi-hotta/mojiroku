@@ -376,33 +376,10 @@ impl<'a> Voices<'a> {
         if heard.has_a_turn() {
             return (vec![segment], 0);
         }
-        // The end of a quotation or the beginning of an answer: `sentences` does not cut there when it is unsure.
-        let can_be_two = |s: &Segment| {
-            let is_mark = |c: char| "。？！?!…".contains(c);
-            let at_an_end =
-                |c: char| is_mark(c) || ".・ ".contains(c) || crate::merge::CLOSING.contains(&c);
-            // Without quotation marks: 'at 3 p.m." Okay'.
-            let text = s
-                .text
-                .trim_matches(at_an_end)
-                .replace(crate::merge::CLOSING, "");
-            // Whisper often writes a space instead of 「。」.
-            let is_japanese = |c: char| c.is_alphabetic() && u32::from(c) >= 0x3000;
-            let space_is_mark = text.contains(is_japanese) && text.contains(char::is_whitespace);
-            // "at 3 p.m. Okay" and "I'm not sure...Okay", and not "version 2.5".
-            let mut dots = text.match_indices(". ");
-            space_is_mark
-                || text.contains(is_mark)
-                || text.contains("..")
-                || text.contains("・・")
-                || dots.any(|(at, _)| {
-                    !crate::merge::needs_next_word(&text[..=at], text[at + 1..].trim())
-                })
-        };
         let of_others = |s: &Segment| {
             let (own, leaked) = heard.ms(s.start_ms, s.end_ms);
             leaked >= FEWEST_LEAKED_MS
-                && !can_be_two(s)
+                && !can_be_two(&s.text)
                 && own as f64 <= OWN_SHARE * (own + leaked) as f64
         };
         let mut speech = [&heard.own[..], &heard.leaked[..]].concat();
@@ -456,6 +433,30 @@ impl<'a> Voices<'a> {
         }
         (parts, dropped)
     }
+}
+
+/// Whether the words of a second person can begin in the middle of the sentence: after a mark, or after a
+/// space in Japanese, which Whisper often writes instead of 「。」. `sentences` does not cut where it is unsure.
+fn can_be_two(sentence: &str) -> bool {
+    /// They stand between or around the words of one person.
+    const INSIDE: &str = "、，,・'’‘\"“”「」『』（）()%％&＆$¥￥€£/／#＃+＋";
+    let text = sentence.trim_matches(|c: char| !c.is_alphanumeric());
+    let japanese = text.contains(|c: char| c.is_alphabetic() && u32::from(c) >= 0x3000);
+    text.char_indices().any(|(at, c)| {
+        let (before, after) = (&text[..at], &text[at + c.len_utf8()..]);
+        // "version 2.5", "15:00", "follow-up"
+        let in_a_word = !"?!".contains(c)
+            && c.is_ascii_punctuation()
+            && before.ends_with(|c: char| c.is_ascii_alphanumeric())
+            && after.starts_with(|c: char| c.is_ascii_alphanumeric());
+        match c {
+            _ if c.is_alphanumeric() || in_a_word => false,
+            _ if c.is_whitespace() => japanese,
+            '・' => after.starts_with('・'),
+            '.' => !crate::merge::needs_next_word(&text[..=at], after.trim()),
+            _ => !INSIDE.contains(c),
+        }
+    })
 }
 
 /// The least time in which anybody says the text: 10 letters a second, or 20 in the Latin alphabet. A digit counts
@@ -1282,6 +1283,29 @@ mod tests {
             let others = (10_000, 14_000, LEAK);
             let left = judged(text, (10_000, 14_800), &[(14_000, 14_800)], others);
             assert_eq!(left, text);
+        }
+    }
+
+    #[test]
+    fn a_mark_in_the_middle_can_be_where_the_answer_begins() {
+        for text in [
+            "On Friday-- Okay.",
+            "On Friday—okay.",
+            "On Friday - okay.",
+            "It takes 20 ms. Okay.",
+            "「金曜日です」 はい",
+            "金曜日です.はい",
+            "金曜日です〜はい",
+        ] {
+            assert!(can_be_two(text), "{text}");
+        }
+        for text in [
+            "Don't stop the follow-up of version 2.5, okay?",
+            "The “big” one (at 15:00) costs $5 & 3%.",
+            "Mr. Lee likes No. 3...",
+            "- 明日、「東京・大阪」の15:00です。」",
+        ] {
+            assert!(!can_be_two(text), "{text}");
         }
     }
 

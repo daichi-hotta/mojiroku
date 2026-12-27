@@ -100,7 +100,7 @@ fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
 }
 
 const OPENING: [char; 6] = ['「', '『', '（', '(', '“', '"'];
-pub(crate) const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
+const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
 
 /// Words with と or って that begin a sentence.
 const STARTS_WITH_TO: [&str; 18] = [
@@ -184,7 +184,9 @@ pub(crate) fn needs_next_word(text: &str, next: &str) -> bool {
         "no", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sept", "oct", "nov", "dec",
     ];
     word_before_dot(text).is_some_and(|word| {
-        TITLES.contains(&word.as_str())
+        // "20 ms." is no title.
+        let is_name = text[text.len() - 1 - word.len()..].starts_with(char::is_uppercase);
+        is_name && TITLES.contains(&word.as_str())
             || BEFORE_NUMBERS.contains(&word.as_str()) && next.starts_with(char::is_numeric)
     })
 }
