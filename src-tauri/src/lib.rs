@@ -58,8 +58,9 @@ fn set_up_dictation(app: &tauri::App) {
     }
 }
 
-/// Keeps ggml, here and in the sidecars, from calling into a Vulkan library that is not there: the
-/// library comes with the graphics driver, and a call without it ends the process.
+/// Keeps the sidecars from calling into a Vulkan library that is not there: the library comes with the
+/// graphics driver, and a call without it ends the process. They get the environment of the app. The
+/// whisper.cpp in this process looks for the library itself (`ggml-backend-reg.cpp`).
 #[cfg(windows)]
 fn without_vulkan_driver() {
     let system = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());

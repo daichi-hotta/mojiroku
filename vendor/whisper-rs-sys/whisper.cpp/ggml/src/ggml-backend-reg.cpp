@@ -196,8 +196,14 @@ struct ggml_backend_registry {
         register_backend(ggml_backend_sycl_reg());
 #endif
 #ifdef GGML_USE_VULKAN
-        // mojiroku: the same switch as in newer versions of ggml (ggml-org/llama.cpp)
-        if (getenv("GGML_DISABLE_VULKAN") == nullptr) {
+        // mojiroku: the same switch as in newer versions of ggml (ggml-org/llama.cpp). On Windows
+        // also look for the library itself: it is loaded at the first call and may not be there,
+        // and getenv does not see a variable that the running program has set.
+        bool use_vulkan = getenv("GGML_DISABLE_VULKAN") == nullptr;
+#ifdef _WIN32
+        use_vulkan = use_vulkan && LoadLibraryA("vulkan-1.dll") != nullptr;
+#endif
+        if (use_vulkan) {
             register_backend(ggml_backend_vk_reg());
         }
 #endif

@@ -34,6 +34,13 @@ impl Program {
         if std::env::var("MOJIROKU_WHISPER_CPU_ONLY").as_deref() == Ok("1") {
             command.arg("--cpu");
         }
+        // The app has no console, so Windows would open one for the program.
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

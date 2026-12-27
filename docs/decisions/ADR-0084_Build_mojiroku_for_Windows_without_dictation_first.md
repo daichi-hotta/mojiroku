@@ -13,13 +13,17 @@ keys and types into other apps.
 ## Decision
 
 - **The sound of the PC comes from WASAPI loopback**, through cpal, which already records the microphone.
-  It needs no permission. Loopback delivers nothing while no app plays, so a silent stream plays along, and
-  what is still missing is filled with silence by the clock. Otherwise the two sides of a meeting would
-  drift apart. The capture moves along when the user changes to another output device.
+  It needs no permission. Loopback records one device, and Zoom and Teams can play in a headset while the
+  speakers stay the default. So all output devices are recorded and mixed, also those that are connected
+  during the recording. The price: a tool that plays the sound of one device on another as well
+  (VoiceMeeter, VB-Cable) is recorded twice.
+- **The clock decides how long the track is.** Loopback delivers nothing while no app plays. What is missing
+  is filled with silence, and short losses add up until they are filled. Otherwise the two sides of a
+  meeting would drift apart. Time asleep is left out, because the microphone records nothing then either.
 - **The models run on the graphics card through Vulkan**, which works with NVIDIA, AMD and Intel. The
-  library comes with the graphics driver and is loaded at the first call. Without it the app sets
-  `GGML_DISABLE_VULKAN`, and everything runs on the CPU. The bundled whisper.cpp did not know that switch
-  yet and got it from newer versions of ggml.
+  library comes with the graphics driver and is loaded at the first call. Without it everything runs on
+  the CPU: the app sets `GGML_DISABLE_VULKAN` for the sidecars, and the bundled whisper.cpp got the same
+  switch and looks for the library itself.
 - **Everything uses the static C runtime.** The prebuilt sherpa-onnx library exists only that way, and the
   user needs no Visual C++ package.
 - **Keys go to the Credential Manager, data to `%LOCALAPPDATA%\com.daichihotta.mojiroku`.** The roaming

@@ -39,13 +39,15 @@ pub fn title_template(lang: Lang) -> SummaryTemplate {
 }
 
 /// Default backend names for recordings without a title.
-pub const DEFAULT_TITLES: [&str; 6] = [
+pub const DEFAULT_TITLES: [&str; 8] = [
     "録音",
     "Recording",
     "会議",
     "Meeting",
     "Mac の音声",
     "Mac audio",
+    "PC の音声",
+    "PC audio",
 ];
 
 /// Exclude None. Every recording starts with a title, so an absent title means the user cleared it.

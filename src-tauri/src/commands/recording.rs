@@ -681,6 +681,8 @@ pub(crate) async fn stop_meeting_recording(
         match (lang, without_mic) {
             (mojiroku_core::lang::Lang::Ja, false) => "会議",
             (mojiroku_core::lang::Lang::En, false) => "Meeting",
+            (mojiroku_core::lang::Lang::Ja, true) if cfg!(windows) => "PC の音声",
+            (mojiroku_core::lang::Lang::En, true) if cfg!(windows) => "PC audio",
             (mojiroku_core::lang::Lang::Ja, true) => "Mac の音声",
             (mojiroku_core::lang::Lang::En, true) => "Mac audio",
         },
