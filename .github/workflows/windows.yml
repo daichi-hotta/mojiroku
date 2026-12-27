@@ -15,10 +15,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: windows-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
-
 env:
   CARGO_TERM_COLOR: always
   # MSBuild runs the steps of ggml's shader generator in the wrong order.
@@ -40,6 +36,9 @@ env:
 jobs:
   check:
     name: windows check
+    concurrency:
+      group: windows-check-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows')
     runs-on: windows-2022
     timeout-minutes: 90
@@ -80,6 +79,9 @@ jobs:
 
   installer:
     name: windows installer
+    concurrency:
+      group: windows-installer-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows')
     runs-on: windows-2022
     timeout-minutes: 120
