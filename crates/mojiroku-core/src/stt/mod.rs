@@ -171,14 +171,15 @@ fn after_terms(language: &str, terms: bool, punctuate: bool) -> String {
     format!("{stop}{sentence}").trim_end().to_string()
 }
 
+fn letters(text: &str) -> Vec<char> {
+    let text = text.chars().filter(|c| c.is_alphanumeric());
+    text.flat_map(char::to_lowercase).collect()
+}
+
 /// Whether Whisper wrote the text before the audio, or a part of it, and not what was said. For two
 /// seconds of Japanese it wrote 「詳しくは、句読点を付けます。」 or only 「次の文章は、」, and in place of
 /// two sentences 「次の文章は、読点を付けます。」.
 fn echoes(text: &str, language: &str) -> bool {
-    let letters = |text: &str| -> Vec<char> {
-        let text = text.chars().filter(|c| c.is_alphanumeric());
-        text.flat_map(char::to_lowercase).collect()
-    };
     let (text, before) = (letters(text), letters(punctuated_text(language)));
     let pairs = text.iter().zip(&before);
     let same_start = pairs.take_while(|(a, b)| a == b).count();
@@ -210,9 +211,8 @@ fn is_echo(segment: &Segment, speech_ms: &[(u64, u64)], language: &str) -> bool 
 
 /// Whether a second transcript of such a line has as much as was said beside the echo.
 fn replaces_echo(old: &Segment, new: &[Segment], language: &str) -> bool {
-    let echo = punctuated_text(language).chars();
-    let echo = echo.filter(|c| c.is_alphanumeric()).count();
-    let beside = count_letters(std::slice::from_ref(old)).saturating_sub(echo);
+    let old = letters(&old.text);
+    let beside = old.len() - in_order(&old, &letters(punctuated_text(language)));
     count_letters(new) >= beside.max(1)
 }
 
@@ -1996,7 +1996,12 @@ mod tests {
         // Most of this line was said, and the second try lost it.
         let more = "次の文章には、句読点を付けます。それから駅の前で待っている人に、地図と切符を渡してください。";
         let more = line(10_000, 22_000, more);
-        assert!(!replaces_echo(&more, &[said], "ja"));
+        assert!(!replaces_echo(&more, std::slice::from_ref(&said), "ja"));
+        // The echo can be only a part of the text before the audio.
+        let beside = line(10_000, 14_000, "句読点を付けます。駅の前で待っています。");
+        assert!(replaces_echo(&beside, &[said], "ja"));
+        let lost = line(10_000, 14_000, "駅の前です。");
+        assert!(!replaces_echo(&beside, &[lost], "ja"));
     }
 
     #[test]
