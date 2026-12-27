@@ -333,17 +333,20 @@ impl<'a> Voices<'a> {
     fn is_no_echo(&self, step: (u64, u64), mic: f32) -> bool {
         const LOUDER_DB: f32 = 6.0;
         self.others_dbfs(step)
-            .is_some_and(|level| level < SYSTEM_ACTIVE_DBFS.max(mic - LOUDER_DB))
+            .is_none_or(|level| level < SYSTEM_ACTIVE_DBFS.max(mic - LOUDER_DB))
     }
 
     fn heard(&self, (start_ms, end_ms): (u64, u64), silence: f32) -> Heard {
         let mut heard = Heard::default();
         for at in (start_ms..end_ms).step_by(STEP_MS as usize) {
             let step = (at, (at + STEP_MS).min(end_ms));
-            let Some((mic, system)) = levels(step, self.mic, self.system, self.mic_offset_ms)
-            else {
+            let (start, end) = (step.0 as i64, step.1 as i64);
+            let Some(mic) = self.mic.dbfs(start, end) else {
                 continue;
             };
+            // Nobody is heard before the system track begins and after it ends.
+            let (start, end) = (start + self.mic_offset_ms, end + self.mic_offset_ms);
+            let system = self.system.dbfs(start, end).unwrap_or(f32::NEG_INFINITY);
             let is_loud = mic >= self.own - BELOW_OWN_VOICE_DB;
             // Nobody else is heard there, so it is the owner in a softer voice.
             let is_soft = mic >= self.own - SOFT_DB && mic > silence && self.is_no_echo(step, mic);
@@ -1307,6 +1310,21 @@ mod tests {
         ] {
             assert!(!can_be_two(text), "{text}");
         }
+    }
+
+    #[test]
+    fn words_after_the_end_of_the_system_track_stay() {
+        let mut heard = vec![(0, 40_000, NOISE), (24_000, 25_600, OWN)];
+        heard.extend([(0, 1_000, OWN), (2_000, 3_000, OWN), (4_000, 5_000, OWN)]);
+        heard.extend([(8_000, 16_000, LEAK), (20_000, 24_000, LEAK)]);
+        let others = [(8_000, 16_000, REMOTE), (20_000, 24_000, REMOTE)];
+        let mic = Envelope::from_pcm(&pcm(40_000, &heard));
+        let system = Envelope::from_pcm(&pcm(24_000, &others));
+        let mut t = transcript(&[(0, 1_000), (2_000, 3_000), (4_000, 5_000), (20_000, 25_600)]);
+        let text = "明日の会議の資料は木曜日までにお送りしますありがとうございました";
+        t.segments[3].text = text.into();
+        drop_mic_crosstalk(&mut t, &mic, &system, 0, None);
+        assert_eq!(texts(&t)[3..], [text]);
     }
 
     #[test]
