@@ -1,4 +1,5 @@
 //! Speaker names and cross-meeting voiceprint matching (ADR-0018).
+use super::participant::{name_key, read_participants};
 use super::*;
 
 impl SqliteStore {
@@ -163,6 +164,9 @@ impl SqliteStore {
     /// one transaction. Speakers the user already named or linked, the meeting's own mic
     /// speaker, and speakers below the enrol gate are left alone. Returns who was named.
     ///
+    /// When the recording has a list of participants, a voice without a name is named only after
+    /// a person on it (#545). Any other match stays a suggestion.
+    ///
     /// Reject the match on the speaker chip to unlink it and clear the name.
     pub fn auto_name_speakers(&self, recording_id: &str) -> Result<Vec<AutoNamedSpeaker>> {
         let suggestions = self.identify_speakers(recording_id)?;
@@ -186,7 +190,17 @@ impl SqliteStore {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             rows.into_iter().collect()
         };
-        let picks = pick_auto_names(&suggestions, |sid| names.get(sid).cloned(), &rejected);
+        let listed: std::collections::HashSet<String> = read_participants(&tx, recording_id)?
+            .iter()
+            .map(|name| name_key(name))
+            .collect();
+        let mut picks = pick_auto_names(&suggestions, |sid| names.get(sid).cloned(), &rejected);
+        // Only after the picking, so that two voices matching one person still rule each other
+        // out. A picked voice that has a name carries that person's own name: it is linked again.
+        picks.retain(|pick| {
+            let has_name = matches!(names.get(&pick.speaker_id), Some(Some(_)));
+            listed.is_empty() || has_name || listed.contains(&name_key(&pick.name))
+        });
         let mut applied = Vec::with_capacity(picks.len());
         for pick in picks {
             // `identify_speakers` read the links before this transaction. If the user linked
@@ -488,5 +502,88 @@ mod tests {
             ids(&pick_auto_names(&list, |_| Some(None), &Default::default())),
             ["S5"]
         );
+    }
+
+    /// Recording A links S1 to Alice and S2 to Bob. Recording B has the given voices and list.
+    fn store_with_list(voices: [[f32; 2]; 2], list: &[&str]) -> SqliteStore {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speakers = ["S1", "S2"].map(|id| Speaker {
+            id: id.into(),
+            label: id.into(),
+            display_name: None,
+        });
+        for (id, vectors) in [("A", BOTH), ("B", voices)] {
+            let rec = Recording {
+                id: id.into(),
+                source_type: SourceType::Mic,
+                title: None,
+                duration_ms: 0,
+                sample_rate: 16000,
+                created_at: "2026-12-27T00:00:00Z".into(),
+            };
+            let transcript = Transcript {
+                language: Some("ja".into()),
+                segments: vec![],
+            };
+            s.save_recording(&rec, &transcript, &speakers).unwrap();
+            let embeddings = [("S1", vectors[0]), ("S2", vectors[1])].map(|(speaker, vector)| {
+                crate::diarization::SpeakerEmbedding {
+                    speaker_id: speaker.into(),
+                    vector: vector.to_vec(),
+                    duration_ms: 60_000,
+                }
+            });
+            s.save_speaker_embeddings(id, &embeddings, "titanet")
+                .unwrap();
+        }
+        for (person, name, speaker) in [("P1", "Alice", "S1"), ("P2", "Bob", "S2")] {
+            s.add_library_speaker(person, name).unwrap();
+            s.link_speaker("A", speaker, person, 1.0).unwrap();
+        }
+        let list: Vec<String> = list.iter().map(|name| name.to_string()).collect();
+        s.set_participants("B", &list).unwrap();
+        s
+    }
+
+    /// S1 is Alice's voice and S2 is Bob's.
+    const BOTH: [[f32; 2]; 2] = [[1.0, 0.0], [0.0, 1.0]];
+
+    #[test]
+    fn auto_name_uses_only_people_on_the_list() {
+        let s = store_with_list(BOTH, &[]);
+        assert_eq!(ids(&s.auto_name_speakers("B").unwrap()), ["S1", "S2"]);
+
+        // Full-width letters are the same name. Carol matches no voice and becomes no speaker.
+        let s = store_with_list(BOTH, &["Ａｌｉｃｅ", "Carol"]);
+        assert_eq!(ids(&s.auto_name_speakers("B").unwrap()), ["S1"]);
+        let detail = s.get_recording_detail("B").unwrap().unwrap();
+        let shown: Vec<_> = detail
+            .speakers
+            .iter()
+            .map(|speaker| speaker.display_name.as_deref())
+            .collect();
+        assert_eq!(shown, [Some("Alice"), None]);
+        // Bob is still offered.
+        let suggestions = s.identify_speakers("B").unwrap();
+        assert_eq!(suggestions[1].top_name.as_deref(), Some("Bob"));
+        assert_eq!(suggestions[1].linked_library_id, None);
+    }
+
+    #[test]
+    fn auto_name_relinks_a_carried_name_that_is_not_on_the_list() {
+        let s = store_with_list(BOTH, &["Alice"]);
+        s.rename_speaker("B", "S2", Some("Bob")).unwrap();
+        assert_eq!(ids(&s.auto_name_speakers("B").unwrap()), ["S1", "S2"]);
+    }
+
+    #[test]
+    fn auto_name_leaves_two_voices_of_one_person_with_a_list() {
+        let alice_twice = [[1.0, 0.0], [1.0, 0.0]];
+        let s = store_with_list(alice_twice, &["Alice"]);
+        assert!(s.auto_name_speakers("B").unwrap().is_empty());
+        // Also when one of them carries her name and she is not on the list.
+        let s = store_with_list(alice_twice, &["Bob"]);
+        s.rename_speaker("B", "S1", Some("Alice")).unwrap();
+        assert!(s.auto_name_speakers("B").unwrap().is_empty());
     }
 }

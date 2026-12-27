@@ -1,5 +1,6 @@
-//! The people who took part in a recording (schema v15, Issue #489, part of #481). Only stored
-//! for now: they change neither the transcript nor the automatic speaker names.
+//! The people who took part in a recording (schema v15, Issue #489, part of #481). A list
+//! limits the automatic speaker names to the people on it (#545, ADR-0058). It does not change
+//! the text of the transcript, and a name on it never becomes a speaker by itself.
 use std::collections::HashSet;
 
 use icu_normalizer::ComposingNormalizerBorrowed;
@@ -40,18 +41,24 @@ fn clean_name(name: &str) -> String {
     visible.trim().to_string()
 }
 
-/// Trims the names and drops empty ones and repeats (the same after NFKC and lower case; the
+/// What two names are compared by: the name after `clean_name`, NFKC and lower case.
+pub(super) fn name_key(name: &str) -> String {
+    ComposingNormalizerBorrowed::new_nfkc()
+        .normalize(&clean_name(name))
+        .to_lowercase()
+}
+
+/// Trims the names and drops empty ones and repeats (the same [`name_key`]; the
 /// first stays). More than 30 names, a name over 50 characters or a name with an `@` (so that a
 /// mail address never gets in) is an error; nothing is cut.
 pub fn clean_participants(names: &[String]) -> Result<Vec<String>> {
-    let nfkc = ComposingNormalizerBorrowed::new_nfkc();
     let mut seen = HashSet::new();
     let mut cleaned = Vec::new();
     for name in names.iter().map(|name| clean_name(name)) {
         if name.is_empty() {
             continue;
         }
-        let key = nfkc.normalize(&name).to_lowercase();
+        let key = name_key(&name);
         if key.contains('@') {
             return Err(CoreError::Db("error.participant.email".into()));
         }
@@ -99,15 +106,18 @@ impl SqliteStore {
 
     /// The names in their order, empty for a recording without a list.
     pub fn participants(&self, recording_id: &str) -> Result<Vec<String>> {
-        let conn = self.conn();
-        let mut statement = conn.prepare(
-            "SELECT name FROM recording_participants WHERE recording_id = ?1 ORDER BY idx",
-        )?;
-        let names = statement.query_map(params![recording_id], |r| r.get(0))?;
-        names
-            .collect::<std::result::Result<Vec<String>, _>>()
-            .map_err(Into::into)
+        read_participants(&self.conn(), recording_id)
     }
+}
+
+/// [`SqliteStore::participants`] for a caller that already holds the connection or a transaction.
+pub(super) fn read_participants(conn: &Connection, recording_id: &str) -> Result<Vec<String>> {
+    let mut statement = conn
+        .prepare("SELECT name FROM recording_participants WHERE recording_id = ?1 ORDER BY idx")?;
+    let names = statement.query_map(params![recording_id], |r| r.get(0))?;
+    names
+        .collect::<std::result::Result<Vec<String>, _>>()
+        .map_err(Into::into)
 }
 
 #[cfg(test)]
