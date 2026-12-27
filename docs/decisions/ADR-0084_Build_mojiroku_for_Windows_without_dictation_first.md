@@ -37,8 +37,9 @@ keys and types into other apps.
   models from the disk is not what takes long. ggml keeps no compiled programs itself, and we take it
   that the graphics driver compiles them at the first run and stores them. The app now does this run
   after the download, and once after each update of the app, with made-up sound and text. A recording,
-  a job or minutes end it, and it tries again later. A new graphics driver can make the first run slow
-  again.
+  a job or minutes end it, and it tries again later. Whisper runs inside the app and finishes loading
+  first, which a transcript would have to wait for as well. A new graphics driver can make the first run
+  slow again.
 - **Everything uses the static C runtime.** The prebuilt sherpa-onnx library exists only that way, and the
   user needs no Visual C++ package.
 - **Keys go to the Credential Manager, data to `%LOCALAPPDATA%\com.daichihotta.mojiroku`.** The roaming

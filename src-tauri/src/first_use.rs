@@ -3,8 +3,8 @@
 //! We take it that the graphics driver compiles the programs of a model at their first run and keeps
 //! them: on the first PC the first transcript and its minutes took over two minutes, the second ones
 //! under one. So the app does it after the download and once after each update, which can bring other
-//! programs. It never keeps anything waiting: a recording, a job or minutes end it, and it tries again
-//! later.
+//! programs. A recording, a job or minutes end it, and it tries again later. Only Whisper, which runs
+//! inside the app, finishes loading first. A transcript would have to wait for that just the same.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -26,12 +26,12 @@ const LOOK_FOR_OTHER_WORK: Duration = Duration::from_millis(250);
 const FILE: &str = "first-use.json";
 const KEY: &str = "first-use";
 
-/// Wakes the task when a model has arrived.
+/// Wakes the task when a model has arrived or was chosen.
 #[derive(Default)]
 pub(crate) struct FirstUse(Notify);
 
 /// Does nothing where the task does not run.
-pub(crate) fn model_arrived(app: &AppHandle) {
+pub(crate) fn look_again(app: &AppHandle) {
     if let Some(state) = app.try_state::<FirstUse>() {
         state.0.notify_one();
     }

@@ -328,7 +328,7 @@ fn start(app: &AppHandle, file: &str) -> Result<watch::Receiver<DownloadResult>,
         let arrived = result.is_ok();
         sender.send_replace(Some(result));
         if arrived {
-            crate::first_use::model_arrived(&app);
+            crate::first_use::look_again(&app);
         }
     });
     Ok(receiver)
