@@ -15,7 +15,7 @@ the characters stood under the wrong person, more than half of them in such line
 ## Decision
 
 - **A line becomes several where the speaker changes between two sentences.** Each sentence goes to the person
-  who speaks longest in it. That person has to lead by 40% of the time in which there is speech. Otherwise the
+  who speaks longest in it. That person has to lead by 20% of the time in which there is speech, and by 0.3 seconds. Otherwise the
   sentence goes to the person who speaks longest in the whole line.
 - **The time of a sentence is estimated from its length**, because Whisper gives no times inside a line here.
   The letters are spread over the time in which somebody speaks, so a pause in the line does not count.
@@ -37,7 +37,7 @@ the characters stood under the wrong person, more than half of them in such line
 
 ## Consequences
 
-In the three Japanese conversations 1.9% of the characters are left under the wrong person. Two English
+In the three Japanese conversations 1.7% of the characters are left under the wrong person. Two English
 meetings hardly change. The numbers are in [`eval/diarization/README.md`](../../eval/diarization/README.md). The lines
 of a saved transcript stay as they are until it is transcribed again. A line without a full stop or a question mark can still hold two
 people.

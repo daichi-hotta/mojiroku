@@ -175,15 +175,29 @@ fn own_name_as_owner(owner: &str, name: &str) -> String {
     owner.to_string()
 }
 
-/// The owners stand between 「担当：」 and the due time or the closing bracket.
+/// The owners stand between 「担当：」 and the due time or the closing bracket, as in the parser of the
+/// to-dos (`minutes::detail_fields`).
 fn own_name_in_text(text: &str, name: &str) -> String {
     let mut out = text.to_string();
-    for key in ["担当：", "担当: ", "担当:", "owner: "] {
+    for key in ["担当：", "担当:", "owner:"] {
         let mut from = 0;
         while let Some(at) = out[from..].find(key).map(|at| from + at + key.len()) {
-            let ends = ["、期限", "，期限", ", due", "）", ")", "\n"];
-            let end = ends.iter().filter_map(|end| out[at..].find(end)).min();
-            let end = end.map_or(out.len(), |end| at + end);
+            let mut depth = 0;
+            let ends = |(i, c): &(usize, char)| {
+                let next = out[at + i + c.len_utf8()..].trim_start();
+                match c {
+                    '（' | '(' => depth += 1,
+                    '）' | ')' if depth > 0 => depth -= 1,
+                    '）' | ')' | '\n' => return true,
+                    '、' | ',' | '，' | ';' | '；' | '/' if depth == 0 => {
+                        return next.starts_with("期限") || next.starts_with("due");
+                    }
+                    _ => {}
+                }
+                false
+            };
+            let end = out[at..].char_indices().find(ends);
+            let end = end.map_or(out.len(), |(end, _)| at + end);
             let owner = own_name_as_owner(&out[at..end], name);
             from = at + owner.len();
             out.replace_range(at..end, &owner);
@@ -348,11 +362,11 @@ fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
 /// English minutes can have a Japanese name in Latin letters. A notice too many costs less than a wrong
 /// name without one.
 pub(crate) fn may_have_name(text: &str, name: &str) -> bool {
-    // Models write these in English too.
+    // Models write ’ in English too. "Leo-led" has the name.
     let key = |text: &str| {
         name_key(text)
             .replace(['’', '‘', 'ʼ'], "'")
-            .replace(['‐', '‑'], "-")
+            .replace(['‐', '‑', '-'], " ")
     };
     let (text, name) = (key(text), key(name));
     let latin = |part: &str| part.chars().all(|c| c < '\u{250}' || !c.is_alphabetic());
@@ -473,6 +487,11 @@ mod tests {
         assert!(!has_label("Test loudspeakers 2 and 3", "S3"));
         for (text, want) in [
             ("（担当：自分と田中）", "（担当：佐藤と田中）"),
+            ("(owner: Me; due: 1/5)", "(owner: 佐藤; due: 1/5)"),
+            (
+                "(owner: Leo (Sales) and Me, due: May 5)",
+                "(owner: Leo (Sales) and 佐藤, due: May 5)",
+            ),
             (
                 "（担当: 田中と自分、期限: 5日）",
                 "（担当: 田中と佐藤、期限: 5日）",
@@ -484,6 +503,10 @@ mod tests {
         ] {
             assert_eq!(named(text).as_deref(), Some(want));
         }
+        assert_eq!(
+            name_in_text("（担当: 自分）", "self", "自分（佐藤）").as_deref(),
+            Some("（担当: 自分（佐藤））")
+        );
         assert!(!has_label("話者2、3つの案を出す", "S3"));
         assert!(!has_label("話者2と4", "S3") && !has_label("話者2〜4", "S5"));
         assert!(has_label("話者2と3が送る", "S3") && has_label("Speakers 2 and 3", "S3"));
@@ -553,7 +576,7 @@ mod tests {
         ] {
             assert!(may_have_name(text, name), "{name}");
         }
-        assert!(may_have_name("Leo–Mia sync", "Leo"));
+        assert!(may_have_name("Leo–Mia sync", "Leo") && may_have_name("Leo‑led review", "Leo"));
         assert!(may_have_name("owner: O'Brien", "O’Brien"));
         assert!(!may_have_name("A plan for Jo", "J Smith"));
         assert!(!may_have_name("A plan for Joan", "Jo"));
