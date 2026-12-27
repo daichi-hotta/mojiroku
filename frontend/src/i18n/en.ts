@@ -901,6 +901,8 @@ const en: Dict = {
     "error.system_audio.permission":
       "Couldn't get system-audio permission (allow mojiroku in System Settings > Privacy & Security > Screen & System Audio Recording)",
     "error.system_audio.no_display": "No display found",
+    "error.system_audio.no_output": "No sound output found. Connect speakers or headphones",
+    "error.system_audio.capture": "Couldn't record the sound of this Mac. Choose another sound output and try again",
     "error.diarize.helper_failed":
       "Speaker separation failed. Try again, or choose More than 8 people in Settings › AI models",
     "error.transcribe.helper_failed":
@@ -965,6 +967,7 @@ const en: Dict = {
     "error.segment.empty_text": "The line is empty",
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
+    "error.dictation.not_on_windows": "Dictation is not available on Windows yet",
     "error.dictation.shortcut": "These keys could not be used. Choose others",
     "error.dictation.keys": "Choose a combination with ⌃, ⌥ or ⇧⌘, or a key such as F1",
     "error.dictation.history": "The history could not be opened. Open mojiroku again",

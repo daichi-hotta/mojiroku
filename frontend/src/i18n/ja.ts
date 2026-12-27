@@ -906,6 +906,8 @@ const ja = {
     "error.system_audio.permission":
       "システム音声の権限を取得できませんでした（システム設定 > プライバシーとセキュリティ > 画面とシステムオーディオの収録 で mojiroku を許可してください）",
     "error.system_audio.no_display": "ディスプレイが見つかりません",
+    "error.system_audio.no_output": "音の出力先が見つかりません。スピーカーかイヤホンをつないでください",
+    "error.system_audio.capture": "この Mac の音を録音できませんでした。音の出力先を変えて、もう一度試してください",
     "error.diarize.helper_failed":
       "話者を分けられませんでした。もう一度試すか、設定 › AIモデル で「9人以上の会議」を選んでください",
     "error.transcribe.helper_failed":
@@ -970,6 +972,7 @@ const ja = {
     "error.segment.empty_text": "発言の本文が空です",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
+    "error.dictation.not_on_windows": "音声入力は、まだ Windows では使えません",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
     "error.dictation.keys": "⌃、⌥、⇧⌘ のどれかを含む組み合わせか、F1 などのキーを選んでください",
     "error.dictation.history": "履歴のファイルを開けませんでした。mojiroku を開き直してください",

@@ -3,7 +3,15 @@
 //! macOS knows which apps have the microphone open. mojiroku reads that list and looks for Zoom and
 //! Teams in it. It opens no microphone and hears nothing.
 
+#[cfg(target_os = "macos")]
 mod mic_users;
+/// Not built for Windows yet: no app ever has the microphone, so mojiroku never asks.
+#[cfg(not(target_os = "macos"))]
+mod mic_users {
+    pub(super) fn bundle_ids() -> Vec<String> {
+        Vec::new()
+    }
+}
 
 use std::time::Duration;
 

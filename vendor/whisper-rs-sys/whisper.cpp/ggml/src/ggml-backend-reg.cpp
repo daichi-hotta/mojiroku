@@ -196,7 +196,10 @@ struct ggml_backend_registry {
         register_backend(ggml_backend_sycl_reg());
 #endif
 #ifdef GGML_USE_VULKAN
-        register_backend(ggml_backend_vk_reg());
+        // mojiroku: the same switch as in newer versions of ggml (ggml-org/llama.cpp)
+        if (getenv("GGML_DISABLE_VULKAN") == nullptr) {
+            register_backend(ggml_backend_vk_reg());
+        }
 #endif
 #ifdef GGML_USE_WEBGPU
         register_backend(ggml_backend_webgpu_reg());

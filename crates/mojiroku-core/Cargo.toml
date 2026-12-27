@@ -5,6 +5,10 @@ edition = "2021"
 license.workspace = true
 description = "mojiroku ML core: STT / diarization / summarization pipeline"
 
+[features]
+# GPU on Windows. Needs the Vulkan SDK to build, so the tests in CI go without it.
+vulkan = ["whisper-rs/vulkan"]
+
 [build-dependencies]
 # Compile the C++ exception guard in src/ffi_guard.cc.
 cc = "1"
@@ -62,6 +66,9 @@ icu_normalizer = { version = "2.2", default-features = false, features = ["compi
 tempfile = "3"
 
 # Read installed RAM through sysctl hw.memsize (Issue #30).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 # Metal only on macOS, so the crate also builds and tests on Linux CI (Issue #169).

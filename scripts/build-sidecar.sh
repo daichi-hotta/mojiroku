@@ -5,12 +5,30 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 TRIPLE="$(rustc -vV | sed -n 's/host: //p')"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
+EXE=""
+# macOS uses Metal without a feature. On Windows the GPU goes through Vulkan (needs the Vulkan SDK).
+GPU=()
+case "$TRIPLE" in
+  *-windows-*)
+    EXE=".exe"
+    GPU=(--features vulkan)
+    ;;
+esac
 
-cargo build --release -p mojiroku-llm
-mkdir -p src-tauri/binaries
-cp "target/release/mojiroku-llm" "src-tauri/binaries/mojiroku-llm-${TRIPLE}"
-chmod +x "src-tauri/binaries/mojiroku-llm-${TRIPLE}"
-echo "placed: src-tauri/binaries/mojiroku-llm-${TRIPLE}"
+# build <crate> [cargo arguments]
+build() {
+  local name="$1"
+  shift
+  cargo build --release -p "$name" "$@"
+  mkdir -p src-tauri/binaries
+  cp "$TARGET_DIR/release/$name$EXE" "src-tauri/binaries/$name-$TRIPLE$EXE"
+  chmod +x "src-tauri/binaries/$name-$TRIPLE$EXE"
+  echo "placed: src-tauri/binaries/$name-$TRIPLE$EXE"
+}
+
+# ${GPU[@]+...}: the bash 3.2 of macOS calls an empty list an unset variable.
+build mojiroku-llm ${GPU[@]+"${GPU[@]}"}
 
 # Bundle the MCP server as an externalBin.
 #
@@ -21,13 +39,7 @@ echo "placed: src-tauri/binaries/mojiroku-llm-${TRIPLE}"
 #
 # Use /Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp in client settings without a local build
 # (docs/guides/mcp.md).
-cargo build --release -p mojiroku-mcp
-cp "target/release/mojiroku-mcp" "src-tauri/binaries/mojiroku-mcp-${TRIPLE}"
-chmod +x "src-tauri/binaries/mojiroku-mcp-${TRIPLE}"
-echo "placed: src-tauri/binaries/mojiroku-mcp-${TRIPLE}"
+build mojiroku-mcp
 
 # Cohere Transcribe through transcribe.cpp, which has its own ggml (ADR-0066).
-cargo build --release -p mojiroku-stt
-cp "target/release/mojiroku-stt" "src-tauri/binaries/mojiroku-stt-${TRIPLE}"
-chmod +x "src-tauri/binaries/mojiroku-stt-${TRIPLE}"
-echo "placed: src-tauri/binaries/mojiroku-stt-${TRIPLE}"
+build mojiroku-stt ${GPU[@]+"${GPU[@]}"}

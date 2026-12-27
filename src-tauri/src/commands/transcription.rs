@@ -16,7 +16,7 @@ pub(crate) fn health() -> String {
 /// plugin does not take part.
 pub(crate) fn transcription_helper() -> Result<std::path::PathBuf, String> {
     let app = std::env::current_exe().map_err(|e| e.to_string())?;
-    Ok(app.with_file_name("mojiroku-stt"))
+    Ok(app.with_file_name(format!("mojiroku-stt{}", std::env::consts::EXE_SUFFIX)))
 }
 
 #[derive(serde::Serialize)]
@@ -832,8 +832,10 @@ async fn summarize_cloud(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+    #[cfg(unix)]
     use tauri_plugin_shell::ShellExt;
 
+    #[cfg(unix)]
     fn test_app() -> tauri::App<tauri::test::MockRuntime> {
         tauri::test::mock_builder()
             .plugin(tauri_plugin_shell::init())
@@ -881,6 +883,7 @@ mod tests {
     }
 
     /// Verify bounded execution preserves output and exit status.
+    #[cfg(unix)]
     #[tokio::test]
     async fn sidecar_output_is_collected_and_timeout_is_bounded() {
         let app = test_app();
@@ -913,6 +916,7 @@ mod tests {
 
     /// Stop (Issue #223): the sidecar is killed, and the call returns only after it has exited,
     /// with the running flag cleared.
+    #[cfg(unix)]
     #[tokio::test]
     async fn stopped_sidecar_is_killed_and_waited_for() {
         let app = test_app();

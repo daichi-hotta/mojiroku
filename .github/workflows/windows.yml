@@ -1,0 +1,137 @@
+# Windows build (Issue #194): checks and tests on a Windows runner, and an unsigned installer to try.
+#
+# Not a required check. On a pull request it runs only with the label `windows`, because the builds
+# are long and most changes do not touch the platform code. Once a week it checks develop.
+
+name: Windows
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '23 17 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The static C runtime for the native libraries too (see .cargo/config.toml).
+  LLAMA_STATIC_CRT: "1"
+  CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreaded
+  TRANSCRIBE_CMAKE_ARGS: -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF
+  # Code for any x64 PC with AVX2, not for the CPU of the runner.
+  GGML_NATIVE: "OFF"
+
+jobs:
+  check:
+    name: windows check
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows')
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1 # same pin as ci.yml
+          components: clippy
+      # The native builds nest deeply, and MSBuild stops at 260 characters.
+      - name: Use a short target folder
+        run: |
+          echo "CARGO_TARGET_DIR=$(cygpath -m "$GITHUB_WORKSPACE/../t")" >> "$GITHUB_ENV"
+          echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> ../t
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}
+          cache-on-failure: true
+      - name: Fetch the sherpa-onnx library
+        run: bash scripts/ci/fetch-sherpa-onnx.sh win-x64
+      # The build of the app wants the sidecars and the frontend to exist. The checks do not use them.
+      - name: Stand-ins for the sidecars and the frontend
+        run: |
+          mkdir -p src-tauri/binaries frontend/dist
+          for name in mojiroku-llm mojiroku-mcp mojiroku-stt; do
+            touch "src-tauri/binaries/$name-x86_64-pc-windows-msvc.exe"
+          done
+          echo '<!doctype html>' > frontend/dist/index.html
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --workspace --no-fail-fast
+
+  installer:
+    name: windows installer
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows')
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      VULKAN_VERSION: 1.4.357.0
+      VULKAN_SHA256: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20 # same as release.yml
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1 # same pin as ci.yml
+      - name: Use a short target folder
+        run: |
+          echo "CARGO_TARGET_DIR=$(cygpath -m "$GITHUB_WORKSPACE/../t")" >> "$GITHUB_ENV"
+          echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> ../t
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-vulkan
+          cache-on-failure: true
+      - name: Fetch the sherpa-onnx library
+        run: bash scripts/ci/fetch-sherpa-onnx.sh win-x64
+      - name: Install the Vulkan SDK
+        shell: pwsh
+        run: |
+          $installer = "$env:RUNNER_TEMP\vulkan-sdk.exe"
+          curl.exe -sSfL -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $env:VULKAN_SHA256) { throw "The Vulkan SDK has another hash" }
+          & $installer --accept-licenses --default-answer --confirm-command install | Out-Default
+          if (-not (Test-Path "C:\VulkanSDK\$env:VULKAN_VERSION\Lib\vulkan-1.lib")) { throw "The Vulkan SDK was not installed" }
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\Bin"
+      - name: Install the frontend and the Tauri CLI
+        run: |
+          npm ci
+          npm --prefix frontend ci
+      - name: Build the sidecars
+        run: bash scripts/build-sidecar.sh
+      - name: Build the installer
+        run: npm run tauri build -- --features vulkan
+      # The runner has no graphics driver, so this also shows that the programs start without Vulkan.
+      - name: Start the sidecars
+        run: |
+          export GGML_DISABLE_VULKAN=1
+          for name in mojiroku-llm mojiroku-stt; do
+            code=0
+            "$CARGO_TARGET_DIR/release/$name.exe" < /dev/null || code=$?
+            echo "$name ended with $code"
+            # 127 and above: a missing DLL or a crash, not the program's own message about its arguments.
+            [ "$code" -lt 127 ] || exit 1
+          done
+      - name: Upload the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mojiroku-windows-unsigned
+          path: ${{ env.CARGO_TARGET_DIR }}/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14

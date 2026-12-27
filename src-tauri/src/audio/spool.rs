@@ -89,6 +89,7 @@ impl SharedPcm {
     }
 
     /// Drop what was recorded before this absolute index.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
     pub fn forget_before(&self, index: u64) {
         let mut g = self.inner.lock().unwrap();
         let count = (index.saturating_sub(g.base) as usize).min(g.data.len());

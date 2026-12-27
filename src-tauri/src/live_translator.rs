@@ -130,7 +130,8 @@ impl Translator {
 }
 
 /// A translator with `script` as its sidecar.
-#[cfg(test)]
+// The sidecar of the tests is a shell script.
+#[cfg(all(test, unix))]
 pub(crate) fn test_translator(script: &str) -> Translator {
     use tauri_plugin_shell::ShellExt;
     let app = tauri::test::mock_builder()
@@ -140,7 +141,8 @@ pub(crate) fn test_translator(script: &str) -> Translator {
     Translator::start(app.shell().command("/bin/sh").args(["-c", script])).unwrap()
 }
 
-#[cfg(test)]
+// The sidecar of the tests is a shell script.
+#[cfg(all(test, unix))]
 mod tests {
     use super::{test_translator as start, *};
 

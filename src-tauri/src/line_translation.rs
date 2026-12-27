@@ -123,7 +123,8 @@ pub(crate) async fn run_lines(
     }
 }
 
-#[cfg(test)]
+// The sidecar of the tests is a shell script.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tauri_plugin_shell::ShellExt;
