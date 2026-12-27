@@ -418,7 +418,10 @@ jobs:
             [ -n "$job" ] || continue
             { echo "## Failed CI job: $name"; echo '```'
               # A log that cannot be read, or holds only download lines, still names the job.
-              { gh api "repos/$REPO/actions/jobs/$job/logs" || echo "(the log could not be read)"; } \
+              # curl, because newer versions of gh refuse to print a log that has colour codes.
+              { curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$REPO/actions/jobs/$job/logs" \
+                  || echo "(the log could not be read)"; } \
+                | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' \
                 | { grep -v '\[download\]' || true; } | tail -n 300
               echo '```'; } >> "$out"
           done <<< "$jobs"
