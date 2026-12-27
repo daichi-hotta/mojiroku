@@ -369,7 +369,7 @@ async fn summarize_until_saved(
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
         // The cloud AI gets no names. They are put into its answer here (ADR-0082).
-        let summary = mojiroku_core::summarize::names::put_names_in(summary, &speakers);
+        let summary = mojiroku_core::summarize::names::name_cloud_answer(summary, &speakers, lang);
         let (summary_id, summary) = store
             .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
             .map_err(|e| e.to_string())?;

@@ -276,12 +276,14 @@ function NamePopover({
     const relinking = !!linkedId && edited && (!name || personKey(name) !== personKey(linkedName ?? ""));
     const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
     // Check for a matching library name.
-    // 「佐藤花子」 and 「佐藤 花子」 can both be there, so the name as typed comes first.
+    // 「佐藤花子」 and 「佐藤 花子」 can both be there, so the name as typed comes first. Then the linked
+    // person, and another one only when nobody else has that name.
+    const people = name && lookup === "ready" ? library.filter((l) => personKey(l.name) === personKey(name)) : [];
     const same =
-      name && lookup === "ready"
-        ? (library.find((l) => nameKey(l.name) === nameKey(name)) ??
-          library.find((l) => personKey(l.name) === personKey(name)))
-        : undefined;
+      people.find((l) => l.id === linkedId && nameKey(l.name) === nameKey(name ?? "")) ??
+      people.find((l) => nameKey(l.name) === nameKey(name ?? "")) ??
+      people.find((l) => l.id === linkedId) ??
+      (people.length === 1 ? people[0] : undefined);
     return { name, edited, relinking, canRegister, same };
   };
   const { edited, canRegister, same } = plan(draft);

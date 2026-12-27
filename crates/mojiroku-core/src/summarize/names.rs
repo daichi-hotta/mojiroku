@@ -1,11 +1,11 @@
 //! The names of the speakers in minutes (ADR-0082): which ones a model on this computer reads, and how a
 //! name takes the place of a label in minutes that exist already.
-use crate::lang::Lang;
+use crate::lang::{default_speaker_label, Lang};
 use crate::merge::SELF_SPEAKER_ID;
 use crate::schemas::{Speaker, Summary};
 use crate::store::participant::name_key;
 
-/// What the user is called in the minutes without a name: by a local model, and `self` by a cloud AI.
+/// What the user is called in the minutes without a name, and `self` in minutes from before that.
 const SELF_LABELS: [&str; 3] = ["自分", "Me", "self"];
 
 /// The speakers as a local model gets them, and those whose name it cannot write. Its Japanese output has
@@ -58,6 +58,30 @@ pub fn owners_as_given(mut summary: Summary, speakers: &[Speaker], lang: Lang) -
     summary
 }
 
+/// The number of the user in the prompt of a cloud AI. The others begin at 1. Unlike `self` or 「自分」,
+/// 「話者0」 is no ordinary word, so it can be replaced wherever it is in the answer.
+const CLOUD_SELF: &str = "S0";
+
+/// The user in the prompt of a cloud AI, which gets no names.
+pub(super) fn cloud_self(lang: Lang) -> Speaker {
+    Speaker {
+        id: SELF_SPEAKER_ID.into(),
+        label: String::new(),
+        display_name: Some(default_speaker_label(0, lang)),
+    }
+}
+
+/// The answer of a cloud AI with the names of the speakers, and 「自分」 or "Me" for a user without one.
+pub fn name_cloud_answer(summary: Summary, speakers: &[Speaker], lang: Lang) -> Summary {
+    let mut speakers = named(speakers, lang);
+    for speaker in &mut speakers {
+        if speaker.id == SELF_SPEAKER_ID {
+            speaker.id = CLOUD_SELF.into();
+        }
+    }
+    put_names_in(summary, &speakers)
+}
+
 /// The answer of a model that got labels for `speakers`, with their names.
 pub fn put_names_in(mut summary: Summary, speakers: &[Speaker]) -> Summary {
     for speaker in speakers {
@@ -102,11 +126,11 @@ pub(super) fn named(speakers: &[Speaker], lang: Lang) -> Vec<Speaker> {
 }
 
 /// The text of minutes with `name` where the speaker `id` had only a label. `None` when nothing
-/// changes. 「自分」 and "Me" are ordinary words, so only those that own a to-do are replaced. `self` is
-/// the label in the prompt of a cloud AI.
+/// changes. The labels of the user are ordinary words, so only those that own a to-do are replaced: see
+/// [`has_label`].
 pub(crate) fn name_in_text(text: &str, id: &str, name: &str) -> Option<String> {
     let out = if id == SELF_SPEAKER_ID {
-        replace_word(&own_name_in_text(text, name), SELF_LABELS[2], name)
+        own_name_in_text(text, name)
     } else {
         name_for_number(text, id.strip_prefix('S')?, name)?
     };
@@ -321,10 +345,7 @@ mod tests {
             Some("- Send it (owner: 佐藤)\n- Call (owner: 佐藤)")
         );
         assert_eq!(named("- Send it (owner: Meg)"), None);
-        assert_eq!(
-            named("self explained the self-service page to Mia").as_deref(),
-            Some("佐藤 explained the self-service page to Mia")
-        );
+        assert_eq!(named("Fill in the self assessment").as_deref(), None);
         assert_eq!(name_as_owner("Me", "self", "佐藤").as_deref(), Some("佐藤"));
         assert_eq!(name_as_owner("Meg", "self", "佐藤"), None);
         assert_eq!(
@@ -334,6 +355,34 @@ mod tests {
         assert!(has_label("自分が送る", "self") && has_label("Me and Mia", "self"));
         assert!(!has_label("Meg uses the self-service portal", "self"));
         assert!(has_label("話者2と3が送る", "S2") && !has_label("話者2人で送る", "S2"));
+    }
+
+    #[test]
+    fn a_cloud_answer_gets_the_users_name_everywhere() {
+        let answer = |content: &str| Summary {
+            template_id: "summary".into(),
+            content: content.into(),
+            action_items: vec![],
+            stale: false,
+        };
+        for (name, lang, content, want) in [
+            (
+                Some("佐藤"),
+                Lang::Ja,
+                "話者0が話す（担当：話者0）",
+                "佐藤が話す（担当：佐藤）",
+            ),
+            (None, Lang::Ja, "担当: 話者0", "担当: 自分"),
+            (
+                Some("Sato"),
+                Lang::En,
+                "Speaker 0 fills in the self assessment",
+                "Sato fills in the self assessment",
+            ),
+        ] {
+            let named = name_cloud_answer(answer(content), &[speaker("self", name)], lang);
+            assert_eq!(named.content, want);
+        }
     }
 
     #[test]

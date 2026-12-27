@@ -24,8 +24,8 @@ list of to-dos.
 - **A name given after the minutes were made goes into them too.** The first name of a speaker takes the
   place of 「話者2」 or "Speaker 2" in the saved text, the to-dos and their owners. It is a replacement in the
   database, without a model, so ticked to-dos stay ticked.
-- **「自分」 and "Me" are replaced only as the owner of a to-do**, because they are ordinary words. `self`, the
-  label in the prompt of a cloud AI, is replaced as a whole word.
+- **「自分」, "Me" and the earlier `self` are replaced only as the owner of a to-do**, because they are ordinary
+  words. For a cloud AI the user is 「話者0」 or "Speaker 0", which is none, so the name goes in everywhere.
 - **A label that is left after a later name gives a notice** that the minutes may be out of date, because making
   them again helps. Fresh minutes get none for it.
 - **A changed or removed name is not replaced.** Minutes that may hold the old name get the same notice.

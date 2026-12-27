@@ -330,9 +330,10 @@ pub(crate) fn transcript_markers(lang: Lang) -> (&'static str, &'static str) {
 }
 
 /// Combine instructions and transcript into a user prompt, with the default speaker labels. For a
-/// cloud AI: the privacy policy does not list the names of the speakers among what it gets.
+/// cloud AI: the privacy policy does not list the names of the speakers among what it gets. The user is
+/// 「話者0」, see [`names::name_cloud_answer`].
 pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: Lang) -> String {
-    build_prompt_with_names(transcript, &[], template, lang)
+    build_prompt_with_names(transcript, &[names::cloud_self(lang)], template, lang)
 }
 
 /// [`build_prompt`] with the names that speakers have, for the model on this computer: a to-do is then
