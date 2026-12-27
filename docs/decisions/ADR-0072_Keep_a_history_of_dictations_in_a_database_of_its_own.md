@@ -38,7 +38,8 @@ must be easy to see, to turn off and to delete, and no other part of mojiroku ma
 - **A second transcript takes the slower, more careful path for recordings,** in the language of the
   first. It waits its turn like other heavy work, and it stops when the user says so or leaves the page,
   because no dictation can start meanwhile. It changes the entry only if the user chooses it. A
-  correction by hand changes the entry and nothing in the other app.
+  correction by hand changes the entry and nothing in the other app. Its new words are offered as terms
+  (ADR-0059), at most three, so that Whisper hears them better the next time.
 
 ## Alternatives
 

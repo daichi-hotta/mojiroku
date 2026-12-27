@@ -792,6 +792,10 @@ const ja = {
     older: "さらに表示",
     edit: "直す",
     editLabel: "この文章を直す",
+    /** After a correction, with the new words behind it. */
+    termsHint: "用語に登録すると、次から聞き間違いが減ります",
+    addTerm: (term: string) => `「${term}」を用語に登録`,
+    termAdded: (term: string) => `「${term}」を用語に登録しました`,
     copy: "コピー",
     copied: "コピーしました",
     play: "音声を聞く",

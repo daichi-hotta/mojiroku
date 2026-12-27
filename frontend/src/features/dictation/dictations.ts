@@ -72,3 +72,41 @@ export function markNewWords(before: string, after: string): { text: string; isN
   if (gap) add(gap, false);
   return pieces;
 }
+
+const MOST_TERMS = 3;
+const LONGEST_TERM = 30;
+/** A Latin word such as "Node.js", or in Japanese what stands together without hiragana: 「生成AI」. */
+const TERM =
+  /(?:[\p{Script=Han}\p{Script=Katakana}ー々]|[\p{Script=Latin}\p{N}]+(?:[.'-][\p{Script=Latin}\p{N}]+)*)+/gu;
+const JAPANESE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+/** 「4時」, 「三人」, "2026" */
+const NUMBER = /^[\p{N}〇一二三四五六七八九十百千万]+[時分秒日月年週人個回本枚階番円]*$/u;
+
+/** The words that a correction by hand brought in and that Whisper could learn as terms. None if the
+ *  text was rewritten rather than corrected. */
+export function newTerms(before: string, after: string, known: string[]): string[] {
+  const isNew: boolean[] = [];
+  for (const piece of markNewWords(before, after)) {
+    for (let i = 0; i < piece.text.length; i++) isNew.push(piece.isNew);
+  }
+  const isJapanese = JAPANESE.test(after);
+  const found: { text: string; end: number }[] = [];
+  for (const { 0: text, index } of after.matchAll(TERM)) {
+    const end = index + text.length;
+    if (!isNew.slice(index, end).includes(true)) continue;
+    // In an English text only a name can be told from an everyday word. The first word of a sentence always
+    // has a capital letter.
+    const startsSentence = /(^|[.!?])\s*$/.test(after.slice(0, index));
+    if (!isJapanese && !/[\p{Lu}\p{N}]/u.test(startsSentence ? text.slice(1) : text)) continue;
+    const last = found[found.length - 1];
+    // "Claude Code" is one term.
+    if (last && after.slice(last.end, index) === " ") {
+      last.text += ` ${text}`;
+      last.end = end;
+    } else found.push({ text, end });
+  }
+  const terms = [...new Set(found.map((f) => f.text))].filter(
+    (term) => term.length > 1 && term.length <= LONGEST_TERM && !NUMBER.test(term) && !known.includes(term),
+  );
+  return terms.length > MOST_TERMS ? [] : terms;
+}

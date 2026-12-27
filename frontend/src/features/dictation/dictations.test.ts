@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Dictation } from "@/lib/types";
-import { byDay, markNewWords, withFirstPage, withOpen } from "./dictations";
+import { byDay, markNewWords, newTerms, withFirstPage, withOpen } from "./dictations";
 
 const entry = (id: string, created_at = "2026-12-10T01:00:00Z"): Dictation => ({
   id,
@@ -66,5 +66,31 @@ describe("markNewWords", () => {
   it("keeps every character of the second text", () => {
     const after = "それでは、明日の 10:30 に伺います。";
     expect(markNewWords("では明日十時半に伺います", after).map((p) => p.text).join("")).toBe(after);
+  });
+});
+
+describe("newTerms", () => {
+  const terms = (before: string, after: string, known: string[] = []) => newTerms(before, after, known);
+  it("finds the word that was misheard", () => {
+    expect(terms("校庭表を直します", "工程表を直します")).toEqual(["工程表"]);
+    expect(terms("明日の再送を頼みます", "明日の採草を頼みます")).toEqual(["採草"]);
+    expect(terms("精製AIを使う", "生成AIを使う")).toEqual(["生成AI"]);
+    expect(terms("クロードコードで書く", "Claude Code で書く")).toEqual(["Claude Code"]);
+    expect(terms("ノードを入れる", "Node.jsを入れる")).toEqual(["Node.js"]);
+  });
+  it("finds only names in an English text", () => {
+    expect(terms("Send the mail to Kim today", "Send the letter to Kim today")).toEqual([]);
+    expect(terms("Ask torry about it", "Ask Tauri about it")).toEqual(["Tauri"]);
+    expect(terms("A plan is ready", "The plan is ready")).toEqual([]);
+  });
+  it("leaves out numbers, hiragana, single letters and known terms", () => {
+    expect(terms("会議は三時から", "会議は四時から")).toEqual([]);
+    expect(terms("これを送る", "それを送る")).toEqual([]);
+    expect(terms("木を見る", "気を見る")).toEqual([]);
+    expect(terms("校庭表を直します", "工程表を直します", ["工程表"])).toEqual([]);
+  });
+  it("offers nothing for a text that was rewritten or only shortened", () => {
+    expect(terms("はい", "青森と秋田と岩手と宮城へ行く")).toEqual([]);
+    expect(terms("工程表を直して送ります", "工程表を送ります")).toEqual([]);
   });
 });
