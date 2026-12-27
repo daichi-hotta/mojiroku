@@ -146,6 +146,7 @@ fn without_meeting_ending(line: &str) -> &str {
     let more_than_a_topic = |t: &str| {
         t.contains(['を', 'が', '。'])
             || ["について", "に関して"].iter().any(|w| t.contains(w))
+            || t.starts_with("主に")
             || t.contains('は') && OPENINGS.iter().any(|w| t.starts_with(w))
     };
     match topic {
@@ -429,6 +430,7 @@ mod tests {
             "これは採用計画について話した会議です",
             "この打ち合わせは採用計画について話した会議です",
             "今回は採用計画について話した会議",
+            "主に採用計画について話した会議",
             "本日の会議は採用計画について話した会議",
             "「予算」について話した会議",
             "採用計画会議",

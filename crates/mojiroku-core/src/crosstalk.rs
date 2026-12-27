@@ -31,6 +31,9 @@ pub const SYSTEM_ACTIVE_DBFS: f32 = -45.0;
 const USUAL_CALL_DBFS: f32 = -20.0;
 /// Anything this far below the loudest speech is a pause.
 const PAUSE_BELOW_DB: f32 = 40.0;
+/// Three quarters of the speech are quieter than the level of a call. Anything this far below that level can be
+/// typing or breathing, and is not raised.
+const SPEECH_RANGE_DB: f32 = 15.0;
 /// Speech stands at least this much above the noise around it ...
 const SPEECH_ABOVE_NOISE_DB: f32 = 10.0;
 /// ... which is the level that one in ten audible moments from 5 seconds before to 5 seconds after is below.
@@ -100,13 +103,19 @@ impl Envelope {
 
     /// The whole system track. In a quiet call the others can be below [`SYSTEM_ACTIVE_DBFS`], and somebody who
     /// hears them badly turns the loudspeakers up. So their speech is raised to the level of a usual call, by the
-    /// same gain everywhere. Noise stays as it is, because it must not become speech.
+    /// same gain everywhere. What seems to be noise stays as it is, because it must not become speech.
     pub fn from_system_pcm(pcm: &[f32]) -> Self {
         let mut envelope = Self::from_pcm(pcm);
         let speech = envelope.speech();
-        let gain = envelope.gain_of_a_quiet_call(&speech);
+        let Some(level) = envelope.level_of_the_call(&speech) else {
+            return envelope;
+        };
+        let gain = (USUAL_CALL_DBFS - level).clamp(0.0, HIGHEST_GAIN_DB);
         for frame in speech {
-            envelope.frames[frame] *= 10f32.powf(gain / 10.0);
+            let energy = &mut envelope.frames[frame];
+            if to_dbfs(*energy) > level - SPEECH_RANGE_DB {
+                *energy *= 10f32.powf(gain / 10.0);
+            }
         }
         envelope
     }
@@ -124,16 +133,12 @@ impl Envelope {
         (0..db.len()).filter(stands_out).collect()
     }
 
-    fn gain_of_a_quiet_call(&self, speech: &[usize]) -> f32 {
+    fn level_of_the_call(&self, speech: &[usize]) -> Option<f32> {
         let levels = || speech.iter().map(|frame| to_dbfs(self.frames[*frame]));
         // A single loud sound, such as a chime, is not the level of the speech.
-        let Some(loudest) = percentile(levels().collect(), 95) else {
-            return 0.0;
-        };
+        let loudest = percentile(levels().collect(), 95)?;
         let without_pauses = levels().filter(|level| *level > loudest - PAUSE_BELOW_DB);
-        percentile(without_pauses.collect(), 75).map_or(0.0, |level| {
-            (USUAL_CALL_DBFS - level).clamp(0.0, HIGHEST_GAIN_DB)
-        })
+        percentile(without_pauses.collect(), 75)
     }
 
     /// Add audio of a running recording that begins at `start_ms`. Audio that was never read
@@ -934,6 +939,11 @@ mod tests {
             .map(|s| (s * 1_000, s * 1_000 + 800, 0.001))
             .collect();
         assert_eq!(quiet(&pauses), [-20.0, -60.0]);
+        // Typing over the hiss of a microphone.
+        let hiss = std::iter::once((0, 100_000, 0.0001));
+        let typing = (72..95).map(|s| (s * 1_000, s * 1_000 + 800, 0.001));
+        let typing: Vec<_> = hiss.chain(typing).collect();
+        assert_eq!(quiet(&typing), [-20.0, -60.0]);
         // Music as loud as the speech does not hide that the others are quiet.
         assert_eq!(quiet(&[(75_000, 100_000, 0.01)]), [-20.0, -40.0]);
     }
