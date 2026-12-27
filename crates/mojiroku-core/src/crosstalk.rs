@@ -27,6 +27,20 @@ const LEVEL_WINDOW_FRAMES: usize = 3;
 
 /// The system track has speech during the segment (dBFS over the segment).
 pub const SYSTEM_ACTIVE_DBFS: f32 = -45.0;
+/// The level of the others in a usual call: three quarters of their speech are quieter. Measured: -17 to -21.
+const USUAL_CALL_DBFS: f32 = -20.0;
+/// Anything this far below the loudest speech is a pause.
+const PAUSE_BELOW_DB: f32 = 40.0;
+/// Three quarters of the speech are quieter than the level of a call. Anything this far below that level can be
+/// typing or breathing, and is not raised.
+const SPEECH_RANGE_DB: f32 = 15.0;
+/// Speech stands at least this much above the noise around it ...
+const SPEECH_ABOVE_NOISE_DB: f32 = 10.0;
+/// ... which is the level that one in ten audible moments from 5 seconds before to 5 seconds after is below.
+const NOISE_AROUND_FRAMES: usize = 50;
+/// Nothing was recorded: 16 bits reach about -98.
+const SILENCE_DBFS: f32 = -90.0;
+const HIGHEST_GAIN_DB: f32 = 20.0;
 /// A leaked segment is quieter on the mic than on the system track, and at least this far
 /// below the owner's own speaking level. A loud reply over someone else is kept.
 pub const BELOW_OWN_VOICE_DB: f32 = 10.0;
@@ -65,6 +79,16 @@ pub struct Envelope {
     rest: Vec<f32>,
 }
 
+fn to_dbfs(mean_square: f32) -> f32 {
+    10.0 * mean_square.max(1e-12).log10()
+}
+
+/// The level that `percent` of `levels` are below.
+fn percentile(mut levels: Vec<f32>, percent: usize) -> Option<f32> {
+    levels.sort_unstable_by(f32::total_cmp);
+    levels.get(levels.len() * percent / 100).copied()
+}
+
 fn mean_square(frame: &[f32]) -> f32 {
     frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32
 }
@@ -75,6 +99,46 @@ impl Envelope {
             frames: pcm.chunks(FRAME_SAMPLES).map(mean_square).collect(),
             rest: Vec::new(),
         }
+    }
+
+    /// The whole system track. In a quiet call the others can be below [`SYSTEM_ACTIVE_DBFS`], and somebody who
+    /// hears them badly turns the loudspeakers up. So their speech is raised to the level of a usual call, by the
+    /// same gain everywhere. What seems to be noise stays as it is, because it must not become speech.
+    pub fn from_system_pcm(pcm: &[f32]) -> Self {
+        let mut envelope = Self::from_pcm(pcm);
+        let speech = envelope.speech();
+        let Some(level) = envelope.level_of_the_call(&speech) else {
+            return envelope;
+        };
+        let gain = (USUAL_CALL_DBFS - level).clamp(0.0, HIGHEST_GAIN_DB);
+        for frame in speech {
+            let energy = &mut envelope.frames[frame];
+            if to_dbfs(*energy) > level - SPEECH_RANGE_DB {
+                *energy *= 10f32.powf(gain / 10.0);
+            }
+        }
+        envelope
+    }
+
+    /// The frames that stand out from the noise around them.
+    fn speech(&self) -> Vec<usize> {
+        let db: Vec<f32> = self.frames.iter().map(|e| to_dbfs(*e)).collect();
+        let stands_out = |&at: &usize| {
+            let from = at.saturating_sub(NOISE_AROUND_FRAMES);
+            let to = (at + NOISE_AROUND_FRAMES).min(db.len());
+            let audible = db[from..to].iter().filter(|level| **level > SILENCE_DBFS);
+            percentile(audible.copied().collect(), 10)
+                .is_some_and(|noise| db[at] >= noise + SPEECH_ABOVE_NOISE_DB)
+        };
+        (0..db.len()).filter(stands_out).collect()
+    }
+
+    fn level_of_the_call(&self, speech: &[usize]) -> Option<f32> {
+        let levels = || speech.iter().map(|frame| to_dbfs(self.frames[*frame]));
+        // A single loud sound, such as a chime, is not the level of the speech.
+        let loudest = percentile(levels().collect(), 95)?;
+        let without_pauses = levels().filter(|level| *level > loudest - PAUSE_BELOW_DB);
+        percentile(without_pauses.collect(), 75)
     }
 
     /// Add audio of a running recording that begins at `start_ms`. Audio that was never read
@@ -107,7 +171,7 @@ impl Envelope {
             .windows(width)
             .map(|window| window.iter().sum::<f32>() / width as f32)
             .fold(0.0, f32::max);
-        Some(10.0 * loudest.max(1e-12).log10())
+        Some(to_dbfs(loudest))
     }
 }
 
@@ -588,20 +652,20 @@ pub fn filter_mic_track(
         return Ok(None);
     }
     // One track's PCM at a time; only the small envelopes are kept.
-    let envelope = |path: &Path| -> Result<Option<Envelope>> {
+    let envelope = |path: &Path, of: fn(&[f32]) -> Envelope| -> Result<Option<Envelope>> {
         crate::cancel::check()?;
         Ok(match crate::audio::decode_to_pcm16k_mono(path) {
-            Ok(pcm) => Some(Envelope::from_pcm(&pcm)),
+            Ok(pcm) => Some(of(&pcm)),
             Err(error) => {
                 eprintln!("meeting crosstalk: skipped, could not decode a track: {error}");
                 None
             }
         })
     };
-    let Some(mic_env) = envelope(mic_path)? else {
+    let Some(mic_env) = envelope(mic_path, Envelope::from_pcm)? else {
         return Ok(None);
     };
-    let Some(system_env) = envelope(system_path)? else {
+    let Some(system_env) = envelope(system_path, Envelope::from_system_pcm)? else {
         return Ok(None);
     };
     let report = with_live_words(mic, captions, &mic_env, &system_env, mic_offset_ms);
@@ -820,6 +884,68 @@ mod tests {
         assert!(env.dbfs(1_000, 2_000).unwrap() < -100.0);
         assert_eq!(env.dbfs(5_000, 6_000), None);
         assert_eq!(env.dbfs(500, 500), None);
+    }
+
+    /// Speech that fades at the end of each second, before a short pause.
+    fn talk(
+        from_s: usize,
+        to_s: usize,
+        amplitude: f32,
+    ) -> impl Iterator<Item = (usize, usize, f32)> {
+        (from_s..to_s).flat_map(move |s| {
+            let at = s * 1_000;
+            [
+                (at, at + 700, amplitude),
+                (at + 700, at + 900, amplitude / 30.0),
+            ]
+        })
+    }
+
+    /// The levels of a system track of 100 s in the seconds `at_s`.
+    fn system<const N: usize>(spans: Vec<(usize, usize, f32)>, at_s: [i64; N]) -> [f32; N] {
+        let env = Envelope::from_system_pcm(&pcm(100_000, &spans));
+        at_s.map(|s| (env.dbfs(s * 1_000, (s + 1) * 1_000).unwrap() * 10.0).round() / 10.0)
+    }
+
+    #[test]
+    fn a_quiet_call_is_raised_to_the_level_of_a_usual_one() {
+        let speech = |amplitude| system(talk(20, 60, amplitude).collect(), [30]);
+        // A usual call and a loud one stay.
+        assert_eq!(speech(0.1), [-20.0]);
+        assert_eq!(speech(0.5), [-6.0]);
+        // The others at -40 and at -60 dBFS.
+        assert_eq!(speech(0.01), [-20.0]);
+        assert_eq!(speech(0.001), [-40.0]);
+        // A chime at -3 dBFS does not hide that they are quiet.
+        let chime = std::iter::once((0, 500, 0.7)).chain(talk(20, 60, 0.004));
+        assert_eq!(system(chime.collect(), [30]), [-28.0]);
+        assert_eq!(system(Vec::new(), [30]), [-120.0]);
+        let empty = Envelope::from_system_pcm(&[]);
+        assert!(empty.dbfs(0, 1_000).is_none());
+    }
+
+    #[test]
+    fn noise_does_not_become_speech() {
+        // Only noise, at -54 dBFS.
+        assert_eq!(system(vec![(0, 100_000, 0.002)], [30]), [-54.0]);
+        let quiet = |noise: &[(usize, usize, f32)]| {
+            let spans = noise.iter().copied().chain(talk(20, 70, 0.01));
+            system(spans.collect(), [30, 80])
+        };
+        // Noise all the time, for a few seconds, and with silence in each second.
+        assert_eq!(quiet(&[(0, 100_000, 0.001)]), [-20.0, -60.0]);
+        assert_eq!(quiet(&[(78_000, 84_000, 0.001)]), [-20.0, -60.0]);
+        let pauses: Vec<_> = (72..95)
+            .map(|s| (s * 1_000, s * 1_000 + 800, 0.001))
+            .collect();
+        assert_eq!(quiet(&pauses), [-20.0, -60.0]);
+        // Typing over the hiss of a microphone.
+        let hiss = std::iter::once((0, 100_000, 0.0001));
+        let typing = (72..95).map(|s| (s * 1_000, s * 1_000 + 800, 0.001));
+        let typing: Vec<_> = hiss.chain(typing).collect();
+        assert_eq!(quiet(&typing), [-20.0, -60.0]);
+        // Music as loud as the speech does not hide that the others are quiet.
+        assert_eq!(quiet(&[(75_000, 100_000, 0.01)]), [-20.0, -40.0]);
     }
 
     fn caption(start_ms: u64, end_ms: u64, text: &str) -> SavedLiveCaption {

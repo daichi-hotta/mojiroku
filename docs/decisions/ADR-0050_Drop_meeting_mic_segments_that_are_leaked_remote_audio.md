@@ -196,3 +196,33 @@ The same six meetings without the added voice, as with headphones, lose no sente
   step has already been released.
 - `eval/stt/reference.py` and the `meeting_cli` example can repeat this measurement on any
   private meeting with an exported transcript, printing numbers only.
+
+## Update: quiet calls (2026-12-27, #564)
+
+The rule needs to know when the others talk, and that was a fixed level of -45 dBFS on the system track. In a quiet
+call their voices are partly below it, while the loudspeakers are turned up. So the speech on the system track is
+now raised before the comparison:
+
+- Three quarters of the speech in a usual call are quieter than -20 dBFS (measured: -17 to -21). Speech below that is
+  raised to it, by at most 20 dB and by the same gain in the whole track. Louder speech stays as it is.
+- Speech is what stands at least 10 dB above the noise in the 10 seconds around it, and is less than 15 dB below
+  the level of the call. Steady noise, and typing far quieter than the voices, keep their level, because the owner's
+  quiet words must not count as a leak of them.
+- One level holds for the whole call. When a loud video or a loud participant makes up more than a quarter of the
+  speech, the quiet voices are not raised, and the filter works as before.
+
+Characters of the others under the owner's name in the six meetings of #557, with the system track made quieter:
+
+| System track | Before the rule | Fixed level | Raised track |
+|---|---:|---:|---:|
+| As recorded | 2,209 | 614 | 614 |
+| 10 dB quieter | 2,209 | 698 | 614 |
+| 15 dB quieter | 2,209 | 1,044 | 631 |
+| 20 dB quieter | 2,209 | 1,513 | 631 |
+| 30 dB quieter | 2,209 | 2,209 | 808 |
+| 20 dB quieter, with noise at -55 dBFS | 2,209 | 1,488 | 701 |
+
+The owner loses 8 of 5,818 characters in every row of the raised track, as at the usual level. With headphones the
+result is the same as at the usual level too. `eval/stt/reference.py` simulates the rule without this step; the
+`meeting_cli` example includes it. The microphone's track of ADR-0085 uses the raised track too. Live captions do
+not, because nobody knows the level of a call at its start.

@@ -593,9 +593,16 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         return Err("error.job.no_speakers_found".to_string());
     }
 
+    // The store brings back the speakers made by hand with their corrected lines (ADR-0060).
+    let by_hand = app
+        .state::<SqliteStore>()
+        .speakers_of_corrections_only(&id)
+        .map_err(|e| e.to_string())?;
+    let mut found_before = old_speakers.clone();
+    found_before.retain(|speaker| !by_hand.contains(&speaker.id));
     // Without a new look at the microphone's track, the people in the room stay as they are (ADR-0085).
     let room = room.unwrap_or_else(|| {
-        mojiroku_core::room::Room::as_before(&old_speakers, &old_voices, diar.speakers.len(), lang)
+        mojiroku_core::room::Room::as_before(&found_before, &old_voices, diar.speakers.len(), lang)
     });
 
     // Merge new speakers without changing text.

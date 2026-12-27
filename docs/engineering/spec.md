@@ -139,7 +139,7 @@ Each line is identified by `(recording_id, idx)`, where `idx` comes from `enumer
 
 A split creates the new speaker, moves the line, and marks summaries stale in one transaction. Hide split on a speaker's only line, and block moving the user's own (`self`) line with `error.segment.self_speaker`.
 
-New speaker numbering starts after the current non-`self` speaker count, using the same number for ID and label while skipping numbers reserved by existing labels, voiceprints, or library links. Recordings with a `self` row or remote labels use the remote pattern (`相手N` in Japanese); others use the speaker pattern (`話者N`). Follow the language of existing labels, falling back to the `self` label ("You" or "あなた").
+New speaker numbering starts after the current non-`self` speaker count, using the same number for ID and label while skipping numbers reserved by existing labels, voiceprints, or library links. A split from a line of somebody in the same room uses the in-room pattern (`同席者N`, ADR-0085). Other recordings with a `self` row or remote labels use the remote pattern (`相手N` in Japanese); the rest use the speaker pattern (`話者N`). Follow the language of existing labels, falling back to the `self` label ("You" or "あなた").
 
 Both commands return `SegmentSpeakerChange { changed, removed_speaker_id }`. Selecting the current speaker returns `changed: false` without writing, so the UI shows the stale-summary banner only on actual database changes.
 
