@@ -134,6 +134,7 @@ fn main() {
                 "own_voice_dbfs": r.own_voice_dbfs,
                 "dropped": r.dropped,
                 "kept": r.kept,
+                "sentences": r.sentences,
             })),
         })
     );
