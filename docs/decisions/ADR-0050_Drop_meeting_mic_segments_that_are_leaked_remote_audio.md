@@ -140,7 +140,8 @@ segment that stays, each sentence goes away when all of this is true:
 - The segment is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
 - No phrase of the owner that is longer than 1.6 seconds reaches into it. Whisper often writes several Japanese
   sentences as one, and longer speech is more than a reply. Two loud moments with at most 400 ms between them
-  are one phrase.
+  are one phrase. Before or after everything that the others say in the sentence, 1.2 seconds are enough: Whisper
+  often writes no mark between a question and the answer.
 - The owner had no time to say it. The sentences that stay use up the time of the owner's phrases, at
   10 letters a second or 20 in the Latin alphabet, a little faster than people talk. What is left of that
   time keeps more sentences, from the one closest to the owner's voice until one does not fit, because a
@@ -156,13 +157,15 @@ of the microphone's lines that stand in the reference of only one side.
 
 | | Of the others: no rule | Before | Now | Of the owner: before | Now |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Japanese, 4 meetings | 1,237 | 1,010 | 184 | 2,821 | 2,821 |
+| Japanese, 4 meetings | 1,237 | 1,010 | 215 | 2,821 | 2,821 |
 | English, 2 meetings | 972 | 327 | 146 | 2,989 | 2,989 |
 
 The same six meetings without the added voice, as with headphones, lose no sentence to this rule.
 
 ## Consequences
 
+- An answer of less than 1.2 seconds goes away with a sentence of the others when Whisper writes both without a
+  mark between them.
 - A quiet remark made while someone else talks, more than 10 dB below the owner's usual
   level, is dropped as well. Owners with headphones are unaffected in practice: without
   leakage, the mic is rarely quieter than the system track during speech.

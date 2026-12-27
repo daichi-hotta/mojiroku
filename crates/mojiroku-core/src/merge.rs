@@ -123,10 +123,9 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
     let quotes = ["と", "って"].iter().any(|word| next.starts_with(word))
         && !STARTS_WITH_TO.iter().any(|word| {
             // 「ということで、次に」 and not 「ということでした」.
-            let ends = ["す", "し", "です", "でし"];
             let rest = next.strip_prefix(word);
             rest.is_some_and(|rest| {
-                !word.starts_with("という") || !ends.iter().any(|end| rest.starts_with(end))
+                !["ということで", "というわけ"].contains(word) || !is_a_verb_end(rest)
             })
         });
     let ends_with_quotation = sentence.len() < before.len();
@@ -139,6 +138,15 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
         || next.starts_with(char::is_lowercase)
         || ends_with_quotation && !next.is_empty() && !next.starts_with(OPENING);
     !goes_on && !in_quotation(before, after) && !ends_with_abbreviation(sentence, next)
+}
+
+/// Whether the text begins with an end of 「です」, as 「した。」 and 「すか」 do, and 「すぐ」 does not.
+fn is_a_verb_end(text: &str) -> bool {
+    let text = text.strip_prefix('で').unwrap_or(text);
+    ["す", "した", "しょう"].iter().any(|end| {
+        let rest = text.strip_prefix(end).map(|rest| rest.chars().next());
+        rest.is_some_and(|c| c.is_none_or(|c| !c.is_alphanumeric() || "かがけねよ".contains(c)))
+    })
 }
 
 /// Whether a quotation or a bracket is open here and closes later.
@@ -555,6 +563,9 @@ mod tests {
             "そうです。とりあえず行こう。",
             "どうでしたか？とても良かったです。",
             "どうでしたか？とてもすごかったです。",
+            "明日は休みですか？ということはすぐ帰れますね。",
+            "以上で終わりですか？ということですぐ始めます。",
+            "誰も来ないんですか？というわけでしばらく待ちます。",
             "「行けますか？」「はい、行けます。」",
             "Are you done? No.",
             "これでOK?はい、OKです。",

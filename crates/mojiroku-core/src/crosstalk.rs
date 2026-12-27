@@ -14,6 +14,8 @@ use crate::schemas::{Segment, Transcript};
 use crate::store::SavedLiveCaption;
 use crate::Result;
 
+/// The owner's voice and the leak are told apart in steps of this length.
+const STEP_MS: u64 = 200;
 /// 100 ms frames of 16 kHz PCM.
 const FRAME_SAMPLES: usize = 1_600;
 const FRAME_MS: i64 = 100;
@@ -36,6 +38,8 @@ const FEWEST_LEAKED_MS: u64 = 1_000;
 /// ... and no phrase of the owner that is longer than this reaches into it, because that is more than a reply.
 /// Whisper often writes several Japanese sentences as one.
 const LONGEST_REPLY_MS: u64 = 1_600;
+/// Before or after all that the others say in it, a shorter phrase is a turn of the owner.
+const SHORTEST_TURN_MS: u64 = 1_200;
 /// What the owner's time may be too short by for a sentence, because the start and the end of a word are soft.
 const SPARE_MS: u64 = 200;
 /// With headphones the microphone only has the noise of the room while the others talk. A leak is at least
@@ -257,7 +261,6 @@ impl Voices<'_> {
     }
 
     fn heard(&self, segment: &Segment) -> Heard {
-        const STEP_MS: u64 = 200;
         let mut heard = Heard::default();
         for at in (segment.start_ms..segment.end_ms).step_by(STEP_MS as usize) {
             let step = (at, (at + STEP_MS).min(segment.end_ms));
@@ -284,14 +287,20 @@ impl Voices<'_> {
         let heard = self.heard(&segment);
         let phrases = heard.phrases();
         // The whole phrase counts: the times of the sentences can cut it in two.
-        let in_long_phrase = |s: &Segment| {
-            let mut long = phrases.iter().filter(|p| p.1 - p.0 > LONGEST_REPLY_MS);
-            long.any(|p| p.0 < s.end_ms && s.start_ms < p.1)
+        let has_a_turn = |s: &Segment| {
+            let within = |span: &&(u64, u64)| span.0 < s.end_ms && s.start_ms < span.1;
+            let leaked: Vec<_> = heard.leaked.iter().filter(within).collect();
+            phrases.iter().filter(within).any(|p| {
+                let first = leaked.first().is_some_and(|l| p.1 <= l.0 + STEP_MS);
+                let last = leaked.last().is_some_and(|l| p.0 + STEP_MS >= l.1);
+                let ms = p.1 - p.0;
+                ms > LONGEST_REPLY_MS || (first || last) && ms >= SHORTEST_TURN_MS
+            })
         };
         let of_others = |s: &Segment| {
             let (own, leaked) = heard.ms(s.start_ms, s.end_ms);
             leaked >= FEWEST_LEAKED_MS
-                && !in_long_phrase(s)
+                && !has_a_turn(s)
                 && own as f64 <= OWN_SHARE * (own + leaked) as f64
         };
         let mut speech = [&heard.own[..], &heard.leaked[..]].concat();
@@ -777,7 +786,7 @@ mod tests {
                 (10_000, 14_000, LEAK),
                 (14_000, 14_500, OWN),
                 (14_500, 18_000, LEAK),
-                (18_000, 19_400, OWN),
+                (18_000, 19_000, OWN),
             ],
         );
         let system = pcm(24_000, &[(10_000, 18_000, REMOTE)]);
@@ -786,7 +795,7 @@ mod tests {
         for (said, left) in [
             (
                 "明日の会議の資料は木曜日までに皆さんにお送りするつもりです。わかりました。",
-                Some((17_788, "わかりました。")),
+                Some((17_457, "わかりました。")),
             ),
             (
                 "明日の会議の資料は木曜日までに皆さんにお送りするつもりです",
@@ -911,6 +920,18 @@ mod tests {
             (10_000, 22_000, LEAK),
         );
         assert!(left.ends_with(own), "{left}");
+    }
+
+    #[test]
+    fn an_answer_stays_when_whisper_writes_no_mark_before_it() {
+        let text =
+            "明日の会議の資料は木曜日までに皆さんにお送りするつもりですわかりましたお願いします";
+        let others = (10_000, 18_000, LEAK);
+        let left = judged(text, (10_000, 20_000), &[(18_000, 19_400)], others);
+        assert_eq!(left, text);
+        // A word in between is no turn.
+        let left = judged(text, (10_000, 20_000), &[(14_000, 15_200)], others);
+        assert_eq!(left, "");
     }
 
     #[test]
