@@ -48,7 +48,7 @@ pub fn finish_summary(
         }
         TemplateKind::Minutes => {
             let starts: Vec<u64> = line_starts.iter().filter_map(|t| seconds(t)).collect();
-            without_copied_times_in_todos(&content, &starts)
+            todos_without_unknown_details(&content, Some(&starts))
         }
         TemplateKind::Summary | TemplateKind::Custom => content,
     };
@@ -384,9 +384,9 @@ fn with_nested<'a>(fields: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, String)> {
     all
 }
 
-/// The minutes without the due times copied from the transcript in the items under the to-do
-/// heading. Every other line stays as the model wrote it.
-fn without_copied_times_in_todos(content: &str, line_starts: &[u64]) -> String {
+/// The minutes with [`without_unknown_details`] for the items under the to-do heading, because copied
+/// and exported minutes are this text. Every other line stays as the model wrote it.
+pub(crate) fn todos_without_unknown_details(content: &str, line_starts: Option<&[u64]>) -> String {
     let mut inside = false;
     let lines: Vec<String> = content
         .lines()
@@ -394,7 +394,7 @@ fn without_copied_times_in_todos(content: &str, line_starts: &[u64]) -> String {
             if let Some(h) = heading(line) {
                 inside = TODO_HEADINGS.contains(&h.as_str());
             } else if inside && list_item(line).is_some() {
-                return without_unknown_details(line, Some(line_starts));
+                return without_unknown_details(line, line_starts);
             }
             line.to_string()
         })
@@ -403,7 +403,7 @@ fn without_copied_times_in_todos(content: &str, line_starts: &[u64]) -> String {
 }
 
 /// A line without the owner and due fields that name nobody and no date: 「（担当: 未定、期限: 5月）」
-/// becomes 「（期限: 5月）」. With `line_starts`, only a due time copied from the transcript goes.
+/// becomes 「（期限: 5月）」. With `line_starts`, a due time copied from the transcript goes too.
 fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
     let Some(Parenthesis {
         start,
@@ -418,11 +418,10 @@ fn without_unknown_details(line: &str, line_starts: Option<&[u64]>) -> String {
     let (lead, fields) = detail_fields(inner, open, close);
     let fields = with_nested(fields);
     let kept = |key: &str, value: &str| -> Option<String> {
-        let Some(starts) = line_starts else {
-            return known_value(value).map(str::to_string);
-        };
-        let copied = is_key(DUE_KEYS, key) && is_copied_time(value, starts);
-        (!copied).then(|| value.trim().to_string())
+        let value = known_value(value)?;
+        let copied = line_starts
+            .is_some_and(|starts| is_key(DUE_KEYS, key) && is_copied_time(value, starts));
+        (!copied).then(|| value.to_string())
     };
     if fields.iter().all(|(key, value)| kept(key, value).is_some()) {
         return line.to_string();
@@ -678,6 +677,23 @@ mod tests {
     }
 
     #[test]
+    fn the_text_of_the_minutes_has_no_unknown_owners_either() {
+        let text = "# 決まったこと\n- 新しい案で進める（担当: 未定）\n\n# やること\n- 資料を送る（担当: 不明、期限: 未定）\n- 部屋を取る（担当: 佐藤、期限: 未定）";
+        let minutes = finish_summary(&template_by_id("minutes", Lang::Ja), text.into(), &[]);
+        assert_eq!(
+            minutes.content,
+            "# 決まったこと\n- 新しい案で進める（担当: 未定）\n\n# やること\n- 資料を送る\n- 部屋を取る（担当: 佐藤）"
+        );
+        assert_eq!(
+            minutes.action_items,
+            vec![
+                item("資料を送る", None, None),
+                item("部屋を取る", Some("佐藤"), None)
+            ]
+        );
+    }
+
+    #[test]
     fn action_items_lose_owner_and_due_fields_that_name_nothing() {
         for (written, kept) in [
             ("- 資料を送る（担当: ○○、期限: 未定）", "- 資料を送る"),
@@ -799,7 +815,7 @@ mod tests {
             (
                 Lang::En,
                 "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD, due: 10:18)\n- Ask (owner: Speaker 3 (due: 10:18))\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
-                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it (owner: TBD)\n- Ask (owner: Speaker 3)\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
+                "# Decisions\n- Ship it (due: 10:18)\n\n# To-dos\n- Send it\n- Ask (owner: Speaker 3)\n- Call (due: 15:00)\n\n# Flow\n- 10:18 Speaker 3 (due: 10:18)",
             ),
             (
                 Lang::Ja,

@@ -32,7 +32,8 @@ list of to-dos.
   mean something else.
 - **Minutes from before this version get the names once, when the database is opened** (schema v17), because
   nobody gives those names again. In the same step an owner or a due time that only says 「不明」 or "TBD"
-  goes from the saved to-dos, as it does in new minutes. No minutes get the notice through this.
+  goes from the saved to-dos, as it does in new minutes, also in the text that is copied and exported. No
+  minutes get the notice through this.
 - **A label that is left after a later name gives a notice** that the minutes may be out of date, because making
   them again helps. Fresh minutes get none for it.
 - **A changed or removed name is not replaced.** Minutes that may hold the old name get the same notice.

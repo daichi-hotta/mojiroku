@@ -1,7 +1,7 @@
 //! Speaker names and cross-meeting voiceprint matching (ADR-0018).
 use super::participant::read_participants;
 use super::*;
-use crate::summarize::minutes::known_value;
+use crate::summarize::minutes::{known_value, todos_without_unknown_details};
 use crate::summarize::names::{
     has_label, may_have_name, name_as_owner, name_in_text, names_as_owners, names_as_owners_in_text,
 };
@@ -154,6 +154,17 @@ pub(super) fn update_old_minutes(tx: &Connection) -> Result<()> {
             )?;
             put_name(tx, id, content, &speaker.id, name, &speakers)?;
         }
+    }
+    let minutes: Vec<(i64, String)> = tx
+        .prepare("SELECT id, content FROM summaries WHERE template_id = 'minutes'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, content) in minutes {
+        let new = todos_without_unknown_details(&content, None);
+        tx.execute(
+            "UPDATE summaries SET content = ?2 WHERE id = ?1",
+            params![id, new],
+        )?;
     }
     for column in ["assignee", "due"] {
         let values: Vec<String> = tx
@@ -708,7 +719,12 @@ mod tests {
     #[test]
     fn migration_from_v16_brings_old_minutes_in_line() {
         let s = SqliteStore::open_in_memory().unwrap();
-        save_minutes(&s, "S2", "- 送る（担当: 話者 2、期限: 未定）", "話者 2");
+        save_minutes(
+            &s,
+            "S2",
+            "# やること\n- 送る（担当: 話者 2、期限: 未定）",
+            "話者 2",
+        );
         let again = |version: i64| {
             let conn = s.conn();
             conn.pragma_update(None, "user_version", version).unwrap();
@@ -722,7 +738,7 @@ mod tests {
 
         again(16);
         let now = minutes(&s);
-        assert_eq!(now.0, "- 送る（担当: 田中、期限: 未定）");
+        assert_eq!(now.0, "# やること\n- 送る（担当: 田中）");
         assert_eq!((now.2.as_deref(), now.3), (Some("田中"), false));
         let item =
             s.get_recording_detail("r1").unwrap().unwrap().summaries[0].action_items[0].clone();
