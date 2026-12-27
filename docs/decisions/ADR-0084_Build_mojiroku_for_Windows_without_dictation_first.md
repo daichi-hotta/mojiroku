@@ -16,7 +16,9 @@ keys and types into other apps.
   It needs no permission. Loopback records one device, and Zoom and Teams can play in a headset while the
   speakers stay the default. So all output devices are recorded and mixed, also those that are connected
   during the recording. The price: a tool that plays the sound of one device on another as well
-  (VoiceMeeter, VB-Cable) is recorded twice.
+  (VoiceMeeter, VB-Cable) is recorded twice. The recording screen warns when the default device does not
+  open or no device is left. Another device that does not open only goes to the log, because most of
+  them play nothing.
 - **The app plays nothing while it records a meeting.** Loopback also takes in the sound of mojiroku
   itself, which macOS can leave out. An old recording played during a meeting would end up in the
   transcript as the other side.
