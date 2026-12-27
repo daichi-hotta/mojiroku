@@ -1,6 +1,6 @@
 //! The people who took part in a recording (schema v15, Issue #489, part of #481). A list
-//! limits the automatic speaker names to the people on it (#545, ADR-0058). It does not change
-//! the text of the transcript, and a name on it never becomes a speaker by itself.
+//! limits the automatic speaker names to the people on it and the user (#545, ADR-0058). Whisper gets
+//! the names as terms (#481, ADR-0059). A name on it never becomes a speaker by itself.
 use std::collections::HashSet;
 
 use icu_normalizer::ComposingNormalizerBorrowed;
