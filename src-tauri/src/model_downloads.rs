@@ -325,7 +325,11 @@ fn start(app: &AppHandle, file: &str) -> Result<watch::Receiver<DownloadResult>,
         };
         // Publish the final snapshot before waking waiters or allowing a retry.
         let _ = app.emit("model://download", snapshot);
+        let arrived = result.is_ok();
         sender.send_replace(Some(result));
+        if arrived {
+            crate::first_use::model_arrived(&app);
+        }
     });
     Ok(receiver)
 }

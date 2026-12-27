@@ -1,7 +1,7 @@
 # ADR-0084: Build mojiroku for Windows, without dictation at first
 
 - Date: 2026-12-27
-- Status: Accepted as a trial build. Not tried on a real PC yet, and not released.
+- Status: Accepted as a trial build. Tried on one PC (NVIDIA RTX 2060), and not released.
 - Related: [#194](https://github.com/daichi-hotta/mojiroku/issues/194), [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md)
 
 ## Context
@@ -31,6 +31,14 @@ keys and types into other apps.
   switch and looks for the library itself. A card with too little memory for the model of the minutes
   gets a part of it, and at last nothing (`load_model` in `mojiroku-llm`). The smaller speech models go
   to the CPU as a whole when they do not fit.
+- **Each model runs once before the user needs it** (`src-tauri/src/first_use.rs`). On the RTX 2060 the
+  first transcript and minutes, of a recording of two minutes, took over two minutes and the second
+  ones under one. After a restart of the PC, ten minutes of recording took 2 min 10 s, so reading the
+  models from the disk is not what takes long. ggml keeps no compiled programs itself, and we take it
+  that the graphics driver compiles them at the first run and stores them. The app now does this run
+  after the download, and once after each update of the app, with made-up sound and text. A recording,
+  a job or minutes end it, and it tries again later. A new graphics driver can make the first run slow
+  again.
 - **Everything uses the static C runtime.** The prebuilt sherpa-onnx library exists only that way, and the
   user needs no Visual C++ package.
 - **Keys go to the Credential Manager, data to `%LOCALAPPDATA%\com.daichihotta.mojiroku`.** The roaming
@@ -48,6 +56,7 @@ keys and types into other apps.
 | Recording every output device | Only the default device | A call in a headset would be lost |
 | Vulkan | CUDA | Only NVIDIA, and hundreds of MB more to install |
 | Vulkan | Only the CPU | Smaller and simpler, but we expect the minutes to take too long. Not measured |
+| Running each model once | A pipeline cache of our own in ggml | Three copies of ggml to change (whisper.cpp, llama.cpp, transcribe.cpp), and the first run would stay slow |
 | The static C runtime | The dynamic one | We would have to build sherpa-onnx ourselves |
 
 ## Not on Windows yet

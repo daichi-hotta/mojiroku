@@ -17,6 +17,7 @@ pub mod diarization;
 pub mod dictation;
 pub mod export;
 pub mod ffi_guard;
+pub mod first_use;
 pub mod hardware;
 mod helper;
 pub mod lang;
