@@ -23,6 +23,7 @@ import {
   stopMeetingRecording,
   stopMicRecording,
   useJobUpdate,
+  useCallOver,
   useMeetingStarting,
   useMeetingLiveSnapshot,
   type LiveSnapshot,
@@ -130,6 +131,7 @@ function App() {
   const pendingMeetingRef = useRef(pendingMeeting);
   pendingMeetingRef.current = pendingMeeting;
   useMeetingStarting((m) => setPendingMeeting(m));
+  useCallOver((id) => setPendingMeeting((cur) => (cur?.id === id ? null : cur)));
   useEffect(() => {
     // Catch notifications sent before subscription.
     getPendingMeeting()
@@ -275,6 +277,11 @@ function App() {
     setPendingMeeting((cur) => (cur?.id === id ? null : cur));
     void clearPendingMeeting(id);
   }, []);
+  /** Any recording answers the question about a call, also one that came while the recording started. */
+  const dismissCall = useCallback(() => {
+    const cur = pendingMeetingRef.current;
+    if (cur?.app) dismissPendingMeeting(cur.id);
+  }, [dismissPendingMeeting]);
 
   // Check permissions before capture. The caller navigates. Carry the title, mic opt-out and guests
   // through a permission retry only, then clear on exit (#349, #523).
@@ -310,6 +317,7 @@ function App() {
       begin(language, { title: event?.title ?? null, micOnly: { diarize }, recordOnly, guests: event?.guests });
       // As in startMeeting: the prompt must not come back after stopping.
       if (event && prompt) dismissPendingMeeting(prompt.id);
+      dismissCall();
       navigate({ view: "recording" });
       return true;
     } catch (e) {
@@ -319,7 +327,7 @@ function App() {
       startingRef.current = false;
       setMeetingStarting(false);
     }
-  }, [begin, dismissPendingMeeting, navigate, toast, t]);
+  }, [begin, dismissCall, dismissPendingMeeting, navigate, toast, t]);
 
   const startMeeting = useCallback(async (requested?: string | null, withoutMic = false, guests: string[] = []): Promise<MeetingStartResult> => {
     if (meetingRef.current.status !== "idle") return "started";
@@ -341,14 +349,16 @@ function App() {
         return "denied";
       }
       // Let Rust resolve active events using the scheduler window. Default to Meeting on failure.
+      // An empty title is a call that is in no calendar.
       const event = title !== null ? { title, guests } : await resolveCurrentEvent().catch(() => null);
       const language = await transcribeLanguage();
       await discardingRef.current;
       await startMeetingRecording(withoutMic);
       deniedRef.current = { title: null, withoutMic: false, guests: [] };
-      begin(language, { title: event?.title ?? null, withoutMic, guests: event?.guests });
+      begin(language, { title: event?.title || null, withoutMic, guests: event?.guests });
       // Dismiss the consumed prompt to prevent a repeat after stopping.
       if (event && prompt) dismissPendingMeeting(prompt.id);
+      dismissCall();
       return "started";
     } catch (e) {
       toast(translateError(e, t), "error");
@@ -357,7 +367,7 @@ function App() {
       startingRef.current = false;
       setMeetingStarting(false);
     }
-  }, [begin, dismissPendingMeeting, toast, t]);
+  }, [begin, dismissCall, dismissPendingMeeting, toast, t]);
 
   // Stop, save and open details.
   const stopMeeting = useCallback(async () => {
@@ -485,6 +495,7 @@ function App() {
   const recordPendingMeeting = (event: StartingMeeting, kind: MeetingKind) =>
     actOnPrompt(async () => {
       if (kind === "online") {
+        // The title of a call is empty, which also keeps the event of this time from naming it.
         const result = await startMeeting(event.title, false, event.guests);
         // The error is on screen already, and the prompt stays for another try.
         if (result === "error" || result === "busy") return;

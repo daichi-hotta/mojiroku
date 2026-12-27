@@ -55,6 +55,9 @@ pub struct Settings {
     /// Prompt to record when a meeting starts (ADR-0026).
     #[serde(default)]
     pub auto_record_prompt: bool,
+    /// Prompt to record when Zoom or Teams uses the microphone (ADR-0081).
+    #[serde(default)]
+    pub call_record_prompt: bool,
     /// Explicit local summary model (catalog file name, e.g. `Qwen3.5-9B-Q4_K_M.gguf`).
     /// Empty = automatic (chosen from the Mac's memory and the models already on disk,
     /// ADR-0030). Distinct from the BYOK `model`. Values outside the adopted catalog fall
@@ -158,6 +161,7 @@ impl Default for Settings {
             language: String::new(),
             transcribe_language: String::new(),
             auto_record_prompt: false,
+            call_record_prompt: false,
             local_summary_model: String::new(),
             transcription_model: String::new(),
             diarization_model: String::new(),

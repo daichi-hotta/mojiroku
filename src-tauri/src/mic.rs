@@ -160,7 +160,7 @@ pub fn is_bluetooth() -> bool {
 }
 
 /// A property of CoreAudio that is one number.
-fn number(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<u32> {
+pub(crate) fn number(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<u32> {
     let address = AudioObjectPropertyAddress {
         mSelector: selector,
         mScope: kAudioObjectPropertyScopeGlobal,

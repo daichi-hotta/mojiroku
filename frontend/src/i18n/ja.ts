@@ -21,6 +21,7 @@ const ja = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "会議が始まりました",
+      callHeading: "会議中ですか？",
       kind: "会議の種類",
       kinds: {
         online: { name: "オンライン", records: "相手の声（Mac の音）と自分の声を録音します" },
@@ -730,6 +731,10 @@ const ja = {
       autoRecordPrompt: {
         title: "会議が始まるときに知らせる",
         desc: "カレンダーの会議が始まると、録音するか聞きます。",
+      },
+      callRecordPrompt: {
+        title: "予定にない会議でも知らせる",
+        desc: "Zoom か Teams のアプリがマイクを使い始めると、録音するか聞きます。ブラウザの会議には気づけません。macOS 14.2 以降で使えます。",
       },
       silentEvents: {
         title: "聞かない予定",

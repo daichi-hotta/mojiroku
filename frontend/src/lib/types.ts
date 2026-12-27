@@ -286,6 +286,7 @@ export interface Settings {
   transcribe_language: "" | "ja" | "en";
   /** Meeting notifications are opt-in. */
   auto_record_prompt: boolean;
+  call_record_prompt: boolean;
   /**
    * Explicit local summary model (catalog file name). "" = automatic, chosen from the
    * Mac's memory and the models already on disk (ADR-0030). Distinct from the BYOK `model`.
@@ -412,6 +413,8 @@ export interface StartingMeeting {
   kind: EventKind;
   series: string | null;
   guests: string[];
+  /** The app of a call that is not in the calendar (ADR-0081). Its title is empty. */
+  app?: string | null;
 }
 
 /** The user's prompt choice for a recurring event (#500), and a series set to silent. */
