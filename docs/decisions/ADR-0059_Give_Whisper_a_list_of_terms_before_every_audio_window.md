@@ -78,6 +78,10 @@ prompt goes into the decoded-text buffer and is pushed out by decoded text.
   list written into `settings.json` by hand loses on load its empty terms, its repeats and any term
   over 50 characters, and then keeps its first 100 terms. A job keeps the terms
   from the moment it was queued, so a later change applies only to jobs queued after it.
+- The participants of a recording come before these terms (#481). They are read when the job runs, so names
+  that were entered during the meeting count. What does not fit is left out from the end of the terms. Live
+  captions do not get them. The numbers are in
+  [`eval/stt/README.md`](../../eval/stt/README.md#names-of-participants).
 - With the default model, more of the spoken terms are written right, and no unrelated term
   appeared. The numbers and how to repeat them are in
   [`eval/stt/README.md`](../../eval/stt/README.md#registered-terms).

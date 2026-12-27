@@ -381,6 +381,28 @@ list just stopped, no Japanese recording had a full stop:
 Live captions keep the open list. Their audio ends in the middle of a sentence, and with the closed
 list Whisper made up the rest of one of five Japanese clips that were cut there.
 
+### Names of participants
+
+The participants of a recording go to Whisper ahead of the terms from Settings (#481). Measured on 2026-12-27
+on sentences with names, joined as above. A list of six people who are not mentioned stands for participants
+nobody talks about:
+
+| Recording | Names given to Whisper | Spoken names written right | Names nobody said | Error rate |
+|---|---|---:|---:|---:|
+| English, 22 people from FLEURS | None | 11 of 22 | 0 | 9.0% |
+| | Those spoken | **15 of 22** | 0 | 8.4% |
+| | Six others | 12 of 22 | 0 | 9.6% |
+| Japanese, 16 names from JSUT | None | 13 of 16 | 0 | 7.4% |
+| | Those spoken | 13 of 16 | 0 | 6.5% |
+| | Six others | 12 of 16 | 0 | 6.7% |
+| Japanese, six common family names from Common Voice, said 59 times | None | 57 of 59 | 0 | 10.8% |
+| | Full names of the same people | 57 of 59 | 0 | 10.6% |
+| | Six others | 57 of 59 | 0 | 10.7% |
+
+The list helps where Whisper does not know the name. Japanese family names come out right without it. A
+full name on the list did not turn a spoken family name into the full name. The spelling of the list is
+followed in part: with 松居 on the list, 松井 was written so in 6 of 10 places.
+
 ## Lost sentences
 
 Now and then Whisper leaves out a whole sentence of a long recording, and nothing in the transcript shows it
