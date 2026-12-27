@@ -556,6 +556,12 @@ mod tests {
             .unwrap();
         s.set_segment_speaker("r1", 0, Some(&by_hand)).unwrap();
         assert!(corrections_only().is_empty());
+        // Without any line, only a name is left.
+        s.rename_speaker("r1", &by_hand, Some("田中")).unwrap();
+        s.set_segment_speaker("r1", 0, Some("S1")).unwrap();
+        s.set_segment_speaker("r1", 1, Some("S1")).unwrap();
+        assert!(speakers(&s).iter().any(|p| p.0 == by_hand));
+        assert!(corrections_only().is_empty());
     }
 
     #[test]

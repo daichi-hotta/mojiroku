@@ -200,16 +200,13 @@ The same six meetings without the added voice, as with headphones, lose no sente
 ## Update: quiet calls (2026-12-27, #564)
 
 The rule needs to know when the others talk, and that was a fixed level of -45 dBFS on the system track. In a quiet
-call their voices are partly below it, while the loudspeakers are turned up. So the system track is now raised
-before the comparison:
+call their voices are partly below it, while the loudspeakers are turned up. So the speech on the system track is
+now raised before the comparison:
 
-- Three quarters of the speech in a usual call are quieter than -20 dBFS (measured: -17 to -21). A track below that
-  is raised to it, by at most 20 dB. A louder track stays as it is.
-- Noise stays below -50 dBFS, so in a track with much noise the gain is smaller. Noise is what is heard without any
-  pause for 10 seconds. A fixed share of the quietest moments would not tell it: they are silence while everybody is
-  muted, and speech when the others talk most of the time.
-- The owner's level is learned with the noise as it was recorded. Otherwise a quiet microphone would not be 20 dB
-  louder than the raised noise.
+- Three quarters of the speech in a usual call are quieter than -20 dBFS (measured: -17 to -21). Speech below that is
+  raised to it, by at most 20 dB and by the same gain in the whole track. Louder speech stays as it is.
+- Speech is what stands at least 10 dB above the noise in the 10 seconds around it. Noise keeps its level, because
+  the owner's quiet words must not count as a leak of it.
 
 Characters of the others under the owner's name in the six meetings of #557, with the system track made quieter:
 
@@ -219,7 +216,8 @@ Characters of the others under the owner's name in the six meetings of #557, wit
 | 10 dB quieter | 2,209 | 698 | 614 |
 | 15 dB quieter | 2,209 | 1,044 | 614 |
 | 20 dB quieter | 2,209 | 1,513 | 614 |
-| 30 dB quieter | 2,209 | 2,209 | 698 |
+| 30 dB quieter | 2,209 | 2,209 | 791 |
+| 20 dB quieter, with noise at -55 dBFS | 2,209 | 1,488 | 701 |
 
 The owner loses 8 of 5,818 characters in every row of the raised track, as at the usual level. With headphones the
 result is the same as at the usual level too. `eval/stt/reference.py` simulates the rule without this step; the

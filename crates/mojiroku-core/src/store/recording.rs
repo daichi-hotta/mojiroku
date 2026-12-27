@@ -725,11 +725,14 @@ impl SqliteStore {
     }
 
     /// The ids of the speakers made by hand whose lines are all corrections. A new detection need not find
-    /// them, because their lines come back with the corrections.
+    /// them, because they come back with the corrections. Nothing brings back somebody without any line.
     pub fn speakers_of_corrections_only(&self, recording_id: &str) -> Result<Vec<String>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT p.speaker_id FROM speakers p WHERE p.recording_id = ?1 AND p.manual = 1
+                AND EXISTS (
+                    SELECT 1 FROM speaker_corrections c
+                     WHERE c.recording_id = p.recording_id AND c.corrected = p.speaker_id)
                 AND NOT EXISTS (
                     SELECT 1 FROM segments s
                      WHERE s.recording_id = p.recording_id AND s.speaker_id = p.speaker_id
