@@ -59,23 +59,25 @@ said in the meantime, a click on it plays silence, and the speaking time of the 
 `stt::pauses` looks at each line that has a pause of 1.5 s or more in it:
 
 1. A sentence that ends near the pause ends the line. Where a sentence ends is estimated from its letters, spread
-   over the time with speech (as in ADR-0083). It has to be within 0.8 s of the pause.
-2. Without such an end the text stays whole. The line keeps only the time on the side with more speech, if the
-   other side has 0.5 s of speech or less, or if the pause lasts 5 s or more.
-3. Otherwise the line stays as it is: somebody thinks in the middle of a sentence.
+   over the time with speech (as in ADR-0083). It has to be within 0.8 s of the pause, and within half of the
+   speech on the shorter side.
+2. If one side has 0.5 s of speech or less, the line keeps its whole text and only the time of the other side.
+3. A pause of 5 s or more is not inside a sentence. The line is cut at the nearest sentence end, however far the
+   estimate is. Without a sentence end it keeps its text and the time on the side with more speech.
+4. Otherwise the line stays as it is: somebody thinks in the middle of a sentence.
 
-No word changes. This applies to imported files and finished recordings, not to live captions or dictation. Saved
-transcripts stay as they are until they are transcribed again.
+No word changes. This applies to imported files and finished recordings, not to live captions or a new
+dictation. Saved transcripts stay as they are until they are transcribed again.
 
 The rule was chosen on the first set, one track of each recording, and then checked on the other tracks. The true
 times come from the reference text of the recordings.
 
 | | First set, before | after | Second set, before | after |
 | --- | ---: | ---: | ---: | ---: |
-| Lines | 214 | 232 | 189 | 217 |
-| Silence inside lines | 442 s | 63 s | 592 s | 42 s |
-| Lines that start more than 2 s off | 34 | 21 | 34 | 19 |
-| Lines that end more than 2 s off | 20 | 19 | 21 | 28 |
+| Lines | 214 | 230 | 189 | 215 |
+| Silence inside lines | 442 s | 65 s | 592 s | 46 s |
+| Lines that start more than 2 s off | 34 | 18 | 34 | 19 |
+| Lines that end more than 2 s off | 20 | 16 | 21 | 29 |
 
 The ends in the second set got worse where Whisper left out replies: with three replies written for five, the
 estimate puts one of them at a neighbouring reply. Before, these lines had one long time around all of them. Other
