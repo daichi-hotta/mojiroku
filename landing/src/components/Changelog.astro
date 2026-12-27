@@ -1,0 +1,96 @@
+---
+// Shared changelog layout for both locales. The text comes from docs/release-notes.
+import Layout from "../layouts/Layout.astro";
+import Header from "./Header.astro";
+import Footer from "./Footer.astro";
+import { getCopy, type Locale } from "../copy";
+import { formatDate, getReleases } from "../lib/release-notes";
+
+const locale: Locale = Astro.currentLocale === "en" ? "en" : "ja";
+const c = getCopy(locale).changelog;
+const releases = await getReleases(locale);
+---
+
+<Layout title={c.meta.title} description={c.meta.description}>
+  <Header />
+  <main id="main" class="mx-auto max-w-3xl px-6 py-16 sm:py-24">
+    <h1 class="text-[32px] leading-[44px] font-bold text-ink">{c.title}</h1>
+    <p class="mt-4 text-[15px] leading-relaxed text-ink">{c.lead}</p>
+
+    <nav class="mt-8 flex flex-wrap gap-2" aria-label={c.versionsLabel}>
+      {
+        releases.map((r) => (
+          <a
+            href={`#v${r.version}`}
+            class="rounded-full border border-line px-3 py-1 font-mono text-[13px] text-ink transition hover:bg-hover"
+          >
+            {r.version}
+          </a>
+        ))
+      }
+    </nav>
+
+    {
+      releases.map((r) => (
+        <section id={`v${r.version}`} class="mt-14 scroll-mt-24 border-t border-line pt-10">
+          <h2 class="text-2xl font-bold text-ink">
+            <a href={`#v${r.version}`} class="hover:underline">
+              {r.version}
+            </a>
+          </h2>
+          <p class="mt-1 text-sm text-ink-muted">
+            <time datetime={r.date}>{formatDate(r.date, locale)}</time>
+          </p>
+          <div class="release-notes" set:html={r.html} />
+        </section>
+      ))
+    }
+
+    <p class="mt-16">
+      <a
+        href={locale === "en" ? "/en/" : "/"}
+        class="text-sm text-accent underline underline-offset-2 hover:text-accent-hover"
+      >
+        ← {c.backLabel}
+      </a>
+    </p>
+  </main>
+  <Footer />
+</Layout>
+
+<style is:global>
+  .release-notes {
+    font-size: 15px;
+    line-height: 1.75;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+  }
+  .release-notes p {
+    margin-top: 1rem;
+  }
+  .release-notes ul {
+    margin-top: 1rem;
+    padding-left: 1.25rem;
+    list-style: disc;
+  }
+  .release-notes li {
+    margin-top: 0.625rem;
+  }
+  .release-notes li::marker {
+    color: var(--color-ink-faint);
+  }
+  .release-notes strong {
+    font-weight: 700;
+  }
+  .release-notes code {
+    border-radius: 4px;
+    background: var(--color-hover);
+    padding: 0.125rem 0.25rem;
+    font-size: 0.9em;
+  }
+  .release-notes a {
+    color: var(--color-accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+</style>

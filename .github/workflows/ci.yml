@@ -90,7 +90,8 @@ jobs:
           if grep -Fxq -e eval/pipeline/production_summary.py -e crates/mojiroku-core/examples/fetch_summary_models.rs "$files"; then
             echo quality=true >> "$GITHUB_OUTPUT"
           fi
-          if grep -q '^landing/' "$files" || [[ "$BASE" == main ]]; then
+          # The changelog page is built from the release notes.
+          if grep -Eq '^(landing|docs/release-notes)/' "$files" || [[ "$BASE" == main ]]; then
             echo landing=true >> "$GITHUB_OUTPUT"
           fi
 
