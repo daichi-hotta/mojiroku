@@ -1,4 +1,5 @@
-//! Quitting while a model loads or runs must not crash.
+//! Quitting while a model loads or runs must not crash. Only for macOS: Windows ends the other threads
+//! first and destroys nothing.
 //!
 //! `exit` destroys the static data of Whisper, ggml and ONNX Runtime while the thread of a job may
 //! still be inside them, and macOS then reports a crash. The threads end with the process anyway, and
