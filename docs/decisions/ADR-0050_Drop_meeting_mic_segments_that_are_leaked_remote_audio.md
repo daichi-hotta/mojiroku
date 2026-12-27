@@ -130,8 +130,9 @@ neither tells it. A caption that this rule would drop adds no words.
 ## Update: a word of the owner in a sentence of the others (2026-12-27, #557)
 
 The loudest 300 ms of a segment is right for a short reply next to a pause. It also kept a whole sentence of
-the others in which the owner said 「はい」. The rule above now decides about the whole segment first. In a
-segment that stays, each sentence goes away when all of this is true:
+the others in which the owner said 「はい」. The rule above now decides about the whole segment first, but
+no longer drops one in which the owner talks for 1.2 seconds or more: softly, for example, before the others
+begin. In a segment that stays, each sentence goes away when all of this is true:
 
 - The others reach the microphone at all. With headphones it is as quiet while they talk as in a pause, so
   no sentence is judged. With loudspeakers its level then rises by at least 10 dB. This is looked at from
@@ -143,7 +144,8 @@ segment that stays, each sentence goes away when all of this is true:
 - The owner never says 1.2 seconds or more in the whole segment, counted with pauses of at most one second. That
   is more than a 「はい」. The times of the sentences are estimates, so nobody can tell which sentence it belongs
   to, and Whisper often writes a question and its answer as one. The others can say 「うん」 in such a pause.
-- It has no mark such as 「？」 or "3 p.m." in the middle. The text after it can be a quotation or the answer.
+- It has no mark such as 「？」, 「…」 or "3 p.m." in the middle. The text after it can be a quotation or the
+  answer. "Dr. Smith" and "No. 3" do not count.
 - The owner had no time to say it. Their time is that of all their phrases in the segment and 0.5 seconds more,
   because words begin and end softly and people say 「ありがとうございます」 quickly. A sentence needs a second
   for 10 letters or digits, or for 20 letters of the Latin alphabet, a little faster than people talk. The

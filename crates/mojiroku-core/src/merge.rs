@@ -162,25 +162,38 @@ fn in_quotation(before: &str, after: &str) -> bool {
 
 /// "Well...", or a dot that belongs to the word, as in "Dr. Smith", "J. Smith", "3 p.m." and "No. 3".
 fn ends_with_abbreviation(sentence: &str, next: &str) -> bool {
-    const ABBREVIATIONS: [&str; 17] = [
-        "dr", "mr", "mrs", "ms", "prof", "st", "jr", "sr", "vs", "etc", "inc", "ltd", "co", "corp",
-        "dept", "approx", "ph.d",
+    const ABBREVIATIONS: [&str; 12] = [
+        "st", "jr", "sr", "vs", "etc", "inc", "ltd", "co", "corp", "dept", "approx", "ph.d",
     ];
-    const BEFORE_NUMBERS: [&str; 12] = [
-        "no", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sept", "oct", "nov", "dec",
-    ];
-    let Some(sentence) = sentence.strip_suffix('.') else {
+    let Some(word) = word_before_dot(sentence) else {
         return false;
     };
-    // The word can follow Japanese text without a space.
-    let in_word = |c: char| c.is_ascii_alphanumeric() || c == '.';
-    let word = &sentence[sentence.trim_end_matches(in_word).len()..].to_ascii_lowercase();
     // "So do I." ends one.
     let is_letter = |part: &str| matches!(part.as_bytes(), [b'a'..=b'z']) && word != "i";
     word.ends_with('.')
         || word.split('.').all(is_letter)
         || ABBREVIATIONS.contains(&word.as_str())
-        || BEFORE_NUMBERS.contains(&word.as_str()) && next.starts_with(char::is_numeric)
+        || needs_next_word(sentence, next)
+}
+
+/// Whether the text ends with a title such as "Dr.", or with "No." before a number. Other abbreviations,
+/// such as "p.m.", can also be the last word of a sentence.
+pub(crate) fn needs_next_word(text: &str, next: &str) -> bool {
+    const TITLES: [&str; 5] = ["dr", "mr", "mrs", "ms", "prof"];
+    const BEFORE_NUMBERS: [&str; 12] = [
+        "no", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sept", "oct", "nov", "dec",
+    ];
+    word_before_dot(text).is_some_and(|word| {
+        TITLES.contains(&word.as_str())
+            || BEFORE_NUMBERS.contains(&word.as_str()) && next.starts_with(char::is_numeric)
+    })
+}
+
+fn word_before_dot(text: &str) -> Option<String> {
+    let text = text.strip_suffix('.')?;
+    // The word can follow Japanese text without a space.
+    let in_word = |c: char| c.is_ascii_alphanumeric() || c == '.';
+    Some(text[text.trim_end_matches(in_word).len()..].to_ascii_lowercase())
 }
 
 /// The sentences of a segment. Together they are its whole text. Whisper gives no times inside a segment,
@@ -241,8 +254,8 @@ pub fn reassign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) 
 }
 
 /// The turns that do more than touch the segment, and those of anybody who speaks longer in it with all
-/// their turns. All of them when all only touch it, or when somebody who does speaks far longer in it than
-/// the others.
+/// their turns. All of them when all only touch it, or when somebody who does speaks clearly longer in it
+/// than the others.
 fn turns_inside(seg: &Segment, turns: &[SpeakerTurn], shift_ms: u64) -> Vec<SpeakerTurn> {
     let times = speaking_times(seg, turns, shift_ms);
     let speaks = |id: &str| times.iter().any(|(t, ms)| *t == id && *ms >= EDGE_MS);
@@ -256,7 +269,7 @@ fn turns_inside(seg: &Segment, turns: &[SpeakerTurn], shift_ms: u64) -> Vec<Spea
     let inside: Vec<_> = turns.iter().filter(inside).cloned().collect();
     let longest = |times: &[(&str, u64)]| times.iter().map(|(_, ms)| *ms).max().unwrap_or(0);
     let left = longest(&speaking_times(seg, &inside, shift_ms));
-    match left * 2 < longest(&times) || inside.is_empty() {
+    match left * 3 < longest(&times) * 2 || inside.is_empty() {
         true => turns.to_vec(),
         false => inside,
     }
@@ -674,6 +687,15 @@ mod tests {
         let mut t = said(1000, 2000, "はい。");
         reassign_speakers(&mut t, &diar);
         assert_eq!(lines(&t), [(1000, 2000, "はい。", Some("S2"))]);
+        // A nod after the end of the sentence does not take it from who said it.
+        let turns = vec![turn(0, 1440, "S1"), turn(1450, 1700, "S2")];
+        let diar = DiarizationResult {
+            turns,
+            ..Default::default()
+        };
+        let mut t = said(1000, 1900, "と思います。");
+        assign_speakers(&mut t, &diar);
+        assert_eq!(lines(&t), [(1000, 1900, "と思います。", Some("S1"))]);
         // Two edges of the same person together are more than a touch.
         let turns = vec![
             turn(0, 1450, "S1"),

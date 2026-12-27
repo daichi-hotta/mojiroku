@@ -173,10 +173,11 @@ pub fn drop_mic_crosstalk(
     };
     let voices = Voices::new(mic_env, system_env, mic_offset_ms, own);
     for (segment, level) in std::mem::take(&mut mic.segments).into_iter().zip(levels) {
-        let leak_level =
-            voices.leak_level(voices.minutes_around((segment.start_ms, segment.end_ms)));
+        let span = (segment.start_ms, segment.end_ms);
+        let leak_level = voices.leak_level(voices.minutes_around(span));
         let can_tell = !from_seconds || leak_level.is_some();
-        if can_tell && matches!(level, Some((m, y)) if is_leak(m, y, own)) {
+        let seems_leaked = matches!(level, Some((m, y)) if is_leak(m, y, own));
+        if can_tell && seems_leaked && !voices.owner_has_a_turn(span, leak_level) {
             report.dropped += 1;
             continue;
         }
@@ -335,10 +336,10 @@ impl<'a> Voices<'a> {
             .is_some_and(|level| level < SYSTEM_ACTIVE_DBFS.max(mic - LOUDER_DB))
     }
 
-    fn heard(&self, segment: &Segment, silence: f32) -> Heard {
+    fn heard(&self, (start_ms, end_ms): (u64, u64), silence: f32) -> Heard {
         let mut heard = Heard::default();
-        for at in (segment.start_ms..segment.end_ms).step_by(STEP_MS as usize) {
-            let step = (at, (at + STEP_MS).min(segment.end_ms));
+        for at in (start_ms..end_ms).step_by(STEP_MS as usize) {
+            let step = (at, (at + STEP_MS).min(end_ms));
             let Some((mic, system)) = levels(step, self.mic, self.system, self.mic_offset_ms)
             else {
                 continue;
@@ -355,6 +356,12 @@ impl<'a> Voices<'a> {
         heard
     }
 
+    /// Whether the owner talks for a while in it, perhaps softly, before or after the others.
+    fn owner_has_a_turn(&self, span: (u64, u64), leak_level: Option<f32>) -> bool {
+        self.heard(span, leak_level.unwrap_or(self.silence))
+            .has_a_turn()
+    }
+
     /// The segment without the sentences in which the owner says no more than a word or two, such as
     /// 「はい」, and the number of these sentences. That word is as loud as a whole answer, so the loudest
     /// moment does not tell. Each run of the other sentences becomes a segment.
@@ -364,18 +371,24 @@ impl<'a> Voices<'a> {
         if segment.end_ms.saturating_sub(segment.start_ms) > LONGEST_MS {
             return (vec![segment], 0);
         }
-        let heard = self.heard(&segment, silence);
+        let heard = self.heard((segment.start_ms, segment.end_ms), silence);
         let phrases = heard.phrases();
         if heard.has_a_turn() {
             return (vec![segment], 0);
         }
         // The end of a quotation or the beginning of an answer: `sentences` does not cut there when it is unsure.
         let can_be_two = |s: &Segment| {
-            let is_mark = |c: char| "。？！?!".contains(c);
+            let is_mark = |c: char| "。？！?!…".contains(c);
             let at_the_end = |c: char| is_mark(c) || c == '.' || crate::merge::CLOSING.contains(&c);
             let text = s.text.trim().trim_end_matches(at_the_end);
-            // "at 3 p.m. Okay" and "I'm not sure... Okay", and not "version 2.5".
-            text.contains(is_mark) || text.contains(". ")
+            // "at 3 p.m. Okay" and "I'm not sure...Okay", and not "version 2.5".
+            let mut dots = text.match_indices(". ");
+            text.contains(is_mark)
+                || text.contains("..")
+                || text.contains("・・")
+                || dots.any(|(at, _)| {
+                    !crate::merge::needs_next_word(&text[..=at], text[at + 1..].trim())
+                })
         };
         let of_others = |s: &Segment| {
             let (own, leaked) = heard.ms(s.start_ms, s.end_ms);
@@ -504,9 +517,12 @@ fn with_live_words(
                 return true;
             };
             let is_leak = level(span).is_some_and(|(mic, system)| is_leak(mic, system, dbfs));
-            let can_tell =
-                || !from_seconds || voices.leak_level(voices.minutes_around(span)).is_some();
-            !(is_leak && can_tell())
+            if !is_leak {
+                return true;
+            }
+            let leak_level = voices.leak_level(voices.minutes_around(span));
+            let can_tell = !from_seconds || leak_level.is_some();
+            !can_tell || voices.owner_has_a_turn(span, leak_level)
         });
     }
     crate::combine::add_missing_words(mic, &captions);
@@ -938,6 +954,26 @@ mod tests {
     }
 
     #[test]
+    fn a_soft_line_stays_when_the_others_begin_at_its_end() {
+        // The owner talks 12 dB softer than usual for 5 seconds, and then somebody else for one.
+        let mut heard = vec![(0, 40_000, NOISE), (20_000, 25_000, OWN / 4.0)];
+        heard.extend([(0, 1_000, OWN), (2_000, 3_000, OWN), (4_000, 5_000, OWN)]);
+        heard.extend([(8_000, 16_000, LEAK), (25_000, 26_000, LEAK)]);
+        let others = [(8_000, 16_000, REMOTE), (25_000, 26_000, REMOTE)];
+        let mic = Envelope::from_pcm(&pcm(40_000, &heard));
+        let system = Envelope::from_pcm(&pcm(40_000, &others));
+        let mut t = transcript(&[
+            (0, 1_000),
+            (2_000, 3_000),
+            (4_000, 5_000),
+            (8_000, 16_000),
+            (20_000, 26_000),
+        ]);
+        drop_mic_crosstalk(&mut t, &mic, &system, 0, None);
+        assert_eq!(texts(&t), ["0", "2000", "4000", "20000"]);
+    }
+
+    #[test]
     fn words_of_the_others_do_not_stay_because_the_owner_agrees() {
         // The others talk from 10 to 18 s. The owner says a word in it at 14 s, and answers at 18 s.
         let mic = pcm(
@@ -1215,9 +1251,12 @@ mod tests {
         for text in [
             "何か質問はありますか？とくにありません。",
             "何か質問はありますか？とだけ聞かれました。",
+            "何か質問はありますか…とくにありません。",
+            "何か質問はありますか...とくにありません。",
         ] {
             let left = judged(text, (10_000, 13_800), &[(13_000, 13_800)], others);
-            assert!(left.ends_with(text.split_once('？').unwrap().1), "{left}");
+            let (_, answer) = text.split_once(['？', '…', '.']).unwrap();
+            assert!(left.ends_with(answer.trim_start_matches('.')), "{left}");
         }
     }
 
@@ -1230,6 +1269,18 @@ mod tests {
             let others = (10_000, 14_000, LEAK);
             let left = judged(text, (10_000, 14_800), &[(14_000, 14_800)], others);
             assert_eq!(left, text);
+        }
+    }
+
+    #[test]
+    fn a_title_does_not_keep_a_sentence_of_the_others() {
+        for text in [
+            "Tomorrow Dr. Smith will present the budget to all of us.",
+            "I think that No. 3 is the best one of all of them.",
+        ] {
+            let others = (10_000, 14_000, LEAK);
+            let left = judged(text, (10_000, 14_400), &[(14_000, 14_400)], others);
+            assert_eq!(left, "");
         }
     }
 

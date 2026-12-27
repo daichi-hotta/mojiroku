@@ -2,7 +2,7 @@
 
 Each line gets the speaker whose turns together overlap it longest, as in `merge.rs`, and is compared
 with the person who speaks most of it in the reference. Somebody who only touches the line does not
-count, unless they cover half of it or speak more than twice as long in it as everybody else. Until
+count, unless they cover half of it or speak more than 1.5 times as long in it as everybody else. Until
 ADR-0083 the longest single turn decided. Prints numbers only.
 
   MOJIROKU_DEBUG_TURNS=turns.json target/release/examples/diarize_cli AUDIO MODELS
@@ -37,8 +37,8 @@ def speaking_times(line, turns, edge=0.5):
         return shared and (everybody[turn[2]] >= edge or shared * 2 >= turn[1] - turn[0] or shared * 2 >= line[1] - line[0])
 
     left = times(filter(inside, turns))
-    # Not when somebody who only touches the line speaks far longer in it than the others.
-    if max(left.values(), default=0) * 2 < max(everybody.values(), default=0):
+    # Not when somebody who only touches the line speaks clearly longer in it than the others.
+    if max(left.values(), default=0) * 1.5 < max(everybody.values(), default=0):
         return everybody
     return left
 
