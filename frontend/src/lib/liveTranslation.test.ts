@@ -84,6 +84,19 @@ describe("live translation lifecycle", () => {
     expect(x.view().rows.map((row) => row.translation)).toEqual(["first", "second"]);
   });
 
+  it("keeps a retry that the user asks for while the turn still runs", async () => {
+    const x = setup();
+    x.controller.update("meeting-a", [{ ...line("one"), id: 1 }, { ...line("two"), id: 2 }]);
+    await x.controller.start("ja"); await flush();
+    x.emit("translation://caption/1", { id: 2, source_text: "two", text: null });
+    x.controller.retry("ja"); await flush();
+    expect(x.calls).toHaveLength(1);
+    x.complete(0, null, "first"); await flush();
+    expect(x.calls[1].captions).toEqual([{ id: 2, text: "two" }]);
+    x.complete(1, "second"); await flush();
+    expect(x.view().rows.map((row) => row.translation)).toEqual(["first", "second"]);
+  });
+
   it("asks again until every caption has its translation", async () => {
     const x = setup();
     x.controller.update("meeting-a", [1, 2, 3].map((id) => ({ id, text: `line ${id}`, committed: true })));

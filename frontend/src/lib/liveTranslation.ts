@@ -33,8 +33,9 @@ export interface TranslationView {
   unavailable: boolean;
   historyFull: boolean;
 }
-interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; unlisten: () => void }
+interface Activity { target: TranslationTarget; session: TranslationSession; queue: LiveTranslationQueue; pumping: boolean; answered: Set<string>; unlisten: () => void }
 const bytes = (text: string) => new TextEncoder().encode(text).length;
+const answerKey = (caption: TranslatedCaption) => `${caption.id}:${caption.source_text}`;
 const emptyView = (): TranslationView => ({ enabled: false, starting: false, rows: [], progress: null, failed: false, unavailable: false, historyFull: false });
 
 /** Owned by the app for the whole meeting; callbacks remain activity-scoped. */
@@ -104,7 +105,9 @@ export class LiveTranslationController {
           this.publish();
         }),
         this.transport.listen<TranslatedCaption>(`translation://caption/${session.epoch}`, (caption) => {
-          if (generation === this.generation && this.activity) this.take(this.activity, [caption]);
+          if (generation !== this.generation || !this.activity) return;
+          this.activity.answered.add(answerKey(caption));
+          this.take(this.activity, [caption]);
         }),
       ]);
       const unlisten = () => listeners.forEach((stop) => stop());
@@ -113,7 +116,7 @@ export class LiveTranslationController {
         void this.transport.end(session.epoch).catch(() => {});
         return;
       }
-      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, unlisten };
+      this.activity = { target, session, queue: new LiveTranslationQueue(), pumping: false, answered: new Set(), unlisten };
       this.view.starting = false;
       if (this.source?.sessionId === session.session_id) this.activity.queue.update(this.linesFor(target));
       this.activity.queue.restore(this.completed().filter((row) => row.target === target));
@@ -194,10 +197,12 @@ export class LiveTranslationController {
     active.pumping = true;
     try {
       for (let waiting = active.queue.waiting(); waiting.length > 0; waiting = active.queue.waiting()) {
+        active.answered.clear();
         const translated = await this.transport.translate(active.session.epoch, waiting);
         if (active !== this.activity) return;
         this.view.progress = null;
-        this.take(active, translated);
+        // An answer that an event brought does not count again: the user can have asked for a retry since.
+        this.take(active, translated.filter((caption) => !active.answered.has(answerKey(caption))));
         if (active !== this.activity) return;
       }
     } catch (error) {
