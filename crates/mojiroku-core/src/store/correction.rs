@@ -212,8 +212,8 @@ pub(super) fn carry(
         };
         let is_self = |id: &Option<String>| id.as_deref() == Some(SELF_SPEAKER_ID);
         let predicted = if is_self(&c.predicted) || is_self(&c.corrected) {
-            // The detection skips lines on `self` and never predicts it, so it says nothing
-            // about a line that was moved to or from the user's own speaker.
+            // The detection never moves a line to the other track, so it says nothing about a
+            // line that was moved to or from the user's own speaker.
             // NULL when the predicted person was not found again: nobody is made by hand for a
             // person the user did not choose.
             new_id(c.predicted.as_ref())

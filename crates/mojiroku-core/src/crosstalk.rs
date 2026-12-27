@@ -615,8 +615,13 @@ pub fn filter_mic_track(
     Ok(Some(report))
 }
 
+/// The others talk, and the microphone is quieter than they are.
+pub(crate) fn is_heard_from_the_others(mic_db: f32, system_db: f32) -> bool {
+    system_db > SYSTEM_ACTIVE_DBFS && mic_db < system_db
+}
+
 fn is_leak(mic_db: f32, system_db: f32, own_db: f32) -> bool {
-    system_db > SYSTEM_ACTIVE_DBFS && mic_db < system_db && mic_db < own_db - BELOW_OWN_VOICE_DB
+    is_heard_from_the_others(mic_db, system_db) && mic_db < own_db - BELOW_OWN_VOICE_DB
 }
 
 /// The decision of [`drop_mic_crosstalk`] while the recording runs, for the live captions

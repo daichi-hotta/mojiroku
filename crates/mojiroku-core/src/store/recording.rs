@@ -133,9 +133,12 @@ fn replace_speakers_rows(
 /// Recognize numbered speaker and guest labels in either language.
 pub(super) fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
     labels.iter().find_map(|l| {
-        if l.starts_with("話者") || l.starts_with("相手") {
+        if ["話者", "相手", "同席者"].iter().any(|w| l.starts_with(w)) {
             Some(crate::lang::Lang::Ja)
-        } else if l.starts_with("Speaker ") || l.starts_with("Guest ") {
+        } else if ["Speaker ", "Guest ", "In-room "]
+            .iter()
+            .any(|w| l.starts_with(w))
+        {
             Some(crate::lang::Lang::En)
         } else {
             None
