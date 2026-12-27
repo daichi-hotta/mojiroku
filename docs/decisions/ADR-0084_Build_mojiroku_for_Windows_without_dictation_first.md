@@ -27,7 +27,8 @@ keys and types into other apps.
   library comes with the graphics driver and is loaded at the first call. Without it everything runs on
   the CPU: the app sets `GGML_DISABLE_VULKAN` for the sidecars, and the bundled whisper.cpp got the same
   switch and looks for the library itself. A card with too little memory for the model of the minutes
-  gets a part of it, and at last nothing (`load_model` in `mojiroku-llm`).
+  gets a part of it, and at last nothing (`load_model` in `mojiroku-llm`). The smaller speech models go
+  to the CPU as a whole when they do not fit.
 - **Everything uses the static C runtime.** The prebuilt sherpa-onnx library exists only that way, and the
   user needs no Visual C++ package.
 - **Keys go to the Credential Manager, data to `%LOCALAPPDATA%\com.daichihotta.mojiroku`.** The roaming
