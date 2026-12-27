@@ -16,17 +16,39 @@ pub const DB_FILE: &str = "mojiroku.db";
 /// The folder in which the apps of this user keep their data. `None` if the system does not name it.
 ///
 /// On Windows the local one: the roaming one is copied between the computers of a company network, and
-/// the models have several GB.
+/// the models have several GB. The app from the Microsoft Store has another one (`store_base_dir`).
 pub fn base_dir() -> Option<PathBuf> {
     let from = |name: &str| {
         std::env::var_os(name)
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
     };
+    #[cfg(windows)]
+    if crate::msix::is_packaged() {
+        return Some(store_base_dir(
+            &from("LOCALAPPDATA")?,
+            &from("USERPROFILE")?,
+        ));
+    }
     if cfg!(windows) {
         from("LOCALAPPDATA")
     } else {
         from("HOME").map(|home| application_support(&home))
+    }
+}
+
+/// The parent of the data folder for the app from the Microsoft Store (ADR-0087).
+///
+/// Windows deletes what a Store app writes to its app data together with the app, so the meetings lie
+/// in the home folder. Not in the documents, which OneDrive may copy to the cloud. Someone who had the
+/// installer before keeps the folder that has the history: Windows leaves that one alone.
+#[cfg(any(windows, test))]
+fn store_base_dir(local_app_data: &Path, home: &Path) -> PathBuf {
+    let own = home.join("mojiroku");
+    if !has_history(&own.join(BUNDLE_ID)) && has_history(&local_app_data.join(BUNDLE_ID)) {
+        local_app_data.to_path_buf()
+    } else {
+        own
     }
 }
 
@@ -166,6 +188,28 @@ mod tests {
 
     fn read(dir: &tempfile::TempDir, path: &str) -> String {
         fs::read_to_string(dir.path().join(path)).unwrap()
+    }
+
+    #[test]
+    fn the_store_app_keeps_meetings_where_windows_does_not_delete_them() {
+        let own = format!("home/mojiroku/{BUNDLE_ID}/{DB_FILE}");
+        let installer = format!("local/{BUNDLE_ID}/{DB_FILE}");
+        let models = format!("local/{BUNDLE_ID}/models/a.gguf");
+        let base = |files: &[(&str, &str)]| {
+            let dir = support(files);
+            store_base_dir(&dir.path().join("local"), &dir.path().join("home"))
+                .strip_prefix(dir.path())
+                .unwrap()
+                .to_path_buf()
+        };
+        assert_eq!(base(&[]), Path::new("home/mojiroku"));
+        assert_eq!(base(&[(&models, "x")]), Path::new("home/mojiroku"));
+        assert_eq!(base(&[(&installer, "x")]), Path::new("local"));
+        // The installer came after the Store app: the meetings must not disappear.
+        assert_eq!(
+            base(&[(&installer, "x"), (&own, "x")]),
+            Path::new("home/mojiroku")
+        );
     }
 
     #[test]

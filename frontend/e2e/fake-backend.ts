@@ -310,7 +310,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const sixParticipants = urlFlag("six");
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
@@ -347,6 +347,7 @@ export function createHandlers(): Record<string, Handler> {
       ? "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp"
       : "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
     temporary: urlFlag("temporary"),
+    alias_off: urlFlag("aliasoff") || urlFlag("claudeaway"),
   });
   const find =(id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
   const row = (d: RecordingDetail): RecordingRow => ({
@@ -965,15 +966,23 @@ export function createHandlers(): Record<string, Handler> {
     // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
     // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).
     // `?brokenclaude=1` makes Claude Desktop's settings file unreadable (Issue #304).
+    // `?aliasoff=1` is the Store app on Windows, connected, with the alias for Claude turned off.
+    // `?claudeaway=1` fails at first. Then the user repairs the file, turns the alias off and comes back.
     // `?staleclaude=1` shows this copy as connected until Disconnect finds that the copy in
     // /Applications has registered itself since (Issue #304).
     claude_mcp_status: () => {
+      if (db.claudeAway) {
+        db.claudeAway = false;
+        setTimeout(() => window.dispatchEvent(new Event("focus")), 100);
+        throw "error.mcp.config_invalid";
+      }
       if (urlFlag("brokenclaude")) {
         throw urlFlag("temporary") ? "error.mcp.temporary_location: fake" : "error.mcp.config_invalid";
       }
       return claudeStatus();
     },
     connect_claude_desktop: () => {
+      if (urlFlag("aliasoff")) throw "error.mcp.alias_off: fake";
       db.claudeDesktop = true;
       return null;
     },

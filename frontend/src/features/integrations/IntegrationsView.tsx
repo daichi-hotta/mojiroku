@@ -148,6 +148,28 @@ function ClaudeGroup() {
 
   const desktop = status?.desktop;
   const temporary = status?.temporary === true;
+  const aliasOff = status?.alias_off === true;
+
+  // The user may come back from the settings of Windows, where the alias is turned on and off.
+  useEffect(() => {
+    if (busy) return;
+    let active = true;
+    const onFocus = () =>
+      void claudeMcpStatus().then(
+        (s) => {
+          if (!active) return;
+          setStatus(s);
+          setError(null);
+        },
+        (e) => active && setError(translateError(e, t)),
+      );
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [busy, t]);
+
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;
 
@@ -175,16 +197,25 @@ function ClaudeGroup() {
               onDisconnect={() =>
                 void run(disconnectClaudeDesktop, c.disconnectedToast, t.integrations.disconnectFailed)
               }
-              warning={desktop === "other_command" && !temporary ? c.otherCommand : null}
-              last={temporary}
+              warning={
+                temporary
+                  ? null
+                  : desktop === "other_command"
+                    ? c.otherCommand
+                    : desktop === "connected" && aliasOff
+                      ? c.aliasOffShort
+                      : null
+              }
+              last={temporary || aliasOff}
             >
               {temporary ? (
                 <div className="mt-2 text-[12px] text-amber">{c.temporary}</div>
               ) : (
                 desktop === "not_installed" && <div className="mt-2 text-[12px] text-muted">{c.notInstalled}</div>
               )}
+              {aliasOff && <div className="mt-2 text-[12px] text-amber">{c.aliasOff}</div>}
             </IntegrationRow>
-            {!temporary && (
+            {!temporary && !aliasOff && (
             <div className="px-4 py-3">
               <div className="text-[13px] font-semibold text-ink">Claude Code</div>
               <div className="mt-0.5 text-[12px] text-muted">{c.codeDesc}</div>

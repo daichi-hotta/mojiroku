@@ -606,6 +606,9 @@ const ja = {
       otherCommand: "別の mojiroku-mcp を指しています",
       temporary:
         "mojiroku をディスクイメージなどの読み取り専用の場所か、一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください。",
+      aliasOffShort: "Windows の設定でオフ",
+      aliasOff:
+        "このアプリの mojiroku-mcp が Windows の設定でオフになっているため、Claude から起動できません。Windows の設定で「アプリ実行エイリアス」を検索して、オンにしてください。",
       connectedToast: "Claude Desktop に登録しました。Claude Desktop を再起動すると使えます",
       connectFailed: (e: string) => `Claude Desktop への登録に失敗: ${e}`,
       disconnectedToast: "Claude Desktop から外しました。Claude Desktop を再起動すると反映されます",
@@ -992,7 +995,7 @@ const ja = {
     "error.secret.unknown_key": "不明なシークレット名です",
     "error.mcp.binary_missing": "アプリに同梱の mojiroku-mcp が見つかりません",
     "error.mcp.alias_off":
-      "Windows の設定で mojiroku-mcp がオフになっています。設定の「アプリ」→「アプリの詳細設定」→「アプリ実行エイリアス」でオンにしてから、もう一度接続してください",
+      "mojiroku-mcp がオフになっています。Windows の設定で「アプリ実行エイリアス」を検索してオンにしてから、もう一度接続してください",
     "error.mcp.claude_not_installed": "Claude Desktop が見つかりません",
     "error.mcp.config_invalid": "Claude Desktop の設定ファイルを読めないため、書き換えませんでした",
     "error.mcp.config_io": "Claude Desktop の設定ファイルを読み書きできません",

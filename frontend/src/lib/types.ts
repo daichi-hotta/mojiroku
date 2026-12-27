@@ -356,6 +356,8 @@ export interface ClaudeMcpStatus {
   command: string;
   /** Detect temporary or DMG launch paths. */
   temporary: boolean;
+  /** Windows, app from the Microsoft Store: the user turned off the alias that Claude starts. */
+  alias_off: boolean;
 }
 
 export interface NotionPage {
