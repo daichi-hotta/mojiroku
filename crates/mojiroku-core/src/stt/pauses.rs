@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use super::VAD_PAD_MS;
 use crate::merge::sure_sentence_ends;
-use crate::schemas::Segment;
+use crate::schemas::{Segment, Transcript};
 
 /// People pause for less than this inside a sentence. The other engine cuts its lines there too.
 const LONG_MS: u64 = 1_500;
@@ -15,7 +15,7 @@ const LONG_MS: u64 = 1_500;
 const TOO_LONG_MS: u64 = 5_000;
 /// The end of a sentence is estimated from the letters. It can be this far from the pause, and at most half of
 /// the speech on the shorter side: 「はい。」 is not said in the 0.1 s after the line before.
-const NEAR_MS: u64 = 800;
+const NEAR_MS: u64 = 500;
 /// So little speech beside a pause is a word that Whisper left out, or the edge of another line.
 const SCRAP_MS: u64 = 500;
 
@@ -36,7 +36,7 @@ fn speech_ms(blocks: &[Block]) -> u64 {
     blocks.iter().map(|block| block.speech_ms).sum()
 }
 
-/// The speech in the segment, cut at the long pauses. `speech` has [`VAD_PAD_MS`] on both sides of each part.
+/// The speech in the segment, cut at the long pauses.
 fn blocks(segment: &Segment, speech: &[(u64, u64)]) -> Vec<Block> {
     let mut blocks: Vec<Block> = Vec::new();
     for &(start, end) in speech {
@@ -44,29 +44,40 @@ fn blocks(segment: &Segment, speech: &[(u64, u64)]) -> Vec<Block> {
         if from >= to {
             continue;
         }
-        let padding = |inside: bool| if inside { VAD_PAD_MS } else { 0 };
-        let talks = (to - from).saturating_sub(padding(from == start) + padding(to == end));
         match blocks.last_mut() {
-            Some(last) if from - last.end_ms + 2 * VAD_PAD_MS < LONG_MS => {
+            Some(last) if from - last.end_ms < LONG_MS => {
                 last.end_ms = to;
-                last.speech_ms += talks;
+                last.speech_ms += to - from;
             }
             _ => blocks.push(Block {
                 start_ms: from,
                 end_ms: to,
-                speech_ms: talks,
+                speech_ms: to - from,
             }),
         }
     }
     blocks
 }
 
+/// Cut the lines at the long pauses in them. `talk_ms` is from [`super::WhisperStt::transcribe_with_talk_times`].
+///
+/// This has to be the last step. Where a sentence ends is an estimate, so a cut can put a sentence beside the
+/// voice of somebody else, and what gives each line its speaker (ADR-0083) or drops the words of the others
+/// (ADR-0050) needs the whole time of the line.
+pub fn cut_long_pauses(transcript: &mut Transcript, talk_ms: &[(u64, u64)]) {
+    let segments = std::mem::take(&mut transcript.segments);
+    transcript.segments = segments
+        .into_iter()
+        .flat_map(|segment| without_pauses(segment, talk_ms))
+        .collect();
+}
+
 /// The segment as one line for each part between long pauses, if a sentence ends there. Where none does, the
 /// line keeps its whole text and only the time of the part with more speech, if the other part is a scrap or
 /// the pause is too long for a sentence.
-pub(super) fn without_pauses(segment: Segment, speech: &[(u64, u64)]) -> Vec<Segment> {
+fn without_pauses(segment: Segment, speech: &[(u64, u64)]) -> Vec<Segment> {
     let blocks = blocks(&segment, speech);
-    if blocks.len() < 2 || letters(&segment.text) == 0 {
+    if letters(&segment.text) == 0 {
         return vec![segment];
     }
     let mut lines = Vec::new();
@@ -86,7 +97,7 @@ impl<'a> Pause<'a> {
         (1..blocks.len()).map(|n| {
             let (before, after) = blocks.split_at(n);
             Pause {
-                ms: blocks[n].start_ms - blocks[n - 1].end_ms + 2 * VAD_PAD_MS,
+                ms: blocks[n].start_ms - blocks[n - 1].end_ms,
                 before,
                 after,
             }
@@ -151,21 +162,27 @@ fn cut(segment: &Segment, range: Range<usize>, blocks: &[Block], lines: &mut Vec
         return cut(segment, range, pause.side_with_more(), lines);
     }
 
+    let mut line = Segment {
+        text: text.trim().to_string(),
+        ..segment.clone()
+    };
     if let (Some(first), Some(last)) = (blocks.first(), blocks.last()) {
-        lines.push(Segment {
-            start_ms: first.start_ms,
-            end_ms: last.end_ms,
-            text: text.trim().to_string(),
-            ..segment.clone()
-        });
+        if first.start_ms - segment.start_ms >= LONG_MS {
+            line.start_ms = first.start_ms - VAD_PAD_MS;
+        }
+        if segment.end_ms - last.end_ms >= LONG_MS {
+            line.end_ms = last.end_ms + VAD_PAD_MS;
+        }
     }
+    lines.push(line);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diarization::{DiarizationResult, SpeakerTurn};
+    use crate::merge::assign_speakers;
 
-    /// `speech` is without the padding, as somebody talks.
     fn lines(text: &str, time: (u64, u64), speech: &[(u64, u64)]) -> Vec<(u64, u64, String)> {
         let segment = Segment {
             idx: 0,
@@ -174,11 +191,7 @@ mod tests {
             text: text.to_string(),
             speaker_id: None,
         };
-        let padded: Vec<_> = speech
-            .iter()
-            .map(|&(start, end)| (start - VAD_PAD_MS, end + VAD_PAD_MS))
-            .collect();
-        without_pauses(segment, &padded)
+        without_pauses(segment, speech)
             .into_iter()
             .map(|line| (line.start_ms, line.end_ms, line.text))
             .collect()
@@ -263,6 +276,48 @@ mod tests {
             lines(text, (800, 44_200), &speech),
             [line(800, 3_700, text)]
         );
+    }
+
+    #[test]
+    fn a_line_with_one_part_does_not_begin_long_before_it() {
+        let text = "では次の議題に進みましょう。";
+        assert_eq!(
+            lines(text, (4_100, 12_200), &[(9_000, 12_000)]),
+            [line(8_800, 12_200, text)]
+        );
+    }
+
+    #[test]
+    fn a_short_reply_of_somebody_else_keeps_its_speaker() {
+        let question =
+            "この資料を明日までに送ってもらえますか、それとも来週の会議のあとでもいいですか？";
+        let mut transcript = Transcript {
+            language: None,
+            segments: vec![Segment {
+                idx: 0,
+                start_ms: 0,
+                end_ms: 7_500,
+                text: format!("{question}え？"),
+                speaker_id: None,
+            }],
+        };
+        let talk_ms = [(0, 5_000), (7_000, 7_300)];
+        let turn = |id: &str, (start_ms, end_ms)| SpeakerTurn {
+            start_ms,
+            end_ms,
+            speaker_id: id.to_string(),
+        };
+        let diar = DiarizationResult {
+            turns: vec![turn("S1", talk_ms[0]), turn("S2", talk_ms[1])],
+            ..Default::default()
+        };
+        assign_speakers(&mut transcript, &diar);
+        cut_long_pauses(&mut transcript, &talk_ms);
+        let lines = transcript.segments.iter();
+        let lines: Vec<_> = lines
+            .map(|line| (line.text.as_str(), line.speaker_id.as_deref()))
+            .collect();
+        assert_eq!(lines, [(question, Some("S1")), ("え？", Some("S2"))]);
     }
 
     #[test]

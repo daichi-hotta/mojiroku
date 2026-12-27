@@ -13,6 +13,7 @@ use crate::schemas::{LanguageSwitch, Segment, Transcript};
 
 pub mod helper;
 mod pauses;
+pub use pauses::cut_long_pauses;
 
 const SAMPLE_RATE_F: f32 = 16_000.0;
 
@@ -405,7 +406,12 @@ struct Decoded {
     sparse: bool,
     /// Where somebody talks, from start to end. Empty when the voice detection did not run.
     speech_ms: Vec<(u64, u64)>,
+    /// The same without the padding.
+    talk_ms: TalkTimes,
 }
+
+/// Where somebody talks in a recording, from start to end in ms. Empty when nobody looked.
+pub type TalkTimes = Vec<(u64, u64)>;
 
 /// Load Whisper once and reuse it.
 pub struct WhisperStt {
@@ -522,6 +528,7 @@ impl SttEngine for WhisperStt {
         // Catch C++ exceptions during inference.
         crate::ffi_guard::guard("文字起こし (whisper)", || {
             self.transcribe_inner(pcm16k_mono, language, DecodingStrategy::Greedy, None)
+                .map(|(transcript, _)| transcript)
         })?
     }
 }
@@ -589,6 +596,18 @@ impl WhisperStt {
         decoding: DecodingStrategy,
         on_pct: Option<&dyn Fn(i32)>,
     ) -> Result<Transcript> {
+        self.transcribe_with_talk_times(pcm16k_mono, language, decoding, on_pct)
+            .map(|(transcript, _)| transcript)
+    }
+
+    /// The transcript, and what [`cut_long_pauses`] needs.
+    pub fn transcribe_with_talk_times(
+        &self,
+        pcm16k_mono: &[f32],
+        language: Option<&str>,
+        decoding: DecodingStrategy,
+        on_pct: Option<&dyn Fn(i32)>,
+    ) -> Result<(Transcript, TalkTimes)> {
         crate::ffi_guard::guard("文字起こし (whisper)", || {
             self.transcribe_inner(pcm16k_mono, language, decoding, on_pct)
         })?
@@ -602,14 +621,16 @@ impl WhisperStt {
         language: Option<&str>,
         decoding: DecodingStrategy,
         on_pct: Option<&dyn Fn(i32)>,
-    ) -> Result<Transcript> {
+    ) -> Result<(Transcript, TalkTimes)> {
         if language == Some(MIXED_LANGUAGE_MODE) || !self.language_switches.is_empty() {
             return self.transcribe_mixed_inner(pcm16k_mono, decoding, on_pct);
         }
         let require_vad = self.require_vad;
-        let decoded =
+        let mut decoded =
             self.transcribe_punctuated(pcm16k_mono, language, decoding, on_pct, require_vad)?;
-        self.with_lost_sentences(pcm16k_mono, decoded, decoding)
+        let talk_ms = std::mem::take(&mut decoded.talk_ms);
+        let transcript = self.with_lost_sentences(pcm16k_mono, decoded, decoding)?;
+        Ok((transcript, talk_ms))
     }
 
     /// For a few seconds of speech Whisper now and then writes the text before the audio, nothing at all,
@@ -713,10 +734,7 @@ impl WhisperStt {
             }));
         }
         segments.retain(|segment| !segment.text.is_empty());
-        transcript.segments = segments
-            .into_iter()
-            .flat_map(|segment| pauses::without_pauses(segment, &decoded.speech_ms))
-            .collect();
+        transcript.segments = segments;
         Ok(transcript)
     }
 
@@ -728,7 +746,7 @@ impl WhisperStt {
         pcm: &[f32],
         decoding: DecodingStrategy,
         on_pct: Option<&dyn Fn(i32)>,
-    ) -> Result<Transcript> {
+    ) -> Result<(Transcript, TalkTimes)> {
         let switched = !self.language_switches.is_empty();
         let require_vad = self.require_vad || !switched;
         let vad = self.vad_model_path.as_ref();
@@ -746,6 +764,7 @@ impl WhisperStt {
                 .collect(),
         };
         let mut segments = Vec::new();
+        let mut talk_ms = TalkTimes::new();
         if let Some(cb) = on_pct {
             cb(0);
         }
@@ -761,8 +780,10 @@ impl WhisperStt {
             let window = &pcm[start..end];
             let decoded =
                 self.transcribe_punctuated(window, language, decoding, callback, require_vad)?;
-            let transcript = self.with_lost_sentences(window, decoded, decoding)?;
             let offset_ms = start as u64 / 16;
+            let talks = decoded.talk_ms.iter();
+            talk_ms.extend(talks.map(|(start, end)| (start + offset_ms, end + offset_ms)));
+            let transcript = self.with_lost_sentences(window, decoded, decoding)?;
             for mut segment in transcript.segments {
                 segment.start_ms += offset_ms;
                 segment.end_ms += offset_ms;
@@ -773,10 +794,11 @@ impl WhisperStt {
         if let Some(cb) = on_pct {
             cb(100);
         }
-        Ok(Transcript {
+        let transcript = Transcript {
             language: dominant_language(&windows),
             segments,
-        })
+        };
+        Ok((transcript, talk_ms))
     }
 
     fn transcribe_single_inner(
@@ -822,6 +844,7 @@ impl WhisperStt {
                         astray: false,
                         sparse: false,
                         speech_ms: Vec::new(),
+                        talk_ms: Vec::new(),
                     });
                 }
                 Ok((filtered, map)) => {
@@ -1008,8 +1031,13 @@ impl WhisperStt {
 
         // Nothing but the text before the audio, for a short sound, is a cough. Without that text
         // Whisper would write "Thank you." for it (ADR-0031).
+        let total_ms = pcm16k_mono.len() as u64 / 16;
+        let talk_ms = time_map
+            .as_ref()
+            .map(|map| without_padding(map, total_ms))
+            .unwrap_or_default();
         let sound_secs = match &time_map {
-            Some(map) => without_padding(map, pcm16k_mono.len() as u64 / 16) as f32 / 1000.0,
+            Some(_) => talk_ms.iter().map(|(start, end)| end - start).sum::<u64>() as f32 / 1000.0,
             None => speech_secs,
         };
         let cough = echo && segments.is_empty() && sound_secs < SHORTEST_ECHO;
@@ -1038,6 +1066,7 @@ impl WhisperStt {
             astray,
             sparse,
             speech_ms,
+            talk_ms,
         })
     }
 }
@@ -1180,21 +1209,22 @@ fn padded_sample_ranges(segs_ms: &[(u64, u64)], total: usize) -> Vec<(usize, usi
     out
 }
 
-/// The length of the speech in a recording of `total_ms` without the padding of its spans. A side where
+/// The speech in a recording of `total_ms` without the padding of its spans. A side where
 /// the padding touches another span or an end of the recording counts as speech, because it may be cut.
-fn without_padding(map: &[TimeSpan], total_ms: u64) -> u64 {
+fn without_padding(map: &[TimeSpan], total_ms: u64) -> TalkTimes {
     let end = |span: &TimeSpan| span.orig_start_ms + span.dur_ms;
     // The times are rounded down.
-    let apart = |left: u64, right: u64| u64::from(right > left + 2);
+    let padding = |left: u64, right: u64| if right > left + 2 { VAD_PAD_MS } else { 0 };
     map.iter()
         .enumerate()
         .map(|(i, span)| {
             let before = i.checked_sub(1).map_or(0, |last| end(&map[last]));
             let after = map.get(i + 1).map_or(total_ms, |next| next.orig_start_ms);
-            let whole_sides = apart(before, span.orig_start_ms) + apart(end(span), after);
-            span.dur_ms.saturating_sub(whole_sides * VAD_PAD_MS)
+            let start = span.orig_start_ms + padding(before, span.orig_start_ms);
+            (start, end(span).saturating_sub(padding(end(span), after)))
         })
-        .sum()
+        .filter(|(start, end)| start < end)
+        .collect()
 }
 
 /// Give very quiet speech a usable level for Silero without changing Whisper's audio.
@@ -2245,7 +2275,8 @@ mod tests {
         let speech = |segs_ms: &[(u64, u64)], total_ms: usize| {
             let pcm = vec![0.0; total_ms * SPMS];
             let (_, map) = concat_ranges(&pcm, &padded_sample_ranges(segs_ms, pcm.len()));
-            without_padding(&map, total_ms as u64)
+            let talks = without_padding(&map, total_ms as u64);
+            talks.iter().map(|(start, end)| end - start).sum::<u64>()
         };
         assert_eq!(speech(&[(500, 900)], 2000), 400);
         // Somebody who spoke from the press to the release: nothing is known to be padding.

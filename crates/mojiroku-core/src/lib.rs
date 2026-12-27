@@ -131,13 +131,14 @@ fn report_stage(on_progress: Option<&StageProgressFn<'_>>, stage: &str) -> Resul
 }
 
 /// Try to obtain VAD without requiring a successful download.
+/// The lines can still have long pauses in them, which [`stt::cut_long_pauses`] takes out.
 fn transcribe_pcm(
     model_path: &Path,
     models_dir: &Path,
     pcm: &[f32],
     options: TranscriptionOptions<'_>,
     on_pct: Option<&dyn Fn(i32)>,
-) -> Result<schemas::Transcript> {
+) -> Result<(schemas::Transcript, stt::TalkTimes)> {
     // Silero VAD reduces hallucinations on silence.
     let vad_path = models::ensure_model(
         models::DEFAULT_VAD_MODEL,
@@ -155,13 +156,15 @@ fn transcribe_pcm(
             vad_model_path: vad_path.as_deref(),
             language_switches: options.language_switches,
         };
-        return engine.transcribe(pcm, options.language, on_pct);
+        // It cuts its lines at the pauses itself.
+        let transcript = engine.transcribe(pcm, options.language, on_pct)?;
+        return Ok((transcript, Vec::new()));
     }
     let engine = stt::WhisperStt::load(model_path, vad_path)?
         .with_terms(options.terms)
         .for_whole_recordings()
         .with_language_switches(options.language_switches);
-    engine.transcribe_with_decoding(pcm, options.language, options.decoding, on_pct)
+    engine.transcribe_with_talk_times(pcm, options.language, options.decoding, on_pct)
 }
 
 /// Get the models and tell the speakers of `pcm` apart. `pcm` is the original 16 kHz audio, before
@@ -286,21 +289,25 @@ pub fn transcribe_file_with_options(
     options: TranscriptionOptions<'_>,
     on_progress: Option<&StageProgressFn<'_>>,
 ) -> Result<schemas::Transcript> {
-    let mut transcript = transcribe_file_impl(audio_path, models_dir, options, on_progress, true)?;
+    let (mut transcript, talk_ms) =
+        transcribe_file_with_pauses(audio_path, models_dir, options, on_progress, true)?;
     combine::add_missing_words(&mut transcript, options.live_captions);
+    stt::cut_long_pauses(&mut transcript, &talk_ms);
     Ok(transcript)
 }
 
+/// The lines before the steps that need their whole time, and what [`stt::cut_long_pauses`] needs after them.
+///
 /// Control Whisper percentage reporting with emit_pct. Repeated inference in meetings resets
 /// percentage and ETA, so reserve percentages for single-file transcription and show elapsed time
 /// otherwise (ADR-0024).
-fn transcribe_file_impl(
+pub fn transcribe_file_with_pauses(
     audio_path: &Path,
     models_dir: &Path,
     options: TranscriptionOptions<'_>,
     on_progress: Option<&StageProgressFn<'_>>,
     emit_pct: bool,
-) -> Result<schemas::Transcript> {
+) -> Result<(schemas::Transcript, stt::TalkTimes)> {
     // 1. Ensure models are available.
     let dl_cb = download_progress(on_progress);
     let model_path = models::ensure_model(
@@ -383,7 +390,7 @@ pub fn transcribe_and_diarize_file_with_options(
     // 2. Transcribe with VAD. Suppress percentage because diarization and merging follow.
     //    Completing transcription alone would look like overall completion.
     report_stage(on_progress, "transcribe")?;
-    let mut transcript = transcribe_pcm(&model_path, models_dir, &pcm, options, None)?;
+    let (mut transcript, talk_ms) = transcribe_pcm(&model_path, models_dir, &pcm, options, None)?;
     // Before the speakers, so that they are found for new lines too.
     combine::add_missing_words(&mut transcript, options.live_captions);
 
@@ -395,6 +402,7 @@ pub fn transcribe_and_diarize_file_with_options(
     // 4. Map speaker turns onto segments.
     report_stage(on_progress, "merge")?;
     merge::assign_speakers(&mut transcript, &diar);
+    stt::cut_long_pauses(&mut transcript, &talk_ms);
     Ok((transcript, diar.speakers, diar.embeddings))
 }
 
@@ -466,7 +474,8 @@ pub fn transcribe_meeting_dual_track_with_options(
         language_switches: &mic_switches,
         ..options
     };
-    let mut mic = transcribe_file_impl(mic_path, models_dir, mic_options, on_progress, false)?;
+    let (mut mic, talk_ms) =
+        transcribe_file_with_pauses(mic_path, models_dir, mic_options, on_progress, false)?;
     cancel::check()?;
     // Remote voices leaking into the mic (speakers instead of headphones) come back as faint
     // duplicate or invented mic text; drop those segments before merging (ADR-0050).
@@ -499,6 +508,7 @@ pub fn transcribe_meeting_dual_track_with_options(
     )?
     .unwrap_or_default();
     room.assign(&mut mic);
+    stt::cut_long_pauses(&mut mic, &talk_ms);
     let (transcript, mut speakers) =
         merge::merge_tracks(mic, system, system_speakers, lang, mic_offset_ms);
     speakers.extend_from_slice(room.speakers());

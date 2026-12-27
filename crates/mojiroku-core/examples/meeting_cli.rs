@@ -94,11 +94,12 @@ fn main() {
         Some(&on_progress),
     )
     .expect("system track transcription failed");
-    let mut mic = mojiroku_core::transcribe_file_with_options(
+    let (mut mic, talk_ms) = mojiroku_core::transcribe_file_with_pauses(
         mic_path,
         models_dir,
         options,
         Some(&on_progress),
+        true,
     )
     .expect("mic track transcription failed");
     let mut unfiltered_mic = mic.clone();
@@ -117,6 +118,9 @@ fn main() {
         )
         .expect("crosstalk filter failed")
     };
+    for track in [&mut unfiltered_mic, &mut mic] {
+        mojiroku_core::stt::cut_long_pauses(track, &talk_ms);
+    }
     let lang = mojiroku_core::lang::Lang::from_code("ja");
     let merge = |mic, system| {
         mojiroku_core::merge::merge_tracks(mic, system, Vec::new(), lang, mic_offset_ms).0
