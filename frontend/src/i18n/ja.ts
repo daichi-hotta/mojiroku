@@ -606,8 +606,9 @@ const ja = {
       otherCommand: "別の mojiroku-mcp を指しています",
       temporary:
         "mojiroku をディスクイメージなどの読み取り専用の場所か、一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください。",
+      aliasOffShort: "Windows の設定でオフ",
       aliasOff:
-        "Windows の設定で mojiroku-mcp がオフになっているため、Claude から議事録を読めません。設定の「アプリ」→「アプリの詳細設定」→「アプリ実行エイリアス」でオンにしてください。",
+        "このアプリの mojiroku-mcp が Windows の設定でオフになっているため、Claude から起動できません。設定の「アプリ」→「アプリの詳細設定」→「アプリ実行エイリアス」でオンにしてください。",
       connectedToast: "Claude Desktop に登録しました。Claude Desktop を再起動すると使えます",
       connectFailed: (e: string) => `Claude Desktop への登録に失敗: ${e}`,
       disconnectedToast: "Claude Desktop から外しました。Claude Desktop を再起動すると反映されます",

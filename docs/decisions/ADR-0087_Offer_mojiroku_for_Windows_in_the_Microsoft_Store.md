@@ -26,6 +26,8 @@ the app does not cover Windows either.
   its app data. Someone who removes the app to repair it would otherwise lose every meeting. Whoever
   wants them gone deletes that folder. The models go with the app: they have several GB and can be
   downloaded again. `app_data::store_base_dir` and `resolve_models_dir` hold this rule.
+  Small choices of the screen also go, such as the volume of the player or whether new recordings get
+  speakers: the web view keeps them, and its folder lies in the app data. They fall back to the defaults.
 - **Someone who used the trial installer keeps its history**, in the old folder.
 
 ## What Windows does with the data

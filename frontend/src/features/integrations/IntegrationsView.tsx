@@ -149,6 +149,15 @@ function ClaudeGroup() {
   const desktop = status?.desktop;
   const temporary = status?.temporary === true;
   const aliasOff = status?.alias_off === true;
+
+  // The user turns the alias on in the settings of Windows and comes back.
+  useEffect(() => {
+    if (!aliasOff) return;
+    const onFocus = () => void claudeMcpStatus().then(setStatus, () => {});
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [aliasOff]);
+
   const command = status ? claudeCodeCommand(status.command) : "";
   const c = t.integrations.claude;
 
@@ -176,14 +185,23 @@ function ClaudeGroup() {
               onDisconnect={() =>
                 void run(disconnectClaudeDesktop, c.disconnectedToast, t.integrations.disconnectFailed)
               }
-              warning={desktop === "other_command" && !temporary ? c.otherCommand : null}
+              warning={
+                temporary
+                  ? null
+                  : desktop === "other_command"
+                    ? c.otherCommand
+                    : desktop === "connected" && aliasOff
+                      ? c.aliasOffShort
+                      : null
+              }
               last={temporary || aliasOff}
             >
-              {temporary || aliasOff ? (
-                <div className="mt-2 text-[12px] text-amber">{temporary ? c.temporary : c.aliasOff}</div>
+              {temporary ? (
+                <div className="mt-2 text-[12px] text-amber">{c.temporary}</div>
               ) : (
                 desktop === "not_installed" && <div className="mt-2 text-[12px] text-muted">{c.notInstalled}</div>
               )}
+              {aliasOff && <div className="mt-2 text-[12px] text-amber">{c.aliasOff}</div>}
             </IntegrationRow>
             {!temporary && !aliasOff && (
             <div className="px-4 py-3">

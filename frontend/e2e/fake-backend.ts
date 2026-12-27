@@ -310,7 +310,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff"), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const sixParticipants = urlFlag("six");
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
@@ -966,6 +966,7 @@ export function createHandlers(): Record<string, Handler> {
     // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
     // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).
     // `?brokenclaude=1` makes Claude Desktop's settings file unreadable (Issue #304).
+    // `?aliasoff=1` is the Store app on Windows, connected, with the alias for Claude turned off.
     // `?staleclaude=1` shows this copy as connected until Disconnect finds that the copy in
     // /Applications has registered itself since (Issue #304).
     claude_mcp_status: () => {
@@ -975,6 +976,7 @@ export function createHandlers(): Record<string, Handler> {
       return claudeStatus();
     },
     connect_claude_desktop: () => {
+      if (urlFlag("aliasoff")) throw "error.mcp.alias_off: fake";
       db.claudeDesktop = true;
       return null;
     },

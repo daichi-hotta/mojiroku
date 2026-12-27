@@ -606,8 +606,9 @@ const en: Dict = {
       otherCommand: "Points to a different mojiroku-mcp",
       temporary:
         "mojiroku is running from a disk image or another read-only place, or from a temporary folder. Move mojiroku to the Applications folder and open it from there.",
+      aliasOffShort: "Off in Windows",
       aliasOff:
-        "Claude cannot read your meeting notes, because mojiroku-mcp is turned off in the settings of Windows. Turn it on under Apps > Advanced app settings > App execution aliases.",
+        "Claude cannot start the mojiroku-mcp of this app, because it is turned off in the settings of Windows. Turn it on under Apps > Advanced app settings > App execution aliases.",
       connectedToast: "Added to Claude Desktop. Restart Claude Desktop to use it",
       connectFailed: (e: string) => `Failed to add to Claude Desktop: ${e}`,
       disconnectedToast: "Removed from Claude Desktop. Restart Claude Desktop to apply",
