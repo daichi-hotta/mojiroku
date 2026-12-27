@@ -50,8 +50,20 @@ fn wait_for_other_app(support: &Path) {
 }
 
 fn other_app_ends() -> bool {
+    let start = Instant::now();
+    // Looks at the list anew each time: another copy may start while this one waits.
+    while other_app_runs() {
+        if start.elapsed() > OTHER_APP_ENDS {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+
+fn other_app_runs() -> bool {
     let own = std::process::id() as i32;
-    let running: Vec<i32> = [app_data::OLD_BUNDLE_ID, app_data::BUNDLE_ID]
+    [app_data::OLD_BUNDLE_ID, app_data::BUNDLE_ID]
         .iter()
         .flat_map(|id| {
             let id = NSString::from_str(id);
@@ -59,22 +71,9 @@ fn other_app_ends() -> bool {
         })
         .map(|app| app.processIdentifier())
         .filter(|pid| *pid > 0 && *pid != own)
-        .collect();
-    // AppKit only notices the end of an app in a run loop, and there is none yet.
-    // SAFETY: signal 0 is not sent, it only asks whether the process exists.
-    let runs = || {
-        running
-            .iter()
-            .any(|pid| unsafe { libc::kill(*pid, 0) } == 0)
-    };
-    let start = Instant::now();
-    while runs() {
-        if start.elapsed() > OTHER_APP_ENDS {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    true
+        // AppKit only notices the end of an app in a run loop, and there is none yet.
+        // SAFETY: signal 0 is not sent, it only asks whether the process exists.
+        .any(|pid| unsafe { libc::kill(pid, 0) } == 0)
 }
 
 /// `false` if the user gives up. Tauri's dialogs need the app, which must not start yet.

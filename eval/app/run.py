@@ -390,9 +390,12 @@ class Run:
                              f" (eval/stt/download.py --limit {CROSSTALK_CLIPS}), found {len(ja)}")
 
         # Start like an update from v0.13.0: the settings and the models are in the old folder.
-        if OLD_DATA_DIR.is_symlink():
+        if subprocess.run(["pgrep", "-x", args.app.name], stdout=subprocess.DEVNULL).returncode == 0:
+            raise SystemExit("mojiroku is running and uses the folders that this test renames. Quit it first.")
+        # Any other link is one that the user made, to data on another disk.
+        if OLD_DATA_DIR.is_symlink() and OLD_DATA_DIR.resolve() == DATA_DIR.resolve():
             OLD_DATA_DIR.unlink()
-        elif OLD_DATA_DIR.exists():
+        elif OLD_DATA_DIR.is_symlink() or OLD_DATA_DIR.exists():
             raise SystemExit(f"{OLD_DATA_DIR} has data of mojiroku 0.13.0 or earlier, or of a run that stopped"
                              " early. The app would move it, so put the folder somewhere else first.")
         DATA_DIR.mkdir(parents=True, exist_ok=True)

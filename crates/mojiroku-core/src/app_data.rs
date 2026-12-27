@@ -19,13 +19,14 @@ pub fn application_support(home: &Path) -> PathBuf {
 }
 
 /// The folder that holds the meetings now. The old one only while it has a history and the new one
-/// has none: before the move, or if the move failed. Also while the old one leads to a disk that is
-/// not there, so that nobody starts with an empty history instead.
+/// has none: before the move, or if the move failed. Also while nobody can look into the old one, for
+/// example on a disk that is not there: an empty history in the new folder would end the move for good.
 pub fn data_dir(application_support: &Path) -> PathBuf {
     let new = application_support.join(BUNDLE_ID);
     let old = application_support.join(OLD_BUNDLE_ID);
-    let away = std::fs::read_link(&old).is_ok() && !points_to(&old, &new) && !old.exists();
-    if !has_history(&new) && (has_history(&old) || away) {
+    let closed =
+        needs_move(application_support).unwrap_or(true) && std::fs::read_dir(&old).is_err();
+    if !has_history(&new) && (has_history(&old) || closed) {
         old
     } else {
         new
@@ -302,6 +303,14 @@ mod tests {
             read(&dir, "com.daichihotta.mojiroku/mojiroku.db"),
             "history"
         );
+    }
+
+    /// A file stands in for a folder without permission, which root can read all the same.
+    #[test]
+    fn an_old_folder_that_cannot_be_read_stays_in_use() {
+        let dir = support(&[(OLD_BUNDLE_ID, "")]);
+        assert!(move_old_data(dir.path()).is_err());
+        assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
     }
 
     #[cfg(unix)]
