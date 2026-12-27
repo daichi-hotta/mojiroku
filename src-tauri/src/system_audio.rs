@@ -119,6 +119,9 @@ pub struct SilenceMonitor {
     peak_rms_micro: AtomicU64,
     /// Elapsed ms at last audible block, zero if none.
     last_nonsilent_ms: AtomicU64,
+    /// The sound of the computer is not recorded at the moment, or not that of the main device.
+    /// Only Windows records each device on its own.
+    output_lost: AtomicBool,
 }
 
 impl SilenceMonitor {
@@ -127,6 +130,7 @@ impl SilenceMonitor {
             any_callback: AtomicBool::new(false),
             peak_rms_micro: AtomicU64::new(0),
             last_nonsilent_ms: AtomicU64::new(0),
+            output_lost: AtomicBool::new(false),
         }
     }
 
@@ -311,6 +315,14 @@ pub fn live_handle(state: &SystemAudioState) -> Option<(Arc<SharedPcm>, u32)> {
     guard
         .as_ref()
         .map(|s| (Arc::clone(&s.samples), s.sample_rate))
+}
+
+/// Whether the running capture misses sound that the user expects in it.
+pub fn output_lost(state: &SystemAudioState) -> bool {
+    let guard = state.0.lock().unwrap();
+    guard
+        .as_ref()
+        .is_some_and(|s| s.silence.output_lost.load(Ordering::Relaxed))
 }
 
 /// Stop and finalize the WAV, returning the path, sample count and rate.

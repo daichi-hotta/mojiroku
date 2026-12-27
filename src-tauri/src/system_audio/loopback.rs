@@ -50,6 +50,10 @@ fn to_mono(data: &[f32], channels: u16) -> Vec<f32> {
         .collect()
 }
 
+fn default_output() -> Option<DeviceId> {
+    cpal::default_host().default_output_device()?.id().ok()
+}
+
 /// One output device. Dropping it ends its streams.
 struct Output {
     device: DeviceId,
@@ -89,11 +93,7 @@ impl Output {
             }
         };
 
-        let is_default = cpal::default_host()
-            .default_output_device()
-            .and_then(|device| device.id().ok())
-            .is_some_and(|default| default == name);
-        let silence = is_default
+        let silence = (default_output().as_ref() == Some(&name))
             .then(|| {
                 device
                     .build_output_stream(
@@ -218,6 +218,11 @@ impl Capture {
         if self.looked.elapsed() >= LOOK_AT_DEVICES {
             self.looked = Instant::now();
             self.follow_devices();
+            // The screen of the recording tells the user.
+            let lost = self.outputs.is_empty()
+                || default_output().is_some_and(|name| self.refused.contains(&name));
+            let monitor = &self.track.sink.silence;
+            monitor.output_lost.store(lost, Ordering::Relaxed);
         }
         self.track.record(Timeline::tick);
     }

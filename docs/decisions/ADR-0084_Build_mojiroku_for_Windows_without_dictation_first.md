@@ -17,13 +17,17 @@ keys and types into other apps.
   speakers stay the default. So all output devices are recorded and mixed, also those that are connected
   during the recording. The price: a tool that plays the sound of one device on another as well
   (VoiceMeeter, VB-Cable) is recorded twice.
+- **The app plays nothing while it records a meeting.** Loopback also takes in the sound of mojiroku
+  itself, which macOS can leave out. An old recording played during a meeting would end up in the
+  transcript as the other side.
 - **The clock decides how long the track is.** Loopback delivers nothing while no app plays. What is missing
   is filled with silence, and short losses add up until they are filled. Otherwise the two sides of a
   meeting would drift apart. Time asleep is left out, because the microphone records nothing then either.
 - **The models run on the graphics card through Vulkan**, which works with NVIDIA, AMD and Intel. The
   library comes with the graphics driver and is loaded at the first call. Without it everything runs on
   the CPU: the app sets `GGML_DISABLE_VULKAN` for the sidecars, and the bundled whisper.cpp got the same
-  switch and looks for the library itself.
+  switch and looks for the library itself. A card with too little memory for the model of the minutes
+  gets a part of it, and at last nothing (`load_model` in `mojiroku-llm`).
 - **Everything uses the static C runtime.** The prebuilt sherpa-onnx library exists only that way, and the
   user needs no Visual C++ package.
 - **Keys go to the Credential Manager, data to `%LOCALAPPDATA%\com.daichihotta.mojiroku`.** The roaming
@@ -32,6 +36,16 @@ keys and types into other apps.
   text needs no second version.
 - **Checks run on request**, for pull requests with the label `windows`, and once a week. The builds are
   long, and most changes do not touch the code of a platform.
+
+## Alternatives
+
+| Instead of | Considered | Why not |
+|---|---|---|
+| Recording every output device | Process loopback, which records all apps except mojiroku. No sound twice, and playback could stay | cpal does not have it, Microsoft documents it only from build 20348 on, and it needs code of our own against COM. The first choice if the trial shows problems with several devices |
+| Recording every output device | Only the default device | A call in a headset would be lost |
+| Vulkan | CUDA | Only NVIDIA, and hundreds of MB more to install |
+| Vulkan | Only the CPU | Smaller and simpler, but we expect the minutes to take too long. Not measured |
+| The static C runtime | The dynamic one | We would have to build sherpa-onnx ourselves |
 
 ## Not on Windows yet
 

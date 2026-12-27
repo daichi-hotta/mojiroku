@@ -29,12 +29,19 @@ pub fn total_memory_bytes() -> Option<u64> {
     Some(value)
 }
 
-/// Read ullTotalPhys on Windows. It leaves out what the hardware reserves, so a PC sold with 16 GB
-/// reports a little less. Round up to whole GiB, or it would miss the tier for 16 GB.
+/// Read the installed memory on Windows. Some PCs and virtual machines do not know it. Then take
+/// ullTotalPhys, which leaves out what the hardware reserves, rounded up to whole GiB.
 #[cfg(windows)]
 pub fn total_memory_bytes() -> Option<u64> {
-    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::SystemInformation::{
+        GetPhysicallyInstalledSystemMemory, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+    };
     const GIB: u64 = 1024 * 1024 * 1024;
+    let mut kib: u64 = 0;
+    // SAFETY: kib is writable.
+    if unsafe { GetPhysicallyInstalledSystemMemory(&mut kib) } != 0 && kib != 0 {
+        return Some(kib * 1024);
+    }
     let mut status = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()

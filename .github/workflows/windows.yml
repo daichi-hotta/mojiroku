@@ -142,16 +142,24 @@ jobs:
         run: bash scripts/build-sidecar.sh
       - name: Build the installer
         run: npm run tauri build -- --features vulkan
-      # They end with a message about their arguments. This only shows that Windows can load them; no
-      # model runs here.
+      # Without arguments they end with a message about them, so Windows can load them. The summary
+      # program also writes a few words with a toy model (1 MB) on the CPU: this machine has no
+      # graphics card, so nothing here shows that Vulkan works.
       - name: Start the sidecars
         run: |
           for name in mojiroku-llm mojiroku-stt; do
-            code=0
-            "$CARGO_TARGET_DIR/release/$name.exe" < /dev/null || code=$?
-            echo "$name ended with $code"
-            # 127 and above: a missing DLL or a crash, not the program's own message about its arguments.
-            [ "$code" -lt 127 ] || exit 1
+            message=$("$CARGO_TARGET_DIR/release/$name.exe" 2>&1 < /dev/null || true)
+            echo "$message"
+            grep -q "usage: $name" <<<"$message"
+          done
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o toy.gguf "https://huggingface.co/ggml-org/tiny-llamas/resolve/$TOY_MODEL_COMMIT/stories260K.gguf"
+          sha256sum -c <<<"$TOY_MODEL_SHA256 *toy.gguf"
+          echo "Once upon a time there was a little girl." > prompt.txt
+          for off in "" 1; do
+            text=$(env ${off:+GGML_DISABLE_VULKAN=1} "$CARGO_TARGET_DIR/release/mojiroku-llm.exe" toy.gguf prompt.txt 40 --lang en)
+            echo "Written: $text"
+            [ -n "$text" ]
           done
       - name: Check the DLLs that a PC may not have
         run: |
@@ -169,6 +177,7 @@ jobs:
           Get-Content "$env:RUNNER_TEMP/app.log"
           if ($app.HasExited) { throw "The app ended with $($app.ExitCode)" }
           "Window: '$($app.MainWindowTitle)'"
+          if ($app.MainWindowHandle -eq 0) { throw "The app shows no window" }
           Get-ChildItem "$env:LOCALAPPDATA/com.daichihotta.mojiroku" | Format-Table Name, Length
           Stop-Process $app
       - name: Upload the installer

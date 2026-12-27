@@ -48,6 +48,10 @@ that starts with "mojiroku".
 - When a window ends early, the transcription goes on from there instead of
   skipping the rest of the window (ADR-0069).
 
+We also changed ggml/src/ggml-backend-reg.cpp in one place, with the same kind of
+comment: Vulkan stays off when GGML_DISABLE_VULKAN is set or the PC has no
+vulkan-1.dll (ADR-0084).
+
 Upstream: https://github.com/ggml-org/whisper.cpp
 
 --------------------------------------------------------------------------------

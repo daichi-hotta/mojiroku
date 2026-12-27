@@ -17,9 +17,9 @@ describe("claudeCodeCommand", () => {
     );
   });
 
-  it("uses double quotes on Windows, which cmd.exe and PowerShell both understand", () => {
+  it("uses double quotes on Windows, which cmd.exe, PowerShell and Git Bash understand", () => {
     expect(claudeCodeCommand("C:\\Users\\me\\AppData\\Local\\mojiroku\\mojiroku-mcp.exe")).toBe(
-      "claude mcp add mojiroku C:\\Users\\me\\AppData\\Local\\mojiroku\\mojiroku-mcp.exe",
+      `claude mcp add mojiroku "C:\\Users\\me\\AppData\\Local\\mojiroku\\mojiroku-mcp.exe"`,
     );
     expect(claudeCodeCommand("C:\\Users\\Ann O'Neil\\mojiroku-mcp.exe")).toBe(
       `claude mcp add mojiroku "C:\\Users\\Ann O'Neil\\mojiroku-mcp.exe"`,

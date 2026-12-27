@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { editorKey, markMatches } from "@/components/composite";
-import { nextRate, PLAYBACK_RATES } from "./AudioPlayer";
+import { I18nCtx, dicts } from "@/i18n";
+import { AudioPlayer, nextRate, PLAYBACK_RATES } from "./AudioPlayer";
 
 describe("nextRate (#111)", () => {
   it("cycles through the speeds and wraps", () => {
@@ -9,6 +10,20 @@ describe("nextRate (#111)", () => {
   });
   it("falls back to the first speed from an unknown value", () => {
     expect(nextRate(3)).toBe(1);
+  });
+});
+
+describe("AudioPlayer", () => {
+  const html = (blocked: boolean) =>
+    renderToStaticMarkup(
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: () => {} }}>
+        <AudioPlayer src="a.wav" fallbackDurationMs={1000} blocked={blocked} />
+      </I18nCtx.Provider>,
+    );
+  it("cannot play while a recording would take in the sound, and says why", () => {
+    expect(html(false)).not.toContain("disabled=");
+    expect(html(true)).toContain('disabled=""');
+    expect(html(true)).toContain(dicts.en.detail.audio.blocked);
   });
 });
 

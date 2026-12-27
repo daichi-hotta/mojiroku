@@ -218,13 +218,19 @@ impl StoreSlot {
     }
 }
 
+/// Where the installed app has its own copy of this program.
+const BUNDLED_MCP: &str = if cfg!(windows) {
+    "mojiroku-mcp.exe in the folder of the app, usually %LOCALAPPDATA%\\mojiroku"
+} else {
+    "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp"
+};
+
 fn open_failed(e: mojiroku_core::CoreError) -> ErrorData {
     ErrorData::internal_error(
         format!(
             "mojiroku-mcp could not open the meeting database: {e}. If the mojiroku app was \
-             updated, run the mojiroku-mcp bundled with it \
-             (/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp), which always matches the \
-             app's database."
+             updated, run the mojiroku-mcp bundled with it ({BUNDLED_MCP}), which always matches \
+             the app's database."
         ),
         None,
     )

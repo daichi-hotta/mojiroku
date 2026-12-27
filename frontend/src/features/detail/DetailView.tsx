@@ -116,7 +116,9 @@ function TabButton({
 }
 
 export function DetailView({ id, line }: { id: string; line?: number }) {
-  const { navigate, toast, refreshRecents } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting } = useApp();
+  // Only macOS keeps the sound of the app itself out of the recording of a meeting (ADR-0084).
+  const playbackBlocked = isWindows && !meeting.micOnly && (meetingStarting || meeting.status === "capturing");
   const { t, lang } = useI18n();
   // Custom templates are undefined until loaded (#324).
   const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>();
@@ -1795,6 +1797,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
               fallbackDurationMs={rec.duration_ms}
               onTime={setPlayMs}
               onPlayingChange={setPlaying}
+              blocked={playbackBlocked}
             />
           </div>
         </div>

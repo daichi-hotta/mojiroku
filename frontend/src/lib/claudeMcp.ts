@@ -6,7 +6,8 @@ export function claudeCodeCommand(mcpPath: string): string {
 }
 
 function quoted(path: string): string {
-  // Windows: cmd.exe and PowerShell both know double quotes, which no file name can contain.
-  if (/^[A-Za-z]:\\/.test(path)) return /^[A-Za-z0-9_.:\\-]+$/.test(path) ? path : `"${path}"`;
+  // Windows: cmd.exe, PowerShell and Git Bash all know double quotes, which no file name can contain.
+  // Git Bash drops the backslashes of a path without them.
+  if (/^[A-Za-z]:\\/.test(path)) return `"${path}"`;
   return /^[A-Za-z0-9_./-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
 }
