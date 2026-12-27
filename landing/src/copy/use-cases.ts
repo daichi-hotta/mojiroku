@@ -86,7 +86,7 @@ const ja: UseCasesCopy = {
         {
           heading: "前回の続きから始める",
           body: [
-            "毎回同じ名前を付けておくと、「この定例のまとめ」に、これまでに決まったことと、終わっていない「やること」が集まります。",
+            "毎回同じ名前を付けて議事録を作ると、「この定例のまとめ」に、最近12回分の決まったことと、終わっていない「やること」が集まります。",
             "決まったことを押すと、文字起こしの中で、その話をしている所が開きます。",
           ],
           image: { file: "seminar-series", alt: "「この定例のまとめ」の画面。3回分のゼミで決まったことが日付ごとに並んでいる。" },
@@ -102,7 +102,9 @@ const ja: UseCasesCopy = {
       notes: [
         "録音する前に、参加する人みんなに許可をもらってください。",
         "先生や学生の名前、専門用語は、設定の「用語」に登録しておくと、正しく書かれやすくなります。",
-        "議事録は AI が作るので、間違えることがあります。配る前に、日付や担当者を確かめてください。",
+        "9人以上が話すときは、設定の「AIモデル」で「9人以上の会議」を選びます。はじめの設定で分けられるのは8人までです。",
+        "1時間半くらいより長い会議では、議事録から途中の話が抜けることがあります。抜けた部分は画面に出ます。「オンライン会議」の録音は、1回3時間までです。",
+        "議事録は AI が作るので、間違えることがあります。担当者が「話者1」のように書かれることもあります。配る前に、日付や担当者を確かめてください。",
       ],
     },
     interview: {
@@ -129,6 +131,7 @@ const ja: UseCasesCopy = {
           heading: "話した人ごとに読む",
           body: [
             "声の違いから、誰の発言かを分けます。名前は自由に付けられるので、「協力者C」のように、本名を出さない書き方もできます。",
+            "名前を付けると、声の特徴も「話者ライブラリ」に登録され、次の録音で同じ人を見分けるのに使われます。残したくないときは、名前を付ける画面で「話者ライブラリにも登録する」をオフにします。",
             "文字起こしの中を、キーワードで検索できます。",
           ],
           image: { file: "interview-transcript", alt: "インタビューの文字起こしの画面。聞き手と「協力者C」の発言が、時刻と一緒に並んでいる。" },
@@ -255,7 +258,7 @@ const en: UseCasesCopy = {
         {
           heading: "Start where the last meeting ended",
           body: [
-            "Give the meeting the same name every time. \"Digest of this series\" then collects what was decided so far and which to-dos are still open.",
+            "Give the meeting the same name and create the minutes every time. \"Digest of this series\" then collects the decisions and open to-dos of the last 12 meetings.",
             "Click a decision to open the place in the transcript where it was discussed.",
           ],
           image: { file: "seminar-series", alt: "The digest of a series, with the decisions of three meetings by date." },
@@ -271,7 +274,9 @@ const en: UseCasesCopy = {
       notes: [
         "Ask everyone for permission before you record.",
         "Add names and technical terms to \"Terms\" in Settings, so that they are more often spelled right.",
-        "An AI writes the notes, and it can be wrong. Check dates and names before you share them.",
+        "If more than 8 people speak, choose \"More than 8 people\" under AI models in Settings. The first setting separates up to 8.",
+        "In a meeting longer than about an hour and a half, the minutes can miss a part in the middle. The app tells you which one. An \"Online meeting\" recording can be 3 hours long.",
+        "An AI writes the notes, and it can be wrong. It can also write \"Speaker 1\" in place of a name. Check dates and names before you share them.",
       ],
     },
     interview: {
@@ -298,6 +303,7 @@ const en: UseCasesCopy = {
           heading: "Read it by speaker",
           body: [
             "mojiroku tells the speakers apart by their voices. You choose the names, so you can write \"Participant C\" and leave the real name out.",
+            "When you name a speaker, a voiceprint is saved in the speaker library too, to recognize that person in later recordings. If you must not keep it, turn off \"Also add to the speaker library\" where you type the name.",
             "You can search the transcript for a word.",
           ],
           image: { file: "interview-transcript", alt: "The transcript of an interview, with the lines of the interviewer and of \"Participant C\" and their times." },
