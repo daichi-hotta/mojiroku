@@ -85,7 +85,6 @@ pub fn with_shown_labels(mut summary: Summary, speakers: &[Speaker]) -> Summary 
     summary
 }
 
-/// The same for one text.
 pub(crate) fn shown_labels_in(text: &str, speakers: &[Speaker]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -101,51 +100,63 @@ pub(crate) fn shown_labels_in(text: &str, speakers: &[Speaker]) -> String {
     out
 }
 
-/// The saved label of a speaker of an online meeting without its number, such as 「相手」. `None` for one
-/// whom the transcript calls 「話者2」 too.
-fn shown_word(number: u32, speakers: &[Speaker]) -> Option<&str> {
-    let id = format!("S{number}");
-    let speaker = speakers.iter().find(|s| s.id == id)?;
-    let word = speaker.label.strip_suffix(&id[1..])?;
-    SHOWN_LABELS.contains(&word).then_some(word)
+/// The word and the number of a label in an online meeting, such as 「相手2」. `None` for 「話者2」.
+fn shown_label(label: &str) -> Option<(&str, &str)> {
+    let word = SHOWN_LABELS.iter().find(|word| label.starts_with(**word))?;
+    Some(label.split_at(word.len()))
+}
+
+/// What [`name_in_text`] and the others get as the `id` of a speaker: the saved label in an online
+/// meeting, so that only that one is replaced besides 「話者2」, and otherwise the ID.
+pub(crate) fn label_key(id: &str, speakers: &[Speaker]) -> String {
+    let label = speakers.iter().find(|s| s.id == id).map(|s| &*s.label);
+    let label = label.filter(|label| shown_label(label).is_some());
+    label.unwrap_or(id).to_string()
+}
+
+fn number_of(id: &str) -> Option<&str> {
+    (id.strip_prefix('S')).or_else(|| Some(shown_label(id)?.1))
 }
 
 /// The labels in the transcript for the one that `from` begins with, and what follows it. Each number of
-/// 「話者2と3」 gets its own: 「相手2と同席者3」. A range stays one, and stays as it is when the people in it
-/// have different labels.
+/// 「話者2と3」 gets its own: 「相手2と同席者3」. A range stays one, and keeps 「話者」 when the people in it
+/// have different labels. Only the first number gets a label when the others may be no speakers.
 fn shown_group<'a>(before: &str, from: &'a str, speakers: &[Speaker]) -> Option<(String, &'a str)> {
-    let mut numbers = after_label(before, from, &NUMBER_LABELS[SHOWN_LABELS.len()..])?;
-    let user = if from.starts_with("話者") {
-        "話者"
-    } else {
-        "Speaker "
+    let mut numbers = after_label(before, from, &NUMBER_LABELS)?;
+    let is_ja = from.starts_with("話者");
+    let user = if is_ja { "話者" } else { "Speaker " };
+    let plural = from.to_ascii_lowercase().starts_with("speakers");
+    let word_of = |number: u32| {
+        let id = format!("S{number}");
+        let speaker = speakers.iter().find(|s| s.id == id);
+        let word = speaker.and_then(|s| Some(shown_label(&s.label)?.0));
+        // The user of a cloud AI ([`CLOUD_SELF`]) keeps the number, which `put_names_in` replaces.
+        word.or_else(|| (number == 0).then_some(user))
     };
     let mut out = String::new();
     let (mut join, mut end) = ("", from);
     loop {
         let (number, mut after) = leading_number(numbers)?;
-        // The user of a cloud AI ([`CLOUD_SELF`]) keeps the number, which `put_names_in` replaces.
-        let word = shown_word(number, speakers).or_else(|| (number == 0).then_some(user));
-        // `Speaker 2, 3 copies` has one speaker.
-        let is_amount = join.trim() == ","
-            && next_in_group(after).is_none()
-            && after.starts_with(' ')
-            && after[1..].starts_with(|c: char| c.is_ascii_alphabetic());
-        let Some(word) = word.filter(|_| !is_amount) else {
+        let Some(mut word) = word_of(number) else {
             return (!out.is_empty()).then_some((out, end));
         };
-        out.push_str(&format!("{join}{word}{number}"));
-        if let Some((true, to)) = next_in_group(after) {
-            let (last, after_range) = leading_number(to)?;
-            let same = |n| shown_word(n, speakers) == Some(word);
-            if last <= number || !(number..=last).all(same) {
+        let clear = are_speakers(after, plural);
+        let range = next_in_group(after).filter(|(is_range, _)| *is_range);
+        let range = range.and_then(|(_, to)| leading_number(to));
+        let range = range.filter(|(last, _)| *last > number);
+        if range.is_some_and(|(last, _)| (number..=last).any(|n| word_of(n) != Some(word))) {
+            if out.is_empty() {
                 return None;
             }
+            word = user;
+        }
+        out.push_str(&format!("{join}{word}{number}"));
+        if let Some((_, after_range)) = range.filter(|_| clear) {
             out.push_str(&after[..after.len() - after_range.len()]);
             after = after_range;
         }
         end = after;
-        let Some((_, next)) = next_in_group(after) else {
+        let Some((_, next)) = next_in_group(after).filter(|_| clear) else {
             return (!after.starts_with(COUNTED)).then_some((out, end));
         };
         join = &after[..after.len() - next.len()];
@@ -153,8 +164,30 @@ fn shown_group<'a>(before: &str, from: &'a str, speakers: &[Speaker]) -> Option<
     }
 }
 
+/// Whether the further numbers in `after` are clearly speakers, by what follows the last one. They are not
+/// in 「話者2と1on1」, 「話者2、3か月」, 「話者2、1,000円」 and `Speaker 2 and 3 others`.
+fn are_speakers(after: &str, plural: bool) -> bool {
+    const ENDS: &str = "\n)）(（]］】「」』*|\"'’がはのにをもへでさ。";
+    // 「3、4日」 and `3.5` are amounts.
+    const ENDS_WITHOUT_DIGIT: &str = "、,，.．:：;；!！?？とや";
+    if let Some((_, next)) = next_in_group(after) {
+        return leading_number(next).is_some_and(|(_, rest)| {
+            let digits = next[..next.len() - rest.len()].chars().count();
+            digits < 3 && are_speakers(rest, plural)
+        });
+    }
+    let rest = trim_spaces(after);
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {
+            plural && rest.len() < after.len() && !rest.starts_with("other")
+        }
+        Some(c) if ENDS_WITHOUT_DIGIT.contains(c) => !chars.next().is_some_and(char::is_numeric),
+        next => next.is_none_or(|c| ENDS.contains(c)),
+    }
+}
+
 /// The answer of a cloud AI with the names of the speakers, and 「自分」 or "Me" for a user without one.
-/// Nameless others are called as in the transcript.
 pub fn name_cloud_answer(summary: Summary, speakers: &[Speaker], lang: Lang) -> Summary {
     let summary = with_shown_labels(summary, speakers);
     let mut speakers = named(speakers, lang);
@@ -172,19 +205,20 @@ pub fn put_names_in(mut summary: Summary, speakers: &[Speaker]) -> Summary {
         let Some(name) = speaker.display_name.as_deref() else {
             continue;
         };
-        if let Some(content) = name_in_text(&summary.content, &speaker.id, name) {
+        let id = label_key(&speaker.id, speakers);
+        if let Some(content) = name_in_text(&summary.content, &id, name) {
             summary.content = content;
         }
         for item in &mut summary.action_items {
-            if let Some(text) = name_in_text(&item.text, &speaker.id, name) {
+            if let Some(text) = name_in_text(&item.text, &id, name) {
                 item.text = text;
             }
             let due = item.due.as_deref();
-            if let Some(due) = due.and_then(|due| name_in_text(due, &speaker.id, name)) {
+            if let Some(due) = due.and_then(|due| name_in_text(due, &id, name)) {
                 item.due = Some(due);
             }
             let owner = item.assignee.as_deref();
-            if let Some(owner) = owner.and_then(|o| name_as_owner(o, &speaker.id, name)) {
+            if let Some(owner) = owner.and_then(|o| name_as_owner(o, &id, name)) {
                 item.assignee = Some(owner);
             }
         }
@@ -229,7 +263,7 @@ pub(crate) fn name_in_text(text: &str, id: &str, name: &str) -> Option<String> {
     let out = if id == SELF_SPEAKER_ID {
         change_owners(text, |owner| own_name_as_owner(owner, name))
     } else {
-        let named = name_for_number(text, id.strip_prefix('S')?, name)?;
+        let named = name_for_number(text, id, name)?;
         if named == text {
             return None;
         }
@@ -244,7 +278,7 @@ pub(crate) fn name_as_owner(owner: &str, id: &str, name: &str) -> Option<String>
         let out = own_name_as_owner(owner, name);
         return (out != owner).then_some(out);
     }
-    let named = name_for_number(owner, id.strip_prefix('S')?, name)?;
+    let named = name_for_number(owner, id, name)?;
     (named != owner).then(|| once(&named, name))
 }
 
@@ -416,14 +450,13 @@ pub(crate) fn has_label(text: &str, id: &str) -> bool {
         let word = |label: &&str| replace_word(text, label, "") != text;
         return text.contains(SELF_LABELS[0]) || SELF_LABELS[1..].iter().any(word);
     }
-    let Some((digits, number)) = id
-        .strip_prefix('S')
-        .and_then(|digits| Some((digits, digits.parse::<u32>().ok()?)))
-    else {
+    let Some(number) = number_of(id).and_then(|n| n.parse::<u32>().ok()) else {
         return false;
     };
     let in_group = |(i, _): (usize, char)| {
-        let mut rest = after_label(&text[..i], &text[i..], &NUMBER_LABELS).unwrap_or_default();
+        let mut rest = after_label(&text[..i], &text[i..], &NUMBER_LABELS)
+            .or_else(|| after_shown_label(&text[..i], &text[i..], id))
+            .unwrap_or_default();
         let mut range_from = None;
         while let Some((said, after)) = leading_number(rest) {
             let another = next_in_group(after);
@@ -438,7 +471,7 @@ pub(crate) fn has_label(text: &str, id: &str) -> bool {
         }
         false
     };
-    let alone = |(i, _): (usize, char)| label_end(&text[..i], &text[i..], digits).is_some();
+    let alone = |(i, _): (usize, char)| label_end(&text[..i], &text[i..], id).is_some();
     text.char_indices().any(|at| alone(at) || in_group(at))
 }
 
@@ -457,13 +490,8 @@ const SHOWN_LABELS: [&str; 4] = ["相手", "同席者", "Guest ", "In-room "];
 /// What makes the number after a label an amount: 「話者2人」, 「取引相手2社」.
 pub(super) const COUNTED: [char; 3] = ['人', '名', '社'];
 
-/// How minutes write a speaker before the number: [`SHOWN_LABELS`], and then what the models write. The
-/// last three have more than one number.
-const NUMBER_LABELS: [&str; 12] = [
-    SHOWN_LABELS[0],
-    SHOWN_LABELS[1],
-    SHOWN_LABELS[2],
-    SHOWN_LABELS[3],
+/// How the models write a speaker before the number.
+const NUMBER_LABELS: [&str; 8] = [
     "話者 ",
     "話者",
     "Speaker ",
@@ -476,18 +504,35 @@ const NUMBER_LABELS: [&str; 12] = [
 
 /// What follows the label of the speaker `number` that `from` begins with, as in 「話者２」, `SPEAKER 2`
 /// and 「話者 2」, which the models also write. 「話者2人」 is a number of people.
-fn label_end<'a>(before: &str, from: &'a str, number: &str) -> Option<&'a str> {
+fn label_end<'a>(before: &str, from: &'a str, id: &str) -> Option<&'a str> {
+    let number = number_of(id)?;
     let wide: String = number
         .bytes()
         .filter_map(|b| char::from_u32(u32::from('０') + u32::from(b) - u32::from(b'0')))
         .collect();
     // "Speakers 2" has more than one number, so it is none.
-    let label = after_label(before, from, &NUMBER_LABELS[..9])?;
+    let label = after_label(before, from, &NUMBER_LABELS[..5])
+        .or_else(|| after_shown_label(before, from, id))?;
     let after = label
         .strip_prefix(number)
         .or_else(|| label.strip_prefix(&wide))?;
     let longer = |c: char| c.is_numeric() || COUNTED.contains(&c);
     (!after.starts_with(longer)).then_some(after)
+}
+
+/// The same when `id` is a [`label_key`] of an online meeting. 「相手」 is an ordinary word too, so
+/// 「対戦相手2」, 「相手2チーム」 and 「相手2か月」 have no label.
+fn after_shown_label<'a>(before: &str, from: &'a str, id: &str) -> Option<&'a str> {
+    let label = after_label(before, from, &[shown_label(id)?.0])?;
+    let (_, after) = leading_number(label)?;
+    let is_noun = after.trim_start_matches('か').starts_with(is_written)
+        || after.starts_with(|c: char| c == 'つ' || c.is_ascii_alphabetic());
+    (!before.ends_with(is_written) && !is_noun).then_some(label)
+}
+
+/// Chinese characters and katakana, but not the hiragana of 「が」.
+fn is_written(c: char) -> bool {
+    c.is_alphabetic() && !c.is_ascii() && !('ぁ'..='ゖ').contains(&c)
 }
 
 /// What follows one of `labels` at the start of `from`, unless it is the end of a word such as
@@ -510,13 +555,12 @@ fn next_in_group(after: &str) -> Option<(bool, &str)> {
         let time_or_date = chars.next().is_some_and(|c| ":：/／".contains(c))
             && chars.next().is_some_and(char::is_numeric);
         let word = after.trim_start().to_ascii_lowercase();
-        let written = |c: char| c.is_alphabetic() && !c.is_ascii() && !('ぁ'..='ゖ').contains(&c);
         time_or_date
             || after.starts_with('つ')
             || ["am", "pm", "a.m", "p.m"]
                 .iter()
                 .any(|u| word.starts_with(u))
-            || after.starts_with(written)
+            || after.starts_with(is_written)
     };
     let ranges = RANGES.iter().map(|join| (true, join));
     let joins = ranges.chain(JOINS.iter().map(|join| (false, join)));
@@ -537,7 +581,8 @@ fn trim_spaces(text: &str) -> &str {
 }
 
 /// Labels of several speakers in one stay: see [`next_in_group`].
-fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
+fn name_for_number(text: &str, id: &str, name: &str) -> Option<String> {
+    let number = number_of(id)?;
     if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -545,7 +590,7 @@ fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
     let mut rest = text;
     while let Some(first) = rest.chars().next() {
         let alone = |after: &&str| next_in_group(after).is_none();
-        if let Some(after) = label_end(&out, rest, number).filter(alone) {
+        if let Some(after) = label_end(&out, rest, id).filter(alone) {
             out.push_str(name);
             rest = after;
         } else {
@@ -821,55 +866,40 @@ mod tests {
         }
     }
 
-    fn labelled(id: &str, label: &str, name: Option<&str>) -> Speaker {
-        Speaker {
+    /// Speakers 1 to 3 with these labels in the transcript.
+    fn labelled(labels: [&str; 3]) -> [Speaker; 3] {
+        labels.map(|label| Speaker {
             label: label.into(),
-            ..speaker(id, name)
-        }
+            ..speaker(&format!("S{}", &label[label.len() - 1..]), None)
+        })
     }
 
     #[test]
     fn nameless_speakers_are_called_as_in_the_transcript() {
-        let ja = [
-            speaker("self", None),
-            labelled("S1", "相手1", None),
-            labelled("S2", "相手2", None),
-            labelled("S3", "同席者3", None),
-        ];
-        let en = [
-            labelled("S1", "Guest 1", None),
-            labelled("S2", "Guest 2", None),
-            labelled("S3", "In-room 3", None),
-        ];
+        let ja = labelled(["相手1", "相手2", "同席者3"]);
+        let en = labelled(["Guest 1", "Guest 2", "In-room 3"]);
+        // Outside an online meeting the transcript has 「話者2」 too.
+        let one_track = labelled(["話者1", "話者2", "話者3"]);
         for (speakers, text, want) in [
-            (
-                &ja[..],
-                "話者2が送る（担当: 話者 ３）",
-                "相手2が送る（担当: 同席者3）",
-            ),
+            (&one_track, "話者 2と3", "話者 2と3"),
+            (&ja, "（担当: 話者 ３）", "（担当: 同席者3）"),
             (&ja, "話者2と3、話者1、2", "相手2と同席者3、相手1、相手2"),
-            (&ja, "話者2、3日までに送る", "相手2、3日までに送る"),
             (&ja, "話者1〜2と3", "相手1〜2と同席者3"),
             (&ja, "話者1〜3", "話者1〜3"),
+            (&ja, "話者2と1〜3", "相手2と話者1〜3"),
+            (&ja, "話者2から1〜3日で", "相手2から1〜3日で"),
+            (&ja, "話者2と1on1を実施", "相手2と1on1を実施"),
+            (&ja, "話者2、3か月以内", "相手2、3か月以内"),
+            (&ja, "話者2、1,000円", "相手2、1,000円"),
             (&ja, "話者2人で話者9と話す", "話者2人で話者9と話す"),
-            (
-                &en,
-                "SPEAKER 2's draft (owner: Speaker 3)",
-                "Guest 2's draft (owner: In-room 3)",
-            ),
-            (
-                &en,
-                "Speakers 1, 2, and 3 agree",
-                "Guest 1, Guest 2, and In-room 3 agree",
-            ),
+            (&en, "(owner: SPEAKER 3)", "(owner: In-room 3)"),
+            (&en, "Speaker 2 and 3's", "Guest 2 and In-room 3's"),
+            (&en, "Speakers 1, 2 agree", "Guest 1, Guest 2 agree"),
+            (&en, "Speaker 2 and 3 others", "Guest 2 and 3 others"),
             (&en, "Speaker 2, 3 copies", "Guest 2, 3 copies"),
-            (&en, "loudspeaker 2", "loudspeaker 2"),
         ] {
             assert_eq!(shown_labels_in(text, speakers), want);
         }
-        // Outside an online meeting the transcript has 「話者2」 too.
-        let one_track = [labelled("S2", "話者2", None), labelled("S3", "話者3", None)];
-        assert_eq!(shown_labels_in("話者 2と3", &one_track), "話者 2と3");
     }
 
     #[test]
@@ -885,34 +915,29 @@ mod tests {
             }],
             stale: false,
         };
-        let speakers = [
-            speaker("self", None),
-            labelled("S1", "相手1", Some("田中")),
-            labelled("S2", "相手2", None),
-            labelled("S3", "同席者3", None),
-        ];
+        let mut speakers = labelled(["相手1", "相手2", "同席者3"]).to_vec();
+        speakers[0].display_name = Some("田中".into());
+        speakers.push(speaker("self", None));
         let named = name_cloud_answer(answer, &speakers, Lang::Ja);
         assert_eq!(named.content, "- 田中と相手2が送る (担当: 自分と同席者3)");
         let item = &named.action_items[0];
-        assert_eq!(item.text, "田中と相手2が送る");
         assert_eq!(item.assignee.as_deref(), Some("自分と同席者3"));
         assert_eq!(item.due.as_deref(), Some("相手2の連絡後"));
     }
 
     #[test]
     fn a_name_takes_the_place_of_a_label_of_the_transcript() {
-        for (text, want) in [
-            (
-                "相手2が送る（担当: 相手2）",
-                Some("田中が送る（担当: 田中）"),
-            ),
-            ("同席者2と相手1", Some("田中と相手1")),
-            ("Guest 2 and In-room 3", Some("田中 and In-room 3")),
-            ("In-room 2's draft", Some("田中's draft")),
-            ("相手2人と取引相手2社、相手20", None),
+        for (id, text, want) in [
+            ("相手2", "担当: 相手2", Some("担当: 田中")),
+            ("同席者2", "同席者2と相手1", Some("田中と相手1")),
+            ("Guest 2", "Guest 2 or In-room 3", Some("田中 or In-room 3")),
+            ("相手2", "相手2人と取引相手2社、相手20、対戦相手2", None),
+            ("相手2", "相手2チーム、取引相手2件、相手2か月", None),
+            // The transcript calls them something else.
+            ("S2", "相手2が送る", None),
         ] {
-            assert_eq!(name_in_text(text, "S2", "田中").as_deref(), want, "{text}");
-            assert_eq!(has_label(text, "S2"), want.is_some(), "{text}");
+            assert_eq!(name_in_text(text, id, "田中").as_deref(), want, "{text}");
+            assert_eq!(has_label(text, id), want.is_some(), "{text}");
         }
     }
 

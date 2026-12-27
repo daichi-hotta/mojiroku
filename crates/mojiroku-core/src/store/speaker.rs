@@ -2,6 +2,7 @@
 use super::participant::read_participants;
 use super::*;
 use crate::summarize::minutes::{known_value, todos_without_unknown_details};
+use crate::summarize::names::label_key;
 use crate::summarize::names::{
     has_label, may_have_name, name_as_owner, name_in_text, names_as_owners, names_as_owners_in_text,
 };
@@ -70,10 +71,10 @@ pub(super) fn follow_name(
             (None, Some(name)) => {
                 let new = put_name(tx, id, content, speaker_id, name, &speakers)?;
                 // Naming one of 「話者2と3」 leaves the label until the other has a name too.
-                let left = has_label(&new, speaker_id);
-                let any_left = left
-                    || (speakers.iter())
-                        .any(|s| s.display_name.is_some() && has_label(&new, &s.id));
+                let has_label = |id: &str| has_label(&new, &label_key(id, &speakers));
+                let left = has_label(speaker_id);
+                let any_left =
+                    left || (speakers.iter()).any(|s| s.display_name.is_some() && has_label(&s.id));
                 tx.execute(
                     "UPDATE summaries SET stale = CASE WHEN stale = 0 AND ?2 THEN 3
                        WHEN stale = 3 AND NOT ?3 THEN 0 ELSE stale END WHERE id = ?1",
@@ -112,6 +113,7 @@ fn put_name(
     name: &str,
     speakers: &[Speaker],
 ) -> Result<String> {
+    let speaker_id = &label_key(speaker_id, speakers);
     let new = name_in_text(&content, speaker_id, name).unwrap_or(content);
     let new = names_as_owners_in_text(&new, speakers).unwrap_or(new);
     tx.execute(
@@ -638,7 +640,7 @@ mod tests {
         };
         s.save_recording(&rec("r1"), &transcript(), &[speaker])
             .unwrap();
-        let saved = Summary {
+        let mut saved = Summary {
             template_id: "minutes".into(),
             content: "- 話者2に資料を送る (担当: 話者1)".into(),
             action_items: vec![ActionItem {
@@ -650,6 +652,13 @@ mod tests {
             stale: false,
         };
         s.save_summary("r1", &saved).unwrap();
+        // Ticked, and made again with the label of the transcript (Issue #566).
+        s.set_action_item_done("r1", "minutes", 0, "話者2に資料を送る", true)
+            .unwrap();
+        saved.content = "- 相手2に資料を送る (担当: 話者1)".into();
+        saved.action_items[0].text = "相手2に資料を送る".into();
+        let id = s.save_summary("r1", &saved).unwrap();
+        assert!(s.action_items(id).unwrap()[0].done);
 
         s.rename_speaker("r1", "S2", Some("田中 美咲")).unwrap();
         let named = (
@@ -734,41 +743,6 @@ mod tests {
             (Some("田中"), false),
             "no notice"
         );
-    }
-
-    #[test]
-    fn labels_of_the_transcript_get_the_name_and_a_ticked_to_do_stays_ticked() {
-        let s = SqliteStore::open_in_memory().unwrap();
-        let guest = Speaker {
-            id: "S2".into(),
-            label: "相手2".into(),
-            display_name: None,
-        };
-        s.save_recording(&rec("r1"), &transcript(), &[guest])
-            .unwrap();
-        let with_item = |text: &str, owner: &str| {
-            let mut summary = made(&format!("- {text}（担当: {owner}）"), owner);
-            summary.action_items[0].text = text.into();
-            summary
-        };
-        // Minutes from before Issue #566, and the same made again.
-        s.save_summary("r1", &with_item("話者2に送る", "話者2"))
-            .unwrap();
-        s.set_action_item_done("r1", "minutes", 0, "話者2に送る", true)
-            .unwrap();
-        let id = s
-            .save_summary("r1", &with_item("相手2に送る", "相手2"))
-            .unwrap();
-        assert!(s.action_items(id).unwrap()[0].done);
-
-        s.rename_speaker("r1", "S2", Some("田中")).unwrap();
-        let (content, text, owner, stale) = minutes(&s);
-        assert_eq!(content, "- 田中に送る（担当: 田中）");
-        assert_eq!(
-            (text.as_str(), owner.as_deref()),
-            ("田中に送る", Some("田中"))
-        );
-        assert!(!stale);
     }
 
     #[test]

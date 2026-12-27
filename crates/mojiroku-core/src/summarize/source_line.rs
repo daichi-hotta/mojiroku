@@ -40,8 +40,8 @@ fn script(c: char) -> Script {
     }
 }
 
-/// The text without `Speaker 3`, `Speakers 1 and 3` and 「話者1と2」, which the model reads, and without
-/// `Guest 2` and 「同席者3」, which the minutes have instead: nobody says these labels.
+/// The text without `Speaker 3`, `Speakers 1 and 3` and 「話者1と2」: the model reads these labels,
+/// but nobody says them.
 fn without_labels(mut text: String) -> String {
     let after_number = |text: &str| {
         let rest = text.trim_start();

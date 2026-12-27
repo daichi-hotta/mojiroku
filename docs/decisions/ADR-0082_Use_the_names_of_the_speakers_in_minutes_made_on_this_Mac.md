@@ -23,7 +23,8 @@ list of to-dos.
   the name.
 - **A speaker of an online meeting without a name gets the label of the transcript** (#566): 「相手2」 or
   「同席者3」, "Guest 2" or "In-room 3". The prompt keeps 「話者2」, and the app puts the label into the
-  answer. 「話者2と3」 becomes 「相手2と同席者3」. A name given later replaces these labels as well.
+  answer. 「話者2と3」 becomes 「相手2と同席者3」, but 「話者1〜3」 stays when the labels differ, and a later
+  number that may be no speaker stays plain: 「相手2と1on1」. A name given later replaces these labels as well.
 - **A name given after the minutes were made goes into them too.** The first name of a speaker takes the
   place of 「話者2」 or "Speaker 2" in the saved text, the to-dos and their owners. It is a replacement in the
   database, without a model, so ticked to-dos stay ticked.
@@ -61,7 +62,7 @@ list of to-dos.
 - The names make the prompt a little longer. In a meeting too long for the model, slightly more of it is
   left out.
 - 「話者2人」 is a number of people and 「話者2と3」 names two speakers. Both stay as they are, except for the
-  owner of a to-do.
+  owner of a to-do and the separate labels of an online meeting.
 - 「話者2、3日までに」 has a date after the comma, so the name goes in there. A number counts as another
   speaker unless it is a time or a date or has a unit such as 日, 時 or 人. `Speaker 2, 10 copies` therefore
   keeps its number.
