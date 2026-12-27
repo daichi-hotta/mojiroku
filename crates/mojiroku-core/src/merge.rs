@@ -17,6 +17,8 @@ fn overlap_ms(a0: u64, a1: u64, b0: u64, b1: u64) -> u64 {
 /// A sentence is clearly somebody's when they speak longer in it than anybody else by this part of
 /// the time in which there is speech. Measured, see `eval/diarization/README.md`.
 const CLEAR_SHARE: f64 = 0.2;
+/// The times of a sentence are estimates, so with less than this part of its speech nobody speaks in it.
+const SPEAKS_SHARE: f64 = 0.2;
 /// A turn that mostly lies outside the line and reaches less than this into it says nothing there.
 const EDGE_MS: u64 = 500;
 
@@ -47,11 +49,10 @@ fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
         let speech = speech_in(&sentence, &turns);
         let speech: u64 = speech.iter().map(|(start, end)| end - start).sum();
         let clear = speech as f64 * CLEAR_SHARE;
-        // The times of a sentence are estimates, so a moment of it is not speaking in it.
         let speaks = |id: &Option<String>| {
             let mut times = times.iter();
             times.any(|(t, ms)| {
-                Some(*t) == id.as_deref() && *ms as f64 >= speech as f64 * CLEAR_SHARE
+                Some(*t) == id.as_deref() && *ms as f64 >= speech as f64 * SPEAKS_SHARE
             })
         };
         let speaker = match times.first() {
@@ -131,7 +132,14 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
             // 「ということで、次に」 and not 「ということでした」.
             let rest = next.strip_prefix(word);
             rest.is_some_and(|rest| {
-                !["ということで", "というわけ"].contains(word) || !is_a_verb_end(rest)
+                match *word {
+                    "ということで" | "というわけ" => !is_a_verb_end(rest),
+                    // 「といっても、」 and not 「といってもらう」 or 「といってもいい」.
+                    "といっても" => {
+                        !["ら", "い", "よ", "お"].iter().any(|c| rest.starts_with(c))
+                    }
+                    _ => true,
+                }
             })
         });
     let ends_with_quotation = sentence.len() < before.len();
@@ -148,12 +156,13 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
 
 /// Whether the text begins with an end of 「です」, as 「した。」 and 「すので」 do, and 「すぐ」 does not.
 fn is_a_verb_end(text: &str) -> bool {
+    let text = text.strip_prefix('で').unwrap_or(text);
     // 「ということでございます」 and 「というわけではない」.
     if [
         "ございま",
         "して",
-        "ではな",
-        "でもな",
+        "はな",
+        "もな",
         "じゃな",
         "なんで",
         "なので",
@@ -163,7 +172,6 @@ fn is_a_verb_end(text: &str) -> bool {
     {
         return true;
     }
-    let text = text.strip_prefix('で').unwrap_or(text);
     ["す", "した", "しょう"].iter().any(|end| {
         let rest = text.strip_prefix(end).map(|rest| rest.chars().next());
         rest.is_some_and(|c| c.is_none_or(|c| !c.is_alphanumeric() || "かがけねのよ".contains(c)))
@@ -575,6 +583,10 @@ mod tests {
             "来週でもいいですか？ということでございます",
             "来週でもいいですか？ということでして",
             "来週でもいいですか？というわけではないです",
+            "来週でもいいですか？というわけでございます",
+            "来週でもいいですか？ということではないです",
+            "行けますか？といってもらえますか",
+            "行けますか？といってもいいですか",
             "Yahoo!ニュースで見ました",
             "We ship on Jan. 5 or so",
             "\"Can you come?\" I asked him",
@@ -601,6 +613,7 @@ mod tests {
             "明日は休みですか？ってことは今日までですね。",
             "以上で終わりですか？ということで次に行きます。",
             "誰も来ないんですか？というわけで中止です。",
+            "明日は休みですか？といっても午前だけです。",
             "So do I. Me too.",
         ] {
             assert_eq!(

@@ -146,7 +146,14 @@ segment that stays, each sentence goes away when all of this is true:
   10 letters a second or 20 in the Latin alphabet, a little faster than people talk. What is left of that
   time keeps more sentences, from the one closest to the owner's voice until one does not fit, because a
   segment often lasts longer than the owner's words. A sentence that needs twice the time of all phrases is
-  passed over: it is not the owner's.
+  passed over: it is not the owner's. When no sentence that fits is left, the closest one that fits stays.
+  A sentence that stays although the owner could only say it in a hurry (8 letters a second, or 16) uses up
+  no time: the estimates can put the owner's voice into a sentence of the others.
+
+The owner can go on more than 10 dB softer than usual. Up to 16 dB below their level still counts as their voice
+when it lasts a second, begins or ends at most 400 ms from a loud moment and the others are silent. Shorter soft
+moments make a 「はい」 look like a turn: with them 257 to 382 characters of the others stay in the Japanese
+meetings below, and not 215.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
 10 seconds in which the microphone is 20 dB louder than the system track, and only when the others reach the

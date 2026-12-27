@@ -247,8 +247,8 @@ one of the two people.
 | Longest single turn in the line (before) | 279 (4.3%) | 0 |
 | All turns of a person together | 205 (3.2%) | 0 |
 | Split between sentences, lead of 20% (the app) | 97 (1.5%) | 23 |
-| Split between sentences, lead of 40% | 109 (1.7%) | 21 |
-| Split between sentences, lead of 60% | 105 (1.6%) | 23 |
+| Split between sentences, lead of 40% | 113 (1.8%) | 20 |
+| Split between sentences, lead of 60% | 126 (2.0%) | 17 |
 
 The lead is a part of the time in which anybody speaks in the sentence. A turn that mostly lies outside the
 line and reaches less than half a second into it does not count, unless the same person speaks longer in the
