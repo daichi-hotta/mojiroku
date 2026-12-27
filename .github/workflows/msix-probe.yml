@@ -1,0 +1,54 @@
+name: MSIX probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-9z4sxf]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Pack, sign and install
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          [Environment]::OSVersion.Version.ToString()
+          $kit = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName | Select-Object -Last 1).DirectoryName
+          $kit
+          mkdir pkg | Out-Null
+          rustc -O -o pkg/probe.exe .github/msix-probe/probe.rs
+          Copy-Item pkg/probe.exe pkg/probe-mcp.exe
+          Remove-Item pkg/*.pdb
+          Copy-Item .github/msix-probe/AppxManifest.xml, src-tauri/icons/StoreLogo.png, src-tauri/icons/Square150x150Logo.png, src-tauri/icons/Square44x44Logo.png pkg
+          & "$kit\makeappx.exe" pack /d pkg /p probe.msix
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=MsixProbe' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}'
+          Export-Certificate $cert -FilePath probe.cer | Out-Null
+          Import-Certificate probe.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          & "$kit\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint probe.msix
+          powershell -NoProfile -Command "Add-AppxPackage probe.msix; Get-AppxPackage MsixProbe | Format-List PackageFamilyName, InstallLocation"
+      - name: Try it
+        shell: pwsh
+        run: |
+          mkdir "$env:LOCALAPPDATA\probe.old","$env:LOCALAPPDATA\probe.ren","$env:APPDATA\Claude" -Force | Out-Null
+          foreach ($f in "$env:LOCALAPPDATA\probe.old\old.txt","$env:LOCALAPPDATA\probe.ren\x.txt","$env:APPDATA\Claude\replace.json","$env:APPDATA\Claude\inplace.json") { Set-Content -NoNewline $f 'outside' }
+          $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\probe-mcp.exe"
+          "alias: $(Test-Path $alias)"; Get-Item $alias | Format-List Length, LinkType, Attributes
+          'hello' | & $alias echo
+          & $alias all
+          '--- seen from outside'
+          foreach ($d in "$env:LOCALAPPDATA\probe.data","$env:LOCALAPPDATA\probe.old","$env:LOCALAPPDATA\probe.ren","$env:LOCALAPPDATA\probe.ren2","$env:APPDATA\Claude") { "[$d] $(Test-Path $d)"; Get-ChildItem $d -File -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.Name): $(Get-Content $_)" } }
+          '--- private'
+          $private = (Get-ChildItem "$env:LOCALAPPDATA\Packages\MsixProbe_*").FullName
+          Get-ChildItem $private -Recurse -File | ForEach-Object { "$($_.FullName.Substring($private.Length)): $(Get-Content $_ -TotalCount 1)" }
+          '--- direct path from outside'
+          $dir = powershell -NoProfile -Command "(Get-AppxPackage MsixProbe).InstallLocation"
+          & "$dir\probe-mcp.exe" child
+          '--- after uninstall'
+          powershell -NoProfile -Command "Get-AppxPackage MsixProbe | Remove-AppxPackage"
+          "private: $(Test-Path $private), alias: $(Test-Path $alias), old: $(Test-Path "$env:LOCALAPPDATA\probe.old\old.txt")"
