@@ -165,6 +165,7 @@ const en: Copy = {
     ariaLabel: "Footer",
     copyright: "mojiroku",
     links: [
+      { label: "Ways to use it", href: "/en/use-cases/" },
       { label: "Open source", href: "/en/open-source/" },
       { label: "Changelog", href: "/en/changelog/" },
       { label: "Privacy policy", href: "/en/privacy/" },

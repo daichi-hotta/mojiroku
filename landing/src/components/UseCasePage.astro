@@ -1,0 +1,86 @@
+---
+// One use case, step by step, with pictures of the app (#250).
+import Layout from "../layouts/Layout.astro";
+import Header from "./Header.astro";
+import Footer from "./Footer.astro";
+import UseCaseLinks from "./UseCaseLinks.astro";
+import type { Locale } from "../copy";
+import { getUseCasesCopy, type UseCase } from "../copy/use-cases";
+
+interface Props {
+  name: UseCase;
+}
+
+const { name } = Astro.props;
+const locale: Locale = Astro.currentLocale === "en" ? "en" : "ja";
+const c = getUseCasesCopy(locale);
+const page = c.cases[name];
+const home = locale === "en" ? "/en/" : "/";
+
+const files = import.meta.glob<string>("../images/use-cases/*/*.webp", { query: "?url", import: "default", eager: true });
+const picture = (file: string) => {
+  const url = files[`../images/use-cases/${locale}/${file}.webp`];
+  if (!url) throw new Error(`Missing picture: use-cases/${locale}/${file}.webp`);
+  return url;
+};
+
+const text = "text-[15px] leading-relaxed text-ink";
+const link = "text-accent underline underline-offset-2 hover:text-accent-hover";
+---
+
+<Layout title={page.meta.title} description={page.meta.description}>
+  <Header />
+  <main id="main" class="mx-auto max-w-3xl px-6 py-16 sm:py-24">
+    <p><a href={`${home}use-cases/`} class:list={["text-sm", link]}>{c.allLabel}</a></p>
+    <h1 class="mt-3 text-[28px] leading-[40px] font-bold text-ink sm:text-[32px] sm:leading-[44px]">{page.title}</h1>
+    <div class="mt-6 space-y-4">
+      {page.lead.map((p) => <p class={text}>{p}</p>)}
+    </div>
+
+    <ol class="mt-14 space-y-14">
+      {
+        page.steps.map((step, i) => (
+          <li>
+            <h2 class="flex gap-3 text-xl font-bold text-ink">
+              <span class="text-accent" aria-hidden="true">{i + 1}</span>
+              {step.heading}
+            </h2>
+            {step.body.map((p) => <p class:list={["mt-3", text]}>{p}</p>)}
+            {step.image && (
+              // Opens the picture alone, because its text is small on a phone.
+              <a href={picture(step.image.file)} class="mt-6 inline-flex w-full">
+                <img
+                  src={picture(step.image.file)}
+                  alt={step.image.alt}
+                  width="1800"
+                  height="1240"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-auto w-full rounded-xl border border-line"
+                />
+              </a>
+            )}
+          </li>
+        ))
+      }
+    </ol>
+
+    <section class="mt-16 rounded-xl bg-paper-subtle px-6 py-6">
+      <h2 class="text-lg font-bold text-ink">{c.notesHeading}</h2>
+      <ul class="mt-3 list-disc space-y-2 pl-5">
+        {page.notes.map((n) => <li class={text}>{n}</li>)}
+      </ul>
+    </section>
+
+    <div class="mt-14">
+      <a href={`${home}#download`} class="btn btn-primary">{c.download.label}</a>
+      <p class="mt-3 text-sm leading-relaxed text-ink-muted">{c.download.note}</p>
+    </div>
+
+    <section class="mt-16">
+      <h2 class="text-xl font-bold text-ink">{c.othersHeading}</h2>
+      <UseCaseLinks except={name} />
+    </section>
+  </main>
+  <Footer />
+</Layout>
