@@ -26,6 +26,8 @@ class ScoreLines(unittest.TestCase):
         turns = [(0, 1.45, "S1"), (1.5, 1.8, "S2"), (1.85, 6, "S1")]
         self.assertEqual(speaking_times((1, 2.3), turns).most_common(1)[0][0], "S1")
         self.assertEqual(speaking_times((1, 1.4), [(0, 1.3, "S1")]).keys(), {"S1"})
+        turns = [(0, 1.49, "S1"), (1.6, 1.7, "S2")]
+        self.assertEqual(speaking_times((1, 2.5), turns).most_common(1)[0][0], "S1")
 
 
 if __name__ == "__main__":

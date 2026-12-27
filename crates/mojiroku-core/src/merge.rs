@@ -47,7 +47,13 @@ fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
         let speech = speech_in(&sentence, &turns);
         let speech: u64 = speech.iter().map(|(start, end)| end - start).sum();
         let clear = speech as f64 * CLEAR_SHARE;
-        let speaks = |id: &Option<String>| times.iter().any(|(t, _)| Some(*t) == id.as_deref());
+        // The times of a sentence are estimates, so a moment of it is not speaking in it.
+        let speaks = |id: &Option<String>| {
+            let mut times = times.iter();
+            times.any(|(t, ms)| {
+                Some(*t) == id.as_deref() && *ms as f64 >= speech as f64 * CLEAR_SHARE
+            })
+        };
         let speaker = match times.first() {
             Some((id, ms)) if (ms - second) as f64 >= clear || !speaks(&main) => {
                 Some(id.to_string())
@@ -140,12 +146,27 @@ fn is_sure_end((before, after): (&str, &str)) -> bool {
     !goes_on && !in_quotation(before, after) && !ends_with_abbreviation(sentence, next)
 }
 
-/// Whether the text begins with an end of 「です」, as 「した。」 and 「すか」 do, and 「すぐ」 does not.
+/// Whether the text begins with an end of 「です」, as 「した。」 and 「すので」 do, and 「すぐ」 does not.
 fn is_a_verb_end(text: &str) -> bool {
+    // 「ということでございます」 and 「というわけではない」.
+    if [
+        "ございま",
+        "して",
+        "ではな",
+        "でもな",
+        "じゃな",
+        "なんで",
+        "なので",
+    ]
+    .iter()
+    .any(|end| text.starts_with(end))
+    {
+        return true;
+    }
     let text = text.strip_prefix('で').unwrap_or(text);
     ["す", "した", "しょう"].iter().any(|end| {
         let rest = text.strip_prefix(end).map(|rest| rest.chars().next());
-        rest.is_some_and(|c| c.is_none_or(|c| !c.is_alphanumeric() || "かがけねよ".contains(c)))
+        rest.is_some_and(|c| c.is_none_or(|c| !c.is_alphanumeric() || "かがけねのよ".contains(c)))
     })
 }
 
@@ -242,7 +263,8 @@ pub fn reassign_speakers(transcript: &mut Transcript, diar: &DiarizationResult) 
 }
 
 /// The turns that do more than touch the segment, and those of anybody who speaks longer in it with all
-/// their turns. When all only touch it, all of them.
+/// their turns. All of them when all only touch it, or when somebody who does speaks far longer in it than
+/// the others.
 fn turns_inside(seg: &Segment, turns: &[SpeakerTurn], shift_ms: u64) -> Vec<SpeakerTurn> {
     let times = speaking_times(seg, turns, shift_ms);
     let speaks = |id: &str| times.iter().any(|(t, ms)| *t == id && *ms >= EDGE_MS);
@@ -254,7 +276,9 @@ fn turns_inside(seg: &Segment, turns: &[SpeakerTurn], shift_ms: u64) -> Vec<Spea
             && (speaks(&t.speaker_id) || half_of(start, end) || half_of(seg.start_ms, seg.end_ms))
     };
     let inside: Vec<_> = turns.iter().filter(inside).cloned().collect();
-    match inside.is_empty() {
+    let longest = |times: &[(&str, u64)]| times.iter().map(|(_, ms)| *ms).max().unwrap_or(0);
+    let left = longest(&speaking_times(seg, &inside, shift_ms));
+    match left * 2 < longest(&times) || inside.is_empty() {
         true => turns.to_vec(),
         false => inside,
     }
@@ -547,6 +571,10 @@ mod tests {
             "間に合いますか？ということを確認したいです",
             "来週でもいいですか？ということでした",
             "来週でもいいですか？というわけです",
+            "来週でもいいですか？ということですので、確認します",
+            "来週でもいいですか？ということでございます",
+            "来週でもいいですか？ということでして",
+            "来週でもいいですか？というわけではないです",
             "Yahoo!ニュースで見ました",
             "We ship on Jan. 5 or so",
             "\"Can you come?\" I asked him",
@@ -687,6 +715,17 @@ mod tests {
         let mut t = said(1000, 1500, "はい。");
         assign_speakers(&mut t, &diar);
         assert_eq!(lines(&t), [(1000, 1500, "はい。", Some("S1"))]);
+        // Somebody else says a short word in it.
+        let turns = vec![turn(0, 1490, "S1"), turn(1600, 1700, "S2")];
+        let mut t = said(1000, 2500, "はい。");
+        reassign_speakers(
+            &mut t,
+            &DiarizationResult {
+                turns,
+                ..Default::default()
+            },
+        );
+        assert_eq!(lines(&t), [(1000, 2500, "はい。", Some("S1"))]);
         // A line shorter than the edge of a turn.
         let diar = DiarizationResult {
             turns: vec![turn(0, 10_000, "S1"), turn(1250, 1450, "S2")],
@@ -712,6 +751,20 @@ mod tests {
         assign_speakers(&mut t, &diar);
         let ids: Vec<_> = lines(&t).into_iter().map(|l| l.3).collect();
         assert_eq!(ids, [Some("S1"), Some("S2"), Some("S3")]);
+        // The first turn reaches 10 ms into the second sentence, where nobody leads.
+        let diar = DiarizationResult {
+            turns: vec![
+                turn(0, 4010, "S1"),
+                turn(4010, 5200, "S2"),
+                turn(5200, 6000, "S3"),
+            ],
+            ..Default::default()
+        };
+        let text = "あいうえおかきくけこさしすせそたちつてと。なにぬねのはひふへほ。";
+        let mut t = said(0, 6000, text);
+        assign_speakers(&mut t, &diar);
+        let ids: Vec<_> = lines(&t).into_iter().map(|l| l.3).collect();
+        assert_eq!(ids, [Some("S1"), Some("S2")]);
     }
 
     #[test]

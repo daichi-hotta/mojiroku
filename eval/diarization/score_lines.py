@@ -35,7 +35,11 @@ def speaking_times(line, turns, edge=0.5):
         shared = overlap(line, turn)
         return shared and (everybody[turn[2]] >= edge or shared * 2 >= turn[1] - turn[0] or shared * 2 >= line[1] - line[0])
 
-    return times(filter(inside, turns)) or everybody
+    left = times(filter(inside, turns))
+    # Not when somebody who only touches the line speaks far longer in it than the others.
+    if max(left.values(), default=0) * 2 < max(everybody.values(), default=0):
+        return everybody
+    return left
 
 
 def score(reference, lines, turns):

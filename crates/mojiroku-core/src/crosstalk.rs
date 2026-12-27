@@ -147,15 +147,7 @@ pub fn drop_mic_crosstalk(
         kept: 0,
         sentences: 0,
     };
-    let mut voices = Voices {
-        mic: mic_env,
-        system: system_env,
-        mic_offset_ms,
-        own,
-        silence: f32::INFINITY,
-    };
-    let quiet = voices.level_while(|system| system < SYSTEM_ACTIVE_DBFS);
-    voices.silence = quiet.map_or(f32::INFINITY, |level| level + ABOVE_BACKGROUND_DB);
+    let voices = Voices::new(mic_env, system_env, mic_offset_ms, own);
     let leaks = voices.hears_the_others();
     for (segment, level) in std::mem::take(&mut mic.segments).into_iter().zip(levels) {
         if matches!(level, Some((m, y)) if is_leak(m, y, own)) {
@@ -226,7 +218,20 @@ impl Heard {
     }
 }
 
-impl Voices<'_> {
+impl<'a> Voices<'a> {
+    fn new(mic: &'a Envelope, system: &'a Envelope, mic_offset_ms: i64, own: f32) -> Self {
+        let mut voices = Self {
+            mic,
+            system,
+            mic_offset_ms,
+            own,
+            silence: f32::INFINITY,
+        };
+        let quiet = voices.level_while(|system| system < SYSTEM_ACTIVE_DBFS);
+        voices.silence = quiet.map_or(f32::INFINITY, |level| level + ABOVE_BACKGROUND_DB);
+        voices
+    }
+
     /// Whether the others reach the microphone at all. With headphones it has the same level while they talk
     /// as while nobody talks, and the owner's quiet words must not count as a leak.
     fn hears_the_others(&self) -> bool {
@@ -291,8 +296,10 @@ impl Voices<'_> {
             let within = |span: &&(u64, u64)| span.0 < s.end_ms && s.start_ms < span.1;
             let leaked: Vec<_> = heard.leaked.iter().filter(within).collect();
             phrases.iter().filter(within).any(|p| {
-                let first = leaked.first().is_some_and(|l| p.1 <= l.0 + STEP_MS);
-                let last = leaked.last().is_some_and(|l| p.0 + STEP_MS >= l.1);
+                // The others can still talk in a soft moment of the phrase.
+                let mut others = leaked.iter().filter(|l| l.0 < p.0 || p.1 < l.1);
+                let first = others.clone().all(|l| p.1 <= l.0 + STEP_MS);
+                let last = others.all(|l| p.0 + STEP_MS >= l.1);
                 let ms = p.1 - p.0;
                 ms > LONGEST_REPLY_MS || (first || last) && ms >= SHORTEST_TURN_MS
             })
@@ -311,15 +318,17 @@ impl Voices<'_> {
         // sentences that stay is theirs too, from the sentence closest to their voice.
         let mut closest: Vec<usize> = (0..sentences.len()).filter(|&n| !keep[n]).collect();
         closest.sort_by_key(|&n| heard.ms_to_own(&sentences[n]));
-        let said = |keep: &[bool]| -> u64 {
-            let kept = sentences.iter().zip(keep).filter(|(_, keep)| **keep);
-            kept.map(|(s, _)| ms_to_say(&s.text)).sum()
-        };
         let own: u64 = phrases.iter().map(|(start, end)| end - start).sum();
-        for n in closest {
-            if said(&keep) + ms_to_say(&sentences[n].text) > own + SPARE_MS {
+        let own = own + SPARE_MS;
+        // A sentence that is far too long is not the owner's, wherever their voice seems to be.
+        let ms: Vec<u64> = sentences.iter().map(|s| ms_to_say(&s.text)).collect();
+        let stays = (0..ms.len()).filter(|&n| keep[n] && ms[n] <= own);
+        let mut left = own.saturating_sub(stays.map(|n| ms[n]).sum());
+        for n in closest.into_iter().filter(|&n| ms[n] <= own * 2) {
+            if ms[n] > left {
                 break;
             }
+            left -= ms[n];
             keep[n] = true;
         }
         let dropped = keep.iter().filter(|keep| !**keep).count();
@@ -549,7 +558,8 @@ fn correlation(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /// The owner's level from single seconds. In lively talk hardly a segment has only one voice. A second is
-/// often quieter than the loudest moment of a segment, so the louder ones count.
+/// often quieter than the loudest moment of a segment, so the louder ones count. `None` when the microphone
+/// does not hear the others: then nothing has to go, and a quiet remark of the owner would.
 fn own_by_seconds(mic_env: &Envelope, system_env: &Envelope, mic_offset_ms: i64) -> Option<f32> {
     const FEWEST_SECONDS: usize = 10;
     let seconds = mic_env.frames.len() as u64 * FRAME_MS as u64 / 1_000;
@@ -566,7 +576,10 @@ fn own_by_seconds(mic_env: &Envelope, system_env: &Envelope, mic_offset_ms: i64)
         .map(|(mic, _)| mic)
         .collect();
     own.sort_unstable_by(f32::total_cmp);
-    (own.len() >= FEWEST_SECONDS).then(|| own[own.len() * 3 / 4])
+    let own = (own.len() >= FEWEST_SECONDS).then(|| own[own.len() * 3 / 4])?;
+    Voices::new(mic_env, system_env, mic_offset_ms, own)
+        .hears_the_others()
+        .then_some(own)
 }
 
 /// Median mic level of the segments where the system track is clearly quieter.
@@ -761,16 +774,37 @@ mod tests {
 
     #[test]
     fn single_seconds_tell_the_level_of_the_owner_in_lively_talk() {
-        // Everybody speaks for two seconds, then the others for two. No segment has one voice.
+        // The owner speaks for two seconds, then the others for two, and at the end nobody. No segment has one voice.
         let turns: Vec<usize> = (0..8).map(|n| n * 4_000).collect();
+        let noise = [(0, 36_000, NOISE)].into_iter();
         let own = turns.iter().map(|&at| (at, at + 2_000, OWN));
         let leaks = turns.iter().map(|&at| (at + 2_000, at + 4_000, LEAK));
         let others = turns.iter().map(|&at| (at + 2_000, at + 4_000, REMOTE));
-        let mic = Envelope::from_pcm(&pcm(32_000, &own.chain(leaks).collect::<Vec<_>>()));
-        let system = Envelope::from_pcm(&pcm(32_000, &others.collect::<Vec<_>>()));
+        let mic = Envelope::from_pcm(&pcm(
+            36_000,
+            &noise.chain(own).chain(leaks).collect::<Vec<_>>(),
+        ));
+        let system = Envelope::from_pcm(&pcm(36_000, &others.collect::<Vec<_>>()));
         let mut t = transcript(&[(1_000, 3_000), (5_000, 7_000), (10_000, 12_000)]);
         with_live_words(&mut t, &[], &mic, &system, 0);
         assert_eq!(texts(&t), ["1000", "5000"]);
+    }
+
+    #[test]
+    fn single_seconds_tell_nothing_with_headphones() {
+        // The same talk without a leak. The owner is quiet once, while the others talk.
+        let turns: Vec<usize> = (0..8).map(|n| n * 4_000).collect();
+        let own = turns.iter().map(|&at| (at, at + 2_000, OWN));
+        let quiet = [(0, 32_000, NOISE), (10_000, 12_000, LEAK)];
+        let others = turns.iter().map(|&at| (at + 2_000, at + 4_000, REMOTE));
+        let mic = Envelope::from_pcm(&pcm(
+            32_000,
+            &quiet.into_iter().chain(own).collect::<Vec<_>>(),
+        ));
+        let system = Envelope::from_pcm(&pcm(32_000, &others.collect::<Vec<_>>()));
+        let mut t = transcript(&[(1_000, 3_000), (5_000, 7_000), (10_000, 12_000)]);
+        with_live_words(&mut t, &[], &mic, &system, 0);
+        assert_eq!(texts(&t), ["1000", "5000", "10000"]);
     }
 
     #[test]
@@ -929,16 +963,35 @@ mod tests {
         let others = (10_000, 18_000, LEAK);
         let left = judged(text, (10_000, 20_000), &[(18_000, 19_400)], others);
         assert_eq!(left, text);
+        // It begins while the others finish, and the leak is heard in a soft moment of it.
+        let own = [(18_000, 18_400), (18_600, 19_400)];
+        let left = judged(text, (10_000, 20_000), &own, (10_000, 19_000, LEAK));
+        assert_eq!(left, text);
         // A word in between is no turn.
         let left = judged(text, (10_000, 20_000), &[(14_000, 15_200)], others);
         assert_eq!(left, "");
     }
 
     #[test]
+    fn a_long_sentence_of_the_others_does_not_take_the_owners_time() {
+        // The estimates put the owner's voice into the long sentence.
+        let long = "明日の会議の資料は木曜日までに皆さんにお送りするつもりです。";
+        let others = (10_000, 22_000, LEAK);
+        let reply = "はい、わかりました。";
+        let text = format!("{long}{reply}");
+        let left = judged(&text, (10_000, 22_000), &[(14_000, 15_000)], others);
+        assert_eq!(left, reply);
+        // A phrase that is a turn keeps the sentence around it, and the owner's own one.
+        let text = format!("資料は明日までに送ります。{long}");
+        let left = judged(&text, (10_000, 22_000), &[(15_000, 17_000)], others);
+        assert_eq!(left, text);
+    }
+
+    #[test]
     fn a_far_sentence_does_not_take_the_time_of_a_closer_one() {
         // The owner says a word at 19 s. The first sentence would fit in that time, the closer one does not.
         let left = judged(
-            "そうですよね。明日の会議の資料は木曜日までに皆さんにお送りするつもりです。",
+            "そうですよね。木曜日に送ります。",
             (10_000, 20_000),
             &[(19_000, 19_400)],
             (10_000, 19_000, LEAK),

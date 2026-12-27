@@ -145,10 +145,12 @@ segment that stays, each sentence goes away when all of this is true:
 - The owner had no time to say it. The sentences that stay use up the time of the owner's phrases, at
   10 letters a second or 20 in the Latin alphabet, a little faster than people talk. What is left of that
   time keeps more sentences, from the one closest to the owner's voice until one does not fit, because a
-  segment often lasts longer than the owner's words.
+  segment often lasts longer than the owner's words. A sentence that needs twice the time of all phrases is
+  passed over: it is not the owner's.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
-10 seconds in which the microphone is 20 dB louder than the system track.
+10 seconds in which the microphone is 20 dB louder than the system track, and only when the others reach the
+microphone.
 
 Measured on public conversations of two people with a track each (IngCrowd japanese-themed-dialogue 01 to 04)
 and on AMI meetings with a headset each (EN2002a, EN2002b), 5 minutes of each. The voice of the others was
@@ -164,8 +166,8 @@ The same six meetings without the added voice, as with headphones, lose no sente
 
 ## Consequences
 
-- An answer of less than 1.2 seconds goes away with a sentence of the others when Whisper writes both without a
-  mark between them.
+- An answer goes away with a sentence of the others when Whisper writes both without a mark between them and the
+  answer is shorter than 1.2 seconds, or than 1.6 seconds when the others go on after it.
 - A quiet remark made while someone else talks, more than 10 dB below the owner's usual
   level, is dropped as well. Owners with headphones are unaffected in practice: without
   leakage, the mic is rarely quieter than the system track during speech.
