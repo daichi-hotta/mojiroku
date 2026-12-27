@@ -95,7 +95,7 @@ fn by_speaker(mut seg: Segment, diar: &DiarizationResult) -> Vec<Segment> {
 
 /// Where a sentence ends for sure, and the end of the text. [`sentence_ends`] also has the dot of "Dr. Smith"
 /// and the question mark in 「行けますか？」と聞いた.
-fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
     let sure = |end: &usize| is_sure_end(text.split_at(*end));
     let ends = sentence_ends(text).into_iter().filter(sure);
     ends.chain([text.len()])

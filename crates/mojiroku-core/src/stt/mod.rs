@@ -12,6 +12,7 @@ use crate::error::{CoreError, Result};
 use crate::schemas::{LanguageSwitch, Segment, Transcript};
 
 pub mod helper;
+mod pauses;
 
 const SAMPLE_RATE_F: f32 = 16_000.0;
 
@@ -712,7 +713,10 @@ impl WhisperStt {
             }));
         }
         segments.retain(|segment| !segment.text.is_empty());
-        transcript.segments = segments;
+        transcript.segments = segments
+            .into_iter()
+            .flat_map(|segment| pauses::without_pauses(segment, &decoded.speech_ms))
+            .collect();
         Ok(transcript)
     }
 
