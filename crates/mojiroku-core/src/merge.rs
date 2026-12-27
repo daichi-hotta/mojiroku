@@ -100,7 +100,7 @@ fn sure_sentence_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
 }
 
 const OPENING: [char; 6] = ['「', '『', '（', '(', '“', '"'];
-const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
+pub(crate) const CLOSING: [char; 6] = ['」', '』', '）', ')', '”', '"'];
 
 /// Words with と or って that begin a sentence.
 const STARTS_WITH_TO: [&str; 18] = [

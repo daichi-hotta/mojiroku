@@ -36,8 +36,9 @@ const OWN_VOICE_LEAD_DB: f32 = 20.0;
 const OWN_SHARE: f64 = 0.3;
 /// ... and the others in at least this much of it, because the times of a sentence are estimates ...
 const FEWEST_LEAKED_MS: u64 = 1_000;
-/// ... and the owner never says as much as this in it with only short pauses, because that is more than a
-/// 「はい」. Whisper often writes several Japanese sentences as one.
+/// ... and the owner never says as much as this in the whole segment with only short pauses, because that is
+/// more than a 「はい」. Whisper often writes several Japanese sentences as one, and the times of the sentences
+/// are estimates, so nobody can tell which one it belongs to.
 const SHORTEST_TURN_MS: u64 = 1_200;
 /// The longest pause in such a turn. The others can say 「うん」 in it.
 const TURN_PAUSE_MS: u64 = 1_000;
@@ -172,7 +173,8 @@ pub fn drop_mic_crosstalk(
     };
     let voices = Voices::new(mic_env, system_env, mic_offset_ms, own);
     for (segment, level) in std::mem::take(&mut mic.segments).into_iter().zip(levels) {
-        let leak_level = voices.leak_level(voices.minutes_around(&segment));
+        let leak_level =
+            voices.leak_level(voices.minutes_around((segment.start_ms, segment.end_ms)));
         let can_tell = !from_seconds || leak_level.is_some();
         if can_tell && matches!(level, Some((m, y)) if is_leak(m, y, own)) {
             report.dropped += 1;
@@ -230,6 +232,19 @@ impl Heard {
         }
         phrases
     }
+
+    /// Whether the owner says more than a word or two.
+    fn has_a_turn(&self) -> bool {
+        let (mut turn_ms, mut last_end) = (0, 0);
+        self.phrases().iter().any(|&(start, end)| {
+            if start > last_end + TURN_PAUSE_MS {
+                turn_ms = 0;
+            }
+            turn_ms += end - start;
+            last_end = end;
+            turn_ms >= SHORTEST_TURN_MS
+        })
+    }
 }
 
 impl<'a> Voices<'a> {
@@ -269,12 +284,12 @@ impl<'a> Voices<'a> {
         0..self.mic.frames.len() as i64
     }
 
-    /// The frames from 2 minutes before the segment to 2 minutes after it: people put headphones on or take
+    /// The frames from 2 minutes before the moment to 2 minutes after it: people put headphones on or take
     /// them off during a meeting.
-    fn minutes_around(&self, segment: &Segment) -> Range<i64> {
+    fn minutes_around(&self, (start_ms, end_ms): (u64, u64)) -> Range<i64> {
         const AROUND_MS: i64 = 120_000;
-        let start = segment.start_ms as i64 - AROUND_MS;
-        let end = segment.end_ms as i64 + AROUND_MS;
+        let start = start_ms as i64 - AROUND_MS;
+        let end = end_ms as i64 + AROUND_MS;
         let whole = self.whole();
         (start / FRAME_MS).max(0)..(end / FRAME_MS).min(whole.end)
     }
@@ -351,30 +366,20 @@ impl<'a> Voices<'a> {
         }
         let heard = self.heard(&segment, silence);
         let phrases = heard.phrases();
-        // The whole phrase counts: the times of the sentences can cut it in two.
-        let has_a_turn = |s: &Segment| {
-            let within = |span: &&(u64, u64)| span.0 < s.end_ms && s.start_ms < span.1;
-            let (mut turn, mut last) = (0, 0);
-            phrases.iter().filter(within).any(|&(start, end)| {
-                turn = if start <= last + TURN_PAUSE_MS {
-                    turn
-                } else {
-                    0
-                } + end
-                    - start;
-                last = end;
-                turn >= SHORTEST_TURN_MS
-            })
-        };
+        if heard.has_a_turn() {
+            return (vec![segment], 0);
+        }
         // The end of a quotation or the beginning of an answer: `sentences` does not cut there when it is unsure.
         let can_be_two = |s: &Segment| {
-            let marks = ['。', '？', '！', '?', '!'];
-            s.text.trim().trim_end_matches(marks).contains(marks)
+            let is_mark = |c: char| "。？！?!".contains(c);
+            let at_the_end = |c: char| is_mark(c) || c == '.' || crate::merge::CLOSING.contains(&c);
+            let text = s.text.trim().trim_end_matches(at_the_end);
+            // "at 3 p.m. Okay" and "I'm not sure... Okay", and not "version 2.5".
+            text.contains(is_mark) || text.contains(". ")
         };
         let of_others = |s: &Segment| {
             let (own, leaked) = heard.ms(s.start_ms, s.end_ms);
             leaked >= FEWEST_LEAKED_MS
-                && !has_a_turn(s)
                 && !can_be_two(s)
                 && own as f64 <= OWN_SHARE * (own + leaked) as f64
         };
@@ -431,12 +436,18 @@ impl<'a> Voices<'a> {
     }
 }
 
-/// The least time in which anybody says the text: 10 letters a second, or 20 in the Latin alphabet. People
-/// usually say about 8 in Japanese and 15 in English.
+/// The least time in which anybody says the text: 10 letters a second, or 20 in the Latin alphabet. A digit counts
+/// as much as a Japanese letter. People usually say about 8 in Japanese and 15 in English.
 fn ms_to_say(text: &str) -> u64 {
     text.chars()
         .filter(|c| c.is_alphanumeric())
-        .map(|c| if c < '\u{250}' { 50 } else { 100 })
+        .map(|c| {
+            if c < '\u{250}' && !c.is_ascii_digit() {
+                50
+            } else {
+                100
+            }
+        })
         .sum()
 }
 
@@ -482,12 +493,22 @@ fn with_live_words(
             let dbfs = own_by_seconds(mic_env, system_env, mic_offset_ms)?;
             Some(level_from(dbfs, true))
         });
-    let own = own_voice_dbfs(&in_segments.collect::<Vec<_>>()).or(elsewhere.map(|own| own.dbfs));
-    let mut leaked = in_captions
-        .iter()
-        .map(|level| matches!((level, own), (Some((m, y)), Some(own)) if is_leak(*m, *y, own)));
+    let own = own_voice_dbfs(&in_segments.collect::<Vec<_>>())
+        .map(|dbfs| level_from(dbfs, false))
+        .or(elsewhere);
     let mut captions = captions.to_vec();
-    captions.retain(|_| !leaked.next().unwrap_or(false));
+    if let Some(OwnLevel { dbfs, from_seconds }) = own {
+        let voices = Voices::new(mic_env, system_env, mic_offset_ms, dbfs);
+        captions.retain(|caption| {
+            let Some(span) = caption.start_ms.zip(caption.end_ms) else {
+                return true;
+            };
+            let is_leak = level(span).is_some_and(|(mic, system)| is_leak(mic, system, dbfs));
+            let can_tell =
+                || !from_seconds || voices.leak_level(voices.minutes_around(span)).is_some();
+            !(is_leak && can_tell())
+        });
+    }
     crate::combine::add_missing_words(mic, &captions);
     drop_mic_crosstalk(mic, mic_env, system_env, mic_offset_ms, elsewhere)
 }
@@ -741,6 +762,17 @@ mod tests {
         assert_eq!(env.dbfs(500, 500), None);
     }
 
+    fn caption(start_ms: u64, end_ms: u64, text: &str) -> SavedLiveCaption {
+        SavedLiveCaption {
+            caption_id: start_ms as i64,
+            text: text.into(),
+            committed: true,
+            track: None,
+            start_ms: Some(start_ms),
+            end_ms: Some(end_ms),
+        }
+    }
+
     #[test]
     fn words_of_the_live_captions_are_added_unless_they_leaked_in() {
         let own = [(0, 1_000), (2_000, 3_000), (4_000, 5_000), (6_000, 7_000)];
@@ -749,14 +781,6 @@ mod tests {
         let mic_env = Envelope::from_pcm(&pcm(20_000, &spans));
         let system_env = Envelope::from_pcm(&pcm(20_000, &[(10_000, 12_000, REMOTE)]));
         let mut t = transcript(&own.map(|(s, e)| (s as u64, e as u64))[..3]);
-        let caption = |start_ms: u64, end_ms: u64, text: &str| SavedLiveCaption {
-            caption_id: start_ms as i64,
-            text: text.into(),
-            committed: true,
-            track: None,
-            start_ms: Some(start_ms),
-            end_ms: Some(end_ms),
-        };
         let captions = [
             caption(4_000, 5_000, "4000"),
             caption(6_000, 7_000, "my own words"),
@@ -777,13 +801,8 @@ mod tests {
         let others = [(1_000, 4_000, REMOTE), (5_000, 8_000, REMOTE)];
         let system_env = Envelope::from_pcm(&pcm(10_000, &others));
         let segments = [(0, 4_000), (5_000, 8_000), (8_000, 9_000)];
-        let captions = own.map(|(start_ms, end_ms)| SavedLiveCaption {
-            caption_id: start_ms as i64,
-            text: start_ms.to_string(),
-            committed: true,
-            track: None,
-            start_ms: Some(start_ms as u64),
-            end_ms: Some(end_ms as u64),
+        let captions = own.map(|(start_ms, end_ms)| {
+            caption(start_ms as u64, end_ms as u64, &start_ms.to_string())
         });
         for (captions, left) in [
             (&captions[..0], vec!["0", "5000", "8000"]),
@@ -910,6 +929,12 @@ mod tests {
         let mut t = transcript(&[(1_000, 3_000), (10_000, 12_000), (280_000, 282_000)]);
         with_live_words(&mut t, &[], &mic, &system, 0);
         assert_eq!(texts(&t), ["1000", "280000"]);
+        // Words that only the live captions have stay as well.
+        let mut t = transcript(&[(1_000, 3_000), (10_000, 12_000), (280_000, 282_000)]);
+        t.segments[2].text = "うちは、徒歩圏なのよ。".into();
+        let live = [caption(280_000, 282_000, "うちは結果が徒歩圏なのよ")];
+        with_live_words(&mut t, &live, &mic, &system, 0);
+        assert!(texts(&t)[1].contains("結果が"), "{:?}", texts(&t));
     }
 
     #[test]
@@ -1017,8 +1042,9 @@ mod tests {
     }
 
     #[test]
-    fn a_sentence_next_to_the_owners_voice_stays_while_they_had_the_time_to_say_it() {
-        // The owner speaks for 3 seconds, and Whisper also wrote a sentence of the others.
+    fn a_line_in_which_the_owner_talks_for_a_while_stays_whole() {
+        // The owner speaks for 3 seconds, and Whisper also wrote a sentence of the others. Its time is an estimate,
+        // so it stays, too.
         let own = "資料は明日までに送ります。ご確認をお願いします。";
         let text = format!("{own}次の議題は来月の予算の見直しとその進め方についてなので資料の三ページ目を見てください。");
         let left = judged(
@@ -1027,7 +1053,7 @@ mod tests {
             &[(10_000, 13_000)],
             (13_000, 20_000, LEAK),
         );
-        assert_eq!(left, own);
+        assert_eq!(left, text);
         // No mark between the owner's words and those of the others.
         let text = "見積もりは金曜日に送りますのでそれまでに確認をお願いしたいと思っていますがいかがでしょうか";
         let left = judged(
@@ -1196,6 +1222,40 @@ mod tests {
     }
 
     #[test]
+    fn an_english_answer_after_an_abbreviation_stays() {
+        for text in [
+            "Shall we start the review at 3 p.m. Okay, sounds good.",
+            "I am really not sure about this one... Okay, sounds good.",
+        ] {
+            let others = (10_000, 14_000, LEAK);
+            let left = judged(text, (10_000, 14_800), &[(14_000, 14_800)], others);
+            assert_eq!(left, text);
+        }
+    }
+
+    #[test]
+    fn a_mark_at_the_end_does_not_keep_a_sentence_of_the_others() {
+        let own = [(12_000, 12_400)];
+        for text in [
+            "「明日の会議には全員が参加できますか？」",
+            "“Can everybody come to the meeting tomorrow morning?”",
+            "売上は1,250,000円です。",
+        ] {
+            let left = judged(text, (10_000, 16_000), &own, (10_000, 16_000, LEAK));
+            assert_eq!(left, "", "{text}");
+        }
+    }
+
+    #[test]
+    fn an_answer_stays_when_its_estimated_time_is_in_the_next_sentence() {
+        let text = "明日の会議の資料は木曜日までに皆さんにお送りするつもりですので確認をお願いできますかわかりました。\
+                    それから来週の予定ですが、月曜日の午後に部屋を予約しましたので、皆さんその時間に必ず集まってください。";
+        let others = (10_000, 22_400, LEAK);
+        let left = judged(text, (10_000, 22_400), &[(16_000, 17_400)], others);
+        assert_eq!(left, text);
+    }
+
+    #[test]
     fn a_short_yes_moves_to_where_the_owner_is_heard() {
         let text =
             "次の議題です。明日の会議の資料は木曜日までに皆さんにお送りするつもりです。はい。";
@@ -1244,9 +1304,9 @@ mod tests {
         let mic = Envelope::from_pcm(&pcm(40_000, &spans));
         let system = Envelope::from_pcm(&pcm(40_000, &[(13_600, 20_000, REMOTE)]));
         let mut t = transcript(&[(0, 1_000), (2_000, 3_000), (4_000, 5_000), (10_000, 20_000)]);
-        t.segments[3].text = text;
+        t.segments[3].text = text.clone();
         drop_mic_crosstalk(&mut t, &mic, &system, 0, None);
-        assert_eq!(texts(&t)[3..], [own]);
+        assert_eq!(texts(&t)[3..], [text]);
     }
 
     #[test]
