@@ -34,8 +34,9 @@ dest="${RUNNER_TEMP:?RUNNER_TEMP is not set}"
 if command -v cygpath > /dev/null; then dest=$(cygpath -u "$dest"); fi
 curl -sSfL -o "$dest/$name.tar.bz2" \
   "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${VERSION}/$name.tar.bz2"
-# shasum exists on both ubuntu and macOS runners; sha256sum is not on macOS.
-echo "$sha256  $dest/$name.tar.bz2" | shasum -a 256 -c -
+# sha256sum is not on macOS, and shasum is not in the Git Bash of Windows.
+if command -v sha256sum > /dev/null; then check=(sha256sum -c -); else check=(shasum -a 256 -c -); fi
+echo "$sha256  $dest/$name.tar.bz2" | "${check[@]}"
 tar -xjf "$dest/$name.tar.bz2" -C "$dest"
 lib="$dest/$name/lib"
 if command -v cygpath > /dev/null; then lib=$(cygpath -m "$lib"); fi
