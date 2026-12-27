@@ -493,22 +493,19 @@ pub fn transcribe_meeting_dual_track_with_options(
         system_speakers.len(),
         lang,
         on_progress,
-    )?;
-    if let Some(room) = &room {
-        room.assign(&mut mic);
-    }
+    )?
+    .unwrap_or_default();
+    room.assign(&mut mic);
     let (transcript, mut speakers) =
         merge::merge_tracks(mic, system, system_speakers, lang, mic_offset_ms);
+    speakers.extend_from_slice(room.speakers());
     let mut embeddings = system_embeddings;
-    if let Some(room) = room {
-        speakers.extend_from_slice(room.speakers());
-        embeddings.extend_from_slice(room.embeddings());
-    }
+    embeddings.extend_from_slice(room.embeddings());
     Ok((transcript, speakers, embeddings))
 }
 
 /// The people at the microphone when the user is not alone (ADR-0085). Only Nemotron tells one person from
-/// several well enough. Best effort: without an answer everything stays with the user.
+/// several well enough. Best effort: `None` when nobody could look, which says nothing about the people.
 pub fn people_in_the_room(
     tracks: room::Tracks<'_>,
     models_dir: &Path,
@@ -528,13 +525,13 @@ pub fn people_in_the_room(
     match room::Room::at_the_microphone(tracks, people_online, lang, diarize) {
         Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
         Err(error) => {
-            eprintln!("diarization: the microphone counts as one person: {error}");
+            eprintln!("diarization: cannot look for people at the microphone: {error}");
             Ok(None)
         }
         Ok(room) => {
-            let others = room.as_ref().map_or(0, |room| room.speakers().len());
+            let others = room.speakers().len();
             eprintln!("diarization: {others} people at the microphone besides the user");
-            Ok(room)
+            Ok(Some(room))
         }
     }
 }

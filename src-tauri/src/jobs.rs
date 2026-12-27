@@ -477,7 +477,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
     let rec_dir = resolve_recordings_dir(app)?;
 
     // Read text, source type, speakers and voiceprints.
-    let (mut transcript, source_type, old_pairs, old_speakers, mic_offset_ms) = {
+    let (mut transcript, source_type, old_pairs, old_speakers, old_voices, mic_offset_ms) = {
         let store = app.state::<SqliteStore>();
         let detail = store
             .get_recording_detail(&id)
@@ -510,6 +510,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
             detail.recording.source_type,
             old_pairs,
             detail.speakers,
+            old_emb,
             offset,
         )
     };
@@ -592,12 +593,24 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         return Err("error.job.no_speakers_found".to_string());
     }
 
+    // Without a new look at the microphone's track, the people in the room stay as they are (ADR-0085).
+    let room = room.unwrap_or_else(|| {
+        mojiroku_core::room::Room::as_before(
+            &transcript,
+            &old_speakers,
+            &old_voices,
+            mojiroku_core::merge::track_shifts_ms(mic_offset_ms).0,
+            diar.speakers.len(),
+            lang,
+        )
+    });
+
     // Merge new speakers without changing text.
     let speakers = if matches!(source_type, SourceType::Live | SourceType::System) {
         mojiroku_core::merge::reassign_meeting_speakers(
             &mut transcript,
             &diar,
-            room.as_ref(),
+            &room,
             mic_offset_ms,
             &old_speakers,
             lang,
@@ -608,9 +621,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
         diar.speakers.clone()
     };
 
-    if let Some(room) = &room {
-        diar.embeddings.extend_from_slice(room.embeddings());
-    }
+    diar.embeddings.extend_from_slice(room.embeddings());
     // Use new speaker and voiceprint pairs to restore display names.
     let new_pairs: Vec<(mojiroku_core::Speaker, Vec<f32>)> = speakers
         .iter()

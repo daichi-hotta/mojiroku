@@ -2,8 +2,9 @@
 
 - Date: 2026-12-27
 - Status: Accepted
+- Amends: [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md),
+  [ADR-0060](ADR-0060_Keep_hand-corrected_speakers_when_speakers_are_detected_again.md)
 - Related: [#561](https://github.com/daichi-hotta/mojiroku/issues/561),
-  [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md),
   [ADR-0050](ADR-0050_Drop_meeting_mic_segments_that_are_leaked_remote_audio.md),
   [ADR-0070](ADR-0070_Tell_speakers_apart_with_Nemotron_by_default.md)
 
@@ -21,20 +22,23 @@ not there, on public conversations (IngCrowd japanese-themed-dialogue 01 to 04, 
 | One person, and the others from the loudspeakers | 6 | One, and those of the others |
 | Two to four people in the room, made from headset tracks | 6 | Everybody, for 13 seconds or more each |
 
-The voices from the loudspeakers are easy to recognize. The microphone is quieter than the system track in 68
-to 89% of their time, and in 8 to 12% of the user's.
+The voices from the loudspeakers are easy to recognize. The system track has speech in 96 to 100% of their
+time, and in 5 to 37% of the time of the people in the room.
 
 ## Decision
 
 - **The microphone's track goes through Nemotron too**, after the filter for leaks (ADR-0050).
 - **A voice counts as a person in the room** when it talks for at least 10 seconds in all, and when the
-  microphone is quieter than the system track in at most 40% of that time.
+  system track has speech in at most 60% of that time. The loudness on the microphone does not count, because
+  loudspeakers can be turned up.
 - **The loudest of them is the user**, who usually sits in front of the Mac. The others get the numbers after
   the people on the other side, and the label 「同席者3」 or "In-room 3".
 - **With one such voice nothing changes.** The whole track is the user's.
 - **The label tells the track of a line** when the speakers are found again. A line of the user or of somebody
   in the room comes from the microphone, so a meeting from before this change gets its people in the room too.
-- **It is best effort.** With the other engine (pyannote), or when the model fails, the user keeps the track.
+- **It is best effort.** With the other engine (pyannote), or when the model fails, the user keeps the track of
+  a new transcript. When the speakers are found again, the people in the room then stay as they are, with their
+  names and voiceprints.
 
 ## Alternatives
 
@@ -49,7 +53,10 @@ to 89% of their time, and in 8 to 12% of the user's.
 - Making a transcript takes longer by one more run of Nemotron, 11 seconds for 5 minutes of audio on 4 CPU cores
   without a GPU.
 - When a colleague sits closer to the Mac, "You" and "In-room" are the wrong way round, and giving both of them
-  names repairs it.
+  names repairs the lines. The colleague still has the user's place: their lines stand on the user's side, they
+  get no voiceprint, and automatic naming takes the name on "You" for the user's in later recordings too.
+- When the others talk nearly all the time, somebody in the room who only answers them counts as a leak and
+  stays under "You".
 - A colleague who talks for less than 10 seconds stays under "You".
 - The live captions still show one person for the microphone.
 - Nobody tried it with a real room and a real Mac yet. The test rooms are headset tracks mixed together.

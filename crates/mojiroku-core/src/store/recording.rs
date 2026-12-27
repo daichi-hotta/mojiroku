@@ -674,7 +674,7 @@ impl SqliteStore {
             }
         }
         // 4. Clear links for matching again (ADR-0018), except self.
-        //    Keep manual mic links because the mic track skips diarization (Issue #102).
+        //    Its link is made by hand, and the user has no voiceprint to match again (Issue #102).
         tx.execute(
             "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id <> ?2",
             params![recording_id, crate::merge::SELF_SPEAKER_ID],

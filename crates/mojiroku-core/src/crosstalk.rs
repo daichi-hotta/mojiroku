@@ -476,10 +476,7 @@ fn can_be_two(sentence: &str) -> bool {
             _ if c.is_whitespace() => japanese,
             '・' => after.starts_with('・'),
             // 「気温は-5度」
-            '-' => {
-                before.ends_with(char::is_whitespace)
-                    || !after.starts_with(|c: char| c.is_ascii_digit())
-            }
+            '-' | '−' | '－' => !after.starts_with(|c: char| c.is_ascii_digit()),
             '.' => !crate::merge::needs_next_word(&text[..=at], after.trim()),
             _ => !INSIDE.contains(c),
         }
@@ -620,13 +617,8 @@ pub fn filter_mic_track(
     Ok(Some(report))
 }
 
-/// The others talk, and the microphone is quieter than they are.
-pub(crate) fn is_heard_from_the_others(mic_db: f32, system_db: f32) -> bool {
-    system_db > SYSTEM_ACTIVE_DBFS && mic_db < system_db
-}
-
 fn is_leak(mic_db: f32, system_db: f32, own_db: f32) -> bool {
-    is_heard_from_the_others(mic_db, system_db) && mic_db < own_db - BELOW_OWN_VOICE_DB
+    system_db > SYSTEM_ACTIVE_DBFS && mic_db < system_db && mic_db < own_db - BELOW_OWN_VOICE_DB
 }
 
 /// The decision of [`drop_mic_crosstalk`] while the recording runs, for the live captions
@@ -1371,7 +1363,8 @@ mod tests {
             "Don't stop the follow-up of version 2.5, okay?",
             "The “big” one (at 15:00) costs $5 & 3%.",
             "Mr. Lee likes No. 3...",
-            "明日の【京都】の気温は25℃から-5度です。",
+            "明日の【京都】の気温は25℃から-5度、朝は−8度か－10度です。",
+            "It is -5 degrees today.",
             "- 明日、「東京・大阪」の15:00〜16:00です。」",
         ] {
             assert!(!can_be_two(text), "{text}");

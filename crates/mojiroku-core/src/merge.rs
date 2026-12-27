@@ -338,7 +338,7 @@ fn speaking_times<'a>(
 pub fn reassign_meeting_speakers(
     transcript: &mut Transcript,
     diar: &DiarizationResult,
-    room: Option<&crate::room::Room>,
+    room: &crate::room::Room,
     mic_offset_ms: i64,
     old_speakers: &[Speaker],
     lang: Lang,
@@ -355,7 +355,7 @@ pub fn reassign_meeting_speakers(
         let from_mic = matches!(&seg.speaker_id, Some(id) if at_the_mic.contains(id.as_str()));
         seg.speaker_id = if from_mic {
             has_self = true;
-            let who = room.and_then(|room| best_speaker(seg, room.turns(), mic_shift));
+            let who = best_speaker(seg, room.turns(), mic_shift);
             Some(who.unwrap_or(SELF_SPEAKER_ID).to_string())
         } else {
             best_speaker(seg, &diar.turns, system_shift).map(str::to_string)
@@ -373,7 +373,7 @@ pub fn reassign_meeting_speakers(
             .enumerate()
             .map(|(i, s)| guest_speaker(s, i, lang)),
     );
-    speakers.extend(room.into_iter().flat_map(|room| room.speakers().to_vec()));
+    speakers.extend_from_slice(room.speakers());
     speakers
 }
 
@@ -882,7 +882,8 @@ mod tests {
             ..Default::default()
         };
         let me = [speaker(SELF_SPEAKER_ID, "あなた", Some("Daichi"))];
-        let speakers = reassign_meeting_speakers(&mut t, &diar, None, -500, &me, Lang::Ja);
+        let speakers =
+            reassign_meeting_speakers(&mut t, &diar, &Default::default(), -500, &me, Lang::Ja);
 
         let ids: Vec<_> = t.segments.iter().map(|s| s.speaker_id.as_deref()).collect();
         // The mic segment overlaps S1 in time but stays self.
@@ -929,7 +930,8 @@ mod tests {
             turns: vec![turn(3000, 3500, "S1")],
             ..Default::default()
         };
-        let speakers = reassign_meeting_speakers(&mut t, &diar, None, -500, &[], Lang::Ja);
+        let speakers =
+            reassign_meeting_speakers(&mut t, &diar, &Default::default(), -500, &[], Lang::Ja);
         assert_eq!(t.segments[0].speaker_id.as_deref(), Some("S1"));
         // No mic segment: no self speaker is invented.
         assert_eq!(speakers.len(), 1);

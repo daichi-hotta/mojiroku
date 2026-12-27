@@ -1,4 +1,4 @@
-# ADR-0084: Do not move other lines when one speaker is corrected
+# ADR-0086: Do not move other lines when one speaker is corrected
 
 - Date: 2026-12-27
 - Status: Accepted

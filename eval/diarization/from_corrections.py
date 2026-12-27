@@ -12,7 +12,7 @@ import subprocess
 
 MIN_SCHEMA = 11  # speaker_corrections (Issue #332)
 REPO = Path(__file__).resolve().parents[2]
-SELF = 'self'  # merge::SELF_SPEAKER_ID: a meeting's mic track, never diarized
+SELF = 'self'  # merge::SELF_SPEAKER_ID: the user of a meeting, found by loudness and not by voice (ADR-0085)
 
 
 def load_lines(db, recording):

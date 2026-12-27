@@ -257,7 +257,7 @@ person speaks longer in the line with their other turns, or more than 1.5 times 
 The gain is in lively Japanese talk: in the first 10 minutes of the English AMI meetings TS3003a and EN2002b,
 76 of 1,666 words stood under the wrong person before and 68 after, with one line split.
 
-## Does one correction tell about other lines? (ADR-0084)
+## Does one correction tell about other lines? (ADR-0086)
 
 No. The data are three Japanese phone conversations of Magic Data (A0022_S0003, A0050_S0001, A0088_S0004) and three
 AMI meetings with one distant microphone (EN2002b, TS3003a, IS1009a), each in full, with the Nemotron turns.
@@ -269,4 +269,4 @@ AMI meetings with one distant microphone (EN2002b, TS3003a, IS1009a), each in fu
 4. Correct one wrong line, make both averages again, and move the lines of the old speaker for which a rule holds.
    Count the moved lines that were wrong and are right now, and those that were right.
 
-ADR-0084 has the numbers of four rules.
+ADR-0086 has the numbers of four rules.

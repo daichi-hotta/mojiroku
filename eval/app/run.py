@@ -61,6 +61,7 @@ CROSSTALK_LINE = re.compile(r"meeting crosstalk: own voice (unknown|-?[0-9.]+ dB
 SET_UP_AGAIN = "system audio: no or broken sound, set up again"
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
+IN_ROOM = ("同席者", "In-room ")  # room::is_room_label
 # Words of the minutes progress lines (`templateModal.progress*` and `detail.*.creating` in ja.ts), printed while waiting.
 PROGRESS_WORDS = ("DL中", "生成中", "待っています", "作成しています")
 
@@ -582,8 +583,12 @@ class Run:
         with self.db() as db:
             segments = db.execute("SELECT start_ms, end_ms, text, speaker_id FROM segments WHERE recording_id = ?"
                                   " ORDER BY idx", (recording_id,)).fetchall()
-        mine = [seg for seg in segments if seg[3] == SELF_SPEAKER]
-        theirs = [seg for seg in segments if seg[3] != SELF_SPEAKER]
+            labels = dict(db.execute("SELECT speaker_id, label FROM speakers WHERE recording_id = ?",
+                                     (recording_id,)))
+        # The user's clips can have several readers, and the app then finds several people in the room.
+        at_the_mic = {SELF_SPEAKER} | {speaker for speaker, label in labels.items() if label.startswith(IN_ROOM)}
+        mine = [seg for seg in segments if seg[3] in at_the_mic]
+        theirs = [seg for seg in segments if seg[3] not in at_the_mic]
         (self.work / "crosstalk-transcript.txt").write_text(
             "".join(f"{seg[0]}-{seg[1]} {seg[3]}: {seg[2].strip()}\n" for seg in segments), encoding="utf-8")
         # merge_tracks shifts the later track by the offset; undo that to get the time in the mic

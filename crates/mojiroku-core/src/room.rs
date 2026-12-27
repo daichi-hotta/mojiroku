@@ -5,22 +5,22 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::crosstalk::{is_heard_from_the_others, Envelope};
-use crate::diarization::{DiarizationResult, SpeakerTurn};
+use crate::crosstalk::{Envelope, SYSTEM_ACTIVE_DBFS};
+use crate::diarization::{DiarizationResult, SpeakerEmbedding, SpeakerTurn};
 use crate::lang::Lang;
 use crate::merge::SELF_SPEAKER_ID;
-use crate::schemas::{Speaker, Transcript};
+use crate::schemas::{Segment, Speaker, Transcript};
 use crate::Result;
 
-/// A voice that is quieter on the microphone than on the system track in more than this part of its time
-/// comes from the loudspeakers. Measured: at least 0.68 for those voices, at most 0.12 for the user.
-const LEAKED_SHARE: f64 = 0.4;
+/// A voice during which the others talk in more than this part of its time comes from the loudspeakers,
+/// however loud they are. Measured: at least 0.96 for those voices, at most 0.37 for people in the room.
+const LEAKED_SHARE: f64 = 0.6;
 /// Shorter voices are a cough, a door or one mistaken word. Measured: up to 3 seconds next to one person.
 const SHORTEST_VOICE_MS: u64 = 10_000;
 
-/// Who sits at the microphone, when that is more than the user. The turns have the times of the
-/// microphone's track. The user is [`SELF_SPEAKER_ID`] in them and has no speaker and no voiceprint here.
-#[derive(Debug, Clone)]
+/// Who sits at the microphone. The turns have the times of the microphone's track. The user is
+/// [`SELF_SPEAKER_ID`] in them and has no speaker and no voiceprint here. Empty when the user is alone.
+#[derive(Debug, Clone, Default)]
 pub struct Room(DiarizationResult);
 
 /// The two tracks of a meeting. `mic_offset_ms` is how much later the microphone's track began.
@@ -37,24 +37,28 @@ pub fn is_room_label(label: &str) -> bool {
 }
 
 /// Whether finding the speakers again found no `turns` where there were speakers before, so that they would
-/// be erased. A meeting can have speakers in the room and nobody who talks on the other side.
+/// be erased. A meeting can have speakers in the room and nobody who talks on the other side. `room` is
+/// `None` when nobody could look at the microphone's track.
 pub fn nobody_is_found_again(old: &[Speaker], turns: &[SpeakerTurn], room: Option<&Room>) -> bool {
     turns.is_empty()
         && old
             .iter()
             .filter(|speaker| speaker.id != SELF_SPEAKER_ID)
-            .any(|speaker| room.is_none() || !is_room_label(&speaker.label))
+            .any(|speaker| match room {
+                Some(room) if is_room_label(&speaker.label) => room.speakers().is_empty(),
+                _ => true,
+            })
 }
 
 impl Room {
-    /// Tell the voices of the microphone's track apart with `diarize`. `None` when there is only the user.
+    /// Tell the voices of the microphone's track apart with `diarize`.
     /// `people_online` is the number of speakers on the other side, whose numbers come first.
     pub fn at_the_microphone(
         tracks: Tracks<'_>,
         people_online: usize,
         lang: Lang,
         diarize: impl FnOnce(&[f32]) -> Result<DiarizationResult>,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Self> {
         let (voices, mic) = {
             let pcm = crate::audio::decode_to_pcm16k_mono(tracks.mic)?;
             (diarize(&pcm)?, Envelope::from_pcm(&pcm))
@@ -62,7 +66,7 @@ impl Room {
         crate::cancel::check()?;
         // Usually the user is alone, and the other track need not be read again.
         if voices_that_talk(&voices.turns).len() < 2 {
-            return Ok(None);
+            return Ok(Self::default());
         }
         let system = Envelope::from_pcm(&crate::audio::decode_to_pcm16k_mono(tracks.system)?);
         Ok(Self::of(
@@ -82,7 +86,7 @@ impl Room {
         mic_offset_ms: i64,
         people_online: usize,
         lang: Lang,
-    ) -> Option<Self> {
+    ) -> Self {
         let mut people: Vec<(String, f32)> = Vec::new();
         for id in voices_that_talk(&voices.turns) {
             let steps = voices.turns.iter().filter(|t| t.speaker_id == id);
@@ -100,15 +104,16 @@ impl Room {
             }
         }
         // The Mac stands in front of the user.
-        let user = people.iter().max_by(|a, b| a.1.total_cmp(&b.1))?.0.clone();
+        let loudest = people.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+        let user = match loudest {
+            Some((user, _)) if people.len() > 1 => user.clone(),
+            _ => return Self::default(),
+        };
         let others = people.iter().map(|(id, _)| id).filter(|id| **id != user);
         let mut ids: BTreeMap<String, String> = others
             .enumerate()
             .map(|(n, id)| (id.clone(), format!("S{}", people_online + n + 1)))
             .collect();
-        if ids.is_empty() {
-            return None;
-        }
         let speakers = (0..ids.len()).map(|n| speaker(people_online + n + 1, lang));
         voices.speakers = speakers.collect();
         voices.embeddings.retain_mut(|voice| {
@@ -122,7 +127,48 @@ impl Room {
             turn.speaker_id = id.cloned().unwrap_or_default();
             id.is_some()
         });
-        Some(Self(voices))
+        Self(voices)
+    }
+
+    /// The people of the last time, from their lines, for when nobody could look at the microphone's track
+    /// again. They keep their names and voiceprints, and get the numbers after `people_online`.
+    /// `mic_shift_ms` is how much later the lines are than the microphone's track.
+    pub fn as_before(
+        transcript: &Transcript,
+        old_speakers: &[Speaker],
+        old_voices: &[(String, Vec<f32>)],
+        mic_shift_ms: u64,
+        people_online: usize,
+        lang: Lang,
+    ) -> Self {
+        let mut room = DiarizationResult::default();
+        let others = old_speakers.iter().filter(|s| is_room_label(&s.label));
+        for (n, old) in others.enumerate() {
+            let new = Speaker {
+                display_name: old.display_name.clone(),
+                ..speaker(people_online + n + 1, lang)
+            };
+            let of_old = |s: &&Segment| s.speaker_id.as_ref() == Some(&old.id);
+            let lines = transcript.segments.iter().filter(of_old);
+            let turns = lines.map(|s| SpeakerTurn {
+                start_ms: s.start_ms.saturating_sub(mic_shift_ms),
+                end_ms: s.end_ms.saturating_sub(mic_shift_ms),
+                speaker_id: new.id.clone(),
+            });
+            let begin = room.turns.len();
+            room.turns.extend(turns);
+            let duration_ms = room.turns[begin..].iter().map(|t| t.end_ms - t.start_ms);
+            let duration_ms = duration_ms.sum();
+            let voice = old_voices.iter().find(|(id, _)| *id == old.id);
+            room.embeddings
+                .extend(voice.map(|(_, vector)| SpeakerEmbedding {
+                    speaker_id: new.id.clone(),
+                    vector: vector.clone(),
+                    duration_ms,
+                }));
+            room.speakers.push(new);
+        }
+        Self(room)
     }
 
     /// Give the lines of the microphone's track their speakers. A line in which nobody was found stays
@@ -140,7 +186,7 @@ impl Room {
         &self.0.speakers
     }
 
-    pub fn embeddings(&self) -> &[crate::diarization::SpeakerEmbedding] {
+    pub fn embeddings(&self) -> &[SpeakerEmbedding] {
         &self.0.embeddings
     }
 }
@@ -170,7 +216,7 @@ fn voices_that_talk(turns: &[SpeakerTurn]) -> Vec<String> {
     voices.into_iter().map(|(id, _)| id.to_string()).collect()
 }
 
-/// The level of the microphone in steps of 200 ms, and whether the step is a leak from the loudspeakers.
+/// The level of the microphone in steps of 200 ms, and whether the others talk then.
 fn steps_of<'a>(
     turn: &SpeakerTurn,
     mic: &'a Envelope,
@@ -182,19 +228,14 @@ fn steps_of<'a>(
         .filter_map(move |at| {
             let level = mic.dbfs(at, at + 200)?;
             let other = system.dbfs(at + mic_offset_ms, at + mic_offset_ms + 200);
-            Some((
-                level,
-                other.is_some_and(|other| is_heard_from_the_others(level, other)),
-            ))
+            Some((level, other.is_some_and(|other| other > SYSTEM_ACTIVE_DBFS)))
         })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::diarization::SpeakerEmbedding;
     use crate::merge::{merge_tracks, reassign_meeting_speakers};
-    use crate::schemas::Segment;
 
     const SECONDS: usize = 60;
 
@@ -256,7 +297,7 @@ mod tests {
         let mic = track(&[(0, 12, 0.03), (12, 30, 0.06), (30, 50, 0.004)]);
         let system = track(&[(30, 50, 0.06)]);
         let voices = voices(&[("S1", 0, 12), ("S2", 12, 30), ("S3", 30, 50)]);
-        Room::of(voices, &mic, &system, 0, 1, Lang::Ja).unwrap()
+        Room::of(voices, &mic, &system, 0, 1, Lang::Ja)
     }
 
     #[test]
@@ -289,11 +330,18 @@ mod tests {
         let system = track(&[(30, 50, 0.06)]);
         // The others from the loudspeakers, and one word taken for somebody else.
         let found = voices(&[("S1", 0, 30), ("S2", 30, 50), ("S3", 50, 53)]);
-        assert!(Room::of(found, &mic, &system, 0, 1, Lang::Ja).is_none());
+        let room = Room::of(found, &mic, &system, 0, 1, Lang::Ja);
+        assert!(room.speakers().is_empty() && room.turns().is_empty());
+        // Loudspeakers that are louder than the user, and than the others are in the call.
+        let loud = track(&[(0, 30, 0.06), (30, 50, 0.2)]);
+        let found = voices(&[("S1", 0, 30), ("S2", 30, 50)]);
+        let room = Room::of(found, &loud, &system, 0, 1, Lang::Ja);
+        assert!(room.speakers().is_empty());
         // The same with a microphone that began 5 seconds after the other track.
         let system = track(&[(35, 55, 0.06)]);
         let found = voices(&[("S1", 0, 30), ("S2", 30, 50)]);
-        assert!(Room::of(found, &mic, &system, 5_000, 1, Lang::Ja).is_none());
+        let room = Room::of(found, &mic, &system, 5_000, 1, Lang::Ja);
+        assert!(room.speakers().is_empty());
     }
 
     #[test]
@@ -318,7 +366,7 @@ mod tests {
         let people = reassign_meeting_speakers(
             &mut t,
             &online,
-            Some(&room),
+            &room,
             0,
             std::slice::from_ref(&named),
             Lang::Ja,
@@ -328,9 +376,41 @@ mod tests {
         assert_eq!(labels, ["あなた", "相手1", "同席者2"]);
         // Nobody else at the microphone any more.
         let mut t = lines();
-        reassign_meeting_speakers(&mut t, &online, None, 0, &[named], Lang::Ja);
+        let alone = Room::default();
+        let old = std::slice::from_ref(&named);
+        reassign_meeting_speakers(&mut t, &online, &alone, 0, old, Lang::Ja);
         assert_eq!(ids(&t), ["self", "self", "S1"]);
     }
+
+    #[test]
+    fn people_in_the_room_stay_when_nobody_can_look_again() {
+        let named = Speaker {
+            display_name: Some("田中".into()),
+            ..speaker(2, Lang::Ja)
+        };
+        // The microphone began 2 seconds later, and there are two people online now.
+        let mut t = transcript(vec![
+            line(3, 7, Some("S2")),
+            line(7, 9, Some("self")),
+            line(8, 40, Some("S1")),
+        ]);
+        let old_voices = [("S2".to_string(), vec![0.5])];
+        let old = std::slice::from_ref(&named);
+        let room = Room::as_before(&t, old, &old_voices, 2_000, 2, Lang::Ja);
+        let online = DiarizationResult {
+            speakers: vec![speaker(1, Lang::Ja), speaker(2, Lang::Ja)],
+            ..voices(&[("S2", 0, 60)])
+        };
+        let people = reassign_meeting_speakers(&mut t, &online, &room, 2_000, old, Lang::Ja);
+        assert_eq!(ids(&t), ["S3", "self", "S2"]);
+        let colleague = people.last().unwrap();
+        assert_eq!(colleague.label, "同席者3");
+        assert_eq!(colleague.display_name.as_deref(), Some("田中"));
+        assert_eq!(room.embeddings()[0].speaker_id, "S3");
+        assert_eq!(room.embeddings()[0].vector, [0.5]);
+        assert_eq!(room.embeddings()[0].duration_ms, 4_000);
+    }
+
     #[test]
     fn speakers_stay_when_nobody_is_found_again() {
         let room = two_in_a_room();
@@ -344,6 +424,8 @@ mod tests {
         let only_room = [colleague.clone()];
         assert!(!nobody_is_found_again(&only_room, &[], Some(&room)));
         assert!(nobody_is_found_again(&only_room, &[], None));
+        let alone = Room::default();
+        assert!(nobody_is_found_again(&only_room, &[], Some(&alone)));
         // The people on the other side would be erased.
         let both = [online, colleague];
         assert!(nobody_is_found_again(&both, &[], Some(&room)));
