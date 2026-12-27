@@ -62,9 +62,11 @@ main {
   line-height: 92px;
   letter-spacing: -0.01em;
 }
+/* On a Mac (Hiragino Sans) the longer English line is 10 times as wide as its font size. The size follows
+   the column and leaves 3rem to the right one, because the line moves up to 46px that way on scroll. */
 html[lang="en"] .hero-title {
-  font-size: 56px;
-  line-height: 80px;
+  font-size: min(50px, calc((50cqw - 6.125rem) / 10));
+  line-height: 1.45;
   letter-spacing: -0.025em;
 }
 .hero-line {
@@ -442,10 +444,6 @@ html:not([data-films]) :is(.film-btn, .film-line) {
     font-size: 64px;
     line-height: 84px;
   }
-  html[lang="en"] .hero-title {
-    font-size: 50px;
-    line-height: 72px;
-  }
   .hero-side {
     padding-top: 7px;
   }
@@ -479,10 +477,6 @@ html:not([data-films]) :is(.film-btn, .film-line) {
   .hero-title {
     font-size: 56px;
     line-height: 76px;
-  }
-  html[lang="en"] .hero-title {
-    font-size: 40px;
-    line-height: 60px;
   }
   .hero-lead {
     font-size: 15px;
@@ -547,10 +541,6 @@ html:not([data-films]) :is(.film-btn, .film-line) {
     font-size: 44px;
     line-height: 64px;
   }
-  html[lang="en"] .hero-title {
-    font-size: 33px;
-    line-height: 52px;
-  }
   .hero-lead > span {
     display: inline;
   }
@@ -594,7 +584,7 @@ html:not([data-films]) :is(.film-btn, .film-line) {
     line-height: 60px;
   }
   html[lang="en"] .hero-title {
-    font-size: min(38px, 9.2cqw);
+    font-size: min(38px, calc((100cqw - 2.5rem) / 10.2));
     line-height: 50px;
   }
   .hero-side {

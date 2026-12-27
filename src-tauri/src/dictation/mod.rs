@@ -38,6 +38,7 @@ use away::{Awake, Presence};
 use display::{show, Content};
 use held_key::{Change, HeldKey};
 use listener::Listener;
+use paste::Pasted;
 use presses::{Meaning, Presses};
 use sound::Pen;
 
@@ -567,12 +568,16 @@ fn dictate(
         return Err(Problem::NothingHeard);
     }
     let text = tidy_text(&spoken, lang);
-    // The text goes where the user is now, which may be a password too. And they may have turned the
-    // history off.
     has_password |= history::is_password_field();
+    let Pasted {
+        is_typed,
+        in_password_field,
+    } = paste::paste(app, text.clone(), target);
+    // The text went where the user is now, which may be a password too. And they may have turned the
+    // history off.
+    has_password |= in_password_field;
     let samples = samples
         .filter(|_| !has_password && load_settings(app).is_ok_and(|now| now.dictation_history));
-    let is_typed = paste::paste(app, text.clone(), target);
     if let Some(samples) = samples {
         let front_app = target.or(first_target).and_then(paste::app_name);
         history::save(app, front_app, lang, text, is_typed, samples);
