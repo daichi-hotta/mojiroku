@@ -19,11 +19,13 @@ pub fn application_support(home: &Path) -> PathBuf {
 }
 
 /// The folder that holds the meetings now. The old one only while it has a history and the new one
-/// has none: before the move, or if the move failed.
+/// has none: before the move, or if the move failed. Also while the old one leads to a disk that is
+/// not there, so that nobody starts with an empty history instead.
 pub fn data_dir(application_support: &Path) -> PathBuf {
     let new = application_support.join(BUNDLE_ID);
     let old = application_support.join(OLD_BUNDLE_ID);
-    if !has_history(&new) && has_history(&old) {
+    let away = std::fs::read_link(&old).is_ok() && !points_to(&old, &new) && !old.exists();
+    if !has_history(&new) && (has_history(&old) || away) {
         old
     } else {
         new
@@ -52,7 +54,8 @@ pub fn move_old_data(application_support: &Path) -> io::Result<()> {
     }
     #[cfg(unix)]
     if is_move_open(&new) && old.symlink_metadata().is_err() {
-        // Everything is in place without the link, so an error is no reason to stop.
+        // Everything is in place without the link, so an error is no reason to stop. `finish_move`
+        // then keeps the mark, and the next start tries again.
         if let Err(e) = std::os::unix::fs::symlink(BUNDLE_ID, &old) {
             eprintln!("[app-data] no link at the old data folder: {e}");
         }
@@ -66,7 +69,10 @@ pub fn is_move_open(data_dir: &Path) -> bool {
     data_dir.join(MOVE_MARK).exists()
 }
 
+/// Fails without a link at the old name.
 pub fn finish_move(data_dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    data_dir.with_file_name(OLD_BUNDLE_ID).symlink_metadata()?;
     std::fs::remove_file(data_dir.join(MOVE_MARK))
 }
 
@@ -245,6 +251,7 @@ mod tests {
         let dir = support(&[("com.daichi0812.mojiroku/mojiroku.db", "history")]);
         move_old_data(dir.path()).unwrap();
         fs::remove_file(dir.path().join(OLD_BUNDLE_ID)).unwrap();
+        assert!(finish_move(&data_dir(dir.path())).is_err());
 
         move_old_data(dir.path()).unwrap();
         assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
@@ -275,6 +282,26 @@ mod tests {
         assert!(move_old_data(dir.path()).is_err());
         assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
         assert!(!dir.path().join(BUNDLE_ID).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_disk_is_no_reason_for_an_empty_history() {
+        let dir = support(&[]);
+        let old = dir.path().join(OLD_BUNDLE_ID);
+        std::os::unix::fs::symlink(dir.path().join("disk"), &old).unwrap();
+        assert!(move_old_data(dir.path()).is_err());
+        assert_eq!(data_dir(dir.path()), old);
+
+        // The disk is back.
+        fs::create_dir(dir.path().join("disk")).unwrap();
+        fs::write(dir.path().join("disk/mojiroku.db"), "history").unwrap();
+        move_old_data(dir.path()).unwrap();
+        assert_eq!(data_dir(dir.path()), dir.path().join(BUNDLE_ID));
+        assert_eq!(
+            read(&dir, "com.daichihotta.mojiroku/mojiroku.db"),
+            "history"
+        );
     }
 
     #[cfg(unix)]

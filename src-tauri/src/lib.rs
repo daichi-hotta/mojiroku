@@ -91,7 +91,9 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(&rec_dir, false)?;
             // Clean up temporary recording files left by crashes (ADR-0023).
-            let _ = std::fs::remove_dir_all(rec_dir.join(".spool"));
+            for folder in [commands::recording::SPOOL_DIR, ".spool"] {
+                let _ = std::fs::remove_dir_all(rec_dir.join(folder));
+            }
             // Keep the app in the menu bar for meeting prompts (ADR-0026).
             tray::setup_tray(app.handle())?;
             // Schedule prompts at calendar event start times (ADR-0026).
