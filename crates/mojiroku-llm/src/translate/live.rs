@@ -287,7 +287,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
     super::watch_parent()?;
     let started = Instant::now();
     let backend = LlamaBackend::init().map_err(text)?;
-    let model = crate::load_model(&backend, positional[0], &context_params())?;
+    let model = crate::load_model(&backend, positional[0], |_| context_params())?;
     let blocked = blocked_tokens(&model, target);
     let mut translator = Translator::new(&backend, &model, &blocked, target, no_think)?;
     eprintln!("translation: load_ms={}", started.elapsed().as_millis());

@@ -618,7 +618,7 @@ pub(crate) async fn generate_title(
 }
 
 /// Limit each local summary or title run so a stalled sidecar cannot hold HEAVY_ML_JOB forever.
-/// Allow long meetings with up to 32,768 context tokens and 2,048 output tokens by default.
+/// Allow long meetings with up to 65,536 context tokens and 2,048 output tokens by default.
 const LOCAL_LLM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Detail key for sidecar timeout errors.
@@ -760,6 +760,13 @@ async fn run_local_llm_output(
     ) {
         args.push("--no-think".to_string());
     }
+    let max_context = mojiroku_core::models::max_summary_context(
+        mojiroku_core::hardware::total_memory_bytes(),
+        // The graphics card of a PC can be too small, and then the processor does the work.
+        cfg!(target_os = "macos"),
+    );
+    args.push("--max-context".to_string());
+    args.push(max_context.to_string());
 
     let command = app
         .shell()

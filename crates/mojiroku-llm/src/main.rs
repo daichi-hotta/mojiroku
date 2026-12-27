@@ -7,6 +7,8 @@
 //! Pass the GGUF model path and a temporary file with instructions and transcript from
 //! mojiroku-core's `build_prompt`. The optional third argument limits output to a token
 //! count (default 2,048). A file avoids argument length limits on long transcripts.
+//! `--max-context N` sets how many tokens prompt and output may take together (default 32,768). Of a
+//! longer prompt the middle is left out, and stderr says which bytes (`omitted bytes START..END`).
 //!
 //! `MOJIROKU_LLM_GPU_LAYERS` selects Metal layers for summaries and both translation modes.
 //! The default offloads all layers. App E2E sets it to zero for CPU only because Metal was
@@ -44,8 +46,21 @@ use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{AddBos, LlamaChatMessage, LlamaChatTemplate, LlamaModel, Special};
 use llama_cpp_2::sampling::LlamaSampler;
 
-// Native Qwen2.5-7B-Instruct format.
-const N_CTX: u32 = 32_768;
+/// The most tokens that a prompt and its answer may take together, unless `--max-context` allows more.
+const MAX_CONTEXT: u32 = 32_768;
+
+/// The context for a prompt of `prompt` tokens and an answer of up to `max_new`.
+///
+/// Its memory is reserved at once (32 MiB for every 1,024 tokens with Qwen3.5), so a short meeting
+/// takes only what it needs.
+fn context_size(prompt: usize, max_new: usize, limit: u32) -> u32 {
+    const STEP: usize = 2048;
+    let needed = (prompt + max_new + ROOM).next_multiple_of(STEP);
+    u32::try_from(needed).unwrap_or(u32::MAX).min(limit)
+}
+
+/// Spare tokens between the end of the longest answer and the end of the context.
+const ROOM: usize = 16;
 
 /// Context settings for summaries and translation.
 ///
@@ -171,6 +186,83 @@ fn head_tail(n: usize, budget: usize, marker_len: usize) -> Option<(usize, usize
     Some((head_len, keep - head_len))
 }
 
+/// A prompt that fits, with the byte offsets in the body of what was left out for that (Issue #395).
+struct Prompt {
+    tokens: Vec<llama_cpp_2::token::LlamaToken>,
+    omitted: Option<(usize, usize)>,
+}
+
+/// Put `body` into the chat template of the model. When that leaves no room for `max_new` tokens
+/// below `limit`, cut the middle of the body: the end holds conclusions, recaps and questions.
+fn build_prompt(
+    model: &LlamaModel,
+    body: &str,
+    lang: &str,
+    no_think: bool,
+    max_new: usize,
+    limit: u32,
+) -> Prompt {
+    let tmpl = model.chat_template(None).ok();
+    if tmpl.is_none() {
+        eprintln!("[mojiroku-llm] chat template を持たないモデル -> ChatML で組む");
+    }
+    let max_prompt = (limit as usize).saturating_sub(max_new + ROOM);
+    // Measure overhead with an empty body because template lengths vary.
+    let overhead = tokenize_prompt(
+        model,
+        &render_prompt(model, tmpl.as_ref(), lang, "", no_think),
+    )
+    .len();
+    let body_toks = model
+        .str_to_token(body, AddBos::Never)
+        .expect("tokenize body");
+    let mut body_budget = max_prompt.saturating_sub(overhead);
+    let ellipsis_text = if lang == "en" {
+        "\n…(omitted)…\n"
+    } else {
+        "\n…（中略）…\n"
+    };
+    let ellipsis_len = model
+        .str_to_token(ellipsis_text, AddBos::Never)
+        .map(|t| t.len())
+        .unwrap_or(8);
+
+    // Trim body tokens, decode and apply the template again.
+    let mut attempt = 0;
+    loop {
+        let (kept, omitted) = if let Some((head_len, tail_len)) =
+            head_tail(body_toks.len(), body_budget, ellipsis_len)
+        {
+            let head = &body_toks[..head_len];
+            let tail = &body_toks[body_toks.len() - tail_len..];
+            let tail_start = body.len().saturating_sub(token_bytes(model, tail).len());
+            let head_end = token_bytes(model, head).len().min(tail_start);
+            let kept = format!(
+                "{}{}{}",
+                detokenize(model, head),
+                ellipsis_text,
+                detokenize(model, tail)
+            );
+            (kept, Some((head_end, tail_start)))
+        } else {
+            (body.to_string(), None)
+        };
+        let prompt = render_prompt(model, tmpl.as_ref(), lang, &kept, no_think);
+        let tokens = tokenize_prompt(model, &prompt);
+        attempt += 1;
+        if tokens.len() <= max_prompt || attempt >= 3 {
+            return Prompt { tokens, omitted };
+        }
+        eprintln!(
+            "[mojiroku-llm] prompt {} tokens > {} -> 予算を詰めて組み直す（{attempt} 回目）",
+            tokens.len(),
+            max_prompt
+        );
+        // Force progress by reducing the budget below the current length.
+        body_budget = body_budget.min(body_toks.len()) * 9 / 10;
+    }
+}
+
 /// The numbers of GPU layers to try, in this order. All layers by default. The graphics card of a PC
 /// can have less memory than the model needs, so there fewer follow, down to the CPU alone.
 fn gpu_layers(asked: Option<&str>, may_be_too_small: bool) -> Vec<u32> {
@@ -181,11 +273,12 @@ fn gpu_layers(asked: Option<&str>, may_be_too_small: bool) -> Vec<u32> {
     }
 }
 
-/// Load the model with as many layers on the GPU as fit there together with a context of `params`.
+/// Load the model with as many layers on the GPU as fit there together with a context of `params`,
+/// which can depend on the model.
 fn load_model(
     backend: &LlamaBackend,
     path: &str,
-    params: &LlamaContextParams,
+    params: impl Fn(&LlamaModel) -> LlamaContextParams,
 ) -> Result<LlamaModel, String> {
     let asked = std::env::var("MOJIROKU_LLM_GPU_LAYERS").ok();
     let steps = gpu_layers(asked.as_deref(), cfg!(feature = "vulkan"));
@@ -195,7 +288,7 @@ fn load_model(
         match LlamaModel::load_from_file(backend, path, &options) {
             // Nothing smaller is left to try, so the caller sees the error of its own context.
             Ok(model) if index + 1 == steps.len() => return Ok(model),
-            Ok(model) => match model.new_context(backend, params.clone()).map(drop) {
+            Ok(model) => match model.new_context(backend, params(&model)).map(drop) {
                 Ok(()) => return Ok(model),
                 Err(e) => error = e.to_string(),
             },
@@ -230,13 +323,23 @@ fn main() {
             lang = args.remove(i);
         }
     }
+    let mut max_context = MAX_CONTEXT;
+    if let Some(i) = args.iter().position(|a| a == "--max-context") {
+        args.remove(i);
+        if i < args.len() {
+            max_context = args
+                .remove(i)
+                .parse()
+                .expect("--max-context takes a number");
+        }
+    }
     // Use --no-think to suppress Qwen reasoning.
     let no_think = args.iter().position(|a| a == "--no-think").map(|i| {
         args.remove(i);
         true
     }) == Some(true);
     let model_path = args.first().cloned().expect(
-        "usage: mojiroku-llm <model.gguf> <prompt_file> [max_tokens] [--lang ja|en] [--no-think]",
+        "usage: mojiroku-llm <model.gguf> <prompt_file> [max_tokens] [--lang ja|en] [--no-think] [--max-context N]",
     );
     let prompt_file = args.get(1).cloned().expect("prompt file path");
     let max_new: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(2048);
@@ -244,94 +347,35 @@ fn main() {
     let user = std::fs::read_to_string(&prompt_file).expect("read prompt file");
 
     let backend = LlamaBackend::init().expect("llama backend init");
-    let model = load_model(&backend, &model_path, &context_params(N_CTX)).expect("load model");
-
-    let mut ctx = model
-        .new_context(&backend, context_params(N_CTX))
-        .expect("create ctx");
-
-    // Maximum tokens per decode call.
-    let n_batch: usize = 2048;
-
-    // Read the model chat template if available.
-    let tmpl = model.chat_template(None).ok();
-    if tmpl.is_none() {
-        eprintln!("[mojiroku-llm] chat template を持たないモデル -> ChatML で組む");
-    }
-
-    // Measure overhead with an empty body because template lengths vary.
-    let max_prompt = (N_CTX as usize).saturating_sub(max_new as usize + 16);
-    let overhead = tokenize_prompt(
-        &model,
-        &render_prompt(&model, tmpl.as_ref(), &lang, "", no_think),
-    )
-    .len();
-    let body_toks = model
-        .str_to_token(user.trim(), AddBos::Never)
-        .expect("tokenize body");
-    let mut body_budget = max_prompt.saturating_sub(overhead);
-
-    // Preserve the end for conclusions, recaps and questions.
-    //
-    // Trim body tokens, decode and apply the template again.
-    let ellipsis_text = if lang == "en" {
-        "\n…(omitted)…\n"
-    } else {
-        "\n…（中略）…\n"
+    let build = |model: &LlamaModel| {
+        // More than the model was trained for would give nonsense.
+        let limit = max_context.min(model.n_ctx_train());
+        let prompt = build_prompt(model, user.trim(), &lang, no_think, max_new as usize, limit);
+        let size = context_size(prompt.tokens.len(), max_new as usize, limit);
+        (prompt, size)
     };
-    let ellipsis_len = model
-        .str_to_token(ellipsis_text, AddBos::Never)
-        .map(|t| t.len())
-        .unwrap_or(8);
-
-    let mut tokens;
-    let mut attempt = 0;
-    // Byte offsets in `user.trim()` of what the last attempt leaves out (Issue #395).
-    let mut omitted;
-    loop {
-        let body = if let Some((head_len, tail_len)) =
-            head_tail(body_toks.len(), body_budget, ellipsis_len)
-        {
-            let head = &body_toks[..head_len];
-            let tail = &body_toks[body_toks.len() - tail_len..];
-            let tail_start = user
-                .trim()
-                .len()
-                .saturating_sub(token_bytes(&model, tail).len());
-            let head_end = token_bytes(&model, head).len().min(tail_start);
-            omitted = Some((head_end, tail_start));
-            format!(
-                "{}{}{}",
-                detokenize(&model, head),
-                ellipsis_text,
-                detokenize(&model, tail)
-            )
-        } else {
-            omitted = None;
-            user.trim().to_string()
-        };
-        let prompt = render_prompt(&model, tmpl.as_ref(), &lang, &body, no_think);
-        tokens = tokenize_prompt(&model, &prompt);
-        attempt += 1;
-        if tokens.len() <= max_prompt || attempt >= 3 {
-            break;
-        }
-        eprintln!(
-            "[mojiroku-llm] prompt {} tokens > {} -> 予算を詰めて組み直す（{attempt} 回目）",
-            tokens.len(),
-            max_prompt
-        );
-        // Force progress by reducing the budget below the current length.
-        body_budget = body_budget.min(body_toks.len()) * 9 / 10;
-    }
+    let model = load_model(&backend, &model_path, |model| {
+        context_params(build(model).1)
+    })
+    .expect("load model");
+    let (Prompt { tokens, omitted }, n_ctx) = build(&model);
     if let Some((start, end)) = omitted {
         // The core turns this into a note on the summary (`summarize::omitted_time_range`).
         eprintln!("[mojiroku-llm] omitted bytes {start}..{end}");
     }
     let prompt_len = tokens.len();
-    eprintln!("[mojiroku-llm] prompt tokens = {prompt_len} (overhead {overhead})");
+    eprintln!("[mojiroku-llm] prompt tokens = {prompt_len}, context = {n_ctx}");
+
+    let mut ctx = model
+        .new_context(&backend, context_params(n_ctx))
+        .expect("create ctx");
+
+    // Maximum tokens per decode call.
+    let n_batch: usize = 2048;
+
     // Check template application when switching models.
     if std::env::var("MOJIROKU_LLM_DEBUG").is_ok() {
+        let tmpl = model.chat_template(None).ok();
         let dump = render_prompt(&model, tmpl.as_ref(), &lang, "《本文》", no_think);
         eprintln!(
             "[mojiroku-llm] --- 組み上がったプロンプト（本文は伏字） ---\n{dump}\n--- ここまで ---"
@@ -413,7 +457,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{gpu_layers, head_tail};
+    use super::{context_size, gpu_layers, head_tail};
 
     #[test]
     fn a_body_that_fits_is_not_cut() {
@@ -427,6 +471,16 @@ mod tests {
         assert_eq!(head_tail(5000, 1000, 8), Some((595, 397)));
         assert_eq!(head_tail(101, 100, 0), Some((60, 40)));
         assert_eq!(head_tail(10, 5, 8), Some((0, 0)));
+    }
+
+    #[test]
+    fn a_context_is_as_large_as_the_prompt_needs_and_never_over_the_limit() {
+        assert_eq!(context_size(1000, 2048, 32_768), 4096);
+        assert_eq!(context_size(2032, 2048, 32_768), 4096);
+        assert_eq!(context_size(2033, 2048, 32_768), 6144);
+        assert_eq!(context_size(30_704, 2048, 32_768), 32_768);
+        assert_eq!(context_size(60_000, 2048, 65_536), 63_488);
+        assert_eq!(context_size(60_000, 2048, 32_768), 32_768);
     }
 
     #[test]

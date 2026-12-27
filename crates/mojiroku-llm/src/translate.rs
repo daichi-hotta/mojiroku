@@ -373,7 +373,7 @@ pub(super) fn run_lines(args: &[String]) -> Result<(), String> {
     watch_parent()?;
     let started = Instant::now();
     let backend = LlamaBackend::init().map_err(|e| e.to_string())?;
-    let model = crate::load_model(&backend, positional[0], &crate::context_params(N_CTX))?;
+    let model = crate::load_model(&backend, positional[0], |_| crate::context_params(N_CTX))?;
     let blocked = blocked_tokens(&model, positional[2]);
     let loaded = started.elapsed();
     let mut stdout = std::io::stdout().lock();

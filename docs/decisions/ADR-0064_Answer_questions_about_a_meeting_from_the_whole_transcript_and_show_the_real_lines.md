@@ -18,7 +18,8 @@ estimate that this is 80 to 100 minutes of Japanese speech. The estimate assumes
 and 8 to 12 lines a minute, which nobody has measured on a meeting. A character takes about 0.68
 tokens, and the time and name of a line take about 12.5 (counted on the Japanese transcripts in
 `eval/summary/cases`). So most meetings fit as a whole, and a search would only take lines away from
-the model.
+the model. Since [ADR-0088](ADR-0088_Read_meetings_of_up_to_three_hours_whole_on_Macs_with_16_GB.md) the model
+reads twice as much on a Mac with 16 GB.
 
 A small local model invents things, and nothing in its text shows when it does.
 
