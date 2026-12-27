@@ -216,7 +216,7 @@ impl Heard {
     }
 
     /// How far the middle of the sentence is from the owner's voice.
-    fn from_own(&self, sentence: &Segment) -> u64 {
+    fn ms_to_own(&self, sentence: &Segment) -> u64 {
         let middle = (sentence.start_ms + sentence.end_ms) / 2;
         let spans = self.own.iter();
         let ms =
@@ -298,7 +298,7 @@ impl Voices<'_> {
         // The times of the sentences are estimates. What the owner has the time to say besides the
         // sentences that stay is theirs too, from the sentence closest to their voice.
         let mut closest: Vec<usize> = (0..sentences.len()).filter(|&n| !keep[n]).collect();
-        closest.sort_by_key(|&n| heard.from_own(&sentences[n]));
+        closest.sort_by_key(|&n| heard.ms_to_own(&sentences[n]));
         let said = |keep: &[bool]| -> u64 {
             let kept = sentences.iter().zip(keep).filter(|(_, keep)| **keep);
             kept.map(|(s, _)| ms_to_say(&s.text)).sum()
