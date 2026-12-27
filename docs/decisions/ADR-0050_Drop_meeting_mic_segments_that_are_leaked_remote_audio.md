@@ -112,7 +112,7 @@ versus full (ADR-0034).
 ## Update: live captions (2026-12-24, #472)
 
 Live captions follow this rule too since [ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md),
-with two differences. For the final transcript see the next update.
+with two differences. For the final transcript see the next updates, which do not apply to live captions.
 
 - A recording has no three own-voice lines at its start, and a final line on the screen is not taken
   back. Until then, a part that rises and falls with the system track and is 10 dB quieter is dropped.
@@ -138,9 +138,12 @@ segment that stays, each sentence goes away when all of this is true:
 - The owner is loud in at most 30% of the time in which the sentence has the owner's or a leaked voice.
 - The leak lasts at least a second of it. The times of a sentence are estimates (ADR-0083).
 - The segment is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
-- The sentence has more letters than the owner could say in their part of its time, and so has the whole
-  segment. The limit is 10 letters a second, or 20 in the Latin alphabet, a little faster than people talk. A
-  segment often lasts longer than the owner's words, and all of it stays then.
+- The owner never talks for more than 1.6 seconds without a pause in it. Whisper often writes several Japanese
+  sentences as one, and longer speech is more than a reply.
+- The owner had no time to say it. The sentences that stay use up the time in which the owner is loud, at
+  10 letters a second or 20 in the Latin alphabet, a little faster than people talk. What is left of that
+  time keeps more sentences, from the one closest to the owner's voice, because a segment often lasts longer
+  than the owner's words.
 
 The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
 10 seconds in which the microphone is 20 dB louder than the system track.
