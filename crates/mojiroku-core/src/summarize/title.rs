@@ -142,10 +142,21 @@ fn without_meeting_ending(line: &str) -> &str {
             false => strip_wrappers(rest.trim_end()).trim(),
         });
     // 「この打ち合わせは採用計画」 is the start of a sentence.
-    const OPENINGS: [&str; 6] = ["これ", "この", "今回", "今日", "本", "当"];
+    const OPENINGS: [&str; 8] = [
+        "これ",
+        "この",
+        "こちら",
+        "以下",
+        "今回",
+        "今日",
+        "本日",
+        "本会議",
+    ];
     let more_than_a_topic = |t: &str| {
         t.contains(['を', 'が', '。'])
-            || ["について", "に関して"].iter().any(|w| t.contains(w))
+            || ["について", "に関して"]
+                .iter()
+                .any(|w| t.split(w).skip(1).any(|rest| !rest.starts_with('の')))
             || t.starts_with("主に")
             || t.contains('は') && OPENINGS.iter().any(|w| t.starts_with(w))
     };
@@ -414,6 +425,10 @@ mod tests {
         assert_eq!(ja(&long), Some("あ".repeat(35)));
         assert_eq!(ja(&format!("{long}です。")), Some("あ".repeat(35)));
         assert_eq!(ja(&format!("これは{long}です。")), None);
+        // 「についての」 belongs to a noun, and is no second clause.
+        let feedback = "研修資料についてのフィードバックと来月の日程の見直し";
+        let long = format!("{feedback}について話し合った会議");
+        assert_eq!(ja(&long).as_deref(), Some(feedback));
         // Two quoted topics keep their marks.
         assert_eq!(
             ja("'採用計画'と'研修計画'について話した会議").as_deref(),

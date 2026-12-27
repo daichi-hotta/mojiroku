@@ -209,7 +209,8 @@ now raised before the comparison:
   the level of the call. Steady noise, and typing far quieter than the voices, keep their level, because the owner's
   quiet words must not count as a leak of them.
 - One level holds for the whole call. When a loud video or a loud participant makes up more than a quarter of the
-  speech, the quiet voices are not raised, and the filter works as before.
+  speech (or more than 5% of it, if it is 40 dB louder), the quiet voices are not raised, and the filter works as
+  before.
 
 Characters of the others under the owner's name in the six meetings of #557, with the system track made quieter:
 
