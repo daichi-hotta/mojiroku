@@ -9,7 +9,7 @@ pub(crate) struct DataFolder {
     pub(crate) path: PathBuf,
 }
 
-/// Local app data, not the roaming folder that Tauri names: see `app_data::base_dir`. `None` if
+/// Not the roaming folder that Tauri names: see `app_data::base_dir`. `None` if
 /// Windows does not say where it is.
 pub(crate) fn prepare(identifier: &str) -> Option<DataFolder> {
     let path = app_data::base_dir()?.join(identifier);

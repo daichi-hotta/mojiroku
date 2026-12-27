@@ -13,6 +13,8 @@ pub(crate) struct ClaudeMcpStatus {
     command: String,
     /// Detect temporary paths on disk images and under App Translocation.
     temporary: bool,
+    /// The user turned the alias of the Store app off, so Claude cannot start the command.
+    alias_off: bool,
 }
 
 /// Look beside the executable in Contents/MacOS for app bundles. The app from the Microsoft Store has
@@ -44,6 +46,17 @@ fn is_temporary(command: &str) -> bool {
     claude_desktop::is_temporary_location(path, claude_desktop::is_read_only_volume(path))
 }
 
+#[cfg(windows)]
+fn is_alias_off(command: &str) -> bool {
+    use mojiroku_core::msix;
+    msix::is_packaged() && !msix::is_alias_on(Path::new(command))
+}
+
+#[cfg(not(windows))]
+fn is_alias_off(_command: &str) -> bool {
+    false
+}
+
 fn config_path() -> Result<PathBuf, String> {
     claude_desktop::user_config_path()
         .ok_or_else(|| "error.mcp.config_io: no folder for settings".into())
@@ -71,6 +84,7 @@ pub(crate) fn claude_mcp_status() -> Result<ClaudeMcpStatus, String> {
     })?;
     Ok(ClaudeMcpStatus {
         desktop,
+        alias_off: is_alias_off(&command),
         command,
         temporary,
     })
@@ -83,10 +97,7 @@ pub(crate) fn connect_claude_desktop() -> Result<(), String> {
     if is_temporary(&command) {
         return Err(format!("error.mcp.temporary_location: {command}"));
     }
-    // Only here: a user who turned the alias off still wants to see the entry and remove it.
-    #[cfg(windows)]
-    if mojiroku_core::msix::is_packaged() && !mojiroku_core::msix::is_alias_on(Path::new(&command))
-    {
+    if is_alias_off(&command) {
         return Err(format!("error.mcp.alias_off: {command}"));
     }
     claude_desktop::connect(&config_path()?, &command).map_err(map_err)

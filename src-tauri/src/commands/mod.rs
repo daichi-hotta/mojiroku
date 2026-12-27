@@ -298,8 +298,16 @@ pub(crate) fn resolve_app_data_dir(app: &AppHandle) -> Result<std::path::PathBuf
     }
 }
 
-/// Resolve app_data_dir/models.
+/// Resolve app_data_dir/models. The app from the Microsoft Store keeps them in its app data, which
+/// Windows deletes with the app: they have several GB and can be downloaded again (ADR-0087).
 pub(crate) fn resolve_models_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    #[cfg(windows)]
+    if mojiroku_core::msix::is_packaged() {
+        let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
+        return Ok(std::path::PathBuf::from(local)
+            .join(&app.config().identifier)
+            .join("models"));
+    }
     resolve_app_data_dir(app).map(|d| d.join("models"))
 }
 

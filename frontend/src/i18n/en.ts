@@ -606,6 +606,9 @@ const en: Dict = {
       otherCommand: "Points to a different mojiroku-mcp",
       temporary:
         "mojiroku is running from a disk image or another read-only place, or from a temporary folder. Move mojiroku to the Applications folder and open it from there.",
+      aliasOffShort: "Off in Windows",
+      aliasOff:
+        "Claude cannot start the mojiroku-mcp of this app, because it is turned off in the settings of Windows. Search the settings for \"App execution aliases\" and turn it on.",
       connectedToast: "Added to Claude Desktop. Restart Claude Desktop to use it",
       connectFailed: (e: string) => `Failed to add to Claude Desktop: ${e}`,
       disconnectedToast: "Removed from Claude Desktop. Restart Claude Desktop to apply",
@@ -986,7 +989,7 @@ const en: Dict = {
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",
     "error.mcp.alias_off":
-      "mojiroku-mcp is turned off in the settings of Windows. Turn it on under Apps > Advanced app settings > App execution aliases, then connect again",
+      "mojiroku-mcp is turned off in the settings of Windows. Search the settings for \"App execution aliases\", turn it on, then connect again",
     "error.mcp.claude_not_installed": "Claude Desktop was not found",
     "error.mcp.config_invalid": "Claude Desktop's settings file could not be read, so it was left unchanged",
     "error.mcp.config_io": "Claude Desktop's settings file could not be read or written",

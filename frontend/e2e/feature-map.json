@@ -599,6 +599,32 @@
       ]
     },
     {
+      "id": "integrations-alias-off",
+      "view": "settings",
+      "url": "/?aliasoff=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-claude-away",
+      "view": "settings",
+      "url": "/?claudeaway=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
       "id": "settings",
       "view": "settings",
       "open": [
@@ -4205,6 +4231,64 @@
       ],
       "absent": [
         "role=button[name=\"Disconnect\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-status-on-return",
+      "screen": "integrations-claude-away",
+      "action": "See the state of Claude Desktop anew on coming back to the window",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Off in Windows"
+      ],
+      "absent": [
+        "text=could not be read"
+      ]
+    },
+    {
+      "id": "integrations.claude-alias-off-disconnect",
+      "screen": "integrations-alias-off",
+      "action": "Disconnect Claude Desktop while the alias of the Store app is off in Windows",
+      "steps": [
+        {
+          "click": "role=button[name=\"Disconnect\"]"
+        }
+      ],
+      "commands": [
+        "disconnect_claude_desktop",
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Removed from Claude Desktop",
+        "text=turned off in the settings of Windows"
+      ],
+      "absent": [
+        "role=button[name=\"Disconnect\"]",
+        "role=button[name=\"Copy the Claude Code command\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-alias-off-reconnect",
+      "screen": "integrations-alias-off",
+      "action": "See why Claude Desktop cannot be connected while the alias of the Store app is off in Windows",
+      "steps": [
+        {
+          "click": "role=button[name=\"Reconnect\"]"
+        }
+      ],
+      "commands": [
+        "connect_claude_desktop",
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Failed to add to Claude Desktop",
+        "text=Off in Windows"
+      ],
+      "absent": [
+        "text=\"Connected\""
       ]
     },
     {
