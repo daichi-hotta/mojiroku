@@ -67,7 +67,7 @@ tempfile = "3"
 
 # Read installed RAM through sysctl hw.memsize (Issue #30).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_Packaging_Appx", "Win32_System_SystemInformation"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

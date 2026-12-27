@@ -15,14 +15,26 @@ pub(crate) struct ClaudeMcpStatus {
     temporary: bool,
 }
 
-/// Look beside the executable in Contents/MacOS for app bundles.
+/// Look beside the executable in Contents/MacOS for app bundles. The app from the Microsoft Store has
+/// an alias, because its own folder changes with every version.
 fn bundled_mcp() -> Result<String, String> {
+    let name = format!("mojiroku-mcp{}", std::env::consts::EXE_SUFFIX);
+    #[cfg(windows)]
+    if mojiroku_core::msix::is_packaged() {
+        let alias = mojiroku_core::msix::alias(&name)
+            .ok_or_else(|| format!("error.mcp.binary_missing: no alias {name}"))?;
+        return as_text(alias);
+    }
     let exe = std::env::current_exe().map_err(|e| format!("error.mcp.binary_missing: {e}"))?;
-    let mcp = exe.with_file_name(format!("mojiroku-mcp{}", std::env::consts::EXE_SUFFIX));
+    let mcp = exe.with_file_name(name);
     if !mcp.is_file() {
         return Err(format!("error.mcp.binary_missing: {}", mcp.display()));
     }
-    mcp.into_os_string()
+    as_text(mcp)
+}
+
+fn as_text(path: PathBuf) -> Result<String, String> {
+    path.into_os_string()
         .into_string()
         .map_err(|_| "error.mcp.binary_missing".to_string())
 }

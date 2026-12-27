@@ -1,0 +1,57 @@
+# ADR-0087: Offer mojiroku for Windows in the Microsoft Store
+
+- Date: 2026-12-28
+- Status: Accepted. The package is built and tried on a CI machine. Not submitted to the Store.
+- Related: [ADR-0084](ADR-0084_Build_mojiroku_for_Windows_without_dictation_first.md), [ADR-0053](ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md), [#194](https://github.com/daichi-hotta/mojiroku/issues/194)
+
+## Context
+
+Windows warns about an installer that is not signed. A certificate costs about $150 to $300 a year for an
+individual in Japan, and the warning stays until enough people have installed the app. The updater inside
+the app does not cover Windows either.
+
+## Decision
+
+- **Windows users get mojiroku from the Microsoft Store, as an MSIX package.** The Store signs the package,
+  installs updates by itself, and costs an individual nothing.
+- **The package holds the same programs as the installer.** `scripts/pack-msix.ps1` puts them together with
+  `src-tauri/windows/AppxManifest.xml`. The Windows workflow packs them, installs the package and starts
+  the app and `mojiroku-mcp` (`scripts/ci/try-msix.ps1`). The unsigned installer stays for trials.
+- **The version in the Store is one major number ahead**: 0.13.0 is 1.13.0.0, and 1.0.0 will be 2.0.0.0.
+  The Store refuses a version that starts with 0.
+- **Claude starts `mojiroku-mcp` through an alias** in `%LOCALAPPDATA%\Microsoft\WindowsApps`. The folder of
+  the package has the version in its name, so a path into it would break with the next update.
+- **The data lies in the folder of the package**, because Windows redirects it there. The code still names
+  `%LOCALAPPDATA%\com.daichihotta.mojiroku`. The files are in
+  `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local\com.daichihotta.mojiroku`.
+
+## What Windows does with the data
+
+Seen on Windows Server 2022 and 2025 with a small test package:
+
+| Case | Result |
+|---|---|
+| A new folder in `%LOCALAPPDATA%` | Lies in the folder of the package. Other programs do not see it. The programs of the package do, also when they are started from outside |
+| A folder that was there before the package | Is used as it is, also for new files. So someone who had the trial installer keeps the history, in the old place |
+| `claude_desktop_config.json` in the folder of Claude | Is really changed or created, so connecting Claude with one click can work |
+| Removing the app | Deletes the folder of the package, **with all recordings and transcripts**. A folder from before stays |
+
+The last line is how Store apps behave, but on macOS the history stays when the app is deleted. Whether
+the app should say so, or keep the recordings elsewhere, is open and has to be settled before the
+release: moving the data later is harder.
+
+## Alternatives
+
+| Instead of | Considered | Why not |
+|---|---|---|
+| MSIX in the Store | The present installer in the Store | The Store lists it, but it must be signed with a certificate of our own, and updates stay our job |
+| MSIX in the Store | A certificate and our own download | Costs money every year, and the warning stays at first |
+| The redirected folder | Turning the redirection off (`unvirtualizedResources`) | Microsoft intends this for certain games and asks for a reason. The submission could be refused |
+
+## Open
+
+- The name of the app and the publisher have to be registered. The manifest has placeholders until then.
+- The permission for the microphone, the sound of the PC and the graphics card inside the package need a
+  real PC.
+- An MSIX does not install WebView2. Windows 11 has it, an old Windows 10 may not.
+- A `mojiroku-mcp` that Claude keeps running may hold up an update.
