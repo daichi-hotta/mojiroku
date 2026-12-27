@@ -326,8 +326,11 @@ struct Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::sync::atomic::{AtomicBool, Ordering};
+    #[cfg(unix)]
     use std::sync::Arc;
+    #[cfg(unix)]
     use std::time::Duration;
 
     const SEC: usize = SAMPLES_PER_SEC;

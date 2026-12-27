@@ -6,6 +6,9 @@ import { AccessWindow } from "./features/dictation/guide/AccessWindow";
 import "@fontsource/dm-mono/400.css";
 import "@fontsource/dm-mono/500.css";
 import "./index.css";
+import { isWindows, keepReloadOutOfTheMenu } from "./lib/platform";
+
+if (isWindows) keepReloadOutOfTheMenu(window);
 
 function render() {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

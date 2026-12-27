@@ -3,13 +3,14 @@
 use std::io::{BufRead, Write};
 use std::time::Instant;
 
+use llama_cpp_2::context::{params::LlamaContextParams, LlamaContext};
+use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::AddBos;
 use llama_cpp_2::token::logit_bias::LlamaLogitBias;
 use llama_cpp_2::token::LlamaToken;
-use llama_cpp_2::{context::LlamaContext, llama_batch::LlamaBatch};
 use llama_cpp_2::{model::LlamaModel, sampling::LlamaSampler};
 
-use super::{answer, blocked_tokens, check_source, load_model, make_sampler, prompt, split_args};
+use super::{answer, blocked_tokens, check_source, make_sampler, prompt, split_args};
 use super::{LlamaBackend, MAX_NEW};
 
 /// Captions translated at the same time. A turn with more runs again for the rest.
@@ -67,6 +68,14 @@ fn text<E: std::fmt::Display>(error: E) -> String {
     error.to_string()
 }
 
+fn context_params() -> LlamaContextParams {
+    crate::context_params(N_CTX)
+        .with_n_batch(N_CTX)
+        .with_n_seq_max(SIDE_BY_SIDE as u32 + 1)
+        // All sequences share the cells, so the start is there only once.
+        .with_kv_unified(true)
+}
+
 fn common_start(a: &[LlamaToken], b: &[LlamaToken]) -> usize {
     a.iter().zip(b).take_while(|(a, b)| a == b).count()
 }
@@ -79,12 +88,7 @@ impl<'a> Translator<'a> {
         target: &'a str,
         no_think: bool,
     ) -> Result<Self, String> {
-        let params = crate::context_params(N_CTX)
-            .with_n_batch(N_CTX)
-            .with_n_seq_max(SIDE_BY_SIDE as u32 + 1)
-            // All sequences share the cells, so the start is there only once.
-            .with_kv_unified(true);
-        let context = model.new_context(backend, params).map_err(text)?;
+        let context = model.new_context(backend, context_params()).map_err(text)?;
         let word = |word| model.str_to_token(word, AddBos::Never).map_err(text);
         let mut translator = Self {
             model,
@@ -283,7 +287,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
     super::watch_parent()?;
     let started = Instant::now();
     let backend = LlamaBackend::init().map_err(text)?;
-    let model = load_model(&backend, positional[0])?;
+    let model = crate::load_model(&backend, positional[0], &context_params())?;
     let blocked = blocked_tokens(&model, target);
     let mut translator = Translator::new(&backend, &model, &blocked, target, no_think)?;
     eprintln!("translation: load_ms={}", started.elapsed().as_millis());

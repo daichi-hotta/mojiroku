@@ -5,6 +5,7 @@ import { useApp, type ViewKind } from "@/lib/app";
 import { getSidebarCollapsed, setSidebarCollapsed } from "@/lib/prefs";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
+import { isWindows } from "@/lib/platform";
 import { openFeedbackForm } from "@/lib/feedback";
 import { formatDurationHuman, formatTimestamp, recordingState, recordingTitle, type RecordingRow } from "@/lib/types";
 import { useElapsed } from "@/lib/useElapsed";
@@ -33,7 +34,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   // New recording already leads home (#115). Start meetings there and return via MeetingNavItem.
   { view: "history", icon: CalendarIcon },
-  { view: "dictation", icon: DictationIcon },
+  ...(isWindows ? [] : [{ view: "dictation" as const, icon: DictationIcon }]),
   { view: "speakers", icon: UsersIcon },
   { view: "settings", icon: SettingsIcon },
 ];

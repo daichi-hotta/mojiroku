@@ -14,7 +14,9 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use keyring::{Entry, Error};
 use mojiroku_core::app_data;
+#[cfg(target_os = "macos")]
 use security_framework::passwords::delete_generic_password;
+#[cfg(target_os = "macos")]
 use security_framework_sys::base::{errSecAuthFailed, errSecItemNotFound};
 
 use crate::oauth::{GOOGLE_ACCESS_KEY, GOOGLE_EXPIRY_KEY};
@@ -35,9 +37,10 @@ fn service() -> &'static str {
         .map_or(app_data::BUNDLE_ID, |identifier| identifier)
 }
 
-/// A trial app must not take or delete the secrets of the installed one.
+/// A trial app must not take or delete the secrets of the installed one. Only macOS had versions with
+/// the old bundle ID.
 fn takes_over_old_secrets() -> bool {
-    service() == app_data::BUNDLE_ID
+    cfg!(target_os = "macos") && service() == app_data::BUNDLE_ID
 }
 
 /// Serialize development store access to avoid losing concurrent updates.
@@ -133,6 +136,7 @@ fn read_or_copy(name: &str, new: &Entry, old: &Entry) -> Result<Option<String>, 
 }
 
 /// The user clicked Deny or Cancel. Anything else can pass, for example a locked Keychain.
+#[cfg(target_os = "macos")]
 fn is_refusal(error: &Error) -> bool {
     const USER_CANCELED: i32 = -128;
     let Error::PlatformFailure(error) = error else {
@@ -141,6 +145,12 @@ fn is_refusal(error: &Error) -> bool {
     error
         .downcast_ref::<security_framework::base::Error>()
         .is_some_and(|e| [USER_CANCELED, errSecAuthFailed].contains(&e.code()))
+}
+
+/// Windows gives an app its own secrets without a question.
+#[cfg(not(target_os = "macos"))]
+fn is_refusal(_error: &Error) -> bool {
+    false
 }
 
 fn save(name: &str, new: &Entry, value: &str) -> Result<(), String> {
@@ -167,6 +177,7 @@ fn delete_both(
 }
 
 /// By name and without reading it, which would make macOS ask the user.
+#[cfg(target_os = "macos")]
 fn delete_old_item(name: &str) -> Result<(), String> {
     if !takes_over_old_secrets() {
         return Ok(());
@@ -176,6 +187,11 @@ fn delete_old_item(name: &str) -> Result<(), String> {
         Err(e) if e.code() == errSecItemNotFound => Ok(()),
         Err(e) => Err(format!("keychain delete: {e}")),
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn delete_old_item(_name: &str) -> Result<(), String> {
+    Ok(())
 }
 
 fn password(entry: &Entry) -> Result<Option<String>, String> {
@@ -198,9 +214,8 @@ fn remove(entry: &Entry) -> Result<(), String> {
 
 /// Path to the development store in app data.
 fn dev_store_path() -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME").ok_or("HOME 環境変数が無い")?;
-    let support = app_data::application_support(&PathBuf::from(home));
-    let data_dir = if takes_over_old_secrets() {
+    let support = app_data::base_dir().ok_or("データを保存するフォルダが分からない")?;
+    let data_dir = if service() == app_data::BUNDLE_ID {
         app_data::data_dir(&support)
     } else {
         support.join(service())
@@ -218,7 +233,6 @@ fn dev_load() -> Result<BTreeMap<String, String>, String> {
 }
 
 fn dev_save(map: &BTreeMap<String, String>) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
     let p = dev_store_path()?;
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("dev-secrets mkdir: {e}"))?;
@@ -227,7 +241,12 @@ fn dev_save(map: &BTreeMap<String, String>) -> Result<(), String> {
     // Write a temporary file with restricted permissions and rename atomically.
     let tmp = p.with_extension("json.tmp");
     std::fs::write(&tmp, &json).map_err(|e| format!("dev-secrets write: {e}"))?;
-    let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    // On Windows only the user can read their own local app data.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
     std::fs::rename(&tmp, &p).map_err(|e| format!("dev-secrets rename: {e}"))?;
     Ok(())
 }
@@ -311,12 +330,14 @@ mod tests {
         assert_eq!(delete_both("none", &new, || remove(&old)), Ok(()));
     }
 
+    #[cfg(target_os = "macos")]
     fn fail_once(entry: &Entry, code: i32) {
         let mock: &MockCredential = entry.get_credential().downcast_ref().unwrap();
         let error = security_framework::base::Error::from_code(code);
         mock.set_error(Error::PlatformFailure(Box::new(error)));
     }
 
+    #[cfg(target_os = "macos")]
     /// Also at the next start, when `SETTLED` is empty.
     #[test]
     fn macos_is_not_asked_again_after_a_refusal() {
@@ -331,6 +352,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn another_error_is_no_refusal() {
         const INTERACTION_NOT_ALLOWED: i32 = -25308;

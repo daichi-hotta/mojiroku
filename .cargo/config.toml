@@ -14,3 +14,14 @@ MACOSX_DEPLOYMENT_TARGET = "11.0"
 # Run bash scripts/dev-codesign-setup.sh once. Without a certificate, signing is skipped.
 [target.aarch64-apple-darwin]
 runner = "scripts/dev-sign-run.sh"
+
+# Windows: the prebuilt sherpa-onnx library uses the static C runtime, so everything else must too.
+# It also spares the user the Visual C++ redistributable. vulkan-1.dll comes with the graphics
+# driver: load it at the first call, so the app also starts on a PC without it.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+  "-Ctarget-feature=+crt-static",
+  "-Clink-arg=/DELAYLOAD:vulkan-1.dll",
+  "-Clink-arg=/IGNORE:4199",
+  "-Clink-arg=delayimp.lib",
+]

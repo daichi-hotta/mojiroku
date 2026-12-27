@@ -197,7 +197,8 @@ pub(crate) async fn translate(
     }
 }
 
-#[cfg(test)]
+// The sidecar of the tests is a shell script.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use mojiroku_core::store::{JobParams, TRANSLATE_JOB_KIND};

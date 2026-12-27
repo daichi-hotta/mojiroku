@@ -294,6 +294,8 @@ pub(crate) async fn cancel_mic_recording(
 pub(crate) struct RecordingLevels {
     mic: Option<f32>,
     system: Option<f32>,
+    /// The recording misses the sound of the computer, because an output device did not open.
+    system_lost: bool,
 }
 
 #[tauri::command]
@@ -304,6 +306,7 @@ pub(crate) fn recording_levels(
     RecordingLevels {
         mic: mic::live_handle(&mic).map(|(pcm, _, _)| pcm.take_peak()),
         system: system_audio::live_handle(&sys).map(|(pcm, _)| pcm.take_peak()),
+        system_lost: system_audio::output_lost(&sys),
     }
 }
 
@@ -681,6 +684,8 @@ pub(crate) async fn stop_meeting_recording(
         match (lang, without_mic) {
             (mojiroku_core::lang::Lang::Ja, false) => "会議",
             (mojiroku_core::lang::Lang::En, false) => "Meeting",
+            (mojiroku_core::lang::Lang::Ja, true) if cfg!(windows) => "PC の音声",
+            (mojiroku_core::lang::Lang::En, true) if cfg!(windows) => "PC audio",
             (mojiroku_core::lang::Lang::Ja, true) => "Mac の音声",
             (mojiroku_core::lang::Lang::En, true) => "Mac audio",
         },

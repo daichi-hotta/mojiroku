@@ -591,7 +591,7 @@ export function formatDateTime(iso: string, lang: Lang): string {
  * Display recording type and date for missing or default titles.
  */
 // Default backend titles for untitled mic recordings and meetings.
-const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio"]);
+const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio", "PC の音声", "PC audio"]);
 
 export function recordingTitle(rec: Recording, lang: Lang): string {
   const title = rec.title?.trim();

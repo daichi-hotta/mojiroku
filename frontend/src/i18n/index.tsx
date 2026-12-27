@@ -2,10 +2,12 @@
 import { createContext, useContext } from "react";
 import ja, { type Dict } from "./ja";
 import en from "./en";
+import { forWindows } from "./windows";
+import { isWindows } from "@/lib/platform";
 
 export type Locale = "ja" | "en";
 
-export const dicts: Record<Locale, Dict> = { ja, en };
+export const dicts: Record<Locale, Dict> = isWindows ? { ja: forWindows(ja), en: forWindows(en) } : { ja, en };
 
 /** Choose the initial locale from the webview. */
 export function detectLocale(): Locale {

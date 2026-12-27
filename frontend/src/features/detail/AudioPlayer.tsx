@@ -34,10 +34,13 @@ export function AudioPlayer({
   fallbackDurationMs,
   onTime,
   onPlayingChange,
+  blocked = false,
   ref,
 }: {
   src: string;
   fallbackDurationMs: number;
+  /** A running recording would take in what is played. */
+  blocked?: boolean;
   /** Report position in milliseconds to highlight the current line. */
   onTime?: (ms: number) => void;
   onPlayingChange?: (playing: boolean) => void;
@@ -50,6 +53,7 @@ export function AudioPlayer({
       fallbackDurationMs={fallbackDurationMs}
       onTime={onTime}
       onPlayingChange={onPlayingChange}
+      blocked={blocked}
       handleRef={ref}
     />
   );
@@ -60,10 +64,12 @@ function SourceAudioPlayer({
   fallbackDurationMs,
   onTime,
   onPlayingChange,
+  blocked,
   handleRef,
 }: {
   src: string;
   fallbackDurationMs: number;
+  blocked: boolean;
   onTime?: (ms: number) => void;
   onPlayingChange?: (playing: boolean) => void;
   handleRef?: Ref<AudioPlayerHandle>;
@@ -102,10 +108,17 @@ function SourceAudioPlayer({
     setCurrentMs(0);
   };
 
+  const start = (a: HTMLAudioElement) => {
+    if (!blocked) a.play().catch(() => setPlaying(false));
+  };
+  useEffect(() => {
+    if (blocked) audioRef.current?.pause();
+  }, [blocked]);
+
   const toggle = () => {
     const a = audioRef.current;
     if (!a) return;
-    if (a.paused) a.play().catch(() => setPlaying(false));
+    if (a.paused) start(a);
     else a.pause();
   };
 
@@ -115,7 +128,7 @@ function SourceAudioPlayer({
     const clamped = Math.max(0, durationMs > 0 ? Math.min(ms, durationMs) : ms);
     a.currentTime = clamped / 1000;
     setCurrentMs(clamped);
-    if (play && a.paused) a.play().catch(() => setPlaying(false));
+    if (play && a.paused) start(a);
   };
 
   const skip = (deltaMs: number) => {
@@ -207,9 +220,10 @@ function SourceAudioPlayer({
       </button>
       <button
         onClick={toggle}
+        disabled={blocked}
         aria-label={playing ? t.detail.audio.pause : t.detail.audio.play}
-        title={t.detail.audio.spaceHint}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-[filter] hover:brightness-110"
+        title={blocked ? t.detail.audio.blocked : t.detail.audio.spaceHint}
+        className="disabled:opacity-40 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-[filter] hover:brightness-110"
       >
         {playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
       </button>

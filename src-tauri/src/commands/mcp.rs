@@ -18,7 +18,7 @@ pub(crate) struct ClaudeMcpStatus {
 /// Look beside the executable in Contents/MacOS for app bundles.
 fn bundled_mcp() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| format!("error.mcp.binary_missing: {e}"))?;
-    let mcp = exe.with_file_name("mojiroku-mcp");
+    let mcp = exe.with_file_name(format!("mojiroku-mcp{}", std::env::consts::EXE_SUFFIX));
     if !mcp.is_file() {
         return Err(format!("error.mcp.binary_missing: {}", mcp.display()));
     }
@@ -33,8 +33,8 @@ fn is_temporary(command: &str) -> bool {
 }
 
 fn config_path() -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME").ok_or("error.mcp.config_io: HOME is not set")?;
-    Ok(claude_desktop::config_path(&PathBuf::from(home)))
+    claude_desktop::user_config_path()
+        .ok_or_else(|| "error.mcp.config_io: no folder for settings".into())
 }
 
 fn map_err(e: ConfigError) -> String {

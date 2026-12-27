@@ -218,13 +218,19 @@ impl StoreSlot {
     }
 }
 
+/// Where the installed app has its own copy of this program.
+const BUNDLED_MCP: &str = if cfg!(windows) {
+    "mojiroku-mcp.exe in the folder of the app, usually %LOCALAPPDATA%\\mojiroku"
+} else {
+    "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp"
+};
+
 fn open_failed(e: mojiroku_core::CoreError) -> ErrorData {
     ErrorData::internal_error(
         format!(
             "mojiroku-mcp could not open the meeting database: {e}. If the mojiroku app was \
-             updated, run the mojiroku-mcp bundled with it \
-             (/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp), which always matches the \
-             app's database."
+             updated, run the mojiroku-mcp bundled with it ({BUNDLED_MCP}), which always matches \
+             the app's database."
         ),
         None,
     )
@@ -607,10 +613,8 @@ fn parse_cli() -> Result<Cli, String> {
 /// The app's database. An update can restart this server before the app has moved the data of the
 /// old bundle ID (ADR-0079), so look where it is now.
 fn default_db_path() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    app_data::data_dir(&app_data::application_support(&home)).join(app_data::DB_FILE)
+    let base = app_data::base_dir().unwrap_or_default();
+    app_data::data_dir(&base).join(app_data::DB_FILE)
 }
 
 // HTTP authentication

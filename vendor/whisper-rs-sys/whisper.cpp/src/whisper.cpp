@@ -1855,6 +1855,17 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
 
             size_t size_main = ggml_backend_buffer_get_size(buf);
             WHISPER_LOG_INFO("%s: %12s total size = %8.2f MB\n", __func__, ggml_backend_buffer_name(buf), size_main / 1e6);
+        } else {
+            // mojiroku: upstream goes on and aborts at the first tensor. The GPU may have too little
+            // memory, and then the app loads the model again without it.
+            WHISPER_LOG_ERROR("%s: failed to allocate memory for the model\n", __func__);
+            for (ggml_context * c : model.ctxs) {
+                ggml_free(c);
+            }
+            for (ggml_backend_buffer_t b : model.buffers) {
+                ggml_backend_buffer_free(b);
+            }
+            return false; // the caller deletes the context, and with it both lists
         }
     }
 

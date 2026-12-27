@@ -386,16 +386,31 @@ impl WhisperStt {
         // Suppress verbose per-token logs that stall long recordings.
         whisper_rs::install_logging_hooks();
 
-        let mut cparams = WhisperContextParameters::default();
         // Hosted macOS CI has a virtual GPU. Keep Metal enabled on users' Macs by default.
         let cpu_only = std::env::var("MOJIROKU_WHISPER_CPU_ONLY").as_deref() == Ok("1");
-        cparams.use_gpu(!cpu_only);
         let path = model_path.as_ref().to_string_lossy();
-        // Catch C++ exceptions during model loading.
-        let ctx = crate::ffi_guard::guard("whisper モデルのロード", || {
-            WhisperContext::new_with_params(path.as_ref(), cparams)
-        })?
-        .map_err(|e| CoreError::Model(format!("whisper load: {e:?}")))?;
+        let load = |gpu: bool| -> Result<WhisperContext> {
+            let mut cparams = WhisperContextParameters::default();
+            cparams.use_gpu(gpu);
+            // Catch C++ exceptions during model loading.
+            crate::ffi_guard::guard("whisper モデルのロード", || {
+                let ctx = WhisperContext::new_with_params(path.as_ref(), cparams)?;
+                if gpu && cfg!(feature = "vulkan") {
+                    // The working memory must fit on the graphics card as well.
+                    ctx.create_state()?;
+                }
+                Ok(ctx)
+            })?
+            .map_err(|e: whisper_rs::WhisperError| CoreError::Model(format!("whisper load: {e:?}")))
+        };
+        let ctx = match load(!cpu_only) {
+            // The graphics card of a PC can be too small. Slow is better than no text.
+            Err(e) if !cpu_only && cfg!(feature = "vulkan") => {
+                eprintln!("whisper: not on the graphics card: {e}");
+                load(false)?
+            }
+            loaded => loaded?,
+        };
         Ok(Self {
             ctx,
             vad_model_path,

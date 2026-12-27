@@ -1,28 +1,24 @@
 //! Capture microphone audio with cpal. Stream is not Send, so keep it on a dedicated thread and
-//! share only the stop signal and buffer. Keep CoreAudio dependencies in src-tauri.
+//! share only the stop signal and buffer. What only macOS has is in
+//! mic/macos.rs.
 //!
 //! Stream PCM to disk instead of keeping the full recording in RAM (ADR-0023).
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 use std::path::PathBuf;
-use std::ptr::NonNull;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use block2::RcBlock;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
-use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
-use objc2_core_audio::{
-    kAudioDevicePropertyTransportType, kAudioDeviceTransportTypeBluetooth,
-    kAudioDeviceTransportTypeBluetoothLE, kAudioHardwarePropertyDefaultInputDevice,
-    kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
-    AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
-    AudioObjectPropertySelector,
-};
 
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
+#[cfg(target_os = "macos")]
+pub(crate) use macos::{access, ask_for_access, is_bluetooth, number, Access};
 
 /// Flush interval bounds potential loss on a crash.
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
@@ -111,79 +107,9 @@ fn input_stream(
     .map_err(|e| e.to_string())
 }
 
-/// Whether macOS lets mojiroku use the microphone. Without the permission a recording is silent and
-/// no error says so.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    Allowed,
-    NotAskedYet,
-    Denied,
-}
-
-pub fn access() -> Access {
-    // SAFETY: a constant of AVFoundation, which every supported macOS has.
-    let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
-        return Access::Allowed;
-    };
-    // SAFETY: `audio` is a valid media type.
-    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
-        AVAuthorizationStatus::NotDetermined => Access::NotAskedYet,
-        AVAuthorizationStatus::Denied | AVAuthorizationStatus::Restricted => Access::Denied,
-        _ => Access::Allowed,
-    }
-}
-
-/// Shows the macOS dialog for the microphone, if the user has not answered it yet.
-pub fn ask_for_access() {
-    // SAFETY: as in `access`. The block takes the answer and does nothing with it.
-    unsafe {
-        if let Some(audio) = AVMediaTypeAudio {
-            let answered = RcBlock::new(|_| {});
-            AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &answered);
-        }
-    }
-}
-
-/// Whether the default microphone is part of Bluetooth headphones. They play music in a lower quality
-/// while it is open.
-pub fn is_bluetooth() -> bool {
-    let system = kAudioObjectSystemObject as AudioObjectID;
-    number(system, kAudioHardwarePropertyDefaultInputDevice)
-        .and_then(|device| number(device, kAudioDevicePropertyTransportType))
-        .is_some_and(|kind| {
-            [
-                kAudioDeviceTransportTypeBluetooth,
-                kAudioDeviceTransportTypeBluetoothLE,
-            ]
-            .contains(&kind)
-        })
-}
-
-/// A property of CoreAudio that is one number.
-pub(crate) fn number(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<u32> {
-    let address = AudioObjectPropertyAddress {
-        mSelector: selector,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain,
-    };
-    let mut number = 0_u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: the pointers are valid during the call, and `size` is the room behind the last one.
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            object,
-            NonNull::from(&address),
-            0,
-            std::ptr::null(),
-            NonNull::from(&mut size),
-            NonNull::from(&mut number).cast(),
-        )
-    };
-    (status == 0).then_some(number)
-}
-
 /// The default microphone, recording into memory only until it is dropped (dictation, ADR-0065).
 /// Not `Send`: keep it on the thread that opened it.
+#[cfg(target_os = "macos")]
 pub struct MemoryRecording {
     stream: cpal::Stream,
     samples: Arc<SharedPcm>,
@@ -191,6 +117,7 @@ pub struct MemoryRecording {
     channels: u16,
 }
 
+#[cfg(target_os = "macos")]
 impl MemoryRecording {
     pub fn start() -> Result<Self, String> {
         let device = cpal::default_host()
@@ -233,12 +160,14 @@ impl MemoryRecording {
 }
 
 /// The audio of a [`MemoryRecording`].
+#[cfg(target_os = "macos")]
 pub struct MemoryReader {
     samples: Arc<SharedPcm>,
     sample_rate: u32,
     channels: u16,
 }
 
+#[cfg(target_os = "macos")]
 impl MemoryReader {
     /// The sound of the last moment as mono, and its sample rate.
     pub fn latest(&self, time: std::time::Duration) -> (Vec<f32>, u32) {
