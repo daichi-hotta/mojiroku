@@ -355,7 +355,8 @@ pub fn reassign_meeting_speakers(
         let from_mic = matches!(&seg.speaker_id, Some(id) if at_the_mic.contains(id.as_str()));
         seg.speaker_id = if from_mic {
             has_self = true;
-            let who = best_speaker(seg, room.turns(), mic_shift);
+            let who = room.before(seg.speaker_id.as_deref());
+            let who = who.or_else(|| best_speaker(seg, room.turns(), mic_shift));
             Some(who.unwrap_or(SELF_SPEAKER_ID).to_string())
         } else {
             best_speaker(seg, &diar.turns, system_shift).map(str::to_string)

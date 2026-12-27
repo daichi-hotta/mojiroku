@@ -1693,6 +1693,22 @@ mod tests {
         let d = s.get_recording_detail("m1").unwrap().unwrap();
         assert_eq!(d.speakers.len(), 2);
 
+        // Somebody new at the microphone is not on the other side.
+        let sp = s
+            .set_segment_new_speaker("m1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "相手3"));
+        s.conn()
+            .execute(
+                "UPDATE speakers SET label = '同席者3' WHERE speaker_id = 'S3'",
+                [],
+            )
+            .unwrap();
+        let sp = s
+            .set_segment_new_speaker("m1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "同席者4"));
+
         // System-only meetings use generic numbered speaker labels for new people too.
         let mut r2 = rec("m2");
         r2.source_type = SourceType::Live;
@@ -2237,18 +2253,18 @@ mod tests {
         // N2 matches S1 (Tanaka).
         let old_pairs: Vec<_> = old
             .iter()
-            .map(|(id, v)| {
+            .map(|voice| {
                 (
                     Speaker {
-                        id: id.clone(),
+                        id: voice.speaker_id.clone(),
                         label: String::new(),
-                        display_name: if id == "S1" {
+                        display_name: if voice.speaker_id == "S1" {
                             Some("田中".into())
                         } else {
                             None
                         },
                     },
-                    v.clone(),
+                    voice.vector.clone(),
                 )
             })
             .collect();
@@ -2308,7 +2324,7 @@ mod tests {
             .get_speaker_embeddings("r1")
             .unwrap()
             .into_iter()
-            .map(|(id, _)| id)
+            .map(|voice| voice.speaker_id)
             .collect();
         assert_eq!(
             embs,

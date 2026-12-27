@@ -167,7 +167,7 @@ Both commands return `SegmentSpeakerChange { changed, removed_speaker_id }`. Sel
 
 1. Match speakers by `self`, display name, majority of uncorrected lines, then voiceprint.
 2. Keep unmatched people as manual speakers with the same display name, and keep deliberately unassigned lines unassigned.
-3. Update stored IDs and set `predicted` to the new assignment. For moves to or from `self`, use the original predicted person's new ID (or null if absent).
+3. Update stored IDs and set `predicted` to the new assignment. For moves from one track to the other, use the original predicted person's new ID (or null if absent, ADR-0085).
 
 Corrections recorded before schema v11 have no history and are not preserved on re-diarization.
 

@@ -89,7 +89,7 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     let line = strip_markdown(strip_label(line));
     let line = strip_wrappers(line).trim();
     let sentence = is_sentence(line);
-    let line = line.trim_end_matches(['。', '.']).trim();
+    let line = without_meeting_ending(line.trim_end_matches(['。', '.']).trim());
 
     let max = max_title_chars(lang);
     if line.is_empty() {
@@ -104,6 +104,49 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
         return None;
     }
     shorten_list(line, max).map(str::to_string)
+}
+
+/// Cut an ending that every recording could have: 「採用計画について話した会議」 becomes 「採用計画」.
+///
+/// The prompt asks what the meeting was about, and some replies repeat that wording. In the
+/// history list the same words in each title hide the part that differs.
+///
+/// Leave the title alone when the rest is too short to say anything, or when it has 「を」 or 「が」.
+/// Then it is more than a topic, and 「予算を決めて採用」 would be left of
+/// 「予算を決めて採用について話した会議」.
+fn without_meeting_ending(line: &str) -> &str {
+    const MIN_TOPIC_CHARS: usize = 4;
+    let gathering = strip_one(line, &["です", "でした"]).unwrap_or(line);
+    let topic = strip_one(gathering, &["会議", "集まり", "打ち合わせ", "ミーティング"])
+        .and_then(|rest| {
+            strip_one(
+                rest,
+                &[
+                    "話した",
+                    "話し合った",
+                    "話す",
+                    "話し合う",
+                    "議論した",
+                    "議論する",
+                    "相談した",
+                    "相談する",
+                    "検討した",
+                    "検討する",
+                    "の",
+                ],
+            )
+        })
+        .and_then(|rest| strip_one(rest, &["について", "に関して"]))
+        .map(str::trim_end);
+    match topic {
+        Some(t) if t.chars().count() >= MIN_TOPIC_CHARS && !t.contains(['を', 'が']) => t,
+        _ => line,
+    }
+}
+
+/// `text` without the first of `endings` that it has.
+fn strip_one<'a>(text: &'a str, endings: &[&str]) -> Option<&'a str> {
+    endings.iter().find_map(|e| text.strip_suffix(e))
 }
 
 /// Tell an explanation from a title: a 「。」 anywhere, a final "." (the reply may be English
@@ -337,6 +380,39 @@ mod tests {
         let forty = "あ".repeat(40);
         assert_eq!(ja(&forty), Some(forty.clone()));
         assert_eq!(ja(&"あ".repeat(41)), None);
+    }
+
+    #[test]
+    fn cuts_an_ending_that_says_only_that_people_talked() {
+        for raw in [
+            "新しい採用計画について話した会議",
+            "新しい採用計画について話し合った会議。",
+            "「新しい採用計画に関して議論したミーティング」",
+            "新しい採用計画についての打ち合わせ",
+            "新しい採用計画について話した集まりです",
+        ] {
+            assert_eq!(ja(raw).as_deref(), Some("新しい採用計画"), "{raw}");
+        }
+        assert_eq!(
+            ja("採用計画と研修の日程について話した会議").as_deref(),
+            Some("採用計画と研修の日程")
+        );
+        // The rest fits although the whole line is too long.
+        let long = format!("{}について話した会議", "あ".repeat(35));
+        assert_eq!(ja(&long), Some("あ".repeat(35)));
+    }
+
+    #[test]
+    fn keeps_a_title_that_needs_its_ending() {
+        for title in [
+            "予算について話した会議",             // too little would be left
+            "予算を決めて採用について話した会議", // more than a topic
+            "採用計画会議",
+            "採用計画の打ち合わせ",
+            "会議についての相談",
+        ] {
+            assert_eq!(ja(title).as_deref(), Some(title));
+        }
     }
 
     // Recorded outputs from Issue #462
