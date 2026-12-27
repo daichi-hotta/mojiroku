@@ -168,6 +168,7 @@ const ja = {
     ariaLabel: "フッター",
     copyright: "mojiroku",
     links: [
+      { label: "オープンソース", href: "/open-source/" },
       { label: "更新履歴", href: "/changelog/" },
       { label: "プライバシーポリシー", href: "/privacy/" },
       { label: "GitHub", href: "https://github.com/daichi-hotta/mojiroku" },
