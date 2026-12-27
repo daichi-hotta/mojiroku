@@ -101,6 +101,8 @@ jobs:
     env:
       VULKAN_VERSION: 1.4.357.0
       VULKAN_SHA256: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
+      TOY_MODEL_COMMIT: 99dd1a73db5a37100bd4ae633f4cfce6560e1567
+      TOY_MODEL_SHA256: 047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
