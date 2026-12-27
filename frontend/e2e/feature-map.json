@@ -4810,12 +4810,26 @@
       "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },
     {
+      "id": "dictation.edit-term-search",
+      "screen": "dictation-history",
+      "action": "A search leaves the entry with offered terms in place",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Thanks for today. The draft of the Tauri notes is in the shared folder. It would help if you could read it by this evening.", "press": "Enter" },
+        { "fill": "role=searchbox[name=\"Search your dictations\"]", "value": "batteries" },
+        { "settle": true }
+      ],
+      "commands": ["list_dictations"],
+      "expect": ["main >> li:has-text(\"three batteries\")", "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]"]
+    },
+    {
       "id": "dictation.edit-no-term",
       "screen": "dictation-history",
       "action": "An everyday word is not offered as a term",
       "steps": [
         { "click": "main >> li:has-text(\"three batteries\") >> role=button[name=\"Edit\"]" },
-        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Milk, coffee beans and three candles.", "press": "Enter" }
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Milk, coffee beans and three candles.", "press": "Enter" },
+        { "settle": true }
       ],
       "commands": ["correct_dictation"],
       "notCommands": ["set_settings"],

@@ -75,12 +75,40 @@ export function markNewWords(before: string, after: string): { text: string; isN
 
 const MOST_TERMS = 3;
 const LONGEST_TERM = 30;
-/** A Latin word such as "Node.js", or in Japanese what stands together without hiragana: 「生成AI」. */
-const TERM =
-  /(?:[\p{Script=Han}\p{Script=Katakana}ー々]|[\p{Script=Latin}\p{N}]+(?:[.'-][\p{Script=Latin}\p{N}]+)*)+/gu;
-const JAPANESE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-/** 「4時」, 「三人」, "2026" */
-const NUMBER = /^[\p{N}〇一二三四五六七八九十百千万]+[時分秒日月年週人個回本枚階番円]*$/u;
+/** What stands together without a space or hiragana: "Node.js", 「工程表」, 「生成AI」. */
+const RUN =
+  /(?:[\p{Script=Han}\p{Script=Katakana}ー]|[\p{Script=Latin}\p{N}]+(?:[.'’-][\p{Script=Latin}\p{N}]+)*)+/gu;
+const EAST_ASIAN = /[\p{Script=Han}\p{Script=Katakana}ー]/u;
+const HAS_WORD = /[\p{L}\p{N}]/u;
+/** 「3」 in 「午後3時」, 「三人」, but not 「千葉」. */
+const NUMBER =
+  /^\p{N}|^[〇一二三四五六七八九十百千万億]+(?:[時分秒日月年週人個回本枚階番円件社点名台]|$)/u;
+const CONTRACTION = /['’](?:m|ll|ve|d|re|t)$/i;
+/** Words that have a capital letter only for their place in the sentence. */
+const EVERYDAY = /^(?:an?|the|this|that|these|those|i|we|you|he|she|it|they|my|our|your|his|her|its|their|is|are|and|but|or|so|if|in|on|at|for|to|with|please|let|yes|no|not|what|when|where|who|why|how|there|here)$/i;
+const SENTENCE_START = /(?:^|\n|[.!?。！？]["'”’)」]*|["“])\s*$/;
+const TITLE = /\b(?:Dr|Mr|Mrs|Ms|Prof|St)\.\s*$/;
+
+type Span = { start: number; end: number };
+
+/** The corrected part of a run with Japanese in it, in whole words. Words that were right before stay out, as 「明日」
+ *  in 「明日田中」, but not "AI" in 「生成AI」 or 「表」 in 「工程表」. */
+function newPart(run: Span, words: (Span & { isNew: boolean })[], text: string): Span | null {
+  // A word that also has hiragana, such as 「見積もり」, reaches out of the run and is left out.
+  const parts = words.filter((w) => w.start >= run.start && w.end <= run.end);
+  const first = parts.findIndex((w) => w.isNew);
+  if (first < 0) return null;
+  const belongs = (w?: (typeof parts)[number]) => {
+    if (!w) return false;
+    const word = text.slice(w.start, w.end);
+    return (w.isNew || word.length === 1 || !EAST_ASIAN.test(word)) && !/^[様氏君]$/.test(word);
+  };
+  let from = first;
+  let to = first;
+  while (belongs(parts[from - 1])) from--;
+  while (belongs(parts[to + 1])) to++;
+  return { start: parts[from].start, end: parts[to].end };
+}
 
 /** The words that a correction by hand brought in and that Whisper could learn as terms. None if the
  *  text was rewritten rather than corrected. */
@@ -89,24 +117,64 @@ export function newTerms(before: string, after: string, known: string[]): string
   for (const piece of markNewWords(before, after)) {
     for (let i = 0; i < piece.text.length; i++) isNew.push(piece.isNew);
   }
-  const isJapanese = JAPANESE.test(after);
-  const found: { text: string; end: number }[] = [];
-  for (const { 0: text, index } of after.matchAll(TERM)) {
-    const end = index + text.length;
-    if (!isNew.slice(index, end).includes(true)) continue;
-    // In an English text only a name can be told from an everyday word. The first word of a sentence always
-    // has a capital letter.
-    const startsSentence = /(^|[.!?])\s*$/.test(after.slice(0, index));
-    if (!isJapanese && !/[\p{Lu}\p{N}]/u.test(startsSentence ? text.slice(1) : text)) continue;
+  let at = 0;
+  const words = wordsOf(after).map((word) => {
+    const start = at;
+    at += word.length;
+    return { start, end: at, isNew: isNew[start] };
+  });
+  const spoken = words.filter((w) => HAS_WORD.test(after.slice(w.start, w.end)));
+  if (spoken.filter((w) => w.isNew).length * 2 > spoken.length) return [];
+
+  const found: Span[] = [];
+  const add = (span: Span) => {
     const last = found[found.length - 1];
     // "Claude Code" is one term.
-    if (last && after.slice(last.end, index) === " ") {
-      last.text += ` ${text}`;
-      last.end = end;
-    } else found.push({ text, end });
+    if (last && after.slice(last.end, span.start) === " ") last.end = span.end;
+    else found.push({ ...span });
+  };
+  // New Latin words side by side. In an English text only a name can be told from an everyday word.
+  let latin: Span[] = [];
+  const addLatin = () => {
+    if (latin.length === 0) return;
+    const isInJapanese = /^ ?\p{Script=Hiragana}/u.test(after.slice(latin[latin.length - 1].end));
+    const names = latin.filter((w, i) => {
+      if (isInJapanese) return true;
+      const text = after.slice(w.start, w.end);
+      const above = after.slice(0, w.start);
+      const startsSentence = SENTENCE_START.test(above) && !TITLE.test(above);
+      // The first word of a sentence always has a capital letter. The next one tells whether it is a name.
+      const next = latin[i + 1];
+      const isInName = !!next && /\p{Lu}/u.test(after.slice(next.start, next.end));
+      return /[\p{Lu}\p{N}]/u.test(startsSentence && !isInName ? text.slice(1) : text);
+    });
+    names.forEach(add);
+    latin = [];
+  };
+  for (const { 0: text, index } of after.matchAll(RUN)) {
+    const run = { start: index, end: index + text.length };
+    if (EAST_ASIAN.test(text)) {
+      addLatin();
+      const part = newPart(run, words, after);
+      // 「3件」 and 「午後3時」 are no terms, but "GPT-4" may be one.
+      const hasNumber = words.some(
+        (w) => w.start >= run.start && w.end <= run.end && NUMBER.test(after.slice(w.start, w.end)) &&
+          !/[\p{Script=Latin}][.-]?$/u.test(after.slice(run.start, w.start)),
+      );
+      if (part && !hasNumber) add(part);
+      continue;
+    }
+    const word = text.replace(/['’]s$/, "");
+    const isTerm =
+      isNew.slice(run.start, run.end).includes(true) &&
+      !/^\p{N}/u.test(word) && !CONTRACTION.test(word) && !EVERYDAY.test(word);
+    const last = latin[latin.length - 1];
+    if (last && (!isTerm || after.slice(last.end, run.start) !== " ")) addLatin();
+    if (isTerm) latin.push({ start: run.start, end: run.start + word.length });
   }
-  const terms = [...new Set(found.map((f) => f.text))].filter(
-    (term) => term.length > 1 && term.length <= LONGEST_TERM && !NUMBER.test(term) && !known.includes(term),
+  addLatin();
+  const terms = [...new Set(found.map((f) => after.slice(f.start, f.end)))].filter(
+    (term) => term.length > 1 && term.length <= LONGEST_TERM && !known.includes(term),
   );
   return terms.length > MOST_TERMS ? [] : terms;
 }

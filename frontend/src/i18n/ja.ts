@@ -796,6 +796,7 @@ const ja = {
     termsHint: "用語に登録すると、次から聞き間違いが減ります",
     addTerm: (term: string) => `「${term}」を用語に登録`,
     termAdded: (term: string) => `「${term}」を用語に登録しました`,
+    termAddedLong: (term: string) => `「${term}」を登録しました。用語が多いため、使われないことがあります`,
     copy: "コピー",
     copied: "コピーしました",
     play: "音声を聞く",

@@ -793,6 +793,7 @@ const en: Dict = {
     termsHint: "Add it to the terms, and it is misheard less often",
     addTerm: (term: string) => `Add "${term}" to the terms`,
     termAdded: (term: string) => `"${term}" is a term now`,
+    termAddedLong: (term: string) => `"${term}" is a term now. The list is long, so it may not be used`,
     copy: "Copy",
     copied: "Copied",
     play: "Play the audio",

@@ -83,14 +83,49 @@ describe("newTerms", () => {
     expect(terms("Ask torry about it", "Ask Tauri about it")).toEqual(["Tauri"]);
     expect(terms("A plan is ready", "The plan is ready")).toEqual([]);
   });
-  it("leaves out numbers, hiragana, single letters and known terms", () => {
+  it("takes a name as a whole, also at the start of a sentence", () => {
+    expect(terms("Cloud cord is great", "Claude Code is great")).toEqual(["Claude Code"]);
+    expect(terms("Ask Dr. Kin", "Ask Dr. Kim")).toEqual(["Kim"]);
+    expect(terms("This is Kin's desk", "This is Kim's desk")).toEqual(["Kim"]);
+    expect(terms("Thanks for that\nA plan is ready", "Thanks for that\nTheir plan is ready")).toEqual([]);
+    expect(terms('Read "a plan" today', 'Read "Some plan" today')).toEqual([]);
+  });
+  it("does not take a contraction for a name", () => {
+    expect(terms("Yes, am coming today", "Yes, I'm coming today")).toEqual([]);
+    expect(terms("Yes, will be there", "Yes, I’ll be there")).toEqual([]);
+  });
+  it("finds only names in an English text with a Japanese name in it", () => {
+    expect(terms("Send the mail to 田中", "Send the letter to 田中")).toEqual([]);
+    expect(terms("Send the mail to 棚か", "Send the mail to 田中")).toEqual(["田中"]);
+  });
+  it("offers whole words without the words around them", () => {
+    expect(terms("明日棚かさんと会う", "明日田中さんと会う")).toEqual(["田中"]);
+    expect(terms("三つ森を送ってください", "見積もりを送ってください")).toEqual([]);
+    expect(terms("計画を皆押す", "計画を見直す")).toEqual([]);
+    expect(terms("お客さんに送る", "お客様に送る")).toEqual([]);
+    expect(terms("田名部様に送る", "渡辺様に送る")).toEqual(["渡辺"]);
+  });
+  it("leaves out numbers with what is around them", () => {
     expect(terms("会議は三時から", "会議は四時から")).toEqual([]);
+    expect(terms("2件あります", "3件あります")).toEqual([]);
+    expect(terms("会議は午後2時から", "会議は午後3時から")).toEqual([]);
+    expect(terms("会議は10時から", "会議は10時半から")).toEqual([]);
+    expect(terms("これは第2回です", "これは第3回です")).toEqual([]);
+    expect(terms("It took 2 hours", "It took 3.5 hours")).toEqual([]);
+    expect(terms("See you at 4pm", "See you at 5pm")).toEqual([]);
+    expect(terms("Please send him two copies", "Please send Kim 5 copies")).toEqual(["Kim"]);
+    expect(terms("葉へ行くのは明日です", "千葉へ行くのは明日です")).toEqual(["千葉"]);
+    expect(terms("ジーピーティーを使う", "GPT-4を使う")).toEqual(["GPT-4"]);
+  });
+  it("leaves out hiragana, single letters and known terms", () => {
     expect(terms("これを送る", "それを送る")).toEqual([]);
     expect(terms("木を見る", "気を見る")).toEqual([]);
     expect(terms("校庭表を直します", "工程表を直します", ["工程表"])).toEqual([]);
   });
   it("offers nothing for a text that was rewritten or only shortened", () => {
     expect(terms("はい", "青森と秋田と岩手と宮城へ行く")).toEqual([]);
+    expect(terms("はい", "明日の会議は中止です")).toEqual([]);
+    expect(terms("Good morning", "The call is on Monday")).toEqual([]);
     expect(terms("工程表を直して送ります", "工程表を送ります")).toEqual([]);
   });
 });

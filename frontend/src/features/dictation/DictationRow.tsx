@@ -5,10 +5,11 @@ import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import { copyText } from "@/lib/share";
 import { cancelDictationAgain, correctDictation, getSettings, setSettings, transcribeDictationAgain } from "@/lib/tauri";
-import { formatClock, type Dictation } from "@/lib/types";
+import { effectiveTranscribeLanguage, formatClock, type Dictation } from "@/lib/types";
 import { editorKey, markMatches } from "@/components/composite";
 import { CopyIcon, PauseIcon, PencilIcon, PlusIcon, RefreshIcon, SpeakerIcon, TrashIcon, XIcon } from "@/components/icons";
 import { Button, IconButton, MoreMenu, Spinner } from "@/components/ui";
+import { termsMayBeCut } from "@/features/settings/components/Terms";
 import { markNewWords, newTerms } from "./dictations";
 
 const ACTION = "h-7 w-7 text-dim";
@@ -32,7 +33,7 @@ export function DictationRow({
   onPlay: () => void;
   /** The entry has another text now. */
   onText: (text: string) => void;
-  /** Whether a correction or a second transcript is unfinished, which a search must not take away. */
+  /** Whether a correction, a second transcript or an offer of terms is open, which a search must not take away. */
   onOpen: (dictation: Dictation, isOpen: boolean) => void;
   onDelete: () => void;
 }) {
@@ -46,7 +47,7 @@ export function DictationRow({
   const [again, setAgain] = useState<"running" | { text: string } | null>(null);
   // Words of the last correction by hand that are not registered as terms yet.
   const [terms, setTerms] = useState<string[]>([]);
-  const isOpen = draft !== null || again !== null;
+  const isOpen = draft !== null || again !== null || terms.length > 0;
   useEffect(() => onOpen(dictation, isOpen), [onOpen, dictation, isOpen]);
   const second = again !== null && again !== "running" ? again.text : null;
   const pieces = useMemo(() => (second === null ? [] : markNewWords(text, second)), [text, second]);
@@ -69,11 +70,11 @@ export function DictationRow({
     setSaving(true);
     try {
       const settings = await getSettings();
-      if (!settings.dictionary.includes(term)) {
-        await setSettings({ ...settings, dictionary: [...settings.dictionary, term] });
-      }
+      const dictionary = [...new Set([...settings.dictionary, term])];
+      if (dictionary.length > settings.dictionary.length) await setSettings({ ...settings, dictionary });
       setTerms((now) => now.filter((other) => other !== term));
-      toast(td.termAdded(term), "success");
+      if (termsMayBeCut(dictionary, effectiveTranscribeLanguage(settings))) toast(td.termAddedLong(term));
+      else toast(td.termAdded(term), "success");
     } catch (e) {
       toast(translateError(e, t), "error");
     } finally {
