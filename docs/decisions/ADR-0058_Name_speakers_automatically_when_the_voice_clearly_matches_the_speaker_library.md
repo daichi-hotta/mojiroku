@@ -81,8 +81,8 @@ When a recording has a list of participants (#489), a voice without a name is na
 matched person is on it (#545), so nobody who was not there is named automatically. Names are
 compared without regard to width, case, invisible characters and spaces, because 「佐藤 花子」 and
 「佐藤花子」 are one person. The user counts as being on every list: the guests of a calendar event
-do not include them. The user is whoever was chosen for the voice of the own microphone in any
-meeting; without such a choice, their voice stays a suggestion too. A match that is
+do not include them. The user is whoever the voice of the own microphone was named after in any
+meeting; without such a name, their voice stays a suggestion too. A match that is
 not on the list stays a suggestion, and the runner-up is not taken instead. A voice that already
 carries the matched person's name is linked again even when that person is not on the list.
 Without a list nothing changes.

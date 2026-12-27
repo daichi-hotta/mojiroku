@@ -293,8 +293,13 @@ async fn run_transcribe(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> 
 
     let plan = resolve_transcribe_plan(&rec_dir, &id, source_type, job.params.diarize)?;
     let stt_lang = job.params.stt_lang.clone();
-    // Names first: what does not fit into Whisper's prompt is left out from the end (ADR-0059).
-    let terms = [participants, job.params.terms.clone()].concat();
+    // The user's own terms first: names take only the room that they leave in the prompt (ADR-0059).
+    let mut terms = job.params.terms.clone();
+    for name in participants {
+        if !terms.contains(&name) {
+            terms.push(name);
+        }
+    }
     let model = mojiroku_core::models::select_whisper_model(Some(&job.params.transcription_model));
     // Measured with Whisper only.
     let with_captions = model.engine == mojiroku_core::models::TranscriptionEngine::Whisper;

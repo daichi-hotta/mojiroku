@@ -193,28 +193,33 @@ impl SqliteStore {
         };
         // 「佐藤 花子」 and 「佐藤花子」 are one name here.
         let key = |name: &str| name_key(name).replace(' ', "");
-        let listed: std::collections::HashSet<String> = read_participants(&tx, recording_id)?
+        let mut listed: std::collections::HashSet<String> = read_participants(&tx, recording_id)?
             .iter()
             .map(|name| key(name))
             .collect();
-        // Whoever the user once chose for the voice of the own microphone.
-        let own: std::collections::HashSet<String> = {
-            let mut stmt = tx
-                .prepare("SELECT DISTINCT library_id FROM speaker_matches WHERE speaker_id = ?1")?;
-            let rows = stmt
-                .query_map(params![crate::merge::SELF_SPEAKER_ID], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            rows
-        };
+        if !listed.is_empty() {
+            // The user is there too: whoever they named the voice of their own microphone after. It has
+            // no voiceprint, so mostly there is only the name and no link.
+            let mut stmt = tx.prepare(
+                "SELECT display_name FROM speakers
+                 WHERE speaker_id = ?1 AND display_name IS NOT NULL
+                 UNION
+                 SELECT l.name FROM speaker_matches m JOIN speaker_library l ON l.id = m.library_id
+                 WHERE m.speaker_id = ?1",
+            )?;
+            let own = stmt.query_map(params![crate::merge::SELF_SPEAKER_ID], |r| {
+                r.get::<_, String>(0)
+            })?;
+            for name in own {
+                listed.insert(key(&name?));
+            }
+        }
         let mut picks = pick_auto_names(&suggestions, |sid| names.get(sid).cloned(), &rejected);
         // Only after the picking, so that two voices matching one person still rule each other
         // out. A picked voice that has a name carries that person's own name: it is linked again.
         picks.retain(|pick| {
             let has_name = matches!(names.get(&pick.speaker_id), Some(Some(_)));
-            listed.is_empty()
-                || has_name
-                || own.contains(&pick.library_id)
-                || listed.contains(&key(&pick.name))
+            listed.is_empty() || has_name || listed.contains(&key(&pick.name))
         });
         let mut applied = Vec::with_capacity(picks.len());
         for pick in picks {
@@ -594,9 +599,23 @@ mod tests {
     #[test]
     fn auto_name_uses_the_user_without_an_entry_on_the_list() {
         let s = store_with_list(BOTH, &["Alice"]);
-        s.link_speaker("A", crate::merge::SELF_SPEAKER_ID, "P2", 1.0)
+        // In another meeting, the user typed their name for the voice of their microphone.
+        let mut online = s.get_recording_detail("A").unwrap().unwrap().recording;
+        online.id = "C".into();
+        let me = Speaker {
+            id: crate::merge::SELF_SPEAKER_ID.into(),
+            label: "You".into(),
+            display_name: None,
+        };
+        let transcript = Transcript {
+            language: None,
+            segments: vec![],
+        };
+        s.save_recording(&online, &transcript, &[me]).unwrap();
+        assert_eq!(ids(&s.auto_name_speakers("B").unwrap()), ["S1"]);
+        s.rename_speaker("C", crate::merge::SELF_SPEAKER_ID, Some("Bob"))
             .unwrap();
-        assert_eq!(ids(&s.auto_name_speakers("B").unwrap()), ["S1", "S2"]);
+        assert_eq!(ids(&s.auto_name_speakers("B").unwrap()), ["S2"]);
     }
 
     #[test]

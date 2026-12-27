@@ -383,9 +383,9 @@ list Whisper made up the rest of one of five Japanese clips that were cut there.
 
 ### Names of participants
 
-The participants of a recording go to Whisper ahead of the terms from Settings (#481). Measured on 2026-12-27
-on sentences with names, joined as above. A list of six people who are not mentioned stands for participants
-nobody talks about:
+The participants of a recording go to Whisper after the terms from Settings (#481). Measured on 2026-12-27
+without such terms, on sentences with names, joined as above. A list of six people who are not mentioned
+stands for participants nobody talks about:
 
 | Recording | Names given to Whisper | Spoken names written right | Names nobody said | Error rate |
 |---|---|---:|---:|---:|
