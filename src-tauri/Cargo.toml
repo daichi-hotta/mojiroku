@@ -52,6 +52,8 @@ hound = "3.5.1"
 # to relaunch. See docs/operations/release-and-update.md.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Quit without the cleanup of the model libraries (quit.rs).
+libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Delete Keychain items without reading them first. keyring uses the same versions.
@@ -62,7 +64,6 @@ screencapturekit = "8.0"
 # Hold-to-talk dictation into other apps (ADR-0065): the shortcut, the clipboard and the ⌘V event.
 tauri-plugin-global-shortcut = "2"
 block2 = "0.6"
-libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "block2", "objc2-core-foundation", "NSAccessibility", "NSApplication", "NSBezierPath", "NSBox", "NSButton", "NSColor", "NSControl", "NSEvent", "NSFont", "NSGraphics", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }

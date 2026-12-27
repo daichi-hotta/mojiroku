@@ -24,6 +24,7 @@ mod meeting_language;
 mod mic;
 mod model_downloads;
 mod oauth;
+mod quit;
 mod saving;
 mod scheduler;
 mod secrets;
@@ -268,7 +269,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => tray::show_main(_app_handle),
             // Every way to quit or restart comes through here.
-            tauri::RunEvent::Exit => saving::wait(),
+            tauri::RunEvent::Exit => {
+                saving::wait();
+                quit::skip_cleanup();
+            }
             _ => {}
         });
 }
