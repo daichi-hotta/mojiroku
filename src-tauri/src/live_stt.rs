@@ -140,17 +140,11 @@ pub fn start(
     });
 }
 
-/// Stop and join the live worker on teardown.
-/// The live transcript is dropped; Stop-and-save uses `stop_and_take`.
+/// Stop and join the live worker on teardown. The live transcript is dropped.
 pub fn stop(state: &LiveSttState) {
-    let _ = stop_and_take(state);
-}
-
-/// Stop and join like `stop`, then return the session's live transcript for saving
-/// (ADR-0048): every committed line plus the unfinished tail last shown. Empty when no
-/// session ran or live captions were unavailable.
-pub fn stop_and_take(state: &LiveSttState) -> Vec<SavedLiveCaption> {
-    detach(state).map_or_else(Vec::new, LiveSttSession::finish)
+    if let Some(session) = detach(state) {
+        session.finish();
+    }
 }
 
 /// Tell the worker to stop without waiting for it: a run of Whisper ends only when it is done.
@@ -163,7 +157,8 @@ pub fn detach(state: &LiveSttState) -> Option<LiveSttSession> {
 }
 
 impl LiveSttSession {
-    /// Wait for the worker and return its live transcript.
+    /// Wait for the worker and return its live transcript for saving (ADR-0048): every committed
+    /// line plus the unfinished tail last shown.
     pub fn finish(self) -> Vec<SavedLiveCaption> {
         let _ = self.handle.join();
         let archive = std::mem::take(&mut *lock_archive(&self.archive));
@@ -676,11 +671,6 @@ mod tests {
         assert_eq!(current(&worker_handle).as_deref(), Some("ja"));
         set(&state, "en").unwrap();
         assert_eq!(current(&worker_handle).as_deref(), Some("en"));
-    }
-
-    #[test]
-    fn stopping_without_a_session_saves_no_captions() {
-        assert!(stop_and_take(&LiveSttState::new()).is_empty());
     }
 
     #[test]

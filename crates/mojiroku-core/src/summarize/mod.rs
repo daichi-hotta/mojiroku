@@ -176,12 +176,17 @@ pub fn transcript_with_speaker_names(
 
 /// Each line's start time as the minutes prompt writes it, for [`finish_summary`] (Issue #506).
 /// `omitted` are the [`omitted_lines`]: the model cannot copy a time it never saw. The cut is often
-/// inside the first of them, so that line's time counts as seen.
+/// inside the first of them, so that line's time counts as seen. A time that somebody also says, as in
+/// "by 10:30", is left out: it can be a real due time.
 pub fn line_starts(transcript: &Transcript, omitted: Option<Range<usize>>) -> Vec<String> {
     let unseen = omitted.map_or(0..0, |lines| lines.start + 1..lines.end);
     let segments = transcript.segments.iter().enumerate();
-    segments
-        .filter(|(i, _)| !unseen.contains(i))
+    let seen = segments.filter(|(i, _)| !unseen.contains(i));
+    let said: Vec<u64> = seen
+        .clone()
+        .flat_map(|(_, seg)| minutes::said_times(&seg.text))
+        .collect();
+    seen.filter(|(_, seg)| !said.contains(&(seg.start_ms / 1000)))
         .map(|(_, seg)| format_clock(seg.start_ms))
         .collect()
 }
@@ -540,6 +545,51 @@ mod tests {
         assert_eq!(line_starts(&t, None), ["00:00", "00:05", "00:09", "00:12"]);
         assert_eq!(line_starts(&t, Some(1..3)), ["00:00", "00:05", "00:12"]);
         assert_eq!(line_starts(&t, Some(1..2)).len(), 4);
+    }
+
+    #[test]
+    fn line_starts_leave_out_the_times_that_were_said() {
+        for (start, text, said) in [
+            ("10:30", "Send it by 10:30.", true),
+            ("10:30", "１０：３０までに送ります", true),
+            ("10:30", "締切:10:30", true),
+            ("10:30", "10時30分までに送ります", true),
+            ("10:30", "10時半までに送ります", true),
+            ("10:05", "10時5分までに送ります", true),
+            ("15:00", "15時までに送ります", true),
+            ("15:00", "午後3時までに送ります", true),
+            ("15:00", "Send it by 3 PM.", true),
+            ("15:30", "Send it by 3:30 p.m.", true),
+            ("10:30", "Send it by 10:31, or 110:30.", false),
+            ("10:30", "10時までに、30部送ります", false),
+            ("15:00", "15時間かかります", false),
+            ("15:00", "I am sure: 15 people.", false),
+        ] {
+            let (minutes, seconds) = start.split_once(':').unwrap();
+            let start_ms =
+                (minutes.parse::<u64>().unwrap() * 60 + seconds.parse::<u64>().unwrap()) * 1_000;
+            let t = Transcript {
+                language: None,
+                segments: vec![timed(start_ms, start_ms + 5_000, text, None)],
+            };
+            let starts = line_starts(&t, None);
+            assert_eq!(starts.is_empty(), said, "{text}");
+            assert!(said || starts == [start], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_time_the_model_never_read_is_not_said() {
+        let t = Transcript {
+            language: None,
+            segments: vec![
+                timed(630_000, 635_000, "話", None),
+                timed(635_000, 640_000, "話", None),
+                timed(640_000, 645_000, "10時半までに送ります", None),
+            ],
+        };
+        assert_eq!(line_starts(&t, Some(1..3)), ["10:30", "10:35"]);
+        assert_eq!(line_starts(&t, None), ["10:35", "10:40"]);
     }
 
     #[test]

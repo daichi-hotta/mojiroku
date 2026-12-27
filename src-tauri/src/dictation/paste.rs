@@ -21,6 +21,7 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use super::away::is_locked;
+use super::history::is_password_field;
 use super::layout::paste_key;
 
 /// The app in front reads the clipboard after it gets ⌘V. Nothing tells us when it is done.
@@ -128,9 +129,18 @@ fn front_pid() -> Option<i32> {
 /// Puts the clipboard back after the last text.
 static CLEANUP: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
+/// What became of a text.
+pub(super) struct Pasted {
+    /// Otherwise it is on the clipboard.
+    pub is_typed: bool,
+    /// Whether the user was in a password field at that moment. Also `true` if nobody knows, because
+    /// the app is quitting.
+    pub in_password_field: bool,
+}
+
 /// Pastes `text` if `target` is still in front. The old clipboard comes back a moment later. Otherwise
-/// leaves `text` on the clipboard and returns `false`.
-pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool {
+/// leaves `text` on the clipboard.
+pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> Pasted {
     let mut cleanup = CLEANUP.lock().unwrap_or_else(PoisonError::into_inner);
     // Or this one would take the last text for the clipboard of the user.
     if let Some(last) = cleanup.take() {
@@ -141,18 +151,23 @@ pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool 
         let same_app = target.is_some() && front_pid() == target && !is_locked();
         let old = same_app.then(read_clipboard);
         let change = write_text(&text, same_app);
+        // Only now: the wait for the last clipboard is long enough to get into another field.
+        let in_password_field = is_password_field();
         if same_app && press_command_v() {
-            return Some((old, change));
+            return (Some((old, change)), in_password_field);
         }
         if same_app {
             // No ⌘V was sent. Offer the text as an ordinary copy.
             write_text(&text, false);
         }
-        None
-    })
-    .flatten();
-    let Some((old, change)) = pasted else {
-        return false;
+        (None, in_password_field)
+    });
+    let (typed, in_password_field) = pasted.unwrap_or((None, true));
+    let Some((old, change)) = typed else {
+        return Pasted {
+            is_typed: false,
+            in_password_field,
+        };
     };
     let app = app.clone();
     *cleanup = Some(std::thread::spawn(move || {
@@ -169,7 +184,10 @@ pub(super) fn paste(app: &AppHandle, text: String, target: Option<i32>) -> bool 
             }
         });
     }));
-    true
+    Pasted {
+        is_typed: true,
+        in_password_field,
+    }
 }
 
 /// AppKit wants the main thread. Waits as long as it takes, because work that was given up would

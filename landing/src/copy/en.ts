@@ -1,5 +1,5 @@
 // ── mojiroku landing copy (English) ──
-// Updated December 24, 2026 to match ja.ts.
+// Updated December 25, 2026 to match ja.ts.
 // Same house rules as ja.ts: shipped features only; no absolute "never sent / no server"
 // claims (a sign-up cloud tier is planned); the supported OS appears only in the download
 // section; MCP is not featured. The "From the maker" text translates @daichi-hotta's own
@@ -135,6 +135,10 @@ const en: Copy = {
         a: "Yes. After the first download of the AI models (a few GB), it works offline.",
       },
       {
+        q: "Is it safe to use?",
+        a: "All of the app's source code is on GitHub, so anyone can check how it handles data. The app you download is notarized by Apple, which means Apple has scanned it for malware.",
+      },
+      {
         q: "How do I start dictating?",
         a: "Turn it on under “Dictation” in the app. You choose the key to hold, such as right\u00a0⌘ or fn.",
       },
@@ -143,7 +147,7 @@ const en: Copy = {
 
   download: {
     heading: "Download mojiroku",
-    meta: [["Apple Silicon (M1 or later)", "macOS 11+", "about 12 MB"], ["Japanese and English"], ["Translation needs 16 GB of memory"]],
+    meta: [["Apple Silicon (M1 or later)", "macOS 11+", "about 20 MB"], ["Japanese and English"], ["Translation needs 16 GB of memory"]],
     cta: { label: "Download for macOS", href: "/download" },
   },
 
