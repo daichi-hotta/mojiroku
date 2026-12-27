@@ -28,7 +28,7 @@ starts for a meeting is not documented.
   call. Zoom and Teams are followed separately, but there is one card: the question about the later call
   replaces the open one, which does not come back.
 - **The calendar comes first.** There is no question while mojiroku records, or from ten minutes before a
-  meeting in the calendar until its end. This also holds for an event the user silenced. If the calendar
+  meeting in the calendar until its end. An open question goes away then. This also holds for an event the user silenced. If the calendar
   prompt is off, mojiroku does not read the calendar, and only this question is asked. Right after the start
   of mojiroku, the question waits up to a minute for the calendar.
 - **The question is the prompt of ADR-0026**: a notification and a card in the app. Only a click records. The

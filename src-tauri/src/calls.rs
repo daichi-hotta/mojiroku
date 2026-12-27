@@ -21,6 +21,8 @@ use crate::system_audio::SystemAudioState;
 const LOOK_EVERY: Duration = Duration::from_secs(10);
 /// How long the microphone must be closed until the call is over. An app can let go of it for a moment.
 const OVER_AFTER: TimeDelta = TimeDelta::seconds(30);
+/// Looks that are this far apart had the Mac asleep between them. A call after waking is another one.
+const ASLEEP_AFTER: TimeDelta = TimeDelta::seconds(60);
 /// How long a question waits for the calendar after the start of mojiroku.
 const WAIT_FOR_CALENDAR: TimeDelta = TimeDelta::seconds(60);
 
@@ -60,9 +62,13 @@ struct Call {
     app: CallApp,
     since: DateTime<Utc>,
     seen: DateTime<Utc>,
+    /// The first look that found the microphone closed.
+    closed: Option<DateTime<Utc>>,
     looks: u32,
     /// The question was asked, or something else took care of the call.
     settled: bool,
+    /// The question may still be open.
+    asked: bool,
 }
 
 /// Whether a call needs a question.
@@ -78,7 +84,7 @@ enum Cover {
 #[derive(Debug, PartialEq)]
 enum Step {
     Ask(CallApp),
-    /// The call is over, so its question must go.
+    /// The call is over or something else takes care of it, so its question must go.
     Over(CallApp),
 }
 
@@ -90,13 +96,18 @@ struct Watch(Vec<Call>);
 impl Watch {
     fn look(&mut self, now: DateTime<Utc>, apps: &[CallApp], cover: Cover) -> Vec<Step> {
         let mut steps = Vec::new();
-        self.0.retain(|call| {
-            let over = now - call.seen >= OVER_AFTER;
-            if over && call.settled {
+        self.0.retain_mut(|call| {
+            let open = apps.contains(&call.app);
+            if !open {
+                call.closed.get_or_insert(now);
+            }
+            let over = call.closed.is_some_and(|at| now - at >= OVER_AFTER)
+                || now - call.seen >= ASLEEP_AFTER;
+            if over && call.asked {
                 steps.push(Step::Over(call.app));
             }
             // An opening that ended before its question was no call.
-            !over && (call.settled || apps.contains(&call.app))
+            !over && (call.settled || open)
         });
         for &app in apps {
             let at = self.0.iter().position(|call| call.app == app);
@@ -105,18 +116,26 @@ impl Watch {
                     app,
                     since: now,
                     seen: now,
+                    closed: None,
                     looks: 0,
                     settled: false,
+                    asked: false,
                 });
                 self.0.len() - 1
             });
             let call = &mut self.0[at];
             call.seen = now;
+            call.closed = None;
             call.looks += 1;
-            call.settled |= cover == Cover::Yes;
+            if cover == Cover::Yes {
+                call.settled = true;
+                if std::mem::take(&mut call.asked) {
+                    steps.push(Step::Over(app));
+                }
+            }
             let wait = cover == Cover::Unknown && now - call.since < WAIT_FOR_CALENDAR;
             if !call.settled && call.looks >= 2 && !wait {
-                call.settled = true;
+                (call.settled, call.asked) = (true, true);
                 steps.push(Step::Ask(app));
             }
         }
@@ -270,13 +289,27 @@ mod tests {
         assert_eq!(looks(&[(0, "z"), (10, "z"), (20, "z")]), [(10, ZOOM)]);
         // Letting go of the microphone for a moment is the same call.
         assert_eq!(
-            looks(&[(0, "z"), (10, "z"), (20, ""), (30, "z"), (40, "z")]),
+            looks(&[
+                (0, "z"),
+                (10, "z"),
+                (20, ""),
+                (30, ""),
+                (40, "z"),
+                (50, "z")
+            ]),
             [(10, ZOOM)]
         );
         // Another call soon after the first, and one after the Mac slept.
         assert_eq!(
-            looks(&[(0, "z"), (10, "z"), (40, ""), (50, "z"), (60, "z")]),
-            [(10, ZOOM), (40, ZOOM_OVER), (60, ZOOM)]
+            looks(&[
+                (0, "z"),
+                (10, "z"),
+                (20, ""),
+                (50, ""),
+                (60, "z"),
+                (70, "z")
+            ]),
+            [(10, ZOOM), (50, ZOOM_OVER), (70, ZOOM)]
         );
         assert_eq!(
             looks(&[(0, "z"), (10, "z"), (3600, "z"), (3610, "z")]),
@@ -299,6 +332,14 @@ mod tests {
         // Recorded or in the calendar at any look, also when that ends before the call.
         assert_eq!(looks(&[(0, "z!"), (10, "z"), (20, "z")]), []);
         assert_eq!(looks(&[(0, "z"), (10, "z!"), (20, "z")]), []);
+    }
+
+    #[test]
+    fn a_meeting_or_a_recording_takes_the_question_back() {
+        assert_eq!(
+            looks(&[(0, "z"), (10, "z"), (20, "z!"), (30, "z!"), (40, "z")]),
+            [(10, ZOOM), (20, ZOOM_OVER)]
+        );
     }
 
     #[test]
