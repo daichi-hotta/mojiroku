@@ -15,11 +15,17 @@ The [website](https://mojiroku.com/en/) also covers these steps.
 Local processing keeps audio and text on your Mac. Optional cloud services can send
 data to the provider you choose.
 
+When you upgrade from v0.13.0 or earlier, macOS treats mojiroku as a new app, because its bundle
+identifier changed (ADR-0079). Your meetings, settings and models move by themselves. macOS asks
+once more for the microphone, screen recording and notifications, for dictation, and for saved keys
+of connected services.
+
 When you upgrade from v0.3.0 using the in-app updater, macOS asks for microphone and
 screen recording permissions once more because the signing identity changed.
 
 To uninstall, move `mojiroku.app` to the Trash. Your data stays in
-`~/Library/Application Support/com.daichi0812.mojiroku/`.
+`~/Library/Application Support/com.daichihotta.mojiroku/`. Up to v0.13.0 the folder was
+`com.daichi0812.mojiroku`, which is now a link to the new one.
 
 ## Older unsigned releases (v0.3.x and earlier)
 

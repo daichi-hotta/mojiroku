@@ -55,6 +55,10 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 # NFKC for repeated participant names and for meeting words in event titles. Already in Cargo.lock through url/idna.
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
 
+[dev-dependencies]
+# Folders for the tests of the data folder move. Same version as mojiroku-mcp.
+tempfile = "3"
+
 # Read installed RAM through sysctl hw.memsize (Issue #30).
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

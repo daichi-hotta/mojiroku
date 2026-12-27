@@ -4,6 +4,7 @@
 
 mod audio;
 mod commands;
+mod data_folder;
 mod dictation;
 mod jobs;
 mod line_translation;
@@ -22,6 +23,7 @@ mod transcript_translation;
 mod translation_history;
 mod tray;
 
+use mojiroku_core::app_data;
 use mojiroku_core::store::SqliteStore;
 use tauri::Manager;
 
@@ -30,7 +32,14 @@ const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    secrets::use_bundle_id(&context.config().identifier);
+    // Before the first window: WebKit opens its folder with it.
+    let data = data_folder::prepare(&context.config().identifier);
     let mut builder = tauri::Builder::default();
+    if let Some(data) = data {
+        builder = builder.manage(data);
+    }
     if std::env::var(NO_UPDATE_CHECK).as_deref() == Ok("1") {
         // Omit the plugin so frontend update checks fail safely.
         eprintln!("[updater] {NO_UPDATE_CHECK}=1 のため更新を確認しない");
@@ -60,7 +69,7 @@ pub fn run() {
         })
         .setup(|app| {
             // Fail startup if the history database cannot open.
-            let data_dir = app.path().app_data_dir()?;
+            let data_dir = commands::resolve_app_data_dir(app.handle())?;
             std::fs::create_dir_all(&data_dir)?;
             let store = SqliteStore::open(&data_dir.join("mojiroku.db"))?;
             app.manage(store);
@@ -82,7 +91,9 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(&rec_dir, false)?;
             // Clean up temporary recording files left by crashes (ADR-0023).
-            let _ = std::fs::remove_dir_all(rec_dir.join(".spool"));
+            for folder in [commands::recording::SPOOL_DIR, ".spool"] {
+                let _ = std::fs::remove_dir_all(rec_dir.join(folder));
+            }
             // Keep the app in the menu bar for meeting prompts (ADR-0026).
             tray::setup_tray(app.handle())?;
             // Schedule prompts at calendar event start times (ADR-0026).
@@ -91,6 +102,16 @@ pub fn run() {
             app.manage(dictation::DictationState::default());
             app.manage(dictation::history::AgainCancels::default());
             dictation::setup(app.handle());
+            if let Some(data) = app.try_state::<data_folder::DataFolder>() {
+                if data.move_open {
+                    let path = data.path.clone();
+                    dictation::ask_for_access_again(app.handle(), move || {
+                        if let Err(e) = app_data::finish_move(&path) {
+                            eprintln!("[data-folder] the next start tells the user again: {e}");
+                        }
+                    });
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -197,7 +218,7 @@ pub fn run() {
             scheduler::list_silent_events,
             scheduler::ask_about_event
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while running tauri application")
         .run(|app_handle, event| match event {
             // Handle macOS reactivation such as clicking the Dock icon.
