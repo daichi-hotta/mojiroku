@@ -379,13 +379,18 @@ impl<'a> Voices<'a> {
         // The end of a quotation or the beginning of an answer: `sentences` does not cut there when it is unsure.
         let can_be_two = |s: &Segment| {
             let is_mark = |c: char| "。？！?!…".contains(c);
-            let at_the_end = |c: char| is_mark(c) || c == '.' || crate::merge::CLOSING.contains(&c);
-            let text = s.text.trim().trim_end_matches(at_the_end);
+            let at_an_end =
+                |c: char| is_mark(c) || ".・ ".contains(c) || crate::merge::CLOSING.contains(&c);
+            let text = s.text.trim_matches(at_an_end);
+            // Whisper often writes a space instead of 「。」.
+            let is_japanese = |c: char| c.is_alphabetic() && u32::from(c) >= 0x3000;
+            let mut spaces = text.match_indices(char::is_whitespace);
             // "at 3 p.m. Okay" and "I'm not sure...Okay", and not "version 2.5".
             let mut dots = text.match_indices(". ");
             text.contains(is_mark)
                 || text.contains("..")
                 || text.contains("・・")
+                || spaces.any(|(at, _)| text[..at].ends_with(is_japanese))
                 || dots.any(|(at, _)| {
                     !crate::merge::needs_next_word(&text[..=at], text[at + 1..].trim())
                 })
@@ -1253,9 +1258,10 @@ mod tests {
             "何か質問はありますか？とだけ聞かれました。",
             "何か質問はありますか…とくにありません。",
             "何か質問はありますか...とくにありません。",
+            "何か質問はありますか とくにありません",
         ] {
             let left = judged(text, (10_000, 13_800), &[(13_000, 13_800)], others);
-            let (_, answer) = text.split_once(['？', '…', '.']).unwrap();
+            let (_, answer) = text.split_once(['？', '…', '.', ' ']).unwrap();
             assert!(left.ends_with(answer.trim_start_matches('.')), "{left}");
         }
     }
@@ -1291,6 +1297,7 @@ mod tests {
             "「明日の会議には全員が参加できますか？」",
             "“Can everybody come to the meeting tomorrow morning?”",
             "売上は1,250,000円です。",
+            "…明日の会議の資料をお送りするつもりです・・・",
         ] {
             let left = judged(text, (10_000, 16_000), &own, (10_000, 16_000, LEAK));
             assert_eq!(left, "", "{text}");
