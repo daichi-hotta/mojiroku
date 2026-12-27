@@ -48,7 +48,7 @@ class CheckTests(unittest.TestCase):
         parsed = {"decisions": ["Use a cache"], "todos": [todo("Meet for lunch")]}
         self.assertEqual(run.check_minutes(expected, parsed)["made up"], ["Use a cache", "Meet for lunch"])
         owned = {"decisions": [], "todos": [{"text": "Have a key made", "assignee": "Yui Tanaka", "due": None}]}
-        self.assertEqual(run.check_minutes(expected, owned)["owner nobody named"], ["Yui Tanaka"])
+        self.assertEqual(run.check_minutes({**expected, "no_owner": True}, owned)["owner nobody named"], ["Yui Tanaka"])
         self.assertEqual(run.check_minutes(expected, {"decisions": [], "todos": []})["made up"], [])
 
     def test_a_speaker_in_the_text_is_not_the_owner(self):

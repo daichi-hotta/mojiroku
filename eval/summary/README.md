@@ -19,7 +19,7 @@ expressions.
 
 | Output | Counted as a problem |
 |---|---|
-| Minutes | A decision or a to-do that is missing. A to-do needs its task, owner and due date in one item. Also a decision that the meeting left open, and anything under a heading for which the meeting has nothing (`*-small-talk`, `*-all-done`) |
+| Minutes | A decision or a to-do that is missing. A to-do needs its task, owner and due date in one item. Also a decision that the meeting left open, an owner where nobody took a task (`*-no-owner`), and anything under a heading for which the meeting has nothing (`*-small-talk`, `*-all-done`) |
 | Answers to questions (#37) | The fact is missing, or none of the shown lines is the right one. For a question that the meeting does not answer: the answer shows a line |
 | Translation (#40, 9B only) | A line without a translation or in the wrong language, or a fact that got lost |
 | Every summary | What `score.py` finds |

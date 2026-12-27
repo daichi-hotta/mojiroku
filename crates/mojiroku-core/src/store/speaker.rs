@@ -54,13 +54,16 @@ pub(super) fn follow_name(
         .query_map(params![recording_id, only], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, content) in minutes {
-        let items: Vec<(i64, String, Option<String>)> = tx
-            .prepare("SELECT id, text, assignee FROM action_items WHERE summary_id = ?1")?
-            .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        type Item = (i64, String, Option<String>, Option<String>);
+        let items: Vec<Item> = tx
+            .prepare("SELECT id, text, assignee, due FROM action_items WHERE summary_id = ?1")?
+            .query_map(params![id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let wrong = match (before, &name) {
             (Some(before), _) => {
-                let owned = |(_, text, owner): &(i64, String, Option<String>)| {
+                let owned = |(_, text, owner, _): &Item| {
                     may_have_name(text, before)
                         || owner.as_deref().is_some_and(|o| may_have_name(o, before))
                 };
@@ -72,12 +75,13 @@ pub(super) fn follow_name(
                     "UPDATE summaries SET content = ?2 WHERE id = ?1",
                     params![id, new],
                 )?;
-                for (item, text, owner) in items {
+                for (item, text, owner, due) in items {
                     let owner = owner.map(|o| name_as_owner(&o, speaker_id, name).unwrap_or(o));
                     let text = name_in_text(&text, speaker_id, name).unwrap_or(text);
+                    let due = due.map(|d| name_in_text(&d, speaker_id, name).unwrap_or(d));
                     tx.execute(
-                        "UPDATE action_items SET text = ?2, assignee = ?3 WHERE id = ?1",
-                        params![item, text, owner],
+                        "UPDATE action_items SET text = ?2, assignee = ?3, due = ?4 WHERE id = ?1",
+                        params![item, text, owner, due],
                     )?;
                 }
                 has_label(&new, speaker_id)

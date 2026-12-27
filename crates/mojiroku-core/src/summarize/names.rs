@@ -95,6 +95,10 @@ pub fn put_names_in(mut summary: Summary, speakers: &[Speaker]) -> Summary {
             if let Some(text) = name_in_text(&item.text, &speaker.id, name) {
                 item.text = text;
             }
+            let due = item.due.as_deref();
+            if let Some(due) = due.and_then(|due| name_in_text(due, &speaker.id, name)) {
+                item.due = Some(due);
+            }
             let owner = item.assignee.as_deref();
             if let Some(owner) = owner.and_then(|o| name_as_owner(o, &speaker.id, name)) {
                 item.assignee = Some(owner);
@@ -139,8 +143,18 @@ pub(crate) fn name_in_text(text: &str, id: &str, name: &str) -> Option<String> {
 
 /// The same for the owner of a to-do.
 pub(crate) fn name_as_owner(owner: &str, id: &str, name: &str) -> Option<String> {
-    if id == SELF_SPEAKER_ID && SELF_LABELS.contains(&owner.trim()) {
-        return Some(name.into());
+    if id == SELF_SPEAKER_ID {
+        // 「自分、田中」 has two owners.
+        let named = |part: &str| {
+            let label = part.trim_matches([' ', '、', ',', '，', '・', '/']);
+            match SELF_LABELS.contains(&label) {
+                true => part.replacen(label, name, 1),
+                false => part.to_string(),
+            }
+        };
+        let parts = owner.split_inclusive(['、', ',', '，', '・', '/']);
+        let out: String = parts.map(named).collect();
+        return (out != owner).then_some(out);
     }
     name_in_text(owner, id, name)
 }
@@ -181,16 +195,37 @@ fn replace_word(text: &str, word: &str, name: &str) -> String {
     out + rest
 }
 
-/// Whether the text may still call the speaker `id` by a label, for example in 「話者2と3」.
+/// Whether the text may still call the speaker `id` by a label, also as a later one of 「話者2と3」.
 pub(crate) fn has_label(text: &str, id: &str) -> bool {
-    if id != SELF_SPEAKER_ID {
-        let after = |i: usize| label_end(&text[..i], &text[i..], id.strip_prefix('S')?);
-        return text.char_indices().any(|(i, _)| after(i).is_some());
+    if id == SELF_SPEAKER_ID {
+        let word = |label: &&str| replace_word(text, label, "") != text;
+        return text.contains(SELF_LABELS[0]) || SELF_LABELS[1..].iter().any(word);
     }
-    text.contains(SELF_LABELS[0])
-        || SELF_LABELS[1..]
+    let Some(number) = id.strip_prefix('S') else {
+        return false;
+    };
+    let in_group = |(i, _): (usize, char)| {
+        let label = ["話者", "Speaker ", "Speakers "]
             .iter()
-            .any(|label| replace_word(text, label, "") != text)
+            .find_map(|label| text[i..].strip_prefix(label));
+        let mut rest = label.unwrap_or_default();
+        while let Some((said, after)) = leading_number(rest) {
+            let another = next_in_group(after);
+            if said == number && !(another.is_none() && after.starts_with(['人', '名'])) {
+                return true;
+            }
+            rest = another.unwrap_or_default();
+        }
+        false
+    };
+    let alone = |(i, _): (usize, char)| label_end(&text[..i], &text[i..], number).is_some();
+    text.char_indices().any(|at| alone(at) || in_group(at))
+}
+
+/// The number at the start of `text` and what follows it.
+fn leading_number(text: &str) -> Option<(&str, &str)> {
+    let after = text.trim_start_matches(char::is_numeric);
+    (after.len() < text.len()).then(|| (&text[..text.len() - after.len()], after))
 }
 
 /// What follows the label of the speaker `number` that `from` begins with, as in 「話者２」, `SPEAKER 2`
@@ -212,16 +247,13 @@ fn label_end<'a>(before: &str, from: &'a str, number: &str) -> Option<&'a str> {
     (!inside && !after.starts_with(longer)).then_some(after)
 }
 
-/// 「話者2と3」 and `Speaker 2-4` name several speakers, so they stay. The 3 of 「話者2、3日まで」 has a
-/// unit and is no speaker.
-fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
+/// What begins with the next number after a label, as in 「話者2と3」 and `Speaker 2-4`. The 3 of
+/// 「話者2、3日まで」 has a unit and is no speaker.
+fn next_in_group(after: &str) -> Option<&str> {
     const JOINS: [&str; 17] = [
         "と", "、", "・", "，", ",", "&", "and ", "or ", "to ", "から", "〜", "～", "~", "-", "–",
         "/", "／",
     ];
-    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
     let is_unit = |after: &str| {
         let mut chars = after.chars();
         let time_or_date = chars.next().is_some_and(|c| ":：/／".contains(c))
@@ -234,23 +266,32 @@ fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
                 .any(|u| word.starts_with(u))
             || after.starts_with(written)
     };
-    let another = |rest: &str| {
-        let rest = rest.trim_start();
+    JOINS.iter().find_map(|join| {
+        let rest = trim_spaces(trim_spaces(after).strip_prefix(join)?);
         let rest = ["and ", "or "]
             .iter()
             .find_map(|join| rest.strip_prefix(join))
             .unwrap_or(rest);
-        let after = rest.trim_start_matches(char::is_numeric);
-        after.len() < rest.len() && !is_unit(after)
-    };
-    let several = |rest: &str| {
-        let join = |join: &&str| rest.trim_start().strip_prefix(*join).is_some_and(another);
-        JOINS.iter().any(join)
-    };
+        let (_, after) = leading_number(rest)?;
+        (!is_unit(after)).then_some(rest)
+    })
+}
+
+/// Not over the end of a line: the next one can begin with "- 3 laptops".
+fn trim_spaces(text: &str) -> &str {
+    text.trim_start_matches([' ', '\t', '\u{3000}'])
+}
+
+/// Labels of several speakers in one stay: see [`next_in_group`].
+fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(first) = rest.chars().next() {
-        if let Some(after) = label_end(&out, rest, number).filter(|after| !several(after)) {
+        let alone = |after: &&str| next_in_group(after).is_none();
+        if let Some(after) = label_end(&out, rest, number).filter(alone) {
             out.push_str(name);
             rest = after;
         } else {
@@ -267,7 +308,8 @@ fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
 /// name without one.
 pub(crate) fn may_have_name(text: &str, name: &str) -> bool {
     let (text, name) = (name_key(text), name_key(name));
-    let latin = |part: &str| part.chars().all(|c| c < '\u{250}');
+    // Letters only: models write ’ and – in English too.
+    let latin = |part: &str| part.chars().all(|c| c < '\u{250}' || !c.is_alphabetic());
     let spelled_in_latin = latin(&text) && !latin(&name);
     spelled_in_latin
         || name
@@ -310,6 +352,7 @@ mod tests {
             ("話者2、5/8まで", "田中、5/8まで"),
             ("Speaker 2, 3 pm", "田中, 3 pm"),
             ("owner: SPEAKER 2", "owner: 田中"),
+            ("## Speaker 2\n- 3 laptops", "## 田中\n- 3 laptops"),
             ("担当：話者２", "担当：田中"),
         ] {
             assert_eq!(named(text).as_deref(), Some(want));
@@ -349,12 +392,18 @@ mod tests {
         assert_eq!(name_as_owner("Me", "self", "佐藤").as_deref(), Some("佐藤"));
         assert_eq!(name_as_owner("Meg", "self", "佐藤"), None);
         assert_eq!(
+            name_as_owner("自分、田中", "self", "佐藤").as_deref(),
+            Some("佐藤、田中")
+        );
+        assert_eq!(
             name_as_owner("話者2", "S2", "田中").as_deref(),
             Some("田中")
         );
         assert!(has_label("自分が送る", "self") && has_label("Me and Mia", "self"));
         assert!(!has_label("Meg uses the self-service portal", "self"));
         assert!(has_label("話者2と3が送る", "S2") && !has_label("話者2人で送る", "S2"));
+        assert!(has_label("話者2と3が送る", "S3") && has_label("Speakers 2 and 3", "S3"));
+        assert!(!has_label("話者2、3日まで", "S3") && !has_label("話者23", "S3"));
     }
 
     #[test]
@@ -416,7 +465,7 @@ mod tests {
             ("owner: EMMA", "Emma Hall"),
             ("owner: K", "K"),
             ("owner: Alice", "Ａｌｉｃｅ"),
-            ("owner: Sato", "佐藤 花子"),
+            ("Sato’s draft – by Friday", "佐藤 花子"),
         ] {
             assert!(may_have_name(text, name), "{name}");
         }
