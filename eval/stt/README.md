@@ -402,11 +402,15 @@ stands for participants nobody talks about:
 How to repeat it, with large-v3-turbo and greedy decoding as above:
 
 - **English:** every FLEURS test sentence with one of the 22 names, one clip for each sentence, in one file.
-  The names are those of people, such as Ed Davey, Solanki, Kirchner, Lantagne and Tendulkar.
+  They are Huhne, Ed Davey, Norman Lamb, Erdoğan, Solanki, Pamela Ferguson, Kirchner, Oliver Sacks,
+  Wong Kan Seng, Balasubramanian, Lantagne, Schwarzenegger, Cuomo, Layton, Martelly, Fisichella, Del Potro,
+  Tendulkar, Dravid, Gourley, Jelinek and Mendoza.
 - **JSUT:** the sentences with one of 沢田, 佐渡, 小島, 神田, 鳩山, 土井, 沼田, 舛添, 佐々木禎子,
   吉本, 磯野, 船田, 黒崎, 真由美, 亜由美, 美和子.
 - **Common Voice:** Japanese sentences with 木村, 田中, 山田, 小林, 松井 or 林 before 「さん」, in three files, each
-  with eight sentences without a name between them.
+  with eight sentences without a name between them. The full names are 木村健一, 田中美咲, 山田大輔, 小林直子,
+  松井翔太 and 林由紀. The last sentence of this section is from a list with 木邑健一, 田仲美咲 and 松居翔太
+  in place of the first, second and fifth.
 - **Six others:** 佐藤陽子, 渡辺誠, 高橋亮, 伊藤舞, 中村浩, 加藤恵, and in English Alice Johnson, Brian O'Connor,
   Priya Raman, Marcus Lee, Sofia Alvarez, Tom Becker.
 - Join the clips with `terms.py`'s `join`, run `transcribe_cli` with `--terms <file>`, one name on each line, and

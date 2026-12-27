@@ -42,7 +42,7 @@ fn clean_name(name: &str) -> String {
 }
 
 /// What two names are compared by: the name after `clean_name`, NFKC and lower case.
-pub(super) fn name_key(name: &str) -> String {
+pub(crate) fn name_key(name: &str) -> String {
     ComposingNormalizerBorrowed::new_nfkc()
         .normalize(&clean_name(name))
         .to_lowercase()

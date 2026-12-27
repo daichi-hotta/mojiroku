@@ -474,6 +474,11 @@ impl SqliteStore {
                 params![recording_id, old],
             )?;
             if n > 0 {
+                // The next manual speaker can get this number, so it no longer tells who is meant.
+                tx.execute(
+                    "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
+                    params![recording_id],
+                )?;
                 removed_speaker_id = Some(old.to_string());
             }
         }

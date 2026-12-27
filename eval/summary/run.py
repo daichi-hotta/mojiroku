@@ -25,6 +25,7 @@ LINE = re.compile(r"(\d+:\d\d) [^:]+: (.*)")
 KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 # The to-do that the minutes prompt shows as an example. None of the meetings has these words.
 OWNER = re.compile(r"(?:担当者?|(?i:owner)) *[:：] *([^、,，）)]+)")
+LABEL = re.compile(r"(?:話者 ?|Speaker )(\d)")
 EXAMPLE = re.compile(r"○+|パンフレット|\bNAME\b|\bDATE\b|brochure")
 ANSWER_TOKENS = "600"  # ASK_MAX_TOKENS in src-tauri/src/commands/ask.rs
 
@@ -61,6 +62,7 @@ def check_minutes(expected, parsed):
         "missing decision": [k for k, p in expected["decisions"].items() if not has(p, decisions)],
         "not decided": [k for k, p in expected["not_decided"].items() if has(p, decisions)],
         "missing to-do": missing_todos(expected, todos),
+        "owner nobody named": [] if expected["todos"] else [owner for _, owner in todos if owner],
         "made up": [item if isinstance(item, str) else item["text"]
                     for key in expected.get("nothing", []) for item in parsed[key]],
     }
@@ -152,14 +154,16 @@ def run_names(runner, model, folder):
     prompt = runner.app("prompt", lang, path, "minutes", *(f"{number}={name}" for number, name in names.items()))
     parsed = json.loads(runner.app("minutes", lang, path, "minutes", stdin=runner.model(model, lang, prompt)))
     problems = check_minutes(with_names(expected, names), parsed)
+    problems["copied from the prompt"] = EXAMPLE.findall(parsed["text"])
+    problems["number in place of a name"] = LABEL.findall(parsed["text"])
     return parsed["text"], [f"{k}: {v}" for k, vs in problems.items() for v in vs]
 
 
 def with_names(expected, names):
-    """A to-do of 「話者2」 can also have a part of the name of speaker 2 as its owner."""
+    """A to-do of 「話者2」 has a part of the name of speaker 2 as its owner, in small letters or capitals."""
     def known(label):
-        return "|".join([label[0], *names[label[1]].split()])
-    todos = {k: [re.sub(r"(?:話者|Speaker )(\d)", known, p) for p in ps] for k, ps in expected["todos"].items()}
+        return "(?i:" + "|".join(names[label[1]].split()) + ")"
+    todos = {k: [LABEL.sub(known, p) for p in ps] for k, ps in expected["todos"].items()}
     return {**expected, "todos": todos}
 
 

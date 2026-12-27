@@ -40,12 +40,15 @@ class CheckTests(unittest.TestCase):
     def test_missing_and_invented_decisions_and_split_todos_are_found(self):
         parsed = {"decisions": ["18日に開催"], "todos": [todo("下書きを出す", "田中", "2月13日"), todo("鈴木が確認")]}
         self.assertEqual(run.check_minutes(EXPECTED, parsed), {
-            "missing decision": ["the 25th"], "not decided": ["the 18th"], "missing to-do": ["draft"], "made up": []})
+            "missing decision": ["the 25th"], "not decided": ["the 18th"], "missing to-do": ["draft"],
+            "owner nobody named": [], "made up": []})
 
     def test_a_meeting_with_nothing_to_list(self):
         expected = {"decisions": {}, "not_decided": {}, "todos": {}, "nothing": ["decisions", "todos"]}
         parsed = {"decisions": ["Use a cache"], "todos": [todo("Meet for lunch")]}
         self.assertEqual(run.check_minutes(expected, parsed)["made up"], ["Use a cache", "Meet for lunch"])
+        owned = {"decisions": [], "todos": [{"text": "Have a key made", "assignee": "Yui Tanaka", "due": None}]}
+        self.assertEqual(run.check_minutes(expected, owned)["owner nobody named"], ["Yui Tanaka"])
         self.assertEqual(run.check_minutes(expected, {"decisions": [], "todos": []})["made up"], [])
 
     def test_a_speaker_in_the_text_is_not_the_owner(self):
@@ -96,7 +99,8 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(steps[:2], [("en-help-center", "minutes"), ("en-help-center", "minutes with names")])
         self.assertEqual(len(steps), 12)
         named = run.with_names({"todos": {"book": ["ホール", "話者2"]}}, {"2": "田中 美咲"})
-        self.assertEqual(named["todos"], {"book": ["ホール", "話者2|田中|美咲"]})
+        self.assertEqual(named["todos"], {"book": ["ホール", "(?i:田中|美咲)"]})
+        self.assertEqual(run.missing_todos(named, [("ホールの予約", "話者2")]), ["book"])
 
     def test_a_step_that_fails_is_a_problem_and_the_next_one_runs(self):
         class Fake:

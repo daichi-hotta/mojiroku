@@ -3,17 +3,18 @@
 use crate::lang::Lang;
 use crate::merge::SELF_SPEAKER_ID;
 use crate::schemas::{Speaker, Summary};
+use crate::store::participant::name_key;
 
 /// What the user is called in the minutes without a name: by a local model, and `self` by a cloud AI.
 const SELF_LABELS: [&str; 3] = ["自分", "Me", "self"];
 
 /// The speakers as a local model gets them, and those whose name it cannot write. Its Japanese output has
-/// no characters outside Windows-31J (ADR-0043), so 「张伟」 stays a number in the prompt and goes into the
-/// answer with [`put_names_in`].
+/// no Chinese characters that Japanese does not use (ADR-0043), so 「张伟」 stays a number in the prompt and
+/// goes into the answer with [`put_names_in`].
 pub fn names_for_prompt(speakers: &[Speaker], lang: Lang) -> (Vec<Speaker>, Vec<Speaker>) {
     let unwritable = |s: &&Speaker| {
         let name = s.display_name.as_deref().unwrap_or_default();
-        lang == Lang::Ja && encoding_rs::SHIFT_JIS.encode(name).2
+        lang == Lang::Ja && name.chars().any(is_blocked)
     };
     let later: Vec<Speaker> = speakers.iter().filter(unwritable).cloned().collect();
     let mut prompt = speakers.to_vec();
@@ -23,6 +24,14 @@ pub fn names_for_prompt(speakers: &[Speaker], lang: Lang) -> (Vec<Speaker>, Vec<
         }
     }
     (prompt, later)
+}
+
+/// The same rule as `is_non_japanese_ideograph` in `mojiroku-llm`, which keeps these out of the output.
+fn is_blocked(c: char) -> bool {
+    let ideograph = matches!(c, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}'
+        | '\u{F900}'..='\u{FAFF}' | '\u{20000}'..='\u{2FA1F}' | '\u{30000}'..='\u{3347F}');
+    let encodable = !encoding_rs::SHIFT_JIS.encode(&c.to_string()).2;
+    ideograph && (!encodable || matches!(c, '个' | '价'))
 }
 
 /// Minutes with the owners as the names are written. After the example `owner: NAME` in the prompt, the 4B
@@ -93,11 +102,11 @@ pub(super) fn named(speakers: &[Speaker], lang: Lang) -> Vec<Speaker> {
 }
 
 /// The text of minutes with `name` where the speaker `id` had only a label. `None` when nothing
-/// changes. The user's own label is an ordinary word, so only the one that owns a to-do is replaced:
-/// see [`has_own_label`].
+/// changes. 「自分」 and "Me" are ordinary words, so only those that own a to-do are replaced. `self` is
+/// the label in the prompt of a cloud AI.
 pub(crate) fn name_in_text(text: &str, id: &str, name: &str) -> Option<String> {
     let out = if id == SELF_SPEAKER_ID {
-        own_name_in_text(text, name)
+        replace_word(&own_name_in_text(text, name), SELF_LABELS[2], name)
     } else {
         name_for_number(text, id.strip_prefix('S')?, name)?
     };
@@ -131,68 +140,119 @@ fn own_name_in_text(text: &str, name: &str) -> String {
     out
 }
 
-/// Whether the text may call the user by a label.
-pub(crate) fn has_own_label(text: &str) -> bool {
-    let part = |c: char| c.is_ascii_alphanumeric() || c == '-';
-    text.contains(SELF_LABELS[0])
-        || text
-            .split(|c| !part(c))
-            .any(|word| SELF_LABELS[1..].contains(&word))
+/// `text` with `name` for each `word` that is not a part of a longer one, such as `self-service`.
+fn replace_word(text: &str, word: &str, name: &str) -> String {
+    let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(word) {
+        let (before, after) = (&rest[..at], &rest[at + word.len()..]);
+        let whole = !after.starts_with(part)
+            && !before.ends_with(part)
+            && !(before.is_empty() && out.ends_with(part));
+        out.push_str(before);
+        out.push_str(if whole { name } else { word });
+        rest = after;
+    }
+    out + rest
 }
 
-/// 「話者2人」 is a number of people, and 「話者2と3」 and `Speaker 2-4` name several speakers, so
-/// they stay. The 3 of 「話者2、3日まで」 has a unit and is no speaker.
+/// Whether the text may still call the speaker `id` by a label, for example in 「話者2と3」.
+pub(crate) fn has_label(text: &str, id: &str) -> bool {
+    if id != SELF_SPEAKER_ID {
+        let after = |i: usize| label_end(&text[..i], &text[i..], id.strip_prefix('S')?);
+        return text.char_indices().any(|(i, _)| after(i).is_some());
+    }
+    text.contains(SELF_LABELS[0])
+        || SELF_LABELS[1..]
+            .iter()
+            .any(|label| replace_word(text, label, "") != text)
+}
+
+/// What follows the label of the speaker `number` that `from` begins with, as in 「話者２」, `SPEAKER 2`
+/// and 「話者 2」, which the models also write. 「話者2人」 is a number of people.
+fn label_end<'a>(before: &str, from: &'a str, number: &str) -> Option<&'a str> {
+    let wide: String = number
+        .bytes()
+        .filter_map(|b| char::from_u32(u32::from('０') + u32::from(b) - u32::from(b'0')))
+        .collect();
+    let label = ["話者 ", "話者", "Speaker ", "speaker ", "SPEAKER "]
+        .iter()
+        .find_map(|label| from.strip_prefix(label))?;
+    let after = label
+        .strip_prefix(number)
+        .or_else(|| label.strip_prefix(&wide))?;
+    let longer = |c: char| c.is_numeric() || matches!(c, '人' | '名');
+    let inside = from.starts_with(|c: char| c.is_ascii())
+        && before.ends_with(|c: char| c.is_ascii_alphabetic());
+    (!inside && !after.starts_with(longer)).then_some(after)
+}
+
+/// 「話者2と3」 and `Speaker 2-4` name several speakers, so they stay. The 3 of 「話者2、3日まで」 has a
+/// unit and is no speaker.
 fn name_for_number(text: &str, number: &str, name: &str) -> Option<String> {
-    const JOINS: [&str; 15] = [
-        "と", "、", "・", "，", ",", "&", "and ", "or ", "〜", "～", "~", "-", "–", "/", "／",
+    const JOINS: [&str; 17] = [
+        "と", "、", "・", "，", ",", "&", "and ", "or ", "to ", "から", "〜", "～", "~", "-", "–",
+        "/", "／",
     ];
     if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
+    let is_unit = |after: &str| {
+        let mut chars = after.chars();
+        let time_or_date = chars.next().is_some_and(|c| ":：/／".contains(c))
+            && chars.next().is_some_and(char::is_numeric);
+        let word = after.trim_start().to_ascii_lowercase();
+        let written = |c: char| c.is_alphabetic() && !c.is_ascii() && !('ぁ'..='ゖ').contains(&c);
+        time_or_date
+            || ["am", "pm", "a.m", "p.m"]
+                .iter()
+                .any(|u| word.starts_with(u))
+            || after.starts_with(written)
+    };
     let another = |rest: &str| {
         let rest = rest.trim_start();
-        let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-        let unit = |c: char| c.is_alphabetic() && !c.is_ascii() && !('ぁ'..='ゖ').contains(&c);
-        after.len() < rest.len() && !after.starts_with(unit)
+        let rest = ["and ", "or "]
+            .iter()
+            .find_map(|join| rest.strip_prefix(join))
+            .unwrap_or(rest);
+        let after = rest.trim_start_matches(char::is_numeric);
+        after.len() < rest.len() && !is_unit(after)
     };
-    let stays = |rest: &str| {
+    let several = |rest: &str| {
         let join = |join: &&str| rest.trim_start().strip_prefix(*join).is_some_and(another);
-        rest.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '人' | '名'))
-            || JOINS.iter().any(join)
+        JOINS.iter().any(join)
     };
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find(['話', 'S']) {
-        let (before, from) = rest.split_at(at);
-        out.push_str(before);
-        // The model also writes 「話者 2」.
-        let label = ["話者", "話者 ", "Speaker "]
-            .iter()
-            .find_map(|label| from.strip_prefix(label)?.strip_prefix(number));
-        if let Some(after) = label.filter(|after| !stays(after)) {
+    while let Some(first) = rest.chars().next() {
+        if let Some(after) = label_end(&out, rest, number).filter(|after| !several(after)) {
             out.push_str(name);
             rest = after;
         } else {
-            let first = from.chars().next().map_or(0, char::len_utf8);
-            out.push_str(&from[..first]);
-            rest = &from[first..];
+            out.push(first);
+            rest = &rest[first.len_utf8()..];
         }
     }
-    out.push_str(rest);
     Some(out)
 }
 
 /// Whether minutes may call somebody by `name`, or by a part of it. The model often writes only the
-/// family name. Where that ends in 「佐藤花子」 cannot be told, so its first character is enough:
-/// a notice too many costs less than a wrong name without one.
+/// family name. Where that ends in 「佐藤花子」 cannot be told, so its first character is enough, and
+/// English minutes can have a Japanese name in Latin letters. A notice too many costs less than a wrong
+/// name without one.
 pub(crate) fn may_have_name(text: &str, name: &str) -> bool {
+    let (text, name) = (name_key(text), name_key(name));
     let latin = |part: &str| part.chars().all(|c| c < '\u{250}');
-    name.split_whitespace()
-        .any(|part| match part.chars().next() {
-            Some(_) if latin(part) => part.chars().count() > 1 && text.contains(part),
-            Some(first) => text.contains(first),
-            None => false,
-        })
+    let spelled_in_latin = latin(&text) && !latin(&name);
+    spelled_in_latin
+        || name
+            .split_whitespace()
+            .any(|part| match part.chars().next() {
+                Some(_) if latin(part) => replace_word(&text, part, "") != text,
+                Some(first) => text.contains(first),
+                None => false,
+            })
 }
 
 #[cfg(test)]
@@ -222,6 +282,11 @@ mod tests {
             ("話者1と話者2、来週まで", "話者1と田中、来週まで"),
             ("話者2、3日までに送る", "田中、3日までに送る"),
             ("話者2と10時に会う", "田中と10時に会う"),
+            ("話者2、10:30まで", "田中、10:30まで"),
+            ("話者2、5/8まで", "田中、5/8まで"),
+            ("Speaker 2, 3 pm", "田中, 3 pm"),
+            ("owner: SPEAKER 2", "owner: 田中"),
+            ("担当：話者２", "担当：田中"),
         ] {
             assert_eq!(named(text).as_deref(), Some(want));
         }
@@ -232,6 +297,10 @@ mod tests {
             "話者2〜4",
             "Speaker 2 and 3",
             "Speaker 2/3",
+            "Speaker 2, and 3",
+            "Speaker 2 to 4",
+            "話者2から4",
+            "loudspeaker 2",
             "Speakers 2, 3",
             "話者1",
             "会話の話",
@@ -252,14 +321,19 @@ mod tests {
             Some("- Send it (owner: 佐藤)\n- Call (owner: 佐藤)")
         );
         assert_eq!(named("- Send it (owner: Meg)"), None);
+        assert_eq!(
+            named("self explained the self-service page to Mia").as_deref(),
+            Some("佐藤 explained the self-service page to Mia")
+        );
         assert_eq!(name_as_owner("Me", "self", "佐藤").as_deref(), Some("佐藤"));
         assert_eq!(name_as_owner("Meg", "self", "佐藤"), None);
         assert_eq!(
             name_as_owner("話者2", "S2", "田中").as_deref(),
             Some("田中")
         );
-        assert!(has_own_label("自分が送る") && has_own_label("Me and Mia"));
-        assert!(!has_own_label("Meg uses the self-service portal"));
+        assert!(has_label("自分が送る", "self") && has_label("Me and Mia", "self"));
+        assert!(!has_label("Meg uses the self-service portal", "self"));
+        assert!(has_label("話者2と3が送る", "S2") && !has_label("話者2人で送る", "S2"));
     }
 
     #[test]
@@ -290,19 +364,29 @@ mod tests {
             ("担当: 佐藤", "佐藤花子"),
             ("担当: 佐藤花子", "佐藤 花子"),
             ("owner: Hall", "Emma Hall"),
+            ("owner: EMMA", "Emma Hall"),
+            ("owner: K", "K"),
+            ("owner: Alice", "Ａｌｉｃｅ"),
+            ("owner: Sato", "佐藤 花子"),
         ] {
             assert!(may_have_name(text, name), "{name}");
         }
         assert!(!may_have_name("A plan for Jo", "J Smith"));
+        assert!(!may_have_name("A plan for Joan", "Jo"));
         assert!(!may_have_name("担当: 田中", "佐藤花子"));
     }
 
     #[test]
     fn a_name_that_the_model_cannot_write_goes_into_its_answer() {
-        let speakers = [speaker("S1", Some("张伟")), speaker("S2", Some("髙橋"))];
+        let speakers = [
+            speaker("S1", Some("张伟")),
+            speaker("S2", Some("髙橋")),
+            speaker("S3", Some("José 김민수")),
+        ];
         let (prompt, later) = names_for_prompt(&speakers, Lang::Ja);
         assert_eq!(prompt[0].display_name, None);
         assert_eq!(prompt[1].display_name.as_deref(), Some("髙橋"));
+        assert_eq!(later.len(), 1);
         assert!(names_for_prompt(&speakers, Lang::En).1.is_empty());
 
         let answer = Summary {

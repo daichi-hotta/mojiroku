@@ -1,7 +1,7 @@
 //! Speaker names and cross-meeting voiceprint matching (ADR-0018).
 use super::participant::read_participants;
 use super::*;
-use crate::summarize::names::{has_own_label, may_have_name, name_as_owner, name_in_text};
+use crate::summarize::names::{has_label, may_have_name, name_as_owner, name_in_text};
 
 /// Set or clear a speaker's name, and bring the saved minutes and to-dos in line (Issue #551).
 fn set_name(
@@ -80,7 +80,7 @@ pub(super) fn follow_name(
                         params![item, text, owner],
                     )?;
                 }
-                speaker_id == crate::merge::SELF_SPEAKER_ID && has_own_label(&new)
+                has_label(&new, speaker_id)
             }
             (None, None) => false,
         };
@@ -611,6 +611,20 @@ mod tests {
         s.rename_speaker("r1", "S2", Some("田中")).unwrap();
         let now = minutes(&s);
         assert_eq!((now.0.as_str(), now.3), ("田中が送る", true));
+    }
+
+    #[test]
+    fn a_name_does_not_go_to_an_earlier_speaker_with_the_same_number() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        save_minutes(&s, "S1", "", "話者1");
+        let add = || s.set_segment_new_speaker("r1", 0, crate::lang::Lang::Ja);
+        let first = add().unwrap().id;
+        s.save_summary("r1", &made("話者2が送る", "話者2")).unwrap();
+        s.set_segment_speaker("r1", 0, Some("S1")).unwrap();
+        assert_eq!(add().unwrap().id, first);
+        s.rename_speaker("r1", &first, Some("田中")).unwrap();
+        let now = minutes(&s);
+        assert_eq!((now.0.as_str(), now.3), ("話者2が送る", true));
     }
 
     #[test]

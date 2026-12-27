@@ -18,7 +18,7 @@ mod correction;
 mod embedding;
 mod job;
 mod live_caption;
-mod participant;
+pub(crate) mod participant;
 mod recording;
 mod search;
 mod segment_translation;

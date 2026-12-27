@@ -937,9 +937,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
         if (!generating) setRenames(0);
       })
       .catch((e) => {
-        if (!active) return;
-        toast(translateError(e, t), "error");
-        setRenames(0);
+        // `renames` stays, so the next to-do that is ticked reads them again.
+        if (active) toast(translateError(e, t), "error");
       });
     return () => {
       active = false;

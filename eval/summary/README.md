@@ -96,7 +96,8 @@ other dates, forgot to-dos and sometimes left out a whole section. "After" has t
 Since #551 a line of the prompt begins with the name that the user gave to its speaker, as in `田中 美咲:`,
 instead of `話者2:` (ADR-0082). Measured on 2026-12-27 with the prompts of the app, one run each, for
 `*-workshop`, `*-help-center`, `*-no-owner` and `*-status`. `run.py --names` repeats it: it writes the
-minutes of each meeting that has `names` in its `expected.json` twice, without and with them.
+minutes of each meeting that has `names` in its `expected.json` twice, without and with them. With them, a
+number in place of a name is a problem too.
 
 | | 4B, numbers | 4B, names | 9B, numbers | 9B, names |
 |---|---:|---:|---:|---:|
@@ -112,7 +113,7 @@ others in the meeting say some of the names. With names, no list mixed them.
 
 For a user without a name the lines begin with 「自分:」 or `Me:`. The 4B gave them the right tasks in
 `ja-workshop` and `en-help-center`. With the short names `Me`, `Leo` and `Maya` it wrote the owners in capitals,
-like `NAME` in the example of the prompt. The app writes them as given, `run.py` does not.
+like `NAME` in the example of the prompt. The app writes them as given, `run.py` counts both as right.
 
 ### Results for an empty section
 

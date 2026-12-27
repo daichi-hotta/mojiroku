@@ -15,7 +15,7 @@ import {
 } from "@/lib/tauri";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
-import { personKey } from "@/lib/participants";
+import { nameKey, personKey } from "@/lib/participants";
 import { translateError, useI18n } from "@/i18n";
 import { Toggle } from "@/components/ui";
 import { CheckIcon, PlayIcon } from "@/components/icons";
@@ -183,6 +183,7 @@ export function SpeakerChips({
             onRenamed(target.id, name);
             setNaming(null);
           }}
+          onSaved={(name) => onRenamed(target.id, name)}
           onListen={onListen ? () => onListen(target.id) : undefined}
         />
       )}
@@ -208,6 +209,7 @@ function NamePopover({
   speakers,
   recordingId,
   onDone,
+  onSaved,
   onListen,
 }: {
   speaker: Speaker;
@@ -215,6 +217,8 @@ function NamePopover({
   recordingId: string;
   /** Null restores the default label. */
   onDone: (displayName: string | null) => void;
+  /** The name is saved, and a step after it failed. */
+  onSaved: (displayName: string | null) => void;
   onListen?: () => void;
 }) {
   const { toast } = useApp();
@@ -272,7 +276,12 @@ function NamePopover({
     const relinking = !!linkedId && edited && (!name || personKey(name) !== personKey(linkedName ?? ""));
     const canRegister = lookup === "ready" && hasVoiceprint && (!linkedId || relinking);
     // Check for a matching library name.
-    const same = name && lookup === "ready" ? library.find((l) => personKey(l.name) === personKey(name)) : undefined;
+    // 「佐藤花子」 and 「佐藤 花子」 can both be there, so the name as typed comes first.
+    const same =
+      name && lookup === "ready"
+        ? (library.find((l) => nameKey(l.name) === nameKey(name)) ??
+          library.find((l) => personKey(l.name) === personKey(name)))
+        : undefined;
     return { name, edited, relinking, canRegister, same };
   };
   const { edited, canRegister, same } = plan(draft);
@@ -356,8 +365,13 @@ function NamePopover({
       if (relinking) await unlinkSpeaker(recordingId, speaker.id);
       await rename(written);
       if (name && !same && useLibrary && canRegister) {
-        const id = await addSpeakerToLibrary(name);
-        await linkSpeaker(recordingId, speaker.id, id, 1);
+        try {
+          const id = await addSpeakerToLibrary(name);
+          await linkSpeaker(recordingId, speaker.id, id, 1);
+        } catch (e) {
+          onSaved(written);
+          throw e;
+        }
       }
       onDone(written);
     } catch (e) {
