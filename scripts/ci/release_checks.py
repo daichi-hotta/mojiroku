@@ -113,9 +113,10 @@ CHECKS = [
         "On a Mac with mojiroku 0.13.0 or earlier, with meetings, dictation switched on, a saved key and"
         " Claude Desktop connected, open this build while the old one is recording: it says that mojiroku is"
         " already running. Choose Cancel, because Continue would move the data here already. Stop the recording,"
-        " quit the old one, replace the app with this build and start it. The recording, the meetings and the"
-        " settings are still there, and the old data folder is a link to the new one. Dictation asks for its"
-        " permission and mojiroku appears in the list of System Settings. macOS asks once for the key."
+        " quit the old one, open its permission for dictation in System Settings and leave that open, replace the"
+        " app with this build and start it. The recording, the meetings and the"
+        " settings are still there, and the old data folder is a link to the new one. System Settings"
+        " quits. Dictation asks for its permission and works after it. macOS asks once for the key."
         " Claude Desktop still finds the meetings. The runner has no key, no meetings and every permission.",
         [
             "crates/mojiroku-core/src/app_data.rs",  # Has the bundle ID; a test compares it with the app's.

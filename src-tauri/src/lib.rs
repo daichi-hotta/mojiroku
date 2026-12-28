@@ -53,12 +53,18 @@ fn set_up_dictation(app: &tauri::App) {
     if let Some(data) = app.try_state::<data_folder::DataFolder>() {
         if data.move_open {
             // For the other permissions too, whose dialogs come from macOS.
-            std::thread::spawn(dictation::guide::quit_system_settings);
+            let quit = std::thread::spawn(dictation::guide::quit_system_settings);
             let path = data.path.clone();
             dictation::ask_for_access_again(app.handle(), move || {
-                if let Err(e) = app_data::finish_move(&path) {
-                    eprintln!("[data-folder] the next start tells the user again: {e}");
-                }
+                std::thread::spawn(move || {
+                    // If System Settings did not quit, the next start tries again.
+                    if !quit.join().unwrap_or(false) {
+                        return;
+                    }
+                    if let Err(e) = app_data::finish_move(&path) {
+                        eprintln!("[data-folder] the next start tells the user again: {e}");
+                    }
+                });
             });
         }
     }

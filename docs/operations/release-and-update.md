@@ -188,13 +188,13 @@ For the data move test (ADR-0079), use a Mac with mojiroku 0.13.0 or earlier fro
 meetings, dictation switched on, a saved key and Claude Desktop connected. Back up
 `~/Library/Application Support/com.daichi0812.mojiroku`. Start a recording and open the app of the disk
 image without quitting mojiroku. It has to say that mojiroku is already running. Choose Cancel, because
-Continue would move the data and ask about dictation here already. Stop the recording, quit mojiroku,
-replace the app in Applications with the new one, as the update does, and start it. Check that:
+Continue would move the data and ask about dictation here already. Stop the recording and quit mojiroku.
+Open its permission for dictation in System Settings and leave that open. Replace the app in Applications
+with the new one, as the update does, and start it. Check that:
 
 - the recording is in the history with its sound
 - the meetings and the settings are still there, and the old data folder is a link to the new one
-- dictation asks for its permission and works after it, although the privacy page of System Settings was
-  open since before the app was replaced
+- System Settings quits, and dictation asks for its permission and works after it
 - macOS asks once for the key, and the service works
 - Claude Desktop still finds the meetings
 - the release notes say that macOS asks for the permissions once more
