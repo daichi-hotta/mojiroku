@@ -161,7 +161,8 @@ export function LiveTranslationPanel({
               </Button>
             </div>
           )}
-          <div ref={scroll} className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-4" aria-label={copy.results}>
+          {/* `relative` for the screen reader text of the captions, as in MeetingView. */}
+          <div ref={scroll} className="relative min-h-0 flex-1 overflow-auto px-5 pb-4 pt-4" aria-label={copy.results}>
             {translation.rows.map((row, i) => (
               <Caption
                 key={`${row.sourceId}:${row.target}`}
