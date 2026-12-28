@@ -60,7 +60,8 @@ the change reaches users through a normal update.
   note in the new item keeps the old key from coming back.
 - **A user of dictation is asked for its permission again** at the first start. A shortcut of a single held
   key does nothing at all without it. The app asks for the other permissions when they are needed, as before.
-- **The first start quits System Settings**, and so does the button that asks for the permission for dictation.
+- **The first start quits System Settings**, and so does the button that asks for the permission for dictation,
+  where macOS has no dialog of its own for it (27.3 and later).
   Until System Settings quits, it keeps the old ID for the path of the app and saves every permission added
   with "+" under it (seen on macOS 27.3 on 2026-12-28). mojiroku then never gets the permission, and the
   list shows it as allowed.
