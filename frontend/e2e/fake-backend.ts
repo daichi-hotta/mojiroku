@@ -313,6 +313,7 @@ function dictations(): Dictation[] {
 export function createHandlers(): Record<string, Handler> {
   const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
+  let joined = false;
   const sixParticipants = urlFlag("six");
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
   // Jordan (Issue #517).
@@ -623,7 +624,11 @@ export function createHandlers(): Record<string, Handler> {
     // Nothing in the transcript fits the decision of week 1.
     source_line: (a) =>
       a.item === "Run the release checklist" ? 1 : /^(Decision of|Follow up on) week (?!1\b)/.test(String(a.item)) ? 30 : null,
-    get_recording: (a) => find(a.id),
+    // `?unreadjoin=1`: the recording cannot be read any more once two speakers were joined.
+    get_recording: (a) => {
+      if (joined && urlFlag("unreadjoin")) throw "error.db: disk I/O error";
+      return find(a.id);
+    },
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
       return null;
@@ -806,15 +811,17 @@ export function createHandlers(): Record<string, Handler> {
       return speaker;
     },
     // Like the core (Issue #602), but the labels in the minutes stay.
+    // `?failjoin=1` refuses every join (Issue #606).
     merge_speakers: (a) => {
       const d = find(a.recordingId);
       const [from, into] = [a.from, a.into].map((id) => d?.speakers.find((x) => x.id === id && id !== "self"));
       const inRoom = (label: string) => /^(同席者|In-room )/.test(label);
-      if (!d || !from || !into || from === into || inRoom(from.label) !== inRoom(into.label)) throw "error.speaker.cannot_merge";
+      if (urlFlag("failjoin") || !d || !from || !into || from === into || inRoom(from.label) !== inRoom(into.label)) throw "error.speaker.cannot_merge";
       into.display_name ??= from.display_name;
       if (!madeHere.has(from)) madeHere.delete(into);
       for (const x of d.transcript.segments) if (x.speaker_id === from.id) x.speaker_id = into.id;
       d.speakers = d.speakers.filter((x) => x !== from);
+      joined = true;
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return null;
     },
