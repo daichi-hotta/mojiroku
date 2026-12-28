@@ -95,8 +95,8 @@ export function SpeakerChips({
   locked?: boolean;
   /** Update the parent speaker list after renaming. */
   onRenamed: (speakerId: string, displayName: string | null) => void;
-  /** Two speakers became one, so the recording has to be read again. */
-  onJoined: () => void;
+  /** All lines of `from` belong to `into` now, and `from` is gone. */
+  onJoined: (from: string, into: string) => void;
   /** Play from this speaker's first turn if audio exists. */
   onListen?: (speakerId: string) => void;
   /** The field for a name, or the question after it, opened or closed. Keeps its identity. */
@@ -136,7 +136,9 @@ export function SpeakerChips({
     setJoining(true);
     try {
       await mergeSpeakers(recordingId, twins.from, twins.into);
-      onJoined();
+      onJoined(twins.from, twins.into);
+      // The field is still open when the name was saved and a step after it failed.
+      setNaming(null);
     } catch (e) {
       toast(translateError(e, t), "error");
     }

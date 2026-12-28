@@ -1032,6 +1032,23 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     setRenames((n) => n + 1);
   };
 
+  // The screen shows the join even when the recording cannot be read again.
+  const onJoined = (from: string, into: string) => {
+    setDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            speakers: prev.speakers?.filter((s) => s.id !== from),
+            transcript: {
+              ...prev.transcript,
+              segments: prev.transcript.segments.map((x) => (x.speaker_id === from ? { ...x, speaker_id: into } : x)),
+            },
+          }
+        : prev,
+    );
+    setRenames((n) => n + 1);
+  };
+
   // Confirm deletion, return to history and refresh recents.
   const onDelete = async () => {
     setDeleting(true);
@@ -1329,7 +1346,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         speakers={speakers}
                         recordingId={id}
                         onRenamed={onRenamed}
-                        onJoined={() => setRenames((n) => n + 1)}
+                        onJoined={onJoined}
                         onNaming={setNaming}
                         onListen={audioSrc ? listenTo : undefined}
                         // A new name changes the saved minutes, so an open correction could not be saved.
