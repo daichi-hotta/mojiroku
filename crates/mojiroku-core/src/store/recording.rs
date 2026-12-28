@@ -1,5 +1,6 @@
 //! Recording storage, listing, detail, edits and deletion.
 use super::*;
+use crate::summarize::minutes::{has_todo_section, parse_action_items};
 use crate::summarize::names::text_with_labels;
 
 /// Insert segments in index order.
@@ -31,22 +32,88 @@ fn insert_segments(
 const MARK_EDITED: &str =
     "UPDATE summaries SET stale = CASE stale WHEN 1 THEN 1 ELSE 2 END WHERE recording_id = ?1";
 
-/// Insert a summary and its action items and return its row ID.
+/// Whether `new` can be `old` with a word corrected: all but a quarter of the longer one is the start
+/// and the end that they share.
+fn is_correction(old: &str, new: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let ends = a[start..].iter().rev().zip(b[start..].iter().rev());
+    let end = ends.take_while(|(x, y)| x == y).count();
+    let longer = a.len().max(b.len());
+    (longer - start - end) * 4 <= longer
+}
+
+/// The `done_at` of each to-do after an edit by hand (Issue #590). An unchanged to-do keeps its own. A
+/// changed one takes it from the only to-do before that it can come from, when it is also the only one
+/// that can come from there. Any other stays open: a finished one that comes back is better than an open
+/// one that is lost.
+fn ticks_after_edit(
+    old: &[(ActionItem, Option<String>)],
+    new: &[ActionItem],
+) -> Vec<Option<String>> {
+    let rules: [fn(&ActionItem, &ActionItem) -> bool; 4] = [
+        |a, b| (&a.text, &a.assignee, &a.due) == (&b.text, &b.assignee, &b.due),
+        |a, b| (&a.text, &a.assignee) == (&b.text, &b.assignee),
+        |a, b| a.text == b.text,
+        |a, b| a.assignee == b.assignee && is_correction(&a.text, &b.text),
+    ];
+    let mut pairs: Vec<Option<usize>> = vec![None; new.len()];
+    for (r, same) in rules.iter().enumerate() {
+        let before = pairs.clone();
+        let olds_of = |j: usize| -> Vec<usize> {
+            let free = (0..old.len()).filter(|i| !before.contains(&Some(*i)));
+            free.filter(|i| same(&old[*i].0, &new[j])).collect()
+        };
+        let news_of = |i: usize| -> Vec<usize> {
+            let free = (0..new.len()).filter(|j| before[*j].is_none());
+            free.filter(|j| same(&old[i].0, &new[*j])).collect()
+        };
+        for j in (0..new.len()).filter(|j| before[*j].is_none()) {
+            let olds = olds_of(j);
+            let Some(news) = olds.first().map(|i| news_of(*i)) else {
+                continue;
+            };
+            // Copies of one to-do are paired in order, unless an open one may be the one that is left.
+            let copies =
+                r == 0 && (olds.len() <= news.len() || olds.iter().all(|i| old[*i].1.is_some()));
+            if copies || (olds.len() == 1 && news.len() == 1) {
+                let nth = news.iter().position(|n| *n == j);
+                pairs[j] = nth.and_then(|n| olds.get(n)).copied();
+            }
+        }
+    }
+    pairs.iter().map(|p| old[(*p)?].1.clone()).collect()
+}
+
+/// Insert a summary and its action items and return its row ID. `stale` is the number to store: see
+/// [`MARK_EDITED`]. `edited` says that the user corrected the version before by hand.
 fn insert_summary(
     tx: &rusqlite::Transaction<'_>,
     recording_id: &str,
     summary: &Summary,
-    stale: bool,
+    stale: i64,
+    edited: bool,
 ) -> Result<i64> {
     // A to-do takes the done_at of the version before's to-do with exactly its text, paired
     // one to one in order, so one finished copy never finishes two (Issue #337). An older version
     // can say 「話者2」 where this one has 「相手2」 (Issue #566).
     let speakers = super::speaker::read_speakers(tx, recording_id)?;
     let previous = newest_summary_id(tx, recording_id, &summary.template_id)?;
-    let mut previous: Vec<(String, Option<String>)> = tx
-        .prepare("SELECT text, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx")?
-        .query_map(params![previous], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let mut previous: Vec<(ActionItem, Option<String>)> = tx
+        .prepare(
+            "SELECT text, assignee, due, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx",
+        )?
+        .query_map(params![previous], |r| {
+            let item = ActionItem {
+                text: r.get(0)?,
+                assignee: r.get(1)?,
+                due: r.get(2)?,
+                done: false,
+            };
+            Ok((item, r.get(3)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
+    let after_edit = edited.then(|| ticks_after_edit(&previous, &summary.action_items));
     // Let the schema supply created_at.
     tx.execute(
         "INSERT INTO summaries (recording_id, template_id, content, stale)
@@ -59,11 +126,15 @@ fn insert_summary(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (i, item) in summary.action_items.iter().enumerate() {
-        let same = |(text, _): &(String, _)| {
-            *text == item.text || text_with_labels(text, &speakers) == item.text
+        let same = |(old, _): &(ActionItem, _)| {
+            old.text == item.text || text_with_labels(&old.text, &speakers) == item.text
         };
-        let pair = previous.iter().position(same);
-        let done_at = pair.and_then(|p| previous.remove(p).1);
+        let done_at = if let Some(ticks) = &after_edit {
+            ticks[i].clone()
+        } else {
+            let pair = previous.iter().position(same);
+            pair.and_then(|p| previous.remove(p).1)
+        };
         stmt.execute(params![
             summary_id,
             i as i64,
@@ -753,7 +824,7 @@ impl SqliteStore {
     pub fn save_summary(&self, recording_id: &str, summary: &Summary) -> Result<i64> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let summary_id = insert_summary(&tx, recording_id, summary, false)?;
+        let summary_id = insert_summary(&tx, recording_id, summary, 0, false)?;
         tx.commit()?;
         Ok(summary_id)
     }
@@ -794,7 +865,7 @@ impl SqliteStore {
                     *idx as usize != i || *text != seg.text || *speaker != seg.speaker_id
                 },
             );
-        let summary_id = insert_summary(&tx, recording_id, summary, stale)?;
+        let summary_id = insert_summary(&tx, recording_id, summary, i64::from(stale), false)?;
         for known in speakers {
             let name = known.display_name.as_deref();
             speaker::follow_name(&tx, recording_id, &known.id, name, Some(summary_id))?;
@@ -812,6 +883,58 @@ impl SqliteStore {
         };
         tx.commit()?;
         Ok((summary_id, saved))
+    }
+
+    /// Save a summary that the user corrected by hand as a new version (Issue #590), so
+    /// `restore_previous_summary` with the returned row ID takes it back.
+    ///
+    /// `before` is the text the user started from. When the newest version has another one, or there is
+    /// none, nothing changes and the error is `error.summary.changed`. White space alone is
+    /// `error.summary.empty`. The new version is as much out of date as the one before.
+    pub fn edit_summary(
+        &self,
+        recording_id: &str,
+        template_id: &str,
+        before: &str,
+        content: &str,
+    ) -> Result<(i64, Summary)> {
+        if content.trim().is_empty() {
+            return Err(CoreError::Db("error.summary.empty".to_string()));
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let changed = || CoreError::Db("error.summary.changed".to_string());
+        let newest = newest_summary_id(&tx, recording_id, template_id)?.ok_or_else(changed)?;
+        let (saved, stale): (String, i64) = tx.query_row(
+            "SELECT content, stale FROM summaries WHERE id = ?1",
+            params![newest],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if saved != before {
+            return Err(changed());
+        }
+        // Only the minutes get their to-dos from the text, as in `finish_summary` (Issue #318).
+        // Minutes from before #222 have a to-do section but no stored to-dos: a correction elsewhere in
+        // the text adds none.
+        let to_dos = parse_action_items(content);
+        let from_text = template_id == "minutes"
+            && (has_todo_section(before) || has_todo_section(content))
+            && to_dos != parse_action_items(before);
+        let mut summary = Summary {
+            template_id: template_id.to_owned(),
+            content: content.to_owned(),
+            action_items: if from_text {
+                to_dos
+            } else {
+                read_action_items(&tx, newest)?
+            },
+            stale: stale != 0,
+        };
+        let summary_id = insert_summary(&tx, recording_id, &summary, stale, true)?;
+        // With the ticks that were carried over.
+        summary.action_items = read_action_items(&tx, summary_id)?;
+        tx.commit()?;
+        Ok((summary_id, summary))
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and

@@ -674,6 +674,7 @@ export function createHandlers(): Record<string, Handler> {
     },
     // `?changedsummary=1` refuses every save, as if another version had been saved meanwhile (#591).
     edit_summary: (a) => {
+      if (runningSummaries.has(String(a.recordingId))) throw "error.summary.busy";
       const d = find(a.recordingId);
       const old = d?.summaries.find((s) => s.template_id === a.templateId);
       if (!String(a.content).trim()) throw "error.summary.empty";

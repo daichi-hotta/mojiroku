@@ -476,6 +476,12 @@ pub fn parse_decisions(content: &str) -> Vec<String> {
     items
 }
 
+/// Whether the text has a to-do heading, also one with nothing under it.
+pub(crate) fn has_todo_section(content: &str) -> bool {
+    let mut headings = content.lines().filter_map(heading);
+    headings.any(|h| TODO_HEADINGS.contains(&h.as_str()))
+}
+
 /// Read To-dos in order. Return an empty list when absent or explicitly empty.
 pub fn parse_action_items(content: &str) -> Vec<ActionItem> {
     let mut items = Vec::new();

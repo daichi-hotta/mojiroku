@@ -986,6 +986,7 @@ const ja = {
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.summary.changed": "ほかの変更が先に保存されたため、保存できませんでした。",
     "error.summary.empty": "本文が空のため、保存できませんでした。",
+    "error.summary.busy": "議事録や要約を作成しているため、保存できませんでした。作成が終わってから保存してください。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
     "error.dictation.not_on_windows": "音声入力は、まだ Windows では使えません",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",

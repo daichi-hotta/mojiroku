@@ -1294,6 +1294,163 @@ mod tests {
         assert_eq!(d.summaries, vec![version("v2")]);
     }
 
+    const EDITED_FROM: &str = "# 決まったこと\n- 出す\n\n# やること\n- 送る（担当: 佐藤）\n- 書く";
+
+    /// A recording with minutes of this text and these to-dos, the first one ticked.
+    fn store_with_minutes(content: &str, items: Vec<ActionItem>) -> SqliteStore {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript(), &[]).unwrap();
+        let first = items[0].text.clone();
+        let minutes = Summary {
+            content: content.into(),
+            ..summary("minutes", items)
+        };
+        s.save_summary("r1", &minutes).unwrap();
+        s.set_action_item_done("r1", "minutes", 0, &first, true)
+            .unwrap();
+        // A time that a new tick would not have.
+        s.conn()
+            .execute(
+                "UPDATE action_items SET done_at = '2026-01-02' WHERE idx = 0",
+                [],
+            )
+            .unwrap();
+        s
+    }
+
+    fn item_states(summary: &Summary) -> Vec<(&str, bool)> {
+        let items = summary.action_items.iter();
+        items.map(|a| (a.text.as_str(), a.done)).collect()
+    }
+
+    #[test]
+    fn an_edit_is_a_new_version_that_keeps_ticks_and_can_be_undone() {
+        let s = store_with_minutes(EDITED_FROM, vec![todo("送る"), todo("書く")]);
+        s.save_summary("r1", &summary("summary", vec![todo("別")]))
+            .unwrap();
+        let before = s.get_recording_detail("r1").unwrap().unwrap().summaries;
+
+        let text = EDITED_FROM.replace("書く", "読む").replace("佐藤", "田中");
+        let (id, saved) = s.edit_summary("r1", "minutes", EDITED_FROM, &text).unwrap();
+        assert_eq!(saved.content, text);
+        assert_eq!(item_states(&saved), [("送る", true), ("読む", false)]);
+        assert_eq!(saved.action_items[0].assignee.as_deref(), Some("田中"));
+        assert_eq!(done_ats(&s)[3].as_deref(), Some("2026-01-02"));
+        let after = s.get_recording_detail("r1").unwrap().unwrap().summaries;
+        assert_eq!(after, [saved, before[1].clone()]);
+
+        let restored = s.restore_previous_summary("r1", "minutes", id).unwrap();
+        assert_eq!(restored.as_ref(), Some(&before[0]));
+        let undone = s.get_recording_detail("r1").unwrap().unwrap().summaries;
+        assert_eq!(undone, before);
+    }
+
+    #[test]
+    fn an_edit_keeps_each_tick_on_its_own_to_do() {
+        // The first to-do of `from` is ticked.
+        let ticks = |from: &[&str], to: &[&str]| -> Vec<bool> {
+            let text = |items: &[&str]| format!("# やること\n- {}", items.join("\n- "));
+            let (from, to) = (text(from), text(to));
+            let items = crate::summarize::minutes::parse_action_items(&from);
+            let s = store_with_minutes(&from, items);
+            let saved = s.edit_summary("r1", "minutes", &from, &to).unwrap().1;
+            saved.action_items.iter().map(|a| a.done).collect()
+        };
+        let (sato, tanaka) = ("確認する（担当: 佐藤）", "確認する（担当: 田中）");
+        assert_eq!(ticks(&[sato, tanaka], &[tanaka]), [false]);
+        assert_eq!(ticks(&[sato, tanaka], &[tanaka, sato]), [false, true]);
+        assert_eq!(ticks(&[sato, tanaka], &["確認する"]), [false]);
+        let (wrong, right) = ("資料を送るる", "資料を送る");
+        let corrected = ticks(&[wrong, "書く"], &["読む", right, "書く"]);
+        assert_eq!(corrected, [false, true, false]);
+        assert_eq!(ticks(&["書く", "書く"], &["書く"]), [false]);
+        // The owner is corrected, or a date is added beside a new to-do for somebody else.
+        assert_eq!(ticks(&[sato], &[tanaka]), [true]);
+        let dated = "確認する（担当: 佐藤、期限: 金曜）";
+        assert_eq!(ticks(&[sato], &[tanaka, dated]), [false, true]);
+        // Not clear which one is meant, or another to-do.
+        assert_eq!(ticks(&["確認する"], &[sato, tanaka]), [false, false]);
+        let (a, b, c) = ("資料Aを送る", "資料Bを送る", "資料Cを送る");
+        assert_eq!(ticks(&[a, b], &[c]), [false]);
+        assert_eq!(ticks(&[a, b], &[c, "資料Dを送る"]), [false, false]);
+        assert_eq!(ticks(&[right], &["会場を予約する"]), [false]);
+        let next = ["資料を送る（担当: 田中）"];
+        assert_eq!(ticks(&["資料を作る（担当: 佐藤）"], &next), [false]);
+        assert_eq!(ticks(&["資料を作る"], &next), [false]);
+        // Two similar to-dos get an owner.
+        let owned = ["資料Aを送る（担当: 田中）", "資料Bを送る（担当: 田中）"];
+        assert_eq!(ticks(&[a, b], &owned), [true, false]);
+        let quotes = ["見積書を田中さんに送る", "見積書を佐藤さんに送る"];
+        let changed = ["見積書を佐藤さんへ送る", "見積書を鈴木さんに送る"];
+        assert_eq!(ticks(&quotes, &changed), [false, false]);
+    }
+
+    #[test]
+    fn an_edit_elsewhere_leaves_the_stored_to_dos_alone() {
+        // Minutes from before #222 have to-dos in the text, but none are stored.
+        let s = store_with_minutes(EDITED_FROM, vec![todo("送る")]);
+        s.conn().execute("DELETE FROM action_items", []).unwrap();
+        let text = EDITED_FROM.replace("出す", "出荷する");
+        let saved = s.edit_summary("r1", "minutes", EDITED_FROM, &text);
+        assert!(saved.unwrap().1.action_items.is_empty());
+    }
+
+    #[test]
+    fn a_refused_edit_changes_nothing() {
+        let s = store_with_minutes(EDITED_FROM, vec![todo("送る")]);
+        let before = s.get_recording_detail("r1").unwrap().unwrap().summaries;
+        for (template, from, text, key) in [
+            ("minutes", "古い本文", "新しい本文", "error.summary.changed"),
+            ("summary", EDITED_FROM, "本文", "error.summary.changed"),
+            ("minutes", EDITED_FROM, " \n\u{3000}", "error.summary.empty"),
+        ] {
+            let refused = s.edit_summary("r1", template, from, text);
+            assert!(matches!(refused, Err(CoreError::Db(m)) if m == key));
+        }
+        let after = s.get_recording_detail("r1").unwrap().unwrap().summaries;
+        assert_eq!(after, before);
+        let sql = "SELECT COUNT(*) FROM summaries";
+        let rows: i64 = s.conn().query_row(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn an_edit_keeps_the_exact_stale_number() {
+        for stale in 0..=3i64 {
+            let s = store_with_minutes(EDITED_FROM, vec![todo("送る")]);
+            s.conn()
+                .execute("UPDATE summaries SET stale = ?1", [stale])
+                .unwrap();
+            let (id, saved) = s
+                .edit_summary("r1", "minutes", EDITED_FROM, "新しい本文")
+                .unwrap();
+            assert_eq!(saved.stale, stale != 0);
+            let sql = "SELECT stale FROM summaries WHERE id = ?1";
+            let kept: i64 = s.conn().query_row(sql, [id], |r| r.get(0)).unwrap();
+            assert_eq!(kept, stale);
+        }
+    }
+
+    #[test]
+    fn an_edit_reads_the_to_dos_only_from_a_to_do_section() {
+        let edit = |template: &str, from: &str, text: &str| {
+            let s = store_with_minutes(from, vec![todo("送る"), todo("書く")]);
+            s.conn()
+                .execute("UPDATE summaries SET template_id = ?1", [template])
+                .unwrap();
+            s.edit_summary("r1", template, from, text).unwrap().1
+        };
+        let kept = [("送る", true), ("書く", false)];
+        assert_eq!(item_states(&edit("minutes", "# 議題", "# 話題")), kept);
+        let removed = edit("minutes", EDITED_FROM, "# 話題");
+        assert!(removed.action_items.is_empty());
+        let added = edit("minutes", "# 議題", "# To-dos\n- 読む\n- 送る");
+        assert_eq!(item_states(&added), [("読む", false), ("送る", true)]);
+        // Other templates never get to-dos from their text (Issue #318).
+        let custom = edit("custom:1", EDITED_FROM, "# やること\n- 読む");
+        assert_eq!(item_states(&custom), kept);
+    }
+
     #[test]
     fn delete_cascades_children() {
         let s = SqliteStore::open_in_memory().unwrap();
