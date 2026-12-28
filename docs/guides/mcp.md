@@ -30,7 +30,7 @@ App updates preserve this path. Open **Settings → Integrations → Claude** ([
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `search_meetings` | `query` (string) | Full-text matches in titles, transcripts, names of speakers and participants, minutes, and other summaries, with title, date, time, excerpt, and `recording_id` |
+| `search_meetings` | `query` (string) | Full-text matches in titles, transcripts, names of speakers, minutes, and other summaries, with title, date, time, excerpt, and `recording_id` |
 | `list_recent_meetings` | `limit` (default 20) | Recent recording IDs, titles, dates, times, and durations |
 | `get_meeting` | `recording_id`, `include_transcript` (default `false`) | Summary, metadata, speakers, task `done` states, and optional transcript with one line per speaker turn (once a line has 1,000 characters, the speaker's next saved line starts a new one) |
 | `list_open_todos` | `limit` (default 50) | Open tasks ordered newest meeting first, plus total count (`total`) |

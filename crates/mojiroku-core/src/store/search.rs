@@ -11,12 +11,19 @@ impl SqliteStore {
     /// Recordings found by a name follow those found by title or transcript, and those found only by
     /// a summary come last. Both groups are newest first.
     pub fn search_recordings(&self, query: &str) -> Result<Vec<SearchHit>> {
-        self.search_recordings_any(&[query])
+        self.search(&[query], true)
     }
 
     /// Recordings that match any of the terms, those of the first term first. Then come the
     /// ones where a name matches any term, and at the end those where only a summary does.
+    ///
+    /// For the MCP server, whose hits go to an AI provider. The names of the participants, which
+    /// can come from a calendar, stay on this computer: neither found nor shown here.
     pub fn search_recordings_any(&self, terms: &[&str]) -> Result<Vec<SearchHit>> {
+        self.search(terms, false)
+    }
+
+    fn search(&self, terms: &[&str], participants: bool) -> Result<Vec<SearchHit>> {
         let terms: Vec<&str> = terms
             .iter()
             .map(|q| q.trim())
@@ -37,7 +44,7 @@ impl SqliteStore {
                     .filter(|h| found.insert(h.recording.id.clone())),
             );
         }
-        add_name_hits(&conn, &terms, &mut hits)?;
+        add_name_hits(&conn, &terms, participants, &mut hits)?;
         for q in &terms {
             add_summary_hits(&conn, q, &mut hits)?;
         }
@@ -45,9 +52,14 @@ impl SqliteStore {
     }
 }
 
-/// Add the recordings where the name of a speaker or a participant contains one of the terms, newest
-/// first. The automatic labels of the speakers (`speakers.label`) do not count.
-fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -> Result<()> {
+/// Add the recordings where the name of a speaker, or with `participants` also of a participant,
+/// contains one of the terms, newest first. The automatic labels of the speakers (`speakers.label`) do not count.
+fn add_name_hits(
+    conn: &Connection,
+    terms: &[&str],
+    participants: bool,
+    hits: &mut Vec<SearchHit>,
+) -> Result<()> {
     let terms: Vec<Vec<char>> = terms
         .iter()
         .map(|q| compared(q))
@@ -61,7 +73,7 @@ fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -
                WHERE recording_id = ?1 AND display_name IS NOT NULL",
         );
     }
-    if table_exists(conn, "recording_participants")? {
+    if participants && table_exists(conn, "recording_participants")? {
         sources.push(
             "SELECT 1 AS part, idx AS pos, name FROM recording_participants
                WHERE recording_id = ?1",
@@ -504,6 +516,16 @@ mod tests {
     }
 
     #[test]
+    fn the_search_for_mcp_neither_finds_nor_shows_participants() {
+        let s = store(&[("r1", "定例", 1)]);
+        people(&s, "r1", &[("相手1", Some("佐藤花子"))], &["Alex Kim"]);
+        assert!(s.search_recordings_any(&["alex"]).unwrap().is_empty());
+        let hits = s.search_recordings_any(&["alex", "佐藤"]).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].snippet, "[佐藤]花子");
+    }
+
+    #[test]
     fn a_database_of_an_older_version_is_searched_without_the_missing_names() {
         let path = tmp_db_path("search_v14");
         {
@@ -541,9 +563,7 @@ mod tests {
             assert_eq!(ids(&s, q), ["title", "name2", "name1", "minutes"], "{q}");
         }
         // The order inside the group does not depend on which term a name matches.
-        let hits = s
-            .search_recordings_any(&["商事の", "田中商事", "鈴木"])
-            .unwrap();
+        let hits = s.search(&["商事の", "田中商事", "鈴木"], true).unwrap();
         let ids: Vec<_> = hits.iter().map(|h| h.recording.id.as_str()).collect();
         assert_eq!(ids, ["title", "name2", "name1", "minutes"]);
     }
