@@ -5724,7 +5724,7 @@
       "action": "Turn on the prompt for meetings outside the calendar",
       "steps": [{"click": "role=switch[name=\"Also ask about meetings outside the calendar\"]"}],
       "commands": ["set_settings"],
-      "args": {"set_settings": {"settings": {"call_record_prompt": true}}}
+      "args": {"set_settings": {"settings": {"call_record_prompt": true, "auto_minutes": false}}}
     },
     {
       "id": "detail.ask-question",
