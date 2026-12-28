@@ -532,7 +532,7 @@ function App() {
     >
       <div className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
-        <main id="mj-main" className="min-w-0 flex-1 overflow-y-auto">
+        <main id="mj-main" className="relative min-w-0 flex-1 overflow-y-auto">
           <Router route={route} />
         </main>
       </div>

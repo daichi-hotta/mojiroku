@@ -96,7 +96,7 @@ export function AskDrawer({
       </div>
 
       {/* Questions and answers */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <AskThread entries={entries} progress={progress} onSeek={onSeek} />
       </div>
 
