@@ -41,6 +41,8 @@ the change reaches users through a normal update.
   rename and removes it once the user has answered the question about dictation and System Settings has quit
   (see below). A start that is interrupted is
   thereby made up for by the next one. If the mark cannot be written, nothing moves.
+  If the rename failed, the mark stays and says that the user was told, so later starts try the rename again
+  without quitting System Settings or asking once more.
 - **The new version does not start next to another mojiroku, old or new.** For macOS they are two apps, so both could run and
   the new one would delete the recording that the old one is making. It waits five seconds, because an update
   starts it just before the old one ends, and then asks the user to quit the other one. A forgotten copy of

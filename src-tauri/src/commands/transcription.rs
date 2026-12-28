@@ -237,7 +237,8 @@ pub(crate) async fn until_cancelled<T>(
                 // While the sidecar runs, `run_sidecar_bounded` kills it and returns only after
                 // it has exited, so the heavy-job permit (and the model's memory) is freed after
                 // the process is gone (AGENTS.md: one ML job at a time). Before that, dropping
-                // `work` is safe: it is waiting for the permit or a download. A download in
+                // `work` is safe: it is waiting for the permit, for the end of the live translator
+                // (`acquire_heavy_job_for` keeps the permit until then) or for a download. A download in
                 // spawn_blocking finishes on its own and stays cached.
                 if !stop.running.load(std::sync::atomic::Ordering::SeqCst) {
                     return Err(cancelled.into());

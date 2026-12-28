@@ -76,6 +76,14 @@ pub fn data_dir(application_support: &Path) -> PathBuf {
 /// interrupted is made up for by the next one.
 const MOVE_MARK: &str = ".new-bundle-id";
 
+/// In the mark of a move that failed, once the user was told: the next starts try to move the data
+/// again, but do not tell the user again.
+const TOLD: &str = "told";
+
+fn was_told(data_dir: &Path) -> bool {
+    std::fs::read_to_string(data_dir.join(MOVE_MARK)).is_ok_and(|mark| mark == TOLD)
+}
+
 /// Gives the old data folder its new name.
 ///
 /// The old name stays as a link, for MCP clients that were given the path of the database, for a
@@ -86,18 +94,26 @@ pub fn move_old_data(application_support: &Path) -> io::Result<()> {
     // With two histories the new one counts, and the old one stays where it is.
     if !has_history(&new) && needs_move(application_support)? {
         // Without the mark nothing would lead to the steps after the rename, so nothing moves.
-        std::fs::write(old.join(MOVE_MARK), "")?;
+        if !was_told(&old) {
+            std::fs::write(old.join(MOVE_MARK), "")?;
+        }
         if has_history(&old) {
             set_aside(&new)?;
         }
         move_old_folder(application_support)?;
     }
     #[cfg(unix)]
-    if is_move_open(&new) && old.symlink_metadata().is_err() {
+    if new.join(MOVE_MARK).exists() && old.symlink_metadata().is_err() {
         // Everything is in place without the link, so an error is no reason to stop. `finish_move`
         // then keeps the mark, and the next start tries again.
         if let Err(e) = std::os::unix::fs::symlink(BUNDLE_ID, &old) {
             eprintln!("[app-data] no link at the old data folder: {e}");
+        }
+    }
+    if was_told(&new) {
+        // Nothing is left to do. Without the link the mark stays for the next start.
+        if let Err(e) = finish_move(&new) {
+            eprintln!("[app-data] the mark of the move stays: {e}");
         }
     }
     Ok(())
@@ -106,11 +122,18 @@ pub fn move_old_data(application_support: &Path) -> io::Result<()> {
 /// The data comes from the old bundle ID, and the app has not told the user yet what macOS wants
 /// from them again. Also true if the data could not move.
 pub fn is_move_open(data_dir: &Path) -> bool {
-    data_dir.join(MOVE_MARK).exists()
+    data_dir.join(MOVE_MARK).exists() && !was_told(data_dir)
 }
 
-/// Fails without a link at the old name.
+/// The user was told. Fails without a link at the old name. If the data could not move, the mark stays
+/// for the next try.
 pub fn finish_move(data_dir: &Path) -> io::Result<()> {
+    if data_dir
+        .file_name()
+        .is_some_and(|name| name == OLD_BUNDLE_ID)
+    {
+        return std::fs::write(data_dir.join(MOVE_MARK), TOLD);
+    }
     #[cfg(unix)]
     data_dir.with_file_name(OLD_BUNDLE_ID).symlink_metadata()?;
     std::fs::remove_file(data_dir.join(MOVE_MARK))
@@ -335,6 +358,31 @@ mod tests {
         fs::write(dir.path().join(BUNDLE_ID), "").unwrap();
         assert!(move_old_folder(dir.path()).is_err());
         assert_eq!(data_dir(dir.path()), dir.path().join(OLD_BUNDLE_ID));
+        assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_move_that_keeps_failing_tells_the_user_once() {
+        let dir = support(&[
+            ("com.daichi0812.mojiroku/mojiroku.db", ""),
+            ("com.daichihotta.mojiroku/a", ""),
+        ]);
+        let old = dir.path().join(OLD_BUNDLE_ID);
+        // Without a history in the old folder, the file in the new one makes the move fail.
+        assert!(move_old_data(dir.path()).is_err());
+        assert!(is_move_open(&old));
+        finish_move(&old).unwrap();
+        assert!(move_old_data(dir.path()).is_err());
+        assert!(!is_move_open(&old));
+
+        // With one, the new folder makes room. The data moves, and the user hears nothing.
+        fs::write(old.join(DB_FILE), "history").unwrap();
+        assert_eq!(data_dir(dir.path()), old);
+        move_old_data(dir.path()).unwrap();
+        let new = data_dir(dir.path());
+        assert_eq!(new, dir.path().join(BUNDLE_ID));
+        assert!(!new.join(MOVE_MARK).exists());
         assert_eq!(read(&dir, "com.daichi0812.mojiroku/mojiroku.db"), "history");
     }
 

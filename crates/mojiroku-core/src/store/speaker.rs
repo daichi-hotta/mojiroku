@@ -199,10 +199,6 @@ pub(super) fn update_old_minutes(tx: &Connection) -> Result<()> {
                 params![id],
                 |r| r.get(0),
             )?;
-            // 「自分（佐藤）」 has the label 「自分」 in it, and minutes that have it already would get it twice.
-            if has_label(name, speaker) && content.contains(name) {
-                continue;
-            }
             put_name(tx, id, content, speaker, name, &speakers)?;
         }
     }
@@ -697,6 +693,13 @@ mod tests {
         let (content, _, owner, stale) = minutes(&s);
         assert_eq!(content, "- 送る (担当: 相手2（営業）)");
         assert_eq!((owner.as_deref(), stale), (Some("相手2（営業）"), false));
+
+        // Cleared and given again, the name is not put into itself.
+        s.rename_speaker("r1", "S2", None).unwrap();
+        s.rename_speaker("r1", "S2", Some("相手2（営業）")).unwrap();
+        let (content, _, owner, _) = minutes(&s);
+        assert_eq!(content, "- 送る (担当: 相手2（営業）)");
+        assert_eq!(owner.as_deref(), Some("相手2（営業）"));
     }
 
     fn save_minutes(s: &SqliteStore, id: &str, content: &str, owner: &str) {
