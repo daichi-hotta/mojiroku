@@ -1346,6 +1346,31 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_keeps_each_tick_on_its_own_to_do() {
+        // The first to-do of `from` is ticked.
+        let ticks = |from: &[&str], to: &[&str]| -> Vec<bool> {
+            let text = |items: &[&str]| format!("# やること\n- {}", items.join("\n- "));
+            let (from, to) = (text(from), text(to));
+            let items = crate::summarize::minutes::parse_action_items(&from);
+            let s = store_with_minutes(&from, items);
+            let saved = s.edit_summary("r1", "minutes", &from, &to).unwrap().1;
+            saved.action_items.iter().map(|a| a.done).collect()
+        };
+        let (sato, tanaka) = ("確認する（担当: 佐藤）", "確認する（担当: 田中）");
+        assert_eq!(ticks(&[sato, tanaka], &[tanaka]), [false]);
+        assert_eq!(ticks(&[sato, tanaka], &[tanaka, sato]), [false, true]);
+        assert_eq!(ticks(&[sato, tanaka], &["確認する"]), [false]);
+        let (wrong, right) = ("資料を送るる", "資料を送る");
+        let corrected = ticks(&[wrong, "書く"], &["読む", right, "書く"]);
+        assert_eq!(corrected, [false, true, false]);
+        let (a, b, c) = ("資料Aを送る", "資料Bを送る", "資料Cを送る");
+        assert_eq!(ticks(&[a, b], &[c, "資料Dを送る"]), [true, false]);
+        // It is not clear which one was removed, or it is another to-do.
+        assert_eq!(ticks(&[a, b], &[c]), [false]);
+        assert_eq!(ticks(&[right], &["会場を予約する"]), [false]);
+    }
+
+    #[test]
     fn a_refused_edit_changes_nothing() {
         let s = store_with_minutes(EDITED_FROM, vec![todo("送る")]);
         let before = s.get_recording_detail("r1").unwrap().unwrap().summaries;

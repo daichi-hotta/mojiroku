@@ -77,7 +77,7 @@ Schema v12 (#337) derives `ActionItem.done` from `action_items.done_at` (null me
 
 When regenerating minutes, carry over `done_at` for exact text matches. Undo restores the previous version with its original completion state.
 
-`edit_summary` saves minutes corrected by hand as a new version (#590), so the same undo takes the edit back. It writes nothing and returns `error.summary.changed` when the newest version no longer has the text the user started from, or `error.summary.empty` for white space alone. The new version keeps the `stale` number. For the `minutes` template, the to-dos are read again from the text when the old or the new text has a to-do heading; otherwise they stay as they are.
+`edit_summary` saves minutes corrected by hand as a new version (#590), so the same undo takes the edit back. It writes nothing and returns `error.summary.changed` when the newest version no longer has the text the user started from, or `error.summary.empty` for white space alone. The new version keeps the `stale` number. For the `minutes` template, the to-dos are read again from the text when the old or the new text has a to-do heading; otherwise they stay as they are. A tick goes to the same to-do first, then to the same text, then to a corrected text; when it is unclear which to-do is meant, it stays open.
 
 `list_open_action_items()` fetches open items across all recordings in one query (#342), returning `OpenActionItem[]` (`recording_id`, `recording_title`, `recording_created_at`, `recording_source_type`, `template_id`, `index`, `text`, `assignee`, `due`). Pass `recording_id`, `template_id`, `index`, and `text` directly to `set_action_item_done`.
 
