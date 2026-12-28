@@ -69,7 +69,7 @@ keys and types into other apps.
 |---|---|
 | Dictation (ADR-0065) | Its keys, its permission and its typing are written for macOS |
 | The question about a call outside the calendar (ADR-0081) | It reads the list of audio processes of macOS |
-| Updates in the app | The update file lists only the Mac, and the installer is not signed |
+| Updates in the app | The Microsoft Store does this. The app does not ask mojiroku.com for a new version |
 | Ending the sidecars when the app crashes | On macOS a sidecar notices that its parent is gone. On Windows it runs to its end |
 
 An unsigned installer makes Windows warn the user. The release therefore goes through the Microsoft Store, which

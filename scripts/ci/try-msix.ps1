@@ -3,16 +3,25 @@
 
 param([Parameter(Mandatory)] [string] $Package)
 $ErrorActionPreference = 'Stop'
+# .NET does not follow Set-Location, so it would look for a relative path elsewhere.
+$Package = (Resolve-Path $Package).ProviderPath
 $installer = "$env:LOCALAPPDATA\com.daichihotta.mojiroku"
 if (Test-Path $installer) { throw "$installer exists: the app would go on with the history of the installer" }
 $data = "$env:USERPROFILE\mojiroku\com.daichihotta.mojiroku"
 if (Test-Path $data) { throw "$data exists already" }
 
-# The Store signs the package. Here a certificate with the placeholder of pack-msix.ps1 stands in.
+# Who the package says it is from.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($Package)
+$reader = New-Object IO.StreamReader $zip.GetEntry('AppxManifest.xml').Open()
+$identity = ([xml]$reader.ReadToEnd()).Package.Identity
+$zip.Dispose()
+
+# The Store signs the package. Here a certificate of this machine with the same name stands in.
 $signed = Join-Path ([IO.Path]::GetTempPath()) 'mojiroku-signed.msix'
 $cer = Join-Path ([IO.Path]::GetTempPath()) 'mojiroku-test.cer'
 Copy-Item $Package $signed -Force
-$cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=mojiroku-test' -KeyUsage DigitalSignature `
+$cert = New-SelfSignedCertificate -Type Custom -Subject $identity.Publisher -KeyUsage DigitalSignature `
   -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
 Export-Certificate -Cert $cert -FilePath $cer | Out-Null
 Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
@@ -21,7 +30,7 @@ $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64
 & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $signed
 if ($LASTEXITCODE -ne 0) { throw "signtool ended with $LASTEXITCODE" }
 Add-AppxPackage $signed
-$family = (Get-AppxPackage mojiroku-test).PackageFamilyName
+$family = (Get-AppxPackage $identity.Name).PackageFamilyName
 $private = "$env:LOCALAPPDATA\Packages\$family\LocalCache\Local\com.daichihotta.mojiroku"
 
 # As the start menu does it.
@@ -63,7 +72,7 @@ if (-not $mcp.WaitForExit(10000)) { $mcp.Kill() }
 
 Stop-Process $app
 Start-Sleep -Seconds 3
-Get-AppxPackage mojiroku-test | Remove-AppxPackage
+Get-AppxPackage $identity.Name | Remove-AppxPackage
 if (-not (Test-Path "$data\mojiroku.db")) { throw 'The history went with the app' }
 if (Test-Path $private) { throw 'Windows kept the folder of the package' }
 'The app is gone, the history is still there'
