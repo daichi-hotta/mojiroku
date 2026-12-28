@@ -188,6 +188,7 @@ pub fn run() {
             commands::transcription::transcribe_file,
             commands::transcription::summarize,
             commands::transcription::cancel_summarize,
+            commands::transcription::edit_summary,
             commands::transcription::restore_previous_summary,
             commands::transcription::set_action_item_done,
             commands::transcription::list_open_action_items,
