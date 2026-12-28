@@ -29,7 +29,7 @@ fn insert_segments(
 /// Mark the summaries of a recording out of date after an edit of a line. `stale` is 1 when the speakers
 /// may have been numbered anew since, so that a label in the text can mean somebody else, and 2 when
 /// the numbers still mean the same people. A new name goes only into the latter (ADR-0082).
-const MARK_EDITED: &str =
+pub(super) const MARK_EDITED: &str =
     "UPDATE summaries SET stale = CASE stale WHEN 1 THEN 1 ELSE 2 END WHERE recording_id = ?1";
 
 /// Whether `new` can be `old` with a word corrected: all but a quarter of the longer one is the start
@@ -316,7 +316,7 @@ pub(super) fn add_manual_speaker(
 }
 
 /// Check for queued or running jobs, excluding titles.
-fn refuse_while_busy(conn: &Connection, recording_id: &str) -> Result<()> {
+pub(super) fn refuse_while_busy(conn: &Connection, recording_id: &str) -> Result<()> {
     if super::job::active_job_row(conn, recording_id)?.is_some() {
         return Err(crate::error::CoreError::Db(
             "error.segment.busy".to_string(),

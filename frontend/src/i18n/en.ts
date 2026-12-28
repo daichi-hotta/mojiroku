@@ -974,6 +974,7 @@ const en: Dict = {
       "Couldn't verify the authorization response (stopped for safety — please try again)",
     "error.speaker.name_empty": "Name is empty",
     "error.speaker.unknown_for_recording": "That speaker does not exist in this recording",
+    "error.speaker.cannot_merge": "These two speakers cannot be joined.",
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
     "error.segment.self_speaker": "Your own lines in a meeting stay with you",
     "error.segment.empty_text": "The line is empty",

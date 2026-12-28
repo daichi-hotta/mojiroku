@@ -7,7 +7,7 @@ use crate::summarize::names::{
 };
 
 /// Set or clear a speaker's name, and bring the saved minutes and to-dos in line (Issue #551).
-fn set_name(
+pub(super) fn set_name(
     tx: &Connection,
     recording_id: &str,
     speaker_id: &str,

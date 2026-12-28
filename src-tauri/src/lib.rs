@@ -214,6 +214,7 @@ pub fn run() {
             commands::speaker::rename_speaker,
             commands::speaker::set_segment_speaker,
             commands::speaker::set_segment_new_speaker,
+            commands::speaker::merge_speakers,
             commands::speaker::list_speaker_library,
             commands::speaker::add_speaker_to_library,
             commands::speaker::rename_speaker_library,
