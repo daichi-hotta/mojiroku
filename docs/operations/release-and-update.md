@@ -187,9 +187,9 @@ after seven days. Delete your test recordings when finished.
 For the data move test (ADR-0079), use a Mac with mojiroku 0.13.0 or earlier from the website, with
 meetings, dictation switched on, a saved key and Claude Desktop connected. Back up
 `~/Library/Application Support/com.daichi0812.mojiroku`. Start a recording and open the app of the disk
-image without quitting mojiroku. It has to say that mojiroku is already running. Stop the recording, quit
-mojiroku and choose Continue. Then quit the new version, replace the app in Applications with it and start
-it. Check that:
+image without quitting mojiroku. It has to say that mojiroku is already running. Choose Cancel, because
+Continue would move the data and ask about dictation here already. Stop the recording, quit mojiroku,
+replace the app in Applications with the new one, as the update does, and start it. Check that:
 
 - the recording is in the history with its sound
 - the meetings and the settings are still there, and the old data folder is a link to the new one
