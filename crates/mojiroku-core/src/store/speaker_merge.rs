@@ -37,10 +37,20 @@ impl SqliteStore {
         // A linked voice counts as that person in other recordings, so the link needs the same name.
         let sql = "SELECT name FROM speaker_library WHERE id = (SELECT library_id
             FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2)";
-        let person = tx.query_row(sql, params![recording_id, from], |r| r.get(0));
-        let names = [gone.display_name.clone(), person.optional()?];
+        let person = |id: &str| {
+            let found = tx.query_row(sql, params![recording_id, id], |r| r.get::<_, String>(0));
+            found.optional()
+        };
         let key = name.map(person_key);
-        let link_moves = names.iter().flatten().any(|n| key == Some(person_key(n)));
+        let fits = |n: &Option<String>| n.is_some() && key == n.as_deref().map(person_key);
+        let link_moves = fits(&gone.display_name) || fits(&person(from)?);
+        // A link that `into` had without a name must not get the voice of somebody else either.
+        if stays.display_name.is_none() && gone.display_name.is_some() && !fits(&person(into)?) {
+            tx.execute(
+                "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2",
+                params![recording_id, into],
+            )?;
+        }
         let voices: Vec<(Vec<f32>, String, i64)> = tx
             .prepare(
                 "SELECT vector, model, duration_ms FROM speaker_embeddings WHERE recording_id = ?1
@@ -220,7 +230,17 @@ mod tests {
             let sql = format!("{link}; {sql}, {into}, {from}); UPDATE speaker_library SET name = '{person}' WHERE id = 'P2'");
             assert_eq!(links(&sql), want);
         }
-        assert_eq!(links(&format!("{link}, ('r1', 'S1', 'P1', 1)")), "S1P1");
+        // S1 is linked to 鈴木 and has no name: it becomes 田中, so that link goes.
+        let both = format!("{link}, ('r1', 'S1', 'P1', 1)");
+        assert_eq!(links(&both), "S1P2");
+        let name = |n: &str| {
+            format!("{both}; UPDATE speakers SET display_name = '{n}' WHERE speaker_id = 'S1'")
+        };
+        assert_eq!(links(&name("鈴木")), "S1P1");
+        assert_eq!(links(&name("田中")), "S1P1");
+        // The same person in the library, only without the name here.
+        let same = format!("{both}; UPDATE speaker_library SET name = '田 中' WHERE id = 'P1'");
+        assert_eq!(links(&same), "S1P1");
     }
 
     #[test]
