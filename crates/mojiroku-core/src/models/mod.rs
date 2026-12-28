@@ -400,6 +400,12 @@ pub fn select_summary_model_with(
     select_summary_model(total_memory_bytes, models_dir)
 }
 
+/// Whether the whole file is there, so that [`ensure_model`] downloads nothing.
+pub fn summary_model_downloaded(model: &SummaryModel, models_dir: &Path) -> bool {
+    fs::metadata(models_dir.join(model.file))
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == model.size_bytes)
+}
+
 /// Offline-only selection for automatic titles (Issue #4).
 ///
 /// Prefer the usual summary selection if present, then another cached catalog model, otherwise
@@ -1579,6 +1585,29 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_part_of_a_summary_model_is_not_a_downloaded_one() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-whole-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let model = SummaryModel {
+            file: "small.gguf",
+            base_url: "",
+            sha256: "",
+            size_bytes: 3,
+            tier: SUMMARY_MODELS[0].tier,
+            license: "",
+            thinking: false,
+            adopted: true,
+            tier_default: false,
+        };
+        assert!(!summary_model_downloaded(&model, &dir));
+        for (text, whole) in [("ab", false), ("abc", true), ("abcd", false)] {
+            fs::write(dir.join(model.file), text).unwrap();
+            assert_eq!(summary_model_downloaded(&model, &dir), whole, "{text}");
+        }
+        fs::remove_dir_all(&dir).ok();
     }
 
     /// Fresh installs use the tier recommendation.

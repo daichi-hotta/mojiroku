@@ -141,7 +141,7 @@ pub(crate) fn summary_model_info(app: AppHandle) -> Result<SummaryModelInfo, Str
         file: c.file.to_string(),
         label: summary_model_label(c.file),
         size: summary_model_size(c.size_bytes),
-        downloaded: models_dir.join(c.file).exists(),
+        downloaded: mojiroku_core::models::summary_model_downloaded(c, &models_dir),
         tier: c.tier,
         exceeds_tier: c.tier > tier,
     };
@@ -392,18 +392,8 @@ pub(crate) fn source_line(
 
 /// Whether minutes may be made without a click: only when the user switched it on, and with the AI on
 /// this computer whose model is on the disk, so that nothing is sent or downloaded (ADR-0089).
-fn may_run_unasked(
-    cfg: &settings::Settings,
-    memory: Option<u64>,
-    models_dir: &std::path::Path,
-) -> bool {
-    // The same choice as in `run_summary_model`.
-    let model = mojiroku_core::models::select_summary_model_with(
-        cfg.requested_local_summary_model(),
-        memory,
-        models_dir,
-    );
-    cfg.auto_minutes && cfg.engine != "cloud" && models_dir.join(model.file).exists()
+fn may_run_unasked(cfg: &settings::Settings, model_downloaded: bool) -> bool {
+    cfg.auto_minutes && cfg.engine != "cloud" && model_downloaded
 }
 
 async fn summarize_until_saved(
@@ -428,9 +418,18 @@ async fn summarize_until_saved(
     // Read the summary engine preference and route BYOK requests to the cloud.
     let cfg = load_settings(&app)?;
     // The window checked this too, but the settings can have changed since. The rest uses this `cfg`.
-    let memory = mojiroku_core::hardware::total_memory_bytes();
-    if automatic && !may_run_unasked(&cfg, memory, &resolve_models_dir(&app)?) {
-        return Err(SUMMARIZE_CANCELLED.to_string());
+    if automatic {
+        let models_dir = resolve_models_dir(&app)?;
+        // The same choice as in `run_summary_model`.
+        let model = mojiroku_core::models::select_summary_model_with(
+            cfg.requested_local_summary_model(),
+            mojiroku_core::hardware::total_memory_bytes(),
+            &models_dir,
+        );
+        let downloaded = mojiroku_core::models::summary_model_downloaded(model, &models_dir);
+        if !may_run_unasked(&cfg, downloaded) {
+            return Err(SUMMARIZE_CANCELLED.to_string());
+        }
     }
     // Choose the output language for template instructions and prompts.
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
@@ -946,31 +945,19 @@ mod tests {
 
     /// ADR-0089: nothing is sent or downloaded for minutes that nobody clicked for.
     #[test]
-    fn minutes_run_unasked_only_with_a_local_model_on_the_disk() {
-        let dir = std::env::temp_dir().join(format!("mojiroku-unasked-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut models = mojiroku_core::models::SUMMARY_MODELS.iter();
-        let model = models.find(|m| m.adopted).unwrap();
-        let on = settings::Settings {
-            auto_minutes: true,
-            engine: "local".into(),
-            local_summary_model: model.file.into(),
-            ..Default::default()
+    fn minutes_run_unasked_only_with_a_downloaded_local_model() {
+        let may = |auto_minutes: bool, engine: &str, downloaded: bool| {
+            let cfg = settings::Settings {
+                auto_minutes,
+                engine: engine.into(),
+                ..Default::default()
+            };
+            may_run_unasked(&cfg, downloaded)
         };
-        assert!(!may_run_unasked(&on, None, &dir), "no model yet");
-        std::fs::write(dir.join(model.file), "").unwrap();
-        assert!(may_run_unasked(&on, None, &dir));
-        let cloud = settings::Settings {
-            engine: "cloud".into(),
-            ..on.clone()
-        };
-        assert!(!may_run_unasked(&cloud, None, &dir));
-        let off = settings::Settings {
-            auto_minutes: false,
-            ..on
-        };
-        assert!(!may_run_unasked(&off, None, &dir));
-        std::fs::remove_dir_all(&dir).ok();
+        assert!(may(true, "local", true));
+        assert!(!may(true, "local", false));
+        assert!(!may(true, "cloud", true));
+        assert!(!may(false, "local", true));
     }
 
     /// Preserve incoming newlines and handle a final line without one.
