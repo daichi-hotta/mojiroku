@@ -306,7 +306,15 @@ mod tests {
         add(&s, "ja", "minutes", ja);
         let en = "## Decisions:\nNo decisions\n**To-dos**\n- Send it\n# Flow\n- 00:00 Cash flow\n# Budget";
         add(&s, "en", "minutes", en);
+        let old = "## # 議題\n**なし**\n# 決定事項\n- **None**\n# 議論の要点\n# ToDo\n# Agenda\n# Key Points";
+        add(&s, "ja", "summary", old);
         for q in [
+            "議題",
+            "議論",
+            "決定",
+            "none",
+            "agenda",
+            "key points",
             "決まったこと",
             "やること",
             "話の流れ",

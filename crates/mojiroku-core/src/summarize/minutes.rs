@@ -95,7 +95,8 @@ const UNKNOWN: &[&str] = &[
     "○○",
     "○月○日",
 ];
-/// The other headings of the built-in templates, and their names, which some models write on top.
+/// The other headings of the built-in templates, also those of the minutes before Issue #222, and
+/// the names of the templates, which some models write on top.
 const OTHER_HEADINGS: &[&str] = &[
     "話の流れ",
     "flow",
@@ -106,6 +107,10 @@ const OTHER_HEADINGS: &[&str] = &[
     "summary",
     "アクションアイテム",
     "action items",
+    "議題",
+    "議論の要点",
+    "agenda",
+    "key points",
 ];
 pub(super) const OWNER_KEYS: &[&str] = &["担当", "担当者", "owner", "assignee"];
 pub(super) const DUE_KEYS: &[&str] = &["期限", "due", "due date", "deadline"];
@@ -124,11 +129,12 @@ fn heading(line: &str) -> Option<String> {
 /// Whether the line comes from the template and not from the meeting: a heading, or 「なし」 below it.
 pub(crate) fn is_template_line(line: &str) -> bool {
     if let Some(h) = heading(line) {
+        // Some models repeat the signs: `## # Decisions`.
+        let h = h.trim_start_matches(['#', ' ']);
         let known = [TODO_HEADINGS, DECISION_HEADINGS, OTHER_HEADINGS];
-        return known.iter().any(|list| list.contains(&h.as_str()));
+        return is_nothing(h) || known.iter().any(|list| list.contains(&h));
     }
-    let text = list_item(line).unwrap_or(line.trim());
-    NOTHING.contains(&text.trim_end_matches(['.', '。']).to_lowercase().as_str())
+    is_nothing(list_item(line).unwrap_or(line))
 }
 
 /// The text of a list item, without its marker (`- `, `* `, `・`, `1. `, `- [ ] `).
