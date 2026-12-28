@@ -90,6 +90,8 @@
     { "id": "home-slowstart", "view": "home", "url": "/?slowstart=1", "open": [] },
     { "id": "home-busy", "view": "home", "url": "/?busy=1", "open": [] },
     { "id": "home-event", "view": "home", "url": "/?event=1", "open": [] },
+    { "id": "home-files", "view": "home", "url": "/?files=1", "open": [] },
+    { "id": "home-slow-add", "view": "home", "url": "/?slowadd=1", "open": [] },
     { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
     { "id": "home-failsave", "view": "home", "url": "/?failsave=1", "open": [] },
     { "id": "settings-silent-events", "view": "settings", "open": [
@@ -1020,7 +1022,81 @@
       "commands": [
         "plugin:dialog|open",
         "transcribe_file"
+      ],
+      "args": { "plugin:dialog|open": { "options": { "multiple": true } } },
+      "expect": ["main >> role=heading[name=\"Lecture audio\"]"]
+    },
+    {
+      "id": "home.choose-files",
+      "screen": "home-files",
+      "action": "Pick three audio files; all are added and the history opens",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "click": "main >> role=button[name=/^Audio file/]" }
+      ],
+      "commands": ["plugin:dialog|open", "transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/Three.m4a", "recordOnly": true } },
+      "expect": ["text=\"3 files added\"", "main >> role=heading[name=\"History\"]"]
+    },
+    {
+      "id": "home.drop-one-fails",
+      "screen": "home",
+      "action": "Drop files of which one cannot be added and one is no audio; the others are added",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Broken.mp3", "/Users/test/Notes.pdf", "/Users/test/Two.wav", "/Users/test/Three.m4a"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/Three.m4a", "recordOnly": true } },
+      "expect": [
+        "text=/^Broken\\.mp3: Couldn't import the audio file/",
+        "text=\"Files of other types were not added\"",
+        "text=\"2 files added\"",
+        "main >> role=heading[name=\"History\"]"
       ]
+    },
+    {
+      "id": "home.drop-all-fail",
+      "screen": "home",
+      "action": "Drop files that cannot be added; Home stays",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Broken 1.mp3", "/Users/test/Broken 2.mp3"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": ["transcribe_file"],
+      "expect": ["text=/^Broken 1\\.mp3: /", "text=/^Broken 2\\.mp3: /", "main >> role=heading[name=\"New recording\"]"],
+      "absent": ["text=/files? added/"]
+    },
+    {
+      "id": "home.drop-no-audio",
+      "screen": "home",
+      "action": "Drop only files of other types; nothing is added",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Notes.pdf"], "position": { "x": 0, "y": 0 } } }
+      ],
+      "commands": [],
+      "notCommands": ["transcribe_file"],
+      "expect": ["text=\"Unsupported file type\""]
+    },
+    {
+      "id": "home.drop-while-adding",
+      "screen": "home-slow-add",
+      "action": "A second drop does nothing while files are being added",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/One.mp3", "/Users/test/Two.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "called": "transcribe_file" },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Three.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "settle": true }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/One.mp3" } },
+      "expect": ["main >> role=button[name=/^Audio file/][disabled=true]"]
     },
     {
       "id": "home.toggle-record-only",

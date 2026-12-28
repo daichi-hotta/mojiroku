@@ -89,6 +89,8 @@ const ja = {
     micBusy: "録音中です。停止してからお試しください",
     meetingBusy: "会議を記録中です。停止してからお試しください",
     unsupportedFile: "対応していないファイル形式です",
+    otherFilesSkipped: "対応していないファイルは追加していません",
+    filesAdded: (n: number) => `${n}件のファイルを追加しました`,
     audioFilterName: "音声ファイル",
     dictationHint: {
       text: "声でほかのアプリに入力できます。キーを押しながら話すだけです。",

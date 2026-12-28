@@ -30,6 +30,7 @@ export function upcomingEvents(evs: CalendarEvent[], now: number): CalendarEvent
 // Keep in sync with the Rust import allowlist.
 const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
+const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 export function HomeView() {
   const { navigate, toast, refreshRecents, meeting, meetingStarting, startMic, startMeeting } = useApp();
@@ -67,6 +68,14 @@ export function HomeView() {
   const meetingActiveRef = useRef<false | "meeting" | "mic">(false);
   meetingActiveRef.current = meeting.status !== "idle" && (meeting.micOnly ? "mic" : "meeting");
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   // Start idle meetings and open the meeting screen.
   const beginMeeting = useCallback(async (event?: CalendarEvent) => {
     if (meeting.status !== "idle") {
@@ -79,8 +88,9 @@ export function HomeView() {
     if (r === "started" || r === "denied") navigate({ view: "meeting" });
   }, [meeting.status, meeting.micOnly, startMeeting, navigate, toast, t, withoutMic]);
 
-  const runFile = useCallback(
-    async (path: string) => {
+  /** `skipped`: files of other types came with these and are left out. */
+  const runFiles = useCallback(
+    async (paths: string[], skipped = false) => {
       if (meetingActiveRef.current) {
         toast(meetingActiveRef.current === "mic" ? t.home.micBusy : t.home.meetingBusy, "info");
         return;
@@ -89,28 +99,43 @@ export function HomeView() {
       if (busyRef.current) return;
       busyRef.current = true;
       setBusy(true);
-      try {
-        const res = await transcribeFile(path, getDiarizePref(), recordOnlyRef.current);
-        refreshRecents();
-        navigate({ view: "detail", id: res.recording_id });
-      } catch (e) {
-        toast(translateError(e, t), "error");
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
+      if (skipped) toast(t.home.otherFilesSkipped, "info");
+      // The same choices for every file, also when they change meanwhile.
+      const diarize = getDiarizePref();
+      const recordOnly = recordOnlyRef.current;
+      const several = paths.length > 1;
+      const added: string[] = [];
+      for (const path of paths) {
+        try {
+          added.push((await transcribeFile(path, diarize, recordOnly)).recording_id);
+          refreshRecents();
+        } catch (e) {
+          const reason = translateError(e, t);
+          toast(several ? `${fileName(path)}: ${reason}` : reason, "error");
+        }
       }
+      busyRef.current = false;
+      setBusy(false);
+      if (added.length === 0) return;
+      if (!several) {
+        navigate({ view: "detail", id: added[0] });
+        return;
+      }
+      toast(t.home.filesAdded(added.length), "success");
+      // Copying several files takes a while. Whoever left Home meanwhile stays where they are.
+      if (mountedRef.current) navigate({ view: "history" });
     },
     [navigate, toast, refreshRecents, t],
   );
 
   const pickFile = useCallback(async () => {
     const selected = await open({
-      multiple: false,
+      multiple: true,
       directory: false,
       filters: [{ name: t.home.audioFilterName, extensions: AUDIO_EXT }],
     });
-    if (typeof selected === "string") runFile(selected);
-  }, [runFile, t]);
+    if (selected?.length) void runFiles(selected);
+  }, [runFiles, t]);
 
   // Handle OS file drops through Tauri.
   useEffect(() => {
@@ -122,9 +147,10 @@ export function HomeView() {
       else if (e.payload.type === "drop") {
         setDragOver(false);
         if (busyRef.current) return; // Ignore drops while busy.
-        const p = e.payload.paths.find(isAudio);
-        if (p) runFile(p);
-        else if (e.payload.paths.length > 0)
+        const { paths } = e.payload;
+        const audio = paths.filter(isAudio);
+        if (audio.length > 0) void runFiles(audio, audio.length < paths.length);
+        else if (paths.length > 0)
           toast(t.home.unsupportedFile, "error");
       }
     });
@@ -132,7 +158,7 @@ export function HomeView() {
       active = false;
       unlistenP.then((un) => un());
     };
-  }, [runFile, toast, t]);
+  }, [runFiles, toast, t]);
 
   const beginMic = useCallback(async () => {
     if (meeting.status !== "idle") {

@@ -448,7 +448,12 @@ export function createHandlers(): Record<string, Handler> {
       return null;
     },
     // Recording and transcription
-    transcribe_file: () => newJob("rec-3"),
+    // A file named "Broken" cannot be copied. `?slowadd=1` never finishes the copy (#610).
+    transcribe_file: (a) => {
+      if (urlFlag("slowadd")) return new Promise(() => {});
+      if (String(a.path).includes("Broken")) throw "error.recording.copy_failed: fake";
+      return newJob("rec-3");
+    },
     start_mic_recording: () => {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
@@ -1026,7 +1031,8 @@ export function createHandlers(): Record<string, Handler> {
     },
     // Plugins called through IPC by @tauri-apps/plugin-* packages
     "plugin:app|version": () => "0.7.1",
-    "plugin:dialog|open": () => "/Users/test/Lecture.m4a",
+    // `?files=1`: the user chooses three files (#610).
+    "plugin:dialog|open": () => (urlFlag("files") ? ["One", "Two", "Three"] : ["Lecture"]).map((name) => `/Users/test/${name}.m4a`),
     "plugin:opener|open_url": () => null,
     "plugin:process|restart": () => null,
     // `?update=1` in the page URL simulates a newer release.
