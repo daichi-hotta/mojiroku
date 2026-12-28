@@ -108,7 +108,7 @@ function seed() {
     transcription_model: "",
     diarization_model: "",
     auto_name_speakers: true,
-    auto_minutes: false,
+    auto_minutes: urlFlag("autominutes"),
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
     dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
@@ -652,7 +652,9 @@ export function createHandlers(): Record<string, Handler> {
     // `cancel_summarize` rejects it like Rust (Issue #223).
     // With ?heldsummary=1, a summary finishes (with different text) when the test emits
     // `e2e://release-summary`, so the test can leave and reopen the recording meanwhile.
+    // `?failsummary=1` fails every summary.
     summarize: async (a) => {
+      if (urlFlag("failsummary")) throw "error.summarize.sidecar_failed: killed";
       if (urlFlag("slowsummary"))
         return new Promise((_, reject) => runningSummaries.set(String(a.recordingId), () => reject("summarize.cancelled")));
       const held = urlFlag("heldsummary");

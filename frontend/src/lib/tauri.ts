@@ -96,12 +96,10 @@ export const stopMicRecording = (
     participants,
   });
 
-/** Generate summaries locally or via a provider. */
-export const summarize = (
-  transcript: Transcript,
-  recordingId: string,
-  templateId: string,
-) => invoke<SavedSummary>("summarize", { transcript, recordingId, templateId });
+/** Generate summaries locally or via a provider. With `automatic`, only with the local AI: otherwise it
+ * rejects as cancelled. It also stops when the user needs the heavy work for something else (ADR-0089). */
+export const summarize = (transcript: Transcript, recordingId: string, templateId: string, automatic = false) =>
+  invoke<SavedSummary>("summarize", { transcript, recordingId, templateId, automatic });
 
 /** Result of summarize. */
 export type SavedSummary = Summary & { summary_id: number };
@@ -112,7 +110,10 @@ export const editSummary = (recordingId: string, templateId: string, before: str
 
 /** What `summarize` rejects with after `cancelSummarize` (Issue #223). Not an error to show. */
 export const SUMMARIZE_CANCELLED = "summarize.cancelled";
-export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANCELLED;
+/** Automatic minutes made room for other work. `AutoMinutes` starts them again. */
+const SUMMARIZE_GAVE_WAY = "summarize.gave_way";
+export const gaveWay = (e: unknown) => String(e) === SUMMARIZE_GAVE_WAY;
+export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANCELLED || gaveWay(e);
 
 /** Cancel generation without saving. */
 export const cancelSummarize = (recordingId: string) => invoke<boolean>("cancel_summarize", { recordingId });

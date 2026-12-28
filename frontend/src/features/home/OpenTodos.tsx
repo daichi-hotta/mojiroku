@@ -1,5 +1,6 @@
 // Home tasks across recordings (#343).
 import { useEffect, useState } from "react";
+import { onSummarySaved } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { listOpenActionItems, setActionItemDone } from "@/lib/tauri";
@@ -36,7 +37,12 @@ export function OpenTodos({
       .then(setItems)
       .catch((e) => setError(translateError(e, t)));
   useEffect(() => {
-    if (!initial) void load();
+    if (initial) return;
+    void load();
+    return onSummarySaved(() => {
+      setDone(new Set());
+      void load();
+    });
     // Reload on home entry or regeneration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

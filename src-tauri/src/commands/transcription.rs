@@ -141,7 +141,7 @@ pub(crate) fn summary_model_info(app: AppHandle) -> Result<SummaryModelInfo, Str
         file: c.file.to_string(),
         label: summary_model_label(c.file),
         size: summary_model_size(c.size_bytes),
-        downloaded: models_dir.join(c.file).exists(),
+        downloaded: mojiroku_core::models::summary_model_downloaded(c, &models_dir),
         tier: c.tier,
         exceeds_tier: c.tier > tier,
     };
@@ -196,7 +196,8 @@ pub(crate) struct SavedSummary {
 
 /// Generate a summary or minutes from a transcript.
 ///
-/// Allow cancellation during regeneration.
+/// Allow cancellation during regeneration. `automatic` is for minutes that nobody clicked for: see
+/// [`may_run_unasked`].
 #[tauri::command]
 pub(crate) async fn summarize(
     app: AppHandle,
@@ -205,6 +206,7 @@ pub(crate) async fn summarize(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
+    automatic: Option<bool>,
 ) -> Result<SavedSummary, String> {
     let ticket = cancels.0.begin(&recording_id);
     let sidecar_running = std::sync::atomic::AtomicBool::new(false);
@@ -212,8 +214,37 @@ pub(crate) async fn summarize(
         ticket: &ticket,
         running: &sidecar_running,
     };
-    let work = summarize_until_saved(&app, &store, &stop, transcript, recording_id, template_id);
-    until_cancelled(&stop, SUMMARIZE_CANCELLED, work).await
+    let automatic = automatic.unwrap_or(false);
+    let stop_all = || cancels.0.cancel(&recording_id);
+    let work = summarize_until_saved(
+        &app,
+        &store,
+        &stop,
+        transcript,
+        recording_id.clone(),
+        template_id,
+        automatic,
+    );
+    let run = until_cancelled(&stop, SUMMARIZE_CANCELLED, work);
+    if !automatic {
+        return run.await;
+    }
+    tokio::pin!(run);
+    let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
+    let mut gave_way = false;
+    loop {
+        tokio::select! {
+            result = &mut run => return match result {
+                Err(e) if gave_way && e == SUMMARIZE_CANCELLED => Err(SUMMARIZE_GAVE_WAY.into()),
+                other => other,
+            },
+            // Other heavy work or a dictation waits (ADR-0089).
+            _ = poll.tick(), if !gave_way => {
+                let runs = sidecar_running.load(std::sync::atomic::Ordering::SeqCst);
+                gave_way = runs && anything_waits() && !ticket.is_cancelled() && stop_all();
+            }
+        }
+    }
 }
 
 /// Runs `work` to its end, or ends with `cancelled` after a stop. Waits for a running sidecar to exit.
@@ -268,6 +299,8 @@ impl Drop for RunningFlag<'_> {
 
 /// Cancellation result. Show no error in the UI.
 pub(crate) const SUMMARIZE_CANCELLED: &str = "summarize.cancelled";
+/// Automatic minutes made room for other work. The window starts them again.
+const SUMMARIZE_GAVE_WAY: &str = "summarize.gave_way";
 
 /// Per-recording cancellation flags (Issue #223).
 #[derive(Default)]
@@ -357,6 +390,29 @@ pub(crate) fn source_line(
     store.source_line(&recording_id, &item).map_err(core_err)
 }
 
+/// Whether minutes may be made without a click: only when the user switched it on, and with the AI on
+/// this computer whose model is on the disk, so that nothing is sent or downloaded (ADR-0089).
+fn may_run_unasked(cfg: &settings::Settings, model_downloaded: bool) -> bool {
+    cfg.auto_minutes && cfg.engine != "cloud" && model_downloaded
+}
+
+/// Ends minutes that nobody clicked for when they may not run, or not any more.
+fn check_unasked(app: &AppHandle, cfg: &settings::Settings) -> Result<(), String> {
+    let models_dir = resolve_models_dir(app)?;
+    // The same choice as in `run_summary_model`.
+    let model = mojiroku_core::models::select_summary_model_with(
+        cfg.requested_local_summary_model(),
+        mojiroku_core::hardware::total_memory_bytes(),
+        &models_dir,
+    );
+    let downloaded = mojiroku_core::models::summary_model_downloaded(model, &models_dir);
+    if may_run_unasked(cfg, downloaded) {
+        Ok(())
+    } else {
+        Err(SUMMARIZE_CANCELLED.to_string())
+    }
+}
+
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,
@@ -364,6 +420,7 @@ async fn summarize_until_saved(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
+    automatic: bool,
 ) -> Result<SavedSummary, String> {
     let app = app.clone();
     // The text this summary is made from. The save compares it with the stored lines, so a
@@ -377,6 +434,10 @@ async fn summarize_until_saved(
     };
     // Read the summary engine preference and route BYOK requests to the cloud.
     let cfg = load_settings(&app)?;
+    // The window checked this too, but the settings can have changed since. The rest uses this `cfg`.
+    if automatic {
+        check_unasked(&app, &cfg)?;
+    }
     // Choose the output language for template instructions and prompts.
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
     // Resolved once, before any download or provider call, so a template edited meanwhile
@@ -414,6 +475,7 @@ async fn summarize_until_saved(
         prompt,
         lang,
         max_tokens: None,
+        unasked: automatic,
     };
     let (stdout, omitted) = run_summary_model(&app, &cfg, run, stop).await?;
     let mut content = mojiroku_core::summarize::tidy_local_output(&stdout);
@@ -453,6 +515,8 @@ pub(crate) struct SummaryModelRun<'a> {
     pub(crate) prompt: String,
     pub(crate) lang: mojiroku_core::lang::Lang,
     pub(crate) max_tokens: Option<u32>,
+    /// Nobody clicked for it, so it gives way to other work (ADR-0089).
+    pub(crate) unasked: bool,
 }
 
 /// Returns the output of the model and the byte range of the prompt it did not read.
@@ -484,6 +548,12 @@ pub(crate) async fn run_summary_model(
 
     // Serialize the local summary sidecar with other heavy jobs.
     let _heavy_permit = acquire_heavy_job_for(app, run.event, Some(run.recording_id)).await;
+    // Dropped before the permit.
+    let _gives_way = run.unasked.then(gives_way);
+    if run.unasked {
+        // The user can have switched it off during the wait.
+        check_unasked(app, &load_settings(app)?)?;
+    }
 
     // 1. Download the LLM if missing. This can block.
     // The explicit switch from Settings; empty = automatic. Owned because the closure moves.
@@ -882,6 +952,23 @@ mod tests {
             .plugin(tauri_plugin_shell::init())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap()
+    }
+
+    /// ADR-0089: nothing is sent or downloaded for minutes that nobody clicked for.
+    #[test]
+    fn minutes_run_unasked_only_with_a_downloaded_local_model() {
+        let may = |auto_minutes: bool, engine: &str, downloaded: bool| {
+            let cfg = settings::Settings {
+                auto_minutes,
+                engine: engine.into(),
+                ..Default::default()
+            };
+            may_run_unasked(&cfg, downloaded)
+        };
+        assert!(may(true, "local", true));
+        assert!(!may(true, "local", false));
+        assert!(!may(true, "cloud", true));
+        assert!(!may(false, "local", true));
     }
 
     /// Preserve incoming newlines and handle a final line without one.

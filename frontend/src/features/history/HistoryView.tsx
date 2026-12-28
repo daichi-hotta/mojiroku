@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "@/lib/app";
+import { onSummarySaved } from "@/lib/inflightSummaries";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
 import {
@@ -90,6 +91,8 @@ export function HistoryView() {
   useJobUpdate((u) => {
     if (u.status !== "running") void load(query);
   });
+
+  useEffect(() => onSummarySaved(() => void load(query)), [query, load]);
 
   // Debounce searches by 250 ms.
   useEffect(() => {

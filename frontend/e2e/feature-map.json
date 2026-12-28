@@ -217,6 +217,10 @@
         }
       ]
     },
+    { "id": "detail-auto-minutes", "view": "detail", "url": "/?autominutes=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-auto-minutes-slow", "view": "detail", "url": "/?autominutes=1&slowsummary=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "home-auto-minutes", "view": "home", "url": "/?autominutes=1" },
+    { "id": "home-auto-minutes-failed", "view": "home", "url": "/?autominutes=1&failsummary=1" },
     { "id": "detail-translation-ready", "view": "detail", "url": "/?translation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-slow-translation", "view": "detail", "url": "/?translation=1&slowtranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
@@ -2959,6 +2963,67 @@
       ]
     },
     {
+      "id": "detail.auto-minutes",
+      "screen": "detail-auto-minutes",
+      "action": "A transcript is ready: the minutes are made by themselves and appear in the open recording",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "called": "summarize" }, { "click": "main >> role=button[name=\"Minutes\"]" }],
+      "commands": ["summarize"],
+      "args": { "summarize": { "recordingId": "rec-1", "templateId": "minutes" } },
+      "expect": ["main >> text=Ship the beta on Friday.", "text=/^Minutes are ready/"],
+      "absent": ["text=/^Minutes are ready/ >> xpath=.. >> role=button[name=\"Open\"]"]
+    },
+    {
+      "id": "detail.auto-minutes-stop",
+      "screen": "detail-auto-minutes-slow",
+      "action": "Stop minutes that were started by themselves: they are not started again",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "called": "summarize" }, { "click": "main >> role=button[name=\"Minutes\"]" }, { "click": "main >> role=button[name=\"Stop Minutes\"]" }],
+      "commands": ["cancel_summarize"],
+      "expect": ["role=button[name=\"Create minutes\"]"]
+    },
+    {
+      "id": "home.auto-minutes",
+      "screen": "home-auto-minutes",
+      "action": "Minutes that were made by themselves are announced and open from there",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "click": "text=/^Minutes are ready for/ >> xpath=.. >> role=button[name=\"Open\"]" }],
+      "commands": ["summarize", "get_recording"],
+      "expect": ["main >> text=Ship the beta on Friday."]
+    },
+    {
+      "id": "home.auto-minutes-failed",
+      "screen": "home-auto-minutes-failed",
+      "action": "Minutes that could not be made by themselves are announced, and the button is still there",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "click": "text=/^Couldn't make the minutes for/ >> xpath=.. >> role=button[name=\"Open\"]" }],
+      "commands": ["summarize", "get_recording"],
+      "expect": ["role=button[name=\"Create minutes\"]"]
+    },
+    {
+      "id": "detail.auto-minutes-naming",
+      "screen": "detail-auto-minutes",
+      "action": "A speaker is being named: the minutes wait until the field is closed",
+      "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }, { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Al" }, { "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["identify_speakers"],
+      "expect": ["role=dialog >> role=textbox[name=\"Name\"]"],
+      "notCommands": ["summarize"]
+    },
+    {
+      "id": "detail.auto-minutes-participants",
+      "screen": "detail-auto-minutes",
+      "action": "A participant is being typed: the minutes wait until the field is closed",
+      "steps": [{ "click": "main >> role=button[name=\"Add participants\"]" }, { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Sat" }, { "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["get_recording"],
+      "expect": ["main >> role=combobox[name=\"Add a participant\"]"],
+      "notCommands": ["summarize", "set_participants"]
+    },
+    {
+      "id": "home.auto-minutes-off",
+      "screen": "home",
+      "action": "Without the setting no minutes are made by themselves",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["get_settings"],
+      "expect": ["text=/^Transcription complete/"],
+      "notCommands": ["summarize"]
+    },
+    {
       "id": "detail.tick-todo",
       "screen": "detail",
       "action": "Tick off a to-do; it stays ticked after opening another recording and coming back",
@@ -4700,6 +4765,23 @@
       "absent": [
         "role=button[name=\"Delete Minutes (light model)\"s]"
       ]
+    },
+    {
+      "id": "settings.auto-minutes",
+      "screen": "settings-models",
+      "action": "Turn on minutes after every transcription",
+      "steps": [{ "click": "role=switch[name=\"Make minutes automatically after transcription\"]" }],
+      "commands": ["set_settings"],
+      "args": { "set_settings": { "settings": { "auto_minutes": true } } },
+      "expect": ["role=switch[name=\"Make minutes automatically after transcription\"][checked=true]"]
+    },
+    {
+      "id": "settings.auto-minutes-cloud",
+      "screen": "settings-models",
+      "action": "With your own API key, minutes are not made by themselves",
+      "steps": [{ "click": "role=radio[name=/^Make with your own API key/]" }],
+      "commands": ["set_settings"],
+      "expect": ["role=switch[name=\"Make minutes automatically after transcription\"][disabled=true]", "text=Available with \"Make on this Mac\"."]
     },
     {
       "id": "settings.cloud-engine",

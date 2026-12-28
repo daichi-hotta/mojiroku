@@ -75,8 +75,8 @@ pub struct Settings {
     /// speaker library (Issue #227, ADR-0058). Default ON; old settings files turn it on too.
     #[serde(default = "default_true")]
     pub auto_name_speakers: bool,
-    /// Make minutes automatically after a recording (Issue #597). Off by default; nothing
-    /// reads it yet.
+    /// Make minutes automatically after transcription (ADR-0089). Off by default; the app
+    /// window reads it (`frontend/src/lib/autoMinutes.ts`).
     #[serde(default)]
     pub auto_minutes: bool,
     /// Names and jargon given to Whisper in every transcription (Issue #327, ADR-0059).

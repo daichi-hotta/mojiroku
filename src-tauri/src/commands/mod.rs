@@ -140,7 +140,16 @@ pub(crate) fn heavy_job_waits() -> bool {
     HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
 }
 
-/// Counts one waiter in `HEAVY_JOB_WAITERS` until it is dropped.
+/// Callers of `acquire_heavy_job_permit`: jobs of the queue and live captions.
+static OTHER_WAITERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Automatic minutes give way to everything that waits for the permit (ADR-0089). A translation of a
+/// transcript never waits for it.
+pub(crate) fn anything_waits() -> bool {
+    heavy_job_waits() || OTHER_WAITERS.load(Ordering::SeqCst) > 0
+}
+
+/// Counts one waiter in its counter until it is dropped.
 pub(crate) struct Waiting<'a>(&'a AtomicUsize);
 
 impl<'a> Waiting<'a> {
@@ -168,22 +177,22 @@ async fn acquire_counted(
         .expect("HEAVY_ML_JOB semaphore は close しない")
 }
 
-/// Set while a transcript translation holds `HEAVY_ML_JOB`. Only such a holder gives way to a
-/// dictation (ADR-0062, Issue #458).
-static TRANSLATION_HOLDS: AtomicBool = AtomicBool::new(false);
+/// Set while a transcript translation or automatic minutes hold `HEAVY_ML_JOB`. Only such a holder
+/// gives way to a dictation (ADR-0062, ADR-0089, Issue #458).
+static HOLDER_GIVES_WAY: AtomicBool = AtomicBool::new(false);
 
-/// Tells dictation that a translation holds the permit, until it is dropped. Drop it before the
+/// Tells dictation that the holder of the permit gives way, until it is dropped. Drop it before the
 /// permit.
-pub(crate) struct TranslationHolds(());
+pub(crate) struct GivesWay(());
 
-pub(crate) fn translation_holds() -> TranslationHolds {
-    TRANSLATION_HOLDS.store(true, Ordering::SeqCst);
-    TranslationHolds(())
+pub(crate) fn gives_way() -> GivesWay {
+    HOLDER_GIVES_WAY.store(true, Ordering::SeqCst);
+    GivesWay(())
 }
 
-impl Drop for TranslationHolds {
+impl Drop for GivesWay {
     fn drop(&mut self) {
-        TRANSLATION_HOLDS.store(false, Ordering::SeqCst);
+        HOLDER_GIVES_WAY.store(false, Ordering::SeqCst);
     }
 }
 
@@ -207,7 +216,7 @@ const LOOK_AT_HOLDER: std::time::Duration = std::time::Duration::from_millis(50)
 /// The permit at once, the wait when a translation holds it, or `None` when other work does.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
-    claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &TRANSLATION_HOLDS)
+    claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &HOLDER_GIVES_WAY)
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
@@ -280,10 +289,7 @@ impl DictationTurn {
 /// Acquire silently for background workers that emit their own updates. Work that loads a model of
 /// its own calls `live_translation::unload` next, as `acquire_heavy_job_for` does.
 pub(crate) async fn acquire_heavy_job_permit() -> tokio::sync::SemaphorePermit<'static> {
-    HEAVY_ML_JOB
-        .acquire()
-        .await
-        .expect("HEAVY_ML_JOB semaphore は close しない")
+    acquire_counted(&HEAVY_ML_JOB, &OTHER_WAITERS).await
 }
 
 // Shared command helpers
@@ -775,10 +781,10 @@ mod tests {
 
     #[test]
     fn translation_flag_is_cleared_on_drop() {
-        let holds = translation_holds();
-        assert!(TRANSLATION_HOLDS.load(Ordering::SeqCst));
+        let holds = gives_way();
+        assert!(HOLDER_GIVES_WAY.load(Ordering::SeqCst));
         drop(holds);
-        assert!(!TRANSLATION_HOLDS.load(Ordering::SeqCst));
+        assert!(!HOLDER_GIVES_WAY.load(Ordering::SeqCst));
     }
 
     /// Audio-only meetings retain the recording and start offset (Issue #224).

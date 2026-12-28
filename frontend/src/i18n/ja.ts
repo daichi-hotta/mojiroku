@@ -277,6 +277,10 @@ const ja = {
     remaining: (min: number) => (min <= 1 ? "残り約1分" : `残り約${min}分`),
     cancel: "中断",
     transcribeCompletedNamed: (name: string) => `「${name}」の文字起こしが完了しました`,
+    minutesReadyNamed: (name: string) => `「${name}」の議事録ができました`,
+    minutesReady: "議事録ができました",
+    minutesFailedNamed: (name: string) => `「${name}」の議事録を作れませんでした`,
+    minutesFailed: "議事録を作れませんでした",
     diarizeCompletedNamed: (name: string) => `「${name}」の話者分離が完了しました`,
     open: "開く",
     transcribeCompleted: "文字起こしが完了しました",
@@ -699,6 +703,11 @@ const ja = {
         add: "追加",
         edit: (term: string) => `${term}を編集`,
       },
+    },
+    autoMinutes: {
+      title: "文字起こしのあとに議事録を自動で作成する",
+      localOnly: "「この Mac で作る」を選んでいるときに使えます。",
+      needsModel: "AI をダウンロードすると作成できるようになります。",
     },
     engine: {
       local: { title: "この Mac で作る" },
