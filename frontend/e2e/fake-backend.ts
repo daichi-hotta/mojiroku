@@ -587,9 +587,16 @@ export function createHandlers(): Record<string, Handler> {
     list_recording_rows: () => db.recordings.map(row),
     search_recordings: (a) => {
       const q = String(a.query).toLowerCase();
-      return db.recordings
-        .filter((d) => d.transcript.segments.some((s) => s.text.toLowerCase().includes(q)))
-        .map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" }));
+      const said = db.recordings.filter((d) => d.transcript.segments.some((s) => s.text.toLowerCase().includes(q)));
+      // Like the core (Issue #608): recordings found only by a summary come last, with the word marked.
+      const read = db.recordings.filter((d) => !said.includes(d)).flatMap((d) => {
+        const text = d.summaries.map((s) => s.content.replace(/\s+/g, " ")).find((c) => c.toLowerCase().includes(q));
+        if (text === undefined) return [];
+        const at = text.toLowerCase().indexOf(q);
+        const end = at + q.length;
+        return [{ recording: d.recording, snippet: `…${text.slice(Math.max(0, at - 20), at)}[${text.slice(at, end)}]${text.slice(end, end + 20)}…` }];
+      });
+      return [...said.map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" })), ...read];
     },
     // Like the core (Issue #342): the open to-dos of every summary, newest recording first.
     list_open_action_items: () => openItems(),
