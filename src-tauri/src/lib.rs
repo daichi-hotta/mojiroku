@@ -161,7 +161,9 @@ pub fn run() {
                 let _ = std::fs::remove_dir_all(rec_dir.join(folder));
             }
             // Keep the app in the menu bar for meeting prompts (ADR-0026).
-            tray::setup_tray(app.handle())?;
+            let settings = commands::load_settings(app.handle()).unwrap_or_default();
+            let lang = mojiroku_core::lang::Lang::from_code(settings.effective_language());
+            tray::setup_tray(app.handle(), lang)?;
             // Schedule prompts at calendar event start times (ADR-0026).
             app.manage(scheduler::SchedulerState::new());
             scheduler::spawn(app.handle().clone());

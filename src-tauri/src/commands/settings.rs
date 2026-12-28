@@ -25,9 +25,14 @@ pub(crate) fn set_settings(
     let before = old
         .as_ref()
         .map(|s| s.effective_transcribe_language().to_owned());
+    let old_language = old.as_ref().map(|s| s.effective_language().to_owned());
     let data_dir = resolve_app_data_dir(&app)?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     settings::save(&data_dir, &settings)?;
+    let language = settings.effective_language();
+    if old_language.as_deref() != Ok(language) {
+        crate::tray::set_language(&app, mojiroku_core::lang::Lang::from_code(language));
+    }
     let after = settings.effective_transcribe_language();
     if before.is_ok_and(|before| before != after) {
         // No meeting running is fine: the next one starts in the new language.
