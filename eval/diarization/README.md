@@ -197,6 +197,17 @@ The script now counts all turns of a speaker in a line together, as the app does
 ADR-0067 and ADR-0070 were counted with the longest single turn, so score both models again before comparing
 with them.
 
+Add `--breakdown` to the scoring command to see where lines get the wrong speaker or no speaker (#5).
+It groups lines twice, by length (under one second or at least one second) and by how many people
+speak in the reference (one or several, including people who speak in turn). Include short lines in
+`lines.json` to measure short replies. Lines without reference speech stay out of all counts.
+The label pairing is fixed for the whole recording. When several pairings score equally well, the
+first in sorted order wins, so a small group can depend on a tie. No speaker names or text are printed.
+
+The scorer rounds timestamps to milliseconds before comparing durations, as the app uses integer
+milliseconds and gives equal turns to the first speaker. It measures attribution on fixed lines.
+It does not simulate the sentence cuts made during transcription.
+
 Without `--nemotron` the same command measures pyannote with clustering. The script's own help describes
 the two JSON files. Keep them outside the repository for private recordings.
 
