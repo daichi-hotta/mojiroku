@@ -4,6 +4,7 @@
 //!
 //! macOS notifications lack action buttons. Confirm recording inside the app.
 
+use mojiroku_core::lang::Lang;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -31,15 +32,40 @@ fn ensure_notification_permission<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+const TRAY_ID: &str = "main-tray";
+
+/// The texts of the entries that show the window and quit the app.
+fn labels(lang: Lang) -> (&'static str, &'static str) {
+    match lang {
+        Lang::Ja => ("mojiroku を表示", "終了"),
+        Lang::En => ("Show mojiroku", "Quit"),
+    }
+}
+
+fn menu<R: Runtime>(app: &AppHandle<R>, lang: Lang) -> tauri::Result<Menu<R>> {
+    let (show, quit) = labels(lang);
+    let show_i = MenuItem::with_id(app, "show", show, true, None::<&str>)?;
+    let quit_i = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
+    Menu::with_items(app, &[&show_i, &quit_i])
+}
+
+/// Show the menu in another language after a change in the settings. On a failure the old one stays.
+pub fn set_language<R: Runtime>(app: &AppHandle<R>, lang: Lang) {
+    let changed = menu(app, lang).and_then(|menu| match app.tray_by_id(TRAY_ID) {
+        Some(tray) => tray.set_menu(Some(menu)),
+        None => Ok(()),
+    });
+    if let Err(e) = changed {
+        eprintln!("[tray] the menu keeps its language: {e}");
+    }
+}
+
 /// Create the tray once during setup.
-pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+pub fn setup_tray<R: Runtime>(app: &AppHandle<R>, lang: Lang) -> tauri::Result<()> {
     ensure_notification_permission(app);
 
-    let show_i = MenuItem::with_id(app, "show", "mojiroku を表示", true, None::<&str>)?;
-    let quit_i = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
-
-    let mut builder = TrayIconBuilder::with_id("main-tray")
+    let menu = menu(app, lang)?;
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("mojiroku")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -61,4 +87,15 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 
     builder.build(app)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_has_texts_in_both_languages() {
+        assert_eq!(labels(Lang::Ja), ("mojiroku を表示", "終了"));
+        assert_eq!(labels(Lang::En), ("Show mojiroku", "Quit"));
+    }
 }
