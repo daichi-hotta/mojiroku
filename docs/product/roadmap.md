@@ -42,7 +42,7 @@ Brand review passed on August 30, 2026, so the consent screen displays the app n
 |---|---|---|
 | Summary quality | Evaluate local models on real multi-speaker Japanese meetings before changing defaults. | Qwen3.5-9B Q4_K_M on Macs with 16 GB+ RAM (ADR-0030) and Qwen3.5-4B Q4_K_M on smaller Macs with simplified-Chinese token blocking (ADR-0043, ADR-0044). |
 | Distribution | Double-clicking a quarantined `.dmg` on a clean Mac opens without warnings. | Signed releases since v0.4.0 ([ADR-0022](../decisions/ADR-0022_AppleDeveloperID署名とnotarization.md)); verify each signed release on a clean Mac alongside `signed.yml`. |
-| Feasibility spikes | Verify hardware and OS behavior before committing to dates (learned from `faster-whisper` lacking Metal). | Required before starting cross-meeting local RAG or Windows support. |
+| Feasibility spikes | Verify hardware and OS behavior before committing to dates (learned from `faster-whisper` lacking Metal). | Required before starting cross-meeting local RAG. |
 
 ## Design principles
 
