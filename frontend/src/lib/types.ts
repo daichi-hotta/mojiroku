@@ -298,7 +298,7 @@ export interface Settings {
   diarization_model: string;
   /** Name speakers whose voice clearly matches the speaker library (Issue #227, ADR-0058). */
   auto_name_speakers: boolean;
-  /** Make minutes automatically after a recording (Issue #597). Off by default; no switch yet. */
+  /** Make minutes automatically after transcription, only with the local AI (ADR-0089). */
   auto_minutes: boolean;
   /** Terms Whisper should write correctly, top first: up to 100 of 50 characters (Issue #188, ADR-0059). */
   dictionary: string[];

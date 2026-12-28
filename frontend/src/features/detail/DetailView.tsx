@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import { inflightSummary, isDetailOpen, markDetailOpen, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
+import { inflightSummary, isDetailOpen, markDetailOpen, markEditing, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import { hasShortcutKey, isWindows } from "@/lib/platform";
@@ -311,6 +311,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   });
   // Refresh when earlier jobs finish so the queue label clears.
   const oldestInflight = useSyncExternalStore(subscribeInflight, () => isOldestInflight(id));
+  const inflight = useSyncExternalStore(subscribeInflight, () => inflightSummary(id));
   const [presetTemplate, setPresetTemplate] = useState("minutes");
   const [askOpen, setAskOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -434,7 +435,9 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   };
 
   // Restore progress when starting or returning.
+  const followed = useRef<InflightSummary | null>(null);
   const follow = (entry: InflightSummary) => {
+    followed.current = entry;
     setGenerating(entry.templateId);
     setGenProgress(null);
     setGenError(null);
@@ -462,6 +465,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
   // Only one thing is edited at a time. The text says what to finish first.
   const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
+  const editing = editLock !== undefined;
+  useEffect(() => (editing ? markEditing(id) : undefined), [editing, id]);
   // Close edits when processing starts elsewhere.
   useEffect(() => {
     if (processing || generating) setLineEdit(null);
@@ -768,12 +773,12 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     };
   }, [id, isLive]);
 
-  // Replace summaries by template. Restore ongoing generation after the ID reset.
+  // Replace summaries by template. Restore ongoing generation after the ID reset, and show one that was
+  // started without this view (#603).
   useEffect(() => {
-    const entry = inflightSummary(id);
-    if (entry) follow(entry);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Check once on open.
-  }, [id]);
+    if (inflight && inflight !== followed.current) follow(inflight);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a new run counts.
+  }, [id, inflight]);
 
   const onCreated = (summary: Summary) =>
     setDetail((prev) => {

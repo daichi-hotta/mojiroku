@@ -416,7 +416,6 @@ function ModelsSection({ visible }: { visible: boolean }) {
           onSelect={() => patch({ engine: "cloud" })}
           title={t.settings.engine.cloud.title}
           desc={t.settings.engine.cloud.desc}
-          last
         >
           {engine === "cloud" && (
             <div className="mt-3 flex flex-col gap-2.5">
@@ -482,6 +481,21 @@ function ModelsSection({ visible }: { visible: boolean }) {
             </div>
           )}
         </RadioRow>
+        {/* Only with the local AI: nothing is sent anywhere without a click (#603). */}
+        <ToggleRow
+          title={t.settings.autoMinutes.title}
+          desc={
+            engine !== "local"
+              ? t.settings.autoMinutes.localOnly
+              : cfg?.auto_minutes && shownSummary && !isDownloaded(shownSummary.file, shownSummary.downloaded)
+                ? t.settings.autoMinutes.needsModel
+                : undefined
+          }
+          checked={engine === "local" && (cfg?.auto_minutes ?? false)}
+          disabled={engine !== "local"}
+          onChange={(v) => patch({ auto_minutes: v })}
+          last
+        />
       </SettingsCard>
 
       <GroupLabel>{t.settings.models.translationGroup}</GroupLabel>
@@ -770,12 +784,14 @@ export function ToggleRow({
   title,
   desc,
   checked,
+  disabled,
   onChange,
   last,
 }: {
   title: string;
   desc?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (next: boolean) => void;
   last?: boolean;
 }) {
@@ -785,7 +801,7 @@ export function ToggleRow({
         <div className="text-[13px] font-semibold text-ink">{title}</div>
         {desc && <div className="mt-0.5 text-[12px] text-muted">{desc}</div>}
       </div>
-      <Toggle checked={checked} onChange={onChange} label={title} />
+      <Toggle checked={checked} disabled={disabled} onChange={onChange} label={title} />
     </div>
   );
 }

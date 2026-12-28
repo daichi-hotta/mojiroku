@@ -278,6 +278,8 @@ const en: Dict = {
     remaining: (min: number) => (min <= 1 ? "~1 min left" : `~${min} min left`),
     cancel: "Stop",
     transcribeCompletedNamed: (name: string) => `Transcription complete for "${name}"`,
+    minutesReadyNamed: (name: string) => `Minutes are ready for "${name}"`,
+    minutesReady: "Minutes are ready",
     diarizeCompletedNamed: (name: string) => `Speaker separation complete for "${name}"`,
     open: "Open",
     transcribeCompleted: "Transcription complete",
@@ -699,6 +701,11 @@ const en: Dict = {
         add: "Add",
         edit: (term: string) => `Edit ${term}`,
       },
+    },
+    autoMinutes: {
+      title: "Make minutes automatically after transcription",
+      localOnly: "Available with \"Make on this Mac\".",
+      needsModel: "Works once the AI is downloaded.",
     },
     engine: {
       local: { title: "Make on this Mac" },

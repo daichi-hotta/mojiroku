@@ -49,6 +49,7 @@ import { MeetingView } from "@/features/meeting/MeetingView";
 import { SpeakersView } from "@/features/speakers/SpeakersView";
 import { DictationView } from "@/features/dictation/DictationView";
 import { SeriesDigest } from "@/features/digest/SeriesDigest";
+import { useAutoMinutes } from "@/lib/useAutoMinutes";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 
@@ -271,6 +272,20 @@ function App() {
       }
     }
   });
+
+  const minutesReady = useRef((_id: string) => {});
+  minutesReady.current = (id) => {
+    const row = recentsRef.current.find((r) => r.recording.id === id);
+    toast(row ? t.job.minutesReadyNamed(recordingTitle(row.recording, lang)) : t.job.minutesReady, "success", {
+      label: t.job.open,
+      onClick: () => navigate({ view: "detail", id }),
+    });
+  };
+  useAutoMinutes(
+    meeting.status !== "idle" || meetingStarting,
+    useCallback(() => meetingRef.current.status !== "idle" || startingRef.current, []),
+    useCallback((id) => minutesReady.current(id), []),
+  );
 
   // The prompt of another event that started meanwhile stays.
   const dismissPendingMeeting = useCallback((id: string) => {

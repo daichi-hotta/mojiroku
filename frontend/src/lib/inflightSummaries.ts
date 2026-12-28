@@ -51,6 +51,19 @@ export function markDetailOpen(recordingId: string): () => void {
   };
 }
 
+const editing = new Set<string>();
+
+/** Something in this recording is being corrected by hand, until cleanup. Tells the subscribers too. */
+export function markEditing(recordingId: string): () => void {
+  editing.add(recordingId);
+  return () => {
+    editing.delete(recordingId);
+    notify();
+  };
+}
+
+export const isEditing = (recordingId: string): boolean => editing.has(recordingId);
+
 export const isDetailOpen = (recordingId: string): boolean => (openDetails.get(recordingId) ?? 0) > 0;
 
 // Notify mounted details after undo.
