@@ -1,7 +1,8 @@
 # ADR-0087: Offer mojiroku for Windows in the Microsoft Store
 
 - Date: 2026-12-28
-- Status: Accepted. The package is built and tried on a CI machine. Not submitted to the Store.
+- Status: Accepted. The package is built and tried on a CI machine. The Store refused the first one at
+  upload on 2026-12-28. Nothing has been submitted for certification.
 - Related: [ADR-0084](ADR-0084_Build_mojiroku_for_Windows_without_dictation_first.md), [ADR-0053](ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md), [#194](https://github.com/daichi-hotta/mojiroku/issues/194)
 
 ## Context
@@ -24,6 +25,8 @@ the app does not cover Windows either.
   The Store refuses a version that starts with 0.
 - **Claude starts `mojiroku-mcp` through an alias** in `%LOCALAPPDATA%\Microsoft\WindowsApps`. The folder of
   the package has the version in its name, so a path into it would break with the next update.
+  The alias is an extension of the app itself. The Store refused the first package at upload, because
+  the server was a second application there, hidden from the start menu (`AppListEntry="none"`).
 - **Recordings, transcripts and settings stay when the app is removed**, as on macOS. They lie in
   `%USERPROFILE%\mojiroku\com.daichihotta.mojiroku`, because Windows deletes what a Store app writes to
   its app data. Someone who removes the app to repair it would otherwise lose every meeting. Whoever

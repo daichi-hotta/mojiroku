@@ -23,17 +23,16 @@
     <Resource Language="en-US" />
   </Resources>
   <Applications>
-    <Application Id="App" Executable="mojiroku.exe" EntryPoint="Windows.FullTrustApplication">
+    <!-- Several instances: an alias for a console program needs it. The app itself still runs once, because
+         a second copy ends at once (tauri_plugin_single_instance). -->
+    <Application Id="App" Executable="mojiroku.exe" EntryPoint="Windows.FullTrustApplication"
+      desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements DisplayName="mojiroku" Description="mojiroku" BackgroundColor="transparent"
         Square150x150Logo="icons\Square150x150Logo.png" Square44x44Logo="icons\Square44x44Logo.png" />
-    </Application>
-    <!-- The folder of the package changes its name with every version. Claude starts the server through
-         this alias in %LOCALAPPDATA%\Microsoft\WindowsApps instead. -->
-    <Application Id="Mcp" Executable="mojiroku-mcp.exe" EntryPoint="Windows.FullTrustApplication"
-      desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
-      <uap:VisualElements DisplayName="mojiroku-mcp" Description="mojiroku-mcp" BackgroundColor="transparent"
-        Square150x150Logo="icons\Square150x150Logo.png" Square44x44Logo="icons\Square44x44Logo.png" AppListEntry="none" />
       <Extensions>
+        <!-- The folder of the package changes its name with every version. Claude starts the server through
+             this alias in %LOCALAPPDATA%\Microsoft\WindowsApps instead. It belongs to the app, because the
+             Store refuses a second <Application> that is hidden from the start menu. -->
         <uap5:Extension Category="windows.appExecutionAlias" Executable="mojiroku-mcp.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console">
             <uap5:ExecutionAlias Alias="mojiroku-mcp.exe" />
