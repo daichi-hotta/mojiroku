@@ -119,7 +119,7 @@ export const ja: PrivacyPolicyCopy = {
       "アカウント登録やログイン機能はなく、アプリの利用に伴って氏名やメールアドレスを取得することはありません。",
       "録音データ・文字起こし・要約・話者情報・声の特徴量は、すべてお使いの Mac 内にのみ保存されます。",
       "利用状況として集計しているのは、更新確認の回数、ダウンロード回数、`?ref=` 付きのリンクから本サイトへ訪問した回数だけです。更新確認では1回ごとに日時・アプリのバージョン・OS・CPU の種類を、ダウンロードでは日時とバージョンを記録します（サイト経由のダウンロード時は、ボットなどの自動アクセスらしいかどうかも記録します）。`?ref=` 付きのリンクの扱いは「このウェブサイトについて」をご覧ください。IP アドレスや、個人・端末を識別できる情報は保存しません。クラッシュレポートの送信も行っていません（Microsoft Store 経由の統計・障害情報については「Windows 版について」を参照）。",
-      "会議の内容が端末の外へ送信されるのは、次の表に挙げた場面に限られます。そのほとんどは、ご自身で操作したときだけ発生します。",
+      "アプリが会議の内容を端末の外へ送信するのは、次の表に挙げた場面に限られます。そのほとんどは、ご自身で操作したときだけ発生します。",
       "Slack・Notion 連携の認可のみ当方の中継サーバーを経由します。Google カレンダー連携は経由しません。",
       "会議には同席者の声も入ります。録音してよいかどうかの確認は、利用者の責任で行ってください。",
       "このページは Mac 版をもとに記載しています。Windows 版で異なる点は「Windows 版について」をご覧ください。",
@@ -314,7 +314,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "問い合わせのメールとフィードバックの回答は、対応や改善に必要な期間だけ保持し、不要になり次第削除します。GitHub の Issue は公開の記録として残ります。",
       "更新確認・ダウンロード・`?ref=` 付きリンクからの訪問記録は、3か月で自動的に削除されます。",
-      "Microsoft Store の統計・障害情報は Microsoft が保管しています。障害の詳細を当方が確認できるのは、直近30日分です。不具合の調査のために解析用ファイルを取得した場合は、不要になり次第削除します。",
+      "Microsoft Store の統計・障害情報は Microsoft が保管しています。障害の詳細を当方が確認できるのは、直近30日分です。",
       "Slack・Notion 連携の認可コードとトークンは当方の中継サーバーを経由しますが、サーバー側には保存しません（詳細は「Slack・Notion 連携の中継サーバーについて」をご覧ください）。",
       "取得した情報を、広告・プロファイリング・第三者への販売に使うことはありません。",
       "法令に基づく場合を除き、本人の同意なく第三者へ提供することはありません。",
@@ -347,7 +347,7 @@ export const ja: PrivacyPolicyCopy = {
     heading: "安全管理措置",
     body: [
       "アプリ側では、API キーや連携トークンを平文の設定ファイルではなく macOS のキーチェーンに保管しています。録音や議事録も端末内の SQLite とファイルに保存し、外部へは同期しません。",
-      "当方が受け取った情報（問い合わせメールやフィードバックの回答）については、アクセス権限を当方本人に限定し、利用する各サービスのアカウントに適切な認証を設定しています。",
+      "当方が受け取った情報（問い合わせメール、フィードバックの回答、Microsoft Store の統計・障害情報）については、アクセス権限を当方本人に限定し、利用する各サービスのアカウントに適切な認証を設定しています。",
       "具体的な管理内容については、末尾の連絡先へお問い合わせいただければ遅滞なく回答します。",
     ],
     bullets: [],
@@ -357,7 +357,7 @@ export const ja: PrivacyPolicyCopy = {
     body: [
       "アプリが扱うデータはすべて端末内にあるため、内容の確認や削除は当方を介さず手元で行えます（手順は「データの削除」をご覧ください）。",
       "当方が取得した情報（問い合わせメール、フィードバックの回答、Issue でのやり取り）については、利用目的の通知・開示・訂正・追加・削除・利用停止・第三者提供の停止の請求を受け付けています。対象となる情報を特定できる形で、末尾の連絡先までご連絡ください。手数料はかかりません。",
-      "ただし、フィードバックの回答からは通常回答者を特定できないため、回答の内容をご指定いただけないかぎり対象を絞り込めない場合があります。",
+      "ただし、フィードバックの回答からは通常回答者を特定できないため、回答の内容をご指定いただけないかぎり対象を絞り込めない場合があります。Microsoft Store の統計・障害情報も、通常はどの利用者のものか特定できません。",
       "個人で運営しているため当方の住所は公開していませんが、ご本人からの求めに応じて遅滞なく回答します。必要な場合は末尾の連絡先までご連絡ください。",
       "本ポリシーやデータの取り扱いに関する苦情も、同じ連絡先で受け付けています。",
     ],
@@ -393,7 +393,7 @@ export const ja: PrivacyPolicyCopy = {
       "**権限**：許可が必要なのはマイクだけです。オンライン会議の相手の声は PC のシステム音声として録音します（Windows ではこの録音に事前の許可は求められません）。会議の開始を知らせる通知は、カレンダーを連携し、アプリの設定でオンにした場合だけ表示します（初期設定はオフ）。",
       "**音声入力**：Windows 版では提供していません。",
       "**フィードバックフォーム**：アプリと Windows のバージョンが URL パラメータとして事前入力されます。",
-      "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。また、Windows Insider Program のプレビュー版 Windows で異常終了したときは、解析用のファイル（CAB ファイル）が提供されることがあります。このファイルには、異常終了した時点でアプリが扱っていた情報の一部が含まれる可能性があります。不具合の調査以外には使いません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
+      "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。また、Windows Insider Program のプレビュー版 Windows で異常終了したときは、Windows のエラー報告機能を通じて、解析用のファイル（CAB ファイル）が Microsoft から当方に提供されることがあります。このファイルには、異常終了した時点でアプリが扱っていた情報の一部が含まれる可能性があります。そのため、当方はこのファイルをダウンロードしません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
       "**すべて削除する場合**：アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
     ],
   },
@@ -451,7 +451,7 @@ export const en: PrivacyPolicyCopy = {
       "There is no account and no sign-in, and using the app never gives us your name or email address.",
       "Recordings, transcripts, summaries, speaker data and **voice embeddings** are stored only on your Mac.",
       "The only usage we count is the number of update checks and downloads, and how often someone comes to this site through a link with `?ref=`. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). Links with `?ref=` are explained under \"About this website\" below. We store no IP address and nothing that identifies a person or a device. No crash reports are sent (for the statistics and failure reports of the Microsoft Store, see \"The Windows version\" below).",
-      "Your meeting content leaves the device only in the cases listed in the table below, and most of them only when you act.",
+      "The app sends your meeting content off the device only in the cases listed in the table below, and most of them only when you act.",
       "Only the Slack and Notion authorisation passes through a relay we operate. Google Calendar does not.",
       "Meetings contain other people's voices. **Checking that recording is permitted is your responsibility.**",
       "This page is written for the Mac version. \"The Windows version\" below lists what differs on Windows.",
@@ -645,7 +645,7 @@ export const en: PrivacyPolicyCopy = {
     body: [
       "Emails and feedback responses are kept only as long as needed to respond and improve, and deleted once they are no longer needed. GitHub issues remain as a public record.",
       "The records of update checks, downloads and visits through a link with `?ref=` are deleted automatically after three months.",
-      "The statistics and failure reports of the Microsoft Store are kept by Microsoft. We can see the details of a failure for the last 30 days. If we download a file to investigate a bug, we delete it once it is no longer needed.",
+      "The statistics and failure reports of the Microsoft Store are kept by Microsoft. We can see the details of a failure for the last 30 days.",
       "Separately, the Slack and Notion authorisation codes and tokens **pass through** our relay, but nothing is retained there (see above).",
     ],
     bullets: [
@@ -680,7 +680,7 @@ export const en: PrivacyPolicyCopy = {
     heading: "How we protect information",
     body: [
       "On the app side: API keys and integration tokens live in the macOS Keychain rather than a plaintext settings file. Recordings and minutes are stored in a local SQLite database and files, with no external sync.",
-      "For what we do receive (emails and feedback responses), access is limited to the operator alone, and the accounts of the services involved are protected with appropriate authentication.",
+      "For what we do receive (emails, feedback responses, and the statistics and failure reports of the Microsoft Store), access is limited to the operator alone, and the accounts of the services involved are protected with appropriate authentication.",
       "If you would like the specifics, ask at the contact address below and we will answer without delay.",
     ],
     bullets: [],
@@ -690,7 +690,7 @@ export const en: PrivacyPolicyCopy = {
     body: [
       "Everything the app handles lives on your device, so you can inspect or delete it without going through us (see the section above).",
       "For the information we do collect (emails, feedback responses and issue threads), you may request notification of purpose, access, correction, addition, deletion, suspension of use, or that we stop sharing it. Write to the address below in a way that identifies the information your request concerns. There is no fee.",
-      "Note that we normally cannot identify who submitted a feedback response. Unless you can tell us what the response said, we may be unable to locate it.",
+      "Note that we normally cannot identify who submitted a feedback response. Unless you can tell us what the response said, we may be unable to locate it. We normally cannot tell either whose app a statistic or failure report of the Microsoft Store is about.",
       "We do not publish a postal address, as mojiroku is run by an individual. **We will provide it without delay on request** — just ask at the contact address below.",
     ],
     bullets: [
@@ -727,7 +727,7 @@ export const en: PrivacyPolicyCopy = {
       "**Permissions**: only the microphone needs your permission. The other party's voice in an online meeting is recorded as the system audio of the PC, and Windows asks for no permission for that. The app shows a notification when a meeting starts only if you connect a calendar and turn this on in the app's settings (it is off by default).",
       "**Dictation** is not available on Windows.",
       "**Feedback form**: the versions of the app and of Windows are pre-filled as URL parameters.",
-      "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. When the app crashes on a preview version of Windows from the Windows Insider Program, we may also be offered a file for analysis (a CAB file). It may contain part of the information the app was handling at the time of the crash. We use it only to investigate the bug. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
+      "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. When the app crashes on a preview version of Windows from the Windows Insider Program, Microsoft may also offer us a file for analysis (a CAB file) through the error reporting of Windows. It may contain part of the information the app was handling at the time of the crash, so we do not download it. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
       "**To remove everything**: disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
     ],
   },
