@@ -111,8 +111,24 @@ pub(crate) async fn acquire_heavy_job_for(
         emit_progress_for(app, event, recording_id, "queued", 0, None);
     }
     let permit = acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await;
-    crate::live_translation::unload(app).await;
-    permit
+    let app = app.clone();
+    keep_during(permit, async move {
+        crate::live_translation::unload(&app).await;
+    })
+    .await
+}
+
+/// `permit` after `work`. A caller that stops waiting ends neither: Stop must not let the next job load
+/// its model beside a translator that has not exited yet.
+async fn keep_during<P: Send + 'static>(
+    permit: P,
+    work: impl std::future::Future<Output = ()> + Send + 'static,
+) -> P {
+    let task = tauri::async_runtime::spawn(async move {
+        work.await;
+        permit
+    });
+    task.await.expect("unloading the translator does not panic")
 }
 
 /// Track acquire_heavy_job_for callers because the semaphore hides waiters.
@@ -593,6 +609,22 @@ pub(crate) fn write_wav(
 mod tests {
     use super::*;
     use mojiroku_core::store::{CaptionTrack, JobParams, SavedLiveCaption, SavedLiveTranslation};
+
+    #[tokio::test]
+    async fn a_stop_keeps_the_permit_until_the_translator_has_ended() {
+        static PERMITS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let (ended, translator) = tokio::sync::oneshot::channel::<()>();
+        let turn = keep_during(PERMITS.acquire().await.unwrap(), async {
+            translator.await.unwrap();
+        });
+        let soon = std::time::Duration::from_millis(50);
+        // The timeout drops the turn, as a stop does.
+        assert!(tokio::time::timeout(soon, turn).await.is_err());
+        assert!(PERMITS.try_acquire().is_err());
+        ended.send(()).unwrap();
+        let next = tokio::time::timeout(std::time::Duration::from_secs(3), PERMITS.acquire());
+        assert!(next.await.is_ok());
+    }
 
     #[test]
     fn only_a_real_title_replaces_the_default() {
