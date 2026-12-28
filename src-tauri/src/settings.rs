@@ -75,6 +75,10 @@ pub struct Settings {
     /// speaker library (Issue #227, ADR-0058). Default ON; old settings files turn it on too.
     #[serde(default = "default_true")]
     pub auto_name_speakers: bool,
+    /// Make minutes automatically after a recording (Issue #597). Off by default; nothing
+    /// reads it yet.
+    #[serde(default)]
+    pub auto_minutes: bool,
     /// Names and jargon given to Whisper in every transcription (Issue #327, ADR-0059).
     /// Cleaned on save ([`clean_dictionary`]) and clamped on [`load`]; a value that is not a list of strings loads
     /// as what it holds of strings, so the rest of the settings still load.
@@ -166,6 +170,7 @@ impl Default for Settings {
             transcription_model: String::new(),
             diarization_model: String::new(),
             auto_name_speakers: true,
+            auto_minutes: false,
             dictionary: Vec::new(),
             dictation_enabled: false,
             dictation_shortcut: default_dictation_shortcut(),
@@ -353,6 +358,26 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
         assert!(!s.dictation_enabled);
         assert_eq!(s.dictation_shortcut, "MetaRight");
+    }
+
+    /// An update must not start making minutes, and a stored choice survives a save and a load.
+    #[test]
+    fn auto_minutes_is_off_in_old_files_and_roundtrips() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-minutes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE), r#"{"language":"en"}"#).unwrap();
+        let mut cfg = load(&dir);
+        assert_eq!(cfg.language, "en");
+        assert!(!cfg.auto_minutes);
+        cfg.auto_minutes = true;
+        save(&dir, &cfg).unwrap();
+        // Saving another setting keeps it.
+        let mut cfg = load(&dir);
+        assert!(cfg.auto_minutes);
+        cfg.send_usage = true;
+        save(&dir, &cfg).unwrap();
+        assert!(load(&dir).auto_minutes);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// An old file has no terms, and a malformed list never stops the rest from loading.

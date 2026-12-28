@@ -108,6 +108,7 @@ function seed() {
     transcription_model: "",
     diarization_model: "",
     auto_name_speakers: true,
+    auto_minutes: false,
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
     dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
