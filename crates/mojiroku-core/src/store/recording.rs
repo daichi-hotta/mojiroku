@@ -51,14 +51,11 @@ fn ticks_after_edit(
     old: &[(ActionItem, Option<String>)],
     new: &[ActionItem],
 ) -> Vec<Option<String>> {
-    let rules: [fn(&ActionItem, &ActionItem) -> bool; 3] = [
+    let rules: [fn(&ActionItem, &ActionItem) -> bool; 4] = [
         |a, b| (&a.text, &a.assignee, &a.due) == (&b.text, &b.assignee, &b.due),
         |a, b| (&a.text, &a.assignee) == (&b.text, &b.assignee),
-        |a, b| {
-            let one_owner =
-                a.assignee == b.assignee || a.assignee.is_none() || b.assignee.is_none();
-            a.text == b.text || (one_owner && is_correction(&a.text, &b.text))
-        },
+        |a, b| a.text == b.text,
+        |a, b| a.assignee == b.assignee && is_correction(&a.text, &b.text),
     ];
     let mut pairs: Vec<Option<usize>> = vec![None; new.len()];
     for (r, same) in rules.iter().enumerate() {

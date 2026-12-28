@@ -1376,6 +1376,10 @@ mod tests {
         assert_eq!(ticks(&[right], &["会場を予約する"]), [false]);
         let next = ["資料を送る（担当: 田中）"];
         assert_eq!(ticks(&["資料を作る（担当: 佐藤）"], &next), [false]);
+        assert_eq!(ticks(&["資料を作る"], &next), [false]);
+        // Two similar to-dos get an owner.
+        let owned = ["資料Aを送る（担当: 田中）", "資料Bを送る（担当: 田中）"];
+        assert_eq!(ticks(&[a, b], &owned), [true, false]);
         let quotes = ["見積書を田中さんに送る", "見積書を佐藤さんに送る"];
         let changed = ["見積書を佐藤さんへ送る", "見積書を鈴木さんに送る"];
         assert_eq!(ticks(&quotes, &changed), [false, false]);
