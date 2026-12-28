@@ -17,6 +17,8 @@ the app does not cover Windows either.
 - **The package holds the same programs as the installer.** `scripts/pack-msix.ps1` puts them together with
   `src-tauri/windows/AppxManifest.xml`. The Windows workflow packs them, installs the package and starts
   the app and `mojiroku-mcp` (`scripts/ci/try-msix.ps1`). The unsigned installer stays for trials.
+- **The name "mojiroku" is reserved for the account of the maintainer** since 2026-12-28. The manifest has
+  the names that the Store gave. The reservation ends if nothing is submitted within three months.
 - **The version in the Store is one major number ahead**: 0.13.0 is 1.13.0.0, and 1.0.0 will be 2.0.0.0.
   The Store refuses a version that starts with 0.
 - **Claude starts `mojiroku-mcp` through an alias** in `%LOCALAPPDATA%\Microsoft\WindowsApps`. The folder of
@@ -54,7 +56,6 @@ Seen on Windows Server 2022 and 2025 with a small test package:
 
 ## Open
 
-- The name of the app and the publisher have to be registered. The manifest has placeholders until then.
 - The permission for the microphone, the sound of the PC and the graphics card inside the package need a
   real PC.
 - An MSIX does not install WebView2. Windows 11 has it, an old Windows 10 may not.
