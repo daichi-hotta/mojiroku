@@ -46,6 +46,8 @@ export class AutoMinutes {
   update(): void {
     this.busy.clear();
     this.changes++;
+    // The user makes them with the button, so they are not made again after a stop or a failure.
+    this.waiting = this.waiting.filter((x) => this.deps.inflight(x)?.templateId !== "minutes");
     if (this.running) {
       if (this.deps.recordingNow()) void this.yield(this.running);
     } else if (!this.looking) {

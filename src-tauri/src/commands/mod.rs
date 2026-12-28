@@ -134,13 +134,22 @@ async fn keep_during<P: Send + 'static>(
 /// Track acquire_heavy_job_for callers because the semaphore hides waiters.
 static HEAVY_JOB_WAITERS: AtomicUsize = AtomicUsize::new(0);
 
-/// Background transcript translation and automatic minutes yield to these callers, excluding the job queue's own permit
+/// Background transcript translation yields to these callers, excluding the job queue's own permit
 /// requests (Issue #40).
 pub(crate) fn heavy_job_waits() -> bool {
     HEAVY_JOB_WAITERS.load(Ordering::SeqCst) > 0
 }
 
-/// Counts one waiter in `HEAVY_JOB_WAITERS` until it is dropped.
+/// Callers of `acquire_heavy_job_permit`: jobs of the queue and live captions.
+static OTHER_WAITERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Automatic minutes give way to everything that waits for the permit (ADR-0089). A translation of a
+/// transcript never waits for it.
+pub(crate) fn anything_waits() -> bool {
+    heavy_job_waits() || OTHER_WAITERS.load(Ordering::SeqCst) > 0
+}
+
+/// Counts one waiter in its counter until it is dropped.
 pub(crate) struct Waiting<'a>(&'a AtomicUsize);
 
 impl<'a> Waiting<'a> {
@@ -280,10 +289,7 @@ impl DictationTurn {
 /// Acquire silently for background workers that emit their own updates. Work that loads a model of
 /// its own calls `live_translation::unload` next, as `acquire_heavy_job_for` does.
 pub(crate) async fn acquire_heavy_job_permit() -> tokio::sync::SemaphorePermit<'static> {
-    HEAVY_ML_JOB
-        .acquire()
-        .await
-        .expect("HEAVY_ML_JOB semaphore は close しない")
+    acquire_counted(&HEAVY_ML_JOB, &OTHER_WAITERS).await
 }
 
 // Shared command helpers

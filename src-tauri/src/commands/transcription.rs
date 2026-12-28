@@ -238,10 +238,10 @@ pub(crate) async fn summarize(
                 Err(e) if gave_way && e == SUMMARIZE_CANCELLED => Err(SUMMARIZE_GAVE_WAY.into()),
                 other => other,
             },
-            // The user asked for other heavy work or dictates (ADR-0089).
+            // Other heavy work or a dictation waits (ADR-0089).
             _ = poll.tick(), if !gave_way => {
                 let runs = sidecar_running.load(std::sync::atomic::Ordering::SeqCst);
-                gave_way = runs && heavy_job_waits() && !ticket.is_cancelled() && stop_all();
+                gave_way = runs && anything_waits() && !ticket.is_cancelled() && stop_all();
             }
         }
     }
@@ -299,7 +299,7 @@ impl Drop for RunningFlag<'_> {
 
 /// Cancellation result. Show no error in the UI.
 pub(crate) const SUMMARIZE_CANCELLED: &str = "summarize.cancelled";
-/// Automatic minutes made room for work that the user asked for. The window starts them again.
+/// Automatic minutes made room for other work. The window starts them again.
 const SUMMARIZE_GAVE_WAY: &str = "summarize.gave_way";
 
 /// Per-recording cancellation flags (Issue #223).
@@ -396,6 +396,23 @@ fn may_run_unasked(cfg: &settings::Settings, model_downloaded: bool) -> bool {
     cfg.auto_minutes && cfg.engine != "cloud" && model_downloaded
 }
 
+/// Ends minutes that nobody clicked for when they may not run, or not any more.
+fn check_unasked(app: &AppHandle, cfg: &settings::Settings) -> Result<(), String> {
+    let models_dir = resolve_models_dir(app)?;
+    // The same choice as in `run_summary_model`.
+    let model = mojiroku_core::models::select_summary_model_with(
+        cfg.requested_local_summary_model(),
+        mojiroku_core::hardware::total_memory_bytes(),
+        &models_dir,
+    );
+    let downloaded = mojiroku_core::models::summary_model_downloaded(model, &models_dir);
+    if may_run_unasked(cfg, downloaded) {
+        Ok(())
+    } else {
+        Err(SUMMARIZE_CANCELLED.to_string())
+    }
+}
+
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,
@@ -419,17 +436,7 @@ async fn summarize_until_saved(
     let cfg = load_settings(&app)?;
     // The window checked this too, but the settings can have changed since. The rest uses this `cfg`.
     if automatic {
-        let models_dir = resolve_models_dir(&app)?;
-        // The same choice as in `run_summary_model`.
-        let model = mojiroku_core::models::select_summary_model_with(
-            cfg.requested_local_summary_model(),
-            mojiroku_core::hardware::total_memory_bytes(),
-            &models_dir,
-        );
-        let downloaded = mojiroku_core::models::summary_model_downloaded(model, &models_dir);
-        if !may_run_unasked(&cfg, downloaded) {
-            return Err(SUMMARIZE_CANCELLED.to_string());
-        }
+        check_unasked(&app, &cfg)?;
     }
     // Choose the output language for template instructions and prompts.
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
@@ -468,7 +475,7 @@ async fn summarize_until_saved(
         prompt,
         lang,
         max_tokens: None,
-        gives_way: automatic,
+        unasked: automatic,
     };
     let (stdout, omitted) = run_summary_model(&app, &cfg, run, stop).await?;
     let mut content = mojiroku_core::summarize::tidy_local_output(&stdout);
@@ -508,8 +515,8 @@ pub(crate) struct SummaryModelRun<'a> {
     pub(crate) prompt: String,
     pub(crate) lang: mojiroku_core::lang::Lang,
     pub(crate) max_tokens: Option<u32>,
-    /// Whether a dictation may stop it.
-    pub(crate) gives_way: bool,
+    /// Nobody clicked for it, so it gives way to other work (ADR-0089).
+    pub(crate) unasked: bool,
 }
 
 /// Returns the output of the model and the byte range of the prompt it did not read.
@@ -542,7 +549,11 @@ pub(crate) async fn run_summary_model(
     // Serialize the local summary sidecar with other heavy jobs.
     let _heavy_permit = acquire_heavy_job_for(app, run.event, Some(run.recording_id)).await;
     // Dropped before the permit.
-    let _gives_way = run.gives_way.then(gives_way);
+    let _gives_way = run.unasked.then(gives_way);
+    if run.unasked {
+        // The user can have switched it off during the wait.
+        check_unasked(app, &load_settings(app)?)?;
+    }
 
     // 1. Download the LLM if missing. This can block.
     // The explicit switch from Settings; empty = automatic. Owned because the closure moves.

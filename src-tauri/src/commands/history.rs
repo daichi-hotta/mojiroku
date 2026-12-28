@@ -49,6 +49,10 @@ pub(crate) fn delete_recording(
         return Err("error.recording.not_found".to_string());
     }
     store.delete_recording(&id).map_err(|e| e.to_string())?;
+    // Minutes that are being made have nowhere to go now.
+    app.state::<super::transcription::SummarizeCancels>()
+        .0
+        .cancel(&id);
     // Try to remove originals matching the recording ID.
     if let Ok(rec_dir) = resolve_recordings_dir(&app) {
         if let Ok(entries) = std::fs::read_dir(&rec_dir) {

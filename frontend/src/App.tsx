@@ -49,6 +49,7 @@ import { MeetingView } from "@/features/meeting/MeetingView";
 import { SpeakersView } from "@/features/speakers/SpeakersView";
 import { DictationView } from "@/features/dictation/DictationView";
 import { SeriesDigest } from "@/features/digest/SeriesDigest";
+import { isDetailOpen } from "@/lib/inflightSummaries";
 import { useAutoMinutes } from "@/lib/useAutoMinutes";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
@@ -279,10 +280,8 @@ function App() {
     const name = row && recordingTitle(row.recording, lang);
     const ready = name ? t.job.minutesReadyNamed(name) : t.job.minutesReady;
     const failed = name ? t.job.minutesFailedNamed(name) : t.job.minutesFailed;
-    toast(made ? ready : failed, made ? "success" : "error", {
-      label: t.job.open,
-      onClick: () => navigate({ view: "detail", id }),
-    });
+    const open = { label: t.job.open, onClick: () => navigate({ view: "detail", id }) };
+    toast(made ? ready : failed, made ? "success" : "error", isDetailOpen(id) ? undefined : open);
   };
   useAutoMinutes(
     meeting.status !== "idle" || meetingStarting,

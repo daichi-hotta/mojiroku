@@ -2969,8 +2969,8 @@
       "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "called": "summarize" }, { "click": "main >> role=button[name=\"Minutes\"]" }],
       "commands": ["summarize"],
       "args": { "summarize": { "recordingId": "rec-1", "templateId": "minutes" } },
-      "expect": ["main >> text=Ship the beta on Friday."],
-      "absent": ["text=/^Minutes are ready/"]
+      "expect": ["main >> text=Ship the beta on Friday.", "text=/^Minutes are ready/"],
+      "absent": ["text=/^Minutes are ready/ >> xpath=.. >> role=button[name=\"Open\"]"]
     },
     {
       "id": "detail.auto-minutes-stop",
@@ -3004,6 +3004,15 @@
       "commands": ["identify_speakers"],
       "expect": ["role=dialog >> role=textbox[name=\"Name\"]"],
       "notCommands": ["summarize"]
+    },
+    {
+      "id": "detail.auto-minutes-participants",
+      "screen": "detail-auto-minutes",
+      "action": "A participant is being typed: the minutes wait until the field is closed",
+      "steps": [{ "click": "main >> role=button[name=\"Add participants\"]" }, { "fill": "main >> role=combobox[name=\"Add a participant\"]", "value": "Sat" }, { "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["get_recording"],
+      "expect": ["main >> role=combobox[name=\"Add a participant\"]"],
+      "notCommands": ["summarize", "set_participants"]
     },
     {
       "id": "home.auto-minutes-off",

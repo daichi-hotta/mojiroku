@@ -86,7 +86,7 @@ pub(crate) async fn ask_recording(
             prompt: question::build_question_prompt(&transcript, &speakers, &question, lang),
             lang,
             max_tokens: Some(ASK_MAX_TOKENS),
-            gives_way: false,
+            unasked: false,
         };
         let (stdout, omitted) = run_summary_model(&app, &cfg, run, &stop)
             .await

@@ -14,7 +14,8 @@ let settings: Settings;
 let details: Record<string, RecordingDetail | null>;
 let recording: boolean;
 let editing: Set<string>;
-let inflight: Set<string>;
+/** The template of the summary that is being made. */
+let inflight: Map<string, string>;
 let modelReady: boolean;
 /** The runs that have started, in order, with the way to end each. */
 let runs: { id: string; finish: () => void; fail: (e: unknown) => void }[];
@@ -33,7 +34,7 @@ beforeEach(() => {
   details = { a: detail(), b: detail() };
   recording = false;
   editing = new Set();
-  inflight = new Set();
+  inflight = new Map();
   modelReady = true;
   runs = [];
   done = [];
@@ -46,7 +47,7 @@ beforeEach(() => {
   const deps: AutoMinutesDeps = {
     recordingNow: () => recording,
     isEditing: (id) => editing.has(id),
-    inflight: (id) => (inflight.has(id) ? ({} as InflightSummary) : null),
+    inflight: (id) => (inflight.has(id) ? ({ templateId: inflight.get(id) } as InflightSummary) : null),
     getSettings: async () => settings,
     getRecording,
     modelReady: async () => modelReady,
@@ -100,7 +101,7 @@ describe("automatic minutes", () => {
 
   it.each<[string, () => void]>([
     ["another job works on it", () => (details.a = detail({ active_job: {} as RecordingDetail["active_job"] }))],
-    ["another summary is being made", () => inflight.add("a")],
+    ["another summary is being made", () => inflight.set("a", "summary")],
   ])("lets the next one go first while %s", async (_why, given) => {
     given();
     auto.add("a");
@@ -113,6 +114,20 @@ describe("automatic minutes", () => {
     runs[0].finish();
     await settle();
     expect(started()).toEqual(["b", "a"]);
+  });
+
+  it("leaves a waiting recording to the user who made its minutes with the button", async () => {
+    auto.add("a");
+    auto.add("b");
+    await settle();
+    inflight.set("b", "minutes");
+    auto.update();
+    // Stopped by the user, so there are still no minutes.
+    inflight.clear();
+    auto.update();
+    runs[0].finish();
+    await settle();
+    expect(started()).toEqual(["a"]);
   });
 
   it("looks again when the other job ends during the lookup", async () => {

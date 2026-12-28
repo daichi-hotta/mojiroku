@@ -471,7 +471,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   // Only one thing is edited at a time. The text says what to finish first.
   const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
   const [naming, setNaming] = useState(false);
-  const editing = editLock !== undefined || naming;
+  const [participantsOpen, setParticipantsOpen] = useState(false);
+  const editing = editLock !== undefined || naming || participantsOpen;
   useEffect(() => (editing ? markEditing(id) : undefined), [editing, id]);
   // Close edits when processing starts elsewhere.
   useEffect(() => {
@@ -1331,7 +1332,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     </div>
                   </>
                 )}
-                <ParticipantsButton key={id} recordingId={id} locked={generating !== null} />
+                <ParticipantsButton key={id} recordingId={id} locked={generating !== null} onOpen={setParticipantsOpen} />
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}

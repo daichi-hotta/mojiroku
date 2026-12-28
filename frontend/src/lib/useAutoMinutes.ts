@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AutoMinutes, type AutoMinutesDeps } from "@/lib/autoMinutes";
-import { inflightSummary, isDetailOpen, isEditing, startSummary, subscribeInflight } from "@/lib/inflightSummaries";
+import { inflightSummary, isEditing, startSummary, subscribeInflight } from "@/lib/inflightSummaries";
 import { shownSummaryModel } from "@/lib/summaryModel";
 import {
   cancelSummarize,
@@ -33,7 +33,6 @@ const deps: Omit<AutoMinutesDeps, "recordingNow" | "onDone" | "onFailed"> = {
 /**
  * Makes the minutes of a recording once its transcript is ready, when the user switched this on (#603).
  * `recordingNow` and `onEnd` keep their identity. `recording` says when to look at `recordingNow` again.
- * `onEnd` is only for a recording that is not open, because the open one shows the minutes or the error.
  */
 export function useAutoMinutes(
   recording: boolean,
@@ -41,10 +40,12 @@ export function useAutoMinutes(
   onEnd: (id: string, made: boolean) => void,
 ) {
   const [auto] = useState(() => {
-    const end = (made: boolean) => (id: string) => {
-      if (!isDetailOpen(id)) onEnd(id, made);
-    };
-    return new AutoMinutes({ ...deps, recordingNow, onDone: end(true), onFailed: end(false) });
+    return new AutoMinutes({
+      ...deps,
+      recordingNow,
+      onDone: (id) => onEnd(id, true),
+      onFailed: (id) => onEnd(id, false),
+    });
   });
   useJobUpdate((u) => {
     if (u.kind === "transcribe" && u.status === "done") auto.add(u.recording_id);
