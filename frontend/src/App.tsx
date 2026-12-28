@@ -216,8 +216,8 @@ function App() {
   const toast = useCallback((message: string, kind: ToastKind = "info", action?: ToastAction) => {
     const id = ++toastSeq.current;
     setToasts((t) => [...t, { id, message, kind, action }]);
-    // Leave actionable toasts visible longer.
-    window.setTimeout(() => dropToast(id), action ? 6000 : 2200);
+    // Actions and errors need more time.
+    window.setTimeout(() => dropToast(id), action || kind === "error" ? 6000 : 2200);
   }, [dropToast]);
   // Read sidebar titles synchronously for completion toasts.
   const recentsRef = useRef<RecordingRow[]>([]);

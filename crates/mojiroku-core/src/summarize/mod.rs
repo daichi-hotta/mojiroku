@@ -10,6 +10,7 @@ pub mod source_line;
 pub mod title;
 
 pub use byok::{AnthropicSummarizer, OpenAiSummarizer};
+pub(crate) use minutes::is_template_line;
 pub use minutes::{finish_summary, format_clock, parse_action_items, with_omission_note};
 pub use title::{
     build_title_prompt, is_default_title, sanitize_title, should_auto_title, title_template,

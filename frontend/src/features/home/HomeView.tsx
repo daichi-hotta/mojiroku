@@ -9,6 +9,7 @@ import { isWindows } from "@/lib/platform";
 import { translateError, useI18n } from "@/i18n";
 import { getSettings, listCalendarEvents, transcribeFile } from "@/lib/tauri";
 import { closeDictationHint, getDiarizePref, getDictationHintClosed } from "@/lib/prefs";
+import { isAddingFiles, isHomeOpen, setAddingFiles, useAddingFiles } from "@/lib/fileImport";
 import { useElapsed } from "@/lib/useElapsed";
 import { formatEventTime, formatTimestamp, type CalendarEvent } from "@/lib/types";
 import { Button, IconButton, Toggle } from "@/components/ui";
@@ -30,6 +31,8 @@ export function upcomingEvents(evs: CalendarEvent[], now: number): CalendarEvent
 // Keep in sync with the Rust import allowlist.
 const AUDIO_EXT = ["mp3", "wav", "m4a", "aac", "aiff", "flac", "ogg"];
 const isAudio = (p: string) => AUDIO_EXT.some((x) => p.toLowerCase().endsWith(`.${x}`));
+/** Failed files that get a message of their own. */
+const FAILURES_SHOWN = 3;
 const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 export function HomeView() {
@@ -56,25 +59,15 @@ export function HomeView() {
   const [recordOnly, setRecordOnly] = useState(false);
   // Exclude mic audio for online meetings only (#349).
   const [withoutMic, setWithoutMic] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const busy = useAddingFiles();
   const [dragOver, setDragOver] = useState(false);
 
   // Read current recording state from drag handlers.
   const recordOnlyRef = useRef(recordOnly);
   recordOnlyRef.current = recordOnly;
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
   // Block imports during capture.
   const meetingActiveRef = useRef<false | "meeting" | "mic">(false);
   meetingActiveRef.current = meeting.status !== "idle" && (meeting.micOnly ? "mic" : "meeting");
-
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   // Start idle meetings and open the meeting screen.
   const beginMeeting = useCallback(async (event?: CalendarEvent) => {
@@ -95,27 +88,28 @@ export function HomeView() {
         toast(meetingActiveRef.current === "mic" ? t.home.micBusy : t.home.meetingBusy, "info");
         return;
       }
-      // Set the ref synchronously to prevent duplicate starts.
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      if (skipped) toast(t.home.otherFilesSkipped, "info");
+      if (isAddingFiles()) return;
+      setAddingFiles(true);
       // The same choices for every file, also when they change meanwhile.
       const diarize = getDiarizePref();
       const recordOnly = recordOnlyRef.current;
       const several = paths.length > 1;
       const added: string[] = [];
+      const failed: string[] = [];
       for (const path of paths) {
         try {
           added.push((await transcribeFile(path, diarize, recordOnly)).recording_id);
           refreshRecents();
         } catch (e) {
           const reason = translateError(e, t);
-          toast(several ? `${fileName(path)}: ${reason}` : reason, "error");
+          failed.push(several ? `${fileName(path)}: ${reason}` : reason);
         }
       }
-      busyRef.current = false;
-      setBusy(false);
+      setAddingFiles(false);
+      // Only now, or they are gone before the last file is copied. Nothing else shows these files.
+      failed.slice(0, FAILURES_SHOWN).forEach((message) => toast(message, "error"));
+      if (failed.length > FAILURES_SHOWN) toast(t.home.moreFilesFailed(failed.length - FAILURES_SHOWN), "error");
+      if (skipped) toast(t.home.otherFilesSkipped, "info");
       if (added.length === 0) return;
       if (!several) {
         navigate({ view: "detail", id: added[0] });
@@ -123,7 +117,7 @@ export function HomeView() {
       }
       toast(t.home.filesAdded(added.length), "success");
       // Copying several files takes a while. Whoever left Home meanwhile stays where they are.
-      if (mountedRef.current) navigate({ view: "history" });
+      if (isHomeOpen()) navigate({ view: "history" });
     },
     [navigate, toast, refreshRecents, t],
   );
@@ -146,7 +140,7 @@ export function HomeView() {
       else if (e.payload.type === "leave") setDragOver(false);
       else if (e.payload.type === "drop") {
         setDragOver(false);
-        if (busyRef.current) return; // Ignore drops while busy.
+        if (isAddingFiles()) return; // Ignore drops while busy.
         const { paths } = e.payload;
         const audio = paths.filter(isAudio);
         if (audio.length > 0) void runFiles(audio, audio.length < paths.length);

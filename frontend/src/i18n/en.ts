@@ -93,6 +93,7 @@ const en: Dict = {
     unsupportedFile: "Unsupported file type",
     otherFilesSkipped: "Files of other types were not added",
     filesAdded: (n: number) => (n === 1 ? "1 file added" : `${n} files added`),
+    moreFilesFailed: (n: number) => (n === 1 ? "1 more file could not be added" : `${n} more files could not be added`),
     audioFilterName: "Audio files",
     dictationHint: {
       text: "Type into other apps by voice. Hold a key and speak.",
