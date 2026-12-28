@@ -647,7 +647,8 @@ export function createHandlers(): Record<string, Handler> {
     // `?unreadjoin=1`: the recording cannot be read any more once two speakers were joined.
     get_recording: (a) => {
       if (joined && urlFlag("unreadjoin")) throw "error.db: disk I/O error";
-      return find(a.id);
+      const d = find(a.id);
+      return d && { ...d };
     },
     delete_recording: (a) => {
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
@@ -793,19 +794,23 @@ export function createHandlers(): Record<string, Handler> {
       return true;
     },
     // Like the core (Issue #617): every line is checked before the first one is changed.
+    // `?changedline=1` refuses every save, as if a line had been corrected meanwhile (#621).
     update_segment_texts: (a) => {
+      const working = db.jobs.some((j) => j.recording_id === a.recordingId && !["title", "translate"].includes(j.kind) && ["pending", "running"].includes(j.status));
+      if (working || runningSummaries.has(String(a.recordingId))) throw "error.segment.busy";
       const d = find(a.recordingId);
       const seen = new Set<number>();
-      const edits = (a.edits as { idx: number; before: string; after: string }[]).map((e) => ({ ...e, text: normalizeSegmentText(e.after) }));
-      if (edits.some((e) => !e.text)) throw "error.segment.empty_text";
-      const changes = edits.flatMap(({ idx, before, text }) => {
+      const changes = (a.edits as { idx: number; before: string; after: string }[]).flatMap(({ idx, before, after }) => {
+        const text = normalizeSegmentText(after);
+        if (!text) throw "error.segment.empty_text";
         const seg = d?.transcript.segments.find((x) => x.idx === idx);
         if (!seg) throw "error.segment.not_found";
-        if (normalizeSegmentText(seg.text) !== normalizeSegmentText(before) || seen.has(idx)) throw "error.segment.changed";
+        if (normalizeSegmentText(seg.text) !== normalizeSegmentText(before) || seen.has(idx) || urlFlag("changedline")) throw "error.segment.changed";
         seen.add(idx);
         return seg.text === text ? [] : [{ seg, text }];
       });
-      for (const { seg, text } of changes) seg.text = text;
+      const texts = new Map(changes.map(({ seg, text }) => [seg, text]));
+      if (d) d.transcript = { ...d.transcript, segments: d.transcript.segments.map((x) => ({ ...x, text: texts.get(x) ?? x.text })) };
       if (d && changes.length > 0) d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return changes.length;
     },
