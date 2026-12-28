@@ -119,7 +119,13 @@ function TabButton({
   );
 }
 
-export function DetailView({ id, line }: { id: string; line?: number }) {
+/** The `idx` of the lines that contain the words, for the search in the transcript. */
+function linesWith(segments: Segment[], words: string): number[] {
+  const q = words.trim().toLowerCase();
+  return q ? segments.filter((s) => s.text.toLowerCase().includes(q)).map((s) => s.idx) : [];
+}
+
+export function DetailView({ id, line, find }: { id: string; line?: number; find?: string }) {
   const { navigate, toast, refreshRecents, meeting, meetingStarting } = useApp();
   // Only macOS keeps the sound of the app itself out of the recording of a meeting (ADR-0084).
   const playbackBlocked = isWindows && !meeting.micOnly && (meetingStarting || meeting.status === "capturing");
@@ -175,11 +181,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [query, setQuery] = useState("");
   const [matchPos, setMatchPos] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const q = query.trim().toLowerCase();
-  const matches =
-    searchOpen && q && detail
-      ? detail.transcript.segments.filter((s) => s.text.toLowerCase().includes(q)).map((s) => s.idx)
-      : [];
+  const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
   const currentMatchIdx = matches.length ? matches[Math.min(matchPos, matches.length - 1)] : null;
   const moveMatch = (step: number) => {
     if (!matches.length) return;
@@ -275,6 +277,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   // sidebar comes without a line and changes nothing.
   const [openedLine] = useState(line);
   const [outlinedIdx, setOutlinedIdx] = useState(line);
+  // The words searched for in the history (#614), also used once.
+  const [openedFind] = useState(find);
   useEffect(() => {
     if (loading || openedLine === undefined) return;
     scrollRef.current?.querySelector(`[data-seg-idx="${openedLine}"]`)?.scrollIntoView({ block: "center" });
@@ -741,7 +745,13 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
         const kept = summaryDraft(id);
         if (kept && findSummary(d.summaries, kept.templateId)) setSummaryEdit({ ...kept, saving: false });
         // Prefer Minutes for existing or pending summaries. Otherwise show Transcript.
-        setTab(openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
+        // Words found in a line open the search, which goes to the first match.
+        const found = openedFind !== undefined && linesWith(d.transcript.segments, openedFind).length > 0;
+        if (found) {
+          setQuery(openedFind);
+          setSearchOpen(true);
+        }
+        setTab(!found && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
         if (d.active_job) {
@@ -758,7 +768,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     return () => {
       cancelled = true;
     };
-  }, [id, openedLine, navigate, reconcileActiveJob]);
+  }, [id, openedLine, openedFind, navigate, reconcileActiveJob]);
 
   // Load saved live data without blocking details. An imported file has none.
   const isLive = detail?.recording.id === id && detail.recording.source_type !== "file";
@@ -1713,7 +1723,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     className="min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-dim"
                   />
                   <span className="shrink-0 font-mono text-[11px] text-muted tnum" aria-live="polite">
-                    {q ? t.detail.find.count(matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0, matches.length) : ""}
+                    {query.trim() ? t.detail.find.count(matches.length ? Math.min(matchPos, matches.length - 1) + 1 : 0, matches.length) : ""}
                   </span>
                   <button
                     onClick={() => moveMatch(-1)}

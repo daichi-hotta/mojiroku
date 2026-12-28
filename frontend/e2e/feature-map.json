@@ -2477,6 +2477,35 @@
       "expect": ["text=1 match", "main >> css=mark >> text=agreed", "main >> role=button[name=\"Weekly product sync\"]"]
     },
     {
+      "id": "history.open-match",
+      "screen": "history",
+      "action": "Open a search result at the words searched for",
+      "steps": [
+        { "fill": "role=textbox[name=\"Search titles, what was said and minutes\"]", "value": "checklist" },
+        { "click": "text=1 match" },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" }
+      ],
+      "commands": ["search_recordings", "get_recording"],
+      "expect": [
+        "role=textbox[name=\"Find in transcript\"]",
+        "main >> text=1 / 1",
+        "main >> css=[data-seg-idx=\"1\"] mark >> text=checklist"
+      ]
+    },
+    {
+      "id": "history.open-title-match",
+      "screen": "history",
+      "action": "Open a search result found only by its title; the search in the transcript stays closed",
+      "steps": [
+        { "fill": "role=textbox[name=\"Search titles, what was said and minutes\"]", "value": "weekly" },
+        { "click": "text=1 match" },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" }
+      ],
+      "commands": ["search_recordings", "get_recording"],
+      "expect": ["role=heading[name=\"Weekly product sync\"]", "main >> role=button[name=\"Redo Summary\"]"],
+      "absent": ["role=textbox[name=\"Find in transcript\"]"]
+    },
+    {
       "id": "history.filter-untranscribed",
       "screen": "history",
       "action": "Show only recordings that are not transcribed yet",

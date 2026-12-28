@@ -25,6 +25,8 @@ export interface Route {
   id?: string;
   /** The `idx` of the transcript line to show in the details (#38). */
   line?: number;
+  /** Words to find in the transcript when the details open (#614). */
+  find?: string;
   /** Initial settings section. */
   section?: SettingsSection;
 }
