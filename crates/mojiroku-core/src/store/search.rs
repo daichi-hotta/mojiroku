@@ -1,4 +1,5 @@
 //! Search history with FTS5 trigrams and a LIKE fallback, then the names and the summaries.
+use super::participant::name_key;
 use super::*;
 use crate::summarize::is_template_line;
 
@@ -47,22 +48,38 @@ impl SqliteStore {
 /// Add the recordings where the name of a speaker or a participant contains one of the terms, newest
 /// first. The automatic labels of the speakers (`speakers.label`) do not count.
 fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -> Result<()> {
-    let folded = |text: &str| one_line(text).chars().map(fold).collect::<Vec<char>>();
-    let terms: Vec<Vec<char>> = terms.iter().map(|q| folded(q)).collect();
+    let terms: Vec<Vec<char>> = terms
+        .iter()
+        .map(|q| spelling(q).into_iter().map(|(c, _)| c).collect())
+        .filter(|q: &Vec<char>| !q.is_empty())
+        .collect();
+    // The MCP server also opens databases of older versions, which have fewer tables.
+    let mut sources = Vec::new();
+    if table_exists(conn, "speakers")? {
+        sources.push(
+            "SELECT 0 AS part, rowid AS pos, display_name AS name FROM speakers
+               WHERE recording_id = ?1 AND display_name IS NOT NULL",
+        );
+    }
+    if table_exists(conn, "recording_participants")? {
+        sources.push(
+            "SELECT 1 AS part, idx AS pos, name FROM recording_participants
+               WHERE recording_id = ?1",
+        );
+    }
+    if sources.is_empty() {
+        return Ok(());
+    }
     let found: std::collections::HashSet<String> =
         hits.iter().map(|h| h.recording.id.clone()).collect();
     let mut recordings = conn.prepare(
         "SELECT id, source_type, title, duration_ms, sample_rate, created_at
          FROM recordings ORDER BY created_at DESC, id DESC",
     )?;
-    let mut names = conn.prepare(
-        "SELECT name FROM (
-           SELECT 0 AS part, rowid AS pos, display_name AS name FROM speakers
-             WHERE recording_id = ?1 AND display_name IS NOT NULL
-           UNION ALL
-           SELECT 1, idx, name FROM recording_participants WHERE recording_id = ?1
-         ) ORDER BY part, pos",
-    )?;
+    let mut names = conn.prepare(&format!(
+        "SELECT name FROM ({}) ORDER BY part, pos",
+        sources.join(" UNION ALL ")
+    ))?;
     let mut rows = recordings.query([])?;
     while let Some(r) = rows.next()? {
         let recording = row_to_recording(r)?;
@@ -73,18 +90,77 @@ fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -
         let mut people: Vec<String> = Vec::new();
         for name in names.query_map([&recording.id], |r| r.get::<_, String>(0))? {
             let name = one_line(&name?);
-            if !name.is_empty() && seen.insert(folded(&name)) {
+            if !name.is_empty() && seen.insert(person_key(&name)) {
                 people.push(name);
             }
         }
         // A match has to be inside one name, not across two of the list.
-        let matching = |q: &&Vec<char>| people.iter().any(|n| snippet_around(n, q).is_some());
-        let term = terms.iter().find(matching);
-        if let Some(snippet) = term.and_then(|q| snippet_around(&people.join(" · "), q)) {
+        let matching = terms.iter().find_map(|q| {
+            let mut before = 0;
+            people.iter().find_map(|name| {
+                let place = place_in_name(name, q).map(|(a, b)| (before + a, before + b));
+                before += name.chars().count() + SEPARATOR.chars().count();
+                place
+            })
+        });
+        if let Some((start, end)) = matching {
+            let list: Vec<char> = people.join(SEPARATOR).chars().collect();
+            let snippet = marked(&list, start, end);
             hits.push(SearchHit { recording, snippet });
         }
     }
     Ok(())
+}
+
+/// Between two names in a snippet.
+const SEPARATOR: &str = " · ";
+
+/// The characters that names are compared by, each with the range of characters it stands for. Like
+/// `person_key` it does not tell letter case, width and most spaces apart. The space between two words
+/// of an alphabet stays, or "ann" would find "Joan Nash".
+fn spelling(name: &str) -> Vec<(char, (usize, usize))> {
+    let chars: Vec<char> = name.chars().collect();
+    let mut out: Vec<(char, (usize, usize))> = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        // A sign such as the dakuten of 「ｶﾞ」 belongs to the letter before it.
+        let signs = chars[start + 1..].iter().take_while(|c| is_sign(**c));
+        let end = start + 1 + signs.count();
+        let letter: String = chars[start..end].iter().collect();
+        let key = name_key(&letter);
+        if chars[start].is_whitespace() && out.last().is_some_and(|(c, _)| *c != ' ') {
+            out.push((' ', (start, end)));
+        }
+        out.extend(key.chars().map(|c| (c, (start, end))));
+        start = end;
+    }
+    let of_alphabet = |c: Option<&(char, (usize, usize))>| {
+        c.is_some_and(|(c, _)| c.is_alphanumeric() && *c < '\u{2E80}')
+    };
+    let stays = |i: usize| {
+        out[i].0 != ' ' || (i > 0 && of_alphabet(out.get(i - 1)) && of_alphabet(out.get(i + 1)))
+    };
+    (0..out.len())
+        .filter(|i| stays(*i))
+        .map(|i| out[i])
+        .collect()
+}
+
+/// Combining marks, and the half-width dakuten and handakuten.
+fn is_sign(c: char) -> bool {
+    matches!(
+        c,
+        '\u{300}'..='\u{36F}' | '\u{3099}' | '\u{309A}' | '\u{FF9E}' | '\u{FF9F}'
+    )
+}
+
+/// The range of characters of the first match in the name. `q` comes from [`spelling`].
+fn place_in_name(name: &str, q: &[char]) -> Option<(usize, usize)> {
+    let name = spelling(name);
+    let at = name
+        .windows(q.len())
+        .position(|w| w.iter().map(|(c, _)| c).eq(q))?;
+    Some((name[at].1 .0, name[at + q.len() - 1].1 .1))
 }
 
 /// Add the recordings that only a summary matches. Of each template the newest row counts, as in
@@ -128,12 +204,16 @@ fn fold(c: char) -> char {
     c.to_lowercase().next().unwrap_or(c)
 }
 
-/// The text around the first match, marked like `snippet()` of FTS5. `q` is folded.
+/// The text around the first match, see [`marked`]. `q` is folded.
 fn snippet_around(text: &str, q: &[char]) -> Option<String> {
     let chars: Vec<char> = text.chars().collect();
     let folded: Vec<char> = chars.iter().copied().map(fold).collect();
     let start = folded.windows(q.len().max(1)).position(|w| w == q)?;
-    let end = start + q.len();
+    Some(marked(&chars, start, start + q.len()))
+}
+
+/// The characters around `start..end`, marked like `snippet()` of FTS5.
+fn marked(chars: &[char], start: usize, end: usize) -> String {
     let from = start.saturating_sub(SNIPPET_CONTEXT);
     let to = (end + SNIPPET_CONTEXT).min(chars.len());
     // Brackets of the text itself would look like the ones around the match.
@@ -146,7 +226,7 @@ fn snippet_around(text: &str, q: &[char]) -> Option<String> {
     let (before, word, after) = (part(from, start), part(start, end), part(end, to));
     let cut = |is_cut: bool| if is_cut { "…" } else { "" };
     let (left, right) = (cut(from > 0), cut(to < chars.len()));
-    Some(format!("{left}{before}[{word}]{after}{right}"))
+    format!("{left}{before}[{word}]{after}{right}")
 }
 
 fn one_line(text: &str) -> String {
@@ -267,7 +347,7 @@ fn search_like(conn: &Connection, q: &str) -> Result<Vec<SearchHit>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{rec, transcript};
+    use super::super::tests::{cleanup_db, rec, tmp_db_path, transcript};
     use super::*;
 
     /// A store with one recording for each `(id, title, day)`.
@@ -363,6 +443,57 @@ mod tests {
         for q in ["相手", "相手1", "Speaker", "sp", "·", "子 · A"] {
             assert!(ids(&s, q).is_empty(), "{q}");
         }
+    }
+
+    #[test]
+    fn names_are_found_in_any_spelling_of_the_same_person() {
+        let s = store(&[("r1", "定例", 1)]);
+        let speakers = [
+            ("相手1", Some("佐藤 花子")),
+            ("相手2", Some("ﾔﾏ\u{200B}ｸﾞﾁ")),
+        ];
+        people(
+            &s,
+            "r1",
+            &speakers,
+            &["佐藤花子", "Ａｌｉｃｅ", "Joan Nash"],
+        );
+        for (q, want) in [
+            ("佐藤花子", "佐藤 花子"),
+            ("佐藤　花", "佐藤 花"),
+            ("ヤマグ", "ﾔﾏ\u{200B}ｸﾞ"),
+            ("alice", "Ａｌｉｃｅ"),
+            ("n nash", "n Nash"),
+        ] {
+            let hits = found(&s, q);
+            assert_eq!(hits.len(), 1, "{q}");
+            let marked = hits[0].1.split(['[', ']']).nth(1);
+            assert_eq!(marked, Some(want), "{q}");
+        }
+        // The space between two words counts, and there are no names in signs alone.
+        for q in ["ann", "\u{200B}"] {
+            assert!(ids(&s, q).is_empty(), "{q:?}");
+        }
+    }
+
+    #[test]
+    fn a_database_of_an_older_version_is_searched_without_the_missing_names() {
+        let path = tmp_db_path("search_v14");
+        {
+            let s = SqliteStore::open(&path).unwrap();
+            for (id, title) in [("r1", "予算の件"), ("r2", "日程の件")] {
+                let title = Some(title.to_string());
+                let recording = Recording { title, ..rec(id) };
+                s.save_recording(&recording, &transcript(), &[]).unwrap();
+            }
+            people(&s, "r2", &[("相手1", Some("予算課の佐藤"))], &[]);
+            let old = "DROP TABLE recording_participants; PRAGMA user_version=14;";
+            s.conn().execute_batch(old).unwrap();
+        }
+        let s = SqliteStore::open_readonly(&path).unwrap();
+        assert_eq!(ids(&s, "予算"), ["r1", "r2"]);
+        drop(s);
+        cleanup_db(&path);
     }
 
     #[test]
