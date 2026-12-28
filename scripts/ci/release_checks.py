@@ -121,6 +121,7 @@ CHECKS = [
         [
             "crates/mojiroku-core/src/app_data.rs",  # Has the bundle ID; a test compares it with the app's.
             "src-tauri/src/data_folder.rs",
+            "src-tauri/src/dictation/guide.rs",  # Quits System Settings.
             "src-tauri/src/secrets.rs",
         ],
         # The app recognises a refused key by the error type of the crate that keyring uses.
