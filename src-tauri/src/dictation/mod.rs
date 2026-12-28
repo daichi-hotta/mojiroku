@@ -190,7 +190,6 @@ pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String
 pub(crate) fn request_dictation_access(app: AppHandle) {
     paste::ask_for_access();
     if paste::allowed_by_hand() {
-        paste::open_access_settings(&app);
         guide::open(&app);
     }
 }

@@ -38,7 +38,8 @@ the change reaches users through a normal update.
   and it never replaces a history in the new folder.
   A new folder without a history makes room: it gets the ending `.unused`.
 - **A mark in the folder, `.new-bundle-id`, says that the move is not finished.** The app writes it before the
-  rename and removes it once the user has answered the question about dictation. A start that is interrupted is
+  rename and removes it once the user has answered the question about dictation and System Settings has quit
+  (see below). A start that is interrupted is
   thereby made up for by the next one. If the mark cannot be written, nothing moves.
 - **The new version does not start next to another mojiroku, old or new.** For macOS they are two apps, so both could run and
   the new one would delete the recording that the old one is making. It waits five seconds, because an update
@@ -59,6 +60,11 @@ the change reaches users through a normal update.
   note in the new item keeps the old key from coming back.
 - **A user of dictation is asked for its permission again** at the first start. A shortcut of a single held
   key does nothing at all without it. The app asks for the other permissions when they are needed, as before.
+- **The first start quits System Settings**, and so does the button that asks for the permission for dictation.
+  Until System Settings quits, it keeps the old ID for the path of the app and saves every permission added
+  with "+" under it (seen on macOS 27.3 on 2026-12-28). mojiroku then never gets the permission, and the
+  list shows it as allowed.
+  If System Settings does not quit, for example because it asks for a password, the next start tries again.
 - **Only a build with the new ID moves data and copies keys.** A trial build has its own ID and must not take
   the data or the keys of the installed app.
 
@@ -76,7 +82,7 @@ the change reaches users through a normal update.
 
 - After the update users give the permissions once more. The release notes have to say so.
 - Going back to an older version works for the data. Keys saved after the change are unknown to it.
-- System Settings may remember the old ID for the path of the app, so that the permission for dictation does
-  not appear in its list (seen with trial apps on macOS 27.3). **Check on a real Mac before the release**: an
-  update from 0.13.0 with data, dictation switched on and a saved key. `scripts/ci/release_checks.py` lists it.
+- An entry of the old ID can stay in the lists of System Settings. The release notes tell the user to remove it.
+- **Check on a real Mac before the release**: an update from 0.13.0 with data, dictation switched on, a saved
+  key and System Settings open. `scripts/ci/release_checks.py` lists it.
 - `eval/app/run.py` starts the app with its data in the old folder, so CI tests the move on macOS each time.
