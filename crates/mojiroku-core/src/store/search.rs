@@ -1,4 +1,4 @@
-//! Search history with FTS5 trigrams and a LIKE fallback, then the summaries.
+//! Search history with FTS5 trigrams and a LIKE fallback, then the names and the summaries.
 use super::*;
 use crate::summarize::is_template_line;
 
@@ -6,14 +6,15 @@ use crate::summarize::is_template_line;
 const SNIPPET_CONTEXT: usize = 20;
 
 impl SqliteStore {
-    /// Search titles, transcripts and summaries, returning each recording once. Recordings found
-    /// only by a summary come last, newest first.
+    /// Search titles, transcripts, names of people and summaries, returning each recording once.
+    /// Recordings found by a name follow those found by title or transcript, and those found only by
+    /// a summary come last. Both groups are newest first.
     pub fn search_recordings(&self, query: &str) -> Result<Vec<SearchHit>> {
         self.search_recordings_any(&[query])
     }
 
-    /// Recordings that match any of the terms, those of the first term first. Only a summary matches
-    /// any term in the ones at the end.
+    /// Recordings that match any of the terms, those of the first term first. Then come the
+    /// ones where a name matches any term, and at the end those where only a summary does.
     pub fn search_recordings_any(&self, terms: &[&str]) -> Result<Vec<SearchHit>> {
         let terms: Vec<&str> = terms
             .iter()
@@ -35,11 +36,55 @@ impl SqliteStore {
                     .filter(|h| found.insert(h.recording.id.clone())),
             );
         }
+        add_name_hits(&conn, &terms, &mut hits)?;
         for q in &terms {
             add_summary_hits(&conn, q, &mut hits)?;
         }
         Ok(hits)
     }
+}
+
+/// Add the recordings where the name of a speaker or a participant contains one of the terms, newest
+/// first. The automatic labels of the speakers (`speakers.label`) do not count.
+fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -> Result<()> {
+    let folded = |text: &str| one_line(text).chars().map(fold).collect::<Vec<char>>();
+    let terms: Vec<Vec<char>> = terms.iter().map(|q| folded(q)).collect();
+    let found: std::collections::HashSet<String> =
+        hits.iter().map(|h| h.recording.id.clone()).collect();
+    let mut recordings = conn.prepare(
+        "SELECT id, source_type, title, duration_ms, sample_rate, created_at
+         FROM recordings ORDER BY created_at DESC, id DESC",
+    )?;
+    let mut names = conn.prepare(
+        "SELECT name FROM (
+           SELECT 0 AS part, rowid AS pos, display_name AS name FROM speakers
+             WHERE recording_id = ?1 AND display_name IS NOT NULL
+           UNION ALL
+           SELECT 1, idx, name FROM recording_participants WHERE recording_id = ?1
+         ) ORDER BY part, pos",
+    )?;
+    let mut rows = recordings.query([])?;
+    while let Some(r) = rows.next()? {
+        let recording = row_to_recording(r)?;
+        if found.contains(&recording.id) {
+            continue;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut people: Vec<String> = Vec::new();
+        for name in names.query_map([&recording.id], |r| r.get::<_, String>(0))? {
+            let name = one_line(&name?);
+            if !name.is_empty() && seen.insert(folded(&name)) {
+                people.push(name);
+            }
+        }
+        // A match has to be inside one name, not across two of the list.
+        let matching = |q: &&Vec<char>| people.iter().any(|n| snippet_around(n, q).is_some());
+        let term = terms.iter().find(matching);
+        if let Some(snippet) = term.and_then(|q| snippet_around(&people.join(" · "), q)) {
+            hits.push(SearchHit { recording, snippet });
+        }
+    }
+    Ok(())
 }
 
 /// Add the recordings that only a summary matches. Of each template the newest row counts, as in
@@ -284,6 +329,65 @@ mod tests {
             assert_eq!(ids(&s, q), ["old", "b", "a"], "{q}");
             assert_eq!(found(&s, q)[..1], title);
         }
+    }
+
+    /// Give a recording speakers with these `(label, name)` and these participants.
+    fn people(s: &SqliteStore, id: &str, speakers: &[(&str, Option<&str>)], guests: &[&str]) {
+        for (i, (label, name)) in speakers.iter().enumerate() {
+            s.conn()
+                .execute(
+                    "INSERT INTO speakers (recording_id, speaker_id, label, display_name)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![id, format!("S{}", i + 1), label, name],
+                )
+                .unwrap();
+        }
+        let guests: Vec<String> = guests.iter().map(|n| n.to_string()).collect();
+        s.set_participants(id, &guests).unwrap();
+    }
+
+    #[test]
+    fn names_of_speakers_and_participants_are_found() {
+        let s = store(&[("r1", "定例", 1)]);
+        let speakers = [("相手1", Some("佐藤花子")), ("Speaker 2", None)];
+        people(&s, "r1", &speakers, &["Alex Kim", "佐藤花子", "李"]);
+        for (q, want) in [
+            ("佐藤花", "[佐藤花]子 · Alex Kim · 李"),
+            ("花子", "佐藤[花子] · Alex Kim · 李"),
+            ("aLEX", "佐藤花子 · [Alex] Kim · 李"),
+            ("ki", "佐藤花子 · Alex [Ki]m · 李"),
+        ] {
+            assert_eq!(found(&s, q), [("r1".to_string(), want.to_string())], "{q}");
+        }
+        // Neither an automatic label nor the signs between two names.
+        for q in ["相手", "相手1", "Speaker", "sp", "·", "子 · A"] {
+            assert!(ids(&s, q).is_empty(), "{q}");
+        }
+    }
+
+    #[test]
+    fn name_hits_come_between_title_and_summary_hits_newest_first() {
+        let s = store(&[
+            ("title", "田中商事の件", 1),
+            ("name1", "定例", 2),
+            ("name2", "定例", 3),
+            ("minutes", "定例", 4),
+        ]);
+        people(&s, "title", &[("相手1", Some("田中商事"))], &[]);
+        people(&s, "name1", &[("相手1", Some("田中商事"))], &[]);
+        people(&s, "name2", &[], &["田中商事", "鈴木"]);
+        for id in ["title", "name1", "minutes"] {
+            add(&s, id, "minutes", "田中商事に送る");
+        }
+        for q in ["田中商", "田中"] {
+            assert_eq!(ids(&s, q), ["title", "name2", "name1", "minutes"], "{q}");
+        }
+        // The order inside the group does not depend on which term a name matches.
+        let hits = s
+            .search_recordings_any(&["商事の", "田中商事", "鈴木"])
+            .unwrap();
+        let ids: Vec<_> = hits.iter().map(|h| h.recording.id.as_str()).collect();
+        assert_eq!(ids, ["title", "name2", "name1", "minutes"]);
     }
 
     #[test]
