@@ -249,7 +249,7 @@ fn own_name_as_owner(owner: &str, name: &str) -> String {
     for label in SELF_LABELS {
         for (at, _) in owner.match_indices(label) {
             // 「自分」 in the name 「自分（佐藤）」, which is there already.
-            let in_name = |(start, _)| (start..start + name.len()).contains(&at);
+            let in_name = |(start, _)| start <= at && at + label.len() <= start + name.len();
             if owner.match_indices(name).any(in_name) {
                 continue;
             }
@@ -549,8 +549,10 @@ fn name_for_label(text: &str, speaker: &Speaker, name: &str) -> Option<String> {
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
+    // Not 「相手」, which is only the beginning of the label 「相手2」.
+    let holds_label = has_label(name, speaker);
     while let Some(first) = rest.chars().next() {
-        if let Some(after) = rest.strip_prefix(name).filter(|_| !name.is_empty()) {
+        if let Some(after) = rest.strip_prefix(name).filter(|_| holds_label) {
             out.push_str(name);
             rest = after;
             continue;
@@ -833,6 +835,19 @@ mod tests {
         assert_eq!(
             name_as_owner("田中・自分", &speaker("self", None), "田中・自分"),
             None
+        );
+        // A name that is the beginning of its label.
+        assert_eq!(
+            name_as_owner("Me", &speaker("self", None), "M").as_deref(),
+            Some("M")
+        );
+        let guest = Speaker {
+            label: "相手2".into(),
+            ..speaker("S2", None)
+        };
+        assert_eq!(
+            name_in_text("相手2が送る（担当: 相手2）", &guest, "相手").as_deref(),
+            Some("相手が送る（担当: 相手）")
         );
         assert!(!has_label("話者2、3つの案を出す", &speaker("S3", None)));
         assert!(

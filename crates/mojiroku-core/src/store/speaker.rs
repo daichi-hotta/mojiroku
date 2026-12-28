@@ -199,6 +199,10 @@ pub(super) fn update_old_minutes(tx: &Connection) -> Result<()> {
                 params![id],
                 |r| r.get(0),
             )?;
+            // 「自分（佐藤）」 has the label 「自分」 in it, and minutes that have it already would get it twice.
+            if has_label(name, speaker) && content.contains(name) {
+                continue;
+            }
             put_name(tx, id, content, speaker, name, &speakers)?;
         }
     }
