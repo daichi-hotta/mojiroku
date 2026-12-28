@@ -469,6 +469,10 @@ const ja = {
       count: (i: number, n: number) => `${i} / ${n}`,
       prev: "前の一致",
       next: "次の一致",
+      replace: "置き換え",
+      replaceWith: "置き換える文字",
+      replaceAll: "すべて置き換え",
+      replaced: (n: number) => `${n}行を置き換えました`,
     },
     ask: {
       open: "質問する",

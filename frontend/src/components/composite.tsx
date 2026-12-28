@@ -2,6 +2,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
+import { placesOf } from "@/lib/find";
 import {
   formatTimestamp,
   speakerChipStyle,
@@ -132,22 +133,16 @@ export function SpeakerChip({
 
 /** Highlight case-insensitive matches (#111). */
 export function markMatches(text: string, query: string): ReactNode {
-  const q = query.trim();
-  if (!q) return text;
-  const lower = text.toLowerCase();
-  const needle = q.toLowerCase();
   const out: ReactNode[] = [];
   let from = 0;
-  let at = lower.indexOf(needle, from);
-  while (at >= 0) {
+  for (const [at, end] of placesOf(text, query)) {
     if (at > from) out.push(text.slice(from, at));
     out.push(
       <mark key={at} className="rounded-sm bg-amber/30 px-px text-ink">
-        {text.slice(at, at + needle.length)}
+        {text.slice(at, end)}
       </mark>,
     );
-    from = at + needle.length;
-    at = lower.indexOf(needle, from);
+    from = end;
   }
   if (from < text.length) out.push(text.slice(from));
   return out;
