@@ -19,7 +19,7 @@ pub(crate) fn list_recording_rows(
     store.list_recording_rows().map_err(|e| e.to_string())
 }
 
-/// Search titles and transcripts. Use the ordinary list for an empty query.
+/// Search titles, transcripts and summaries. Use the ordinary list for an empty query.
 #[tauri::command]
 pub(crate) fn search_recordings(
     store: State<'_, SqliteStore>,

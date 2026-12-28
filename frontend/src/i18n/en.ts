@@ -102,7 +102,7 @@ const en: Dict = {
 
   history: {
     title: "History",
-    searchPlaceholder: "Search titles and what was said",
+    searchPlaceholder: "Search titles, what was said and minutes",
     clearSearch: "Clear search",
     filters: {
       all: "All",

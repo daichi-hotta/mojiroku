@@ -280,11 +280,11 @@ fn to_json(v: &impl Serialize) -> Result<String, ErrorData> {
 #[tool_router]
 impl MojirokuMcp {
     #[tool(
-        description = "Full-text search over locally stored meeting notes (matches transcript \
-                       body and title; works for Japanese and English content). Pass **short \
-                       keywords** that identify the meeting, not a natural-language question. \
-                       Multiple space-separated terms are OR-searched. Pass a hit's \
-                       recording_id to get_meeting for details."
+        description = "Full-text search over locally stored meeting notes (matches title, \
+                       transcript, minutes and other summaries; works for Japanese and English \
+                       content). Pass **short keywords** that identify the meeting, not a \
+                       natural-language question. Multiple space-separated terms are \
+                       OR-searched. Pass a hit's recording_id to get_meeting for details."
     )]
     fn search_meetings(
         &self,

@@ -2457,7 +2457,7 @@
       "action": "Search all transcripts",
       "steps": [
         {
-          "fill": "role=textbox[name=\"Search titles and what was said\"]",
+          "fill": "role=textbox[name=\"Search titles, what was said and minutes\"]",
           "value": "checklist"
         }
       ],
@@ -2467,6 +2467,14 @@
       "expect": [
         "text=1 match"
       ]
+    },
+    {
+      "id": "history.search-minutes",
+      "screen": "history",
+      "action": "Find a recording by a word that only its minutes have",
+      "steps": [{ "fill": "role=textbox[name=\"Search titles, what was said and minutes\"]", "value": "agreed" }],
+      "commands": ["search_recordings"],
+      "expect": ["text=1 match", "main >> css=mark >> text=agreed", "main >> role=button[name=\"Weekly product sync\"]"]
     },
     {
       "id": "history.filter-untranscribed",
