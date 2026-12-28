@@ -36,8 +36,11 @@ const LOWER: f64 = 96.0;
 const LAST_BUTTON: f64 = 620.0;
 /// How often to look where System Settings is and what macOS allows.
 const LOOK_AROUND: Duration = Duration::from_millis(200);
-/// System Settings needs a moment to open.
+/// System Settings needs a moment to open, also after `quit_system_settings`.
 const TIME_TO_OPEN: Duration = Duration::from_secs(15);
+
+/// After this time the list opens in the System Settings that still runs.
+const TIME_TO_QUIT: Duration = Duration::from_secs(3);
 
 /// In points from the top left of the main screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,7 +154,7 @@ fn guide(app: &AppHandle) -> tauri::Result<()> {
         }
     })?;
 
-    let opened = Instant::now();
+    let mut last_open = Instant::now();
     let mut place = None;
     // Until the user closes it.
     while app.get_webview_window(LABEL).is_some() {
@@ -169,7 +172,9 @@ fn guide(app: &AppHandle) -> tauri::Result<()> {
             Some(settings) => (true, window_in_front(settings.processIdentifier())),
             None => (false, None),
         });
-        if !is_open && opened.elapsed() > TIME_TO_OPEN {
+        if is_open {
+            last_open = Instant::now();
+        } else if last_open.elapsed() > TIME_TO_OPEN {
             return window.close();
         }
         let new = match settings {
@@ -208,6 +213,28 @@ fn on_window(
 fn system_settings() -> Option<Retained<NSRunningApplication>> {
     let name = ns_string!("com.apple.systempreferences");
     NSRunningApplication::runningApplicationsWithBundleIdentifier(name).firstObject()
+}
+
+/// Quits System Settings as ⌘Q does, and waits for its end.
+///
+/// Until it quits, System Settings keeps the bundle ID that it once read for the path of an app. If it is
+/// open since before the update that changed the ID (ADR-0079), it saves a permission under the old ID, and
+/// mojiroku never gets it.
+pub(crate) fn quit_system_settings() {
+    let pid = autoreleasepool(|_| {
+        let settings = system_settings()?;
+        // It can refuse, for example while it asks for a password.
+        settings.terminate();
+        Some(settings.processIdentifier())
+    });
+    let Some(pid) = pid.filter(|pid| *pid > 0) else {
+        return;
+    };
+    let asked = Instant::now();
+    // SAFETY: signal 0 is not sent, it only asks whether the process exists.
+    while unsafe { libc::kill(pid, 0) } == 0 && asked.elapsed() < TIME_TO_QUIT {
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// The largest window of System Settings on the screen, or `None` while another app is in front of it.

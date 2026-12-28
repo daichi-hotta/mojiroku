@@ -193,7 +193,8 @@ replace the app in Applications with the new one, as the update does, and start 
 
 - the recording is in the history with its sound
 - the meetings and the settings are still there, and the old data folder is a link to the new one
-- dictation asks for its permission, and mojiroku appears in the list of System Settings
+- dictation asks for its permission and works after it, although the privacy page of System Settings was
+  open since before the app was replaced
 - macOS asks once for the key, and the service works
 - Claude Desktop still finds the meetings
 - the release notes say that macOS asks for the permissions once more

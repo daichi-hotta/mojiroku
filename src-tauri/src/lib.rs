@@ -52,6 +52,8 @@ fn set_up_dictation(app: &tauri::App) {
     dictation::setup(app.handle());
     if let Some(data) = app.try_state::<data_folder::DataFolder>() {
         if data.move_open {
+            // For the other permissions too, whose dialogs come from macOS.
+            std::thread::spawn(dictation::guide::quit_system_settings);
             let path = data.path.clone();
             dictation::ask_for_access_again(app.handle(), move || {
                 if let Err(e) = app_data::finish_move(&path) {
