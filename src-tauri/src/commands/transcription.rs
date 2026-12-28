@@ -279,6 +279,25 @@ pub(crate) fn cancel_summarize(cancels: State<'_, SummarizeCancels>, recording_i
     cancels.0.cancel(&recording_id)
 }
 
+/// Save a summary corrected by hand as a new version (Issue #590). `before` is the text the user
+/// started from.
+#[tauri::command]
+pub(crate) fn edit_summary(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    template_id: String,
+    before: String,
+    content: String,
+) -> Result<SavedSummary, String> {
+    let (summary_id, summary) = store
+        .edit_summary(&recording_id, &template_id, &before, &content)
+        .map_err(core_err)?;
+    Ok(SavedSummary {
+        summary,
+        summary_id,
+    })
+}
+
 /// Undo regeneration by removing the latest version (Issue #223).
 #[tauri::command]
 pub(crate) fn restore_previous_summary(

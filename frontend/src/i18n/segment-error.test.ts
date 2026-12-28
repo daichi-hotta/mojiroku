@@ -11,6 +11,8 @@ describe("Speaker correction errors (#19)", () => {
     "error.segment.empty_text",
     "error.segment.busy",
     "error.action_item.changed",
+    "error.summary.changed",
+    "error.summary.empty",
   ];
 
   it("translates Japanese error keys", () => {

@@ -1,5 +1,6 @@
 //! Recording storage, listing, detail, edits and deletion.
 use super::*;
+use crate::summarize::minutes::{has_todo_section, parse_action_items};
 use crate::summarize::names::text_with_labels;
 
 /// Insert segments in index order.
@@ -31,12 +32,13 @@ fn insert_segments(
 const MARK_EDITED: &str =
     "UPDATE summaries SET stale = CASE stale WHEN 1 THEN 1 ELSE 2 END WHERE recording_id = ?1";
 
-/// Insert a summary and its action items and return its row ID.
+/// Insert a summary and its action items and return its row ID. `stale` is the number to store: see
+/// [`MARK_EDITED`].
 fn insert_summary(
     tx: &rusqlite::Transaction<'_>,
     recording_id: &str,
     summary: &Summary,
-    stale: bool,
+    stale: i64,
 ) -> Result<i64> {
     // A to-do takes the done_at of the version before's to-do with exactly its text, paired
     // one to one in order, so one finished copy never finishes two (Issue #337). An older version
@@ -753,7 +755,7 @@ impl SqliteStore {
     pub fn save_summary(&self, recording_id: &str, summary: &Summary) -> Result<i64> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let summary_id = insert_summary(&tx, recording_id, summary, false)?;
+        let summary_id = insert_summary(&tx, recording_id, summary, 0)?;
         tx.commit()?;
         Ok(summary_id)
     }
@@ -794,7 +796,7 @@ impl SqliteStore {
                     *idx as usize != i || *text != seg.text || *speaker != seg.speaker_id
                 },
             );
-        let summary_id = insert_summary(&tx, recording_id, summary, stale)?;
+        let summary_id = insert_summary(&tx, recording_id, summary, i64::from(stale))?;
         for known in speakers {
             let name = known.display_name.as_deref();
             speaker::follow_name(&tx, recording_id, &known.id, name, Some(summary_id))?;
@@ -812,6 +814,54 @@ impl SqliteStore {
         };
         tx.commit()?;
         Ok((summary_id, saved))
+    }
+
+    /// Save a summary that the user corrected by hand as a new version (Issue #590), so
+    /// `restore_previous_summary` with the returned row ID takes it back.
+    ///
+    /// `before` is the text the user started from. When the newest version has another one, or there is
+    /// none, nothing changes and the error is `error.summary.changed`. White space alone is
+    /// `error.summary.empty`. The new version is as much out of date as the one before.
+    pub fn edit_summary(
+        &self,
+        recording_id: &str,
+        template_id: &str,
+        before: &str,
+        content: &str,
+    ) -> Result<(i64, Summary)> {
+        if content.trim().is_empty() {
+            return Err(CoreError::Db("error.summary.empty".to_string()));
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let changed = || CoreError::Db("error.summary.changed".to_string());
+        let newest = newest_summary_id(&tx, recording_id, template_id)?.ok_or_else(changed)?;
+        let (saved, stale): (String, i64) = tx.query_row(
+            "SELECT content, stale FROM summaries WHERE id = ?1",
+            params![newest],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if saved != before {
+            return Err(changed());
+        }
+        // Only the minutes get their to-dos from the text, as in `finish_summary` (Issue #318).
+        let from_text =
+            template_id == "minutes" && (has_todo_section(before) || has_todo_section(content));
+        let mut summary = Summary {
+            template_id: template_id.to_owned(),
+            content: content.to_owned(),
+            action_items: if from_text {
+                parse_action_items(content)
+            } else {
+                read_action_items(&tx, newest)?
+            },
+            stale: stale != 0,
+        };
+        let summary_id = insert_summary(&tx, recording_id, &summary, stale)?;
+        // With the ticks that were carried over.
+        summary.action_items = read_action_items(&tx, summary_id)?;
+        tx.commit()?;
+        Ok((summary_id, summary))
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and

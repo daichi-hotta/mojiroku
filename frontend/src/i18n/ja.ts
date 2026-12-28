@@ -981,6 +981,8 @@ const ja = {
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.segment.empty_text": "発言の本文が空です",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
+    "error.summary.changed": "ほかの変更が先に保存されたため、保存できませんでした。",
+    "error.summary.empty": "本文が空のため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
     "error.dictation.not_on_windows": "音声入力は、まだ Windows では使えません",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
