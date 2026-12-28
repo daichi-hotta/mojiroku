@@ -91,6 +91,7 @@ const ja = {
     unsupportedFile: "対応していないファイル形式です",
     otherFilesSkipped: "対応していないファイルは追加していません",
     filesAdded: (n: number) => `${n}件のファイルを追加しました`,
+    moreFilesFailed: (n: number) => `ほか${n}件のファイルも追加できませんでした`,
     audioFilterName: "音声ファイル",
     dictationHint: {
       text: "声でほかのアプリに入力できます。キーを押しながら話すだけです。",

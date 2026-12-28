@@ -294,25 +294,9 @@ impl MojirokuMcp {
         // union recording IDs here. UI searches still match one contiguous phrase.
         let store = self.store.get()?;
         let terms: Vec<&str> = query.split_whitespace().collect();
-        let hits = if terms.len() <= 1 {
-            store
-                .search_recordings(query.trim())
-                .map_err(|e| db_err("search", e))?
-        } else {
-            let mut seen = std::collections::HashSet::new();
-            let mut merged = Vec::new();
-            for term in terms {
-                let part = store
-                    .search_recordings(term)
-                    .map_err(|e| db_err("search", e))?;
-                for h in part {
-                    if seen.insert(h.recording.id.clone()) {
-                        merged.push(h);
-                    }
-                }
-            }
-            merged
-        };
+        let hits = store
+            .search_recordings_any(&terms)
+            .map_err(|e| db_err("search", e))?;
         let out: Vec<SearchHitOut> = hits
             .into_iter()
             .map(|h| SearchHitOut {

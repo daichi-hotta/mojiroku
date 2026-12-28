@@ -1,5 +1,6 @@
 //! Search history with FTS5 trigrams and a LIKE fallback, then the summaries.
 use super::*;
+use crate::summarize::is_template_line;
 
 /// Characters of a summary shown on each side of the match.
 const SNIPPET_CONTEXT: usize = 20;
@@ -8,18 +9,35 @@ impl SqliteStore {
     /// Search titles, transcripts and summaries, returning each recording once. Recordings found
     /// only by a summary come last, newest first.
     pub fn search_recordings(&self, query: &str) -> Result<Vec<SearchHit>> {
-        let q = query.trim();
-        if q.is_empty() {
-            return Ok(Vec::new());
-        }
+        self.search_recordings_any(&[query])
+    }
+
+    /// Recordings that match any of the terms, those of the first term first. Only a summary matches
+    /// any term in the ones at the end.
+    pub fn search_recordings_any(&self, terms: &[&str]) -> Result<Vec<SearchHit>> {
+        let terms: Vec<&str> = terms
+            .iter()
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty())
+            .collect();
         let conn = self.conn();
-        // Count characters for trigrams with chars().count().
-        let mut hits = if q.chars().count() >= 3 {
-            search_fts(&conn, q)?
-        } else {
-            search_like(&conn, q)?
-        };
-        add_summary_hits(&conn, q, &mut hits)?;
+        let mut hits = Vec::new();
+        let mut found = std::collections::HashSet::new();
+        for q in &terms {
+            // Count characters for trigrams with chars().count().
+            let part = if q.chars().count() >= 3 {
+                search_fts(&conn, q)?
+            } else {
+                search_like(&conn, q)?
+            };
+            hits.extend(
+                part.into_iter()
+                    .filter(|h| found.insert(h.recording.id.clone())),
+            );
+        }
+        for q in &terms {
+            add_summary_hits(&conn, q, &mut hits)?;
+        }
         Ok(hits)
     }
 }
@@ -49,7 +67,9 @@ fn add_summary_hits(conn: &Connection, q: &str, hits: &mut Vec<SearchHit>) -> Re
             continue;
         }
         let content: String = r.get(6)?;
-        let lines: Vec<String> = content.lines().map(plain_line).collect();
+        // The headings of the templates are in nearly every recording and say nothing about it.
+        let lines = content.lines().filter(|l| !is_template_line(l));
+        let lines: Vec<String> = lines.map(plain_line).collect();
         if let Some(snippet) = snippet_around(&one_line(&lines.join(" ")), &q) {
             found.insert(recording.id.clone());
             hits.push(SearchHit { recording, snippet });
@@ -71,7 +91,13 @@ fn snippet_around(text: &str, q: &[char]) -> Option<String> {
     let end = start + q.len();
     let from = start.saturating_sub(SNIPPET_CONTEXT);
     let to = (end + SNIPPET_CONTEXT).min(chars.len());
-    let part = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
+    // Brackets of the text itself would look like the ones around the match.
+    let shown = |c: &char| match c {
+        '[' => '［',
+        ']' => '］',
+        c => *c,
+    };
+    let part = |a: usize, b: usize| chars[a..b].iter().map(shown).collect::<String>();
     let (before, word, after) = (part(from, start), part(start, end), part(end, to));
     let cut = |is_cut: bool| if is_cut { "…" } else { "" };
     let (left, right) = (cut(from > 0), cut(to < chars.len()));
@@ -106,8 +132,9 @@ fn plain_line(line: &str) -> String {
 fn plain_inline(mut rest: &str) -> String {
     let mut out = String::new();
     while let Some(c) = rest.chars().next() {
+        // The app does not look for signs inside signs either, so `__init__` in a code span stays.
         if let Some((body, after)) = emphasis(rest).or_else(|| link(rest)) {
-            out.push_str(&plain_inline(body));
+            out.push_str(body);
             rest = after;
         } else {
             out.push(c);
@@ -270,6 +297,58 @@ mod tests {
         assert_eq!(ids(&s, "費用の"), ["r1"]);
         assert_eq!(ids(&s, "c#"), ["r1"]);
         assert!(ids(&s, "**").is_empty());
+    }
+
+    #[test]
+    fn template_headings_do_not_match() {
+        let s = store(&[("ja", "定例", 1), ("en", "Weekly", 2)]);
+        let ja = "# 議事録\n# 決まったこと\nなし\n# やること\n- 送る\n# 話の流れ\n- 00:00 挨拶";
+        add(&s, "ja", "minutes", ja);
+        let en = "## Decisions:\nNo decisions\n**To-dos**\n- Send it\n# Flow\n- 00:00 Cash flow\n# Budget";
+        add(&s, "en", "minutes", en);
+        for q in [
+            "決まったこと",
+            "やること",
+            "話の流れ",
+            "議事録",
+            "なし",
+            "decision",
+            "to-dos",
+        ] {
+            assert!(ids(&s, q).is_empty(), "{q}");
+        }
+        assert_eq!(found(&s, "flow")[0].1, "Send it 00:00 Cash [flow] Budget");
+        assert_eq!(ids(&s, "budget"), ["en"]);
+    }
+
+    #[test]
+    fn code_keeps_its_signs_and_brackets_are_not_marks() {
+        let s = store(&[("r1", "定例", 1)]);
+        add(&s, "r1", "minutes", "- [要確認] `__init__.py` の[費用]");
+        assert_eq!(
+            found(&s, "__init__")[0].1,
+            "［要確認］ [__init__].py の［費用］"
+        );
+        assert_eq!(
+            found(&s, "[費用")[0].1,
+            "［要確認］ __init__.py の[［費用]］"
+        );
+    }
+
+    #[test]
+    fn several_terms_put_all_summary_hits_last() {
+        let s = store(&[("a", "雑談", 3), ("b", "予算会議", 2), ("c", "週次の会", 1)]);
+        add(&s, "a", "minutes", "週次で話す");
+        add(&s, "b", "minutes", "週次で決めた");
+        let hits = s.search_recordings_any(&["週次", " ", "予算"]).unwrap();
+        let hits: Vec<_> = hits
+            .iter()
+            .map(|h| (h.recording.id.as_str(), h.snippet.as_str()))
+            .collect();
+        assert_eq!(hits[0].0, "c");
+        assert_eq!((hits[1].0, hits[1].1.contains("週次")), ("b", false));
+        assert_eq!(hits[2], ("a", "[週次]で話す"));
+        assert!(s.search_recordings_any(&[]).unwrap().is_empty());
     }
 
     #[test]

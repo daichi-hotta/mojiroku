@@ -93,7 +93,7 @@ impl SqliteStore {
                 &format!(
                     "SELECT {SELECT_COLS} FROM jobs
                      WHERE status = 'pending'
-                     ORDER BY kind = '{TRANSLATE_JOB_KIND}' ASC, created_at ASC, id ASC LIMIT 1"
+                     ORDER BY kind = '{TRANSLATE_JOB_KIND}' ASC, created_at ASC, rowid ASC LIMIT 1"
                 ),
                 [],
                 row_to_job,
@@ -134,7 +134,7 @@ impl SqliteStore {
             "SELECT {SELECT_COLS} FROM jobs
              WHERE recording_id = ?1 AND kind = '{TRANSLATE_JOB_KIND}'
                AND status IN ('pending', 'running')
-             ORDER BY created_at ASC, id ASC"
+             ORDER BY created_at ASC, rowid ASC"
         ))?;
         let jobs = stmt
             .query_map(params![recording_id], row_to_job)?
@@ -278,12 +278,27 @@ mod tests {
         s.insert_recording_only(&rec("r2")).unwrap();
         s.enqueue_job("j1", "r1", "transcribe", &params()).unwrap();
         s.enqueue_job("j2", "r2", "diarize", &params()).unwrap();
-        // Take the first by creation time and ID.
+        // Take the first by creation time and, within one second, by the order they were added.
         let j = s.next_pending_job().unwrap().unwrap();
         assert_eq!(j.id, "j1");
         assert_eq!(j.kind, "transcribe");
         assert!(j.params.diarize);
         assert_eq!(j.params.lang, "ja");
+    }
+
+    #[test]
+    fn jobs_of_one_second_run_in_the_order_they_were_added() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.insert_recording_only(&rec("r1")).unwrap();
+        for id in ["c", "a", "b"] {
+            s.enqueue_job(id, "r1", "transcribe", &params()).unwrap();
+        }
+        let sql = "UPDATE jobs SET created_at = '2026-07-07 10:00:00'";
+        s.conn().execute(sql, []).unwrap();
+        for id in ["c", "a", "b"] {
+            assert_eq!(s.next_pending_job().unwrap().unwrap().id, id);
+            s.set_job_running(id).unwrap();
+        }
     }
 
     fn translate_params(lang: &str) -> JobParams {

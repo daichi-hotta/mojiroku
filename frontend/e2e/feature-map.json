@@ -1101,6 +1101,24 @@
       "expect": ["main >> role=button[name=/^Audio file/][disabled=true]"]
     },
     {
+      "id": "home.return-while-adding",
+      "screen": "home-slow-add",
+      "action": "Leave Home while files are being added and come back; Home still waits for them",
+      "steps": [
+        { "click": "role=switch[name=\"Save audio only\"]" },
+        { "settle": true },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/One.mp3", "/Users/test/Two.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "called": "transcribe_file" },
+        { "click": "role=button[name=\"History\"]" },
+        { "click": "role=button[name=\"New recording\"]" },
+        { "emit": "tauri://drag-drop", "payload": { "paths": ["/Users/test/Three.mp3"], "position": { "x": 0, "y": 0 } } },
+        { "settle": true }
+      ],
+      "commands": ["transcribe_file"],
+      "args": { "transcribe_file": { "path": "/Users/test/One.mp3" } },
+      "expect": ["main >> role=button[name=/^Audio file/][disabled=true]"]
+    },
+    {
       "id": "home.toggle-record-only",
       "screen": "home",
       "action": "Turn on saving audio only",
