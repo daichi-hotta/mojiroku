@@ -9,7 +9,7 @@ async function search(page: Page, url = "/?series=1") {
   await page.clock.setFixedTime(E2E_NOW);
   await page.goto(url);
   await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
-  await page.getByRole("textbox", { name: "Search titles, what was said and minutes" }).fill(WORDS);
+  await page.getByRole("textbox", { name: "Search titles, people, what was said and minutes" }).fill(WORDS);
   await expect(page.getByText("1 match", { exact: true })).toBeVisible();
 }
 
