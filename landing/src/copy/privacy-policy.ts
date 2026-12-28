@@ -297,7 +297,7 @@ export const ja: PrivacyPolicyCopy = {
   purposes: {
     heading: "当方が取得・保存する情報と利用目的",
     body: [
-      "アプリは端末内で完結するため、会議データが当方へ届くことはありません。当方の手元に届くのは、ご自身から送られた情報と、個人を識別しない回数データだけです。",
+      "アプリは端末内で完結するため、会議データがアプリから当方へ送信されることはありません。当方の手元に届くのは、ご自身から送られた情報と、個人を識別しない回数データ、そして Windows 版について Microsoft Store から提供される統計・障害情報だけです。",
     ],
     bullets: [
       "**問い合わせのメール**：送信元のメールアドレスと本文、および任意で記載いただいた情報を受け取ります。問い合わせへの回答と不具合の調査に使います。",
@@ -305,6 +305,7 @@ export const ja: PrivacyPolicyCopy = {
       "**GitHub の Issue やコメント**：ご自身で書き込んだ内容が対象です。不具合の対応や機能の検討に使います。GitHub 上での取り扱いは GitHub のプライバシーポリシーに従います。",
       "**本サイトの閲覧数（Cloudflare Web Analytics）**：個人を識別しない集計データのみ確認できます。どのページが読まれているかを把握するために使います。",
       "**更新確認・ダウンロード・`?ref=` 付きリンクからの訪問回数**：個人を識別しない回数記録です。おおよその利用規模や、どの記事・投稿のリンクから訪問やダウンロードにつながったかを把握するために使います。",
+      "**Microsoft Store の統計・障害情報（Windows 版のみ）**：利用規模の把握と、不具合の調査に使います。内容は「Windows 版について」をご覧ください。",
     ],
   },
   retention: {
@@ -313,6 +314,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "問い合わせのメールとフィードバックの回答は、対応や改善に必要な期間だけ保持し、不要になり次第削除します。GitHub の Issue は公開の記録として残ります。",
       "更新確認・ダウンロード・`?ref=` 付きリンクからの訪問記録は、3か月で自動的に削除されます。",
+      "Microsoft Store の統計・障害情報は Microsoft が保管しています。障害の詳細を当方が確認できるのは、直近30日分です。不具合の調査のために解析用ファイルを取得した場合は、不要になり次第削除します。",
       "Slack・Notion 連携の認可コードとトークンは当方の中継サーバーを経由しますが、サーバー側には保存しません（詳細は「Slack・Notion 連携の中継サーバーについて」をご覧ください）。",
       "取得した情報を、広告・プロファイリング・第三者への販売に使うことはありません。",
       "法令に基づく場合を除き、本人の同意なく第三者へ提供することはありません。",
@@ -326,7 +328,7 @@ export const ja: PrivacyPolicyCopy = {
       "行動ログや、個人・端末を識別できる利用状況（更新確認・ダウンロード・`?ref=` 付きリンクからの訪問は回数のみ集計しています）",
       "クラッシュレポートの自動送信（Microsoft Store 経由の統計・障害情報については「Windows 版について」を参照）",
       "位置情報、連絡先、広告 ID",
-      "録音や文字起こしの内容（運営者が受け取る仕組みがありません）",
+      "録音や文字起こしの内容（アプリから運営者へ送信する仕組みがありません。Windows 版の解析用ファイルについては「Windows 版について」を参照）",
     ],
   },
   deletion: {
@@ -388,10 +390,10 @@ export const ja: PrivacyPolicyCopy = {
       "**保存先**：Microsoft Store 版では、録音・文字起こし・議事録・設定をユーザーフォルダー内の `mojiroku\\com.daichihotta.mojiroku`（例：`C:\\Users\\<ユーザー名>\\mojiroku\\com.daichihotta.mojiroku`）に保存します。AI モデルはアプリ専用の領域に保存され、アンインストール時に自動で削除されます。",
       "**API キーと連携トークン**：macOS のキーチェーンではなく、Windows の資格情報マネージャーに保管します。",
       "**更新**：Microsoft Store 経由で行われるため、アプリから `mojiroku.com` への更新確認は行いません。",
-      "**権限**：許可が必要なのはマイクだけです。オンライン会議の相手の声は PC のシステム音声として録音します（Windows ではこの録音に事前の許可は求められません）。会議の開始時刻に録音を促す通知も出します。通知は Windows の設定でオフにできます。",
+      "**権限**：許可が必要なのはマイクだけです。オンライン会議の相手の声は PC のシステム音声として録音します（Windows ではこの録音に事前の許可は求められません）。会議の開始を知らせる通知は、カレンダーを連携し、アプリの設定でオンにした場合だけ表示します（初期設定はオフ）。",
       "**音声入力**：Windows 版では提供していません。",
       "**フィードバックフォーム**：アプリと Windows のバージョンが URL パラメータとして事前入力されます。",
-      "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。これらに氏名や会議の内容は含まれません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
+      "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。また、Windows Insider Program のプレビュー版 Windows で異常終了したときは、解析用のファイル（CAB ファイル）が提供されることがあります。このファイルには、異常終了した時点でアプリが扱っていた情報の一部が含まれる可能性があります。不具合の調査以外には使いません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
       "**すべて削除する場合**：アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
     ],
   },
@@ -627,7 +629,7 @@ export const en: PrivacyPolicyCopy = {
   purposes: {
     heading: "What we collect, and why",
     body: [
-      "The app runs entirely on your device, so your meeting data never reaches us. What arrives on our side is only what you send us yourself, and counts that identify no one.",
+      "The app runs entirely on your device, so it never sends us your meeting data. What arrives on our side is only what you send us yourself, counts that identify no one, and, for the Windows version, the statistics and failure reports of the Microsoft Store.",
     ],
     bullets: [
       "**Emails you send us**: your sending address, the body, and anything you choose to include. We use them to answer you and to investigate bugs.",
@@ -635,6 +637,7 @@ export const en: PrivacyPolicyCopy = {
       "**GitHub issues and comments** that you write yourself. We use them to fix bugs and consider features. What GitHub does with them is governed by GitHub's own privacy policy.",
       "**Page views on this site** (Cloudflare Web Analytics): what we can see is aggregate data that identifies no one. We use it to see which pages get read.",
       "**The number of update checks and downloads, and of visits through a link with `?ref=`**: counts that identify no one. We use them to see how much mojiroku is used, and which of the places we put a link in gets read and leads to downloads.",
+      "**Statistics and failure reports of the Microsoft Store** (Windows version only): we use them to see how much mojiroku is used and to investigate bugs. For what they contain, see \"The Windows version\".",
     ],
   },
   retention: {
@@ -642,6 +645,7 @@ export const en: PrivacyPolicyCopy = {
     body: [
       "Emails and feedback responses are kept only as long as needed to respond and improve, and deleted once they are no longer needed. GitHub issues remain as a public record.",
       "The records of update checks, downloads and visits through a link with `?ref=` are deleted automatically after three months.",
+      "The statistics and failure reports of the Microsoft Store are kept by Microsoft. We can see the details of a failure for the last 30 days. If we download a file to investigate a bug, we delete it once it is no longer needed.",
       "Separately, the Slack and Notion authorisation codes and tokens **pass through** our relay, but nothing is retained there (see above).",
     ],
     bullets: [
@@ -657,7 +661,7 @@ export const en: PrivacyPolicyCopy = {
       "Behavioural logs, or any usage data that identifies a person or a device (update checks, downloads and visits through a link with `?ref=` are only counted)",
       "Automatic crash reports (for the statistics and failure reports of the Microsoft Store, see \"The Windows version\")",
       "Location, contacts or advertising identifiers",
-      "The contents of your recordings or transcripts (no mechanism exists for us to receive them)",
+      "The contents of your recordings or transcripts (the app has no mechanism to send them to us; for crash files on Windows, see \"The Windows version\")",
     ],
   },
   deletion: {
@@ -720,10 +724,10 @@ export const en: PrivacyPolicyCopy = {
       "**Where data is stored**: the Microsoft Store version keeps recordings, transcripts, minutes and settings in `mojiroku\\com.daichihotta.mojiroku` in your user folder (for example `C:\\Users\\<user name>\\mojiroku\\com.daichihotta.mojiroku`). The AI models are kept in an area of the app's own and are removed when you uninstall it.",
       "**API keys and integration tokens** are stored in Windows Credential Manager instead of the macOS Keychain.",
       "**Updates** come through the Microsoft Store, so the app does not ask `mojiroku.com` for a newer version.",
-      "**Permissions**: only the microphone needs your permission. The other party's voice in an online meeting is recorded as the system audio of the PC, and Windows asks for no permission for that. The app also shows a notification to prompt you to record when a meeting starts. You can turn notifications off in the Windows settings.",
+      "**Permissions**: only the microphone needs your permission. The other party's voice in an online meeting is recorded as the system audio of the PC, and Windows asks for no permission for that. The app shows a notification when a meeting starts only if you connect a calendar and turn this on in the app's settings (it is off by default).",
       "**Dictation** is not available on Windows.",
       "**Feedback form**: the versions of the app and of Windows are pre-filled as URL parameters.",
-      "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. They contain no names and no meeting content. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
+      "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. When the app crashes on a preview version of Windows from the Windows Insider Program, we may also be offered a file for analysis (a CAB file). It may contain part of the information the app was handling at the time of the crash. We use it only to investigate the bug. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
       "**To remove everything**: disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
     ],
   },
