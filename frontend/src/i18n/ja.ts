@@ -998,6 +998,7 @@ const ja = {
     "error.segment.not_found": "対象の発言が見つかりません（画面を開き直してください）",
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.segment.empty_text": "発言の本文が空です",
+    "error.segment.changed": "文字起こしが変わったため、置き換えできませんでした。",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.summary.changed": "ほかの変更が先に保存されたため、保存できませんでした。",
     "error.summary.empty": "本文が空のため、保存できませんでした。",

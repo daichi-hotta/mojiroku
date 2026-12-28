@@ -228,6 +228,13 @@ export const updateSegmentText = (recordingId: string, segmentIdx: number, text:
   invoke<boolean>("update_segment_text", { recordingId, segmentIdx, text });
 
 /**
+ * Edit several transcript segments, all or none, and get the number that changed. Refused with
+ * `error.segment.changed` when a line no longer has the text `before`; swap the two to undo (#617).
+ */
+export const updateSegmentTexts = (recordingId: string, edits: { idx: number; before: string; after: string }[]) =>
+  invoke<number>("update_segment_texts", { recordingId, edits });
+
+/**
  * Toggle task completion.
  */
 export const setActionItemDone = (recordingId: string, templateId: string, index: number, text: string, done: boolean) =>

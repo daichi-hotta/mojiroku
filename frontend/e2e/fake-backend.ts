@@ -783,6 +783,23 @@ export function createHandlers(): Record<string, Handler> {
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return true;
     },
+    // Like the core (Issue #617): every line is checked before the first one is changed.
+    update_segment_texts: (a) => {
+      const d = find(a.recordingId);
+      const seen = new Set<number>();
+      const edits = (a.edits as { idx: number; before: string; after: string }[]).map((e) => ({ ...e, text: normalizeSegmentText(e.after) }));
+      if (edits.some((e) => !e.text)) throw "error.segment.empty_text";
+      const changes = edits.flatMap(({ idx, before, text }) => {
+        const seg = d?.transcript.segments.find((x) => x.idx === idx);
+        if (!seg) throw "error.segment.not_found";
+        if (normalizeSegmentText(seg.text) !== normalizeSegmentText(before) || seen.has(idx)) throw "error.segment.changed";
+        seen.add(idx);
+        return seg.text === text ? [] : [{ seg, text }];
+      });
+      for (const { seg, text } of changes) seg.text = text;
+      if (d && changes.length > 0) d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      return changes.length;
+    },
     // Like the core (Issue #336): refused when the to-do at that position has another text.
     // `?changedtodo=1` refuses every save, as if the minutes had been made again meanwhile.
     set_action_item_done: (a) => {

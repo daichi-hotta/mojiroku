@@ -992,6 +992,7 @@ const en: Dict = {
     "error.segment.not_found": "Could not find that line (try reopening the recording)",
     "error.segment.self_speaker": "Your own lines in a meeting stay with you",
     "error.segment.empty_text": "The line is empty",
+    "error.segment.changed": "The transcript has changed, so nothing was replaced.",
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.summary.changed": "Another change was saved first, so this was not saved.",
     "error.summary.empty": "The text is empty, so it was not saved.",
