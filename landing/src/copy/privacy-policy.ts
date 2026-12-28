@@ -73,6 +73,8 @@ export interface PrivacyPolicyCopy {
   rights: PolicySection;
   /** macOS permissions, minors and governing law */
   misc: PolicySection;
+  /** What differs in the app for Windows. The rest of the page is written for the Mac. */
+  windows: PolicySection;
   deletion: PolicySection;
   website: PolicySection;
   changes: PolicySection;
@@ -116,10 +118,11 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "アカウント登録やログイン機能はなく、アプリの利用に伴って氏名やメールアドレスを取得することはありません。",
       "録音データ・文字起こし・要約・話者情報・声の特徴量は、すべてお使いの Mac 内にのみ保存されます。",
-      "利用状況として集計しているのは、更新確認の回数、ダウンロード回数、`?ref=` 付きのリンクから本サイトへ訪問した回数だけです。更新確認では1回ごとに日時・アプリのバージョン・OS・CPU の種類を、ダウンロードでは日時とバージョンを記録します（サイト経由のダウンロード時は、ボットなどの自動アクセスらしいかどうかも記録します）。`?ref=` 付きのリンクの扱いは「このウェブサイトについて」をご覧ください。IP アドレスや、個人・端末を識別できる情報は保存しません。クラッシュレポートの送信も行っていません。",
+      "利用状況として集計しているのは、更新確認の回数、ダウンロード回数、`?ref=` 付きのリンクから本サイトへ訪問した回数だけです。更新確認では1回ごとに日時・アプリのバージョン・OS・CPU の種類を、ダウンロードでは日時とバージョンを記録します（サイト経由のダウンロード時は、ボットなどの自動アクセスらしいかどうかも記録します）。`?ref=` 付きのリンクの扱いは「このウェブサイトについて」をご覧ください。IP アドレスや、個人・端末を識別できる情報は保存しません。クラッシュレポートの送信も行っていません（Microsoft Store 経由の統計・障害情報については「Windows 版について」を参照）。",
       "会議の内容が端末の外へ送信されるのは、次の表に挙げた場面に限られます。そのほとんどは、ご自身で操作したときだけ発生します。",
       "Slack・Notion 連携の認可のみ当方の中継サーバーを経由します。Google カレンダー連携は経由しません。",
       "会議には同席者の声も入ります。録音してよいかどうかの確認は、利用者の責任で行ってください。",
+      "このページは Mac 版をもとに記載しています。Windows 版で異なる点は「Windows 版について」をご覧ください。",
     ],
   },
   stored: {
@@ -149,7 +152,7 @@ export const ja: PrivacyPolicyCopy = {
     },
     rows: [
       {
-        host: "huggingface.co",
+        host: "huggingface.co / github.com",
         when: "AI モデルのダウンロード（初回起動時、および別のモデルが必要になったとき）",
         what: "会議データは送信しません（モデルの取得のみ）",
         trigger: "自動",
@@ -321,7 +324,7 @@ export const ja: PrivacyPolicyCopy = {
     bullets: [
       "アカウント情報（登録・ログイン機能自体がありません）",
       "行動ログや、個人・端末を識別できる利用状況（更新確認・ダウンロード・`?ref=` 付きリンクからの訪問は回数のみ集計しています）",
-      "クラッシュレポートの自動送信",
+      "クラッシュレポートの自動送信（Microsoft Store 経由の統計・障害情報については「Windows 版について」を参照）",
       "位置情報、連絡先、広告 ID",
       "録音や文字起こしの内容（運営者が受け取る仕組みがありません）",
     ],
@@ -372,8 +375,24 @@ export const ja: PrivacyPolicyCopy = {
         ],
       },
       "**未成年の利用**：13歳未満の方の利用は想定しておらず、意図的に情報を取得することはありません。",
-      "**国外への移転**：本ポリシーに記載した通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）はいずれも日本国外の事業者であり、それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元については、そのアプリのポリシーをご確認ください。",
+      "**国外への移転**：本ポリシーに記載した通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）と、Windows 版を配布する Microsoft はいずれも日本国外の事業者であり、それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元については、そのアプリのポリシーをご確認ください。",
       "**準拠法**：本ポリシーは日本法に従って解釈されます。",
+    ],
+  },
+  windows: {
+    heading: "Windows 版について",
+    body: [
+      "本ページ内の「Mac」は、Windows 版では「PC」と読み替えてください。Mac 版と異なる点は次のとおりです。",
+    ],
+    bullets: [
+      "**保存先**：Microsoft Store 版では、録音・文字起こし・議事録・設定をユーザーフォルダー内の `mojiroku\\com.daichihotta.mojiroku`（例：`C:\\Users\\<ユーザー名>\\mojiroku\\com.daichihotta.mojiroku`）に保存します。AI モデルはアプリ専用の領域に保存され、アンインストール時に自動で削除されます。",
+      "**API キーと連携トークン**：macOS のキーチェーンではなく、Windows の資格情報マネージャーに保管します。",
+      "**更新**：Microsoft Store 経由で行われるため、アプリから `mojiroku.com` への更新確認は行いません。",
+      "**権限**：許可が必要なのはマイクだけです。オンライン会議の相手の声は PC のシステム音声として録音します（Windows ではこの録音に事前の許可は求められません）。会議の開始時刻に録音を促す通知も出します。通知は Windows の設定でオフにできます。",
+      "**音声入力**：Windows 版では提供していません。",
+      "**フィードバックフォーム**：アプリと Windows のバージョンが URL パラメータとして事前入力されます。",
+      "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。これらに氏名や会議の内容は含まれません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
+      "**すべて削除する場合**：アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
     ],
   },
   website: {
@@ -429,10 +448,11 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "There is no account and no sign-in, and using the app never gives us your name or email address.",
       "Recordings, transcripts, summaries, speaker data and **voice embeddings** are stored only on your Mac.",
-      "The only usage we count is the number of update checks and downloads, and how often someone comes to this site through a link with `?ref=`. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). Links with `?ref=` are explained under \"About this website\" below. We store no IP address and nothing that identifies a person or a device. No crash reports are sent.",
+      "The only usage we count is the number of update checks and downloads, and how often someone comes to this site through a link with `?ref=`. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). Links with `?ref=` are explained under \"About this website\" below. We store no IP address and nothing that identifies a person or a device. No crash reports are sent (for the statistics and failure reports of the Microsoft Store, see \"The Windows version\" below).",
       "Your meeting content leaves the device only in the cases listed in the table below, and most of them only when you act.",
       "Only the Slack and Notion authorisation passes through a relay we operate. Google Calendar does not.",
       "Meetings contain other people's voices. **Checking that recording is permitted is your responsibility.**",
+      "This page is written for the Mac version. \"The Windows version\" below lists what differs on Windows.",
     ],
   },
   stored: {
@@ -462,7 +482,7 @@ export const en: PrivacyPolicyCopy = {
     },
     rows: [
       {
-        host: "huggingface.co",
+        host: "huggingface.co / github.com",
         when: "Downloading AI models, on first launch and later when another model is needed",
         what: "No meeting data is sent (model download only)",
         trigger: "Automatic",
@@ -635,7 +655,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "Account details (there is no sign-up and no sign-in)",
       "Behavioural logs, or any usage data that identifies a person or a device (update checks, downloads and visits through a link with `?ref=` are only counted)",
-      "Automatic crash reports",
+      "Automatic crash reports (for the statistics and failure reports of the Microsoft Store, see \"The Windows version\")",
       "Location, contacts or advertising identifiers",
       "The contents of your recordings or transcripts (no mechanism exists for us to receive them)",
     ],
@@ -687,8 +707,24 @@ export const en: PrivacyPolicyCopy = {
         ],
       },
       "**Minors**: mojiroku is not intended for children under 13, and we do not knowingly collect their information.",
-      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion) is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider.",
+      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion), and Microsoft, which distributes the Windows version, is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider.",
       "**Governing law**: this policy is interpreted under the laws of Japan.",
+    ],
+  },
+  windows: {
+    heading: "The Windows version",
+    body: [
+      "On Windows, read \"Mac\" on this page as \"PC\". The Windows version differs from the Mac version in these points:",
+    ],
+    bullets: [
+      "**Where data is stored**: the Microsoft Store version keeps recordings, transcripts, minutes and settings in `mojiroku\\com.daichihotta.mojiroku` in your user folder (for example `C:\\Users\\<user name>\\mojiroku\\com.daichihotta.mojiroku`). The AI models are kept in an area of the app's own and are removed when you uninstall it.",
+      "**API keys and integration tokens** are stored in Windows Credential Manager instead of the macOS Keychain.",
+      "**Updates** come through the Microsoft Store, so the app does not ask `mojiroku.com` for a newer version.",
+      "**Permissions**: only the microphone needs your permission. The other party's voice in an online meeting is recorded as the system audio of the PC, and Windows asks for no permission for that. The app also shows a notification to prompt you to record when a meeting starts. You can turn notifications off in the Windows settings.",
+      "**Dictation** is not available on Windows.",
+      "**Feedback form**: the versions of the app and of Windows are pre-filled as URL parameters.",
+      "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. They contain no names and no meeting content. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
+      "**To remove everything**: disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
     ],
   },
   website: {

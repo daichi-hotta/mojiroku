@@ -24,7 +24,7 @@ The tab-separated columns are `day` (Japan time), `event`, `version` and `count`
 
 | Event | What it measures |
 |---|---|
-| `update_check` | Requests to `/updater/latest.json`, roughly one per launch. Versions through v0.9.0 omit the version query and appear as `unknown`. |
+| `update_check` | Requests to `/updater/latest.json`, roughly one per launch on the Mac. Windows builds do not check (ADR-0087). Versions through v0.9.0 omit the version query and appear as `unknown`. |
 | `download` | Visits to `mojiroku.com/download` from the download button or a direct link |
 | `dmg_file` | Requests for the disk image from R2. Direct file links and interrupted downloads can cause differences from `download`. |
 | `update_file` | Requests for the R2 `.app.tar.gz` during in-app updates |
