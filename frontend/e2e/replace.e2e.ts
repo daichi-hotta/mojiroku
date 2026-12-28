@@ -93,6 +93,23 @@ test("Undo restores the text of an open line, and says when it is refused", asyn
   await expect(line("Sprint, part 1.")).toBeVisible();
 });
 
+test("an Undo refused by running work stays until that work has ended", async ({ page }) => {
+  const { main, line, button } = await openReplace(page, "week 1 notes", "Sprint", "&slowsummary=1");
+  await button("Replace all").click();
+  await main.getByRole("button", { name: "Minutes", exact: true }).click();
+  await main.getByRole("button", { name: /^Redo / }).first().click();
+  await expect(main.getByRole("button", { name: /^Stop / })).toBeVisible();
+  await button("Undo").click();
+  await expect(page.getByText("This recording is being processed")).toBeVisible();
+  // Longer than any other message stays.
+  await page.waitForTimeout(6500);
+  await main.getByRole("button", { name: /^Stop / }).click();
+  await button("Undo").click();
+  await main.getByRole("button", { name: "Transcript", exact: true }).click();
+  await expect(line("Week 1 notes, part 1.")).toBeVisible();
+  await expect(button("Undo")).toHaveCount(0);
+});
+
 test("replaced lines show also when the recording cannot be read again", async ({ page }) => {
   const { line, button } = await openReplace(page, "week 1 notes", "Sprint", "&unreadjoin=1");
   await button("Replace all").click();

@@ -24,7 +24,7 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
   const edits = replaceEdits(segments, query, value);
 
   const save = async (changes: typeof edits, undoing: boolean) => {
-    const undo = (back: typeof edits) => ({ label: t.detail.page.undo, onClick: () => void save(back, true) });
+    const undo = (back: typeof edits, keep = false) => ({ label: t.detail.page.undo, onClick: () => void save(back, true), keep });
     setSaving(true);
     try {
       const n = await updateSegmentTexts(recordingId, changes);
@@ -33,10 +33,10 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
       if (undoing) toast(t.detail.page.undone(t.detail.page.tabs.transcript), "success");
       else toast(t.detail.find.replaced(n), "success", undo(back));
     } catch (e) {
-      if (!undoing) toast(translateError(e, t), "error");
-      else if (String(e).includes("error.segment.changed")) toast(t.detail.page.notUndone(t.detail.page.tabs.transcript), "info");
-      // Something else runs on the recording, so the same Undo can work later.
-      else toast(translateError(e, t), "error", undo(changes));
+      if (undoing && String(e).includes("error.segment.changed")) toast(t.detail.page.notUndone(t.detail.page.tabs.transcript), "info");
+      // Other work runs on the recording. The same Undo works after it, however long it takes.
+      else if (undoing && String(e).includes("error.segment.busy")) toast(translateError(e, t), "error", undo(changes, true));
+      else toast(translateError(e, t), "error");
     } finally {
       setSaving(false);
     }
