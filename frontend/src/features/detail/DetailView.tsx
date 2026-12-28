@@ -894,6 +894,14 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     [id, t, toast],
   );
 
+  // An Undo from an earlier toast or a new speaker name can replace the saved minutes while they are open.
+  // Go on from the text saved now, or every save would be refused. Typed text stays.
+  const savedContent = summaryEdit && detail ? findSummary(detail.summaries, summaryEdit.templateId)?.content : undefined;
+  useEffect(() => {
+    if (savedContent === undefined) return;
+    setSummaryEdit((cur) => cur && { ...cur, before: savedContent, draft: cur.draft === cur.before ? savedContent : cur.draft });
+  }, [savedContent]);
+
   const saveSummaryEdit = async () => {
     if (!summaryEdit || summaryEdit.saving) return;
     const { templateId, before, draft } = summaryEdit;

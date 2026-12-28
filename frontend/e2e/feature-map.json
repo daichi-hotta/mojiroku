@@ -3582,6 +3582,16 @@
       "expect": ["text=Summary restored", "main >> text=The team agreed to ship the beta on Friday."]
     },
     {
+      "id": "detail.edit-minutes-undo-while-open",
+      "screen": "detail",
+      "action": "Undo the last correction while the minutes are open again: the typed text stays and can be saved",
+      "steps": [{ "click": "main >> role=button[name=\"Edit Summary\"]" }, { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- Monday.", "press": "Meta+Enter" }, { "click": "main >> role=button[name=\"Edit Summary\"]" }, { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- Tuesday." }, { "click": "role=button[name=\"Undo\"s]" }, { "called": "restore_previous_summary" }, { "settle": true }, { "click": "main >> role=button[name=\"Save\"s]" }],
+      "commands": ["edit_summary", "restore_previous_summary"],
+      "args": { "edit_summary": { "before": "## Summary\n\n- The team agreed to ship the beta on Friday.\n- QA runs the release checklist on Thursday.", "content": "- Tuesday." } },
+      "expect": ["main >> li:has-text(\"Tuesday.\")"],
+      "absent": ["main >> textarea"]
+    },
+    {
       "id": "detail.edit-minutes-cancel",
       "screen": "detail",
       "action": "Escape keeps changed minutes open; Cancel drops the change",
