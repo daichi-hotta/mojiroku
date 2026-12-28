@@ -6,6 +6,9 @@ Early beta builds without the updater need one manual install from
 [the download page](https://mojiroku.com/download). The first notification
 appears when the next version ships.
 
+Windows builds do not check. The Microsoft Store installs their updates
+([ADR-0087](../decisions/ADR-0087_Offer_mojiroku_for_Windows_in_the_Microsoft_Store.md)).
+
 ## How the Tauri v2 updater works
 
 | Location | Responsibility |
@@ -13,7 +16,7 @@ appears when the next version ships.
 | `src-tauri/Cargo.toml` | Version 2 of `tauri-plugin-updater` and `tauri-plugin-process` |
 | `frontend/package.json` | `@tauri-apps/plugin-updater` and `@tauri-apps/plugin-process` |
 | `src-tauri/tauri.conf.json` | Enable `bundle.createUpdaterArtifacts` and set endpoints and public key under `plugins.updater` |
-| `src-tauri/src/lib.rs` | Register the updater and process plugins. CI skips the updater with `MOJIROKU_NO_UPDATE_CHECK=1` ([usage counts](./usage-numbers.md)). |
+| `src-tauri/src/lib.rs` | Register the updater and process plugins. Windows builds leave the updater out. CI skips it with `MOJIROKU_NO_UPDATE_CHECK=1` ([usage counts](./usage-numbers.md)). |
 | `src-tauri/capabilities/default.json` | Grant `updater:default` and `process:allow-restart` |
 | `frontend/src/lib/updater.ts` | `checkForUpdate()` and `downloadAndApply()` |
 | `frontend/src/features/update/UpdateBanner.tsx` | Check at startup and show a floating banner in App.tsx |
