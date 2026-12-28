@@ -55,14 +55,27 @@ fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -
         "SELECT id, source_type, title, duration_ms, sample_rate, created_at
          FROM recordings ORDER BY created_at DESC, id DESC",
     )?;
-    let mut names = conn.prepare(
-        "SELECT name FROM (
-           SELECT 0 AS part, rowid AS pos, display_name AS name FROM speakers
-             WHERE recording_id = ?1 AND display_name IS NOT NULL
-           UNION ALL
-           SELECT 1, idx, name FROM recording_participants WHERE recording_id = ?1
-         ) ORDER BY part, pos",
-    )?;
+    // mojiroku-mcp also reads databases of older schemas, which lack one of the tables or both.
+    let mut sources = Vec::new();
+    if table_exists(conn, "speakers")? {
+        sources.push(
+            "SELECT 0 AS part, rowid AS pos, display_name AS name FROM speakers
+             WHERE recording_id = ?1 AND display_name IS NOT NULL",
+        );
+    }
+    if table_exists(conn, "recording_participants")? {
+        sources.push(
+            "SELECT 1 AS part, idx AS pos, name FROM recording_participants
+             WHERE recording_id = ?1",
+        );
+    }
+    if sources.is_empty() {
+        return Ok(());
+    }
+    let mut names = conn.prepare(&format!(
+        "SELECT name FROM ({}) ORDER BY part, pos",
+        sources.join(" UNION ALL ")
+    ))?;
     let mut rows = recordings.query([])?;
     while let Some(r) = rows.next()? {
         let recording = row_to_recording(r)?;
@@ -362,6 +375,21 @@ mod tests {
         // Neither an automatic label nor the signs between two names.
         for q in ["相手", "相手1", "Speaker", "sp", "·", "子 · A"] {
             assert!(ids(&s, q).is_empty(), "{q}");
+        }
+    }
+
+    #[test]
+    fn a_database_without_the_tables_of_names_can_be_searched() {
+        let s = store(&[("r1", "予算会議", 1), ("r2", "定例", 2)]);
+        people(&s, "r2", &[("相手1", Some("予算太郎"))], &["鈴木"]);
+        // Before schema v15, and before v3.
+        for (table, want) in [
+            ("recording_participants", vec!["r1", "r2"]),
+            ("speakers", vec!["r1"]),
+        ] {
+            let sql = format!("DROP TABLE {table}");
+            s.conn().execute_batch(&sql).unwrap();
+            assert_eq!(ids(&s, "予算"), want, "{table}");
         }
     }
 
