@@ -91,6 +91,8 @@ const en: Dict = {
     micBusy: "A recording is in progress. Stop it first, then try again",
     meetingBusy: "A meeting is being recorded. Stop it first, then try again",
     unsupportedFile: "Unsupported file type",
+    otherFilesSkipped: "Files of other types were not added",
+    filesAdded: (n: number) => (n === 1 ? "1 file added" : `${n} files added`),
     audioFilterName: "Audio files",
     dictationHint: {
       text: "Type into other apps by voice. Hold a key and speak.",
