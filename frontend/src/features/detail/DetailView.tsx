@@ -94,6 +94,7 @@ import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
 import { Markdown, renderInline } from "@/lib/markdown";
 import { splitFlowSection, splitTodoSection, topicAt, topicPieces, type FlowTopic } from "@/lib/minutes";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
+import { dropSummaryDraft, keepSummaryDraft, summaryDraft } from "@/lib/summaryDrafts";
 import { findSummary } from "@/lib/templates";
 
 function TabButton({
@@ -457,7 +458,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
   // Only one segment can be edited at once (#308).
   const [lineEdit, setLineEdit] = useState<{ idx: number; draft: string; saving: boolean } | null>(null);
-  // Minutes being corrected by hand, kept here so that a change of tab keeps the typed text (#591).
+  // Minutes being corrected by hand (#591). `summaryDrafts` keeps the typed text when the recording is left.
   const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
   // Only one thing is edited at a time. The text says what to finish first.
   const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
@@ -724,6 +725,9 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           return;
         }
         setDetail(d);
+        // Go on with a correction that was open when this recording was left.
+        const kept = summaryDraft(id);
+        if (kept && findSummary(d.summaries, kept.templateId)) setSummaryEdit({ ...kept, saving: false });
         // Prefer Minutes for existing or pending summaries. Otherwise show Transcript.
         setTab(openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
@@ -902,12 +906,22 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     setSummaryEdit((cur) => cur && { ...cur, before: savedContent, draft: cur.draft === cur.before ? savedContent : cur.draft });
   }, [savedContent]);
 
+  const typeSummary = (draft: string) => {
+    if (!summaryEdit) return;
+    keepSummaryDraft(id, { ...summaryEdit, draft });
+    setSummaryEdit({ ...summaryEdit, draft });
+  };
+  const closeSummaryEdit = () => {
+    dropSummaryDraft(id);
+    setSummaryEdit(null);
+  };
+
   const saveSummaryEdit = async () => {
     if (!summaryEdit || summaryEdit.saving) return;
     const { templateId, before, draft } = summaryEdit;
     // Nothing to store, and an Undo would go back to a version before this one.
     if (draft === before) {
-      setSummaryEdit(null);
+      closeSummaryEdit();
       return;
     }
     setSummaryEdit({ ...summaryEdit, saving: true });
@@ -915,7 +929,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
       const saved = await editSummary(id, templateId, before, draft);
       // Also reaches a view that was opened again meanwhile.
       summaryRestored(id, saved);
-      setSummaryEdit(null);
+      closeSummaryEdit();
       const label = templateLabel(templateId);
       toast(t.detail.page.edited(label), "success", {
         label: t.detail.page.undo,
@@ -1509,9 +1523,9 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                             draft={summaryEdit.draft}
                             changed={summaryEdit.draft !== summaryEdit.before}
                             saving={summaryEdit.saving}
-                            onDraft={(draft) => setSummaryEdit((cur) => cur && { ...cur, draft })}
+                            onDraft={typeSummary}
                             onSave={() => void saveSummaryEdit()}
-                            onCancel={() => setSummaryEdit(null)}
+                            onCancel={closeSummaryEdit}
                           />
                         );
                       const body = withoutLeadHeading(s.content, s.template_id);

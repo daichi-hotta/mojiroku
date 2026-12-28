@@ -3633,6 +3633,20 @@
       "absent": ["main >> role=checkbox"]
     },
     {
+      "id": "detail.edit-minutes-leave",
+      "screen": "detail",
+      "action": "Type in the minutes, go to History and open the recording again: the text is still in the field",
+      "steps": [
+        { "click": "main >> role=button[name=\"Edit Summary\"]" },
+        { "fill": "main >> role=textbox[name=\"Edit Summary\"]", "value": "- The beta ships on Monday." },
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "aside >> role=button[name=/Weekly product sync/]" }
+      ],
+      "commands": [],
+      "notCommands": ["edit_summary"],
+      "expect": ["main >> textarea:has-text(\"The beta ships on Monday.\")", "main >> role=button[name=\"Redo Summary\"][disabled=true]"]
+    },
+    {
       "id": "detail.edit-minutes-empty",
       "screen": "detail",
       "action": "Empty minutes are not saved, and the field stays",
