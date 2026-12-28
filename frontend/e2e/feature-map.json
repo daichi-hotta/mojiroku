@@ -3512,7 +3512,7 @@
       ],
       "commands": ["rename_speaker", "merge_speakers", "get_recording"],
       "args": { "merge_speakers": { "recordingId": "rec-1", "from": "s2", "into": "s1" } },
-      "expect": ["main >> header >> role=button[name=\"Alex\"]", "main >> li:has-text(\"QA can run\")"],
+      "expect": ["main >> header >> role=button[name=\"Alex\"]", "main >> li:has-text(\"QA can run\") >> role=button[name=\"Click to fix the speaker\"]"],
       "absent": ["role=dialog", "main >> header >> role=button[name=\"Alex\"] >> nth=1"]
     },
     {
@@ -3548,12 +3548,13 @@
       "screen": "detail-unread-join",
       "action": "Show the join also when the recording cannot be read again",
       "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
         { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
         { "click": "role=dialog >> role=button[name=\"Alex\"]" },
         { "click": "role=dialog >> role=button[name=\"Join them\"]" }
       ],
       "commands": ["merge_speakers", "get_recording"],
-      "expect": ["main >> header >> role=button[name=\"Alex\"]"],
+      "expect": ["main >> header >> role=button[name=\"Alex\"]", "main >> li:has-text(\"QA can run\") >> role=button[name=\"Click to fix the speaker\"]"],
       "absent": ["role=dialog", "main >> header >> role=button[name=\"Alex\"] >> nth=1"]
     },
     {

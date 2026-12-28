@@ -1043,6 +1043,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
               ...prev.transcript,
               segments: prev.transcript.segments.map((x) => (x.speaker_id === from ? { ...x, speaker_id: into } : x)),
             },
+            // Mirror the core's stale summary flags.
+            summaries: prev.summaries.map((x) => ({ ...x, stale: true })),
           }
         : prev,
     );
