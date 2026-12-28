@@ -165,6 +165,9 @@ export function HistoryView() {
     [transcribing, load, query, refreshRecents, toast, t],
   );
 
+  // While searching, the recording opens at the words searched for (#614).
+  const open = (id: string) => navigate({ view: "detail", id, find: searching ? query.trim() : undefined });
+
   // Filter small result sets locally.
   const filtered = useMemo(() => {
     const list = items ?? [];
@@ -251,7 +254,7 @@ export function HistoryView() {
               <div
                 key={r.id}
                 onClick={() => {
-                  if (!isEditing) navigate({ view: "detail", id: r.id });
+                  if (!isEditing) open(r.id);
                 }}
                 className={cx(
                   "group relative rounded-card border bg-surface px-[17px] py-[15px] transition-colors",
@@ -291,7 +294,7 @@ export function HistoryView() {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          navigate({ view: "detail", id: r.id });
+                          open(r.id);
                         }}
                         className="min-w-0 truncate text-left text-[14px] font-semibold text-ink"
                       >
