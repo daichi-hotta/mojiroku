@@ -24,6 +24,8 @@ the app does not cover Windows either.
   The Store refuses a version that starts with 0.
 - **Claude starts `mojiroku-mcp` through an alias** in `%LOCALAPPDATA%\Microsoft\WindowsApps`. The folder of
   the package has the version in its name, so a path into it would break with the next update.
+  The alias is an extension of the app itself. The Store refused the first package on 2026-12-28, because
+  the server was a second application there, hidden from the start menu (`AppListEntry="none"`).
 - **Recordings, transcripts and settings stay when the app is removed**, as on macOS. They lie in
   `%USERPROFILE%\mojiroku\com.daichihotta.mojiroku`, because Windows deletes what a Store app writes to
   its app data. Someone who removes the app to repair it would otherwise lose every meeting. Whoever
