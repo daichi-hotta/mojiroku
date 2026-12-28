@@ -7,10 +7,9 @@ use crate::room::is_room_label;
 use crate::summarize::names::has_label;
 
 impl SqliteStore {
-    /// Give everything of the speaker `from` to `into` and remove `from`, in one transaction.
-    /// The error is `error.speaker.cannot_merge` when one of them is missing, both are the same, one is
-    /// `self`, or only one of them is in the room: a new detection takes the track of a line from its
-    /// speaker (ADR-0085). It is `error.segment.busy` while a job runs on the recording.
+    /// Give everything of the speaker `from` to `into` and remove `from`, in one transaction. Refused
+    /// when one is missing, both are the same, one is `self`, or only one is in the room: a new
+    /// detection takes the track of a line from its speaker (ADR-0085). Also while a job runs.
     pub fn merge_speakers(&self, recording_id: &str, from: &str, into: &str) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -21,29 +20,27 @@ impl SqliteStore {
         let pair = find(from).zip(find(into)).filter(|(gone, stays)| {
             from != into && is_room_label(&gone.label) == is_room_label(&stays.label)
         });
-        let (gone, stays) =
-            pair.ok_or_else(|| CoreError::Db("error.speaker.cannot_merge".to_string()))?;
+        let refused = || CoreError::Db("error.speaker.cannot_merge".into());
+        let (gone, stays) = pair.ok_or_else(refused)?;
 
-        // While both are there, so that an owner such as 「話者2と3」 becomes one name. Without a name, the
-        // label of `into` stands in for it.
-        let name = stays.display_name.as_ref().or(gone.display_name.as_ref());
+        // While both are there, so that an owner such as 「話者2と3」 becomes one name.
+        let name = [stays, gone].iter().find_map(|s| s.display_name.as_deref());
         for id in [into, from] {
-            set_name(&tx, recording_id, id, Some(name.unwrap_or(&stays.label)))?;
+            set_name(&tx, recording_id, id, name)?;
         }
         // Only a speaker made by hand goes away with its last line, so a detected one counts for both.
         tx.execute(
-            "UPDATE speakers SET display_name = ?4, manual = (SELECT MIN(manual) FROM speakers
-                WHERE recording_id = ?1 AND speaker_id IN (?2, ?3))
-              WHERE recording_id = ?1 AND speaker_id = ?3",
-            params![recording_id, from, into, name],
+            "UPDATE speakers SET manual = (SELECT MIN(manual) FROM speakers WHERE recording_id = ?1
+                AND speaker_id IN (?2, ?3)) WHERE recording_id = ?1 AND speaker_id = ?3",
+            params![recording_id, from, into],
         )?;
         // A linked voice counts as that person in other recordings, so the link needs the same name.
-        let takes_name = stays.display_name.is_none() && gone.display_name.is_some();
-        tx.execute(
-            "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2 AND NOT ?3
-                AND ?4 IS NOT (SELECT name FROM speaker_library WHERE id = library_id)",
-            params![recording_id, from, takes_name, stays.display_name],
-        )?;
+        let sql = "SELECT name FROM speaker_library WHERE id = (SELECT library_id
+            FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2)";
+        let person = tx.query_row(sql, params![recording_id, from], |r| r.get(0));
+        let names = [gone.display_name.clone(), person.optional()?];
+        let key = name.map(person_key);
+        let link_moves = names.iter().flatten().any(|n| key == Some(person_key(n)));
         let voices: Vec<(Vec<f32>, String, i64)> = tx
             .prepare(
                 "SELECT vector, model, duration_ms FROM speaker_embeddings WHERE recording_id = ?1
@@ -76,6 +73,9 @@ impl SqliteStore {
             ("speaker_corrections", "predicted"),
             ("speaker_corrections", "corrected"),
         ] {
+            if table == "speaker_matches" && !link_moves {
+                continue;
+            }
             let sql = format!(
                 "UPDATE OR IGNORE {table} SET {column} = ?3 WHERE recording_id = ?1 AND {column} = ?2"
             );
@@ -87,7 +87,7 @@ impl SqliteStore {
         }
         tx.execute(MARK_EDITED, params![recording_id])?;
         // The next speaker made by hand can get the number of `from`. Minutes that still have it, as in
-        // 「話者1〜3」, must not take that person's name.
+        // 「話者1〜3」 or when neither has a name, must not take that person's name.
         let minutes: Vec<(i64, String)> = tx
             .prepare("SELECT id, content FROM summaries WHERE recording_id = ?1")?
             .query_map(params![recording_id], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -95,8 +95,7 @@ impl SqliteStore {
         for (id, _) in minutes.iter().filter(|(_, text)| has_label(text, gone)) {
             tx.execute("UPDATE summaries SET stale = 1 WHERE id = ?1", params![id])?;
         }
-        tx.commit()?;
-        Ok(())
+        Ok(tx.commit()?)
     }
 }
 
@@ -156,12 +155,13 @@ mod tests {
     }
 
     #[test]
-    fn minutes_call_both_by_the_name_or_label_that_stays() {
+    fn minutes_call_both_by_the_name_and_keep_the_labels_without_one() {
         for (from, into, minutes, want) in [
             ("S2", "S1", "話者1が送る", "田中が送る2"),
             ("S3", "S2", "話者3が送る", "田中が送る2"),
-            ("S3", "S1", "相手3(担当:話者1と3)", "相手1(担当:相手1)2"),
-            ("S3", "S1", "話者1〜3が送る", "話者1〜3が送る1"),
+            ("S2", "S1", "話者1〜2が送る", "話者1〜2が送る1"),
+            ("S3", "S1", "話者1と話者3チーム", "話者1と話者3チーム1"),
+            ("S3", "S1", "話者1が送る", "話者1が送る2"),
         ] {
             let s = store(minutes);
             s.merge_speakers("r1", from, into).unwrap();
@@ -179,7 +179,6 @@ mod tests {
 
     #[test]
     fn the_voiceprint_is_the_average_by_duration() {
-        // 3 : 4 has the length 5.
         for (from, into, expected, vector) in [
             (Some(("m", 4000)), Some(("m", 3000)), "S1m7000", [0.6, 0.8]),
             (Some(("m", 4000)), None, "S1m4000", [0., 1.]),
@@ -209,17 +208,19 @@ mod tests {
     fn a_link_moves_only_with_the_name() {
         let link = "INSERT INTO speaker_matches (recording_id, speaker_id, library_id, confidence)
                     VALUES ('r1', 'S2', 'P2', 1)";
-        for (sql, want) in [
-            ("", "S1P2"),
-            ("; UPDATE speakers SET display_name = '田中'", "S1P2"),
-            ("; UPDATE speakers SET display_name = '鈴木'", ""),
-            ("; UPDATE speakers SET display_name = NULL", ""),
-            (", ('r1', 'S1', 'P1', 1)", "S1P1"),
+        let links = |sql: &str| joined(sql, "speaker_id || library_id", "speaker_matches");
+        for (into, from, person, want) in [
+            ("NULL", "'田中'", "田中太郎", "S1P2"),
+            ("'田 中'", "'田中'", "田中太郎", "S1P2"),
+            ("'田 中'", "'部長'", "田中", "S1P2"),
+            ("'鈴木'", "'田中'", "田中", ""),
+            ("NULL", "NULL", "田中", ""),
         ] {
-            let sql = format!("{link}{sql}");
-            let links = joined(&sql, "speaker_id || library_id", "speaker_matches");
-            assert_eq!(links, want);
+            let sql = "UPDATE speakers SET display_name = IIF(speaker_id = 'S1'";
+            let sql = format!("{link}; {sql}, {into}, {from}); UPDATE speaker_library SET name = '{person}' WHERE id = 'P2'");
+            assert_eq!(links(&sql), want);
         }
+        assert_eq!(links(&format!("{link}, ('r1', 'S1', 'P1', 1)")), "S1P1");
     }
 
     #[test]
