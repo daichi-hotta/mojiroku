@@ -250,6 +250,10 @@ export const renameSpeaker = (
   displayName: string | null,
 ) => invoke<void>("rename_speaker", { recordingId, speakerId, displayName });
 
+/** Join two speakers who are one person: `from` goes away and `into` stays (#602). */
+export const mergeSpeakers = (recordingId: string, from: string, into: string) =>
+  invoke<void>("merge_speakers", { recordingId, from, into });
+
 // Cross-meeting voiceprint library (ADR-0018)
 
 /** Local speaker profile. */

@@ -806,11 +806,12 @@ export function createHandlers(): Record<string, Handler> {
       return speaker;
     },
     // Like the core (Issue #602), but the labels in the minutes stay.
+    // `?failjoin=1` refuses every join (Issue #606).
     merge_speakers: (a) => {
       const d = find(a.recordingId);
       const [from, into] = [a.from, a.into].map((id) => d?.speakers.find((x) => x.id === id && id !== "self"));
       const inRoom = (label: string) => /^(同席者|In-room )/.test(label);
-      if (!d || !from || !into || from === into || inRoom(from.label) !== inRoom(into.label)) throw "error.speaker.cannot_merge";
+      if (urlFlag("failjoin") || !d || !from || !into || from === into || inRoom(from.label) !== inRoom(into.label)) throw "error.speaker.cannot_merge";
       into.display_name ??= from.display_name;
       if (!madeHere.has(from)) madeHere.delete(into);
       for (const x of d.transcript.segments) if (x.speaker_id === from.id) x.speaker_id = into.id;

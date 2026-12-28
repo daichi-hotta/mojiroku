@@ -993,7 +993,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   };
 
   // The core puts a new name into the saved minutes, or marks them out of date (#551), so they are read
-  // again: not while a to-do is being saved, and once more after a summary that is being made.
+  // again: not while a to-do is being saved, and once more after a summary that is being made. Joining two
+  // speakers (#606) also changes the speakers and the lines. The tab and an open line stay as they are.
   const [renames, setRenames] = useState(0);
   useEffect(() => {
     if (renames === 0 || pendingTodos.size > 0) return;
@@ -1001,7 +1002,11 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     getRecording(id)
       .then((d) => {
         if (!active) return;
-        setDetail((cur) => (d && cur?.recording.id === d.recording.id ? { ...cur, summaries: d.summaries } : cur));
+        setDetail((cur) =>
+          d && cur?.recording.id === d.recording.id
+            ? { ...cur, speakers: d.speakers, transcript: d.transcript, summaries: d.summaries }
+            : cur,
+        );
         if (!generating) setRenames(0);
       })
       .catch((e) => {
@@ -1324,6 +1329,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         speakers={speakers}
                         recordingId={id}
                         onRenamed={onRenamed}
+                        onJoined={() => setRenames((n) => n + 1)}
                         onNaming={setNaming}
                         onListen={audioSrc ? listenTo : undefined}
                         // A new name changes the saved minutes, so an open correction could not be saved.

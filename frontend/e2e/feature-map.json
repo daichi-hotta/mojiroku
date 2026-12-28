@@ -241,6 +241,7 @@
         }
       ]
     },
+    { "id": "detail-failed-join", "view": "detail", "url": "/?failjoin=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-changed-summary", "view": "detail", "url": "/?changedsummary=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-changed-todo",
@@ -3496,6 +3497,50 @@
         "link_speaker",
         "add_speaker_to_library"
       ]
+    },
+    {
+      "id": "detail.join-speakers",
+      "screen": "detail",
+      "action": "Join two speakers after typing the name of the other one; the transcript stays open",
+      "steps": [
+        { "click": "main >> role=button[name=\"Transcript\"]" },
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=switch" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "alex", "press": "Enter" },
+        { "click": "role=dialog >> role=button[name=\"Join them\"]" }
+      ],
+      "commands": ["rename_speaker", "merge_speakers", "get_recording"],
+      "args": { "merge_speakers": { "recordingId": "rec-1", "from": "s2", "into": "s1" } },
+      "expect": ["main >> header >> role=button[name=\"Alex\"]", "main >> li:has-text(\"QA can run\")"],
+      "absent": ["role=dialog", "main >> header >> role=button[name=\"Alex\"] >> nth=1"]
+    },
+    {
+      "id": "detail.keep-both-speakers",
+      "screen": "detail",
+      "action": "Pick the name of another speaker from the library and keep both speakers",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=button[name=\"Alex\"]" },
+        { "click": "role=dialog >> text=There are two speakers named Alex. Are they the same person?" },
+        { "click": "role=dialog >> role=button[name=\"Keep both\"]" }
+      ],
+      "commands": ["link_speaker", "rename_speaker"],
+      "expect": ["main >> header >> role=button[name=\"Alex\"] >> nth=1"],
+      "absent": ["role=dialog"],
+      "notCommands": ["merge_speakers"]
+    },
+    {
+      "id": "detail.join-speakers-refused",
+      "screen": "detail-failed-join",
+      "action": "Keep both speakers and say why when they cannot be joined",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "click": "role=dialog >> role=button[name=\"Alex\"]" },
+        { "click": "role=dialog >> role=button[name=\"Join them\"]" }
+      ],
+      "commands": ["merge_speakers"],
+      "expect": ["text=These two speakers cannot be joined.", "main >> header >> role=button[name=\"Alex\"] >> nth=1"],
+      "absent": ["role=dialog"]
     },
     {
       "id": "detail.keep-speaker-link",
