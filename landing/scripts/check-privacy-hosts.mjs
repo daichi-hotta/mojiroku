@@ -21,6 +21,7 @@ const NOT_EGRESS = new Set([
   "tauri.app", // Documentation URL in source comments
   "evil.example.com", // Fake URL validation host
   "relay.example.com", // Test host for --relay. Users supply the actual destination.
+  "schema.tauri.app", // Address of the JSON schema in tauri.conf.json, for editors
 ]);
 
 // Hosts in the test events of the calendar code. The app looks for them in an event and never opens
@@ -50,7 +51,7 @@ function hostsIn(paths) {
   for (const p of paths) {
     let text = "";
     try {
-      text = execFileSync("grep", ["-roE", "https://[a-zA-Z0-9._/-]+", p], {
+      text = execFileSync("grep", ["-roHE", "https://[a-zA-Z0-9._/-]+", p], {
         cwd: repo,
         encoding: "utf8",
       });
@@ -71,7 +72,7 @@ function hostsIn(paths) {
   return out;
 }
 
-const found = hostsIn(["crates", "src-tauri/src", "frontend/src"]);
+const found = hostsIn(["crates", "src-tauri/src", "src-tauri/tauri.conf.json", "frontend/src"]);
 for (const h of NOT_EGRESS) found.delete(h);
 
 // A valid scan always finds hosts. Treat zero as failure.

@@ -286,6 +286,7 @@ export interface Settings {
   transcribe_language: "" | "ja" | "en";
   /** Meeting notifications are opt-in. */
   auto_record_prompt: boolean;
+  call_record_prompt: boolean;
   /**
    * Explicit local summary model (catalog file name). "" = automatic, chosen from the
    * Mac's memory and the models already on disk (ADR-0030). Distinct from the BYOK `model`.
@@ -355,6 +356,8 @@ export interface ClaudeMcpStatus {
   command: string;
   /** Detect temporary or DMG launch paths. */
   temporary: boolean;
+  /** Windows, app from the Microsoft Store: the user turned off the alias that Claude starts. */
+  alias_off: boolean;
 }
 
 export interface NotionPage {
@@ -412,6 +415,8 @@ export interface StartingMeeting {
   kind: EventKind;
   series: string | null;
   guests: string[];
+  /** The app of a call that is not in the calendar (ADR-0081). Its title is empty. */
+  app?: string | null;
 }
 
 /** The user's prompt choice for a recurring event (#500), and a series set to silent. */
@@ -588,7 +593,7 @@ export function formatDateTime(iso: string, lang: Lang): string {
  * Display recording type and date for missing or default titles.
  */
 // Default backend titles for untitled mic recordings and meetings.
-const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio"]);
+const DEFAULT_TITLES = new Set(["録音", "Recording", "会議", "Meeting", "Mac の音声", "Mac audio", "PC の音声", "PC audio"]);
 
 export function recordingTitle(rec: Recording, lang: Lang): string {
   const title = rec.title?.trim();

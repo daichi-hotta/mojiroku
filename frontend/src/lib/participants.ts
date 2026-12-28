@@ -27,6 +27,9 @@ const SEPARATOR = /[,，、]/;
 /** Compare names ignoring case and character width. */
 export const nameKey = (name: string) => name.normalize("NFKC").toLowerCase();
 
+/** Whether two names mean one person: 「佐藤 花子」 and 「佐藤花子」 do. The same as `person_key` in Rust. */
+export const personKey = (name: string) => nameKey(name).replace(/\s/g, "");
+
 /** Whether the name, or a word of it, begins with the text, which is a [nameKey]. */
 const beginsWord = (name: string, text: string) => ` ${nameKey(name)}`.includes(` ${text}`);
 

@@ -26,9 +26,9 @@ Most of the original beta and Studio redesign scope has shipped or merged to `de
 | Optional accounts and claude.ai relay | Planned | Account design recorded ([ADR-0054](../decisions/ADR-0054_Optional_mojiroku_accounts_with_Apple_and_Google_sign-in.md), #266); relay prototyped for one Mac (#265). |
 | Cross-meeting Q&A (local RAG) | Planned | Requires a feasibility spike and ADR before implementation. |
 | Menu bar quick recording and global shortcut | Planned | Phase 11; verify macOS permissions and shortcuts. |
-| Windows support | Undecided | Decision tracked in #194. |
+| Windows support | On `develop` | Recording, transcription and minutes work ([ADR-0084](../decisions/ADR-0084_Build_mojiroku_for_Windows_without_dictation_first.md)). It goes out through the Microsoft Store ([ADR-0087](../decisions/ADR-0087_Offer_mojiroku_for_Windows_in_the_Microsoft_Store.md), #194). |
 
-Separate platform integrations for Zoom, Google Meet, and Teams were dropped (#41). System audio capture records any meeting app without a bot, and calendar import covers scheduled calls. Ad-hoc meeting detection via process scanning stays in #3.
+Separate platform integrations for Zoom, Google Meet, and Teams were dropped (#41). System audio capture records any meeting app without a bot, and calendar import covers scheduled calls. For a call outside the calendar, mojiroku can ask when the Zoom or Teams app opens the microphone (#3, [ADR-0081](../decisions/ADR-0081_Ask_about_a_call_when_Zoom_or_Teams_opens_the_microphone.md)). It does not notice calls in a browser, such as Google Meet.
 
 ## Open gates and operational blockers
 
@@ -42,7 +42,7 @@ Brand review passed on August 30, 2026, so the consent screen displays the app n
 |---|---|---|
 | Summary quality | Evaluate local models on real multi-speaker Japanese meetings before changing defaults. | Qwen3.5-9B Q4_K_M on Macs with 16 GB+ RAM (ADR-0030) and Qwen3.5-4B Q4_K_M on smaller Macs with simplified-Chinese token blocking (ADR-0043, ADR-0044). |
 | Distribution | Double-clicking a quarantined `.dmg` on a clean Mac opens without warnings. | Signed releases since v0.4.0 ([ADR-0022](../decisions/ADR-0022_AppleDeveloperID署名とnotarization.md)); verify each signed release on a clean Mac alongside `signed.yml`. |
-| Feasibility spikes | Verify hardware and OS behavior before committing to dates (learned from `faster-whisper` lacking Metal). | Required before starting cross-meeting local RAG or Windows support. |
+| Feasibility spikes | Verify hardware and OS behavior before committing to dates (learned from `faster-whisper` lacking Metal). | Required before starting cross-meeting local RAG. |
 
 ## Design principles
 

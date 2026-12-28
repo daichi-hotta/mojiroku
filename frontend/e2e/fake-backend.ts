@@ -103,6 +103,7 @@ function seed() {
     language: urlFlag("ja") ? "ja" : "en",
     transcribe_language: "en",
     auto_record_prompt: false,
+    call_record_prompt: false,
     local_summary_model: "",
     transcription_model: "",
     diarization_model: "",
@@ -116,6 +117,12 @@ function seed() {
   };
   const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
+  // `?ownerlabel=1`: the minutes were made before SPEAKER_01 had a name (#551).
+  if (urlFlag("ownerlabel")) {
+    const [minutes] = recordings[0].summaries;
+    minutes.content += "\n- Speaker 2 sends the notes.";
+    minutes.action_items[0].assignee = "Speaker 2";
+  }
   if (urlFlag("autonamed")) {
     library.push({ id: "lib-2", name: "Sam", identified_count: 2 });
     recordings[0].speakers[1].display_name = "Sam";
@@ -303,7 +310,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeRefused: false, withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const sixParticipants = urlFlag("six");
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
@@ -340,6 +347,7 @@ export function createHandlers(): Record<string, Handler> {
       ? "/Volumes/mojiroku/mojiroku.app/Contents/MacOS/mojiroku-mcp"
       : "/Applications/mojiroku.app/Contents/MacOS/mojiroku-mcp",
     temporary: urlFlag("temporary"),
+    alias_off: urlFlag("aliasoff") || urlFlag("claudeaway"),
   });
   const find =(id: unknown) => db.recordings.find((r) => r.recording.id === id) ?? null;
   const row = (d: RecordingDetail): RecordingRow => ({
@@ -458,7 +466,7 @@ export function createHandlers(): Record<string, Handler> {
       return newJob("rec-new");
     },
     // A meeting without the microphone (#349) has no mic level, as in Rust.
-    recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null }),
+    recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null, system_lost: false }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
     // The test grants it later by emitting `e2e://grant`.
     check_system_audio_permission: () => {
@@ -543,8 +551,8 @@ export function createHandlers(): Record<string, Handler> {
     // `?lowmem=1` simulates a Mac with less than 16 GB of memory.
     live_translation_supported: () => !urlFlag("lowmem"),
     end_live_translation: () => null,
-    cancel_live_translation_request: () => null,
-    translate_live_line: (a) => ({ epoch: a.epoch, request_id: a.requestId, text: `[translated] ${String(a.text)}`, elapsed_ms: 5 }),
+    set_waiting_live_captions: () => null,
+    translate_live_captions: (a) => (a.captions as { id: number; text: string }[]).map(({ id, text }) => ({ id, source_text: text, text: `[translated] ${text}` })),
     // Translation of a saved transcript (ADR-0062). It ends at once, or with ?slowtranslation=1
     // it keeps running until Stop, which leaves every line untranslated.
     translate_recording: (a) => {
@@ -783,7 +791,17 @@ export function createHandlers(): Record<string, Handler> {
     rename_speaker: (a) => {
       const d = find(a.recordingId);
       const s = d?.speakers.find((x) => x.id === a.speakerId);
-      if (s) s.display_name = (a.displayName as string | null) ?? null;
+      const name = (a.displayName as string | null) ?? null;
+      // Like the core: a first name takes the place of the label in the minutes.
+      if (s && !s.display_name && name) {
+        for (const x of d?.summaries ?? []) {
+          x.content = x.content.replace(`Speaker ${s.id.slice(1)}`, name);
+          for (const item of x.action_items) {
+            if (item.assignee === `Speaker ${s.id.slice(1)}`) item.assignee = name;
+          }
+        }
+      }
+      if (s) s.display_name = name;
       return null;
     },
     list_speaker_library: () => db.library,
@@ -948,15 +966,23 @@ export function createHandlers(): Record<string, Handler> {
     // Claude (MCP, Issue #199). `?temporary=1` opens the app from the mounted .dmg (Issue #284);
     // `?otherclaude=1` adds an entry registered by another copy (the one in /Applications).
     // `?brokenclaude=1` makes Claude Desktop's settings file unreadable (Issue #304).
+    // `?aliasoff=1` is the Store app on Windows, connected, with the alias for Claude turned off.
+    // `?claudeaway=1` fails at first. Then the user repairs the file, turns the alias off and comes back.
     // `?staleclaude=1` shows this copy as connected until Disconnect finds that the copy in
     // /Applications has registered itself since (Issue #304).
     claude_mcp_status: () => {
+      if (db.claudeAway) {
+        db.claudeAway = false;
+        setTimeout(() => window.dispatchEvent(new Event("focus")), 100);
+        throw "error.mcp.config_invalid";
+      }
       if (urlFlag("brokenclaude")) {
         throw urlFlag("temporary") ? "error.mcp.temporary_location: fake" : "error.mcp.config_invalid";
       }
       return claudeStatus();
     },
     connect_claude_desktop: () => {
+      if (urlFlag("aliasoff")) throw "error.mcp.alias_off: fake";
       db.claudeDesktop = true;
       return null;
     },

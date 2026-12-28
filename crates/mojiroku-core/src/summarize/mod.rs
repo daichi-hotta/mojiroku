@@ -4,6 +4,7 @@ pub mod answer;
 pub mod byok;
 pub mod custom;
 pub mod minutes;
+pub mod names;
 pub mod question;
 pub mod source_line;
 pub mod title;
@@ -165,7 +166,7 @@ pub fn transcript_to_text(transcript: &Transcript, lang: Lang) -> String {
 
 /// [`transcript_to_text`] with each line prefixed by its speaker's display name, or the saved
 /// label when there is none. An id missing from `speakers` keeps the default label. MCP clients
-/// read this (Issue #291); the summary prompt keeps using [`transcript_to_text`].
+/// read this (Issue #291). For the names in a summary prompt see [`build_prompt_with_names`].
 pub fn transcript_with_speaker_names(
     transcript: &Transcript,
     lang: Lang,
@@ -243,18 +244,24 @@ pub(crate) fn render_lines(
 /// The lines of the transcript that `mojiroku-llm` left out of a summary, also those it cut into.
 ///
 /// `start..end` are the byte offsets of its `omitted bytes` line, counted in the trimmed
-/// [`build_prompt`] of the same transcript, template and language. `None` when the cut touches no
-/// line.
+/// [`build_prompt_with_names`] of the same transcript, speakers, template and language. `None` when
+/// the cut touches no line.
 pub fn omitted_lines(
     transcript: &Transcript,
+    speakers: &[Speaker],
     template: &SummaryTemplate,
     lang: Lang,
     start: usize,
     end: usize,
 ) -> Option<Range<usize>> {
-    let prompt = build_prompt(transcript, template, lang);
+    let prompt = build_prompt_with_names(transcript, speakers, template, lang);
     let lead = prompt.len() - prompt.trim_start().len();
-    let lines = render_lines(transcript, lang, prompt_with_times(template), &[]);
+    let lines = render_lines(
+        transcript,
+        lang,
+        prompt_with_times(template),
+        &names::named(speakers, lang),
+    );
     let body_len: usize = lines.iter().map(String::len).sum();
     // The transcript sits right before the closing marker, at the end of the prompt.
     let close_len = prompt.len() - prompt.rfind('\n')? - 1;
@@ -322,8 +329,21 @@ pub(crate) fn transcript_markers(lang: Lang) -> (&'static str, &'static str) {
     }
 }
 
-/// Combine instructions and transcript into a user prompt.
+/// Combine instructions and transcript into a user prompt, with the default speaker labels. For a
+/// cloud AI: the privacy policy does not list the names of the speakers among what it gets. The user is
+/// 「話者0」, see [`names::name_cloud_answer`].
 pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: Lang) -> String {
+    build_prompt_with_names(transcript, &[names::cloud_self(lang)], template, lang)
+}
+
+/// [`build_prompt`] with the names that speakers have, for the model on this computer: a to-do is then
+/// for 「佐藤」 and not for 「話者2」 (Issue #551).
+pub fn build_prompt_with_names(
+    transcript: &Transcript,
+    speakers: &[Speaker],
+    template: &SummaryTemplate,
+    lang: Lang,
+) -> String {
     let (open, close) = transcript_markers(lang);
     let with_times = prompt_with_times(template);
     // A user-written instruction must not open or close the transcript itself.
@@ -336,7 +356,7 @@ pub fn build_prompt(transcript: &Transcript, template: &SummaryTemplate, lang: L
         "{}\n\n{}\n{}{}",
         instruction,
         open,
-        render_transcript(transcript, lang, with_times, &[]),
+        render_transcript(transcript, lang, with_times, &names::named(speakers, lang)),
         close
     )
 }
@@ -518,6 +538,46 @@ mod tests {
         );
     }
 
+    #[test]
+    fn minutes_made_here_use_the_names_of_the_speakers_and_a_cloud_prompt_does_not() {
+        let named = |id: &str, name: Option<&str>| Speaker {
+            id: id.into(),
+            label: "Speaker 9".into(),
+            display_name: name.map(Into::into),
+        };
+        let speakers = [
+            named("self", Some("佐藤")),
+            named("S1", Some(" ")),
+            named("S2", None),
+        ];
+        let t = Transcript {
+            language: None,
+            segments: vec![
+                timed(1_000, 2_000, "資料を送ります", Some("self")),
+                timed(2_000, 3_000, "お願いします", Some("S1")),
+                timed(3_000, 9_000, "はい", Some("S2")),
+            ],
+        };
+        let template = template_by_id("minutes", Lang::Ja);
+        let p = build_prompt_with_names(&t, &speakers, &template, Lang::Ja);
+        assert!(p.contains(
+            "---\n00:01 佐藤: 資料を送ります\n00:02 話者1: お願いします\n00:03 話者2: はい\n---"
+        ));
+        assert!(!build_prompt(&t, &template, Lang::Ja).contains("佐藤"));
+
+        let unnamed = [named("self", None)];
+        for (lang, me) in [(Lang::Ja, "自分"), (Lang::En, "Me")] {
+            let template = template_by_id("minutes", lang);
+            let p = build_prompt_with_names(&t, &unnamed, &template, lang);
+            assert!(p.contains(&format!("00:01 {me}: 資料を送ります\n")));
+        }
+
+        // The names move the byte offsets of a cut.
+        let start = p.find("00:02").unwrap();
+        let cut = omitted_lines(&t, &speakers, &template, Lang::Ja, start, start + 5);
+        assert_eq!(cut, Some(1..2));
+    }
+
     /// The time range of the lines left out of the prompt.
     fn omitted(
         t: &Transcript,
@@ -526,7 +586,7 @@ mod tests {
         start: usize,
         end: usize,
     ) -> Option<(u64, u64)> {
-        let lines = omitted_lines(t, template, lang, start, end)?;
+        let lines = omitted_lines(t, &[], template, lang, start, end)?;
         Some(omitted_time_range(t, &lines))
     }
 

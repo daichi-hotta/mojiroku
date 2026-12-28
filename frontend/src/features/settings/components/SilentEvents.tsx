@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
+import { cx } from "@/lib/cx";
+import { isWindows } from "@/lib/platform";
 import { askAboutEvent, listSilentEvents } from "@/lib/tauri";
 import type { SilentEvent } from "@/lib/types";
 import { Button } from "@/components/ui";
@@ -39,7 +41,7 @@ export function SilentEvents({ visible }: { visible: boolean }) {
 
   if (!visible || events.length === 0) return null;
   return (
-    <div className="border-t border-line px-4 py-3">
+    <div className={cx(isWindows ? "border-t" : "border-b", "border-line px-4 py-3")}>
       <h4 className="text-[12px] font-medium text-muted">{copy.title}</h4>
       <ul aria-label={copy.title}>
         {events.map((e) => (

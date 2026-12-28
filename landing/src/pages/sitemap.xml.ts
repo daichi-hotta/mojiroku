@@ -14,6 +14,48 @@ const LASTMOD = new Date().toISOString().slice(0, 10);
 const PAGE_PAIRS = [
   { ja: "/", en: "/en/", priority: "1.0", enPriority: "0.9", changefreq: "weekly" },
   {
+    ja: "/use-cases/",
+    en: "/en/use-cases/",
+    priority: "0.6",
+    enPriority: "0.6",
+    changefreq: "monthly",
+  },
+  {
+    ja: "/use-cases/seminar/",
+    en: "/en/use-cases/seminar/",
+    priority: "0.8",
+    enPriority: "0.8",
+    changefreq: "monthly",
+  },
+  {
+    ja: "/use-cases/interview/",
+    en: "/en/use-cases/interview/",
+    priority: "0.8",
+    enPriority: "0.8",
+    changefreq: "monthly",
+  },
+  {
+    ja: "/use-cases/lecture/",
+    en: "/en/use-cases/lecture/",
+    priority: "0.8",
+    enPriority: "0.8",
+    changefreq: "monthly",
+  },
+  {
+    ja: "/open-source/",
+    en: "/en/open-source/",
+    priority: "0.6",
+    enPriority: "0.6",
+    changefreq: "monthly",
+  },
+  {
+    ja: "/changelog/",
+    en: "/en/changelog/",
+    priority: "0.5",
+    enPriority: "0.5",
+    changefreq: "weekly",
+  },
+  {
     ja: "/privacy/",
     en: "/en/privacy/",
     priority: "0.3",

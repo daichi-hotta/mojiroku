@@ -1,0 +1,27 @@
+---
+// The list of the use-case pages.
+import Layout from "../layouts/Layout.astro";
+import Header from "./Header.astro";
+import Footer from "./Footer.astro";
+import UseCaseLinks from "./UseCaseLinks.astro";
+import type { Locale } from "../copy";
+import { getUseCasesCopy } from "../copy/use-cases";
+
+const locale: Locale = Astro.currentLocale === "en" ? "en" : "ja";
+const c = getUseCasesCopy(locale);
+---
+
+<Layout title={c.index.meta.title} description={c.index.meta.description}>
+  <Header />
+  <main id="main" class="mx-auto max-w-3xl px-6 py-16 sm:py-24">
+    <h1 class="text-[32px] leading-[44px] font-bold text-ink">{c.index.title}</h1>
+    <p class="mt-6 text-[15px] leading-relaxed text-ink">{c.index.lead}</p>
+    <UseCaseLinks />
+    <p class="mt-16">
+      <a href={locale === "en" ? "/en/" : "/"} class="text-sm text-accent underline underline-offset-2 hover:text-accent-hover">
+        ← {c.backLabel}
+      </a>
+    </p>
+  </main>
+  <Footer />
+</Layout>

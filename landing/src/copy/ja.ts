@@ -154,10 +154,23 @@ const ja = {
     cta: { label: "macOS 版をダウンロード", href: "/download" },
   },
 
+  changelog: {
+    meta: {
+      title: "更新履歴 | mojiroku",
+      description: "mojiroku 0.6.0 以降の各バージョンでの機能追加・改善と、不具合の修正内容をまとめています。",
+    },
+    title: "更新履歴",
+    lead: "0.6.0 以降の各バージョンでの機能追加・改善と、不具合の修正内容です。アプリをお使いの場合は、新しいバージョンが公開されるとアプリ内でお知らせします。",
+    versionsLabel: "バージョン",
+    backLabel: "トップページに戻る",
+  },
   footer: {
     ariaLabel: "フッター",
     copyright: "mojiroku",
     links: [
+      { label: "使い方の例", href: "/use-cases/" },
+      { label: "オープンソース", href: "/open-source/" },
+      { label: "更新履歴", href: "/changelog/" },
       { label: "プライバシーポリシー", href: "/privacy/" },
       { label: "GitHub", href: "https://github.com/daichi-hotta/mojiroku" },
     ],

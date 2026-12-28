@@ -1,4 +1,4 @@
-//! Bounded one-shot translation. The separate process isolates llama from Whisper.
+//! Translation of single lines. The separate process isolates llama from Whisper.
 use std::{
     io::{Read, Write},
     time::Instant,
@@ -9,10 +9,12 @@ use llama_cpp_2::model::Special;
 use llama_cpp_2::{
     llama_backend::LlamaBackend,
     llama_batch::LlamaBatch,
-    model::{params::LlamaModelParams, LlamaChatMessage, LlamaModel},
+    model::{LlamaChatMessage, LlamaModel},
     sampling::LlamaSampler,
     token::logit_bias::LlamaLogitBias,
 };
+
+pub(crate) mod live;
 
 const N_CTX: u32 = 2048;
 const MAX_NEW: usize = 512;
@@ -57,7 +59,7 @@ fn frame(name: &str, text: &str, not_in: [&str; 2]) -> Frame {
     }
 }
 
-/// The system and the user message. Without `before` they are the ones of live translation.
+/// The system and the user message. Live translation has no `before`.
 fn messages(source: &str, before: &str, language: &str) -> (String, String) {
     let Frame {
         open,
@@ -190,16 +192,21 @@ fn watch_parent() -> Result<(), String> {
     Ok(())
 }
 
-fn split_args<'a>(args: &'a [String], usage: &str) -> Result<(Vec<&'a String>, bool), String> {
+/// `count` arguments, the last of them the target language, and whether the model must not think.
+fn split_args<'a>(
+    args: &'a [String],
+    count: usize,
+    usage: &str,
+) -> Result<(Vec<&'a String>, bool), String> {
     let no_think = args.iter().any(|arg| arg == "--no-think");
     let positional: Vec<_> = args
         .iter()
         .filter(|arg| arg.as_str() != "--no-think")
         .collect();
-    if positional.len() != 3 {
+    if positional.len() != count {
         return Err(usage.into());
     }
-    if !matches!(positional[2].as_str(), "ja" | "en") {
+    if !matches!(positional[count - 1].as_str(), "ja" | "en") {
         return Err("target must be ja or en".into());
     }
     Ok((positional, no_think))
@@ -250,55 +257,7 @@ fn blocked_tokens(model: &LlamaModel, target: &str) -> Vec<LlamaLogitBias> {
     }
 }
 
-fn load_model(backend: &LlamaBackend, path: &str) -> Result<LlamaModel, String> {
-    LlamaModel::load_from_file(
-        backend,
-        path,
-        &LlamaModelParams::default().with_n_gpu_layers(super::gpu_layers()),
-    )
-    .map_err(|e| e.to_string())
-}
-
-pub(super) fn run(args: &[String]) -> Result<(), String> {
-    let (positional, no_think) = split_args(
-        args,
-        "usage: --translate <model.gguf> <source_file> <ja|en> [--no-think]",
-    )?;
-    let source = read_limited(
-        positional[1],
-        MAX_INPUT_BYTES,
-        "translation input is too long",
-    )?;
-    let source = check_source(&source)?;
-    #[cfg(unix)]
-    watch_parent()?;
-    let started = Instant::now();
-    let backend = LlamaBackend::init().map_err(|e| e.to_string())?;
-    let model = load_model(&backend, positional[0])?;
-    let blocked = blocked_tokens(&model, positional[2]);
-    let loaded = started.elapsed();
-    let (text, input_tokens, generated) = translate_one(
-        &backend,
-        &model,
-        &blocked,
-        source,
-        "",
-        positional[2],
-        no_think,
-    )?;
-    eprintln!(
-        "translation: load_ms={} total_ms={} input_tokens={} output_tokens={}",
-        loaded.as_millis(),
-        started.elapsed().as_millis(),
-        input_tokens,
-        generated
-    );
-    print!("{text}");
-    Ok(())
-}
-
 /// Translates one checked source in a new context. It sees no other line than those of `before`.
-/// Returns the translation and the input and output token counts.
 fn translate_one(
     backend: &LlamaBackend,
     model: &LlamaModel,
@@ -307,7 +266,7 @@ fn translate_one(
     before: &str,
     target: &str,
     no_think: bool,
-) -> Result<(String, usize, usize), String> {
+) -> Result<String, String> {
     let tokenize = |before| -> Result<_, String> {
         let prompt = prompt(model, source, before, target, no_think)?;
         Ok(super::tokenize_prompt(model, &prompt))
@@ -335,7 +294,6 @@ fn translate_one(
     let mut in_translation_body = false;
     let mut bytes = Vec::new();
     let mut complete = false;
-    let mut generated = 0;
     for index in 0..MAX_NEW {
         // sample() also accepts the token; a second accept corrupts grammar state.
         let token = sampler.sample(&ctx, batch.n_tokens() - 1);
@@ -354,7 +312,6 @@ fn translate_one(
             sampler = make_sampler(model, blocked, false)?;
             in_translation_body = true;
         }
-        generated += 1;
         batch.clear();
         batch
             .add(token, (tokens.len() + index) as i32, &[0], true)
@@ -368,7 +325,7 @@ fn translate_one(
     if text.trim().is_empty() {
         return Err("translation returned no text".into());
     }
-    Ok((parse_output(&text, source)?, tokens.len(), generated))
+    parse_output(&text, source)
 }
 
 fn parse_lines(json: &str) -> Result<Vec<Line>, String> {
@@ -404,6 +361,7 @@ fn answer(index: usize, result: &Result<String, String>) -> String {
 pub(super) fn run_lines(args: &[String]) -> Result<(), String> {
     let (positional, no_think) = split_args(
         args,
+        3,
         "usage: --translate-lines <model.gguf> <lines.json> <ja|en> [--no-think]",
     )?;
     let lines = parse_lines(&read_limited(
@@ -415,7 +373,7 @@ pub(super) fn run_lines(args: &[String]) -> Result<(), String> {
     watch_parent()?;
     let started = Instant::now();
     let backend = LlamaBackend::init().map_err(|e| e.to_string())?;
-    let model = load_model(&backend, positional[0])?;
+    let model = crate::load_model(&backend, positional[0], |_| crate::context_params(N_CTX))?;
     let blocked = blocked_tokens(&model, positional[2]);
     let loaded = started.elapsed();
     let mut stdout = std::io::stdout().lock();
@@ -432,7 +390,6 @@ pub(super) fn run_lines(args: &[String]) -> Result<(), String> {
                 positional[2],
                 no_think,
             )
-            .map(|(text, ..)| text)
         });
         failed += usize::from(result.is_err());
         writeln!(stdout, "{}", answer(index, &result))

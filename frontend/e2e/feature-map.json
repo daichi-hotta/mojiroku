@@ -83,6 +83,7 @@
     },
     { "id": "meeting-prompt", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}}] },
     { "id": "meeting-prompt-in-person", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "in_person", "series": "s1"}}] },
+    { "id": "meeting-prompt-call", "view": "home", "open": [{"emit": "meeting://starting", "payload": {"id": "call-1", "title": "", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": null, "guests": [], "app": "Zoom"}}] },
     { "id": "meeting-guests", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> ul >> role=button[name=\"Record this meeting\"]" }] },
     { "id": "meeting-guests-no-event", "view": "meeting", "url": "/?guests=1", "open": [{ "click": "main >> role=button[name=/^Online meeting/]" }] },
     { "id": "home-failstart", "view": "home", "url": "/?failstart=1", "open": [] },
@@ -221,6 +222,7 @@
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-translation-chosen", "view": "detail", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }, { "click": "main >> role=button[name=\"Transcript\"]" }, { "click": "main >> role=button[name=\"Translate\"s]" }, { "click": "role=menuitemradio[name=\"Into Japanese\"]" }, { "called": "get_segment_translations" }] },
     { "id": "detail-lowmem","view": "detail", "url": "/?lowmem=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-owner-label", "view": "detail", "url": "/?ownerlabel=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-refused", "view": "detail", "url": "/?refuseparticipants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants", "view": "detail", "url": "/?participants=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-participants-many", "view": "detail", "url": "/?participants=1&unsure=1&six=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
@@ -587,6 +589,32 @@
       "id": "integrations-temporary-stale",
       "view": "settings",
       "url": "/?temporary=1&staleclaude=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-alias-off",
+      "view": "settings",
+      "url": "/?aliasoff=1",
+      "open": [
+        {
+          "click": "role=navigation >> role=button[name=\"Settings\"]"
+        },
+        {
+          "click": "main >> role=button[name=\"Integrations\"]"
+        }
+      ]
+    },
+    {
+      "id": "integrations-claude-away",
+      "view": "settings",
+      "url": "/?claudeaway=1",
       "open": [
         {
           "click": "role=navigation >> role=button[name=\"Settings\"]"
@@ -1040,6 +1068,51 @@
       "args": {"stop_meeting_recording": {"title": "Design review"}},
       "absent": ["role=region[name=\"Meeting started\"]"],
       "notCommands": ["start_mic_recording", "remember_event_choice"]
+    },
+    {
+      "id": "prompt.call",
+      "screen": "home",
+      "action": "Record a call that is not in the calendar from the prompt, without a title",
+      "steps": [
+        {"emit": "meeting://starting", "payload": {"id": "call-1", "title": "", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": null, "guests": [], "app": "Zoom"}},
+        {"click": "role=region[name=\"Are you in a meeting?\"] >> role=button[name=\"Record this meeting\"]"},
+        {"click": "main >> role=button[name=\"Stop & save\"]"}
+      ],
+      "commands": ["start_meeting_recording", "clear_pending_meeting", "stop_meeting_recording"],
+      "args": {"stop_meeting_recording": {"title": null}},
+      "absent": ["role=region[name=\"Are you in a meeting?\"]"],
+      "notCommands": ["start_mic_recording", "remember_event_choice", "resolve_current_event"]
+    },
+    {
+      "id": "prompt.call-has-no-kind",
+      "screen": "meeting-prompt-call",
+      "action": "See the app of the call in the prompt, and no choice of kind or silence",
+      "steps": [],
+      "commands": [],
+      "expect": ["role=region[name=\"Are you in a meeting?\"] >> text=Zoom", "text=Records the others (the sound of this Mac) and you"],
+      "absent": ["role=region[name=\"Are you in a meeting?\"] >> role=radiogroup", "role=region[name=\"Are you in a meeting?\"] >> role=button[name=\"Do not ask for this event again\"]"]
+    },
+    {
+      "id": "prompt.call-over",
+      "screen": "meeting-prompt-call",
+      "action": "See the prompt go away when the call ends",
+      "steps": [
+        {"emit": "meeting://call-over", "payload": "call-1"},
+        {"settle": true}
+      ],
+      "commands": [],
+      "absent": ["role=region[name=\"Are you in a meeting?\"]"]
+    },
+    {
+      "id": "prompt.call-over-of-another",
+      "screen": "meeting-prompt-call",
+      "action": "Keep the prompt when another call ends",
+      "steps": [
+        {"emit": "meeting://call-over", "payload": "call-2"},
+        {"settle": true}
+      ],
+      "commands": [],
+      "expect": ["role=region[name=\"Are you in a meeting?\"]"]
     },
     {
       "id": "prompt.in-person",
@@ -1629,7 +1702,7 @@
       ],
       "commands": [
         "begin_live_translation",
-        "translate_live_line"
+        "translate_live_captions"
       ],
       "expect": [
         "role=complementary[name=\"Translation\"] >> text=[translated] Hello from the meeting"
@@ -2244,7 +2317,7 @@
           }
         },
         {
-          "called": "translate_live_line"
+          "called": "translate_live_captions"
         },
         {
           "settle": true
@@ -2254,7 +2327,7 @@
         }
       ],
       "commands": [
-        "translate_live_line",
+        "translate_live_captions",
         "stop_mic_recording"
       ],
       "args": {
@@ -3210,6 +3283,17 @@
       ]
     },
     {
+      "id": "detail.name-speaker-in-minutes",
+      "screen": "detail-owner-label",
+      "action": "Name a speaker and read the name in the minutes made before",
+      "steps": [
+        { "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" },
+        { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Sam", "press": "Enter" }
+      ],
+      "commands": ["rename_speaker", "get_recording"],
+      "expect": ["main >> text=\"Sam sends the notes.\""]
+    },
+    {
       "id": "detail.name-speaker-participant",
       "screen": "detail-participants",
       "action": "Name a speaker with one click on a participant who is not in the speaker library",
@@ -4150,6 +4234,64 @@
       ]
     },
     {
+      "id": "integrations.claude-status-on-return",
+      "screen": "integrations-claude-away",
+      "action": "See the state of Claude Desktop anew on coming back to the window",
+      "steps": [],
+      "commands": [
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Off in Windows"
+      ],
+      "absent": [
+        "text=could not be read"
+      ]
+    },
+    {
+      "id": "integrations.claude-alias-off-disconnect",
+      "screen": "integrations-alias-off",
+      "action": "Disconnect Claude Desktop while the alias of the Store app is off in Windows",
+      "steps": [
+        {
+          "click": "role=button[name=\"Disconnect\"]"
+        }
+      ],
+      "commands": [
+        "disconnect_claude_desktop",
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Removed from Claude Desktop",
+        "text=turned off in the settings of Windows"
+      ],
+      "absent": [
+        "role=button[name=\"Disconnect\"]",
+        "role=button[name=\"Copy the Claude Code command\"]"
+      ]
+    },
+    {
+      "id": "integrations.claude-alias-off-reconnect",
+      "screen": "integrations-alias-off",
+      "action": "See why Claude Desktop cannot be connected while the alias of the Store app is off in Windows",
+      "steps": [
+        {
+          "click": "role=button[name=\"Reconnect\"]"
+        }
+      ],
+      "commands": [
+        "connect_claude_desktop",
+        "claude_mcp_status"
+      ],
+      "expect": [
+        "text=Failed to add to Claude Desktop",
+        "text=Off in Windows"
+      ],
+      "absent": [
+        "text=\"Connected\""
+      ]
+    },
+    {
       "id": "integrations.copy-claude-code-command",
       "screen": "integrations",
       "action": "Copy the Claude Code command",
@@ -4737,6 +4879,46 @@
       "args": { "correct_dictation": { "id": "dic-1", "text": "Thanks for yesterday." } },
       "expect": ["text=/^Thanks for yesterday\\.$/"],
       "absent": ["role=textbox[name=\"Edit this text\"]"]
+    },
+    {
+      "id": "dictation.edit-term",
+      "screen": "dictation-history",
+      "action": "Add a corrected name to the terms",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Thanks for today. The draft of the Tauri notes is in the shared folder. It would help if you could read it by this evening.", "press": "Enter" },
+        { "click": "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }
+      ],
+      "commands": ["correct_dictation", "set_settings"],
+      "expect": ["text=\"Tauri\" is a term now"],
+      "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
+    },
+    {
+      "id": "dictation.edit-term-search",
+      "screen": "dictation-history",
+      "action": "A search leaves the entry with offered terms in place",
+      "steps": [
+        { "click": "main >> li:has-text(\"release notes\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Thanks for today. The draft of the Tauri notes is in the shared folder. It would help if you could read it by this evening.", "press": "Enter" },
+        { "fill": "role=searchbox[name=\"Search your dictations\"]", "value": "batteries" },
+        { "settle": true }
+      ],
+      "commands": ["list_dictations"],
+      "expect": ["main >> li:has-text(\"three batteries\")", "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]"]
+    },
+    {
+      "id": "dictation.edit-no-term",
+      "screen": "dictation-history",
+      "action": "An everyday word is not offered as a term",
+      "steps": [
+        { "click": "main >> li:has-text(\"three batteries\") >> role=button[name=\"Edit\"]" },
+        { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Milk, coffee beans and three candles.", "press": "Enter" },
+        { "settle": true }
+      ],
+      "commands": ["correct_dictation"],
+      "notCommands": ["set_settings"],
+      "expect": ["text=three candles"],
+      "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },
     {
       "id": "dictation.edit-cancel",
@@ -5418,6 +5600,14 @@
       "commands": [
         "set_settings"
       ]
+    },
+    {
+      "id": "settings.call-record-prompt",
+      "screen": "settings",
+      "action": "Turn on the prompt for meetings outside the calendar",
+      "steps": [{"click": "role=switch[name=\"Also ask about meetings outside the calendar\"]"}],
+      "commands": ["set_settings"],
+      "args": {"set_settings": {"settings": {"call_record_prompt": true}}}
     },
     {
       "id": "detail.ask-question",

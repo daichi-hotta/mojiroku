@@ -3,6 +3,7 @@
 //! macOS tells other apps neither which list is open nor what the user clicked. So the window shows all
 //! steps again and again. It stays beside System Settings, and closes once macOS allows mojiroku.
 
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mojiroku_core::lang::Lang;
@@ -36,8 +37,13 @@ const LOWER: f64 = 96.0;
 const LAST_BUTTON: f64 = 620.0;
 /// How often to look where System Settings is and what macOS allows.
 const LOOK_AROUND: Duration = Duration::from_millis(200);
-/// System Settings needs a moment to open.
+/// System Settings needs a moment to quit and to open.
 const TIME_TO_OPEN: Duration = Duration::from_secs(15);
+/// After this time the list opens in the System Settings that still runs.
+const TIME_TO_QUIT: Duration = Duration::from_secs(3);
+
+/// When the user last asked for the list. A guide that is already there then waits anew.
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// In points from the top left of the main screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,17 +112,25 @@ fn mac_is_japanese() -> bool {
         .is_some_and(|first| first.to_string().starts_with("ja"))
 }
 
-/// Shows the window as soon as System Settings is there.
+/// Opens the list in a new System Settings, and shows the window as soon as that is there.
 pub(super) fn open(app: &AppHandle) {
-    if app.get_webview_window(LABEL).is_some() {
-        return;
-    }
+    *ASKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     let app = app.clone();
     std::thread::spawn(move || {
+        quit_system_settings();
+        paste::open_access_settings(&app);
+        if app.get_webview_window(LABEL).is_some() {
+            return;
+        }
         if let Err(e) = guide(&app) {
             eprintln!("access guide: {e}");
         }
     });
+}
+
+fn is_too_late() -> bool {
+    let asked = *ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    asked.is_none_or(|asked| asked.elapsed() > TIME_TO_OPEN)
 }
 
 fn guide(app: &AppHandle) -> tauri::Result<()> {
@@ -151,7 +165,6 @@ fn guide(app: &AppHandle) -> tauri::Result<()> {
         }
     })?;
 
-    let opened = Instant::now();
     let mut place = None;
     // Until the user closes it.
     while app.get_webview_window(LABEL).is_some() {
@@ -169,7 +182,7 @@ fn guide(app: &AppHandle) -> tauri::Result<()> {
             Some(settings) => (true, window_in_front(settings.processIdentifier())),
             None => (false, None),
         });
-        if !is_open && opened.elapsed() > TIME_TO_OPEN {
+        if !is_open && is_too_late() {
             return window.close();
         }
         let new = match settings {
@@ -208,6 +221,34 @@ fn on_window(
 fn system_settings() -> Option<Retained<NSRunningApplication>> {
     let name = ns_string!("com.apple.systempreferences");
     NSRunningApplication::runningApplicationsWithBundleIdentifier(name).firstObject()
+}
+
+/// Quits System Settings as ⌘Q does, and waits for its end.
+///
+/// Until it quits, System Settings keeps the bundle ID that it once read for the path of an app. If it is
+/// open since before the update that changed the ID (ADR-0079), it saves a permission under the old ID, and
+/// mojiroku never gets it.
+///
+/// `false` if it still runs, for example because it asks for a password.
+pub(crate) fn quit_system_settings() -> bool {
+    let pid = autoreleasepool(|_| {
+        let settings = system_settings()?;
+        settings.terminate();
+        Some(settings.processIdentifier())
+    });
+    let Some(pid) = pid.filter(|pid| *pid > 0) else {
+        return true;
+    };
+    let asked = Instant::now();
+    // SAFETY: signal 0 is not sent, it only asks whether the process exists.
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        if asked.elapsed() > TIME_TO_QUIT {
+            eprintln!("System Settings did not quit");
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
 }
 
 /// The largest window of System Settings on the screen, or `None` while another app is in front of it.

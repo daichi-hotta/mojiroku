@@ -17,7 +17,7 @@ The labels use A, B and C. To reproduce the original measurement, use the record
 ID in the author's private notes to look up the recording in the local history database.
 
 ```bash
-sqlite3 "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db" \
+sqlite3 "$HOME/Library/Application Support/com.daichihotta.mojiroku/mojiroku.db" \
   "SELECT id, duration_ms FROM recordings WHERE id = '<recording-id>';"
 ```
 
@@ -26,7 +26,7 @@ are relative to this excerpt.
 
 ```bash
 mkdir -p /tmp/purity-ab && cd /tmp/purity-ab
-SRC="$HOME/Library/Application Support/com.daichi0812.mojiroku/recordings/<recording-id>.wav"
+SRC="$HOME/Library/Application Support/com.daichihotta.mojiroku/recordings/<recording-id>.wav"
 ffmpeg -y -ss 180 -t 600 -i "$SRC" -ac 1 -ar 16000 jp_3to13.wav -loglevel error
 ```
 
@@ -81,7 +81,7 @@ curl -sL -O https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/s
 ```
 
 The scripts read `nemo_titanet_large.onnx` and `sherpa-reverb-diarization-v1.onnx`
-from `~/Library/Application Support/com.daichi0812.mojiroku/models/`.
+from `~/Library/Application Support/com.daichihotta.mojiroku/models/`.
 
 ## Run the comparison
 
@@ -139,7 +139,7 @@ titles or names.
 
 ```bash
 python3 eval/diarization/from_corrections.py \
-  --db "$HOME/Library/Application Support/com.daichi0812.mojiroku/mojiroku.db" \
+  --db "$HOME/Library/Application Support/com.daichihotta.mojiroku/mojiroku.db" \
   --recording <recording-id> --out /tmp/corrections.json
 ```
 
@@ -193,6 +193,10 @@ python3 eval/diarization/score_lines.py --reference /tmp/reference.json --lines 
   --turns /tmp/turns.json
 ```
 
+The script now counts all turns of a speaker in a line together, as the app does since ADR-0083. The numbers in
+ADR-0067 and ADR-0070 were counted with the longest single turn, so score both models again before comparing
+with them.
+
 Without `--nemotron` the same command measures pyannote with clustering. The script's own help describes
 the two JSON files. Keep them outside the repository for private recordings.
 
@@ -228,3 +232,41 @@ The gate requires at least 95% dominant-label share within assigned frames for e
 annotated speaker, different dominant labels across speakers, and coverage no more
 than one percentage point below baseline. Coarse time annotations are not a complete
 DER benchmark. See ADR-0041 for the cleanup policy and its limitations.
+
+## Real transcript lines with two people in them (ADR-0083)
+
+[Lines with the right speaker](#lines-with-the-right-speaker-adr-0067) scores the lines of the reference.
+This section scores what the app writes: Whisper's own lines with the Nemotron turns. The data are the first
+10 minutes of three Japanese phone conversations of
+[Magic Data](https://huggingface.co/datasets/MagicDataTech/Japanese_Spontaneous_Conversation_Training_Dataset)
+(A0022_S0003, A0050_S0001, A0088_S0004). Counted are the characters that stand in the reference text of only
+one of the two people.
+
+| Rule | Characters under the wrong person, of 6,418 | Lines split, of 461 |
+|---|---|---|
+| Longest single turn in the line (before) | 279 (4.3%) | 0 |
+| All turns of a person together | 205 (3.2%) | 0 |
+| Split between sentences, lead of 20% (the app) | 97 (1.5%) | 23 |
+| Split between sentences, lead of 40% | 113 (1.8%) | 20 |
+| Split between sentences, lead of 60% | 126 (2.0%) | 17 |
+
+The lead is a part of the time in which anybody speaks in the sentence. A turn that mostly lies outside the
+line and reaches less than half a second into it does not count, unless it covers half of the line, or the same
+person speaks longer in the line with their other turns, or more than 1.5 times as long in it as everybody else.
+
+The gain is in lively Japanese talk: in the first 10 minutes of the English AMI meetings TS3003a and EN2002b,
+76 of 1,666 words stood under the wrong person before and 68 after, with one line split.
+
+## Does one correction tell about other lines? (ADR-0086)
+
+No. The data are three Japanese phone conversations of Magic Data (A0022_S0003, A0050_S0001, A0088_S0004) and three
+AMI meetings with one distant microphone (EN2002b, TS3003a, IS1009a), each in full, with the Nemotron turns.
+
+1. Take the reference lines of at least a second (1,893) and give each the speaker of the app, as in
+   `score_lines.py`. 146 are wrong.
+2. Make a TitaNet voiceprint of every line, from 1 to 10 seconds around its middle.
+3. The voiceprint of a speaker is the average over their lines, weighted by length up to 10 seconds.
+4. Correct one wrong line, make both averages again, and move the lines of the old speaker for which a rule holds.
+   Count the moved lines that were wrong and are right now, and those that were right.
+
+ADR-0086 has the numbers of four rules.

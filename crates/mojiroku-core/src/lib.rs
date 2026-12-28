@@ -6,6 +6,7 @@
 pub mod error;
 pub mod schemas;
 
+pub mod app_data;
 pub mod audio;
 pub mod calendar;
 pub mod cancel;
@@ -16,12 +17,16 @@ pub mod diarization;
 pub mod dictation;
 pub mod export;
 pub mod ffi_guard;
+pub mod first_use;
 pub mod hardware;
 mod helper;
 pub mod lang;
 pub mod live;
 pub mod merge;
 pub mod models;
+#[cfg(windows)]
+pub mod msix;
+pub mod room;
 pub mod store;
 pub mod stt;
 pub mod summarize;
@@ -126,13 +131,14 @@ fn report_stage(on_progress: Option<&StageProgressFn<'_>>, stage: &str) -> Resul
 }
 
 /// Try to obtain VAD without requiring a successful download.
+/// The lines can still have long pauses in them, which [`stt::cut_long_pauses`] takes out.
 fn transcribe_pcm(
     model_path: &Path,
     models_dir: &Path,
     pcm: &[f32],
     options: TranscriptionOptions<'_>,
     on_pct: Option<&dyn Fn(i32)>,
-) -> Result<schemas::Transcript> {
+) -> Result<(schemas::Transcript, stt::TalkTimes)> {
     // Silero VAD reduces hallucinations on silence.
     let vad_path = models::ensure_model(
         models::DEFAULT_VAD_MODEL,
@@ -150,13 +156,15 @@ fn transcribe_pcm(
             vad_model_path: vad_path.as_deref(),
             language_switches: options.language_switches,
         };
-        return engine.transcribe(pcm, options.language, on_pct);
+        // It cuts its lines at the pauses itself.
+        let transcript = engine.transcribe(pcm, options.language, on_pct)?;
+        return Ok((transcript, Vec::new()));
     }
     let engine = stt::WhisperStt::load(model_path, vad_path)?
         .with_terms(options.terms)
         .for_whole_recordings()
         .with_language_switches(options.language_switches);
-    engine.transcribe_with_decoding(pcm, options.language, options.decoding, on_pct)
+    engine.transcribe_with_talk_times(pcm, options.language, options.decoding, on_pct)
 }
 
 /// Get the models and tell the speakers of `pcm` apart. `pcm` is the original 16 kHz audio, before
@@ -281,21 +289,25 @@ pub fn transcribe_file_with_options(
     options: TranscriptionOptions<'_>,
     on_progress: Option<&StageProgressFn<'_>>,
 ) -> Result<schemas::Transcript> {
-    let mut transcript = transcribe_file_impl(audio_path, models_dir, options, on_progress, true)?;
+    let (mut transcript, talk_ms) =
+        transcribe_file_with_pauses(audio_path, models_dir, options, on_progress, true)?;
     combine::add_missing_words(&mut transcript, options.live_captions);
+    stt::cut_long_pauses(&mut transcript, &talk_ms);
     Ok(transcript)
 }
 
+/// The lines before the steps that need their whole time, and what [`stt::cut_long_pauses`] needs after them.
+///
 /// Control Whisper percentage reporting with emit_pct. Repeated inference in meetings resets
 /// percentage and ETA, so reserve percentages for single-file transcription and show elapsed time
 /// otherwise (ADR-0024).
-fn transcribe_file_impl(
+pub fn transcribe_file_with_pauses(
     audio_path: &Path,
     models_dir: &Path,
     options: TranscriptionOptions<'_>,
     on_progress: Option<&StageProgressFn<'_>>,
     emit_pct: bool,
-) -> Result<schemas::Transcript> {
+) -> Result<(schemas::Transcript, stt::TalkTimes)> {
     // 1. Ensure models are available.
     let dl_cb = download_progress(on_progress);
     let model_path = models::ensure_model(
@@ -378,7 +390,7 @@ pub fn transcribe_and_diarize_file_with_options(
     // 2. Transcribe with VAD. Suppress percentage because diarization and merging follow.
     //    Completing transcription alone would look like overall completion.
     report_stage(on_progress, "transcribe")?;
-    let mut transcript = transcribe_pcm(&model_path, models_dir, &pcm, options, None)?;
+    let (mut transcript, talk_ms) = transcribe_pcm(&model_path, models_dir, &pcm, options, None)?;
     // Before the speakers, so that they are found for new lines too.
     combine::add_missing_words(&mut transcript, options.live_captions);
 
@@ -390,6 +402,7 @@ pub fn transcribe_and_diarize_file_with_options(
     // 4. Map speaker turns onto segments.
     report_stage(on_progress, "merge")?;
     merge::assign_speakers(&mut transcript, &diar);
+    stt::cut_long_pauses(&mut transcript, &talk_ms);
     Ok((transcript, diar.speakers, diar.embeddings))
 }
 
@@ -461,7 +474,8 @@ pub fn transcribe_meeting_dual_track_with_options(
         language_switches: &mic_switches,
         ..options
     };
-    let mut mic = transcribe_file_impl(mic_path, models_dir, mic_options, on_progress, false)?;
+    let (mut mic, talk_ms) =
+        transcribe_file_with_pauses(mic_path, models_dir, mic_options, on_progress, false)?;
     cancel::check()?;
     // Remote voices leaking into the mic (speakers instead of headphones) come back as faint
     // duplicate or invented mic text; drop those segments before merging (ADR-0050).
@@ -478,9 +492,61 @@ pub fn transcribe_meeting_dual_track_with_options(
         cancel::check()?;
     }
     // Merge mic as self and system audio as diarized speakers.
-    let (transcript, speakers) =
+    let tracks = room::Tracks {
+        mic: mic_path,
+        system: system_path,
+        mic_offset_ms,
+    };
+    let room = people_in_the_room(
+        tracks,
+        models_dir,
+        options.diarization,
+        options.helper,
+        system_speakers.len(),
+        lang,
+        on_progress,
+    )?
+    .unwrap_or_default();
+    room.assign(&mut mic);
+    stt::cut_long_pauses(&mut mic, &talk_ms);
+    let (transcript, mut speakers) =
         merge::merge_tracks(mic, system, system_speakers, lang, mic_offset_ms);
-    Ok((transcript, speakers, system_embeddings))
+    speakers.extend_from_slice(room.speakers());
+    let mut embeddings = system_embeddings;
+    embeddings.extend_from_slice(room.embeddings());
+    Ok((transcript, speakers, embeddings))
+}
+
+/// The people at the microphone when the user is not alone (ADR-0085). Only Nemotron tells one person from
+/// several well enough. Best effort: `None` when nobody could look, which says nothing about the people.
+pub fn people_in_the_room(
+    tracks: room::Tracks<'_>,
+    models_dir: &Path,
+    engine: models::DiarizationEngine,
+    helper: Option<&Path>,
+    people_online: usize,
+    lang: lang::Lang,
+    on_progress: Option<&StageProgressFn<'_>>,
+) -> Result<Option<room::Room>> {
+    if engine != models::DiarizationEngine::Nemotron {
+        return Ok(None);
+    }
+    report_stage(on_progress, "diarization")?;
+    let dl_cb = download_progress(on_progress);
+    let diarize =
+        |pcm: &[f32]| diarize_pcm(pcm, models_dir, engine, false, helper, lang, Some(&dl_cb));
+    match room::Room::at_the_microphone(tracks, people_online, lang, diarize) {
+        Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
+        Err(error) => {
+            eprintln!("diarization: cannot look for people at the microphone: {error}");
+            Ok(None)
+        }
+        Ok(room) => {
+            let others = room.speakers().len();
+            eprintln!("diarization: {others} people at the microphone besides the user");
+            Ok(Some(room))
+        }
+    }
 }
 
 /// Find speaker turns in an audio file.

@@ -42,7 +42,7 @@ const BINDINGS: Record<string, Record<string, string[]>> = {
   "@tauri-apps/api/app": { getVersion: ["plugin:app|version"] },
   "@tauri-apps/plugin-dialog": { open: ["plugin:dialog|open"] },
   "@tauri-apps/plugin-opener": { openUrl: ["plugin:opener|open_url"] },
-  "@tauri-apps/plugin-os": { arch: [], version: [] }, // read from __TAURI_OS_PLUGIN_INTERNALS__
+  "@tauri-apps/plugin-os": { arch: [], platform: [], version: [] }, // read from __TAURI_OS_PLUGIN_INTERNALS__
   "@tauri-apps/plugin-process": { relaunch: ["plugin:process|restart"] },
   "@tauri-apps/plugin-updater": { check: ["plugin:updater|check"], Update: [] },
 };

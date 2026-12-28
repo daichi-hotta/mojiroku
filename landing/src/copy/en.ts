@@ -151,10 +151,23 @@ const en: Copy = {
     cta: { label: "Download for macOS", href: "/download" },
   },
 
+  changelog: {
+    meta: {
+      title: "Changelog | mojiroku",
+      description: "What is new and what is fixed in each version of mojiroku since 0.6.0.",
+    },
+    title: "Changelog",
+    lead: "What is new and what is fixed in each version since 0.6.0. If you already use the app, it tells you when a new version is out.",
+    versionsLabel: "Versions",
+    backLabel: "Back to the home page",
+  },
   footer: {
     ariaLabel: "Footer",
     copyright: "mojiroku",
     links: [
+      { label: "Ways to use it", href: "/en/use-cases/" },
+      { label: "Open source", href: "/en/open-source/" },
+      { label: "Changelog", href: "/en/changelog/" },
       { label: "Privacy policy", href: "/en/privacy/" },
       { label: "GitHub", href: "https://github.com/daichi-hotta/mojiroku" },
     ],

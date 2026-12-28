@@ -18,7 +18,8 @@ decisions and to-dos have no time. Only the topics under "Flow" have one, and a 
 - Words are compared as they are written: numbers, English words, and pairs of neighbouring kanji or
   katakana. English words lose endings such as -s, -ing and -ed and are cut to six letters. Hiragana is
   left out, because it is mostly grammar. So are the owner, the due date and labels such as "Speaker 3",
-  which nobody says. No model runs.
+  which nobody says. The name of a speaker (ADR-0082) counts only when somebody in the meeting says it.
+  No model runs.
 - **If the best passage has less than a fifth of the weight of the item's words, no line is opened.** The
   recording opens and a message says that no line was found.
 - The result is not stored. A corrected transcript or new minutes need no update of it.

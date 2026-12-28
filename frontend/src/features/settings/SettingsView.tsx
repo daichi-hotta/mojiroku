@@ -4,6 +4,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { useApp, type SettingsSection } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
+import { isWindows } from "@/lib/platform";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
 import { byokKeyName, effectiveTranscribeLanguage, type Settings } from "@/lib/types";
 import {
@@ -195,20 +196,32 @@ function GeneralSection({ visible }: { visible: boolean }) {
           desc={t.settings.general.autoRecordPrompt.desc}
           checked={cfg?.auto_record_prompt ?? false}
           onChange={(v) => patch({ auto_record_prompt: v })}
-          last
+          last={isWindows}
         />
         <SilentEvents visible={visible && (cfg?.auto_record_prompt ?? false)} />
+        {/* Calls that are not in the calendar (ADR-0081) */}
+        {!isWindows && (
+          <ToggleRow
+            title={t.settings.general.callRecordPrompt.title}
+            desc={t.settings.general.callRecordPrompt.desc}
+            checked={cfg?.call_record_prompt ?? false}
+            onChange={(v) => patch({ call_record_prompt: v })}
+            last
+          />
+        )}
       </SettingsCard>
 
       {/* The switch and the keys are on their own page (#485). */}
-      <div className="mt-6">
-        <SettingsCard>
-          <div className="flex items-center gap-3 px-4 py-3">
-            <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{t.settings.dictation.group}</div>
-            <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.common.open}</Button>
-          </div>
-        </SettingsCard>
-      </div>
+      {!isWindows && (
+        <div className="mt-6">
+          <SettingsCard>
+            <div className="flex items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{t.settings.dictation.group}</div>
+              <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.common.open}</Button>
+            </div>
+          </SettingsCard>
+        </div>
+      )}
 
       <GroupLabel>{t.settings.general.aboutGroup}</GroupLabel>
       <SettingsCard>

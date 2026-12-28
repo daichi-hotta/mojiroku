@@ -90,6 +90,19 @@ class Live(unittest.TestCase):
             r = live.result(SAID, run)
             self.assertEqual((r["error_rate"] >= 1, r["lost"], r["appeared"], r["wait"]), (True, 2, 0, None))
 
+    def test_only_the_final_text_of_a_caption_needs_a_translation(self):
+        run = {"snapshots": [shown(4000, (2, "Shall we", False, "system", 1000)),
+                             shown(6000, (2, "Shall we start?", True, "system", 1000), (3, "Yes.", True, "mic", 2000))],
+               "translations": [{"id": 2, "text": "Shall we", "ms": 900}, {"id": 2, "text": "Shall we start?", "ms": 1500},
+                                {"id": 3, "text": "Yes.", "ms": None}]}
+        self.assertEqual(live.translated(run), ([1.5], 2))
+        turns = [{"lines": 1, "ms": 3000, "failed": False}, {"lines": 2, "ms": 1000, "failed": True}]
+        self.assertEqual(live.translation_score({**run, "turns": turns}),
+                         "1 of 2 captions, after 1.5 s (90% within 1.5 s), 2 turns of 2.0 s on average, 3.0 s at most, 1 failed")
+        self.assertEqual(live.translation_score({**run, "translations": [], "turns": []}), "0 of 2 captions, 0 turns, 0 failed")
+        before = {"snapshots": [], "translations": [{"id": 2, "ms": 900, "done": True}], "skipped": 0}
+        self.assertIn("not scored", live.translation_score(before))
+
 
 if __name__ == "__main__":
     unittest.main()

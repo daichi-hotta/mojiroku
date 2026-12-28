@@ -10,10 +10,13 @@ runs:
         components: rustfmt, clippy
     - name: Record the runner image version # see the rust job in ci.yml
       shell: bash
-      run: echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+      run: |
+        echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+        # The cached build has to run on every runner (see the pipeline job in ci.yml).
+        echo "GGML_NATIVE=OFF" >> "$GITHUB_ENV"
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       with:
-        key: image-${{ env.RUNNER_IMAGE_VERSION }}
+        key: image-${{ env.RUNNER_IMAGE_VERSION }}-portable
         cache-on-failure: true
     - name: Fetch the sherpa-onnx library
       shell: bash

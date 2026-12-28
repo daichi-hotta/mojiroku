@@ -1,5 +1,7 @@
 {
   "quick": false,
+  "no_owner": true,
+  "names": {"1": "Emma Hall", "2": "Yui Tanaka"},
   "decisions": {"get rid of the desks": "(?i)desk", "have a key made": "(?i)key", "replace the labels": "(?i)label"},
   "not_decided": {},
   "todos": {},

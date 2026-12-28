@@ -11,6 +11,7 @@ use chrono::{Duration as ChronoDuration, Local, NaiveDateTime};
 use mojiroku_core::calendar::{choices, CalendarEvent, EventKind, UNTITLED};
 use serde::Serialize;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -44,6 +45,25 @@ pub struct StartingMeeting {
     pub series: Option<String>,
     /// Names of the invited people, suggested as participants and saved only when chosen.
     pub guests: Vec<String>,
+    /// The app of a call that is not in the calendar (ADR-0081). Its title is empty.
+    pub app: Option<String>,
+}
+
+impl StartingMeeting {
+    /// A call that is not in the calendar.
+    pub(crate) fn call(app: &str, now: NaiveDateTime) -> Self {
+        let start = now.format(WALL_FMT).to_string();
+        Self {
+            id: format!("call-{start}"),
+            title: String::new(),
+            start,
+            end: None,
+            kind: EventKind::Online,
+            series: None,
+            guests: Vec::new(),
+            app: Some(app.to_string()),
+        }
+    }
 }
 
 pub struct SchedulerState {
@@ -51,6 +71,8 @@ pub struct SchedulerState {
     pending: Mutex<Option<StartingMeeting>>,
     /// The events of the last fetch, also those that never prompt.
     events: Mutex<Vec<CalendarEvent>>,
+    /// Whether a fetch has told what is in the calendar.
+    known: AtomicBool,
 }
 
 impl SchedulerState {
@@ -58,8 +80,52 @@ impl SchedulerState {
         Self {
             pending: Mutex::new(None),
             events: Mutex::new(Vec::new()),
+            known: AtomicBool::new(false),
         }
     }
+
+    /// Whether [`Self::asks_about`] knows the calendar. It does not right after the start of mojiroku.
+    pub(crate) fn is_known(&self) -> bool {
+        self.known.load(Ordering::Relaxed)
+    }
+
+    /// Whether the calendar takes care of this time, so that a call then needs no question of its own:
+    /// a meeting runs or is about to start. That the user is not asked about it was their choice.
+    pub(crate) fn asks_about(&self, now: NaiveDateTime) -> bool {
+        has_meeting(&self.events.lock().unwrap(), now)
+    }
+
+    /// Keep a prompt until the user answers it.
+    pub(crate) fn offer(&self, meeting: StartingMeeting) {
+        *self.pending.lock().unwrap() = Some(meeting);
+    }
+
+    /// Remove the prompt of a call that is over. Returns its ID if nobody answered it. `None` is a call
+    /// in any app.
+    pub(crate) fn take_back_call(&self, app: Option<&str>) -> Option<String> {
+        let mut pending = self.pending.lock().unwrap();
+        pending
+            .take_if(|meeting| {
+                meeting.app.is_some() && (app.is_none() || meeting.app.as_deref() == app)
+            })
+            .map(|meeting| meeting.id)
+    }
+}
+
+/// People join a few minutes early, and the calendar asks at the start.
+const JOIN_EARLY_MIN: i64 = 10;
+
+fn has_meeting(events: &[CalendarEvent], now: NaiveDateTime) -> bool {
+    let wall = |s: &str| NaiveDateTime::parse_from_str(s, WALL_FMT).ok();
+    let assumed = ChronoDuration::minutes(ASSUMED_MEETING_MIN);
+    events
+        .iter()
+        .filter(|event| event.kind != EventKind::None && !event.absent)
+        .filter_map(|event| Some((wall(&event.start)?, event.end.as_deref().and_then(wall))))
+        .any(|(start, end)| {
+            let soon = now < start && start - now <= ChronoDuration::minutes(JOIN_EARLY_MIN);
+            soon || still_running(now, start, end, assumed)
+        })
 }
 
 /// Read the latest recording prompt without consuming it.
@@ -148,7 +214,7 @@ pub fn spawn(app: AppHandle) {
 
 async fn run(app: AppHandle) {
     // Resolve the fixed settings path at startup.
-    let data_dir = match app.path().app_data_dir() {
+    let data_dir = match resolve_app_data_dir(&app) {
         Ok(d) => d,
         Err(_) => return,
     };
@@ -156,9 +222,10 @@ async fn run(app: AppHandle) {
     let mut notified: HashSet<String> = HashSet::new();
     // Check cached events every tick.
     let mut cached: Vec<CalendarEvent> = Vec::new();
-    let publish = |events: &[CalendarEvent]| {
+    let publish = |events: &[CalendarEvent], known: bool| {
         if let Some(state) = app.try_state::<SchedulerState>() {
             *state.events.lock().unwrap() = events.to_vec();
+            state.known.store(known, Ordering::Relaxed);
         }
     };
     let mut ticks: u64 = 0;
@@ -178,7 +245,7 @@ async fn run(app: AppHandle) {
             // Clear cached events while disabled and refresh immediately on reactivation.
             ticks = 0;
             cached.clear();
-            publish(&cached);
+            publish(&cached, false);
             continue;
         }
         let lang = cfg.effective_language().to_string();
@@ -192,13 +259,13 @@ async fn run(app: AppHandle) {
                 Ok(Ok(ev)) => {
                     fetched = true;
                     cached = ev;
-                    publish(&cached);
+                    publish(&cached, true);
                 }
                 // Disconnected: its events must neither prompt nor name a recording.
                 Ok(Err(e)) if e == "error.calendar.not_connected" => {
                     fetched = true;
                     cached.clear();
-                    publish(&cached);
+                    publish(&cached, true);
                 }
                 // A network error passes. Keep the last events until then.
                 _ => {}
@@ -266,6 +333,7 @@ fn fire(app: &AppHandle, lang: &str, ev: &CalendarEvent, kind: EventKind) {
         kind,
         series: ev.series.clone(),
         guests: ev.guests.clone(),
+        app: None,
     };
 
     let (title, body) = if lang == "en" {
@@ -283,7 +351,7 @@ fn fire(app: &AppHandle, lang: &str, ev: &CalendarEvent, kind: EventKind) {
     let _ = app.notification().builder().title(title).body(body).show();
 
     if let Some(state) = app.try_state::<SchedulerState>() {
-        *state.pending.lock().unwrap() = Some(meeting.clone());
+        state.offer(meeting.clone());
     }
     // Prompt immediately if the window is open.
     let _ = app.emit("meeting://starting", meeting);
@@ -311,6 +379,49 @@ mod tests {
         assert!(!started_within(now, dt("2026-07-18T09:57:00"), grace));
         // Exclude exactly five minutes ago.
         assert!(!started_within(now, dt("2026-07-18T09:58:00"), grace));
+    }
+
+    #[test]
+    fn a_meeting_in_the_calendar_covers_a_call() {
+        let event = |kind, absent| CalendarEvent {
+            id: "e".into(),
+            title: "Sync".into(),
+            start: "2026-07-18T10:00:00".into(),
+            end: Some("2026-07-18T10:30:00".into()),
+            location: None,
+            kind,
+            absent,
+            series: None,
+            guests: Vec::new(),
+        };
+        let covers =
+            |event: CalendarEvent, at: &str| has_meeting(&[event], dt(&format!("2026-07-18T{at}")));
+        // Ten minutes before the start until the end.
+        assert!(!covers(event(EventKind::Online, false), "09:49:59"));
+        assert!(covers(event(EventKind::Online, false), "09:50:00"));
+        assert!(covers(event(EventKind::InPerson, false), "10:29:59"));
+        assert!(!covers(event(EventKind::Online, false), "10:30:00"));
+        // The calendar does not ask about these.
+        assert!(!covers(event(EventKind::None, false), "10:10:00"));
+        assert!(!covers(event(EventKind::Online, true), "10:10:00"));
+    }
+
+    #[test]
+    fn only_the_prompt_of_a_call_is_taken_back() {
+        let state = SchedulerState::new();
+        state.offer(StartingMeeting::call("Zoom", dt("2026-07-18T10:00:00")));
+        assert_eq!(state.take_back_call(Some("Microsoft Teams")), None);
+        assert_eq!(
+            state.take_back_call(Some("Zoom")).as_deref(),
+            Some("call-2026-07-18T10:00:00")
+        );
+        let of_calendar = StartingMeeting {
+            app: None,
+            ..StartingMeeting::call("Zoom", dt("2026-07-18T10:00:00"))
+        };
+        state.offer(of_calendar);
+        assert_eq!(state.take_back_call(None), None);
+        assert!(state.pending.lock().unwrap().is_some());
     }
 
     #[test]

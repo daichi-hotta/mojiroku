@@ -1,5 +1,6 @@
 //! Recording storage, listing, detail, edits and deletion.
 use super::*;
+use crate::summarize::names::text_with_labels;
 
 /// Insert segments in index order.
 fn insert_segments(
@@ -24,6 +25,12 @@ fn insert_segments(
     Ok(())
 }
 
+/// Mark the summaries of a recording out of date after an edit of a line. `stale` is 1 when the speakers
+/// may have been numbered anew since, so that a label in the text can mean somebody else, and 2 when
+/// the numbers still mean the same people. A new name goes only into the latter (ADR-0082).
+const MARK_EDITED: &str =
+    "UPDATE summaries SET stale = CASE stale WHEN 1 THEN 1 ELSE 2 END WHERE recording_id = ?1";
+
 /// Insert a summary and its action items and return its row ID.
 fn insert_summary(
     tx: &rusqlite::Transaction<'_>,
@@ -32,7 +39,9 @@ fn insert_summary(
     stale: bool,
 ) -> Result<i64> {
     // A to-do takes the done_at of the version before's to-do with exactly its text, paired
-    // one to one in order, so one finished copy never finishes two (Issue #337).
+    // one to one in order, so one finished copy never finishes two (Issue #337). An older version
+    // can say 「話者2」 where this one has 「相手2」 (Issue #566).
+    let speakers = super::speaker::read_speakers(tx, recording_id)?;
     let previous = newest_summary_id(tx, recording_id, &summary.template_id)?;
     let mut previous: Vec<(String, Option<String>)> = tx
         .prepare("SELECT text, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx")?
@@ -50,7 +59,10 @@ fn insert_summary(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for (i, item) in summary.action_items.iter().enumerate() {
-        let pair = previous.iter().position(|(text, _)| *text == item.text);
+        let same = |(text, _): &(String, _)| {
+            *text == item.text || text_with_labels(text, &speakers) == item.text
+        };
+        let pair = previous.iter().position(same);
         let done_at = pair.and_then(|p| previous.remove(p).1);
         stmt.execute(params![
             summary_id,
@@ -127,9 +139,12 @@ fn replace_speakers_rows(
 /// Recognize numbered speaker and guest labels in either language.
 pub(super) fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
     labels.iter().find_map(|l| {
-        if l.starts_with("話者") || l.starts_with("相手") {
+        if ["話者", "相手", "同席者"].iter().any(|w| l.starts_with(w)) {
             Some(crate::lang::Lang::Ja)
-        } else if l.starts_with("Speaker ") || l.starts_with("Guest ") {
+        } else if ["Speaker ", "Guest ", "In-room "]
+            .iter()
+            .any(|w| l.starts_with(w))
+        {
             Some(crate::lang::Lang::En)
         } else {
             None
@@ -138,11 +153,12 @@ pub(super) fn labels_lang(labels: &[String]) -> Option<crate::lang::Lang> {
 }
 
 /// Create a manual speaker without a voiceprint for splits and preserved corrections (ADR-0060).
-/// See set_segment_new_speaker for naming.
+/// See set_segment_new_speaker for naming. `in_the_room`: their lines come from the microphone (ADR-0085).
 pub(super) fn add_manual_speaker(
     conn: &Connection,
     recording_id: &str,
     display_name: Option<&str>,
+    in_the_room: bool,
     lang: crate::lang::Lang,
 ) -> Result<Speaker> {
     // Check both tables because segments can retain IDs missing from speakers.
@@ -201,7 +217,10 @@ pub(super) fn add_manual_speaker(
             label: crate::lang::default_speaker_label(n + 1, lang),
             display_name: display_name.map(str::to_string),
         };
-        let candidate = if meeting {
+        let candidate = if in_the_room {
+            let label = crate::room::speaker(n + 1, lang).label;
+            Speaker { label, ..base }
+        } else if meeting {
             crate::merge::guest_speaker(base, n, lang)
         } else {
             base
@@ -468,14 +487,16 @@ impl SqliteStore {
                 params![recording_id, old],
             )?;
             if n > 0 {
+                // The next manual speaker can get this number, so it no longer tells who is meant.
+                tx.execute(
+                    "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
+                    params![recording_id],
+                )?;
                 removed_speaker_id = Some(old.to_string());
             }
         }
 
-        tx.execute(
-            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
-            params![recording_id],
-        )?;
+        tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(SegmentSpeakerChange {
             changed: true,
@@ -545,10 +566,7 @@ impl SqliteStore {
             "UPDATE rec_fts SET body = ?2 WHERE recording_id = ?1",
             params![recording_id, body],
         )?;
-        tx.execute(
-            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
-            params![recording_id],
-        )?;
+        tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(true)
     }
@@ -585,7 +603,15 @@ impl SqliteStore {
             ));
         }
 
-        let speaker = add_manual_speaker(&tx, recording_id, None, lang)?;
+        let label: Option<String> = tx
+            .query_row(
+                "SELECT label FROM speakers WHERE recording_id = ?1 AND speaker_id = ?2",
+                params![recording_id, current],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let in_the_room = label.is_some_and(|label| crate::room::is_room_label(&label));
+        let speaker = add_manual_speaker(&tx, recording_id, None, in_the_room, lang)?;
         tx.execute(
             "UPDATE segments SET speaker_id = ?3 WHERE recording_id = ?1 AND idx = ?2",
             params![recording_id, idx, speaker.id],
@@ -597,10 +623,7 @@ impl SqliteStore {
             current.as_deref(),
             Some(&speaker.id),
         )?;
-        tx.execute(
-            "UPDATE summaries SET stale = 1 WHERE recording_id = ?1",
-            params![recording_id],
-        )?;
+        tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(speaker)
     }
@@ -669,7 +692,7 @@ impl SqliteStore {
             }
         }
         // 4. Clear links for matching again (ADR-0018), except self.
-        //    Keep manual mic links because the mic track skips diarization (Issue #102).
+        //    Its link is made by hand, and the user has no voiceprint to match again (Issue #102).
         tx.execute(
             "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id <> ?2",
             params![recording_id, crate::merge::SELF_SPEAKER_ID],
@@ -686,21 +709,44 @@ impl SqliteStore {
     }
 
     /// Read speaker IDs and voiceprints for a rerun.
-    pub fn get_speaker_embeddings(&self, recording_id: &str) -> Result<Vec<(String, Vec<f32>)>> {
+    pub fn get_speaker_embeddings(
+        &self,
+        recording_id: &str,
+    ) -> Result<Vec<crate::diarization::SpeakerEmbedding>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT speaker_id, vector FROM speaker_embeddings
+            "SELECT speaker_id, vector, duration_ms FROM speaker_embeddings
              WHERE recording_id = ?1 ORDER BY speaker_id ASC",
         )?;
         let rows = stmt
             .query_map(params![recording_id], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    blob_to_f32(&r.get::<_, Vec<u8>>(1)?),
-                ))
+                Ok(crate::diarization::SpeakerEmbedding {
+                    speaker_id: r.get(0)?,
+                    vector: blob_to_f32(&r.get::<_, Vec<u8>>(1)?),
+                    duration_ms: r.get::<_, i64>(2)? as u64,
+                })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// The ids of the speakers made by hand whose lines are all corrections. A new detection need not find
+    /// them, because they come back with the corrections. Nothing brings back somebody without any line.
+    pub fn speakers_of_corrections_only(&self, recording_id: &str) -> Result<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT p.speaker_id FROM speakers p WHERE p.recording_id = ?1 AND p.manual = 1
+                AND EXISTS (
+                    SELECT 1 FROM speaker_corrections c
+                     WHERE c.recording_id = p.recording_id AND c.corrected = p.speaker_id)
+                AND NOT EXISTS (
+                    SELECT 1 FROM segments s
+                     WHERE s.recording_id = p.recording_id AND s.speaker_id = p.speaker_id
+                       AND s.idx NOT IN (
+                           SELECT idx FROM speaker_corrections WHERE recording_id = p.recording_id))",
+        )?;
+        let ids = stmt.query_map(params![recording_id], |r| r.get(0))?;
+        Ok(ids.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Append a summary to an existing recording.
@@ -718,13 +764,17 @@ impl SqliteStore {
     /// the summary stale if anything changed during generation. Use positional indices as on insert
     /// because UI segments may omit idx.
     ///
-    /// Return the inserted row ID and stale flag.
+    /// `speakers` have the names that are in the summary. A speaker who has another name by now is
+    /// treated as if named after the save (ADR-0082).
+    ///
+    /// Return the inserted row ID and the summary as stored.
     pub fn save_summary_for_transcript(
         &self,
         recording_id: &str,
         summary: &Summary,
         transcript: &Transcript,
-    ) -> Result<(i64, bool)> {
+        speakers: &[Speaker],
+    ) -> Result<(i64, Summary)> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let stored: Vec<(u32, String, Option<String>)> = {
@@ -745,8 +795,23 @@ impl SqliteStore {
                 },
             );
         let summary_id = insert_summary(&tx, recording_id, summary, stale)?;
+        for known in speakers {
+            let name = known.display_name.as_deref();
+            speaker::follow_name(&tx, recording_id, &known.id, name, Some(summary_id))?;
+        }
+        let (content, stale) = tx.query_row(
+            "SELECT content, stale FROM summaries WHERE id = ?1",
+            params![summary_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let saved = Summary {
+            template_id: summary.template_id.clone(),
+            content,
+            action_items: read_action_items(&tx, summary_id)?,
+            stale,
+        };
         tx.commit()?;
-        Ok((summary_id, stale))
+        Ok((summary_id, saved))
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and

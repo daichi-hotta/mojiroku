@@ -296,6 +296,20 @@ pub const TIER_LARGE_MIN_BYTES: u64 = 32 * GIB;
 // Check order at compile time. Reversed thresholds make Medium unreachable in tier_for_memory.
 const _: () = assert!(TIER_MEDIUM_MIN_BYTES < TIER_LARGE_MIN_BYTES);
 
+/// The most tokens that the local summary model reads and writes at once where memory or time is short.
+pub const SHORT_SUMMARY_CONTEXT: u32 = 32_768;
+
+/// The most tokens that the local summary model may read and write at once (ADR-0088).
+///
+/// The model needs 1 GB of memory for every 32,768 tokens. With less than 16 GB installed, or without a
+/// GPU that surely holds the model, a longer meeting would fail or take over an hour.
+pub fn max_summary_context(total_memory_bytes: Option<u64>, gpu_holds_model: bool) -> u32 {
+    match tier_for_memory(total_memory_bytes) {
+        SummaryTier::Medium | SummaryTier::Large if gpu_holds_model => 2 * SHORT_SUMMARY_CONTEXT,
+        _ => SHORT_SUMMARY_CONTEXT,
+    }
+}
+
 /// Choose a tier by installed memory.
 ///
 /// Default to small on detection failure or outside macOS. Oversizing risks crashes (ADR-0021).
@@ -1399,6 +1413,24 @@ mod tests {
         for (mem, want) in cases {
             assert_eq!(tier_for_memory(mem), want, "メモリ {mem:?} の段が違う");
         }
+    }
+
+    #[test]
+    fn only_a_mac_with_enough_memory_reads_twice_as_much_at_once() {
+        assert_eq!(
+            max_summary_context(Some(TIER_MEDIUM_MIN_BYTES), true),
+            65_536
+        );
+        assert_eq!(
+            max_summary_context(Some(TIER_LARGE_MIN_BYTES), true),
+            65_536
+        );
+        assert_eq!(max_summary_context(Some(8 * GIB), true), 32_768);
+        assert_eq!(
+            max_summary_context(Some(TIER_LARGE_MIN_BYTES), false),
+            32_768
+        );
+        assert_eq!(max_summary_context(None, true), 32_768);
     }
 
     /// Unknown memory favors small models to avoid crashes.

@@ -69,7 +69,7 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 
 ### Participants
 
-`recording_participants` (schema v15, #489) keeps the names of the people who took part, up to 30 names of up to 50 characters. `set_participants` replaces the whole list. A name with an `@` is refused so that no mail address is stored. The names change neither the transcript nor the automatic speaker names.
+`recording_participants` (schema v15, #489) keeps the names of the people who took part, up to 30 names of up to 50 characters. `set_participants` replaces the whole list. A name with an `@` is refused so that no mail address is stored. When a recording has a list, a voice without a name is named automatically only after a person on it or after the user (#545, ADR-0058). Whisper gets the names as terms, after those from Settings, so that it writes them right (#481, ADR-0059).
 
 ### Action items
 
@@ -125,11 +125,13 @@ Since [ADR-0070](../decisions/ADR-0070_Tell_speakers_apart_with_Nemotron_by_defa
 
 Run offline with `sherpa-onnx` combining pyannote segmentation-3.0 ONNX weights with TitaNet embeddings and clustering, avoiding PyTorch ([ADR-0004](../decisions/ADR-0004_話者分離はsherpa-onnxで実現.md), [ADR-0028](../decisions/ADR-0028_話者分離segmentationをpyannoteに差し替え.md)). Because meetings rarely have a known speaker count, clustering uses a tuned threshold evaluated on real Japanese meetings. If `sherpa-onnx` ever proves insufficient, the diarization trait allows swapping in a separate Python `pyannote.audio` process while keeping Whisper and llama in Rust.
 
+In a meeting with two tracks the microphone's track belongs to the user (`self`), unless Nemotron finds more people at it. Then the loudest one is the user, and the others are 「同席者」 ("In-room") speakers ([ADR-0085](../decisions/ADR-0085_Tell_people_at_one_microphone_apart_in_an_online_meeting.md)).
+
 ### 9.1 Correct a speaker on one turn (#19, first increment)
 
 | Action | Scope | Command |
 |---|---|---|
-| Rename | Change the display name for every line of a speaker (e.g. S1 to Tanaka) | `rename_speaker` |
+| Rename | Change the display name for every line of a speaker (e.g. S1 to Tanaka), and in the saved minutes (ADR-0082) | `rename_speaker` |
 | Reassign | Move one line from S2 to S1 | `set_segment_speaker` |
 | Split | Move one line from S2 to a new S3 | `set_segment_new_speaker` |
 
@@ -137,7 +139,7 @@ Each line is identified by `(recording_id, idx)`, where `idx` comes from `enumer
 
 A split creates the new speaker, moves the line, and marks summaries stale in one transaction. Hide split on a speaker's only line, and block moving the user's own (`self`) line with `error.segment.self_speaker`.
 
-New speaker numbering starts after the current non-`self` speaker count, using the same number for ID and label while skipping numbers reserved by existing labels, voiceprints, or library links. Recordings with a `self` row or remote labels use the remote pattern (`相手N` in Japanese); others use the speaker pattern (`話者N`). Follow the language of existing labels, falling back to the `self` label ("You" or "あなた").
+New speaker numbering starts after the current non-`self` speaker count, using the same number for ID and label while skipping numbers reserved by existing labels, voiceprints, or library links. A split from a line of somebody in the same room uses the in-room pattern (`同席者N`, ADR-0085). Other recordings with a `self` row or remote labels use the remote pattern (`相手N` in Japanese); the rest use the speaker pattern (`話者N`). Follow the language of existing labels, falling back to the `self` label ("You" or "あなた").
 
 Both commands return `SegmentSpeakerChange { changed, removed_speaker_id }`. Selecting the current speaker returns `changed: false` without writing, so the UI shows the stale-summary banner only on actual database changes.
 
@@ -165,7 +167,7 @@ Both commands return `SegmentSpeakerChange { changed, removed_speaker_id }`. Sel
 
 1. Match speakers by `self`, display name, majority of uncorrected lines, then voiceprint.
 2. Keep unmatched people as manual speakers with the same display name, and keep deliberately unassigned lines unassigned.
-3. Update stored IDs and set `predicted` to the new assignment. For moves to or from `self`, use the original predicted person's new ID (or null if absent).
+3. Update stored IDs and set `predicted` to the new assignment. For moves from one track to the other, use the original predicted person's new ID (or null if absent, ADR-0085).
 
 Corrections recorded before schema v11 have no history and are not preserved on re-diarization.
 

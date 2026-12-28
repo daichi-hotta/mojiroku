@@ -5,6 +5,10 @@ edition = "2021"
 license.workspace = true
 description = "mojiroku ML core: STT / diarization / summarization pipeline"
 
+[features]
+# GPU on Windows. Needs the Vulkan SDK to build, so the tests in CI go without it.
+vulkan = ["whisper-rs/vulkan"]
+
 [build-dependencies]
 # Compile the C++ exception guard in src/ffi_guard.cc.
 cc = "1"
@@ -14,13 +18,15 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "1"
 
 # Speech recognition with whisper.cpp (Core ML/Metal, ADR-0005).
-whisper-rs = { version = "0.16", default-features = false }
+whisper-rs = { version = "0.16", default-features = false, features = ["raw-api"] }
 # Keep llama-cpp-2 in a separate binary. Its ggml symbols collide with Whisper at runtime.
 
 # Sherpa uses ONNX Runtime without ggml. nm confirmed no strong symbol conflicts (ADR-0004/0009).
 # The first build needs network access for prebuilt static macOS arm64 libraries.
 # The link mode is chosen per target below.
 sherpa-onnx = { version = "1.13.3", default-features = false }
+# Tell whether a name has characters that Japanese output does not (ADR-0043, ADR-0082).
+encoding_rs = "0.8"
 # Extract the pyannote segmentation archive.
 tar = "0.4"
 bzip2 = "0.4"
@@ -55,7 +61,14 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 # NFKC for repeated participant names and for meeting words in event titles. Already in Cargo.lock through url/idna.
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
 
+[dev-dependencies]
+# Folders for the tests of the data folder move. Same version as mojiroku-mcp.
+tempfile = "3"
+
 # Read installed RAM through sysctl hw.memsize (Issue #30).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_Packaging_Appx", "Win32_System_SystemInformation"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 # Metal only on macOS, so the crate also builds and tests on Linux CI (Issue #169).

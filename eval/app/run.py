@@ -31,7 +31,9 @@ from metrics import score  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crosstalk import BLEED_DB, build_tracks  # noqa: E402
 
-DATA_DIR = Path.home() / "Library/Application Support/com.daichi0812.mojiroku"
+DATA_DIR = Path.home() / "Library/Application Support/com.daichihotta.mojiroku"
+# The folder of the bundle ID up to v0.13.0, which the app moves at its first start (ADR-0079).
+OLD_DATA_DIR = DATA_DIR.with_name("com.daichi0812.mojiroku")
 # The microphone and meeting parts play the first 3 Japanese clips of the manifest. The
 # crosstalk check plays 4 as the user's voice, so the filter's minimum of 3 own-voice segments
 # (crosstalk.rs) holds even when Whisper joins two of them, and the next 2 as the other side.
@@ -59,6 +61,7 @@ CROSSTALK_LINE = re.compile(r"meeting crosstalk: own voice (unknown|-?[0-9.]+ dB
 SET_UP_AGAIN = "system audio: no or broken sound, set up again"
 # The mic track's speaker in a meeting (SELF_SPEAKER_ID in crates/mojiroku-core/src/merge.rs).
 SELF_SPEAKER = "self"
+IN_ROOM = ("同席者", "In-room ")  # room::is_room_label
 # Words of the minutes progress lines (`templateModal.progress*` and `detail.*.creating` in ja.ts), printed while waiting.
 PROGRESS_WORDS = ("DL中", "生成中", "待っています", "作成しています")
 
@@ -387,16 +390,27 @@ class Run:
             raise SystemExit(f"--crosstalk needs {CROSSTALK_CLIPS} ja clips in the manifest"
                              f" (eval/stt/download.py --limit {CROSSTALK_CLIPS}), found {len(ja)}")
 
-        # Japanese UI and a Japanese transcription hint, like a Japanese user's Settings.
+        # Start like an update from v0.13.0: the settings and the models are in the old folder.
+        if subprocess.run(["pgrep", "-x", args.app.name], stdout=subprocess.DEVNULL).returncode == 0:
+            raise SystemExit("mojiroku is running and uses the folders that this test renames. Quit it first.")
+        # Any other link is one that the user made, to data on another disk.
+        if OLD_DATA_DIR.is_symlink() and OLD_DATA_DIR.resolve() == DATA_DIR.resolve():
+            OLD_DATA_DIR.unlink()
+        elif OLD_DATA_DIR.is_symlink() or OLD_DATA_DIR.exists():
+            raise SystemExit(f"{OLD_DATA_DIR} has data of mojiroku 0.13.0 or earlier, or of a run that stopped"
+                             " early. The app would move it, so put the folder somewhere else first.")
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        # Japanese UI and a Japanese transcription hint, like a Japanese user's Settings.
         (DATA_DIR / "settings.json").write_text(
             json.dumps({"language": "ja", "transcribe_language": "ja"}), encoding="utf-8")
+        DATA_DIR.rename(OLD_DATA_DIR)
 
         log = (self.work / "app.log").open("wb")
         # The app asks mojiroku.com for updates at every launch, and those are counted as usage
         # (ADR-0055). A test launch is not usage.
         self.app = subprocess.Popen([str(args.app)], stdout=log, stderr=subprocess.STDOUT,
                                     env={**os.environ, "MOJIROKU_NO_UPDATE_CHECK": "1"})
+        self.check_data_move()
         if args.part in ("all", "mic"):
             self.microphone(records, audio, seconds)
         if args.meeting_output and args.part != "none":
@@ -415,6 +429,17 @@ class Run:
             finally:
                 self.output_device(args.mic_output)
         self.report()
+
+    def check_data_move(self) -> None:
+        """The app takes over the data of the old bundle ID and leaves a link behind."""
+        deadline = time.monotonic() + 120
+        while not (DATA_DIR / "mojiroku.db").exists():
+            if time.monotonic() > deadline or self.app.poll() is not None:
+                self.fail("the app did not open its database in the new data folder")
+            time.sleep(1)
+        if not (DATA_DIR / "settings.json").exists() or not OLD_DATA_DIR.is_symlink():
+            self.fail("the app did not move the data of the old bundle ID")
+        self.step("Move the data of the old bundle ID", "ok")
 
     def microphone(self, records: list[dict], audio: Path, seconds: float) -> None:
         """Record the clips from the virtual microphone, then check the transcript and minutes."""
@@ -558,8 +583,12 @@ class Run:
         with self.db() as db:
             segments = db.execute("SELECT start_ms, end_ms, text, speaker_id FROM segments WHERE recording_id = ?"
                                   " ORDER BY idx", (recording_id,)).fetchall()
-        mine = [seg for seg in segments if seg[3] == SELF_SPEAKER]
-        theirs = [seg for seg in segments if seg[3] != SELF_SPEAKER]
+            labels = dict(db.execute("SELECT speaker_id, label FROM speakers WHERE recording_id = ?",
+                                     (recording_id,)))
+        # The user's clips can have several readers, and the app then finds several people in the room.
+        at_the_mic = {SELF_SPEAKER} | {speaker for speaker, label in labels.items() if label.startswith(IN_ROOM)}
+        mine = [seg for seg in segments if seg[3] in at_the_mic]
+        theirs = [seg for seg in segments if seg[3] not in at_the_mic]
         (self.work / "crosstalk-transcript.txt").write_text(
             "".join(f"{seg[0]}-{seg[1]} {seg[3]}: {seg[2].strip()}\n" for seg in segments), encoding="utf-8")
         # merge_tracks shifts the later track by the offset; undo that to get the time in the mic

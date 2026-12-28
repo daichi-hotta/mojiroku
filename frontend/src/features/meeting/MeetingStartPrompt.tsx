@@ -1,4 +1,5 @@
-// The prompt at the start of a calendar meeting (ADR-0026, #471).
+// The prompt at the start of a calendar meeting (ADR-0026, #471) or of a call that is not in the
+// calendar (ADR-0081).
 import { useState } from "react";
 import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
@@ -31,10 +32,12 @@ export function MeetingStartPrompt({
   const { t } = useI18n();
   const copy = t.app.meetingStartPrompt;
   const [kind, setKind] = useState<MeetingKind>(meeting.kind === "in_person" ? "in_person" : "online");
+  const heading = meeting.app ? copy.callHeading : copy.heading;
+  const about = meeting.app ?? meeting.title;
   const KindIcon = kind === "online" ? VideoIcon : MicIcon;
   return (
     <section
-      aria-label={copy.heading}
+      aria-label={heading}
       className="fixed bottom-5 right-5 z-[58] w-[340px] max-w-[calc(100vw-2.5rem)] rounded-win border border-border-3 bg-surface p-4 shadow-pop"
     >
       <div className="flex items-start gap-3">
@@ -42,28 +45,31 @@ export function MeetingStartPrompt({
           <KindIcon size={16} />
         </span>
         <div className="min-w-0">
-          <p className="text-[13px] font-semibold text-ink">{copy.heading}</p>
-          <p className="mt-0.5 truncate text-[13px] text-body" title={meeting.title}>{meeting.title}</p>
+          <p className="text-[13px] font-semibold text-ink">{heading}</p>
+          <p className="mt-0.5 truncate text-[13px] text-body" title={about}>{about}</p>
         </div>
       </div>
-      <div role="radiogroup" aria-label={copy.kind} className="mt-3.5 flex rounded-full bg-hover p-0.5">
-        {KINDS.map((k) => (
-          <button
-            key={k}
-            role="radio"
-            aria-checked={kind === k}
-            disabled={busy}
-            onClick={() => setKind(k)}
-            className={cx(
-              "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full border text-[12px] transition-colors",
-              kind === k ? "border-border-3 bg-surface font-semibold text-ink" : "border-transparent text-sub hover:text-ink",
-            )}
-          >
-            {k === "online" ? <VideoIcon size={13} /> : <MicIcon size={13} />}
-            {copy.kinds[k].name}
-          </button>
-        ))}
-      </div>
+      {/* A call is always online. */}
+      {!meeting.app && (
+        <div role="radiogroup" aria-label={copy.kind} className="mt-3.5 flex rounded-full bg-hover p-0.5">
+          {KINDS.map((k) => (
+            <button
+              key={k}
+              role="radio"
+              aria-checked={kind === k}
+              disabled={busy}
+              onClick={() => setKind(k)}
+              className={cx(
+                "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full border text-[12px] transition-colors",
+                kind === k ? "border-border-3 bg-surface font-semibold text-ink" : "border-transparent text-sub hover:text-ink",
+              )}
+            >
+              {k === "online" ? <VideoIcon size={13} /> : <MicIcon size={13} />}
+              {copy.kinds[k].name}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="mt-2 text-[12px] text-muted">{copy.kinds[kind].records}</p>
       <div className="mt-3.5 flex justify-end gap-2">
         <Button size="sm" disabled={busy} onClick={onDismiss}>{copy.dismiss}</Button>

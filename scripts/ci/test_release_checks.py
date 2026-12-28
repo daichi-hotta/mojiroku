@@ -35,11 +35,14 @@ class NeededTest(unittest.TestCase):
 
     def test_permission_code(self):
         self.assertEqual(names("src-tauri/src/system_audio.rs"), ["permissions"])
+        self.assertEqual(names("src-tauri/src/system_audio/screen_capture.rs"), ["permissions"])
+        self.assertEqual(names("src-tauri/src/system_audio/loopback.rs"), [])  # Windows
         self.assertEqual(names("src-tauri/entitlements.plist"), ["permissions"])
         self.assertEqual(names(identity_changed=True), ["permissions", "dictation"])
 
     def test_microphone(self):
-        self.assertEqual(names("src-tauri/src/mic.rs"), ["permissions", "real-microphone", "dictation"])
+        for path in ("src-tauri/src/mic.rs", "src-tauri/src/mic/macos.rs"):
+            self.assertEqual(names(path), ["permissions", "real-microphone", "dictation"])
         self.assertEqual(names(packages=frozenset({"cpal"})), ["permissions", "real-microphone", "dictation"])
 
     def test_summary_and_speed(self):
@@ -59,6 +62,12 @@ class NeededTest(unittest.TestCase):
         self.assertEqual(names("src-tauri/src/settings.rs"), ["dictation"])
         self.assertEqual(names(packages=frozenset({"tauri-plugin-global-shortcut"})), ["dictation"])
         self.assertEqual(names(packages=frozenset({"objc2-app-kit"})), ["dictation"])
+
+    def test_bundle_id_needs_the_data_move(self):
+        self.assertEqual(names("crates/mojiroku-core/src/app_data.rs"), ["data-move"])
+
+    def test_keychain_crates_need_the_data_move(self):
+        self.assertEqual(names(packages=frozenset({"keyring"})), ["data-move"])
 
 
 class LockTest(unittest.TestCase):

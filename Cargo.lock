@@ -2406,9 +2406,11 @@ version = "3.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eebcc3aff044e5944a8fbaf69eb277d11986064cba30c468730e8b9909fb551c"
 dependencies = [
+ "byteorder",
  "log",
  "security-framework 2.11.1",
  "security-framework 3.7.0",
+ "windows-sys 0.60.2",
  "zeroize",
 ]
 
@@ -2647,7 +2649,7 @@ dependencies = [
 
 [[package]]
 name = "mojiroku"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -2655,14 +2657,18 @@ dependencies = [
  "cpal",
  "hound",
  "keyring",
+ "libc",
  "mojiroku-core",
  "objc2",
  "objc2-app-kit",
  "objc2-av-foundation",
  "objc2-core-audio",
+ "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation",
  "screencapturekit",
+ "security-framework 3.7.0",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2675,6 +2681,7 @@ dependencies = [
  "tauri-plugin-os",
  "tauri-plugin-process",
  "tauri-plugin-shell",
+ "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tokio",
  "tokio-util",
@@ -2690,6 +2697,7 @@ dependencies = [
  "bzip2",
  "cc",
  "chrono",
+ "encoding_rs",
  "hound",
  "icu_normalizer",
  "libc",
@@ -2701,10 +2709,12 @@ dependencies = [
  "sherpa-onnx",
  "symphonia",
  "tar",
+ "tempfile",
  "thiserror 1.0.69",
  "ureq",
  "uuid",
  "whisper-rs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5196,6 +5206,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-single-instance"
+version = "2.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "726b6da0dd5bd1344f84f4108a622c07d01923baacb5c803a605189672c5352f"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zbus",
+]
+
+[[package]]
 name = "tauri-plugin-updater"
 version = "2.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6185,6 +6211,7 @@ version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2088172d00f936c348d6a72f488dc2660ab3f507263a195df308a3c2383229f6"
 dependencies = [
+ "libc",
  "whisper-rs-sys",
 ]
 

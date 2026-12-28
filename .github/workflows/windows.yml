@@ -1,0 +1,209 @@
+# Windows build (Issue #194): checks and tests on a Windows runner, an unsigned installer to try, and
+# the package for the Microsoft Store (ADR-0087).
+#
+# Not a required check. On a pull request it runs only with the label `windows`, because the builds
+# are long and most changes do not touch the platform code. Once a week it checks develop.
+
+name: Windows
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '23 17 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # MSBuild runs the steps of ggml's shader generator in the wrong order.
+  CMAKE_GENERATOR: Ninja
+  # The static C runtime for the native libraries too (see .cargo/config.toml). The build scripts of
+  # whisper-rs-sys and llama-cpp-sys-2 pass CMAKE_* on.
+  LLAMA_STATIC_CRT: "1"
+  CMAKE_POLICY_DEFAULT_CMP0091: NEW
+  CMAKE_MSVC_RUNTIME_LIBRARY: MultiThreaded
+  # Both would add a DLL that a PC may not have. ggml has threads of its own.
+  CMAKE_DISABLE_FIND_PACKAGE_OpenMP: "ON"
+  CMAKE_DISABLE_FIND_PACKAGE_OpenSSL: "ON"
+  TRANSCRIBE_CMAKE_ARGS: >-
+    -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+    -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON -DGGML_NATIVE=OFF
+  # Code for any x64 PC with AVX2, not for the CPU of the runner.
+  GGML_NATIVE: "OFF"
+
+jobs:
+  check:
+    name: windows check
+    concurrency:
+      group: windows-check-${{ github.event.action != 'labeled' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
+    # Another label must not start the builds again.
+    if: >-
+      github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'windows')
+      && (github.event.action != 'labeled' || github.event.label.name == 'windows'))
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }} # it runs from main
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1 # same pin as ci.yml
+          components: clippy
+      # The native builds nest deeply, and MSBuild stops at 260 characters.
+      - name: Use a short target folder
+        run: |
+          echo "CARGO_TARGET_DIR=$(cygpath -m "$GITHUB_WORKSPACE/../t")" >> "$GITHUB_ENV"
+          echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> ../t
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-3
+          cache-on-failure: true
+          # A cache of a pull request serves nobody else and pushes out the shared ones.
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Fetch the sherpa-onnx library
+        run: bash scripts/ci/fetch-sherpa-onnx.sh win-x64
+      # The build of the app wants the sidecars and the frontend to exist. The checks do not use them.
+      - name: Stand-ins for the sidecars and the frontend
+        run: |
+          mkdir -p src-tauri/binaries frontend/dist
+          for name in mojiroku-llm mojiroku-mcp mojiroku-stt; do
+            touch "src-tauri/binaries/$name-x86_64-pc-windows-msvc.exe"
+          done
+          echo '<!doctype html>' > frontend/dist/index.html
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --workspace --no-fail-fast
+
+  installer:
+    name: windows installer
+    concurrency:
+      group: windows-installer-${{ github.event.action != 'labeled' && github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
+    # Another label must not start the builds again.
+    if: >-
+      github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'windows')
+      && (github.event.action != 'labeled' || github.event.label.name == 'windows'))
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      VULKAN_VERSION: 1.4.357.0
+      VULKAN_SHA256: 81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d
+      TOY_MODEL_COMMIT: 99dd1a73db5a37100bd4ae633f4cfce6560e1567
+      TOY_MODEL_SHA256: 047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || '' }} # it runs from main
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20 # same as release.yml
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1 # same pin as ci.yml
+      - name: Use a short target folder
+        run: |
+          echo "CARGO_TARGET_DIR=$(cygpath -m "$GITHUB_WORKSPACE/../t")" >> "$GITHUB_ENV"
+          echo "RUNNER_IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: . -> ../t
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-vulkan-3
+          cache-on-failure: true
+          # A cache of a pull request serves nobody else and pushes out the shared ones.
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - name: Fetch the sherpa-onnx library
+        run: bash scripts/ci/fetch-sherpa-onnx.sh win-x64
+      - name: Install the Vulkan SDK
+        shell: pwsh
+        run: |
+          $installer = "$env:RUNNER_TEMP\vulkan-sdk.exe"
+          curl.exe -sSfL -o $installer "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $env:VULKAN_SHA256) { throw "The Vulkan SDK has another hash" }
+          & $installer --accept-licenses --default-answer --confirm-command install | Out-Default
+          if (-not (Test-Path "C:\VulkanSDK\$env:VULKAN_VERSION\Lib\vulkan-1.lib")) { throw "The Vulkan SDK was not installed" }
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\Bin"
+      - name: Install the frontend and the Tauri CLI
+        run: |
+          npm ci
+          npm --prefix frontend ci
+      - name: Build the sidecars
+        run: bash scripts/build-sidecar.sh
+      - name: Build the installer
+        run: npm run tauri build -- --features vulkan
+      # Without arguments they end with a message about them, so Windows can load them. The summary
+      # program also writes a few words with a toy model (1 MB) on the CPU: this machine has no
+      # graphics card, so nothing here shows that Vulkan works.
+      - name: Start the sidecars
+        run: |
+          for name in mojiroku-llm mojiroku-stt; do
+            message=$("$CARGO_TARGET_DIR/release/$name.exe" 2>&1 < /dev/null || true)
+            echo "$message"
+            grep -q "usage: $name" <<<"$message"
+          done
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o toy.gguf "https://huggingface.co/ggml-org/tiny-llamas/resolve/$TOY_MODEL_COMMIT/stories260K.gguf"
+          sha256sum -c <<<"$TOY_MODEL_SHA256 *toy.gguf"
+          echo "Once upon a time there was a little girl." > prompt.txt
+          for off in "" 1; do
+            text=$(env ${off:+GGML_DISABLE_VULKAN=1} "$CARGO_TARGET_DIR/release/mojiroku-llm.exe" toy.gguf prompt.txt 40 --lang en)
+            echo "Written: $text"
+            [ -n "$text" ]
+          done
+      - name: Check the DLLs that a PC may not have
+        run: |
+          for name in mojiroku mojiroku-llm mojiroku-mcp mojiroku-stt; do
+            dlls=$(objdump -p "$CARGO_TARGET_DIR/release/$name.exe" | sed -n 's/^.*DLL Name: //p' | sort -fu)
+            echo "$name:" $dlls
+            if grep -iE '^(vcruntime|msvcp|vcomp|libcrypto|libssl)' <<<"$dlls"; then exit 1; fi
+          done
+      - name: Start the app
+        shell: pwsh
+        run: |
+          $app = Start-Process "$env:CARGO_TARGET_DIR/release/mojiroku.exe" -PassThru -RedirectStandardError "$env:RUNNER_TEMP/app.log"
+          Start-Sleep -Seconds 30
+          $app.Refresh()
+          Get-Content "$env:RUNNER_TEMP/app.log"
+          if ($app.HasExited) { throw "The app ended with $($app.ExitCode)" }
+          "Window: '$($app.MainWindowTitle)'"
+          if ($app.MainWindowHandle -eq 0) { throw "The app shows no window" }
+          Get-ChildItem "$env:LOCALAPPDATA/com.daichihotta.mojiroku" | Format-Table Name, Length
+          Stop-Process $app
+      - name: Upload the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mojiroku-windows-unsigned
+          path: ${{ env.CARGO_TARGET_DIR }}/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Pack for the Microsoft Store
+        shell: powershell
+        run: scripts/pack-msix.ps1 -Programs "$env:CARGO_TARGET_DIR/release" -Out "$env:RUNNER_TEMP/mojiroku.msix"
+      # Not signed, so it does not install as it is. The Store signs it.
+      - name: Upload the package for the Store
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mojiroku-windows-store
+          path: ${{ runner.temp }}/mojiroku.msix
+          if-no-files-found: error
+          retention-days: 14
+      # The app keeps using a data folder from before the package, and the step above made one.
+      - name: Install the package and start it
+        shell: powershell
+        run: |
+          Remove-Item "$env:LOCALAPPDATA/com.daichihotta.mojiroku" -Recurse
+          scripts/ci/try-msix.ps1 "$env:RUNNER_TEMP/mojiroku.msix"

@@ -41,7 +41,9 @@ puts the start time in front of every line. Today it is only text.
 - The chapters are only as good as the minutes. Nobody has checked the topics and their times on
   real meetings yet, and #39 stays open for that.
 - The local summary model reads at most 32,768 tokens, which is roughly 80 to 100 minutes of speech
-  (estimated from sample transcripts, not measured on a meeting). From a longer transcript it gets
+  (estimated from sample transcripts, not measured on a meeting). Since
+  [ADR-0088](ADR-0088_Let_the_local_model_read_twice_as_much_on_Macs_with_16_GB.md) a Mac with 16 GB reads
+  twice as much. From a longer transcript it gets
   the first 60% and the last 40% of what fits, and the topics in between are missing. A note at the
   top of the minutes names the part that is left out
   ([#399](https://github.com/daichi-hotta/mojiroku/issues/399)). Covering all of it is a later step.

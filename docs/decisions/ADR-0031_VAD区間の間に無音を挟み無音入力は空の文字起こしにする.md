@@ -47,4 +47,50 @@ The recovered text is the short replies and fillers; the content words of the lo
 - **Lower `threshold` / `min_speech_duration_ms`**: rejected. The spans already cover the quiet backchannels; the loss is downstream of the VAD.
 - **One whisper call per chunk split at long gaps**: rejected. Worse text on the mic track (fragments, more decode errors), 2× wall time, and each short chunk still pays a full 30 s encoder window.
 - **`no_context = true`**: no effect on this recording; not adopted.
-- **Split whisper segments at span boundaries**: deferred (see Consequences).
+- **Split whisper segments at span boundaries**: deferred (see Consequences), done on 2026-12-28 (see the update).
+
+## Update: lines without long pauses (2026-12-28)
+
+Splitting at the spans, left for later above, is needed. In six public recordings of 5 minutes (four Japanese
+conversations and two English meetings, 12 tracks with one person each) 108 of 403 lines held a pause of 1.5 s or
+more. The longest pause was 42 s, and one line lasted two minutes. Such a line stands in front of what the others
+said in the meantime, a click on it plays silence, and the speaking time of the person is too long.
+
+`stt::pauses` looks at each line that has a pause of 1.5 s or more in it:
+
+1. The longest pause goes first. A pause of 5 s or more is not inside a sentence, so the line is cut at the
+   sentence end that is nearest to it. Where a sentence ends is estimated from its letters, spread over the time
+   with speech (as in ADR-0083). Both sides need enough speech to say their text. If no sentence end fits, the line
+   keeps its text and only the time of the side with more speech.
+2. At a shorter pause the line is cut only if such a sentence end is within 0.5 s of the pause.
+3. If no sentence ends there and one side has 0.5 s of speech or less, the line keeps its text and only the time of
+   the other side. That little speech is mostly the edge of the line before or after.
+4. Otherwise the line stays as it is: somebody thinks in the middle of a sentence.
+
+This is the last step before the two tracks are merged. The estimate can put a sentence on the wrong side of a
+pause, beside the voice of somebody else. Giving each line its speaker (ADR-0083) and dropping what the
+loudspeakers play into the microphone (ADR-0050) therefore still see the whole line. Two limits stay. Finding the
+speakers again on a saved transcript sees the cut lines. And the cut does not know whose voice it is: a line
+without a sentence end can keep the time of the side where somebody else talks more.
+
+No word changes. This applies to imported files and finished recordings, not to live captions or
+dictation. Saved transcripts stay as they are until they are transcribed again.
+
+The rule was chosen on the first set, one track of each recording, and then checked on the other tracks. The true
+times come from the reference text of the recordings.
+
+| | First set, before | after | Second set, before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Lines | 214 | 231 | 189 | 219 |
+| Silence inside lines | 442 s | 63 s | 592 s | 42 s |
+| Lines that start more than 2 s off | 34 | 19 | 34 | 20 |
+| Lines that end more than 2 s off | 20 | 16 | 21 | 26 |
+
+The ends in the second set got worse where Whisper left out replies: with three replies written for five, the
+estimate puts one of them at a neighbouring reply. Before, these lines had one long time around all of them. Other
+limits (0.5 to 1.2 s for rule 2, 3 to 8 s for the long pause) gave about the same numbers, and the shortest one
+leaves most sentences whole that have a pause after their first words. Without rule 3,
+13 more lines start more than 2 s off, and the silence is about 80 s longer.
+
+With loudspeakers the microphone has the others in the pauses, so there is little to cut: none of the
+90 lines changed in two such recordings.

@@ -40,7 +40,9 @@ CHECKS = [
         " recording starts after allowing it. The runner image grants both from the start.",
         [
             "src-tauri/src/system_audio.rs",
+            "src-tauri/src/system_audio/screen_capture.rs",
             "src-tauri/src/mic.rs",
+            "src-tauri/src/mic/macos.rs",
             "src-tauri/Info.plist",
             "src-tauri/entitlements.plist",
             "frontend/src/features/meeting/MeetingView.tsx",  # PermissionGate
@@ -51,7 +53,7 @@ CHECKS = [
         "real-microphone",
         "Record from the Mac's own microphone for a minute and read the transcript. The runner's"
         " microphone is BlackHole.",
-        ["src-tauri/src/mic.rs"],
+        ["src-tauri/src/mic.rs", "src-tauri/src/mic/macos.rs"],
         MICROPHONE,
     ),
     (
@@ -91,6 +93,7 @@ CHECKS = [
             "src-tauri/src/commands/settings.rs",
             "src-tauri/src/settings.rs",
             "src-tauri/src/mic.rs",
+            "src-tauri/src/mic/macos.rs",
             "crates/mojiroku-core/src/dictation*",
             *TRANSCRIPTION,
             "frontend/src/features/dictation/*",
@@ -104,6 +107,25 @@ CHECKS = [
             *MICROPHONE,
             *WHISPER,
         },
+    ),
+    (
+        "data-move",
+        "On a Mac with mojiroku 0.13.0 or earlier, with meetings, dictation switched on, a saved key and"
+        " Claude Desktop connected, open this build while the old one is recording: it says that mojiroku is"
+        " already running. Choose Cancel, because Continue would move the data here already. Stop the recording,"
+        " quit the old one, open its permission for dictation in System Settings and leave that open, replace the"
+        " app with this build and start it. The recording, the meetings and the"
+        " settings are still there, and the old data folder is a link to the new one. System Settings"
+        " quits. Dictation asks for its permission and works after it. macOS asks once for the key."
+        " Claude Desktop still finds the meetings. The runner has no key, no meetings and every permission.",
+        [
+            "crates/mojiroku-core/src/app_data.rs",  # Has the bundle ID; a test compares it with the app's.
+            "src-tauri/src/data_folder.rs",
+            "src-tauri/src/dictation/guide.rs",  # Quits System Settings.
+            "src-tauri/src/secrets.rs",
+        ],
+        # The app recognises a refused key by the error type of the crate that keyring uses.
+        {"keyring", "security-framework", "security-framework-sys"},
     ),
 ]
 

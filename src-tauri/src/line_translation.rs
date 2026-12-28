@@ -19,7 +19,7 @@ struct Answer {
 }
 
 /// The index and answer of one output line, or `None` for a line to skip.
-fn parse(line: &[u8], count: usize) -> Option<(usize, Result<String, String>)> {
+pub(crate) fn parse(line: &[u8], count: usize) -> Option<(usize, Result<String, String>)> {
     let answer: Answer = serde_json::from_slice(line).ok()?;
     if answer.index >= count {
         return None;
@@ -123,7 +123,8 @@ pub(crate) async fn run_lines(
     }
 }
 
-#[cfg(test)]
+// The sidecar of the tests is a shell script.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tauri_plugin_shell::ShellExt;

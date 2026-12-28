@@ -6,6 +6,9 @@ Early beta builds without the updater need one manual install from
 [the download page](https://mojiroku.com/download). The first notification
 appears when the next version ships.
 
+Windows builds do not check. The Microsoft Store installs their updates
+([ADR-0087](../decisions/ADR-0087_Offer_mojiroku_for_Windows_in_the_Microsoft_Store.md)).
+
 ## How the Tauri v2 updater works
 
 | Location | Responsibility |
@@ -13,7 +16,7 @@ appears when the next version ships.
 | `src-tauri/Cargo.toml` | Version 2 of `tauri-plugin-updater` and `tauri-plugin-process` |
 | `frontend/package.json` | `@tauri-apps/plugin-updater` and `@tauri-apps/plugin-process` |
 | `src-tauri/tauri.conf.json` | Enable `bundle.createUpdaterArtifacts` and set endpoints and public key under `plugins.updater` |
-| `src-tauri/src/lib.rs` | Register the updater and process plugins. CI skips the updater with `MOJIROKU_NO_UPDATE_CHECK=1` ([usage counts](./usage-numbers.md)). |
+| `src-tauri/src/lib.rs` | Register the updater and process plugins. Windows builds leave the updater out. CI skips it with `MOJIROKU_NO_UPDATE_CHECK=1` ([usage counts](./usage-numbers.md)). |
 | `src-tauri/capabilities/default.json` | Grant `updater:default` and `process:allow-restart` |
 | `frontend/src/lib/updater.ts` | `checkForUpdate()` and `downloadAndApply()` |
 | `frontend/src/features/update/UpdateBanner.tsx` | Check at startup and show a floating banner in App.tsx |
@@ -56,6 +59,19 @@ still builds and signs in one job.
 ## 2. Publish a release
 
 Bump `version` in `src-tauri/tauri.conf.json` and merge into `main` via PR.
+
+The same PR needs the release notes twice. The build of the site, which CI runs for every PR into
+`main`, fails when the new version misses one of them.
+
+| File | Used for |
+|---|---|
+| `docs/release-notes/vX.Y.Z.md` | English text of the GitHub release and of `mojiroku.com/en/changelog/` |
+| `docs/release-notes/ja/vX.Y.Z.md` | Japanese text of `mojiroku.com/changelog/`. Its `date` is the release date shown in both languages. |
+
+The `date` is the day of the merge into `main`, in Japan time. Check it right before merging, because
+the notes are often written days earlier. The website goes live a few minutes after the merge, and the
+download follows when `release.yml` is done.
+
 GitHub Actions runs `.github/workflows/release.yml`. You can also use `workflow_dispatch`.
 
 1. **gate** on Ubuntu compares the version with `HEAD^`. It skips unchanged versions
@@ -164,14 +180,30 @@ after seven days. Delete your test recordings when finished.
 
 | Check | Trigger in `scripts/ci/release_checks.py` | What to verify on a Mac |
 |---|---|---|
-| permissions | Changes to system_audio.rs, mic.rs, Info.plist, entitlements.plist, MeetingView.tsx, bundle ID, macOS bundle settings, screencapturekit, cpal, coreaudio-rs or coreaudio-sys | Follow the permission test below. The runner already has permissions. |
-| real-microphone | mic.rs, cpal, coreaudio-rs or coreaudio-sys | Speak for a minute and check the transcript. The runner uses BlackHole. |
+| permissions | Changes to system_audio.rs, system_audio/screen_capture.rs, mic.rs, mic/macos.rs, Info.plist, entitlements.plist, MeetingView.tsx, bundle ID, macOS bundle settings, screencapturekit, cpal, coreaudio-rs or coreaudio-sys | Follow the permission test below. The runner already has permissions. |
+| real-microphone | mic.rs, mic/macos.rs, cpal, coreaudio-rs or coreaudio-sys | Speak for a minute and check the transcript. The runner uses BlackHole. |
 | metal-summary | mojiroku-llm, summaries, model selection, hardware.rs or llama-cpp | On a Mac with at least 16 GB, check that Settings selects Qwen3.5-9B and create minutes. The 7 GB runner uses 4B on CPU. |
 | speed | Transcription, voice activity detection, mojiroku-stt, mojiroku-core/Cargo.toml, vendor/whisper-rs-sys, whisper-rs, transcribe-cpp or transcribe-cpp-sys | Record a few minutes online. Log the processing time below and compare with the previous run. The three-core VM cannot predict device speed. |
-| dictation | src-tauri/src/dictation, src-tauri/sounds, src-tauri/src/mic.rs, settings.rs in src-tauri, dictation.rs and dictation/ in mojiroku-core, the Dictation page and its settings, bundle ID, macOS bundle settings, cpal, coreaudio-rs, coreaudio-sys, objc2-app-kit, objc2-core-graphics, tauri-plugin-global-shortcut, global-hotkey or anything under speed except mojiroku-stt, transcribe-cpp and transcribe-cpp-sys | Turn on dictation on its page in the sidebar and give the permission as the screen says. On macOS 27.3 or later, first pick Choose Apps, where the screen must still ask, and then Override System Protections. Dictate a sentence with a correction into two other apps, one of them a browser and one in full screen, once with the right ⌘ and once with a combination of keys. Check that the display at the bottom follows the voice, rolls up into another shape each time and closes into a text cursor, that a sound marks the start and the end unless Settings turns it off, that the text appears at the cursor, that the clipboard is as before, and that ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display may appear for a moment, with its two sounds. Check that the page lists each text, plays its audio and transcribes it again, and that what is dictated into a password field is not in the list. |
+| dictation | src-tauri/src/dictation, src-tauri/sounds, src-tauri/src/mic.rs, src-tauri/src/mic/macos.rs, settings.rs in src-tauri, dictation.rs and dictation/ in mojiroku-core, the Dictation page and its settings, bundle ID, macOS bundle settings, cpal, coreaudio-rs, coreaudio-sys, objc2-app-kit, objc2-core-graphics, tauri-plugin-global-shortcut, global-hotkey or anything under speed except mojiroku-stt, transcribe-cpp and transcribe-cpp-sys | Turn on dictation on its page in the sidebar and give the permission as the screen says. On macOS 27.3 or later, first pick Choose Apps, where the screen must still ask, and then Override System Protections. Dictate a sentence with a correction into two other apps, one of them a browser and one in full screen, once with the right ⌘ and once with a combination of keys. Check that the display at the bottom follows the voice, rolls up into another shape each time and closes into a text cursor, that a sound marks the start and the end unless Settings turns it off, that the text appears at the cursor, that the clipboard is as before, and that ⌘C and ⌘Tab with the right ⌘ still work and type nothing. The display may appear for a moment, with its two sounds. Check that the page lists each text, plays its audio and transcribes it again, and that what is dictated into a password field is not in the list. |
+| data-move | app_data.rs in mojiroku-core (it has the bundle ID), data_folder.rs, guide.rs in dictation, secrets.rs, keyring, security-framework or security-framework-sys | Follow the data move test below. The runner has no meetings, no saved key and every permission. |
 
-For the permission test, run `tccutil reset Microphone com.daichi0812.mojiroku`
-and `tccutil reset ScreenCapture com.daichi0812.mojiroku`. Start an in-person
+For the data move test (ADR-0079), use a Mac with mojiroku 0.13.0 or earlier from the website, with
+meetings, dictation switched on, a saved key and Claude Desktop connected. Back up
+`~/Library/Application Support/com.daichi0812.mojiroku`. Start a recording and open the app of the disk
+image without quitting mojiroku. It has to say that mojiroku is already running. Choose Cancel, because
+Continue would move the data and ask about dictation here already. Stop the recording and quit mojiroku.
+Open its permission for dictation in System Settings and leave that open. Replace the app in Applications
+with the new one, as the update does, and start it. Check that:
+
+- the recording is in the history with its sound
+- the meetings and the settings are still there, and the old data folder is a link to the new one
+- System Settings quits, and dictation asks for its permission and works after it
+- macOS asks once for the key, and the service works
+- Claude Desktop still finds the meetings
+- the release notes say that macOS asks for the permissions once more
+
+For the permission test, run `tccutil reset Microphone com.daichihotta.mojiroku`
+and `tccutil reset ScreenCapture com.daichihotta.mojiroku`. Start an in-person
 recording from Home. Grant microphone access and check that recording begins.
 Start an online meeting. Follow the system audio prompt to System Settings,
 enable mojiroku and return. If recording does not start, restart mojiroku and retry.
@@ -194,6 +226,8 @@ Verify an update from the previous version on a Mac. Keep these distinctions in 
    in the unsigned 0.2.0 to 0.3.0 test on 2026-06-30.
 5. Moving from ad hoc signing in 0.3.x to Developer ID prompts once more for mic
    and screen recording access. The stable identity preserves permissions on later updates.
+   The new bundle ID gives that up once: after an update from 0.13.0 or earlier macOS asks for every permission
+   again (ADR-0079).
 
 ### Verification on 2026-06-30
 

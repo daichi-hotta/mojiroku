@@ -39,13 +39,15 @@ pub fn title_template(lang: Lang) -> SummaryTemplate {
 }
 
 /// Default backend names for recordings without a title.
-pub const DEFAULT_TITLES: [&str; 6] = [
+pub const DEFAULT_TITLES: [&str; 8] = [
     "録音",
     "Recording",
     "会議",
     "Meeting",
     "Mac の音声",
     "Mac audio",
+    "PC の音声",
+    "PC audio",
 ];
 
 /// Exclude None. Every recording starts with a title, so an absent title means the user cleared it.
@@ -90,8 +92,9 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
     let line = strip_wrappers(line).trim();
     let sentence = is_sentence(line);
     let line = line.trim_end_matches(['。', '.']).trim();
-
     let max = max_title_chars(lang);
+    let line = without_meeting_ending(line);
+
     if line.is_empty() {
         return None;
     }
@@ -104,6 +107,69 @@ pub fn sanitize_title(raw: &str, lang: Lang) -> Option<String> {
         return None;
     }
     shorten_list(line, max).map(str::to_string)
+}
+
+/// Cut an ending that every recording could have: 「採用計画について話した会議」 becomes 「採用計画」.
+///
+/// The prompt asks what the meeting was about, and some replies repeat that wording. In the
+/// history list the same words in each title hide the part that differs.
+///
+/// Leave the title alone when the rest is too short to say anything, or when it is more than a topic:
+/// 「予算を決めて採用」 would be left of 「予算を決めて採用について話した会議」.
+fn without_meeting_ending(line: &str) -> &str {
+    const MIN_TOPIC_CHARS: usize = 4;
+    let gathering = strip_one(line, &["です", "でした"]).unwrap_or(line);
+    let topic = strip_one(gathering, &["会議", "集まり", "打ち合わせ", "ミーティング"])
+        .and_then(|rest| {
+            strip_one(
+                rest,
+                &[
+                    "話した",
+                    "話し合った",
+                    "話す",
+                    "話し合う",
+                    "議論した",
+                    "議論する",
+                    "相談した",
+                    "相談する",
+                    "検討した",
+                    "検討する",
+                    "の",
+                ],
+            )
+        })
+        .and_then(|rest| strip_one(rest, &["について", "に関して"]))
+        .map(|rest| match rest.matches('\'').count() > 2 {
+            true => rest.trim(), // 'A'と'B'
+            false => strip_wrappers(rest.trim_end()).trim(),
+        });
+    // 「この打ち合わせは採用計画」 is the start of a sentence.
+    const OPENINGS: [&str; 6] = ["これ", "この", "こちら", "以下", "今回", "今日"];
+    // 「本定例は」 and 「当講義では」, but not 「本番環境は」.
+    const OTHER_WORDS: [&str; 9] = [
+        "本番", "本社", "本部", "本人", "本体", "本棚", "当社", "当日", "当局",
+    ];
+    let this_meeting =
+        |t: &str| t.starts_with(['本', '当']) && !OTHER_WORDS.iter().any(|w| t.starts_with(w));
+    let more_than_a_topic = |t: &str| {
+        t.contains(['を', 'が', '。'])
+            || ["について", "に関して"].iter().any(|w| {
+                t.split(w)
+                    .skip(1)
+                    .any(|rest| !rest.starts_with('の') || rest.starts_with("のみ"))
+            })
+            || t.starts_with("主に")
+            || t.contains('は') && (OPENINGS.iter().any(|w| t.starts_with(w)) || this_meeting(t))
+    };
+    match topic {
+        Some(t) if t.chars().count() >= MIN_TOPIC_CHARS && !more_than_a_topic(t) => t,
+        _ => line,
+    }
+}
+
+/// `text` without the first of `endings` that it has.
+fn strip_one<'a>(text: &'a str, endings: &[&str]) -> Option<&'a str> {
+    endings.iter().find_map(|e| text.strip_suffix(e))
 }
 
 /// Tell an explanation from a title: a 「。」 anywhere, a final "." (the reply may be English
@@ -337,6 +403,65 @@ mod tests {
         let forty = "あ".repeat(40);
         assert_eq!(ja(&forty), Some(forty.clone()));
         assert_eq!(ja(&"あ".repeat(41)), None);
+    }
+
+    #[test]
+    fn cuts_an_ending_that_says_only_that_people_talked() {
+        for raw in [
+            "新しい採用計画について話した会議",
+            "新しい採用計画について話し合った会議。",
+            "「新しい採用計画に関して議論したミーティング」",
+            "新しい採用計画についての打ち合わせ",
+            "「新しい採用計画」について話した会議",
+            "新しい採用計画について話した集まりです",
+        ] {
+            assert_eq!(ja(raw).as_deref(), Some("新しい採用計画"), "{raw}");
+        }
+        assert_eq!(
+            ja("採用計画と研修の日程について話した会議").as_deref(),
+            Some("採用計画と研修の日程")
+        );
+        // The rest fits although the whole line is too long.
+        let long = format!("{}について話した会議", "あ".repeat(35));
+        assert_eq!(ja(&long), Some("あ".repeat(35)));
+        assert_eq!(ja(&format!("{long}です。")), Some("あ".repeat(35)));
+        assert_eq!(ja(&format!("これは{long}です。")), None);
+        // 「についての」 belongs to a noun, and is no second clause.
+        let feedback = "研修資料についてのフィードバックと来月の日程の見直し";
+        let long = format!("{feedback}について話し合った会議");
+        assert_eq!(ja(&long).as_deref(), Some(feedback));
+        // Two quoted topics keep their marks.
+        assert_eq!(
+            ja("'採用計画'と'研修計画'について話した会議").as_deref(),
+            Some("'採用計画'と'研修計画'")
+        );
+    }
+
+    #[test]
+    fn keeps_a_title_that_needs_its_ending() {
+        for title in [
+            "予算について話した会議",             // too little would be left
+            "予算を決めて採用について話した会議", // more than a topic
+            "予算について話し、採用について話した会議",
+            "これは採用計画について話した会議です",
+            "この打ち合わせは採用計画について話した会議です",
+            "今回は採用計画について話した会議",
+            "主に採用計画について話した会議",
+            "本日の会議は採用計画について話した会議",
+            "本ミーティングは採用計画について話した会議",
+            "当会議は採用計画について話した会議",
+            "本定例は採用計画について話した会議",
+            "本会議では採用計画について話した会議",
+            "本講義は採用計画について話した会議",
+            "当打ち合わせは採用計画について話した会議",
+            "予算についてのみ話し、採用計画について話した会議",
+            "「予算」について話した会議",
+            "採用計画会議",
+            "採用計画の打ち合わせ",
+            "会議についての相談",
+        ] {
+            assert_eq!(ja(title).as_deref(), Some(title));
+        }
     }
 
     // Recorded outputs from Issue #462

@@ -110,7 +110,9 @@ pub(crate) async fn acquire_heavy_job_for(
     if heavy_job_busy() {
         emit_progress_for(app, event, recording_id, "queued", 0, None);
     }
-    acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await
+    let permit = acquire_counted(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS).await;
+    crate::live_translation::unload(app).await;
+    permit
 }
 
 /// Track acquire_heavy_job_for callers because the semaphore hides waiters.
@@ -170,6 +172,7 @@ impl Drop for TranslationHolds {
 }
 
 /// The permit of a dictation, or its wait for a translation that gives way.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 pub(crate) enum DictationTurn {
     /// Never read: dropping it gives the permit back.
     Held(#[allow(dead_code)] tokio::sync::SemaphorePermit<'static>),
@@ -182,13 +185,16 @@ pub(crate) enum DictationTurn {
 }
 
 /// How often a waiting dictation looks whether a translation still holds the permit.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 const LOOK_AT_HOLDER: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// The permit at once, the wait when a translation holds it, or `None` when other work does.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
     claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &TRANSLATION_HOLDS)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 fn claim(
     semaphore: &'static tokio::sync::Semaphore,
     waiters: &'static AtomicUsize,
@@ -208,6 +214,7 @@ fn claim(
     })
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 impl DictationTurn {
     /// Blocks the thread until the permit comes, at most `limit`, and counts in `HEAVY_JOB_WAITERS`
     /// meanwhile, so that the translation stops. Ends early once no translation holds the permit
@@ -254,7 +261,8 @@ impl DictationTurn {
     }
 }
 
-/// Acquire silently for background workers that emit their own updates.
+/// Acquire silently for background workers that emit their own updates. Work that loads a model of
+/// its own calls `live_translation::unload` next, as `acquire_heavy_job_for` does.
 pub(crate) async fn acquire_heavy_job_permit() -> tokio::sync::SemaphorePermit<'static> {
     HEAVY_ML_JOB
         .acquire()
@@ -282,13 +290,24 @@ pub(crate) fn core_err(e: mojiroku_core::CoreError) -> String {
     }
 }
 
-/// Resolve the app data directory.
+/// Resolve the app data directory. After a failed move it is not the one Tauri names (ADR-0079).
 pub(crate) fn resolve_app_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    app.path().app_data_dir().map_err(|e| e.to_string())
+    match app.try_state::<crate::data_folder::DataFolder>() {
+        Some(data) => Ok(data.path.clone()),
+        None => app.path().app_data_dir().map_err(|e| e.to_string()),
+    }
 }
 
-/// Resolve app_data_dir/models.
+/// Resolve app_data_dir/models. The app from the Microsoft Store keeps them in its app data, which
+/// Windows deletes with the app: they have several GB and can be downloaded again (ADR-0087).
 pub(crate) fn resolve_models_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    #[cfg(windows)]
+    if mojiroku_core::msix::is_packaged() {
+        let local = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
+        return Ok(std::path::PathBuf::from(local)
+            .join(&app.config().identifier)
+            .join("models"));
+    }
     resolve_app_data_dir(app).map(|d| d.join("models"))
 }
 
@@ -867,9 +886,13 @@ mod tests {
         std::fs::write(&audio, b"x").unwrap();
         assert_eq!(check_import_source(&audio), Ok(()));
 
-        let link = dir.join("link.mp3");
-        std::os::unix::fs::symlink(&audio, &link).unwrap();
-        assert_eq!(check_import_source(&link), Ok(()));
+        // Windows lets only administrators and developers make links.
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.mp3");
+            std::os::unix::fs::symlink(&audio, &link).unwrap();
+            assert_eq!(check_import_source(&link), Ok(()));
+        }
 
         let text = dir.join("notes.txt");
         std::fs::write(&text, b"x").unwrap();
@@ -889,16 +912,19 @@ mod tests {
             Err("error.recording.not_a_file".to_string())
         );
 
-        let fifo = dir.join("pipe.wav");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap();
-        assert!(made.success());
-        assert_eq!(
-            check_import_source(&fifo),
-            Err("error.recording.not_a_file".to_string())
-        );
+        #[cfg(unix)]
+        {
+            let fifo = dir.join("pipe.wav");
+            let made = std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            assert_eq!(
+                check_import_source(&fifo),
+                Err("error.recording.not_a_file".to_string())
+            );
+        }
 
         assert!(check_import_source(&dir.join("missing.wav"))
             .unwrap_err()

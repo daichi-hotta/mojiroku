@@ -308,19 +308,23 @@ export function MeetingView() {
         />
       </div>
 
-      {silent && (
+      {(silent || levels.systemLost) && (
         <p role="alert" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
-          {micOnly
-            ? t.recording.silentWarning
-            : withoutMic
-              ? t.meeting.live.silentWarningNoMic
-              : t.meeting.live.silentWarning}
+          {levels.systemLost
+            ? t.meeting.live.systemLost
+            : micOnly
+              ? t.recording.silentWarning
+              : withoutMic
+                ? t.meeting.live.silentWarningNoMic
+                : t.meeting.live.silentWarning}
         </p>
       )}
 
       <div className="flex min-h-0 flex-1">
         <section className="flex min-w-0 flex-1 flex-col">
-          <div ref={liveScrollRef} className="min-h-0 flex-1 overflow-auto">
+          {/* `relative` keeps the screen reader text of the captions (absolute) in this list; without it
+              the text stretched the whole window. */}
+          <div ref={liveScrollRef} className="relative min-h-0 flex-1 overflow-auto">
             <div className="mx-auto w-full max-w-[720px] px-8 pb-6 pt-6">
               <h2
                 className="mb-4 border-b border-line pb-2 text-[11px] font-medium text-muted"

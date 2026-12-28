@@ -1,6 +1,6 @@
 import unittest
 
-from score_lines import score
+from score_lines import score, speaking_times
 
 
 class ScoreLines(unittest.TestCase):
@@ -15,6 +15,20 @@ class ScoreLines(unittest.TestCase):
         self.assertEqual(score([[0, 10, "A"], [10, 20, "B"]], [[0, 5], [12, 18]], [(0, 10, "S1")]),
                          {"right": 1, "wrong": 0, "none": 1})
         self.assertEqual(score([[0, 10, "A"]], [[0, 5]], []), {"right": 0, "wrong": 0, "none": 1})
+
+    def test_all_turns_of_a_speaker_count_together(self):
+        reference = [[0, 34, "A"], [40, 50, "B"]]
+        turns = [(0, 10, "S1"), (10, 24, "S2"), (24, 34, "S1"), (40, 50, "S2")]
+        self.assertEqual(score(reference, [[0, 34], [40, 50]], turns), {"right": 2, "wrong": 0, "none": 0})
+
+    def test_a_turn_that_only_touches_the_line_does_not_count(self):
+        self.assertEqual(speaking_times((1, 2), [(0, 1.45, "S1"), (1.5, 1.9, "S2")]).keys(), {"S2"})
+        turns = [(0, 1.45, "S1"), (1.5, 1.8, "S2"), (1.85, 6, "S1")]
+        self.assertEqual(speaking_times((1, 2.3), turns).most_common(1)[0][0], "S1")
+        self.assertEqual(speaking_times((1, 1.4), [(0, 1.3, "S1")]).keys(), {"S1"})
+        self.assertEqual(speaking_times((1, 1.9), [(0, 1.44, "S1"), (1.45, 1.7, "S2")]).most_common(1)[0][0], "S1")
+        turns = [(0, 1.49, "S1"), (1.6, 1.7, "S2")]
+        self.assertEqual(speaking_times((1, 2.5), turns).most_common(1)[0][0], "S1")
 
 
 if __name__ == "__main__":

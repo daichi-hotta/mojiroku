@@ -18,7 +18,7 @@ mod correction;
 mod embedding;
 mod job;
 mod live_caption;
-mod participant;
+pub(crate) mod participant;
 mod recording;
 mod search;
 mod segment_translation;
@@ -32,7 +32,7 @@ pub use live_caption::{
     captions_by_track, place_in_recording, validate_live_captions, CaptionTrack,
     LiveCaptionArchive, SavedLiveCaption,
 };
-pub use participant::clean_participants;
+pub use participant::{clean_participants, person_key};
 pub use recording::SegmentSpeakerChange;
 pub use segment_translation::{SegmentTranslation, UntranslatedLine};
 pub use series::{series_key, SeriesDecision, SeriesDigest, SeriesSession};
@@ -180,7 +180,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 16;
+const SCHEMA_VERSION: i64 = 17;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -496,6 +496,15 @@ fn migrate(conn: &Connection) -> Result<()> {
         tx.commit()?;
     }
 
+    // v17: no new columns. Minutes from before the app wrote names and left out 「不明」 get both once.
+    if version < 17 {
+        let tx = conn.unchecked_transaction()?;
+        speaker::update_old_minutes(&tx)?;
+        // In the same transaction, because a second run could change a name given in between.
+        tx.pragma_update(None, "user_version", 17)?;
+        tx.commit()?;
+    }
+
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -581,7 +590,7 @@ fn source_type_from_str(s: &str) -> SourceType {
 mod tests {
     use super::*;
 
-    fn rec(id: &str) -> Recording {
+    pub(super) fn rec(id: &str) -> Recording {
         Recording {
             id: id.to_string(),
             source_type: SourceType::File,
@@ -592,7 +601,7 @@ mod tests {
         }
     }
 
-    fn transcript() -> Transcript {
+    pub(super) fn transcript() -> Transcript {
         Transcript {
             language: Some("ja".into()),
             segments: vec![
@@ -1102,6 +1111,25 @@ mod tests {
 
         s.delete_recording("r1").unwrap();
         assert!(done_ats(&s).is_empty());
+    }
+
+    #[test]
+    fn a_finished_to_do_stays_finished_when_its_speaker_gets_the_label_from_the_screen() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        let speaker = Speaker {
+            id: "S2".into(),
+            label: "相手2".into(),
+            display_name: None,
+        };
+        s.save_recording(&rec("r1"), &transcript(), &[speaker])
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("話者2に送る")]))
+            .unwrap();
+        s.set_action_item_done("r1", "minutes", 0, "話者2に送る", true)
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![todo("相手2に送る")]))
+            .unwrap();
+        assert_eq!(done_flags(&s), vec![true]);
     }
 
     #[test]
@@ -1684,6 +1712,22 @@ mod tests {
         let d = s.get_recording_detail("m1").unwrap().unwrap();
         assert_eq!(d.speakers.len(), 2);
 
+        // Somebody new at the microphone is not on the other side.
+        let sp = s
+            .set_segment_new_speaker("m1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S3", "相手3"));
+        s.conn()
+            .execute(
+                "UPDATE speakers SET label = '同席者3' WHERE speaker_id = 'S3'",
+                [],
+            )
+            .unwrap();
+        let sp = s
+            .set_segment_new_speaker("m1", 1, crate::lang::Lang::Ja)
+            .unwrap();
+        assert_eq!((sp.id.as_str(), sp.label.as_str()), ("S4", "同席者4"));
+
         // System-only meetings use generic numbered speaker labels for new people too.
         let mut r2 = rec("m2");
         r2.source_type = SourceType::Live;
@@ -2146,28 +2190,28 @@ mod tests {
 
         // Unchanged text is current.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
-        let (_, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+        let (_, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read, &[])
             .unwrap();
-        assert!(!stale);
+        assert!(!saved.stale);
         assert!(!stored_stale(&s));
 
         // A subsequent line edit invalidates the snapshot.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
         assert!(s.update_segment_text("r1", 1, "新しい本文").unwrap());
-        let (_, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+        let (_, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read, &[])
             .unwrap();
-        assert!(stale);
+        assert!(saved.stale);
         assert!(stored_stale(&s));
 
         // A subsequent speaker correction invalidates the snapshot.
         let read = s.get_recording_detail("r1").unwrap().unwrap().transcript;
         assert!(s.set_segment_speaker("r1", 0, Some("S2")).unwrap().changed);
-        let (_, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read)
+        let (_, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &read, &[])
             .unwrap();
-        assert!(stale);
+        assert!(saved.stale);
         assert!(stored_stale(&s));
     }
 
@@ -2179,10 +2223,10 @@ mod tests {
             segments: vec![],
         };
         s.save_recording(&rec("r1"), &empty, &[]).unwrap();
-        let (id, stale) = s
-            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &empty)
+        let (id, saved) = s
+            .save_summary_for_transcript("r1", &summary("minutes", vec![]), &empty, &[])
             .unwrap();
-        assert!(!stale);
+        assert!(!saved.stale);
         let d = s.get_recording_detail("r1").unwrap().unwrap();
         assert!(!d.summaries[0].stale);
         assert!(id > 0);
@@ -2228,18 +2272,18 @@ mod tests {
         // N2 matches S1 (Tanaka).
         let old_pairs: Vec<_> = old
             .iter()
-            .map(|(id, v)| {
+            .map(|voice| {
                 (
                     Speaker {
-                        id: id.clone(),
+                        id: voice.speaker_id.clone(),
                         label: String::new(),
-                        display_name: if id == "S1" {
+                        display_name: if voice.speaker_id == "S1" {
                             Some("田中".into())
                         } else {
                             None
                         },
                     },
-                    v.clone(),
+                    voice.vector.clone(),
                 )
             })
             .collect();
@@ -2299,7 +2343,7 @@ mod tests {
             .get_speaker_embeddings("r1")
             .unwrap()
             .into_iter()
-            .map(|(id, _)| id)
+            .map(|voice| voice.speaker_id)
             .collect();
         assert_eq!(
             embs,

@@ -22,6 +22,7 @@ const en: Dict = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "Meeting started",
+      callHeading: "Are you in a meeting?",
       kind: "Kind of meeting",
       kinds: {
         online: { name: "Online", records: "Records the others (the sound of this Mac) and you" },
@@ -192,11 +193,9 @@ const en: Dict = {
       unavailable: "Live translation is unavailable on this Mac. It requires at least 16 GB of RAM. Recording continues.",
       failed: "Translation paused. Check your connection and available storage, then retry. Recording continues.",
       retry: "Retry translation",
-      skipped: "Some older captions were skipped to keep up.",
       results: "Translated captions",
       tooLong: "This caption is too long to translate live.",
       rowFailed: "Translation unavailable.",
-      rowSkipped: "Skipped to catch up.",
       rowQueued: "Waiting to translate…",
       sameLanguage: (language: string) =>
         `This recording is in ${language}, so translating into ${language} changes nothing. To translate the other language, set the transcription language to it in Settings before you record.`,
@@ -228,6 +227,7 @@ const en: Dict = {
       systemLevel: "Others (system audio)",
       micLevel: "You (microphone)",
       silentWarning: "No sound for a while. Check that the microphone is not muted and where the meeting app sends its audio. Recording continues.",
+      systemLost: "The sound of the PC is not being recorded. Choose another output device, or close the app that is using this one.",
       micOff: "Microphone is not recorded",
       silentWarningNoMic: "No sound for a while. Check where the meeting app sends its audio. Recording continues.",
       transcriptLabel: "Live transcript",
@@ -479,6 +479,7 @@ const en: Dict = {
       pause: "Pause",
       seek: "Playback position",
       spaceHint: "Play / pause (Space)",
+      blocked: "Not available while a meeting is recorded, because the recording would take in this sound.",
       follow: "Back to playback position",
       forward15: "Forward 15 seconds",
       rate: (r: number) => `Playback speed ${r}× (click to change)`,
@@ -605,6 +606,9 @@ const en: Dict = {
       otherCommand: "Points to a different mojiroku-mcp",
       temporary:
         "mojiroku is running from a disk image or another read-only place, or from a temporary folder. Move mojiroku to the Applications folder and open it from there.",
+      aliasOffShort: "Off in Windows",
+      aliasOff:
+        "Claude cannot start the mojiroku-mcp of this app, because it is turned off in the settings of Windows. Search the settings for \"App execution aliases\" and turn it on.",
       connectedToast: "Added to Claude Desktop. Restart Claude Desktop to use it",
       connectFailed: (e: string) => `Failed to add to Claude Desktop: ${e}`,
       disconnectedToast: "Removed from Claude Desktop. Restart Claude Desktop to apply",
@@ -731,6 +735,10 @@ const en: Dict = {
         title: "Prompt to record when a meeting starts",
         desc: "Asks whether to record when a meeting in your calendar starts.",
       },
+      callRecordPrompt: {
+        title: "Also ask about meetings outside the calendar",
+        desc: "Asks whether to record when the Zoom or Teams app starts to use the microphone. It does not notice meetings in a browser. Needs macOS 14.2 or later.",
+      },
       silentEvents: {
         title: "Events without a prompt",
         askAgain: "Ask again",
@@ -785,6 +793,10 @@ const en: Dict = {
     older: "Show more",
     edit: "Edit",
     editLabel: "Edit this text",
+    termsHint: "Add it to the terms, and it is misheard less often",
+    addTerm: (term: string) => `Add "${term}" to the terms`,
+    termAdded: (term: string) => `"${term}" is a term now`,
+    termAddedLong: (term: string) => `"${term}" is a term now. The list is long, so it may not be used`,
     copy: "Copy",
     copied: "Copied",
     play: "Play the audio",
@@ -898,6 +910,8 @@ const en: Dict = {
     "error.system_audio.permission":
       "Couldn't get system-audio permission (allow mojiroku in System Settings > Privacy & Security > Screen & System Audio Recording)",
     "error.system_audio.no_display": "No display found",
+    "error.system_audio.no_output": "No sound output found. Connect speakers or headphones",
+    "error.system_audio.capture": "Couldn't record the sound of this Mac. Choose another sound output and try again",
     "error.diarize.helper_failed":
       "Speaker separation failed. Try again, or choose More than 8 people in Settings › AI models",
     "error.transcribe.helper_failed":
@@ -962,6 +976,7 @@ const en: Dict = {
     "error.segment.empty_text": "The line is empty",
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
+    "error.dictation.not_on_windows": "Dictation is not available on Windows yet",
     "error.dictation.shortcut": "These keys could not be used. Choose others",
     "error.dictation.keys": "Choose a combination with ⌃, ⌥ or ⇧⌘, or a key such as F1",
     "error.dictation.history": "The history could not be opened. Open mojiroku again",
@@ -973,6 +988,8 @@ const en: Dict = {
     "error.participant.email": "Enter a name, not an email address",
     "error.secret.unknown_key": "Unknown secret name",
     "error.mcp.binary_missing": "The mojiroku-mcp bundled with the app was not found",
+    "error.mcp.alias_off":
+      "mojiroku-mcp is turned off in the settings of Windows. Search the settings for \"App execution aliases\", turn it on, then connect again",
     "error.mcp.claude_not_installed": "Claude Desktop was not found",
     "error.mcp.config_invalid": "Claude Desktop's settings file could not be read, so it was left unchanged",
     "error.mcp.config_io": "Claude Desktop's settings file could not be read or written",

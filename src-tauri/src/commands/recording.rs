@@ -12,9 +12,12 @@ use crate::{live_stt, mic, system_audio};
 use mojiroku_core::store::{validate_live_translations, SavedLiveCaption, SavedLiveTranslation};
 use tauri::State;
 
-/// Temporary recording directory under recordings/.spool.
+/// Folder in recordings/ for the sound of a running recording. A version with the old bundle ID can
+/// start next to this one and deletes its own folder there, `.spool` (ADR-0079).
+pub(crate) const SPOOL_DIR: &str = ".recording-now";
+
 fn resolve_spool_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = resolve_recordings_dir(app)?.join(".spool");
+    let dir = resolve_recordings_dir(app)?.join(SPOOL_DIR);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
@@ -291,6 +294,8 @@ pub(crate) async fn cancel_mic_recording(
 pub(crate) struct RecordingLevels {
     mic: Option<f32>,
     system: Option<f32>,
+    /// The recording misses the sound of the computer, because an output device did not open.
+    system_lost: bool,
 }
 
 #[tauri::command]
@@ -301,6 +306,7 @@ pub(crate) fn recording_levels(
     RecordingLevels {
         mic: mic::live_handle(&mic).map(|(pcm, _, _)| pcm.take_peak()),
         system: system_audio::live_handle(&sys).map(|(pcm, _)| pcm.take_peak()),
+        system_lost: system_audio::output_lost(&sys),
     }
 }
 
@@ -678,6 +684,8 @@ pub(crate) async fn stop_meeting_recording(
         match (lang, without_mic) {
             (mojiroku_core::lang::Lang::Ja, false) => "会議",
             (mojiroku_core::lang::Lang::En, false) => "Meeting",
+            (mojiroku_core::lang::Lang::Ja, true) if cfg!(windows) => "PC の音声",
+            (mojiroku_core::lang::Lang::En, true) if cfg!(windows) => "PC audio",
             (mojiroku_core::lang::Lang::Ja, true) => "Mac の音声",
             (mojiroku_core::lang::Lang::En, true) => "Mac audio",
         },

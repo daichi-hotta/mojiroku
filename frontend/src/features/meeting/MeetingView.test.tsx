@@ -4,7 +4,8 @@ import { I18nCtx, dicts } from "@/i18n";
 import { AppCtx, type AppApi, type MeetingState } from "@/lib/app";
 import { MeetingView } from "./MeetingView";
 
-vi.mock("@/lib/levels", () => ({ SILENCE_WARN_SEC: 10, useRecordingLevels: () => ({}) }));
+const levels = vi.hoisted(() => ({ systemLost: false }));
+vi.mock("@/lib/levels", () => ({ SILENCE_WARN_SEC: 10, useRecordingLevels: () => levels }));
 vi.mock("@/lib/modelDownloads", async (original) => ({
   ...(await original<typeof import("@/lib/modelDownloads")>()),
   useModelDownloads: () => ({ downloads: {} }),
@@ -48,6 +49,14 @@ describe("the screen of a microphone recording", () => {
     const html = render({ ...mic, status: "stopping", stoppedAt: startedAt + 42_000 });
     expect(isDisabled(stop(html))).toBe(true);
     expect(html).toContain(">00:42<");
+  });
+
+  it("tells that the sound of the computer is missing, also while the user speaks", () => {
+    const meeting = { ...mic, micOnly: undefined };
+    expect(render(meeting)).not.toContain('role="alert"');
+    levels.systemLost = true;
+    expect(render(meeting)).toContain(dicts.en.meeting.live.systemLost);
+    levels.systemLost = false;
   });
 
   it("shows one column and one level", () => {

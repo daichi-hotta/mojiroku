@@ -241,6 +241,27 @@ def main() -> None:
     rows.append(("translate-lines", f"{len(lines)} lines", "-", f"{len(answers)} answers, {errors} errors",
                  f"{elapsed:.0f} s"))
 
+    # ADR-0080: one process answers several turns, each with its captions side by side.
+    turns = [[text for text in lines if text] * 3, [lines[0]]]
+    started = time.monotonic()
+    with (args.work / "live.log").open("wb") as log:
+        result = subprocess.run([str(args.llm), "--translate-live", str(args.models / args.llm_model), "ja"],
+                                input="".join(json.dumps(turn) + "\n" for turn in turns).encode(),
+                                stdout=subprocess.PIPE, stderr=log, timeout=args.timeout)
+    elapsed = time.monotonic() - started
+    answers = [json.loads(line) for line in result.stdout.decode("utf-8").splitlines()]
+    if result.returncode != 0:
+        problems.append(f"translate-live: mojiroku-llm exited with {result.returncode}")
+    ends = [i for i, answer in enumerate(answers) if answer.get("done")]
+    found = [sorted(a["index"] for a in answers[start:end]) for start, end in zip([0, *(i + 1 for i in ends)], ends)]
+    if found != [list(range(len(turn))) for turn in turns]:
+        problems.append("translate-live: the answers of a turn are not one per caption")
+    elif not all(("text" in a) != ("error" in a) for a in answers if not a.get("done")):
+        problems.append("translate-live: an answer has neither or both of text and error")
+    errors = sum("error" in a for a in answers)
+    rows.append(("translate-live", f"{len(turns)} turns", "-",
+                 f"{len(answers) - len(ends)} answers, {errors} errors", f"{elapsed:.0f} s"))
+
     table = ["| Input | Audio | Error rate | Output | Time |", "|---|---|---|---|---|"]
     table += ["| " + " | ".join(row) + " |" for row in rows]
     report = "\n".join(["### Pipeline E2E", "", *table, ""])

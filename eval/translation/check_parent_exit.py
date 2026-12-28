@@ -12,16 +12,16 @@ WRAPPER = """
 import json, subprocess, sys
 from pathlib import Path
 with open(sys.argv[2], 'w') as log:
-    child = subprocess.Popen(json.loads(sys.argv[3]), stdout=log, stderr=log)
+    child = subprocess.Popen(json.loads(sys.argv[3]), stdin=subprocess.PIPE, stdout=log, stderr=log)
     Path(sys.argv[1]).write_text(str(child.pid))
     child.wait()
 """
 
 
-def check(sidecar: Path, model: Path, source: Path, output: Path) -> dict:
+def check(sidecar: Path, model: Path, output: Path) -> dict:
     output.mkdir(parents=True, exist_ok=False)
     pidfile, log = output / "child.pid", output / "child.log"
-    command = [str(sidecar.resolve()), "--translate", str(model.resolve()), str(source.resolve()), "ja", "--no-think"]
+    command = [str(sidecar.resolve()), "--translate-live", str(model.resolve()), "ja", "--no-think"]
     parent = subprocess.Popen([sys.executable, "-c", WRAPPER, str(pidfile), str(log), json.dumps(command)],
                               start_new_session=True)
     try:
@@ -61,10 +61,10 @@ def check(sidecar: Path, model: Path, source: Path, output: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("sidecar", "model", "source", "output"):
+    for name in ("sidecar", "model", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
-    print(json.dumps(check(args.sidecar, args.model, args.source, args.output)))
+    print(json.dumps(check(args.sidecar, args.model, args.output)))
 
 
 if __name__ == "__main__":

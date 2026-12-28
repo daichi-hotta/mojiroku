@@ -47,7 +47,7 @@ python3 eval/stt/download.py --limit 20
 cargo build --release -p mojiroku-core --example transcribe_cli
 python3 eval/stt/run.py \
   --manifest eval/stt/cache/fleurs-test-20.json \
-  --models "$HOME/Library/Application Support/com.daichi0812.mojiroku/models"
+  --models "$HOME/Library/Application Support/com.daichihotta.mojiroku/models"
 ```
 
 Run with Metal GPU access. An agent sandbox that denies the GPU can crash the
@@ -205,7 +205,7 @@ format is reported as line shapes (`[JJ] 99:99:99`). Exceptions print only their
 line number. Use it on confidential meetings without opening them.
 
 ```bash
-APP="$HOME/Library/Application Support/com.daichi0812.mojiroku"
+APP="$HOME/Library/Application Support/com.daichihotta.mojiroku"
 # The saved transcript (read-only DB), plus loudness and a crosstalk simulation. The app
 # already drops leaked mic segments since ADR-0050, so the simulation only shows the
 # filter's effect on meetings transcribed before it; use the rerun below for newer ones.
@@ -381,6 +381,45 @@ list just stopped, no Japanese recording had a full stop:
 Live captions keep the open list. Their audio ends in the middle of a sentence, and with the closed
 list Whisper made up the rest of one of five Japanese clips that were cut there.
 
+### Names of participants
+
+The participants of a recording go to Whisper after the terms from Settings (#481). Measured on 2026-12-27
+without such terms, on sentences with names, joined as above. A list of six people who are not mentioned
+stands for participants nobody talks about:
+
+| Recording | Names given to Whisper | Spoken names written right | Names nobody said | Error rate |
+|---|---|---:|---:|---:|
+| English, 22 people from FLEURS | None | 11 of 22 | 0 | 9.0% |
+| | Those spoken | **15 of 22** | 0 | 8.4% |
+| | Six others | 12 of 22 | 0 | 9.6% |
+| Japanese, 16 names from JSUT | None | 13 of 16 | 0 | 7.4% |
+| | Those spoken | 13 of 16 | 0 | 6.5% |
+| | Six others | 12 of 16 | 0 | 6.7% |
+| Japanese, six common family names from Common Voice, said 59 times | None | 57 of 59 | 0 | 10.8% |
+| | Full names of the same people | 57 of 59 | 0 | 10.6% |
+| | Six others | 57 of 59 | 0 | 10.7% |
+
+How to repeat it, with large-v3-turbo and greedy decoding as above:
+
+- **English:** every FLEURS test sentence with one of the 22 names, one clip for each sentence, in one file.
+  They are Huhne, Ed Davey, Norman Lamb, Erdoğan, Solanki, Pamela Ferguson, Kirchner, Oliver Sacks,
+  Wong Kan Seng, Balasubramanian, Lantagne, Schwarzenegger, Cuomo, Layton, Martelly, Fisichella, Del Potro,
+  Tendulkar, Dravid, Gourley, Jelinek and Mendoza.
+- **JSUT:** the sentences with one of 沢田, 佐渡, 小島, 神田, 鳩山, 土井, 沼田, 舛添, 佐々木禎子,
+  吉本, 磯野, 船田, 黒崎, 真由美, 亜由美, 美和子.
+- **Common Voice:** Japanese sentences with 木村, 田中, 山田, 小林, 松井 or 林 before 「さん」, in three files, each
+  with eight sentences without a name between them. The full names are 木村健一, 田中美咲, 山田大輔, 小林直子,
+  松井翔太 and 林由紀. The last sentence of this section is from a list with 木邑健一, 田仲美咲 and 松居翔太
+  in place of the first, second and fifth.
+- **Six others:** 佐藤陽子, 渡辺誠, 高橋亮, 伊藤舞, 中村浩, 加藤恵, and in English Alice Johnson, Brian O'Connor,
+  Priya Raman, Marcus Lee, Sofia Alvarez, Tom Becker.
+- Join the clips with `terms.py`'s `join`, run `transcribe_cli` with `--terms <file>`, one name on each line, and
+  count the names that are in the text.
+
+The list helps where Whisper does not know the name. Japanese family names come out right without it. A
+full name on the list did not turn a spoken family name into the full name. The spelling of the list is
+followed in part: with 松居 on the list, 松井 was written so in 6 of 10 places.
+
 ## Lost sentences
 
 Now and then Whisper leaves out a whole sentence of a long recording, and nothing in the transcript shows it
@@ -436,7 +475,7 @@ or after. In two more recordings the next reader started 0.2 or 0.5 seconds afte
 in five begins before the other side has finished. `--leak -22` lets the microphone hear the other side
 22 dB quieter, as without headphones. The test `replay_a_conversation` plays both tracks at normal
 speed into the real live worker. With a sidecar and a translation model, the captions are also
-translated, one at a time and in the same ML slot, as in the app.
+translated in the same ML slot, as in the app ([ADR-0080](../../docs/decisions/ADR-0080_Keep_the_translation_model_loaded_and_translate_waiting_captions_together.md)).
 
 ```bash
 python3 eval/stt/download.py --limit 20
@@ -454,7 +493,10 @@ python3 eval/stt/live.py score eval/stt/results/live-ja eval/stt/results/live-ja
 
 The score has the error rate of each side, the sentences that never appeared (lost, as in
 [Lost sentences](#lost-sentences)), and how long after a word it was on the screen. The first two look at
-the captions at the end: a line that was shown for a moment and then taken back does not count.
+the captions at the end: a line that was shown for a moment and then taken back does not count. With
+translation, it also has how many of these captions got one, how long after the caption, and how long a turn
+of the translation kept the captions waiting, with the loading of the model in the first one. After a failed
+turn the app waits for the user, but the replay goes on with the next captions.
 
 FLEURS has only sentences that somebody reads. A change of the live captions also needs a real conversation
 with short replies: ADR-0073 names two public ones, and what the short encoder context did to them.

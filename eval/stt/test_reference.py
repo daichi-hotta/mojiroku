@@ -340,6 +340,9 @@ class HygieneTests(unittest.TestCase):
         report = reference.hygiene(segments)
         self.assertEqual(report["self_segments"], 2)
         self.assertEqual(report["self_segments_echoing_remote"], 1)
+        # Somebody in the same room talks into the microphone too.
+        segments[1].update(speaker_id="S2", label="同席者2")
+        self.assertEqual(reference.hygiene(segments), report)
 
 
 class EndToEndTests(unittest.TestCase):
@@ -354,6 +357,7 @@ class EndToEndTests(unittest.TestCase):
               mic_offset_ms INTEGER);
             CREATE TABLE segments (id INTEGER PRIMARY KEY, recording_id TEXT, idx INTEGER,
               start_ms INTEGER, end_ms INTEGER, text TEXT, speaker_id TEXT);
+            CREATE TABLE speakers (recording_id TEXT, speaker_id TEXT, label TEXT);
             CREATE TABLE jobs (id TEXT, recording_id TEXT, kind TEXT, status TEXT, params TEXT,
               created_at TEXT);
         """)

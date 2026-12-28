@@ -37,14 +37,8 @@ def main() -> None:
         cases.extend(public)
     rows = []
     for index, (language, source) in enumerate(cases):
-        prompt = args.output / f"{index}.txt"
-        prompt.write_text(source)
         with (args.output / f"{index}.log").open("w") as log:
-            result = evaluation.run_checked(
-                [str(args.binary.resolve()), "--translate", str(args.model.resolve()),
-                 str(prompt.resolve()), language, "--no-think"], log, 35,
-            )
-        output = result.stdout.strip()
+            output = evaluation.translate([str(args.binary.resolve())], args.model, source, language, log)
         rows.append({"language": language, "source": source, "output": output, "pass": output == source})
     report = {"binary_sha256": evaluation.sha256(args.binary),
               "model_sha256": evaluation.sha256(args.model), "cases": rows}

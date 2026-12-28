@@ -16,7 +16,7 @@ pub(crate) fn health() -> String {
 /// plugin does not take part.
 pub(crate) fn transcription_helper() -> Result<std::path::PathBuf, String> {
     let app = std::env::current_exe().map_err(|e| e.to_string())?;
-    Ok(app.with_file_name("mojiroku-stt"))
+    Ok(app.with_file_name(format!("mojiroku-stt{}", std::env::consts::EXE_SUFFIX)))
 }
 
 #[derive(serde::Serialize)]
@@ -360,22 +360,29 @@ async fn summarize_until_saved(
     let template =
         mojiroku_core::summarize::load_template(&resolve_app_data_dir(&app)?, &template_id, lang)
             .map_err(core_err)?;
+    let speakers = store
+        .get_recording_detail(&recording_id)
+        .map_err(core_err)?
+        .map_or_else(Vec::new, |detail| detail.speakers);
     if cfg.engine == "cloud" {
-        let mut summary =
+        let summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
-        let (summary_id, stale) = store
-            .save_summary_for_transcript(&recording_id, &summary, &source)
+        // The cloud AI gets no names. They are put into its answer here (ADR-0082).
+        let summary = mojiroku_core::summarize::names::name_cloud_answer(summary, &speakers, lang);
+        let (summary_id, summary) = store
+            .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
             .map_err(|e| e.to_string())?;
-        summary.stale = stale;
-        summary.action_items = store.action_items(summary_id).map_err(core_err)?;
         return Ok(SavedSummary {
             summary,
             summary_id,
         });
     }
 
-    let prompt = mojiroku_core::summarize::build_prompt(&transcript, &template, lang);
+    let (in_prompt, named_later) =
+        mojiroku_core::summarize::names::names_for_prompt(&speakers, lang);
+    let prompt =
+        mojiroku_core::summarize::build_prompt_with_names(&transcript, &in_prompt, &template, lang);
     let run = SummaryModelRun {
         recording_id: &recording_id,
         event: "summarize://progress",
@@ -389,7 +396,7 @@ async fn summarize_until_saved(
     // Say which part of a long recording the summary leaves out (Issue #399). The note is
     // part of the text, so the screen, exports and MCP show it as they are.
     let omitted = omitted.and_then(|(start, end)| {
-        mojiroku_core::summarize::omitted_lines(&source, &template, lang, start, end)
+        mojiroku_core::summarize::omitted_lines(&source, &in_prompt, &template, lang, start, end)
     });
     if let Some(lines) = &omitted {
         let range = mojiroku_core::summarize::omitted_time_range(&source, lines);
@@ -397,15 +404,15 @@ async fn summarize_until_saved(
     }
     // The minutes' to-dos also become action items (Issue #222).
     let starts = mojiroku_core::summarize::line_starts(&source, omitted);
-    let mut summary = mojiroku_core::summarize::finish_summary(&template, content, &starts);
+    let summary = mojiroku_core::summarize::finish_summary(&template, content, &starts);
+    let summary = mojiroku_core::summarize::names::owners_as_given(summary, &in_prompt, lang);
+    let summary = mojiroku_core::summarize::names::put_names_in(summary, &named_later);
     // Append a summary to this recording synchronously.
     not_cancelled()?;
-    let (summary_id, stale) = store
-        .save_summary_for_transcript(&recording_id, &summary, &source)
+    // As stored: with the done state that a redo carried over (#337) and the names given meanwhile.
+    let (summary_id, summary) = store
+        .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
         .map_err(|e| e.to_string())?;
-    summary.stale = stale;
-    // The to-dos as stored, so the screen shows the done state a redo carried over (#337).
-    summary.action_items = store.action_items(summary_id).map_err(core_err)?;
     Ok(SavedSummary {
         summary,
         summary_id,
@@ -505,12 +512,17 @@ pub(crate) async fn run_summary_model(
         .map_err(|e| e.to_string())??;
 
     emit_progress_for(app, run.event, Some(run.recording_id), run.stage, 0, None);
+    let max_context = mojiroku_core::models::max_summary_context(
+        mojiroku_core::hardware::total_memory_bytes(),
+        // The graphics card of a PC can be too small, and then the processor does the work.
+        cfg!(target_os = "macos"),
+    );
     let (stdout, stderr) = run_local_llm_output(
         app,
         &model_path,
         &run.prompt,
         run.lang,
-        run.max_tokens,
+        (run.max_tokens, max_context),
         Some(stop),
     )
     .await?;
@@ -611,7 +623,7 @@ pub(crate) async fn generate_title(
 }
 
 /// Limit each local summary or title run so a stalled sidecar cannot hold HEAVY_ML_JOB forever.
-/// Allow long meetings with up to 32,768 context tokens and 2,048 output tokens by default.
+/// Allow long meetings with up to 65,536 context tokens and 2,048 output tokens by default.
 const LOCAL_LLM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Detail key for sidecar timeout errors.
@@ -694,7 +706,8 @@ async fn run_sidecar_bounded(
     Ok(output)
 }
 
-/// Run the local mojiroku-llm summary sidecar.
+/// Run the local mojiroku-llm sidecar for a title. A title does not need the middle of a long meeting, and
+/// the captions of the next recording wait for it.
 pub(crate) async fn run_local_llm(
     app: &AppHandle,
     model_path: &std::path::Path,
@@ -703,9 +716,17 @@ pub(crate) async fn run_local_llm(
     max_tokens: Option<u32>,
     stop: Option<&SidecarStop<'_>>,
 ) -> Result<String, String> {
-    run_local_llm_output(app, model_path, prompt, lang, max_tokens, stop)
-        .await
-        .map(|(stdout, _)| stdout)
+    let max_context = mojiroku_core::models::SHORT_SUMMARY_CONTEXT;
+    run_local_llm_output(
+        app,
+        model_path,
+        prompt,
+        lang,
+        (max_tokens, max_context),
+        stop,
+    )
+    .await
+    .map(|(stdout, _)| stdout)
 }
 
 /// The byte range of the prompt `mojiroku-llm` left out, from its
@@ -721,13 +742,14 @@ fn omitted_bytes(stderr: &str) -> Option<(usize, usize)> {
     })
 }
 
-/// [`run_local_llm`] that also returns the sidecar's stderr.
+/// Run the sidecar and return its stdout and stderr. `max_tokens` limits what it writes, and
+/// `max_context` what it reads and writes together.
 async fn run_local_llm_output(
     app: &AppHandle,
     model_path: &std::path::Path,
     prompt: &str,
     lang: mojiroku_core::lang::Lang,
-    max_tokens: Option<u32>,
+    (max_tokens, max_context): (Option<u32>, u32),
     stop: Option<&SidecarStop<'_>>,
 ) -> Result<(String, String), String> {
     use tauri_plugin_shell::ShellExt;
@@ -753,6 +775,8 @@ async fn run_local_llm_output(
     ) {
         args.push("--no-think".to_string());
     }
+    args.push("--max-context".to_string());
+    args.push(max_context.to_string());
 
     let command = app
         .shell()
@@ -825,8 +849,10 @@ async fn summarize_cloud(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+    #[cfg(unix)]
     use tauri_plugin_shell::ShellExt;
 
+    #[cfg(unix)]
     fn test_app() -> tauri::App<tauri::test::MockRuntime> {
         tauri::test::mock_builder()
             .plugin(tauri_plugin_shell::init())
@@ -874,6 +900,7 @@ mod tests {
     }
 
     /// Verify bounded execution preserves output and exit status.
+    #[cfg(unix)]
     #[tokio::test]
     async fn sidecar_output_is_collected_and_timeout_is_bounded() {
         let app = test_app();
@@ -906,6 +933,7 @@ mod tests {
 
     /// Stop (Issue #223): the sidecar is killed, and the call returns only after it has exited,
     /// with the running flag cleared.
+    #[cfg(unix)]
     #[tokio::test]
     async fn stopped_sidecar_is_killed_and_waited_for() {
         let app = test_app();

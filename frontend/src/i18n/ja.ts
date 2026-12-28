@@ -21,6 +21,7 @@ const ja = {
     // Scheduled meeting prompts (ADR-0026).
     meetingStartPrompt: {
       heading: "会議が始まりました",
+      callHeading: "会議中ですか？",
       kind: "会議の種類",
       kinds: {
         online: { name: "オンライン", records: "相手の声（Mac の音）と自分の声を録音します" },
@@ -191,11 +192,9 @@ const ja = {
       unavailable: "この Mac ではライブ翻訳を使えません（メモリ 16GB 以上が必要）。録音は続きます。",
       failed: "翻訳を一時停止しました。ネットワークと空き容量を確認してから再試行してください。録音は続きます。",
       retry: "翻訳を再試行",
-      skipped: "追いつくため、古い行の一部を飛ばしました。",
       results: "翻訳結果",
       tooLong: "この行は長すぎてライブでは翻訳できません。",
       rowFailed: "翻訳できませんでした。",
-      rowSkipped: "追いつくため飛ばしました。",
       rowQueued: "翻訳を待っています…",
       sameLanguage: (language: string) =>
         `この録音は${language}で文字起こししているため、${language}への翻訳では内容が変わりません。別の言語の録音を訳すには、録音を始める前に設定で文字起こしの言語をその言語にしてください。`,
@@ -227,6 +226,7 @@ const ja = {
       systemLevel: "相手の音（システム音声）",
       micLevel: "自分の声（マイク）",
       silentWarning: "しばらく音を拾えていません。マイクのミュートや、会議アプリの音声出力先を確認してください。録音は続いています。",
+      systemLost: "PC の音を録音できていません。音の出力先を変えるか、その出力先を使っているほかのアプリを閉じてください。",
       micOff: "マイクは録音していません",
       silentWarningNoMic: "しばらく音を拾えていません。会議アプリの音声出力先を確認してください。録音は続いています。",
       transcriptLabel: "ライブ文字起こし",
@@ -477,6 +477,7 @@ const ja = {
       pause: "一時停止",
       seek: "再生位置",
       spaceHint: "再生 / 一時停止（スペースキー）",
+      blocked: "会議の記録中は再生できません。再生した音も録音に入るためです。",
       follow: "再生位置に戻る",
       forward15: "15 秒進む",
       rate: (r: number) => `再生速度 ${r} 倍（押すと切り替え）`,
@@ -605,6 +606,9 @@ const ja = {
       otherCommand: "別の mojiroku-mcp を指しています",
       temporary:
         "mojiroku をディスクイメージなどの読み取り専用の場所か、一時フォルダから開いています。mojiroku を「アプリケーション」フォルダに移し、そこから開いてください。",
+      aliasOffShort: "Windows の設定でオフ",
+      aliasOff:
+        "このアプリの mojiroku-mcp が Windows の設定でオフになっているため、Claude から起動できません。Windows の設定で「アプリ実行エイリアス」を検索して、オンにしてください。",
       connectedToast: "Claude Desktop に登録しました。Claude Desktop を再起動すると使えます",
       connectFailed: (e: string) => `Claude Desktop への登録に失敗: ${e}`,
       disconnectedToast: "Claude Desktop から外しました。Claude Desktop を再起動すると反映されます",
@@ -731,6 +735,10 @@ const ja = {
         title: "会議が始まるときに知らせる",
         desc: "カレンダーの会議が始まると、録音するか聞きます。",
       },
+      callRecordPrompt: {
+        title: "予定にない会議でも知らせる",
+        desc: "Zoom か Teams のアプリがマイクを使い始めると、録音するか聞きます。ブラウザの会議には気づけません。macOS 14.2 以降で使えます。",
+      },
       silentEvents: {
         title: "聞かない予定",
         askAgain: "また聞く",
@@ -787,6 +795,11 @@ const ja = {
     older: "さらに表示",
     edit: "直す",
     editLabel: "この文章を直す",
+    /** After a correction, with the new words behind it. */
+    termsHint: "用語に登録すると、次から聞き間違いが減ります",
+    addTerm: (term: string) => `「${term}」を用語に登録`,
+    termAdded: (term: string) => `「${term}」を用語に登録しました`,
+    termAddedLong: (term: string) => `「${term}」を登録しました。用語が多いため、使われないことがあります`,
     copy: "コピー",
     copied: "コピーしました",
     play: "音声を聞く",
@@ -903,6 +916,8 @@ const ja = {
     "error.system_audio.permission":
       "システム音声の権限を取得できませんでした（システム設定 > プライバシーとセキュリティ > 画面とシステムオーディオの収録 で mojiroku を許可してください）",
     "error.system_audio.no_display": "ディスプレイが見つかりません",
+    "error.system_audio.no_output": "音の出力先が見つかりません。スピーカーかイヤホンをつないでください",
+    "error.system_audio.capture": "この Mac の音を録音できませんでした。音の出力先を変えて、もう一度試してください",
     "error.diarize.helper_failed":
       "話者を分けられませんでした。もう一度試すか、設定 › AIモデル で「9人以上の会議」を選んでください",
     "error.transcribe.helper_failed":
@@ -967,6 +982,7 @@ const ja = {
     "error.segment.empty_text": "発言の本文が空です",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
+    "error.dictation.not_on_windows": "音声入力は、まだ Windows では使えません",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
     "error.dictation.keys": "⌃、⌥、⇧⌘ のどれかを含む組み合わせか、F1 などのキーを選んでください",
     "error.dictation.history": "履歴のファイルを開けませんでした。mojiroku を開き直してください",
@@ -978,6 +994,8 @@ const ja = {
     "error.participant.email": "メールアドレスではなく名前を入れてください",
     "error.secret.unknown_key": "不明なシークレット名です",
     "error.mcp.binary_missing": "アプリに同梱の mojiroku-mcp が見つかりません",
+    "error.mcp.alias_off":
+      "mojiroku-mcp がオフになっています。Windows の設定で「アプリ実行エイリアス」を検索してオンにしてから、もう一度接続してください",
     "error.mcp.claude_not_installed": "Claude Desktop が見つかりません",
     "error.mcp.config_invalid": "Claude Desktop の設定ファイルを読めないため、書き換えませんでした",
     "error.mcp.config_io": "Claude Desktop の設定ファイルを読み書きできません",

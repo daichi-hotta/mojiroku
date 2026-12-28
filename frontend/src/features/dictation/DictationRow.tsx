@@ -4,12 +4,13 @@ import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
 import { copyText } from "@/lib/share";
-import { cancelDictationAgain, correctDictation, transcribeDictationAgain } from "@/lib/tauri";
-import { formatClock, type Dictation } from "@/lib/types";
+import { cancelDictationAgain, correctDictation, getSettings, setSettings, transcribeDictationAgain } from "@/lib/tauri";
+import { effectiveTranscribeLanguage, formatClock, type Dictation } from "@/lib/types";
 import { editorKey, markMatches } from "@/components/composite";
-import { CopyIcon, PauseIcon, PencilIcon, RefreshIcon, SpeakerIcon, TrashIcon } from "@/components/icons";
+import { CopyIcon, PauseIcon, PencilIcon, PlusIcon, RefreshIcon, SpeakerIcon, TrashIcon, XIcon } from "@/components/icons";
 import { Button, IconButton, MoreMenu, Spinner } from "@/components/ui";
-import { markNewWords } from "./dictations";
+import { termsMayBeCut } from "@/features/settings/components/Terms";
+import { markNewWords, newTerms } from "./dictations";
 
 const ACTION = "h-7 w-7 text-dim";
 
@@ -32,7 +33,7 @@ export function DictationRow({
   onPlay: () => void;
   /** The entry has another text now. */
   onText: (text: string) => void;
-  /** Whether a correction or a second transcript is unfinished, which a search must not take away. */
+  /** Whether a correction, a second transcript or an offer of terms is open, which a search must not take away. */
   onOpen: (dictation: Dictation, isOpen: boolean) => void;
   onDelete: () => void;
 }) {
@@ -44,7 +45,9 @@ export function DictationRow({
   const [saving, setSaving] = useState(false);
   // The second transcript: null until it is asked for, then "running" until its text is there.
   const [again, setAgain] = useState<"running" | { text: string } | null>(null);
-  const isOpen = draft !== null || again !== null;
+  // Words of the last correction by hand that are not registered as terms yet.
+  const [terms, setTerms] = useState<string[]>([]);
+  const isOpen = draft !== null || again !== null || terms.length > 0;
   useEffect(() => onOpen(dictation, isOpen), [onOpen, dictation, isOpen]);
   const second = again !== null && again !== "running" ? again.text : null;
   const pieces = useMemo(() => (second === null ? [] : markNewWords(text, second)), [text, second]);
@@ -55,18 +58,46 @@ export function DictationRow({
       (e) => toast(translateError(e, t), "error"),
     );
 
-  const replaceText = async (next: string) => {
-    if (!next || saving) return;
+  const correct = async (next: string) => {
+    if (!(await replaceText(next)) || next === text) return;
+    // Without the settings there is only no offer.
+    const known = await getSettings().then((s) => s.dictionary, () => null);
+    setTerms(known ? newTerms(text, next, known) : []);
+  };
+
+  const addTerm = async (term: string) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const settings = await getSettings();
+      const dictionary = [...new Set([...settings.dictionary, term])];
+      if (dictionary.length > settings.dictionary.length) await setSettings({ ...settings, dictionary });
+      setTerms((now) => now.filter((other) => other !== term));
+      if (termsMayBeCut(dictionary, effectiveTranscribeLanguage(settings))) toast(td.termAddedLong(term));
+      else toast(td.termAdded(term), "success");
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Whether the entry has this text now. */
+  const replaceText = async (next: string): Promise<boolean> => {
+    if (!next || saving) return false;
     setSaving(true);
     try {
       if (next !== text) {
         await correctDictation(id, next);
         onText(next);
+        setTerms([]);
       }
       setDraft(null);
       setAgain(null);
+      return true;
     } catch (e) {
       toast(translateError(e, t), "error");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -126,14 +157,14 @@ export function DictationRow({
                 const key = editorKey({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode });
                 if (key) e.preventDefault();
                 if (key === "cancel" && !saving) setDraft(null);
-                if (key === "save") void replaceText(draft.trim());
+                if (key === "save") void correct(draft.trim());
               }}
               aria-label={td.editLabel}
               rows={3}
               className="w-full resize-y rounded-ctl border border-border-2 bg-surface-2 px-2 py-1 text-[14px] leading-[1.7] text-ink"
             />
             <div className="flex gap-2">
-              <Button size="sm" variant="primary" disabled={!draft.trim() || saving} onClick={() => void replaceText(draft.trim())}>
+              <Button size="sm" variant="primary" disabled={!draft.trim() || saving} onClick={() => void correct(draft.trim())}>
                 {t.common.save}
               </Button>
               <Button size="sm" variant="ghost" disabled={saving} onClick={() => setDraft(null)}>
@@ -154,6 +185,28 @@ export function DictationRow({
           <Button size="sm" className="mt-2.5" icon={<CopyIcon size={14} />} onClick={copy}>
             {td.copy}
           </Button>
+        )}
+        {terms.length > 0 && draft === null && (
+          <div role="group" aria-label={td.termsHint} className="mt-2">
+            <div className="flex items-center gap-1 text-[12px] text-muted">
+              {td.termsHint}
+              <IconButton label={t.common.close} className={ACTION} onClick={() => setTerms([])}><XIcon size={14} /></IconButton>
+            </div>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {terms.map((term) => (
+                <Button
+                  key={term}
+                  size="sm"
+                  icon={<PlusIcon size={14} />}
+                  disabled={saving}
+                  aria-label={td.addTerm(term)}
+                  onClick={() => void addTerm(term)}
+                >
+                  {term}
+                </Button>
+              ))}
+            </div>
+          </div>
         )}
         {again === "running" && (
           <div className="mt-3 flex items-center gap-2 text-[12px] text-muted">

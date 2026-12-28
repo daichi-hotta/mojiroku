@@ -112,7 +112,7 @@ versus full (ADR-0034).
 ## Update: live captions (2026-12-24, #472)
 
 Live captions follow this rule too since [ADR-0073](ADR-0073_Transcribe_each_track_of_a_meeting_on_its_own_while_recording.md),
-with two differences. For the final transcript see the next update.
+with two differences. For the final transcript see the next updates, which do not apply to live captions.
 
 - A recording has no three own-voice lines at its start, and a final line on the screen is not taken
   back. Until then, a part that rises and falls with the system track and is 10 dB quieter is dropped.
@@ -127,8 +127,65 @@ captions to the final transcript. When fewer than three segments hold only the o
 that do tell the owner's level instead, and segments are dropped with it. Nothing is dropped only when
 neither tells it. A caption that this rule would drop adds no words.
 
+## Update: a word of the owner in a sentence of the others (2026-12-27, #557)
+
+The loudest 300 ms of a segment is right for a short reply next to a pause. It also kept a whole sentence of
+the others in which the owner said 「はい」. The rule above now decides about the whole segment first, but
+no longer drops one in which the owner talks for 1.2 seconds or more: softly, for example, before the others
+begin. In a segment that stays, each sentence goes away when all of this is true:
+
+- The others reach the microphone at all. With headphones it is as quiet while they talk as in a pause, so
+  no sentence is judged. With loudspeakers its level then rises by at least 10 dB. This is looked at from
+  2 minutes before the segment to 2 minutes after it, because people change to headphones or to another room
+  during a meeting. The noise level from these minutes also decides which moments count as a leak.
+- The owner is loud in at most 30% of the time in which the sentence has the owner's or a leaked voice.
+- The leak lasts at least a second of it. The times of a sentence are estimates (ADR-0083).
+- The segment is at most 30 seconds long. Whisper hears 30 seconds at a time, so a longer one spans a pause.
+- The owner never says 1.2 seconds or more in the whole segment, counted with pauses of at most one second. That
+  is more than a 「はい」. The times of the sentences are estimates, so nobody can tell which sentence it belongs
+  to, and Whisper often writes a question and its answer as one. The others can say 「うん」 in such a pause.
+- The live captions added no words to its segment. They can join an answer to a sentence of the others with 「、」.
+- It has no mark in the middle, such as 「？」, 「…」, a dash or the dot in "3 p.m.". In Japanese a space counts too,
+  because Whisper often writes one instead of 「。」. The text after it can be a quotation or the answer. Commas,
+  quotation marks, brackets, "2.5", "3〜4", "follow-up", "Dr. Smith" and "No. 3" do not count.
+- The owner had no time to say it. Their time is that of all their phrases in the segment and 0.5 seconds more,
+  because words begin and end softly and people say 「ありがとうございます」 quickly. A sentence needs a second
+  for 10 letters or digits, or for 20 letters of the Latin alphabet, a little faster than people talk. The
+  estimates can put the owner's voice into the sentence next to theirs, so every sentence stays that they had
+  the time to say. A sentence of the others that stays is the smaller harm.
+
+A sentence that stays although the owner is silent at its estimated time moves to where they are heard, but not
+past another sentence that stays.
+
+The owner can talk more than 10 dB softer than usual. Up to 16 dB below their level still counts as their voice
+when the others are silent or have only a noise that is clearly quieter than the microphone.
+
+These conditions are simple on purpose. Finer ones, which looked at where in the sentence the owner speaks, for
+how long softly, and which sentence uses up their time, left 215 characters of the others in the Japanese
+meetings below, and not 440. But each of them lost the owner's answer in some case, and losing it is the
+greater harm.
+
+The owner's level now also comes from single seconds, when neither the segments nor the captions tell it: from
+10 seconds in which the microphone is 20 dB louder than the system track, and only when the others reach the
+microphone. A whole segment or a caption then goes away only when they also do so in the minutes around it.
+
+Measured on public conversations of two people with a track each (IngCrowd japanese-themed-dialogue 01 to 04)
+and on AMI meetings with a headset each (EN2002a, EN2002b), 5 minutes of each. The voice of the others was
+added to the microphone 15 to 25 dB below the owner, dull, late and with an echo. Counted are the characters
+of the microphone's lines that stand in the reference of only one side. These meetings have no live captions; a
+line to which captions added words is judged only as a whole.
+
+| | Of the others: no rule | Before | Now | Of the owner: before | Now |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Japanese, 4 meetings | 1,237 | 1,010 | 440 | 2,821 | 2,821 |
+| English, 2 meetings | 972 | 327 | 174 | 2,989 | 2,989 |
+
+The same six meetings without the added voice, as with headphones, lose no sentence to this rule.
+
 ## Consequences
 
+- An answer goes away with a sentence of the others when Whisper writes both without a mark between them and the
+  answer is shorter than 1.2 seconds.
 - A quiet remark made while someone else talks, more than 10 dB below the owner's usual
   level, is dropped as well. Owners with headphones are unaffected in practice: without
   leakage, the mic is rarely quieter than the system track during speech.
@@ -139,3 +196,34 @@ neither tells it. A caption that this rule would drop adds no words.
   step has already been released.
 - `eval/stt/reference.py` and the `meeting_cli` example can repeat this measurement on any
   private meeting with an exported transcript, printing numbers only.
+
+## Update: quiet calls (2026-12-27, #564)
+
+The rule needs to know when the others talk, and that was a fixed level of -45 dBFS on the system track. In a quiet
+call their voices are partly below it, while the loudspeakers are turned up. So the speech on the system track is
+now raised before the comparison:
+
+- Three quarters of the speech in a usual call are quieter than -20 dBFS (measured: -17 to -21). Speech below that is
+  raised to it, by at most 20 dB and by the same gain in the whole track. Louder speech stays as it is.
+- Speech is what stands at least 10 dB above the noise in the 10 seconds around it, and is less than 15 dB below
+  the level of the call. Steady noise, and typing far quieter than the voices, keep their level, because the owner's
+  quiet words must not count as a leak of them.
+- One level holds for the whole call. When a loud video or a loud participant makes up more than a quarter of the
+  speech (or more than 5% of it, if it is 40 dB louder), the quiet voices are not raised, and the filter works as
+  before.
+
+Characters of the others under the owner's name in the six meetings of #557, with the system track made quieter:
+
+| System track | Before the rule | Fixed level | Raised track |
+|---|---:|---:|---:|
+| As recorded | 2,209 | 614 | 614 |
+| 10 dB quieter | 2,209 | 698 | 614 |
+| 15 dB quieter | 2,209 | 1,044 | 631 |
+| 20 dB quieter | 2,209 | 1,513 | 631 |
+| 30 dB quieter | 2,209 | 2,209 | 808 |
+| 20 dB quieter, with noise at -55 dBFS | 2,209 | 1,488 | 701 |
+
+The owner loses 8 of 5,818 characters in every row of the raised track, as at the usual level. With headphones the
+result is the same as at the usual level too. `eval/stt/reference.py` simulates the rule without this step; the
+`meeting_cli` example includes it. The microphone's track of ADR-0085 uses the raised track too. Live captions do
+not, because nobody knows the level of a call at its start.

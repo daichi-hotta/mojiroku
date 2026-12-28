@@ -16,5 +16,7 @@ export default defineConfig({
   },
   vite: {
     plugins: [tailwindcss()],
+    // The changelog reads docs/release-notes, outside landing/. Only the dev server needs this.
+    server: { fs: { allow: [".."] } },
   },
 });

@@ -7,6 +7,7 @@ import {
   finishParticipants,
   guestsToAdd,
   linesToCommas,
+  personKey,
   separators,
   suggestPeople,
   withGuests,
@@ -18,6 +19,14 @@ const typed = (draft: string, names?: string[], library?: string[]) => {
   return { names: added, draft: left, problem };
 };
 const full = Array.from({ length: 30 }, (_, i) => `P${i}`);
+
+describe("personKey", () => {
+  it("is one for a name with and without a space, in any width and case", () => {
+    expect(personKey("佐藤 花子")).toBe(personKey("佐藤花子"));
+    expect(personKey("Ａｌｉｃｅ　Lee")).toBe(personKey("alice lee"));
+    expect(personKey("佐藤 花子")).not.toBe(personKey("佐藤 花"));
+  });
+});
 
 describe("addTyped", () => {
   it("adds one name, or several with any comma", () => {
