@@ -383,6 +383,8 @@ const ja = {
       redoing: "作り直しています…",
       creating: "作成しています…",
       redone: (name: string) => `${name}を作り直しました`,
+      edit: "編集",
+      edited: (name: string) => `${name}を直しました`,
       created: (name: string) => `${name}を作成しました`,
       undo: "元に戻す",
       undone: (name: string) => `${name}を元に戻しました`,
@@ -446,6 +448,7 @@ const ja = {
     summaryStaleTitle: "文字起こしまたは話者が更新されました。作り直しをおすすめします。",
     // Block summaries and speaker separation during edits.
     finishLineEdit: "編集中の行を保存するか、キャンセルしてください",
+    finishSummaryEdit: "編集中の議事録を保存するか、キャンセルしてください",
     createMinutes: "議事録を作成",
     // Generate from a custom template (#324).
     createFromTemplate: "テンプレートから作成",
@@ -981,6 +984,8 @@ const ja = {
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.segment.empty_text": "発言の本文が空です",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
+    "error.summary.changed": "ほかの変更が先に保存されたため、保存できませんでした。",
+    "error.summary.empty": "本文が空のため、保存できませんでした。",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
     "error.dictation.not_on_windows": "音声入力は、まだ Windows では使えません",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",

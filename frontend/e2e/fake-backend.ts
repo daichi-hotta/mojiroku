@@ -672,6 +672,19 @@ export function createHandlers(): Record<string, Handler> {
       }
       return { ...summary, summary_id: summaryId };
     },
+    // `?changedsummary=1` refuses every save, as if another version had been saved meanwhile (#591).
+    edit_summary: (a) => {
+      const d = find(a.recordingId);
+      const old = d?.summaries.find((s) => s.template_id === a.templateId);
+      if (!String(a.content).trim()) throw "error.summary.empty";
+      if (!d || !old || old.content !== a.before || urlFlag("changedsummary")) throw "error.summary.changed";
+      const summary = { ...old, content: String(a.content) };
+      const id = ++summarySeq;
+      const key = `${a.recordingId}/${a.templateId}`;
+      summaryVersions.set(key, [...(summaryVersions.get(key) ?? [{ id: 0, summary: old }]), { id, summary }]);
+      d.summaries = d.summaries.map((s) => (s === old ? summary : s));
+      return { ...summary, summary_id: id };
+    },
     cancel_summarize: (a) => {
       const reject = runningSummaries.get(String(a.recordingId));
       runningSummaries.delete(String(a.recordingId));

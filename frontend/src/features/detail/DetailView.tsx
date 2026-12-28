@@ -13,6 +13,7 @@ import {
   cancelJob,
   deleteRecording,
   diarizeRecording,
+  editSummary,
   generateTitle,
   getRecording,
   getSettings,
@@ -73,6 +74,7 @@ import {
   ArrowUpRightIcon,
   CheckIcon,
   ClockIcon,
+  PencilIcon,
   PlusIcon,
   RefreshIcon,
   SearchIcon,
@@ -82,6 +84,7 @@ import {
 import { SpeakerChips } from "./SpeakerChips";
 import { ParticipantsButton } from "./ParticipantsButton";
 import { SharePopover } from "./SharePopover";
+import { SummaryEditor } from "./SummaryEditor";
 import { TemplateModal } from "./TemplateModal";
 import { AskDrawer } from "./AskDrawer";
 import { SavedTranslationRows } from "./SavedTranslations";
@@ -353,7 +356,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     // A summary sends the transcript and speakers the view holds now; while a job is
     // rewriting them (Issue #102) the result would describe the old speakers.
     // Block generation from unsaved edits (#320).
-    if (processing || editingIdx !== null) return;
+    if (processing || editLock) return;
     setPresetTemplate(templateId);
     setModalOpen(true);
   };
@@ -361,7 +364,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   // Start local generation inline with progress by the heading. Confirm cloud requests.
   const startingSummary = useRef(false);
   const makeSummary = async (templateId: string) => {
-    if (processing || generating || editingIdx !== null || startingSummary.current || !detail) return;
+    if (processing || generating || editLock || startingSummary.current || !detail) return;
     startingSummary.current = true;
     setGenerating(templateId);
     let engine: Settings["engine"] = "cloud";
@@ -454,8 +457,10 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
   // Only one segment can be edited at once (#308).
   const [lineEdit, setLineEdit] = useState<{ idx: number; draft: string; saving: boolean } | null>(null);
-  const editingIdx = lineEdit?.idx ?? null;
-  const lineEditing = lineEdit !== null;
+  // Minutes being corrected by hand, kept here so that a change of tab keeps the typed text (#591).
+  const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
+  // Only one thing is edited at a time. The text says what to finish first.
+  const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
   // Close edits when processing starts elsewhere.
   useEffect(() => {
     if (processing || generating) setLineEdit(null);
@@ -601,7 +606,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
 
   // Queue first transcription or a rerun.
   const startTranscribe = async () => {
-    if (starting || processing || lineEditing) return;
+    if (starting || processing || editLock) return;
     setStarting(true);
     try {
       const res = await transcribeRecording(id, transcribeDiarize);
@@ -629,7 +634,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
 
   // Queue speaker separation or a rerun.
   const startDiarize = async () => {
-    if (starting || processing || generating || lineEditing || startingSummary.current) return;
+    if (starting || processing || generating || editLock || startingSummary.current) return;
     setStarting(true);
     try {
       const res = await diarizeRecording(id);
@@ -691,6 +696,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     // Always clear corrections when switching recordings.
     setFixingSeg(null);
     setLineEdit(null);
+    setSummaryEdit(null);
     setAudioSrc(null);
     setHasAudioFile(false);
     setJob(null);
@@ -887,6 +893,31 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
     },
     [id, t, toast],
   );
+
+  const saveSummaryEdit = async () => {
+    if (!summaryEdit || summaryEdit.saving) return;
+    const { templateId, before, draft } = summaryEdit;
+    // Nothing to store, and an Undo would go back to a version before this one.
+    if (draft === before) {
+      setSummaryEdit(null);
+      return;
+    }
+    setSummaryEdit({ ...summaryEdit, saving: true });
+    try {
+      const saved = await editSummary(id, templateId, before, draft);
+      // Also reaches a view that was opened again meanwhile.
+      summaryRestored(id, saved);
+      setSummaryEdit(null);
+      const label = templateLabel(templateId);
+      toast(t.detail.page.edited(label), "success", {
+        label: t.detail.page.undo,
+        onClick: () => void undoRedo(id, templateId, saved.summary_id, label),
+      });
+    } catch (e) {
+      setSummaryEdit((cur) => cur && { ...cur, saving: false });
+      toast(translateError(e, t), "error");
+    }
+  };
 
   // Toggle tasks optimistically (#336).
   const todoKey = (templateId: string, index: number) => `${id}\n${templateId}\n${index}`;
@@ -1129,8 +1160,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
           {
             label: page.rediarize,
             onSelect: () => void startDiarize(),
-            disabled: starting || generating !== null || lineEditing,
-            title: lineEditing ? t.detail.finishLineEdit : undefined,
+            disabled: starting || generating !== null || !!editLock,
+            title: editLock,
           },
         ]
       : []),
@@ -1260,7 +1291,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         recordingId={id}
                         onRenamed={onRenamed}
                         onListen={audioSrc ? listenTo : undefined}
-                        locked={generating !== null}
+                        // A new name changes the saved minutes, so an open correction could not be saved.
+                        locked={generating !== null || summaryEdit !== null}
                       />
                     </div>
                   </>
@@ -1269,8 +1301,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                 {canDiarize && (
                   <button
                     onClick={() => void startDiarize()}
-                    disabled={starting || lineEditing}
-                    title={lineEditing ? t.detail.finishLineEdit : t.detail.runDiarizeDesc}
+                    disabled={starting || !!editLock}
+                    title={editLock ?? t.detail.runDiarizeDesc}
                     className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-3 px-2 text-[11px] text-sub transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
                   >
                     {starting && <Spinner size={11} />}
@@ -1367,8 +1399,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
               </span>
               <button
                 onClick={() => void (job.kind === "diarize" ? startDiarize() : startTranscribe())}
-                disabled={starting || lineEditing}
-                title={lineEditing ? t.detail.finishLineEdit : undefined}
+                disabled={starting || !!editLock}
+                title={editLock}
                 className="h-8 shrink-0 rounded-ctl border border-red/40 px-3 text-[12px] font-medium text-red-light transition-colors hover:bg-red/12 disabled:opacity-50"
               >
                 {page.retry}
@@ -1410,6 +1442,18 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         </span>
                       )}
                     </span>
+                    <button
+                      onClick={() =>
+                        setSummaryEdit({ templateId: s.template_id, before: s.content, draft: s.content, saving: false })
+                      }
+                      disabled={processing || starting || generating !== null || !!editLock}
+                      title={editLock}
+                      aria-label={`${page.edit} ${templateLabel(s.template_id)}`}
+                      className="ml-auto mr-1 inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
+                    >
+                      <PencilIcon size={13} />
+                      {page.edit}
+                    </button>
                     {generating === s.template_id ? (
                       <span className="inline-flex shrink-0 items-center gap-3">
                         <span role="status" className="inline-flex items-center gap-1.5 text-[12px] text-sub">
@@ -1431,10 +1475,10 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         disabled={
                           !canSummarize ||
                           generating !== null ||
-                          lineEditing ||
+                          !!editLock ||
                           (templatesLoading && !isBuiltin(s.template_id))
                         }
-                        title={lineEditing ? t.detail.finishLineEdit : undefined}
+                        title={editLock}
                         aria-label={`${page.redo} ${templateLabel(s.template_id)}`}
                         className="inline-flex shrink-0 items-center gap-1 text-[12px] text-dim transition-colors hover:text-sub disabled:opacity-50"
                       >
@@ -1450,6 +1494,18 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     )}
                   >
                     {(() => {
+                      if (summaryEdit?.templateId === s.template_id)
+                        return (
+                          <SummaryEditor
+                            label={`${page.edit} ${templateLabel(s.template_id)}`}
+                            draft={summaryEdit.draft}
+                            changed={summaryEdit.draft !== summaryEdit.before}
+                            saving={summaryEdit.saving}
+                            onDraft={(draft) => setSummaryEdit((cur) => cur && { ...cur, draft })}
+                            onSave={() => void saveSummaryEdit()}
+                            onCancel={() => setSummaryEdit(null)}
+                          />
+                        );
                       const body = withoutLeadHeading(s.content, s.template_id);
                       // Render tasks as checkboxes (#222). Keep the original text if any
                       // continuation or + bullet would be lost.
@@ -1473,7 +1529,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     })()}
                   </div>
                   {/* Append tasks for older minutes without a heading. */}
-                  {s.action_items.length > 0 && !splitTodoSection(withoutLeadHeading(s.content, s.template_id)) && (
+                  {summaryEdit?.templateId !== s.template_id && s.action_items.length > 0 && !splitTodoSection(withoutLeadHeading(s.content, s.template_id)) && (
                     <div className="mt-1">
                       <ActionItemRows
                         items={s.action_items}
@@ -1507,8 +1563,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                     ) : (
                       <button
                         onClick={() => void makeSummary("minutes")}
-                        disabled={generating !== null || lineEditing}
-                        title={lineEditing ? t.detail.finishLineEdit : undefined}
+                        disabled={generating !== null || !!editLock}
+                        title={editLock}
                         className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl bg-brand px-4 text-[13px] font-semibold text-on-brand transition-[filter] hover:brightness-110 disabled:opacity-50"
                       >
                         <SparklesIcon size={14} />
@@ -1543,13 +1599,13 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                   ) : (
                     <MoreMenu
                       label={t.detail.createFromTemplate}
-                      disabled={generating !== null || lineEditing}
+                      disabled={generating !== null || !!editLock}
                       width={240}
                       items={freeCustoms.map((c) => ({
                         key: c.id,
                         label: c.name,
                         onSelect: () => void makeSummary(c.id),
-                        disabled: generating !== null || lineEditing,
+                        disabled: generating !== null || !!editLock,
                       }))}
                     >
                       <SparklesIcon size={14} />
@@ -1646,10 +1702,11 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                 edit={
                   !processing && !generating && !starting
                     ? {
-                        idx: editingIdx,
+                        // No line is -1, so every line is locked while minutes are corrected.
+                        idx: summaryEdit ? -1 : (lineEdit?.idx ?? null),
                         draft: lineEdit?.draft ?? "",
                         saving: lineEdit?.saving ?? false,
-                        lockedTitle: t.detail.finishLineEdit,
+                        lockedTitle: editLock ?? "",
                         onEdit: openLine,
                         onDraft: setLineDraft,
                         onSave: saveSegmentText,

@@ -106,6 +106,10 @@ export const summarize = (
 /** Result of summarize. */
 export type SavedSummary = Summary & { summary_id: number };
 
+/** Save minutes corrected by hand (#591). Refused when `before` is no longer the saved text. */
+export const editSummary = (recordingId: string, templateId: string, before: string, content: string) =>
+  invoke<SavedSummary>("edit_summary", { recordingId, templateId, before, content });
+
 /** What `summarize` rejects with after `cancelSummarize` (Issue #223). Not an error to show. */
 export const SUMMARIZE_CANCELLED = "summarize.cancelled";
 export const isSummarizeCancelled = (e: unknown) => String(e) === SUMMARIZE_CANCELLED;
