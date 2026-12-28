@@ -50,8 +50,8 @@ impl SqliteStore {
 fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -> Result<()> {
     let terms: Vec<Vec<char>> = terms
         .iter()
-        .map(|q| spelling(q).into_iter().map(|(c, _)| c).collect())
-        .filter(|q: &Vec<char>| !q.is_empty())
+        .map(|q| compared(q))
+        .filter(|q| !q.is_empty())
         .collect();
     // The MCP server also opens databases of older versions, which have fewer tables.
     let mut sources = Vec::new();
@@ -90,7 +90,7 @@ fn add_name_hits(conn: &Connection, terms: &[&str], hits: &mut Vec<SearchHit>) -
         let mut people: Vec<String> = Vec::new();
         for name in names.query_map([&recording.id], |r| r.get::<_, String>(0))? {
             let name = one_line(&name?);
-            if !name.is_empty() && seen.insert(person_key(&name)) {
+            if !name.is_empty() && seen.insert(compared(&name)) {
                 people.push(name);
             }
         }
@@ -131,7 +131,9 @@ fn spelling(name: &str) -> Vec<(char, (usize, usize))> {
         if chars[start].is_whitespace() && out.last().is_some_and(|(c, _)| *c != ' ') {
             out.push((' ', (start, end)));
         }
-        out.extend(key.chars().map(|c| (c, (start, end))));
+        // The Greek sigma has another form at the end of a word.
+        let key = key.chars().map(|c| if c == 'ς' { 'σ' } else { c });
+        out.extend(key.map(|c| (c, (start, end))));
         start = end;
     }
     let of_alphabet = |c: Option<&(char, (usize, usize))>| {
@@ -146,11 +148,17 @@ fn spelling(name: &str) -> Vec<(char, (usize, usize))> {
         .collect()
 }
 
-/// Combining marks, and the half-width dakuten and handakuten.
+/// The characters of [`spelling`] alone.
+fn compared(name: &str) -> Vec<char> {
+    spelling(name).into_iter().map(|(c, _)| c).collect()
+}
+
+/// Combining marks, the vowels and finals of a Hangul syllable in parts, and the half-width dakuten
+/// and handakuten.
 fn is_sign(c: char) -> bool {
     matches!(
         c,
-        '\u{300}'..='\u{36F}' | '\u{3099}' | '\u{309A}' | '\u{FF9E}' | '\u{FF9F}'
+        '\u{300}'..='\u{36F}' | '\u{1160}'..='\u{11FF}' | '\u{3099}' | '\u{309A}' | '\u{FF9E}' | '\u{FF9F}'
     )
 }
 
@@ -469,6 +477,25 @@ mod tests {
             assert_eq!(hits.len(), 1, "{q}");
             let marked = hits[0].1.split(['[', ']']).nth(1);
             assert_eq!(marked, Some(want), "{q}");
+        }
+        // 김 in parts, as in a file name of macOS, and the two forms of sigma.
+        people(
+            &s,
+            "r1",
+            &[],
+            &[
+                "\u{1100}\u{1175}\u{11B7}",
+                "Γιαννης",
+                "Alex Kim",
+                "Joan Nash",
+            ],
+        );
+        // Both spellings of a name that is there twice are found.
+        s.conn()
+            .execute("UPDATE speakers SET display_name = 'AlexKim'", [])
+            .unwrap();
+        for q in ["김", "ΓΙΑΝΝΗΣ", "alex kim", "alexkim"] {
+            assert_eq!(ids(&s, q), ["r1"], "{q}");
         }
         // The space between two words counts, and there are no names in signs alone.
         for q in ["ann", "\u{200B}"] {

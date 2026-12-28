@@ -656,7 +656,7 @@ export function createHandlers(): Record<string, Handler> {
     // Nothing in the transcript fits the decision of week 1.
     source_line: (a) =>
       a.item === "Run the release checklist" ? 1 : /^(Decision of|Follow up on) week (?!1\b)/.test(String(a.item)) ? 30 : null,
-    // `?unreadjoin=1`: the recording cannot be read any more once two speakers were joined.
+    // `?unreadjoin=1`: the recording cannot be read any more once two speakers were joined or lines replaced.
     get_recording: (a) => {
       if (joined && urlFlag("unreadjoin")) throw "error.db: disk I/O error";
       const d = find(a.id);
@@ -824,6 +824,7 @@ export function createHandlers(): Record<string, Handler> {
       const texts = new Map(changes.map(({ seg, text }) => [seg, text]));
       if (d) d.transcript = { ...d.transcript, segments: d.transcript.segments.map((x) => ({ ...x, text: texts.get(x) ?? x.text })) };
       if (d && changes.length > 0) d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      joined = true;
       return changes.length;
     },
     // Like the core (Issue #336): refused when the to-do at that position has another text.

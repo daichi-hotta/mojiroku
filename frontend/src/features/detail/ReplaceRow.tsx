@@ -24,15 +24,19 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
   const edits = replaceEdits(segments, query, value);
 
   const save = async (changes: typeof edits, undoing: boolean) => {
+    const undo = (back: typeof edits) => ({ label: t.detail.page.undo, onClick: () => void save(back, true) });
     setSaving(true);
     try {
       const n = await updateSegmentTexts(recordingId, changes);
-      linesReplaced(recordingId);
+      linesReplaced(recordingId, changes);
       const back = changes.map(({ idx, before, after }) => ({ idx, before: after, after: before }));
       if (undoing) toast(t.detail.page.undone(t.detail.page.tabs.transcript), "success");
-      else toast(t.detail.find.replaced(n), "success", { label: t.detail.page.undo, onClick: () => void save(back, true) });
+      else toast(t.detail.find.replaced(n), "success", undo(back));
     } catch (e) {
-      toast(translateError(e, t), "error");
+      if (!undoing) toast(translateError(e, t), "error");
+      else if (String(e).includes("error.segment.changed")) toast(t.detail.page.notUndone(t.detail.page.tabs.transcript), "info");
+      // Something else runs on the recording, so the same Undo can work later.
+      else toast(translateError(e, t), "error", undo(changes));
     } finally {
       setSaving(false);
     }
