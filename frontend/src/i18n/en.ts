@@ -434,6 +434,9 @@ const en: Dict = {
       notThisPerson: "Not this person",
       all: (n: number) => `Speakers (${n})`,
       more: (n: number) => `${n} more`,
+      joinTitle: (name: string) => `There are two speakers named ${name}. Are they the same person?`,
+      join: "Join them",
+      keepBoth: "Keep both",
     },
     templateNames: {
       minutes: "Minutes",

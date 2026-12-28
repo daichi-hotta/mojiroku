@@ -7,6 +7,7 @@ import {
   finishParticipants,
   guestsToAdd,
   linesToCommas,
+  namesake,
   personKey,
   separators,
   suggestPeople,
@@ -25,6 +26,29 @@ describe("personKey", () => {
     expect(personKey("佐藤 花子")).toBe(personKey("佐藤花子"));
     expect(personKey("Ａｌｉｃｅ　Lee")).toBe(personKey("alice lee"));
     expect(personKey("佐藤 花子")).not.toBe(personKey("佐藤 花"));
+  });
+});
+
+describe("namesake", () => {
+  const speaker = (id: string, label: string, display_name: string | null = null) => ({ id, label, display_name });
+  const find = (...others: ReturnType<typeof speaker>[]) =>
+    namesake([speaker("S1", "相手1"), ...others], "S1", "佐藤 花子")?.id ?? null;
+
+  it("is the only other speaker with the name", () => {
+    expect(find(speaker("S2", "相手2", "佐藤花子"), speaker("S3", "相手3", "田中"), speaker("S4", "相手4"))).toBe("S2");
+    expect(find(speaker("S2", "相手2", "田中"))).toBeNull();
+    expect(find(speaker("S2", "相手2", "佐藤花子"), speaker("S3", "相手3", "佐藤花子"))).toBeNull();
+  });
+
+  it("is never the user, and the user has none", () => {
+    expect(find(speaker("self", "あなた", "佐藤花子"))).toBeNull();
+    expect(namesake([speaker("self", "You"), speaker("S1", "Guest 1", "Kim")], "self", "Kim")).toBeNull();
+  });
+
+  it("is in the same room only when the named speaker is too", () => {
+    expect(find(speaker("S2", "同席者2", "佐藤花子"))).toBeNull();
+    expect(find(speaker("S2", "In-room 2", "佐藤花子"))).toBeNull();
+    expect(namesake([speaker("S1", "In-room 1"), speaker("S2", "同席者2", "Kim")], "S1", "Kim")?.id).toBe("S2");
   });
 });
 

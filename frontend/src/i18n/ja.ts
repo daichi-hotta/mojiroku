@@ -429,6 +429,9 @@ const ja = {
       notThisPerson: "この人ではない",
       all: (n: number) => `話者（${n}人）`,
       more: (n: number) => `ほか ${n} 人`,
+      joinTitle: (name: string) => `「${name}」が2人います。同じ人ですか？`,
+      join: "1人にまとめる",
+      keepBoth: "別の人のまま",
     },
     // Template labels in recording details.
     templateNames: {
