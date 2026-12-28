@@ -13,6 +13,7 @@ describe("Speaker correction errors (#19)", () => {
     "error.action_item.changed",
     "error.summary.changed",
     "error.summary.empty",
+    "error.summary.busy",
   ];
 
   it("translates Japanese error keys", () => {

@@ -1363,11 +1363,32 @@ mod tests {
         let (wrong, right) = ("資料を送るる", "資料を送る");
         let corrected = ticks(&[wrong, "書く"], &["読む", right, "書く"]);
         assert_eq!(corrected, [false, true, false]);
+        assert_eq!(ticks(&["書く", "書く"], &["書く"]), [false]);
+        // The owner is corrected, or a date is added beside a new to-do for somebody else.
+        assert_eq!(ticks(&[sato], &[tanaka]), [true]);
+        let dated = "確認する（担当: 佐藤、期限: 金曜）";
+        assert_eq!(ticks(&[sato], &[tanaka, dated]), [false, true]);
+        // Not clear which one is meant, or another to-do.
+        assert_eq!(ticks(&["確認する"], &[sato, tanaka]), [false, false]);
         let (a, b, c) = ("資料Aを送る", "資料Bを送る", "資料Cを送る");
-        assert_eq!(ticks(&[a, b], &[c, "資料Dを送る"]), [true, false]);
-        // It is not clear which one was removed, or it is another to-do.
         assert_eq!(ticks(&[a, b], &[c]), [false]);
+        assert_eq!(ticks(&[a, b], &[c, "資料Dを送る"]), [false, false]);
         assert_eq!(ticks(&[right], &["会場を予約する"]), [false]);
+        let next = ["資料を送る（担当: 田中）"];
+        assert_eq!(ticks(&["資料を作る（担当: 佐藤）"], &next), [false]);
+        let quotes = ["見積書を田中さんに送る", "見積書を佐藤さんに送る"];
+        let changed = ["見積書を佐藤さんへ送る", "見積書を鈴木さんに送る"];
+        assert_eq!(ticks(&quotes, &changed), [false, false]);
+    }
+
+    #[test]
+    fn an_edit_elsewhere_leaves_the_stored_to_dos_alone() {
+        // Minutes from before #222 have to-dos in the text, but none are stored.
+        let s = store_with_minutes(EDITED_FROM, vec![todo("送る")]);
+        s.conn().execute("DELETE FROM action_items", []).unwrap();
+        let text = EDITED_FROM.replace("出す", "出荷する");
+        let saved = s.edit_summary("r1", "minutes", EDITED_FROM, &text);
+        assert!(saved.unwrap().1.action_items.is_empty());
     }
 
     #[test]

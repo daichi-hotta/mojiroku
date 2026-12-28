@@ -980,6 +980,7 @@ const en: Dict = {
     "error.action_item.changed": "The minutes were made again, so this was not saved.",
     "error.summary.changed": "Another change was saved first, so this was not saved.",
     "error.summary.empty": "The text is empty, so it was not saved.",
+    "error.summary.busy": "Minutes or a summary are being made, so this was not saved. Save it again once they are done.",
     "error.segment.busy": "This recording is being processed. You can edit the line once the current processing ends",
     "error.dictation.not_on_windows": "Dictation is not available on Windows yet",
     "error.dictation.shortcut": "These keys could not be used. Choose others",

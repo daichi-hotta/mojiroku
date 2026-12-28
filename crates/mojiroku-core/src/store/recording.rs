@@ -32,44 +32,56 @@ fn insert_segments(
 const MARK_EDITED: &str =
     "UPDATE summaries SET stale = CASE stale WHEN 1 THEN 1 ELSE 2 END WHERE recording_id = ?1";
 
-/// Whether `new` can be `old` with a word corrected: the start and the end that they share make up at
-/// least half of the longer one.
+/// Whether `new` can be `old` with a word corrected: all but a quarter of the longer one is the start
+/// and the end that they share.
 fn is_correction(old: &str, new: &str) -> bool {
     let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
     let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let ends = a[start..].iter().rev().zip(b[start..].iter().rev());
     let end = ends.take_while(|(x, y)| x == y).count();
-    (start + end) * 2 >= a.len().max(b.len())
+    let longer = a.len().max(b.len());
+    (longer - start - end) * 4 <= longer
 }
 
-/// The `done_at` of each to-do after an edit by hand (Issue #590). The same to-do comes first, then the
-/// same text with another owner or date, then a corrected text. When it is not clear which of several
-/// to-dos is meant, the new one stays open: a finished one that comes back is better than a lost one.
+/// The `done_at` of each to-do after an edit by hand (Issue #590). An unchanged to-do keeps its own. A
+/// changed one takes it from the only to-do before that it can come from, when it is also the only one
+/// that can come from there. Any other stays open: a finished one that comes back is better than an open
+/// one that is lost.
 fn ticks_after_edit(
     old: &[(ActionItem, Option<String>)],
     new: &[ActionItem],
 ) -> Vec<Option<String>> {
     let rules: [fn(&ActionItem, &ActionItem) -> bool; 3] = [
         |a, b| (&a.text, &a.assignee, &a.due) == (&b.text, &b.assignee, &b.due),
-        |a, b| a.text == b.text,
-        |a, b| is_correction(&a.text, &b.text),
+        |a, b| (&a.text, &a.assignee) == (&b.text, &b.assignee),
+        |a, b| {
+            let one_owner =
+                a.assignee == b.assignee || a.assignee.is_none() || b.assignee.is_none();
+            a.text == b.text || (one_owner && is_correction(&a.text, &b.text))
+        },
     ];
     let mut pairs: Vec<Option<usize>> = vec![None; new.len()];
     for (r, same) in rules.iter().enumerate() {
-        let is_free = |i: &usize| !pairs.contains(&Some(*i));
-        let free_old: Vec<usize> = (0..old.len()).filter(is_free).collect();
-        let free_new: Vec<usize> = (0..new.len()).filter(|j| pairs[*j].is_none()).collect();
-        for &j in &free_new {
-            let mut olds = free_old.clone();
-            olds.retain(|i| same(&old[*i].0, &new[j]));
-            let mut news = free_new.clone();
-            news.retain(|n| olds.first().is_some_and(|i| same(&old[*i].0, &new[*n])));
-            let all_done = olds.iter().all(|i| old[*i].1.is_some());
-            let exact = r < 2 && (olds.len() < news.len() || all_done);
-            let nth = news.iter().position(|n| *n == j);
-            let pair = nth.and_then(|n| olds.get(n)).copied();
-            if (exact || olds.len() == news.len()) && !pairs.contains(&pair) {
-                pairs[j] = pair;
+        let before = pairs.clone();
+        let olds_of = |j: usize| -> Vec<usize> {
+            let free = (0..old.len()).filter(|i| !before.contains(&Some(*i)));
+            free.filter(|i| same(&old[*i].0, &new[j])).collect()
+        };
+        let news_of = |i: usize| -> Vec<usize> {
+            let free = (0..new.len()).filter(|j| before[*j].is_none());
+            free.filter(|j| same(&old[i].0, &new[*j])).collect()
+        };
+        for j in (0..new.len()).filter(|j| before[*j].is_none()) {
+            let olds = olds_of(j);
+            let Some(news) = olds.first().map(|i| news_of(*i)) else {
+                continue;
+            };
+            // Copies of one to-do are paired in order, unless an open one may be the one that is left.
+            let copies =
+                r == 0 && (olds.len() <= news.len() || olds.iter().all(|i| old[*i].1.is_some()));
+            if copies || (olds.len() == 1 && news.len() == 1) {
+                let nth = news.iter().position(|n| *n == j);
+                pairs[j] = nth.and_then(|n| olds.get(n)).copied();
             }
         }
     }
@@ -905,13 +917,17 @@ impl SqliteStore {
             return Err(changed());
         }
         // Only the minutes get their to-dos from the text, as in `finish_summary` (Issue #318).
-        let from_text =
-            template_id == "minutes" && (has_todo_section(before) || has_todo_section(content));
+        // Minutes from before #222 have a to-do section but no stored to-dos: a correction elsewhere in
+        // the text adds none.
+        let to_dos = parse_action_items(content);
+        let from_text = template_id == "minutes"
+            && (has_todo_section(before) || has_todo_section(content))
+            && to_dos != parse_action_items(before);
         let mut summary = Summary {
             template_id: template_id.to_owned(),
             content: content.to_owned(),
             action_items: if from_text {
-                parse_action_items(content)
+                to_dos
             } else {
                 read_action_items(&tx, newest)?
             },

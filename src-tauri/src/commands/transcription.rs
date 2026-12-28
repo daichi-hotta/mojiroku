@@ -280,15 +280,19 @@ pub(crate) fn cancel_summarize(cancels: State<'_, SummarizeCancels>, recording_i
 }
 
 /// Save a summary corrected by hand as a new version (Issue #590). `before` is the text the user
-/// started from.
+/// started from. Refused while a summary of the recording is made, which would replace the edit.
 #[tauri::command]
 pub(crate) fn edit_summary(
     store: State<'_, SqliteStore>,
+    cancels: State<'_, SummarizeCancels>,
     recording_id: String,
     template_id: String,
     before: String,
     content: String,
 ) -> Result<SavedSummary, String> {
+    if cancels.0.is_running(&recording_id) {
+        return Err("error.summary.busy".to_string());
+    }
     let (summary_id, summary) = store
         .edit_summary(&recording_id, &template_id, &before, &content)
         .map_err(core_err)?;
