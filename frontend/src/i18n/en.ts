@@ -280,6 +280,8 @@ const en: Dict = {
     transcribeCompletedNamed: (name: string) => `Transcription complete for "${name}"`,
     minutesReadyNamed: (name: string) => `Minutes are ready for "${name}"`,
     minutesReady: "Minutes are ready",
+    minutesFailedNamed: (name: string) => `Couldn't make the minutes for "${name}"`,
+    minutesFailed: "Couldn't make the minutes",
     diarizeCompletedNamed: (name: string) => `Speaker separation complete for "${name}"`,
     open: "Open",
     transcribeCompleted: "Transcription complete",

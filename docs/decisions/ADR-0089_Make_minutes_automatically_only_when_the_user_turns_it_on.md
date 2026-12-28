@@ -20,7 +20,9 @@ for heavy work (`HEAVY_ML_JOB`) and, with an API key, sends the transcript to an
   What the user stopped, and what failed, is not tried again. The button stays.
 - **A recording goes first.** Automatic minutes wait while one runs. When one starts, they are stopped and made
   again after it, because live captions need the permit. Minutes started with the button are never stopped.
-- **A line that is being corrected goes first too.** Making minutes closes the field and would lose the text.
+- **So does what the user does meanwhile.** A dictation or a summary that the user starts stops them too, and
+  they are made again after it (`summarize.gave_way`). Jobs in the queue wait for them as for other heavy work.
+- **A line or a name that is being typed goes first too.** Making minutes closes the field and would lose the text.
 - **The app window drives it** (`frontend/src/lib/autoMinutes.ts`) with the command of the button. The window
   lives on when it is closed, and running, stopping and showing a summary already work there.
 
@@ -33,4 +35,4 @@ for heavy work (`HEAVY_ML_JOB`) and, with an API key, sends the transcript to an
 ## Consequences
 
 - Recordings that still wait when the app quits get no automatic minutes.
-- A summary that the user starts for another recording waits for the automatic one that is running.
+- Minutes that were stopped start from the beginning, so they take longer on a busy Mac.

@@ -273,10 +273,13 @@ function App() {
     }
   });
 
-  const minutesReady = useRef((_id: string) => {});
-  minutesReady.current = (id) => {
+  const minutesEnded = useRef((_id: string, _made: boolean) => {});
+  minutesEnded.current = (id, made) => {
     const row = recentsRef.current.find((r) => r.recording.id === id);
-    toast(row ? t.job.minutesReadyNamed(recordingTitle(row.recording, lang)) : t.job.minutesReady, "success", {
+    const name = row && recordingTitle(row.recording, lang);
+    const ready = name ? t.job.minutesReadyNamed(name) : t.job.minutesReady;
+    const failed = name ? t.job.minutesFailedNamed(name) : t.job.minutesFailed;
+    toast(made ? ready : failed, made ? "success" : "error", {
       label: t.job.open,
       onClick: () => navigate({ view: "detail", id }),
     });
@@ -284,7 +287,7 @@ function App() {
   useAutoMinutes(
     meeting.status !== "idle" || meetingStarting,
     useCallback(() => meetingRef.current.status !== "idle" || startingRef.current, []),
-    useCallback((id) => minutesReady.current(id), []),
+    useCallback((id, made) => minutesEnded.current(id, made), []),
   );
 
   // The prompt of another event that started meanwhile stays.

@@ -214,16 +214,37 @@ pub(crate) async fn summarize(
         ticket: &ticket,
         running: &sidecar_running,
     };
+    let automatic = automatic.unwrap_or(false);
+    let stop_all = || cancels.0.cancel(&recording_id);
     let work = summarize_until_saved(
         &app,
         &store,
         &stop,
         transcript,
-        recording_id,
+        recording_id.clone(),
         template_id,
-        automatic.unwrap_or(false),
+        automatic,
     );
-    until_cancelled(&stop, SUMMARIZE_CANCELLED, work).await
+    let run = until_cancelled(&stop, SUMMARIZE_CANCELLED, work);
+    if !automatic {
+        return run.await;
+    }
+    tokio::pin!(run);
+    let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
+    let mut gave_way = false;
+    loop {
+        tokio::select! {
+            result = &mut run => return match result {
+                Err(e) if gave_way && e == SUMMARIZE_CANCELLED => Err(SUMMARIZE_GAVE_WAY.into()),
+                other => other,
+            },
+            // The user asked for other heavy work or dictates (ADR-0089).
+            _ = poll.tick(), if !gave_way => {
+                let runs = sidecar_running.load(std::sync::atomic::Ordering::SeqCst);
+                gave_way = runs && heavy_job_waits() && !ticket.is_cancelled() && stop_all();
+            }
+        }
+    }
 }
 
 /// Runs `work` to its end, or ends with `cancelled` after a stop. Waits for a running sidecar to exit.
@@ -278,6 +299,8 @@ impl Drop for RunningFlag<'_> {
 
 /// Cancellation result. Show no error in the UI.
 pub(crate) const SUMMARIZE_CANCELLED: &str = "summarize.cancelled";
+/// Automatic minutes made room for work that the user asked for. The window starts them again.
+const SUMMARIZE_GAVE_WAY: &str = "summarize.gave_way";
 
 /// Per-recording cancellation flags (Issue #223).
 #[derive(Default)]
@@ -446,6 +469,7 @@ async fn summarize_until_saved(
         prompt,
         lang,
         max_tokens: None,
+        gives_way: automatic,
     };
     let (stdout, omitted) = run_summary_model(&app, &cfg, run, stop).await?;
     let mut content = mojiroku_core::summarize::tidy_local_output(&stdout);
@@ -485,6 +509,8 @@ pub(crate) struct SummaryModelRun<'a> {
     pub(crate) prompt: String,
     pub(crate) lang: mojiroku_core::lang::Lang,
     pub(crate) max_tokens: Option<u32>,
+    /// Whether a dictation may stop it.
+    pub(crate) gives_way: bool,
 }
 
 /// Returns the output of the model and the byte range of the prompt it did not read.
@@ -516,6 +542,8 @@ pub(crate) async fn run_summary_model(
 
     // Serialize the local summary sidecar with other heavy jobs.
     let _heavy_permit = acquire_heavy_job_for(app, run.event, Some(run.recording_id)).await;
+    // Dropped before the permit.
+    let _gives_way = run.gives_way.then(gives_way);
 
     // 1. Download the LLM if missing. This can block.
     // The explicit switch from Settings; empty = automatic. Owned because the closure moves.

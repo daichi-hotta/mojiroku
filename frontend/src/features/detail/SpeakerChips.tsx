@@ -84,6 +84,7 @@ export function SpeakerChips({
   recordingId,
   onRenamed,
   onListen,
+  onNaming,
   locked = false,
 }: {
   speakers: Speaker[];
@@ -94,9 +95,17 @@ export function SpeakerChips({
   onRenamed: (speakerId: string, displayName: string | null) => void;
   /** Play from this speaker's first turn if audio exists. */
   onListen?: (speakerId: string) => void;
+  /** The field for a name opened or closed. Keeps its identity. */
+  onNaming?: (open: boolean) => void;
 }) {
   const { t } = useI18n();
   const [naming, setNaming] = useState<string | null>(null);
+  const isNaming = naming !== null;
+  useEffect(() => {
+    if (!isNaming) return;
+    onNaming?.(true);
+    return () => onNaming?.(false);
+  }, [isNaming, onNaming]);
   const [listOpen, setListOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const closeAll = () => {

@@ -279,6 +279,8 @@ const ja = {
     transcribeCompletedNamed: (name: string) => `「${name}」の文字起こしが完了しました`,
     minutesReadyNamed: (name: string) => `「${name}」の議事録ができました`,
     minutesReady: "議事録ができました",
+    minutesFailedNamed: (name: string) => `「${name}」の議事録を作れませんでした`,
+    minutesFailed: "議事録を作れませんでした",
     diarizeCompletedNamed: (name: string) => `「${name}」の話者分離が完了しました`,
     open: "開く",
     transcribeCompleted: "文字起こしが完了しました",

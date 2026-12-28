@@ -4,6 +4,7 @@ import { inflightSummary, isDetailOpen, isEditing, startSummary, subscribeInflig
 import { shownSummaryModel } from "@/lib/summaryModel";
 import {
   cancelSummarize,
+  gaveWay,
   getRecording,
   getSettings,
   isSummarizeCancelled,
@@ -12,7 +13,7 @@ import {
   useJobUpdate,
 } from "@/lib/tauri";
 
-const deps: Omit<AutoMinutesDeps, "recordingNow" | "onDone"> = {
+const deps: Omit<AutoMinutesDeps, "recordingNow" | "onDone" | "onFailed"> = {
   isEditing,
   inflight: inflightSummary,
   getSettings,
@@ -26,18 +27,28 @@ const deps: Omit<AutoMinutesDeps, "recordingNow" | "onDone"> = {
   },
   cancel: cancelSummarize,
   isCancelled: isSummarizeCancelled,
+  gaveWay,
 };
 
 /**
  * Makes the minutes of a recording once its transcript is ready, when the user switched this on (#603).
- * `recordingNow` and `onReady` keep their identity. `recording` says when to look at `recordingNow` again.
+ * `recordingNow` and `onEnd` keep their identity. `recording` says when to look at `recordingNow` again.
+ * `onEnd` is only for a recording that is not open, because the open one shows the minutes or the error.
  */
-export function useAutoMinutes(recording: boolean, recordingNow: () => boolean, onReady: (id: string) => void) {
-  const [auto] = useState(
-    () => new AutoMinutes({ ...deps, recordingNow, onDone: (id) => !isDetailOpen(id) && onReady(id) }),
-  );
+export function useAutoMinutes(
+  recording: boolean,
+  recordingNow: () => boolean,
+  onEnd: (id: string, made: boolean) => void,
+) {
+  const [auto] = useState(() => {
+    const end = (made: boolean) => (id: string) => {
+      if (!isDetailOpen(id)) onEnd(id, made);
+    };
+    return new AutoMinutes({ ...deps, recordingNow, onDone: end(true), onFailed: end(false) });
+  });
   useJobUpdate((u) => {
     if (u.kind === "transcribe" && u.status === "done") auto.add(u.recording_id);
+    else if (u.status !== "running") auto.update();
   });
   useEffect(() => auto.update(), [auto, recording]);
   useEffect(() => subscribeInflight(() => auto.update()), [auto]);

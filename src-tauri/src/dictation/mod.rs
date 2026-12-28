@@ -61,7 +61,7 @@ const LOOK_AT_MICROPHONE: Duration = Duration::from_millis(10);
 const LOOK_AT_LOCK: Duration = Duration::from_secs(1);
 /// People let go of the key while the last syllable is still sounding.
 const TAIL: Duration = Duration::from_millis(150);
-/// A translation gives way within about a second (ADR-0062).
+/// A translation (ADR-0062) or automatic minutes (ADR-0089) give way within about a second.
 const TRANSLATION_GIVES_WAY: Duration = Duration::from_secs(5);
 /// How often the recording checks whether it has to end without the key.
 const LOOK_AROUND: Duration = Duration::from_millis(100);
@@ -653,7 +653,8 @@ fn ready(app: &AppHandle) -> Result<(PathBuf, Arc<SharedPermit>), Problem> {
     let mut shared = state.permit.lock().unwrap();
     let permit = match shared.upgrade() {
         Some(permit) => permit,
-        // A translation gives way while the user speaks (ADR-0062). Other work does not.
+        // A translation (ADR-0062) and automatic minutes (ADR-0089) give way while the user speaks.
+        // Other work does not.
         None => Arc::new(Mutex::new(claim_for_dictation().ok_or(Problem::Working)?)),
     };
     *shared = Arc::downgrade(&permit);

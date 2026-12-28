@@ -376,6 +376,11 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
       // Require confirmation when settings cannot be read.
     }
     startingSummary.current = false;
+    // Automatic minutes started meanwhile, and the view shows them (#603). A second run would replace them.
+    if (inflightSummary(id)) {
+      stopBeforeStart.current = false;
+      return;
+    }
     // Stop was pressed while reading settings. Do not start.
     if (stopBeforeStart.current) {
       stopBeforeStart.current = false;
@@ -465,7 +470,8 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
   const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
   // Only one thing is edited at a time. The text says what to finish first.
   const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
-  const editing = editLock !== undefined;
+  const [naming, setNaming] = useState(false);
+  const editing = editLock !== undefined || naming;
   useEffect(() => (editing ? markEditing(id) : undefined), [editing, id]);
   // Close edits when processing starts elsewhere.
   useEffect(() => {
@@ -1317,6 +1323,7 @@ export function DetailView({ id, line }: { id: string; line?: number }) {
                         speakers={speakers}
                         recordingId={id}
                         onRenamed={onRenamed}
+                        onNaming={setNaming}
                         onListen={audioSrc ? listenTo : undefined}
                         // A new name changes the saved minutes, so an open correction could not be saved.
                         locked={generating !== null || summaryEdit !== null}

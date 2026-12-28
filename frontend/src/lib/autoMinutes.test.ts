@@ -5,6 +5,7 @@ import type { RecordingDetail, Settings, Transcript } from "@/lib/types";
 import { AutoMinutes, type AutoMinutesDeps } from "./autoMinutes";
 
 const CANCELLED = "cancelled";
+const GAVE_WAY = "gave way";
 
 /** Lets everything that waits for a settled promise go on. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -18,7 +19,9 @@ let modelReady: boolean;
 /** The runs that have started, in order, with the way to end each. */
 let runs: { id: string; finish: () => void; fail: (e: unknown) => void }[];
 let done: string[];
+let failed: string[];
 let cancel: ReturnType<typeof vi.fn<(id: string) => Promise<boolean>>>;
+let getRecording: ReturnType<typeof vi.fn<AutoMinutesDeps["getRecording"]>>;
 let auto: AutoMinutes;
 
 const detail = (over: Partial<RecordingDetail> = {}) =>
@@ -34,24 +37,28 @@ beforeEach(() => {
   modelReady = true;
   runs = [];
   done = [];
+  failed = [];
   cancel = vi.fn(async (id: string) => {
     runs.filter((r) => r.id === id).pop()?.fail(CANCELLED);
     return true;
   });
+  getRecording = vi.fn(async (id: string) => details[id] ?? null);
   const deps: AutoMinutesDeps = {
     recordingNow: () => recording,
     isEditing: (id) => editing.has(id),
     inflight: (id) => (inflight.has(id) ? ({} as InflightSummary) : null),
     getSettings: async () => settings,
-    getRecording: async (id) => details[id] ?? null,
+    getRecording,
     modelReady: async () => modelReady,
     start: (id: string, _transcript: Transcript) =>
       new Promise<SavedSummary>((resolve, reject) =>
         runs.push({ id, finish: () => resolve({} as SavedSummary), fail: reject }),
       ),
     cancel,
-    isCancelled: (e) => e === CANCELLED,
+    isCancelled: (e) => e === CANCELLED || e === GAVE_WAY,
+    gaveWay: (e) => e === GAVE_WAY,
     onDone: (id) => done.push(id),
+    onFailed: (id) => failed.push(id),
   };
   auto = new AutoMinutes(deps);
 });
@@ -78,9 +85,7 @@ describe("automatic minutes", () => {
     ["the model is not on the disk", () => (modelReady = false)],
     ["the recording is gone", () => (details.a = null)],
     ["the transcript is empty", () => (details.a = detail({ transcript: { segments: [] } as unknown as Transcript }))],
-    ["another job works on it", () => (details.a = detail({ active_job: {} as RecordingDetail["active_job"] }))],
     ["it has minutes", () => (details.a = detail({ summaries: [{ template_id: "minutes" }] as RecordingDetail["summaries"] }))],
-    ["a summary is being made", () => inflight.add("a")],
   ])("drops a recording when %s", async (_why, given) => {
     given();
     auto.add("a");
@@ -88,10 +93,49 @@ describe("automatic minutes", () => {
     settings = { auto_minutes: true, engine: "local" } as Settings;
     modelReady = true;
     details.a = detail();
-    inflight.clear();
     auto.update();
     await settle();
     expect(started()).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ["another job works on it", () => (details.a = detail({ active_job: {} as RecordingDetail["active_job"] }))],
+    ["another summary is being made", () => inflight.add("a")],
+  ])("lets the next one go first while %s", async (_why, given) => {
+    given();
+    auto.add("a");
+    auto.add("b");
+    await settle();
+    expect(started()).toEqual(["b"]);
+    details.a = detail();
+    inflight.clear();
+    auto.update();
+    runs[0].finish();
+    await settle();
+    expect(started()).toEqual(["b", "a"]);
+  });
+
+  it("looks again when the other job ends during the lookup", async () => {
+    details.a = detail({ active_job: {} as RecordingDetail["active_job"] });
+    const busy = details.a;
+    getRecording.mockImplementationOnce(async () => {
+      details.a = detail();
+      auto.update();
+      return busy;
+    });
+    auto.add("a");
+    await settle();
+    expect(started()).toEqual(["a"]);
+  });
+
+  it("starts again after it made room for other work", async () => {
+    auto.add("a");
+    auto.add("b");
+    await settle();
+    runs[0].fail(GAVE_WAY);
+    await settle();
+    expect(started()).toEqual(["a", "a"]);
+    expect(failed).toEqual([]);
   });
 
   it("makes them beside a summary of another template", async () => {
@@ -157,6 +201,7 @@ describe("automatic minutes", () => {
     await settle();
     expect(started()).toEqual(["a", "b"]);
     expect(done).toEqual([]);
+    expect(failed).toEqual(["b"]);
   });
 
   it("leaves a recording that is being corrected until the field is closed", async () => {

@@ -220,6 +220,7 @@
     { "id": "detail-auto-minutes", "view": "detail", "url": "/?autominutes=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-auto-minutes-slow", "view": "detail", "url": "/?autominutes=1&slowsummary=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "home-auto-minutes", "view": "home", "url": "/?autominutes=1" },
+    { "id": "home-auto-minutes-failed", "view": "home", "url": "/?autominutes=1&failsummary=1" },
     { "id": "detail-translation-ready", "view": "detail", "url": "/?translation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-slow-translation", "view": "detail", "url": "/?translation=1&slowtranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-same-translation", "view": "detail", "url": "/?translation=1&sametranslation=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
@@ -2986,6 +2987,23 @@
       "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "click": "text=/^Minutes are ready for/ >> xpath=.. >> role=button[name=\"Open\"]" }],
       "commands": ["summarize", "get_recording"],
       "expect": ["main >> text=Ship the beta on Friday."]
+    },
+    {
+      "id": "home.auto-minutes-failed",
+      "screen": "home-auto-minutes-failed",
+      "action": "Minutes that could not be made by themselves are announced, and the button is still there",
+      "steps": [{ "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "click": "text=/^Couldn't make the minutes for/ >> xpath=.. >> role=button[name=\"Open\"]" }],
+      "commands": ["summarize", "get_recording"],
+      "expect": ["role=button[name=\"Create minutes\"]"]
+    },
+    {
+      "id": "detail.auto-minutes-naming",
+      "screen": "detail-auto-minutes",
+      "action": "A speaker is being named: the minutes wait until the field is closed",
+      "steps": [{ "click": "main >> header >> role=button[name=\"SPEAKER_01\"]" }, { "fill": "role=dialog >> role=textbox[name=\"Name\"]", "value": "Al" }, { "emit": "job://update", "payload": { "job_id": "job-1", "recording_id": "rec-1", "kind": "transcribe", "status": "done", "stage": null, "done": 0, "total": null, "error": null } }, { "settle": true }],
+      "commands": ["identify_speakers"],
+      "expect": ["role=dialog >> role=textbox[name=\"Name\"]"],
+      "notCommands": ["summarize"]
     },
     {
       "id": "home.auto-minutes-off",

@@ -14,8 +14,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::commands::transcription::{cached_summary_model_path, run_local_llm, TITLE_MAX_TOKENS};
 use crate::commands::{
-    acquire_heavy_job_permit, core_err, emit_job_update, heavy_job_busy, job_progress_callback,
-    resolve_models_dir, resolve_recordings_dir, translation_holds, try_acquire_heavy_job,
+    acquire_heavy_job_permit, core_err, emit_job_update, gives_way, heavy_job_busy,
+    job_progress_callback, resolve_models_dir, resolve_recordings_dir, try_acquire_heavy_job,
     JobUpdate,
 };
 
@@ -155,8 +155,8 @@ async fn run_one_job(app: &AppHandle, job: Job) {
     if permit.is_some() {
         crate::live_translation::unload(app).await;
     }
-    // A dictation waits only for a translation, which gives way to it (ADR-0062, Issue #458).
-    let translating = (translation && permit.is_some()).then(translation_holds);
+    // A dictation waits only for work that gives way to it, such as a translation (ADR-0062, Issue #458).
+    let translating = (translation && permit.is_some()).then(gives_way);
 
     let mut result = if cancel.load(Ordering::Relaxed) {
         Err(JOB_CANCELED.to_string())
