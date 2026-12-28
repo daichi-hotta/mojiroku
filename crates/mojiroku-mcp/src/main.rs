@@ -14,6 +14,7 @@
 //!   Let launchd KeepAlive start the new build.
 
 mod relay;
+mod turns;
 
 use std::{
     path::{Path, PathBuf},
@@ -58,8 +59,8 @@ struct GetMeetingArgs {
     /// recording_id of the target meeting (an id returned by search_meetings /
     /// list_recent_meetings).
     recording_id: String,
-    /// When true, also return the verbatim full transcript. Defaults to false because it can
-    /// be very long.
+    /// When true, also return the verbatim full transcript, one line per speaker turn (a very
+    /// long turn takes several lines). Defaults to false because it can be very long.
     #[serde(default)]
     include_transcript: bool,
 }
@@ -494,19 +495,20 @@ impl MojirokuMcp {
                     .collect(),
             })
             .collect();
-        // Prefix each line with the speaker's display name or saved label.
-        let lang = mojiroku_core::lang::Lang::from_code(
-            detail.transcript.language.as_deref().unwrap_or("ja"),
-        );
-        let transcript = include_transcript
-            .then(|| transcript_with_speaker_names(&detail.transcript, lang, &detail.speakers));
+        // Prefix each turn with the speaker's display name or saved label.
+        let language = detail.transcript.language.clone();
+        let lang = mojiroku_core::lang::Lang::from_code(language.as_deref().unwrap_or("ja"));
+        let transcript = include_transcript.then(|| {
+            let turns = turns::join_turns(detail.transcript);
+            transcript_with_speaker_names(&turns, lang, &detail.speakers)
+        });
 
         to_json(&MeetingOut {
             recording_id: detail.recording.id.clone(),
             title: title_of(&detail.recording),
             created_at: detail.recording.created_at.clone(),
             duration_minutes: detail.recording.duration_ms / 60_000,
-            language: detail.transcript.language.clone(),
+            language,
             speakers,
             summaries,
             transcript,
