@@ -14,7 +14,8 @@ for heavy work (`HEAVY_ML_JOB`) and, with an API key, sends the transcript to an
 
 - **A setting, off by default** (`auto_minutes`). An update never starts to make minutes by itself.
 - **Only with the AI on this Mac, and only when its model is on the disk.** Nothing is sent or downloaded
-  without a click, as for automatic titles (ADR-0047).
+  without a click, as for automatic titles (ADR-0047). The backend checks this again when it starts, because
+  the settings can change after the check of the window.
 - **Once per transcript, and only when the recording has no minutes.** Minutes that exist are never replaced.
   What the user stopped, and what failed, is not tried again. The button stays.
 - **A recording goes first.** Automatic minutes wait while one runs. When one starts, they are stopped and made

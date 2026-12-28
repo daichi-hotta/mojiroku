@@ -96,12 +96,10 @@ export const stopMicRecording = (
     participants,
   });
 
-/** Generate summaries locally or via a provider. */
-export const summarize = (
-  transcript: Transcript,
-  recordingId: string,
-  templateId: string,
-) => invoke<SavedSummary>("summarize", { transcript, recordingId, templateId });
+/** Generate summaries locally or via a provider. With `automatic`, only with the local AI: otherwise it
+ * rejects as cancelled (ADR-0089). */
+export const summarize = (transcript: Transcript, recordingId: string, templateId: string, automatic = false) =>
+  invoke<SavedSummary>("summarize", { transcript, recordingId, templateId, automatic });
 
 /** Result of summarize. */
 export type SavedSummary = Summary & { summary_id: number };

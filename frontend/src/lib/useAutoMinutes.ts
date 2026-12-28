@@ -20,7 +20,7 @@ const deps: Omit<AutoMinutesDeps, "recordingNow" | "onDone"> = {
   modelReady: async (settings) =>
     shownSummaryModel(await summaryModelInfo(), settings.local_summary_model)?.downloaded ?? false,
   start: (id, transcript) => {
-    const run = summarize(transcript, id, "minutes");
+    const run = summarize(transcript, id, "minutes", true);
     startSummary(id, "minutes", run);
     return run;
   },

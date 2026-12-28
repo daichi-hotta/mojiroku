@@ -196,7 +196,8 @@ pub(crate) struct SavedSummary {
 
 /// Generate a summary or minutes from a transcript.
 ///
-/// Allow cancellation during regeneration.
+/// Allow cancellation during regeneration. `automatic` is for minutes that nobody clicked for: see
+/// [`may_run_unasked`].
 #[tauri::command]
 pub(crate) async fn summarize(
     app: AppHandle,
@@ -205,6 +206,7 @@ pub(crate) async fn summarize(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
+    automatic: Option<bool>,
 ) -> Result<SavedSummary, String> {
     let ticket = cancels.0.begin(&recording_id);
     let sidecar_running = std::sync::atomic::AtomicBool::new(false);
@@ -212,7 +214,15 @@ pub(crate) async fn summarize(
         ticket: &ticket,
         running: &sidecar_running,
     };
-    let work = summarize_until_saved(&app, &store, &stop, transcript, recording_id, template_id);
+    let work = summarize_until_saved(
+        &app,
+        &store,
+        &stop,
+        transcript,
+        recording_id,
+        template_id,
+        automatic.unwrap_or(false),
+    );
     until_cancelled(&stop, SUMMARIZE_CANCELLED, work).await
 }
 
@@ -357,6 +367,22 @@ pub(crate) fn source_line(
     store.source_line(&recording_id, &item).map_err(core_err)
 }
 
+/// Whether minutes may be made without a click: only when the user switched it on, and with the AI on
+/// this computer whose model is on the disk, so that nothing is sent or downloaded (ADR-0089).
+fn may_run_unasked(
+    cfg: &settings::Settings,
+    memory: Option<u64>,
+    models_dir: &std::path::Path,
+) -> bool {
+    // The same choice as in `run_summary_model`.
+    let model = mojiroku_core::models::select_summary_model_with(
+        cfg.requested_local_summary_model(),
+        memory,
+        models_dir,
+    );
+    cfg.auto_minutes && cfg.engine != "cloud" && models_dir.join(model.file).exists()
+}
+
 async fn summarize_until_saved(
     app: &AppHandle,
     store: &SqliteStore,
@@ -364,6 +390,7 @@ async fn summarize_until_saved(
     transcript: mojiroku_core::Transcript,
     recording_id: String,
     template_id: String,
+    automatic: bool,
 ) -> Result<SavedSummary, String> {
     let app = app.clone();
     // The text this summary is made from. The save compares it with the stored lines, so a
@@ -377,6 +404,11 @@ async fn summarize_until_saved(
     };
     // Read the summary engine preference and route BYOK requests to the cloud.
     let cfg = load_settings(&app)?;
+    // The window checked this too, but the settings can have changed since. The rest uses this `cfg`.
+    let memory = mojiroku_core::hardware::total_memory_bytes();
+    if automatic && !may_run_unasked(&cfg, memory, &resolve_models_dir(&app)?) {
+        return Err(SUMMARIZE_CANCELLED.to_string());
+    }
     // Choose the output language for template instructions and prompts.
     let lang = mojiroku_core::lang::Lang::from_code(cfg.effective_language());
     // Resolved once, before any download or provider call, so a template edited meanwhile
@@ -882,6 +914,35 @@ mod tests {
             .plugin(tauri_plugin_shell::init())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap()
+    }
+
+    /// ADR-0089: nothing is sent or downloaded for minutes that nobody clicked for.
+    #[test]
+    fn minutes_run_unasked_only_with_a_local_model_on_the_disk() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-unasked-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut models = mojiroku_core::models::SUMMARY_MODELS.iter();
+        let model = models.find(|m| m.adopted).unwrap();
+        let on = settings::Settings {
+            auto_minutes: true,
+            engine: "local".into(),
+            local_summary_model: model.file.into(),
+            ..Default::default()
+        };
+        assert!(!may_run_unasked(&on, None, &dir), "no model yet");
+        std::fs::write(dir.join(model.file), "").unwrap();
+        assert!(may_run_unasked(&on, None, &dir));
+        let cloud = settings::Settings {
+            engine: "cloud".into(),
+            ..on.clone()
+        };
+        assert!(!may_run_unasked(&cloud, None, &dir));
+        let off = settings::Settings {
+            auto_minutes: false,
+            ..on
+        };
+        assert!(!may_run_unasked(&off, None, &dir));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// Preserve incoming newlines and handle a final line without one.
