@@ -53,6 +53,8 @@ export function HistoryView() {
   const [filter, setFilter] = useState<Filter>("all");
   // Null only while loading for the first time.
   const [items, setItems] = useState<SearchHit[] | null>(null);
+  // The query that `items` belongs to. The field can already hold another one.
+  const [itemsQuery, setItemsQuery] = useState("");
   // Confirm permanent deletion.
   const [pending, setPending] = useState<SearchHit | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -79,6 +81,7 @@ export function HistoryView() {
         if (my === reqId.current) {
           setRowsById(new Map(rows.map((r) => [r.recording.id, r])));
           setItems(next);
+          setItemsQuery(trimmed);
         }
       } catch (e) {
         if (my === reqId.current) toast(translateError(e, t), "error");
@@ -165,8 +168,8 @@ export function HistoryView() {
     [transcribing, load, query, refreshRecents, toast, t],
   );
 
-  // While searching, the recording opens at the words searched for (#614).
-  const open = (id: string) => navigate({ view: "detail", id, find: searching ? query.trim() : undefined });
+  // A search result opens at the words it was found by (#614).
+  const open = (id: string) => navigate({ view: "detail", id, find: itemsQuery || undefined });
 
   // Filter small result sets locally.
   const filtered = useMemo(() => {

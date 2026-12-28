@@ -593,6 +593,8 @@ export function createHandlers(): Record<string, Handler> {
     list_recording_rows: () => db.recordings.map(row),
     search_recordings: (a) => {
       const q = String(a.query).toLowerCase();
+      // The search for "unsearchable" fails, so the results before it stay.
+      if (q === "unsearchable") throw "database disk image is malformed";
       const said = db.recordings.filter((d) => d.transcript.segments.some((s) => s.text.toLowerCase().includes(q)));
       // A hit in the title only has the title as its snippet.
       const titled = db.recordings.filter((d) => !said.includes(d) && d.recording.title?.toLowerCase().includes(q));
@@ -656,10 +658,11 @@ export function createHandlers(): Record<string, Handler> {
       if (d) d.recording.title = (a.title as string | null) ?? null;
       return null;
     },
-    // With ?audio=1, the weekly sync has a short silent WAV so the bottom player renders.
+    // With ?audio=1, the weekly sync has a short silent WAV so the bottom player renders, and so has
+    // its first meeting from ?series=1.
     // ?audio2=1 gives the interview one too, to carry the volume between recordings (#470).
     recording_audio_src: (a) =>
-      (a.id === "rec-1" && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
+      ((a.id === "rec-1" || a.id === "rec-sync-1") && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2")) ? silentWav() : null,
     transcribe_recording: (a) => {
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));

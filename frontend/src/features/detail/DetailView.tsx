@@ -750,6 +750,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         if (found) {
           setQuery(openedFind);
           setSearchOpen(true);
+          // Playback from the start must not scroll away from the match.
+          setFollowing(false);
         }
         setTab(!found && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
