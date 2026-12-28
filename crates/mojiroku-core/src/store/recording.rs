@@ -325,6 +325,28 @@ pub(super) fn refuse_while_busy(conn: &Connection, recording_id: &str) -> Result
     Ok(())
 }
 
+/// The text of a corrected line as it is saved: trimmed, with a space for line breaks.
+fn clean_line(text: &str) -> String {
+    text.split(|c: char| {
+        matches!(
+            c,
+            '\r' | '\n' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    })
+    .map(str::trim)
+    .filter(|l| !l.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ")
+}
+
+/// One line for update_segment_texts: `after` replaces the text `before`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SegmentTextEdit {
+    pub idx: u32,
+    pub before: String,
+    pub after: String,
+}
+
 /// Result of set_segment_speaker, including whether anything changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SegmentSpeakerChange {
@@ -575,55 +597,80 @@ impl SqliteStore {
         })
     }
 
-    /// Correct the text of one segment.
+    /// Correct the text of one segment. Return whether the cleaned-up text changed. See
+    /// `correct_lines` for the rules.
+    pub fn update_segment_text(&self, recording_id: &str, idx: u32, text: &str) -> Result<bool> {
+        Ok(self.correct_lines(recording_id, &[(idx, None, text)])? > 0)
+    }
+
+    /// Correct the text of several segments, all or none (Issue #617). Return how many changed.
+    ///
+    /// Refuse with `error.segment.changed` when a line no longer has the text `before`, or is
+    /// given twice. The same call with `before` and `after` swapped is the undo.
+    pub fn update_segment_texts(
+        &self,
+        recording_id: &str,
+        edits: &[SegmentTextEdit],
+    ) -> Result<usize> {
+        let edits: Vec<_> = edits
+            .iter()
+            .map(|e| (e.idx, Some(e.before.as_str()), e.after.as_str()))
+            .collect();
+        self.correct_lines(recording_id, &edits)
+    }
+
+    /// Save corrected lines, each `(idx, expected text, new text)`, in one transaction.
     ///
     /// Trim and collapse line breaks to spaces.
     ///
     /// Reject edits during pending or running processing, excluding title generation.
     ///
-    /// Rebuild rec_fts and invalidate summaries in this transaction.
-    ///
-    /// Return whether normalized text changed.
-    pub fn update_segment_text(&self, recording_id: &str, idx: u32, text: &str) -> Result<bool> {
-        let text = text
-            .split(|c: char| {
-                matches!(
-                    c,
-                    '\r' | '\n' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-                )
-            })
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
-        if text.is_empty() {
-            return Err(crate::error::CoreError::Db(
-                "error.segment.empty_text".to_string(),
-            ));
-        }
-
+    /// Rebuild rec_fts and invalidate summaries once, and only after an actual change.
+    fn correct_lines(
+        &self,
+        recording_id: &str,
+        edits: &[(u32, Option<&str>, &str)],
+    ) -> Result<usize> {
+        let refused = |key: &str| crate::error::CoreError::Db(key.to_string());
         let mut conn = self.conn();
-        // Early returns roll back on drop.
+        // Early returns roll back on drop, also the lines that were written already.
         let tx = conn.transaction()?;
         refuse_while_busy(&tx, recording_id)?;
-        let current: String = tx
-            .query_row(
-                "SELECT text FROM segments WHERE recording_id = ?1 AND idx = ?2",
-                params![recording_id, idx],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| crate::error::CoreError::Db("error.segment.not_found".to_string()))?;
-        if current == text {
-            return Ok(false);
+        let mut seen = std::collections::HashSet::new();
+        let mut changed = 0;
+        for (idx, before, after) in edits {
+            let text = clean_line(after);
+            if text.is_empty() {
+                return Err(refused("error.segment.empty_text"));
+            }
+            let current: String = tx
+                .query_row(
+                    "SELECT text FROM segments WHERE recording_id = ?1 AND idx = ?2",
+                    params![recording_id, idx],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| refused("error.segment.not_found"))?;
+            // Compare cleaned-up texts: an undo sends the text as it was before the clean-up.
+            let differs = before.is_some_and(|b| clean_line(b) != clean_line(&current));
+            if differs || !seen.insert(idx) {
+                return Err(refused("error.segment.changed"));
+            }
+            if current == text {
+                continue;
+            }
+            tx.execute(
+                "UPDATE segments SET text = ?3 WHERE recording_id = ?1 AND idx = ?2",
+                params![recording_id, idx, text],
+            )?;
+            // A translation of the old text goes unless another line still has it (ADR-0062). Line
+            // by line, because it has to see the moment when a second line gets the new text.
+            super::segment_translation::prune(&tx, recording_id, Some(&text))?;
+            changed += 1;
         }
-
-        tx.execute(
-            "UPDATE segments SET text = ?3 WHERE recording_id = ?1 AND idx = ?2",
-            params![recording_id, idx, text],
-        )?;
-        // A translation of the old text goes unless another line still has it (ADR-0062).
-        super::segment_translation::prune(&tx, recording_id, Some(&text))?;
+        if changed == 0 {
+            return Ok(0);
+        }
         // Join all turns in order as in replace_transcript.
         let body = {
             let mut stmt =
@@ -639,7 +686,7 @@ impl SqliteStore {
         )?;
         tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
-        Ok(true)
+        Ok(changed)
     }
 
     /// Move one segment to a new speaker.

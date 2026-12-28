@@ -113,6 +113,24 @@ pub(crate) fn update_segment_text(
         .map_err(core_err)
 }
 
+/// Correct the text of several turns, all or none (Issue #617). Return how many changed.
+///
+/// Same guard as update_segment_text.
+#[tauri::command]
+pub(crate) fn update_segment_texts(
+    store: State<'_, SqliteStore>,
+    cancels: State<'_, super::transcription::SummarizeCancels>,
+    recording_id: String,
+    edits: Vec<mojiroku_core::store::SegmentTextEdit>,
+) -> Result<usize, String> {
+    if cancels.0.is_running(&recording_id) {
+        return Err("error.segment.busy".to_string());
+    }
+    store
+        .update_segment_texts(&recording_id, &edits)
+        .map_err(core_err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{belongs_to_recording, is_recording_id};

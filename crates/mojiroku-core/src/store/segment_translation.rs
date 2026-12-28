@@ -203,6 +203,7 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::edit;
     use super::*;
 
     fn transcript(texts: &[&str]) -> Transcript {
@@ -357,6 +358,22 @@ mod tests {
         assert_eq!(sources(&s), vec!["はい", "議題"]);
         assert!(s.update_segment_text("r", 1, "次へ").unwrap());
         assert_eq!(sources(&s), vec!["はい"]);
+    }
+
+    #[test]
+    fn correcting_several_lines_drops_translations_of_old_and_newly_repeated_texts() {
+        let s = store(&["田仲です", "はい", "田仲さん", "議題", "以上"]);
+        for text in ["田仲です", "はい", "議題"] {
+            assert!(save(&s, "r", text, "x"));
+        }
+        // Two more lines say yes at once, so three have the text that one had.
+        let edits = [
+            edit(0, "田仲です", "田中です"),
+            edit(2, "田仲さん", "はい"),
+            edit(4, "以上", "はい"),
+        ];
+        assert_eq!(s.update_segment_texts("r", &edits).unwrap(), 3);
+        assert_eq!(sources(&s), vec!["議題"]);
     }
 
     #[test]

@@ -34,7 +34,7 @@ pub use live_caption::{
     LiveCaptionArchive, SavedLiveCaption,
 };
 pub use participant::{clean_participants, person_key};
-pub use recording::SegmentSpeakerChange;
+pub use recording::{SegmentSpeakerChange, SegmentTextEdit};
 pub use segment_translation::{SegmentTranslation, UntranslatedLine};
 pub use series::{series_key, SeriesDecision, SeriesDigest, SeriesSession};
 pub use translation::{validate_live_translations, SavedLiveTranslation};
@@ -2289,6 +2289,78 @@ mod tests {
         assert_eq!(d.transcript.segments[1].text, "a b c d e f");
     }
 
+    pub(super) fn edit(idx: u32, before: &str, after: &str) -> SegmentTextEdit {
+        SegmentTextEdit {
+            idx,
+            before: before.into(),
+            after: after.into(),
+        }
+    }
+
+    #[test]
+    fn update_segment_texts_saves_several_lines_and_swapping_undoes_it() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        let lines = |s: &SqliteStore| -> Vec<_> {
+            let d = s.get_recording_detail("r1").unwrap().unwrap();
+            let segments = d.transcript.segments.into_iter();
+            segments
+                .map(|x| (x.text, x.start_ms, x.end_ms, x.speaker_id))
+                .collect()
+        };
+        let old = lines(&s);
+
+        // The same text is no change and leaves the summaries fresh.
+        let same = [edit(0, "おはよう", " おはよう\n"), edit(1, "はい", "はい")];
+        assert_eq!(s.update_segment_texts("r1", &same).unwrap(), 0);
+        assert!(!s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
+
+        let edits = [
+            edit(2, "了解", " 承知\nしました "),
+            edit(1, "はい", "はい"),
+            edit(0, "おはよう", "こんにちは"),
+        ];
+        assert_eq!(s.update_segment_texts("r1", &edits).unwrap(), 2);
+        // Times and speakers stay.
+        let mut expected = old.clone();
+        expected[0].0 = "こんにちは".into();
+        expected[2].0 = "承知 しました".into();
+        assert_eq!(lines(&s), expected);
+        assert!(s.get_recording_detail("r1").unwrap().unwrap().summaries[0].stale);
+        assert_eq!(s.search_recordings("こんにちは").unwrap().len(), 1);
+        assert!(s.search_recordings("おはよう").unwrap().is_empty());
+
+        let undo = edits.map(|e| edit(e.idx, &e.after, &e.before));
+        assert_eq!(s.update_segment_texts("r1", &undo).unwrap(), 2);
+        assert_eq!(lines(&s), old);
+        assert_eq!(fts_row(&s, "r1").1, "おはよう\nはい\n了解");
+    }
+
+    #[test]
+    fn update_segment_texts_saves_nothing_when_one_line_is_refused() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        s.save_recording(&rec("r1"), &transcript_with_speakers(), &speakers())
+            .unwrap();
+        s.save_summary("r1", &summary("minutes", vec![])).unwrap();
+        for (bad, key) in [
+            (edit(1, "いいえ", "ええ"), "error.segment.changed"),
+            // The same line twice.
+            (edit(0, "おはよう", "こんばんは"), "error.segment.changed"),
+            (edit(9, "はい", "ええ"), "error.segment.not_found"),
+            (edit(1, "はい", " \n "), "error.segment.empty_text"),
+        ] {
+            let edits = [edit(0, "おはよう", "こんにちは"), bad];
+            let e = s.update_segment_texts("r1", &edits).unwrap_err();
+            assert!(matches!(&e, crate::error::CoreError::Db(m) if m == key));
+            let d = s.get_recording_detail("r1").unwrap().unwrap();
+            assert_eq!(d.transcript.segments[0].text, "おはよう");
+            assert!(!d.summaries[0].stale);
+            assert_eq!(fts_row(&s, "r1").1, "おはよう\nはい\n了解");
+        }
+    }
+
     #[test]
     fn update_segment_text_refuses_while_a_job_is_active() {
         let s = SqliteStore::open_in_memory().unwrap();
@@ -2321,6 +2393,9 @@ mod tests {
         assert!(busy(
             s.update_segment_text("r1", 1, "新しい本文").unwrap_err()
         ));
+
+        let edits = [edit(1, "はい", "新しい本文")];
+        assert!(busy(s.update_segment_texts("r1", &edits).unwrap_err()));
 
         // Ignore finished jobs and title jobs.
         s.set_job_done("j1").unwrap();
