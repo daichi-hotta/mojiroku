@@ -136,6 +136,7 @@ In a meeting with two tracks the microphone's track belongs to the user (`self`)
 | Rename | Change the display name for every line of a speaker (e.g. S1 to Tanaka), and in the saved minutes (ADR-0082) | `rename_speaker` |
 | Reassign | Move one line from S2 to S1 | `set_segment_speaker` |
 | Split | Move one line from S2 to a new S3 | `set_segment_new_speaker` |
+| Join | Give all lines, the name, the voiceprint, and the library link of S3 to S1, and remove S3 (#602) | `merge_speakers` |
 
 Each line is identified by `(recording_id, idx)`, where `idx` comes from `enumerate()` in `insert_segments` and is exposed as `Segment.idx`. Reassignment updates only that row's `segments.speaker_id`.
 
@@ -144,6 +145,8 @@ A split creates the new speaker, moves the line, and marks summaries stale in on
 New speaker numbering starts after the current non-`self` speaker count, using the same number for ID and label while skipping numbers reserved by existing labels, voiceprints, or library links. A split from a line of somebody in the same room uses the in-room pattern (`同席者N`, ADR-0085). Other recordings with a `self` row or remote labels use the remote pattern (`相手N` in Japanese); the rest use the speaker pattern (`話者N`). Follow the language of existing labels, falling back to the `self` label ("You" or "あなた").
 
 Both commands return `SegmentSpeakerChange { changed, removed_speaker_id }`. Selecting the current speaker returns `changed: false` without writing, so the UI shows the stale-summary banner only on actual database changes.
+
+A join (`store/speaker_merge.rs`) is one transaction. The name and the link that S1 already has stay, and the voiceprints are averaged by duration. It records no corrections, and a new detection does not keep it. `error.speaker.cannot_merge` refuses `self`, and somebody in the same room with somebody who is not (ADR-0085).
 
 #### Rules for changes
 

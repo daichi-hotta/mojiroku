@@ -980,6 +980,7 @@ const ja = {
       "連携の応答を検証できませんでした（安全のため中断しました。もう一度お試しください）",
     "error.speaker.name_empty": "名前が空です",
     "error.speaker.unknown_for_recording": "この録音に存在しない話者です",
+    "error.speaker.cannot_merge": "この2人はまとめられません。",
     "error.segment.not_found": "対象の発言が見つかりません（画面を開き直してください）",
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.segment.empty_text": "発言の本文が空です",

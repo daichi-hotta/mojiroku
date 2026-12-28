@@ -60,6 +60,21 @@ pub(crate) fn set_segment_new_speaker(
         .map_err(core_err)
 }
 
+/// Join two speakers who are the same person: `from` goes away and `into` stays (Issue #602).
+///
+/// Core refuses it while a job runs on the recording, as for the other corrections.
+#[tauri::command]
+pub(crate) fn merge_speakers(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    from: String,
+    into: String,
+) -> Result<(), String> {
+    store
+        .merge_speakers(&recording_id, &from, &into)
+        .map_err(core_err)
+}
+
 // Cross-meeting speaker library (ADR-0018)
 
 /// List local people alphabetically with match counts.

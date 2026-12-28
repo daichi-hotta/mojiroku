@@ -24,6 +24,7 @@ mod search;
 mod segment_translation;
 mod series;
 mod speaker;
+mod speaker_merge;
 mod translation;
 pub use correction::SpeakerCorrection;
 use embedding::{blob_to_f32, dot, f32_to_blob, l2_mean};
