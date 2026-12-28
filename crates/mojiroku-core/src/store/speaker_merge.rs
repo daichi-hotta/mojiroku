@@ -6,76 +6,68 @@ use crate::merge::SELF_SPEAKER_ID;
 use crate::room::is_room_label;
 use crate::summarize::names::has_label;
 
-/// A saved voiceprint: its vector, model and duration in ms.
-type Voice = (Vec<f32>, String, i64);
-
-fn read_voice(tx: &Connection, recording_id: &str, speaker_id: &str) -> Result<Option<Voice>> {
-    Ok(tx
-        .query_row(
-            "SELECT vector, model, duration_ms FROM speaker_embeddings
-              WHERE recording_id = ?1 AND speaker_id = ?2",
-            params![recording_id, speaker_id],
-            |r| Ok((blob_to_f32(&r.get::<_, Vec<u8>>(0)?), r.get(1)?, r.get(2)?)),
-        )
-        .optional()?)
-}
-
-/// The average by duration. Vectors of different models cannot be compared, so the longer one stays.
-fn join_voices(from: Voice, into: Voice) -> Voice {
-    if from.1 != into.1 || from.0.len() != into.0.len() {
-        return if from.2 > into.2 { from } else { into };
-    }
-    let weighted = |(vector, _, ms): &Voice| -> Vec<f32> {
-        vector.iter().map(|x| x * (*ms).max(1) as f32).collect()
-    };
-    let vector = l2_mean(&[weighted(&from), weighted(&into)]);
-    (vector, into.1, from.2 + into.2)
-}
-
 impl SqliteStore {
     /// Give everything of the speaker `from` to `into` and remove `from`, in one transaction.
-    ///
     /// The error is `error.speaker.cannot_merge` when one of them is missing, both are the same, one is
     /// `self`, or only one of them is in the room: a new detection takes the track of a line from its
     /// speaker (ADR-0085). It is `error.segment.busy` while a job runs on the recording.
     pub fn merge_speakers(&self, recording_id: &str, from: &str, into: &str) -> Result<()> {
         let mut conn = self.conn();
-        // Dropping the transaction rolls it back.
         let tx = conn.transaction()?;
         refuse_while_busy(&tx, recording_id)?;
-        let speakers = read_speakers(&tx, recording_id)?;
-        let find = |id: &str| {
-            speakers
-                .iter()
-                .find(|s| s.id == id && id != SELF_SPEAKER_ID)
-        };
+        let mut speakers = read_speakers(&tx, recording_id)?;
+        speakers.retain(|s| s.id != SELF_SPEAKER_ID);
+        let find = |id: &str| speakers.iter().find(|s| s.id == id);
         let pair = find(from).zip(find(into)).filter(|(gone, stays)| {
             from != into && is_room_label(&gone.label) == is_room_label(&stays.label)
         });
         let (gone, stays) =
             pair.ok_or_else(|| CoreError::Db("error.speaker.cannot_merge".to_string()))?;
 
-        // While `from` is still there, so that an owner such as 「話者2と3」 becomes one name.
-        if stays.display_name.is_none() && gone.display_name.is_some() {
-            set_name(&tx, recording_id, into, gone.display_name.as_deref())?;
+        // While both are there, so that an owner such as 「話者2と3」 becomes one name. Without a name, the
+        // label of `into` stands in for it.
+        let name = stays.display_name.as_ref().or(gone.display_name.as_ref());
+        for id in [into, from] {
+            set_name(&tx, recording_id, id, Some(name.unwrap_or(&stays.label)))?;
         }
-        let voice = |id: &str| read_voice(&tx, recording_id, id);
-        if let (Some(voice), Some(own)) = (voice(from)?, voice(into)?) {
-            let (vector, model, duration_ms) = join_voices(voice, own);
+        // Only a speaker made by hand goes away with its last line, so a detected one counts for both.
+        tx.execute(
+            "UPDATE speakers SET display_name = ?4, manual = (SELECT MIN(manual) FROM speakers
+                WHERE recording_id = ?1 AND speaker_id IN (?2, ?3))
+              WHERE recording_id = ?1 AND speaker_id = ?3",
+            params![recording_id, from, into, name],
+        )?;
+        // A linked voice counts as that person in other recordings, so the link needs the same name.
+        let takes_name = stays.display_name.is_none() && gone.display_name.is_some();
+        tx.execute(
+            "DELETE FROM speaker_matches WHERE recording_id = ?1 AND speaker_id = ?2 AND NOT ?3
+                AND ?4 IS NOT (SELECT name FROM speaker_library WHERE id = library_id)",
+            params![recording_id, from, takes_name, stays.display_name],
+        )?;
+        let voices: Vec<(Vec<f32>, String, i64)> = tx
+            .prepare(
+                "SELECT vector, model, duration_ms FROM speaker_embeddings WHERE recording_id = ?1
+                    AND speaker_id IN (?2, ?3) ORDER BY duration_ms DESC, speaker_id = ?2",
+            )?
+            .query_map(params![recording_id, from, into], |r| {
+                Ok((blob_to_f32(&r.get::<_, Vec<u8>>(0)?), r.get(1)?, r.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        if let [(long, model, long_ms), (short, other, short_ms)] = &voices[..] {
+            // Vectors of different models cannot be compared, so the longer one stays.
+            let (mut vector, mut ms) = (long.clone(), *long_ms);
+            if model == other && long.len() == short.len() {
+                let by = |ms: i64, v: &[f32]| v.iter().map(|x| x * ms.max(1) as f32).collect();
+                vector = l2_mean(&[by(*long_ms, long), by(*short_ms, short)]);
+                ms += short_ms;
+            }
             tx.execute(
                 "UPDATE speaker_embeddings SET vector = ?3, model = ?4, duration_ms = ?5
                   WHERE recording_id = ?1 AND speaker_id = ?2",
-                params![recording_id, into, f32_to_blob(&vector), model, duration_ms],
+                params![recording_id, into, f32_to_blob(&vector), model, ms],
             )?;
         }
-        // Corrections between the two are none any more. Those of other people stay, also one that a
-        // new detection agreed with (`predicted` = `corrected`, ADR-0060).
-        tx.execute(
-            "DELETE FROM speaker_corrections WHERE recording_id = ?1
-                AND ?2 IN (predicted, corrected)
-                AND predicted IN (?2, ?3) AND corrected IN (?2, ?3)",
-            params![recording_id, from, into],
-        )?;
+        // Corrections that name one speaker twice now stay: they protect the line (ADR-0060).
         // OR IGNORE: a voiceprint or link that `into` has stays, and the one of `from` is deleted below.
         for (table, column) in [
             ("segments", "speaker_id"),
@@ -93,10 +85,9 @@ impl SqliteStore {
             let sql = format!("DELETE FROM {table} WHERE recording_id = ?1 AND speaker_id = ?2");
             tx.execute(&sql, params![recording_id, from])?;
         }
-
         tx.execute(MARK_EDITED, params![recording_id])?;
-        // The next speaker made by hand can get the number of `from`. Minutes that still have it must
-        // not take that person's name, as in `set_segment_speaker`.
+        // The next speaker made by hand can get the number of `from`. Minutes that still have it, as in
+        // 「話者1〜3」, must not take that person's name.
         let minutes: Vec<(i64, String)> = tx
             .prepare("SELECT id, content FROM summaries WHERE recording_id = ?1")?
             .query_map(params![recording_id], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -142,33 +133,48 @@ mod tests {
         s.conn().query_row(&sql, [], |r| r.get(0)).unwrap()
     }
 
-    const NAMES: &str = "speaker_id || label || COALESCE(display_name, '')";
-
-    #[test]
-    fn lines_and_a_missing_name_move_and_the_others_stay() {
-        let s = store("話者1が送る");
+    /// The same after `sql` and a join of S2 into S1.
+    fn joined(sql: &str, value: &str, table: &str) -> String {
+        let s = store("");
+        run(&s, sql);
         s.merge_speakers("r1", "S2", "S1").unwrap();
-        assert_eq!(list(&s, "speaker_id", "segments"), "S1 S1 S3");
-        let left = "S1相手1田中 S3相手3 S4同席者4 selfあなた";
-        assert_eq!(list(&s, NAMES, "speakers"), left);
-        assert_eq!(list(&s, "content || stale", "summaries"), "田中が送る2");
-        assert_eq!(list(&s, "idx", "speaker_corrections"), "");
-        // A name that is there stays.
-        s.rename_speaker("r1", "S3", Some("鈴木")).unwrap();
-        s.merge_speakers("r1", "S1", "S3").unwrap();
-        let left = "S3相手3鈴木 S4同席者4 selfあなた";
-        assert_eq!(list(&s, NAMES, "speakers"), left);
+        list(&s, value, table)
     }
 
     #[test]
-    fn a_new_speaker_with_the_old_number_does_not_get_into_the_minutes() {
-        let s = store("話者3が送る");
-        run(&s, "DELETE FROM speakers WHERE speaker_id = 'S4'");
-        s.merge_speakers("r1", "S3", "S1").unwrap();
-        let new = s.set_segment_new_speaker("r1", 0, crate::lang::Lang::Ja);
-        assert_eq!(new.unwrap().id, "S3");
-        s.rename_speaker("r1", "S3", Some("佐藤")).unwrap();
-        assert_eq!(list(&s, "content || stale", "summaries"), "話者3が送る1");
+    fn lines_and_a_missing_name_move_and_the_others_stay() {
+        let s = store("");
+        s.rename_speaker("r1", "S3", Some("鈴木")).unwrap();
+        for (from, lines) in [("S2", "S1 S1 S3"), ("S3", "S1 S1 S1")] {
+            s.merge_speakers("r1", from, "S1").unwrap();
+            assert_eq!(list(&s, "speaker_id", "segments"), lines);
+        }
+        let names = "speaker_id || label || COALESCE(display_name, '')";
+        let left = "S1相手1田中 S4同席者4 selfあなた";
+        assert_eq!(list(&s, names, "speakers"), left);
+        assert_eq!(list(&s, "idx", "speaker_corrections"), "");
+    }
+
+    #[test]
+    fn minutes_call_both_by_the_name_or_label_that_stays() {
+        for (from, into, minutes, want) in [
+            ("S2", "S1", "話者1が送る", "田中が送る2"),
+            ("S3", "S2", "話者3が送る", "田中が送る2"),
+            ("S3", "S1", "相手3(担当:話者1と3)", "相手1(担当:相手1)2"),
+            ("S3", "S1", "話者1〜3が送る", "話者1〜3が送る1"),
+        ] {
+            let s = store(minutes);
+            s.merge_speakers("r1", from, into).unwrap();
+            assert_eq!(list(&s, "content || stale", "summaries"), want);
+        }
+    }
+
+    #[test]
+    fn only_two_speakers_made_by_hand_become_one_made_by_hand() {
+        for (by_hand, want) in [("'S1'", "0"), ("'S2'", "0"), ("'S1', 'S2'", "1")] {
+            let sql = format!("UPDATE speakers SET manual = speaker_id IN ({by_hand})");
+            assert_eq!(joined(&sql, "manual", "speakers"), format!("{want} 0 0 0"));
+        }
     }
 
     #[test]
@@ -183,13 +189,11 @@ mod tests {
         ] {
             let s = store("");
             for (id, vector, voice) in [("S2", [0., 1.], from), ("S1", [1., 0.], into)] {
-                let Some((model, duration_ms)) = voice else {
-                    continue;
-                };
+                let Some((model, ms)) = voice else { continue };
                 let voice = crate::diarization::SpeakerEmbedding {
                     speaker_id: id.into(),
                     vector: vector.to_vec(),
-                    duration_ms,
+                    duration_ms: ms,
                 };
                 s.save_speaker_embeddings("r1", &[voice], model).unwrap();
             }
@@ -202,30 +206,30 @@ mod tests {
     }
 
     #[test]
-    fn a_link_moves_only_to_a_speaker_without_one() {
-        let s = store("");
-        s.link_speaker("r1", "S2", "P2", 0.9).unwrap();
-        s.merge_speakers("r1", "S2", "S1").unwrap();
-        let links = || list(&s, "speaker_id || library_id", "speaker_matches");
-        assert_eq!(links(), "S1P2");
-        s.link_speaker("r1", "S3", "P1", 0.9).unwrap();
-        s.merge_speakers("r1", "S1", "S3").unwrap();
-        assert_eq!(links(), "S3P1");
+    fn a_link_moves_only_with_the_name() {
+        let link = "INSERT INTO speaker_matches (recording_id, speaker_id, library_id, confidence)
+                    VALUES ('r1', 'S2', 'P2', 1)";
+        for (sql, want) in [
+            ("", "S1P2"),
+            ("; UPDATE speakers SET display_name = '田中'", "S1P2"),
+            ("; UPDATE speakers SET display_name = '鈴木'", ""),
+            ("; UPDATE speakers SET display_name = NULL", ""),
+            (", ('r1', 'S1', 'P1', 1)", "S1P1"),
+        ] {
+            let sql = format!("{link}{sql}");
+            let links = joined(&sql, "speaker_id || library_id", "speaker_matches");
+            assert_eq!(links, want);
+        }
     }
 
     #[test]
-    fn corrections_follow_and_those_between_the_two_go() {
-        let s = store("");
-        run(
-            &s,
-            "INSERT INTO speaker_corrections (recording_id, idx, predicted, corrected) VALUES
+    fn corrections_follow_and_none_goes() {
+        let sql = "INSERT INTO speaker_corrections (recording_id, idx, predicted, corrected) VALUES
              ('r1', 0, 'S2', 'S1'), ('r1', 1, 'S1', 'S2'), ('r1', 2, 'S2', 'S3'),
-             ('r1', 3, NULL, 'S2'), ('r1', 4, 'S2', NULL), ('r1', 5, 'S3', 'S3')",
-        );
-        s.merge_speakers("r1", "S2", "S1").unwrap();
+             ('r1', 3, NULL, 'S2'), ('r1', 4, 'S2', NULL), ('r1', 5, 'S2', 'S2')";
         let value = "idx || COALESCE(predicted, '-') || COALESCE(corrected, '-')";
-        let rows = list(&s, value, "speaker_corrections");
-        assert_eq!(rows, "2S1S3 3-S1 4S1- 5S3S3");
+        let rows = joined(sql, value, "speaker_corrections");
+        assert_eq!(rows, "0S1S1 1S1S1 2S1S3 3-S1 4S1- 5S1S1");
     }
 
     #[test]

@@ -61,8 +61,7 @@ pub(crate) fn set_segment_new_speaker(
 }
 
 /// Join two speakers who are the same person: `from` goes away and `into` stays (Issue #602).
-///
-/// Core refuses it while a job runs on the recording, as for the other corrections.
+/// Core refuses it while a job runs on the recording.
 #[tauri::command]
 pub(crate) fn merge_speakers(
     store: State<'_, SqliteStore>,
