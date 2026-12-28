@@ -97,8 +97,9 @@ pub fn run() {
     if std::env::var(NO_UPDATE_CHECK).as_deref() == Ok("1") {
         // Omit the plugin so frontend update checks fail safely.
         eprintln!("[updater] {NO_UPDATE_CHECK}=1 のため更新を確認しない");
-    } else {
-        // In-app updates through Tauri v2.
+    } else if !cfg!(windows) {
+        // In-app updates through Tauri v2. On Windows the Microsoft Store does this (ADR-0087), so the app
+        // asks nobody for a new version there.
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     // Hold a shortcut to dictate into other apps (ADR-0065).

@@ -13,7 +13,8 @@ the app does not cover Windows either.
 ## Decision
 
 - **Windows users get mojiroku from the Microsoft Store, as an MSIX package.** The Store signs the package,
-  installs updates by itself, and costs an individual nothing.
+  installs updates by itself, and costs an individual nothing. The app therefore does not look for a new
+  version (`lib.rs`).
 - **The package holds the same programs as the installer.** `scripts/pack-msix.ps1` puts them together with
   `src-tauri/windows/AppxManifest.xml`. The Windows workflow packs them, installs the package and starts
   the app and `mojiroku-mcp` (`scripts/ci/try-msix.ps1`). The unsigned installer stays for trials.

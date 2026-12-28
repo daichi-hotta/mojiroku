@@ -3,6 +3,8 @@
 
 param([Parameter(Mandatory)] [string] $Package)
 $ErrorActionPreference = 'Stop'
+# .NET does not follow Set-Location, so it would look for a relative path elsewhere.
+$Package = (Resolve-Path $Package).ProviderPath
 $installer = "$env:LOCALAPPDATA\com.daichihotta.mojiroku"
 if (Test-Path $installer) { throw "$installer exists: the app would go on with the history of the installer" }
 $data = "$env:USERPROFILE\mojiroku\com.daichihotta.mojiroku"
