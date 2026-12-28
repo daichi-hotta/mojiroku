@@ -471,6 +471,10 @@ const en: Dict = {
       count: (i: number, n: number) => `${i} / ${n}`,
       prev: "Previous match",
       next: "Next match",
+      replace: "Replace",
+      replaceWith: "Replace with",
+      replaceAll: "Replace all",
+      replaced: (n: number) => `Replaced in ${n} ${n === 1 ? "line" : "lines"}`,
     },
     ask: {
       open: "Ask",

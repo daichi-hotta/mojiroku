@@ -5,6 +5,7 @@ import { setShownJob } from "@/lib/jobFocus";
 import { inflightSummary, isDetailOpen, markDetailOpen, markEditing, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
+import { linesWith, onLinesReplaced } from "@/lib/find";
 import { hasShortcutKey, isWindows } from "@/lib/platform";
 import {
   cancelSummarize,
@@ -81,6 +82,7 @@ import {
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
+import { ReplaceRow } from "./ReplaceRow";
 import { SpeakerChips } from "./SpeakerChips";
 import { ParticipantsButton } from "./ParticipantsButton";
 import { SharePopover } from "./SharePopover";
@@ -117,12 +119,6 @@ function TabButton({
       {children}
     </button>
   );
-}
-
-/** The `idx` of the lines that contain the words, for the search in the transcript. */
-function linesWith(segments: Segment[], words: string): number[] {
-  const q = words.trim().toLowerCase();
-  return q ? segments.filter((s) => s.text.toLowerCase().includes(q)).map((s) => s.idx) : [];
 }
 
 export function DetailView({ id, line, find }: { id: string; line?: number; find?: string }) {
@@ -180,6 +176,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [matchPos, setMatchPos] = useState(0);
+  // The new text for what the search marks, or null while that row is closed (#621).
+  const [replacement, setReplacement] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
   const currentMatchIdx = matches.length ? matches[Math.min(matchPos, matches.length - 1)] : null;
@@ -192,13 +190,16 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setSearchOpen(false);
     setQuery("");
     setMatchPos(0);
+    setReplacement(null);
   };
   useEffect(() => {
     if (currentMatchIdx == null) return;
     scrollRef.current
       ?.querySelector<HTMLElement>(`[data-seg-idx="${currentMatchIdx}"]`)
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [currentMatchIdx]);
+    // Only the search moves the transcript, not a line that starts or stops to match when it is corrected.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchOpen, query, matchPos, loading]);
   const seekToSegment = useCallback((seg: Segment) => {
     setFollowing(true);
     playerRef.current?.seek(seg.start_ms, true);
@@ -1063,6 +1064,9 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setRenames((n) => n + 1);
   };
 
+  // Replaced lines (#621) are read again in the same way.
+  useEffect(() => onLinesReplaced((changed) => changed === id && setRenames((n) => n + 1)), [id]);
+
   // Confirm deletion, return to history and refresh recents.
   const onDelete = async () => {
     setDeleting(true);
@@ -1702,7 +1706,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
           ) : hasTranscript ? (
             <>
               {searchOpen && (
-                <div className="sticky top-12 z-10 -mx-1 mb-2 flex items-center gap-2 rounded-ctl border border-border-2 bg-surface px-2.5 py-1.5 shadow-pop">
+                <div className="sticky top-12 z-10 -mx-1 mb-2 flex flex-wrap items-center gap-2 rounded-ctl border border-border-2 bg-surface px-2.5 py-1.5 shadow-pop">
                   <SearchIcon size={14} className="shrink-0 text-muted" />
                   <input
                     ref={searchInputRef}
@@ -1746,12 +1750,30 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                     ↓
                   </button>
                   <button
+                    onClick={() => setReplacement(replacement === null ? "" : null)}
+                    aria-expanded={replacement !== null}
+                    className="rounded-tag px-1.5 py-0.5 text-[12px] text-sub hover:bg-hover"
+                  >
+                    {t.detail.find.replace}
+                  </button>
+                  <button
                     onClick={closeSearch}
                     aria-label={t.common.close}
                     className="rounded-tag p-1 text-muted hover:bg-hover hover:text-ink"
                   >
                     <XIcon size={13} />
                   </button>
+                  {replacement !== null && (
+                    <ReplaceRow
+                      recordingId={id}
+                      segments={detail.transcript.segments}
+                      query={query}
+                      value={replacement}
+                      locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
+                      onChange={setReplacement}
+                      onClose={closeSearch}
+                    />
+                  )}
                 </div>
               )}
               <TranscriptTranslationBar

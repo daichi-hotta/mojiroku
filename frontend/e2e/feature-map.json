@@ -245,6 +245,7 @@
     },
     { "id": "detail-failed-join", "view": "detail", "url": "/?failjoin=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-unread-join", "view": "detail", "url": "/?unreadjoin=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
+    { "id": "detail-changed-line", "view": "detail", "url": "/?changedline=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     { "id": "detail-changed-summary", "view": "detail", "url": "/?changedsummary=1", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-changed-todo",
@@ -3430,6 +3431,29 @@
         "role=button[name=\"Next match\"]"
       ]
     },
+    { "id": "detail.replace", "screen": "detail", "action": "Replace every match of the search in all lines, whatever its letter case; signs are plain text",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }],
+      "commands": ["update_segment_texts", "get_recording"],
+      "args": { "update_segment_texts": { "recordingId": "rec-1", "edits": [{ "idx": 0, "after": "Let's start with $& a. beta release plan." }, { "idx": 1, "before": "QA can run the checklist on Thursday." }, { "idx": 2, "after": "$& a.n we ship on Friday." }] } },
+      "expect": ["text=Replaced in 3 lines", "main >> li p:has-text(\"QA can run $& a. checklist on Thursday.\")", "main >> role=button[name=\"Replace all\"][disabled=true]"]
+    },
+    { "id": "detail.replace-undo", "screen": "detail", "action": "Undo the replacing from the toast",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }, { "click": "role=button[name=\"Undo\"s]" }],
+      "commands": ["update_segment_texts"],
+      "expect": ["text=Transcript restored", "main >> li p:has-text(\"QA can run the checklist on Thursday.\")"],
+      "absent": ["main >> li:has-text(\"$&\")"]
+    },
+    { "id": "detail.replace-refused", "screen": "detail-changed-line", "action": "When a line was changed meanwhile, nothing is replaced and both fields keep their text",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "$& a." }, { "click": "main >> role=button[name=\"Replace all\"]" }],
+      "commands": ["update_segment_texts"],
+      "expect": ["text=The transcript has changed, so nothing was replaced.", "main >> input[value=\"THE\"]", "main >> input[value=\"$& a.\"]", "main >> li p:has-text(\"QA can run the checklist on Thursday.\")"]
+    },
+    { "id": "detail.replace-locked-line", "screen": "detail", "action": "While a line is open for editing, nothing can be replaced and the button says why",
+      "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "a" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" }],
+      "commands": [], "expect": ["main >> button[title=\"Save or cancel the line you are editing first\"][disabled]:text-is(\"Replace all\")"] },
+    { "id": "detail.replace-locked-summary", "screen": "detail-slow-summary", "action": "While minutes are made, nothing can be replaced and the button says why",
+      "steps": [{ "click": "main >> role=button[name=\"Create minutes\"]" }, { "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "THE" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "a" }],
+      "commands": ["summarize"], "expect": ["main >> button[title=\"Available when processing finishes\"][disabled]:text-is(\"Replace all\")"] },
     {
       "id": "detail.rename-speaker",
       "screen": "detail",
