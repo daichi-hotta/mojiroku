@@ -1101,9 +1101,9 @@ export function createHandlers(): Record<string, Handler> {
     // `?termsunread=1`: the file is damaged since the start. Reading it gives the defaults, as in Rust, and saving
     // another setting replaces it. `termsunread=slow`: the answer takes a moment.
     change_terms: async (a) => {
+      if (new URLSearchParams(location.search).get("termsunread") === "slow") await new Promise((r) => setTimeout(r, 400));
       if (db.settingsUnread) {
         db.settings.dictionary = [];
-        if (new URLSearchParams(location.search).get("termsunread") === "slow") await new Promise((r) => setTimeout(r, 400));
         throw "error.settings.read_failed: fake";
       }
       const [before, after] = [a.before as string[], a.after as string[]];

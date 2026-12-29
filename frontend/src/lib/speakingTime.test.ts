@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { speakingTimes } from "./speakingTime";
+import { distinctColors, speakingTimes } from "./speakingTime";
 
 const line = (speaker_id: string | null, start_ms: number, end_ms: number) => ({ speaker_id, start_ms, end_ms });
 
@@ -24,5 +24,19 @@ describe("speakingTimes", () => {
   it("has nothing to say without lines that take time", () => {
     expect(speakingTimes([])).toEqual([]);
     expect(speakingTimes([line("a", 1000, 1000)])).toEqual([]);
+  });
+});
+
+describe("distinctColors", () => {
+  it("moves the user off the colour of a detected speaker", () => {
+    const colors = distinctColors(["self", "S1", "S2", "S3"]);
+    expect([colors.get("S1"), colors.get("S2"), colors.get("S3")]).toEqual([0, 1, 2]);
+    expect(colors.get("self")).toBe(3);
+    expect(distinctColors(["self", "S1"]).get("self")).toBe(2);
+  });
+  it("gives colours twice only when there are more people than colours", () => {
+    const ids = Array.from({ length: 9 }, (_, i) => `S${i + 1}`);
+    expect(new Set(distinctColors(ids.slice(0, 8)).values()).size).toBe(8);
+    expect(distinctColors(ids).size).toBe(9);
   });
 });

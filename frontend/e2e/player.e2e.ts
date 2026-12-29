@@ -168,6 +168,10 @@ test("playback goes on where it stopped, at the same speed", async ({ page }) =>
   await open("Weekly product sync");
   await expect.poll(() => position(page)).toBe(30);
   await expect(page.getByRole("slider", { name: "Playback position" })).toHaveAttribute("aria-valuenow", "25");
+  // Nothing was played yet, so the note has no moment to add.
+  await page.getByRole("main").getByRole("button", { name: "Note", exact: true }).click();
+  await expect(page.getByRole("main").getByRole("textbox")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add the time" })).toHaveCount(0);
   // Also after the end of the app.
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => position(page)).toBeGreaterThan(30.5);

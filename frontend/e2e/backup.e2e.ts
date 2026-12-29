@@ -192,6 +192,12 @@ test("the terms stay on the screen when a change is refused because the settings
   await expect(terms.getByRole("textbox")).toHaveValue("Mojiroku");
 });
 
+const replaceSettings = (page: Page) =>
+  page.evaluate(async () => {
+    const invoke = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke;
+    await invoke("set_settings", { settings: await invoke("get_settings") });
+  });
+
 test("terms that stayed on the screen are saved once the settings can be read again", async ({ page }) => {
   const main = await settings(page, "termsunread=1");
   const terms = main.getByRole("list", { name: "Terms" }).getByRole("textbox");
@@ -202,10 +208,7 @@ test("terms that stayed on the screen are saved once the settings can be read ag
   await add("Aoi");
   await expect(main.getByText("The settings could not be read.")).toBeVisible();
   // Another setting replaces the damaged file. The new one has no terms.
-  await page.evaluate(async () => {
-    const invoke = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke;
-    await invoke("set_settings", { settings: await invoke("get_settings") });
-  });
+  await replaceSettings(page);
   await add("Aoi");
   await expect(terms).toHaveCount(2);
   await expect(terms.nth(0)).toHaveValue("Mojiroku");
@@ -225,4 +228,15 @@ test("two refused changes at the same time leave the saved terms on the screen",
   await page.waitForTimeout(600);
   await expect(terms).toHaveCount(1);
   await expect(terms).toHaveValue("Mojiroku");
+
+  // Once the settings can be read again, two quick changes both count.
+  await replaceSettings(page);
+  await add.fill("Aoi");
+  await page.keyboard.press("Enter");
+  await expect(terms).toHaveCount(2);
+  await main.getByRole("button", { name: "Delete Mojiroku" }).click();
+  await expect.poll(() => page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "change_terms").length)).toBe(4);
+  await page.waitForTimeout(600);
+  await expect(terms).toHaveCount(1);
+  await expect(terms).toHaveValue("Aoi");
 });
