@@ -1,6 +1,6 @@
 // Ask about this recording using the local model (#37).
 import { useEffect, useRef, useState } from "react";
-import { Drawer } from "@/components/ui";
+import { DialogTitle, Drawer } from "@/components/ui";
 import { editorKey } from "@/components/composite";
 import { SendIcon, SparklesIcon, StopIcon, XIcon } from "@/components/icons";
 import { useI18n } from "@/i18n";
@@ -77,7 +77,7 @@ export function AskDrawer({
             <SparklesIcon size={15} />
           </span>
           <div className="min-w-0">
-            <div className="text-[14px] font-bold text-ink">{a.title}</div>
+            <DialogTitle>{a.title}</DialogTitle>
             <div className="truncate text-[11px] text-faint">{title}</div>
           </div>
         </div>

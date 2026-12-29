@@ -59,6 +59,7 @@ test("the keyboard ticks a card, and Escape closes the question before it leaves
   await main.getByRole("button", { name: "Delete", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Delete", exact: true })).toBeFocused();
   await expect(box).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
@@ -68,12 +69,12 @@ test("the keyboard cannot change the choice behind the question", async ({ page 
   const main = await choose(page);
   await main.getByRole("button", { name: "Select all" }).click();
   await main.getByRole("button", { name: "Delete", exact: true }).press("Enter");
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Delete 3 recordings?");
-  // Go through everything that Tab reaches: it is the dialog or outside the history.
+  const dialog = page.getByRole("dialog", { name: "Delete 3 recordings?" });
+  await expect(dialog).toBeFocused();
+  // Go through everything that Tab reaches: it is only the dialog.
   for (let i = 0; i < 30; i++) {
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => !!document.activeElement?.closest("main"))).toBe(false);
+    expect(await page.evaluate(() => !!document.activeElement?.closest("#mj-app"))).toBe(false);
   }
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toHaveCount(0);
