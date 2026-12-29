@@ -37,6 +37,13 @@ test("saved keys that another app holds are named until others are chosen", asyn
   await expect(page.getByText(refused)).toHaveCount(0);
 });
 
+test("the note goes when a later save got the keys after all", async ({ page }) => {
+  await open(page, "recordkeystaken=once");
+  await expect(page.getByText(refused)).toBeVisible();
+  await page.getByRole("switch", { name: "Prompt to record when a meeting starts" }).click();
+  await expect(page.getByText(refused)).toHaveCount(0);
+});
+
 test("a choice whose save failed goes, and a newer one stays", async ({ page }) => {
   const list = await open(page, "nosave=1");
   await list.selectOption("Control+Alt+KeyR");

@@ -104,7 +104,7 @@ function seed() {
     transcribe_language: "en",
     auto_record_prompt: false,
     call_record_prompt: false,
-    // `recordkeystaken=1`: another app holds the saved keys.
+    // `recordkeystaken=1`: another app holds the saved keys. `once`: only until the next save.
     record_shortcut: urlFlag("recordkeystaken") ? "Control+Shift+KeyR" : "",
     local_summary_model: "",
     // `cohere=1`: a transcription model that takes no terms (#625).
@@ -316,7 +316,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   let joined = false;
   const sixParticipants = urlFlag("six");
@@ -464,7 +464,7 @@ export function createHandlers(): Record<string, Handler> {
     },
     set_tray_recording: () => null,
     ask_for_keys: () => null,
-    record_shortcut_works: () => !(db.settings.record_shortcut === "Control+Shift+KeyR" && urlFlag("recordkeystaken")),
+    record_shortcut_works: () => !(db.settings.record_shortcut === "Control+Shift+KeyR" && db.recordKeysTaken),
     start_mic_recording: () => {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
@@ -990,6 +990,7 @@ export function createHandlers(): Record<string, Handler> {
       // `nosave=1`: the disk is full. `nosave=once`: there is space again after the first try.
       const nosave = new URLSearchParams(location.search).get("nosave");
       if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
+      if (new URLSearchParams(location.search).get("recordkeystaken") === "once") db.recordKeysTaken = false;
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the

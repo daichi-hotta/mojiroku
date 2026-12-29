@@ -654,6 +654,12 @@
       ]
     },
     {
+      "id": "settings-record-keys-taken",
+      "view": "settings",
+      "url": "/?recordkeystaken=1",
+      "open": [{ "click": "role=navigation >> role=button[name=\"Settings\"]" }]
+    },
+    {
       "id": "home-update",
       "view": "home",
       "url": "/?update=1",
@@ -6135,10 +6141,18 @@
         {"select": "role=combobox[name=\"Keys to start and stop a recording\"]", "value": "other"},
         {"press": "Control+Alt+KeyK"}
       ],
-      "commands": ["set_settings"],
+      "commands": ["ask_for_keys", "set_settings", "record_shortcut_works"],
       "args": {"set_settings": {"settings": {"record_shortcut": "Control+Alt+KeyK"}}},
       "expect": ["css=select:has(option[value='Control+Alt+KeyK']:checked)"],
       "absent": ["text=/Press the keys you want/"]
+    },
+    {
+      "id": "settings.record-keys-taken",
+      "screen": "settings-record-keys-taken",
+      "action": "Read that another app has the saved keys, so they start no recording",
+      "steps": [{"settle": true}],
+      "commands": [],
+      "expect": ["text=/These keys could not be used/"]
     },
     {
       "id": "settings.record-keys-refused",

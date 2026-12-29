@@ -92,6 +92,7 @@ CHECKS = [
         [
             "src-tauri/src/dictation/*",
             "src-tauri/src/shortcuts.rs",
+            "src-tauri/src/tray.rs",  # The keys for recording end there.
             "src-tauri/sounds/*",
             "src-tauri/src/commands/settings.rs",
             "src-tauri/src/settings.rs",

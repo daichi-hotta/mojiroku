@@ -294,7 +294,11 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     }
     if let Some(key) = HeldKey::parse(&settings.dictation_shortcut) {
         let dictation = app.clone();
-        held_key::watch(app, key, move |change, at| follow(&dictation, change, at));
+        held_key::watch(app, key, move |change, at| {
+            if change != Change::Pressed || !shortcuts::answers_the_settings(&dictation) {
+                follow(&dictation, change, at);
+            }
+        });
         return Ok(());
     }
     let shortcut = key_combination(&settings.dictation_shortcut)

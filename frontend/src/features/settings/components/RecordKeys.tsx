@@ -14,11 +14,14 @@ const OTHER = "other";
 export function RecordKeys({
   keys,
   visible,
+  saves,
   onChange,
 }: {
   keys: string;
   visible: boolean;
-  onChange: (patch: Pick<Settings, "record_shortcut">, onSaved: () => void) => void;
+  /** How often the settings were saved. Each time, Rust tries again to get keys that it could not have. */
+  saves: number;
+  onChange: (patch: Pick<Settings, "record_shortcut">) => void;
 }) {
   const { t } = useI18n();
   const tk = t.settings.general.recordKeys;
@@ -26,20 +29,19 @@ export function RecordKeys({
   const stopWaiting = useCallback(() => setWaits(false), []);
   // Another app may hold the saved keys since the start.
   const [works, setWorks] = useState(true);
-  const look = useCallback(() => {
-    recordShortcutWorks().then(setWorks).catch(() => {});
-  }, []);
+  useEffect(() => {
+    if (visible) recordShortcutWorks().then(setWorks).catch(() => {});
+  }, [visible, saves]);
   // The section stays mounted while another one is shown, and must not take keys there.
   useEffect(() => {
-    if (visible) look();
-    else stopWaiting();
-  }, [visible, look, stopWaiting]);
+    if (!visible) stopWaiting();
+  }, [visible, stopWaiting]);
   const save = useRef(onChange);
   save.current = onChange;
   const choose = useCallback((next: string) => {
     setWaits(false);
-    save.current({ record_shortcut: next }, look);
-  }, [look]);
+    save.current({ record_shortcut: next });
+  }, []);
 
   const values = keys && !COMBINATIONS.includes(keys) ? [...COMBINATIONS, keys] : COMBINATIONS;
   return (

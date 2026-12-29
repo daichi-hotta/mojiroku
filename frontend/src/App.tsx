@@ -573,7 +573,7 @@ function App() {
       {/* A dialog makes this part unreachable (components/ui.tsx). */}
       <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
-        <main id="mj-main" className="relative min-w-0 flex-1 overflow-y-auto">
+        <main id="mj-main" tabIndex={-1} className="relative outline-none min-w-0 flex-1 overflow-y-auto">
           <Router route={route} />
         </main>
       </div>

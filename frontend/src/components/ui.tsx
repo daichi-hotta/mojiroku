@@ -356,7 +356,11 @@ function useDialogFocus(open: boolean) {
     return () => {
       openDialogs.splice(openDialogs.indexOf(here), 1);
       leaveOnlyTheFront();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      // Something else may have taken the focus since then.
+      const now = document.activeElement;
+      if (!(opener instanceof HTMLElement) || opener === document.body || (now && now !== document.body && !here.contains(now))) return;
+      opener.focus();
+      if (document.activeElement !== opener) document.getElementById("mj-main")?.focus();
     };
   }, [open]);
   return dialog;
@@ -549,7 +553,11 @@ export function Popover({
     };
   }, [open]);
 
-  const close = () => setOpen(false);
+  const close = () => {
+    // The chosen entry goes away, and a dialog that it opens returns the focus to the trigger.
+    ref.current?.querySelector("button")?.focus();
+    setOpen(false);
+  };
   return (
     <div ref={ref} className="relative inline-flex">
       {trigger({ open, toggle: () => setOpen((v) => !v) })}
@@ -695,6 +703,8 @@ export function MoreMenu({
                 disabled={it.disabled}
                 title={it.title}
                 onClick={() => {
+                  // This entry goes away, and a dialog that it opens returns the focus to the trigger.
+                  ref.current?.querySelector("button")?.focus();
                   setOpen(false);
                   it.onSelect();
                 }}

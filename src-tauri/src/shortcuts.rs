@@ -32,7 +32,7 @@ pub(crate) fn ask_for_keys(ask: bool) {
 
 /// macOS does not show the web view keys that are registered, so the settings screen would not learn
 /// of them, and they would record or dictate. In another app they work as ever.
-fn answers_the_settings(app: &AppHandle) -> bool {
+pub(crate) fn answers_the_settings(app: &AppHandle) -> bool {
     ASKED.load(Ordering::Relaxed)
         && app
             .get_webview_window("main")
