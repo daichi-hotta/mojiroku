@@ -37,8 +37,9 @@ pub(crate) fn get_recording(
     store.get_recording_detail(&id).map_err(|e| e.to_string())
 }
 
-/// Delete the recording and cascade to related rows.
-#[tauri::command]
+/// Delete the recording with its audio and cascade to related rows. The audio goes first: if a file
+/// stays, the recording does too, because nothing in the app would show that file otherwise.
+#[tauri::command(async)]
 pub(crate) fn delete_recording(
     app: AppHandle,
     store: State<'_, SqliteStore>,
@@ -48,25 +49,12 @@ pub(crate) fn delete_recording(
     if !is_recording_id(&id) {
         return Err("error.recording.not_found".to_string());
     }
+    super::audio_storage::delete_audio(&resolve_recordings_dir(&app)?, &id)?;
     store.delete_recording(&id).map_err(|e| e.to_string())?;
     // Minutes that are being made have nowhere to go now.
     app.state::<super::transcription::SummarizeCancels>()
         .0
         .cancel(&id);
-    // Try to remove originals matching the recording ID.
-    if let Ok(rec_dir) = resolve_recordings_dir(&app) {
-        if let Ok(entries) = std::fs::read_dir(&rec_dir) {
-            for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|n| belongs_to_recording(n, &id))
-                {
-                    let _ = std::fs::remove_file(entry.path());
-                }
-            }
-        }
-    }
     Ok(())
 }
 

@@ -666,6 +666,7 @@ export function createHandlers(): Record<string, Handler> {
       return d && { ...d };
     },
     delete_recording: (a) => {
+      if (urlFlag("audioleft")) throw "error.recording.audio_delete";
       db.recordings = db.recordings.filter((d) => d.recording.id !== a.id);
       return null;
     },

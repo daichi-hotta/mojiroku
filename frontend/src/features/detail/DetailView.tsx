@@ -1160,6 +1160,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     } catch (e) {
       toast(translateError(e, t), "error");
       setDeleting(false);
+      // A part of the audio can be gone.
+      readAudio();
     }
   };
 

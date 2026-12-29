@@ -74,7 +74,7 @@ fn audio_sizes(rec_dir: &Path, known: &HashSet<String>) -> Result<Vec<RecordingA
 }
 
 /// Delete every file it can. What is left gives an error, and a second call tries it again.
-fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
+pub(super) fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
     let mut freed = 0;
     let mut failed = None;
     for entry in entries(rec_dir)? {

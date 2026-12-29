@@ -19,6 +19,16 @@ test("a deletion that leaves a file still updates the player and the space", asy
   await expect(page.getByRole("button", { name: "Play", exact: true })).toHaveCount(0);
 });
 
+test("a recording stays when a file of its audio cannot be deleted", async ({ page }) => {
+  const main = await start(page, "audioleft=1");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("Some audio files could not be deleted")).toBeVisible();
+  await expect(main.getByRole("heading", { name: "Weekly product sync" })).toBeVisible();
+});
+
 test("Settings say when the saved audio cannot be read", async ({ page }) => {
   const main = await start(page, "audiounread=1");
   await page.getByRole("button", { name: "Settings" }).click();
