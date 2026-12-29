@@ -71,7 +71,7 @@ pub(crate) fn delete_recording(
 }
 
 /// Check whether a filename belongs to this recording.
-fn belongs_to_recording(name: &str, id: &str) -> bool {
+pub(super) fn belongs_to_recording(name: &str, id: &str) -> bool {
     name.starts_with(&format!("{id}.")) || name.starts_with(&format!("{id}-"))
 }
 

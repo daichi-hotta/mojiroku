@@ -577,6 +577,22 @@ const ja = {
     },
   },
 
+  /** Deleting only the audio of a recording, in Settings and in the recording (#626). */
+  audioStorage: {
+    group: "録音の音声",
+    total: (size: string) => `録音の音声 ${size}`,
+    tidy: "整理する",
+    tidyLabel: "録音の音声を整理する",
+    delete: "音声だけ削除",
+    deleteOf: (name: string) => `${name}の音声だけ削除`,
+    confirmTitle: "音声だけを削除しますか？",
+    confirmBody: (name: string, size: string) =>
+      `『${name}』の文字起こしと議事録は残ります。再生や、文字起こし・話者分離のやり直しはできなくなります。元に戻せません。${size} 空きます。`,
+    confirmBodyNoText: (name: string, size: string) =>
+      `『${name}』はまだ文字起こしがないため、音声を削除すると内容が残りません。元に戻せません。${size} 空きます。`,
+    deleted: (size: string) => `音声を削除しました（${size}）`,
+  },
+
   integrations: {
     disconnectFailed: (e: string) => `解除に失敗: ${e}`,
     calendarGroup: "カレンダー",
@@ -930,6 +946,9 @@ const ja = {
       "会議の音声がほぼ無音でした（許可の失効や相手/自分のミュートを確認してください）",
     "error.recording.not_found": "録音が見つかりません",
     "error.recording.audio_missing": "この録音の音声ファイルは残っていません",
+    "error.recording.audio_busy": "この録音は処理中です。いまの処理が終わってから音声を削除できます",
+    "error.recording.audio_delete": "音声ファイルの一部を削除できませんでした。もう一度お試しください",
+    "error.recording.audio_read": "音声の保存フォルダを確認できませんでした",
     "error.recording.audio_write": "音声ファイルを書き出せませんでした",
     "error.recording.export_into_app_data": "アプリのデータフォルダには書き出せません。別の場所を選んでください",
     "error.recording.unsupported_file": "対応していないファイル形式です",

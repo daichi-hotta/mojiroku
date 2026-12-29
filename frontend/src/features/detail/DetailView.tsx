@@ -23,6 +23,7 @@ import {
   listLiveCaptions,
   listLiveTranslations,
   recordingAudioExports,
+  listRecordingAudio,
   recordingAudioSrc,
   renameRecording,
   seriesDigest,
@@ -83,7 +84,8 @@ import {
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
-import { newTerms } from "@/features/dictation/dictations";
+import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
+import { newTerms, replacedTerms } from "@/features/dictation/dictations";
 import { TermOffer } from "@/features/dictation/TermOffer";
 import { ReplaceRow } from "./ReplaceRow";
 import { SpeakerChips } from "./SpeakerChips";
@@ -166,6 +168,9 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   // Keep sharing available for audio without a transcript.
   const [hasAudioFile, setHasAudioFile] = useState(false);
+  const [audioToDelete, setAudioToDelete] = useState<AudioToDelete | null>(null);
+  // Known to have no audio, unlike before the first answer.
+  const [audioGone, setAudioGone] = useState(false);
   // Follow AudioPlayer position in the transcript (#110).
   const playerRef = useRef<AudioPlayerHandle>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -193,7 +198,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setOffer(null);
   }, []);
   const offerTerms = useCallback(
-    async (at: number | "search", edits: { before: string; after: string }[]) => {
+    async (at: number | "search", termsIn: (known: string[]) => string[]) => {
       closeOffer();
       const run = offerRun.current;
       try {
@@ -201,11 +206,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         // Cohere takes no terms (ADR-0066).
         const model = models.choices.find((m) => m.file === settings.transcription_model.trim());
         if (run !== offerRun.current || model?.engine === "cohere") return;
-        // A name at the start of a line, or alone in it, shows only in another line that it is one.
-        for (const { before, after } of edits) {
-          const terms = newTerms(before, after, settings.dictionary);
-          if (terms.length) return setOffer({ at, terms });
-        }
+        setOffer({ at, terms: termsIn(settings.dictionary) });
       } catch {
         // Without the settings there is only no offer.
       }
@@ -759,6 +760,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setSummaryEdit(null);
     setAudioSrc(null);
     setHasAudioFile(false);
+    setAudioGone(false);
+    setAudioToDelete(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
     // Reset local selection without changing the saved preference.
@@ -773,7 +776,10 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       });
     recordingAudioExports(id)
       .then((a) => {
-        if (!cancelled) setHasAudioFile(a.kinds.length > 0 || a.notWav);
+        if (cancelled) return;
+        const kept = a.kinds.length > 0 || a.notWav;
+        setHasAudioFile(kept);
+        setAudioGone(!kept);
       })
       .catch(() => {});
     getRecording(id)
@@ -948,7 +954,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       // Identical edits leave summaries fresh.
       if (!changed) return;
       const saved = normalizeSegmentText(text);
-      void offerTerms(seg.idx, [{ before: seg.text, after: saved }]);
+      void offerTerms(seg.idx, (known) => newTerms(seg.text, saved, known));
       // Recheck the recording ID after awaiting.
       setDetail((prev) =>
         prev && prev.recording.id === id
@@ -1242,7 +1248,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   // Existing speakers can be re-analysed, including meetings (remote track only; Issue #102).
   // A meeting with no speaker rows (its earlier run found no remote turns) can also retry.
   const canRediarize =
-    !processing && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
+    !processing && !audioGone && hasTranscript && (speakers.length > 0 || isMeetingSource(rec.source_type));
   const queued = !!job && (job.status === "pending" || job.stage === "queued");
   const jobKind = job?.kind === "diarize" ? "diarize" : "transcribe";
   const pct = jobProgress.total
@@ -1300,6 +1306,22 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     if (seg) seekToSegment(seg);
   };
 
+  const askDeleteAudio = async () => {
+    try {
+      const bytes = (await listRecordingAudio()).find((a) => a.recordingId === id)?.bytes ?? 0;
+      setAudioToDelete({ id, name: title, bytes, hasTranscript });
+    } catch (e) {
+      toast(translateError(e, t), "error");
+    }
+  };
+  const onAudioDeleted = () => {
+    setAudioSrc(null);
+    setPlaying(false);
+    setPlayMs(0);
+    setHasAudioFile(false);
+    setAudioGone(true);
+  };
+
   const moreItems: MoreMenuItem[] = [
     { label: t.history.rename, onSelect: beginEditTitle, disabled: generatingTitle },
     ...(hasTranscript && !processing
@@ -1315,6 +1337,9 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
             title: editLock,
           },
         ]
+      : []),
+    ...(hasAudioFile && hasTranscript && !processing
+      ? [{ label: t.audioStorage.delete, onSelect: () => void askDeleteAudio(), disabled: starting }]
       : []),
     { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
   ];
@@ -1849,7 +1874,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                       value={replacement}
                       locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
                       onChange={setReplacement}
-                      onReplaced={(edits) => void offerTerms("search", edits)}
+                      onReplaced={(edits) => void offerTerms("search", (known) => replacedTerms(edits, query, replacement, known))}
                       onClose={closeSearch}
                     />
                   )}
@@ -2054,6 +2079,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         recordingId={id}
         onSeek={seekMinutes}
       />
+      <DeleteAudioDialog target={audioToDelete} onDeleted={onAudioDeleted} onClose={() => setAudioToDelete(null)} />
       <ConfirmDialog
         open={confirmCancel}
         title={t.job.cancelConfirmTitle}

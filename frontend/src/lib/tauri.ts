@@ -160,6 +160,13 @@ export const getRecording = (id: string) =>
 /** Delete recording and related data via cascading foreign keys. */
 export const deleteRecording = (id: string) => invoke<void>("delete_recording", { id });
 
+/** Bytes of saved audio per recording, the largest first (#626). */
+export const listRecordingAudio = () =>
+  invoke<{ recordingId: string; bytes: number }[]>("list_recording_audio");
+
+/** Delete only the audio; the transcript and the minutes stay. Returns the bytes freed. */
+export const deleteRecordingAudio = (id: string) => invoke<number>("delete_recording_audio", { id });
+
 // Background jobs (ADR-0024)
 
 /**

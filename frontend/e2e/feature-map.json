@@ -530,6 +530,15 @@
       ]
     },
     {
+      "id": "settings-models-busy",
+      "view": "settings",
+      "url": "/?busy=1",
+      "open": [
+        { "click": "role=navigation >> role=button[name=\"Settings\"]" },
+        { "click": "main >> role=button[name=\"AI models\"]" }
+      ]
+    },
+    {
       "id": "settings-models-gone-template",
       "view": "settings",
       "url": "/?gonetemplate=1",
@@ -2848,6 +2857,13 @@
         "role=heading[name=\"Generated title\"]"
       ]
     },
+    { "id": "detail.delete-only-audio", "screen": "detail-audio", "action": "Delete only the audio: the player and speaker detection go, the transcript stays",
+      "steps": [{ "click": "main >> role=button[name=\"More\"]" }, { "click": "role=menuitem[name=\"Delete only the audio\"]" }, { "click": "role=dialog >> role=button[name=\"Delete only the audio\"]" }, { "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"More\"]" }],
+      "commands": ["list_recording_audio", "delete_recording_audio"],
+      "args": { "delete_recording_audio": { "id": "rec-1" } },
+      "expect": ["text=Deleted the audio (1.4 GB)", "main >> li p:has-text(\"Then we ship on Friday.\")", "role=menuitem[name=\"Rename\"]"],
+      "absent": ["role=button[name=\"Play\"]", "role=menuitem[name=\"Redetect speakers\"]", "role=menuitem[name=\"Delete only the audio\"]"]
+    },
     {
       "id": "detail.delete",
       "screen": "detail",
@@ -4963,6 +4979,18 @@
         "text=Deleted Minutes (light model)",
         "text=Models 6.5 GB"
       ]
+    },
+    { "id": "settings.delete-recording-audio", "screen": "settings-models", "action": "Delete only the audio of a recording from Storage, after a confirm",
+      "steps": [{ "click": "main >> role=button[name=\"Clean up recording audio\"]" }, { "click": "role=button[name=\"Delete only the audio of Weekly product sync\"]" }, { "click": "role=dialog >> role=button[name=\"Delete only the audio\"]" }],
+      "commands": ["list_recording_audio", "delete_recording_audio"],
+      "args": { "delete_recording_audio": { "id": "rec-1" } },
+      "expect": ["text=Deleted the audio (1.4 GB)"],
+      "absent": ["main >> role=button[name=\"Clean up recording audio\"]"]
+    },
+    { "id": "settings.delete-recording-audio-refused", "screen": "settings-models-busy", "action": "The audio of a recording that is being processed stays",
+      "steps": [{ "click": "main >> role=button[name=\"Clean up recording audio\"]" }, { "click": "role=button[name=\"Delete only the audio of Weekly product sync\"]" }, { "click": "role=dialog >> role=button[name=\"Delete only the audio\"]" }],
+      "commands": ["delete_recording_audio"],
+      "expect": ["text=This recording is being processed", "main >> text=Recording audio 1.4 GB"]
     },
     {
       "id": "settings.model-in-use-not-deletable",

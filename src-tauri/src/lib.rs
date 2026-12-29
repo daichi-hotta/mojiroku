@@ -209,6 +209,8 @@ pub fn run() {
             commands::history::search_recordings,
             commands::history::get_recording,
             commands::history::delete_recording,
+            commands::audio_storage::list_recording_audio,
+            commands::audio_storage::delete_recording_audio,
             commands::history::rename_recording,
             commands::history::update_segment_text,
             commands::history::update_segment_texts,
