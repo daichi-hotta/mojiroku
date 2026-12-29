@@ -135,7 +135,7 @@ export const ja: PrivacyPolicyCopy = {
       "API キーと連携トークンは、設定ファイルではなく macOS のキーチェーンに保管します。",
       "保存先は、議事録用に別のフォルダを選んだ場合を除き、すべてお使いの Mac 内に限られます。運営者から参照することはできません。",
       "録音に書いたメモは、アプリの画面での表示と履歴の検索にだけ使います。要約や質問への回答を作る AI、MCP で接続した AI アプリ、書き出しには渡しません。",
-      "設定でフォルダを選ぶと、議事録を作るたびに、タイトル・日付・議事録・要約と文字起こし（話者名を含む）を Markdown ファイルとしてそのフォルダに保存し、内容が変わると更新します。初期設定ではどこにも保存しません。iCloud Drive などで同期しているフォルダを選ぶと、ファイルはその同期サービスにも送られます。",
+      "設定でフォルダを選ぶと、議事録を作るたびに、タイトル・日付・長さ・録音の種類（マイク、会議、ファイル）・議事録・要約と文字起こし（話者名を含む）を Markdown ファイルとしてそのフォルダに保存し、内容が変わると更新します。初期設定ではどこにも保存しません。iCloud Drive などで同期しているフォルダを選ぶと、ファイルはその同期サービスにも送られます。",
       "音声入力（他アプリへ音声で入力する機能）では、入力した文章・日時・入力先アプリ名・音声を履歴として Mac 内にのみ保存します。音声は3日経過すると自動削除されます（その時点でアプリが起動していない場合は、次回起動時に削除されます）。文章は手動で削除するまで残ります。履歴の保存は音声入力の設定からオフにでき、パスワード入力中であると macOS から通知されている間は保存しません。",
       "音声入力で文章を挿入する際、macOS のクリップボードを使用します。",
       "アプリ側でのバックアップやクラウド同期は行いません（Time Machine や iCloud の対象になるかどうかは macOS の設定に従います）。",
@@ -216,7 +216,7 @@ export const ja: PrivacyPolicyCopy = {
       {
         host: "選んだフォルダの同期サービス（iCloud Drive など）",
         when: "議事録を保存するフォルダとして、同期サービスの対象になっているフォルダを選んだとき",
-        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、話者名、議事録・要約、文字起こし）。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
+        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、話者名、議事録・要約、文字起こし）。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
         trigger: "設定でフォルダを選んだとき（以降は議事録を作るたび、または内容が変わったときに自動）",
       },
       {
@@ -353,7 +353,7 @@ export const ja: PrivacyPolicyCopy = {
       "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。議事録を保存するフォルダを選んでいる場合、そこに保存したファイルは残るため、Finder などで削除してください。",
       "**音声入力の履歴**：アプリの音声入力ページから、1件ずつ、または一括で削除できます。文章と音声が同時に消えます。",
       "**連携トークンと API キー**：アプリの「連携を解除」や設定画面から削除できます。なお、これは端末に保存されたトークンを削除するのみで、Slack・Notion・Google 側の認可自体は取り消されません。各サービスの設定画面から別途取り消してください。",
-      `**すべてのデータを消す場合**：①アプリ内で各連携を解除し API キーを削除 → ②アプリ本体を削除 → ③ \`${APP_DIR}\` と \`${OLD_APP_DIR}\` のうち存在するものを削除（\`com.daichihotta.mojiroku.unused\` で始まるフォルダがあれば、あわせて削除）の順に進めてください。②と③だけではキーチェーンの項目が残ります。アプリから削除できない場合は、macOS の「キーチェーンアクセス」で \`com.daichihotta.mojiroku\` と \`com.daichi0812.mojiroku\` を検索し、見つかった項目を削除してください。議事録を保存するフォルダを選んでいた場合は、そこに保存されたファイルも削除してください。③のあとではどのフォルダかをアプリで確かめられなくなるため、先に設定で確認してください。`,
+      `**すべてのデータを消す場合**：①アプリ内で各連携を解除し API キーを削除 → ②アプリ本体を削除 → ③ \`${APP_DIR}\` と \`${OLD_APP_DIR}\` のうち存在するものを削除（\`com.daichihotta.mojiroku.unused\` で始まるフォルダがあれば、あわせて削除）の順に進めてください。②と③だけではキーチェーンの項目が残ります。アプリから削除できない場合は、macOS の「キーチェーンアクセス」で \`com.daichihotta.mojiroku\` と \`com.daichi0812.mojiroku\` を検索し、見つかった項目を削除してください。議事録を保存するフォルダを選んでいた場合は、そこに保存されたファイルも削除してください。③のあとではどのフォルダかをアプリで確かめられなくなるため、先に設定で確認してください。設定に表示されるのは今のフォルダだけです。以前に選んだフォルダにも、保存したファイルが残っています。`,
     ],
   },
   security: {
@@ -407,7 +407,7 @@ export const ja: PrivacyPolicyCopy = {
       "**音声入力**：Windows 版では提供していません。",
       "**フィードバックフォーム**：アプリと Windows のバージョンが URL パラメータとして事前入力されます。",
       "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。また、Windows の設定でオプションの診断データの送信をオンにしていると、アプリが異常終了したときに、Windows がメモリの内容を Microsoft へ送信することがあります。その中には、アプリが扱っていた情報の一部が含まれる可能性があります。これは、データを端末内にのみ保存し外部へ送信しないという本ページの説明の例外です。Windows Insider Program のプレビュー版 Windows では、この内容を含む解析用のファイル（CAB ファイル）が Microsoft から当方に提供されることもありますが、当方はダウンロードしません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
-      "**すべて削除する場合**：議事録を保存するフォルダを選んでいた場合は、設定でその場所を確認し、保存されたファイルを削除してください。アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
+      "**すべて削除する場合**：議事録を保存するフォルダを選んでいた場合は、設定でその場所を確認し、保存されたファイルを削除してください（以前に選んだフォルダにもファイルが残っています）。アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
     ],
   },
   website: {
@@ -480,7 +480,7 @@ export const en: PrivacyPolicyCopy = {
     bullets: [
       "All of it stays on your Mac, except where you choose a folder for minutes somewhere else. We cannot access any of it.",
       "The notes you write for a recording are used only to show them in the app and to search the history. They are not given to the AI that makes summaries and answers, to AI apps connected through MCP, or to exports.",
-      "If you choose a folder in Settings, the app saves the title, the date, the minutes and summaries, and the transcript with the names of the speakers as a Markdown file there each time you make them, and updates the file when they change. By default nothing is saved in a folder. If iCloud Drive or a similar service syncs the folder you choose, the files also go to that service.",
+      "If you choose a folder in Settings, the app saves the title, the date, the length, the kind of recording (microphone, meeting or file), the minutes and summaries, and the transcript with the names of the speakers as a Markdown file there each time you make them, and updates the file when they change. By default nothing is saved in a folder. If iCloud Drive or a similar service syncs the folder you choose, the files also go to that service.",
       "Dictation (typing into other apps by voice) keeps a history on your Mac only: the text, the date and time, the name of the app it went into, and the audio. The audio is deleted after 3 days, or the next time mojiroku starts if it was not running then. The text stays until you delete it. You can turn the history off in the dictation settings. Nothing is saved while macOS reports that a password is being typed.",
       "Dictation uses the macOS clipboard to put the text into the other app.",
       "We perform no backup and no cloud sync (whether Time Machine or iCloud picks these files up depends on your own macOS settings).",
@@ -561,7 +561,7 @@ export const en: PrivacyPolicyCopy = {
       {
         host: "The service that syncs a folder you choose (such as iCloud Drive)",
         when: "When you choose a folder for minutes that such a service syncs",
-        what: "The files with the minutes saved there: the title, the date, speaker names, minutes and summaries, and the transcript. mojiroku only saves them in the folder; the service sends them on",
+        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, speaker names, minutes and summaries, and the transcript. mojiroku only saves them in the folder; the service sends them on",
         trigger: "Once you choose the folder; from then on automatically, whenever minutes are made or their content changes",
       },
       {
@@ -699,7 +699,7 @@ export const en: PrivacyPolicyCopy = {
       "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes. If you chose a folder for minutes, the files saved there stay. Delete them in Finder.",
       "**The dictation history** can be deleted on the Dictation page of the app, one entry at a time or all at once. The text and the audio go together.",
       "**Integration tokens and API keys** can be removed with Disconnect, or from Settings. This only deletes the tokens held on your device. It does **not** revoke the authorisation on Slack, Notion or Google. Revoke those from each service's own settings.",
-      `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete \`${APP_DIR}\` and \`${OLD_APP_DIR}\`, whichever of them exist, and any folder there whose name starts with \`com.daichihotta.mojiroku.unused\`. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for \`com.daichihotta.mojiroku\` and \`com.daichi0812.mojiroku\` in Keychain Access on your Mac and delete what you find. If you chose a folder for minutes, delete the files saved there too. Look up the folder in Settings first, because after step 3 the app no longer knows it.`,
+      `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete \`${APP_DIR}\` and \`${OLD_APP_DIR}\`, whichever of them exist, and any folder there whose name starts with \`com.daichihotta.mojiroku.unused\`. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for \`com.daichihotta.mojiroku\` and \`com.daichi0812.mojiroku\` in Keychain Access on your Mac and delete what you find. If you chose a folder for minutes, delete the files saved there too. Look up the folder in Settings first, because after step 3 the app no longer knows it. Settings shows only the current folder. Files also stay in the folders you chose before.`,
     ],
   },
   security: {
@@ -754,7 +754,7 @@ export const en: PrivacyPolicyCopy = {
       "**Dictation** is not available on Windows.",
       "**Feedback form**: the versions of the app and of Windows are pre-filled as URL parameters.",
       "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. If optional diagnostic data is turned on in the Windows settings, Windows may also send the contents of memory to Microsoft when the app crashes, and these may include part of the information the app was handling. This is an exception to the statements on this page that data is stored only on your device and sent to no server. On preview versions of Windows from the Windows Insider Program, Microsoft may offer us a file for analysis with these contents (a CAB file). We do not download it. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
-      "**To remove everything**: if you chose a folder for minutes, look it up in Settings and delete the files saved there. Disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
+      "**To remove everything**: if you chose a folder for minutes, look it up in Settings and delete the files saved there, and those in folders you chose before. Disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
     ],
   },
   website: {

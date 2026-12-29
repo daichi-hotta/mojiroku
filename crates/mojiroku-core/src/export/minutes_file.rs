@@ -47,6 +47,14 @@ fn stem(title: Option<&str>, date: &str) -> String {
     format!("{}_{}", name.trim_end(), clean(date))
 }
 
+/// The date in a name that [`stem`] made. A file keeps it: links lead to it, and the day of a recording
+/// changes when the user travels.
+fn date_in(name: &str) -> Option<&str> {
+    let (_, end) = name.rsplit_once('_')?;
+    end.get(..10)
+        .filter(|date| date.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+}
+
 /// Whether `name` is `stem` with the number that [`free_name`] may have added.
 fn is_name_of(name: &str, stem: &str) -> bool {
     // A name that differs only in capitals is the same file on most disks.
@@ -169,7 +177,7 @@ pub fn save(
     if !fs::metadata(folder)?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }
-    let stem = stem(title, date);
+    let stem = stem(title, known.and_then(|k| date_in(&k.name)).unwrap_or(date));
     let ours = match known {
         Some(k) => {
             let path = folder.join(&k.name);
@@ -239,6 +247,18 @@ mod tests {
         assert!(put(dir.path(), &mut known, "価格の相談", "c", false));
         assert_eq!(files(dir.path()), [pair("価格の相談_2026-12-29.md", "c")]);
         assert!(!put(dir.path(), &mut known, "価格の相談", "c", true));
+    }
+
+    #[test]
+    fn a_file_keeps_its_date() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut known = None;
+        put(dir.path(), &mut known, "A_b", "a", true);
+        let there = "2026-12-28";
+        let saved = save(dir.path(), known.as_ref(), Some("C"), there, "b", false).unwrap();
+        assert!(matches!(saved, Saved::Written(f) if f.name == "C_2026-12-29.md"));
+        assert_eq!(date_in("A_2026-12-29 (2).md"), Some("2026-12-29"));
+        assert_eq!(date_in("A.md"), None);
     }
 
     #[test]

@@ -80,7 +80,7 @@ While a recording runs, the screen holds the note, and the commands that stop it
 
 ### Folder for minutes
 
-With a folder chosen in Settings, new or corrected minutes are saved there as Markdown with the transcript (ADR-0092). `choose_minutes_folder` asks for it, `forget_minutes_folder` gives it up, and `save_minutes_file` writes the file of one recording. `minutes_files` (schema v19) remembers the name and the hash of each file, so that a file changed by hand stays as it is, and which files are still owed because the folder was not there (`owed_minutes_files`).
+With a folder chosen in Settings, new or corrected minutes are saved there as Markdown with the transcript (ADR-0092). `choose_minutes_folder` asks for it, `forget_minutes_folder` gives it up, `owe_minutes_file` notes that a file has to be written, and `save_minutes_file` writes the file of one recording. `minutes_files` (schema v19) remembers the name and the hash of each file, so that a file changed by hand stays as it is. `minutes_files_owed` holds the recordings whose file is not written yet (`owed_minutes_files`).
 
 ### Action items
 

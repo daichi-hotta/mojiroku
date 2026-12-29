@@ -165,7 +165,7 @@ ${root} .transcript { margin-top: 6pt; }
 export function meetingHead(detail: RecordingDetail, lang: Lang): { title: string; meta: string } {
   const { format: f, output: o } = dicts[lang];
   const r = detail.recording;
-  const date = localDay(r.created_at);
+  const date = localDay(r);
   const durMin = Math.round(r.duration_ms / 60000);
   const speakers = speakingSpeakerNames(detail).join(f.listSeparator);
   return {

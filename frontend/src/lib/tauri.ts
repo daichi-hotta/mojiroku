@@ -656,11 +656,14 @@ export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEv
 /** Asks for the folder that keeps the minutes. Null when the user cancelled. */
 export const chooseMinutesFolder = () => invoke<string | null>("choose_minutes_folder");
 export const forgetMinutesFolder = () => invoke<void>("forget_minutes_folder");
-/** The recordings whose new minutes could not be written into the folder. */
+/** Remembers that the file of a recording has to be written. Only `newMinutes` makes a file where there is none. */
+export const oweMinutesFile = (recordingId: string, newMinutes: boolean) =>
+  invoke<void>("owe_minutes_file", { recordingId, newMinutes });
+/** The recordings whose file has to be written. */
 export const owedMinutesFiles = () => invoke<string[]>("owed_minutes_files");
-/** Brings the file of a recording up to date. Only `newMinutes` makes a file where there is none. */
-export const saveMinutesFile = (recordingId: string, content: string, newMinutes: boolean) =>
-  invoke<void>("save_minutes_file", { recordingId, content, newMinutes });
+/** Brings the file of a recording up to date. `date`: YYYY-MM-DD, for the name of a new file. */
+export const saveMinutesFile = (recordingId: string, date: string, content: string) =>
+  invoke<void>("save_minutes_file", { recordingId, date, content });
 
 /** Whether macOS gives the app the saved keys that start and stop a recording. */
 export const recordShortcutWorks = () => invoke<boolean>("record_shortcut_works");

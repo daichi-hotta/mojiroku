@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { chooseMinutesFolder, forgetMinutesFolder } from "@/lib/tauri";
+import { minutesFolderChosen } from "@/lib/minutesFolder";
 import { Button } from "@/components/ui";
 
 /** The folder that keeps the minutes as Markdown files (ADR-0092). `folder` is null while loading. */
@@ -23,7 +24,12 @@ export function MinutesFolder({ folder, onChange }: { folder: string | null; onC
       setBusy(false);
     }
   };
-  const choose = () => void run(chooseMinutesFolder);
+  const choose = () =>
+    void run(async () => {
+      const chosen = await chooseMinutesFolder();
+      if (chosen !== null) minutesFolderChosen();
+      return chosen;
+    });
 
   return (
     <div className="px-4 py-3">

@@ -6,10 +6,14 @@ pub(super) const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS minutes_files (
   recording_id TEXT NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
   folder       TEXT NOT NULL,
-  name         TEXT NOT NULL DEFAULT '',  -- '' while no file was written
-  sha256       TEXT NOT NULL DEFAULT '',
-  owed         INTEGER NOT NULL DEFAULT 0,  -- 1: new minutes could not be written
+  name         TEXT NOT NULL,
+  sha256       TEXT NOT NULL,
   PRIMARY KEY (recording_id, folder)
+);
+-- Not yet written, into whichever folder is chosen by then.
+CREATE TABLE IF NOT EXISTS minutes_files_owed (
+  recording_id TEXT PRIMARY KEY REFERENCES recordings(id) ON DELETE CASCADE,
+  new_minutes  INTEGER NOT NULL  -- 0: only what a file that is there needs
 );
 "#;
 
@@ -27,7 +31,7 @@ impl SqliteStore {
             .conn()
             .query_row(
                 "SELECT name, sha256 FROM minutes_files
-                 WHERE recording_id = ?1 AND folder = ?2 AND name <> ''",
+                 WHERE recording_id = ?1 AND folder = ?2",
                 params![recording_id, folder],
                 |r| {
                     Ok(MinutesFile {
@@ -39,7 +43,7 @@ impl SqliteStore {
             .optional()?)
     }
 
-    /// Does nothing when the recording was deleted meanwhile. The file is no longer owed.
+    /// Does nothing when the recording was deleted meanwhile.
     pub fn set_minutes_file(
         &self,
         recording_id: &str,
@@ -50,36 +54,40 @@ impl SqliteStore {
             "INSERT INTO minutes_files (recording_id, folder, name, sha256)
              SELECT id, ?2, ?3, ?4 FROM recordings WHERE id = ?1
              ON CONFLICT(recording_id, folder) DO UPDATE SET
-               name = excluded.name, sha256 = excluded.sha256, owed = 0",
+               name = excluded.name, sha256 = excluded.sha256",
             params![recording_id, folder, file.name, file.sha256],
         )?;
         Ok(())
     }
 
-    /// Remembers that new minutes still have to get into `folder`, or that they no longer do.
-    pub fn set_minutes_file_owed(
-        &self,
-        recording_id: &str,
-        folder: &str,
-        owed: bool,
-    ) -> Result<()> {
+    /// Remembers that the file has to be written. New minutes stay new when an update follows them.
+    pub fn owe_minutes_file(&self, recording_id: &str, new_minutes: bool) -> Result<()> {
         self.conn().execute(
-            "INSERT INTO minutes_files (recording_id, folder, owed)
-             SELECT id, ?2, ?3 FROM recordings WHERE id = ?1
-             ON CONFLICT(recording_id, folder) DO UPDATE SET owed = excluded.owed",
-            params![recording_id, folder, owed],
+            "INSERT INTO minutes_files_owed (recording_id, new_minutes)
+             SELECT id, ?2 FROM recordings WHERE id = ?1
+             ON CONFLICT(recording_id) DO UPDATE SET
+               new_minutes = MAX(new_minutes, excluded.new_minutes)",
+            params![recording_id, new_minutes],
         )?;
         Ok(())
     }
 
-    /// The recordings whose new minutes did not get into `folder`.
-    pub fn owed_minutes_files(&self, folder: &str) -> Result<Vec<String>> {
+    /// The recordings whose file has to be written, each with whether it has new minutes.
+    pub fn owed_minutes_files(&self) -> Result<Vec<(String, bool)>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT recording_id FROM minutes_files WHERE folder = ?1 AND owed = 1 ORDER BY rowid",
+        let mut stmt = conn
+            .prepare("SELECT recording_id, new_minutes FROM minutes_files_owed ORDER BY rowid")?;
+        let owed = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(owed.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The file was written, or needs nothing. Without a recording: none is wanted any more.
+    pub fn clear_owed_minutes_files(&self, recording_id: Option<&str>) -> Result<()> {
+        self.conn().execute(
+            "DELETE FROM minutes_files_owed WHERE ?1 IS NULL OR recording_id = ?1",
+            params![recording_id],
         )?;
-        let ids = stmt.query_map(params![folder], |r| r.get(0))?;
-        Ok(ids.collect::<rusqlite::Result<_>>()?)
+        Ok(())
     }
 }
 
@@ -112,7 +120,7 @@ mod tests {
             s.save_recording(&rec, &transcript, &[]).unwrap();
             s.set_note("r", "メモ").unwrap();
             s.conn()
-                .execute_batch("DROP TABLE minutes_files; PRAGMA user_version=18;")
+                .execute_batch("DROP TABLE minutes_files; DROP TABLE minutes_files_owed; PRAGMA user_version=18;")
                 .unwrap();
         }
         let s = SqliteStore::open(&path).unwrap();
@@ -126,21 +134,26 @@ mod tests {
         s.set_minutes_file("r", "/other", &file("c.md")).unwrap();
         assert_eq!(s.minutes_file("r", "/notes").unwrap(), Some(file("b.md")));
 
-        // A file that could not be written stays owed until it is.
-        s.set_minutes_file_owed("r", "/disk", true).unwrap();
-        s.set_minutes_file_owed("r", "/notes", true).unwrap();
-        assert_eq!(s.minutes_file("r", "/disk").unwrap(), None);
-        assert_eq!(s.minutes_file("r", "/notes").unwrap(), Some(file("b.md")));
-        assert_eq!(s.owed_minutes_files("/disk").unwrap(), ["r"]);
-        s.set_minutes_file("r", "/disk", &file("d.md")).unwrap();
-        s.set_minutes_file_owed("r", "/notes", false).unwrap();
-        for folder in ["/disk", "/notes", "/other"] {
-            assert!(s.owed_minutes_files(folder).unwrap().is_empty());
-        }
+        // New minutes stay new until they are written.
+        assert!(s.owed_minutes_files().unwrap().is_empty());
+        s.owe_minutes_file("r", false).unwrap();
+        assert_eq!(s.owed_minutes_files().unwrap(), [("r".into(), false)]);
+        s.owe_minutes_file("r", true).unwrap();
+        s.owe_minutes_file("r", false).unwrap();
+        assert_eq!(s.owed_minutes_files().unwrap(), [("r".into(), true)]);
+        s.clear_owed_minutes_files(Some("other")).unwrap();
+        assert_eq!(s.owed_minutes_files().unwrap().len(), 1);
+        s.clear_owed_minutes_files(Some("r")).unwrap();
+        assert!(s.owed_minutes_files().unwrap().is_empty());
+        s.owe_minutes_file("r", true).unwrap();
+        s.clear_owed_minutes_files(None).unwrap();
+        assert!(s.owed_minutes_files().unwrap().is_empty());
+        s.owe_minutes_file("r", true).unwrap();
 
         s.delete_recording("r").unwrap();
-        s.set_minutes_file_owed("r", "/notes", true).unwrap();
-        assert!(s.owed_minutes_files("/notes").unwrap().is_empty());
+        assert!(s.owed_minutes_files().unwrap().is_empty());
+        s.owe_minutes_file("r", true).unwrap();
+        assert!(s.owed_minutes_files().unwrap().is_empty());
         s.set_minutes_file("r", "/notes", &file("a.md")).unwrap();
         s.save_recording(&rec, &transcript, &[]).unwrap();
         assert_eq!(s.minutes_file("r", "/notes").unwrap(), None);

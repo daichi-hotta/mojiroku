@@ -6,8 +6,10 @@ const files = (page: Page) =>
     // Right after the page has loaded, the fake backend may still be on its way.
     (window.__e2e?.calls ?? [])
       .filter((c) => c.cmd === "save_minutes_file")
-      .map((c) => c.args as { recordingId: string; content: string; newMinutes: boolean }),
+      .map((c) => c.args as { recordingId: string; date: string; content: string }),
   );
+const owed = (page: Page) =>
+  page.evaluate(() => (window.__e2e?.calls ?? []).filter((c) => c.cmd === "owe_minutes_file").map((c) => c.args));
 const open = async (page: Page, flags: string) => {
   await page.goto(`/?${flags}`);
   await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
@@ -20,7 +22,8 @@ test("new minutes go to the folder with the transcript", async ({ page }) => {
   await make(page);
   await expect.poll(async () => (await files(page)).length).toBe(1);
   const [file] = await files(page);
-  expect(file).toMatchObject({ recordingId: "rec-1", newMinutes: true });
+  expect(file).toMatchObject({ recordingId: "rec-1", date: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
+  expect(await owed(page)).toEqual([{ recordingId: "rec-1", newMinutes: true }]);
   expect(file.content).toContain('title: "Weekly product sync"');
   expect(file.content).toContain("## Minutes");
   expect(file.content).toContain("## Transcript");
@@ -31,7 +34,11 @@ test("leaving the page brings the file up to date, but makes none", async ({ pag
   await make(page);
   await expect.poll(async () => (await files(page)).length).toBe(1);
   await leave(page);
-  await expect.poll(async () => (await files(page)).map((f) => f.newMinutes)).toEqual([true, false]);
+  await expect.poll(async () => (await files(page)).length).toBe(2);
+  expect(await owed(page)).toEqual([
+    { recordingId: "rec-1", newMinutes: true },
+    { recordingId: "rec-1", newMinutes: false },
+  ]);
 });
 
 test("without a folder nothing is saved", async ({ page }) => {
@@ -71,9 +78,9 @@ test("a cancelled dialog changes nothing", async ({ page }) => {
   await expect(page.getByText("/Users/me/Notes")).toBeVisible();
 });
 
-test("a file that is owed is written at the next start, without new minutes", async ({ page }) => {
+test("a file that is owed is written at the next start", async ({ page }) => {
   await page.goto("/?folder=1&owed=1");
-  await expect.poll(async () => (await files(page)).map((f) => [f.recordingId, f.newMinutes])).toEqual([["rec-1", false]]);
+  await expect.poll(async () => (await files(page)).map((f) => f.recordingId)).toEqual(["rec-1"]);
 });
 
 test("the next start says nothing when the folder is still gone", async ({ page }) => {
@@ -86,5 +93,34 @@ test("a page that was open when the app quit is looked at again", async ({ page 
   await open(page, "folder=1");
   await expect(page.getByRole("button", { name: "Create minutes" })).toBeVisible();
   await page.goto("/?folder=1&again=1");
-  await expect.poll(async () => (await files(page)).map((f) => [f.recordingId, f.newMinutes])).toEqual([["rec-1", false]]);
+  await expect.poll(async () => (await files(page)).map((f) => f.recordingId)).toEqual(["rec-1"]);
+});
+
+test("minutes that did not get into the old folder go into the new one", async ({ page }) => {
+  await open(page, "folder=gone");
+  await make(page);
+  await expect.poll(async () => (await files(page)).length).toBe(1);
+  await page.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Integrations" }).click();
+  await expect.poll(async () => (await files(page)).length).toBe(2);
+  await page.getByRole("button", { name: "Change the folder for minutes" }).click();
+  await expect.poll(async () => (await files(page)).length).toBe(3);
+  expect((await files(page))[2].recordingId).toBe("rec-1");
+});
+
+test("an undo after the page was left reaches the file", async ({ page }) => {
+  await open(page, "folder=1");
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Transcript", exact: true }).click();
+  await main.getByRole("button", { name: "Find in transcript" }).click();
+  await main.getByRole("textbox", { name: "Find in transcript" }).fill("release");
+  await main.getByRole("button", { name: "Replace", exact: true }).click();
+  await main.getByRole("textbox", { name: "Replace with" }).fill("launch");
+  await main.getByRole("button", { name: "Replace all" }).click();
+  const undo = page.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  await leave(page);
+  await expect.poll(async () => (await files(page)).length).toBe(1);
+  await undo.click();
+  await expect.poll(async () => (await files(page)).length).toBe(2);
 });

@@ -4,6 +4,8 @@ import { Button } from "@/components/ui";
 import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
 import { linesReplaced, replaceEdits } from "@/lib/find";
+import { isDetailOpen } from "@/lib/inflightSummaries";
+import { recordingChanged } from "@/lib/minutesFolder";
 import { updateSegmentTexts } from "@/lib/tauri";
 import type { Segment } from "@/lib/types";
 
@@ -36,6 +38,8 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
     try {
       const n = await updateSegmentTexts(recordingId, changes);
       linesReplaced(recordingId, changes);
+      // An undo can come from the message after the page was left, which wrote the file.
+      if (!isDetailOpen(recordingId)) recordingChanged(recordingId);
       if (!undoing && open.current) onReplaced(changes);
       const back = changes.map(({ idx, before, after }) => ({ idx, before: after, after: before }));
       if (undoing) toast(t.detail.page.undone(t.detail.page.tabs.transcript), "success");

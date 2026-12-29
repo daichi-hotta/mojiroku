@@ -915,6 +915,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       toast(translateError(e, t), "error");
       return;
     }
+    if (!alive.current) recordingChanged(id);
     if (!changed) {
       // Preserve summary freshness for unchanged speakers.
       toast(t.composite.speakerUnchanged, "info");
@@ -948,6 +949,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     let created: Speaker;
     try {
       created = await setSegmentNewSpeaker(id, segIdx);
+      if (!alive.current) recordingChanged(id);
     } catch (e) {
       toast(translateError(e, t), "error");
       return;
@@ -978,6 +980,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       let changed: boolean;
       try {
         changed = await updateSegmentText(id, seg.idx, text);
+        if (!alive.current) recordingChanged(id);
       } catch (e) {
         mark(false);
         toast(translateError(e, t), "error");

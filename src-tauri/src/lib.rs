@@ -266,6 +266,7 @@ pub fn run() {
             commands::settings::export_text_file,
             commands::minutes_folder::choose_minutes_folder,
             commands::minutes_folder::forget_minutes_folder,
+            commands::minutes_folder::owe_minutes_file,
             commands::minutes_folder::owed_minutes_files,
             commands::minutes_folder::save_minutes_file,
             commands::settings::export_docx,

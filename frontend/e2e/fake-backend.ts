@@ -318,7 +318,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Set(urlFlag("owed") ? ["rec-1"] : []), noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -1131,12 +1131,19 @@ export function createHandlers(): Record<string, Handler> {
     },
     forget_minutes_folder: () => {
       db.settings.minutes_folder = "";
+      db.owedFiles.clear();
       return null;
     },
-    // `?owed=1`: the minutes of the weekly sync did not get into the folder before.
-    owed_minutes_files: () => (urlFlag("owed") ? ["rec-1"] : []),
-    save_minutes_file: () => {
-      if (new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
+    // `?owed=1`: the minutes of the weekly sync did not get into the folder before. An update is owed as if every
+    // recording had a file.
+    owe_minutes_file: (a) => {
+      if (db.settings.minutes_folder) db.owedFiles.add(String(a.recordingId));
+      return null;
+    },
+    owed_minutes_files: () => [...db.owedFiles],
+    save_minutes_file: (a) => {
+      if (db.settings.minutes_folder === "/Users/me/Notes" && new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
+      db.owedFiles.delete(String(a.recordingId));
       return null;
     },
     // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
