@@ -2698,8 +2698,8 @@
       "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> text=Interview notes" }],
       "commands": [],
       "notCommands": ["get_recording"],
-      "expect": ["main >> role=checkbox[name=\"Interview notes\"][checked]", "main >> text=1 selected"],
-      "absent": ["main >> role=button[name=\"More\"]", "main >> role=button[name=\"Transcribe\"]"]
+      "expect": ["main >> role=checkbox[name=\"Interview notes\"][checked]", "main >> text=1 selected", "main >> role=button[name=\"Transcribe\"][disabled]"],
+      "absent": ["main >> role=button[name=\"More\"]", "main >> .group >> role=button[name=\"Transcribe\"]"]
     },
     { "id": "history.select-done", "screen": "history-select", "action": "Leave the choice of recordings",
       "steps": [{ "click": "main >> role=button[name=\"Done\"]" }],
@@ -2712,6 +2712,12 @@
       "commands": ["delete_recording"],
       "args": { "delete_recording": { "id": "rec-3" } },
       "expect": ["main >> text=No recordings yet", "main >> text=0 selected"]
+    },
+    { "id": "history.transcribe-selected", "screen": "history", "action": "Transcribe those of the chosen recordings that have no transcript",
+      "steps": [{ "click": "main >> role=button[name=\"Select\"]" }, { "click": "main >> role=button[name=\"Select all\"]" }, { "click": "main >> role=button[name=\"Transcribe\"]" }],
+      "commands": ["transcribe_recording"],
+      "args": { "transcribe_recording": { "recordingId": "rec-3" } },
+      "expect": ["text=Transcription started for 1 recording. 2 left out.", "main >> text=Processing", "main >> text=0 selected"]
     },
     {
       "id": "history.transcribe",

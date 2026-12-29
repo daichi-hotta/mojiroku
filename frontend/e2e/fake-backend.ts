@@ -178,6 +178,8 @@ function seed() {
   }
   // `?sttja=1`: Japanese is the transcription language, so a meeting starts in Japanese (#357).
   if (urlFlag("sttja")) settings.transcribe_language = "ja";
+  // `?waiting=1`: the weekly sync has no transcript yet, and its start waits for `e2e://release-start` (Issue #641).
+  if (urlFlag("waiting")) recordings[0].transcript.segments = [];
   const secrets = new Set<string>();
   // `?busy=1`: speakers of the meeting are being told apart (#38).
   const jobs: Job[] = [];
@@ -698,7 +700,8 @@ export function createHandlers(): Record<string, Handler> {
     // ?audio2=1 gives the interview one too, to carry the volume between recordings (#470).
     recording_audio_src: (a) =>
       !deletedAudio.has(a.id) && (((a.id === "rec-1" || a.id === "rec-sync-1") && urlFlag("audio")) || (a.id === "rec-2" && urlFlag("audio2"))) ? silentWav() : null,
-    transcribe_recording: (a) => {
+    transcribe_recording: async (a) => {
+      if (urlFlag("waiting") && a.recordingId === "rec-1") await new Promise((resolve) => void listen("e2e://release-start", resolve));
       queued.add(String(a.recordingId));
       return newJob(String(a.recordingId));
     },

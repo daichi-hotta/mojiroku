@@ -5,6 +5,7 @@ import { useApp } from "@/lib/app";
 import { onSummarySaved } from "@/lib/inflightSummaries";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
+import type { Dict } from "@/i18n/ja";
 import {
   deleteRecording,
   listRecordingRows,
@@ -25,6 +26,27 @@ import { SelectionBar } from "./components/SelectionBar";
 
 type Filter = "all" | "week" | "untranscribed";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+// A deletion or a start of several goes on when the history is left (#641). At its end the history that is open
+// then loads its list again.
+const openViews = new Set<() => Promise<void>>();
+const reloadOpenViews = () => Promise.all([...openViews].map((reload) => reload()));
+// Also a history opened meanwhile is busy: nothing else keeps a recording from being queued twice.
+let startingChosen = false;
+
+/** Queue the transcription. Returns why it cannot start, or null once it is queued. */
+async function startTranscription({ id, source_type }: RecordingRow["recording"], t: Dict): Promise<string | null> {
+  try {
+    const audio = await recordingAudioExports(id);
+    if (!audioServes("transcribe", source_type, audio)) {
+      return audio.kinds.length ? translateError("error.job.no_pertrack", t) : t.detail.share.audioMissing;
+    }
+    await transcribeRecording(id, getDiarizePref());
+    return null;
+  } catch (e) {
+    return translateError(e, t);
+  }
+}
 
 // Highlight bracketed FTS5 matches.
 function highlight(snippet: string): ReactNode[] {
@@ -61,6 +83,8 @@ export function HistoryView() {
   // Confirm permanent deletion of these.
   const [pending, setPending] = useState<SearchHit[]>([]);
   const [deleting, setDeleting] = useState(false);
+  const [starting, setStarting] = useState(startingChosen);
+  const busy = deleting || starting;
   // IDs of the chosen recordings (#637). Null while the cards open recordings.
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   // Edit one title inline.
@@ -108,6 +132,15 @@ export function HistoryView() {
     return () => clearTimeout(t);
   }, [query, load]);
 
+  useEffect(() => {
+    const reload = async () => {
+      await load(query);
+      setStarting(startingChosen);
+    };
+    openViews.add(reload);
+    return () => void openViews.delete(reload);
+  }, [query, load]);
+
   const confirmRemove = useCallback(async () => {
     if (deleting) return;
     setDeleting(true);
@@ -123,14 +156,14 @@ export function HistoryView() {
     }
     if (chosen) setChosen(new Set(left));
     // Also after a failure: its job was stopped.
-    await load(query);
+    await reloadOpenViews();
     refreshRecents();
     if (left.length === 0) toast(t.history.deleted, "success");
     else toast(chosen ? t.history.deleteLeft(left.length, reason) : reason, "error");
     // The question about one card stays open after a failure.
     if (chosen || left.length === 0) setPending([]);
     setDeleting(false);
-  }, [deleting, pending, chosen, load, query, refreshRecents, toast, t]);
+  }, [deleting, pending, chosen, refreshRecents, toast, t]);
 
   const beginEdit = useCallback((h: SearchHit) => {
     setEditing(h.recording.id);
@@ -165,23 +198,16 @@ export function HistoryView() {
   // Start transcription from history.
   const [transcribing, setTranscribing] = useState<string | null>(null);
   const transcribe = useCallback(
-    async ({ id, source_type }: RecordingRow["recording"]) => {
+    async (recording: RecordingRow["recording"]) => {
       if (transcribing) return;
-      setTranscribing(id);
-      try {
-        const audio = await recordingAudioExports(id);
-        if (!audioServes("transcribe", source_type, audio)) {
-          toast(audio.kinds.length ? translateError("error.job.no_pertrack", t) : t.detail.share.audioMissing, "error");
-          return;
-        }
-        await transcribeRecording(id, getDiarizePref());
+      setTranscribing(recording.id);
+      const reason = await startTranscription(recording, t);
+      if (reason !== null) toast(reason, "error");
+      else {
         await load(query);
         refreshRecents();
-      } catch (e) {
-        toast(translateError(e, t), "error");
-      } finally {
-        setTranscribing(null);
       }
+      setTranscribing(null);
     },
     [transcribing, load, query, refreshRecents, toast, t],
   );
@@ -205,6 +231,29 @@ export function HistoryView() {
 
   const count = filtered.length;
 
+  const startable = filtered.flatMap((h) => {
+    const row = chosen?.has(h.recording.id) ? rowsById.get(h.recording.id) : undefined;
+    return row && canStartTranscription(row) ? [row.recording] : [];
+  });
+
+  const transcribeChosen = async () => {
+    if (!chosen || startingChosen) return;
+    startingChosen = true;
+    setStarting(true);
+    let started = 0;
+    let firstReason = "";
+    for (const recording of startable) {
+      const reason = await startTranscription(recording, t);
+      if (reason === null) started++;
+      else firstReason ||= reason;
+    }
+    setChosen((c) => c && new Set());
+    startingChosen = false;
+    await reloadOpenViews();
+    refreshRecents();
+    toast(t.history.transcribeStarted(started, chosen.size - started, firstReason), firstReason ? "error" : "success");
+  };
+
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.
   useEffect(() => {
     const shown = new Set(filtered.map((h) => h.recording.id));
@@ -213,7 +262,7 @@ export function HistoryView() {
   }, [filtered, deleting]);
 
   const toggleChosen = (id: string) => {
-    if (deleting) return;
+    if (busy) return;
     setChosen((c) => {
       const next = new Set(c);
       if (!next.delete(id)) next.add(id);
@@ -222,7 +271,7 @@ export function HistoryView() {
   };
 
   // Escape closes the question first. An input method keeps its Escape.
-  const escapeLeaves = chosen !== null && pending.length === 0;
+  const escapeLeaves = chosen !== null && pending.length === 0 && !starting;
   useEffect(() => {
     if (!escapeLeaves) return;
     const onKey = (e: KeyboardEvent) => {
@@ -242,7 +291,7 @@ export function HistoryView() {
         <SearchIcon size={16} className="shrink-0 text-faint" />
         <input
           value={query}
-          disabled={deleting}
+          disabled={busy}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t.history.searchPlaceholder}
           className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-faint"
@@ -250,6 +299,7 @@ export function HistoryView() {
         {query && (
           <button
             onClick={() => setQuery("")}
+            disabled={busy}
             aria-label={t.history.clearSearch}
             className="shrink-0 text-dim transition-colors hover:text-body"
           >
@@ -284,9 +334,11 @@ export function HistoryView() {
       {chosen && (
         <SelectionBar
           count={chosen.size}
-          busy={deleting}
+          busy={busy}
+          canTranscribe={startable.length > 0 && transcribing === null}
           allChosen={chosen.size === count}
           onSelectAll={() => setChosen(new Set(filtered.map((h) => h.recording.id)))}
+          onTranscribe={() => void transcribeChosen()}
           onDelete={() => setPending(filtered.filter((h) => chosen.has(h.recording.id)))}
           onDone={() => setChosen(null)}
         />
@@ -338,7 +390,7 @@ export function HistoryView() {
                       <input
                         type="checkbox"
                         checked={chosen.has(r.id)}
-                        disabled={deleting}
+                        disabled={busy}
                         aria-label={recordingTitle(r, lang)}
                         onClick={(e) => e.stopPropagation()}
                         onChange={() => toggleChosen(r.id)}
@@ -391,7 +443,7 @@ export function HistoryView() {
                           e.stopPropagation();
                           void transcribe(row.recording);
                         }}
-                        disabled={transcribing !== null}
+                        disabled={transcribing !== null || starting}
                         className="mr-2 inline-flex shrink-0 items-center gap-1 rounded-tag border border-brand/40 bg-brand/12 px-2 py-0.5 text-[11px] font-medium text-brand-light transition-colors hover:bg-brand/20 disabled:opacity-50"
                       >
                         {transcribing === r.id && <Spinner size={10} />}

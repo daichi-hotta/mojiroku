@@ -79,3 +79,60 @@ test("the keyboard cannot change the choice behind the question", async ({ page 
   await expect(dialog).toHaveCount(0);
   expect(await deleted(page)).toEqual(["rec-1", "rec-2", "rec-3"]);
 });
+
+const started = (page: Page) =>
+  page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "transcribe_recording").map((c) => (c.args as { recordingId: string }).recordingId));
+// The dialog of a deletion covers the sidebar, but the menu bar can still open another view.
+const reopen = async (page: Page) => {
+  for (const name of ["Settings", "History"]) {
+    await page.getByRole("navigation").getByRole("button", { name }).dispatchEvent("click");
+    await expect(page.getByRole("main").getByRole("heading", { name: "History" })).toHaveCount(name === "History" ? 1 : 0);
+  }
+};
+
+test("a history opened again during a deletion loses the deleted recordings at its end", async ({ page }) => {
+  const main = await choose(page, "/?keeps=1");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect.poll(() => deleted(page)).toEqual(["rec-1"]);
+  await reopen(page);
+  // The first load is over, so only the end of the deletion can remove them.
+  await expect(main.getByText("3 items")).toBeVisible();
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-delete", null));
+  await expect(main.getByText("1 item", { exact: true })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Interview notes" })).toBeVisible();
+});
+
+test("a chosen recording without its audio is left out, and the other is started once", async ({ page }) => {
+  const main = await choose(page, "/?noaudio=1&waiting=1");
+  await main.getByRole("checkbox", { name: "Weekly product sync" }).check();
+  await main.getByRole("checkbox", { name: "Lecture audio" }).check();
+  const start = main.getByRole("button", { name: "Transcribe", exact: true });
+  await start.dblclick();
+  // The fake backend holds the start: the bar is busy, and Escape does not leave the mode.
+  await expect(main.locator("[aria-busy=true]")).toBeVisible();
+  await expect(start).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(main.getByText("2 selected")).toBeVisible();
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
+
+  await expect(page.getByText("Transcription started for 1 recording. 1 left out. First reason: This recording's audio")).toBeVisible();
+  await expect(main.getByText("0 selected")).toBeVisible();
+  await expect(main.locator("[aria-busy=true]")).toHaveCount(0);
+  expect(await started(page)).toEqual(["rec-1"]);
+});
+
+test("a history opened again during a start is busy until its end", async ({ page }) => {
+  const main = await choose(page, "/?waiting=1");
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Transcribe", exact: true }).click();
+  await expect.poll(() => started(page)).toEqual(["rec-1"]);
+  await reopen(page);
+  await main.getByRole("button", { name: "Select", exact: true }).click();
+  await expect(main.locator("[aria-busy=true]")).toBeVisible();
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
+  await expect(main.getByText("Processing")).toHaveCount(2);
+  await expect(main.locator("[aria-busy=true]")).toHaveCount(0);
+  expect(await started(page)).toEqual(["rec-1", "rec-3"]);
+});
