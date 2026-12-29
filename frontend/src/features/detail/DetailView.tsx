@@ -2,6 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
+import { recordingChanged } from "@/lib/minutesFolder";
 import { inflightSummary, isDetailOpen, markDetailOpen, markEditing, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
@@ -380,6 +381,8 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       alive.current = false;
       close();
       stopRestored();
+      // Names, to-dos and lines may have been corrected here.
+      recordingChanged(id);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -504,6 +507,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
         return;
       }
       summaryRestored(forId, previous);
+      recordingChanged(forId, true);
       toast(t.detail.page.undone(label), "success");
     } catch (e) {
       toast(translateError(e, t), "error");
@@ -1032,6 +1036,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       const saved = await editSummary(id, templateId, before, draft);
       // Also reaches a view that was opened again meanwhile.
       summaryRestored(id, saved);
+      recordingChanged(id, true);
       closeSummaryEdit();
       const label = templateLabel(templateId);
       toast(t.detail.page.edited(label), "success", {

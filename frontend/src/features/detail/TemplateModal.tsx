@@ -4,6 +4,7 @@ import { getSettings, summarize, useSummarizeProgress } from "@/lib/tauri";
 import type { Progress, Settings, Summary, Transcript } from "@/lib/types";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
+import { recordingChanged } from "@/lib/minutesFolder";
 import { Button, Modal, ModalHeader, ProgressBar } from "@/components/ui";
 import { CheckIcon, LayersIcon, MessageIcon } from "@/components/icons";
 
@@ -103,6 +104,7 @@ export function TemplateModal({
     try {
       const summary = await summarize(transcript, recordingId, templateId);
       onCreated(summary);
+      recordingChanged(recordingId, true);
       toast(tm.created, "success");
       setProgress(null);
       onClose(); // Close directly on success.

@@ -18,7 +18,7 @@ describe("noteTimes", () => {
 });
 
 describe("timeToInsert", () => {
-  const insert = (note: string, cursor: number) => {
+  const insert = (note: string, cursor: number | null) => {
     const { at, text } = timeToInsert(note, cursor, 754_999);
     return note.slice(0, at) + text + note.slice(at);
   };
@@ -28,10 +28,17 @@ describe("timeToInsert", () => {
     expect(insert("Price", 0)).toBe("[12:34] Price");
     expect(insert("One\nTwo\nThree", 6)).toBe("One\n[12:34] Two\nThree");
     expect(insert("One\n", 4)).toBe("One\n[12:34] ");
+    expect(insert("\n[00:05] Two", 0)).toBe("[12:34] \n[00:05] Two");
   });
 
   it("starts a new line after one that has a time already", () => {
     expect(insert("[00:05] One\nTwo", 3)).toBe("[00:05] One\n[12:34] \nTwo");
     expect(insert("[00:05] One", 11)).toBe("[00:05] One\n[12:34] ");
+  });
+
+  it("leaves the last line alone when there is no cursor", () => {
+    expect(insert("", null)).toBe("[12:34] ");
+    expect(insert("One\nTwo", null)).toBe("One\nTwo\n[12:34] ");
+    expect(insert("One\n", null)).toBe("One\n[12:34] ");
   });
 });

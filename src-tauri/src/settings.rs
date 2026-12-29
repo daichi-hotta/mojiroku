@@ -83,6 +83,10 @@ pub struct Settings {
     /// window reads it (`frontend/src/lib/autoMinutes.ts`).
     #[serde(default)]
     pub auto_minutes: bool,
+    /// Where minutes are kept as Markdown files (ADR-0092). Empty = nowhere, the default. Only the
+    /// folder dialog sets it (`commands/minutes_folder.rs`), never the app window.
+    #[serde(default)]
+    pub minutes_folder: String,
     /// Names and jargon given to Whisper in every transcription (Issue #327, ADR-0059).
     /// Cleaned on save ([`clean_dictionary`]) and clamped on [`load`]; a value that is not a list of strings loads
     /// as what it holds of strings, so the rest of the settings still load.
@@ -176,6 +180,7 @@ impl Default for Settings {
             diarization_model: String::new(),
             auto_name_speakers: true,
             auto_minutes: false,
+            minutes_folder: String::new(),
             dictionary: Vec::new(),
             dictation_enabled: false,
             dictation_shortcut: default_dictation_shortcut(),
@@ -374,6 +379,7 @@ mod tests {
         let mut cfg = load(&dir);
         assert_eq!(cfg.language, "en");
         assert!(!cfg.auto_minutes);
+        assert_eq!(cfg.minutes_folder, "");
         cfg.auto_minutes = true;
         save(&dir, &cfg).unwrap();
         // Saving another setting keeps it.

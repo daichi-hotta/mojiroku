@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useApp } from "@/lib/app";
 import { onSummarySaved } from "@/lib/inflightSummaries";
+import { recordingChanged } from "@/lib/minutesFolder";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
 import type { Dict } from "@/i18n/ja";
@@ -183,6 +184,7 @@ export function HistoryView() {
       setSavingRename(true);
       try {
         await renameRecording(id, editValue);
+        recordingChanged(id);
         setEditing(null);
         setEditValue("");
         await load(query);

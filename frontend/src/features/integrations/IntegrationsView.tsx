@@ -31,6 +31,7 @@ import {
 } from "@/lib/types";
 import { Button } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
+import { MinutesFolder } from "./MinutesFolder";
 
 /**
  * Connection actions for one integration.
@@ -487,7 +488,10 @@ export function IntegrationsSection() {
           connectLabel={t.integrations.slack.connectCta}
           onConnect={() => void connectSlack()}
           onDisconnect={() => void disconnectSlack()}
-          last
+        />
+        <MinutesFolder
+          folder={cfg?.minutes_folder ?? null}
+          onChange={(minutes_folder) => setCfg((cur) => cur && { ...cur, minutes_folder })}
         />
       </div>
 

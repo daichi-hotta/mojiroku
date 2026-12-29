@@ -30,14 +30,14 @@ export function startSummary(recordingId: string, templateId: string, run: Promi
     notify();
   };
   run.then(clear, clear);
-  run.then(() => savedListeners.forEach((fn) => fn())).catch(() => undefined);
+  run.then(() => savedListeners.forEach((fn) => fn(recordingId))).catch(() => undefined);
   return entry;
 }
 
-const savedListeners = new Set<() => void>();
+const savedListeners = new Set<(recordingId: string) => void>();
 
 /** Called when any summary has been saved, for lists that show summaries or to-dos of all recordings. */
-export function onSummarySaved(fn: () => void): () => void {
+export function onSummarySaved(fn: (recordingId: string) => void): () => void {
   savedListeners.add(fn);
   return () => savedListeners.delete(fn);
 }

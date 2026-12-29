@@ -306,6 +306,8 @@ export interface Settings {
   auto_name_speakers: boolean;
   /** Make minutes automatically after transcription, only with the local AI (ADR-0089). */
   auto_minutes: boolean;
+  /** Where minutes are kept as Markdown files, empty for nowhere. Rust ignores a change made here. */
+  minutes_folder: string;
   /** Terms Whisper should write correctly, top first: up to 100 of 50 characters (Issue #188, ADR-0059). */
   dictionary: string[];
   /** Type into other apps by voice while the shortcut is held (ADR-0065). */

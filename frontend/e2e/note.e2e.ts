@@ -187,3 +187,22 @@ test("without audio a time in the note is only text", async ({ page }) => {
   await expect(page.getByRole("status").getByText("Saved")).toBeVisible();
   await expect(page.getByRole("list", { name: "Times in the note" })).toHaveCount(0);
 });
+
+test("the time is that of the sound, and the button goes to the line where the cursor was", async ({ page }) => {
+  await startMeeting(page, "slept=1");
+  await box(page).fill("One\nTwo\nThree");
+  await box(page).press("ControlOrMeta+Home");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Add the time" })).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(box(page)).toHaveValue("[12:34] One\nTwo\nThree");
+});
+
+test("a time that no longer fits says so", async ({ page }) => {
+  await startMeeting(page);
+  const long = "a".repeat(19_995);
+  await box(page).fill(long);
+  await page.getByRole("button", { name: "Add the time" }).click();
+  await expect(page.getByText("A note can have up to 20,000 characters")).toBeVisible();
+  await expect(box(page)).toHaveValue(long);
+});

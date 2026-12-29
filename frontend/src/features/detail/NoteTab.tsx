@@ -4,7 +4,7 @@ import { useApp } from "@/lib/app";
 import { MAX_NOTE_CHARS, noteIsSaved, readNote, saveNote, writeNote } from "@/lib/notes";
 import { noteTimes } from "@/lib/noteTimes";
 import { translateError, useI18n } from "@/i18n";
-import { AddTimeButton } from "@/components/AddTimeButton";
+import { AddTimeButton, markCursor } from "@/components/AddTimeButton";
 import { PlayIcon } from "@/components/icons";
 
 export function NoteTab({ recordingId, playMs, onSeek }: {
@@ -105,6 +105,7 @@ export function NoteTab({ recordingId, playMs, onSeek }: {
           )}
           <textarea
             ref={field}
+            onFocus={markCursor}
             aria-label={t.note.label}
             placeholder={t.note.placeholder}
             value={text}
