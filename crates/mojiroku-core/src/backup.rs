@@ -34,7 +34,8 @@ pub struct Source<'a> {
     pub store: &'a SqliteStore,
     /// The folder of the recordings, or `None` to leave the audio out.
     pub audio: Option<&'a Path>,
-    pub words: &'a Words,
+    /// Read when all else is copied, so that it fits the minutes made meanwhile.
+    pub words: &'a dyn Fn() -> Result<Words>,
 }
 
 /// Hears how many bytes of how many are copied. `false` stops the work.
@@ -234,8 +235,6 @@ pub fn make<G>(
     // It begins with a dot, so that nobody takes it for a backup.
     let folder = Unfinished(place.join(format!(".{name}-{}", uuid::Uuid::new_v4())));
     fs::create_dir(&folder.0).map_err(cannot_write)?;
-    let json = serde_json::to_vec_pretty(words).map_err(|e| cannot_write(e.into()))?;
-    fs::write(folder.0.join(WORDS), json).map_err(cannot_write)?;
     let to = folder.0.join(AUDIO);
     let mut copying = Copying {
         done: 0,
@@ -304,6 +303,10 @@ pub fn make<G>(
         }
         fs::remove_file(folder.0.join(DB)).map_err(cannot_write)?;
     }
+    let json = serde_json::to_vec_pretty(&words()?).map_err(|e| cannot_write(e.into()))?;
+    let mut file = fs::File::create_new(folder.0.join(WORDS)).map_err(cannot_write)?;
+    file.write_all(&json).map_err(cannot_write)?;
+    sync(&file).map_err(cannot_write)?;
     copying.go_on()?;
     finish(&folder.0, place, name)
 }
@@ -317,9 +320,10 @@ pub struct Found {
     pub missing: Vec<String>,
     /// How many of them have no audio in the backup.
     pub without_audio: usize,
-    /// All that it has. None if it was made before they went along, or the file is damaged: that must not keep
-    /// the recordings from coming back.
+    /// All that it has. None if it was made before they went along.
     pub words: Words,
+    /// They cannot be read. That must not keep the recordings from coming back.
+    pub words_damaged: bool,
 }
 
 /// Looks into a folder from [`make`]. `scratch` is a place for a copy of its database.
@@ -333,11 +337,14 @@ pub fn open(folder: &Path, store: &SqliteStore, scratch: &Path) -> Result<Found>
     let audio = files_in(&folder.join(AUDIO)).map_err(cannot_read)?;
     let backup = SqliteStore::open_backup(&db, scratch)?;
     let missing = backup.missing_from(store)?;
-    let words = fs::read(folder.join(WORDS)).ok();
+    let words = match fs::read(folder.join(WORDS)) {
+        Ok(json) => serde_json::from_slice(&json).ok(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Words::default()),
+        Err(_) => None,
+    };
     Ok(Found {
-        words: words
-            .and_then(|json| serde_json::from_slice(&json).ok())
-            .unwrap_or_default(),
+        words_damaged: words.is_none(),
+        words: words.unwrap_or_default(),
         without_audio: missing.iter().filter(|id| !audio.contains_key(*id)).count(),
         missing,
         backup,
@@ -439,7 +446,7 @@ mod tests {
                 Source {
                     store: &self.store,
                     audio: Some(&audio),
-                    words: &words(),
+                    words: &|| Ok(words()),
                 },
                 &self.at("disk"),
                 "mojiroku 2026-12-30",
@@ -544,7 +551,7 @@ mod tests {
             Source {
                 store: &app.store,
                 audio: None,
-                words: &words(),
+                words: &|| Ok(words()),
             },
             &app.at("gone"),
             "x",
@@ -589,7 +596,7 @@ mod tests {
             Source {
                 store: &old.store,
                 audio: None,
-                words: &words(),
+                words: &|| Ok(words()),
             },
             &old.at("disk"),
             "x",
@@ -607,9 +614,12 @@ mod tests {
         fs::write(folder.join(WORDS), "{").unwrap();
         let damaged = open(&folder, &new.store, new.dir.path()).unwrap();
         assert_eq!(
-            (damaged.missing.len(), damaged.words),
-            (1, Words::default())
+            (damaged.missing.len(), damaged.words, damaged.words_damaged),
+            (1, Words::default(), true)
         );
+        fs::remove_file(folder.join(WORDS)).unwrap();
+        let old = open(&folder, &new.store, new.dir.path()).unwrap();
+        assert_eq!((old.missing.len(), old.words_damaged), (1, false));
         // Also without audio it can be stopped.
         let stopped = restore(&found, &new.store, &new.at("audio"), &mut |_, _| false);
         assert!(matches!(stopped, Err(CoreError::Cancelled)));

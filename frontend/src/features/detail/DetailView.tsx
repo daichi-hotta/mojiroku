@@ -87,6 +87,7 @@ import {
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
+import { onRestored } from "@/features/backup/backupWork";
 import { PassageBar } from "./PassageBar";
 import { isRemoving, onPassageSettled, passageBetween, sameLines, watchRemoving, withoutPassage } from "./passage";
 import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
@@ -142,10 +143,13 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   // Custom templates are undefined until loaded (#324).
   const [customTemplates, setCustomTemplates] = useState<CustomTemplate[] | null>();
   useEffect(() => {
-    listSummaryTemplates().then(
-      (l) => setCustomTemplates(l.custom),
-      () => setCustomTemplates(null),
-    );
+    const read = () =>
+      void listSummaryTemplates().then(
+        (l) => setCustomTemplates(l.custom),
+        () => setCustomTemplates(null),
+      );
+    read();
+    return onRestored(read);
   }, []);
   const templatesLoading = customTemplates === undefined;
   const isBuiltin = (id: string) => id in t.detail.templateNames;

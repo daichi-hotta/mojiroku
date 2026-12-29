@@ -52,15 +52,32 @@ pub(crate) struct Missing {
     without_audio: usize,
     terms: usize,
     templates: usize,
+    /// Those for which the app has no room.
+    terms_left: usize,
+    templates_left: usize,
+    /// The terms and templates of the backup cannot be read.
+    words_damaged: bool,
 }
 
-/// The user's terms and templates. Templates that cannot be read are left out, or nothing could be backed up.
-/// The settings say that they are damaged.
-fn words(app: &AppHandle) -> Result<Words, String> {
-    Ok(Words {
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Made {
+    /// The name of its folder.
+    name: String,
+    /// The templates of the user cannot be read, so they are not in it.
+    without_templates: bool,
+}
+
+/// The user's terms and templates, and whether all templates are there. Those that cannot be read are left out,
+/// or nothing could be backed up.
+fn words(app: &AppHandle) -> Result<(Words, bool), String> {
+    let templates = custom::load(&resolve_app_data_dir(app)?);
+    let complete = templates.is_ok();
+    let words = Words {
         terms: load_settings(app)?.dictionary,
-        templates: custom::load(&resolve_app_data_dir(app)?).unwrap_or_default(),
-    })
+        templates: templates.unwrap_or_default(),
+    };
+    Ok((words, complete))
 }
 
 fn choose_folder(app: &AppHandle) -> Result<Option<PathBuf>, String> {
@@ -91,15 +108,14 @@ fn step<'a>(
     }
 }
 
-/// Asks where to put it and makes the backup there. Returns the name of its folder, or `None` when the user
-/// cancelled the dialog.
+/// Asks where to put it and makes the backup there. Returns `None` when the user cancelled the dialog.
 #[tauri::command(async)]
 pub(crate) fn make_backup(
     app: AppHandle,
     store: State<'_, SqliteStore>,
     state: State<'_, BackupState>,
     audio: bool,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Made>, String> {
     let _work = state.work()?;
     // Before the dialog: the user can click Stop beside it.
     let ticket = state.stop.begin(KEY);
@@ -113,11 +129,16 @@ pub(crate) fn make_backup(
     let rec_dir = resolve_recordings_dir(&app)?;
     let _quit_later = crate::saving::begin();
     let name = format!("mojiroku {}", chrono::Local::now().format("%Y-%m-%d"));
+    let complete = std::cell::Cell::new(true);
     let made = backup::make(
         Source {
             store: &store,
             audio: audio.then_some(rec_dir.as_path()),
-            words: &words(&app)?,
+            words: &|| {
+                let (words, all) = words(&app).map_err(mojiroku_core::CoreError::Io)?;
+                complete.set(all);
+                Ok(words)
+            },
         },
         &place,
         &name,
@@ -126,7 +147,10 @@ pub(crate) fn make_backup(
         &mut step(&app, &ticket),
     )
     .map_err(core_err)?;
-    Ok(made.file_name().map(|n| n.to_string_lossy().into_owned()))
+    Ok(made.file_name().map(|n| Made {
+        name: n.to_string_lossy().into_owned(),
+        without_templates: !complete.get(),
+    }))
 }
 
 /// Asks for the folder of a backup. Returns how much of it is not here, or `None` when the user cancelled. `restore_backup` brings them back.
@@ -142,12 +166,17 @@ pub(crate) fn open_backup(
         return Ok(None);
     };
     let backup = backup::open(&folder, &store, &scratch(&app)?).map_err(core_err)?;
-    let here = words(&app)?;
+    let (here, _) = words(&app)?;
+    let (terms, terms_left) = settings::missing_terms(&here.terms, &backup.words.terms);
+    let (templates, templates_left) = custom::missing(&here.templates, &backup.words.templates);
     let missing = Missing {
         recordings: backup.missing.len(),
         without_audio: backup.without_audio,
-        terms: settings::missing_terms(&here.terms, &backup.words.terms).len(),
-        templates: custom::missing(&here.templates, &backup.words.templates).len(),
+        terms: terms.len(),
+        templates: templates.len(),
+        terms_left,
+        templates_left,
+        words_damaged: backup.words_damaged,
     };
     if missing.recordings + missing.terms + missing.templates > 0 {
         *found = Some(backup);
@@ -155,14 +184,14 @@ pub(crate) fn open_backup(
     Ok(Some(missing))
 }
 
-/// Brings back what `open_backup` found. The recordings come first: after an error the rest can be had by doing
-/// it again.
+/// Brings back what `open_backup` found. The recordings come first. When they are back but terms or templates could
+/// not be saved, that is no error of the whole: the reason is returned, and doing it again brings the rest.
 #[tauri::command(async)]
 pub(crate) fn restore_backup(
     app: AppHandle,
     store: State<'_, SqliteStore>,
     state: State<'_, BackupState>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     let mut found = state.work()?;
     let backup = found.take().ok_or("error.backup.unreadable")?;
     let _quit_later = crate::saving::begin();
@@ -174,16 +203,22 @@ pub(crate) fn restore_backup(
         &mut step(&app, &ticket),
     )
     .map_err(core_err)?;
-    let data_dir = resolve_app_data_dir(&app)?;
-    custom::add_missing(&data_dir, &backup.words.templates).map_err(core_err)?;
+    // Each on its own, so that a damaged file of one does not keep the other away.
+    let templates = resolve_app_data_dir(&app)
+        .and_then(|dir| custom::add_missing(&dir, &backup.words.templates).map_err(core_err));
+    let terms = add_terms(&app, &backup.words.terms);
+    Ok(templates.and(terms).err())
+}
+
+fn add_terms(app: &AppHandle, from: &[String]) -> Result<(), String> {
     let _changing = settings::lock();
-    let mut now = load_settings(&app)?;
-    let new = settings::missing_terms(&now.dictionary, &backup.words.terms);
+    let mut now = load_settings(app)?;
+    let (new, _) = settings::missing_terms(&now.dictionary, from);
     if new.is_empty() {
         return Ok(());
     }
     now.dictionary.extend(new);
-    settings::save(&data_dir, &now)
+    settings::save(&resolve_app_data_dir(app)?, &now)
 }
 
 /// Forgets what `open_backup` found.

@@ -1,7 +1,7 @@
 // The Japanese dictionary defines the shape of all locales.
 import type { MissingHere } from "@/lib/tauri";
 
-const missingHere = ({ recordings, terms, templates }: MissingHere) =>
+const missingHere = ({ recordings = 0, terms, templates }: Pick<MissingHere, "terms" | "templates"> & { recordings?: number }) =>
   [recordings && `録音${recordings}件`, terms && `用語${terms}件`, templates && `要約テンプレート${templates}件`].filter(Boolean).join("、");
 
 const ja = {
@@ -680,6 +680,16 @@ const ja = {
     stop: "中止",
     stopped: "中止しました。コピーは残っていません。",
     made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
+    withoutTemplates: "要約テンプレートは読めなかったため、入っていません。",
+    noRecordingMissing: "バックアップにある録音は、すべてアプリにあります。",
+    // What of the backup does not come back.
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged }: MissingHere) =>
+      (termsLeft + templatesLeft === 0
+        ? ""
+        : `${missingHere({ terms: termsLeft, templates: templatesLeft })}は、保存できる数を超えるため戻せません。不要なものを減らしてから、もう一度戻してください。`) +
+      (wordsDamaged ? "バックアップの用語と要約テンプレートは、ファイルを読めないため戻せません。" : ""),
+    wordsFailed: (recordings: number, reason: string) =>
+      (recordings === 0 ? "" : `録音${recordings}件を戻しました。`) + `用語か要約テンプレートを戻せませんでした。${reason}`,
     nothingMissing: "このバックアップの内容は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
     confirmTitle: (m: MissingHere) => `${missingHere(m)}を戻しますか？`,
     confirmBody: ({ recordings: n, withoutAudio }: MissingHere) =>

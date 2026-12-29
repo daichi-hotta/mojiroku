@@ -94,10 +94,12 @@ test("the player reads the audio again when only the lines could not go", async 
 
 test("a failure halfway says that a part of the audio is silent", async ({ page }) => {
   const main = await start(page, "audio=1&cutfail=half");
+  const before = await page.locator("audio").getAttribute("src");
   await choose(pick(page, "QA can run"));
   await main.getByRole("button", { name: "Remove passage" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
   await expect(page.getByText("Only part of the audio is silent now")).toBeVisible();
+  await expect(page.locator("audio")).not.toHaveAttribute("src", before!);
 });
 
 test("one translation without a caption does not mean that all captions go", async ({ page }) => {

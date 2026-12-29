@@ -1197,7 +1197,8 @@ export function createHandlers(): Record<string, Handler> {
     export_docx: () => true,
     // `?backup=N`: the chosen backup has N recordings that are not here, `?silent=N` of them without audio, and with
     // `?words=1` two terms and a template. `?backup=no`: it is another folder. `?slowopen=1` reads the backup until the test emits e2e://backup-read.
-    // `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
+    // `?words=full`: no room for them. `?words=damaged`: they cannot be read. `?words=fail`: they cannot be saved.
+    // `?notemplates=1`: the templates cannot be read for the backup. `?slowbackup=1` copies until the test emits e2e://backup-copied or the user stops it.
     make_backup: async () => {
       if (urlFlag("nofolder")) return null;
       if (urlFlag("slowbackup")) {
@@ -1207,15 +1208,17 @@ export function createHandlers(): Record<string, Handler> {
           db.stopBackup = () => stop("error.job.canceled");
         });
       }
-      return "mojiroku 2026-12-30";
+      return { name: "mojiroku 2026-12-30", withoutTemplates: urlFlag("notemplates") };
     },
     open_backup: async () => {
       const backup = new URLSearchParams(location.search).get("backup") ?? "0";
       if (backup === "no") throw "error.backup.unreadable";
       if (urlFlag("slowopen")) await new Promise<void>((done) => void listen("e2e://backup-read", () => done()));
       const withoutAudio = Number(new URLSearchParams(location.search).get("silent") ?? 0);
-      const [terms, templates] = urlFlag("words") ? [2, 1] : [0, 0];
-      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio, terms, templates };
+      const words = new URLSearchParams(location.search).get("words");
+      const [termsLeft, templatesLeft] = words === "full" ? [2, 1] : [0, 0];
+      const [terms, templates] = words === "1" || words === "fail" ? [2, 1] : [0, 0];
+      return urlFlag("nofolder") ? null : { recordings: Number(backup), withoutAudio, terms, templates, termsLeft, templatesLeft, wordsDamaged: words === "damaged" };
     },
     // `?slowbackup=1` as above.
     restore_backup: async () => {
@@ -1227,6 +1230,7 @@ export function createHandlers(): Record<string, Handler> {
         db.recordings.push(back);
         audioBytes.set(back.recording.id, 100_000_000);
       }
+      if (new URLSearchParams(location.search).get("words") === "fail") return "error.template.unreadable: fake";
       if (urlFlag("words")) {
         db.settings.dictionary = [...db.settings.dictionary, "Kanade", "Tsumugi"];
         templates = [...templates, { id: "tpl-back", name: "Weekly notes", prompt: "Only the decisions." }];

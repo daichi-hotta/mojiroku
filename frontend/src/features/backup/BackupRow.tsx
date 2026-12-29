@@ -24,8 +24,8 @@ export function BackupRow() {
   const make = () =>
     runBackupWork("make", async () => {
       try {
-        const name = await makeBackup(withAudio);
-        if (name !== null) toast(copy.made(name), "success");
+        const made = await makeBackup(withAudio);
+        if (made) toast(copy.made(made.name) + (made.withoutTemplates ? copy.withoutTemplates : ""), made.withoutTemplates ? "error" : "success");
       } catch (e) {
         failed(e);
       }
@@ -34,7 +34,10 @@ export function BackupRow() {
     runBackupWork("open", async () => {
       try {
         const found = await openBackup();
-        if (found && found.recordings + found.terms + found.templates === 0) toast(copy.nothingMissing, "info");
+        if (found && found.recordings + found.terms + found.templates === 0) {
+          const left = copy.leftOver(found);
+          toast(left ? copy.noRecordingMissing + left : copy.nothingMissing, left ? "error" : "info");
+        }
         else setFoundBackup(found);
       } catch (e) {
         failed(e);
@@ -45,8 +48,9 @@ export function BackupRow() {
     setFoundBackup(null);
     void runBackupWork("restore", async () => {
       try {
-        await restoreBackup();
-        toast(copy.restored(what), "success");
+        const problem = await restoreBackup();
+        if (problem === null) toast(copy.restored(what), "success");
+        else toast(copy.wordsFailed(what.recordings, translateError(problem, t)), "error");
         refreshRecents();
         recordingsRestored();
       } catch (e) {
@@ -126,7 +130,7 @@ export function BackupRow() {
       <ConfirmDialog
         open={missing !== null}
         title={missing ? copy.confirmTitle(missing) : ""}
-        body={missing ? copy.confirmBody(missing) : ""}
+        body={missing ? copy.confirmBody(missing) + copy.leftOver(missing) : ""}
         confirmLabel={copy.confirm}
         tone="primary"
         onConfirm={restore}

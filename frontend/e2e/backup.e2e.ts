@@ -125,3 +125,41 @@ test("a backup with nothing new and another folder are said", async ({ page }) =
   await expect(page.getByText("This is no backup.")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("terms and templates without room, damaged or not saved are said", async ({ page }) => {
+  await settings(page, "backup=0&words=full");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("No room is left for 2 terms and 1 summary template.")).toBeVisible();
+  await expect(page.getByText("Everything in this backup")).toHaveCount(0);
+  await settings(page, "backup=0&words=damaged");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("The terms and summary templates in the backup cannot be read")).toBeVisible();
+  // In the question too, when something else comes back.
+  await settings(page, "backup=2&words=full");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByRole("dialog").getByText("No room is left for 2 terms")).toBeVisible();
+  const main = await settings(page, "backup=2&words=fail");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Restored 2 recordings. Terms or summary templates could not be restored.")).toBeVisible();
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  await expect(main.getByText("Brought back 1", { exact: true })).toBeVisible();
+});
+
+test("a backup without the templates says so", async ({ page }) => {
+  await settings(page, "notemplates=1");
+  await make(page);
+  await expect(page.getByText("It has no summary templates, because they could not be read.")).toBeVisible();
+});
+
+test("a term that is being edited stays when something comes back", async ({ page }) => {
+  const main = await settings(page, "backup=1&words=1&slowbackup=1");
+  await main.getByRole("button", { name: "Restore" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
+  const term = main.getByRole("list", { name: "Terms" }).getByRole("textbox").first();
+  await term.fill("Mojiroku 2");
+  await page.evaluate(() => window.__e2e!.emit("e2e://backup-copied", null));
+  await expect(main.getByRole("list", { name: "Terms" }).getByRole("listitem")).toHaveCount(3);
+  await expect(term).toHaveValue("Mojiroku 2");
+  await expect(term).toBeFocused();
+});

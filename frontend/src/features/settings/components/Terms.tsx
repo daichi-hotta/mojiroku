@@ -41,7 +41,16 @@ export function Terms({ visible }: { visible: boolean }) {
     getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError);
   }, []);
   // The next save writes the whole list, so it must have the terms that came from a backup.
-  useEffect(() => onRestored(() => void getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError)), []);
+  // A row that stays keeps its field, in which the user may be typing.
+  const merge = (list: string[]) =>
+    setRows((cur) => {
+      const left = [...cur];
+      return list.map((term) => {
+        const i = left.findIndex((r) => r.term === term);
+        return i < 0 ? { id: nextId.current++, term } : left.splice(i, 1)[0];
+      });
+    });
+  useEffect(() => onRestored(() => void getSettings().then((s) => (setSaved(s), merge(s.dictionary)), setError)), []);
   // Refresh on opening because sections stay mounted.
   useEffect(() => {
     if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});

@@ -20,11 +20,13 @@ copying a hidden folder by hand. The history can now delete many recordings at o
   that was made meanwhile is added. The files of a recording are held only until they are open, so that a long copy
   keeps nobody waiting.
 - **Terms and summary templates go along** in `terms-and-templates.json`, because they are the user's own words and are
-  not in the database. A folder without the file, or with a damaged one, still brings its recordings back.
+  not in the database. They are read last, so that they fit the minutes made during the copy. A folder without the
+  file, or with a damaged one, still brings its recordings back, and the app says when it is damaged.
 - **Bringing back only adds.** Recordings that the app does not have come back with everything that belongs to them,
   under their old ID. A recording that is here stays as it is, whatever the backup says. The app asks first and says how
   many there are. All of them come back or none. Terms and templates are added after them, below those that are here
-  and only as many as fit. A template with a known ID, or with the same name and text, is not added again.
+  and only as many as fit. The question says how many do not. If they cannot be saved, the recordings stay and the
+  message says so. A template with a known ID, or with the same name and text, is not added again.
 - **A person saved on both computers becomes one.** Two entries for one voice would leave neither clearly the nearest,
   and nobody would be named by voice any more. Somebody who comes with a backup and has the name and the voice of a
   person who is here is joined with that person. The voices must agree as much as for naming by voice (ADR-0058).

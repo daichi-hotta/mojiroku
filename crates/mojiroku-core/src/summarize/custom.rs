@@ -125,9 +125,9 @@ pub fn delete(data_dir: &Path, id: &str) -> Result<()> {
     save(data_dir, &all)
 }
 
-/// Those of `from` that are not in `here`, as many as there is room for. One with the same name and text is
-/// here already, and so is one with the same id, whatever became of it.
-pub fn missing(here: &[CustomTemplate], from: &[CustomTemplate]) -> Vec<CustomTemplate> {
+/// Those of `from` that are not in `here`, as many as there is room for, and how many do not fit. One with the
+/// same name and text is here already, and so is one with the same id, whatever became of it.
+pub fn missing(here: &[CustomTemplate], from: &[CustomTemplate]) -> (Vec<CustomTemplate>, usize) {
     let mut new: Vec<CustomTemplate> = Vec::new();
     for t in from {
         let known = |k: &CustomTemplate| k.id == t.id || (k.name == t.name && k.prompt == t.prompt);
@@ -137,15 +137,21 @@ pub fn missing(here: &[CustomTemplate], from: &[CustomTemplate]) -> Vec<CustomTe
             new.push(t.clone());
         }
     }
+    let all = new.len();
     new.truncate(MAX_TEMPLATES.saturating_sub(here.len()));
-    new
+    let left = all - new.len();
+    (new, left)
 }
 
 /// Adds the [`missing`] ones under their ids, so that minutes made with them know their name again.
 pub fn add_missing(data_dir: &Path, from: &[CustomTemplate]) -> Result<()> {
+    // Then it does not matter whether those that are here can be read.
+    if from.is_empty() {
+        return Ok(());
+    }
     let _guard = write_lock();
     let mut all = load(data_dir)?;
-    let new = missing(&all, from);
+    let (new, _) = missing(&all, from);
     if new.is_empty() {
         return Ok(());
     }
@@ -229,8 +235,14 @@ mod tests {
         let many: Vec<_> = (0..MAX_TEMPLATES)
             .map(|i| t(&format!("custom:{i}"), &format!("t{i}"), "p"))
             .collect();
+        let (fit, left) = missing(&load(&d).unwrap(), &many);
+        assert_eq!((fit.len(), left), (MAX_TEMPLATES - 2, 2));
         add_missing(&d, &many).unwrap();
         assert_eq!(load(&d).unwrap().len(), MAX_TEMPLATES);
+        // A damaged file is an error only when there is something to add.
+        std::fs::write(d.join(FILE), "{").unwrap();
+        assert!(add_missing(&d, &many).is_err());
+        add_missing(&d, &[]).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
 

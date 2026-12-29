@@ -167,12 +167,14 @@ fn clamp_dictionary(terms: &[String]) -> Vec<String> {
     kept
 }
 
-/// The terms of a backup that are not in `here`, as many as there is room for.
-pub fn missing_terms(here: &[String], from: &[String]) -> Vec<String> {
+/// The terms of a backup that are not in `here`, as many as there is room for, and how many do not fit.
+pub fn missing_terms(here: &[String], from: &[String]) -> (Vec<String>, usize) {
     let mut new = clamp_dictionary(from);
     new.retain(|t| !here.contains(t));
+    let all = new.len();
     new.truncate(MAX_TERMS.saturating_sub(here.len()));
-    new
+    let left = all - new.len();
+    (new, left)
 }
 
 impl Default for Settings {
@@ -424,9 +426,9 @@ mod tests {
         let list = |terms: &[&str]| terms.iter().map(|t| t.to_string()).collect::<Vec<_>>();
         let here = list(&["Tauri", "文字録"]);
         let from = list(&["文字録", " Whisper ", "", "Whisper"]);
-        assert_eq!(missing_terms(&here, &from), ["Whisper"]);
+        assert_eq!(missing_terms(&here, &from), (list(&["Whisper"]), 0));
         let full: Vec<_> = (0..MAX_TERMS - 1).map(|i| i.to_string()).collect();
-        assert_eq!(missing_terms(&full, &list(&["a", "b"])), ["a"]);
+        assert_eq!(missing_terms(&full, &list(&["a", "b"])), (list(&["a"]), 1));
     }
 
     /// An old file has no terms, and a malformed list never stops the rest from loading.

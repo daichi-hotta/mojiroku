@@ -3,7 +3,7 @@ import type { Dict } from "./ja";
 import type { MissingHere } from "@/lib/tauri";
 
 const count = (n: number, one: string) => (n === 0 ? [] : [`${n} ${one}${n === 1 ? "" : "s"}`]);
-const missingHere = ({ recordings, terms, templates }: MissingHere) => {
+const missingHere = ({ recordings = 0, terms, templates }: Pick<MissingHere, "terms" | "templates"> & { recordings?: number }) => {
   const parts = [...count(recordings, "recording"), ...count(terms, "term"), ...count(templates, "summary template")];
   return [parts.slice(0, -1).join(", "), ...parts.slice(-1)].filter(Boolean).join(" and ");
 };
@@ -690,6 +690,15 @@ const en: Dict = {
     stop: "Stop",
     stopped: "Stopped. Nothing was copied.",
     made: (name: string) => `The backup is in the folder "${name}".`,
+    withoutTemplates: " It has no summary templates, because they could not be read.",
+    noRecordingMissing: "All recordings in this backup are already in the app.",
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged }) =>
+      (termsLeft + templatesLeft === 0
+        ? ""
+        : ` No room is left for ${missingHere({ terms: termsLeft, templates: templatesLeft })}. Delete some that you do not need, then restore again.`) +
+      (wordsDamaged ? " The terms and summary templates in the backup cannot be read, so they do not come back." : ""),
+    wordsFailed: (recordings, reason) =>
+      (recordings === 0 ? "" : `Restored ${missingHere({ recordings, terms: 0, templates: 0 })}. `) + `Terms or summary templates could not be restored. ${reason}`,
     nothingMissing: "Everything in this backup is already in the app. Audio that was deleted on its own does not come back.",
     confirmTitle: (m) => `Restore ${missingHere(m)}?`,
     confirmBody: ({ recordings: n, withoutAudio }) =>

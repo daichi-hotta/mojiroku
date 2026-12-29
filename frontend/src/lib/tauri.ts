@@ -226,7 +226,7 @@ export const removePassage = async (recordingId: string, startMs: number, endMs:
     soundChanged();
   } catch (e) {
     // Some or all of the files can be silent then. Any other refusal changed nothing.
-    if (/^error\.passage\.(audio|lines)/.test(String(e))) soundChanged();
+    if (/^error\.passage\.(audio|half|lines)/.test(String(e))) soundChanged();
     throw e;
   }
 };
@@ -678,19 +678,30 @@ export const askForKeys = (ask: boolean) => invoke<void>("ask_for_keys", { ask }
 /** Meanwhile, pressed keys that already have a purpose come this way, because the web view never sees them. */
 export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEvent<string>("shortcuts://pressed", handler);
 
-/** Asks for a place and makes a backup there. The name of its folder, or null when the user cancelled. */
-export const makeBackup = (audio: boolean) => invoke<string | null>("make_backup", { audio });
+export interface MadeBackup {
+  /** The name of its folder. */
+  name: string;
+  /** The templates of the user cannot be read, so they are not in it. */
+  withoutTemplates: boolean;
+}
+/** Asks for a place and makes a backup there. Null when the user cancelled. */
+export const makeBackup = (audio: boolean) => invoke<MadeBackup | null>("make_backup", { audio });
 export interface MissingHere {
   recordings: number;
   /** Those of them whose audio is not in the backup. */
   withoutAudio: number;
   terms: number;
   templates: number;
+  /** Those for which the app has no room. */
+  termsLeft: number;
+  templatesLeft: number;
+  /** The terms and templates of the backup cannot be read. */
+  wordsDamaged: boolean;
 }
 /** Asks for a backup. How much of it is not here, or null when the user cancelled. */
 export const openBackup = () => invoke<MissingHere | null>("open_backup");
-/** Brings back what `openBackup` found. */
-export const restoreBackup = () => invoke<void>("restore_backup");
+/** Brings back what `openBackup` found. Null, or why the terms or templates did not come back with the recordings. */
+export const restoreBackup = () => invoke<string | null>("restore_backup");
 export const closeBackup = () => invoke<void>("close_backup");
 export const stopBackup = () => invoke<boolean>("stop_backup");
 export const onBackupProgress = (handler: (p: Progress) => void) =>

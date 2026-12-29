@@ -91,7 +91,7 @@ The user chooses the first and the last line in the transcript, and `remove_pass
 
 ### Backup
 
-`make_backup` asks for a place and makes the folder `mojiroku YYYY-MM-DD` there, with `mojiroku.db`, `terms-and-templates.json` and, if wanted, `recordings/` (ADR-0094). `open_backup` asks for such a folder and returns how many of its recordings, terms and summary templates are not in the app, and how many of those recordings have no audio in it, `restore_backup` adds those, and `close_backup` forgets it. `backup://progress` tells how many bytes are copied, and `stop_backup` stops the copy. One of them runs at a time.
+`make_backup` asks for a place and makes the folder `mojiroku YYYY-MM-DD` there, with `mojiroku.db`, `terms-and-templates.json` and, if wanted, `recordings/` (ADR-0094). `open_backup` asks for such a folder and returns how many of its recordings, terms and summary templates are not in the app, how many of those recordings have no audio in it, how many terms and templates have no room here, and whether they cannot be read. `restore_backup` adds those, and `close_backup` forgets it. `backup://progress` tells how many bytes are copied, and `stop_backup` stops the copy. One of them runs at a time.
 
 ### Action items
 
