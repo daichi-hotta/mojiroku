@@ -550,6 +550,13 @@ export const getParticipants = (recordingId: string) =>
 export const setParticipants = (recordingId: string, names: string[]) =>
   invoke<string[]>("set_participants", { recordingId, names });
 
+/** What the user wrote to a recording, empty without a note (Issue #644). */
+export const getRecordingNote = (recordingId: string) => invoke<string>("get_recording_note", { recordingId });
+
+/** Replace the whole note. A text of only white space removes it. */
+export const setRecordingNote = (recordingId: string, content: string) =>
+  invoke<void>("set_recording_note", { recordingId, content });
+
 // Events
 
 /**

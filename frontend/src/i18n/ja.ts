@@ -364,6 +364,16 @@ const ja = {
     notSaved: (names: string) => `参加者に入れませんでした: ${names}`,
     button: (count: number) => (count === 0 ? "参加者を追加" : `参加者 ${count}人`),
   },
+  // The user's own note to a recording (#644).
+  note: {
+    label: "メモ",
+    placeholder: "気づいたことや、あとで確認することを書けます。このパソコンの中だけに保存します。",
+    saved: "保存しました",
+    notSaved: "メモを保存できませんでした",
+    readFailed: "メモを読めませんでした",
+    full: "メモは 20,000 文字までです",
+    copy: "メモをコピー",
+  },
   update: {
     newVersion: (version: string) => `新しいバージョン ${version}`,
     whatsNew: "変更点を見る",
@@ -1055,6 +1065,7 @@ const ja = {
     "error.dictation.gone": "この文章は、すでに履歴から消えています",
     "error.dictation.audio_gone": "音声は3日で消えるため、もう残っていません",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
+    "error.note.too_long": "メモは 20,000 文字までです",
     "error.participant.too_many": "参加者は 30 人まで入れられます",
     "error.participant.too_long": "名前は 1 人 50 文字までです",
     "error.participant.email": "メールアドレスではなく名前を入れてください",

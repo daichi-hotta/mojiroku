@@ -414,6 +414,25 @@ pub(crate) fn set_participants(
         .map_err(core_err)
 }
 
+/// What the user wrote to a recording, empty without a note (Issue #644).
+#[tauri::command]
+pub(crate) fn get_recording_note(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+) -> Result<String, String> {
+    store.note(&recording_id).map_err(core_err)
+}
+
+/// Replace the whole note. A text of only white space removes it.
+#[tauri::command]
+pub(crate) fn set_recording_note(
+    store: State<'_, SqliteStore>,
+    recording_id: String,
+    content: String,
+) -> Result<(), String> {
+    store.set_note(&recording_id, &content).map_err(core_err)
+}
+
 /// Check screen and system audio access.
 #[tauri::command]
 pub(crate) fn check_system_audio_permission() -> bool {

@@ -316,8 +316,9 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
+  const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
   const sixParticipants = urlFlag("six");
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
@@ -520,8 +521,10 @@ export function createHandlers(): Record<string, Handler> {
     meeting_language: () => (db.meetingLanguage && urlFlag("sttchanged") ? "en" : db.meetingLanguage),
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
+    // `?failstop=1`: nothing was recorded.
     stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
+      if (urlFlag("failstop")) throw "error.recording.empty";
       db.meetingLanguage = null;
       saveParticipants("rec-new", a.participants);
       return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
@@ -536,6 +539,21 @@ export function createHandlers(): Record<string, Handler> {
       if (!find(a.recordingId)) throw "error.recording.not_found";
       participants.set(String(a.recordingId), names);
       return names;
+    },
+    // The user's own note (Issue #644). `?note=1`: rec-1 has one. `?notefails=1` refuses the first save, `?nonote=1`
+    // the first read.
+    get_recording_note: (a) => {
+      if (urlFlag("nonote") && db.noteReads++ === 0) throw "fake: no note";
+      return notes.get(String(a.recordingId)) ?? "";
+    },
+    set_recording_note: (a) => {
+      if (urlFlag("notefails") && db.noteSaves++ === 0) throw "fake: no space left";
+      const text = String(a.content);
+      if ([...text].length > 20_000) throw "error.note.too_long";
+      if (a.recordingId !== "rec-new" && !find(a.recordingId)) throw "error.recording.not_found";
+      if (text.trim()) notes.set(String(a.recordingId), text);
+      else notes.delete(String(a.recordingId));
+      return null;
     },
     // `?event=1`: a calendar event is in progress.
     resolve_current_event: () => (urlFlag("event") ? { title: "Statistics lecture", guests: ["Kim", "Lee"] } : null),

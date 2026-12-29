@@ -370,6 +370,16 @@ const en: Dict = {
     notSaved: (names: string) => `Not saved as participants: ${names}`,
     button: (count: number) => (count === 0 ? "Add participants" : count === 1 ? "1 participant" : `${count} participants`),
   },
+  // The user's own note to a recording (#644).
+  note: {
+    label: "Note",
+    placeholder: "Write down a thought or something to check later. It is saved only on this computer.",
+    saved: "Saved",
+    notSaved: "The note could not be saved",
+    readFailed: "The note could not be read",
+    full: "A note can have up to 20,000 characters",
+    copy: "Copy the note",
+  },
   update: {
     newVersion: (version: string) => `New version ${version}`,
     whatsNew: "See what's new",
@@ -1049,6 +1059,7 @@ const en: Dict = {
     "error.dictation.gone": "This text is no longer in the history",
     "error.dictation.audio_gone": "The audio is no longer there. It is deleted after 3 days",
     "error.settings.dictionary_too_long": "Use up to 100 terms, each up to 50 characters",
+    "error.note.too_long": "A note can have up to 20,000 characters",
     "error.participant.too_many": "Add up to 30 participants",
     "error.participant.too_long": "Use up to 50 characters for each name",
     "error.participant.email": "Enter a name, not an email address",

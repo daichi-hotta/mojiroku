@@ -91,6 +91,7 @@ import { newTerms, replacedTerms } from "@/features/dictation/dictations";
 import { TermOffer } from "@/features/dictation/TermOffer";
 import { ReplaceRow } from "./ReplaceRow";
 import { SpeakerChips } from "./SpeakerChips";
+import { NoteTab } from "./NoteTab";
 import { ParticipantsButton } from "./ParticipantsButton";
 import { SharePopover } from "./SharePopover";
 import { SummaryEditor } from "./SummaryEditor";
@@ -344,7 +345,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   }, [audioSrc]);
 
 
-  const [tab, setTab] = useState<"minutes" | "transcript" | "translations">("transcript");
+  const [tab, setTab] = useState<"minutes" | "transcript" | "translations" | "note">("transcript");
   // Show the line that the recording was opened for (#38), once. A click on the open recording in the
   // sidebar comes without a line and changes nothing.
   const [openedLine] = useState(line);
@@ -1567,6 +1568,9 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                 {page.tabs.translations}
               </TabButton>
             )}
+            <TabButton active={tab === "note"} onClick={() => setTab("note")}>
+              {t.note.label}
+            </TabButton>
             {hasTranscript && tab === "transcript" && (
               <button
                 onClick={() => {
@@ -1842,6 +1846,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                 </button>
               )}
             </div>
+          ) : tab === "note" ? (
+            <NoteTab key={id} recordingId={id} />
           ) : tab === "translations" && translationRows ? (
             <SavedTranslationRows rows={translationRows} />
           ) : hasTranscript ? (

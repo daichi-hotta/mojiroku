@@ -2011,6 +2011,18 @@
       "args": { "stop_meeting_recording": { "participants": ["Kim", "Lee", "Park"] } }
     },
     {
+      "id": "meeting.note",
+      "screen": "meeting",
+      "action": "Write a note during a meeting and save it on stop",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"]" },
+        { "fill": "role=textbox[name=\"Note\"]", "value": "Ask for the price again" },
+        { "click": "main >> role=button[name=\"Stop & save\"]" }
+      ],
+      "commands": ["stop_meeting_recording", "set_recording_note"],
+      "args": { "set_recording_note": { "recordingId": "rec-new", "content": "Ask for the price again" } }
+    },
+    {
       "id": "meeting.participants-suggestion",
       "screen": "meeting",
       "action": "Take a person of the speaker library with the arrow key",
@@ -2782,6 +2794,18 @@
       "expect": [
         "role=heading[name=\"Renamed sync\"]"
       ]
+    },
+    {
+      "id": "detail.note",
+      "screen": "detail",
+      "action": "Write a note to a recording, saved while writing",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"]" },
+        { "fill": "role=textbox[name=\"Note\"]", "value": "Ask for the price again" }
+      ],
+      "commands": ["get_recording_note", "set_recording_note"],
+      "args": { "set_recording_note": { "recordingId": "rec-1", "content": "Ask for the price again" } },
+      "expect": ["role=status >> text=Saved"]
     },
     {
       "id": "detail.participants-add",

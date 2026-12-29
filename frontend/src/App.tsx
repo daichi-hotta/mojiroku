@@ -5,6 +5,8 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
+import { saveNote, writeNote } from "@/lib/notes";
+import { copyText } from "@/lib/share";
 import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
   cancelMeetingRecording,
@@ -399,7 +401,7 @@ function App() {
     const wasTranslating = translationNow.current.enabled || translationNow.current.starting;
     translation.stop();
     const translations = translation.completed();
-    const { micOnly, title, recordOnly = false } = meetingRef.current;
+    const { micOnly, title, recordOnly = false, note = "" } = meetingRef.current;
     meetingRef.current = { ...meetingRef.current, status: "stopping", stoppedAt: Date.now() };
     setMeeting(meetingRef.current);
     const participants = finishParticipants(meetingRef.current.participants);
@@ -410,6 +412,11 @@ function App() {
         ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names)
         : stopMeetingRecording(title, translations, recordOnly, participants.names));
       if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
+      if (note.trim()) {
+        writeNote(res.recording_id, note);
+        // The page of the recording still has the text and offers to save it again.
+        saveNote(res.recording_id).catch((e) => toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error"));
+      }
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
       const open = () => navigate({ view: "detail", id: res.recording_id });
@@ -424,7 +431,9 @@ function App() {
         navigate({ view: micOnly ? "recording" : "meeting" });
         return;
       }
-      toast(translateError(e, t), "error");
+      // Without a recording the note has no place, but the user can still take it.
+      const copy = { label: t.note.copy, onClick: () => void copyText(note), keep: true };
+      toast(translateError(e, t), "error", note.trim() ? copy : undefined);
       setMeeting({ status: "idle", startedAt: null, title: null });
       if (!stay()) navigate({ view: "home" });
     }
@@ -455,6 +464,12 @@ function App() {
   const setMeetingParticipants = useCallback((participants: ParticipantList) => {
     if (meetingRef.current.status !== "capturing") return;
     meetingRef.current = { ...meetingRef.current, participants };
+    setMeeting(meetingRef.current);
+  }, []);
+
+  const setMeetingNote = useCallback((note: string) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, note };
     setMeeting(meetingRef.current);
   }, []);
 
@@ -568,7 +583,7 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       {/* A dialog makes this part unreachable (components/ui.tsx). */}
       <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">
