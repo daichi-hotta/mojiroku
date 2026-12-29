@@ -5,7 +5,6 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 use crate::audio::silence::changes;
 use crate::error::{CoreError, Result};
@@ -254,7 +253,7 @@ pub fn make<G>(
         }
     }
     loop {
-        let removals = store.removals.load(Ordering::SeqCst);
+        let removals = store.removals();
         // The database after the audio: what the user deleted while the audio was copied is not in it.
         // Made on this computer first: SQLite cannot lock its file on every network disk.
         let here = tempfile::tempdir_in(scratch).map_err(cannot_write)?;
@@ -298,7 +297,7 @@ pub fn make<G>(
             }
         }
         // The lines of a passage that was removed since then are still in the copy.
-        if store.removals.load(Ordering::SeqCst) == removals {
+        if store.removals() == removals {
             break;
         }
         fs::remove_file(folder.0.join(DB)).map_err(cannot_write)?;
@@ -307,6 +306,8 @@ pub fn make<G>(
     let mut file = fs::File::create_new(folder.0.join(WORDS)).map_err(cannot_write)?;
     file.write_all(&json).map_err(cannot_write)?;
     sync(&file).map_err(cannot_write)?;
+    // Windows does not rename a folder with an open file in it.
+    drop(file);
     copying.go_on()?;
     finish(&folder.0, place, name)
 }

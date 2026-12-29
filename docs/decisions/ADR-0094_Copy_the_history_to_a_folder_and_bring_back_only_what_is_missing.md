@@ -26,7 +26,8 @@ copying a hidden folder by hand. The history can now delete many recordings at o
   under their old ID. A recording that is here stays as it is, whatever the backup says. The app asks first and says how
   many there are. All of them come back or none. Terms and templates are added after them, below those that are here
   and only as many as fit. The question says how many do not. If they cannot be saved, the recordings stay and the
-  message says so. A template with a known ID, or with the same name and text, is not added again.
+  message says so. A template with a known ID is not added again. One with the same name and text under another ID is,
+  because the minutes that come back know their template by its ID.
 - **A person saved on both computers becomes one.** Two entries for one voice would leave neither clearly the nearest,
   and nobody would be named by voice any more. Somebody who comes with a backup and has the name and the voice of a
   person who is here is joined with that person. The voices must agree as much as for naming by voice (ADR-0058).

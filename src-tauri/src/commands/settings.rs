@@ -9,6 +9,24 @@ pub(crate) fn get_settings(app: AppHandle) -> Result<settings::Settings, String>
     load_settings(&app)
 }
 
+/// Changes the terms from `before`, the list that the window had, to `after`. Returns the saved ones, which can have
+/// more: those that came from a backup meanwhile.
+#[tauri::command]
+pub(crate) fn change_terms(
+    app: AppHandle,
+    before: Vec<String>,
+    after: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let _changing = settings::lock();
+    let mut now = load_settings(&app)?;
+    let terms = settings::change_terms(&now.dictionary, &before, after);
+    now.dictionary = settings::clean_dictionary(&terms)?;
+    let data_dir = resolve_app_data_dir(&app)?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+    settings::save(&data_dir, &now)?;
+    Ok(now.dictionary)
+}
+
 /// Replace settings.json atomically. Only changes to the effective transcription language
 /// switch languages in a running meeting (Issue #365).
 #[tauri::command]
@@ -17,9 +35,13 @@ pub(crate) fn set_settings(
     meeting: tauri::State<'_, crate::meeting_language::MeetingLanguageState>,
     mut settings: settings::Settings,
 ) -> Result<(), String> {
-    settings.dictionary = settings::clean_dictionary(&settings.dictionary)?;
     let _changing = settings::lock();
     let old = load_settings(&app);
+    // Only `change_terms` changes them, because the window can have an older list.
+    settings.dictionary = match &old {
+        Ok(old) => old.dictionary.clone(),
+        Err(_) => Vec::new(),
+    };
     settings.minutes_folder = match &old {
         Ok(old) => old.minutes_folder.clone(),
         Err(_) => String::new(),

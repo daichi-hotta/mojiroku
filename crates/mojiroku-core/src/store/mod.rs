@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -191,8 +191,8 @@ pub struct SearchHit {
 /// One mutex-protected SQLite connection suffices for desktop concurrency.
 pub struct SqliteStore {
     conn: Mutex<Connection>,
-    /// How many passages were removed since the start. A backup looks at it.
-    pub(crate) removals: std::sync::atomic::AtomicU64,
+    /// How many passages were removed from each recording since the start.
+    removals: Mutex<HashMap<String, u64>>,
 }
 
 const SCHEMA_VERSION: i64 = 21;

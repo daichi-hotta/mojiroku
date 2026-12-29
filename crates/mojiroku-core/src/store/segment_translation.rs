@@ -3,7 +3,6 @@
 
 use super::*;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::Ordering;
 
 pub(super) const DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS segment_translations (
@@ -174,7 +173,7 @@ impl SqliteStore {
             untranslated.push(UntranslatedLine {
                 text: text.clone(),
                 before,
-                removals: self.removals.load(Ordering::SeqCst),
+                removals: self.removals_from(recording_id),
             });
         }
         Ok(untranslated)
@@ -205,7 +204,7 @@ impl SqliteStore {
         if count == 0 || (count > 1 && !line.before.is_empty()) {
             return Ok(false);
         }
-        if line.removals != self.removals.load(Ordering::SeqCst) {
+        if line.removals != self.removals_from(recording_id) {
             for before in &line.before {
                 if lines_with(before)? == 0 {
                     return Ok(false);

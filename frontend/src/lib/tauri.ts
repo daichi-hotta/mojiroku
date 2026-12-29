@@ -357,6 +357,8 @@ export const getSettings = () => invoke<Settings>("get_settings");
 /** Persist to settings.json. */
 export const setSettings = (settings: Settings) =>
   invoke<void>("set_settings", { settings });
+/** Changes the terms from the list `before` to `after`; `setSettings` leaves them alone. Returns the saved ones, also with what a backup brought meanwhile. */
+export const changeTerms = (before: string[], after: string[]) => invoke<string[]>("change_terms", { before, after });
 
 /** Save credentials in Keychain. */
 export const setSecret = (name: string, value: string) =>
@@ -681,8 +683,8 @@ export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEv
 export interface MadeBackup {
   /** The name of its folder. */
   name: string;
-  /** The templates of the user cannot be read, so they are not in it. */
-  withoutTemplates: boolean;
+  /** Why the terms or the summary templates are not in it. */
+  problems: string[];
 }
 /** Asks for a place and makes a backup there. Null when the user cancelled. */
 export const makeBackup = (audio: boolean) => invoke<MadeBackup | null>("make_backup", { audio });
@@ -697,11 +699,15 @@ export interface MissingHere {
   templatesLeft: number;
   /** The terms and templates of the backup cannot be read. */
   wordsDamaged: boolean;
+  /** Why terms or templates of the backup cannot be compared with those here. They are not counted. */
+  problems: string[];
 }
+/** What came back beside the recordings. `problems`: why terms or templates did not. */
+export type RestoredWords = Pick<MissingHere, "terms" | "templates" | "termsLeft" | "templatesLeft" | "problems">;
 /** Asks for a backup. How much of it is not here, or null when the user cancelled. */
 export const openBackup = () => invoke<MissingHere | null>("open_backup");
-/** Brings back what `openBackup` found. Null, or why the terms or templates did not come back with the recordings. */
-export const restoreBackup = () => invoke<string | null>("restore_backup");
+/** Brings back what `openBackup` found, the recordings first. */
+export const restoreBackup = () => invoke<RestoredWords>("restore_backup");
 export const closeBackup = () => invoke<void>("close_backup");
 export const stopBackup = () => invoke<boolean>("stop_backup");
 export const onBackupProgress = (handler: (p: Progress) => void) =>

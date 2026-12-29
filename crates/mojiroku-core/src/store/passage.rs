@@ -189,10 +189,27 @@ impl SqliteStore {
         super::recording::index_lines(&tx, recording_id)?;
         owe_tidy_up(&tx)?;
         tx.commit()?;
-        self.removals
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        *self
+            .removals_by_recording()
+            .entry(recording_id.into())
+            .or_default() += 1;
         tidy_up_if_owed(&conn);
         Ok(())
+    }
+
+    fn removals_by_recording(&self) -> MutexGuard<'_, HashMap<String, u64>> {
+        self.removals.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// How many passages were removed since the start.
+    pub(crate) fn removals(&self) -> u64 {
+        self.removals_by_recording().values().sum()
+    }
+
+    /// The same for one recording.
+    pub(crate) fn removals_from(&self, recording_id: &str) -> u64 {
+        let all = self.removals_by_recording();
+        all.get(recording_id).copied().unwrap_or(0)
     }
 }
 
@@ -526,6 +543,11 @@ mod tests {
             ..line("家族の病気の話")
         };
         assert!(save(corrected).unwrap());
+        // One in another recording does not count.
+        assert_eq!(
+            (s.removals(), s.removals_from("r"), s.removals_from("other")),
+            (1, 1, 0)
+        );
     }
 
     #[test]

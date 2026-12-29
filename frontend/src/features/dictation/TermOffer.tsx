@@ -5,7 +5,7 @@ import { Button, IconButton } from "@/components/ui";
 import { termsMayBeCut } from "@/features/settings/components/Terms";
 import { translateError, useI18n } from "@/i18n";
 import { useApp } from "@/lib/app";
-import { getSettings, setSettings } from "@/lib/tauri";
+import { changeTerms, getSettings } from "@/lib/tauri";
 import { effectiveTranscribeLanguage } from "@/lib/types";
 
 /** One button for each word. The parent keeps the words and takes a word out once it is saved. */
@@ -26,7 +26,7 @@ export function TermOffer({ terms, onAdded, onClose, className }: {
     try {
       const settings = await getSettings();
       const dictionary = [...new Set([...settings.dictionary, term])];
-      if (dictionary.length > settings.dictionary.length) await setSettings({ ...settings, dictionary });
+      if (dictionary.length > settings.dictionary.length) await changeTerms(settings.dictionary, dictionary);
       onAdded(term);
       if (termsMayBeCut(dictionary, effectiveTranscribeLanguage(settings))) toast(td.termAddedLong(term));
       else toast(td.termAdded(term), "success");

@@ -257,6 +257,7 @@ pub fn run() {
             commands::settings::get_settings,
             tray::set_tray_recording,
             commands::settings::set_settings,
+            commands::settings::change_terms,
             commands::settings::ask_for_keys,
             commands::settings::record_shortcut_works,
             commands::settings::set_secret,

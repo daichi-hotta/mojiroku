@@ -3659,15 +3659,15 @@
     },
     { "id": "detail.replace-term", "screen": "detail", "action": "Add a word that Replace all brought in to the terms, under the search",
       "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> role=button[name=\"Find in transcript\"]" }, { "fill": "role=textbox[name=\"Find in transcript\"]", "value": "checklist" }, { "click": "main >> role=button[name=\"Replace\"s]" }, { "fill": "role=textbox[name=\"Replace with\"]", "value": "Tauri" }, { "click": "main >> role=button[name=\"Replace all\"]" }, { "click": "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }],
-      "commands": ["update_segment_texts", "set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "commands": ["update_segment_texts", "change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "Tauri"] } },
       "expect": ["text=\"Tauri\" is a term now"],
       "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },
     { "id": "detail.edit-line-term", "screen": "detail", "action": "Add a corrected name to the terms, under its line",
       "steps": [{ "click": "main >> role=button[name=\"Transcript\"s]" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Edit this line\"]" }, { "fill": "main >> role=textbox[name=\"Edit this line\"]", "value": "QA can run the Tauri on Thursday.", "press": "Enter" }, { "click": "main >> li:has-text(\"QA can run\") >> role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }],
-      "commands": ["update_segment_text", "set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "commands": ["update_segment_text", "change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "Tauri"] } },
       "expect": ["text=\"Tauri\" is a term now"],
       "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },
@@ -5000,8 +5000,8 @@
         { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" },
         { "fill": "role=textbox[name=\"New term\"]", "value": "Tauri", "press": "Enter" }
       ],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "Tauri"] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "Tauri"] } },
       "expect": ["role=textbox[name=\"Edit Tauri\"]", "text=A change applies to recordings and files added after it."]
     },
     {
@@ -5009,8 +5009,8 @@
       "screen": "settings-models",
       "action": "Edit a term for transcription",
       "steps": [{ "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku", "press": "Enter" }],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["MojiRoku"] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": ["MojiRoku"] } },
       "expect": ["role=textbox[name=\"Edit MojiRoku\"]"]
     },
     {
@@ -5018,8 +5018,8 @@
       "screen": "settings-models",
       "action": "Remove a term for transcription",
       "steps": [{ "click": "role=button[name=\"Delete Mojiroku\"]" }],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": [] } },
       "absent": ["role=textbox[name=\"Edit Mojiroku\"]"]
     },
     {
@@ -5030,8 +5030,8 @@
         { "fill": "role=textbox[name=\"Edit Mojiroku\"]", "value": "MojiRoku" },
         { "click": "role=button[name=\"Delete Mojiroku\"]" }
       ],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": [] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": [] } },
       "absent": ["role=textbox[name=\"Edit Mojiroku\"]", "role=textbox[name=\"Edit MojiRoku\"]"]
     },
     {
@@ -5045,7 +5045,7 @@
         { "fill": "role=textbox[name=\"New term\"]", "value": "Term four with a long and rather unusual name", "press": "Enter" },
         { "fill": "role=textbox[name=\"New term\"]", "value": "Term five with a long and rather unusual name", "press": "Enter" }
       ],
-      "commands": ["set_settings"],
+      "commands": ["change_terms"],
       "expect": ["text=The list is long, so terms near the end may not be used"]
     },
     {
@@ -5055,7 +5055,7 @@
       "steps": [
         { "fill": "role=textbox[name=\"New term\"]", "value": "Unsaveable", "press": "Enter" }
       ],
-      "commands": ["set_settings"],
+      "commands": ["change_terms"],
       "expect": ["role=alert >> text=Use up to 100 terms, each up to 50 characters", "role=textbox[name=\"Edit Mojiroku\"]"],
       "absent": ["role=textbox[name=\"Edit Unsaveable\"]"]
     },
@@ -5064,8 +5064,8 @@
       "screen": "settings-models",
       "action": "A term cannot be typed longer than the 50 characters that can be saved",
       "steps": [{ "fill": "role=textbox[name=\"New term\"]", "value": "A term that is much too long to be saved as one term", "press": "Enter" }],
-      "commands": ["set_settings"],
-      "args": { "set_settings": { "settings": { "dictionary": ["Mojiroku", "A term that is much too long to be saved as one te"] } } },
+      "commands": ["change_terms"],
+      "args": { "change_terms": { "after": ["Mojiroku", "A term that is much too long to be saved as one te"] } },
       "absent": ["role=alert"]
     },
     {
@@ -5595,7 +5595,7 @@
         { "fill": "role=textbox[name=\"Edit this text\"]", "value": "Thanks for today. The draft of the Tauri notes is in the shared folder. It would help if you could read it by this evening.", "press": "Enter" },
         { "click": "role=button[name=\"Add \\\"Tauri\\\" to the terms\"]" }
       ],
-      "commands": ["correct_dictation", "set_settings"],
+      "commands": ["correct_dictation", "change_terms"],
       "expect": ["text=\"Tauri\" is a term now"],
       "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },
@@ -5622,7 +5622,7 @@
         { "settle": true }
       ],
       "commands": ["correct_dictation"],
-      "notCommands": ["set_settings"],
+      "notCommands": ["change_terms"],
       "expect": ["text=three candles"],
       "absent": ["role=group[name=\"Add it to the terms, and it is misheard less often\"]"]
     },

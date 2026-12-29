@@ -125,15 +125,15 @@ pub fn delete(data_dir: &Path, id: &str) -> Result<()> {
     save(data_dir, &all)
 }
 
-/// Those of `from` that are not in `here`, as many as there is room for, and how many do not fit. One with the
-/// same name and text is here already, and so is one with the same id, whatever became of it.
+/// Those of `from` that are not in `here`, as many as there is room for, and how many do not fit. One with the same
+/// id is here already, whatever became of it. One with the same name and text under another id is not: minutes know
+/// their template by its id.
 pub fn missing(here: &[CustomTemplate], from: &[CustomTemplate]) -> (Vec<CustomTemplate>, usize) {
     let mut new: Vec<CustomTemplate> = Vec::new();
     for t in from {
-        let known = |k: &CustomTemplate| k.id == t.id || (k.name == t.name && k.prompt == t.prompt);
         let ours = t.id.starts_with(ID_PREFIX)
             && validate(&t.name, &t.prompt).is_ok_and(|v| v == (t.name.clone(), t.prompt.clone()));
-        if ours && !here.iter().chain(&new).any(known) {
+        if ours && !here.iter().chain(&new).any(|k| k.id == t.id) {
             new.push(t.clone());
         }
     }
@@ -143,20 +143,22 @@ pub fn missing(here: &[CustomTemplate], from: &[CustomTemplate]) -> (Vec<CustomT
     (new, left)
 }
 
-/// Adds the [`missing`] ones under their ids, so that minutes made with them know their name again.
-pub fn add_missing(data_dir: &Path, from: &[CustomTemplate]) -> Result<()> {
+/// Adds the [`missing`] ones under their ids, so that minutes made with them know their name again. Returns how many
+/// were added and how many did not fit.
+pub fn add_missing(data_dir: &Path, from: &[CustomTemplate]) -> Result<(usize, usize)> {
     // Then it does not matter whether those that are here can be read.
     if from.is_empty() {
-        return Ok(());
+        return Ok((0, 0));
     }
     let _guard = write_lock();
     let mut all = load(data_dir)?;
-    let (new, _) = missing(&all, from);
-    if new.is_empty() {
-        return Ok(());
+    let (new, left) = missing(&all, from);
+    let added = new.len();
+    if added > 0 {
+        all.extend(new);
+        save(data_dir, &all)?;
     }
-    all.extend(new);
-    save(data_dir, &all)
+    Ok((added, left))
 }
 
 #[cfg(test)]
@@ -221,23 +223,24 @@ mod tests {
             prompt: prompt.into(),
         };
         let new = t("custom:new", "1on1", "要点を3つ");
+        let twin = t("custom:twin", "週次", "決定事項だけ");
         let from = [
             t(&kept.id, "週次", "changed in the backup"),
-            t("custom:twin", "週次", "決定事項だけ"),
+            twin.clone(),
             new.clone(),
             new.clone(),
             t("minutes", "x", "the id of a built-in one"),
             t("custom:long", &"名".repeat(41), "x"),
         ];
-        add_missing(&d, &from).unwrap();
-        assert_eq!(load(&d).unwrap(), [kept, new]);
+        assert_eq!(add_missing(&d, &from).unwrap(), (2, 0));
+        assert_eq!(load(&d).unwrap(), [kept, twin, new]);
         // No more than fit.
         let many: Vec<_> = (0..MAX_TEMPLATES)
             .map(|i| t(&format!("custom:{i}"), &format!("t{i}"), "p"))
             .collect();
         let (fit, left) = missing(&load(&d).unwrap(), &many);
-        assert_eq!((fit.len(), left), (MAX_TEMPLATES - 2, 2));
-        add_missing(&d, &many).unwrap();
+        assert_eq!((fit.len(), left), (MAX_TEMPLATES - 3, 3));
+        assert_eq!(add_missing(&d, &many).unwrap(), (MAX_TEMPLATES - 3, 3));
         assert_eq!(load(&d).unwrap().len(), MAX_TEMPLATES);
         // A damaged file is an error only when there is something to add.
         std::fs::write(d.join(FILE), "{").unwrap();

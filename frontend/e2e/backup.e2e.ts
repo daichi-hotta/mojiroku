@@ -112,8 +112,7 @@ test("terms and templates come back, and the next term does not push them out", 
   await main.getByRole("textbox", { name: "New term" }).fill("Aoi");
   await page.keyboard.press("Enter");
   await expect(terms.getByRole("listitem")).toHaveCount(4);
-  const saved = (await calls(page, "set_settings")).pop() as { settings: { dictionary: string[] } };
-  expect(saved.settings.dictionary).toEqual(["Mojiroku", "Kanade", "Tsumugi", "Aoi"]);
+  expect((await calls(page, "change_terms")).pop()).toMatchObject({ after: ["Mojiroku", "Kanade", "Tsumugi", "Aoi"] });
 });
 
 test("a backup with nothing new and another folder are said", async ({ page }) => {
@@ -134,6 +133,9 @@ test("terms and templates without room, damaged or not saved are said", async ({
   await settings(page, "backup=0&words=damaged");
   await page.getByRole("button", { name: "Restore" }).click();
   await expect(page.getByText("The terms and summary templates in the backup cannot be read")).toBeVisible();
+  await settings(page, "backup=0&words=unread");
+  await page.getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("All recordings in this backup are already in the app. Not everything can be restored. The saved templates could not be read.")).toBeVisible();
   // In the question too, when something else comes back.
   await settings(page, "backup=2&words=full");
   await page.getByRole("button", { name: "Restore" }).click();
@@ -141,7 +143,8 @@ test("terms and templates without room, damaged or not saved are said", async ({
   const main = await settings(page, "backup=2&words=fail");
   await page.getByRole("button", { name: "Restore" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("Restored 2 recordings. Terms or summary templates could not be restored.")).toBeVisible();
+  // What came back is counted after the return, not before it.
+  await expect(page.getByText("Restored 2 recordings and 2 terms. Not everything can be restored. The change to your templates could not be saved")).toBeVisible();
   await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
   await expect(main.getByText("Brought back 1", { exact: true })).toBeVisible();
 });
@@ -149,7 +152,19 @@ test("terms and templates without room, damaged or not saved are said", async ({
 test("a backup without the templates says so", async ({ page }) => {
   await settings(page, "notemplates=1");
   await make(page);
-  await expect(page.getByText("It has no summary templates, because they could not be read.")).toBeVisible();
+  await expect(page.getByText("Not everything is in it. The saved templates could not be read.")).toBeVisible();
+});
+
+test("a term that is saved before the list knows the terms from a backup does not push them out", async ({ page }) => {
+  const main = await settings(page, "backup=0&words=1");
+  const terms = main.getByRole("list", { name: "Terms" });
+  await expect(terms.getByRole("listitem")).toHaveCount(1);
+  // As if they came between the last look at the settings and the save.
+  await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("restore_backup"));
+  await main.getByRole("textbox", { name: "New term" }).fill("Aoi");
+  await page.keyboard.press("Enter");
+  await expect(terms.getByRole("listitem")).toHaveCount(4);
+  await expect(terms.getByRole("textbox").nth(3)).toHaveValue("Aoi");
 });
 
 test("a term that is being edited stays when something comes back", async ({ page }) => {

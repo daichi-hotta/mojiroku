@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { translateError, useI18n } from "@/i18n";
 import { editorKey } from "@/components/composite";
-import { getSettings, setSettings } from "@/lib/tauri";
+import { changeTerms, getSettings } from "@/lib/tauri";
 import { effectiveTranscribeLanguage, type Settings } from "@/lib/types";
 import { Button } from "@/components/ui";
 import { onRestored } from "@/features/backup/backupWork";
@@ -40,7 +40,7 @@ export function Terms({ visible }: { visible: boolean }) {
   useEffect(() => {
     getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError);
   }, []);
-  // The next save writes the whole list, so it must have the terms that came from a backup.
+  // The list as it was saved, also with terms that came from a backup.
   // A row that stays keeps its field, in which the user may be typing.
   const merge = (list: string[]) =>
     setRows((cur) => {
@@ -56,20 +56,18 @@ export function Terms({ visible }: { visible: boolean }) {
     if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});
   }, [visible]);
 
-  // Read fresh settings and patch only dictionary.
   const save = async (next: Row[]) => {
     setRows(next);
     setError(null);
-    const dictionary = next.map((r) => r.term);
-    let cur: Settings | null = null;
+    const after = next.map((r) => r.term);
     try {
-      cur = await getSettings();
-      await setSettings({ ...cur, dictionary });
-      setSaved({ ...cur, dictionary });
+      const dictionary = await changeTerms(terms, after);
+      setSaved((cur) => cur && { ...cur, dictionary });
+      if (dictionary.join("\n") !== after.join("\n")) merge(dictionary);
       return true;
     } catch (e) {
       setError(e);
-      fresh(cur?.dictionary ?? saved?.dictionary ?? []);
+      fresh(await getSettings().then((s) => s.dictionary, () => terms));
       return false;
     }
   };

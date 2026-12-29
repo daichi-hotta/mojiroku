@@ -21,11 +21,16 @@ export function BackupRow() {
     const isStop = String(e).startsWith("error.job.canceled");
     toast(isStop ? copy.stopped : translateError(e, t), isStop ? "info" : "error");
   };
+  const reasons = (problems: string[]) => problems.map((p) => translateError(p, t)).join(" ");
+  const notBack = (m: Parameters<typeof copy.leftOver>[0] & { problems: string[] }) =>
+    copy.leftOver(m) + (m.problems.length ? copy.notAllBack(reasons(m.problems)) : "");
   const make = () =>
     runBackupWork("make", async () => {
       try {
         const made = await makeBackup(withAudio);
-        if (made) toast(copy.made(made.name) + (made.withoutTemplates ? copy.withoutTemplates : ""), made.withoutTemplates ? "error" : "success");
+        if (!made) return;
+        const lacks = made.problems.length ? copy.notAllIn(reasons(made.problems)) : "";
+        toast(copy.made(made.name) + lacks, lacks ? "error" : "success");
       } catch (e) {
         failed(e);
       }
@@ -35,7 +40,7 @@ export function BackupRow() {
       try {
         const found = await openBackup();
         if (found && found.recordings + found.terms + found.templates === 0) {
-          const left = copy.leftOver(found);
+          const left = notBack(found);
           toast(left ? copy.noRecordingMissing + left : copy.nothingMissing, left ? "error" : "info");
         }
         else setFoundBackup(found);
@@ -48,9 +53,12 @@ export function BackupRow() {
     setFoundBackup(null);
     void runBackupWork("restore", async () => {
       try {
-        const problem = await restoreBackup();
-        if (problem === null) toast(copy.restored(what), "success");
-        else toast(copy.wordsFailed(what.recordings, translateError(problem, t)), "error");
+        // The terms and templates can have changed since the question.
+        const words = await restoreBackup();
+        const back = { ...words, recordings: what.recordings };
+        const left = notBack(words);
+        const anything = back.recordings + back.terms + back.templates > 0;
+        toast((anything ? copy.restored(back) : left ? "" : copy.nothingMissing) + left, left ? "error" : anything ? "success" : "info");
         refreshRecents();
         recordingsRestored();
       } catch (e) {
@@ -130,7 +138,7 @@ export function BackupRow() {
       <ConfirmDialog
         open={missing !== null}
         title={missing ? copy.confirmTitle(missing) : ""}
-        body={missing ? copy.confirmBody(missing) + copy.leftOver(missing) : ""}
+        body={missing ? copy.confirmBody(missing) + notBack(missing) : ""}
         confirmLabel={copy.confirm}
         tone="primary"
         onConfirm={restore}

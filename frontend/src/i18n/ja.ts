@@ -680,23 +680,22 @@ const ja = {
     stop: "中止",
     stopped: "中止しました。コピーは残っていません。",
     made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
-    withoutTemplates: "要約テンプレートは読めなかったため、入っていません。",
+    notAllIn: (reasons: string) => `入っていないものがあります。${reasons}`,
     noRecordingMissing: "バックアップにある録音は、すべてアプリにあります。",
     // What of the backup does not come back.
-    leftOver: ({ termsLeft, templatesLeft, wordsDamaged }: MissingHere) =>
+    leftOver: ({ termsLeft, templatesLeft, wordsDamaged }: Pick<MissingHere, "termsLeft" | "templatesLeft"> & { wordsDamaged?: boolean }) =>
       (termsLeft + templatesLeft === 0
         ? ""
         : `${missingHere({ terms: termsLeft, templates: templatesLeft })}は、保存できる数を超えるため戻せません。不要なものを減らしてから、もう一度戻してください。`) +
       (wordsDamaged ? "バックアップの用語と要約テンプレートは、ファイルを読めないため戻せません。" : ""),
-    wordsFailed: (recordings: number, reason: string) =>
-      (recordings === 0 ? "" : `録音${recordings}件を戻しました。`) + `用語か要約テンプレートを戻せませんでした。${reason}`,
+    notAllBack: (reasons: string) => `戻せないものがあります。${reasons}`,
     nothingMissing: "このバックアップの内容は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
     confirmTitle: (m: MissingHere) => `${missingHere(m)}を戻しますか？`,
     confirmBody: ({ recordings: n, withoutAudio }: MissingHere) =>
       "バックアップにあって、アプリにないものです。いまアプリにあるものは変わりません。" +
       (withoutAudio === 0 ? "" : withoutAudio === n ? "このバックアップには、音声がありません。" : `録音のうち${withoutAudio}件は、バックアップに音声がありません。`),
     confirm: "戻す",
-    restored: (m: MissingHere) => `${missingHere(m)}を戻しました。`,
+    restored: (m: Parameters<typeof missingHere>[0]) => `${missingHere(m)}を戻しました。`,
   },
 
   integrations: {
@@ -1165,6 +1164,7 @@ const ja = {
     "error.dictation.history": "履歴のファイルを開けませんでした。mojiroku を開き直してください",
     "error.dictation.gone": "この文章は、すでに履歴から消えています",
     "error.dictation.audio_gone": "音声は3日で消えるため、もう残っていません",
+    "error.settings.read_failed": "設定を読めません。ファイルが壊れている可能性があります（settings.json）",
     "error.settings.dictionary_too_long": "用語は 100 個まで、1 つ 50 文字までです",
     "error.minutes_folder.none": "保存先のフォルダが選ばれていません",
     "error.minutes_folder.write": "フォルダが見つからないか、書き込めません",
