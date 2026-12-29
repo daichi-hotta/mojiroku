@@ -35,6 +35,11 @@ impl HeldKey {
         }
     }
 
+    /// Whether so many shortcuts have it that nothing may appear before it is clear that this is none.
+    pub(super) fn is_in_shortcuts(self) -> bool {
+        self != Self::Fn
+    }
+
     fn code(self) -> u16 {
         match self {
             Self::RightCommand => 54,

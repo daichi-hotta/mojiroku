@@ -92,7 +92,7 @@ pub struct Settings {
     #[serde(default)]
     pub dictation_enabled: bool,
     /// The keys to hold, in the notation of tauri-plugin-global-shortcut, or one key alone:
-    /// "MetaRight", "AltRight" or "Fn".
+    /// "MetaRight", "AltRight" or "Fn" on the Mac, "ControlRight" or "AltRight" on Windows.
     #[serde(default = "default_dictation_shortcut")]
     pub dictation_shortcut: String,
     /// Play a sound when dictation starts to listen and when it stops.
@@ -107,9 +107,14 @@ pub struct Settings {
     pub dictation_history_told: bool,
 }
 
-/// The right ⌘: every Mac keyboard has it, and shortcuts are usually typed with the left one.
+/// The right ⌘: every Mac keyboard has it, and shortcuts are usually typed with the left one. On Windows
+/// the right Ctrl key, because the right Alt key types signs on many keyboards.
 fn default_dictation_shortcut() -> String {
-    "MetaRight".into()
+    match cfg!(windows) {
+        true => "ControlRight",
+        false => "MetaRight",
+    }
+    .into()
 }
 
 /// The most terms, and characters per term, that Settings saves.
@@ -229,6 +234,13 @@ impl Settings {
         }
     }
 
+    /// The first versions for Windows had no dictation and saved the key of the Mac.
+    fn migrate_dictation_shortcut(&mut self) {
+        if cfg!(windows) && self.dictation_shortcut == "MetaRight" {
+            self.dictation_shortcut = default_dictation_shortcut();
+        }
+    }
+
     /// The local summary model chosen in Settings. Empty (the default) is `None` = automatic.
     /// Whether it is adopted is checked in core, which owns the catalog, not here.
     pub fn requested_local_summary_model(&self) -> Option<&str> {
@@ -244,6 +256,7 @@ pub fn load(data_dir: &Path) -> Settings {
         Err(_) => Settings::default(),
     };
     settings.migrate_transcribe_language();
+    settings.migrate_dictation_shortcut();
     settings.dictionary = clamp_dictionary(&settings.dictionary);
     settings
 }
@@ -362,7 +375,7 @@ mod tests {
     fn old_settings_have_dictation_off_with_a_shortcut() {
         let s: Settings = serde_json::from_str(r#"{"language":"en"}"#).unwrap();
         assert!(!s.dictation_enabled);
-        assert_eq!(s.dictation_shortcut, "MetaRight");
+        assert_eq!(s.dictation_shortcut, default_dictation_shortcut());
     }
 
     /// An update must not start making minutes, and a stored choice survives a save and a load.

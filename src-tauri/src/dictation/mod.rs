@@ -4,20 +4,38 @@
 //! The text and the audio go into the history on this Mac, unless the user turned it off or types a
 //! password. Neither is logged. No language model reads the text: Whisper
 //! writes the punctuation, and `tidy_text` takes out fillers and settled corrections.
+//!
+//! What asks the system has a second version in `windows/` (ADR-0092).
 
+#[cfg_attr(windows, path = "windows/away.rs")]
 mod away;
+#[cfg(windows)]
+#[path = "windows/canvas.rs"]
+mod canvas;
 mod display;
+#[cfg(target_os = "macos")]
 pub(crate) mod guide;
+#[cfg_attr(windows, path = "windows/held_key.rs")]
 mod held_key;
 pub(crate) mod history;
+#[cfg(target_os = "macos")]
 mod layout;
 mod listener;
 mod looks;
+#[cfg_attr(windows, path = "windows/panel.rs")]
+mod panel;
+#[cfg_attr(windows, path = "windows/password.rs")]
+mod password;
+#[cfg_attr(windows, path = "windows/paste.rs")]
 mod paste;
 mod presses;
 mod shapes;
+#[cfg_attr(windows, path = "windows/sound.rs")]
 mod sound;
 mod voiceprint;
+#[cfg(all(test, windows))]
+#[path = "windows/with_a_window.rs"]
+mod with_a_window;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -28,6 +46,7 @@ use mojiroku_core::dictation::{spoken_text, tidy_text};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(target_os = "macos")]
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 use crate::commands::{claim_for_dictation, load_settings, resolve_models_dir, DictationTurn};
@@ -38,6 +57,7 @@ use away::{Awake, Presence};
 use display::{show, Content};
 use held_key::{Change, HeldKey};
 use listener::Listener;
+use password::is_password_field;
 use paste::Pasted;
 use presses::{Meaning, Presses};
 use sound::Pen;
@@ -60,6 +80,8 @@ const LOOK_AT_MICROPHONE: Duration = Duration::from_millis(10);
 const LOOK_AT_LOCK: Duration = Duration::from_secs(1);
 /// People let go of the key while the last syllable is still sounding.
 const TAIL: Duration = Duration::from_millis(150);
+/// How often to look for a password field. On Windows the app in front has to answer that.
+const LOOK_FOR_PASSWORD: Duration = Duration::from_millis(if cfg!(windows) { 500 } else { 0 });
 /// A translation (ADR-0062) or automatic minutes (ADR-0089) give way within about a second.
 const TRANSLATION_GIVES_WAY: Duration = Duration::from_secs(5);
 /// How often the recording checks whether it has to end without the key.
@@ -98,6 +120,9 @@ enum Problem {
     Interrupted,
     /// Nothing may be typed into the lock screen.
     Locked,
+    /// Windows keeps the text away from an app that runs as administrator.
+    #[cfg(windows)]
+    Administrator,
 }
 
 impl Problem {
@@ -125,6 +150,12 @@ impl Problem {
             }
             (Self::Microphone, Lang::Ja) => "マイクを使えませんでした。",
             (Self::Microphone, Lang::En) => "The microphone could not be used.",
+            (Self::NoMicrophoneAccess, Lang::Ja) if cfg!(windows) => {
+                "マイクを使う許可がありません。Windows の設定の「プライバシーとセキュリティ」の「マイク」で許可してください。"
+            }
+            (Self::NoMicrophoneAccess, Lang::En) if cfg!(windows) => {
+                "mojiroku may not use the microphone. Allow it in the settings of Windows, under Privacy & security > Microphone."
+            }
             (Self::NoMicrophoneAccess, Lang::Ja) => {
                 "マイクを使う許可がありません。システム設定の「プライバシーとセキュリティ」の「マイク」で許可してください。"
             }
@@ -153,6 +184,14 @@ impl Problem {
             (Self::Locked, Lang::En) => {
                 "The screen was locked, so the text was copied to the clipboard."
             }
+            #[cfg(windows)]
+            (Self::Administrator, Lang::Ja) => {
+                "管理者として動いているアプリには入力できないため、文章をクリップボードにコピーしました。"
+            }
+            #[cfg(windows)]
+            (Self::Administrator, Lang::En) => {
+                "Windows allows no typing into an app that runs as administrator, so the text was copied to the clipboard."
+            }
         }
     }
 }
@@ -160,9 +199,9 @@ impl Problem {
 /// What the settings screen shows next to the switch.
 #[derive(serde::Serialize)]
 pub(crate) struct DictationStatus {
-    /// The saved shortcut works. It does not if macOS refused it when mojiroku started.
+    /// The saved shortcut works. It does not if the system refused it when mojiroku started.
     shortcut: bool,
-    /// macOS lets mojiroku paste into every other app.
+    /// The system lets mojiroku paste into every other app.
     accessibility: bool,
     /// macOS shows no dialog for it. The user has to add mojiroku to a list.
     access_by_hand: bool,
@@ -188,13 +227,17 @@ pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String
 #[tauri::command]
 pub(crate) fn request_dictation_access(app: AppHandle) {
     paste::ask_for_access();
+    #[cfg(target_os = "macos")]
     if paste::allowed_by_hand() {
         guide::open(&app);
     }
+    #[cfg(windows)]
+    let _ = app;
 }
 
 /// macOS sees a new app once the bundle ID changed (ADR-0079). A key held alone then does nothing at
 /// all, so tell a user of dictation why. `done` runs after the answer, or now if there is no question.
+#[cfg(target_os = "macos")]
 pub(crate) fn ask_for_access_again(app: &AppHandle, done: impl FnOnce() + Send + 'static) {
     let enabled = load_settings(app).is_ok_and(|settings| settings.dictation_enabled);
     if !enabled || paste::allowed() {
@@ -289,6 +332,7 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     held_key::stop_watching(app);
     shortcuts::replace(app, Purpose::Dictation, None)?;
     if !settings.dictation_enabled {
+        #[cfg(target_os = "macos")]
         guide::close(app);
         return Ok(());
     }
@@ -417,9 +461,11 @@ fn dictate(
     pressed: Instant,
     changes: &mpsc::Receiver<(Change, Instant)>,
 ) -> Result<Option<Content>, Problem> {
-    // Whether the user typed a password at any time between the press and the end.
-    let mut has_password = history::is_password_field();
     let settings = load_settings(app).map_err(|_| Problem::Transcription)?;
+    // Until the user has heard about the history, there is none.
+    let has_history = settings.dictation_history && settings.dictation_history_told;
+    // On its own thread, because the microphone must not wait for the answer.
+    let starts_with_password = has_history.then(|| std::thread::spawn(is_password_field));
     let held_key = HeldKey::parse(&settings.dictation_shortcut);
     let used: fn(Instant, Instant) -> bool = match held_key {
         Some(_) => held_key::used_in_shortcut,
@@ -430,9 +476,9 @@ fn dictate(
         changes,
         presses: Presses::new(pressed, used),
     };
-    // ⌘ and ⌥ are part of so many shortcuts that nothing may appear before that. And no slip takes a
+    // ⌘, ⌥ and Ctrl are part of so many shortcuts that nothing may appear before that. And no slip takes a
     // message away that the user still reads.
-    let in_shortcuts = matches!(held_key, Some(HeldKey::RightCommand | HeldKey::RightOption));
+    let in_shortcuts = held_key.is_some_and(HeldKey::is_in_shortcuts);
     if (in_shortcuts || display::is_read()) && !key.is_dictation() {
         return Ok(None);
     }
@@ -511,9 +557,9 @@ fn dictate(
     // translation. Dropping `dictating` without a word means it was neither.
     let (dictating, dictation) = mpsc::channel::<()>();
     let (audio, terms) = (microphone.reader(), settings.dictionary);
-    // Until the user has heard about the history, there is none.
-    let keeps_history =
-        settings.dictation_history && settings.dictation_history_told && !has_password;
+    // Whether the user typed a password at any time between the press and the end.
+    let mut has_password = starts_with_password.is_some_and(|answer| answer.join().unwrap_or(true));
+    let keeps_history = has_history && !has_password;
     let listener = std::thread::spawn(move || {
         // Waits for the listener of a recording that was thrown away. The microphone is open already.
         let mut turn = permit.lock().unwrap_or_else(PoisonError::into_inner);
@@ -533,9 +579,13 @@ fn dictate(
     let mut awake = hands_free.then(Awake::new);
     let presence = Presence::new();
     let mut told = false;
+    let mut looked = Instant::now();
     let end = loop {
         let meaning = key.follow(LOOK_AROUND);
-        has_password |= history::is_password_field();
+        if keeps_history && looked.elapsed() >= LOOK_FOR_PASSWORD {
+            has_password |= is_password_field();
+            looked = Instant::now();
+        }
         match meaning {
             Meaning::Finished(at) => break End::Key(at),
             Meaning::Nothing => return Ok(Some(Content::Nothing)),
@@ -600,7 +650,7 @@ fn dictate(
         return Err(Problem::NothingHeard);
     }
     let text = tidy_text(&spoken, lang);
-    has_password |= history::is_password_field();
+    has_password |= keeps_history && is_password_field();
     let Pasted {
         is_typed,
         in_password_field,
@@ -624,6 +674,10 @@ fn dictate(
             std::thread::sleep(LOOK_AT_LOCK);
         }
         return Err(Problem::Locked);
+    }
+    #[cfg(windows)]
+    if target.is_some_and(paste::is_above_us) {
+        return Err(Problem::Administrator);
     }
     Err(problem)
 }
@@ -682,10 +736,18 @@ mod tests {
     #[test]
     fn offered_keys_parse() {
         let default = Settings::default().dictation_shortcut;
-        for key in [default.as_str(), "MetaRight", "AltRight", "Fn"] {
+        let offered = match cfg!(windows) {
+            true => ["ControlRight", "AltRight"].as_slice(),
+            false => ["MetaRight", "AltRight", "Fn"].as_slice(),
+        };
+        for &key in offered.iter().chain([&default.as_str()]) {
             assert!(HeldKey::parse(key).is_some(), "{key}");
         }
-        for keys in ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"] {
+        let combinations = match cfg!(windows) {
+            true => ["Control+Alt+Space", "Control+Alt+KeyD", "Alt+Shift+KeyD"],
+            false => ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"],
+        };
+        for keys in combinations {
             assert!(key_combination(keys).is_some(), "{keys}");
         }
     }

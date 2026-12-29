@@ -14,6 +14,17 @@ describe("texts on Windows", () => {
     }
   });
 
+  it("name the keys of a PC", () => {
+    for (const dict of [ja, en]) {
+      const { settings, errors } = forWindows(dict);
+      for (const text of [settings.dictation.pressKeys, errors["error.dictation.keys"]]) {
+        expect(text).toMatch(/Ctrl.*Alt.*Shift.*F1/);
+        expect(text).not.toMatch(/[⌃⌥⇧⌘]/);
+      }
+      expect(settings.dictation.needsMicrophone).toContain("Windows");
+    }
+  });
+
   it("keep what the user wrote", () => {
     const windows = forWindows(ja);
     expect(windows.settings.models.templates.copyName("Mac 移行")).toBe("Mac 移行のコピー");

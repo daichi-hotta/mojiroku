@@ -201,7 +201,6 @@ impl Drop for GivesWay {
 }
 
 /// The permit of a dictation, or its wait for a translation that gives way.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 pub(crate) enum DictationTurn {
     /// Never read: dropping it gives the permit back.
     Held(#[allow(dead_code)] tokio::sync::SemaphorePermit<'static>),
@@ -214,16 +213,13 @@ pub(crate) enum DictationTurn {
 }
 
 /// How often a waiting dictation looks whether a translation still holds the permit.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 const LOOK_AT_HOLDER: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// The permit at once, the wait when a translation holds it, or `None` when other work does.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 pub(crate) fn claim_for_dictation() -> Option<DictationTurn> {
     claim(&HEAVY_ML_JOB, &HEAVY_JOB_WAITERS, &HOLDER_GIVES_WAY)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 fn claim(
     semaphore: &'static tokio::sync::Semaphore,
     waiters: &'static AtomicUsize,
@@ -243,7 +239,6 @@ fn claim(
     })
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only dictation uses it
 impl DictationTurn {
     /// Blocks the thread until the permit comes, at most `limit`, and counts in `HEAVY_JOB_WAITERS`
     /// meanwhile, so that the translation stops. Ends early once no translation holds the permit

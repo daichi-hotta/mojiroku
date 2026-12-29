@@ -114,7 +114,7 @@ function seed() {
     auto_minutes: urlFlag("autominutes"),
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
-    dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
+    dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : urlFlag("windows") ? "ControlRight" : "MetaRight",
     dictation_sounds: true,
     dictation_history: true,
     dictation_history_told: !urlFlag("untold"),
@@ -1190,8 +1190,9 @@ export function installFakeBackend() {
   const state = { unhandled: [] as string[], calls: [] as { cmd: string; args: Args }[], emit };
   window.__e2e = state;
   // @tauri-apps/plugin-os reads these synchronously instead of calling IPC.
+  // `?windows=1` shows the app as on Windows.
   window.__TAURI_OS_PLUGIN_INTERNALS__ = {
-    platform: "macos",
+    platform: urlFlag("windows") ? "windows" : "macos",
     version: "26.1",
     family: "unix",
     os_type: "macos",

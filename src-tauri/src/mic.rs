@@ -1,11 +1,13 @@
 //! Capture microphone audio with cpal. Stream is not Send, so keep it on a dedicated thread and
-//! share only the stop signal and buffer. What only macOS has is in
-//! mic/macos.rs.
+//! share only the stop signal and buffer. The permission and the kind of device are in
+//! mic/macos.rs and mic/windows.rs.
 //!
 //! Stream PCM to disk instead of keeping the full recording in RAM (ADR-0023).
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod windows;
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -19,6 +21,8 @@ use cpal::SampleFormat;
 use crate::audio::spool::{SharedPcm, WavSpoolWriter};
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{access, ask_for_access, is_bluetooth, number, Access};
+#[cfg(windows)]
+pub(crate) use windows::{access, ask_for_access, is_bluetooth, Access};
 
 /// Flush interval bounds potential loss on a crash.
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
@@ -109,7 +113,6 @@ fn input_stream(
 
 /// The default microphone, recording into memory only until it is dropped (dictation, ADR-0065).
 /// Not `Send`: keep it on the thread that opened it.
-#[cfg(target_os = "macos")]
 pub struct MemoryRecording {
     stream: cpal::Stream,
     samples: Arc<SharedPcm>,
@@ -117,7 +120,6 @@ pub struct MemoryRecording {
     channels: u16,
 }
 
-#[cfg(target_os = "macos")]
 impl MemoryRecording {
     pub fn start() -> Result<Self, String> {
         let device = cpal::default_host()
@@ -155,19 +157,17 @@ impl MemoryRecording {
 
     /// Closes the microphone. Its readers still have the audio.
     pub fn finish(self) {
-        drop(self.stream); // Stop CoreAudio synchronously.
+        drop(self.stream); // Waits until the system has stopped it.
     }
 }
 
 /// The audio of a [`MemoryRecording`].
-#[cfg(target_os = "macos")]
 pub struct MemoryReader {
     samples: Arc<SharedPcm>,
     sample_rate: u32,
     channels: u16,
 }
 
-#[cfg(target_os = "macos")]
 impl MemoryReader {
     /// The sound of the last moment as mono, and its sample rate.
     pub fn latest(&self, time: std::time::Duration) -> (Vec<f32>, u32) {

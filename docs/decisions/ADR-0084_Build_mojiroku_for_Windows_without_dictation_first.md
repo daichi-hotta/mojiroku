@@ -1,7 +1,7 @@
 # ADR-0084: Build mojiroku for Windows, without dictation at first
 
 - Date: 2026-12-27
-- Status: Accepted as a trial build. Tried on one PC (NVIDIA RTX 2060), and not released.
+- Status: Accepted. Tried on one PC (NVIDIA RTX 2060). Amended by ADR-0092, which adds dictation.
 - Related: [#194](https://github.com/daichi-hotta/mojiroku/issues/194), [ADR-0017](ADR-0017_会議モードのシステム音声キャプチャ.md)
 
 ## Context
@@ -67,7 +67,6 @@ keys and types into other apps.
 
 | Part | Reason |
 |---|---|
-| Dictation (ADR-0065) | Its keys, its permission and its typing are written for macOS |
 | The question about a call outside the calendar (ADR-0081) | It reads the list of audio processes of macOS |
 | Updates in the app | The Microsoft Store does this. The app does not ask mojiroku.com for a new version |
 | Ending the sidecars when the app crashes | On macOS a sidecar notices that its parent is gone. On Windows it runs to its end |

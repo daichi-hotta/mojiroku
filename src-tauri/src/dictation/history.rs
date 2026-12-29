@@ -21,8 +21,6 @@ use crate::commands::{
 };
 use crate::jobs::JOB_CANCELED;
 
-use super::away;
-
 /// Tells the dictation page to read the history again. Has no content.
 const CHANGED: &str = "dictations://changed";
 /// The progress of a second transcript: "queued", then "transcribe".
@@ -35,18 +33,6 @@ const PAGE: u32 = 50;
 /// One stop flag for each second transcript.
 #[derive(Default)]
 pub(crate) struct AgainCancels(cancel::Registry);
-
-#[link(name = "Carbon", kind = "framework")]
-extern "C" {
-    fn IsSecureEventInputEnabled() -> u8;
-}
-
-/// Whether the user types a password now, as far as macOS knows. The one that unlocks the Mac does not
-/// count: nothing is dictated there.
-pub(super) fn is_password_field() -> bool {
-    // SAFETY: takes nothing and only reads.
-    unsafe { IsSecureEventInputEnabled() != 0 && !away::is_locked() }
-}
 
 /// Opens the history and removes old audio, now and as long as mojiroku runs. Dictation works without
 /// the history too, and the audio goes even if the history cannot be opened.

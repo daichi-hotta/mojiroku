@@ -19,4 +19,10 @@ describe("dictation keys", () => {
     expect(keysLabel("Super+Alt+Digit2")).toBe("⌥⌘ 2");
     expect(keysLabel("F6")).toBe("F6");
   });
+
+  it("writes them as Windows does", () => {
+    expect(keysLabel("Control+Shift+Space", true)).toBe("Ctrl+Shift+Space");
+    expect(keysLabel("Super+Alt+Digit2", true)).toBe("Alt+Win+2");
+    expect(keysLabel("F6", true)).toBe("F6");
+  });
 });
