@@ -24,6 +24,7 @@ import type {
   SeriesDigest,
   Settings,
   SilentEvent,
+  SourceType,
   Speaker,
   StartJobResult,
   StartingMeeting,
@@ -31,6 +32,7 @@ import type {
   SummaryTemplate,
   Transcript,
 } from "./types";
+import { isMeetingSource } from "./types";
 
 // Commands
 
@@ -369,6 +371,11 @@ export const exportDocx = (
  */
 export type AudioExportKind = "recording" | "mixed" | "mic" | "system";
 export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean };
+/** Whether the work finds the files it reads. A meeting is transcribed from its tracks, not from the mix for playback. */
+export function audioServes(work: "transcribe" | "diarize", source: SourceType, { kinds, notWav }: AudioExports): boolean {
+  if (!isMeetingSource(source)) return kinds.length > 0 || notWav;
+  return kinds.includes("system") || (work === "transcribe" && source === "live" && kinds.includes("mic"));
+}
 export const recordingAudioExports = (id: string) =>
   invoke<AudioExports>("recording_audio_exports", { id });
 
@@ -619,6 +626,13 @@ export const useMeetingLive = (handler: (lines: LiveLine[]) => void) =>
  */
 export const useMeetingStarting = (handler: (m: StartingMeeting) => void) =>
   useTauriEvent<StartingMeeting>("meeting://starting", handler);
+
+/** A click on the entry of the menu bar icon that starts (true) or stops a recording (#630). */
+export const useTrayRecord = (handler: (start: boolean) => void) => useTauriEvent<boolean>("tray://record", handler);
+
+/** What that entry offers now. */
+export const setTrayRecording = (recording: boolean, enabled: boolean) =>
+  invoke<void>("set_tray_recording", { recording, enabled });
 
 /** The call of a prompt is over (ADR-0081). Its payload is the id of that prompt. */
 export const useCallOver = (handler: (id: string) => void) => useTauriEvent<string>("meeting://call-over", handler);

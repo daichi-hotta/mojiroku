@@ -42,7 +42,7 @@ pub(crate) fn delete_recording_audio(
 }
 
 /// The files in the folder; none when there is no folder yet.
-fn entries(rec_dir: &Path) -> Result<Vec<std::fs::DirEntry>, String> {
+pub(crate) fn entries(rec_dir: &Path) -> Result<Vec<std::fs::DirEntry>, String> {
     match std::fs::read_dir(rec_dir).and_then(|entries| entries.collect()) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         entries => entries.map_err(|e| format!("error.recording.audio_read: {e}")),

@@ -43,13 +43,28 @@ pub(crate) fn get_recording(
 pub(crate) fn delete_recording(
     app: AppHandle,
     store: State<'_, SqliteStore>,
+    queue: State<'_, crate::jobs::JobQueue>,
     id: String,
 ) -> Result<(), String> {
     // Original file removal matches ID prefixes. Validate IDs before deletion.
     if !is_recording_id(&id) {
         return Err("error.recording.not_found".to_string());
     }
-    super::audio_storage::delete_audio(&resolve_recordings_dir(&app)?, &id)?;
+    let rec_dir = resolve_recordings_dir(&app)?;
+    // An unreadable folder changes nothing.
+    super::audio_storage::entries(&rec_dir)?;
+    // No job may go on with only a part of the tracks if a file stays.
+    let job = store.active_job_for_recording(&id).map_err(core_err)?;
+    if let Some(job) = &job {
+        queue.cancel(&store, &job.id).map_err(core_err)?;
+    }
+    if let Err(e) = super::audio_storage::delete_audio(&rec_dir, &id) {
+        // The recording stays, so the app has to hear that its waiting job is gone. A running one says so itself.
+        if let Some(job) = job.filter(|j| j.status == "pending") {
+            crate::jobs::emit_lifecycle(&app, &job.id, &id, &job.kind, "canceled", None, None);
+        }
+        return Err(e);
+    }
     store.delete_recording(&id).map_err(|e| e.to_string())?;
     // Minutes that are being made have nowhere to go now.
     app.state::<super::transcription::SummarizeCancels>()

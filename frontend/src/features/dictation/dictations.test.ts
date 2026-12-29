@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Dictation } from "@/lib/types";
+import { replaceEdits } from "@/lib/find";
 import { byDay, markNewWords, newTerms, replacedTerms, withFirstPage, withOpen } from "./dictations";
 
 const entry = (id: string, created_at = "2026-12-10T01:00:00Z"): Dictation => ({
@@ -70,12 +71,19 @@ describe("markNewWords", () => {
 });
 
 describe("replacedTerms", () => {
+  /** As the search does it: in any letter case, without the spaces around the words. */
+  const replaceAll = (lines: string[], words: string, typed: string) =>
+    replacedTerms(replaceEdits(lines.map((text, idx) => ({ idx, text, start_ms: 0, end_ms: 0, speaker_id: null })), words, typed), words, typed, []);
   const replace = (lines: string[], words: string, typed: string, known: string[] = []) =>
     replacedTerms(lines.map((before) => ({ before, after: before.split(words).join(typed) })), words, typed, known);
   it("offers the typed name wherever the lines have it", () => {
     expect(replace(["Torry said so.", "I like Torry."], "Torry", "Tauri")).toEqual(["Tauri"]);
     expect(replace(["Github is down."], "Github", "GitHub")).toEqual(["GitHub"]);
-    expect(replace(["Torryを使う"], "torry", "Tauri")).toEqual(["Tauri"]);
+    expect(replace(["kubernates 設定完了"], "kubernates", "kubernetes")).toEqual(["kubernetes"]);
+    expect(replace(["kubernates 設定 kubernates 完了"], "kubernates", "kubernetes")).toEqual(["kubernetes"]);
+    expect(replace(["Ask Dr. Kin"], "Kin", "Kim")).toEqual(["Kim"]);
+    expect(replace(["Torry、明日から使います"], "Torry", "Tauri")).toEqual(["Tauri"]);
+    expect(replaceAll(["Torryを使う"], "torry ", "tauri")).toEqual(["tauri"]);
     expect(replace(["Use the Torry-based build."], "Torry", "Tauri")).toEqual(["Tauri"]);
     expect(replace(["what kin of"], "kin", "Kim")).toEqual(["Kim"]);
     expect(replace(["We use github actions here."], "github actions", "GitHub Actions")).toEqual(["GitHub Actions"]);
@@ -85,7 +93,9 @@ describe("replacedTerms", () => {
   it("offers no everyday word, no known term and no single letter", () => {
     expect(replace(["We chip it."], "chip", "ship")).toEqual([]);
     expect(replace(["We chip it.", "chip it. これで決まりです"], "chip", "ship")).toEqual([]);
-    expect(replace(["Than we ship on Friday."], "Than", "Then")).toEqual([]);
+    expect(replaceAll(["Than we ship on Friday."], " Than", "Then")).toEqual([]);
+    expect(replace(["We mat 田中 yesterday"], "mat", "met")).toEqual([]);
+    expect(replace(["We mat 田中さん yesterday"], "mat", "met")).toEqual([]);
     expect(replace(["Torry said so.", "Torry?"], "Torry", "Tauri")).toEqual([]);
     expect(replace(["Use the Torry-based build."], "Torry", "Tauri", ["Tauri"])).toEqual([]);
     expect(replace(["校程表を直します"], "校", "工")).toEqual(["工程表"]);

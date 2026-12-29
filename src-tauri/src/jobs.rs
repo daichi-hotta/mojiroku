@@ -236,7 +236,7 @@ async fn run_one_job(app: &AppHandle, job: Job) {
 }
 
 /// Lifecycle updates omit progress counts.
-fn emit_lifecycle(
+pub(crate) fn emit_lifecycle(
     app: &AppHandle,
     job_id: &str,
     recording_id: &str,
@@ -526,9 +526,7 @@ async fn run_diarize(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Res
             }
             system
         }
-        SourceType::Mic | SourceType::File => {
-            find_primary_audio(&rec_dir, &id).ok_or_else(|| "error.job.no_audio".to_string())?
-        }
+        SourceType::Mic | SourceType::File => find_primary_audio(&rec_dir, &id)?,
     };
 
     let engine = mojiroku_core::models::select_diarization_engine(&job.params.diarization_model);
@@ -722,8 +720,7 @@ fn resolve_transcribe_plan(
             }
         }
         SourceType::Mic | SourceType::File => {
-            let path =
-                find_primary_audio(rec_dir, id).ok_or_else(|| "error.job.no_audio".to_string())?;
+            let path = find_primary_audio(rec_dir, id)?;
             if diarize {
                 Ok(TranscribePlan::Diarize(path))
             } else {
@@ -733,16 +730,13 @@ fn resolve_transcribe_plan(
     }
 }
 
-/// Find the primary audio file by recording ID.
-fn find_primary_audio(rec_dir: &Path, id: &str) -> Option<PathBuf> {
-    let entries = std::fs::read_dir(rec_dir).ok()?;
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.file_stem().and_then(|s| s.to_str()) == Some(id) {
-            return Some(p);
-        }
-    }
-    None
+/// Find the primary audio file by recording ID. A folder that cannot be read is not a missing file.
+fn find_primary_audio(rec_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    crate::commands::audio_storage::entries(rec_dir)?
+        .into_iter()
+        .map(|entry| entry.path())
+        .find(|p| p.file_stem().and_then(|s| s.to_str()) == Some(id))
+        .ok_or_else(|| "error.job.no_audio".to_string())
 }
 
 #[cfg(test)]

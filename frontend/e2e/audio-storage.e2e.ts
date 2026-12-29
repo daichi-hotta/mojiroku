@@ -36,6 +36,12 @@ test("Settings say when the saved audio cannot be read", async ({ page }) => {
   await expect(main.getByRole("alert")).toHaveText("The folder with the saved audio could not be read");
 });
 
+test("a recording says when its audio cannot be read", async ({ page }) => {
+  const main = await start(page, "audiounread=1");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  await expect(main.getByRole("alert")).toHaveText("The folder with the saved audio could not be read");
+});
+
 test("without audio nothing is offered that needs it", async ({ page }) => {
   const main = await start(page, "noaudio=1");
   await page.getByRole("button", { name: /^Lecture audio/ }).click();
@@ -47,4 +53,14 @@ test("without audio nothing is offered that needs it", async ({ page }) => {
   await page.getByRole("button", { name: "History", exact: true }).click();
   await main.getByRole("button", { name: "Transcribe", exact: true }).first().click();
   await expect(page.getByText("This recording's audio file was not kept")).toBeVisible();
+});
+
+test("a meeting with only its mix left does not offer to detect speakers again", async ({ page }) => {
+  for (const [flags, offered] of [["", 1], ["mixleft=1", 0]] as const) {
+    const main = await start(page, flags);
+    await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+    await main.getByRole("button", { name: "More", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "Delete only the audio" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Redetect speakers" })).toHaveCount(offered);
+  }
 });

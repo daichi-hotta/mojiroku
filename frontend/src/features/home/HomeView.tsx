@@ -36,7 +36,7 @@ const FAILURES_SHOWN = 3;
 const fileName = (p: string) => p.split(/[\\/]/).pop() || p;
 
 export function HomeView() {
-  const { navigate, toast, refreshRecents, meeting, meetingStarting, startMic, startMeeting } = useApp();
+  const { navigate, toast, refreshRecents, meeting, meetingStarting, startMic, startMeeting, withoutMic, setWithoutMic } = useApp();
   const { t, lang } = useI18n();
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   useEffect(() => {
@@ -58,7 +58,6 @@ export function HomeView() {
   // Save audio now and transcribe later (ADR-0024).
   const [recordOnly, setRecordOnly] = useState(false);
   // Exclude mic audio for online meetings only (#349).
-  const [withoutMic, setWithoutMic] = useState(false);
   const busy = useAddingFiles();
   const [dragOver, setDragOver] = useState(false);
 

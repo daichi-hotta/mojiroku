@@ -1225,6 +1225,16 @@
       "commands": [],
       "expect": ["role=region[name=\"Are you in a meeting?\"]"]
     },
+    { "id": "tray.record", "screen": "home", "action": "Start a meeting from the menu bar icon",
+      "steps": [{"emit": "tray://record", "payload": true}],
+      "commands": ["start_meeting_recording", "set_tray_recording"],
+      "args": { "start_meeting_recording": { "withoutMic": false } },
+      "expect": ["role=button[name=/^Stop/]"]
+    },
+    { "id": "tray.stop", "screen": "home", "action": "Stop and save the running recording from the menu bar icon",
+      "steps": [{"emit": "tray://record", "payload": true}, {"called": "start_meeting_recording"}, {"settle": true}, {"emit": "tray://record", "payload": false}],
+      "commands": ["stop_meeting_recording"]
+    },
     {
       "id": "prompt.in-person",
       "screen": "meeting-prompt-in-person",
