@@ -353,6 +353,8 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
         guide::close(app);
         return Ok(());
     }
+    #[cfg(windows)]
+    password::get_ready();
     if let Some(key) = HeldKey::parse(&settings.dictation_shortcut) {
         let dictation = app.clone();
         held_key::watch(app, key, move |change, at| {

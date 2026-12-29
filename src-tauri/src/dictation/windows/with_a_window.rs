@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::display::Frame;
 use super::held_key::{follow_in_all_apps, used_in_shortcut, Change, HeldKey};
 use super::panel;
-use super::password::is_password_field;
+use super::password::{get_ready, is_password_field};
 use super::paste::{front_pid, paste_into, press, press_nothing, release, send, write_text};
 
 /// Lets Windows deliver what came for the windows of this thread.
@@ -116,17 +116,42 @@ fn it_follows_a_key_and_types_into_a_window() {
     let us = front_pid();
     assert_eq!(us, Some(std::process::id() as i32), "not in front");
 
+    // The run takes long on the machine of the CI, so it goes on and names all that is wrong in the end.
+    let mut wrong = Vec::new();
+    let mut check = |is_right: bool, what: &str| {
+        if !is_right {
+            wrong.push(what.to_owned());
+        }
+    };
+
+    get_ready();
+    wait(3000);
+    let asked = Instant::now();
+    let is_password = aside(is_password_field);
+    println!("the password check took {:?}", asked.elapsed());
+    check(!is_password, "an empty field counts as a password");
+
     // The clipboard of the user comes back, and nothing of a key is left.
     write_text("昨日");
     let pasted = aside(move || paste_into("こんにちは。", us));
-    assert!(pasted.is_typed && !pasted.in_password_field);
+    check(pasted.is_typed, "the first text is not typed");
+    check(
+        !pasted.in_password_field,
+        "the first text counts as a password",
+    );
     wait(700);
-    assert_eq!(text(field), "こんにちは。");
+    check(
+        text(field) == "こんにちは。",
+        &format!("typed: {}", text(field)),
+    );
     let pasted = aside(|| paste_into("明日", Some(-1)));
-    assert!(!pasted.is_typed && pasted.is_copied);
+    check(
+        !pasted.is_typed && pasted.is_copied,
+        "a text for another app is not on the clipboard",
+    );
     // Now it is the clipboard of the user.
     let pasted = aside(move || paste_into("!", us));
-    assert!(pasted.is_typed);
+    check(pasted.is_typed, "the second text is not typed");
     wait(700);
     let v = VIRTUAL_KEY(u16::from(b'V'));
     send(&[
@@ -136,23 +161,29 @@ fn it_follows_a_key_and_types_into_a_window() {
         release(VK_RCONTROL),
     ]);
     wait(200);
-    assert_eq!(text(field), "こんにちは。!明日");
+    check(
+        text(field) == "こんにちは。!明日",
+        &format!("after Ctrl+V: {}", text(field)),
+    );
 
     // Shift stays down for the user, and Ctrl+Shift+V would do nothing here.
     send(&[press(VK_LSHIFT)]);
     let pasted = aside(move || paste_into("?", us));
-    assert!(pasted.is_typed);
+    check(pasted.is_typed, "nothing is typed while Shift is down");
     // SAFETY: only reads.
     let is_down = unsafe { GetAsyncKeyState(i32::from(VK_LSHIFT.0)) } < 0;
     send(&[release(VK_LSHIFT)]);
     wait(700);
-    assert!(is_down, "the paste let go of Shift");
-    assert_eq!(text(field), "こんにちは。!明日?");
+    check(is_down, "the paste let go of Shift");
+    check(
+        text(field) == "こんにちは。!明日?",
+        &format!("with Shift: {}", text(field)),
+    );
 
     focus(password);
-    assert!(aside(is_password_field));
+    check(aside(is_password_field), "a password field is not seen");
     focus(field);
-    assert!(!aside(is_password_field));
+    check(!aside(is_password_field), "a field counts as a password");
 
     let (sender, changes) = mpsc::channel();
     for (key, held) in [
@@ -166,24 +197,36 @@ fn it_follows_a_key_and_types_into_a_window() {
             tap_while(key, tapped);
             let changes: Vec<_> = changes.try_iter().collect();
             let [(Change::Pressed, down), (Change::Released, up)] = changes[..] else {
-                panic!("{held:?} with {tapped:?}: {changes:?}");
+                check(false, &format!("{held:?} with {tapped:?}: {changes:?}"));
+                continue;
             };
-            assert!(up - down > Duration::from_millis(200), "{held:?}");
-            assert_eq!(used_in_shortcut(down, up), tapped.is_some(), "{held:?}");
+            let what = format!("{held:?} with {tapped:?} for {:?}", up - down);
+            check(up - down > Duration::from_millis(200), &what);
+            let is_shortcut = used_in_shortcut(down, up);
+            check(
+                is_shortcut == tapped.is_some(),
+                &format!("{what}, shortcut: {is_shortcut}"),
+            );
         }
         // The text of one dictation comes while the user already holds the key for the next.
         send(&[press(key)]);
         wait(50);
-        assert!(aside(move || paste_into("", us)).is_typed);
+        let pasted = aside(move || paste_into("", us));
+        check(pasted.is_typed, "nothing is typed while the key is down");
         wait(200);
         send(&[release(key)]);
         wait(100);
         let changes: Vec<_> = changes.try_iter().collect();
         let [(Change::Pressed, down), (Change::Released, up)] = changes[..] else {
-            panic!("{held:?} during a paste: {changes:?}");
+            check(false, &format!("{held:?} during a paste: {changes:?}"));
+            continue;
         };
-        assert!(up - down > Duration::from_millis(200), "{held:?}");
-        assert!(!used_in_shortcut(down, up), "{held:?}");
+        let what = format!("{held:?} during a paste for {:?}", up - down);
+        check(up - down > Duration::from_millis(200), &what);
+        check(
+            !used_in_shortcut(down, up),
+            &format!("{what} is a shortcut"),
+        );
     }
 
     // SAFETY: only reads.
@@ -192,14 +235,14 @@ fn it_follows_a_key_and_types_into_a_window() {
     wait(100);
     // SAFETY: only reads.
     unsafe {
-        let display = FindWindowW(w!("mojiroku dictation"), None).unwrap();
-        assert!(IsWindowVisible(display).as_bool());
-        assert_eq!(
-            GetForegroundWindow(),
-            front,
-            "the display took the keyboard"
-        );
+        let display = FindWindowW(w!("mojiroku dictation"), None).unwrap_or_default();
+        let is_shown = IsWindowVisible(display).as_bool();
+        check(is_shown, "the display is not shown");
+        let is_front = GetForegroundWindow() == front;
+        check(is_front, "the display took the keyboard");
         panel::draw(None);
-        assert!(!IsWindowVisible(display).as_bool());
+        let is_gone = !IsWindowVisible(display).as_bool();
+        check(is_gone, "the display stays");
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

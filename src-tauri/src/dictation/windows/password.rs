@@ -22,6 +22,11 @@ type Question = mpsc::Sender<bool>;
 /// The thread that asks. An app that hangs must not stop the dictation.
 static ASKS: Mutex<Option<mpsc::Sender<Question>>> = Mutex::new(None);
 
+/// The first question ever takes longer than anybody waits, and its dictation would not be kept.
+pub(super) fn get_ready() {
+    std::thread::spawn(is_password_field);
+}
+
 /// Also `true` if the app in front does not answer in time. An app that knows no password fields says no.
 pub(super) fn is_password_field() -> bool {
     let (question, answer) = mpsc::channel();
@@ -85,5 +90,8 @@ fn is_in_password_field(automation: &IUIAutomation) -> bool {
             UIA_E_ELEMENTNOTAVAILABLE => ask(),
             _ => Err(error),
         })
-        .unwrap_or(true)
+        .unwrap_or_else(|error| {
+            eprintln!("dictation password field: {error}");
+            true
+        })
 }
