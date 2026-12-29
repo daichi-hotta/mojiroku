@@ -28,5 +28,7 @@ All of them count time from the first sample.
 
 ## Consequences
 
+- Code that holds sound back before `SharedPcm::push` must silence it on its own, or it comes out after the pause. On
+  Windows the timeline that mixes the output devices does so (`system_audio/loopback.rs`).
 - macOS shows its sign for a microphone in use also during a pause.
 - A pause takes space until the tracks are FLAC. The file for playback keeps it.

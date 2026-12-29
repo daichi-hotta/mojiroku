@@ -38,6 +38,15 @@ impl Track {
             self.sink.take(&sound);
         }
     }
+
+    /// The timeline can hand out a block after the end of the pause in which it came, so the
+    /// sound of a pause must not get into it (ADR-0091).
+    fn block(&self, id: u64, mut sound: Vec<f32>) {
+        if self.sink.samples.is_paused() {
+            sound.fill(0.0);
+        }
+        self.record(|timeline, now| timeline.block(id, now, &sound));
+    }
 }
 
 /// Mono with the front channels at full level: most sound is stereo, and the other channels of a
@@ -115,8 +124,7 @@ impl Output {
             .build_input_stream(
                 config,
                 move |data: &[f32], _: &_| {
-                    let sound = resampler.process(&to_mono(data, channels));
-                    to.record(|timeline, now| timeline.block(id, now, &sound));
+                    to.block(id, resampler.process(&to_mono(data, channels)));
                 },
                 on_error(&broken),
                 None,
@@ -234,5 +242,39 @@ impl Capture {
             self.track.timeline.lock().unwrap().close(id);
         }
         self.track.record(Timeline::finish);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::spool::SharedPcm;
+    use crate::system_audio::SilenceMonitor;
+
+    #[test]
+    fn the_sound_of_a_pause_does_not_come_out_after_it() {
+        let samples = Arc::new(SharedPcm::new());
+        let track = Track {
+            sink: Sink {
+                samples: Arc::clone(&samples),
+                silence: Arc::new(SilenceMonitor::new()),
+                began: Instant::now(),
+            },
+            began: Instant::now(),
+            timeline: Mutex::new(Timeline::new(CAPTURE_SAMPLE_RATE)),
+        };
+        // The second device plays nothing, so the block of the first one waits for it.
+        track.timeline.lock().unwrap().open(1);
+        track.timeline.lock().unwrap().open(2);
+        samples.set_paused(true);
+        track.block(1, vec![0.5; 480]);
+        samples.set_paused(false);
+        track.record(Timeline::finish);
+        assert_eq!(samples.take_peak(), 0.0);
+
+        track.timeline.lock().unwrap().open(3);
+        track.block(3, vec![0.5; 480]);
+        track.record(Timeline::finish);
+        assert_eq!(samples.take_peak(), 0.5);
     }
 }
