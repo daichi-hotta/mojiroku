@@ -20,7 +20,10 @@ function inline(text: string, format = ""): string {
   const runs = text.split(INLINE).map((part, i) => {
     if (i % 2 === 0) return part && run(part, format);
     if (/^(\*\*|__)/.test(part)) return run(part.slice(2, -2), BOLD);
-    if (part.startsWith("[")) return run(part.slice(1).replace("](", " ("), format);
+    if (part.startsWith("[")) {
+      const [label, address] = part.slice(1, -1).split("](");
+      return run(address.replace(/^mailto:/, "") === label ? label : `${label} (${address})`, format);
+    }
     return run(part.slice(1, -1), part.startsWith("*") ? `${format}<w:i/>` : format);
   });
   return runs.join("");
@@ -48,24 +51,26 @@ function table(rows: string[][]): string {
 export function meetingDocxBody(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   // Number 1 is the bullets. Every numbered list takes the next one, so it starts at 1.
   let lastNumber = 1;
-  // `open` has the last list at each depth, and its next item. Bullets or text between two items end the
-  // block, but not the list: a block that starts with the next item goes on with it.
-  const markdown = (md: string, open: { id: number; next: number }[] = []) =>
+  // `open` has the last list at each depth: its next number in Word, and whether Word counted the last item.
+  // Word counts only paragraphs with a number of its own, and starts a deeper level again after one above it.
+  const markdown = (md: string, open: { id: number; next: number; counted: boolean }[] = []) =>
     parseMarkdown(md).flatMap((b) => {
       if (b.kind === "rule") return [];
       if (b.kind === "table") return table(b.rows);
       if (b.kind === "para") return para(inline(b.text));
       if (b.kind === "heading") return para(inline(b.text), b.level <= 2 ? "Heading2" : "Heading3");
-      const first = open[b.items[0].depth];
-      const goesOn = b.start > 1 && first?.next === b.start;
-      // A list of Word starts at 1. One with another number, after a deletion by hand, has its numbers as text.
-      // Its id is 0.
-      let id = !b.ordered ? 1 : goesOn ? first.id : b.start === 1 ? ++lastNumber : 0;
-      return numberItems(b.items, b.start).map(({ it: { depth, text, checked }, n }, i) => {
+      return numberItems(b.items).map(({ it: { depth, text, checked }, n }) => {
+        // Bullets have the id 1. The id 0 is a number that Word would count in another way: it is written as text.
+        let id = b.ordered ? 0 : 1;
         if (b.ordered) {
           open.length = Math.min(open.length, depth + 1);
-          if (i) id = open[depth]?.id ?? id;
-          open[depth] = { id, next: n + 1 };
+          const here = open[depth];
+          if (checked !== null || (n !== 1 && here?.next !== n)) open.forEach((o) => (o.counted = false));
+          else {
+            const above = here ? undefined : open.filter(Boolean).pop();
+            id = here?.next === n ? here.id : above?.counted ? above.id : ++lastNumber;
+            open[depth] = { id, next: n + 1, counted: true };
+          }
         }
         const mark = checked === null ? !id && `${n}. ` : checked ? "☑ " : "☐ ";
         const list = `<w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${id}"/></w:numPr>`;

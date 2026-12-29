@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { meetingDocxBody } from "./docx";
+import { numberItems, parseMarkdown } from "./markdown";
 
 function body(content: string | null, text = "おはよう"): string {
   const summaries = content === null ? [] : [{ template_id: "minutes", content, action_items: [] }];
@@ -44,7 +45,40 @@ describe("meetingDocxBody (#635)", () => {
     expect(numbers("1. a\n   - b\n2. c\n\n文\n\n3. d\n   - e\n1. f")).toEqual(["0/2 a", "1/1 b", "0/2 c", "0/2 d", "1/1 e", "0/3 f"]);
     // Numbers that Word would count in another way are text.
     expect(numbers("1. a\n2. b\n\n文\n\n5. c\n6. d\n\n文\n\n7. e")).toEqual(["0/2 a", "0/2 b", "5. c", "6. d", "7. e"]);
-    expect(numbers("1. a\n  - b\n    1. c\n    2. d\n2. e\n  1. f")).toEqual(["0/2 a", "1/1 b", "2/3 c", "2/3 d", "0/2 e", "1/2 f"]);
+    expect(numbers("1. a\n  - b\n    1. c\n    2. d\n2. e\n  1. f")).toEqual(["0/2 a", "1/1 b", "2/2 c", "2/2 d", "0/2 e", "1/2 f"]);
+  });
+
+  it("has the numbers of the screen, as Word counts them", () => {
+    const numbersInWord = (md: string) => {
+      const lists = new Map<string, number[]>();
+      return outline(body(md)).flatMap((line) => {
+        const [, level, id] = /^ListParagraph: (\d)\/(\d+) /.exec(line) ?? [];
+        if (!id) return /^ListParagraph: (\d+)\. /.exec(line)?.[1].split(" ").map(Number) ?? [];
+        if (id === "1") return [];
+        const count = lists.get(id) ?? [];
+        lists.set(id, count);
+        count.length = Math.min(count.length, +level + 1);
+        return (count[+level] = (count[+level] ?? 0) + 1);
+      });
+    };
+    for (const md of [
+      "1. a\n   - x\n   1. s\n2. b",
+      "5. a\n   - b\n   1. c\n6. d",
+      "1. a\n  - b\n    1. c\n2. e\n  - g\n3. h",
+      "1. a\n2. [x] b\n   - note\n3. c",
+      "1. [ ] a\n2. b",
+      "1. a\n    1. p\n  1. [ ] t\n    1. q",
+      "1. a\n  1. b\n  - x\n  1. c\n  2. d\n2. e\n  1. f",
+      "2. a\n  1. b\n文\n3. c\n1. d\n2. e",
+    ]) {
+      const screen = parseMarkdown(md).flatMap((b) =>
+        b.kind === "list" && b.ordered ? numberItems(b.items).filter((x) => x.it.checked === null).map((x) => x.n) : [],
+      );
+      expect(numbersInWord(md), md).toEqual(screen);
+    }
+    expect(outline(body("5. a\n   - b\n   1. c\n6. d")).slice(3, -2)).toEqual(
+      ["5. a", "1/1 b", "1/2 c", "6. d"].map((s) => `ListParagraph: ${s}`),
+    );
   });
 
   it("fills up a short row and makes the first row bold", () => {
@@ -58,6 +92,7 @@ describe("meetingDocxBody (#635)", () => {
   it("formats a line, keeps its breaks, and leaves out what XML does not allow", () => {
     const xml = body("x **b***i*`c`[l](https://example.com)\ny", "a & <b>\u0001\uD800\uFFFF 😀");
     expect(xml).toContain(text("x ") + text("b", "<w:b/>") + text("i", "<w:i/>") + text("c") + text("l (https://example.com)"));
+    expect(body("[https://a.jp](https://a.jp) [a@b.c](mailto:a@b.c)")).toContain(text("https://a.jp") + text(" ") + text("a@b.c"));
     expect(xml).toContain('<w:br/><w:t xml:space="preserve">y</w:t>');
     expect(xml).toContain(text("a &amp; &lt;b&gt; 😀"));
   });

@@ -63,8 +63,10 @@ describe("parseMarkdown (#106)", () => {
   });
 
   it("goes on with the written number after sub-bullets", () => {
-    const html = renderToStaticMarkup(<Markdown text={"1. a\n   - b\n2. c\n3. d"} />);
-    expect([...html.matchAll(/>(\d)\.</g)].map((m) => m[1])).toEqual(["1", "2", "3"]);
+    const numbers = (text: string) =>
+      [...renderToStaticMarkup(<Markdown text={text} />).matchAll(/>(\d)\.</g)].map((m) => +m[1]);
+    expect(numbers("1. a\n   - b\n2. c\n3. d")).toEqual([1, 2, 3]);
+    expect(numbers("1. a\n   - x\n   1. s\n2. b")).toEqual([1, 1, 2]);
   });
 
   it("keeps a lone Japanese note asterisk as text", () => {
