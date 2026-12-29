@@ -664,6 +664,8 @@ function PrivacySection() {
             <li>{t.settings.privacy.sendExport}</li>
             <li>{t.settings.privacy.sendAi}</li>
             <li>{t.settings.privacy.sendByok}</li>
+            <li>{t.settings.privacy.sendMcp}</li>
+            <li>{t.settings.privacy.sendFolder}</li>
           </ul>
         </div>
       </SettingsCard>

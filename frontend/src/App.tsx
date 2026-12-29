@@ -57,6 +57,7 @@ import { DictationView } from "@/features/dictation/DictationView";
 import { SeriesDigest } from "@/features/digest/SeriesDigest";
 import { isDetailOpen } from "@/lib/inflightSummaries";
 import { useAutoMinutes } from "@/lib/useAutoMinutes";
+import { useMinutesFolder } from "@/lib/minutesFolder";
 import { useLiveTranslation } from "@/lib/useLiveTranslation";
 import type { TranslationTarget } from "@/lib/liveTranslation";
 
@@ -293,6 +294,7 @@ function App() {
     const open = { label: t.job.open, onClick: () => navigate({ view: "detail", id }) };
     toast(made ? ready : failed, made ? "success" : "error", isDetailOpen(id) ? undefined : open);
   };
+  useMinutesFolder(lang, toast);
   useAutoMinutes(
     meeting.status !== "idle" || meetingStarting,
     useCallback(() => meetingRef.current.status !== "idle" || startingRef.current, []),

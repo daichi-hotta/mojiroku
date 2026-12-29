@@ -18,6 +18,7 @@ mod correction;
 mod embedding;
 mod job;
 mod live_caption;
+mod minutes_file;
 mod note;
 pub(crate) mod participant;
 mod recording;
@@ -34,6 +35,7 @@ pub use live_caption::{
     captions_by_track, place_in_recording, validate_live_captions, CaptionTrack,
     LiveCaptionArchive, SavedLiveCaption,
 };
+pub use minutes_file::MinutesFile;
 pub use participant::{clean_participants, person_key};
 pub use recording::{SegmentSpeakerChange, SegmentTextEdit};
 pub use segment_translation::{SegmentTranslation, UntranslatedLine};
@@ -185,7 +187,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 18;
+const SCHEMA_VERSION: i64 = 19;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -513,6 +515,11 @@ fn migrate(conn: &Connection) -> Result<()> {
     // v18: recording_notes (Issue #644, additive). Older recordings have no note.
     if version < 18 {
         conn.execute_batch(note::DDL)?;
+    }
+
+    // v19: minutes_files (ADR-0092, additive). Nothing was saved in a folder before.
+    if version < 19 {
+        conn.execute_batch(minutes_file::DDL)?;
     }
 
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.

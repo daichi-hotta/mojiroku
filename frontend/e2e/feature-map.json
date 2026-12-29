@@ -4738,6 +4738,25 @@
       ]
     },
     {
+      "id": "integrations.choose-folder",
+      "screen": "integrations",
+      "action": "Choose the folder that keeps the minutes; e2e/minutes-folder.e2e.ts checks what is saved",
+      "steps": [{ "click": "role=button[name=\"Choose a folder\"]" }],
+      "commands": ["choose_minutes_folder"],
+      "expect": ["text=\"/Users/me/Documents/Minutes\""]
+    },
+    {
+      "id": "integrations.forget-folder",
+      "screen": "integrations",
+      "action": "Stop saving minutes to a folder",
+      "steps": [
+        { "click": "role=button[name=\"Choose a folder\"]" },
+        { "click": "role=button[name=\"Stop saving to the folder\"]" }
+      ],
+      "commands": ["forget_minutes_folder"],
+      "expect": ["role=button[name=\"Choose a folder\"]"]
+    },
+    {
       "id": "integrations.connect-claude-desktop",
       "screen": "integrations",
       "action": "Connect Claude Desktop",

@@ -31,6 +31,7 @@ import {
 } from "@/lib/types";
 import { Button } from "@/components/ui";
 import { ChevronDownIcon } from "@/components/icons";
+import { MinutesFolder } from "./MinutesFolder";
 
 /**
  * Connection actions for one integration.
@@ -303,7 +304,7 @@ export function IntegrationsSection() {
           if (!active) return;
           setNotionPages(pages);
           if (s && !s.notion_parent_id.trim() && pages.length === 1) {
-            setCfg({ ...s, notion_parent_id: pages[0].id });
+            setCfg((now) => now && { ...now, notion_parent_id: pages[0].id });
             // Read before patching to preserve unrelated settings.
             void getSettings()
               .then((cur) => setSettings({ ...cur, notion_parent_id: pages[0].id }))
@@ -487,7 +488,10 @@ export function IntegrationsSection() {
           connectLabel={t.integrations.slack.connectCta}
           onConnect={() => void connectSlack()}
           onDisconnect={() => void disconnectSlack()}
-          last
+        />
+        <MinutesFolder
+          folder={cfg?.minutes_folder ?? null}
+          onChange={(minutes_folder) => setCfg((cur) => cur && { ...cur, minutes_folder })}
         />
       </div>
 

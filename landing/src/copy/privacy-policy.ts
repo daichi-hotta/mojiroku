@@ -117,7 +117,7 @@ export const ja: PrivacyPolicyCopy = {
     heading: "このポリシーの要点",
     bullets: [
       "アカウント登録やログイン機能はなく、アプリの利用に伴って氏名やメールアドレスを取得することはありません。",
-      "録音データ・文字起こし・要約・話者情報・声の特徴量は、すべてお使いの Mac 内にのみ保存されます。",
+      "録音データ・文字起こし・要約・話者情報・声の特徴量は、すべてお使いの Mac 内にのみ保存されます。例外は、議事録を保存するフォルダを別の場所や同期サービスの中に選んだ場合だけです。",
       "利用状況として当方が集計しているのは、更新確認の回数、ダウンロード回数、`?ref=` 付きのリンクから本サイトへ訪問した回数だけです。更新確認では1回ごとに日時・アプリのバージョン・OS・CPU の種類を、ダウンロードでは日時とバージョンを記録します（サイト経由のダウンロード時は、ボットなどの自動アクセスらしいかどうかも記録します）。`?ref=` 付きのリンクの扱いは「このウェブサイトについて」をご覧ください。IP アドレスや、個人・端末を識別できる情報は保存しません。クラッシュレポートの送信も行っていません。このほか、Windows 版については Microsoft Store から統計・障害情報が提供されます（「Windows 版について」を参照）。",
       "アプリが会議の内容を端末の外へ送信するのは、次の表に挙げた場面に限られます。そのほとんどは、ご自身で操作したときだけ発生します。",
       "Slack・Notion 連携の認可のみ当方の中継サーバーを経由します。Google カレンダー連携は経由しません。",
@@ -133,8 +133,9 @@ export const ja: PrivacyPolicyCopy = {
     ],
     bullets: [
       "API キーと連携トークンは、設定ファイルではなく macOS のキーチェーンに保管します。",
-      "保存先はすべてお使いの Mac 内に限られ、運営者から参照することはできません。",
+      "保存先は、議事録用に別のフォルダを選んだ場合を除き、すべてお使いの Mac 内に限られます。運営者から参照することはできません。",
       "録音に書いたメモは、アプリの画面での表示と履歴の検索にだけ使います。要約や質問への回答を作る AI、MCP で接続した AI アプリ、書き出しには渡しません。",
+      "設定でフォルダを選ぶと、議事録を作るたびに、タイトル・日付・長さ・録音の種類（マイク、会議、ファイル）・議事録・要約と文字起こし（話者名を含む）を Markdown ファイルとしてそのフォルダに保存し、内容が変わると更新します。初期設定ではどこにも保存しません。iCloud Drive などで同期しているフォルダを選ぶと、ファイルはその同期サービスにも送られます。",
       "音声入力（他アプリへ音声で入力する機能）では、入力した文章・日時・入力先アプリ名・音声を履歴として Mac 内にのみ保存します。音声は3日経過すると自動削除されます（その時点でアプリが起動していない場合は、次回起動時に削除されます）。文章は手動で削除するまで残ります。履歴の保存は音声入力の設定からオフにでき、パスワード入力中であると macOS から通知されている間は保存しません。",
       "音声入力で文章を挿入する際、macOS のクリップボードを使用します。",
       "アプリ側でのバックアップやクラウド同期は行いません（Time Machine や iCloud の対象になるかどうかは macOS の設定に従います）。",
@@ -143,7 +144,7 @@ export const ja: PrivacyPolicyCopy = {
   egress: {
     heading: "外部と通信する場面",
     body: [
-      "mojiroku のアプリ本体が意図的に行う外部通信は、以下のとおりです。2026年8月29日時点のソースコードを確認し、該当箇所をすべて洗い出しています。なお、「接続した AI アプリの提供元」の行のみ、mojiroku ではなく接続した外部アプリ側が行う通信です。",
+      "mojiroku のアプリ本体が意図的に行う外部通信は、以下のとおりです。2026年8月29日時点のソースコードを確認し、該当箇所をすべて洗い出しています。なお、「接続した AI アプリの提供元」と「選んだフォルダの同期サービス」の行のみ、mojiroku ではなく外部のアプリやサービス側が行う通信です。",
     ],
     columns: {
       host: "通信先",
@@ -213,13 +214,19 @@ export const ja: PrivacyPolicyCopy = {
         trigger: "設定で接続したとき（以降は mojiroku 側で操作しなくても参照されます）",
       },
       {
+        host: "選んだフォルダの同期サービス（iCloud Drive など）",
+        when: "議事録を保存するフォルダとして、同期サービスの対象になっているフォルダを選んだとき",
+        what: "そのフォルダに保存した議事録のファイル（タイトル、日付、長さ、録音の種類、話者名、議事録・要約、文字起こし）。mojiroku はフォルダに保存するのみで、外部への送信は同期サービス側が行います",
+        trigger: "設定でフォルダを選んだとき（以降は議事録を作るたび、または内容が変わったときに自動）",
+      },
+      {
         host: "docs.google.com",
         when: "フィードバックフォームを開いたとき",
         what: "アプリと macOS のバージョン、Mac の種別（フォームの URL に事前入力されます）",
         trigger: "操作するたび（フォームの送信も手動で押したときのみ）",
       },
     ],
-    note: "広告配信事業者・データブローカー・解析事業者へデータを渡すことはありません。なお、一般的な HTTP 通信の仕組み上、接続元の IP アドレス・User-Agent・要求したファイル名は接続先から確認できます。また、CDN やリダイレクトの経由により、実際の接続先ホストが表の記載と異なる場合があります。各通信先でのデータ取り扱いはそれぞれのプライバシーポリシーに従います。記載の事業者はいずれも日本国外の事業者ですが、MCP で接続した AI アプリの提供元は利用するアプリによって異なります。",
+    note: "広告配信事業者・データブローカー・解析事業者へデータを渡すことはありません。なお、一般的な HTTP 通信の仕組み上、接続元の IP アドレス・User-Agent・要求したファイル名は接続先から確認できます。また、CDN やリダイレクトの経由により、実際の接続先ホストが表の記載と異なる場合があります。各通信先でのデータ取り扱いはそれぞれのプライバシーポリシーに従います。記載の事業者はいずれも日本国外の事業者ですが、MCP で接続した AI アプリの提供元と、選んだフォルダの同期サービスは、利用するものによって異なります。",
   },
   voiceprint: {
     heading: "声の特徴量（声紋）について",
@@ -237,15 +244,15 @@ export const ja: PrivacyPolicyCopy = {
   others: {
     heading: "同席者のデータについて",
     body: [
-      "会議の録音には、ご本人以外の同席者の声も含まれます。同席者の音声・発言内容・話者ラベル・声の特徴量も、すべて Mac 内にのみ保存され、当方には届きません。",
+      "会議の録音には、ご本人以外の同席者の声も含まれます。同席者の音声・発言内容・話者ラベル・声の特徴量も Mac 内に保存され、当方には届きません。議事録を保存するフォルダを選んだ場合は、議事録・文字起こしと話者名がそのフォルダにも保存されます。",
     ],
     bullets: [
       "録音してよいかどうかの確認は、利用者の責任で行ってください。国や地域によっては通話や会議の録音に同席者全員の同意が必要ですが、mojiroku は同意の取得を代行しません。",
-      "書き出しやクラウド要約を使うと、同席者の発言も送信先へ渡ります。誰の情報をどこへ出すのかを確認したうえで操作してください。AI アプリを MCP で接続すると、以降の会議もアプリが参照した際に提供元へ渡るため、接続前にあらかじめ確認してください。",
+      "書き出しやクラウド要約を使うと、同席者の発言も送信先へ渡ります。誰の情報をどこへ出すのかを確認したうえで操作してください。AI アプリを MCP で接続すると、以降の会議もアプリが参照した際に提供元へ渡るため、接続前にあらかじめ確認してください。議事録の保存先に同期しているフォルダを選ぶ場合も同様です。",
       "同席者から削除を求められた場合は、該当する録音をアプリの履歴から削除してください。同じ名前が付いた録音がほかにもあるときは、本人が話している録音は同様に削除し、声が似ていた別人に誤って付いただけであれば名前だけを削除してください。なお、作成済みの議事録や要約に入った名前は、話者名を消しても残ります。それも残したくない場合は録音ごと削除してください。最後に、話者ライブラリに登録されている名前も必ず削除してください。当方で保持しているデータはありません。",
       "その人の名前は、ほかの場所にも残っていることがあります。残す録音のタイトル・参加者・メモ・文字起こし、設定の「用語」と要約テンプレート、音声入力の履歴を確認し、名前があれば削除または修正してください。予定名に名前が入っている場合は、設定の「録音のしかたを覚えている予定」で「選択を消す」を押すと、保存された予定名が消えます（0.14.0 以前のバージョンにはこの操作がないため、先にアプリを更新してください）。",
       "画面上で名前を直しても、録音のデータには直す前の名前が残ります。たとえば、以前の議事録や要約（ToDo を含む）、録音中のライブ文字起こしとその翻訳、文字起こしに使った用語の控えです。用語の控えは、その用語を登録している間に文字起こし・翻訳・話者の検出を始めたすべての録音に（途中で止めた場合や失敗した場合も）残り、本人が話していない録音も含みます。これらは個別に修正や削除ができないため、残したくない場合は録音ごと削除してください。",
-      "削除した内容はアプリには表示されなくなりますが、Mac 内のデータベースのファイルには、新しいデータで上書きされるまで断片が残ることがあります。書き出したファイルや、Slack・Notion などへ送った内容は mojiroku からは消せないため、それぞれの場所で削除してください。",
+      "削除した内容はアプリには表示されなくなりますが、Mac 内のデータベースのファイルには、新しいデータで上書きされるまで断片が残ることがあります。書き出したファイル、選んだフォルダに自動で保存した議事録のファイル、Slack・Notion などへ送った内容は、mojiroku で録音を削除しても残ります。それぞれの場所で削除してください。",
     ],
   },
   broker: {
@@ -292,11 +299,12 @@ export const ja: PrivacyPolicyCopy = {
       "Google から取得したデータを当方のサーバーへ送信することはありません。認可も予定の取得も、端末と Google の間で直接行います（PKCE + loopback リダイレクト）。Slack・Notion 用の中継サーバーは一切関与せず、当方が mojiroku を通じて予定を閲覧することもできません。",
       "**外部サービスへの送信に関する注意**：予定名がタイトルになっている議事録を Notion や Slack へ書き出したり、「ChatGPT で開く」「Claude で開く」で渡したりすると、そのタイトルも外部へ渡ります。候補から選んだ名前が話者名になっている場合は、書き出す議事録や渡す文字起こしにその名前も含まれます。ここまでは、ご自身で操作したときだけ発生します。",
       "また、Claude Desktop などの AI アプリを MCP で接続すると、そのアプリが会議を参照するたびに、タイトルと話者名も提供元（Claude なら Anthropic）へ渡ることがあります。接続するかどうかは任意で、いつでも解除できます。Claude Desktop は mojiroku 側で解除したあとに再起動すると会議を読めなくなります。Claude Code のようにコマンドで接続したアプリは、アプリ側で解除してください。",
+      "議事録を保存するフォルダとして、iCloud Drive などで同期しているフォルダを選ぶと、議事録を作るたび、または内容が変わるたびに、タイトルと話者名を含むファイルがその同期サービスにも渡ります。議事録の自動作成をオンにしている場合は、録音ごとに操作しなくても渡ります。保存は設定でいつでもやめられますが、保存済みのファイルは残ります。",
     ],
     bullets: [
       "アクセストークンとリフレッシュトークンは macOS のキーチェーンに保管します。",
       "アプリの「連携を解除」を押すと、保存されたトークンは削除されます。Google アカウント側からも取り消せます。",
-      "mojiroku による Google ユーザーデータの取り扱いは、Limited Use requirements を含む Google API Services User Data Policy に準拠します。取得したデータは上に挙げたアプリ内機能の提供のみに使用し、上に書いたとおり、利用者の操作や接続によって選択したサービスへ渡す場合を除き、第三者へ移転しません。広告には一切使用しません。",
+      "mojiroku による Google ユーザーデータの取り扱いは、Limited Use requirements を含む Google API Services User Data Policy に準拠します。取得したデータは上に挙げたアプリ内機能の提供のみに使用し、上に書いたとおり、利用者の操作や接続、保存先のフォルダの選択によって選んだサービスへ渡る場合を除き、第三者へ移転しません。広告には一切使用しません。",
     ],
   },
   purposes: {
@@ -342,16 +350,16 @@ export const ja: PrivacyPolicyCopy = {
       "アプリが扱うデータはすべて端末内にあるため、削除も手元で完結します。ただしアプリ本体を消すだけでは残るデータがあるため、以下の手順で削除してください。",
     ],
     bullets: [
-      "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。",
+      "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。議事録を保存するフォルダを選んでいる場合、そこに保存したファイルは残るため、Finder などで削除してください。",
       "**音声入力の履歴**：アプリの音声入力ページから、1件ずつ、または一括で削除できます。文章と音声が同時に消えます。",
       "**連携トークンと API キー**：アプリの「連携を解除」や設定画面から削除できます。なお、これは端末に保存されたトークンを削除するのみで、Slack・Notion・Google 側の認可自体は取り消されません。各サービスの設定画面から別途取り消してください。",
-      `**すべてのデータを消す場合**：①アプリ内で各連携を解除し API キーを削除 → ②アプリ本体を削除 → ③ \`${APP_DIR}\` と \`${OLD_APP_DIR}\` のうち存在するものを削除（\`com.daichihotta.mojiroku.unused\` で始まるフォルダがあれば、あわせて削除）の順に進めてください。②と③だけではキーチェーンの項目が残ります。アプリから削除できない場合は、macOS の「キーチェーンアクセス」で \`com.daichihotta.mojiroku\` と \`com.daichi0812.mojiroku\` を検索し、見つかった項目を削除してください。`,
+      `**すべてのデータを消す場合**：①アプリ内で各連携を解除し API キーを削除 → ②アプリ本体を削除 → ③ \`${APP_DIR}\` と \`${OLD_APP_DIR}\` のうち存在するものを削除（\`com.daichihotta.mojiroku.unused\` で始まるフォルダがあれば、あわせて削除）の順に進めてください。②と③だけではキーチェーンの項目が残ります。アプリから削除できない場合は、macOS の「キーチェーンアクセス」で \`com.daichihotta.mojiroku\` と \`com.daichi0812.mojiroku\` を検索し、見つかった項目を削除してください。議事録を保存するフォルダを選んでいた場合は、そこに保存されたファイルも削除してください。③のあとではどのフォルダかをアプリで確かめられなくなるため、先に設定で確認してください。設定に表示されるのは今のフォルダだけです。以前に選んだフォルダにも、保存したファイルが残っています。`,
     ],
   },
   security: {
     heading: "安全管理措置",
     body: [
-      "アプリ側では、API キーや連携トークンを平文の設定ファイルではなく macOS のキーチェーンに保管しています。録音や議事録も端末内の SQLite とファイルに保存し、外部へは同期しません。",
+      "アプリ側では、API キーや連携トークンを平文の設定ファイルではなく macOS のキーチェーンに保管しています。録音や議事録も端末内の SQLite とファイルに保存し、アプリが外部へ同期することはありません。",
       "当方が受け取った情報（問い合わせメール、フィードバックの回答、Microsoft Store の統計・障害情報）については、アクセス権限を当方本人に限定し、利用する各サービスのアカウントに適切な認証を設定しています。",
       "具体的な管理内容については、末尾の連絡先へお問い合わせいただければ遅滞なく回答します。",
     ],
@@ -399,7 +407,7 @@ export const ja: PrivacyPolicyCopy = {
       "**音声入力**：Windows 版では提供していません。",
       "**フィードバックフォーム**：アプリと Windows のバージョンが URL パラメータとして事前入力されます。",
       "**Microsoft Store 経由で届く情報**：アプリ自体からクラッシュレポートを送信する仕組みはありませんが、Microsoft Store の管理画面（Partner Center）を通じて、ダウンロード数や、アプリが異常終了した回数・日時・機種・Windows のバージョンなどの統計・障害情報を確認できる場合があります。また、Windows の設定でオプションの診断データの送信をオンにしていると、アプリが異常終了したときに、Windows がメモリの内容を Microsoft へ送信することがあります。その中には、アプリが扱っていた情報の一部が含まれる可能性があります。これは、データを端末内にのみ保存し外部へ送信しないという本ページの説明の例外です。Windows Insider Program のプレビュー版 Windows では、この内容を含む解析用のファイル（CAB ファイル）が Microsoft から当方に提供されることもありますが、当方はダウンロードしません。Microsoft によるデータの取り扱いは、Microsoft のプライバシーに関する声明に従います。",
-      "**すべて削除する場合**：アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
+      "**すべて削除する場合**：議事録を保存するフォルダを選んでいた場合は、設定でその場所を確認し、保存されたファイルを削除してください（以前に選んだフォルダにもファイルが残っています）。アプリ内で各連携を解除し API キーを削除したあと、アプリをアンインストールしてください。AI モデルはアンインストール時に削除されますが、録音や議事録は残るため、上記の保存先フォルダーも手動で削除してください。アプリから削除できなかったトークンや API キーがある場合は、Windows の「資格情報マネージャー」を開き、「Windows 資格情報」から、名前に `com.daichihotta.mojiroku` を含む項目を削除してください。",
     ],
   },
   website: {
@@ -454,7 +462,7 @@ export const en: PrivacyPolicyCopy = {
     heading: "In short",
     bullets: [
       "There is no account and no sign-in, and using the app never gives us your name or email address.",
-      "Recordings, transcripts, summaries, speaker data and **voice embeddings** are stored only on your Mac.",
+      "Recordings, transcripts, summaries, speaker data and **voice embeddings** are stored only on your Mac. The one exception is a folder for minutes that you choose somewhere else or inside a synced folder.",
       "The only usage we count ourselves is the number of update checks and downloads, and how often someone comes to this site through a link with `?ref=`. For each update check we record the date and time, the app version, and the OS and CPU type. For each download we record the date and time and the version, and for downloads from this site also whether the request looks automated (a bot). Links with `?ref=` are explained under \"About this website\" below. We store no IP address and nothing that identifies a person or a device. The app sends no crash reports. For the Windows version, the Microsoft Store also gives us statistics and failure reports (see \"The Windows version\" below).",
       "The app sends your meeting content off the device only in the cases listed in the table below, and most of them only when you act.",
       "Only the Slack and Notion authorisation passes through a relay we operate. Google Calendar does not.",
@@ -470,8 +478,9 @@ export const en: PrivacyPolicyCopy = {
       "API keys and integration tokens are stored in the macOS Keychain rather than in a settings file.",
     ],
     bullets: [
-      "All of it stays on your Mac; we cannot access any of it.",
+      "All of it stays on your Mac, except where you choose a folder for minutes somewhere else. We cannot access any of it.",
       "The notes you write for a recording are used only to show them in the app and to search the history. They are not given to the AI that makes summaries and answers, to AI apps connected through MCP, or to exports.",
+      "If you choose a folder in Settings, the app saves the title, the date, the length, the kind of recording (microphone, meeting or file), the minutes and summaries, and the transcript with the names of the speakers as a Markdown file there each time you make them, and updates the file when they change. By default nothing is saved in a folder. If iCloud Drive or a similar service syncs the folder you choose, the files also go to that service.",
       "Dictation (typing into other apps by voice) keeps a history on your Mac only: the text, the date and time, the name of the app it went into, and the audio. The audio is deleted after 3 days, or the next time mojiroku starts if it was not running then. The text stays until you delete it. You can turn the history off in the dictation settings. Nothing is saved while macOS reports that a password is being typed.",
       "Dictation uses the macOS clipboard to put the text into the other app.",
       "We perform no backup and no cloud sync (whether Time Machine or iCloud picks these files up depends on your own macOS settings).",
@@ -480,7 +489,7 @@ export const en: PrivacyPolicyCopy = {
   egress: {
     heading: "When data leaves your device",
     body: [
-      "These are the only cases in which mojiroku talks to the network. The list was derived mechanically from the source code as of 29 August 2026. The row about the provider of an AI app you connect is an addition: there the app you connected does the sending, not mojiroku.",
+      "These are the only cases in which mojiroku talks to the network. The list was derived mechanically from the source code as of 29 August 2026. The rows about the provider of an AI app you connect and about the service that syncs a folder you choose are additions: there the app or the service does the sending, not mojiroku.",
     ],
     columns: {
       host: "Destination",
@@ -550,13 +559,19 @@ export const en: PrivacyPolicyCopy = {
         trigger: "Once you connect the app; from then on without any action in mojiroku",
       },
       {
+        host: "The service that syncs a folder you choose (such as iCloud Drive)",
+        when: "When you choose a folder for minutes that such a service syncs",
+        what: "The files with the minutes saved there: the title, the date, the length, the kind of recording, speaker names, minutes and summaries, and the transcript. mojiroku only saves them in the folder; the service sends them on",
+        trigger: "Once you choose the folder; from then on automatically, whenever minutes are made or their content changes",
+      },
+      {
         host: "docs.google.com",
         when: "When you open the feedback form",
         what: "App and macOS version and Mac type, pre-filled into the form URL",
         trigger: "Every time you act; the form is only submitted if you submit it",
       },
     ],
-    note: "We never pass data to advertising networks, data brokers or analytics vendors. Note that with any HTTP request, the connecting IP address, User-Agent and requested filename are visible to the destination server — a property of internet communication generally, not something specific to mojiroku. Because CDNs and redirects are involved, the host actually contacted may differ from the entry above. Each destination handles data under its own privacy policy, and all of them are companies outside Japan. The exception is the provider of an AI app you connect, which depends on the app you choose.",
+    note: "We never pass data to advertising networks, data brokers or analytics vendors. Note that with any HTTP request, the connecting IP address, User-Agent and requested filename are visible to the destination server — a property of internet communication generally, not something specific to mojiroku. Because CDNs and redirects are involved, the host actually contacted may differ from the entry above. Each destination handles data under its own privacy policy, and all of them are companies outside Japan. The exceptions are the provider of an AI app you connect and the service that syncs a folder you choose, which depend on your choice.",
   },
   voiceprint: {
     heading: "Voice embeddings",
@@ -574,15 +589,15 @@ export const en: PrivacyPolicyCopy = {
   others: {
     heading: "Other people in the meeting",
     body: [
-      "A meeting recording contains voices other than yours. Their audio, what they said, their speaker labels and their voice embeddings are stored only on your Mac, exactly as above, and never reach us.",
+      "A meeting recording contains voices other than yours. Their audio, what they said, their speaker labels and their voice embeddings are stored on your Mac, exactly as above, and never reach us. If you choose a folder for minutes, the minutes, the transcript and the speaker names are saved there too.",
       "**Confirming that recording is permitted is your responsibility.** In some countries and regions, recording a call or meeting requires the consent of everyone present. mojiroku does not obtain that consent for you.",
-      "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act. If you connect an AI app through MCP, later meetings also go to its provider whenever the app looks them up. Consider this before you connect one.",
+      "If you use an export or a cloud summary, other people's words go to that destination too. Check whose information you are sending, and where, before you act. If you connect an AI app through MCP, later meetings also go to its provider whenever the app looks them up. Consider this before you connect one, and before you choose a synced folder for minutes.",
     ],
     bullets: [
       "If someone asks you to delete their data, delete that recording from the app's history. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Clearing a name does not remove it from minutes and summaries already made. To remove it there too, delete that recording as well. Then delete the name from the speaker library as well. We hold nothing of it.",
       "The name can also remain in other places. Look at the title, the participants, the notes and the transcript of the recordings you keep, at the terms and the summary templates in Settings, and at the dictation history, and remove or change the name there. If the name is part of an event name, press “Forget” next to the event under “Events with a saved choice” in Settings, which deletes the saved event name. Version 0.14.0 and earlier cannot do this, so update the app first.",
       "When you correct a name on the screen, the data of the recording still holds the name from before. Examples are earlier versions of the minutes and summaries with their to-dos, the live captions and their translation, and a copy of the terms used for the transcript. The copy of the terms is in every recording for which a transcription, a translation or a detection of the speakers was started while the term was in the list, even if it was stopped or failed, also where the person does not speak. These cannot be changed or deleted by themselves. If you do not want to keep them, delete the recording.",
-      "The app no longer shows what you deleted, but fragments can stay in the database file on your Mac until new data overwrites them. mojiroku cannot remove files you exported, or what you sent to Slack, Notion or another service. Delete those where they are.",
+      "The app no longer shows what you deleted, but fragments can stay in the database file on your Mac until new data overwrites them. Files you exported, minutes saved automatically in a folder you chose, and what you sent to Slack, Notion or another service stay when you delete the recording in mojiroku. Delete those where they are.",
     ],
   },
   broker: {
@@ -629,11 +644,12 @@ export const en: PrivacyPolicyCopy = {
       "**We never transmit data obtained from Google to a server of ours.** Both the authorisation and the event fetch happen directly between your device and Google (PKCE with a loopback redirect). The Slack and Notion relay described above plays no part in handling Google data. We cannot read your events through mojiroku.",
       "However, if an event name has been used as a recording title and you then export those minutes to Notion or Slack, or pass them on with Open in ChatGPT or Open in Claude, **that title goes to that service too**. If a name you chose from the suggestions is the name of a speaker, that name is also part of the minutes that you export to Notion or Slack, and of the transcript that you paste after pressing Open in ChatGPT or Open in Claude. All of this happens only when you act.",
       "If you connect Claude Desktop or another AI app through MCP, the title and the speaker names can also go to that app's provider (Anthropic for Claude) whenever the app looks up a meeting. You decide whether to connect an app, and you can disconnect it at any time. After you disconnect Claude Desktop in mojiroku, restart it, and it can no longer read your meetings. An app connected with a command, such as Claude Code, is disconnected in that app.",
+      "If you choose a folder for minutes that iCloud Drive or a similar service syncs, a file with the title and the speaker names also goes to that service whenever minutes are made or their content changes. If minutes are made automatically, this happens without any action for that recording. You can stop saving to the folder in Settings at any time. The files already saved stay.",
     ],
     bullets: [
       "Access and refresh tokens are stored in the macOS Keychain.",
       "Pressing Disconnect in the app deletes the stored tokens. You can also revoke access from your Google Account.",
-      "mojiroku's use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements. Data obtained is used solely to provide the in-app features described above. It is not transferred to third parties, except when you pass it to a service you chose, by an action or a connection described above. It is never used for advertising.",
+      "mojiroku's use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements. Data obtained is used solely to provide the in-app features described above. It is not transferred to third parties, except when you pass it to a service you chose, by an action, a connection or the choice of a folder described above. It is never used for advertising.",
     ],
   },
   purposes: {
@@ -680,16 +696,16 @@ export const en: PrivacyPolicyCopy = {
       "Everything the app handles lives on your device, so deletion happens entirely in your hands. **Removing the app alone leaves some things behind**, so work through these in order.",
     ],
     bullets: [
-      "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes.",
+      "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes. If you chose a folder for minutes, the files saved there stay. Delete them in Finder.",
       "**The dictation history** can be deleted on the Dictation page of the app, one entry at a time or all at once. The text and the audio go together.",
       "**Integration tokens and API keys** can be removed with Disconnect, or from Settings. This only deletes the tokens held on your device. It does **not** revoke the authorisation on Slack, Notion or Google. Revoke those from each service's own settings.",
-      `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete \`${APP_DIR}\` and \`${OLD_APP_DIR}\`, whichever of them exist, and any folder there whose name starts with \`com.daichihotta.mojiroku.unused\`. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for \`com.daichihotta.mojiroku\` and \`com.daichi0812.mojiroku\` in Keychain Access on your Mac and delete what you find.`,
+      `**To remove everything**: (1) disconnect each integration and delete your API keys in the app, (2) delete the app, (3) delete \`${APP_DIR}\` and \`${OLD_APP_DIR}\`, whichever of them exist, and any folder there whose name starts with \`com.daichihotta.mojiroku.unused\`. Steps 2 and 3 alone leave Keychain entries behind. If the app cannot delete an entry, search for \`com.daichihotta.mojiroku\` and \`com.daichi0812.mojiroku\` in Keychain Access on your Mac and delete what you find. If you chose a folder for minutes, delete the files saved there too. Look up the folder in Settings first, because after step 3 the app no longer knows it. Settings shows only the current folder. Files also stay in the folders you chose before.`,
     ],
   },
   security: {
     heading: "How we protect information",
     body: [
-      "On the app side: API keys and integration tokens live in the macOS Keychain rather than a plaintext settings file. Recordings and minutes are stored in a local SQLite database and files, with no external sync.",
+      "On the app side: API keys and integration tokens live in the macOS Keychain rather than a plaintext settings file. Recordings and minutes are stored in a local SQLite database and files, and the app itself syncs nothing to an outside service.",
       "For what we do receive (emails, feedback responses, and the statistics and failure reports of the Microsoft Store), access is limited to the operator alone, and the accounts of the services involved are protected with appropriate authentication.",
       "If you would like the specifics, ask at the contact address below and we will answer without delay.",
     ],
@@ -738,7 +754,7 @@ export const en: PrivacyPolicyCopy = {
       "**Dictation** is not available on Windows.",
       "**Feedback form**: the versions of the app and of Windows are pre-filled as URL parameters.",
       "**What reaches us through the Microsoft Store**: the app itself has no mechanism to send crash reports. In the Store's developer dashboard (Partner Center), however, we may see statistics and failure reports, such as the number of downloads, and how often and when the app crashed, on which device model and which version of Windows. If optional diagnostic data is turned on in the Windows settings, Windows may also send the contents of memory to Microsoft when the app crashes, and these may include part of the information the app was handling. This is an exception to the statements on this page that data is stored only on your device and sent to no server. On preview versions of Windows from the Windows Insider Program, Microsoft may offer us a file for analysis with these contents (a CAB file). We do not download it. How Microsoft handles data is governed by the Microsoft Privacy Statement.",
-      "**To remove everything**: disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
+      "**To remove everything**: if you chose a folder for minutes, look it up in Settings and delete the files saved there, and those in folders you chose before. Disconnect each integration and delete your API keys in the app, then uninstall it. The AI models are removed with it, but recordings and minutes stay, so delete the folder named above as well. If a token or API key could not be deleted in the app, open Credential Manager in Windows and, under Windows Credentials, delete the entries whose name contains `com.daichihotta.mojiroku`.",
     ],
   },
   website: {

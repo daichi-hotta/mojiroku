@@ -18,7 +18,12 @@ pub(crate) fn set_settings(
     mut settings: settings::Settings,
 ) -> Result<(), String> {
     settings.dictionary = settings::clean_dictionary(&settings.dictionary)?;
+    let _changing = settings::lock();
     let old = load_settings(&app);
+    settings.minutes_folder = match &old {
+        Ok(old) => old.minutes_folder.clone(),
+        Err(_) => String::new(),
+    };
     if let Ok(old) = &old {
         #[cfg(target_os = "macos")]
         crate::shortcuts::change(&app, old, &settings)?;

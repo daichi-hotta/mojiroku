@@ -206,21 +206,26 @@ fn write_sources(sources: &[PathBuf], tmp: &Path, offset: i64) -> Result<(), Str
     }
 }
 
+/// Whether `folder` is the app data folder or in it. Compared lowercased, since APFS is
+/// case-insensitive.
+pub(super) fn is_in_app_data(app_dir: &Path, folder: &Path) -> bool {
+    let lower = |p: PathBuf| PathBuf::from(p.to_string_lossy().to_lowercase());
+    match (folder.canonicalize(), app_dir.canonicalize()) {
+        (Ok(folder), Ok(app_dir)) => lower(folder).starts_with(lower(app_dir)),
+        _ => false,
+    }
+}
+
 /// Write an export to a temp file beside `dest`, then rename it into place, so a failure
 /// partway leaves a file the user chose to replace intact. A `dest` inside the app data folder
 /// is refused: it could replace any recording's audio, the database or the settings.
-/// Compared lowercased, since APFS is case-insensitive.
 pub(super) fn write_export(
     app_dir: &Path,
     dest: &Path,
     write: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
-    let parent = dest.parent().and_then(|d| d.canonicalize().ok());
-    if let (Some(parent), Ok(app_dir)) = (parent, app_dir.canonicalize()) {
-        if lower(&parent).starts_with(lower(&app_dir)) {
-            return Err("error.recording.export_into_app_data".into());
-        }
+    if dest.parent().is_some_and(|d| is_in_app_data(app_dir, d)) {
+        return Err("error.recording.export_into_app_data".into());
     }
     if dest.file_name().is_none() {
         return Err("error.recording.audio_write".into());
@@ -334,6 +339,47 @@ pub(crate) fn recording_levels(
         system: system_audio::live_handle(&sys).map(|(pcm, _)| pcm.take_peak()),
         system_lost: system_audio::output_lost(&sys),
     }
+}
+
+/// How long the running recording is by now, in ms. The clock goes on while the computer sleeps, its
+/// sound does not.
+#[tauri::command]
+pub(crate) fn recording_position(
+    mic: State<'_, mic::MicState>,
+    sys: State<'_, system_audio::SystemAudioState>,
+) -> Result<u64, String> {
+    let mic = mic::live_handle(&mic).map(|(pcm, rate, channels)| {
+        let ms = mic::duration_ms(pcm.len_so_far() as usize, channels, rate);
+        (pcm.first_push_at(), ms)
+    });
+    let sys = system_audio::live_handle(&sys).map(|(pcm, rate)| {
+        (
+            pcm.first_push_at(),
+            mic::duration_ms(pcm.len_so_far() as usize, 1, rate),
+        )
+    });
+    position_ms(mic, sys).ok_or_else(|| "error.meeting.not_running".into())
+}
+
+/// Each track: when its first sound came, and how long it is. The recording begins with the first one.
+fn position_ms(
+    mic: Option<(Option<std::time::Instant>, u64)>,
+    sys: Option<(Option<std::time::Instant>, u64)>,
+) -> Option<u64> {
+    let tracks = [mic, sys];
+    let begin = tracks
+        .iter()
+        .flatten()
+        .filter_map(|(first, _)| *first)
+        .min();
+    tracks
+        .iter()
+        .flatten()
+        .map(|(first, ms)| match (first, begin) {
+            (Some(first), Some(begin)) => ms + (*first - begin).as_millis() as u64,
+            _ => 0,
+        })
+        .max()
 }
 
 /// Remind of a pause this often. A forgotten one loses the rest of a meeting.
@@ -895,6 +941,25 @@ mod tests {
         );
         assert_eq!(failed, Err("disk full".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_position_counts_from_the_track_that_began_first() {
+        let start = std::time::Instant::now();
+        let later = start + std::time::Duration::from_millis(300);
+        let position = |mic, sys| super::position_ms(mic, sys);
+        assert_eq!(position(None, None), None);
+        assert_eq!(position(Some((None, 0)), None), Some(0));
+        assert_eq!(position(Some((Some(start), 5_000)), None), Some(5_000));
+        assert_eq!(
+            position(Some((Some(later), 5_000)), Some((Some(start), 5_100))),
+            Some(5_300)
+        );
+        // No sound of the computer yet.
+        assert_eq!(
+            position(Some((Some(later), 5_000)), Some((None, 0))),
+            Some(5_000)
+        );
     }
 
     #[test]

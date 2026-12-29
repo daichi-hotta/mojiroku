@@ -64,7 +64,7 @@ const ja: UseCasesCopy = {
       summary: "録音から、決まったことと「やること」をまとめます。次の回には、前回までの続きから話を始められます。",
       lead: [
         "ゼミの議論に加わりながら、メモも取るのは大変です。mojiroku で録音しておけば、終わったあとに文字起こしと議事録を作れます。",
-        "録音も議事録も、自分のパソコンの中に保存されます。まだ発表していない研究の話も、自分で送らないかぎり外に出ません。",
+        "録音も議事録も、自分のパソコンの中に保存されます。まだ発表していない研究の話も、自分で送ったり、同期しているフォルダに保存したりしないかぎり外に出ません。",
       ],
       steps: [
         {
@@ -236,7 +236,7 @@ const en: UseCasesCopy = {
       summary: "Get the decisions and to-dos out of a recording, and start the next meeting where the last one ended.",
       lead: [
         "It is hard to take part in a discussion and write it down at the same time. Record it with mojiroku, and make the transcript and the notes afterwards.",
-        "The recording and the notes are kept on your own computer. Research you have not published yet stays there unless you send it yourself.",
+        "The recording and the notes are kept on your own computer. Research you have not published yet stays there unless you send it or save it in a synced folder yourself.",
       ],
       steps: [
         {

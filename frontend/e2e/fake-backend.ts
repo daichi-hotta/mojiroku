@@ -112,6 +112,8 @@ function seed() {
     diarization_model: "",
     auto_name_speakers: true,
     auto_minutes: urlFlag("autominutes"),
+    // `folder=1`: minutes are kept in a folder. `folder=gone`: its disk is not connected.
+    minutes_folder: urlFlag("folder") ? "/Users/me/Notes" : "",
     dictionary: ["Mojiroku"],
     dictation_enabled: urlFlag("dictation"),
     dictation_shortcut: urlFlag("keystaken") ? "Control+Shift+Space" : "MetaRight",
@@ -316,7 +318,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Set(urlFlag("owed") ? ["rec-1"] : []), noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -493,6 +495,11 @@ export function createHandlers(): Record<string, Handler> {
     },
     // A meeting without the microphone (#349) has no mic level, as in Rust.
     pause_recording: () => null,
+    // `?slept=1`: the computer slept, so the sound is much shorter than the clock says.
+    recording_position: () => {
+      if (urlFlag("slept")) return 754_000;
+      throw "error.meeting.not_running";
+    },
     recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null, system_lost: false }),
     // `?denied=1` in the page URL simulates a Mac without the screen and system audio permission.
     // The test grants it later by emitting `e2e://grant`.
@@ -1029,7 +1036,7 @@ export function createHandlers(): Record<string, Handler> {
       if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
       if (new URLSearchParams(location.search).get("recordkeystaken") === "once") db.recordKeysTaken = false;
       const before = db.settings.transcribe_language;
-      db.settings = { ...(a.settings as Settings) };
+      db.settings = { ...(a.settings as Settings), minutes_folder: db.settings.minutes_folder };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
       // meeting (ADR-0061); saving another setting keeps the language the switch chose (#357).
       const stt = db.settings.transcribe_language;
@@ -1117,6 +1124,28 @@ export function createHandlers(): Record<string, Handler> {
     // Export and integrations
     export_text_file: () => true,
     export_docx: () => true,
+    // `?nofolder=1`: the user cancels the dialog.
+    choose_minutes_folder: () => {
+      if (urlFlag("nofolder")) return null;
+      return (db.settings.minutes_folder = "/Users/me/Documents/Minutes");
+    },
+    forget_minutes_folder: () => {
+      db.settings.minutes_folder = "";
+      db.owedFiles.clear();
+      return null;
+    },
+    // `?owed=1`: the minutes of the weekly sync did not get into the folder before. An update is owed as if every
+    // recording had a file.
+    owe_minutes_file: (a) => {
+      if (db.settings.minutes_folder) db.owedFiles.add(String(a.recordingId));
+      return null;
+    },
+    owed_minutes_files: () => [...db.owedFiles],
+    save_minutes_file: (a) => {
+      if (db.settings.minutes_folder === "/Users/me/Notes" && new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
+      db.owedFiles.delete(String(a.recordingId));
+      return null;
+    },
     // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
     // audio. `?mixleft=1`: only the mix for playback is left of a meeting.
     recording_audio_exports: (a) => {

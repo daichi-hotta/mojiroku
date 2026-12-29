@@ -134,6 +134,12 @@ impl SharedPcm {
         g.base += count as u64;
     }
 
+    /// How many samples came so far.
+    pub fn len_so_far(&self) -> u64 {
+        let g = self.inner.lock().unwrap();
+        g.base + g.data.len() as u64
+    }
+
     /// Read from absolute index from_abs.
     pub fn snapshot_from(&self, from_abs: u64) -> (u64, Vec<f32>, bool) {
         let g = self.inner.lock().unwrap();
@@ -257,6 +263,7 @@ mod tests {
         p.push(&[0.1; 100]);
         // Keep 30 and drain the first 70
         assert_eq!(p.take_flush_chunk(30).len(), 70);
+        assert_eq!(p.len_so_far(), 100);
         // No excess when 30 remain.
         assert!(p.take_flush_chunk(30).is_empty());
         // Drain everything with keep_tail=0.
