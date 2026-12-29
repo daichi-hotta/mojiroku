@@ -1063,6 +1063,7 @@ export function createHandlers(): Record<string, Handler> {
     has_secret: (a) => db.secrets.has(String(a.name)),
     // Export and integrations
     export_text_file: () => true,
+    export_docx: () => true,
     // The weekly sync is a meeting whose two tracks were kept. `?noaudio=1`: the others lost their audio.
     recording_audio_exports: (a) => ({
       kinds: deletedAudio.has(a.id) || (a.id !== "rec-1" && urlFlag("noaudio")) ? [] : a.id === "rec-1" ? ["mixed", "mic", "system"] : ["recording"],
