@@ -20,11 +20,14 @@ import html
 from collections import Counter, defaultdict
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
+import shutil
 import statistics
 import sys
+import tempfile
 
 from metrics import NORMALIZATION, tokens
 
@@ -975,6 +978,30 @@ def recording_tracks(recordings: Path, recording: dict) -> list[tuple[Path, str,
     return [(primary[0], "-", 0)]
 
 
+def own_tracks(recordings: Path, recording: dict, folder: Path) -> list[tuple[Path, str, int]]:
+    """The same as recording_tracks, in files of this script: the app can replace a WAV file by a
+    FLAC file at any time while it is open (ADR-0090)."""
+    while True:
+        tracks = recording_tracks(recordings, recording)
+        try:
+            return [(own_file(path, folder / path.name), speaker, shift) for path, speaker, shift in tracks]
+        except FileNotFoundError:
+            if recording_tracks(recordings, recording) == tracks:
+                raise
+
+
+def own_file(path: Path, own: Path) -> Path:
+    own.unlink(missing_ok=True)
+    try:
+        # A second name for the file takes no space.
+        os.link(path, own)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        shutil.copyfile(path, own)
+    return own
+
+
 def transcribe(binary: Path, audio: Path, models: Path, language: str, decoder: str,
                model: str, extra: list[str], timeout: float) -> tuple[list[dict], float]:
     import subprocess
@@ -1129,7 +1156,9 @@ def main(argv: list[str] | None = None) -> None:
         last_job = next((job for job in reversed(rec["jobs"])
                          if job["kind"] == "transcribe" and job["status"] == "done"), {})
         language = args.language or last_job.get("stt_lang") or "auto"
-        tracks = recording_tracks(args.recordings, recording)
+        # Kept until the end of the script.
+        folder = tempfile.TemporaryDirectory()
+        tracks = own_tracks(args.recordings, recording, Path(folder.name))
         print(f"Re-running {len(tracks)} track(s), language {language}, extra args {args.extra_arg}")
         rows = [summary_row("saved in app", saved, None)]
         report["variants"] = {}

@@ -158,7 +158,11 @@ fn export_sources(rec_dir: &Path, id: &str, kind: &str) -> Result<Vec<PathBuf>, 
     let mic = track(rec_dir, id, Track::Mic);
     let system = track(rec_dir, id, Track::System);
     Ok(match kind {
-        "mixed" => mic.into_iter().chain(system).collect(),
+        // One track alone is no mix.
+        "mixed" => match (mic, system) {
+            (Some(mic), Some(system)) => vec![mic, system],
+            _ => vec![],
+        },
         "mic" => mic.into_iter().collect(),
         "system" => system.into_iter().collect(),
         _ => single_audio_file(rec_dir, id)?.into_iter().collect(),
@@ -855,6 +859,7 @@ mod tests {
         // Only one track kept: there is nothing to mix.
         touch("s-system.wav");
         assert_eq!(kinds("s"), ["system"]);
+        assert!(export_sources(&dir, "s", "mixed").unwrap().is_empty());
         // One track is smaller already, the other not yet.
         touch("f.wav");
         touch("f-mic.flac");

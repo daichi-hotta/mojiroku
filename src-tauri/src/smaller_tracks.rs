@@ -19,14 +19,28 @@ use crate::commands::audio_storage::{change_files, entries, Track};
 /// wakes the worker.
 const LOOK_AGAIN: Duration = Duration::from_secs(5 * 60);
 
+/// Left free on the disk while a copy is written, so that nothing else fails for want of space.
+const RESERVE: u64 = 1 << 30;
+
+/// Tracks that stay WAV files.
+#[derive(Default)]
+pub(crate) struct Kept {
+    /// They cannot be replaced. Tried again after the next start of the app.
+    failed: HashSet<PathBuf>,
+    /// A job needs them or the disk is too full. Tried again at the next look.
+    for_now: HashSet<PathBuf>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    Replaced,
+    NotNow,
+    Stopped,
+}
+
 /// Make one track smaller, or wait for `wake` when there is none. `wake` and a recording that
-/// starts also stop the work: the track then stays a WAV file for now. `kept` has the files that
-/// could not be replaced; they are tried again after the next start of the app.
-pub(crate) async fn until(
-    wake: impl Future<Output = ()>,
-    app: &AppHandle,
-    kept: &mut HashSet<PathBuf>,
-) {
+/// starts also stop the work: the track then stays a WAV file for now.
+pub(crate) async fn until(wake: impl Future<Output = ()>, app: &AppHandle, kept: &mut Kept) {
     tokio::pin!(wake);
     let next = match crate::calls::is_recording(app) {
         true => None,
@@ -41,7 +55,8 @@ pub(crate) async fn until(
             let (app, wav, stop) = (app.clone(), wav.clone(), Arc::clone(&stop));
             tauri::async_runtime::spawn_blocking(move || {
                 let _cancel = mojiroku_core::cancel::scope(stop);
-                replace(&app.state::<SqliteStore>(), &id, &wav)
+                let free = fs4::available_space(&wav).unwrap_or(u64::MAX);
+                replace(&app.state::<SqliteStore>(), &id, &wav, free)
             })
         };
         let done = tokio::select! {
@@ -57,19 +72,23 @@ pub(crate) async fn until(
             }
         };
         let failed = match done {
-            Ok(Ok(true)) => return,
-            // Trying again at once would only do the same work again.
-            Ok(Ok(false)) => None,
+            Ok(Ok(Outcome::Replaced)) => return,
+            Ok(Ok(Outcome::NotNow)) => {
+                kept.for_now.insert(wav);
+                return;
+            }
+            Ok(Ok(Outcome::Stopped)) => None,
             Ok(Err(e)) => Some(e.to_string()),
             Err(join) => Some(join.to_string()),
         };
         if let Some(e) = failed {
             eprintln!("[tracks] a track stays a WAV file: {e}");
-            kept.insert(wav);
+            kept.failed.insert(wav);
             return;
         }
     }
     let _ = tokio::time::timeout(LOOK_AGAIN, wake).await;
+    kept.for_now.clear();
 }
 
 async fn recording_starts(app: &AppHandle) {
@@ -80,10 +99,7 @@ async fn recording_starts(app: &AppHandle) {
 
 /// The WAV file of a track of a saved recording. A recording that is being saved is not in the
 /// database yet, so its files are left alone.
-fn next_track(
-    app: &AppHandle,
-    kept: &HashSet<PathBuf>,
-) -> Result<Option<(String, PathBuf)>, String> {
+fn next_track(app: &AppHandle, kept: &Kept) -> Result<Option<(String, PathBuf)>, String> {
     let rec_dir = crate::commands::resolve_recordings_dir(app)?;
     let files: HashSet<PathBuf> = entries(&rec_dir)?.into_iter().map(|e| e.path()).collect();
     let recordings = app
@@ -92,7 +108,7 @@ fn next_track(
         .map_err(|e| e.to_string())?;
     let ids = recordings.into_iter().map(|r| r.id);
     Ok(first_wav_track(&rec_dir, ids, |wav| {
-        files.contains(wav) && !kept.contains(wav)
+        files.contains(wav) && !kept.failed.contains(wav) && !kept.for_now.contains(wav)
     }))
 }
 
@@ -106,11 +122,15 @@ fn first_wav_track(
         .find(|(_, wav)| wanted(wav))
 }
 
-/// False when the track stays because a job needs it or the recording is gone, or when the work was
-/// stopped. The copy goes away then.
-fn replace(store: &SqliteStore, id: &str, wav: &Path) -> Result<bool, CoreError> {
+/// `NotNow` when a job needs the track, the recording is gone, or the disk with `free` bytes left
+/// is too full.
+fn replace(store: &SqliteStore, id: &str, wav: &Path, free: u64) -> Result<Outcome, CoreError> {
+    let size = std::fs::metadata(wav).map_or(0, |m| m.len());
+    if free < size.saturating_add(RESERVE) || store.with_unused_audio(id, || ()).is_err() {
+        return Ok(Outcome::NotNow);
+    }
     let copy = match flac::copy_of(wav) {
-        Err(CoreError::Cancelled) => return Ok(false),
+        Err(CoreError::Cancelled) => return Ok(Outcome::Stopped),
         copy => copy?,
     };
     let replaced = store.with_unused_audio(id, || {
@@ -118,8 +138,8 @@ fn replace(store: &SqliteStore, id: &str, wav: &Path) -> Result<bool, CoreError>
         copy.take_the_place()
     });
     match replaced {
-        Ok(replaced) => replaced.map(|_| true),
-        Err(_) => Ok(false),
+        Ok(replaced) => replaced.map(|_| Outcome::Replaced),
+        Err(_) => Ok(Outcome::NotNow),
     }
 }
 
@@ -154,7 +174,13 @@ mod tests {
 
         let (id, mic) = next().unwrap();
         assert_eq!(mic, dir.join("r-mic.wav"));
-        assert!(replace(&store, &id, &mic).unwrap());
+        let size = std::fs::metadata(&mic).unwrap().len();
+        let replace = |id: &str, wav: &Path, free| replace(&store, id, wav, free);
+        let full = replace(&id, &mic, RESERVE + size - 1);
+        assert_eq!(full.unwrap(), Outcome::NotNow);
+        assert!(mic.is_file());
+        let done = replace(&id, &mic, RESERVE + size);
+        assert_eq!(done.unwrap(), Outcome::Replaced);
         assert!(!mic.exists() && dir.join("r-mic.flac").is_file());
 
         let (id, system) = next().unwrap();
@@ -162,17 +188,19 @@ mod tests {
         let params: JobParams =
             serde_json::from_str(r#"{"diarize":true,"stt_lang":null,"lang":"ja"}"#).unwrap();
         store.enqueue_job("j", "r", "transcribe", &params).unwrap();
-        assert!(!replace(&store, &id, &system).unwrap());
+        let busy = replace(&id, &system, u64::MAX);
+        assert_eq!(busy.unwrap(), Outcome::NotNow);
         assert!(system.is_file());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4);
         store.set_job_running("j").unwrap();
         store.set_job_done("j").unwrap();
-        assert!(replace(&store, &id, &system).unwrap());
+        let done = replace(&id, &system, u64::MAX);
+        assert_eq!(done.unwrap(), Outcome::Replaced);
         assert_eq!(next(), None);
 
         // Sound that cannot be read is an error and stays.
         std::fs::write(&system, b"RIFF").unwrap();
-        assert!(replace(&store, &id, &system).is_err());
+        assert!(replace(&id, &system, u64::MAX).is_err());
         assert!(system.is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }

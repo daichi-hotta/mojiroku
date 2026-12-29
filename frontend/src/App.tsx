@@ -432,7 +432,8 @@ function App() {
           // Its page can have saved a newer text in the meantime, or do it later.
           if (noteIsSaved(res.recording_id)) return;
           const shown = (remove: () => void) => {
-            if (!noteIsSaved(res.recording_id)) whenSaved(res.recording_id, remove);
+            if (noteIsSaved(res.recording_id)) remove();
+            else whenSaved(res.recording_id, remove);
           };
           const action = copy(() => readNote(res.recording_id), shown);
           shown(toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", action));
