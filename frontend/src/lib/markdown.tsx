@@ -8,7 +8,8 @@ import { cx } from "./cx";
 
 type Block =
   | { kind: "heading"; level: number; text: string }
-  | { kind: "list"; ordered: boolean; items: ListItem[] }
+  // `start` is the number written at the first item, 1 for bullets.
+  | { kind: "list"; ordered: boolean; start: number; items: ListItem[] }
   | { kind: "rule" }
   | { kind: "table"; rows: string[][] }
   | { kind: "para"; text: string };
@@ -83,7 +84,7 @@ export function parseMarkdown(src: string): Block[] {
       const item = toItem(m[1], m[2]);
       const last = blocks[blocks.length - 1];
       if (last && last.kind === "list" && last.ordered === ordered) last.items.push(item);
-      else blocks.push({ kind: "list", ordered, items: [item] });
+      else blocks.push({ kind: "list", ordered, start: ordered ? parseInt(line, 10) : 1, items: [item] });
       continue;
     }
     // Attach indented continuations to the preceding item.

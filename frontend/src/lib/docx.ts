@@ -48,14 +48,21 @@ function table(rows: string[][]): string {
 export function meetingDocxBody(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   // Number 1 is the bullets. Every numbered list takes the next one, so it starts at 1.
   let lastNumber = 1;
-  const markdown = (md: string) =>
+  // `open` has the number of the last list at each depth. Bullets or text between two items end the
+  // block, but not the list: a block that does not start at 1 goes on with it.
+  const markdown = (md: string, open: number[] = []) =>
     parseMarkdown(md).flatMap((b) => {
       if (b.kind === "rule") return [];
       if (b.kind === "table") return table(b.rows);
       if (b.kind === "para") return para(inline(b.text));
       if (b.kind === "heading") return para(inline(b.text), b.level <= 2 ? "Heading2" : "Heading3");
-      const number = b.ordered ? ++lastNumber : 1;
-      return b.items.map(({ depth, text, checked }) => {
+      let number = 1;
+      return b.items.map(({ depth, text, checked }, i) => {
+        if (b.ordered) {
+          open.length = Math.min(open.length, depth + 1);
+          number = i ? (open[depth] ?? number) : (b.start > 1 && open[depth]) || ++lastNumber;
+          open[depth] = number;
+        }
         const list = `<w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${number}"/></w:numPr>`;
         if (checked === null) return para(inline(text), "ListParagraph", list);
         const indent = `<w:ind w:left="${420 * (depth + 1)}" w:hanging="420"/>`;

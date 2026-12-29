@@ -39,6 +39,12 @@ describe("meetingDocxBody (#635)", () => {
     expect(outline(body(md))).toEqual([...HEAD, ...start, ...list, "-: 文", ...rest, ...TRANSCRIPT]);
   });
 
+  it("goes on with a numbered list after bullets, text or a deeper list", () => {
+    const numbers = (md: string) => outline(body(md)).flatMap((l) => /^ListParagraph: (.*)/.exec(l)?.[1] ?? []);
+    expect(numbers("1. a\n   - b\n2. c\n\n文\n\n3. d\n   - e\n1. f")).toEqual(["0/2 a", "1/1 b", "0/2 c", "0/2 d", "1/1 e", "0/3 f"]);
+    expect(numbers("1. a\n  - b\n    1. c\n    2. d\n2. e\n  1. f")).toEqual(["0/2 a", "1/1 b", "2/3 c", "2/3 d", "0/2 e", "1/2 f"]);
+  });
+
   it("fills up a short row and makes the first row bold", () => {
     const cell = (s: string) => `<w:tc><w:p>${s}</w:p></w:tc>`;
     const first = cell(text("担当", "<w:b/>")) + cell(text("期限", "<w:b/>"));
