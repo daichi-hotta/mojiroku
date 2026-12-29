@@ -35,6 +35,11 @@ impl HeldKey {
         }
     }
 
+    /// Whether so many shortcuts have it that nothing may appear before it is clear that this is none.
+    pub(super) fn is_in_shortcuts(self) -> bool {
+        self != Self::Fn
+    }
+
     fn code(self) -> u16 {
         match self {
             Self::RightCommand => 54,
@@ -144,6 +149,11 @@ pub(super) fn watch(
             }
         });
     });
+}
+
+/// Nobody can take a single key away.
+pub(super) fn can_be_followed() -> bool {
+    true
 }
 
 pub(super) fn stop_watching(app: &AppHandle) {

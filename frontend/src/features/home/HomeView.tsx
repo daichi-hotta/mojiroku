@@ -5,7 +5,6 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useApp } from "@/lib/app";
 import { ModelSetupCard } from "@/features/setup/ModelSetup";
 import { cx } from "@/lib/cx";
-import { isWindows } from "@/lib/platform";
 import { translateError, useI18n } from "@/i18n";
 import { getSettings, listCalendarEvents, transcribeFile } from "@/lib/tauri";
 import { closeDictationHint, getDiarizePref, getDictationHintClosed } from "@/lib/prefs";
@@ -275,7 +274,7 @@ export function HomeView() {
         </div>
       </section>
 
-      {dictationHint && !isWindows && (
+      {dictationHint && (
         <div className="flex items-center gap-3 rounded-card border border-border bg-surface-2 py-2 pl-4 pr-2 text-[13px] text-body">
           <DictationIcon size={16} className="shrink-0 text-brand-light" />
           <span className="min-w-0 flex-1">{t.home.dictationHint.text}</span>

@@ -9,7 +9,7 @@ function onWindows(): boolean {
   }
 }
 
-/** Not on Windows yet: dictation, and the question about calls that are not in the calendar. */
+/** Not on Windows yet: the question about calls that are not in the calendar. */
 export const isWindows = onWindows();
 
 export const TEXT_FIELD = "input:not([type=range], [type=checkbox], [type=radio]), textarea, [contenteditable]";

@@ -21,8 +21,8 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 
 use super::away::is_locked;
-use super::history::is_password_field;
 use super::layout::paste_key;
+use super::password::is_password_field;
 
 /// The app in front reads the clipboard after it gets ⌘V. Nothing tells us when it is done.
 const READ_TIME: Duration = Duration::from_millis(500);

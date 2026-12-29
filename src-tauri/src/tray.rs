@@ -137,7 +137,6 @@ fn pause<R: Runtime>(app: &AppHandle<R>, paused: bool) {
 }
 
 /// The keys for recording (`shortcuts.rs`) do what the first entry offers.
-#[cfg(target_os = "macos")]
 pub(crate) fn toggle_recording<R: Runtime>(app: &AppHandle<R>) {
     let shown = *SHOWN.lock().unwrap();
     if shown.enabled {
