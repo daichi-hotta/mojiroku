@@ -4704,6 +4704,11 @@
       "commands": ["get_segment_translations", "translate_recording"],
       "expect": ["main >> text=This transcript is already in English."]
     },
+    { "id": "speakers.show-recordings", "screen": "speakers", "action": "See the recordings with a person in the history",
+      "steps": [{ "click": "main >> role=button[name=\"2 recordings: Show the recordings with Alex in the history\"]" }],
+      "commands": ["list_recording_rows"],
+      "expect": ["main >> role=button[name=\"Weekly product sync\"]", "main >> role=button[name=\"Showing only recordings with Alex. Click to show all\"]"]
+    },
     {
       "id": "speakers.rename",
       "screen": "speakers",

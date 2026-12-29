@@ -119,6 +119,7 @@ const en: Dict = {
       week: "This week",
       untranscribed: "Not transcribed",
     },
+    clearPerson: (name: string) => `Showing only recordings with ${name}. Click to show all`,
     count: (n: number) => (n === 1 ? "1 item" : `${n} items`),
     countMatch: (n: number) => (n === 1 ? "1 match" : `${n} matches`),
     empty: {
@@ -288,6 +289,7 @@ const en: Dict = {
     emptyTitle: "No one here yet",
     emptyBody: "Name a speaker in a recording's detail view and they will appear here.",
     recordingCount: (n: number) => (n === 1 ? "1 recording" : `${n} recordings`),
+    showRecordings: (name: string) => `Show the recordings with ${name} in the history`,
     nameLabel: "Name",
     rename: "Rename",
     deleteTitle: "Delete this person?",

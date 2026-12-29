@@ -1,4 +1,4 @@
-// Tags of recordings and the filter in the history.
+// Tags of recordings and the filters in the history.
 import { expect, test, type Page } from "@playwright/test";
 
 const saves = (page: Page) =>
@@ -195,5 +195,34 @@ test("a filter whose tag is gone does not come back by itself", async ({ page })
   await main.getByRole("textbox", { name: "New tag" }).fill("Client A");
   await page.keyboard.press("Enter");
   await expect(main.getByText("#Client A")).toHaveCount(2);
+  await expect(cards).toHaveCount(3);
+});
+
+test("the speaker library opens the history of one person, until the filter is clicked away", async ({ page }) => {
+  await page.goto("/?tags=1");
+  const nav = page.getByRole("navigation");
+  const main = page.getByRole("main");
+  const cards = main.locator(".group");
+  const filter = main.getByRole("button", { name: "Showing only recordings with Alex" });
+  const open = async () => {
+    await nav.getByRole("button", { name: "Speaker library" }).click();
+    await main.getByRole("button", { name: "Show the recordings with Alex" }).click();
+  };
+  await open();
+  await expect(cards).toHaveCount(2);
+  // Together with a search and a tag.
+  await main.getByRole("textbox").fill("Interview");
+  await expect(cards).toHaveCount(1);
+  await main.getByRole("button", { name: "Clear search" }).click();
+  await main.getByRole("button", { name: "Weekly", exact: true }).click();
+  await expect(cards).toHaveCount(1);
+  await main.getByRole("button", { name: "Weekly", exact: true }).click();
+  await filter.click();
+  await expect(cards).toHaveCount(3);
+  await expect(filter).toHaveCount(0);
+  // History in the sidebar is the whole history.
+  await open();
+  await expect(cards).toHaveCount(2);
+  await nav.getByRole("button", { name: "History" }).click();
   await expect(cards).toHaveCount(3);
 });

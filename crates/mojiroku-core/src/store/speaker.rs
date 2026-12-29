@@ -209,6 +209,20 @@ pub(super) fn update_old_minutes(tx: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The library people linked to a speaker of each recording, for the rows of the history. As many recordings as
+/// `list_library_speakers` counts.
+pub(super) fn all_people(conn: &Connection) -> Result<HashMap<String, Vec<String>>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT recording_id, library_id FROM speaker_matches ORDER BY recording_id, library_id",
+    )?;
+    let mut people: HashMap<String, Vec<String>> = HashMap::new();
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        let (recording, person) = row?;
+        people.entry(recording).or_default().push(person);
+    }
+    Ok(people)
+}
+
 impl SqliteStore {
     /// Update a speaker's display name, also in the saved minutes: see [`set_name`].
     pub fn rename_speaker(

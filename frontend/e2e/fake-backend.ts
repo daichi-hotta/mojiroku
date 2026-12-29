@@ -121,7 +121,7 @@ function seed() {
     dictation_history: true,
     dictation_history_told: !urlFlag("untold"),
   };
-  const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 3 }];
+  const library: LibrarySpeaker[] = [{ id: "lib-1", name: "Alex", identified_count: 2 }];
   // `?autonamed=1`: SPEAKER_01 was named "Sam" automatically from the speaker library (#227).
   // `?ownerlabel=1`: the minutes were made before SPEAKER_01 had a name (#551).
   if (urlFlag("ownerlabel")) {
@@ -384,6 +384,8 @@ export function createHandlers(): Record<string, Handler> {
     // A recording sent to transcription shows as queued, like the real job queue does.
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
     tags: tags.get(d.recording.id) ?? [],
+    // Alex is in as many as the library counts.
+    people: ["rec-1", "rec-2"].includes(d.recording.id) ? ["lib-1"] : [],
   });
   // `?minutes=2`: a second recording has minutes too.
   if (urlFlag("minutes")) find("rec-2")!.summaries = [structuredClone(SUMMARY)];

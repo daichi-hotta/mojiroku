@@ -22,11 +22,12 @@ import {
   useJobUpdate,
 } from "@/lib/tauri";
 import { getDiarizePref } from "@/lib/prefs";
+import type { Route } from "@/lib/app";
 import type { RecordingRow, SearchHit } from "@/lib/types";
 import { canStartTranscription, formatDateWeekday, formatDurationHuman, recordingState, recordingTitle } from "@/lib/types";
 import { Button, Chip, ConfirmDialog, MoreMenu, Spinner } from "@/components/ui";
 import { EmptyState, RecordingStateBadge, SourceIcon } from "@/components/composite";
-import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TagIcon, TrashIcon, XIcon } from "@/components/icons";
+import { CheckIcon, ClockIcon, PencilIcon, SearchIcon, TagIcon, TrashIcon, UsersIcon, XIcon } from "@/components/icons";
 import { SelectionBar } from "./components/SelectionBar";
 
 type Filter = "all" | "week" | "untranscribed";
@@ -78,12 +79,14 @@ function highlight(snippet: string): ReactNode[] {
   return parts;
 }
 
-export function HistoryView() {
+export function HistoryView({ person: openedFor }: { person?: Route["person"] }) {
   const { navigate, toast, refreshRecents } = useApp();
   const { t, lang } = useI18n();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [chosenTag, setChosenTag] = useState<string | null>(null);
+  const [person, setPerson] = useState(openedFor);
+  useEffect(() => setPerson(openedFor), [openedFor]);
   const [allTags, setAllTags] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   // Chosen recordings whose tags were changed. They stay in the list, whatever tag it is filtered by.
@@ -282,7 +285,8 @@ export function HistoryView() {
   // Filter small result sets locally.
   const filtered = useMemo(() => {
     const all = items ?? [];
-    const list = tag === null ? all : all.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag) || kept.has(h.recording.id));
+    const withPerson = person ? all.filter((h) => rowsById.get(h.recording.id)?.people.includes(person.id)) : all;
+    const list = tag === null ? withPerson : withPerson.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag) || kept.has(h.recording.id));
     if (filter === "all") return list;
     if (filter === "week") {
       const since = Date.now() - WEEK_MS;
@@ -292,7 +296,7 @@ export function HistoryView() {
       const row = rowsById.get(h.recording.id);
       return !!row && canStartTranscription(row);
     });
-  }, [items, filter, rowsById, tag, kept]);
+  }, [items, filter, rowsById, tag, person, kept]);
 
   const count = filtered.length;
 
@@ -416,6 +420,21 @@ export function HistoryView() {
           </Button>
         )}
       </div>
+
+      {person && (
+        <div className="-mt-2 mb-4 flex items-center gap-1.5">
+          <UsersIcon size={13} className="mr-0.5 shrink-0 text-dim" />
+          <button
+            onClick={() => setPerson(undefined)}
+            aria-label={t.history.clearPerson(person.name)}
+            title={t.history.clearPerson(person.name)}
+            className="flex min-w-0 items-center gap-1.5 rounded-full border border-brand/60 bg-brand/16 px-3 py-1 text-[13px] text-brand-lighter"
+          >
+            <span className="truncate">{person.name}</span>
+            <XIcon size={12} className="shrink-0" />
+          </button>
+        </div>
+      )}
 
       {tags.length > 0 && (
         <div role="group" aria-label={t.tags.label} className="-mt-2 mb-4 flex flex-wrap items-center gap-1.5">
