@@ -17,7 +17,7 @@ fn all_changes() -> MutexGuard<'static, HashMap<PathBuf, u64>> {
 }
 
 /// How often this file was silenced since the start. A copy that was made before the last time is out of date.
-pub(crate) fn changes(file: &Path) -> u64 {
+pub fn changes(file: &Path) -> u64 {
     all_changes().get(file).copied().unwrap_or(0)
 }
 

@@ -175,20 +175,24 @@ fn export_sources(rec_dir: &Path, id: &str, kind: &str) -> Result<Vec<PathBuf>, 
 }
 
 /// A FLAC file can take the place of a track between the look and the read (ADR-0090). Then the
-/// files have other names, and `write` runs again with those. Each track changes only once.
+/// files have other names, and `write` runs again with those. It also runs again when a passage was
+/// silenced meanwhile (ADR-0095), or the new file would still have the words.
 fn with_sources(
     find: impl Fn() -> Result<Vec<PathBuf>, String>,
     write: impl Fn(&[PathBuf]) -> Result<(), String>,
 ) -> Result<(), String> {
+    let find = || {
+        let counted = |file: PathBuf| (mojiroku_core::audio::silence::changes(&file), file);
+        Ok::<_, String>(find()?.into_iter().map(counted).collect::<Vec<_>>())
+    };
     let mut sources = find()?;
     loop {
-        let failed = match write(&sources) {
-            Ok(()) => return Ok(()),
-            Err(e) => e,
-        };
+        let paths: Vec<_> = sources.iter().map(|(_, file)| file.clone()).collect();
+        let written = write(&paths);
         let now = find()?;
-        if now == sources {
-            return Err(failed);
+        // What was written stays good when the audio was deleted since.
+        if now == sources || (written.is_ok() && now.is_empty()) {
+            return written;
         }
         sources = now;
     }
@@ -992,6 +996,42 @@ mod tests {
         );
         assert_eq!(failed, Err("disk full".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_export_does_not_keep_a_passage_that_was_removed_meanwhile() {
+        use mojiroku_core::audio::silence::{prepare, Passage};
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-p-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out");
+        for flac in [false, true] {
+            let id = if flac { "f" } else { "w" };
+            let mut file = dir.join(format!("{id}-mic.wav"));
+            crate::commands::write_wav(&file, &[0.5; 9_000], 48_000, 1).unwrap();
+            if flac {
+                let copy = mojiroku_core::audio::flac::copy_of(&file).unwrap();
+                file = copy.take_the_place().unwrap();
+            }
+            let removed = std::cell::Cell::new(false);
+            with_sources(
+                || export_sources(&dir, id, "mic"),
+                |sources| {
+                    write_sources(sources, &out, 0)?;
+                    if !removed.replace(true) {
+                        let passage = Passage {
+                            file: file.clone(),
+                            ms: 0..1_000,
+                        };
+                        prepare(&[passage]).unwrap().apply().unwrap();
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            let mut samples = hound::WavReader::open(&out).unwrap();
+            assert!(samples.samples::<i16>().all(|s| s.unwrap() == 0), "{id}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
