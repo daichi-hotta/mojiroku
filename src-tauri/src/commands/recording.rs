@@ -174,7 +174,7 @@ pub(crate) async fn export_recording_audio(
 /// partway leaves a file the user chose to replace intact. A `dest` inside the app data folder
 /// is refused: it could replace any recording's audio, the database or the settings.
 /// Compared lowercased, since APFS is case-insensitive.
-fn write_export(
+pub(super) fn write_export(
     app_dir: &Path,
     dest: &Path,
     write: impl FnOnce(&Path) -> Result<(), String>,

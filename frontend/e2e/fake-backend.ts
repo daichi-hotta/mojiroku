@@ -1064,6 +1064,7 @@ export function createHandlers(): Record<string, Handler> {
     has_secret: (a) => db.secrets.has(String(a.name)),
     // Export and integrations
     export_text_file: () => true,
+    export_docx: () => true,
     // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
     // audio. `?mixleft=1`: only the mix for playback is left of a meeting.
     recording_audio_exports: (a) => {

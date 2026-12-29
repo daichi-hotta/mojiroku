@@ -356,6 +356,17 @@ export const exportTextFile = (
 ) => invoke<boolean>("export_text_file", { defaultName, ext, filterName, content });
 
 /**
+ * Save a Word file via a native save dialog. `documentBody` is the inner XML of `<w:body>`
+ * without `<w:sectPr>`. False when the dialog was cancelled.
+ */
+export const exportDocx = (
+  defaultName: string,
+  documentBody: string,
+  title: string,
+  lang: "ja" | "en",
+) => invoke<boolean>("export_docx", { defaultName, documentBody, title, lang });
+
+/**
  * Available WAV export tracks.
  */
 export type AudioExportKind = "recording" | "mixed" | "mic" | "system";

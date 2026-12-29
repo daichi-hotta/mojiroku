@@ -252,6 +252,7 @@ pub fn run() {
             commands::settings::delete_secret,
             commands::settings::has_secret,
             commands::settings::export_text_file,
+            commands::settings::export_docx,
             dictation::dictation_status,
             dictation::request_dictation_access,
             dictation::guide::access_guide,
