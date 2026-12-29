@@ -7,6 +7,10 @@ const DICTATION_HINT_KEY = "mojiroku.dictationHintClosed";
 const PLAYER_VOLUME_KEY = "mojiroku.playerVolume";
 const PLAYER_AUDIBLE_VOLUME_KEY = "mojiroku.playerAudibleVolume";
 const SKIP_QUIET_KEY = "mojiroku.playerSkipQuiet";
+const PLAYER_RATE_KEY = "mojiroku.playerRate";
+const PLAYER_PLACES_KEY = "mojiroku.playerPlaces";
+/** Recordings whose place is remembered, the last played ones. */
+const MAX_PLACES = 200;
 
 function read(key: string): string | null {
   try {
@@ -65,6 +69,28 @@ export const setPlayerAudibleVolume = (v: number) => {
 /** Playback jumps over long parts without a transcript line. Off until chosen, since speech can be missing there. */
 export const getSkipQuiet = () => read(SKIP_QUIET_KEY) === "1";
 export const setSkipQuietPref = (on: boolean) => write(SKIP_QUIET_KEY, on ? "1" : "0");
+
+/** Playback speed, or null without a choice. The player knows which speeds there are. */
+export const getPlayerRate = (): number | null => Number(read(PLAYER_RATE_KEY)) || null;
+export const setPlayerRate = (rate: number) => write(PLAYER_RATE_KEY, String(rate));
+
+/** Pairs of a recording and the milliseconds where its playback stopped, the last played one at the end. */
+function readPlaces(): [string, number][] {
+  try {
+    const list: unknown = JSON.parse(read(PLAYER_PLACES_KEY) ?? "[]");
+    if (!Array.isArray(list)) return [];
+    return list.filter((p) => Array.isArray(p) && typeof p[0] === "string" && Number.isFinite(p[1]) && p[1] > 0);
+  } catch {
+    return [];
+  }
+}
+export const getPlayerPlace = (id: string): number | null => readPlaces().find(([other]) => other === id)?.[1] ?? null;
+/** Null forgets the place. */
+export function setPlayerPlace(id: string, ms: number | null) {
+  const others = readPlaces().filter(([other]) => other !== id);
+  const places = ms === null ? others : [...others, [id, Math.round(ms)]];
+  write(PLAYER_PLACES_KEY, JSON.stringify(places.slice(-MAX_PLACES)));
+}
 
 function readVolume(key: string): number | null {
   const raw = read(key);

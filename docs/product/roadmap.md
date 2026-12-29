@@ -31,6 +31,7 @@ Most of the original beta and Studio redesign scope has shipped or merged to `de
 | Tags | On `develop` | Recordings carry tags, and the history shows only those with a chosen one. |
 | Recordings of a person | On `develop` | The speaker library opens the history with only the recordings of a person. |
 | Filter by month | On `develop` | The history shows only the recordings of a chosen month. |
+| Playback memory | On `develop` | Playback keeps its speed, and goes on where it stopped in a recording. |
 | Skip silence | On `develop` | Playback can jump over parts of three seconds or more without a transcript line. |
 | Backup | On `develop` | Settings copies the history, the terms and the summary templates to a folder, with or without the audio, and brings back what the app does not have ([ADR-0094](../decisions/ADR-0094_Copy_the_history_to_a_folder_and_bring_back_only_what_is_missing.md)). |
 | Remove a passage | On `develop` | Chosen lines go from a transcript, and their audio becomes silent ([ADR-0095](../decisions/ADR-0095_Remove_a_passage_by_silencing_it.md)). |

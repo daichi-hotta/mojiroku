@@ -4,9 +4,13 @@ import { useI18n } from "@/i18n";
 import { cx } from "@/lib/cx";
 import {
   getPlayerAudibleVolume,
+  getPlayerPlace,
+  getPlayerRate,
   getPlayerVolume,
   getSkipQuiet,
   setPlayerAudibleVolume,
+  setPlayerPlace,
+  setPlayerRate,
   setPlayerVolume,
   setSkipQuietPref,
 } from "@/lib/prefs";
@@ -39,10 +43,22 @@ export function nextRate(rate: number): number {
   return PLAYBACK_RATES[(i + 1) % PLAYBACK_RATES.length];
 }
 
+/** The speed of the last recording. */
+function savedRate(): number {
+  const rate = getPlayerRate();
+  return PLAYBACK_RATES.find((r) => r === rate) ?? 1;
+}
+
+/** A place this near to the start or the end is not worth coming back to. */
+const PLACE_MARGIN_MS = 10_000;
+/** While playing, the place is saved this often, so that it survives the end of the app. */
+const PLACE_EVERY_MS = 5_000;
+
 const NO_LINES: Segment[] = [];
 
 export function AudioPlayer({
   src,
+  recordingId,
   segments = NO_LINES,
   fallbackDurationMs,
   onTime,
@@ -51,6 +67,8 @@ export function AudioPlayer({
   ref,
 }: {
   src: string;
+  /** Playback goes on where it stopped in this recording. */
+  recordingId?: string;
   /** Lines of the transcript; long parts without one can be skipped. */
   segments?: Segment[];
   fallbackDurationMs: number;
@@ -65,6 +83,7 @@ export function AudioPlayer({
     <SourceAudioPlayer
       key={src}
       src={src}
+      recordingId={recordingId}
       segments={segments}
       fallbackDurationMs={fallbackDurationMs}
       onTime={onTime}
@@ -77,6 +96,7 @@ export function AudioPlayer({
 
 function SourceAudioPlayer({
   src,
+  recordingId,
   segments,
   fallbackDurationMs,
   onTime,
@@ -85,6 +105,7 @@ function SourceAudioPlayer({
   handleRef,
 }: {
   src: string;
+  recordingId?: string;
   segments: Segment[];
   fallbackDurationMs: number;
   blocked: boolean;
@@ -97,7 +118,7 @@ function SourceAudioPlayer({
   const [playing, setPlayingState] = useState(false);
   const [currentMs, setCurrentMsState] = useState(0);
   const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
-  const [rate, setRate] = useState<number>(1);
+  const [rate, setRate] = useState<number>(savedRate);
   // The volume carries over to other recordings and restarts; muting does not (#470).
   const [volume, setVolumeState] = useState(getPlayerVolume);
   const [muted, setMuted] = useState(false);
@@ -112,7 +133,30 @@ function SourceAudioPlayer({
     setPlayingState(v);
     onPlayingChange?.(v);
   };
+  // Set once something has moved the player, because only then is its place one of the user.
+  const place = useRef<{ ms: number; durationMs: number } | null>(null);
+  const savedAt = useRef(0);
+  const savePlace = () => {
+    if (!recordingId || !place.current) return;
+    const { ms, durationMs } = place.current;
+    savedAt.current = ms;
+    setPlayerPlace(recordingId, ms >= PLACE_MARGIN_MS && ms <= durationMs - PLACE_MARGIN_MS ? ms : null);
+  };
+  const saveLast = useRef(savePlace);
+  saveLast.current = savePlace;
+  useEffect(() => () => saveLast.current(), []);
+
   const setCurrentMs = (ms: number) => {
+    setCurrentMsState(ms);
+    onTime?.(ms);
+    place.current = { ms, durationMs };
+    if (Math.abs(ms - savedAt.current) >= PLACE_EVERY_MS) savePlace();
+  };
+  // Unless a click on a line was faster.
+  const goToSavedPlace = (a: HTMLAudioElement) => {
+    const ms = recordingId ? getPlayerPlace(recordingId) : null;
+    if (ms === null || a.currentTime > 0 || !(ms < a.duration * 1000)) return;
+    a.currentTime = ms / 1000;
     setCurrentMsState(ms);
     onTime?.(ms);
   };
@@ -125,7 +169,8 @@ function SourceAudioPlayer({
   const resetMedia = () => {
     setMediaDurationMs(null);
     setPlaying(false);
-    setCurrentMs(0);
+    setCurrentMsState(0);
+    onTime?.(0);
   };
 
   const start = (a: HTMLAudioElement) => {
@@ -172,6 +217,7 @@ function SourceAudioPlayer({
   const cycleRate = () => {
     const next = nextRate(rate);
     setRate(next);
+    setPlayerRate(next);
     if (audioRef.current) audioRef.current.playbackRate = next;
   };
 
@@ -228,13 +274,19 @@ function SourceAudioPlayer({
         onLoadedMetadata={(e) => {
           readDuration(e.currentTarget);
           e.currentTarget.playbackRate = rate;
+          goToSavedPlace(e.currentTarget);
         }}
         onDurationChange={(e) => readDuration(e.currentTarget)}
         onEmptied={resetMedia}
         onError={resetMedia}
         onTimeUpdate={(e) => followPlayback(e.currentTarget)}
         onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPause={(e) => {
+          setPlaying(false);
+          // The last report of the position can be a moment old.
+          setCurrentMs(e.currentTarget.currentTime * 1000);
+          savePlace();
+        }}
         onEnded={(e) => {
           // Reset actual playback as well as the display before replay or seeking.
           e.currentTarget.currentTime = 0;

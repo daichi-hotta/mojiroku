@@ -291,6 +291,7 @@
         }
       ]
     },
+    { "id": "detail-audio-long", "view": "detail", "url": "/?audio=long", "open": [{ "click": "role=button[name=\"Weekly product sync 32 min\"]" }] },
     {
       "id": "detail-audio-pause",
       "view": "detail",
@@ -4586,6 +4587,15 @@
       "expect": [
         "role=button[name=/^Playback speed 1\\.25×/]"
       ]
+    },
+    { "id": "detail.player-place", "screen": "detail-audio-long", "action": "Come back to a recording and play on where it stopped",
+      "steps": [
+        { "click": "role=button[name=\"Forward 15 seconds\"]" },
+        { "click": "role=navigation >> role=button[name=\"History\"]" },
+        { "click": "main >> role=button[name=\"Weekly product sync\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> text=\"0:15\""]
     },
     {
       "id": "detail.player-volume",

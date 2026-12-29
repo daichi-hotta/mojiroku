@@ -4,10 +4,14 @@ import {
   getDiarizePref,
   getDictationHintClosed,
   getPlayerAudibleVolume,
+  getPlayerPlace,
+  getPlayerRate,
   getPlayerVolume,
   getTranslationPanelOpen,
   setDiarizePref,
   setPlayerAudibleVolume,
+  setPlayerPlace,
+  setPlayerRate,
   setPlayerVolume,
   setTranslationPanelOpen,
 } from "./prefs";
@@ -52,6 +56,29 @@ describe("diarize preference (#115)", () => {
     for (const broken of ["", " ", "abc", "-0.1", "1.5", "NaN", "Infinity"]) {
       localStorage.setItem("mojiroku.playerVolume", broken);
       expect(getPlayerVolume(), broken).toBe(1);
+    }
+  });
+  it("keeps the playback speed", () => {
+    expect(getPlayerRate()).toBeNull();
+    setPlayerRate(1.5);
+    expect(getPlayerRate()).toBe(1.5);
+    localStorage.setItem("mojiroku.playerRate", "fast");
+    expect(getPlayerRate()).toBeNull();
+  });
+  it("keeps the places of the recordings played last", () => {
+    expect(getPlayerPlace("a")).toBeNull();
+    setPlayerPlace("a", 61_000.4);
+    setPlayerPlace("b", 5_000);
+    expect(getPlayerPlace("a")).toBe(61_000);
+    setPlayerPlace("b", null);
+    expect(getPlayerPlace("b")).toBeNull();
+    for (let i = 0; i < 199; i++) setPlayerPlace(`r${i}`, 1);
+    expect(getPlayerPlace("a")).toBe(61_000);
+    setPlayerPlace("one more", 1);
+    expect(getPlayerPlace("a")).toBeNull();
+    for (const broken of ["{", "null", '[["a"],["a","x"],["a",-1],7]']) {
+      localStorage.setItem("mojiroku.playerPlaces", broken);
+      expect(getPlayerPlace("a"), broken).toBeNull();
     }
   });
   it("keeps the last audible player volume and never reads it as 0 (#470)", () => {

@@ -254,11 +254,11 @@ const CALENDAR: CalendarEvent[] = [
 /** A query flag of the page (false outside a browser, such as in unit tests). */
 /**
  * 20 seconds of 8 kHz 8-bit mono silence as a data URL (no file on disk in the browser E2E), long
- * enough to play the minutes from their 00:14 topic.
+ * enough to play the minutes from their 00:14 topic. `?audio=long`: two minutes, for the remembered place.
  */
 function silentWav(): string {
   const rate = 8000;
-  const n = rate * 20;
+  const n = rate * (new URLSearchParams(location.search).get("audio") === "long" ? 120 : 20);
   const bytes = new Uint8Array(44 + n);
   const view = new DataView(bytes.buffer);
   const text = (at: number, v: string) => [...v].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));

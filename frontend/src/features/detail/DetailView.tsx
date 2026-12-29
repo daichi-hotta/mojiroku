@@ -2202,6 +2202,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
             <AudioPlayer
               ref={playerRef}
               src={audioSrc}
+              recordingId={rec.id}
               segments={detail.transcript.segments}
               fallbackDurationMs={rec.duration_ms}
               onTime={setPlayMs}
