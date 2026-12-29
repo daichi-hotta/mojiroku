@@ -813,10 +813,11 @@ const ja = {
         none: "なし",
         refused: "このキーは使えないため、押しても録音は始まりません。ほかのキーを選んでください。",
       },
-      silentEvents: {
-        title: "聞かない予定",
-        askAgain: "また聞く",
-        askAgainFor: (title: string) => `「${title}」でまた聞く`,
+      savedEvents: {
+        title: "録音のしかたを覚えている予定",
+        choice: { online: "オンライン", in_person: "対面", silent: "聞かない" },
+        forget: "選択を消す",
+        forgetFor: (title: string) => `「${title}」の選択を消す`,
       },
     },
     dictation: {

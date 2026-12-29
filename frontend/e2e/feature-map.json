@@ -94,7 +94,7 @@
     { "id": "home-slow-add", "view": "home", "url": "/?slowadd=1", "open": [] },
     { "id": "home-slowsave", "view": "home", "url": "/?slowsave=1", "open": [] },
     { "id": "home-failsave", "view": "home", "url": "/?failsave=1", "open": [] },
-    { "id": "settings-silent-events", "view": "settings", "open": [
+    { "id": "settings-saved-events", "view": "settings", "open": [
       {"emit": "meeting://starting", "payload": {"id": "e1", "title": "Design review", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s1"}},
       {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
       {"click": "role=navigation >> role=button[name=\"Settings\"]"},
@@ -1418,19 +1418,19 @@
       "notCommands": ["start_meeting_recording", "start_mic_recording", "remember_event_choice"]
     },
     {
-      "id": "settings.silent-events",
-      "screen": "settings-silent-events",
-      "action": "Bring back the prompt for a recurring event",
+      "id": "settings.saved-events",
+      "screen": "settings-saved-events",
+      "action": "Forget the saved choice for a recurring event",
       "steps": [
-        {"click": "main >> role=button[name=\"Ask again for \\\"Design review\\\"\"]"}
+        {"click": "main >> role=button[name=\"Forget the choice for \\\"Design review\\\"\"]"}
       ],
-      "commands": ["ask_about_event"],
-      "args": {"ask_about_event": {"series": "s1"}},
-      "absent": ["text=Events without a prompt"]
+      "commands": ["forget_event_choice"],
+      "args": {"forget_event_choice": {"series": "s1"}},
+      "absent": ["text=Events with a saved choice"]
     },
     {
-      "id": "settings.silent-events-reread",
-      "screen": "settings-silent-events",
+      "id": "settings.saved-events-reread",
+      "screen": "settings-saved-events",
       "action": "See an event silenced while another section is open",
       "steps": [
         {"click": "main >> role=button[name=\"AI models\"]"},
@@ -1438,29 +1438,30 @@
         {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"},
         {"click": "main >> role=button[name=\"General\"]"}
       ],
-      "commands": ["list_silent_events"],
+      "commands": ["list_event_choices"],
       "expect": ["main >> text=Lunch talk", "main >> text=Design review"]
     },
     {
-      "id": "settings.silent-events-open",
-      "screen": "settings-silent-events",
+      "id": "settings.saved-events-open",
+      "screen": "settings-saved-events",
       "action": "See an event silenced while the list is open",
       "steps": [
         {"emit": "meeting://starting", "payload": {"id": "e2", "title": "Lunch talk", "start": "2026-12-10T10:00:00", "end": null, "kind": "online", "series": "s2"}},
         {"click": "role=region[name=\"Meeting started\"] >> role=button[name=\"Do not ask for this event again\"]"}
       ],
-      "commands": ["remember_event_choice", "list_silent_events"],
+      "commands": ["remember_event_choice", "list_event_choices"],
       "expect": ["main >> text=Lunch talk", "main >> text=Design review"]
     },
     {
-      "id": "settings.silent-events-off",
-      "screen": "settings-silent-events",
-      "action": "See no list while the prompt is turned off",
+      "id": "settings.saved-events-off",
+      "screen": "settings-saved-events",
+      "action": "See and remove a saved choice while the prompt is turned off",
       "steps": [
-        {"click": "main >> role=switch[name=\"Prompt to record when a meeting starts\"]"}
+        {"click": "main >> role=switch[name=\"Prompt to record when a meeting starts\"]"},
+        {"click": "main >> role=button[name=\"Forget the choice for \\\"Design review\\\"\"]"}
       ],
-      "commands": ["set_settings"],
-      "absent": ["text=Events without a prompt"]
+      "commands": ["set_settings", "forget_event_choice"],
+      "absent": ["text=Events with a saved choice"]
     },
     {
       "id": "home.tick-todo",

@@ -23,7 +23,7 @@ import type {
   SearchHit,
   SeriesDigest,
   Settings,
-  SilentEvent,
+  SavedEventChoice,
   SourceType,
   Speaker,
   StartJobResult,
@@ -421,11 +421,11 @@ export const clearPendingMeeting = (id: string) => invoke<void>("clear_pending_m
 export const rememberEventChoice = (series: string, title: string, choice: EventChoice) =>
   invoke<void>("remember_event_choice", { series, title, choice });
 
-/** Recurring events the user chose not to be asked about, newest first. */
-export const listSilentEvents = () => invoke<SilentEvent[]>("list_silent_events");
+/** Recurring events with a saved choice, newest first. */
+export const listEventChoices = () => invoke<SavedEventChoice[]>("list_event_choices");
 
 /** Forget the choice so the rules decide again. */
-export const askAboutEvent = (series: string) => invoke<void>("ask_about_event", { series });
+export const forgetEventChoice = (series: string) => invoke<void>("forget_event_choice", { series });
 
 /**
  * The title and the guests of the calendar event in progress.

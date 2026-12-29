@@ -243,7 +243,8 @@ export const ja: PrivacyPolicyCopy = {
       "録音してよいかどうかの確認は、利用者の責任で行ってください。国や地域によっては通話や会議の録音に同席者全員の同意が必要ですが、mojiroku は同意の取得を代行しません。",
       "書き出しやクラウド要約を使うと、同席者の発言も送信先へ渡ります。誰の情報をどこへ出すのかを確認したうえで操作してください。AI アプリを MCP で接続すると、以降の会議もアプリが参照した際に提供元へ渡るため、接続前にあらかじめ確認してください。",
       "同席者から削除を求められた場合は、該当する録音をアプリの履歴から削除してください。同じ名前が付いた録音がほかにもあるときは、本人が話している録音は同様に削除し、声が似ていた別人に誤って付いただけであれば名前だけを削除してください。なお、作成済みの議事録や要約に入った名前は、話者名を消しても残ります。それも残したくない場合は録音ごと削除してください。最後に、話者ライブラリに登録されている名前も必ず削除してください。当方で保持しているデータはありません。",
-      "その人の名前は、ほかの場所にも残っていることがあります。残す録音のタイトル・参加者・メモ・文字起こし、設定の「用語」と要約テンプレート、音声入力の履歴を確認し、名前があれば削除または修正してください。予定名に名前が入っている場合は、設定の「聞かない予定」で「また聞く」を押すと、保存された予定名が消えます。録音方法だけを選んだ繰り返しの予定はこの一覧に出ないため、次に録音するか聞かれたときに「この予定では今後聞かない」を選んでから、同じ操作をしてください。",
+      "その人の名前は、ほかの場所にも残っていることがあります。残す録音のタイトル・参加者・メモ・文字起こし、設定の「用語」と要約テンプレート、音声入力の履歴を確認し、名前があれば削除または修正してください。予定名に名前が入っている場合は、設定の「録音のしかたを覚えている予定」で「選択を消す」を押すと、保存された予定名が消えます。",
+      "録音ごとに保存される記録のうち、録音中のライブ文字起こしとその翻訳、文字起こしに使った用語の控えは、個別に修正や削除ができません。文字起こしや「用語」を直しても、ここには元の名前が残ります。これらも残したくない場合は、録音ごと削除してください。",
     ],
   },
   broker: {
@@ -578,7 +579,8 @@ export const en: PrivacyPolicyCopy = {
     ],
     bullets: [
       "If someone asks you to delete their data, delete that recording from the app's history. If other recordings show the same name, delete those in which the person speaks too, and only clear the name where it is another person with a similar voice. Clearing a name does not remove it from minutes and summaries already made. To remove it there too, delete that recording as well. Then delete the name from the speaker library as well. We hold nothing of it.",
-      "The name can also remain in other places. Look at the title, the participants, the notes and the transcript of the recordings you keep, at the terms and the summary templates in Settings, and at the dictation history, and remove or change the name there. If the name is part of an event name, press “Ask again” next to the event under “Events without a prompt” in Settings, which deletes the saved event name. A repeating event for which you only chose how to record is not in that list. Choose “Do not ask for this event again” the next time mojiroku asks about it, and then do the same.",
+      "The name can also remain in other places. Look at the title, the participants, the notes and the transcript of the recordings you keep, at the terms and the summary templates in Settings, and at the dictation history, and remove or change the name there. If the name is part of an event name, press “Forget” next to the event under “Events with a saved choice” in Settings, which deletes the saved event name.",
+      "Some of what is saved with a recording cannot be changed or deleted by itself: the live captions, their translation, and a copy of the terms used for the transcript. The name stays there when you correct the transcript or the terms. To remove it there too, delete the recording.",
     ],
   },
   broker: {

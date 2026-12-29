@@ -581,9 +581,9 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("slowsave")) return new Promise((done) => void listen("e2e://saved", () => done(null)));
       return null;
     },
-    list_silent_events: () =>
-      [...eventChoices].filter(([, e]) => e.choice === "silent").map(([series, e]) => ({ series, title: e.title })).reverse(),
-    ask_about_event: (a) => {
+    list_event_choices: () =>
+      [...eventChoices].map(([series, e]) => ({ series, ...e })).reverse(),
+    forget_event_choice: (a) => {
       const series = String(a.series).trim();
       if (series === "") throw "error.calendar.empty_series";
       eventChoices.delete(series);
