@@ -1849,7 +1849,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
               )}
             </div>
           ) : tab === "note" ? (
-            <NoteTab key={id} recordingId={id} />
+            <NoteTab key={id} recordingId={id} playMs={flowPlay.playMs} onSeek={seekMinutes} />
           ) : tab === "translations" && translationRows ? (
             <SavedTranslationRows rows={translationRows} />
           ) : hasTranscript ? (

@@ -2031,6 +2031,29 @@
       "args": { "stop_meeting_recording": { "note": "Ask for the price again" } }
     },
     {
+      "id": "meeting.note-time",
+      "screen": "meeting",
+      "action": "Put the time of the meeting into the note; e2e/note.e2e.ts checks where it goes",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"]" },
+        { "click": "main >> role=button[name=\"Add the time\"]" }
+      ],
+      "commands": [],
+      "expect": ["main >> textarea:focus"]
+    },
+    {
+      "id": "detail.note-time",
+      "screen": "detail-audio",
+      "action": "Play the recording from a time in the note",
+      "steps": [
+        { "click": "main >> role=button[name=\"Note\"s]" },
+        { "fill": "role=textbox[name=\"Note\"]", "value": "[00:14] Who drafts it?" },
+        { "click": "main >> role=button[name=\"Play from here 00:14 Who drafts it?\"]" }
+      ],
+      "commands": ["set_recording_note"],
+      "expect": ["role=button[name=\"Pause\"]"]
+    },
+    {
       "id": "meeting.pause",
       "screen": "meeting",
       "action": "Pause a meeting",
