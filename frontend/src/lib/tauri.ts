@@ -642,6 +642,9 @@ export const useMeetingStarting = (handler: (m: StartingMeeting) => void) =>
 /** A click on the entry of the menu bar icon that starts (true) or stops a recording (#630). */
 export const useTrayRecord = (handler: (start: boolean) => void) => useTauriEvent<boolean>("tray://record", handler);
 
+/** A click on the entry beside it that pauses (true) or resumes the running recording (ADR-0091). */
+export const useTrayPause = (handler: (paused: boolean) => void) => useTauriEvent<boolean>("tray://pause", handler);
+
 /** Tells Rust that a screen waits for keys to choose, or does so no longer. */
 export const askForKeys = (ask: boolean) => invoke<void>("ask_for_keys", { ask });
 
@@ -651,9 +654,9 @@ export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEv
 /** Whether macOS gives the app the saved keys that start and stop a recording. */
 export const recordShortcutWorks = () => invoke<boolean>("record_shortcut_works");
 
-/** What that entry offers now. */
-export const setTrayRecording = (recording: boolean, enabled: boolean) =>
-  invoke<void>("set_tray_recording", { recording, enabled });
+/** What these entries offer now. */
+export const setTrayRecording = (recording: boolean, paused: boolean, enabled: boolean) =>
+  invoke<void>("set_tray_recording", { recording, paused, enabled });
 
 /** The call of a prompt is over (ADR-0081). Its payload is the id of that prompt. */
 export const useCallOver = (handler: (id: string) => void) => useTauriEvent<string>("meeting://call-over", handler);

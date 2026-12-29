@@ -16,11 +16,11 @@ async function open(page: Page, flags = "") {
 
 test("the entry starts a meeting, then stops and saves it", async ({ page }) => {
   const { click, calls, entry } = await open(page);
-  await expect.poll(entry).toEqual({ recording: false, enabled: true });
+  await expect.poll(entry).toEqual({ recording: false, paused: false, enabled: true });
   // A late click on "Stop" starts nothing.
   await click(false);
   await click(true);
-  await expect.poll(entry).toEqual({ recording: true, enabled: true });
+  await expect.poll(entry).toEqual({ recording: true, paused: false, enabled: true });
   expect(await calls("start_meeting_recording")).toEqual([{ withoutMic: false }]);
   expect(await calls("stop_meeting_recording")).toEqual([]);
   await expect(page.getByRole("button", { name: /^Stop/ })).toBeVisible();
@@ -28,7 +28,7 @@ test("the entry starts a meeting, then stops and saves it", async ({ page }) => 
   // Nor does a late click on "Record" start a second one.
   await click(true);
   await click(false);
-  await expect.poll(entry).toEqual({ recording: false, enabled: true });
+  await expect.poll(entry).toEqual({ recording: false, paused: false, enabled: true });
   expect(await calls("start_meeting_recording")).toHaveLength(1);
   expect(await calls("stop_meeting_recording")).toHaveLength(1);
 });
@@ -36,13 +36,13 @@ test("the entry starts a meeting, then stops and saves it", async ({ page }) => 
 test("it stops a recording of the microphone, and is locked while that is saved", async ({ page }) => {
   const { click, calls, entry } = await open(page, "slowstop=1");
   await page.getByRole("button", { name: /^In person/ }).click();
-  await expect.poll(entry).toEqual({ recording: true, enabled: true });
+  await expect.poll(entry).toEqual({ recording: true, paused: false, enabled: true });
   await click(false);
-  await expect.poll(entry).toEqual({ recording: true, enabled: false });
+  await expect.poll(entry).toEqual({ recording: true, paused: false, enabled: false });
   await click(false);
   await click(true);
   await page.evaluate(() => window.__e2e!.emit("e2e://release-stop", null));
-  await expect.poll(entry).toEqual({ recording: false, enabled: true });
+  await expect.poll(entry).toEqual({ recording: false, paused: false, enabled: true });
   expect(await calls("stop_mic_recording")).toHaveLength(1);
   expect(await calls("start_meeting_recording")).toEqual([]);
 });
@@ -62,7 +62,7 @@ test("without the permission the meeting screen explains it", async ({ page }) =
   await click(true);
   await expect(page.getByRole("main").getByText(/permission|System Settings/i).first()).toBeVisible();
   expect(await calls("start_meeting_recording")).toEqual([]);
-  expect(await entry()).toEqual({ recording: false, enabled: true });
+  expect(await entry()).toEqual({ recording: false, paused: false, enabled: true });
 });
 
 test("a line that is being corrected stays open when a recording starts and stops", async ({ page }) => {
@@ -77,7 +77,7 @@ test("a line that is being corrected stays open when a recording starts and stop
   await field.fill("QA runs it on Friday.");
   for (const [start, recordingNow] of [[true, true], [false, false]]) {
     await click(start);
-    await expect.poll(entry).toEqual({ recording: recordingNow, enabled: true });
+    await expect.poll(entry).toEqual({ recording: recordingNow, paused: false, enabled: true });
     await expect(field).toHaveCount(0);
     await recording.click();
     await expect(field).toHaveValue("QA runs it on Friday.");
@@ -89,4 +89,26 @@ test("a line that is being corrected stays open when a recording starts and stop
   await main.getByRole("button", { name: "Transcript", exact: true }).click();
   await expect(main.locator("li", { hasText: "QA can run" })).toBeVisible();
   await expect(field).toHaveCount(0);
+});
+
+test("a second entry pauses and resumes the recording", async ({ page }) => {
+  const { click, calls, entry } = await open(page);
+  const pause = (paused: boolean) => page.evaluate((p) => window.__e2e!.emit("tray://pause", p), paused);
+  // Without a recording a late click does nothing.
+  await pause(true);
+  await click(true);
+  await expect.poll(entry).toEqual({ recording: true, paused: false, enabled: true });
+  expect(await calls("pause_recording")).toEqual([]);
+
+  await pause(true);
+  await expect.poll(entry).toEqual({ recording: true, paused: true, enabled: true });
+  await expect(page.getByRole("main").getByRole("button", { name: "Resume" })).toBeVisible();
+  await pause(false);
+  await expect.poll(entry).toEqual({ recording: true, paused: false, enabled: true });
+
+  // The next recording does not begin paused.
+  await pause(true);
+  await expect.poll(entry).toEqual({ recording: true, paused: true, enabled: true });
+  await click(false);
+  await expect.poll(entry).toEqual({ recording: false, paused: false, enabled: true });
 });

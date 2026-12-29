@@ -29,6 +29,7 @@ import {
   pauseRecording,
   setTrayRecording,
   useMeetingStarting,
+  useTrayPause,
   useTrayRecord,
   useMeetingLiveSnapshot,
   type LiveSnapshot,
@@ -472,8 +473,9 @@ function App() {
   useEffect(() => {
     const idle = meeting.status === "idle";
     // Without the menu bar icon there is nothing to tell.
-    setTrayRecording(!idle, idle ? !meetingStarting : meeting.status === "capturing").catch(() => {});
-  }, [meeting.status, meetingStarting]);
+    const enabled = idle ? !meetingStarting : meeting.status === "capturing";
+    setTrayRecording(!idle, !!meeting.paused, enabled).catch(() => {});
+  }, [meeting.status, meeting.paused, meetingStarting]);
 
   const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
     if (meetingRef.current.status !== "capturing") return;
@@ -506,6 +508,7 @@ function App() {
     meetingRef.current = { ...meetingRef.current, paused };
     setMeeting(meetingRef.current);
   }, [toast, t]);
+  useTrayPause((paused) => void pauseMeeting(paused));
 
   useEffect(() => {
     if (!resumeTranslation || meeting.status !== "capturing") return;
