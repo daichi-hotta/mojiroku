@@ -17,6 +17,7 @@ fn all_changes() -> MutexGuard<'static, HashMap<PathBuf, u64>> {
 }
 
 /// How often this file was silenced since the start. A copy that was made before the last time is out of date.
+/// Waits while a file is being silenced, so nobody takes the new number and still reads the old sound.
 pub fn changes(file: &Path) -> u64 {
     all_changes().get(file).copied().unwrap_or(0)
 }
@@ -95,17 +96,18 @@ impl Prepared {
     pub fn apply(self) -> Result<()> {
         let files = self.wavs.iter().map(|(wav, _)| wav);
         let mut files = files.chain(self.flacs.iter().map(|part| &part.flac));
-        let old = |part: &Part| part.changes != changes(&part.flac);
+        let mut counts = all_changes();
+        let old = |part: &Part| part.changes != counts.get(&part.flac).copied().unwrap_or(0);
         if files.any(|file| !file.is_file()) || self.flacs.iter().any(old) {
             return Err(CoreError::Cancelled);
         }
         for (wav, frames) in &self.wavs {
-            // Before the first sample changes: a copy that is being made may hold it already.
-            *all_changes().entry(wav.clone()).or_default() += 1;
+            // Also when it fails halfway: a copy that is being made may hold the old samples.
+            *counts.entry(wav.clone()).or_default() += 1;
             silence_wav(wav, frames)?;
         }
         for part in &self.flacs {
-            *all_changes().entry(part.flac.clone()).or_default() += 1;
+            *counts.entry(part.flac.clone()).or_default() += 1;
             std::fs::rename(&part.part, &part.flac).map_err(io)?;
         }
         Ok(())
