@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import random
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -251,6 +252,10 @@ class LevelTests(unittest.TestCase):
             recording = {"id": "r", "source_type": "live", "mic_offset_ms": 500}
             per_segment = reference.segment_levels(root, recording, segments)
             levels = reference.mic_levels(per_segment, segments, {0: (5, 5), 1: (0, 6)})
+            # The app keeps a track as FLAC after a while. The stand-in for the decoder copies.
+            (root / "r-mic.wav").rename(root / "r-mic.flac")
+            with mock.patch("subprocess.run", lambda command, check: shutil.copy(*command[-2:])):
+                self.assertEqual(reference.segment_levels(root, recording, segments), per_segment)
         self.assertEqual(levels["supported"]["segments"], 1)
         self.assertGreater(levels["supported"]["mic_dbfs_q1_median_q3"][0], -13)
         self.assertLess(levels["not_in_reference"]["mic_minus_system_db_q1_median_q3"][0], -35)

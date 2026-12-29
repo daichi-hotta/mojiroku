@@ -102,8 +102,16 @@ fn audio_sizes(rec_dir: &Path, known: &HashSet<String>) -> Result<Vec<RecordingA
     Ok(sizes)
 }
 
+/// Held while audio is deleted and while a track takes the place of another, so that no file comes
+/// back after its recording was deleted.
+pub(crate) fn change_files() -> std::sync::MutexGuard<'static, ()> {
+    static FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    FILES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Delete every file it can. What is left gives an error, and a second call tries it again.
 pub(super) fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
+    let _files = change_files();
     let mut freed = 0;
     let mut failed = None;
     for entry in entries(rec_dir)? {
@@ -114,6 +122,8 @@ pub(super) fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
         let bytes = entry.metadata().map_or(0, |file| file.len());
         match std::fs::remove_file(entry.path()) {
             Ok(()) => freed += bytes,
+            // A copy of a track that was not finished went away by itself.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => failed = Some(e),
         }
     }

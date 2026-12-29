@@ -38,6 +38,8 @@ enum Source {
         decoder: Box<dyn Decoder>,
         /// Decoded, not handed out yet.
         ready: VecDeque<i16>,
+        /// Samples that the header promises and that were not decoded yet.
+        missing: Option<u64>,
     },
 }
 
@@ -61,11 +63,13 @@ impl Pcm16Reader {
             let decoder = super::make_decoder(track)?;
             let ready = VecDeque::new();
             let channels = channels.count() as u16;
+            let missing = params.n_frames.map(|n| n * u64::from(channels));
             (
                 Source::Flac {
                     format,
                     decoder,
                     ready,
+                    missing,
                 },
                 channels,
                 rate,
@@ -100,6 +104,7 @@ impl Pcm16Reader {
                 format,
                 decoder,
                 ready,
+                missing,
             } => {
                 while ready.len() < want {
                     let packet = match format.next_packet() {
@@ -107,7 +112,10 @@ impl Pcm16Reader {
                         Err(SymphoniaError::IoError(e))
                             if e.kind() == std::io::ErrorKind::UnexpectedEof =>
                         {
-                            break
+                            if missing.is_some_and(|n| n > 0) {
+                                return Err(audio("read flac", "the end is missing"));
+                            }
+                            break;
                         }
                         Err(e) => return Err(audio("read flac", e)),
                     };
@@ -118,6 +126,9 @@ impl Pcm16Reader {
                         SampleBuffer::<i16>::new(decoded.capacity() as u64, *decoded.spec());
                     samples.copy_interleaved_ref(decoded);
                     ready.extend(samples.samples());
+                    if let Some(n) = missing {
+                        *n = n.saturating_sub(samples.len() as u64);
+                    }
                 }
                 Ok(ready.drain(..want.min(ready.len())).collect())
             }
@@ -375,6 +386,21 @@ mod tests {
         assert!(replace_wav(&wav).is_err());
         assert!(wav.exists());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_flac_file_without_its_end_is_an_error() {
+        let dir = folder("cut");
+        let wav = dir.join("r.wav");
+        write_wav_file(&wav, 1, &sound(40_000));
+        let flac = replace_wav(&wav).unwrap();
+        let whole = std::fs::read(&flac).unwrap();
+        // Here and there in the last blocks. Every length from 1 to 11,999 was tried once.
+        for cut in (1..12_000).step_by(97) {
+            std::fs::write(&flac, &whole[..whole.len() - cut]).unwrap();
+            assert!(write_wav(&flac, &wav).is_err(), "{cut} bytes less");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

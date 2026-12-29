@@ -513,6 +513,10 @@ class Run:
             return db.execute("SELECT id, status, error FROM jobs WHERE recording_id = ? AND kind != 'title'"
                               " ORDER BY created_at DESC LIMIT 1", (recording_id,)).fetchone()
 
+    def jobs_left(self) -> int:
+        with self.db() as db:
+            return db.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('pending', 'running')").fetchone()[0]
+
     def crosstalk(self, own: list[dict], other: list[dict]) -> None:
         """Check that the app drops the speakers' bleed from the user's track (ADR-0050).
 
@@ -551,7 +555,13 @@ class Run:
         if job[1] != "canceled":
             self.fail(f"the transcription ended as {job[1]} before it could be stopped")
         recordings = DATA_DIR / "recordings"
-        # With no job left, the app makes the tracks smaller (ADR-0090). Not under its hands.
+        # With no job left, also none for a title, the app makes the tracks smaller (ADR-0090). Not
+        # under its hands.
+        deadline = time.monotonic() + 600
+        while self.jobs_left():
+            if time.monotonic() > deadline:
+                self.fail("another job did not end within 600 s")
+            time.sleep(3)
         deadline = time.monotonic() + 60
         for name in ("mic", "system"):
             target = recordings / f"{recording_id}-{name}"

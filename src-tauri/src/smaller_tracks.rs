@@ -6,22 +6,28 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use mojiroku_core::audio::flac;
 use mojiroku_core::store::SqliteStore;
 use mojiroku_core::CoreError;
 use tauri::{AppHandle, Manager};
 
-use crate::commands::audio_storage::{entries, Track};
+use crate::commands::audio_storage::{change_files, entries, Track};
 
-/// Make one track smaller, or wait for `wake` when there is none. `wake` also stops the work: the
-/// track then stays a WAV file for now. `kept` has the files that could not be replaced; they are
-/// tried again after the next start of the app.
+/// How long to wait before looking again. Not everything that leaves a track or ends a recording
+/// wakes the worker.
+const LOOK_AGAIN: Duration = Duration::from_secs(5 * 60);
+
+/// Make one track smaller, or wait for `wake` when there is none. `wake` and a recording that
+/// starts also stop the work: the track then stays a WAV file for now. `kept` has the files that
+/// could not be replaced; they are tried again after the next start of the app.
 pub(crate) async fn until(
     wake: impl Future<Output = ()>,
     app: &AppHandle,
     kept: &mut HashSet<PathBuf>,
 ) {
+    tokio::pin!(wake);
     let next = match crate::calls::is_recording(app) {
         true => None,
         false => next_track(app, kept).unwrap_or_else(|e| {
@@ -29,31 +35,47 @@ pub(crate) async fn until(
             None
         }),
     };
-    let Some((id, wav)) = next else {
-        return wake.await;
-    };
-    let stop = Arc::new(AtomicBool::new(false));
-    let mut work = {
-        let (app, wav, stop) = (app.clone(), wav.clone(), Arc::clone(&stop));
-        tauri::async_runtime::spawn_blocking(move || {
-            let _cancel = mojiroku_core::cancel::scope(stop);
-            replace(&app.state::<SqliteStore>(), &id, &wav)
-        })
-    };
-    let done = tokio::select! {
-        done = &mut work => done,
-        () = wake => {
-            stop.store(true, Ordering::Relaxed);
-            work.await
+    if let Some((id, wav)) = next {
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut work = {
+            let (app, wav, stop) = (app.clone(), wav.clone(), Arc::clone(&stop));
+            tauri::async_runtime::spawn_blocking(move || {
+                let _cancel = mojiroku_core::cancel::scope(stop);
+                replace(&app.state::<SqliteStore>(), &id, &wav)
+            })
+        };
+        let done = tokio::select! {
+            done = &mut work => done,
+            () = &mut wake => {
+                stop.store(true, Ordering::Relaxed);
+                let _ = work.await;
+                return;
+            }
+            () = recording_starts(app) => {
+                stop.store(true, Ordering::Relaxed);
+                work.await
+            }
+        };
+        let failed = match done {
+            Ok(Ok(true)) => return,
+            // Trying again at once would only do the same work again.
+            Ok(Ok(false)) => None,
+            Ok(Err(e)) => Some(e.to_string()),
+            Err(join) => Some(join.to_string()),
+        };
+        if let Some(e) = failed {
+            eprintln!("[tracks] a track stays a WAV file: {e}");
+            kept.insert(wav);
+            return;
         }
-    };
-    let failed = match done {
-        Ok(Ok(())) => return,
-        Ok(Err(e)) => e.to_string(),
-        Err(join) => join.to_string(),
-    };
-    eprintln!("[tracks] a track stays a WAV file: {failed}");
-    kept.insert(wav);
+    }
+    let _ = tokio::time::timeout(LOOK_AGAIN, wake).await;
+}
+
+async fn recording_starts(app: &AppHandle) {
+    while !crate::calls::is_recording(app) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }
 
 /// The WAV file of a track of a saved recording. A recording that is being saved is not in the
@@ -84,15 +106,20 @@ fn first_wav_track(
         .find(|(_, wav)| wanted(wav))
 }
 
-fn replace(store: &SqliteStore, id: &str, wav: &Path) -> Result<(), CoreError> {
+/// False when the track stays because a job needs it or the recording is gone, or when the work was
+/// stopped. The copy goes away then.
+fn replace(store: &SqliteStore, id: &str, wav: &Path) -> Result<bool, CoreError> {
     let copy = match flac::copy_of(wav) {
-        Err(CoreError::Cancelled) => return Ok(()),
+        Err(CoreError::Cancelled) => return Ok(false),
         copy => copy?,
     };
-    // A job was queued or the recording deleted meanwhile: the copy goes away.
-    match store.with_unused_audio(id, || copy.take_the_place()) {
-        Ok(replaced) => replaced.map(|_| ()),
-        Err(_) => Ok(()),
+    let replaced = store.with_unused_audio(id, || {
+        let _files = change_files();
+        copy.take_the_place()
+    });
+    match replaced {
+        Ok(replaced) => replaced.map(|_| true),
+        Err(_) => Ok(false),
     }
 }
 
@@ -127,7 +154,7 @@ mod tests {
 
         let (id, mic) = next().unwrap();
         assert_eq!(mic, dir.join("r-mic.wav"));
-        replace(&store, &id, &mic).unwrap();
+        assert!(replace(&store, &id, &mic).unwrap());
         assert!(!mic.exists() && dir.join("r-mic.flac").is_file());
 
         let (id, system) = next().unwrap();
@@ -135,12 +162,12 @@ mod tests {
         let params: JobParams =
             serde_json::from_str(r#"{"diarize":true,"stt_lang":null,"lang":"ja"}"#).unwrap();
         store.enqueue_job("j", "r", "transcribe", &params).unwrap();
-        replace(&store, &id, &system).unwrap();
+        assert!(!replace(&store, &id, &system).unwrap());
         assert!(system.is_file());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4);
         store.set_job_running("j").unwrap();
         store.set_job_done("j").unwrap();
-        replace(&store, &id, &system).unwrap();
+        assert!(replace(&store, &id, &system).unwrap());
         assert_eq!(next(), None);
 
         // Sound that cannot be read is an error and stays.

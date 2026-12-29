@@ -18,7 +18,8 @@ the playback file.
 
 - **Record as WAV, make the tracks smaller later.** A WAV file survives a crash (ADR-0023).
 - **The job worker does it while it has nothing to do** and nothing is recorded (`smaller_tracks.rs`), one track
-  at a time. A job that comes in stops the work, which starts again later. In the cloud container one core took
+  at a time. A job that comes in or a recording that starts stops the work, which starts again later: the worker
+  looks again after each job and every five minutes. In the cloud container one core took
   5.4 s for 11 minutes, with the check.
 - **The WAV file goes last.** The FLAC file is written under another name, read back with another library
   (Symphonia) and compared with the WAV file sample by sample. Only then it takes the place. On any error the WAV
