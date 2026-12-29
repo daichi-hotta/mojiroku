@@ -206,6 +206,7 @@ export function TranscriptList({
   query = "",
   currentMatchIdx = null,
   edit,
+  below,
   className,
 }: {
   segments: Segment[];
@@ -244,6 +245,8 @@ export function TranscriptList({
     onDraft: (text: string) => void;
     onSave: (seg: Segment, text: string) => Promise<void>;
   };
+  /** Shown under one line while it is not edited (#625). */
+  below?: { idx: number; content: ReactNode };
   className?: string;
 }) {
   const bubbles = sides && segments.some((seg) => seg.speaker_id);
@@ -268,6 +271,7 @@ export function TranscriptList({
           editor={edit?.idx === seg.idx ? edit : undefined}
           editLockedTitle={edit && edit.idx !== null ? edit.lockedTitle : undefined}
           onEdit={edit?.onEdit}
+          below={below?.idx === seg.idx ? below.content : undefined}
         />
       ))}
     </ol>
@@ -346,6 +350,7 @@ const TranscriptRow = memo(function TranscriptRow({
   editor,
   editLockedTitle,
   onEdit,
+  below,
 }: {
   seg: Segment;
   sides: boolean;
@@ -367,6 +372,7 @@ const TranscriptRow = memo(function TranscriptRow({
   };
   editLockedTitle?: string;
   onEdit?: (seg: Segment | null) => void;
+  below?: ReactNode;
 }) {
   const { t, lang } = useI18n();
   const own = seg.speaker_id === SELF_SPEAKER_ID;
@@ -473,6 +479,7 @@ const TranscriptRow = memo(function TranscriptRow({
         >
           {body}
         </SpeechBubble>
+        {below && !editor && <div className={cx("flex", own && "justify-end")}>{below}</div>}
       </li>
     );
   }
@@ -488,7 +495,10 @@ const TranscriptRow = memo(function TranscriptRow({
     >
       {time}
       {chip}
-      <div className={cx("min-w-0", onEdit && "flex-1")}>{body}</div>
+      <div className={cx("min-w-0", onEdit && "flex-1")}>
+        {body}
+        {!editor && below}
+      </div>
       {pencil}
     </li>
   );

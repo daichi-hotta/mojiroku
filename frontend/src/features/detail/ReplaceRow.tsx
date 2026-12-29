@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { editorKey } from "@/components/composite";
 import { Button } from "@/components/ui";
 import { translateError, useI18n } from "@/i18n";
@@ -8,7 +8,7 @@ import { updateSegmentTexts } from "@/lib/tauri";
 import type { Segment } from "@/lib/types";
 
 /** The second row of the search: replace every place it marks (#621). The parent keeps the text. */
-export function ReplaceRow({ recordingId, segments, query, value, locked, onChange, onClose }: {
+export function ReplaceRow({ recordingId, segments, query, value, locked, onChange, onReplaced, onClose }: {
   recordingId: string;
   segments: Segment[];
   query: string;
@@ -16,11 +16,18 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
   /** Why the lines cannot be changed now. */
   locked?: string;
   onChange: (text: string) => void;
+  /** The lines that were replaced, unless the row was closed meanwhile. */
+  onReplaced: (edits: { before: string; after: string }[]) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const { toast } = useApp();
   const [saving, setSaving] = useState(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
   const edits = replaceEdits(segments, query, value);
 
   const save = async (changes: typeof edits, undoing: boolean) => {
@@ -29,6 +36,7 @@ export function ReplaceRow({ recordingId, segments, query, value, locked, onChan
     try {
       const n = await updateSegmentTexts(recordingId, changes);
       linesReplaced(recordingId, changes);
+      if (!undoing && open.current) onReplaced(changes);
       const back = changes.map(({ idx, before, after }) => ({ idx, before: after, after: before }));
       if (undoing) toast(t.detail.page.undone(t.detail.page.tabs.transcript), "success");
       else toast(t.detail.find.replaced(n), "success", undo(back));

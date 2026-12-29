@@ -105,7 +105,8 @@ function seed() {
     auto_record_prompt: false,
     call_record_prompt: false,
     local_summary_model: "",
-    transcription_model: "",
+    // `cohere=1`: a transcription model that takes no terms (#625).
+    transcription_model: urlFlag("cohere") ? "cohere-transcribe-2.0-Q4_K_M.gguf" : "",
     diarization_model: "",
     auto_name_speakers: true,
     auto_minutes: urlFlag("autominutes"),
