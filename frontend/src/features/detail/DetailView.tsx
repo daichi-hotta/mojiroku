@@ -193,7 +193,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setOffer(null);
   }, []);
   const offerTerms = useCallback(
-    async (at: number | "search", edits: { before: string; after: string }[]) => {
+    async (at: number | "search", edits: { before: string; after: string }[], typed = "") => {
       closeOffer();
       const run = offerRun.current;
       try {
@@ -202,10 +202,11 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         const model = models.choices.find((m) => m.file === settings.transcription_model.trim());
         if (run !== offerRun.current || model?.engine === "cohere") return;
         // A name at the start of a line, or alone in it, shows only in another line that it is one.
-        for (const { before, after } of edits) {
-          const terms = newTerms(before, after, settings.dictionary);
-          if (terms.length) return setOffer({ at, terms });
-        }
+        const found = edits.map(({ before, after }) => newTerms(before, after, settings.dictionary)).filter((x) => x.length);
+        // The typed words come before a longer word that they became part of, such as "Tauri-based".
+        const own = [...new Set(found.flat())].filter((term) => typed.includes(term));
+        const terms = own.length ? own : found[0];
+        if (terms) setOffer({ at, terms });
       } catch {
         // Without the settings there is only no offer.
       }
@@ -1849,7 +1850,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
                       value={replacement}
                       locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
                       onChange={setReplacement}
-                      onReplaced={(edits) => void offerTerms("search", edits)}
+                      onReplaced={(edits) => void offerTerms("search", edits, replacement)}
                       onClose={closeSearch}
                     />
                   )}

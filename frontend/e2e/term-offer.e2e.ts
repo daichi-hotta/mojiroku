@@ -66,6 +66,14 @@ test("Replace all offers a name that starts the first line", async ({ page }) =>
   await expect(offer.getByRole("button", { name: "Tauri" })).toBeVisible();
 });
 
+test("Replace all offers the typed name, not a longer word of an earlier line", async ({ page }) => {
+  const { correct, replaceAll, offer } = await openTranscript(page);
+  await correct("QA can run", "QA can run the Torry-based build on Thursday.");
+  await correct("Then we ship", "Then we ship with Torry.");
+  await replaceAll("Torry", "Tauri");
+  await expect(offer.getByRole("button")).toHaveText(["", "Tauri"]);
+});
+
 test("a term that cannot be saved stays offered", async ({ page }) => {
   const { correct, offer } = await openTranscript(page);
   await correct("QA can run", "QA can run the Unsaveable on Thursday.");
