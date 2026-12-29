@@ -465,11 +465,14 @@ fn press_control_v() -> bool {
     // SAFETY: only reads. The sign says that the key is down now.
     .filter(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
     .collect();
+    // Between two of these the menus stay closed.
+    let nothing = [press(NOTHING), release(NOTHING)];
     let mut inputs = Vec::new();
-    // The user may still hold a key from the shortcut, and Ctrl+Shift+V is something else.
+    // The user may hold a key of a shortcut, or the one of the next dictation. Ctrl+Shift+V is something
+    // else, so it goes up and down again.
     if !held.is_empty() {
-        inputs.extend([press(NOTHING), release(NOTHING)]);
-        inputs.extend(held.into_iter().map(release));
+        inputs.extend(nothing);
+        inputs.extend(held.iter().copied().map(release));
     }
     inputs.extend([
         press(VK_LCONTROL),
@@ -477,8 +480,19 @@ fn press_control_v() -> bool {
         release(VK_V),
         release(VK_LCONTROL),
     ]);
+    if !held.is_empty() {
+        inputs.extend(held.into_iter().map(press));
+        inputs.extend(nothing);
+    }
+    for input in &mut inputs {
+        input.Anonymous.ki.dwExtraInfo = OURS;
+    }
     send(&inputs)
 }
+
+/// Marks the keys of a paste, so that the watcher does not take them for the user's. Any number that no
+/// other program uses will do.
+pub(super) const OURS: usize = 0x6D6A_726B;
 
 pub(super) fn press(key: VIRTUAL_KEY) -> INPUT {
     let is_far = [VK_RMENU, VK_RCONTROL, VK_LWIN, VK_RWIN].contains(&key);

@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_TIMER,
 };
 
-use super::paste::{press_nothing, NOTHING};
+use super::paste::{press_nothing, NOTHING, OURS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HeldKey {
@@ -223,7 +223,7 @@ type Key = (VIRTUAL_KEY, bool, bool);
 enum Input {
     Key(Key),
     MouseButton,
-    /// The mouse moved, or a button went up.
+    /// The mouse moved, a button went up, or mojiroku pastes.
     Nothing,
 }
 
@@ -246,6 +246,9 @@ fn read(input: LPARAM) -> Input {
     if raw.header.dwType == RIM_TYPEKEYBOARD.0 {
         // SAFETY: the type says which part is filled.
         let key = unsafe { raw.data.keyboard };
+        if key.ExtraInformation as usize == OURS {
+            return Input::Nothing;
+        }
         let flags = u32::from(key.Flags);
         let (is_right, went_down) = (flags & RI_KEY_E0 != 0, flags & RI_KEY_BREAK == 0);
         return Input::Key((VIRTUAL_KEY(key.VKey), is_right, went_down));

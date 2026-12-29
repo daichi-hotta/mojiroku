@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, VIRTUAL_KEY, VK_C, VK_RCONTROL, VK_RMENU,
+    GetAsyncKeyState, SetFocus, VIRTUAL_KEY, VK_C, VK_LSHIFT, VK_RCONTROL, VK_RMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DispatchMessageW, FindWindowW, GetForegroundWindow, IsWindowVisible,
@@ -138,6 +138,17 @@ fn it_follows_a_key_and_types_into_a_window() {
     wait(200);
     assert_eq!(text(field), "こんにちは。!明日");
 
+    // Shift stays down for the user, and Ctrl+Shift+V would do nothing here.
+    send(&[press(VK_LSHIFT)]);
+    let pasted = aside(move || paste_into("?", us));
+    assert!(pasted.is_typed);
+    // SAFETY: only reads.
+    let is_down = unsafe { GetAsyncKeyState(i32::from(VK_LSHIFT.0)) } < 0;
+    send(&[release(VK_LSHIFT)]);
+    wait(700);
+    assert!(is_down, "the paste let go of Shift");
+    assert_eq!(text(field), "こんにちは。!明日?");
+
     focus(password);
     assert!(aside(is_password_field));
     focus(field);
@@ -160,6 +171,19 @@ fn it_follows_a_key_and_types_into_a_window() {
             assert!(up - down > Duration::from_millis(200), "{held:?}");
             assert_eq!(used_in_shortcut(down, up), tapped.is_some(), "{held:?}");
         }
+        // The text of one dictation comes while the user already holds the key for the next.
+        send(&[press(key)]);
+        wait(50);
+        assert!(aside(move || paste_into("", us)).is_typed);
+        wait(200);
+        send(&[release(key)]);
+        wait(100);
+        let changes: Vec<_> = changes.try_iter().collect();
+        let [(Change::Pressed, down), (Change::Released, up)] = changes[..] else {
+            panic!("{held:?} during a paste: {changes:?}");
+        };
+        assert!(up - down > Duration::from_millis(200), "{held:?}");
+        assert!(!used_in_shortcut(down, up), "{held:?}");
     }
 
     // SAFETY: only reads.
