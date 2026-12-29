@@ -6,11 +6,15 @@ import { getRecordingNote, setRecordingNote } from "@/lib/tauri";
 export const MAX_NOTE_CHARS = 20_000;
 
 const unsaved = new Map<string, string>();
+const waiting = new Map<string, () => void>();
 let queue: Promise<unknown> = Promise.resolve();
 
 export const writeNote = (recordingId: string, text: string) => void unsaved.set(recordingId, text);
 
 export const noteIsSaved = (recordingId: string) => !unsaved.has(recordingId);
+
+/** Calls it once, after the text that is not saved now was. */
+export const whenSaved = (recordingId: string, call: () => void) => void waiting.set(recordingId, call);
 
 /** One save after the other, so the last text wins. Rejects with the error of Rust. */
 export function saveNote(recordingId: string): Promise<void> {
@@ -23,7 +27,10 @@ export function saveNote(recordingId: string): Promise<void> {
       // Nothing is left to write to.
       if (!String(e).endsWith("error.recording.not_found")) throw e;
     }
-    if (unsaved.get(recordingId) === text) unsaved.delete(recordingId);
+    if (unsaved.get(recordingId) !== text) return;
+    unsaved.delete(recordingId);
+    waiting.get(recordingId)?.();
+    waiting.delete(recordingId);
   });
   queue = save.catch(() => {});
   return save;

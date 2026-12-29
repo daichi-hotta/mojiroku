@@ -84,8 +84,10 @@ test("a note that cannot be saved at all can be copied, and is on the page of th
   await page.getByRole("button", { name: "Stop & save" }).click();
   await expect(page.getByText(/The note could not be saved/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy the note" })).toBeVisible();
+  // Its page saves it, so the message has nothing to say any more.
   await page.getByRole("main").getByRole("button", { name: "Note", exact: true }).click();
   await expect(box(page)).toHaveValue("Ask for the price again");
+  await expect(page.getByText(/The note could not be saved/)).toHaveCount(0);
 });
 
 test("when copying the note fails, it can be copied again", async ({ page }) => {

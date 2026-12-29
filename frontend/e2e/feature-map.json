@@ -2619,6 +2619,17 @@
       "expect": ["text=1 match", "main >> css=mark >> text=price", "main >> role=button[name=\"Weekly product sync\"]"]
     },
     {
+      "id": "history.open-note",
+      "screen": "history-note",
+      "action": "Open a recording that only its note has the word for, at the note",
+      "steps": [
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "price" },
+        { "click": "main >> css=mark >> text=price" }
+      ],
+      "commands": ["search_recordings", "get_recording_note"],
+      "expect": ["role=textbox[name=\"Note\"]"]
+    },
+    {
       "id": "history.search-name",
       "screen": "history",
       "action": "Find a recording by the name of a speaker and open it; the search in the transcript stays closed",
