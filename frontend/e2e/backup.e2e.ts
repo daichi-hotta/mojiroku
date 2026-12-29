@@ -191,3 +191,38 @@ test("the terms stay on the screen when a change is refused because the settings
   await expect(terms.getByRole("textbox")).toHaveCount(1);
   await expect(terms.getByRole("textbox")).toHaveValue("Mojiroku");
 });
+
+test("terms that stayed on the screen are saved once the settings can be read again", async ({ page }) => {
+  const main = await settings(page, "termsunread=1");
+  const terms = main.getByRole("list", { name: "Terms" }).getByRole("textbox");
+  const add = async (term: string) => {
+    await main.getByRole("textbox", { name: "New term" }).fill(term);
+    await page.keyboard.press("Enter");
+  };
+  await add("Aoi");
+  await expect(main.getByText("The settings could not be read.")).toBeVisible();
+  // Another setting replaces the damaged file. The new one has no terms.
+  await page.evaluate(async () => {
+    const invoke = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a?: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke;
+    await invoke("set_settings", { settings: await invoke("get_settings") });
+  });
+  await add("Aoi");
+  await expect(terms).toHaveCount(2);
+  await expect(terms.nth(0)).toHaveValue("Mojiroku");
+  await expect(terms.nth(1)).toHaveValue("Aoi");
+  await expect(main.getByText("The settings could not be read.")).toHaveCount(0);
+});
+
+test("two refused changes at the same time leave the saved terms on the screen", async ({ page }) => {
+  const main = await settings(page, "termsunread=slow");
+  const terms = main.getByRole("list", { name: "Terms" }).getByRole("textbox");
+  const add = main.getByRole("textbox", { name: "New term" });
+  await main.getByRole("button", { name: "Delete Mojiroku" }).click();
+  await expect(terms).toHaveCount(0);
+  await add.fill("Aoi");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "change_terms").length)).toBe(2);
+  await page.waitForTimeout(600);
+  await expect(terms).toHaveCount(1);
+  await expect(terms).toHaveValue("Mojiroku");
+});

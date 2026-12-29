@@ -334,7 +334,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {}, stopBackup: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, settingsUnread: urlFlag("termsunread"), owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {}, stopBackup: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -1098,10 +1098,12 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("nosettings")) throw "error.settings.read_failed: fake";
       return { ...db.settings };
     },
-    // `?termsunread=1`: the file is damaged since the start. Reading it gives the defaults, as in Rust.
-    change_terms: (a) => {
-      if (urlFlag("termsunread")) {
+    // `?termsunread=1`: the file is damaged since the start. Reading it gives the defaults, as in Rust, and saving
+    // another setting replaces it. `termsunread=slow`: the answer takes a moment.
+    change_terms: async (a) => {
+      if (db.settingsUnread) {
         db.settings.dictionary = [];
+        if (new URLSearchParams(location.search).get("termsunread") === "slow") await new Promise((r) => setTimeout(r, 400));
         throw "error.settings.read_failed: fake";
       }
       const [before, after] = [a.before as string[], a.after as string[]];
@@ -1128,6 +1130,7 @@ export function createHandlers(): Record<string, Handler> {
       if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
       if (new URLSearchParams(location.search).get("recordkeystaken") === "once") db.recordKeysTaken = false;
       const before = db.settings.transcribe_language;
+      db.settingsUnread = false;
       db.settings = { ...(a.settings as Settings), minutes_folder: db.settings.minutes_folder, dictionary: db.settings.dictionary };
       // As in Rust, only a changed transcription language saved during a meeting also changes the
       // meeting (ADR-0061); saving another setting keeps the language the switch chose (#357).

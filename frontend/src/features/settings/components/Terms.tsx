@@ -34,11 +34,15 @@ export function Terms({ visible }: { visible: boolean }) {
   const [rows, setRows] = useState<Row[]>([]);
   const terms = rows.map((r) => r.term);
   const fresh = (list: string[]) => setRows(list.map((term) => ({ id: nextId.current++, term })));
+  // The list that the app has confirmed last. A refused change goes back to it.
+  const confirmed = useRef<string[]>([]);
+  // The settings could not be read. Whatever replaces them does not have the terms on the screen.
+  const unread = useRef(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    getSettings().then((s) => (setSaved(s), fresh(s.dictionary)), setError);
+    getSettings().then((s) => (setSaved(s), fresh((confirmed.current = s.dictionary))), setError);
   }, []);
   // The list as it was saved, also with terms that came from a backup.
   // A row that stays keeps its field, in which the user may be typing.
@@ -54,7 +58,12 @@ export function Terms({ visible }: { visible: boolean }) {
     () =>
       onRestored(() => {
         // Settings that cannot be read come as an empty list, and a backup never removes a term.
-        void getSettings().then((s) => s.dictionary.length > 0 && (setSaved(s), merge(s.dictionary)), setError);
+        void getSettings().then((s) => {
+          if (s.dictionary.length === 0) return;
+          setSaved(s);
+          confirmed.current = unread.current ? [...new Set([...confirmed.current, ...s.dictionary])] : s.dictionary;
+          merge(confirmed.current);
+        }, setError);
       }),
     [],
   );
@@ -68,14 +77,18 @@ export function Terms({ visible }: { visible: boolean }) {
     setError(null);
     const after = next.map((r) => r.term);
     try {
-      const dictionary = await changeTerms(terms, after);
+      // After unread settings the terms on the screen count, and the saved ones only as what they replace.
+      const dictionary = await changeTerms(unread.current ? (await getSettings()).dictionary : terms, after);
+      unread.current = false;
+      confirmed.current = dictionary;
       setSaved((cur) => cur && { ...cur, dictionary });
       if (dictionary.join("\n") !== after.join("\n")) merge(dictionary);
       return true;
     } catch (e) {
       setError(e);
+      if (String(e).startsWith("error.settings.read_failed")) unread.current = true;
       // Nothing was changed. New rows, so that the fields show it.
-      fresh(terms);
+      fresh(confirmed.current);
       return false;
     }
   };

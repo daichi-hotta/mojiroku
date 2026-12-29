@@ -297,7 +297,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
 
   const choosing = chosen !== null;
   // Kept until the choosing ends or something else is looked for.
-  useEffect(() => setKept((ids) => (ids.size > 0 ? new Set() : ids)), [choosing, chosenTag, chosenMonth, filter, query]);
+  useEffect(() => setKept((ids) => (ids.size > 0 ? new Set() : ids)), [choosing, chosenTag, chosenMonth, person, filter, query]);
   // Filter small result sets locally.
   const filtered = useMemo(() => {
     const all = items ?? [];
@@ -535,7 +535,7 @@ export function HistoryView({ person: openedFor }: { person?: Route["person"] })
                 ? t.history.empty.noMatch(query.trim())
                 : t.history.empty.none
           }
-          hint={searching || filter !== "all" || tag !== null ? undefined : t.history.empty.hint}
+          hint={items.length > 0 || searching ? undefined : t.history.empty.hint}
         />
       ) : (
         <div className="flex flex-col gap-2.5">
