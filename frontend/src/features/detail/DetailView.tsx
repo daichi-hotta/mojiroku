@@ -829,7 +829,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
           // Playback from the start must not scroll away from the match.
           setFollowing(false);
         }
-        if (openedNote && !line) setTab("note");
+        if (openedNote && !found && !line) setTab("note");
         else setTab(!found && !line && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
