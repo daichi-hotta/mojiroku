@@ -23,8 +23,7 @@ pub(crate) fn set_settings(
         #[cfg(target_os = "macos")]
         crate::shortcuts::change(&app, old, &settings)?;
         if let Err(e) = crate::dictation::change_shortcut(&app, old, &settings) {
-            #[cfg(target_os = "macos")]
-            let _ = crate::shortcuts::change(&app, &settings, old);
+            put_keys_back(&app, &settings, old);
             return Err(e);
         }
     }
@@ -37,11 +36,8 @@ pub(crate) fn set_settings(
         settings::save(&data_dir, &settings)
     });
     if let Err(e) = saved {
-        // The keys go back to what the file still says.
         if let Ok(old) = &old {
-            #[cfg(target_os = "macos")]
-            let _ = crate::shortcuts::change(&app, &settings, old);
-            let _ = crate::dictation::change_shortcut(&app, &settings, old);
+            put_keys_back(&app, &settings, old);
         }
         return Err(e);
     }
@@ -56,6 +52,13 @@ pub(crate) fn set_settings(
     }
     crate::first_use::look_again(&app); // for a model that was chosen now
     Ok(())
+}
+
+/// After a refusal or a failed save, the keys are again those that the file still names.
+fn put_keys_back(app: &AppHandle, refused: &settings::Settings, saved: &settings::Settings) {
+    #[cfg(target_os = "macos")]
+    let _ = crate::shortcuts::change(app, refused, saved);
+    let _ = crate::dictation::change_shortcut(app, refused, saved);
 }
 
 /// The settings screen waits for keys to choose, or does so no longer.
