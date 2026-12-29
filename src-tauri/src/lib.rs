@@ -32,6 +32,8 @@ mod saving;
 mod scheduler;
 mod secrets;
 mod settings;
+#[cfg(target_os = "macos")]
+mod shortcuts;
 mod system_audio;
 mod transcript_translation;
 mod translation_history;
@@ -110,10 +112,10 @@ pub fn run() {
         // asks nobody for a new version there.
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
-    // Hold a shortcut to dictate into other apps (ADR-0065).
+    // Keys that work in other apps: to dictate (ADR-0065), and to start and stop a recording.
     #[cfg(target_os = "macos")]
     {
-        builder = builder.plugin(dictation::shortcut_plugin());
+        builder = builder.plugin(shortcuts::plugin());
     }
     builder
         .plugin(tauri_plugin_opener::init())
@@ -171,7 +173,10 @@ pub fn run() {
             #[cfg(windows)]
             first_use::spawn(app.handle().clone());
             #[cfg(target_os = "macos")]
-            set_up_dictation(app);
+            {
+                set_up_dictation(app);
+                shortcuts::setup(app.handle(), &settings);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

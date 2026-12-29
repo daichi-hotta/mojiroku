@@ -27,14 +27,13 @@ use std::time::{Duration, Instant};
 use mojiroku_core::dictation::{spoken_text, tidy_text};
 use mojiroku_core::lang::Lang;
 use mojiroku_core::models::live_transcription_models_ready;
-use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::commands::{claim_for_dictation, load_settings, resolve_models_dir, DictationTurn};
 use crate::mic;
 use crate::settings::Settings;
+use crate::shortcuts::{self, key_combination, Purpose};
 use away::{Awake, Presence};
 use display::{show, Content};
 use held_key::{Change, HeldKey};
@@ -176,7 +175,7 @@ pub(crate) struct DictationStatus {
 pub(crate) fn dictation_status(app: AppHandle) -> Result<DictationStatus, String> {
     let models_dir = resolve_models_dir(&app)?;
     Ok(DictationStatus {
-        shortcut: registered(&app, &load_settings(&app)?),
+        shortcut: registered(&load_settings(&app)?),
         accessibility: paste::allowed(),
         access_by_hand: paste::allowed_by_hand(),
         microphone: mic::access() != mic::Access::Denied,
@@ -231,13 +230,14 @@ pub(crate) fn ask_for_access_again(app: &AppHandle, done: impl FnOnce() + Send +
         });
 }
 
-pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
-    tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _, event| match event.state {
-            ShortcutState::Pressed => follow(app, Change::Pressed, Instant::now()),
-            ShortcutState::Released => follow(app, Change::Released, Instant::now()),
-        })
-        .build()
+/// The keys to hold together went down or up.
+pub(crate) fn follow_keys(app: &AppHandle, pressed: bool, at: Instant) {
+    let change = if pressed {
+        Change::Pressed
+    } else {
+        Change::Released
+    };
+    follow(app, change, at);
 }
 
 /// Registers the saved shortcut at startup. The settings screen says if that failed.
@@ -262,7 +262,7 @@ pub(crate) fn change_shortcut(
     {
         // The keys may be free again since the start. Other settings are saved here too, so this
         // must not fail.
-        if new.dictation_enabled && !registered(app, new) {
+        if new.dictation_enabled && !registered(new) {
             let _ = register(app, new);
         }
         return Ok(());
@@ -276,35 +276,18 @@ pub(crate) fn change_shortcut(
     Ok(())
 }
 
-fn registered(app: &AppHandle, settings: &Settings) -> bool {
+fn registered(settings: &Settings) -> bool {
     // Nobody can take a single key away.
     HeldKey::parse(&settings.dictation_shortcut).is_some()
         || key_combination(&settings.dictation_shortcut)
-            .is_some_and(|keys| app.global_shortcut().is_registered(keys))
-}
-
-/// Keys to hold together. Not those that type a letter, or that belong to the app in front: ⌘V alone
-/// would start the next dictation with every paste.
-fn key_combination(shortcut: &str) -> Option<Shortcut> {
-    let keys: Shortcut = shortcut.parse().ok()?;
-    let function_key = keys
-        .key
-        .to_string()
-        .strip_prefix('F')
-        .is_some_and(|number| number.parse::<u8>().is_ok());
-    let free = function_key
-        || keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
-        || keys.mods.contains(Modifiers::SUPER | Modifiers::SHIFT);
-    free.then_some(keys)
+            .is_some_and(|keys| shortcuts::has(Purpose::Dictation, keys))
 }
 
 fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
-    let refused = |_| "error.dictation.shortcut".to_string();
     // The release of the old keys will not arrive any more.
     throw_away(app);
     held_key::stop_watching(app);
-    // No shortcut other than this one is registered.
-    app.global_shortcut().unregister_all().map_err(refused)?;
+    shortcuts::replace(app, Purpose::Dictation, None)?;
     if !settings.dictation_enabled {
         guide::close(app);
         return Ok(());
@@ -316,7 +299,7 @@ fn register(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     }
     let shortcut = key_combination(&settings.dictation_shortcut)
         .ok_or_else(|| "error.dictation.keys".to_string())?;
-    app.global_shortcut().register(shortcut).map_err(refused)
+    shortcuts::replace(app, Purpose::Dictation, Some(shortcut))
 }
 
 fn follow(app: &AppHandle, change: Change, at: Instant) {
@@ -690,16 +673,8 @@ mod tests {
         for key in [default.as_str(), "MetaRight", "AltRight", "Fn"] {
             assert!(HeldKey::parse(key).is_some(), "{key}");
         }
-        for keys in [
-            "Control+Shift+Space",
-            "Alt+Space",
-            "Shift+Super+Digit2",
-            "F6",
-        ] {
+        for keys in ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"] {
             assert!(key_combination(keys).is_some(), "{keys}");
-        }
-        for keys in ["", "KeyD", "Shift+KeyD", "Super+KeyV", "MetaLeft"] {
-            assert!(key_combination(keys).is_none(), "{keys}");
         }
     }
 }

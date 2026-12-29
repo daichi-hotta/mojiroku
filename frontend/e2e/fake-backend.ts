@@ -104,6 +104,7 @@ function seed() {
     transcribe_language: "en",
     auto_record_prompt: false,
     call_record_prompt: false,
+    record_shortcut: "",
     local_summary_model: "",
     // `cohere=1`: a transcription model that takes no terms (#625).
     transcription_model: urlFlag("cohere") ? "cohere-transcribe-2.0-Q4_K_M.gguf" : "",
@@ -975,6 +976,11 @@ export function createHandlers(): Record<string, Handler> {
       if (dictates && keys === "Control+Shift+Space" && urlFlag("keystaken")) throw "error.dictation.shortcut";
       // As in Rust (dictation::key_combination): keys that type a letter or belong to other apps.
       if (dictates && /^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(keys)) throw "error.dictation.keys";
+      const records = (a.settings as Settings).record_shortcut;
+      if (records !== db.settings.record_shortcut) {
+        if (/^(Shift\+|Super\+)?(Key|Digit|Arrow)/.test(records)) throw "error.dictation.keys";
+        if (records && dictates && records === keys) throw "error.dictation.shortcut";
+      }
       // `nosave=1`: the disk is full. `nosave=once`: there is space again after the first try.
       const nosave = new URLSearchParams(location.search).get("nosave");
       if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";

@@ -110,6 +110,15 @@ fn record<R: Runtime>(app: &AppHandle<R>, start: bool) {
     let _ = app.emit("tray://record", start);
 }
 
+/// The keys for recording (`shortcuts.rs`) do what the first entry offers.
+#[cfg(target_os = "macos")]
+pub(crate) fn toggle_recording<R: Runtime>(app: &AppHandle<R>) {
+    let shown = *SHOWN.lock().unwrap();
+    if shown.enabled {
+        record(app, !shown.recording);
+    }
+}
+
 /// Create the tray once during setup.
 pub fn setup_tray<R: Runtime>(app: &AppHandle<R>, lang: Lang) -> tauri::Result<()> {
     ensure_notification_permission(app);

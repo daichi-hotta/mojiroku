@@ -6,7 +6,8 @@ import { getSettings, setSettings } from "@/lib/tauri";
 import type { Settings } from "@/lib/types";
 
 /**
- * Share partial settings updates across settings and integrations.
+ * Share partial settings updates across settings and integrations. `undo` is what the screen shows
+ * again when the save fails.
  */
 export function useSettingsPatch(
   cfg: Settings | null,
@@ -14,7 +15,7 @@ export function useSettingsPatch(
 ) {
   const { toast } = useApp();
   const { t } = useI18n();
-  return (p: Partial<Settings>, onSaved?: () => void) => {
+  return (p: Partial<Settings>, onSaved?: () => void, undo?: Partial<Settings>) => {
     if (!cfg) return;
     setCfg({ ...cfg, ...p });
     void (async () => {
@@ -23,6 +24,7 @@ export function useSettingsPatch(
         await setSettings({ ...cur, ...p });
         onSaved?.();
       } catch (e) {
+        if (undo) setCfg((now) => now && { ...now, ...undo });
         toast(t.settings.saveFailed(translateError(e, t)), "error");
       }
     })();

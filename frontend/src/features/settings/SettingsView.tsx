@@ -26,6 +26,7 @@ import { Button, ConfirmDialog, Popover, StatusBadge, Toggle } from "@/component
 import { ChevronDownIcon } from "@/components/icons";
 import { AudioStorage } from "@/features/audioStorage/AudioStorage";
 import { IntegrationsSection } from "@/features/integrations/IntegrationsView";
+import { RecordKeys } from "./components/RecordKeys";
 import { SilentEvents } from "./components/SilentEvents";
 import { SummaryTemplates } from "./components/SummaryTemplates";
 import { Terms } from "./components/Terms";
@@ -207,7 +208,14 @@ function GeneralSection({ visible }: { visible: boolean }) {
             desc={t.settings.general.callRecordPrompt.desc}
             checked={cfg?.call_record_prompt ?? false}
             onChange={(v) => patch({ call_record_prompt: v })}
-            last
+          />
+        )}
+        {!isWindows && cfg && (
+          <RecordKeys
+            keys={cfg.record_shortcut}
+            visible={visible}
+            // Keys that macOS refuses must not stay in the list as if they worked.
+            onChange={(p) => patch(p, undefined, { record_shortcut: cfg.record_shortcut })}
           />
         )}
       </SettingsCard>

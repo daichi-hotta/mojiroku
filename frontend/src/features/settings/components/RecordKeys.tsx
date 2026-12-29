@@ -1,0 +1,55 @@
+// The keys that start and stop a recording while another app is in front.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "@/i18n";
+import type { Settings } from "@/lib/types";
+import { keysLabel } from "../dictationKeys";
+import { SelectRow } from "../SettingsView";
+import { KeyRecorder } from "./KeyRecorder";
+
+const COMBINATIONS = ["Control+Alt+KeyR", "Control+Shift+KeyR", "Alt+Shift+KeyR"];
+/** The entry of the list that waits for the user's own keys. */
+const OTHER = "other";
+
+export function RecordKeys({
+  keys,
+  visible,
+  onChange,
+}: {
+  keys: string;
+  visible: boolean;
+  onChange: (patch: Pick<Settings, "record_shortcut">) => void;
+}) {
+  const { t } = useI18n();
+  const tk = t.settings.general.recordKeys;
+  const [waits, setWaits] = useState(false);
+  const stopWaiting = useCallback(() => setWaits(false), []);
+  // The section stays mounted while another one is shown, and must not take keys there.
+  useEffect(() => {
+    if (!visible) stopWaiting();
+  }, [visible, stopWaiting]);
+  const save = useRef(onChange);
+  save.current = onChange;
+  const choose = useCallback((next: string) => {
+    setWaits(false);
+    save.current({ record_shortcut: next });
+  }, []);
+
+  const values = keys && !COMBINATIONS.includes(keys) ? [...COMBINATIONS, keys] : COMBINATIONS;
+  return (
+    <>
+      <SelectRow
+        title={tk.title}
+        desc={tk.desc}
+        value={waits ? OTHER : keys}
+        onChange={(v) => (v === OTHER ? setWaits(true) : choose(v))}
+        options={[
+          { value: "", label: tk.none },
+          ...values.map((value) => ({ value, label: keysLabel(value) })),
+          { value: OTHER, label: t.settings.dictation.otherKeys },
+        ]}
+        last
+      />
+      {waits && visible && <KeyRecorder onKeys={choose} onCancel={stopWaiting} />}
+    </>
+  );
+}

@@ -20,6 +20,8 @@ pub(crate) fn set_settings(
     settings.dictionary = settings::clean_dictionary(&settings.dictionary)?;
     let old = load_settings(&app);
     if let Ok(old) = &old {
+        #[cfg(target_os = "macos")]
+        crate::shortcuts::change(&app, old, &settings)?;
         crate::dictation::change_shortcut(&app, old, &settings)?;
     }
     let before = old
