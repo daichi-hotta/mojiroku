@@ -368,6 +368,19 @@ pub struct SegmentSpeakerChange {
     pub removed_speaker_id: Option<String>,
 }
 
+fn set_title(conn: &Connection, recording_id: &str, title: Option<&str>) -> Result<()> {
+    let title = title.map(str::trim).filter(|s| !s.is_empty());
+    conn.execute(
+        "UPDATE recordings SET title = ?2 WHERE id = ?1",
+        params![recording_id, title],
+    )?;
+    conn.execute(
+        "UPDATE rec_fts SET title = ?2 WHERE recording_id = ?1",
+        params![recording_id, title.unwrap_or("")],
+    )?;
+    Ok(())
+}
+
 impl SqliteStore {
     /// Save the recording and transcription results together.
     pub fn save_recording(
@@ -1384,19 +1397,35 @@ impl SqliteStore {
 
     /// Rename the recording. Missing or blank titles become NULL.
     pub fn rename_recording(&self, recording_id: &str, title: Option<&str>) -> Result<()> {
-        let title = title.map(str::trim).filter(|s| !s.is_empty());
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
-        tx.execute(
-            "UPDATE recordings SET title = ?2 WHERE id = ?1",
-            params![recording_id, title],
-        )?;
-        tx.execute(
-            "UPDATE rec_fts SET title = ?2 WHERE recording_id = ?1",
-            params![recording_id, title.unwrap_or("")],
-        )?;
+        set_title(&tx, recording_id, title)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Save a title that was made from the transcript when it had `lines` lines and the title was `was`. False
+    /// when either is different by now: the title may name what the user removed meanwhile (ADR-0095).
+    pub fn save_made_title(
+        &self,
+        recording_id: &str,
+        title: &str,
+        was: Option<&str>,
+        lines: usize,
+    ) -> Result<bool> {
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let fits: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM recordings WHERE id = ?1 AND title IS ?2)
+                AND (SELECT COUNT(*) FROM segments WHERE recording_id = ?1) = ?3",
+            params![recording_id, was, lines as i64],
+            |r| r.get(0),
+        )?;
+        if fits {
+            set_title(&tx, recording_id, Some(title))?;
+            tx.commit()?;
+        }
+        Ok(fits)
     }
 
     /// Delete a recording and cascade to dependent rows.

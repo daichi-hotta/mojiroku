@@ -8,11 +8,14 @@ import { removePassage } from "@/lib/tauri";
 import { formatTimestamp } from "@/lib/types";
 import { passageSettled, type Passage } from "./passage";
 
-export function PassageBar({ recordingId, passage, hasMinutes, locked, onClose }: {
+export function PassageBar({ recordingId, passage, hasAudio, hasMinutes, allCaptions, locked, onClose }: {
   recordingId: string;
   /** Null until a line is chosen. */
   passage: Passage | null;
+  hasAudio: boolean;
   hasMinutes: boolean;
+  /** The live captions do not say when they were spoken, so all of them go. */
+  allCaptions: boolean;
   /** Why nothing can be removed now. */
   locked?: string;
   onClose: () => void;
@@ -26,12 +29,13 @@ export function PassageBar({ recordingId, passage, hasMinutes, locked, onClose }
   useEffect(() => {
     if (asking) return;
     const onKey = (e: KeyboardEvent) => {
-      // Escape in a field, a menu or a dialog is about that one.
-      const elsewhere = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]");
-      if (e.key === "Escape" && !e.defaultPrevented && !elsewhere && !e.isComposing && e.keyCode !== 229) onClose();
+      // Escape in a field, or with a menu or a dialog open, is about that one.
+      const elsewhere = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]") ?? document.querySelector("[role=dialog], [role=menu]");
+      if (e.key === "Escape" && !elsewhere && !e.isComposing && e.keyCode !== 229) onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Before the menu hears it and closes.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [asking, onClose]);
 
   const remove = async () => {
@@ -41,7 +45,7 @@ export function PassageBar({ recordingId, passage, hasMinutes, locked, onClose }
     try {
       await removePassage(recordingId, passage.startMs, passage.endMs, passage.lines.length);
       removed = passage;
-      toast(copy.removed(passage.lines.length), "success");
+      toast(copy.removed(passage.lines.length, hasAudio), "success");
       // At once, also with the page open: the file in the folder has these lines too.
       recordingChanged(recordingId);
     } catch (e) {
@@ -55,7 +59,7 @@ export function PassageBar({ recordingId, passage, hasMinutes, locked, onClose }
   };
 
   // What becomes silent, which can be more than the lines.
-  const range = passage ? `${formatTimestamp(passage.startMs)} – ${formatTimestamp(passage.shownEndMs)}` : "";
+  const range = passage ? copy.range(formatTimestamp(passage.startMs), passage.endMs === null ? null : formatTimestamp(passage.endMs)) : "";
   return (
     <div
       role="group"
@@ -79,8 +83,8 @@ export function PassageBar({ recordingId, passage, hasMinutes, locked, onClose }
       </Button>
       <ConfirmDialog
         open={asking && !!passage}
-        title={copy.confirmTitle(passage?.lines.length ?? 0)}
-        body={copy.confirmBody(range, hasMinutes)}
+        title={copy.confirmTitle(passage?.lines.length ?? 0, hasAudio)}
+        body={copy.confirmBody({ range, hasAudio, hasMinutes, allCaptions })}
         confirmLabel={copy.remove}
         busy={busy}
         onConfirm={() => void remove()}

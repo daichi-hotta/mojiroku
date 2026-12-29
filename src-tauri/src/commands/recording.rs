@@ -40,7 +40,7 @@ pub(crate) struct AudioExports {
     /// The audio is kept but in another format (an imported mp3 or m4a), which this export
     /// does not convert. False with empty `kinds` = the audio was not kept.
     not_wav: bool,
-    /// A passage can be taken out of the audio (ADR-0095): it is kept, and as WAV or FLAC with 16 bits.
+    /// A passage can be taken out (ADR-0095): what is kept is WAV or FLAC with 16 bits, or no audio at all.
     can_cut: bool,
 }
 
@@ -77,7 +77,8 @@ fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
         return Ok(AudioExports {
             kinds: Vec::new(),
             not_wav: false,
-            can_cut: false,
+            // The lines can go without it.
+            can_cut: true,
         });
     };
     let wav = file
@@ -921,7 +922,8 @@ mod tests {
         let touch = |name: &str| std::fs::write(dir.join(name), b"").unwrap();
         let kinds = |id: &str| audio_exports(&dir, id).unwrap().kinds;
         assert!(kinds("gone").is_empty());
-        assert!(!audio_exports(&dir, "gone").unwrap().not_wav);
+        let gone = audio_exports(&dir, "gone").unwrap();
+        assert!(!gone.not_wav && gone.can_cut);
 
         touch("m.wav");
         assert_eq!(kinds("m"), ["recording"]);

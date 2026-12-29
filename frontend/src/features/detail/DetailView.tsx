@@ -88,7 +88,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { PassageBar } from "./PassageBar";
-import { onPassageSettled, passageBetween, withoutPassage } from "./passage";
+import { onPassageSettled, passageBetween, sameLines, withoutPassage } from "./passage";
 import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
 import { newTerms, replacedTerms } from "@/features/dictation/dictations";
 import { TermOffer } from "@/features/dictation/TermOffer";
@@ -189,11 +189,13 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     [],
   );
   const cutSegments = detail?.transcript.segments;
-  const cutDurationMs = detail?.recording.duration_ms ?? 0;
   const passage = useMemo(
-    () => (cut && cut !== "empty" && cutSegments ? passageBetween(cutSegments, cut.from, cut.to, cutDurationMs) : null),
-    [cut, cutSegments, cutDurationMs],
+    () => (cut && cut !== "empty" && cutSegments ? passageBetween(cutSegments, cut.from, cut.to) : null),
+    [cut, cutSegments],
   );
+  // Read when an answer of the backend arrives, which can be after the lines changed.
+  const linesNow = useRef(cutSegments);
+  linesNow.current = cutSegments;
   const pickedLines = useMemo(() => new Set(passage?.lines.map((l) => l.idx)), [passage]);
   // Counts the removals, after which the saved captions are read again.
   const [cutsDone, setCutsDone] = useState(0);
@@ -641,7 +643,8 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
           setDetail(d);
           // Another transcript has other lines.
           setOutlinedIdx(undefined);
-          setCut(null);
+          // After a failed removal the lines are the same, and the user can try again.
+          if (!sameLines(linesNow.current ?? [], d.transcript.segments)) setCut(null);
           setJob(d.active_job ?? null);
         }
       })
@@ -1999,7 +2002,9 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                 <PassageBar
                   recordingId={id}
                   passage={passage}
+                  hasAudio={hasAudioFile}
                   hasMinutes={summaries.length > 0}
+                  allCaptions={!!liveRows?.some((row) => row.start_ms === null || row.end_ms === null)}
                   locked={processing || starting || generating ? t.detail.needsJobDone : editLock}
                   onClose={closeCut}
                 />

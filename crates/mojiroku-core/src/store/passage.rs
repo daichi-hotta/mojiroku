@@ -104,13 +104,24 @@ impl SqliteStore {
             if speaks {
                 continue;
             }
-            for table in ["speakers", "speaker_embeddings", "speaker_matches"] {
+            let forget = |table: &str| {
                 tx.execute(
                     &format!("DELETE FROM {table} WHERE recording_id = ?1 AND speaker_id = ?2"),
                     params![recording_id, speaker],
-                )?;
+                )
+            };
+            forget("speaker_embeddings")?;
+            forget("speaker_matches")?;
+            // A line that the user gave to somebody else can still be given back.
+            let named: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM speaker_corrections WHERE recording_id = ?1 AND predicted = ?2)",
+                params![recording_id, speaker],
+                |r| r.get(0),
+            )?;
+            if !named {
+                forget("speakers")?;
+                somebody_left = true;
             }
-            somebody_left = true;
         }
         if somebody_left {
             // The number can go to somebody else now, so it no longer tells who is meant in the minutes.
@@ -125,11 +136,12 @@ impl SqliteStore {
         tx.commit()?;
         self.removals
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        // The words are also in the parts of the search index and in the log of SQLite. The passage is gone by
-        // now, so an error is none for the caller: the log is emptied when the app is closed, too.
-        let _ = conn.execute_batch(
-            "INSERT INTO rec_fts(rec_fts) VALUES('optimize'); PRAGMA wal_checkpoint(TRUNCATE);",
-        );
+        // The words are also in the parts of the search index, in the log of SQLite, and in space that an older
+        // version freed without overwriting it. The passage is gone by now, so an error is none for the caller.
+        // Each step is done whatever became of the one before, and the next start empties the log again.
+        let _ = conn.execute_batch("INSERT INTO rec_fts(rec_fts) VALUES('optimize')");
+        let _ = conn.execute_batch("VACUUM");
+        let _ = super::empty_log(&conn);
         Ok(())
     }
 }
@@ -140,7 +152,10 @@ mod tests {
 
     /// Lines of four seconds: Kim, the user, Lee, Kim, the user.
     fn store() -> SqliteStore {
-        let s = SqliteStore::open_in_memory().unwrap();
+        store_in(SqliteStore::open_in_memory().unwrap())
+    }
+
+    fn store_in(s: SqliteStore) -> SqliteStore {
         let rec = Recording {
             id: "r".into(),
             source_type: SourceType::Live,
@@ -275,17 +290,92 @@ mod tests {
             language: None,
             segments: lines,
         };
+        // Older versions left deleted words in the file.
+        s.conn()
+            .pragma_update(None, "secure_delete", "OFF")
+            .unwrap();
         s.save_recording(&rec, &transcript, &[]).unwrap();
-        let found = || {
+        s.conn()
+            .execute_batch(
+                "CREATE TABLE old AS SELECT text FROM segments, (SELECT 1 UNION SELECT 2); DROP TABLE old;",
+            )
+            .unwrap();
+        s.conn().pragma_update(None, "secure_delete", "ON").unwrap();
+        let count = || -> usize {
             let files = std::fs::read_dir(dir.path()).unwrap();
             files
                 .map(|f| std::fs::read(f.unwrap().path()).unwrap())
-                .any(|bytes| bytes.windows(word.len()).any(|w| w == word.as_bytes()))
+                .map(|bytes| {
+                    let words = bytes.windows(word.len());
+                    words.filter(|w| *w == word.as_bytes()).count()
+                })
+                .sum()
         };
-        assert!(found());
+        assert!(count() > 0);
+        // Another program reads, so the log has to wait for the next start.
+        let path = dir.path().join("a.db");
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT COUNT(*) FROM segments;")
+            .unwrap();
         s.remove_passage("r", 100_000..101_000, 1, || Ok(()))
             .unwrap();
-        assert!(!found());
+        assert!(count() > 0);
+        reader.execute_batch("COMMIT").unwrap();
+        drop(SqliteStore::open(&path).unwrap());
+        assert_eq!(count(), 0);
+    }
+
+    #[test]
+    fn without_another_reader_the_words_are_gone_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.db");
+        let s = store_in(SqliteStore::open(&path).unwrap());
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        let word = "家族の病気".as_bytes();
+        for file in std::fs::read_dir(dir.path()).unwrap() {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            assert!(!bytes.windows(word.len()).any(|w| w == word));
+        }
+    }
+
+    #[test]
+    fn a_speaker_whom_another_line_can_go_back_to_stays_without_a_voiceprint() {
+        let s = store();
+        s.conn()
+            .execute_batch(
+                "UPDATE segments SET speaker_id = 'S1' WHERE idx = 2;
+                 UPDATE speaker_corrections SET predicted = 'S2', corrected = 'S1' WHERE idx IN (0, 2);",
+            )
+            .unwrap();
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        assert_eq!(
+            column::<String>(&s, "SELECT speaker_id FROM speaker_embeddings"),
+            ["S1"]
+        );
+        assert_eq!(
+            column::<String>(&s, "SELECT speaker_id FROM speakers ORDER BY speaker_id"),
+            ["S1", "S2", "self"]
+        );
+    }
+
+    #[test]
+    fn a_title_made_from_the_lines_before_is_not_saved() {
+        let s = store();
+        assert!(s.save_made_title("r", "予算", None, 5).unwrap());
+        s.remove_passage("r", 8_000..12_000, 1, || Ok(())).unwrap();
+        assert!(!s.save_made_title("r", "病気", Some("予算"), 5).unwrap());
+        assert!(!s.save_made_title("r", "病気", None, 4).unwrap());
+        let title = |s: &SqliteStore| {
+            s.get_recording_detail("r")
+                .unwrap()
+                .unwrap()
+                .recording
+                .title
+        };
+        assert_eq!(title(&s).as_deref(), Some("予算"));
+        assert!(s.save_made_title("r", "採用", Some("予算"), 4).unwrap());
+        assert_eq!(title(&s).as_deref(), Some("採用"));
     }
 
     #[test]

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Segment } from "@/lib/types";
-import { onPassageSettled, passageBetween, passageSettled, withoutPassage } from "./passage";
+import { onPassageSettled, passageBetween, passageSettled, sameLines, withoutPassage } from "./passage";
 
 const lines = (...times: [number, number][]): Segment[] =>
   times.map(([start_ms, end_ms], idx) => ({ idx, start_ms, end_ms, text: `line ${idx}`, speaker_id: null }));
 const range = (segments: Segment[], a: number, b: number) => {
-  const p = passageBetween(segments, a, b, 10_000)!;
+  const p = passageBetween(segments, a, b)!;
   return [p.lines.map((l) => l.idx), p.startMs, p.endMs];
 };
 
@@ -20,7 +20,7 @@ describe("passageBetween", () => {
   it("reaches to the start and past the end", () => {
     const all = lines([1000, 2000], [2500, 3000]);
     expect(range(all, 0, 0)).toEqual([[0], 0, 2500]);
-    expect(range(all, 0, 1)).toEqual([[0, 1], 0, 70_000]);
+    expect(range(all, 0, 1)).toEqual([[0, 1], 0, null]);
   });
 
   it("takes lines that overlap, also through one another", () => {
@@ -33,24 +33,26 @@ describe("passageBetween", () => {
   it("counts a line without a length as a moment", () => {
     const all = lines([0, 1000], [1000, 1000], [1000, 2000]);
     expect(range(all, 0, 0)).toEqual([[0], 0, 1000]);
-    expect(range(all, 1, 1)).toEqual([[1, 2], 1000, 70_000]);
-  });
-
-  it("shows no end after the recording", () => {
-    const all = lines([1000, 2000], [2500, 3000]);
-    expect(passageBetween(all, 1, 1, 10_000)!.shownEndMs).toBe(10_000);
-    expect(passageBetween(all, 0, 0, 10_000)!.shownEndMs).toBe(2500);
+    expect(range(all, 1, 1)).toEqual([[1, 2], 1000, null]);
   });
 
   it("leaves the other lines with new numbers", () => {
     const all = lines([0, 1000], [1000, 1000], [2000, 3000]);
-    const left = withoutPassage(all, passageBetween(all, 1, 1, 3000)!);
+    const left = withoutPassage(all, passageBetween(all, 1, 1)!);
     expect(left.map((l) => [l.idx, l.text])).toEqual([[0, "line 0"], [1, "line 2"]]);
+    expect(withoutPassage(all, passageBetween(all, 1, 2)!).map((l) => l.text)).toEqual(["line 0"]);
   });
 
   it("is nothing without the line", () => {
-    expect(passageBetween(lines([0, 1]), 5, 5, 0)).toBeNull();
+    expect(passageBetween(lines([0, 1]), 5, 5)).toBeNull();
   });
+});
+
+it("knows the same lines again", () => {
+  const all = lines([0, 1000], [1000, 2000]);
+  expect(sameLines(all, lines([0, 1000], [1000, 2000]))).toBe(true);
+  expect(sameLines(all, lines([0, 1000]))).toBe(false);
+  expect(sameLines(all, lines([0, 1000], [1000, 2500]))).toBe(false);
 });
 
 it("tells every open page of the recording", () => {

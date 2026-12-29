@@ -10,7 +10,7 @@ it("frees the audio once and keeps the recording", () => {
   expect(h.delete_recording_audio({ id: "rec-1" })).toBe(1_412_000_000);
   expect(h.delete_recording_audio({ id: "rec-1" })).toBe(0);
   expect(h.list_recording_audio({})).toEqual([]);
-  expect(h.recording_audio_exports({ id: "rec-1" })).toEqual({ kinds: [], notWav: false, canCut: false });
+  expect(h.recording_audio_exports({ id: "rec-1" })).toEqual({ kinds: [], notWav: false, canCut: true });
   expect(h.get_recording({ id: "rec-1" })).toBeTruthy();
 });
 

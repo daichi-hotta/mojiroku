@@ -650,12 +650,14 @@ const ja = {
     chosen: (range: string, n: number) => `${range}（${n}行）`,
     pick: "消す行として選ぶ",
     remove: "この部分を消す",
-    confirmTitle: (n: number) => `${n}行と、その音声を消しますか？`,
-    confirmBody: (range: string, hasMinutes: boolean) =>
-      `${range} の音声は無音になります。元に戻せません。` +
+    range: (start: string, end: string | null) => `${start} – ${end ?? "最後"}`,
+    confirmTitle: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しますか？` : `${n}行を消しますか？`),
+    confirmBody: ({ range, hasAudio, hasMinutes, allCaptions }: { range: string; hasAudio: boolean; hasMinutes: boolean; allCaptions: boolean }) =>
+      (hasAudio ? `${range} の音声は無音になります。元に戻せません。` : `${range} の文字起こしを消します。元に戻せません。`) +
+      (allCaptions ? "この録音のライブ字幕とライブ翻訳は時刻がわからないため、すべて消えます。" : "") +
       (hasMinutes ? "議事録は変わらないので、消した話が入っているときは作り直してください。" : "") +
       "メモ、書き出したファイル、バックアップにあるものは消えません。",
-    removed: (n: number) => `${n}行と、その音声を消しました。`,
+    removed: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しました。` : `${n}行を消しました。`),
   },
 
   // Copies of the history in a folder of the user (ADR-0094).
@@ -1138,6 +1140,7 @@ const ja = {
     "error.summary.empty": "本文が空のため、保存できませんでした。",
     "error.summary.busy": "議事録や要約を作成しているため、保存できませんでした。作成が終わってから保存してください。",
     "error.passage.audio": "音声を消せませんでした。もう一度試してください",
+    "error.passage.lines": "音声は無音になりましたが、文字起こしの行を消せませんでした。もう一度試してください",
     "error.passage.format": "この録音の音声は、一部だけを消せない形式です",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",

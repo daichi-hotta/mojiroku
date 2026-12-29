@@ -445,10 +445,17 @@ async fn summarize_until_saved(
     let template =
         mojiroku_core::summarize::load_template(&resolve_app_data_dir(&app)?, &template_id, lang)
             .map_err(core_err)?;
-    let speakers = store
+    let stored = store
         .get_recording_detail(&recording_id)
-        .map_err(core_err)?
-        .map_or_else(Vec::new, |detail| detail.speakers);
+        .map_err(core_err)?;
+    // The window sent lines that were removed while it did (ADR-0095). A removal that begins later is refused.
+    if stored
+        .as_ref()
+        .is_some_and(|d| d.transcript.segments.len() < transcript.segments.len())
+    {
+        return Err("error.segment.changed".to_string());
+    }
+    let speakers = stored.map_or_else(Vec::new, |detail| detail.speakers);
     if cfg.engine == "cloud" {
         let summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
@@ -658,7 +665,8 @@ pub(crate) async fn generate_title(
         .ok_or_else(|| "error.recording.not_found".to_string())?;
     let original_title = detail.recording.title;
     let transcript = detail.transcript;
-    if transcript.segments.is_empty() {
+    let lines = transcript.segments.len();
+    if lines == 0 {
         return Err("error.job.no_transcript".to_string());
     }
 
@@ -710,10 +718,14 @@ pub(crate) async fn generate_title(
     if current_title != original_title {
         return Err("error.title.changed".to_string());
     }
-    store
-        .rename_recording(&recording_id, Some(&title))
+    let saved = store
+        .save_made_title(&recording_id, &title, original_title.as_deref(), lines)
         .map_err(|e| e.to_string())?;
-    Ok(title)
+    match saved {
+        true => Ok(title),
+        // Lines were removed meanwhile (ADR-0095).
+        false => Err("error.segment.changed".to_string()),
+    }
 }
 
 /// Limit each local summary or title run so a stalled sidecar cannot hold HEAVY_ML_JOB forever.

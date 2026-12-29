@@ -217,15 +217,15 @@ export const recordingAudioSrc = async (id: string): Promise<string | null> => {
 /** How often a passage was taken out. Without another address the player would go on with the sound it has. */
 const cuts = new Map<string, number>();
 
-/** Silence the audio of these times and delete the lines in them, `lines` of them. It cannot be undone (ADR-0095). */
-export const removePassage = async (recordingId: string, startMs: number, endMs: number, lines: number): Promise<void> => {
+/** Silence the audio of these times (null: to its end) and delete the lines in them, `lines` of them. It cannot be undone (ADR-0095). */
+export const removePassage = async (recordingId: string, startMs: number, endMs: number | null, lines: number): Promise<void> => {
   const soundChanged = () => cuts.set(recordingId, (cuts.get(recordingId) ?? 0) + 1);
   try {
     await invoke<void>("remove_passage", { recordingId, startMs, endMs, lines });
     soundChanged();
   } catch (e) {
-    // Some of the files can be silent then. Any other refusal changed nothing.
-    if (String(e).startsWith("error.passage.audio")) soundChanged();
+    // Some or all of the files can be silent then. Any other refusal changed nothing.
+    if (/^error\.passage\.(audio|lines)/.test(String(e))) soundChanged();
     throw e;
   }
 };

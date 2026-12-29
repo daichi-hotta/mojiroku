@@ -27,14 +27,15 @@ test("the lines between two clicks go after a question", async ({ page }) => {
   await remove.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Remove 2 lines and their audio?")).toBeVisible();
-  // To the end of the recording, not only of the line.
-  await expect(dialog.getByText("The audio of 00:04 – 32:00 becomes silent.")).toBeVisible();
+  // To the end of the audio, not only of the line.
+  await expect(dialog.getByText("The audio of 00:04 – the end becomes silent.")).toBeVisible();
+  await expect(dialog.getByText("All live captions")).toHaveCount(0);
   await expect(dialog.getByText("The minutes stay as they are")).toBeVisible();
   expect(await removals(page)).toEqual([]);
   const before = await page.locator("audio").getAttribute("src");
   await dialog.getByRole("button", { name: "Remove passage" }).click();
   await expect(page.getByText("Removed 2 lines and their audio.")).toBeVisible();
-  expect(await removals(page)).toEqual([{ recordingId: "rec-1", startMs: 4200, endMs: 1_980_000, lines: 2 }]);
+  expect(await removals(page)).toEqual([{ recordingId: "rec-1", startMs: 4200, endMs: null, lines: 2 }]);
   await expect(main.locator("li p", { hasText: "QA can run" })).toHaveCount(0);
   await expect(main.locator("li p", { hasText: "Let's start" })).toBeVisible();
   await expect(remove).toHaveCount(0);
@@ -74,6 +75,45 @@ test("a failure says so and the lines stay", async ({ page }) => {
   await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
   await expect(page.getByText("The audio could not be silenced")).toBeVisible();
   await expect(main.locator("li p", { hasText: "QA can run" })).toBeVisible();
+  // The choice stays for the next try, also after the lines were read again.
+  await expect.poll(() => page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "get_recording").length)).toBeGreaterThan(1);
+  await expect(main.getByText("(1 line)")).toBeVisible();
+});
+
+test("the player reads the audio again when only the lines could not go", async ({ page }) => {
+  const main = await start(page, "audio=1&cutfail=lines");
+  const before = await page.locator("audio").getAttribute("src");
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Remove passage" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove passage" }).click();
+  await expect(page.getByText("The audio is silent now, but the lines could not be deleted")).toBeVisible();
+  await expect(page.locator("audio")).not.toHaveAttribute("src", before!);
+});
+
+test("the question says that captions without times all go", async ({ page }) => {
+  const main = await start(page, "audio=1&oldcaptions=1");
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Remove passage" }).click();
+  await expect(page.getByRole("dialog").getByText("All live captions and live translations of this recording go too")).toBeVisible();
+});
+
+test("lines go also when the audio was deleted before", async ({ page }) => {
+  await page.goto("/?audio=1");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete only the audio" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Delete/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Remove a passage" }).click();
+  await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "Remove passage" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Remove 1 line?")).toBeVisible();
+  await expect(dialog.getByText("The audio of")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Remove passage" }).click();
+  await expect(page.getByText("Removed 1 line.")).toBeVisible();
 });
 
 test("the file in the folder for minutes loses the lines at once", async ({ page }) => {
@@ -118,6 +158,10 @@ test("the lines are gone also when the page was opened again and cannot be read"
 test("the search ends the choosing, and Escape in a field does not", async ({ page }) => {
   const main = await start(page);
   await choose(pick(page, "QA can run"));
+  await main.getByRole("button", { name: "More", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(main.getByText("(1 line)")).toBeVisible();
   await main.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await expect(main.getByRole("textbox").first()).toBeFocused();

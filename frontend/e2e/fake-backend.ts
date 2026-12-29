@@ -664,8 +664,11 @@ export function createHandlers(): Record<string, Handler> {
         : [],
     // ?draft: the untranscribed recording also has captions saved during a meeting, so its
     // detail screen shows them as a draft transcript.
+    // ?oldcaptions: saved before they had times.
     list_live_captions: (a) =>
-      a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
+      a.id === "rec-1" && urlFlag("oldcaptions")
+        ? [{ caption_id: 1, text: "Let's start with the beta release plan.", committed: true, track: null, start_ms: null, end_ms: null }]
+        : a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
         ? [
             { caption_id: 1, text: "Let's start with the beta release plan.", committed: true, track: "mic", start_ms: 0, end_ms: 2400 },
             // A recording of one microphone has no other track.
@@ -940,14 +943,15 @@ export function createHandlers(): Record<string, Handler> {
       joined = true;
       return changes.length;
     },
-    // `?cutfail=1`: the audio cannot be written.
+    // `?cutfail=1`: the audio cannot be written. `?cutfail=lines`: it is silent, but the lines stay.
     // `?slowcut=1` waits until the test emits e2e://cut.
     remove_passage: async (a) => {
-      if (urlFlag("cutfail")) throw "error.passage.audio: fake";
+      const fails = new URLSearchParams(location.search).get("cutfail");
+      if (fails) throw fails === "lines" ? "error.passage.lines: fake" : "error.passage.audio: fake";
       if (urlFlag("slowcut")) await new Promise<void>((done) => void listen("e2e://cut", () => done()));
       const d = find(a.recordingId);
       if (!d) throw "error.recording.not_found";
-      const stays = d.transcript.segments.filter((x) => x.start_ms >= Number(a.endMs) || Math.max(x.end_ms, x.start_ms + 1) <= Number(a.startMs));
+      const stays = d.transcript.segments.filter((x) => (a.endMs !== null && x.start_ms >= Number(a.endMs)) || Math.max(x.end_ms, x.start_ms + 1) <= Number(a.startMs));
       if (d.transcript.segments.length - stays.length !== a.lines) throw "error.segment.changed";
       d.transcript = { ...d.transcript, segments: stays.map((x, idx) => ({ ...x, idx })) };
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
@@ -1261,7 +1265,7 @@ export function createHandlers(): Record<string, Handler> {
       const tracks = source === "live" ? ["mixed", "mic", "system"] : source === "system" ? ["system"] : ["recording"];
       // `?importedmp3=1` or `?importedflac=1`: the audio is there, but not as WAV.
       if (!gone && (urlFlag("importedmp3") || urlFlag("importedflac"))) return { kinds: [], notWav: true, canCut: urlFlag("importedflac") };
-      return { kinds: gone ? [] : urlFlag("mixleft") ? ["recording"] : tracks, notWav: false, canCut: !gone };
+      return { kinds: gone ? [] : urlFlag("mixleft") ? ["recording"] : tracks, notWav: false, canCut: true };
     },
     export_recording_audio: () => true,
     export_to_notion: () => "https://www.notion.so/example",

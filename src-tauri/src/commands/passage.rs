@@ -9,7 +9,8 @@ use std::path::Path;
 use tauri::State;
 
 /// Remove what was said between two times of the transcript. `lines` is how many lines the user saw go. The
-/// passage cannot be brought back.
+/// passage cannot be brought back. Without `end_ms` it goes to the end of the audio, which can be after the last
+/// line and after the length that was saved.
 #[tauri::command(async)]
 pub(crate) fn remove_passage(
     app: AppHandle,
@@ -17,7 +18,7 @@ pub(crate) fn remove_passage(
     cancels: State<'_, super::transcription::SummarizeCancels>,
     recording_id: String,
     start_ms: u64,
-    end_ms: u64,
+    end_ms: Option<u64>,
     lines: usize,
 ) -> Result<(), String> {
     if !is_recording_id(&recording_id) {
@@ -34,16 +35,19 @@ pub(crate) fn remove_passage(
     // Quitting waits, so that the lines go with the sound.
     let _quit_later = crate::saving::begin();
     let mut tries = 0;
+    let silent = std::cell::Cell::new(false);
     loop {
         tries += 1;
-        let ms = start_ms..end_ms;
+        let ms = start_ms..end_ms.unwrap_or(THE_END_MS);
         let passages = passages(&rec_dir, &recording_id, &ms, offset.unwrap_or(0))?;
         let removed = silence::prepare(&passages).and_then(|prepared| {
             store.remove_passage(&recording_id, ms, lines, || {
                 // Again, because the preparation can take long.
                 minutes_free()?;
                 let _files = audio_storage::change_files();
-                prepared.apply()
+                prepared.apply()?;
+                silent.set(!passages.is_empty());
+                Ok(())
             })
         });
         match removed {
@@ -52,10 +56,15 @@ pub(crate) fn remove_passage(
             Err(e @ (CoreError::Cancelled | CoreError::Audio(_) | CoreError::Io(_))) => {
                 return Err(cannot_silence(e));
             }
+            // Not every error means that nothing happened.
+            Err(e) if silent.get() => return Err(format!("error.passage.lines: {e}")),
             removed => return removed.map_err(core_err),
         }
     }
 }
+
+/// Later than any recording ends (49 days), and small enough to count samples with.
+const THE_END_MS: u64 = u32::MAX as u64;
 
 fn cannot_silence(e: CoreError) -> String {
     format!("error.passage.audio: {e}")

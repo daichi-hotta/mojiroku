@@ -5,21 +5,18 @@ export interface Passage {
   lines: Segment[];
   /** What becomes silent. It ends where the lines around it begin and end. */
   startMs: number;
-  endMs: number;
-  /** `endMs` for the user: not after the end of the recording. */
-  shownEndMs: number;
+  /** Null: to the end of the audio, which the saved length does not always tell. */
+  endMs: number | null;
 }
 
 /** A line without a length counts as a moment, as in `remove_passage`. */
 const endOf = (seg: Segment) => Math.max(seg.end_ms, seg.start_ms + 1);
-/** The sound can be a little longer than the length that was saved. */
-const AFTER_THE_END_MS = 60_000;
 
 /**
  * The passage between two lines, whichever comes first. Two people can talk at once, and their sound is one: a line
  * that overlaps the passage goes too.
  */
-export function passageBetween(segments: Segment[], a: number, b: number, durationMs: number): Passage | null {
+export function passageBetween(segments: Segment[], a: number, b: number): Passage | null {
   const chosen = segments.filter((seg) => seg.idx >= Math.min(a, b) && seg.idx <= Math.max(a, b));
   if (chosen.length === 0) return null;
   let lines = chosen;
@@ -34,18 +31,18 @@ export function passageBetween(segments: Segment[], a: number, b: number, durati
   // No line says what is between the passage and the lines around it. It may be words that were not understood.
   const earlier = segments.filter((seg) => endOf(seg) <= startMs).map(endOf);
   const later = segments.filter((seg) => seg.start_ms >= endMs).map((seg) => seg.start_ms);
-  const shownEndMs = later.length > 0 ? Math.min(...later) : Math.max(durationMs, endMs);
-  return {
-    lines,
-    startMs: Math.max(0, ...earlier),
-    endMs: later.length > 0 ? shownEndMs : shownEndMs + AFTER_THE_END_MS,
-    shownEndMs,
-  };
+  return { lines, startMs: Math.max(0, ...earlier), endMs: later.length > 0 ? Math.min(...later) : null };
 }
 
 /** The lines that are left, with the numbers that they have after `remove_passage`. */
 export const withoutPassage = (segments: Segment[], { startMs, endMs }: Passage): Segment[] =>
-  segments.filter((seg) => seg.start_ms >= endMs || endOf(seg) <= startMs).map((seg, idx) => ({ ...seg, idx }));
+  segments
+    .filter((seg) => (endMs !== null && seg.start_ms >= endMs) || endOf(seg) <= startMs)
+    .map((seg, idx) => ({ ...seg, idx }));
+
+/** Whether both hold the same lines at the same times. */
+export const sameLines = (a: Segment[], b: Segment[]): boolean =>
+  a.length === b.length && a.every((seg, i) => seg.text === b[i].text && seg.start_ms === b[i].start_ms && seg.end_ms === b[i].end_ms);
 
 type Listener = (removed: Passage | null) => void;
 const listeners = new Map<string, Set<Listener>>();

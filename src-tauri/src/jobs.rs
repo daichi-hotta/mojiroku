@@ -420,11 +420,11 @@ fn enqueue_auto_title(app: &AppHandle, store: &SqliteStore, job: &Job) {
 /// Title generation failure must leave the recording usable (Issue #4).
 async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Result<(), String> {
     let id = &job.recording_id;
-    let transcript = {
+    let (transcript, was) = {
         let store = app.state::<SqliteStore>();
         match store.get_recording_detail(id).map_err(|e| e.to_string())? {
             Some(d) if mojiroku_core::summarize::should_auto_title(&d.recording, &d.transcript) => {
-                d.transcript
+                (d.transcript, d.recording.title)
             }
             _ => return Ok(()),
         }
@@ -459,20 +459,10 @@ async fn run_title(app: &AppHandle, job: &Job, cancel: Arc<AtomicBool>) -> Resul
     if cancel.load(Ordering::Relaxed) {
         return Err(JOB_CANCELED.to_string());
     }
-    let store = app.state::<SqliteStore>();
-    let fits = store
-        .get_recording_detail(id)
-        .map_err(|e| e.to_string())?
-        .is_some_and(|d| {
-            mojiroku_core::summarize::is_default_title(d.recording.title.as_deref())
-                // The title may name what the user removed meanwhile (ADR-0095).
-                && d.transcript.segments.len() == transcript.segments.len()
-        });
-    if fits {
-        store
-            .rename_recording(id, Some(&title))
-            .map_err(|e| e.to_string())?;
-    }
+    // Not saved when the user gave a title or removed lines meanwhile.
+    app.state::<SqliteStore>()
+        .save_made_title(id, &title, was.as_deref(), transcript.segments.len())
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 

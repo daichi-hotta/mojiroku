@@ -388,6 +388,8 @@ impl SqliteStore {
         // Deleted words are overwritten, not only marked as free.
         conn.pragma_update(None, "secure_delete", "ON")?;
         migrate(&conn)?;
+        // The log can still hold a removed passage when another program read the database then (ADR-0095).
+        let _ = empty_log(&conn);
         Ok(Self {
             conn: Mutex::new(conn),
             removals: Default::default(),
@@ -399,6 +401,12 @@ impl SqliteStore {
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().expect("db mutex poisoned")
     }
+}
+
+/// Move the log of SQLite into the database file and cut it to nothing. False while another program reads.
+fn empty_log(conn: &Connection) -> Result<bool> {
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    Ok(busy == 0)
 }
 
 /// Allow user_version up to SCHEMA_VERSION, including older readable schemas.
