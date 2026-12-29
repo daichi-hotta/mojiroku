@@ -21,9 +21,17 @@ function read(line: string): NoteTime | null {
 
 export const noteTimes = (note: string): NoteTime[] => note.split("\n").flatMap((line) => read(line) ?? []);
 
-/** What to insert and where: the time goes before the line of the cursor, or on a new line after it when that has one. */
-export function timeToInsert(note: string, cursor: number, ms: number): { at: number; text: string } {
-  const start = note.lastIndexOf("\n", cursor - 1) + 1;
+/**
+ * What to insert and where: the time goes before the line of the cursor, or on a new line after it when that has
+ * one. Without a cursor it gets a line of its own at the end.
+ */
+export function timeToInsert(note: string, cursor: number | null, ms: number): { at: number; text: string } {
+  if (cursor === null) {
+    const text = `[${formatTimestamp(ms)}] `;
+    return { at: note.length, text: note === "" || note.endsWith("\n") ? text : `\n${text}` };
+  }
+  // A negative position counts as 0 there, which would find a line break at the very start.
+  const start = cursor === 0 ? 0 : note.lastIndexOf("\n", cursor - 1) + 1;
   const next = note.indexOf("\n", cursor);
   const end = next < 0 ? note.length : next;
   const time = `[${formatTimestamp(ms)}] `;

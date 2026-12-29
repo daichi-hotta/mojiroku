@@ -9,7 +9,7 @@
 // System fonts like Hiragino keep Japanese text searchable and selectable. Tell users to choose Save
 // as PDF in the macOS print dialog.
 import { dicts } from "@/i18n";
-import { exportBaseName } from "./share";
+import { exportBaseName, localDay } from "./share";
 import {
   speakerName,
   speakingSpeakerNames,
@@ -165,7 +165,7 @@ ${root} .transcript { margin-top: 6pt; }
 export function meetingHead(detail: RecordingDetail, lang: Lang): { title: string; meta: string } {
   const { format: f, output: o } = dicts[lang];
   const r = detail.recording;
-  const date = r.created_at.slice(0, 10);
+  const date = localDay(r);
   const durMin = Math.round(r.duration_ms / 60000);
   const speakers = speakingSpeakerNames(detail).join(f.listSeparator);
   return {

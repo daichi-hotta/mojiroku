@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Settings filename.
 const FILE: &str = "settings.json";
@@ -83,6 +84,10 @@ pub struct Settings {
     /// window reads it (`frontend/src/lib/autoMinutes.ts`).
     #[serde(default)]
     pub auto_minutes: bool,
+    /// Where minutes are kept as Markdown files (ADR-0092). Empty = nowhere, the default. Only the
+    /// folder dialog sets it (`commands/minutes_folder.rs`), never the app window.
+    #[serde(default)]
+    pub minutes_folder: String,
     /// Names and jargon given to Whisper in every transcription (Issue #327, ADR-0059).
     /// Cleaned on save ([`clean_dictionary`]) and clamped on [`load`]; a value that is not a list of strings loads
     /// as what it holds of strings, so the rest of the settings still load.
@@ -181,6 +186,7 @@ impl Default for Settings {
             diarization_model: String::new(),
             auto_name_speakers: true,
             auto_minutes: false,
+            minutes_folder: String::new(),
             dictionary: Vec::new(),
             dictation_enabled: false,
             dictation_shortcut: default_dictation_shortcut(),
@@ -259,6 +265,12 @@ pub fn load(data_dir: &Path) -> Settings {
     settings.migrate_dictation_shortcut();
     settings.dictionary = clamp_dictionary(&settings.dictionary);
     settings
+}
+
+/// Hold it from loading to saving, so that two changes at the same time do not undo each other.
+pub fn lock() -> MutexGuard<'static, ()> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    CHANGING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Write settings.json atomically through a temporary file.
@@ -387,6 +399,7 @@ mod tests {
         let mut cfg = load(&dir);
         assert_eq!(cfg.language, "en");
         assert!(!cfg.auto_minutes);
+        assert_eq!(cfg.minutes_folder, "");
         cfg.auto_minutes = true;
         save(&dir, &cfg).unwrap();
         // Saving another setting keeps it.

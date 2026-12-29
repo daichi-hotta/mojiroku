@@ -306,6 +306,8 @@ export interface Settings {
   auto_name_speakers: boolean;
   /** Make minutes automatically after transcription, only with the local AI (ADR-0089). */
   auto_minutes: boolean;
+  /** Where minutes are kept as Markdown files, empty for nowhere. Rust ignores a change made here. */
+  minutes_folder: string;
   /** Terms Whisper should write correctly, top first: up to 100 of 50 characters (Issue #188, ADR-0059). */
   dictionary: string[];
   /** Type into other apps by voice while the shortcut is held (ADR-0065). */
@@ -644,6 +646,12 @@ export function formatDay(iso: string, lang: Lang, now: number = Date.now()): st
   return days === 0 ? f.today : days === 1 ? f.yesterday : formatDateWeekday(iso, lang);
 }
 
+/** `created_at` of a recording made in the app is its end. A file has only that one time. */
+export function recordingStart(rec: Pick<Recording, "created_at" | "duration_ms" | "source_type">): Date {
+  const end = new Date(rec.created_at);
+  return rec.source_type !== "file" && rec.duration_ms > 0 ? new Date(end.getTime() - rec.duration_ms) : end;
+}
+
 /**
  * Date and time of a recording for its header (Issue #469).
  *
@@ -660,8 +668,7 @@ export function formatRecordingSpan(
 ): string {
   const end = new Date(rec.created_at);
   if (Number.isNaN(end.getTime())) return rec.created_at;
-  const recorded = rec.source_type !== "file" && rec.duration_ms > 0;
-  const start = recorded ? new Date(end.getTime() - rec.duration_ms) : end;
+  const start = recordingStart(rec);
   const locale = bcp47(lang);
   const time = (d: Date) =>
     d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", timeZone }).replace(/ /g, " ");

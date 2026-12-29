@@ -18,7 +18,12 @@ pub(crate) fn set_settings(
     mut settings: settings::Settings,
 ) -> Result<(), String> {
     settings.dictionary = settings::clean_dictionary(&settings.dictionary)?;
+    let _changing = settings::lock();
     let old = load_settings(&app);
+    settings.minutes_folder = match &old {
+        Ok(old) => old.minutes_folder.clone(),
+        Err(_) => String::new(),
+    };
     if let Ok(old) = &old {
         crate::shortcuts::change(&app, old, &settings)?;
         if let Err(e) = crate::dictation::change_shortcut(&app, old, &settings) {

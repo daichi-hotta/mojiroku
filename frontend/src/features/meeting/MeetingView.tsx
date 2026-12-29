@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { useApp } from "@/lib/app";
-import { checkSystemAudioPermission, getMeetingLanguage, liveTranslationSupported, setMeetingLanguage } from "@/lib/tauri";
+import { checkSystemAudioPermission, getMeetingLanguage, liveTranslationSupported, recordingPosition, setMeetingLanguage } from "@/lib/tauri";
 import { cx } from "@/lib/cx";
 import { translateError, useI18n } from "@/i18n";
 import { elapsedSeconds, formatTimestamp } from "@/lib/types";
@@ -30,7 +30,7 @@ import {
 } from "@/components/icons";
 
 import { MAX_NOTE_CHARS } from "@/lib/notes";
-import { AddTimeButton } from "@/components/AddTimeButton";
+import { AddTimeButton, markCursor } from "@/components/AddTimeButton";
 import { ParticipantsField } from "@/components/ParticipantsField";
 import { Caption } from "./Caption";
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
@@ -346,6 +346,7 @@ export function MeetingView() {
         <div className="shrink-0 border-b border-line px-5 py-2.5">
           <textarea
             ref={noteRef}
+            onFocus={markCursor}
             // Not when the screen opens again with a note.
             autoFocus={!meeting.note}
             aria-label={t.note.label}
@@ -359,7 +360,8 @@ export function MeetingView() {
           <div className="mt-1.5 flex items-center gap-3">
             <AddTimeButton
               field={noteRef}
-              now={() => elapsedSeconds(meeting.startedAt, Date.now()) * 1000}
+              // Not from the clock on the screen, which goes on while the computer sleeps.
+              now={() => recordingPosition().catch(() => elapsedSeconds(meeting.startedAt, Date.now()) * 1000)}
               disabled={!capturing}
             />
             {(meeting.note?.length ?? 0) >= MAX_NOTE_CHARS && (

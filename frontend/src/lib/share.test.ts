@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  localDay,
   notesPlain,
   obsidianMarkdown,
   summaryMarkdown,
@@ -143,4 +144,13 @@ describe("notesPlain", () => {
     expect(t).toBeGreaterThan(0);
     for (const s of detail().summaries) expect(text.indexOf(s.content.trim())).toBeLessThan(t);
   });
+});
+
+it("takes the day on which the recording began, where the user is", () => {
+  // The same moment in every time zone that the tests may run in.
+  const end = new Date(2026, 11, 29, 0, 20).toISOString();
+  expect(localDay({ created_at: end, duration_ms: 50 * 60_000, source_type: "live" })).toBe("2026-12-28");
+  expect(localDay({ created_at: end, duration_ms: 10 * 60_000, source_type: "mic" })).toBe("2026-12-29");
+  expect(localDay({ created_at: end, duration_ms: 50 * 60_000, source_type: "file" })).toBe("2026-12-29");
+  expect(localDay({ created_at: "2026-12-29 old", duration_ms: 0, source_type: "file" })).toBe("2026-12-29");
 });
