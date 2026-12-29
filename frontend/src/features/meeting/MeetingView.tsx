@@ -67,7 +67,7 @@ export function MeetingView() {
   const { micOnly } = meeting;
   const capturing = meeting.status === "capturing";
   const stopping = meeting.status === "stopping";
-  const paused = capturing && !!meeting.paused;
+  const paused = !!meeting.paused;
   // Audio-only mode skips transcription on stop (#224).
   const recordOnly = meeting.recordOnly ?? false;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -359,7 +359,7 @@ export function MeetingView() {
         </div>
       )}
 
-      {paused && (
+      {capturing && paused && (
         <p role="status" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
           {t.recording.pausedNote}
         </p>

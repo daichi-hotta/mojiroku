@@ -496,15 +496,16 @@ function App() {
   }, []);
 
   const pauseMeeting = useCallback(async (paused: boolean) => {
-    if (meetingRef.current.status !== "capturing") return;
+    const { status, startedAt } = meetingRef.current;
+    if (status !== "capturing") return;
     try {
       await pauseRecording(paused);
     } catch (e) {
       toast(translateError(e, t), "error");
       return;
     }
-    // Stop can have been pressed in the meantime.
-    if (meetingRef.current.status !== "capturing") return;
+    // Kept while Stop is saving too: a refused Stop goes on with the recording.
+    if (meetingRef.current.startedAt !== startedAt) return;
     meetingRef.current = { ...meetingRef.current, paused };
     setMeeting(meetingRef.current);
   }, [toast, t]);

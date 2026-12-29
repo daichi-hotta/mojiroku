@@ -4,7 +4,7 @@ import { I18nCtx, dicts } from "@/i18n";
 import { AppCtx, type AppApi, type MeetingState } from "@/lib/app";
 import { MeetingView } from "./MeetingView";
 
-const levels = vi.hoisted(() => ({ systemLost: false }));
+const levels = vi.hoisted(() => ({ systemLost: false, mic: { silentSec: 0 } }));
 vi.mock("@/lib/levels", () => ({ SILENCE_WARN_SEC: 10, useRecordingLevels: () => levels }));
 vi.mock("@/lib/modelDownloads", async (original) => ({
   ...(await original<typeof import("@/lib/modelDownloads")>()),
@@ -60,10 +60,20 @@ describe("the screen of a microphone recording", () => {
   });
 
   it("does not warn of silence in a pause", () => {
+    levels.mic.silentSec = 60;
+    expect(render(mic)).toContain('role="alert"');
     const html = render({ ...mic, paused: true });
+    levels.mic.silentSec = 0;
+    expect(html).not.toContain('role="alert"');
     expect(html).toContain(dicts.en.recording.pausedNote);
     expect(html).toContain(dicts.en.recording.resume);
     expect(render(mic)).not.toContain(dicts.en.recording.pausedNote);
+  });
+
+  it("stays paused while Stop is saving", () => {
+    const html = render({ ...mic, paused: true, status: "stopping", stoppedAt: startedAt + 42_000 });
+    expect(html).toContain(dicts.en.recording.resume);
+    expect(html).not.toContain(dicts.en.recording.pausedNote);
   });
 
   it("shows one column and one level", () => {

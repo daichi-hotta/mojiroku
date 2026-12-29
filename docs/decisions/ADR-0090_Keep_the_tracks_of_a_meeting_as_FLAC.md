@@ -39,4 +39,5 @@ the playback file.
 
 - A version from before this change does not find the FLAC tracks: after going back to it, a meeting can be played and
   read, but not transcribed again.
-- Making the tracks smaller needs free space for one of them.
+- Making a track smaller needs free space for its WAV file and 1 GiB more. With less, the app looks again after five
+  minutes.

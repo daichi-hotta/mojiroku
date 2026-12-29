@@ -852,7 +852,12 @@ def open_track(path: Path):
 
 def segment_levels(recordings: Path, recording: dict, segments: list[dict]) -> dict[int, tuple[float, float]]:
     """Mic and system dBFS over each mic segment, in the tracks' own time."""
-    tracks = {label: (path, shift) for path, label, shift in recording_tracks(recordings, recording)}
+    with tempfile.TemporaryDirectory() as folder:
+        return _segment_levels(own_tracks(recordings, recording, Path(folder)), segments)
+
+
+def _segment_levels(tracks: list[tuple[Path, str, int]], segments: list[dict]) -> dict[int, tuple[float, float]]:
+    tracks = {label: (path, shift) for path, label, shift in tracks}
     if "self" not in tracks or "system" not in tracks:
         return {}
     levels = {}
