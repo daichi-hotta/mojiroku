@@ -103,6 +103,7 @@ import { AudioPlayer, type AudioPlayerHandle } from "./AudioPlayer";
 import { Markdown, renderInline } from "@/lib/markdown";
 import { splitFlowSection, splitTodoSection, topicAt, topicPieces, type FlowTopic } from "@/lib/minutes";
 import { getDiarizePref, setDiarizePref } from "@/lib/prefs";
+import { dropLineDraft, keepLineDraft, lineDraft } from "@/lib/lineDrafts";
 import { dropSummaryDraft, keepSummaryDraft, summaryDraft } from "@/lib/summaryDrafts";
 import { findSummary } from "@/lib/templates";
 
@@ -168,8 +169,9 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   // Pending task saves by recording, template and position (#336).
   const [pendingTodos, setPendingTodos] = useState<ReadonlySet<string>>(new Set());
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
-  // Null until the files were looked up.
+  // Null until the files were looked up, and if that failed.
   const [audio, setAudio] = useState<AudioExports | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
   // Keep sharing available for audio without a transcript.
   const hasAudioFile = !!audio && (audio.kinds.length > 0 || audio.notWav);
   const [audioToDelete, setAudioToDelete] = useState<AudioToDelete | null>(null);
@@ -177,7 +179,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const audioRead = useRef(0);
   const readAudio = useCallback(() => {
     const read = ++audioRead.current;
-    // Audio is optional: without an answer nothing changes.
+    // The second call says it if the files cannot be read.
     recordingAudioSrc(id)
       .then((src) => {
         if (read !== audioRead.current) return;
@@ -190,9 +192,13 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       .catch(() => {});
     recordingAudioExports(id)
       .then((a) => {
-        if (read === audioRead.current) setAudio(a);
+        if (read !== audioRead.current) return;
+        setAudio(a);
+        setAudioError(null);
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (read === audioRead.current) setAudioError(String(e));
+      });
   }, [id]);
   // Follow AudioPlayer position in the transcript (#110).
   const playerRef = useRef<AudioPlayerHandle>(null);
@@ -534,8 +540,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
   const [fixingSeg, setFixingSeg] = useState<Segment | null>(null);
   // Anchor the menu near the clicked chip in content coordinates.
   const [fixAt, setFixAt] = useState<{ top: number; left: number } | null>(null);
-  // Only one segment can be edited at once (#308).
-  const [lineEdit, setLineEdit] = useState<{ idx: number; draft: string; saving: boolean } | null>(null);
+  // Only one segment can be edited at once (#308). `lineDrafts` keeps the typed text when the recording is left.
+  const [lineEdit, setLineEdit] = useState<{ idx: number; before: string; draft: string; saving: boolean } | null>(null);
   // Minutes being corrected by hand (#591). `summaryDrafts` keeps the typed text when the recording is left.
   const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
   // Only one thing is edited at a time. The text says what to finish first.
@@ -549,10 +555,20 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     if (processing || generating) setLineEdit(null);
   }, [processing, generating]);
   const openLine = useCallback(
-    (seg: Segment | null) => setLineEdit(seg ? { idx: seg.idx, draft: seg.text, saving: false } : null),
-    [],
+    (seg: Segment | null) => {
+      dropLineDraft(id);
+      setLineEdit(seg ? { idx: seg.idx, before: seg.text, draft: seg.text, saving: false } : null);
+    },
+    [id],
   );
-  const setLineDraft = useCallback((draft: string) => setLineEdit((cur) => cur && { ...cur, draft }), []);
+  const setLineDraft = useCallback(
+    (draft: string) => {
+      if (!lineEdit) return;
+      keepLineDraft(id, { ...lineEdit, draft });
+      setLineEdit({ ...lineEdit, draft });
+    },
+    [id, lineEdit],
+  );
   const contentRef = useRef<HTMLDivElement>(null);
   const fixRef = useRef<HTMLDivElement>(null);
   const openFix = useCallback((seg: Segment) => {
@@ -781,6 +797,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
     setSummaryEdit(null);
     setAudioSrc(null);
     setAudio(null);
+    setAudioError(null);
     setAudioToDelete(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
@@ -799,6 +816,8 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         // Go on with a correction that was open when this recording was left.
         const kept = summaryDraft(id);
         if (kept && findSummary(d.summaries, kept.templateId)) setSummaryEdit({ ...kept, saving: false });
+        const line = lineDraft(id, d.transcript.segments);
+        if (line) setLineEdit({ ...line, saving: false });
         // Prefer Minutes for existing or pending summaries. Otherwise show Transcript.
         // Words found in a line open the search, which goes to the first match.
         const found = openedFind !== undefined && linesWith(d.transcript.segments, openedFind).length > 0;
@@ -808,7 +827,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
           // Playback from the start must not scroll away from the match.
           setFollowing(false);
         }
-        setTab(!found && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
+        setTab(!found && !line && openedLine === undefined && (d.summaries.length > 0 || inflightSummary(id)) ? "minutes" : "transcript");
         setLoading(false);
         // Reconcile active_job once for missed events.
         if (d.active_job) {
@@ -956,6 +975,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
         toast(translateError(e, t), "error");
         return;
       }
+      dropLineDraft(id);
       setLineEdit((cur) => (cur?.idx === seg.idx ? null : cur));
       // Identical edits leave summaries fresh.
       if (!changed) return;
@@ -1159,7 +1179,7 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
       toast(translateError(e, t), "error");
       setDeleting(false);
       // A part of the audio can be gone, and a job that needed it was stopped.
-      if (job) {
+      if (processing) {
         reloadDetail();
         refreshRecents();
       } else readAudio();
@@ -1600,6 +1620,11 @@ export function DetailView({ id, line, find }: { id: string; line?: number; find
             </div>
           )}
 
+          {audioError && (
+            <p role="alert" className="mb-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3 text-[13px] text-sub">
+              {translateError(audioError, t)}
+            </p>
+          )}
           {tab === "transcript" && ((liveLoadFailed && !hasTranscript) || translationLoadFailed) && (
             <p role="alert" className="mb-4 rounded-card border border-amber/35 bg-amber/8 px-4 py-3 text-[13px] text-sub">
               {[

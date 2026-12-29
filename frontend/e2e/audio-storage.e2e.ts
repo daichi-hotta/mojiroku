@@ -36,6 +36,12 @@ test("Settings say when the saved audio cannot be read", async ({ page }) => {
   await expect(main.getByRole("alert")).toHaveText("The folder with the saved audio could not be read");
 });
 
+test("a recording says when its audio cannot be read", async ({ page }) => {
+  const main = await start(page, "audiounread=1");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  await expect(main.getByRole("alert")).toHaveText("The folder with the saved audio could not be read");
+});
+
 test("without audio nothing is offered that needs it", async ({ page }) => {
   const main = await start(page, "noaudio=1");
   await page.getByRole("button", { name: /^Lecture audio/ }).click();

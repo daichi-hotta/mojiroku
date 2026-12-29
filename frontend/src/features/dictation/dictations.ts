@@ -89,6 +89,7 @@ const CONTRACTION = /['’](?:m|ll|ve|d|re|t)$/i;
 const EVERYDAY = /^(?:an?|the|this|that|these|those|i|we|you|he|she|it|they|my|our|your|his|her|its|their|is|are|and|but|or|so|if|in|on|at|for|to|with|please|let|yes|no|not|what|when|where|who|why|how|there|here)$/i;
 const SENTENCE_START = /(?:^|\n|[.!?。！？]["'”’)」]*|["“])\s*$/;
 const HIRAGANA = /\p{Script=Hiragana}/u;
+const HONORIFIC = /(?<=[\p{Script=Han}\p{Script=Katakana}ー])(?:さん|くん|ちゃん)/gu;
 const JAPANESE = "[\\p{Script=Han}\\p{Script=Katakana}\\p{Script=Hiragana}ー、。「」『』（）！？・]";
 const JAPANESE_START = new RegExp(`^${JAPANESE}`, "u");
 const JAPANESE_END = new RegExp(`${JAPANESE}$`, "u");
@@ -124,13 +125,17 @@ export function replacedTerms(edits: { before: string; after: string }[], words:
   if (typed.trim().length < 2) {
     return edits.map((e) => newTerms(e.before, e.after, known)).find((terms) => terms.length > 0) ?? [];
   }
-  const places = edits.flatMap(({ before }) =>
-    placesOf(before, words).map(([start, end]) => ({ above: before.slice(0, start), below: before.slice(end), line: before })),
-  );
-  // Next to Japanese, or a space away from it in a Japanese line. An English line can name 「田中」 too, so that is one
-  // with hiragana or without other Latin words.
-  const inJapanese = ({ above, below, line }: (typeof places)[number]) => {
-    const near = (text: string) => (HIRAGANA.test(line) || !/\p{Script=Latin}/u.test(above + below) ? text.trim() : text);
+  const places = edits.flatMap(({ before }) => {
+    const found = placesOf(before, words);
+    // The line without the words that were replaced.
+    const rest = [...found, [before.length]].map(([start], i) => before.slice(found[i - 1]?.[1] ?? 0, start)).join(" ");
+    const isJapanese = HIRAGANA.test(rest.replace(HONORIFIC, "")) || !/\p{Script=Latin}/u.test(rest);
+    return found.map(([start, end]) => ({ above: before.slice(0, start), below: before.slice(end), isJapanese }));
+  });
+  // Next to Japanese, or a space away from it in a Japanese line. An English line can name 「田中さん」 too, so
+  // that is one with other hiragana or without other Latin words.
+  const inJapanese = ({ above, below, isJapanese }: (typeof places)[number]) => {
+    const near = (text: string) => (isJapanese ? text.trim() : text);
     return JAPANESE_END.test(near(above)) || JAPANESE_START.test(near(below));
   };
   const japanese = EAST_ASIAN.test(typed) || places.some(inJapanese);

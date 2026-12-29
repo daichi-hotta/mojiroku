@@ -1067,6 +1067,7 @@ export function createHandlers(): Record<string, Handler> {
     // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
     // audio. `?mixleft=1`: only the mix for playback is left of a meeting.
     recording_audio_exports: (a) => {
+      if (urlFlag("audiounread")) throw "error.recording.audio_read";
       const gone = deletedAudio.has(a.id) || (a.id !== "rec-1" && urlFlag("noaudio"));
       const source = find(a.id)?.recording.source_type;
       const tracks = source === "live" ? ["mixed", "mic", "system"] : source === "system" ? ["system"] : ["recording"];

@@ -64,3 +64,29 @@ test("without the permission the meeting screen explains it", async ({ page }) =
   expect(await calls("start_meeting_recording")).toEqual([]);
   expect(await entry()).toEqual({ recording: false, enabled: true });
 });
+
+test("a line that is being corrected stays open when a recording starts and stops", async ({ page }) => {
+  const { click, entry } = await open(page);
+  const main = page.getByRole("main");
+  const recording = page.getByRole("button", { name: "Weekly product sync 32 min" });
+  const field = main.getByRole("textbox", { name: "Edit this line" });
+  await recording.click();
+  await main.getByRole("button", { name: "Transcript", exact: true }).click();
+  await main.locator("li", { hasText: "QA can run" }).hover();
+  await main.locator("li", { hasText: "QA can run" }).getByRole("button", { name: "Edit this line" }).click();
+  await field.fill("QA runs it on Friday.");
+  for (const [start, recordingNow] of [[true, true], [false, false]]) {
+    await click(start);
+    await expect.poll(entry).toEqual({ recording: recordingNow, enabled: true });
+    await expect(field).toHaveCount(0);
+    await recording.click();
+    await expect(field).toHaveValue("QA runs it on Friday.");
+  }
+  // Cancelled, it is gone for good.
+  await field.press("Escape");
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await recording.click();
+  await main.getByRole("button", { name: "Transcript", exact: true }).click();
+  await expect(main.locator("li", { hasText: "QA can run" })).toBeVisible();
+  await expect(field).toHaveCount(0);
+});

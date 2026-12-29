@@ -80,6 +80,7 @@ describe("replacedTerms", () => {
     expect(replace(["Torry said so.", "I like Torry."], "Torry", "Tauri")).toEqual(["Tauri"]);
     expect(replace(["Github is down."], "Github", "GitHub")).toEqual(["GitHub"]);
     expect(replace(["kubernates 設定完了"], "kubernates", "kubernetes")).toEqual(["kubernetes"]);
+    expect(replace(["kubernates 設定 kubernates 完了"], "kubernates", "kubernetes")).toEqual(["kubernetes"]);
     expect(replace(["Ask Dr. Kin"], "Kin", "Kim")).toEqual(["Kim"]);
     expect(replace(["Torry、明日から使います"], "Torry", "Tauri")).toEqual(["Tauri"]);
     expect(replaceAll(["Torryを使う"], "torry ", "tauri")).toEqual(["tauri"]);
@@ -94,6 +95,7 @@ describe("replacedTerms", () => {
     expect(replace(["We chip it.", "chip it. これで決まりです"], "chip", "ship")).toEqual([]);
     expect(replaceAll(["Than we ship on Friday."], " Than", "Then")).toEqual([]);
     expect(replace(["We mat 田中 yesterday"], "mat", "met")).toEqual([]);
+    expect(replace(["We mat 田中さん yesterday"], "mat", "met")).toEqual([]);
     expect(replace(["Torry said so.", "Torry?"], "Torry", "Tauri")).toEqual([]);
     expect(replace(["Use the Torry-based build."], "Torry", "Tauri", ["Tauri"])).toEqual([]);
     expect(replace(["校程表を直します"], "校", "工")).toEqual(["工程表"]);
