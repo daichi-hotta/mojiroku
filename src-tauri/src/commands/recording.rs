@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use super::audio_storage::{track, Track};
 use super::*;
 use crate::jobs::JobQueue;
 use crate::meeting_language::MeetingLanguageState;
@@ -51,8 +52,8 @@ fn single_audio_file(rec_dir: &Path, id: &str) -> Result<Option<PathBuf>, String
 }
 
 fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
-    let has = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav")).is_file();
-    let (mic, system) = (has("-mic"), has("-system"));
+    let has = |which| track(rec_dir, id, which).is_some();
+    let (mic, system) = (has(Track::Mic), has(Track::System));
     if mic || system {
         let mut kinds = Vec::new();
         if mic && system {
@@ -141,33 +142,64 @@ pub(crate) async fn export_recording_audio(
     {
         return Err("error.recording.audio_missing".into());
     }
-    let track = |suffix: &str| rec_dir.join(format!("{id}{suffix}.wav"));
-    let sources: Vec<PathBuf> = match kind.as_str() {
-        "mixed" => vec![track("-mic"), track("-system")],
-        "mic" => vec![track("-mic")],
-        "system" => vec![track("-system")],
-        _ => single_audio_file(&rec_dir, &id)?.into_iter().collect(),
-    };
     let app_dir = resolve_app_data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        write_export(&app_dir, &dest, |tmp| match sources.as_slice() {
-            [mic, system] => crate::audio::mix::write_mixed_wav(
-                Some(mic.as_path()),
-                Some(system.as_path()),
-                tmp,
-                48_000,
-                offset,
-            )
-            .map_err(|e| format!("error.recording.audio_write: {e}")),
-            [src] => std::fs::copy(src, tmp)
-                .map(|_| ())
-                .map_err(|e| format!("error.recording.audio_write: {e}")),
-            _ => Err("error.recording.audio_missing".into()),
+        write_export(&app_dir, &dest, |tmp| {
+            let sources = || export_sources(&rec_dir, &id, &kind);
+            with_sources(sources, |sources| write_sources(sources, tmp, offset))
         })
     })
     .await
     .map_err(|e| format!("error.recording.audio_write: {e}"))??;
     Ok(true)
+}
+
+fn export_sources(rec_dir: &Path, id: &str, kind: &str) -> Result<Vec<PathBuf>, String> {
+    let mic = track(rec_dir, id, Track::Mic);
+    let system = track(rec_dir, id, Track::System);
+    Ok(match kind {
+        "mixed" => mic.into_iter().chain(system).collect(),
+        "mic" => mic.into_iter().collect(),
+        "system" => system.into_iter().collect(),
+        _ => single_audio_file(rec_dir, id)?.into_iter().collect(),
+    })
+}
+
+/// A FLAC file can take the place of a track between the look and the read (ADR-0090). Then the
+/// files have other names, and `write` runs again with those. Each track changes only once.
+fn with_sources(
+    find: impl Fn() -> Result<Vec<PathBuf>, String>,
+    write: impl Fn(&[PathBuf]) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut sources = find()?;
+    loop {
+        let failed = match write(&sources) {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        let now = find()?;
+        if now == sources {
+            return Err(failed);
+        }
+        sources = now;
+    }
+}
+
+fn write_sources(sources: &[PathBuf], tmp: &Path, offset: i64) -> Result<(), String> {
+    let failed = |e: String| format!("error.recording.audio_write: {e}");
+    match sources {
+        [mic, system] => {
+            crate::audio::mix::write_mixed_wav(Some(mic), Some(system), tmp, 48_000, offset)
+                .map_err(failed)
+        }
+        [track] if track.extension().is_some_and(|e| e == "flac") => {
+            mojiroku_core::audio::flac::write_wav(track, tmp).map_err(|e| failed(e.to_string()))
+        }
+        [src] => std::fs::copy(src, tmp)
+            .map(|_| ())
+            .map_err(|e| failed(e.to_string())),
+        _ => Err("error.recording.audio_missing".into()),
+    }
 }
 
 /// Write an export to a temp file beside `dest`, then rename it into place, so a failure
@@ -736,7 +768,7 @@ pub(crate) async fn stop_meeting_recording(
 
 #[cfg(test)]
 mod tests {
-    use super::{audio_exports, write_export};
+    use super::{audio_exports, export_sources, with_sources, write_export, write_sources};
 
     #[test]
     fn audio_exports_follow_the_files_on_disk() {
@@ -764,6 +796,40 @@ mod tests {
         // Only one track kept: there is nothing to mix.
         touch("s-system.wav");
         assert_eq!(kinds("s"), ["system"]);
+        // One track is smaller already, the other not yet.
+        touch("f.wav");
+        touch("f-mic.flac");
+        touch("f-system.wav");
+        assert_eq!(kinds("f"), ["mixed", "mic", "system"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_export_goes_on_with_the_file_that_took_the_place_of_a_track() {
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-r-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("r-mic.wav");
+        crate::commands::write_wav(&wav, &[0.5; 9_000], 48_000, 1).unwrap();
+        let before = std::fs::read(&wav).unwrap();
+        let out = dir.join("out");
+        with_sources(
+            || export_sources(&dir, "r", "mic"),
+            |sources| {
+                if wav.exists() {
+                    let copy = mojiroku_core::audio::flac::copy_of(&wav).unwrap();
+                    copy.take_the_place().unwrap();
+                }
+                write_sources(sources, &out, 0)
+            },
+        )
+        .unwrap();
+        assert!(std::fs::read(&out).unwrap() == before);
+        // A failure for another reason is reported.
+        let failed = with_sources(
+            || export_sources(&dir, "r", "mic"),
+            |_| Err("disk full".to_string()),
+        );
+        assert_eq!(failed, Err("disk full".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

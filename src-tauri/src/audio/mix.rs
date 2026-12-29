@@ -8,6 +8,8 @@
 
 use std::path::Path;
 
+use mojiroku_core::audio::flac::Pcm16Reader;
+
 use super::spool::{dequantize_i16, WavSpoolWriter};
 
 /// Continuous linear interpolation across mono chunks.
@@ -104,10 +106,9 @@ impl ChunkResampler {
     }
 }
 
-/// Read WAV chunks in mono at the target rate.
+/// Read chunks of a WAV or FLAC track in mono at the target rate.
 struct MonoTrackReader {
-    reader: hound::WavReader<std::io::BufReader<std::fs::File>>,
-    channels: usize,
+    reader: Pcm16Reader,
     resampler: Option<ChunkResampler>, // None after the final samples have drained
     /// Buffered resampler output.
     buf: Vec<f32>,
@@ -118,18 +119,10 @@ const CHUNK_FRAMES: usize = 48_000;
 
 impl MonoTrackReader {
     fn open(path: &Path, to_rate: u32) -> Result<Self, String> {
-        let reader = hound::WavReader::open(path).map_err(|e| e.to_string())?;
-        let spec = reader.spec();
-        if spec.bits_per_sample != 16 || spec.sample_format != hound::SampleFormat::Int {
-            return Err(format!(
-                "unsupported wav format for mix: {:?}bit {:?}",
-                spec.bits_per_sample, spec.sample_format
-            ));
-        }
+        let reader = Pcm16Reader::open(path).map_err(|e| e.to_string())?;
         Ok(Self {
+            resampler: Some(ChunkResampler::new(reader.sample_rate, to_rate)),
             reader,
-            channels: spec.channels.max(1) as usize,
-            resampler: Some(ChunkResampler::new(spec.sample_rate, to_rate)),
             buf: Vec::new(),
         })
     }
@@ -138,23 +131,16 @@ impl MonoTrackReader {
     fn next_chunk(&mut self, want: usize) -> Result<Vec<f32>, String> {
         while self.buf.len() < want && self.resampler.is_some() {
             // Read frames, average channels and resample.
-            let n = CHUNK_FRAMES * self.channels;
-            let mut raw: Vec<f32> = Vec::with_capacity(n);
-            {
-                let mut it = self.reader.samples::<i16>();
-                for _ in 0..n {
-                    match it.next() {
-                        Some(v) => raw.push(dequantize_i16(v.map_err(|e| e.to_string())?)),
-                        None => break,
-                    }
-                }
-            }
+            let channels = self.reader.channels as usize;
+            let n = CHUNK_FRAMES * channels;
+            let raw = self.reader.read(n).map_err(|e| e.to_string())?;
+            let raw: Vec<f32> = raw.into_iter().map(dequantize_i16).collect();
             let eof = raw.len() < n;
-            let mono: Vec<f32> = if self.channels == 1 {
+            let mono: Vec<f32> = if channels == 1 {
                 raw
             } else {
-                raw.chunks_exact(self.channels)
-                    .map(|fr| fr.iter().sum::<f32>() / self.channels as f32)
+                raw.chunks_exact(channels)
+                    .map(|fr| fr.iter().sum::<f32>() / channels as f32)
                     .collect()
             };
             let rs = self.resampler.as_mut().unwrap();
@@ -182,7 +168,7 @@ fn next_chunk_with_lead(r: &mut MonoTrackReader, lead: &mut usize) -> Result<Vec
     Ok(out)
 }
 
-/// Mix available track WAVs to mono.
+/// Mix available tracks (WAV or FLAC) to mono.
 ///
 /// `mic_offset_ms`: how much later the mic track started than the system track (Issue #65).
 /// The later-starting track is padded with that much leading silence; 0 = no padding.

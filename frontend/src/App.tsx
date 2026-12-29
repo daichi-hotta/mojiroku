@@ -406,14 +406,18 @@ function App() {
     const participants = finishParticipants(meetingRef.current.participants);
     // Somebody who left a microphone recording while it is saved stays where they are.
     const stay = () => micOnly && routeRef.current.view !== "recording";
-    // For a note that has no other place left. It stays until the user takes it.
-    const copy = (read: () => Promise<string>): ToastAction => ({
+    // For a note that has no other place left. It stays until the user takes it. `shown` gets what
+    // removes the message that a failed copy shows.
+    const copy = (read: () => Promise<string>, shown?: (remove: () => void) => void): ToastAction => ({
       label: t.note.copy,
       keep: true,
       onClick: () =>
         void read().then(copyText).then(
           () => toast(t.note.copied, "success"),
-          (error) => toast(t.note.copyFailed(String(error)), "error", copy(read)),
+          (error) => {
+            const remove = toast(t.note.copyFailed(String(error)), "error", copy(read, shown));
+            shown?.(remove);
+          },
         ),
     });
     try {
@@ -426,7 +430,11 @@ function App() {
         saveNote(res.recording_id).catch((e) => {
           // Its page can have saved a newer text in the meantime, or do it later.
           if (noteIsSaved(res.recording_id)) return;
-          whenSaved(res.recording_id, toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", copy(() => readNote(res.recording_id))));
+          const shown = (remove: () => void) => {
+            if (!noteIsSaved(res.recording_id)) whenSaved(res.recording_id, remove);
+          };
+          const action = copy(() => readNote(res.recording_id), shown);
+          shown(toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", action));
         });
       }
       setMeeting({ status: "idle", startedAt: null, title: null });

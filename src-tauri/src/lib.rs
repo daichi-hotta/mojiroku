@@ -34,6 +34,7 @@ mod secrets;
 mod settings;
 #[cfg(target_os = "macos")]
 mod shortcuts;
+mod smaller_tracks;
 mod system_audio;
 mod transcript_translation;
 mod translation_history;

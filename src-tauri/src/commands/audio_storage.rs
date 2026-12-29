@@ -3,7 +3,7 @@
 use super::history::{belongs_to_recording, is_recording_id};
 use super::*;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 #[derive(Debug, PartialEq, serde::Serialize)]
@@ -41,6 +41,35 @@ pub(crate) fn delete_recording_audio(
         .map_err(core_err)?
 }
 
+/// One of the two separate tracks of a meeting.
+#[derive(Clone, Copy)]
+pub(crate) enum Track {
+    Mic,
+    System,
+}
+
+impl Track {
+    pub(crate) const ALL: [Self; 2] = [Self::Mic, Self::System];
+
+    /// What the file name has after the id. The recording is a WAV file; a smaller FLAC file with
+    /// the same samples takes its place later (ADR-0090).
+    pub(crate) fn file_name(self, id: &str, extension: &str) -> String {
+        let track = match self {
+            Self::Mic => "mic",
+            Self::System => "system",
+        };
+        format!("{id}-{track}.{extension}")
+    }
+}
+
+/// The file of a track. While both exist, the WAV file counts: it goes last.
+pub(crate) fn track(rec_dir: &Path, id: &str, which: Track) -> Option<PathBuf> {
+    ["wav", "flac"]
+        .map(|extension| rec_dir.join(which.file_name(id, extension)))
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
 /// The files in the folder; none when there is no folder yet.
 pub(crate) fn entries(rec_dir: &Path) -> Result<Vec<std::fs::DirEntry>, String> {
     match std::fs::read_dir(rec_dir).and_then(|entries| entries.collect()) {
@@ -73,8 +102,16 @@ fn audio_sizes(rec_dir: &Path, known: &HashSet<String>) -> Result<Vec<RecordingA
     Ok(sizes)
 }
 
+/// Held while audio is deleted and while a track takes the place of another, so that no file comes
+/// back after its recording was deleted.
+pub(crate) fn change_files() -> std::sync::MutexGuard<'static, ()> {
+    static FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    FILES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Delete every file it can. What is left gives an error, and a second call tries it again.
 pub(super) fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
+    let _files = change_files();
     let mut freed = 0;
     let mut failed = None;
     for entry in entries(rec_dir)? {
@@ -85,6 +122,8 @@ pub(super) fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
         let bytes = entry.metadata().map_or(0, |file| file.len());
         match std::fs::remove_file(entry.path()) {
             Ok(()) => freed += bytes,
+            // A copy of a track that was not finished went away by itself.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => failed = Some(e),
         }
     }
@@ -97,7 +136,6 @@ pub(super) fn delete_audio(rec_dir: &Path, id: &str) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     const MEETING: &str = "11111111-1111-4111-8111-111111111111";
     const IMPORTED: &str = "11111111-1111-4111-8111-222222222222";

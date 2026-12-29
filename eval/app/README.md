@@ -28,7 +28,7 @@ With `--crosstalk` (the Signed build, see below) one more check follows:
 |---|---|---|
 | Save a short meeting | Start a meeting, play one clip as the other side, 「停止して保存」 | No recording saved, or it lacks either track |
 | Stop its transcription | `axdrive` presses 「やめる」 and, for a running job, 「中断する」 | The job ends as anything but canceled |
-| Replace the tracks | Copy two prepared files over `<id>-mic.wav` and `<id>-system.wav` (`eval/app/crosstalk.py`) | |
+| Replace the tracks | Wait until the app keeps both as FLAC (ADR-0090), then put two prepared files in their place (`eval/app/crosstalk.py`) | A track is missing, or still a WAV file after 60 s |
 | Transcribe them | `axdrive` presses 「文字起こしする」; the app runs its own meeting transcription | No transcript within 40 min, or the job fails |
 | Check the crosstalk filter | The app's `meeting crosstalk` log line and the saved segments | own voice `unknown`, `dropped` 0, a segment of the user's during the other side's turn, or a CER over 0.25 for either side |
 

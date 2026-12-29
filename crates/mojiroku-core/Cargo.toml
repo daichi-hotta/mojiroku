@@ -45,6 +45,8 @@ symphonia = { version = "0.5", default-features = false, features = [
     "pcm",
 ] }
 rubato = "0.16"
+# Keep the tracks of a meeting without loss in less space. Pure Rust.
+flacenc = { version = "0.5.1", default-features = false }
 
 # Download models, call cloud providers and fetch iCalendar feeds.
 ureq = { version = "2", features = ["json", "native-certs"] }

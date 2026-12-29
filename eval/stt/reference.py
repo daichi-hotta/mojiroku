@@ -18,6 +18,7 @@ import argparse
 import bisect
 import html
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import re
@@ -830,15 +831,29 @@ def _dbfs(handle, start_ms: float, end_ms: float) -> float | None:
     return 10 * math.log10(max(power / 32768 ** 2, 1e-12))  # the same −120 dBFS floor
 
 
-def segment_levels(recordings: Path, recording: dict, segments: list[dict]) -> dict[int, tuple[float, float]]:
-    """Mic and system dBFS over each mic segment, in the tracks' own time."""
+@contextmanager
+def open_track(path: Path):
+    """The samples of a track. The app keeps it as FLAC after a while; macOS decodes that."""
+    import subprocess
+    import tempfile
     import wave
 
+    with tempfile.TemporaryDirectory() as folder:
+        if path.suffix == ".flac":
+            decoded = Path(folder, "track.wav")
+            subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16", str(path), str(decoded)], check=True)
+            path = decoded
+        with wave.open(str(path)) as track:
+            yield track
+
+
+def segment_levels(recordings: Path, recording: dict, segments: list[dict]) -> dict[int, tuple[float, float]]:
+    """Mic and system dBFS over each mic segment, in the tracks' own time."""
     tracks = {label: (path, shift) for path, label, shift in recording_tracks(recordings, recording)}
     if "self" not in tracks or "system" not in tracks:
         return {}
     levels = {}
-    with wave.open(str(tracks["self"][0])) as mic, wave.open(str(tracks["system"][0])) as system:
+    with open_track(tracks["self"][0]) as mic, open_track(tracks["system"][0]) as system:
         if mic.getsampwidth() != 2 or system.getsampwidth() != 2:
             return {}
         for n, segment in enumerate(segments):
@@ -941,7 +956,11 @@ VARIANTS = {
 def recording_tracks(recordings: Path, recording: dict) -> list[tuple[Path, str, int]]:
     """Audio the app would transcribe, as (path, speaker label, shift ms) like merge_tracks."""
     rid = recording["id"]
-    mic, system = recordings / f"{rid}-mic.wav", recordings / f"{rid}-system.wav"
+    # The app keeps the tracks as FLAC with the same samples after a while (ADR-0090).
+    mic, system = (
+        next((p for p in (recordings / f"{rid}-{name}.wav", recordings / f"{rid}-{name}.flac") if p.exists()),
+             recordings / f"{rid}-{name}.wav")
+        for name in ("mic", "system"))
     offset = recording.get("mic_offset_ms") or 0
     if recording["source_type"] == "live" and (mic.exists() or system.exists()):
         tracks = []
