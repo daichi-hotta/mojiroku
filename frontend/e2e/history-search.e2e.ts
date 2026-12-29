@@ -9,7 +9,7 @@ async function search(page: Page, url = "/?series=1") {
   await page.clock.setFixedTime(E2E_NOW);
   await page.goto(url);
   await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
-  await page.getByRole("textbox", { name: "Search titles, people, what was said and minutes" }).fill(WORDS);
+  await page.getByRole("textbox", { name: "Search titles, people, what was said, minutes and notes" }).fill(WORDS);
   await expect(page.getByText("1 match", { exact: true })).toBeVisible();
 }
 
@@ -54,7 +54,7 @@ test("playback from the start stays at the match", async ({ page }) => {
 
 test("a result opens at the words it was found by, not at newer ones in the field", async ({ page }) => {
   await search(page);
-  await page.getByRole("textbox", { name: "Search titles, people, what was said and minutes" }).fill("unsearchable");
+  await page.getByRole("textbox", { name: "Search titles, people, what was said, minutes and notes" }).fill("unsearchable");
   await expect(page.getByText("database disk image is malformed")).toBeVisible();
   await result(page).click();
   await expect(finder(page)).toHaveValue(WORDS);

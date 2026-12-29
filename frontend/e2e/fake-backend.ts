@@ -344,7 +344,7 @@ export function createHandlers(): Record<string, Handler> {
       participants.delete(id);
     }
   };
-  const notesRefused = Number(new URLSearchParams(location.search).get("notefails"));
+  const notesRefused = urlFlag("notefails") ? Number(new URLSearchParams(location.search).get("notefails")) : 0;
   const saveNoteOnStop = (note: unknown) => {
     if (!String(note ?? "").trim()) return {};
     // rec-2 has a page to go to.
@@ -653,11 +653,21 @@ export function createHandlers(): Record<string, Handler> {
         const end = at + q.length;
         return [{ recording: d.recording, snippet: `…${text.slice(Math.max(0, at - 20), at)}[${text.slice(at, end)}]${text.slice(end, end + 20)}…` }];
       });
+      // Last, those found only by the user's note (Issue #644).
+      const rest = others.filter((d) => ![...named, ...read].some((h) => h.recording === d.recording));
+      const noted = rest.flatMap((d) => {
+        const text = (notes.get(d.recording.id) ?? "").replace(/\s+/g, " ").trim();
+        const at = text.toLowerCase().indexOf(q);
+        if (text === "" || at < 0) return [];
+        const end = at + q.length;
+        return [{ recording: d.recording, snippet: `${text.slice(0, at)}[${text.slice(at, end)}]${text.slice(end)}` }];
+      });
       return [
         ...said.map((d) => ({ recording: d.recording, snippet: d.transcript.segments[0]?.text ?? "" })),
         ...titled.map((d) => ({ recording: d.recording, snippet: d.recording.title ?? "" })),
         ...named,
         ...read,
+        ...noted,
       ];
     },
     // Like the core (Issue #342): the open to-dos of every summary, newest recording first.

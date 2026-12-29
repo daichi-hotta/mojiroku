@@ -1,5 +1,5 @@
-//! What the user wrote by hand to a recording (schema v18, Issue #644). It stays on this computer: no
-//! AI, no MCP client, no search and no export reads it.
+//! What the user wrote by hand to a recording (schema v18, Issue #644). It stays on this computer: only
+//! the app and its own search read it, no AI, no MCP client and no export.
 use super::*;
 
 pub(super) const DDL: &str = r#"

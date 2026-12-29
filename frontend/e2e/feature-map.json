@@ -171,6 +171,7 @@
         }
       ]
     },
+    { "id": "history-note", "view": "history", "url": "/?note=1", "open": [{ "click": "role=navigation >> role=button[name=\"History\"]" }] },
     {
       "id": "detail",
       "view": "detail",
@@ -2590,7 +2591,7 @@
       "action": "Search all transcripts",
       "steps": [
         {
-          "fill": "role=textbox[name=\"Search titles, people, what was said and minutes\"]",
+          "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]",
           "value": "checklist"
         }
       ],
@@ -2605,16 +2606,24 @@
       "id": "history.search-minutes",
       "screen": "history",
       "action": "Find a recording by a word that only its minutes have",
-      "steps": [{ "fill": "role=textbox[name=\"Search titles, people, what was said and minutes\"]", "value": "agreed" }],
+      "steps": [{ "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "agreed" }],
       "commands": ["search_recordings"],
       "expect": ["text=1 match", "main >> css=mark >> text=agreed", "main >> role=button[name=\"Weekly product sync\"]"]
+    },
+    {
+      "id": "history.search-note",
+      "screen": "history-note",
+      "action": "Find a recording by a word that only the note of the user has",
+      "steps": [{ "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "price" }],
+      "commands": ["search_recordings"],
+      "expect": ["text=1 match", "main >> css=mark >> text=price", "main >> role=button[name=\"Weekly product sync\"]"]
     },
     {
       "id": "history.search-name",
       "screen": "history",
       "action": "Find a recording by the name of a speaker and open it; the search in the transcript stays closed",
       "steps": [
-        { "fill": "role=textbox[name=\"Search titles, people, what was said and minutes\"]", "value": "alex" },
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "alex" },
         { "click": "main >> css=mark >> text=Alex" }
       ],
       "commands": ["search_recordings", "get_recording"],
@@ -2626,7 +2635,7 @@
       "screen": "history",
       "action": "Open a search result at the words searched for",
       "steps": [
-        { "fill": "role=textbox[name=\"Search titles, people, what was said and minutes\"]", "value": "checklist" },
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "checklist" },
         { "click": "text=1 match" },
         { "click": "main >> role=button[name=\"Weekly product sync\"]" }
       ],
@@ -2642,7 +2651,7 @@
       "screen": "history",
       "action": "Open a search result found only by its title; the search in the transcript stays closed",
       "steps": [
-        { "fill": "role=textbox[name=\"Search titles, people, what was said and minutes\"]", "value": "weekly" },
+        { "fill": "role=textbox[name=\"Search titles, people, what was said, minutes and notes\"]", "value": "weekly" },
         { "click": "text=1 match" },
         { "click": "main >> role=button[name=\"Weekly product sync\"]" }
       ],
