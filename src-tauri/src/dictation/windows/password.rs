@@ -17,18 +17,28 @@ const ANSWER: Duration = Duration::from_millis(250);
 /// The same for the thread, with some time for its own work.
 const PATIENCE: Duration = Duration::from_millis(400);
 
-type Question = mpsc::Sender<bool>;
+type Question = mpsc::Sender<Option<bool>>;
 
 /// The thread that asks. An app that hangs must not stop the dictation.
 static ASKS: Mutex<Option<mpsc::Sender<Question>>> = Mutex::new(None);
 
-/// The first question ever takes longer than anybody waits, and its dictation would not be kept.
+/// The first question loads UI Automation. That may take longer than a dictation waits for its answer.
 pub(super) fn get_ready() {
     std::thread::spawn(is_password_field);
 }
 
 /// Also `true` if the app in front does not answer in time. An app that knows no password fields says no.
 pub(super) fn is_password_field() -> bool {
+    ask().unwrap_or(true)
+}
+
+/// The same right after a text went in. The app may be busy with it, and nobody waits for the answer.
+pub(super) fn is_password_field_after_text() -> bool {
+    (0..4).find_map(|_| ask()).unwrap_or(true)
+}
+
+/// Nothing if nobody knows.
+fn ask() -> Option<bool> {
     let (question, answer) = mpsc::channel();
     {
         let mut asks = ASKS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -39,10 +49,10 @@ pub(super) fn is_password_field() -> bool {
         });
         if thread.send(question).is_err() {
             *asks = None;
-            return true;
+            return None;
         }
     }
-    answer.recv_timeout(PATIENCE).unwrap_or(true)
+    answer.recv_timeout(PATIENCE).ok().flatten()
 }
 
 fn answer_all(questions: &mpsc::Receiver<Question>) {
@@ -59,8 +69,7 @@ fn answer_all(questions: &mpsc::Receiver<Question>) {
         while let Ok(newer) = questions.try_recv() {
             question = newer;
         }
-        // Nobody knows, so nothing is kept.
-        let answer = automation.as_ref().map_or(true, is_in_password_field);
+        let answer = automation.as_ref().ok().and_then(is_in_password_field);
         let _ = question.send(answer);
     }
 }
@@ -73,7 +82,7 @@ unsafe fn automation() -> windows::core::Result<IUIAutomation> {
     automation.cast()
 }
 
-fn is_in_password_field(automation: &IUIAutomation) -> bool {
+fn is_in_password_field(automation: &IUIAutomation) -> Option<bool> {
     let ask = || {
         // SAFETY: a valid object of this thread.
         let field = match unsafe { automation.GetFocusedElement() } {
@@ -90,8 +99,6 @@ fn is_in_password_field(automation: &IUIAutomation) -> bool {
             UIA_E_ELEMENTNOTAVAILABLE => ask(),
             _ => Err(error),
         })
-        .unwrap_or_else(|error| {
-            eprintln!("dictation password field: {error}");
-            true
-        })
+        .inspect_err(|error| eprintln!("dictation password field: {error}"))
+        .ok()
 }

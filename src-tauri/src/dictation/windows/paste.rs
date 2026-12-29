@@ -45,7 +45,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::away::is_locked;
-use super::password::is_password_field;
+use super::password::is_password_field_after_text;
 
 /// The app in front reads the clipboard after it gets Ctrl+V. Nothing tells us when it is done.
 const READ_TIME: Duration = Duration::from_millis(500);
@@ -239,15 +239,15 @@ pub(super) fn paste_into(text: &str, target: Option<i32>) -> Pasted {
     let is_typed = old.is_some() && is_there() && press_control_v();
     // Offer the text as an ordinary copy.
     let is_copied = !is_typed && write_text(text);
-    // Only now: the wait for the last clipboard is long enough to get into another field, and the answer
-    // may take a moment.
-    let in_password_field = is_password_field();
     if let Some((old, change)) = old.filter(|_| is_typed) {
         *cleanup = Some(std::thread::spawn(move || {
             std::thread::sleep(READ_TIME);
             put_back(old, change);
         }));
     }
+    // Only now: the wait for the last clipboard is long enough to get into another field, and the answer
+    // may take a moment.
+    let in_password_field = is_password_field_after_text();
     Pasted {
         is_typed,
         is_copied,

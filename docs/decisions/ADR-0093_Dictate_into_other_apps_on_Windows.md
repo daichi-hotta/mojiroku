@@ -23,7 +23,8 @@ permissions are written for macOS.
 - **An app that runs as administrator gets nothing typed**, because Windows forbids it to a normal app. If it
   is in front when the text is ready, the text stays on the clipboard and the display says so.
 - **Password fields are recognized through UI Automation**, which screen readers use. The question runs
-  on its own thread with a limit of 0.4 seconds. Without an answer the text is typed but not kept.
+  on its own thread with a limit of 0.4 seconds. An app that has just got the text may be busy with it, so
+  then it is asked up to four times. Without an answer the text is typed but not kept.
 - **The display is a window of our own** that takes neither clicks nor the keyboard, drawn in memory
   (`UpdateLayeredWindow`).
 - **`dictation/mod.rs` stays one for both systems.** `#[cfg_attr(windows, path = "windows/….rs")]` picks the file
