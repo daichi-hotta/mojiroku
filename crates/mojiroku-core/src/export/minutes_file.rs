@@ -24,8 +24,7 @@ fn hash(content: &[u8]) -> String {
 }
 
 /// "Title_2026-12-29", without what a file system or a shell of a PC refuses in a name.
-fn stem(title: Option<&str>, created_at: &str) -> String {
-    let date: String = created_at.chars().take(10).collect();
+fn stem(title: Option<&str>, date: &str) -> String {
     let clean = |s: &str| -> String {
         s.chars()
             .map(|c| match c {
@@ -45,7 +44,7 @@ fn stem(title: Option<&str>, created_at: &str) -> String {
         }
         name.push(c);
     }
-    format!("{}_{}", name.trim_end(), clean(&date))
+    format!("{}_{}", name.trim_end(), clean(date))
 }
 
 /// Whether `name` is `stem` with the number that [`free_name`] may have added.
@@ -69,27 +68,39 @@ fn names(stem: &str) -> impl Iterator<Item = String> + '_ {
     std::iter::once(format!("{stem}.md")).chain((2..1000).map(move |n| format!("{stem} ({n}).md")))
 }
 
-/// Whether the file is still exactly what the app wrote. A link is not: it leads to another file.
-fn is_unchanged(path: &Path, known: &MinutesFile) -> io::Result<bool> {
+/// Whether the file is still exactly what the app wrote: the text it remembers, or the new one, when the
+/// app ended before it could remember that. A link is not: it leads to another file.
+fn is_ours(path: &Path, known: &MinutesFile, new_sha256: &str) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_file() => Ok(hash(&fs::read(path)?) == known.sha256),
+        Ok(meta) if meta.is_file() => {
+            let now = hash(&fs::read(path)?);
+            Ok(now == known.sha256 || now == new_sha256)
+        }
         Ok(_) => Ok(false),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
 }
 
-/// Writes beside `dest` first, so that a full disk leaves the old file as it was.
-fn replace(dest: &Path, content: &str) -> io::Result<()> {
+/// Writes beside `dest` first, so that a full disk leaves the old file as it was. Asks `still_ours` right
+/// before the new file takes its place, because the writing takes time. `false`: it is not, nothing was done.
+fn replace(
+    dest: &Path,
+    content: &str,
+    still_ours: impl Fn() -> io::Result<bool>,
+) -> io::Result<bool> {
     let tmp = dest.with_file_name(format!(".mojiroku-{}.tmp", uuid::Uuid::new_v4()));
     let written = (|| {
         let mut file = fs::File::create_new(&tmp)?;
         file.write_all(content.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        fs::rename(&tmp, dest)
+        if !still_ours()? {
+            return Ok(false);
+        }
+        fs::rename(&tmp, dest).map(|()| true)
     })();
-    if written.is_err() {
+    if !matches!(written, Ok(true)) {
         let _ = fs::remove_file(&tmp);
     }
     written
@@ -119,20 +130,22 @@ fn create(folder: &Path, stem: &str, content: &str) -> io::Result<String> {
 }
 
 /// The name for a file that is still ours: the title may have changed since it was written.
-/// It keeps the old name when it cannot have the new one.
+/// It keeps the old name when it cannot have the new one. An empty file holds the new name first, so that
+/// the move replaces nothing of others.
 fn follow_title(folder: &Path, known: &str, stem: &str) -> String {
     if !is_name_of(known, stem) {
-        let free = names(stem).find(|name| fs::symlink_metadata(folder.join(name)).is_err());
-        if let Some(name) = free {
+        if let Ok(name) = create(folder, stem, "") {
             if fs::rename(folder.join(known), folder.join(&name)).is_ok() {
                 return name;
             }
+            let _ = fs::remove_file(folder.join(&name)); // made just now, by us
         }
     }
     known.to_string()
 }
 
-/// Brings the file of a recording up to date. `known` is what the last call returned for it.
+/// Brings the file of a recording up to date. `known` is what the last call returned for it in this folder,
+/// `date` the day of the recording where the user is.
 ///
 /// With `new_minutes` a recording without a file gets one, and one whose file was changed by hand gets
 /// another beside it. Otherwise only a file that is still ours is updated.
@@ -140,13 +153,11 @@ pub fn save(
     folder: &Path,
     known: Option<&MinutesFile>,
     title: Option<&str>,
-    created_at: &str,
+    date: &str,
     content: &str,
     new_minutes: bool,
 ) -> io::Result<Saved> {
     let sha256 = hash(content.as_bytes());
-    let folder_name = folder.to_string_lossy().into_owned();
-    let known = known.filter(|k| k.folder == folder_name);
     // Also when the user moved or deleted the file: the same text does not come back.
     if known.is_some_and(|k| k.sha256 == sha256) {
         return Ok(Saved::Kept);
@@ -158,31 +169,28 @@ pub fn save(
     if !fs::metadata(folder)?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }
-    let stem = stem(title, created_at);
+    let stem = stem(title, date);
     let ours = match known {
-        Some(k) if is_unchanged(&folder.join(&k.name), k)? => Some(k),
-        _ => None,
+        Some(k) => {
+            let path = folder.join(&k.name);
+            let still_ours = || is_ours(&path, k, &sha256);
+            (still_ours()? && replace(&path, content, still_ours)?).then_some(k)
+        }
+        None => None,
     };
     let name = match ours {
-        Some(k) => {
-            replace(&folder.join(&k.name), content)?;
-            follow_title(folder, &k.name, &stem)
-        }
+        Some(k) => follow_title(folder, &k.name, &stem),
         None if new_minutes => create(folder, &stem, content)?,
         None => return Ok(Saved::Kept),
     };
-    Ok(Saved::Written(MinutesFile {
-        folder: folder_name,
-        name,
-        sha256,
-    }))
+    Ok(Saved::Written(MinutesFile { name, sha256 }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const DAY: &str = "2026-12-29T10:00:00+09:00";
+    const DAY: &str = "2026-12-29";
 
     fn put(
         dir: &Path,
@@ -290,13 +298,31 @@ mod tests {
         let gone = dir.path().join("disk");
         assert!(save(&gone, None, None, DAY, "a", true).is_err());
         assert!(!gone.exists());
-        // The file of another folder says nothing about this one.
+    }
+
+    #[test]
+    fn a_file_changed_while_the_new_one_is_written_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("A.md");
+        fs::write(&path, "a").unwrap();
+        let changed = || {
+            fs::write(&path, "a, and my words")?;
+            Ok(false)
+        };
+        assert!(!replace(&path, "b", changed).unwrap());
+        // The file for the writing is gone too.
+        assert_eq!(files(dir.path()), [pair("A.md", "a, and my words")]);
+    }
+
+    #[test]
+    fn a_file_written_right_before_the_app_ended_is_still_ours() {
+        let dir = tempfile::tempdir().unwrap();
         let mut known = None;
         put(dir.path(), &mut known, "A", "a", true);
-        fs::create_dir(&gone).unwrap();
-        assert!(!put(&gone, &mut known.clone(), "A", "b", false));
-        assert!(put(&gone, &mut known, "A", "a", true));
-        assert_eq!(files(&gone), [pair("A_2026-12-29.md", "a")]);
+        fs::write(dir.path().join("A_2026-12-29.md"), "b").unwrap();
+        assert!(put(dir.path(), &mut known, "A", "b", true));
+        assert!(put(dir.path(), &mut known, "A", "c", false));
+        assert_eq!(files(dir.path()), [pair("A_2026-12-29.md", "c")]);
     }
 
     #[cfg(unix)]

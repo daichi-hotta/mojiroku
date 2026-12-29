@@ -602,7 +602,7 @@ const en: Dict = {
       notionFailed: (e: string) => `Failed to send to Notion: ${e}`,
       slackTitle: "Send to Slack",
       slackSub: "Sends the minutes and summaries (not the transcript)",
-      privacyFooter: "Data leaves this Mac only when you press AI, Notion or Slack",
+      privacyFooter: "From this menu, data leaves this Mac only when you press AI, Notion or Slack",
       slackSending: "Sending to Slack…",
       slackSent: "Sent to Slack",
       slackFailed: (e: string) => `Failed to send to Slack: ${e}`,
@@ -794,10 +794,12 @@ const en: Dict = {
     },
     privacy: {
       storedHere: "Recordings, transcripts and minutes are stored on this Mac.",
-      sentWhen: "Content is sent to an outside service only when you do one of these:",
+      sentWhen: "Content goes to an outside service only in these cases:",
       sendExport: "Send to Notion or Slack",
       sendAi: "Open in ChatGPT or Claude",
       sendByok: "Make minutes with your own API key",
+      sendMcp: "An AI app you connected, such as Claude, reads your meetings",
+      sendFolder: "The folder for minutes is one that iCloud Drive or a similar service syncs",
     },
     general: {
       languageGroup: "Language",

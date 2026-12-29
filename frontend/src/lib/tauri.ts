@@ -656,6 +656,8 @@ export const useRegisteredKeys = (handler: (keys: string) => void) => useTauriEv
 /** Asks for the folder that keeps the minutes. Null when the user cancelled. */
 export const chooseMinutesFolder = () => invoke<string | null>("choose_minutes_folder");
 export const forgetMinutesFolder = () => invoke<void>("forget_minutes_folder");
+/** The recordings whose new minutes could not be written into the folder. */
+export const owedMinutesFiles = () => invoke<string[]>("owed_minutes_files");
 /** Brings the file of a recording up to date. Only `newMinutes` makes a file where there is none. */
 export const saveMinutesFile = (recordingId: string, content: string, newMinutes: boolean) =>
   invoke<void>("save_minutes_file", { recordingId, content, newMinutes });

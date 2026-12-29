@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Settings filename.
 const FILE: &str = "settings.json";
@@ -251,6 +252,12 @@ pub fn load(data_dir: &Path) -> Settings {
     settings.migrate_transcribe_language();
     settings.dictionary = clamp_dictionary(&settings.dictionary);
     settings
+}
+
+/// Hold it from loading to saving, so that two changes at the same time do not undo each other.
+pub fn lock() -> MutexGuard<'static, ()> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    CHANGING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Write settings.json atomically through a temporary file.

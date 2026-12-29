@@ -601,7 +601,7 @@ const ja = {
       notionFailed: (e: string) => `Notion 送信に失敗: ${e}`,
       slackTitle: "Slack に送る",
       slackSub: "議事録・要約を送ります（文字起こしは送りません）",
-      privacyFooter: "外へ送るのは、AI・Notion・Slack を押したときだけです",
+      privacyFooter: "このメニューから外へ送られるのは、AI・Notion・Slack を押したときだけです",
       slackSending: "Slack に送信中…",
       slackSent: "Slack に送りました",
       slackFailed: (e: string) => `Slack 送信に失敗: ${e}`,
@@ -794,10 +794,12 @@ const ja = {
     },
     privacy: {
       storedHere: "録音・文字起こし・議事録は、この Mac に保存されます。",
-      sentWhen: "次の操作をしたときだけ、内容が外部のサービスに送信されます。",
+      sentWhen: "次の場合にだけ、内容が外部のサービスに送られます。",
       sendExport: "Notion・Slack に送る",
       sendAi: "ChatGPT・Claude で開く",
       sendByok: "自分の API キーで議事録を作る",
+      sendMcp: "接続した Claude などの AI アプリが会議を読む",
+      sendFolder: "議事録の保存先に、iCloud Drive などで同期しているフォルダを選んでいる",
     },
     general: {
       languageGroup: "言語",

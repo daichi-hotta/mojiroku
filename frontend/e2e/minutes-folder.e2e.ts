@@ -3,7 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const files = (page: Page) =>
   page.evaluate(() =>
-    window.__e2e!.calls
+    // Right after the page has loaded, the fake backend may still be on its way.
+    (window.__e2e?.calls ?? [])
       .filter((c) => c.cmd === "save_minutes_file")
       .map((c) => c.args as { recordingId: string; content: string; newMinutes: boolean }),
   );
@@ -68,4 +69,22 @@ test("a cancelled dialog changes nothing", async ({ page }) => {
   await page.getByRole("main").getByRole("button", { name: "Integrations" }).click();
   await page.getByRole("button", { name: "Change the folder for minutes" }).click();
   await expect(page.getByText("/Users/me/Notes")).toBeVisible();
+});
+
+test("a file that is owed is written at the next start, without new minutes", async ({ page }) => {
+  await page.goto("/?folder=1&owed=1");
+  await expect.poll(async () => (await files(page)).map((f) => [f.recordingId, f.newMinutes])).toEqual([["rec-1", false]]);
+});
+
+test("the next start says nothing when the folder is still gone", async ({ page }) => {
+  await page.goto("/?folder=gone&owed=1");
+  await expect.poll(async () => (await files(page)).length).toBe(1);
+  await expect(page.getByText("Couldn't save the minutes to the folder")).toHaveCount(0);
+});
+
+test("a page that was open when the app quit is looked at again", async ({ page }) => {
+  await open(page, "folder=1");
+  await expect(page.getByRole("button", { name: "Create minutes" })).toBeVisible();
+  await page.goto("/?folder=1&again=1");
+  await expect.poll(async () => (await files(page)).map((f) => [f.recordingId, f.newMinutes])).toEqual([["rec-1", false]]);
 });

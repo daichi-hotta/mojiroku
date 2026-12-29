@@ -15,10 +15,15 @@ already makes a Markdown file with front matter, the minutes and the transcript.
   sets it. `set_settings` keeps the stored value, so the web view can never name a path, as with exports.
 - **New or corrected minutes write the file.** Leaving the page of a recording, a finished job and a new title bring a
   file up to date that is already there (`frontend/src/lib/minutesFolder.ts`). They never make one, so old recordings do
-  not fill the folder.
+  not fill the folder. Quitting does not leave the page, so the next start looks at the recording that was open.
+- **New minutes that cannot be written stay owed** (`minutes_files.owed`), for example while the disk is not connected.
+  The next start and the next save that works write them.
 - **The app deletes no file and writes over none that somebody changed** (`export/minutes_file.rs`). It remembers the
   name and the SHA-256 of what it wrote (`minutes_files`, schema v19). A changed file stays, and new minutes get a file
-  with a number beside it. A file that the user deleted comes back only with new minutes.
+  with a number beside it. A file that the user deleted comes back only with new minutes. The app looks at the file
+  again right before the new one takes its place. No system offers both steps as one, so a moment remains in which a
+  change by another program can be lost.
+- **Each folder has its own files**, so going back to an earlier folder finds the ones from before.
 - **An untouched file follows the title**, because the automatic title often comes after the minutes.
 
 ## Alternatives

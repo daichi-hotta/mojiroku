@@ -90,7 +90,7 @@ function yamlStr(s: string): string {
 export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null): string {
   const r = detail.recording;
   const title = r.title?.trim() || dicts[lang].output.fallbackTitle;
-  const date = r.created_at.slice(0, 10); // RFC3339 → YYYY-MM-DD
+  const date = localDay(r.created_at);
   const durMin = Math.round(r.duration_ms / 60000);
   const speakers = speakingSpeakerNames(detail);
 
@@ -119,11 +119,19 @@ export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: C
   return parts.join("\n");
 }
 
+/** The day of the recording where the user is: YYYY-MM-DD. `created_at` is in UTC. */
+export function localDay(createdAt: string): string {
+  const d = new Date(createdAt);
+  if (Number.isNaN(d.getTime())) return createdAt.slice(0, 10);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 /** Export basename without extension. */
 export function exportBaseName(detail: RecordingDetail): string {
   const raw = detail.recording.title?.trim() || "mojiroku";
   const safe = raw.replace(/[/\\:*?"<>|\n\r\t]/g, "_").slice(0, 80);
-  const date = detail.recording.created_at.slice(0, 10);
+  const date = localDay(detail.recording.created_at);
   return `${safe}_${date}`;
 }
 

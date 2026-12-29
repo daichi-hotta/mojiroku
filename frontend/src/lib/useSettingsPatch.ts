@@ -20,7 +20,8 @@ export function useSettingsPatch(
   const { t } = useI18n();
   return (p: Partial<Settings>, onSaved?: () => void, undo?: boolean) => {
     if (!cfg) return;
-    setCfg({ ...cfg, ...p });
+    // `cfg` may be older than the screen when the caller waited for something.
+    setCfg((now) => ({ ...(now ?? cfg), ...p }));
     void (async () => {
       try {
         const cur = await getSettings();

@@ -8,6 +8,7 @@ use std::sync::Mutex;
 static SAVING: Mutex<()> = Mutex::new(());
 
 fn set_folder(app: &AppHandle, folder: String) -> Result<(), String> {
+    let _changing = crate::settings::lock();
     let mut settings = load_settings(app)?;
     settings.minutes_folder = folder;
     let data_dir = resolve_app_data_dir(app)?;
@@ -41,8 +42,29 @@ pub(crate) fn forget_minutes_folder(app: AppHandle) -> Result<(), String> {
     set_folder(&app, String::new())
 }
 
+/// The day of a recording where the user is. `created_at` is in UTC, and a morning in Japan is the day before.
+fn day<Tz: chrono::TimeZone>(created_at: &str, here: &Tz) -> String {
+    match chrono::DateTime::parse_from_rfc3339(created_at) {
+        Ok(at) => at.with_timezone(here).date_naive().to_string(),
+        Err(_) => created_at.chars().take(10).collect(),
+    }
+}
+
+/// The recordings whose new minutes could not be written into the folder.
+#[tauri::command(async)]
+pub(crate) fn owed_minutes_files(
+    app: AppHandle,
+    store: tauri::State<'_, SqliteStore>,
+) -> Result<Vec<String>, String> {
+    let folder = load_settings(&app)?.minutes_folder;
+    if folder.is_empty() {
+        return Ok(vec![]);
+    }
+    store.owed_minutes_files(&folder).map_err(|e| e.to_string())
+}
+
 /// Brings the file of a recording up to date (`mojiroku_core::export::minutes_file::save`). Does nothing
-/// without a folder.
+/// without a folder. New minutes that cannot be written stay owed, and any later call writes them.
 #[tauri::command(async)]
 pub(crate) fn save_minutes_file(
     app: AppHandle,
@@ -51,6 +73,8 @@ pub(crate) fn save_minutes_file(
     content: String,
     new_minutes: bool,
 ) -> Result<(), String> {
+    // Quitting waits, or the app would not know its own file at the next start.
+    let _quit_later = crate::saving::begin();
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let folder = load_settings(&app)?.minutes_folder;
     if folder.is_empty() {
@@ -62,22 +86,46 @@ pub(crate) fn save_minutes_file(
     let Some(recording) = detail.map(|d| d.recording) else {
         return Ok(());
     };
-    let known = store
-        .minutes_file(&recording_id)
-        .map_err(|e| e.to_string())?;
+    let db = |e: mojiroku_core::CoreError| e.to_string();
+    let known = store.minutes_file(&recording_id, &folder).map_err(db)?;
+    let owed = store
+        .owed_minutes_files(&folder)
+        .map_err(db)?
+        .contains(&recording_id);
+    let new_minutes = new_minutes || owed;
     let saved = minutes_file::save(
         std::path::Path::new(&folder),
         known.as_ref(),
         recording.title.as_deref(),
-        &recording.created_at,
+        &day(&recording.created_at, &chrono::Local),
         &content,
         new_minutes,
-    )
-    .map_err(|e| format!("error.minutes_folder.write: {e}"))?;
-    if let Saved::Written(file) = saved {
-        store
-            .set_minutes_file(&recording_id, &file)
-            .map_err(|e| e.to_string())?;
+    );
+    match saved {
+        Ok(Saved::Written(file)) => store.set_minutes_file(&recording_id, &folder, &file),
+        Ok(Saved::Kept) if owed => store.set_minutes_file_owed(&recording_id, &folder, false),
+        Ok(Saved::Kept) => Ok(()),
+        Err(e) => {
+            if new_minutes {
+                store
+                    .set_minutes_file_owed(&recording_id, &folder, true)
+                    .map_err(db)?;
+            }
+            return Err(format!("error.minutes_folder.write: {e}"));
+        }
     }
-    Ok(())
+    .map_err(db)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_morning_in_japan_is_not_the_day_before() {
+        let japan = chrono::FixedOffset::east_opt(9 * 3600).unwrap();
+        assert_eq!(day("2026-12-28T23:30:00.123+00:00", &japan), "2026-12-29");
+        assert_eq!(day("2026-12-28T10:00:00Z", &japan), "2026-12-28");
+        assert_eq!(day("2026-12-28 old", &japan), "2026-12-28");
+    }
 }

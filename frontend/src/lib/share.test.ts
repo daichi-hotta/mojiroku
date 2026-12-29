@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  localDay,
   notesPlain,
   obsidianMarkdown,
   summaryMarkdown,
@@ -143,4 +144,11 @@ describe("notesPlain", () => {
     expect(t).toBeGreaterThan(0);
     for (const s of detail().summaries) expect(text.indexOf(s.content.trim())).toBeLessThan(t);
   });
+});
+
+it("takes the day where the user is, not the one in UTC", () => {
+  // The same moment in every time zone that the tests may run in.
+  const morning = new Date(2026, 11, 29, 0, 30);
+  expect(localDay(morning.toISOString())).toBe("2026-12-29");
+  expect(localDay("2026-12-29 old")).toBe("2026-12-29");
 });

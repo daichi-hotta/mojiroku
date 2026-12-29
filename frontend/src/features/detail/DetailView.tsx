@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getJobStart, getStageStart, markJobStart } from "@/lib/jobClock";
 import { setShownJob } from "@/lib/jobFocus";
-import { recordingChanged } from "@/lib/minutesFolder";
+import { recordingChanged, recordingOpened } from "@/lib/minutesFolder";
 import { inflightSummary, isDetailOpen, markDetailOpen, markEditing, startSummary, type InflightSummary, isOldestInflight, subscribeInflight, onSummaryRestored, summaryRestored } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { cx } from "@/lib/cx";
@@ -375,14 +375,15 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   useEffect(() => {
     alive.current = true;
     const close = markDetailOpen(id);
+    // Names, to-dos and lines may be corrected here.
+    const left = recordingOpened(id);
     // onCreated only calls setDetail, so the closure from this render stays correct.
     const stopRestored = onSummaryRestored(id, (summary) => onCreated(summary));
     return () => {
       alive.current = false;
       close();
       stopRestored();
-      // Names, to-dos and lines may have been corrected here.
-      recordingChanged(id);
+      left();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -1218,6 +1219,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     setGeneratingTitle(true);
     try {
       const next = await generateTitle(id);
+      if (!alive.current) recordingChanged(id); // the user left the page meanwhile
       setDetail((d) => (d ? { ...d, recording: { ...d.recording, title: next } } : d));
       refreshRecents();
       toast(t.history.titleGenerated, "success");
@@ -1234,6 +1236,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     setSavingTitle(true);
     try {
       await renameRecording(id, titleValue);
+      if (!alive.current) recordingChanged(id);
       const next = titleValue.trim() || null;
       setDetail((d) => (d ? { ...d, recording: { ...d.recording, title: next } } : d));
       setEditingTitle(false);

@@ -1133,6 +1133,8 @@ export function createHandlers(): Record<string, Handler> {
       db.settings.minutes_folder = "";
       return null;
     },
+    // `?owed=1`: the minutes of the weekly sync did not get into the folder before.
+    owed_minutes_files: () => (urlFlag("owed") ? ["rec-1"] : []),
     save_minutes_file: () => {
       if (new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
       return null;
