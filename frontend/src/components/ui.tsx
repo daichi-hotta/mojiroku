@@ -566,8 +566,10 @@ export function Popover({
   }, [open]);
 
   const close = () => {
-    // The chosen entry goes away, and a dialog that it opens returns the focus to the trigger.
-    ref.current?.querySelector("button")?.focus();
+    // The chosen entry goes away, and a dialog that it opens returns the focus to the trigger. An entry can
+    // end later, when the user is already in another field.
+    const now = document.activeElement;
+    if (now === document.body || ref.current?.contains(now)) ref.current?.querySelector("button")?.focus();
     setOpen(false);
   };
   return (

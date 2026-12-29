@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
-import { writeNote } from "@/lib/notes";
+import { saveNote, writeNote } from "@/lib/notes";
 import { copyText } from "@/lib/share";
 import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
@@ -405,15 +405,24 @@ function App() {
     const participants = finishParticipants(meetingRef.current.participants);
     // Somebody who left a microphone recording while it is saved stays where they are.
     const stay = () => micOnly && routeRef.current.view !== "recording";
+    // For a note that has no other place left. It stays until the user takes it.
+    const copy: ToastAction = {
+      label: t.note.copy,
+      keep: true,
+      onClick: () =>
+        void copyText(note).then(
+          () => toast(t.note.copied, "success"),
+          (error) => toast(t.note.copyFailed(String(error)), "error", copy),
+        ),
+    };
     try {
       const res = await (micOnly
         ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names, note)
         : stopMeetingRecording(title, translations, recordOnly, participants.names, note));
       if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
       if (res.note_error) {
-        // The page of the recording has the text and saves it again.
         writeNote(res.recording_id, note);
-        toast(`${t.note.notSaved}: ${translateError(res.note_error, t)}`, "error");
+        saveNote(res.recording_id).catch((e) => toast(`${t.note.notSaved}: ${translateError(e, t)}`, "error", copy));
       }
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
@@ -429,16 +438,6 @@ function App() {
         navigate({ view: micOnly ? "recording" : "meeting" });
         return;
       }
-      // Without a recording the note has no place, but the user can still take it.
-      const copy: ToastAction = {
-        label: t.note.copy,
-        keep: true,
-        onClick: () =>
-          void copyText(note).then(
-            () => toast(t.note.copied, "success"),
-            (error) => toast(t.note.copyFailed(String(error)), "error", copy),
-          ),
-      };
       toast(translateError(e, t), "error", note.trim() ? copy : undefined);
       setMeeting({ status: "idle", startedAt: null, title: null });
       if (!stay()) navigate({ view: "home" });
