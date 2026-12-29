@@ -8,8 +8,7 @@ import { cx } from "./cx";
 
 type Block =
   | { kind: "heading"; level: number; text: string }
-  // `start` is the number written at the first item, 1 for bullets.
-  | { kind: "list"; ordered: boolean; start: number; items: ListItem[] }
+  | { kind: "list"; ordered: boolean; items: ListItem[] }
   | { kind: "rule" }
   | { kind: "table"; rows: string[][] }
   | { kind: "para"; text: string };
@@ -18,6 +17,8 @@ interface ListItem {
   depth: number;
   text: string;
   checked: boolean | null;
+  /** The number written at the item, 1 for a bullet. */
+  written: number;
 }
 
 const BULLET = /^(\s*)(?:[-*+•・])\s+(.*)$/;
@@ -81,10 +82,10 @@ export function parseMarkdown(src: string): Block[] {
       flush();
       const ordered = !!o;
       const m = (b ?? o)!;
-      const item = toItem(m[1], m[2]);
+      const item = toItem(m[1], m[2], o ? parseInt(line, 10) : 1);
       const last = blocks[blocks.length - 1];
       if (last && last.kind === "list" && last.ordered === ordered) last.items.push(item);
-      else blocks.push({ kind: "list", ordered, start: ordered ? parseInt(line, 10) : 1, items: [item] });
+      else blocks.push({ kind: "list", ordered, items: [item] });
       continue;
     }
     // Attach indented continuations to the preceding item.
@@ -99,12 +100,12 @@ export function parseMarkdown(src: string): Block[] {
   return blocks;
 }
 
-function toItem(indent: string, rest: string): ListItem {
+function toItem(indent: string, rest: string, written: number): ListItem {
   const depth = Math.min(3, Math.floor(indent.replace(/\t/g, "  ").length / 2));
   const c = CHECK.exec(rest);
   return c
-    ? { depth, text: c[2], checked: c[1].toLowerCase() === "x" }
-    : { depth, text: rest, checked: null };
+    ? { depth, text: c[2], checked: c[1].toLowerCase() === "x", written }
+    : { depth, text: rest, checked: null, written };
 }
 
 // Inline emphasis using paired markers. `docx.ts` splits by it: keep exactly one group.
@@ -146,12 +147,14 @@ export function renderInline(text: string): ReactNode[] {
   return out;
 }
 
-/** Track ordered list numbering at each nesting depth. */
+/** Track ordered list numbering at each nesting depth. The first item at a depth has its written number: bullets or
+ *  text can have ended the block in the middle of a list. */
 export function numberItems(items: ListItem[]): { it: ListItem; n: number }[] {
   const counters: number[] = [];
   return items.map((it) => {
     counters.length = it.depth + 1;
-    counters[it.depth] = (counters[it.depth] ?? 0) + 1;
+    const last = counters[it.depth];
+    counters[it.depth] = last === undefined ? it.written : last + 1;
     return { it, n: counters[it.depth] };
   });
 }

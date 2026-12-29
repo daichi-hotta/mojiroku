@@ -62,6 +62,13 @@ describe("parseMarkdown (#106)", () => {
     expect(list.kind === "list" && numberItems(list.items).map((x) => x.n)).toEqual([1, 2, 1, 2, 3]);
   });
 
+  it("goes on with the written number after sub-bullets", () => {
+    const numbers = (text: string) =>
+      [...renderToStaticMarkup(<Markdown text={text} />).matchAll(/>(\d)\.</g)].map((m) => +m[1]);
+    expect(numbers("1. a\n   - b\n2. c\n3. d")).toEqual([1, 2, 3]);
+    expect(numbers("1. a\n   - x\n   1. s\n2. b")).toEqual([1, 1, 2]);
+  });
+
   it("keeps a lone Japanese note asterisk as text", () => {
     const html = renderToStaticMarkup(<Markdown text={"※ 注意 * 仮の値"} />);
     expect(html).not.toContain("<em>");
