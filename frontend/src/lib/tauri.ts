@@ -609,5 +609,12 @@ export const useMeetingLive = (handler: (lines: LiveLine[]) => void) =>
 export const useMeetingStarting = (handler: (m: StartingMeeting) => void) =>
   useTauriEvent<StartingMeeting>("meeting://starting", handler);
 
+/** A click on the entry of the menu bar icon that starts (true) or stops a recording (#630). */
+export const useTrayRecord = (handler: (start: boolean) => void) => useTauriEvent<boolean>("tray://record", handler);
+
+/** What that entry offers now. */
+export const setTrayRecording = (recording: boolean, enabled: boolean) =>
+  invoke<void>("set_tray_recording", { recording, enabled });
+
 /** The call of a prompt is over (ADR-0081). Its payload is the id of that prompt. */
 export const useCallOver = (handler: (id: string) => void) => useTauriEvent<string>("meeting://call-over", handler);

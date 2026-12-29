@@ -24,7 +24,9 @@ import {
   stopMicRecording,
   useJobUpdate,
   useCallOver,
+  setTrayRecording,
   useMeetingStarting,
+  useTrayRecord,
   useMeetingLiveSnapshot,
   type LiveSnapshot,
 } from "@/lib/tauri";
@@ -422,6 +424,20 @@ function App() {
       if (!stay()) navigate({ view: "home" });
     }
   }, [toast, refreshRecents, navigate, t]);
+
+  // The menu bar icon starts and stops a recording too (#630). A click that no longer fits does nothing.
+  useTrayRecord((start) => {
+    if (!start) return void stopMeeting();
+    if (meetingRef.current.status !== "idle") return;
+    void startMeeting().then((result) => {
+      if (result === "started" || result === "denied") navigate({ view: "meeting" });
+    });
+  });
+  useEffect(() => {
+    const idle = meeting.status === "idle";
+    // Without the menu bar icon there is nothing to tell.
+    setTrayRecording(!idle, idle ? !meetingStarting : meeting.status === "capturing").catch(() => {});
+  }, [meeting.status, meetingStarting]);
 
   const setMeetingRecordOnly = useCallback((recordOnly: boolean) => {
     if (meetingRef.current.status !== "capturing") return;

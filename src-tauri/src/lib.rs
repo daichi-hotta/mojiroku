@@ -246,6 +246,7 @@ pub fn run() {
             commands::jobs::list_jobs,
             commands::jobs::cancel_job,
             commands::settings::get_settings,
+            tray::set_tray_recording,
             commands::settings::set_settings,
             commands::settings::set_secret,
             commands::settings::delete_secret,

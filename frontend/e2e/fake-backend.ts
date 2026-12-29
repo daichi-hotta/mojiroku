@@ -458,6 +458,7 @@ export function createHandlers(): Record<string, Handler> {
       if (String(a.path).includes("Broken")) throw "error.recording.copy_failed: fake";
       return newJob("rec-3");
     },
+    set_tray_recording: () => null,
     start_mic_recording: () => {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
