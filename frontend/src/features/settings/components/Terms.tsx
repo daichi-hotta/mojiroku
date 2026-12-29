@@ -50,7 +50,14 @@ export function Terms({ visible }: { visible: boolean }) {
         return i < 0 ? { id: nextId.current++, term } : left.splice(i, 1)[0];
       });
     });
-  useEffect(() => onRestored(() => void getSettings().then((s) => (setSaved(s), merge(s.dictionary)), setError)), []);
+  useEffect(
+    () =>
+      onRestored(() => {
+        // Settings that cannot be read come as an empty list, and a backup never removes a term.
+        void getSettings().then((s) => s.dictionary.length > 0 && (setSaved(s), merge(s.dictionary)), setError);
+      }),
+    [],
+  );
   // Refresh on opening because sections stay mounted.
   useEffect(() => {
     if (visible) getSettings().then((s) => setSaved((cur) => cur && s), () => {});
@@ -67,7 +74,8 @@ export function Terms({ visible }: { visible: boolean }) {
       return true;
     } catch (e) {
       setError(e);
-      fresh(await getSettings().then((s) => s.dictionary, () => terms));
+      // Nothing was changed. New rows, so that the fields show it.
+      fresh(terms);
       return false;
     }
   };

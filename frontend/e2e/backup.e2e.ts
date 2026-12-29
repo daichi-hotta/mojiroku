@@ -181,3 +181,13 @@ test("a term that is being edited stays when something comes back", async ({ pag
   await expect(term).toHaveValue("Mojiroku 2");
   await expect(term).toBeFocused();
 });
+
+test("the terms stay on the screen when a change is refused because the settings cannot be read", async ({ page }) => {
+  const main = await settings(page, "termsunread=1");
+  const terms = main.getByRole("list", { name: "Terms" });
+  await main.getByRole("textbox", { name: "New term" }).fill("Aoi");
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("The settings could not be read.")).toBeVisible();
+  await expect(terms.getByRole("textbox")).toHaveCount(1);
+  await expect(terms.getByRole("textbox")).toHaveValue("Mojiroku");
+});

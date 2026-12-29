@@ -1097,7 +1097,12 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("nosettings")) throw "error.settings.read_failed: fake";
       return { ...db.settings };
     },
+    // `?termsunread=1`: the file is damaged since the start. Reading it gives the defaults, as in Rust.
     change_terms: (a) => {
+      if (urlFlag("termsunread")) {
+        db.settings.dictionary = [];
+        throw "error.settings.read_failed: fake";
+      }
       const [before, after] = [a.before as string[], a.after as string[]];
       const kept = db.settings.dictionary.filter((x) => after.includes(x) || !before.includes(x));
       const same = db.settings.dictionary.join("\n") === before.join("\n");
