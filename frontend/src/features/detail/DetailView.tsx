@@ -1412,8 +1412,8 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
               closeSearch();
               setCut("empty");
             },
-            disabled: audio.notWav || starting || generating !== null || !!editLock,
-            title: audio.notWav ? t.passage.noFormat : editLock,
+            disabled: !audio.canCut || starting || generating !== null || !!editLock,
+            title: !audio.canCut ? t.passage.noFormat : editLock,
           },
         ]
       : []),

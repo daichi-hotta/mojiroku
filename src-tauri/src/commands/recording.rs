@@ -40,6 +40,8 @@ pub(crate) struct AudioExports {
     /// The audio is kept but in another format (an imported mp3 or m4a), which this export
     /// does not convert. False with empty `kinds` = the audio was not kept.
     not_wav: bool,
+    /// A passage can be taken out of the audio (ADR-0095): it is kept, and as WAV or FLAC.
+    can_cut: bool,
 }
 
 /// The single-file audio `<id>.<ext>` that playback uses (`recording_audio_src`), if any.
@@ -68,21 +70,25 @@ fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
         return Ok(AudioExports {
             kinds,
             not_wav: false,
+            can_cut: true,
         });
     }
     let Some(file) = single_audio_file(rec_dir, id)? else {
         return Ok(AudioExports {
             kinds: Vec::new(),
             not_wav: false,
+            can_cut: false,
         });
     };
-    let wav = file
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    let is = |format: &str| {
+        file.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(format))
+    };
+    let wav = is("wav");
     Ok(AudioExports {
         kinds: if wav { vec!["recording"] } else { Vec::new() },
         not_wav: !wav,
+        can_cut: wav || is("flac"),
     })
 }
 
@@ -921,7 +927,12 @@ mod tests {
         // An imported mp3 is kept but not offered, and the UI says why.
         touch("i.mp3");
         assert!(kinds("i").is_empty());
-        assert!(audio_exports(&dir, "i").unwrap().not_wav);
+        let mp3 = audio_exports(&dir, "i").unwrap();
+        assert!(mp3.not_wav && !mp3.can_cut);
+        // An imported FLAC file is not exported as WAV either, but a passage can be taken out of it.
+        touch("l.flac");
+        let flac = audio_exports(&dir, "l").unwrap();
+        assert!(flac.not_wav && flac.can_cut);
 
         // A meeting: the combined playback <id>.wav is not offered; the mix is rebuilt.
         touch("g.wav");

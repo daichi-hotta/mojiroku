@@ -388,7 +388,7 @@ export const exportDocx = (
  * Available WAV export tracks.
  */
 export type AudioExportKind = "recording" | "mixed" | "mic" | "system";
-export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean };
+export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean; canCut: boolean };
 /** Whether the work finds the files it reads. A meeting is transcribed from its tracks, not from the mix for playback. */
 export function audioServes(work: "transcribe" | "diarize", source: SourceType, { kinds, notWav }: AudioExports): boolean {
   if (!isMeetingSource(source)) return kinds.length > 0 || notWav;

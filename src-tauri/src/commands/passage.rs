@@ -75,7 +75,12 @@ fn passages(
         if name.ends_with("-part") {
             continue;
         }
-        if !name.ends_with(".wav") && !name.ends_with(".flac") {
+        // An imported file keeps its name's capitals.
+        let format = name.rsplit('.').next().unwrap_or_default();
+        if !["wav", "flac"]
+            .iter()
+            .any(|f| f.eq_ignore_ascii_case(format))
+        {
             return Err("error.passage.format".to_string());
         }
         let shift = match &name[id.len()..] {
@@ -123,6 +128,8 @@ mod tests {
         assert_eq!(found(0), [100..900, 100..900, 100..900]);
         assert_eq!(found(250), [0..650, 100..900, 100..900]);
         assert_eq!(found(-50), [100..900, 50..850, 100..900]);
+        put(&format!("{ID}.FLAC"));
+        assert_eq!(found(0).len(), 4);
         put(&format!("{ID}.m4a"));
         let refused = passages(&dir, ID, &(0..1), 0).err();
         assert_eq!(refused.as_deref(), Some("error.passage.format"));

@@ -82,3 +82,12 @@ test("the file in the folder for minutes loses the lines at once", async ({ page
     .poll(() => page.evaluate(() => window.__e2e!.calls.some((c) => c.cmd === "owe_minutes_file" && (c.args as { recordingId: string }).recordingId === "rec-1")))
     .toBe(true);
 });
+
+test("an imported FLAC file can be cut, another format not", async ({ page }) => {
+  await start(page, "audio=1&importedflac=1");
+  await expect(pick(page, "QA can run")).toBeVisible();
+  await page.goto("/?audio=1&importedmp3=1");
+  await page.getByRole("button", { name: "Weekly product sync 32 min" }).click();
+  await page.getByRole("main").getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Remove a passage" })).toBeDisabled();
+});

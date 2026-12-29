@@ -1257,7 +1257,9 @@ export function createHandlers(): Record<string, Handler> {
       const gone = deletedAudio.has(a.id) || (a.id !== "rec-1" && urlFlag("noaudio"));
       const source = find(a.id)?.recording.source_type;
       const tracks = source === "live" ? ["mixed", "mic", "system"] : source === "system" ? ["system"] : ["recording"];
-      return { kinds: gone ? [] : urlFlag("mixleft") ? ["recording"] : tracks, notWav: false };
+      // `?importedmp3=1` or `?importedflac=1`: the audio is there, but not as WAV.
+      if (!gone && (urlFlag("importedmp3") || urlFlag("importedflac"))) return { kinds: [], notWav: true, canCut: urlFlag("importedflac") };
+      return { kinds: gone ? [] : urlFlag("mixleft") ? ["recording"] : tracks, notWav: false, canCut: !gone };
     },
     export_recording_audio: () => true,
     export_to_notion: () => "https://www.notion.so/example",

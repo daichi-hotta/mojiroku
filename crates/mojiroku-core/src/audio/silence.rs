@@ -58,7 +58,10 @@ pub fn prepare(passages: &[Passage]) -> Result<Prepared> {
         let rate = flac::Pcm16Reader::open(file)?.sample_rate;
         // Whole frames outwards, so that nothing is left at the ends.
         let frames = ms.start * u64::from(rate) / 1000..(ms.end * u64::from(rate)).div_ceil(1000);
-        if file.extension().is_some_and(|e| e == "wav") {
+        if file
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+        {
             prepared.wavs.push((file.clone(), frames));
             continue;
         }
