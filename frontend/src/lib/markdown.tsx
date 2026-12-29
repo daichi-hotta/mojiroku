@@ -106,8 +106,8 @@ function toItem(indent: string, rest: string): ListItem {
     : { depth, text: rest, checked: null };
 }
 
-// Inline emphasis using paired markers.
-const INLINE = /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|\[[^\]\n]+?\]\([^)\s]+?\)|\*[^*\s][^*\n]*?[^*\s]\*|\*[^*\s]\*)/g;
+// Inline emphasis using paired markers. `docx.ts` splits by it: keep exactly one group.
+export const INLINE = /(\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+?`|\[[^\]\n]+?\]\([^)\s]+?\)|\*[^*\s][^*\n]*?[^*\s]\*|\*[^*\s]\*)/g;
 
 export function renderInline(text: string): ReactNode[] {
   const out: ReactNode[] = [];

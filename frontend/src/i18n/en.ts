@@ -544,6 +544,7 @@ const en: Dict = {
       secDocument: "Document",
       fmtMarkdown: "Markdown",
       fmtText: "Text",
+      fmtWord: "Word",
       fmtSrt: "Subtitles",
       fmtPdf: "PDF (print)",
       pdfHint: "Choose \"Save as PDF\" in the print dialog",

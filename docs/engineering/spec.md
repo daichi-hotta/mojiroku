@@ -43,7 +43,7 @@ Use Tauri commands (`#[tauri::command]`) and events. The table below shows examp
 | Command | `start_job(input, options)` | Start transcription or summarization and return `job_id` |
 | Command | `cancel_job(job_id)` | Stop a running job |
 | Command | `get_history()` / `get_recording(id)` | List history or load details |
-| Command | `export(recording_id, format)` | Export Markdown, TXT, SRT, or PDF |
+| Command | `export(recording_id, format)` | Export Markdown, TXT, Word (DOCX), SRT, or PDF |
 | Command | `set_provider(config)` / `set_api_key(provider, key)` | Configure the summary provider and key |
 | Event | `job://progress` | Stream `{job_id, stage, percent}` |
 | Event | `job://done` / `job://error` | Report completion or failure |
