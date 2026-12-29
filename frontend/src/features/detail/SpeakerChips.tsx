@@ -15,6 +15,7 @@ import {
   type SpeakerMatchSuggestion,
 } from "@/lib/tauri";
 import { useApp } from "@/lib/app";
+import { changedOnPage } from "@/lib/minutesFolder";
 import { cx } from "@/lib/cx";
 import { nameKey, namesake, personKey } from "@/lib/participants";
 import { translateError, useI18n } from "@/i18n";
@@ -136,6 +137,7 @@ export function SpeakerChips({
     setJoining(true);
     try {
       await mergeSpeakers(recordingId, twins.from, twins.into);
+      changedOnPage(recordingId);
       onJoined(twins.from, twins.into);
       // The field is still open when the name was saved and a step after it failed.
       setNaming(null);
@@ -372,6 +374,7 @@ function NamePopover({
   const rename = async (name: string | null) => {
     if (name === speaker.display_name) return;
     await renameSpeaker(recordingId, speaker.id, name);
+    changedOnPage(recordingId);
   };
 
   // Link the selected library person and adopt their name.
@@ -438,6 +441,7 @@ function NamePopover({
     try {
       if (namedByLink) {
         await rejectSpeakerMatch(recordingId, speaker.id);
+        changedOnPage(recordingId);
         onDone(null);
         return;
       }

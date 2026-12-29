@@ -89,10 +89,9 @@ function yamlStr(s: string): string {
 /**
  * Obsidian Markdown with YAML front matter. Obsidian takes only letters, numbers, `_`, `-` and `/` in a tag.
  */
-export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null, tags: string[] = []): string {
+export function obsidianMarkdown(detail: RecordingDetail, lang: Lang, custom?: CustomTemplate[] | null, tags: string[] = [], date = localDay(detail.recording)): string {
   const r = detail.recording;
   const title = r.title?.trim() || dicts[lang].output.fallbackTitle;
-  const date = localDay(r);
   const durMin = Math.round(r.duration_ms / 60000);
   const speakers = speakingSpeakerNames(detail);
 

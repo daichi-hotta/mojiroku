@@ -348,7 +348,7 @@ export const ja: PrivacyPolicyCopy = {
   deletion: {
     heading: "データの削除",
     body: [
-      "アプリが扱うデータはすべて端末内にあるため、削除も手元で完結します。ただしアプリ本体を消すだけでは残るデータがあるため、以下の手順で削除してください。",
+      "アプリが扱うデータはすべて端末内にあるため、削除も手元で完結します。ただしアプリ本体を消すだけでは残るデータがあるため、以下の手順で削除してください。同期しているフォルダに議事録を保存した場合は、同期サービス側にもファイルが残ることがあります。そのサービスでも削除してください。",
     ],
     bullets: [
       "**個別の録音・議事録**：アプリの履歴から削除できます。音声ファイル・文字起こし・要約・メモ・タグ・話者・声の特徴量がまとめて消えます。文字起こしや議事録を残して、音声だけを削除することもできます。議事録を保存するフォルダを選んでいる場合、そこに保存したファイルは残るため、Finder などで削除してください。",
@@ -369,7 +369,7 @@ export const ja: PrivacyPolicyCopy = {
   rights: {
     heading: "利用者の権利と請求の手続き",
     body: [
-      "アプリが扱うデータはすべて端末内にあるため、内容の確認や削除は当方を介さず手元で行えます（手順は「データの削除」をご覧ください）。",
+      "アプリが扱うデータは、同期しているフォルダに保存した議事録のファイルを除いて端末内だけにあるため、内容の確認や削除は当方を介さず手元で行えます（手順は「データの削除」をご覧ください）。",
       "当方が取得した情報（問い合わせメール、フィードバックの回答、Issue でのやり取り）については、利用目的の通知・開示・訂正・追加・削除・利用停止・第三者提供の停止の請求を受け付けています。対象となる情報を特定できる形で、末尾の連絡先までご連絡ください。手数料はかかりません。",
       "ただし、フィードバックの回答からは通常回答者を特定できないため、回答の内容をご指定いただけないかぎり対象を絞り込めない場合があります。Microsoft Store の統計・障害情報も、通常はどの利用者のものか特定できません。",
       "個人で運営しているため当方の住所は公開していませんが、ご本人からの求めに応じて遅滞なく回答します。必要な場合は末尾の連絡先までご連絡ください。",
@@ -391,7 +391,7 @@ export const ja: PrivacyPolicyCopy = {
         ],
       },
       "**未成年の利用**：13歳未満の方の利用は想定しておらず、意図的に情報を取得することはありません。",
-      "**国外への移転**：本ポリシーに記載した通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）と、Windows 版を配布する Microsoft はいずれも日本国外の事業者であり、それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元については、そのアプリのポリシーをご確認ください。",
+      "**国外への移転**：本ポリシーに記載した通信先（Cloudflare・GitHub・Google・Anthropic・OpenAI・Hugging Face・Slack・Notion）と、Windows 版を配布する Microsoft はいずれも日本国外の事業者であり、それぞれの国の制度と各社のポリシーに従って取り扱われます。ほかの AI アプリを接続した場合の提供元と、議事録を保存するフォルダの同期サービスについては、それぞれのポリシーをご確認ください。",
       "**準拠法**：本ポリシーは日本法に従って解釈されます。",
     ],
   },
@@ -695,7 +695,7 @@ export const en: PrivacyPolicyCopy = {
   deletion: {
     heading: "Deleting your data",
     body: [
-      "Everything the app handles lives on your device, so deletion happens entirely in your hands. **Removing the app alone leaves some things behind**, so work through these in order.",
+      "Everything the app handles lives on your device, so deletion happens entirely in your hands. **Removing the app alone leaves some things behind**, so work through these in order. If you saved minutes in a synced folder, the files can also stay with the service that syncs it. Delete them there too.",
     ],
     bullets: [
       "**Individual recordings and minutes** can be deleted from the app's history. The audio, transcript, summary, notes, tags, speakers and voice embeddings go with them. You can also delete only the audio and keep the transcript and the minutes. If you chose a folder for minutes, the files saved there stay. Delete them in Finder.",
@@ -716,7 +716,7 @@ export const en: PrivacyPolicyCopy = {
   rights: {
     heading: "Your rights, and how to exercise them",
     body: [
-      "Everything the app handles lives on your device, so you can inspect or delete it without going through us (see the section above).",
+      "Everything the app handles lives only on your device, except minutes that you saved in a synced folder, so you can inspect or delete it without going through us (see the section above).",
       "For the information we do collect (emails, feedback responses and issue threads), you may request notification of purpose, access, correction, addition, deletion, suspension of use, or that we stop sharing it. Write to the address below in a way that identifies the information your request concerns. There is no fee.",
       "Note that we normally cannot identify who submitted a feedback response. Unless you can tell us what the response said, we may be unable to locate it. We normally cannot tell either whose app a statistic or failure report of the Microsoft Store is about.",
       "We do not publish a postal address, as mojiroku is run by an individual. **We will provide it without delay on request** — just ask at the contact address below.",
@@ -739,7 +739,7 @@ export const en: PrivacyPolicyCopy = {
         ],
       },
       "**Minors**: mojiroku is not intended for children under 13, and we do not knowingly collect their information.",
-      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion), and Microsoft, which distributes the Windows version, is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider.",
+      "**Transfers outside Japan**: every destination listed in this policy (Cloudflare, GitHub, Google, Anthropic, OpenAI, Hugging Face, Slack, Notion), and Microsoft, which distributes the Windows version, is a company outside Japan, and handles data under the laws of its country and its own policy. If you connect another AI app, see the policy of that app for its provider. For the service that syncs a folder you chose for minutes, see the policy of that service.",
       "**Governing law**: this policy is interpreted under the laws of Japan.",
     ],
   },

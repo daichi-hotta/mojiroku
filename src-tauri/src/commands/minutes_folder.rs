@@ -28,6 +28,8 @@ pub(crate) fn choose_minutes_folder(app: AppHandle) -> Result<Option<String>, St
     if super::recording::is_in_app_data(&resolve_app_data_dir(&app)?, &folder) {
         return Err("error.recording.export_into_app_data".into());
     }
+    // Else Settings would show a folder into which nothing gets.
+    minutes_file::check(&folder).map_err(cannot_write)?;
     let folder = folder
         .to_str()
         .ok_or("error.minutes_folder.write")?
@@ -43,7 +45,11 @@ pub(crate) fn forget_minutes_folder(
     store: tauri::State<'_, SqliteStore>,
 ) -> Result<(), String> {
     set_folder(&app, String::new())?;
-    store.clear_owed_minutes_files(None).map_err(db)
+    store.forget_new_minutes_files().map_err(db)
+}
+
+fn cannot_write(e: std::io::Error) -> String {
+    format!("error.minutes_folder.write: {e}")
 }
 
 fn db(e: mojiroku_core::CoreError) -> String {
@@ -51,7 +57,8 @@ fn db(e: mojiroku_core::CoreError) -> String {
 }
 
 /// Remembers that the file of a recording has to be written, before the work on it begins. Quitting, a
-/// failure and another folder leave it owed. An update is owed only to a file that is there.
+/// failure and another folder leave it owed. A change without `new_minutes` is owed only to files that are
+/// there.
 #[tauri::command(async)]
 pub(crate) fn owe_minutes_file(
     app: AppHandle,
@@ -59,28 +66,44 @@ pub(crate) fn owe_minutes_file(
     recording_id: String,
     new_minutes: bool,
 ) -> Result<(), String> {
-    let folder = load_settings(&app)?.minutes_folder;
-    if folder.is_empty() {
-        return Ok(());
-    }
-    if !new_minutes {
-        let known = store.minutes_file(&recording_id, &folder).map_err(db)?;
-        if known.is_none() {
-            return Ok(());
-        }
-    }
+    let has_folder = !load_settings(&app)?.minutes_folder.is_empty();
     store
-        .owe_minutes_file(&recording_id, new_minutes)
+        .owe_minutes_file(&recording_id, new_minutes && has_folder)
         .map_err(db)
 }
 
-/// The recordings whose file has to be written.
+#[derive(serde::Serialize)]
+pub(crate) struct OwedMinutes {
+    recording_id: String,
+    /// For `save_minutes_file`: the text read after this has every change up to it.
+    revision: i64,
+    /// The day in the name of the file that is there. The text has to say the same.
+    date: Option<String>,
+}
+
+/// The recordings whose file in the chosen folder has to be written.
 #[tauri::command(async)]
 pub(crate) fn owed_minutes_files(
+    app: AppHandle,
     store: tauri::State<'_, SqliteStore>,
-) -> Result<Vec<String>, String> {
-    let owed = store.owed_minutes_files().map_err(db)?;
-    Ok(owed.into_iter().map(|(id, _)| id).collect())
+) -> Result<Vec<OwedMinutes>, String> {
+    let folder = load_settings(&app)?.minutes_folder;
+    if folder.is_empty() {
+        return Ok(Vec::new());
+    }
+    let owed = store.owed_minutes_files(&folder).map_err(db)?;
+    Ok(owed
+        .into_iter()
+        .map(|o| OwedMinutes {
+            date: o
+                .name
+                .as_deref()
+                .and_then(minutes_file::date_in)
+                .map(Into::into),
+            recording_id: o.recording_id,
+            revision: o.revision,
+        })
+        .collect())
 }
 
 /// Brings the file of a recording up to date (`mojiroku_core::export::minutes_file::save`). `date` is the
@@ -90,6 +113,7 @@ pub(crate) fn save_minutes_file(
     app: AppHandle,
     store: tauri::State<'_, SqliteStore>,
     recording_id: String,
+    revision: i64,
     date: String,
     content: String,
 ) -> Result<(), String> {
@@ -108,9 +132,8 @@ pub(crate) fn save_minutes_file(
     };
     let known = store.minutes_file(&recording_id, &folder).map_err(db)?;
     let new_minutes = store
-        .owed_minutes_files()
-        .map_err(db)?
-        .contains(&(recording_id.clone(), true));
+        .owes_new_minutes(&recording_id, revision)
+        .map_err(db)?;
     let saved = minutes_file::save(
         std::path::Path::new(&folder),
         known.as_ref(),
@@ -119,13 +142,13 @@ pub(crate) fn save_minutes_file(
         &content,
         new_minutes,
     )
-    .map_err(|e| format!("error.minutes_folder.write: {e}"))?;
+    .map_err(cannot_write)?;
     if let Saved::Written(file) = saved {
         store
             .set_minutes_file(&recording_id, &folder, &file)
             .map_err(db)?;
     }
     store
-        .clear_owed_minutes_files(Some(&recording_id))
+        .minutes_file_written(&recording_id, &folder, revision)
         .map_err(db)
 }

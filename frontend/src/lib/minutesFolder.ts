@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import type { AppApi } from "@/lib/app";
 import { dicts, translateError, type Locale } from "@/i18n";
-import { onSummarySaved } from "@/lib/inflightSummaries";
+import { isDetailOpen, onSummarySaved } from "@/lib/inflightSummaries";
 import { localDay, obsidianMarkdown } from "@/lib/share";
 import {
   getRecording,
@@ -13,6 +13,7 @@ import {
   owedMinutesFiles,
   saveMinutesFile,
   useJobUpdate,
+  type OwedMinutes,
 } from "@/lib/tauri";
 
 const listeners = new Set<(id: string, newMinutes: boolean) => void>();
@@ -21,6 +22,11 @@ const folderListeners = new Set<() => void>();
 /** The recording may differ from its file now. `newMinutes`: the user made or corrected its minutes. */
 export function recordingChanged(id: string, newMinutes = false): void {
   listeners.forEach((fn) => fn(id, newMinutes));
+}
+
+/** For a change from the page of a recording. It can end after the page was left, which wrote the file. */
+export function changedOnPage(id: string): void {
+  if (!isDetailOpen(id)) recordingChanged(id);
 }
 
 /** The recording whose page is open. Quitting does not leave the page, so the next start looks here. */
@@ -40,9 +46,8 @@ export function minutesFolderChosen(): void {
   folderListeners.forEach((fn) => fn());
 }
 
-async function save(id: string, appLang: Locale): Promise<void> {
-  const { minutes_folder, language } = await getSettings();
-  if (!minutes_folder) return;
+async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: Locale): Promise<void> {
+  const { language } = await getSettings();
   // Right after the start the app may not know the chosen language yet.
   const lang = language === "ja" || language === "en" ? language : appLang;
   const [detail, custom, tags] = await Promise.all([
@@ -52,13 +57,18 @@ async function save(id: string, appLang: Locale): Promise<void> {
     getTags(id),
   ]);
   if (!detail || detail.summaries.length === 0) return;
-  await saveMinutesFile(id, localDay(detail.recording), obsidianMarkdown(detail, lang, custom, tags));
+  // A file keeps its day, also when the user travels.
+  const day = date ?? localDay(detail.recording);
+  await saveMinutesFile(id, revision, day, obsidianMarkdown(detail, lang, custom, tags, day));
 }
 
-/** Writes what is still owed. The user was told of the failure then, so another one is without a word. */
-async function catchUp(lang: Locale): Promise<void> {
+/** Writes the file of `id`, and then what is still owed. Fails only for `id`: the user was told of the others. */
+async function saveOwed(lang: Locale, id?: string): Promise<void> {
+  const owed = await owedMinutesFiles();
+  const own = owed.find((o) => o.recording_id === id);
+  if (own) await save(own, lang);
   // One file that cannot be written must not keep the others waiting.
-  for (const id of await owedMinutesFiles()) await save(id, lang).catch(() => {});
+  for (const other of owed) if (other !== own) await save(other, lang).catch(() => {});
 }
 
 /** Saves one after the other, so that an older text never comes last. */
@@ -78,15 +88,13 @@ export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
       queue(async () => {
         try {
           await owed;
-          await save(id, lang);
+          await saveOwed(lang, id);
         } catch (e) {
           toast(t.integrations.folder.saveFailed(translateError(e, t)), "error");
-          return;
         }
-        await catchUp(lang);
       });
     };
-    const chosen = () => queue(() => catchUp(lang));
+    const chosen = () => queue(() => saveOwed(lang));
     listeners.add(changed);
     folderListeners.add(chosen);
     const stop = onSummarySaved((id) => changed(id, true));
@@ -100,7 +108,7 @@ export function useMinutesFolder(lang: Locale, toast: AppApi["toast"]): void {
     const open = localStorage.getItem(OPEN_KEY);
     localStorage.removeItem(OPEN_KEY);
     if (open) queue(() => oweMinutesFile(open, false));
-    queue(() => catchUp(lang));
+    queue(() => saveOwed(lang));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A title, speakers or a new transcript, made in the background.

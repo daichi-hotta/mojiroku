@@ -525,8 +525,9 @@ fn migrate(conn: &Connection) -> Result<()> {
         conn.execute_batch(minutes_file::DDL)?;
     }
 
-    // v20: recording_tags (additive). Older recordings have no tags.
+    // v20: recording_tags (additive), and minutes_files_owed anew. Older recordings have no tags.
     if version < 20 {
+        conn.execute_batch(minutes_file::OWED_DDL)?;
         conn.execute_batch(tag::DDL)?;
     }
 

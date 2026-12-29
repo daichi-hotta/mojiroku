@@ -124,3 +124,22 @@ test("an undo after the page was left reaches the file", async ({ page }) => {
   await undo.click();
   await expect.poll(async () => (await files(page)).length).toBe(2);
 });
+
+test("a name that is saved after the page was left reaches the file", async ({ page }) => {
+  await open(page, "folder=1&slowname=1");
+  await page.getByRole("main").getByRole("button", { name: "SPEAKER_01" }).first().click();
+  const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" });
+  await name.fill("Sam");
+  await name.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.__e2e!.calls.some((c) => c.cmd === "rename_speaker"))).toBe(true);
+  await leave(page);
+  await expect.poll(async () => (await files(page)).length).toBe(1);
+  await page.evaluate(() => window.__e2e!.emit("e2e://named", null));
+  await expect.poll(async () => (await files(page)).length).toBe(2);
+});
+
+test("a file keeps its day", async ({ page }) => {
+  await page.goto("/?folder=1&owed=old");
+  await expect.poll(async () => (await files(page)).map((f) => f.date)).toEqual(["2026-01-02"]);
+  expect((await files(page))[0].content).toContain("\ndate: 2026-01-02\n");
+});

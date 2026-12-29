@@ -1,6 +1,7 @@
 // The tags of a recording in the details header. The history can be filtered by them.
 import { useEffect, useState } from "react";
 import { useApp } from "@/lib/app";
+import { changedOnPage } from "@/lib/minutesFolder";
 import { translateError, useI18n } from "@/i18n";
 import { getTags, listTags, setTags } from "@/lib/tauri";
 import { TagPicker } from "@/components/TagPicker";
@@ -32,6 +33,7 @@ export function TagsButton({ recordingId }: { recordingId: string }) {
     setBusy(true);
     try {
       setShown(await setTags(recordingId, next));
+      changedOnPage(recordingId);
       return true;
     } catch (e) {
       toast(translateError(e, t), "error");

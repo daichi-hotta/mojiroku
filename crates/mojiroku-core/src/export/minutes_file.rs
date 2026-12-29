@@ -49,7 +49,7 @@ fn stem(title: Option<&str>, date: &str) -> String {
 
 /// The date in a name that [`stem`] made. A file keeps it: links lead to it, and the day of a recording
 /// changes when the user travels.
-fn date_in(name: &str) -> Option<&str> {
+pub fn date_in(name: &str) -> Option<&str> {
     let (_, end) = name.rsplit_once('_')?;
     end.get(..10)
         .filter(|date| date.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
@@ -112,6 +112,13 @@ fn replace(
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// Whether files can be written there. Creates one that nobody sees and takes it away again.
+pub fn check(folder: &Path) -> io::Result<()> {
+    let probe = folder.join(format!(".mojiroku-{}.tmp", uuid::Uuid::new_v4()));
+    drop(fs::File::create_new(&probe)?);
+    fs::remove_file(&probe)
 }
 
 /// Creates a file under the first name that nobody uses.

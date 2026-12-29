@@ -667,10 +667,16 @@ export const forgetMinutesFolder = () => invoke<void>("forget_minutes_folder");
 export const oweMinutesFile = (recordingId: string, newMinutes: boolean) =>
   invoke<void>("owe_minutes_file", { recordingId, newMinutes });
 /** The recordings whose file has to be written. */
-export const owedMinutesFiles = () => invoke<string[]>("owed_minutes_files");
+/** `revision`: the text read after this has every change up to it. `date`: the day in the name of its file. */
+export interface OwedMinutes {
+  recording_id: string;
+  revision: number;
+  date: string | null;
+}
+export const owedMinutesFiles = () => invoke<OwedMinutes[]>("owed_minutes_files");
 /** Brings the file of a recording up to date. `date`: YYYY-MM-DD, for the name of a new file. */
-export const saveMinutesFile = (recordingId: string, date: string, content: string) =>
-  invoke<void>("save_minutes_file", { recordingId, date, content });
+export const saveMinutesFile = (recordingId: string, revision: number, date: string, content: string) =>
+  invoke<void>("save_minutes_file", { recordingId, revision, date, content });
 
 /** Whether macOS gives the app the saved keys that start and stop a recording. */
 export const recordShortcutWorks = () => invoke<boolean>("record_shortcut_works");

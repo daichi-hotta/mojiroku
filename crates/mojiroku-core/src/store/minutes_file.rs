@@ -1,5 +1,5 @@
 //! The Markdown file that the app wrote for a recording (schema v19, ADR-0092), so that the next save
-//! finds it and can tell whether somebody changed it.
+//! finds it and can tell whether somebody changed it, and what is still to be written (v20).
 use super::*;
 
 pub(super) const DDL: &str = r#"
@@ -10,10 +10,16 @@ CREATE TABLE IF NOT EXISTS minutes_files (
   sha256       TEXT NOT NULL,
   PRIMARY KEY (recording_id, folder)
 );
--- Not yet written, into whichever folder is chosen by then.
-CREATE TABLE IF NOT EXISTS minutes_files_owed (
-  recording_id TEXT PRIMARY KEY REFERENCES recordings(id) ON DELETE CASCADE,
-  new_minutes  INTEGER NOT NULL  -- 0: only what a file that is there needs
+"#;
+
+/// v20. No release had the table of v19, which could not tell the folders and the changes apart.
+pub(super) const OWED_DDL: &str = r#"
+DROP TABLE IF EXISTS minutes_files_owed;
+CREATE TABLE minutes_files_owed (
+  revision     INTEGER PRIMARY KEY AUTOINCREMENT,  -- a later change has a higher one, never used before
+  recording_id TEXT NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
+  folder       TEXT NOT NULL,  -- whose file needs an update; '': new minutes, for the folder chosen by then
+  UNIQUE (recording_id, folder)
 );
 "#;
 
@@ -22,6 +28,16 @@ pub struct MinutesFile {
     pub name: String,
     /// Of the text as the app wrote it.
     pub sha256: String,
+}
+
+/// A recording whose file has to be written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwedFile {
+    pub recording_id: String,
+    /// The last change so far.
+    pub revision: i64,
+    /// The name of the file that is there.
+    pub name: Option<String>,
 }
 
 impl SqliteStore {
@@ -60,33 +76,67 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Remembers that the file has to be written. New minutes stay new when an update follows them.
+    /// Remembers that every file of the recording needs an update, whichever folder it is in, and with
+    /// `new_minutes` that the folder chosen by then has to have a file.
     pub fn owe_minutes_file(&self, recording_id: &str, new_minutes: bool) -> Result<()> {
         self.conn().execute(
-            "INSERT INTO minutes_files_owed (recording_id, new_minutes)
-             SELECT id, ?2 FROM recordings WHERE id = ?1
-             ON CONFLICT(recording_id) DO UPDATE SET
-               new_minutes = MAX(new_minutes, excluded.new_minutes)",
+            "INSERT OR REPLACE INTO minutes_files_owed (recording_id, folder)
+             SELECT recording_id, folder FROM minutes_files WHERE recording_id = ?1
+             UNION ALL SELECT id, '' FROM recordings WHERE id = ?1 AND ?2",
             params![recording_id, new_minutes],
         )?;
         Ok(())
     }
 
-    /// The recordings whose file has to be written, each with whether it has new minutes.
-    pub fn owed_minutes_files(&self) -> Result<Vec<(String, bool)>> {
+    /// What has to be written into `folder`, the oldest change first.
+    pub fn owed_minutes_files(&self, folder: &str) -> Result<Vec<OwedFile>> {
         let conn = self.conn();
-        let mut stmt = conn
-            .prepare("SELECT recording_id, new_minutes FROM minutes_files_owed ORDER BY rowid")?;
-        let owed = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let mut stmt = conn.prepare(
+            "SELECT o.recording_id, MAX(o.revision), f.name
+             FROM minutes_files_owed o
+             LEFT JOIN minutes_files f ON f.recording_id = o.recording_id AND f.folder = ?1
+             WHERE o.folder IN ('', ?1)
+             GROUP BY o.recording_id ORDER BY 2",
+        )?;
+        let owed = stmt.query_map([folder], |r| {
+            Ok(OwedFile {
+                recording_id: r.get(0)?,
+                revision: r.get(1)?,
+                name: r.get(2)?,
+            })
+        })?;
         Ok(owed.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The file was written, or needs nothing. Without a recording: none is wanted any more.
-    pub fn clear_owed_minutes_files(&self, recording_id: Option<&str>) -> Result<()> {
+    /// Whether the changes up to `revision` brought new minutes that are in no file yet.
+    pub fn owes_new_minutes(&self, recording_id: &str, revision: i64) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM minutes_files_owed
+             WHERE recording_id = ?1 AND folder = '' AND revision <= ?2)",
+            params![recording_id, revision],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// `folder` has the recording as it was at `revision`. What changed later stays owed.
+    pub fn minutes_file_written(
+        &self,
+        recording_id: &str,
+        folder: &str,
+        revision: i64,
+    ) -> Result<()> {
         self.conn().execute(
-            "DELETE FROM minutes_files_owed WHERE ?1 IS NULL OR recording_id = ?1",
-            params![recording_id],
+            "DELETE FROM minutes_files_owed
+             WHERE recording_id = ?1 AND folder IN ('', ?2) AND revision <= ?3",
+            params![recording_id, folder, revision],
         )?;
+        Ok(())
+    }
+
+    /// No folder is wanted any more. Files that are there still get their updates if it is chosen again.
+    pub fn forget_new_minutes_files(&self) -> Result<()> {
+        self.conn()
+            .execute("DELETE FROM minutes_files_owed WHERE folder = ''", [])?;
         Ok(())
     }
 }
@@ -134,26 +184,47 @@ mod tests {
         s.set_minutes_file("r", "/other", &file("c.md")).unwrap();
         assert_eq!(s.minutes_file("r", "/notes").unwrap(), Some(file("b.md")));
 
-        // New minutes stay new until they are written.
-        assert!(s.owed_minutes_files().unwrap().is_empty());
+        let owed = |folder: &str| -> Vec<(i64, Option<String>)> {
+            let owed = s.owed_minutes_files(folder).unwrap();
+            owed.into_iter().map(|o| (o.revision, o.name)).collect()
+        };
+        // An update is owed to the files that are there, each on its own.
+        assert!(owed("/notes").is_empty());
         s.owe_minutes_file("r", false).unwrap();
-        assert_eq!(s.owed_minutes_files().unwrap(), [("r".into(), false)]);
+        assert!(owed("/new").is_empty());
+        let (first, name) = owed("/notes").remove(0);
+        assert_eq!(name.as_deref(), Some("b.md"));
+        assert!(!s.owes_new_minutes("r", first).unwrap());
+        s.minutes_file_written("r", "/notes", first).unwrap();
+        assert!(owed("/notes").is_empty());
+        assert_eq!(owed("/other").len(), 1);
+
+        // New minutes go into any folder, and stay new when an update follows them.
         s.owe_minutes_file("r", true).unwrap();
         s.owe_minutes_file("r", false).unwrap();
-        assert_eq!(s.owed_minutes_files().unwrap(), [("r".into(), true)]);
-        s.clear_owed_minutes_files(Some("other")).unwrap();
-        assert_eq!(s.owed_minutes_files().unwrap().len(), 1);
-        s.clear_owed_minutes_files(Some("r")).unwrap();
-        assert!(s.owed_minutes_files().unwrap().is_empty());
+        let (second, name) = owed("/new").remove(0);
+        assert_eq!(name, None);
+        assert!(second > first);
+        assert!(s.owes_new_minutes("r", second).unwrap());
+        // A change during the writing stays owed.
         s.owe_minutes_file("r", true).unwrap();
-        s.clear_owed_minutes_files(None).unwrap();
-        assert!(s.owed_minutes_files().unwrap().is_empty());
+        assert!(!s.owes_new_minutes("r", second).unwrap());
+        s.minutes_file_written("r", "/new", second).unwrap();
+        let (third, _) = owed("/new").remove(0);
+        s.minutes_file_written("r", "/new", third).unwrap();
+        assert!(owed("/new").is_empty());
+        assert_eq!(owed("/notes").len(), 1);
+
+        s.owe_minutes_file("r", true).unwrap();
+        s.forget_new_minutes_files().unwrap();
+        assert!(owed("/new").is_empty());
+        assert_eq!(owed("/notes").len(), 1);
         s.owe_minutes_file("r", true).unwrap();
 
         s.delete_recording("r").unwrap();
-        assert!(s.owed_minutes_files().unwrap().is_empty());
+        assert!(owed("/notes").is_empty());
         s.owe_minutes_file("r", true).unwrap();
-        assert!(s.owed_minutes_files().unwrap().is_empty());
+        assert!(owed("/notes").is_empty());
         s.set_minutes_file("r", "/notes", &file("a.md")).unwrap();
         s.save_recording(&rec, &transcript, &[]).unwrap();
         assert_eq!(s.minutes_file("r", "/notes").unwrap(), None);

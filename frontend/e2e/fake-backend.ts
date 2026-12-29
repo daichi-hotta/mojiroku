@@ -318,7 +318,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Set(urlFlag("owed") ? ["rec-1"] : []), noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -979,6 +979,7 @@ export function createHandlers(): Record<string, Handler> {
       d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       return null;
     },
+    // `?slowname=1` answers only at the event e2e://named.
     rename_speaker: (a) => {
       const d = find(a.recordingId);
       const s = d?.speakers.find((x) => x.id === a.speakerId);
@@ -993,6 +994,7 @@ export function createHandlers(): Record<string, Handler> {
         }
       }
       if (s) s.display_name = name;
+      if (urlFlag("slowname")) return new Promise((done) => void listen("e2e://named", () => done(null)));
       return null;
     },
     list_speaker_library: () => db.library,
@@ -1162,13 +1164,19 @@ export function createHandlers(): Record<string, Handler> {
     // `?owed=1`: the minutes of the weekly sync did not get into the folder before. An update is owed as if every
     // recording had a file.
     owe_minutes_file: (a) => {
-      if (db.settings.minutes_folder) db.owedFiles.add(String(a.recordingId));
+      if (db.settings.minutes_folder) db.owedFiles.set(String(a.recordingId), ++db.fileChanges);
       return null;
     },
-    owed_minutes_files: () => [...db.owedFiles],
+    // `?owed=old`: its file is there, from a day in another time zone.
+    owed_minutes_files: () =>
+      [...db.owedFiles].map(([recording_id, revision]) => ({
+        recording_id,
+        revision,
+        date: new URLSearchParams(location.search).get("owed") === "old" ? "2026-01-02" : null,
+      })),
     save_minutes_file: (a) => {
       if (db.settings.minutes_folder === "/Users/me/Notes" && new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
-      db.owedFiles.delete(String(a.recordingId));
+      if ((db.owedFiles.get(String(a.recordingId)) ?? 0) <= Number(a.revision)) db.owedFiles.delete(String(a.recordingId));
       return null;
     },
     // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
