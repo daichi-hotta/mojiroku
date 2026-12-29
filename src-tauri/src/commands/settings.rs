@@ -28,9 +28,19 @@ pub(crate) fn set_settings(
         .as_ref()
         .map(|s| s.effective_transcribe_language().to_owned());
     let old_language = old.as_ref().map(|s| s.effective_language().to_owned());
-    let data_dir = resolve_app_data_dir(&app)?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    settings::save(&data_dir, &settings)?;
+    let saved = resolve_app_data_dir(&app).and_then(|data_dir| {
+        std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+        settings::save(&data_dir, &settings)
+    });
+    if let Err(e) = saved {
+        // The keys go back to what the file still says.
+        if let Ok(old) = &old {
+            #[cfg(target_os = "macos")]
+            let _ = crate::shortcuts::change(&app, &settings, old);
+            let _ = crate::dictation::change_shortcut(&app, &settings, old);
+        }
+        return Err(e);
+    }
     let language = settings.effective_language();
     if old_language.as_deref() != Ok(language) {
         crate::tray::set_language(&app, mojiroku_core::lang::Lang::from_code(language));
