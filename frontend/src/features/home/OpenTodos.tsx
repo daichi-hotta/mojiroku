@@ -1,5 +1,6 @@
 // Home tasks across recordings (#343).
 import { useEffect, useState } from "react";
+import { onRestored } from "@/features/backup/backupWork";
 import { onSummarySaved } from "@/lib/inflightSummaries";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
@@ -39,10 +40,12 @@ export function OpenTodos({
   useEffect(() => {
     if (initial) return;
     void load();
-    return onSummarySaved(() => {
+    const again = () => {
       setDone(new Set());
       void load();
-    });
+    };
+    const stops = [onSummarySaved(again), onRestored(again)];
+    return () => stops.forEach((stop) => stop());
     // Reload on home entry or regeneration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

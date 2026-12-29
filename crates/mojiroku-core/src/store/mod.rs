@@ -22,6 +22,7 @@ mod live_caption;
 mod minutes_file;
 mod note;
 pub(crate) mod participant;
+mod passage;
 mod recording;
 mod search;
 mod segment_translation;
@@ -190,9 +191,11 @@ pub struct SearchHit {
 /// One mutex-protected SQLite connection suffices for desktop concurrency.
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    /// How many passages were removed since the start. A backup looks at it.
+    pub(crate) removals: std::sync::atomic::AtomicU64,
 }
 
-const SCHEMA_VERSION: i64 = 20;
+const SCHEMA_VERSION: i64 = 21;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -368,6 +371,7 @@ impl SqliteStore {
         ensure_supported_schema(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            removals: Default::default(),
         })
     }
 
@@ -381,9 +385,16 @@ impl SqliteStore {
         // Enable foreign keys on every connection for cascading deletes.
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // Deleted words are overwritten, not only marked as free.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         migrate(&conn)?;
+        // Removed words can still be in the file when the app ended too early or the disk was full, and in the
+        // log when another program read the database then (ADR-0095).
+        passage::tidy_up_if_owed(&conn);
+        let _ = empty_log(&conn);
         Ok(Self {
             conn: Mutex::new(conn),
+            removals: Default::default(),
         })
     }
 
@@ -392,6 +403,12 @@ impl SqliteStore {
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().expect("db mutex poisoned")
     }
+}
+
+/// Move the log of SQLite into the database file and cut it to nothing. False while another program reads.
+fn empty_log(conn: &Connection) -> Result<bool> {
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    Ok(busy == 0)
 }
 
 /// Allow user_version up to SCHEMA_VERSION, including older readable schemas.
@@ -531,6 +548,17 @@ fn migrate(conn: &Connection) -> Result<()> {
     if version < 20 {
         conn.execute_batch(minutes_file::OWED_DDL)?;
         conn.execute_batch(tag::DDL)?;
+    }
+
+    // v21: which minutes were made before a passage was removed, and whether the file has to be tidied up
+    // (ADR-0095).
+    if version < 21 {
+        if !column_exists(conn, "summaries", "before_removal")? {
+            conn.execute_batch(
+                "ALTER TABLE summaries ADD COLUMN before_removal INTEGER NOT NULL DEFAULT 0",
+            )?;
+        }
+        conn.execute_batch(passage::DDL)?;
     }
 
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.

@@ -145,9 +145,6 @@ pub fn run() {
             app.manage(commands::ask::AskCancels::default());
             app.manage(commands::backup::BackupState::default());
             let _ = std::fs::remove_dir_all(data_dir.join(commands::backup::SCRATCH_DIR));
-            // Start persistent background processing (ADR-0024).
-            app.manage(jobs::JobQueue::new());
-            jobs::spawn_worker(app.handle().clone());
             // Allow detail playback through convertFileSrc and the asset protocol.
             let rec_dir = data_dir.join("recordings");
             std::fs::create_dir_all(&rec_dir)?;
@@ -161,6 +158,10 @@ pub fn run() {
             ] {
                 let _ = std::fs::remove_dir_all(rec_dir.join(folder));
             }
+            commands::audio_storage::remove_unfinished(&rec_dir);
+            // Start persistent background processing (ADR-0024). It writes files like the ones removed above.
+            app.manage(jobs::JobQueue::new());
+            jobs::spawn_worker(app.handle().clone());
             // Keep the app in the menu bar for meeting prompts (ADR-0026).
             let settings = commands::load_settings(app.handle()).unwrap_or_default();
             let lang = mojiroku_core::lang::Lang::from_code(settings.effective_language());
@@ -272,6 +273,7 @@ pub fn run() {
             commands::minutes_folder::owe_minutes_file,
             commands::minutes_folder::owed_minutes_files,
             commands::minutes_folder::save_minutes_file,
+            commands::passage::remove_passage,
             commands::settings::export_docx,
             dictation::dictation_status,
             dictation::request_dictation_access,

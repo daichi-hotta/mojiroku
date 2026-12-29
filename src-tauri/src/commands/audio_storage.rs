@@ -70,6 +70,22 @@ pub(crate) fn track(rec_dir: &Path, id: &str, which: Track) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+/// Copies of tracks that a crash left. At the start nothing writes one.
+pub(crate) fn remove_unfinished(rec_dir: &Path) {
+    for entry in entries(rec_dir).unwrap_or_default() {
+        let name = entry.file_name();
+        let ours = |name: &str| {
+            [".flac-part", ".cut-part"]
+                .iter()
+                .any(|end| name.ends_with(end))
+                && name.get(..36).is_some_and(is_recording_id)
+        };
+        if name.to_str().is_some_and(ours) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// The files in the folder; none when there is no folder yet.
 pub(crate) fn entries(rec_dir: &Path) -> Result<Vec<std::fs::DirEntry>, String> {
     match std::fs::read_dir(rec_dir).and_then(|entries| entries.collect()) {

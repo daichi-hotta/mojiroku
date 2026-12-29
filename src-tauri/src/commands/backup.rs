@@ -88,15 +88,17 @@ pub(crate) fn make_backup(
     audio: bool,
 ) -> Result<Option<String>, String> {
     let _work = state.work()?;
+    // Before the dialog: the user can click Stop beside it.
+    let ticket = state.stop.begin(KEY);
     let Some(place) = choose_folder(&app)? else {
         return Ok(None);
     };
+    ticket.check().map_err(core_err)?;
     if recording::is_in_app_data(&resolve_app_data_dir(&app)?, &place) {
         return Err("error.recording.export_into_app_data".into());
     }
     let rec_dir = resolve_recordings_dir(&app)?;
     let _quit_later = crate::saving::begin();
-    let ticket = state.stop.begin(KEY);
     let name = format!("mojiroku {}", chrono::Local::now().format("%Y-%m-%d"));
     let made = backup::make(
         &store,

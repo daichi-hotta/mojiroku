@@ -110,7 +110,8 @@ export const summarize = (transcript: Transcript, recordingId: string, templateI
   invoke<SavedSummary>("summarize", { transcript, recordingId, templateId, automatic });
 
 /** Result of summarize. */
-export type SavedSummary = Summary & { summary_id: number };
+/** `undo`: a version before it is kept. */
+export type SavedSummary = Summary & { summary_id: number; undo: boolean };
 
 /** Save minutes corrected by hand (#591). Refused when `before` is no longer the saved text. */
 export const editSummary = (recordingId: string, templateId: string, before: string, content: string) =>
@@ -211,7 +212,23 @@ export const liveTranslationSupported = () => invoke<boolean>("live_translation_
 
 export const recordingAudioSrc = async (id: string): Promise<string | null> => {
   const path = await invoke<string | null>("recording_audio_src", { id });
-  return path ? convertFileSrc(path) : null;
+  const cut = cuts.get(id);
+  return path ? convertFileSrc(path) + (cut ? `?cut=${cut}` : "") : null;
+};
+/** How often a passage was taken out. Without another address the player would go on with the sound it has. */
+const cuts = new Map<string, number>();
+
+/** Silence the audio of these times (null: to its end) and delete the lines in them, `lines` of them. It cannot be undone (ADR-0095). */
+export const removePassage = async (recordingId: string, startMs: number, endMs: number | null, lines: number): Promise<void> => {
+  const soundChanged = () => cuts.set(recordingId, (cuts.get(recordingId) ?? 0) + 1);
+  try {
+    await invoke<void>("remove_passage", { recordingId, startMs, endMs, lines });
+    soundChanged();
+  } catch (e) {
+    // Some or all of the files can be silent then. Any other refusal changed nothing.
+    if (/^error\.passage\.(audio|lines)/.test(String(e))) soundChanged();
+    throw e;
+  }
 };
 
 /**
@@ -376,7 +393,7 @@ export const exportDocx = (
  * Available WAV export tracks.
  */
 export type AudioExportKind = "recording" | "mixed" | "mic" | "system";
-export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean };
+export type AudioExports = { kinds: AudioExportKind[]; notWav: boolean; canCut: boolean };
 /** Whether the work finds the files it reads. A meeting is transcribed from its tracks, not from the mix for playback. */
 export function audioServes(work: "transcribe" | "diarize", source: SourceType, { kinds, notWav }: AudioExports): boolean {
   if (!isMeetingSource(source)) return kinds.length > 0 || notWav;

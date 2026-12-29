@@ -98,12 +98,21 @@ fn insert_summary(
     // one to one in order, so one finished copy never finishes two (Issue #337). An older version
     // can say 「話者2」 where this one has 「相手2」 (Issue #566).
     let speakers = super::speaker::read_speakers(tx, recording_id)?;
-    let previous = newest_summary_id(tx, recording_id, &summary.template_id)?;
+    let newest = newest_summary_id(tx, recording_id, &summary.template_id)?;
+    // Made before a passage was removed, so it can hold what the user wants gone (ADR-0095).
+    let before_removal = tx
+        .query_row(
+            "SELECT before_removal FROM summaries WHERE id = ?1",
+            params![newest],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
     let mut previous: Vec<(ActionItem, Option<String>)> = tx
         .prepare(
             "SELECT text, assignee, due, done_at FROM action_items WHERE summary_id = ?1 ORDER BY idx",
         )?
-        .query_map(params![previous], |r| {
+        .query_map(params![newest], |r| {
             let item = ActionItem {
                 text: r.get(0)?,
                 assignee: r.get(1)?,
@@ -116,9 +125,16 @@ fn insert_summary(
     let after_edit = edited.then(|| ticks_after_edit(&previous, &summary.action_items));
     // Let the schema supply created_at.
     tx.execute(
-        "INSERT INTO summaries (recording_id, template_id, content, stale)
-         VALUES (?1, ?2, ?3, ?4)",
-        params![recording_id, summary.template_id, summary.content, stale],
+        "INSERT INTO summaries (recording_id, template_id, content, stale, before_removal)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            recording_id,
+            summary.template_id,
+            summary.content,
+            stale,
+            // A correction by hand can leave the words where they are.
+            before_removal && edited
+        ],
     )?;
     let summary_id = tx.last_insert_rowid();
     let mut stmt = tx.prepare(
@@ -143,6 +159,13 @@ fn insert_summary(
             item.due,
             done_at
         ])?;
+    }
+    if before_removal {
+        tx.execute(
+            "DELETE FROM summaries WHERE recording_id = ?1 AND template_id = ?2 AND id <> ?3",
+            params![recording_id, summary.template_id, summary_id],
+        )?;
+        super::passage::owe_tidy_up(tx)?;
     }
     Ok(summary_id)
 }
@@ -325,6 +348,20 @@ pub(super) fn refuse_while_busy(conn: &Connection, recording_id: &str) -> Result
     Ok(())
 }
 
+/// Let the search find the lines as they are now, joined in order as in `replace_transcript`.
+pub(super) fn index_lines(conn: &Connection, recording_id: &str) -> Result<()> {
+    let mut stmt =
+        conn.prepare("SELECT text FROM segments WHERE recording_id = ?1 ORDER BY idx")?;
+    let texts = stmt
+        .query_map(params![recording_id], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    conn.execute(
+        "UPDATE rec_fts SET body = ?2 WHERE recording_id = ?1",
+        params![recording_id, texts.join("\n")],
+    )?;
+    Ok(())
+}
+
 /// The text of a corrected line as it is saved: trimmed, with a space for line breaks.
 fn clean_line(text: &str) -> String {
     text.split(|c: char| {
@@ -352,6 +389,19 @@ pub struct SegmentTextEdit {
 pub struct SegmentSpeakerChange {
     pub changed: bool,
     pub removed_speaker_id: Option<String>,
+}
+
+fn set_title(conn: &Connection, recording_id: &str, title: Option<&str>) -> Result<()> {
+    let title = title.map(str::trim).filter(|s| !s.is_empty());
+    conn.execute(
+        "UPDATE recordings SET title = ?2 WHERE id = ?1",
+        params![recording_id, title],
+    )?;
+    conn.execute(
+        "UPDATE rec_fts SET title = ?2 WHERE recording_id = ?1",
+        params![recording_id, title.unwrap_or("")],
+    )?;
+    Ok(())
 }
 
 impl SqliteStore {
@@ -671,19 +721,7 @@ impl SqliteStore {
         if changed == 0 {
             return Ok(0);
         }
-        // Join all turns in order as in replace_transcript.
-        let body = {
-            let mut stmt =
-                tx.prepare("SELECT text FROM segments WHERE recording_id = ?1 ORDER BY idx")?;
-            let texts = stmt
-                .query_map(params![recording_id], |r| r.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            texts.join("\n")
-        };
-        tx.execute(
-            "UPDATE rec_fts SET body = ?2 WHERE recording_id = ?1",
-            params![recording_id, body],
-        )?;
+        index_lines(&tx, recording_id)?;
         tx.execute(MARK_EDITED, params![recording_id])?;
         tx.commit()?;
         Ok(changed)
@@ -873,6 +911,7 @@ impl SqliteStore {
         let tx = conn.transaction()?;
         let summary_id = insert_summary(&tx, recording_id, summary, 0, false)?;
         tx.commit()?;
+        super::passage::tidy_up_if_owed(&conn);
         Ok(summary_id)
     }
 
@@ -929,6 +968,7 @@ impl SqliteStore {
             stale,
         };
         tx.commit()?;
+        super::passage::tidy_up_if_owed(&conn);
         Ok((summary_id, saved))
     }
 
@@ -981,7 +1021,19 @@ impl SqliteStore {
         // With the ticks that were carried over.
         summary.action_items = read_action_items(&tx, summary_id)?;
         tx.commit()?;
+        super::passage::tidy_up_if_owed(&conn);
         Ok((summary_id, summary))
+    }
+
+    /// Whether `restore_previous_summary` can go back from this version.
+    pub fn has_earlier_summary(&self, summary_id: i64) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT COUNT(*) > 1 FROM summaries s JOIN summaries n
+               ON n.recording_id = s.recording_id AND n.template_id = s.template_id
+             WHERE n.id = ?1",
+            params![summary_id],
+            |r| r.get(0),
+        )?)
     }
 
     /// Undo the latest redo of one template (Issue #223): delete its newest saved version and
@@ -1382,19 +1434,35 @@ impl SqliteStore {
 
     /// Rename the recording. Missing or blank titles become NULL.
     pub fn rename_recording(&self, recording_id: &str, title: Option<&str>) -> Result<()> {
-        let title = title.map(str::trim).filter(|s| !s.is_empty());
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
-        tx.execute(
-            "UPDATE recordings SET title = ?2 WHERE id = ?1",
-            params![recording_id, title],
-        )?;
-        tx.execute(
-            "UPDATE rec_fts SET title = ?2 WHERE recording_id = ?1",
-            params![recording_id, title.unwrap_or("")],
-        )?;
+        set_title(&tx, recording_id, title)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Save a title that was made from the transcript when it had `lines` lines and the title was `was`. False
+    /// when either is different by now: the title may name what the user removed meanwhile (ADR-0095).
+    pub fn save_made_title(
+        &self,
+        recording_id: &str,
+        title: &str,
+        was: Option<&str>,
+        lines: usize,
+    ) -> Result<bool> {
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let fits: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM recordings WHERE id = ?1 AND title IS ?2)
+                AND (SELECT COUNT(*) FROM segments WHERE recording_id = ?1) = ?3",
+            params![recording_id, was, lines as i64],
+            |r| r.get(0),
+        )?;
+        if fits {
+            set_title(&tx, recording_id, Some(title))?;
+            tx.commit()?;
+        }
+        Ok(fits)
     }
 
     /// Delete a recording and cascade to dependent rows.

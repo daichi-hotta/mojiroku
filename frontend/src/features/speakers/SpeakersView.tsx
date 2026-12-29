@@ -1,5 +1,6 @@
 // Local speaker library (ADR-0018).
 import { useEffect, useState } from "react";
+import { onRestored } from "@/features/backup/backupWork";
 import { useApp } from "@/lib/app";
 import { translateError, useI18n } from "@/i18n";
 import { speakerInk } from "@/lib/types";
@@ -46,6 +47,7 @@ export function SpeakersView() {
   };
   useEffect(() => {
     void reload();
+    return onRestored(() => void reload());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

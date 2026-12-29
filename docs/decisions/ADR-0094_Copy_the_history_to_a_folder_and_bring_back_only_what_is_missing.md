@@ -24,7 +24,7 @@ copying a hidden folder by hand. The history can now delete many recordings at o
   many there are. All of them come back or none.
 - **A person saved on both computers becomes one.** Two entries for one voice would leave neither clearly the nearest,
   and nobody would be named by voice any more. Somebody who comes with a backup and has the name and the voice of a
-  person who is here is joined with that person.
+  person who is here is joined with that person. The voices must agree as much as for naming by voice (ADR-0058).
 - **The tables are read from the database, not from a list** (`store/backup.rs`): every table with a `recording_id` goes
   along. `jobs`, `minutes_files` and `minutes_files_owed` stay out of the copy, because they belong to one computer. A new
   table that must stay out has to be named there. The test for the return fails until it has a row of each table.

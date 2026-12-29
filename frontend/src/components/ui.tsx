@@ -585,6 +585,8 @@ export function Popover({
       {trigger({ open, toggle: () => setOpen((v) => !v) })}
       {open && (
         <div
+          // Escape is about it while it is open.
+          data-popover=""
           className={cx(
             "animate-mjfade absolute top-full z-40 mt-2 rounded-card border border-border-3 bg-popover p-1.5 shadow-pop",
             align === "right" ? "right-0" : "left-0",

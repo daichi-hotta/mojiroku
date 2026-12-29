@@ -87,6 +87,8 @@ import {
   SparklesIcon,
   XIcon,
 } from "@/components/icons";
+import { PassageBar } from "./PassageBar";
+import { isRemoving, onPassageSettled, passageBetween, sameLines, watchRemoving, withoutPassage } from "./passage";
 import { DeleteAudioDialog, type AudioToDelete } from "@/features/audioStorage/DeleteAudioDialog";
 import { newTerms, replacedTerms } from "@/features/dictation/dictations";
 import { TermOffer } from "@/features/dictation/TermOffer";
@@ -178,6 +180,25 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   // Keep sharing available for audio without a transcript.
   const hasAudioFile = !!audio && (audio.kinds.length > 0 || audio.notWav);
   const [audioToDelete, setAudioToDelete] = useState<AudioToDelete | null>(null);
+  // The lines at both ends of a passage to remove (ADR-0095). Null while none is being chosen.
+  const [cut, setCut] = useState<{ from: number; to: number } | "empty" | null>(null);
+  const closeCut = useCallback(() => setCut(null), []);
+  const pickLine = useCallback(
+    // A third click begins anew.
+    (seg: Segment) => setCut((c) => (c && c !== "empty" && c.from === c.to && c.from !== seg.idx ? { from: c.from, to: seg.idx } : { from: seg.idx, to: seg.idx })),
+    [],
+  );
+  const cutSegments = detail?.transcript.segments;
+  const passage = useMemo(
+    () => (cut && cut !== "empty" && cutSegments ? passageBetween(cutSegments, cut.from, cut.to) : null),
+    [cut, cutSegments],
+  );
+  // Read when an answer of the backend arrives, which can be after the lines changed.
+  const linesNow = useRef(cutSegments);
+  linesNow.current = cutSegments;
+  const pickedLines = useMemo(() => new Set(passage?.lines.map((l) => l.idx)), [passage]);
+  // Counts the removals, after which the saved captions are read again.
+  const [cutsDone, setCutsDone] = useState(0);
   // Counts the reads, so that a late answer changes nothing for another recording.
   const audioRead = useRef(0);
   const readAudio = useCallback(() => {
@@ -187,10 +208,6 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       .then((src) => {
         if (read !== audioRead.current) return;
         setAudioSrc(src);
-        if (!src) {
-          setPlaying(false);
-          setPlayMs(0);
-        }
       })
       .catch(() => {});
     recordingAudioExports(id)
@@ -208,6 +225,11 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   const scrollRef = useRef<HTMLDivElement>(null);
   const [playMs, setPlayMs] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // Another file is another player, which stands at the start.
+  useEffect(() => {
+    setPlaying(false);
+    setPlayMs(0);
+  }, [audioSrc]);
   // Follow playback until the user scrolls manually.
   const [following, setFollowing] = useState(true);
   // Allow automatic scroll events until this deadline.
@@ -245,6 +267,10 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     },
     [closeOffer],
   );
+  // Both stick to the same place, and the search moves the lines.
+  useEffect(() => {
+    if (searchOpen) setCut(null);
+  }, [searchOpen]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const matches = searchOpen && detail ? linesWith(detail.transcript.segments, query) : [];
   // The match after a corrected line takes its place.
@@ -488,7 +514,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
           toast(
             message,
             "success",
-            replacing ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
+            replacing && saved.undo ? { label: t.detail.page.undo, onClick: () => void undoRedo(forId, templateId, saved.summary_id, label) } : undefined,
           );
         else toast(message, "success", { label: t.job.open, onClick: () => navigate({ view: "detail", id: forId }) });
       },
@@ -553,10 +579,12 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   // Minutes being corrected by hand (#591). `summaryDrafts` keeps the typed text when the recording is left.
   const [summaryEdit, setSummaryEdit] = useState<{ templateId: string; before: string; draft: string; saving: boolean } | null>(null);
   // Only one thing is edited at a time. The text says what to finish first.
-  const editLock = lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
+  // Also when it began before the page was opened again.
+  const removing = useSyncExternalStore(watchRemoving, () => isRemoving(id));
+  const editLock = removing ? t.detail.needsJobDone : lineEdit ? t.detail.finishLineEdit : summaryEdit ? t.detail.finishSummaryEdit : undefined;
   const [naming, setNaming] = useState(false);
   const [participantsOpen, setParticipantsOpen] = useState(false);
-  const editing = editLock !== undefined || naming || participantsOpen;
+  const editing = editLock !== undefined || naming || participantsOpen || cut !== null;
   useEffect(() => (editing ? markEditing(id) : undefined), [editing, id]);
   // Close edits when processing starts elsewhere.
   useEffect(() => {
@@ -617,6 +645,8 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
           setDetail(d);
           // Another transcript has other lines.
           setOutlinedIdx(undefined);
+          // After a failed removal the lines are the same, and the user can try again.
+          if (!sameLines(linesNow.current ?? [], d.transcript.segments)) setCut(null);
           setJob(d.active_job ?? null);
         }
       })
@@ -625,6 +655,20 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       });
     readAudio();
   }, [id, closeOffer, readAudio]);
+
+  useEffect(
+    () =>
+      onPassageSettled(id, (removed) => {
+        if (removed) {
+          // At once: the lines have other numbers now, and reading them again can fail.
+          setDetail((d) => d && { ...d, transcript: { ...d.transcript, segments: withoutPassage(d.transcript.segments, removed) } });
+          setCut(null);
+        }
+        setCutsDone((n) => n + 1);
+        reloadDetail();
+      }),
+    [id, reloadDetail],
+  );
 
   // Reconcile jobs missed between fetching details and subscribing.
   const reconcileActiveJob = useCallback(
@@ -807,6 +851,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     setAudio(null);
     setAudioError(null);
     setAudioToDelete(null);
+    setCut(null);
     setJob(null);
     setJobProgress({ done: 0, total: null });
     // Reset local selection without changing the saved preference.
@@ -873,7 +918,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
     return () => {
       active = false;
     };
-  }, [id, isLive]);
+  }, [id, isLive, cutsDone]);
 
   // Replace summaries by template. Restore ongoing generation after the ID reset, and show one that was
   // started without this view (#603).
@@ -1044,10 +1089,11 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       recordingChanged(id, true);
       closeSummaryEdit();
       const label = templateLabel(templateId);
-      toast(t.detail.page.edited(label), "success", {
-        label: t.detail.page.undo,
-        onClick: () => void undoRedo(id, templateId, saved.summary_id, label),
-      });
+      toast(
+        t.detail.page.edited(label),
+        "success",
+        saved.undo ? { label: t.detail.page.undo, onClick: () => void undoRedo(id, templateId, saved.summary_id, label) } : undefined,
+      );
     } catch (e) {
       setSummaryEdit((cur) => cur && { ...cur, saving: false });
       toast(translateError(e, t), "error");
@@ -1343,6 +1389,19 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
   const freeCustoms = (customTemplates ?? []).filter((c) => !findSummary(summaries, c.id));
   const newCustom = generating && !isBuiltin(generating) && !findSummary(summaries, generating) ? generating : null;
   const showTranslations = !!translationRows?.length;
+  // The question before a removal has to say which of them go. A translation without its caption has no time.
+  const captionIds = new Set(liveRows?.map((row) => row.caption_id));
+  const liveWithoutTimes =
+    !!liveRows?.some((row) => row.start_ms === null || row.end_ms === null) || !!translationRows?.some((row) => !captionIds.has(row.source_id));
+  const liveUnread = !isLive
+    ? undefined
+    : liveLoadFailed
+      ? t.detail.liveTranscript.failed
+      : translationLoadFailed
+        ? t.meeting.translation.savedFailed
+        : !liveRows || !translationRows
+          ? t.common.loading
+          : undefined;
   const draftRows = !hasTranscript && liveRows?.length ? liveRows : null;
   // Captions saved before v16 have no track, so they have no sides.
   const draftSides = isMeetingSource(rec.source_type) && !!draftRows?.some((row) => row.track);
@@ -1381,6 +1440,20 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
       : []),
     ...(hasAudioFile && hasTranscript && !processing
       ? [{ label: t.audioStorage.delete, onSelect: () => void askDeleteAudio(), disabled: starting }]
+      : []),
+    ...(audio && hasTranscript && !processing
+      ? [
+          {
+            label: t.passage.start,
+            onSelect: () => {
+              setTab("transcript");
+              closeSearch();
+              setCut("empty");
+            },
+            disabled: !audio.canCut || starting || generating !== null || !!editLock,
+            title: !audio.canCut ? t.passage.noFormat : editLock,
+          },
+        ]
       : []),
     { label: t.common.delete, onSelect: () => setConfirmDel(true), danger: true },
   ];
@@ -1941,6 +2014,17 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                   {offer?.at === "search" && termOffer("w-full border-t border-line pt-1.5")}
                 </div>
               )}
+              {cut && (
+                <PassageBar
+                  recordingId={id}
+                  passage={passage}
+                  hasAudio={hasAudioFile}
+                  hasMinutes={summaries.length > 0}
+                  allCaptions={liveWithoutTimes}
+                  locked={processing || starting || generating ? t.detail.needsJobDone : (editLock ?? liveUnread)}
+                  onClose={closeCut}
+                />
+              )}
               <TranscriptTranslationBar
                 translation={transcriptTranslation}
                 language={detail.transcript.language}
@@ -1952,17 +2036,17 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                 speakers={detail.speakers}
                 translate={transcriptTranslation.target ? transcriptTranslation.translationOf : undefined}
                 // Handle recordings without speaker separation.
-                onSpeakerClick={speakers.length > 0 && !processing && !generating ? openFix : undefined}
+                onSpeakerClick={speakers.length > 0 && !processing && !generating && !cut && !removing ? openFix : undefined}
                 activeIdx={activeIdx}
                 onSeek={audioSrc ? seekToSegment : undefined}
                 query={searchOpen ? query : ""}
                 currentMatchIdx={currentMatchIdx ?? outlinedIdx}
                 // Lock text and speaker edits during processing or generation.
                 edit={
-                  !processing && !generating && !starting
+                  !processing && !generating && !starting && !cut
                     ? {
-                        // No line is -1, so every line is locked while minutes are corrected.
-                        idx: summaryEdit ? -1 : (lineEdit?.idx ?? null),
+                        // No line is -1, so every line is locked while minutes are corrected or lines are removed.
+                        idx: summaryEdit || removing ? -1 : (lineEdit?.idx ?? null),
                         draft: lineEdit?.draft ?? "",
                         saving: lineEdit?.saving ?? false,
                         lockedTitle: editLock ?? "",
@@ -1972,6 +2056,7 @@ export function DetailView({ id, line, find, note }: { id: string; line?: number
                       }
                     : undefined
                 }
+                pick={cut ? { chosen: pickedLines, onPick: pickLine } : undefined}
                 below={offer && offer.at !== "search" ? { idx: offer.at, content: termOffer("mt-2") } : undefined}
               />
             </>

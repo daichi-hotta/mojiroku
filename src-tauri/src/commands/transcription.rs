@@ -192,6 +192,18 @@ pub(crate) struct SavedSummary {
     #[serde(flatten)]
     summary: mojiroku_core::Summary,
     summary_id: i64,
+    /// False also when the version before went because it was made before a passage was removed (ADR-0095).
+    undo: bool,
+}
+
+impl SavedSummary {
+    fn new(store: &SqliteStore, (summary_id, summary): (i64, mojiroku_core::Summary)) -> Self {
+        Self {
+            undo: store.has_earlier_summary(summary_id).unwrap_or(true),
+            summary,
+            summary_id,
+        }
+    }
 }
 
 /// Generate a summary or minutes from a transcript.
@@ -326,13 +338,10 @@ pub(crate) fn edit_summary(
     if cancels.0.is_running(&recording_id) {
         return Err("error.summary.busy".to_string());
     }
-    let (summary_id, summary) = store
+    let saved = store
         .edit_summary(&recording_id, &template_id, &before, &content)
         .map_err(core_err)?;
-    Ok(SavedSummary {
-        summary,
-        summary_id,
-    })
+    Ok(SavedSummary::new(&store, saved))
 }
 
 /// Undo regeneration by removing the latest version (Issue #223).
@@ -445,23 +454,27 @@ async fn summarize_until_saved(
     let template =
         mojiroku_core::summarize::load_template(&resolve_app_data_dir(&app)?, &template_id, lang)
             .map_err(core_err)?;
-    let speakers = store
+    let stored = store
         .get_recording_detail(&recording_id)
-        .map_err(core_err)?
-        .map_or_else(Vec::new, |detail| detail.speakers);
+        .map_err(core_err)?;
+    // The window sent lines that were removed while it did (ADR-0095). A removal that begins later is refused.
+    if stored
+        .as_ref()
+        .is_some_and(|d| d.transcript.segments.len() < transcript.segments.len())
+    {
+        return Err("error.segment.changed".to_string());
+    }
+    let speakers = stored.map_or_else(Vec::new, |detail| detail.speakers);
     if cfg.engine == "cloud" {
         let summary =
             summarize_cloud(&app, Some(&recording_id), transcript, template, &cfg).await?;
         not_cancelled()?;
         // The cloud AI gets no names. They are put into its answer here (ADR-0082).
         let summary = mojiroku_core::summarize::names::name_cloud_answer(summary, &speakers, lang);
-        let (summary_id, summary) = store
+        let saved = store
             .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
             .map_err(|e| e.to_string())?;
-        return Ok(SavedSummary {
-            summary,
-            summary_id,
-        });
+        return Ok(SavedSummary::new(store, saved));
     }
 
     let (in_prompt, named_later) =
@@ -496,13 +509,10 @@ async fn summarize_until_saved(
     // Append a summary to this recording synchronously.
     not_cancelled()?;
     // As stored: with the done state that a redo carried over (#337) and the names given meanwhile.
-    let (summary_id, summary) = store
+    let saved = store
         .save_summary_for_transcript(&recording_id, &summary, &source, &speakers)
         .map_err(|e| e.to_string())?;
-    Ok(SavedSummary {
-        summary,
-        summary_id,
-    })
+    Ok(SavedSummary::new(store, saved))
 }
 
 /// One run of the local summary model.
@@ -658,7 +668,8 @@ pub(crate) async fn generate_title(
         .ok_or_else(|| "error.recording.not_found".to_string())?;
     let original_title = detail.recording.title;
     let transcript = detail.transcript;
-    if transcript.segments.is_empty() {
+    let lines = transcript.segments.len();
+    if lines == 0 {
         return Err("error.job.no_transcript".to_string());
     }
 
@@ -710,10 +721,14 @@ pub(crate) async fn generate_title(
     if current_title != original_title {
         return Err("error.title.changed".to_string());
     }
-    store
-        .rename_recording(&recording_id, Some(&title))
+    let saved = store
+        .save_made_title(&recording_id, &title, original_title.as_deref(), lines)
         .map_err(|e| e.to_string())?;
-    Ok(title)
+    match saved {
+        true => Ok(title),
+        // Lines were removed meanwhile (ADR-0095).
+        false => Err("error.segment.changed".to_string()),
+    }
 }
 
 /// Limit each local summary or title run so a stalled sidecar cannot hold HEAVY_ML_JOB forever.

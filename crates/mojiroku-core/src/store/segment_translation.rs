@@ -47,12 +47,7 @@ pub(super) fn prune(
     recording_id: &str,
     corrected: Option<&str>,
 ) -> Result<()> {
-    tx.execute(
-        "DELETE FROM segment_translations
-          WHERE recording_id = ?1
-            AND source_text NOT IN (SELECT text FROM segments WHERE recording_id = ?1)",
-        params![recording_id],
-    )?;
+    prune_gone(tx, recording_id)?;
     match corrected {
         // A third line with a text finds a translation that was made without other lines.
         Some(text) => tx.execute(
@@ -70,6 +65,39 @@ pub(super) fn prune(
             params![recording_id],
         )?,
     };
+    Ok(())
+}
+
+/// After a passage was removed (ADR-0095). `lines` are all from before, each with whether it is gone. A
+/// translation that was made with a line that is gone can say what that one said, so it goes too. A text that is
+/// still repeated was repeated before, so its translation was made alone and stays.
+pub(super) fn prune_removed<'a>(
+    tx: &rusqlite::Transaction<'_>,
+    recording_id: &str,
+    lines: impl Iterator<Item = (&'a str, bool)>,
+) -> Result<()> {
+    prune_gone(tx, recording_id)?;
+    let lines: Vec<_> = lines.filter(|(text, _)| !text.trim().is_empty()).collect();
+    for (i, (text, _)) in lines.iter().enumerate() {
+        let before = &lines[i.saturating_sub(CONTEXT_LINES)..i];
+        let alone = lines.iter().filter(|(other, _)| other == text).count() > 1;
+        if !alone && before.iter().any(|(_, gone)| *gone) {
+            tx.execute(
+                "DELETE FROM segment_translations WHERE recording_id = ?1 AND source_text = ?2",
+                params![recording_id, text],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn prune_gone(tx: &rusqlite::Transaction<'_>, recording_id: &str) -> Result<()> {
+    tx.execute(
+        "DELETE FROM segment_translations
+          WHERE recording_id = ?1
+            AND source_text NOT IN (SELECT text FROM segments WHERE recording_id = ?1)",
+        params![recording_id],
+    )?;
     Ok(())
 }
 
@@ -149,7 +177,8 @@ impl SqliteStore {
 
     /// Saves the translation of `line`. Returns `false` and saves nothing when a correction or a
     /// new transcript arrived during the run and the text is gone, or is there more than once
-    /// although it was translated with the lines before it.
+    /// although it was translated with the lines before it. Neither when one of those lines is gone: the
+    /// translation can say what it said (ADR-0095).
     pub fn save_segment_translation(
         &self,
         recording_id: &str,
@@ -160,13 +189,21 @@ impl SqliteStore {
         check_target(target)?;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM segments WHERE recording_id = ?1 AND text = ?2",
-            params![recording_id, line.text],
-            |r| r.get(0),
-        )?;
+        let lines_with = |text: &str| -> rusqlite::Result<i64> {
+            tx.query_row(
+                "SELECT COUNT(*) FROM segments WHERE recording_id = ?1 AND text = ?2",
+                params![recording_id, text],
+                |r| r.get(0),
+            )
+        };
+        let count = lines_with(&line.text)?;
         if count == 0 || (count > 1 && !line.before.is_empty()) {
             return Ok(false);
+        }
+        for before in &line.before {
+            if lines_with(before)? == 0 {
+                return Ok(false);
+            }
         }
         tx.execute(
             "INSERT OR REPLACE INTO segment_translations

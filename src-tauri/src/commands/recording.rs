@@ -40,6 +40,8 @@ pub(crate) struct AudioExports {
     /// The audio is kept but in another format (an imported mp3 or m4a), which this export
     /// does not convert. False with empty `kinds` = the audio was not kept.
     not_wav: bool,
+    /// A passage can be taken out (ADR-0095): what is kept is WAV or FLAC with 16 bits, or no audio at all.
+    can_cut: bool,
 }
 
 /// The single-file audio `<id>.<ext>` that playback uses (`recording_audio_src`), if any.
@@ -68,12 +70,15 @@ fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
         return Ok(AudioExports {
             kinds,
             not_wav: false,
+            can_cut: true,
         });
     }
     let Some(file) = single_audio_file(rec_dir, id)? else {
         return Ok(AudioExports {
             kinds: Vec::new(),
             not_wav: false,
+            // The lines can go without it.
+            can_cut: true,
         });
     };
     let wav = file
@@ -83,6 +88,7 @@ fn audio_exports(rec_dir: &Path, id: &str) -> Result<AudioExports, String> {
     Ok(AudioExports {
         kinds: if wav { vec!["recording"] } else { Vec::new() },
         not_wav: !wav,
+        can_cut: mojiroku_core::audio::flac::Pcm16Reader::open(&file).is_ok(),
     })
 }
 
@@ -170,20 +176,24 @@ fn export_sources(rec_dir: &Path, id: &str, kind: &str) -> Result<Vec<PathBuf>, 
 }
 
 /// A FLAC file can take the place of a track between the look and the read (ADR-0090). Then the
-/// files have other names, and `write` runs again with those. Each track changes only once.
+/// files have other names, and `write` runs again with those. It also runs again when a passage was
+/// silenced meanwhile (ADR-0095), or the new file would still have the words.
 fn with_sources(
     find: impl Fn() -> Result<Vec<PathBuf>, String>,
     write: impl Fn(&[PathBuf]) -> Result<(), String>,
 ) -> Result<(), String> {
+    let find = || {
+        let counted = |file: PathBuf| (mojiroku_core::audio::silence::changes(&file), file);
+        Ok::<_, String>(find()?.into_iter().map(counted).collect::<Vec<_>>())
+    };
     let mut sources = find()?;
     loop {
-        let failed = match write(&sources) {
-            Ok(()) => return Ok(()),
-            Err(e) => e,
-        };
+        let paths: Vec<_> = sources.iter().map(|(_, file)| file.clone()).collect();
+        let written = write(&paths);
         let now = find()?;
-        if now == sources {
-            return Err(failed);
+        // What was written stays good when the audio was deleted since.
+        if now == sources || (written.is_ok() && now.is_empty()) {
+            return written;
         }
         sources = now;
     }
@@ -912,7 +922,8 @@ mod tests {
         let touch = |name: &str| std::fs::write(dir.join(name), b"").unwrap();
         let kinds = |id: &str| audio_exports(&dir, id).unwrap().kinds;
         assert!(kinds("gone").is_empty());
-        assert!(!audio_exports(&dir, "gone").unwrap().not_wav);
+        let gone = audio_exports(&dir, "gone").unwrap();
+        assert!(!gone.not_wav && gone.can_cut);
 
         touch("m.wav");
         assert_eq!(kinds("m"), ["recording"]);
@@ -921,7 +932,27 @@ mod tests {
         // An imported mp3 is kept but not offered, and the UI says why.
         touch("i.mp3");
         assert!(kinds("i").is_empty());
-        assert!(audio_exports(&dir, "i").unwrap().not_wav);
+        let mp3 = audio_exports(&dir, "i").unwrap();
+        assert!(mp3.not_wav && !mp3.can_cut);
+        // An imported FLAC file is not exported as WAV either, but a passage can be taken out of it.
+        let pcm = dir.join("p.WAV");
+        crate::commands::write_wav(&pcm, &[0.5; 900], 48_000, 1).unwrap();
+        assert!(audio_exports(&dir, "p").unwrap().can_cut);
+        let copy = mojiroku_core::audio::flac::copy_of(&pcm).unwrap();
+        copy.take_the_place().unwrap();
+        let flac = audio_exports(&dir, "p").unwrap();
+        assert!(flac.not_wav && flac.can_cut);
+        // Samples of another size.
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 24,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let wav = hound::WavWriter::create(dir.join("q.wav"), spec).unwrap();
+        wav.finalize().unwrap();
+        let fine = audio_exports(&dir, "q").unwrap();
+        assert!(!fine.not_wav && !fine.can_cut);
 
         // A meeting: the combined playback <id>.wav is not offered; the mix is rebuilt.
         touch("g.wav");
@@ -967,6 +998,42 @@ mod tests {
         );
         assert_eq!(failed, Err("disk full".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_export_does_not_keep_a_passage_that_was_removed_meanwhile() {
+        use mojiroku_core::audio::silence::{prepare, Passage};
+        let dir = std::env::temp_dir().join(format!("mojiroku-export-p-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out");
+        for flac in [false, true] {
+            let id = if flac { "f" } else { "w" };
+            let mut file = dir.join(format!("{id}-mic.wav"));
+            crate::commands::write_wav(&file, &[0.5; 9_000], 48_000, 1).unwrap();
+            if flac {
+                let copy = mojiroku_core::audio::flac::copy_of(&file).unwrap();
+                file = copy.take_the_place().unwrap();
+            }
+            let removed = std::cell::Cell::new(false);
+            with_sources(
+                || export_sources(&dir, id, "mic"),
+                |sources| {
+                    write_sources(sources, &out, 0)?;
+                    if !removed.replace(true) {
+                        let passage = Passage {
+                            file: file.clone(),
+                            ms: 0..1_000,
+                        };
+                        prepare(&[passage]).unwrap().apply().unwrap();
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+            let mut samples = hound::WavReader::open(&out).unwrap();
+            assert!(samples.samples::<i16>().all(|s| s.unwrap() == 0), "{id}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

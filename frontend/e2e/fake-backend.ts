@@ -406,6 +406,8 @@ export function createHandlers(): Record<string, Handler> {
   const runningSummaries = new Map<string, () => void>();
   const runningAsks = new Map<string, () => void>();
   // Saved versions per recording/template, oldest first, like the rows of `summaries` (Issue #287).
+  /** Minutes from before a passage was removed: the next version takes their place (ADR-0095). */
+  const cutMinutes = new Set<string>();
   const summaryVersions = new Map<string, { id: number; summary: Summary }[]>();
   let summarySeq = 0;
   let templates: CustomTemplate[] = [{ id: "tpl-1", name: "1:1 notes", prompt: "List what each person committed to." }];
@@ -660,12 +662,18 @@ export function createHandlers(): Record<string, Handler> {
     },
     list_live_translations: (a) =>
       a.id === "rec-1"
-        ? [{ source_id: 0, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
+        ? [{ source_id: 1, source_text: "Let's start with the beta release plan.", target: "ja", translation: "では、ベータ版のリリース計画から始めましょう。" }]
         : [],
     // ?draft: the untranscribed recording also has captions saved during a meeting, so its
     // detail screen shows them as a draft transcript.
+    // ?oldcaptions: saved before they had times.
+    // ?nocaptions: only the translations were saved.
     list_live_captions: (a) =>
-      a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
+      a.id === "rec-1" && urlFlag("nocaptions")
+        ? []
+        : a.id === "rec-1" && urlFlag("oldcaptions")
+        ? [{ caption_id: 1, text: "Let's start with the beta release plan.", committed: true, track: null, start_ms: null, end_ms: null }]
+        : a.id === "rec-1" || (a.id === "rec-3" && urlFlag("draft"))
         ? [
             { caption_id: 1, text: "Let's start with the beta release plan.", committed: true, track: "mic", start_ms: 0, end_ms: 2400 },
             // A recording of one microphone has no other track.
@@ -821,11 +829,11 @@ export function createHandlers(): Record<string, Handler> {
       if (d) {
         const key = `${d.recording.id}/${summary.template_id}`;
         const old = d.summaries.find((s) => s.template_id === summary.template_id);
-        const versions = summaryVersions.get(key) ?? (old ? [{ id: 0, summary: old }] : []);
+        const versions = cutMinutes.delete(key) ? [] : (summaryVersions.get(key) ?? (old ? [{ id: 0, summary: old }] : []));
         summaryVersions.set(key, [...versions, { id: summaryId, summary }]);
         d.summaries = [...d.summaries.filter((s) => s.template_id !== summary.template_id), summary];
       }
-      return { ...summary, summary_id: summaryId };
+      return { ...summary, summary_id: summaryId, undo: (summaryVersions.get(`${a.recordingId}/${summary.template_id}`)?.length ?? 0) > 1 };
     },
     // `?changedsummary=1` refuses every save, as if another version had been saved meanwhile (#591).
     edit_summary: (a) => {
@@ -837,9 +845,10 @@ export function createHandlers(): Record<string, Handler> {
       const summary = { ...old, content: String(a.content) };
       const id = ++summarySeq;
       const key = `${a.recordingId}/${a.templateId}`;
-      summaryVersions.set(key, [...(summaryVersions.get(key) ?? [{ id: 0, summary: old }]), { id, summary }]);
+      const versions = cutMinutes.has(key) ? [] : (summaryVersions.get(key) ?? [{ id: 0, summary: old }]);
+      summaryVersions.set(key, [...versions, { id, summary }]);
       d.summaries = d.summaries.map((s) => (s === old ? summary : s));
-      return { ...summary, summary_id: id };
+      return { ...summary, summary_id: id, undo: versions.length > 0 };
     },
     cancel_summarize: (a) => {
       const reject = runningSummaries.get(String(a.recordingId));
@@ -939,6 +948,22 @@ export function createHandlers(): Record<string, Handler> {
       if (d && changes.length > 0) d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
       joined = true;
       return changes.length;
+    },
+    // `?cutfail=1`: the audio cannot be written. `?cutfail=lines`: it is silent, but the lines stay.
+    // `?slowcut=1` waits until the test emits e2e://cut.
+    remove_passage: async (a) => {
+      const fails = new URLSearchParams(location.search).get("cutfail");
+      if (fails) throw fails === "lines" ? "error.passage.lines: fake" : "error.passage.audio: fake";
+      if (urlFlag("slowcut")) await new Promise<void>((done) => void listen("e2e://cut", () => done()));
+      const d = find(a.recordingId);
+      if (!d) throw "error.recording.not_found";
+      const stays = d.transcript.segments.filter((x) => (a.endMs !== null && x.start_ms >= Number(a.endMs)) || Math.max(x.end_ms, x.start_ms + 1) <= Number(a.startMs));
+      if (d.transcript.segments.length - stays.length !== a.lines) throw "error.segment.changed";
+      d.summaries.forEach((x) => cutMinutes.add(`${a.recordingId}/${x.template_id}`));
+      d.transcript = { ...d.transcript, segments: stays.map((x, idx) => ({ ...x, idx })) };
+      d.summaries = d.summaries.map((x) => ({ ...x, stale: true }));
+      joined = true;
+      return null;
     },
     // Like the core (Issue #336): refused when the to-do at that position has another text.
     // `?changedtodo=1` refuses every save, as if the minutes had been made again meanwhile.
@@ -1245,7 +1270,9 @@ export function createHandlers(): Record<string, Handler> {
       const gone = deletedAudio.has(a.id) || (a.id !== "rec-1" && urlFlag("noaudio"));
       const source = find(a.id)?.recording.source_type;
       const tracks = source === "live" ? ["mixed", "mic", "system"] : source === "system" ? ["system"] : ["recording"];
-      return { kinds: gone ? [] : urlFlag("mixleft") ? ["recording"] : tracks, notWav: false };
+      // `?importedmp3=1` or `?importedflac=1`: the audio is there, but not as WAV.
+      if (!gone && (urlFlag("importedmp3") || urlFlag("importedflac"))) return { kinds: [], notWav: true, canCut: urlFlag("importedflac") };
+      return { kinds: gone ? [] : urlFlag("mixleft") ? ["recording"] : tracks, notWav: false, canCut: true };
     },
     export_recording_audio: () => true,
     export_to_notion: () => "https://www.notion.so/example",

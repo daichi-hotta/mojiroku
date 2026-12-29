@@ -3,6 +3,7 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use flacenc::bitsink::ByteSink;
@@ -141,24 +142,36 @@ pub struct Copy {
     wav: PathBuf,
     /// Not named .flac until it takes the place, so nobody reads half a file after a crash.
     part: PathBuf,
+    /// `silence::changes` of the WAV file before the first sample was read.
+    changes: u64,
 }
 
 /// Make a FLAC copy beside a 16-bit WAV file and read it back: it holds the same samples.
 /// Stops when the work on this thread is cancelled (`crate::cancel`).
 pub fn copy_of(wav: &Path) -> Result<Copy> {
-    let copy = Copy {
-        wav: wav.to_path_buf(),
-        part: wav.with_extension("flac-part"),
-    };
-    encode(wav, &copy.part)?;
-    same_samples(wav, &copy.part)?;
-    Ok(copy)
+    loop {
+        let copy = Copy {
+            wav: wav.to_path_buf(),
+            part: wav.with_extension("flac-part"),
+            changes: super::silence::changes(wav),
+        };
+        encode(wav, &copy.part, &(0..0))?;
+        match same_samples(wav, &copy.part, &(0..0)) {
+            // A passage was silenced while the copy was made (ADR-0095).
+            Err(CoreError::Audio(_)) if copy.changes != super::silence::changes(wav) => {}
+            same => return same.map(|()| copy),
+        }
+    }
 }
 
 impl Copy {
-    /// Replace the WAV file. If it was deleted meanwhile, its audio must not come back.
+    /// Replace the WAV file. If it was deleted meanwhile, its audio must not come back, and neither must a
+    /// passage that was silenced: that is `Cancelled`.
     pub fn take_the_place(self) -> Result<PathBuf> {
         let io = |e: std::io::Error| CoreError::Io(e.to_string());
+        if self.changes != super::silence::changes(&self.wav) {
+            return Err(CoreError::Cancelled);
+        }
         std::fs::metadata(&self.wav).map_err(io)?;
         let flac = self.wav.with_extension("flac");
         std::fs::rename(&self.part, &flac).map_err(io)?;
@@ -195,10 +208,10 @@ pub fn write_wav(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
-/// Block by block, so an hour of audio does not have to fit in memory.
-fn encode(wav: &Path, out: &Path) -> Result<()> {
+/// Block by block, so an hour of audio does not have to fit in memory. The frames `silent` become silence.
+pub(super) fn encode(from: &Path, out: &Path, silent: &Range<u64>) -> Result<()> {
     let io = |e: std::io::Error| CoreError::Io(e.to_string());
-    let mut reader = Pcm16Reader::open(wav)?;
+    let mut reader = Pcm16Reader::open(from)?;
     let channels = reader.channels as usize;
     let config = flacenc::config::Encoder::default()
         .into_verified()
@@ -216,11 +229,14 @@ fn encode(wav: &Path, out: &Path) -> Result<()> {
     file.write_all(&bytes(&stream)?).map_err(io)?;
     loop {
         crate::cancel::check()?;
-        let samples: Vec<i32> = reader
-            .read(BLOCK * channels)?
-            .into_iter()
-            .map(i32::from)
-            .collect();
+        let mut samples = reader.read(BLOCK * channels)?;
+        mute(
+            &mut samples,
+            context.total_samples() as u64,
+            channels,
+            silent,
+        );
+        let samples: Vec<i32> = samples.into_iter().map(i32::from).collect();
         if samples.is_empty() {
             break;
         }
@@ -251,13 +267,26 @@ fn bytes(part: &impl BitRepr) -> Result<Vec<u8>> {
     Ok(sink.into_inner())
 }
 
-fn same_samples(a: &Path, b: &Path) -> Result<()> {
+/// Silence those of `samples` that are in the frames `silent`. The first of them is in frame `at`.
+fn mute(samples: &mut [i16], at: u64, channels: usize, silent: &Range<u64>) {
+    for (frame, samples) in (at..).zip(samples.chunks_mut(channels)) {
+        if silent.contains(&frame) {
+            samples.fill(0);
+        }
+    }
+}
+
+/// Whether `b` holds the samples of `a`, with silence in the frames `silent`.
+pub(super) fn same_samples(a: &Path, b: &Path, silent: &Range<u64>) -> Result<()> {
     let (mut a, mut b) = (Pcm16Reader::open(a)?, Pcm16Reader::open(b)?);
     let mut same = (a.channels, a.sample_rate) == (b.channels, b.sample_rate);
+    let (channels, mut at) = (a.channels as usize, 0);
     while same {
         crate::cancel::check()?;
-        let samples = a.read(BLOCK * 16)?;
-        same = samples == b.read(BLOCK * 16)?;
+        let mut samples = a.read(BLOCK * 16 * channels)?;
+        mute(&mut samples, at, channels, silent);
+        at += (samples.len() / channels) as u64;
+        same = samples == b.read(BLOCK * 16 * channels)?;
         if samples.is_empty() {
             break;
         }
@@ -265,7 +294,7 @@ fn same_samples(a: &Path, b: &Path) -> Result<()> {
     if same {
         Ok(())
     } else {
-        Err(CoreError::Audio("FLAC does not match the WAV file".into()))
+        Err(CoreError::Audio("the FLAC copy has other samples".into()))
     }
 }
 
@@ -438,12 +467,12 @@ mod tests {
         let mut samples = sound(200_000);
         write_wav_file(&a, 1, &samples);
         write_wav_file(&b, 1, &samples[..199_999]);
-        assert!(same_samples(&a, &a).is_ok());
-        assert!(same_samples(&a, &b).is_err());
-        assert!(same_samples(&b, &a).is_err());
+        assert!(same_samples(&a, &a, &(0..0)).is_ok());
+        assert!(same_samples(&a, &b, &(0..0)).is_err());
+        assert!(same_samples(&b, &a, &(0..0)).is_err());
         samples[150_000] ^= 1;
         write_wav_file(&b, 1, &samples);
-        assert!(same_samples(&a, &b).is_err());
+        assert!(same_samples(&a, &b, &(0..0)).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

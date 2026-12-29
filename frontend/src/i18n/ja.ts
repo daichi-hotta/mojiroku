@@ -641,6 +641,25 @@ const ja = {
     deleted: (size: string) => `音声を削除しました（${size}）`,
   },
 
+  // Part of a recording that is taken out (ADR-0095).
+  passage: {
+    start: "一部を消す",
+    noFormat: "この録音の音声は、一部だけを消せない形式です",
+    chooseFirst: "消したい部分の、最初の行をクリックしてください。",
+    chooseLast: "続きも消すときは、最後の行をクリックしてください。",
+    chosen: (range: string, n: number) => `${range}（${n}行）`,
+    pick: "消す行として選ぶ",
+    remove: "この部分を消す",
+    range: (start: string, end: string | null) => `${start} – ${end ?? "最後"}`,
+    confirmTitle: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しますか？` : `${n}行を消しますか？`),
+    confirmBody: ({ range, hasAudio, hasMinutes, allCaptions }: { range: string; hasAudio: boolean; hasMinutes: boolean; allCaptions: boolean }) =>
+      (hasAudio ? `${range} の音声は無音になります。元に戻せません。` : `${range} の文字起こしを消します。元に戻せません。`) +
+      (allCaptions ? "この録音のライブ字幕とライブ翻訳は時刻がわからないため、すべて消えます。" : "") +
+      (hasMinutes ? "議事録は変わらないので、消した話が入っているときは作り直してください。" : "") +
+      "メモ、タイトル、書き出したファイル、バックアップにあるものは消えません。",
+    removed: (n: number, hasAudio: boolean) => (hasAudio ? `${n}行と、その音声を消しました。` : `${n}行を消しました。`),
+  },
+
   // Copies of the history in a folder of the user (ADR-0094).
   backup: {
     title: "バックアップ",
@@ -655,7 +674,7 @@ const ja = {
     stop: "中止",
     stopped: "中止しました。コピーは残っていません。",
     made: (name: string) => `バックアップをフォルダ「${name}」に作りました。`,
-    nothingMissing: "このバックアップの録音は、すべてアプリにあります。",
+    nothingMissing: "このバックアップの録音は、すべてアプリにあります。音声だけを削除した録音に、音声は戻せません。",
     confirmTitle: (n: number) => `${n}件の録音を戻しますか？`,
     confirmBody: (n: number, withoutAudio: number) =>
       "バックアップにあって、アプリにない録音です。いまアプリにある録音は変わりません。" +
@@ -1115,11 +1134,14 @@ const ja = {
     "error.segment.not_found": "対象の発言が見つかりません（画面を開き直してください）",
     "error.segment.self_speaker": "会議の自分の発言はほかの人に移せません",
     "error.segment.empty_text": "発言の本文が空です",
-    "error.segment.changed": "文字起こしが変わったため、置き換えできませんでした。",
+    "error.segment.changed": "文字起こしが変わったため、変更できませんでした。",
     "error.action_item.changed": "議事録が作り直されたため、保存できませんでした。",
     "error.summary.changed": "ほかの変更が先に保存されたため、保存できませんでした。",
     "error.summary.empty": "本文が空のため、保存できませんでした。",
     "error.summary.busy": "議事録や要約を作成しているため、保存できませんでした。作成が終わってから保存してください。",
+    "error.passage.audio": "音声を消せませんでした。もう一度試してください",
+    "error.passage.lines": "音声は無音になりましたが、文字起こしの行を消せませんでした。もう一度試してください",
+    "error.passage.format": "この録音の音声は、一部だけを消せない形式です",
     "error.segment.busy": "この録音は処理中です。いまの処理が終わってから発言を直せます",
     "error.dictation.shortcut": "このキーは使えませんでした。ほかのキーを選んでください",
     "error.dictation.keys": "⌃、⌥、⇧⌘ のどれかを含む組み合わせか、F1 などのキーを選んでください",
