@@ -467,9 +467,8 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
         participants,
         note,
     )?;
-    if job_id.is_some() {
-        queue.wake();
-    }
+    // Also without a job: the worker then makes the tracks smaller (ADR-0090).
+    queue.wake();
     Ok(StartJobResult {
         recording_id: recording.id.clone(),
         job_id,
