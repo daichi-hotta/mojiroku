@@ -89,6 +89,7 @@ export const stopMicRecording = (
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
   participants: string[] = [],
+  note = "",
 ) =>
   invoke<StartJobResult>("stop_mic_recording", {
     diarize,
@@ -96,6 +97,7 @@ export const stopMicRecording = (
     translations,
     recordOnly,
     participants,
+    note,
   });
 
 /** Generate summaries locally or via a provider. With `automatic`, only with the local AI: otherwise it
@@ -532,8 +534,9 @@ export const stopMeetingRecording = (
   translations: SavedLiveTranslation[] = [],
   recordOnly = false,
   participants: string[] = [],
+  note = "",
 ) =>
-  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants });
+  invoke<StartJobResult>("stop_meeting_recording", { title: title ?? null, translations, recordOnly, participants, note });
 
 export const listLiveTranslations = (id: string) =>
   invoke<SavedLiveTranslation[]>("list_live_translations", { id });
@@ -549,6 +552,13 @@ export const getParticipants = (recordingId: string) =>
 /** Replace the whole list. Resolves with the cleaned names (trimmed, without repeats). */
 export const setParticipants = (recordingId: string, names: string[]) =>
   invoke<string[]>("set_participants", { recordingId, names });
+
+/** What the user wrote to a recording, empty without a note (Issue #644). */
+export const getRecordingNote = (recordingId: string) => invoke<string>("get_recording_note", { recordingId });
+
+/** Replace the whole note. A text of only white space removes it. */
+export const setRecordingNote = (recordingId: string, content: string) =>
+  invoke<void>("set_recording_note", { recordingId, content });
 
 // Events
 

@@ -64,6 +64,8 @@ export interface MeetingState {
   withoutMic?: boolean;
   /** Who takes part, saved on stop (#481). */
   participants?: ParticipantList;
+  /** What the user writes during the recording, saved on stop (#644). */
+  note?: string;
   /** The guests of the calendar event it was started from, offered as participants (#523). */
   guests?: string[];
 }
@@ -136,6 +138,7 @@ export interface AppApi {
   /** Toggle audio-only mode for this meeting. */
   setMeetingRecordOnly: (recordOnly: boolean) => void;
   setMeetingParticipants: (participants: ParticipantList) => void;
+  setMeetingNote: (note: string) => void;
   /** Discard accidental recordings without saving. */
   discardMeeting: () => Promise<void>;
 }

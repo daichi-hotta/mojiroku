@@ -201,17 +201,18 @@ export function HistoryView() {
   const [transcribing, setTranscribing] = useState<string | null>(null);
   const transcribe = useCallback(
     async (recording: RecordingRow["recording"]) => {
-      if (transcribing) return;
+      if (atWork) return;
+      atWork = true;
+      setBusy(true);
       setTranscribing(recording.id);
       const reason = await startTranscription(recording, t);
+      atWork = false;
       if (reason !== null) toast(reason, "error");
-      else {
-        await load(query);
-        refreshRecents();
-      }
+      await reloadOpenViews();
+      if (reason === null) refreshRecents();
       setTranscribing(null);
     },
-    [transcribing, load, query, refreshRecents, toast, t],
+    [refreshRecents, toast, t],
   );
 
   // A search result opens at the words it was found by (#614).
@@ -256,7 +257,7 @@ export function HistoryView() {
     atWork = false;
     await reloadOpenViews();
     refreshRecents();
-    toast(t.history.transcribeStarted(started, chosen.size - started, firstReason), firstReason ? "error" : "success");
+    toast(t.history.transcribeStarted(started, chosen.size - started, firstReason), firstReason || started === 0 ? "error" : "success");
   };
 
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.

@@ -131,7 +131,13 @@ function useSettings() {
 // General
 function GeneralSection({ visible }: { visible: boolean }) {
   const { t, lang, setLang } = useI18n();
-  const { cfg, patch } = useSettings();
+  const { cfg, patch: save } = useSettings();
+  const [saves, setSaves] = useState(0);
+  const patch: typeof save = (p, onSaved, undo) =>
+    save(p, () => {
+      setSaves((n) => n + 1);
+      onSaved?.();
+    }, undo);
   const { applyMeetingLanguage, navigate } = useApp();
   const [diarize, setDiarize] = useState(getDiarizePref);
   const [appVersion, setAppVersion] = useState("");
@@ -146,7 +152,7 @@ function GeneralSection({ visible }: { visible: boolean }) {
         <SelectRow
           title={t.settings.language.uiLabel}
           value={lang}
-          onChange={(v) => setLang(v as "ja" | "en")}
+          onChange={(v) => void setLang(v as "ja" | "en").then(() => setSaves((n) => n + 1))}
           options={[
             { value: "ja", label: t.settings.language.names.ja },
             { value: "en", label: t.settings.language.names.en },
@@ -214,8 +220,9 @@ function GeneralSection({ visible }: { visible: boolean }) {
           <RecordKeys
             keys={cfg.record_shortcut}
             visible={visible}
+            saves={saves}
             // Keys that macOS refuses must not stay in the list as if they worked.
-            onChange={(p, onSaved) => patch(p, onSaved, true)}
+            onChange={(p) => patch(p, undefined, true)}
           />
         )}
       </SettingsCard>

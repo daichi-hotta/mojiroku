@@ -339,6 +339,15 @@ function leaveOnlyTheFront() {
   for (const part of [app, ...openDialogs]) if (part) part.inert = front !== undefined && part !== front;
 }
 
+/** The page can take the focus only here. A click on it must not take the focus from a field. */
+function focusThePage() {
+  const page = document.getElementById("mj-main");
+  if (!page) return;
+  page.tabIndex = -1;
+  page.addEventListener("blur", () => page.removeAttribute("tabindex"), { once: true });
+  page.focus();
+}
+
 /** Keeps the keyboard in the dialog while it is open, and puts it back where it was. */
 function useDialogFocus(open: boolean) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -356,7 +365,14 @@ function useDialogFocus(open: boolean) {
     return () => {
       openDialogs.splice(openDialogs.indexOf(here), 1);
       leaveOnlyTheFront();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      // Something else may have taken the focus since then.
+      const now = document.activeElement;
+      if (!(opener instanceof HTMLElement) || opener === document.body || (now && now !== document.body && !here.contains(now))) return;
+      opener.focus();
+      // The opener may be gone, or go together with this dialog.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body && openDialogs.length === 0) focusThePage();
+      });
     };
   }, [open]);
   return dialog;
@@ -549,7 +565,11 @@ export function Popover({
     };
   }, [open]);
 
-  const close = () => setOpen(false);
+  const close = () => {
+    // The chosen entry goes away, and a dialog that it opens returns the focus to the trigger.
+    ref.current?.querySelector("button")?.focus();
+    setOpen(false);
+  };
   return (
     <div ref={ref} className="relative inline-flex">
       {trigger({ open, toggle: () => setOpen((v) => !v) })}
@@ -695,6 +715,8 @@ export function MoreMenu({
                 disabled={it.disabled}
                 title={it.title}
                 onClick={() => {
+                  // This entry goes away, and a dialog that it opens returns the focus to the trigger.
+                  ref.current?.querySelector("button")?.focus();
                   setOpen(false);
                   it.onSelect();
                 }}

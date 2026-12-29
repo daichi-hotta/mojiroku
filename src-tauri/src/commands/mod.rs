@@ -36,6 +36,9 @@ pub(crate) struct StartJobResult {
     pub recording_id: String,
     /// Queued job ID, absent for audio-only saves (ADR-0024).
     pub job_id: Option<String>,
+    /// Why the note of the user was not saved with the recording (Issue #644).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_error: Option<String>,
 }
 
 /// Background job update (job://update).
@@ -425,6 +428,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue(
         &[],
         &[],
         &[],
+        "",
     )
 }
 
@@ -444,6 +448,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
     participants: &[String],
+    note: &str,
 ) -> Result<StartJobResult, String> {
     // Snapshot language and diarization when enqueueing.
     let params = if record_only {
@@ -451,7 +456,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     } else {
         Some(jobs::snapshot_params(app, diarize)?)
     };
-    let job_id = save_recording_and_maybe_enqueue(
+    let (job_id, note_error) = save_recording_and_maybe_enqueue(
         store,
         recording,
         params.as_ref(),
@@ -460,6 +465,7 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
         captions,
         switches,
         participants,
+        note,
     )?;
     if job_id.is_some() {
         queue.wake();
@@ -467,12 +473,13 @@ pub(crate) fn insert_recording_and_maybe_enqueue_with_live_history(
     Ok(StartJobResult {
         recording_id: recording.id.clone(),
         job_id,
+        note_error,
     })
 }
 
 /// Store side of [`insert_recording_and_maybe_enqueue_with_live_history`]: saves the row,
 /// live history and start offset, then queues a transcription job only when `params` is
-/// given (None saves audio only). Returns the job ID. Kept apart from the AppHandle
+/// given (None saves audio only). Returns the job ID and why the note was not saved. Kept apart from the AppHandle
 /// so it can be tested against an in-memory store.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn save_recording_and_maybe_enqueue(
@@ -484,7 +491,8 @@ pub(crate) fn save_recording_and_maybe_enqueue(
     captions: &[mojiroku_core::store::SavedLiveCaption],
     switches: &[mojiroku_core::LanguageSwitch],
     participants: &[String],
-) -> Result<Option<String>, String> {
+    note: &str,
+) -> Result<(Option<String>, Option<String>), String> {
     store
         .insert_recording_with_live_history(recording, translations, captions)
         .map_err(|e| e.to_string())?;
@@ -504,14 +512,19 @@ pub(crate) fn save_recording_and_maybe_enqueue(
             core_err(e)
         );
     }
+    // Here, so that quitting during Stop does not lose it. The app keeps a note that was not saved.
+    let note_error = match note.trim() {
+        "" => None,
+        _ => store.set_note(&recording.id, note).map_err(core_err).err(),
+    };
     let Some(params) = params else {
-        return Ok(None);
+        return Ok((None, note_error));
     };
     let jid = uuid::Uuid::new_v4().to_string();
     store
         .enqueue_job(&jid, &recording.id, "transcribe", params)
         .map_err(|e| e.to_string())?;
-    Ok(Some(jid))
+    Ok((Some(jid), note_error))
 }
 
 /// Forward background progress to job://update.
@@ -798,7 +811,7 @@ mod tests {
             language: language.into(),
         };
         let switches = [switch(0, "ja"), switch(42_000, "en")];
-        let job = save_recording_and_maybe_enqueue(
+        let (job, note_error) = save_recording_and_maybe_enqueue(
             &store,
             &meeting_row("m1"),
             None,
@@ -807,10 +820,12 @@ mod tests {
             &captions,
             &switches,
             &[" 佐藤 ".into(), "Lee".into()],
+            "価格を聞く\n",
         )
         .unwrap();
 
-        assert_eq!(job, None);
+        assert_eq!((job, note_error), (None, None));
+        assert_eq!(store.note("m1").unwrap(), "価格を聞く\n");
         assert_eq!(store.participants("m1").unwrap(), ["佐藤", "Lee"]);
         assert_eq!(store.get_language_switches("m1").unwrap(), switches);
         assert!(store.get_recording_detail("m1").unwrap().is_some());
@@ -840,7 +855,7 @@ mod tests {
             at_ms: 5,
             language: "en".into(),
         }];
-        let job = save_recording_and_maybe_enqueue(
+        let (job, note_error) = save_recording_and_maybe_enqueue(
             &store,
             &meeting_row("m2"),
             Some(&params),
@@ -850,9 +865,13 @@ mod tests {
             &refused,
             // A refused participant list does not stop the save either (Issue #489).
             &["sato@example.com".into()],
+            // Nor does a note that is too long.
+            &"あ".repeat(20_001),
         )
-        .unwrap()
-        .expect("job id");
+        .unwrap();
+        let job = job.expect("job id");
+        assert_eq!(note_error.as_deref(), Some("error.note.too_long"));
+        assert_eq!(store.note("m2").unwrap(), "");
         assert!(store.get_language_switches("m2").unwrap().is_empty());
         assert!(store.participants("m2").unwrap().is_empty());
 

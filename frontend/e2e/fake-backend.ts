@@ -104,7 +104,7 @@ function seed() {
     transcribe_language: "en",
     auto_record_prompt: false,
     call_record_prompt: false,
-    // `recordkeystaken=1`: another app holds the saved keys.
+    // `recordkeystaken=1`: another app holds the saved keys. `once`: only until the next save.
     record_shortcut: urlFlag("recordkeystaken") ? "Control+Shift+KeyR" : "",
     local_summary_model: "",
     // `cohere=1`: a transcription model that takes no terms (#625).
@@ -316,8 +316,9 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
+  const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
   const sixParticipants = urlFlag("six");
   // `?participants=1`: rec-1 has Alex (the name of SPEAKER_00), Riley (in the speaker library) and
@@ -342,6 +343,13 @@ export function createHandlers(): Record<string, Handler> {
     } catch {
       participants.delete(id);
     }
+  };
+  const saveNoteOnStop = (note: unknown) => {
+    if (!String(note ?? "").trim()) return {};
+    // rec-2 has a page to go to.
+    if (urlFlag("notefails") && db.noteSaves++ === 0) return { recording_id: "rec-2", note_error: "fake: no space left" };
+    notes.set("rec-new", String(note));
+    return {};
   };
   const claudeStatus = () => ({
     desktop:
@@ -464,7 +472,7 @@ export function createHandlers(): Record<string, Handler> {
     },
     set_tray_recording: () => null,
     ask_for_keys: () => null,
-    record_shortcut_works: () => !(db.settings.record_shortcut === "Control+Shift+KeyR" && urlFlag("recordkeystaken")),
+    record_shortcut_works: () => !(db.settings.record_shortcut === "Control+Shift+KeyR" && db.recordKeysTaken),
     start_mic_recording: () => {
       db.meetingLanguage = db.settings.transcribe_language === "ja" ? "ja" : "en";
       return null;
@@ -480,7 +488,7 @@ export function createHandlers(): Record<string, Handler> {
       if (urlFlag("slowstop"))
         return new Promise((resolve) => void listen("e2e://release-stop", () => resolve(newJob("rec-2"))));
       saveParticipants("rec-new", a.participants);
-      return newJob("rec-new");
+      return { ...newJob("rec-new"), ...saveNoteOnStop(a.note) };
     },
     // A meeting without the microphone (#349) has no mic level, as in Rust.
     recording_levels: () => ({ mic: db.withoutMic ? null : 0.2, system: null, system_lost: false }),
@@ -520,11 +528,13 @@ export function createHandlers(): Record<string, Handler> {
     meeting_language: () => (db.meetingLanguage && urlFlag("sttchanged") ? "en" : db.meetingLanguage),
     // `?refuse=1` makes the save refuse the translation history, as Rust does when it does not match
     // the recording. Tauri rejects with the error string itself, so throw a string, not an Error.
+    // `?failstop=1`: nothing was recorded.
     stop_meeting_recording: (a) => {
       if (urlFlag("refuse")) throw "translation.history_invalid: fake";
+      if (urlFlag("failstop")) throw "error.recording.empty";
       db.meetingLanguage = null;
       saveParticipants("rec-new", a.participants);
-      return a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new");
+      return { ...(a.recordOnly ? { recording_id: "rec-new", job_id: null } : newJob("rec-new")), ...saveNoteOnStop(a.note) };
     },
     // Participants (Issue #489)
     // `?refuseparticipants=1` starts rec-1 with Kim and refuses every later save (Issue #512).
@@ -536,6 +546,21 @@ export function createHandlers(): Record<string, Handler> {
       if (!find(a.recordingId)) throw "error.recording.not_found";
       participants.set(String(a.recordingId), names);
       return names;
+    },
+    // The user's own note (Issue #644). `?note=1`: rec-1 has one. `?notefails=1` refuses the first save, `?nonote=1`
+    // the first read.
+    get_recording_note: (a) => {
+      if (urlFlag("nonote") && db.noteReads++ === 0) throw "fake: no note";
+      return notes.get(String(a.recordingId)) ?? "";
+    },
+    set_recording_note: (a) => {
+      if (urlFlag("notefails") && db.noteSaves++ === 0) throw "fake: no space left";
+      const text = String(a.content);
+      if ([...text].length > 20_000) throw "error.note.too_long";
+      if (!find(a.recordingId)) throw "error.recording.not_found";
+      if (text.trim()) notes.set(String(a.recordingId), text);
+      else notes.delete(String(a.recordingId));
+      return null;
     },
     // `?event=1`: a calendar event is in progress.
     resolve_current_event: () => (urlFlag("event") ? { title: "Statistics lecture", guests: ["Kim", "Lee"] } : null),
@@ -990,6 +1015,7 @@ export function createHandlers(): Record<string, Handler> {
       // `nosave=1`: the disk is full. `nosave=once`: there is space again after the first try.
       const nosave = new URLSearchParams(location.search).get("nosave");
       if (nosave === "1" || (nosave === "once" && db.saves++ === 0)) throw "fake: no space left";
+      if (new URLSearchParams(location.search).get("recordkeystaken") === "once") db.recordKeysTaken = false;
       const before = db.settings.transcribe_language;
       db.settings = { ...(a.settings as Settings) };
       // As in Rust, only a changed transcription language saved during a meeting also changes the

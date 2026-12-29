@@ -16,7 +16,7 @@ describe("nextRate (#111)", () => {
 describe("AudioPlayer", () => {
   const html = (blocked: boolean) =>
     renderToStaticMarkup(
-      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: () => {} }}>
+      <I18nCtx.Provider value={{ lang: "en", t: dicts.en, setLang: async () => {} }}>
         <AudioPlayer src="a.wav" fallbackDurationMs={1000} blocked={blocked} />
       </I18nCtx.Provider>,
     );

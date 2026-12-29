@@ -32,7 +32,7 @@ pub(crate) fn ask_for_keys(ask: bool) {
 
 /// macOS does not show the web view keys that are registered, so the settings screen would not learn
 /// of them, and they would record or dictate. In another app they work as ever.
-fn answers_the_settings(app: &AppHandle) -> bool {
+pub(crate) fn answers_the_settings(app: &AppHandle) -> bool {
     ASKED.load(Ordering::Relaxed)
         && app
             .get_webview_window("main")
@@ -67,7 +67,8 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
         .with_handler(|app, keys, event| {
             let [dictates, records] = registered();
             let pressed = event.state == ShortcutState::Pressed;
-            if pressed && answers_the_settings(app) {
+            let ends = dictates.as_ref() == Some(keys) && dictation::runs(app);
+            if pressed && !ends && answers_the_settings(app) {
                 let _ = app.emit("shortcuts://pressed", notation(keys));
             } else if dictates.as_ref() == Some(keys) {
                 dictation::follow_keys(app, pressed, Instant::now());

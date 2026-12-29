@@ -57,6 +57,7 @@ Recording (=Session, root)
   ├─ id, source_type(file|mic|live|system), audio_meta(duration, sample_rate, ...), created_at
   ├─ language_switches?  [{ at_ms, language(ja|en) }]   ← schema v13, NULL = no switch
   ├─ participants?   [name]                          ← schema v15, in the order entered
+  ├─ note?           text                            ← schema v18, written by the user
   ├─ Transcript
   │    └─ Segment[]  { start, end, text, speaker_id }   ← links speech to a speaker
   ├─ Speaker[]       { id, label, display_name }
@@ -70,6 +71,12 @@ SummaryTemplate      { id, name, prompt, kind(minutes|summary|action_items) }
 ### Participants
 
 `recording_participants` (schema v15, #489) keeps the names of the people who took part, up to 30 names of up to 50 characters. `set_participants` replaces the whole list. A name with an `@` is refused so that no mail address is stored. When a recording has a list, a voice without a name is named automatically only after a person on it or after the user (#545, ADR-0058). Whisper gets the names as terms, after those from Settings, so that it writes them right (#481, ADR-0059).
+
+### Note of the user
+
+`recording_notes` (schema v18, #644) keeps what the user wrote by hand to a recording, up to 20,000 characters, as it was written. `get_recording_note` reads it (empty without one), `set_recording_note` replaces it, and a text of only white space removes it. Transcribing or telling speakers apart again keeps it; deleting the recording deletes it. The note stays on this computer: no AI, no MCP client, no search and no export reads it.
+
+While a recording runs, the screen holds the note, and the commands that stop it save it with the recording. A note that they could not save is still on the page of the recording, which saves while the user writes.
 
 ### Action items
 

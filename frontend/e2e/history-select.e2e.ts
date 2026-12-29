@@ -156,3 +156,17 @@ test("a chosen recording that was started elsewhere meanwhile is not started aga
   await expect(page.getByText("Transcription started for 1 recording. 2 left out.")).toBeVisible();
   expect(await started(page)).toEqual(["rec-1", "rec-3"]);
 });
+
+test("a history opened again while one card starts does not start it a second time", async ({ page }) => {
+  await page.goto("/?waiting=1");
+  await page.getByRole("navigation").getByRole("button", { name: "History" }).click();
+  const main = page.getByRole("main");
+  const start = main.locator(".group", { hasText: "Weekly product sync" }).getByRole("button", { name: "Transcribe" });
+  await start.click();
+  await expect.poll(() => started(page)).toEqual(["rec-1"]);
+  await reopen(page);
+  await expect(start).toBeDisabled();
+  await page.evaluate(() => window.__e2e!.emit("e2e://release-start", null));
+  await expect(main.getByText("Processing")).toHaveCount(1);
+  expect(await started(page)).toEqual(["rec-1"]);
+});

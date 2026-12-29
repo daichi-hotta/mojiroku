@@ -5,6 +5,8 @@ import { cx } from "@/lib/cx";
 import { clearJobStart, markJobStart, markStageStart } from "@/lib/jobClock";
 import { isJobShown } from "@/lib/jobFocus";
 import { longRecordingAction } from "@/lib/longRecording";
+import { writeNote } from "@/lib/notes";
+import { copyText } from "@/lib/share";
 import { finishParticipants, type ParticipantList } from "@/lib/participants";
 import {
   cancelMeetingRecording,
@@ -196,16 +198,14 @@ function App() {
   }, []);
 
   // Switch immediately and patch only language on fresh settings.
-  const setLang = useCallback((next: Locale) => {
+  const setLang = useCallback(async (next: Locale) => {
     setLangState(next);
-    void (async () => {
-      try {
-        const cur = await getSettings();
-        await setSettings({ ...cur, language: next });
-      } catch {
-        /* If saving fails, the old locale returns on restart. */
-      }
-    })();
+    try {
+      const cur = await getSettings();
+      await setSettings({ ...cur, language: next });
+    } catch {
+      /* If saving fails, the old locale returns on restart. */
+    }
   }, []);
 
   const navigate = useCallback((next: Route) => {
@@ -399,7 +399,7 @@ function App() {
     const wasTranslating = translationNow.current.enabled || translationNow.current.starting;
     translation.stop();
     const translations = translation.completed();
-    const { micOnly, title, recordOnly = false } = meetingRef.current;
+    const { micOnly, title, recordOnly = false, note = "" } = meetingRef.current;
     meetingRef.current = { ...meetingRef.current, status: "stopping", stoppedAt: Date.now() };
     setMeeting(meetingRef.current);
     const participants = finishParticipants(meetingRef.current.participants);
@@ -407,9 +407,14 @@ function App() {
     const stay = () => micOnly && routeRef.current.view !== "recording";
     try {
       const res = await (micOnly
-        ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names)
-        : stopMeetingRecording(title, translations, recordOnly, participants.names));
+        ? stopMicRecording(micOnly.diarize, title, translations, recordOnly, participants.names, note)
+        : stopMeetingRecording(title, translations, recordOnly, participants.names, note));
       if (participants.refused) toast(t.participants.notSaved(participants.refused), "error");
+      if (res.note_error) {
+        // The page of the recording has the text and saves it again.
+        writeNote(res.recording_id, note);
+        toast(`${t.note.notSaved}: ${translateError(res.note_error, t)}`, "error");
+      }
       setMeeting({ status: "idle", startedAt: null, title: null });
       refreshRecents();
       const open = () => navigate({ view: "detail", id: res.recording_id });
@@ -424,7 +429,17 @@ function App() {
         navigate({ view: micOnly ? "recording" : "meeting" });
         return;
       }
-      toast(translateError(e, t), "error");
+      // Without a recording the note has no place, but the user can still take it.
+      const copy: ToastAction = {
+        label: t.note.copy,
+        keep: true,
+        onClick: () =>
+          void copyText(note).then(
+            () => toast(t.note.copied, "success"),
+            (error) => toast(t.note.copyFailed(String(error)), "error", copy),
+          ),
+      };
+      toast(translateError(e, t), "error", note.trim() ? copy : undefined);
       setMeeting({ status: "idle", startedAt: null, title: null });
       if (!stay()) navigate({ view: "home" });
     }
@@ -455,6 +470,12 @@ function App() {
   const setMeetingParticipants = useCallback((participants: ParticipantList) => {
     if (meetingRef.current.status !== "capturing") return;
     meetingRef.current = { ...meetingRef.current, participants };
+    setMeeting(meetingRef.current);
+  }, []);
+
+  const setMeetingNote = useCallback((note: string) => {
+    if (meetingRef.current.status !== "capturing") return;
+    meetingRef.current = { ...meetingRef.current, note };
     setMeeting(meetingRef.current);
   }, []);
 
@@ -568,12 +589,12 @@ function App() {
   return (
     <I18nCtx.Provider value={{ lang, t: dicts[lang], setLang }}>
     <AppCtx.Provider
-      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
+      value={{ route, navigate, toast, refreshRecents, meeting, meetingStarting, startMic, silencedCount, withoutMic, setWithoutMic, startMeeting, peekDeniedMeeting, stopMeeting, setMeetingRecordOnly, setMeetingParticipants, setMeetingNote, discardMeeting, liveSnapshot, translation, translationTarget, setTranslationTarget, meetingLanguage, applyMeetingLanguage }}
     >
       {/* A dialog makes this part unreachable (components/ui.tsx). */}
       <div id="mj-app" className="flex h-screen w-screen overflow-hidden bg-bg text-body">
         <Sidebar recents={recents} activeJobIds={activeJobIds} />
-        <main id="mj-main" className="relative min-w-0 flex-1 overflow-y-auto">
+        <main id="mj-main" className="relative outline-none min-w-0 flex-1 overflow-y-auto">
           <Router route={route} />
         </main>
       </div>

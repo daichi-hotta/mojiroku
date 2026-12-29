@@ -18,6 +18,7 @@ mod correction;
 mod embedding;
 mod job;
 mod live_caption;
+mod note;
 pub(crate) mod participant;
 mod recording;
 mod search;
@@ -181,7 +182,7 @@ pub struct SqliteStore {
     conn: Mutex<Connection>,
 }
 
-const SCHEMA_VERSION: i64 = 17;
+const SCHEMA_VERSION: i64 = 18;
 
 /// Minimum enrollment duration in ms (provisional, ADR-0018). Short clips gave unreliable
 /// voiceprints even for the same person, so exclude them from matching and enrollment.
@@ -504,6 +505,11 @@ fn migrate(conn: &Connection) -> Result<()> {
         // In the same transaction, because a second run could change a name given in between.
         tx.pragma_update(None, "user_version", 17)?;
         tx.commit()?;
+    }
+
+    // v18: recording_notes (Issue #644, additive). Older recordings have no note.
+    if version < 18 {
+        conn.execute_batch(note::DDL)?;
     }
 
     // Bump once at the end. On retries from before v2, backfill_fts clears the table first.

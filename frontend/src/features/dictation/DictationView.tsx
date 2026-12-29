@@ -127,14 +127,17 @@ export function DictationView() {
   );
 
   // In place of the guide, so that nothing below it is lost.
-  const isFirstTry = ready && justAllowed;
+  // It comes together with the end of the settings, because behind them its field could not take the focus.
+  const [showsTry, setShowsTry] = useState(justAllowed);
+  const isFirstTry = ready && justAllowed && showsTry;
   useEffect(() => {
     if (justAllowed) setShowsSettings(false);
+    setShowsTry(justAllowed);
   }, [justAllowed]);
 
   // The text spoken into the box is the first entry of the history. The box stays, or the text would
   // disappear in front of the user.
-  const isEmpty = shown !== null && count === 0 && ready && !isFirstTry;
+  const isEmpty = shown !== null && count === 0 && ready && !justAllowed;
   const [hasTryBox, setHasTryBox] = useState(false);
   useEffect(() => {
     if (isEmpty) setHasTryBox(true);

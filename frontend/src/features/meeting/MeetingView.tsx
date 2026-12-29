@@ -16,6 +16,7 @@ import { getTranslationPanelOpen, setTranslationPanelOpen } from "@/lib/prefs";
 import {
   FileAudioIcon,
   MicIcon,
+  PencilIcon,
   ShieldIcon,
   SpeakerIcon,
   StopIcon,
@@ -26,6 +27,7 @@ import {
   XIcon,
 } from "@/components/icons";
 
+import { MAX_NOTE_CHARS } from "@/lib/notes";
 import { ParticipantsField } from "@/components/ParticipantsField";
 import { Caption } from "./Caption";
 import { LiveTranslationPanel } from "./LiveTranslationPanel";
@@ -46,6 +48,7 @@ export function MeetingView() {
     stopMeeting,
     setMeetingRecordOnly,
     setMeetingParticipants,
+    setMeetingNote,
     discardMeeting,
     liveSnapshot,
     translation,
@@ -64,6 +67,7 @@ export function MeetingView() {
   // Audio-only mode skips transcription on stop (#224).
   const recordOnly = meeting.recordOnly ?? false;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(!!meeting.note);
 
   // Hide the panel for a full-width transcript.
   const [translationOpen, setTranslationOpen] = useState(getTranslationPanelOpen);
@@ -306,7 +310,37 @@ export function MeetingView() {
           placeholder={t.participants.name}
           disabled={!capturing}
         />
+        <button
+          type="button"
+          aria-expanded={noteOpen}
+          onClick={() => setNoteOpen((open) => !open)}
+          className={cx(
+            "ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-ctl border border-border-3 px-2.5 text-[12px] transition-colors hover:bg-hover",
+            noteOpen ? "bg-hover text-ink" : "text-sub",
+          )}
+        >
+          <PencilIcon size={13} />
+          {t.note.label}
+        </button>
       </div>
+      {noteOpen && (
+        <div className="shrink-0 border-b border-line px-5 py-2.5">
+          <textarea
+            // Not when the screen opens again with a note.
+            autoFocus={!meeting.note}
+            aria-label={t.note.label}
+            placeholder={t.note.placeholder}
+            value={meeting.note ?? ""}
+            maxLength={MAX_NOTE_CHARS}
+            onChange={(e) => setMeetingNote(e.target.value)}
+            disabled={!capturing}
+            className="block h-24 max-h-[40vh] min-h-16 w-full resize-y rounded-ctl border border-border-3 bg-surface px-3.5 py-2.5 text-[14px] leading-6 text-ink placeholder:text-faint disabled:opacity-60"
+          />
+          {(meeting.note?.length ?? 0) >= MAX_NOTE_CHARS && (
+            <p role="status" className="mt-1.5 text-[12px] text-muted">{t.note.full}</p>
+          )}
+        </div>
+      )}
 
       {(silent || levels.systemLost) && (
         <p role="alert" className="mx-5 mt-3 rounded-ctl border border-amber/30 bg-amber/10 px-3 py-2 text-[12px] text-amber">
