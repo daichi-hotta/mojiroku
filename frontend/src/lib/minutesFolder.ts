@@ -47,8 +47,8 @@ export function minutesFolderChosen(): void {
   folderListeners.forEach((fn) => fn());
 }
 
-/** Whether there were minutes to save. */
-async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: Locale): Promise<boolean> {
+/** Whether the folder has the file now. Null: there were no minutes to save. */
+async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: Locale): Promise<boolean | null> {
   const { language } = await getSettings();
   // Right after the start the app may not know the chosen language yet.
   const lang = language === "ja" || language === "en" ? language : appLang;
@@ -58,11 +58,19 @@ async function save({ recording_id: id, revision, date }: OwedMinutes, appLang: 
     listSummaryTemplates().then((l) => l.custom, () => null),
     getTags(id),
   ]);
-  if (!detail || detail.summaries.length === 0) return false;
+  if (!detail || detail.summaries.length === 0) return null;
   // A file keeps its day, also when the user travels.
   const day = date ?? localDay(detail.recording);
-  await saveMinutesFile(id, revision, day, obsidianMarkdown(detail, lang, custom, tags, day));
-  return true;
+  return saveMinutesFile(id, revision, day, obsidianMarkdown(detail, lang, custom, tags, day));
+}
+
+/** Whether the file of a recording is in the folder after this. Null: it has no minutes. */
+async function saveNow(id: string, lang: Locale): Promise<boolean | null> {
+  // Again, because a save that was waiting before this one may have written it. The answer has to be true now.
+  await oweMinutesFile(id, true);
+  const own = (await owedMinutesFiles()).find((o) => o.recording_id === id);
+  // Nothing is owed when the folder was given up meanwhile.
+  return own ? save(own, lang) : false;
 }
 
 /** Writes the minutes of these recordings, also those from before the folder was chosen. */
@@ -74,12 +82,11 @@ export async function saveToFolder(ids: string[], lang: Locale): Promise<{ saved
   await queue(async () => {
     for (const id of ids) {
       try {
-        // Again, because a save that was waiting before this one may have written it. The answer has to be true now.
-        await oweMinutesFile(id, true);
-        const own = (await owedMinutesFiles()).find((o) => o.recording_id === id);
-        // Nothing is owed when the folder was given up meanwhile.
-        if (!own) throw "error.minutes_folder.write";
-        if (await save(own, lang)) saved++;
+        // Once more when a job changed the recording while its text was read.
+        let isThere = await saveNow(id, lang);
+        if (isThere === false) isThere = await saveNow(id, lang);
+        if (isThere === false) throw "error.minutes_folder.write";
+        if (isThere) saved++;
       } catch (e) {
         errors.push(e);
       }

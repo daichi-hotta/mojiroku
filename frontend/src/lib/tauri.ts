@@ -675,9 +675,9 @@ export interface OwedMinutes {
   date: string | null;
 }
 export const owedMinutesFiles = () => invoke<OwedMinutes[]>("owed_minutes_files");
-/** Brings the file of a recording up to date. `date`: YYYY-MM-DD, for the name of a new file. */
+/** Brings the file of a recording up to date. `date`: YYYY-MM-DD, for the name of a new file. Whether the folder has it now. */
 export const saveMinutesFile = (recordingId: string, revision: number, date: string, content: string) =>
-  invoke<void>("save_minutes_file", { recordingId, revision, date, content });
+  invoke<boolean>("save_minutes_file", { recordingId, revision, date, content });
 
 /** Whether macOS gives the app the saved keys that start and stop a recording. */
 export const recordShortcutWorks = () => invoke<boolean>("record_shortcut_works");

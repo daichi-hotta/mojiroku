@@ -15,6 +15,7 @@ import {
   recordingAudioExports,
   renameRecording,
   searchRecordings,
+  oweMinutesFile,
   setTag,
   transcribeRecording,
   useJobUpdate,
@@ -112,6 +113,10 @@ export function HistoryView() {
   }, [rowsById]);
   // A tag that no recording has any more filters nothing.
   const tag = chosenTag !== null && tags.includes(chosenTag) ? chosenTag : null;
+  // Or the filter would come back by itself when a recording gets the tag again.
+  useEffect(() => {
+    if (chosenTag !== null && tag === null) setChosenTag(null);
+  }, [chosenTag, tag]);
   const shownTags = allTags ? tags : tags.filter((name, i) => i < MAX_TAGS_SHOWN || name === tag);
 
   const load = useCallback(
@@ -201,6 +206,8 @@ export function HistoryView() {
       try {
         await setTag(recording.id, name, on);
         changed.push(recording.id);
+        // At once, because the app may quit before the last one. A failure shows below.
+        await oweMinutesFile(recording.id, false).catch(() => {});
       } catch (e) {
         if (left++ === 0) reason = translateError(e, t);
       }
@@ -264,10 +271,10 @@ export function HistoryView() {
   // A search result opens at the words it was found by (#614).
   const open = (h: SearchHit) => navigate({ view: "detail", id: h.recording.id, find: itemsQuery || undefined, note: h.in_note });
 
-  // Filter small result sets locally.
+  // Filter small result sets locally. While tags are changed, the chosen recordings stay: the next tag is for them too.
   const filtered = useMemo(() => {
     const all = items ?? [];
-    const list = tag === null ? all : all.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag));
+    const list = tag === null ? all : all.filter((h) => rowsById.get(h.recording.id)?.tags.includes(tag) || (tagsOpen && chosen?.has(h.recording.id)));
     if (filter === "all") return list;
     if (filter === "week") {
       const since = Date.now() - WEEK_MS;
@@ -277,7 +284,7 @@ export function HistoryView() {
       const row = rowsById.get(h.recording.id);
       return !!row && canStartTranscription(row);
     });
-  }, [items, filter, rowsById, tag]);
+  }, [items, filter, rowsById, tag, tagsOpen, chosen]);
 
   const count = filtered.length;
 
@@ -328,7 +335,8 @@ export function HistoryView() {
   // Nothing out of sight stays chosen or is deleted, not even when a search ends behind the question.
   useEffect(() => {
     const shown = new Set(filtered.map((h) => h.recording.id));
-    setChosen((c) => c && new Set([...c].filter((id) => shown.has(id))));
+    // The same set when nothing goes, because the list depends on it.
+    setChosen((c) => (c && [...c].some((id) => !shown.has(id)) ? new Set([...c].filter((id) => shown.has(id))) : c));
     if (!deleting) setPending((p) => p.filter((h) => shown.has(h.recording.id)));
   }, [filtered, deleting]);
 

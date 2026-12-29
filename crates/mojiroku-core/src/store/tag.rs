@@ -24,8 +24,8 @@ const MAX_TAG_CHARS: usize = 30;
 /// `(key, name)` of a tag as typed, or `None` for an empty one.
 fn clean_tag(tag: &str) -> Option<(String, String)> {
     let name = clean_name(tag);
-    // Typed as in other apps.
-    let name = name.trim_start_matches(['#', '＃']);
+    // Typed as in other apps. All at once, or a second cleaning would find another tag.
+    let name = name.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '#' | '＃'));
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     (!name.is_empty()).then(|| (name_key(&name), name))
 }
@@ -175,6 +175,15 @@ mod tests {
         );
         assert_eq!(put(&s, "a", &["SALES"]), ["定例", "価格 表", "SALES"]);
         assert_eq!(s.set_tag("a", "gone", false).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_stored_tag_is_cleaned_to_itself() {
+        let s = SqliteStore::open_in_memory().unwrap();
+        save_recording(&s, "a");
+        assert_eq!(put(&s, "a", &["# #Sales", "＃　# 定例"]), ["Sales", "定例"]);
+        assert_eq!(s.set_tag("a", "Sales", false).unwrap(), ["定例"]);
+        assert_eq!(put(&s, "a", &["# ＃ "]), ["定例"]);
     }
 
     #[test]

@@ -121,6 +121,11 @@ pub fn check(folder: &Path) -> io::Result<()> {
     fs::remove_file(&probe)
 }
 
+/// Whether the file of a recording is in the folder, also when somebody changed it.
+pub fn is_there(folder: &Path, known: Option<&MinutesFile>) -> bool {
+    known.is_some_and(|k| fs::symlink_metadata(folder.join(&k.name)).is_ok())
+}
+
 /// Creates a file under the first name that nobody uses.
 fn create(folder: &Path, stem: &str, content: &str) -> io::Result<String> {
     for name in names(stem) {
@@ -225,6 +230,17 @@ mod tests {
             }
             Saved::Kept => false,
         }
+    }
+
+    #[test]
+    fn only_a_file_on_the_disk_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut known = None;
+        assert!(!is_there(dir.path(), None));
+        put(dir.path(), &mut known, "Sync", "text", true);
+        assert!(is_there(dir.path(), known.as_ref()));
+        fs::remove_file(dir.path().join(&known.as_ref().unwrap().name)).unwrap();
+        assert!(!is_there(dir.path(), known.as_ref()));
     }
 
     fn files(dir: &Path) -> Vec<(String, String)> {

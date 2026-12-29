@@ -170,6 +170,19 @@ test("chosen recordings that cannot be saved are counted", async ({ page }) => {
   await expect(page.getByText("The minutes of 1 recording could not be saved. First reason: The folder is missing")).toBeVisible();
 });
 
+test("a job during the save costs another try, and only real files are counted", async ({ page }) => {
+  for (const [between, said] of [
+    [1, "The minutes of 1 recording are in the folder."],
+    [2, "The minutes of 1 recording could not be saved."],
+  ] as const) {
+    const main = await choose(page, `folder=1&between=${between}`);
+    await main.getByRole("button", { name: "Select all" }).click();
+    await main.getByRole("button", { name: "Save to folder" }).click();
+    await expect(page.getByText(said)).toBeVisible();
+    expect(await files(page)).toHaveLength(2);
+  }
+});
+
 test("without a folder the history offers no saving", async ({ page }) => {
   const main = await choose(page, "");
   await main.getByRole("button", { name: "Select all" }).click();

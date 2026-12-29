@@ -318,7 +318,7 @@ function dictations(): Dictation[] {
 }
 
 export function createHandlers(): Record<string, Handler> {
-  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
+  const db = { ...seed(), claudeDesktop: urlFlag("aliasoff") || urlFlag("claudeaway"), claudeRefused: false, claudeAway: urlFlag("claudeaway"), withoutMic: false, granted: false, grantListened: false, startFailed: false, meetingLanguage: null as string | null, dictationAllowed: urlFlag("allowed"), dictations: dictations(), dictates: false, saves: 0, owedFiles: new Map<string, number>(urlFlag("owed") ? [["rec-1", 1]] : []), fileChanges: 1, fileSaves: 0, noteReads: 0, noteSaves: 0, recordKeysTaken: urlFlag("recordkeystaken"), stopAgain: () => {} };
   const participants = new Map<string, string[]>();
   const notes = new Map<string, string>(urlFlag("note") ? [["rec-1", "Ask for the price again\nhttps://example.com"]] : []);
   let joined = false;
@@ -377,6 +377,8 @@ export function createHandlers(): Record<string, Handler> {
     latest_job: queued.has(d.recording.id) ? { kind: "transcribe", status: "pending", error: null } : null,
     tags: tags.get(d.recording.id) ?? [],
   });
+  // `?minutes=2`: a second recording has minutes too.
+  if (urlFlag("minutes")) find("rec-2")!.summaries = [structuredClone(SUMMARY)];
   const queued = new Set<string>();
   // `?tags=1`: two recordings share a tag, and one has another. `?tags=many`: 14 tags.
   const tags = new Map<string, string[]>();
@@ -1179,10 +1181,11 @@ export function createHandlers(): Record<string, Handler> {
         revision,
         date: new URLSearchParams(location.search).get("owed") === "old" ? "2026-01-02" : null,
       })),
+    // `?between=N`: a job changes the recording during the first N saves.
     save_minutes_file: (a) => {
       if (db.settings.minutes_folder === "/Users/me/Notes" && new URLSearchParams(location.search).get("folder") === "gone") throw "error.minutes_folder.write: fake";
       if ((db.owedFiles.get(String(a.recordingId)) ?? 0) <= Number(a.revision)) db.owedFiles.delete(String(a.recordingId));
-      return null;
+      return !!db.settings.minutes_folder && db.fileSaves++ >= Number(new URLSearchParams(location.search).get("between") ?? 0);
     },
     // A meeting keeps its tracks, any other recording its file. `?noaudio=1`: all but the weekly sync lost their
     // audio. `?mixleft=1`: only the mix for playback is left of a meeting.

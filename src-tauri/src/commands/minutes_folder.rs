@@ -107,7 +107,8 @@ pub(crate) fn owed_minutes_files(
 }
 
 /// Brings the file of a recording up to date (`mojiroku_core::export::minutes_file::save`). `date` is the
-/// day of the recording where the user is. Does nothing without a folder.
+/// day of the recording where the user is. Returns whether the folder has a file of it now: without a folder it
+/// does nothing, and a change that came after `revision` can leave the first file to the next save.
 #[tauri::command(async)]
 pub(crate) fn save_minutes_file(
     app: AppHandle,
@@ -116,7 +117,7 @@ pub(crate) fn save_minutes_file(
     revision: i64,
     date: String,
     content: String,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     // Only a date may get into the name from the web view.
     let date: chrono::NaiveDate = date.parse().map_err(|_| "error.minutes_folder.write")?;
     // Quitting waits, or the app would not know its own file at the next start.
@@ -124,18 +125,19 @@ pub(crate) fn save_minutes_file(
     let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let folder = load_settings(&app)?.minutes_folder;
     if folder.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let detail = store.get_recording_detail(&recording_id).map_err(db)?;
     let Some(recording) = detail.map(|d| d.recording) else {
-        return Ok(());
+        return Ok(false);
     };
     let known = store.minutes_file(&recording_id, &folder).map_err(db)?;
     let new_minutes = store
         .owes_new_minutes(&recording_id, revision)
         .map_err(db)?;
+    let path = std::path::Path::new(&folder);
     let saved = minutes_file::save(
-        std::path::Path::new(&folder),
+        path,
         known.as_ref(),
         recording.title.as_deref(),
         &date.to_string(),
@@ -143,12 +145,17 @@ pub(crate) fn save_minutes_file(
         new_minutes,
     )
     .map_err(cannot_write)?;
-    if let Saved::Written(file) = saved {
-        store
-            .set_minutes_file(&recording_id, &folder, &file)
-            .map_err(db)?;
-    }
+    let is_there = match saved {
+        Saved::Written(file) => {
+            store
+                .set_minutes_file(&recording_id, &folder, &file)
+                .map_err(db)?;
+            true
+        }
+        Saved::Kept => minutes_file::is_there(path, known.as_ref()),
+    };
     store
         .minutes_file_written(&recording_id, &folder, revision)
-        .map_err(db)
+        .map_err(db)?;
+    Ok(is_there)
 }

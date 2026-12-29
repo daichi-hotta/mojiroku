@@ -122,12 +122,55 @@ test("the next tag stays in the field while one is being saved", async ({ page }
 });
 
 test("tagging several recordings says once that the folder is gone", async ({ page }) => {
-  const main = await history(page, "tags=1&folder=gone");
+  const main = await history(page, "tags=1&minutes=2&folder=gone");
   await main.getByRole("button", { name: "Select" }).click();
   await main.getByRole("button", { name: "Select all" }).click();
   await main.getByRole("button", { name: "Tags", exact: true }).click();
   await main.getByRole("textbox", { name: "New tag" }).fill("New one");
   await page.keyboard.press("Enter");
   await expect(main.getByText("#New one")).toHaveCount(3);
+  const tried = () => page.evaluate(() => window.__e2e!.calls.filter((c) => c.cmd === "save_minutes_file").map((c) => (c.args as { recordingId: string }).recordingId));
+  await expect.poll(async () => (await tried()).sort()).toEqual(["rec-1", "rec-2"]);
   await expect(page.getByText("Couldn't save the minutes to the folder")).toHaveCount(1);
+  // Each file was owed before the next recording got its tag.
+  const order = await page.evaluate(() => window.__e2e!.calls.map((c) => c.cmd).filter((c) => c === "set_tag" || c === "owe_minutes_file"));
+  expect(order.slice(0, 6)).toEqual(["set_tag", "owe_minutes_file", "set_tag", "owe_minutes_file", "set_tag", "owe_minutes_file"]);
+});
+
+test("the tag of the filter can be replaced by another one", async ({ page }) => {
+  const main = await history(page, "tags=many");
+  const cards = main.locator(".group");
+  await main.getByRole("button", { name: "Client A", exact: true }).click();
+  await main.getByRole("button", { name: "Select" }).click();
+  await main.getByRole("checkbox", { name: "Weekly product sync" }).check();
+  await main.getByRole("button", { name: "Tags", exact: true }).click();
+  const chip = main.getByRole("group", { name: "Tags" }).last().getByRole("button", { name: "Client A", exact: true });
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  // It stays chosen and in sight until the tags are closed.
+  await expect(main.getByText("1 selected")).toBeVisible();
+  await expect(cards).toHaveCount(2);
+  await main.getByRole("textbox", { name: "New tag" }).fill("Client B");
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("#Client B")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(cards).toHaveCount(1);
+  await expect(main.getByText("0 selected")).toBeVisible();
+});
+
+test("a filter whose tag is gone does not come back by itself", async ({ page }) => {
+  const main = await history(page, "tags=1");
+  const cards = main.locator(".group");
+  await main.getByRole("button", { name: "Client A", exact: true }).click();
+  await main.getByRole("button", { name: "Select" }).click();
+  await main.getByRole("button", { name: "Select all" }).click();
+  await main.getByRole("button", { name: "Tags", exact: true }).click();
+  const chip = main.getByRole("group", { name: "Tags" }).last().getByRole("button", { name: "Client A", exact: true });
+  await chip.click();
+  await expect(cards).toHaveCount(3);
+  await expect(main.getByText("2 selected")).toBeVisible();
+  await main.getByRole("textbox", { name: "New tag" }).fill("Client A");
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("#Client A")).toHaveCount(2);
+  await expect(cards).toHaveCount(3);
 });
