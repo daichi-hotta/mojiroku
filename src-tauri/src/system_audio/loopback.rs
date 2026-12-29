@@ -35,12 +35,12 @@ impl Track {
         let mut timeline = self.timeline.lock().unwrap();
         let sound = change(&mut timeline, self.began.elapsed());
         if !sound.is_empty() {
-            self.sink.take(&sound);
+            self.sink.take_waited(&sound);
         }
     }
 
-    /// The timeline can hand out a block after the end of the pause in which it came, so the
-    /// sound of a pause must not get into it (ADR-0091).
+    /// The timeline can hand out a block later than the pause began or ended, so what counts is
+    /// whether the block came in the pause (ADR-0091).
     fn block(&self, id: u64, mut sound: Vec<f32>) {
         if self.sink.samples.is_paused() {
             sound.fill(0.0);
@@ -158,7 +158,7 @@ pub(super) struct Capture {
 impl Capture {
     pub(super) fn open(sink: Sink) -> Result<Self, String> {
         // The recording starts now, not with the first block: `Timeline` fills up to that.
-        sink.take(&[0.0]);
+        sink.take_waited(&[0.0]);
         let mut capture = Self {
             track: Arc::new(Track {
                 sink,
@@ -272,8 +272,10 @@ mod tests {
         track.record(Timeline::finish);
         assert_eq!(samples.take_peak(), 0.0);
 
+        // Nor does the pause take away what came before it.
         track.timeline.lock().unwrap().open(3);
         track.block(3, vec![0.5; 480]);
+        samples.set_paused(true);
         track.record(Timeline::finish);
         assert_eq!(samples.take_peak(), 0.5);
     }

@@ -92,7 +92,7 @@ describe("meetingDocxBody (#635)", () => {
   it("formats a line, keeps its breaks, and leaves out what XML does not allow", () => {
     const xml = body("x **b***i*`c`[l](https://example.com)\ny", "a & <b>\u0001\uD800\uFFFF 😀");
     expect(xml).toContain(text("x ") + text("b", "<w:b/>") + text("i", "<w:i/>") + text("c") + text("l (https://example.com)"));
-    expect(body("[https://a.jp](https://a.jp) [a@b.c](mailto:a@b.c)")).toContain(text("https://a.jp") + text(" ") + text("a@b.c"));
+    expect(body("[https://example.com](https://example.com) [a@b.c](mailto:a@b.c)")).toContain(text("https://example.com") + text(" ") + text("a@b.c"));
     expect(xml).toContain('<w:br/><w:t xml:space="preserve">y</w:t>');
     expect(xml).toContain(text("a &amp; &lt;b&gt; 😀"));
   });
