@@ -2,7 +2,7 @@
 
 - Date: 2026-12-28
 - Status: Accepted. The package is built and tried on a CI machine. The Store refused the first one at
-  upload on 2026-12-28. Nothing has been submitted for certification.
+  upload on 2026-12-28. Version 0.14.0 passed certification the same day and is open to the maintainer only.
 - Related: [ADR-0084](ADR-0084_Build_mojiroku_for_Windows_without_dictation_first.md), [ADR-0053](ADR-0053_Connect_Claude_on_the_same_Mac_and_reach_claude.ai_through_a_mojiroku_relay.md), [#194](https://github.com/daichi-hotta/mojiroku/issues/194)
 
 ## Context
@@ -20,7 +20,7 @@ the app does not cover Windows either.
   `src-tauri/windows/AppxManifest.xml`. The Windows workflow packs them, installs the package and starts
   the app and `mojiroku-mcp` (`scripts/ci/try-msix.ps1`). The unsigned installer stays for trials.
 - **The name "mojiroku" is reserved for the account of the maintainer** since 2026-12-28. The manifest has
-  the names that the Store gave. The reservation ends if nothing is submitted within three months.
+  the names that the Store gave.
 - **The version in the Store is one major number ahead**: 0.13.0 is 1.13.0.0, and 1.0.0 will be 2.0.0.0.
   The Store refuses a version that starts with 0.
 - **Claude starts `mojiroku-mcp` through an alias** in `%LOCALAPPDATA%\Microsoft\WindowsApps`. The folder of

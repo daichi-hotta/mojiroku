@@ -204,7 +204,6 @@ function GeneralSection({ visible }: { visible: boolean }) {
           desc={t.settings.general.autoRecordPrompt.desc}
           checked={cfg?.auto_record_prompt ?? false}
           onChange={(v) => patch({ auto_record_prompt: v })}
-          last={isWindows}
         />
         <SavedEvents visible={visible} />
         {/* Calls that are not in the calendar (ADR-0081) */}
@@ -216,28 +215,26 @@ function GeneralSection({ visible }: { visible: boolean }) {
             onChange={(v) => patch({ call_record_prompt: v })}
           />
         )}
-        {!isWindows && cfg && (
+        {cfg && (
           <RecordKeys
             keys={cfg.record_shortcut}
             visible={visible}
             saves={saves}
-            // Keys that macOS refuses must not stay in the list as if they worked.
+            // Keys that the system refuses must not stay in the list as if they worked.
             onChange={(p) => patch(p, undefined, true)}
           />
         )}
       </SettingsCard>
 
       {/* The switch and the keys are on their own page (#485). */}
-      {!isWindows && (
-        <div className="mt-6">
-          <SettingsCard>
-            <div className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{t.settings.dictation.group}</div>
-              <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.common.open}</Button>
-            </div>
-          </SettingsCard>
-        </div>
-      )}
+      <div className="mt-6">
+        <SettingsCard>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1 text-[13px] font-semibold text-ink">{t.settings.dictation.group}</div>
+            <Button size="sm" onClick={() => navigate({ view: "dictation" })}>{t.common.open}</Button>
+          </div>
+        </SettingsCard>
+      </div>
 
       <GroupLabel>{t.settings.general.aboutGroup}</GroupLabel>
       <SettingsCard>

@@ -131,7 +131,7 @@ Ignore repeated selections, and drop the previous switch if the user switches ba
 
 The menu bar icon starts a meeting recording, and stops and saves any running recording (#630). The screens own the recording: a click shows the window and emits `tray://record` with `true` to start or `false` to stop, and a click that no longer fits the state does nothing. The app reports what the entry offers with `set_tray_recording(recording, paused, enabled)`; it is disabled while a recording starts or is saved. While a recording runs, a second entry pauses and resumes it with `tray://pause`, without the window.
 
-On macOS, keys chosen in Settings (`record_shortcut`, empty by default) start a meeting recording, or stop and save the running one, from any app. `src-tauri/src/shortcuts.rs` registers them next to the keys of dictation; the same keys cannot serve both, and keys that type a letter are refused.
+Keys chosen in Settings (`record_shortcut`, empty by default) start a meeting recording, or stop and save the running one, from any app. `src-tauri/src/shortcuts.rs` registers them next to the keys of dictation; the same keys cannot serve both, and keys that type a letter are refused.
 
 For lectures and webinars (#347), pass `withoutMic: true` to `start_meeting_recording`. System audio and live captions run without opening the mic. On stop, `source_type` is stored as `system` (`SourceType::System`), while a normal meeting with a muted mic stays `live`. The default title is "Mac audio" ("Mac の音声" in Japanese). Transcription and diarization run on the system track. Because `source_type` is free text, no migration is required; older readers treat `system` as `file`.
 

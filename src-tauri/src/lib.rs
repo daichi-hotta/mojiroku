@@ -10,10 +10,6 @@ mod data_folder;
 #[cfg(not(target_os = "macos"))]
 #[path = "data_folder_windows.rs"]
 mod data_folder;
-#[cfg(target_os = "macos")]
-mod dictation;
-#[cfg(not(target_os = "macos"))]
-#[path = "dictation_windows.rs"]
 mod dictation;
 #[cfg_attr(not(windows), allow(dead_code))] // only Windows starts it
 mod first_use;
@@ -32,7 +28,6 @@ mod saving;
 mod scheduler;
 mod secrets;
 mod settings;
-#[cfg(target_os = "macos")]
 mod shortcuts;
 mod smaller_tracks;
 mod system_audio;
@@ -48,11 +43,11 @@ use tauri::Manager;
 /// Skip update checks only for CI app runs.
 const NO_UPDATE_CHECK: &str = "MOJIROKU_NO_UPDATE_CHECK";
 
-#[cfg(target_os = "macos")]
 fn set_up_dictation(app: &tauri::App) {
     app.manage(dictation::DictationState::default());
     app.manage(dictation::history::AgainCancels::default());
     dictation::setup(app.handle());
+    #[cfg(target_os = "macos")]
     if let Some(data) = app.try_state::<data_folder::DataFolder>() {
         if data.move_open {
             // For the other permissions too, whose dialogs come from macOS.
@@ -113,12 +108,9 @@ pub fn run() {
         // asks nobody for a new version there.
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
-    // Keys that work in other apps: to dictate (ADR-0065), and to start and stop a recording.
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.plugin(shortcuts::plugin());
-    }
     builder
+        // Keys that work in other apps: to dictate (ADR-0065), and to start and stop a recording.
+        .plugin(shortcuts::plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
@@ -173,11 +165,8 @@ pub fn run() {
             calls::spawn(app.handle().clone());
             #[cfg(windows)]
             first_use::spawn(app.handle().clone());
-            #[cfg(target_os = "macos")]
-            {
-                set_up_dictation(app);
-                shortcuts::setup(app.handle(), &settings);
-            }
+            set_up_dictation(app);
+            shortcuts::setup(app.handle(), &settings);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -275,8 +264,11 @@ pub fn run() {
             commands::settings::export_docx,
             dictation::dictation_status,
             dictation::request_dictation_access,
+            #[cfg(target_os = "macos")]
             dictation::guide::access_guide,
+            #[cfg(target_os = "macos")]
             dictation::guide::close_access_guide,
+            #[cfg(target_os = "macos")]
             dictation::guide::return_to_system_settings,
             dictation::history::list_dictations,
             dictation::history::count_dictations,

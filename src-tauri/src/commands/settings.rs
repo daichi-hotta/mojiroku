@@ -25,7 +25,6 @@ pub(crate) fn set_settings(
         Err(_) => String::new(),
     };
     if let Ok(old) = &old {
-        #[cfg(target_os = "macos")]
         crate::shortcuts::change(&app, old, &settings)?;
         if let Err(e) = crate::dictation::change_shortcut(&app, old, &settings) {
             put_keys_back(&app, &settings, old);
@@ -61,7 +60,6 @@ pub(crate) fn set_settings(
 
 /// After a refusal or a failed save, the keys are again those that the file still names.
 fn put_keys_back(app: &AppHandle, refused: &settings::Settings, saved: &settings::Settings) {
-    #[cfg(target_os = "macos")]
     let _ = crate::shortcuts::change(app, refused, saved);
     let _ = crate::dictation::change_shortcut(app, refused, saved);
 }
@@ -69,20 +67,13 @@ fn put_keys_back(app: &AppHandle, refused: &settings::Settings, saved: &settings
 /// The settings screen waits for keys to choose, or does so no longer.
 #[tauri::command]
 pub(crate) fn ask_for_keys(ask: bool) {
-    #[cfg(target_os = "macos")]
     crate::shortcuts::ask_for_keys(ask);
-    #[cfg(not(target_os = "macos"))]
-    let _ = ask;
 }
 
 /// Whether the keys that start and stop a recording work, which is also so when none are chosen.
 #[tauri::command]
 pub(crate) fn record_shortcut_works(app: AppHandle) -> Result<bool, String> {
-    let settings = load_settings(&app)?;
-    #[cfg(target_os = "macos")]
-    return Ok(crate::shortcuts::works(&settings));
-    #[cfg(not(target_os = "macos"))]
-    Ok(settings.record_shortcut.is_empty())
+    Ok(crate::shortcuts::works(&load_settings(&app)?))
 }
 
 /// Allow only known credential slots from the webview.

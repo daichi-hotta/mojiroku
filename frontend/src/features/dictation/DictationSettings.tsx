@@ -2,6 +2,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { translateError, useI18n } from "@/i18n";
 import type { Dict } from "@/i18n/ja";
+import { isWindows } from "@/lib/platform";
 import { requestDictationAccess } from "@/lib/tauri";
 import { Button } from "@/components/ui";
 import { KeyRecorder } from "@/features/settings/components/KeyRecorder";
@@ -9,7 +10,9 @@ import { HELD_ALONE, keysLabel } from "@/features/settings/dictationKeys";
 import { SelectRow, SettingsCard, ToggleRow } from "@/features/settings/SettingsView";
 import type { DictationState } from "./useDictation";
 
-const COMBINATIONS = ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"];
+const COMBINATIONS = isWindows
+  ? ["Control+Alt+Space", "Control+Alt+KeyD", "Alt+Shift+KeyD"]
+  : ["Control+Shift+Space", "Alt+Space", "Alt+Shift+KeyD"];
 /** The entry of the list that waits for the user's own keys. */
 const OTHER = "other";
 
@@ -22,10 +25,18 @@ const Note = ({ children, action }: { children: ReactNode; action?: ReactNode })
 
 /** The names of the keys that can be held, with the user's own ones if they are none of ours. */
 export function keyOptions(shortcut: string, td: Dict["settings"]["dictation"]) {
+  const heldAlone = isWindows
+    ? [
+        { value: "ControlRight", label: td.rightControl },
+        { value: "AltRight", label: td.rightAlt },
+      ]
+    : [
+        { value: "MetaRight", label: td.rightCommand },
+        { value: "AltRight", label: td.rightOption },
+        { value: "Fn", label: "fn" },
+      ];
   const options = [
-    { value: "MetaRight", label: td.rightCommand },
-    { value: "AltRight", label: td.rightOption },
-    { value: "Fn", label: "fn" },
+    ...heldAlone,
     ...COMBINATIONS.map((value) => ({ value, label: keysLabel(value) })),
   ];
   if (!options.some((o) => o.value === shortcut)) options.push({ value: shortcut, label: keysLabel(shortcut) });

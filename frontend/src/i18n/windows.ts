@@ -8,6 +8,13 @@ export const WORDS: [RegExp, string][] = [
   [/許可の失効や相手\/自分のミュートを/g, "相手/自分のミュートや、音の出力先を"],
   [/check that the permission is still granted and that neither side is muted/g, "check the sound output and that neither side is muted"],
   [/ \/ Metal$/g, ""],
+  // The keys of dictation, and where Windows allows the microphone.
+  [/⌃ か ⌥ を含む組み合わせ（例：⌃⌥ K）か、/g, "Ctrl+Alt+K のような組み合わせ（Ctrl、Alt、Shift のうち2つ以上）か、"],
+  [/a combination with ⌃ or ⌥, such as ⌃⌥ K,/g, "a combination such as Ctrl+Alt+K, with two or more of Ctrl, Alt and Shift,"],
+  [/⌃、⌥、⇧⌘ のどれかを含む組み合わせか、/g, "Ctrl、Alt、Shift のうち2つ以上を含む組み合わせか、"],
+  [/a combination with ⌃, ⌥ or ⇧⌘,/g, "a combination with two or more of Ctrl, Alt and Shift,"],
+  [/システム設定(?=の「プライバシーとセキュリティ」の「マイク」)/g, "Windows の設定"],
+  [/in System Settings, under Privacy & Security > Microphone/g, "in the settings of Windows, under Privacy & security > Microphone"],
   [/\bMac\b/g, "PC"],
 ];
 

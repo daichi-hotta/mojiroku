@@ -1,4 +1,4 @@
-//! The key combinations that macOS gives to the app while another one is in front: one is held for
+//! The key combinations that the system gives to the app while another one is in front: one is held for
 //! dictation (ADR-0065), one starts and stops a recording.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +30,7 @@ pub(crate) fn ask_for_keys(ask: bool) {
     ASKED.store(ask, Ordering::Relaxed);
 }
 
-/// macOS does not show the web view keys that are registered, so the settings screen would not learn
+/// The system does not show the web view keys that are registered, so the settings screen would not learn
 /// of them, and they would record or dictate. In another app they work as ever.
 pub(crate) fn answers_the_settings(app: &AppHandle) -> bool {
     ASKED.load(Ordering::Relaxed)
@@ -106,7 +106,9 @@ pub(crate) fn replace(
 }
 
 /// Keys to hold together. Not those that type a letter, or that belong to the app in front: ⌘V alone
-/// would start the next dictation with every paste.
+/// would start the next dictation with every paste. On Windows Ctrl or Alt with one key belong to the
+/// app, so they need another one. Ctrl+Alt is AltGr there, which types a letter with some keys of some
+/// keyboards (ADR-0093).
 pub(crate) fn key_combination(shortcut: &str) -> Option<Shortcut> {
     let keys: Shortcut = shortcut.parse().ok()?;
     let function_key = keys
@@ -114,9 +116,17 @@ pub(crate) fn key_combination(shortcut: &str) -> Option<Shortcut> {
         .to_string()
         .strip_prefix('F')
         .is_some_and(|number| number.parse::<u8>().is_ok());
-    let free = function_key
-        || keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
-        || keys.mods.contains(Modifiers::SUPER | Modifiers::SHIFT);
+    let free = match cfg!(windows) {
+        true => match keys.mods.iter().count() {
+            0 => function_key,
+            others => others > 1,
+        },
+        false => {
+            function_key
+                || keys.mods.intersects(Modifiers::CONTROL | Modifiers::ALT)
+                || keys.mods.contains(Modifiers::SUPER | Modifiers::SHIFT)
+        }
+    };
     free.then_some(keys)
 }
 
@@ -130,7 +140,7 @@ fn recording_keys(settings: &Settings) -> Result<Option<Shortcut>, String> {
     }
 }
 
-/// Whether macOS gives the app the keys of the setting, which may be none.
+/// Whether the system gives the app the keys of the setting, which may be none.
 pub(crate) fn works(settings: &Settings) -> bool {
     recording_keys(settings) == Ok(registered()[Purpose::Recording as usize])
 }
@@ -168,6 +178,9 @@ mod tests {
         }
         for keys in ["", "KeyD", "Shift+KeyD", "Super+KeyV", "MetaLeft"] {
             assert!(key_combination(keys).is_none(), "{keys}");
+        }
+        for keys in ["Control+KeyC", "Alt+Space", "Alt+F4"] {
+            assert_eq!(key_combination(keys).is_none(), cfg!(windows), "{keys}");
         }
     }
 

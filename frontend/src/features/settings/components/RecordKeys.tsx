@@ -1,13 +1,17 @@
 // The keys that start and stop a recording while another app is in front.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n";
+import { isWindows } from "@/lib/platform";
 import { recordShortcutWorks } from "@/lib/tauri";
 import type { Settings } from "@/lib/types";
 import { keysLabel } from "../dictationKeys";
 import { SelectRow } from "../SettingsView";
 import { KeyRecorder } from "./KeyRecorder";
 
-const COMBINATIONS = ["Control+Alt+KeyR", "Control+Shift+KeyR", "Alt+Shift+KeyR"];
+// Browsers on Windows reload a page with Ctrl+Shift+R.
+const COMBINATIONS = isWindows
+  ? ["Control+Alt+KeyR", "Alt+Shift+KeyR"]
+  : ["Control+Alt+KeyR", "Control+Shift+KeyR", "Alt+Shift+KeyR"];
 /** The entry of the list that waits for the user's own keys. */
 const OTHER = "other";
 
